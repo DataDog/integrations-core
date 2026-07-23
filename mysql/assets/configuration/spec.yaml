@@ -316,12 +316,15 @@ files:
                 - name: key
                   type: string
                   formats: ["path"]
+                  require_trusted_provider: true
                 - name: cert
                   type: string
                   formats: ["path"]
+                  require_trusted_provider: true
                 - name: ca
                   type: string
                   formats: ["path"]
+                  require_trusted_provider: true
                 - name: check_hostname
                   type: boolean
               example:

@@ -24,6 +24,18 @@ from . import defaults, validators
 SECURE_FIELD_NAMES = frozenset(['ssl_cafile', 'ssl_capath'])
 
 
+SECURE_FIELD_PATHS = frozenset(
+    [
+        'rest_api_options.auth_token',
+        'rest_api_options.kerberos_cache',
+        'rest_api_options.kerberos_keytab',
+        'rest_api_options.tls_ca_cert',
+        'rest_api_options.tls_cert',
+        'rest_api_options.tls_private_key',
+    ]
+)
+
+
 class CollectPerInstanceFilters(BaseModel):
     model_config = ConfigDict(
         arbitrary_types_allowed=True,

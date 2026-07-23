@@ -34,6 +34,11 @@ SECURE_FIELD_NAMES = frozenset(
 )
 
 
+SECURE_FIELD_PATHS = frozenset(
+    ['sasl_oauth_token_provider.tls_ca_cert', 'schema_registry_oauth_token_provider.tls_ca_cert']
+)
+
+
 class CreateTopic(BaseModel):
     model_config = ConfigDict(
         arbitrary_types_allowed=True,
