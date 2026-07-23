@@ -37,6 +37,15 @@ SECURE_FIELD_NAMES = frozenset(
 )
 
 
+SECURE_FIELD_PATHS = frozenset(
+    [
+        'kafka_connect_oauth_token_provider.tls_ca_cert',
+        'sasl_oauth_token_provider.tls_ca_cert',
+        'schema_registry_oauth_token_provider.tls_ca_cert',
+    ]
+)
+
+
 class KafkaConnectOauthTokenProvider(BaseModel):
     model_config = ConfigDict(
         arbitrary_types_allowed=True,
