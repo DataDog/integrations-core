@@ -6,9 +6,16 @@ import certifi
 import mock
 import pytest
 
+from datadog_checks.base import ConfigurationError
+from datadog_checks.base.utils.models.validation.security import SecurityConfig
 from datadog_checks.sap_hana import SapHanaCheck
 
 from .common import PORT, SERVER, TIMEOUT
+
+
+def untrusted_security_config(**kwargs):
+    return SecurityConfig(check_name='sap_hana', provider='kubernetes', ignore_untrusted_file_params=True, **kwargs)
+
 
 pytestmark = pytest.mark.unit
 
@@ -291,3 +298,31 @@ class TestConnectionProperties:
                 sslUseDefaultTrustStore=False,
                 foo=['bar', 'baz'],
             )
+
+    @pytest.mark.parametrize('key', ['sslKeyStore', 'sslTrustStore'])
+    def test_ssl_store_blocked_from_untrusted_provider(self, instance, mocker, key):
+        instance = instance.copy()
+        instance['use_tls'] = True
+        instance['connection_properties'] = {key: '/arbitrary/store.pem'}
+        check = SapHanaCheck('sap_hana', {}, [instance])
+        mocker.patch.object(
+            SapHanaCheck, 'security_config', new_callable=mock.PropertyMock, return_value=untrusted_security_config()
+        )
+        with mock.patch('datadog_checks.sap_hana.sap_hana.HanaConnection'):
+            with pytest.raises(ConfigurationError, match="connection_properties.{}.*not allowed".format(key)):
+                check.get_connection()
+
+    def test_ssl_store_allowed_via_allowlist(self, instance, mocker):
+        instance = instance.copy()
+        instance['use_tls'] = True
+        instance['connection_properties'] = {'sslKeyStore': '/etc/ssl/store.pem'}
+        check = SapHanaCheck('sap_hana', {}, [instance])
+        mocker.patch.object(
+            SapHanaCheck,
+            'security_config',
+            new_callable=mock.PropertyMock,
+            return_value=untrusted_security_config(file_paths_allowlist=['/etc/ssl']),
+        )
+        with mock.patch('datadog_checks.sap_hana.sap_hana.HanaConnection') as m:
+            check.get_connection()
+            assert m.call_args.kwargs['sslKeyStore'] == '/etc/ssl/store.pem'
