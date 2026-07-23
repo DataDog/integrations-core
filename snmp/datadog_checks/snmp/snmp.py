@@ -7,6 +7,7 @@ import fnmatch
 import functools
 import ipaddress
 import json
+import os
 import re
 import threading
 import time
@@ -17,6 +18,7 @@ from typing import Any, DefaultDict, Dict, List, Optional, Pattern, Tuple  # noq
 
 from datadog_checks.base import AgentCheck, ConfigurationError, is_affirmative
 from datadog_checks.base.errors import CheckException
+from datadog_checks.base.utils.models.validation.security import check_field_trusted_provider
 from datadog_checks.snmp.utils import extract_value
 
 from .commands import snmp_bulk, snmp_get, snmp_getnext
@@ -68,6 +70,8 @@ class SnmpCheck(AgentCheck):
 
         # Load Custom MIB directory
         self.mibs_path = self.init_config.get('mibs_folder')
+        if self.mibs_path is not None:
+            self._check_trusted_file_path('mibs_folder', self.mibs_path)
 
         self.optimize_mib_memory_usage = is_affirmative(self.init_config.get('optimize_mib_memory_usage', False))
 
@@ -100,6 +104,14 @@ class SnmpCheck(AgentCheck):
         # Include check ID to avoid conflicts between concurrent instances of the check.
         return '{}-{}'.format(self.check_id, self._last_fetch_number)
 
+    def _check_trusted_file_path(self, field_name, value):
+        # type: (str, str) -> None
+        """Reject a file path from an untrusted provider unless it is allowlisted."""
+        try:
+            check_field_trusted_provider(field_name, value, self.security_config)
+        except ValueError as e:
+            raise ConfigurationError(str(e)) from None
+
     def _load_profiles(self):
         # type: () -> Dict[str, Dict[str, Any]]
         """
@@ -113,6 +125,15 @@ class SnmpCheck(AgentCheck):
         profiles = {}
 
         for name, profile in configured_profiles.items():
+            # A plain relative definition_file resolves under the agent-managed profile
+            # directories and is safe. Only absolute paths or ones that traverse out of
+            # those roots (`..`) can read arbitrary files, so gate just those.
+            definition_file = profile.get('definition_file')
+            if definition_file is not None:
+                normalized = os.path.normpath(definition_file)
+                if os.path.isabs(normalized) or normalized.startswith(os.pardir):
+                    self._check_trusted_file_path('definition_file', definition_file)
+
             try:
                 definition = get_profile_definition(profile)
             except Exception as exc:
