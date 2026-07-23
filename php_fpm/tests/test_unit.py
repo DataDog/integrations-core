@@ -11,6 +11,40 @@ class FooException(Exception):
     pass
 
 
+def untrusted_security_config(**kwargs):
+    from datadog_checks.base.utils.models.validation.security import SecurityConfig
+
+    return SecurityConfig(check_name='php_fpm', provider='kubernetes', ignore_untrusted_file_params=True, **kwargs)
+
+
+def patch_security_config(mocker, security_config):
+    mocker.patch.object(PHPFPMCheck, 'security_config', new_callable=mock.PropertyMock, return_value=security_config)
+
+
+def test_unix_socket_url_blocked_from_untrusted_provider(mocker):
+    instance = {'status_url': 'unix:///var/run/php-fpm.sock/status'}
+    check = PHPFPMCheck('php_fpm', {}, [instance])
+    patch_security_config(mocker, untrusted_security_config())
+    with pytest.raises(BadConfigError, match="status_url.*not allowed from untrusted provider"):
+        check.check(instance)
+
+
+def test_unix_socket_url_allowed_via_allowlist(mocker):
+    instance = {'status_url': 'unix:///var/run/php-fpm.sock/status'}
+    check = PHPFPMCheck('php_fpm', {}, [instance])
+    patch_security_config(mocker, untrusted_security_config(file_paths_allowlist=['/var/run']))
+    # The socket path is allowlisted, so gating passes; the connection failure is swallowed.
+    check.check(instance)
+
+
+def test_http_url_not_gated(mocker):
+    instance = {'status_url': 'http://foo:9001/status'}
+    check = PHPFPMCheck('php_fpm', {}, [instance])
+    patch_security_config(mocker, untrusted_security_config())
+    # http(s) URLs are network endpoints, not file paths, so they are never gated.
+    check.check(instance)
+
+
 def test_bad_config(check):
     with pytest.raises(BadConfigError):
         check.check({})
