@@ -7,7 +7,8 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Callable
 from dataclasses import dataclass
-from functools import cached_property
+from functools import cached_property, partial
+from pathlib import Path
 
 from ddev.ai.agent.build import AgentRuntimeFactory, AgentRuntimeFactoryProtocol
 from ddev.ai.agent.exceptions import AgentConnectionError, ModelAccessError
@@ -30,6 +31,9 @@ from ddev.ai.runtime.gateway_auth import (
 from ddev.ai.runtime.tokens import TokenProducer
 from ddev.ai.tools.fs.file_access_policy import FileAccessPolicy
 from ddev.ai.tools.fs.file_registry import FileRegistry
+from ddev.ai.tools.http.http_get import HttpGetTool
+from ddev.ai.tools.http.http_post import HttpPostTool
+from ddev.ai.tools.http.response_store import ResponseStore, new_execution_id
 from ddev.config.model import ConfigurationError
 
 
@@ -61,12 +65,14 @@ class RunResources:
         file_access_policy: FileAccessPolicy,
         agents: dict[str, AgentConfig],
         events: RunEvents,
+        run_root: Path | None = None,
     ) -> None:
         self._configured_registry = provider_registry
         self._run_registry: AgentProviderRegistry | None = None
         self._file_access_policy = file_access_policy
         self._agents = agents
         self._events = events
+        self._run_root = run_root
         self._tokens: TokenProducer | None = None
         self._connection: RouteConnection | None = None
         self._route: RunRoute | None = None
@@ -188,9 +194,14 @@ class RunResources:
     @cached_property
     def agent_runtime_factory(self) -> AgentRuntimeFactoryProtocol:
         """Ready-to-use generic runtime factory."""
+        store = ResponseStore(self._run_root, new_execution_id()) if self._run_root is not None else None
         return AgentRuntimeFactory(
             provider_registry=self._run_registry or self._configured_registry,
             file_registry=self.file_registry,
+            tool_factories={
+                "http_get": partial(HttpGetTool, store=store),
+                "http_post": partial(HttpPostTool, store=store),
+            },
         )
 
     @cached_property
