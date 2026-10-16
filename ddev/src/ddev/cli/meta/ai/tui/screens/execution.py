@@ -63,11 +63,12 @@ from ddev.cli.meta.ai.tui.screens.base import TogoScreen
 from ddev.cli.meta.ai.tui.screens.credential_refresh_modal import CredentialRefreshModal
 from ddev.cli.meta.ai.tui.screens.phase_config import PhaseConfigScreen
 from ddev.cli.meta.ai.tui.screens.phase_error_modal import PhaseErrorModal
-from ddev.cli.meta.ai.tui.screens.phase_log import PhaseLogEntry, PhaseLogScreen
+from ddev.cli.meta.ai.tui.screens.phase_log import Activity, PhaseLogEntry, PhaseLogScreen
 from ddev.cli.meta.ai.tui.status import ExecutionStatus, RunStatus
 from ddev.cli.meta.ai.tui.widgets.pipeline_graph import PhaseSelected, PipelineGraph
 
 if TYPE_CHECKING:
+    from ddev.ai.agent.types import ToolCall
     from ddev.ai.runtime.orchestrator import PhaseOrchestrator
     from ddev.ai.runtime.resources import RunRoute
 
@@ -75,6 +76,12 @@ if TYPE_CHECKING:
 OrchestratorBuilder = Callable[[RunEvents], OrchestratorLike]
 
 BANNER_ERROR_MAX_CHARS = 200
+
+
+def _tool_activity_text(tool_calls: list[ToolCall]) -> str:
+    names = ", ".join(dict.fromkeys(tool_call.name for tool_call in tool_calls))
+    noun = "tool" if len(tool_calls) == 1 else "tools batch"
+    return f"running {noun} ({names})"
 
 
 class ExecutionScreen(TogoScreen):
@@ -109,7 +116,7 @@ class ExecutionScreen(TogoScreen):
         }
         self._phase_logs: dict[str, list[PhaseLogEntry]] = {entry.phase: [] for entry in flow.flow}
         self._open_phase_log_screens: dict[str, list[PhaseLogScreen]] = {entry.phase: [] for entry in flow.flow}
-        self._active_thinking: dict[str, dict[str, str]] = {entry.phase: {} for entry in flow.flow}
+        self._active_activities: dict[str, dict[str, Activity]] = {entry.phase: {} for entry in flow.flow}
         self._orchestrator: OrchestratorLike | None = None
         self._run_worker: Worker[None] | None = None
         self._phase_errors: dict[str, BaseException] = {}
@@ -323,8 +330,8 @@ class ExecutionScreen(TogoScreen):
 
     def register_phase_log_screen(self, screen: PhaseLogScreen) -> None:
         self._open_phase_log_screens.setdefault(screen.phase_id, []).append(screen)
-        for key, label in self._active_thinking.get(screen.phase_id, {}).items():
-            screen.start_thinking(key, label)
+        for key, activity in self._active_activities.get(screen.phase_id, {}).items():
+            screen.start_activity(key, activity)
 
     def unregister_phase_log_screen(self, screen: PhaseLogScreen) -> None:
         screens = self._open_phase_log_screens.get(screen.phase_id, [])
@@ -340,34 +347,37 @@ class ExecutionScreen(TogoScreen):
             for screen in list(self._open_phase_log_screens.get(phase_id, [])):
                 screen.write(renderable)
 
-    def _thinking_key(self, owner_id: str, role: str, iteration: int) -> str:
+    def _activity_key(self, owner_id: str, role: str, iteration: int) -> str:
         return f"{owner_id}:{role}:{iteration}"
 
-    def _start_thinking(self, phase_id: str | None, key: str, label: str) -> None:
+    def _tool_activity_key(self, owner_id: str, role: str, iteration: int) -> str:
+        return f"{self._activity_key(owner_id, role, iteration)}:tools"
+
+    def _start_activity(self, phase_id: str | None, key: str, activity: Activity) -> None:
         if phase_id is None:
             return
-        self._active_thinking.setdefault(phase_id, {})[key] = label
+        self._active_activities.setdefault(phase_id, {})[key] = activity
         for screen in list(self._open_phase_log_screens.get(phase_id, [])):
-            screen.start_thinking(key, label)
+            screen.start_activity(key, activity)
 
-    def _stop_thinking(self, phase_id: str | None, key: str) -> None:
+    def _stop_activity(self, phase_id: str | None, key: str) -> None:
         if phase_id is None:
             return
-        self._active_thinking.setdefault(phase_id, {}).pop(key, None)
+        self._active_activities.setdefault(phase_id, {}).pop(key, None)
         for screen in list(self._open_phase_log_screens.get(phase_id, [])):
-            screen.stop_thinking(key)
+            screen.stop_activity(key)
 
-    def _stop_agent_thinking(self, phase_id: str | None, owner_id: str, role: str) -> None:
+    def _stop_agent_activities(self, phase_id: str | None, owner_id: str, role: str) -> None:
         if phase_id is None:
             return
         prefix = f"{owner_id}:{role}:"
-        for key in list(self._active_thinking.setdefault(phase_id, {})):
+        for key in list(self._active_activities.setdefault(phase_id, {})):
             if key.startswith(prefix):
-                self._stop_thinking(phase_id, key)
+                self._stop_activity(phase_id, key)
 
-    def _stop_phase_thinking(self, phase_id: str) -> None:
-        for key in list(self._active_thinking.setdefault(phase_id, {})):
-            self._stop_thinking(phase_id, key)
+    def _stop_phase_activities(self, phase_id: str) -> None:
+        for key in list(self._active_activities.setdefault(phase_id, {})):
+            self._stop_activity(phase_id, key)
 
     def on_notice_message(self, message: NoticeMessage) -> None:
         match message.notice:
@@ -430,7 +440,7 @@ class ExecutionScreen(TogoScreen):
 
     def _on_phase_errored(self, notice: PhaseErrored) -> None:
         self._phase_errors[notice.phase_id] = notice.error
-        self._stop_phase_thinking(notice.phase_id)
+        self._stop_phase_activities(notice.phase_id)
         self._write_output(render_phase_error_line(notice.phase_id, notice.error), phase_id=notice.phase_id)
         if notice.phase_id in self._phase_statuses:
             self._mark_phase_failed(notice.phase_id)
@@ -474,13 +484,13 @@ class ExecutionScreen(TogoScreen):
         phase_id = notice.scope.phase_id
         if notice.prompt != TOOL_RESULTS_SENTINEL:
             self._write_output(render_prompt_panel(notice.scope, notice.prompt, "run artifacts"), phase_id=phase_id)
-        key = self._thinking_key(notice.scope.owner_id, notice.scope.role.value, notice.iteration)
-        self._start_thinking(phase_id, key, f"{notice.scope.owner_id} · {notice.scope.role.value}")
+        key = self._activity_key(notice.scope.owner_id, notice.scope.role.value, notice.iteration)
+        self._start_activity(phase_id, key, Activity(f"thinking · {notice.scope.owner_id} · {notice.scope.role.value}"))
 
     def _on_agent_responded(self, notice: AgentResponded) -> None:
         phase_id = notice.scope.phase_id
-        key = self._thinking_key(notice.scope.owner_id, notice.scope.role.value, notice.iteration)
-        self._stop_thinking(phase_id, key)
+        key = self._activity_key(notice.scope.owner_id, notice.scope.role.value, notice.iteration)
+        self._stop_activity(phase_id, key)
         self._write_output(render_response_header(notice.scope), phase_id=phase_id)
         if notice.response.text.strip():
             self._write_output(render_response_text(notice.response.text), phase_id=phase_id)
@@ -490,8 +500,14 @@ class ExecutionScreen(TogoScreen):
             self._write_output(render_web_search_line(search), phase_id=phase_id)
         for fetch in notice.response.web_activity.fetches:
             self._write_output(render_web_fetch_line(fetch), phase_id=phase_id)
+        if notice.response.tool_calls:
+            tool_key = self._tool_activity_key(notice.scope.owner_id, notice.scope.role.value, notice.iteration)
+            self._start_activity(phase_id, tool_key, Activity(_tool_activity_text(notice.response.tool_calls)))
 
     def _on_tool_called(self, notice: ToolCalled) -> None:
+        # The loop emits results only after the whole batch has finished.
+        tool_key = self._tool_activity_key(notice.scope.owner_id, notice.scope.role.value, notice.iteration)
+        self._stop_activity(notice.scope.phase_id, tool_key)
         self._write_output(render_tool_result_line(notice.tool_call, notice.result), phase_id=notice.scope.phase_id)
 
     def _on_before_compact(self, notice: BeforeCompact) -> None:
@@ -502,12 +518,12 @@ class ExecutionScreen(TogoScreen):
 
     def _on_agent_finished(self, notice: AgentFinished) -> None:
         phase_id = notice.scope.phase_id
-        self._stop_agent_thinking(phase_id, notice.scope.owner_id, notice.scope.role.value)
+        self._stop_agent_activities(phase_id, notice.scope.owner_id, notice.scope.role.value)
         self._write_output(render_agent_finish_line(notice.scope, notice.result), phase_id=phase_id)
 
     def _on_agent_errored(self, notice: AgentErrored) -> None:
         phase_id = notice.scope.phase_id
-        self._stop_agent_thinking(phase_id, notice.scope.owner_id, notice.scope.role.value)
+        self._stop_agent_activities(phase_id, notice.scope.owner_id, notice.scope.role.value)
         self._write_output(render_agent_error_line(notice.scope, notice.error), phase_id=phase_id)
         if phase_id is not None:
             self._mark_phase_failed(phase_id)
