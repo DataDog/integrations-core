@@ -35,7 +35,7 @@ def schema_objects(dd_environment) -> None:
         events_table,
         'CREATE SCHEMA EMPTY_SCHEMA',
         'CREATE TABLE FILTERED_SCHEMA.HIDDEN (ID INT)',
-        'CREATE TABLE A_OUTSIDE.HIDDEN (ID INT)',
+        'CREATE TABLE A_OUTSIDE.PARENT (ID INT)',
     )
     conn = ibm_db.connect(target, username, password)
     try:
