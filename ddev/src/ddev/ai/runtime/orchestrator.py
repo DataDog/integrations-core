@@ -15,12 +15,13 @@ from ddev.ai.phases.registry import PhaseRegistry
 from ddev.ai.run_events import RunEvents
 from ddev.ai.runtime.agent_log import AgentLogger
 from ddev.ai.runtime.checkpoints import CheckpointManager, resolve_resume_state
-from ddev.ai.runtime.notices import RunErrored
+from ddev.ai.runtime.errors import CredentialRefreshError
+from ddev.ai.runtime.notices import RunErrored, RunTimedOut
 from ddev.ai.runtime.resources import RunResources, RunRoute
 from ddev.ai.tools.fs.file_access_policy import FileAccessPolicy
 from ddev.event_bus.exceptions import FatalProcessingError, OrchestratorHookError
 from ddev.event_bus.orchestrator import BaseMessage, EventBusOrchestrator
-from ddev.event_bus.shutdown import ShutdownRequest
+from ddev.event_bus.shutdown import ShutdownKind, ShutdownRequest
 
 DEFAULT_GRACE_PERIOD = 10.0
 RUN_LOGGER = logging.getLogger(__name__)
@@ -175,6 +176,11 @@ class PhaseOrchestrator(EventBusOrchestrator):
 
     async def on_error(self, error: OrchestratorHookError) -> None:
         """Stop the run after an unexpected orchestrator failure."""
+        if isinstance(error.original_exception, CredentialRefreshError):
+            # Record the original error so run_async() raises it after cleanup.
+            # The TUI needs its type to show login recovery instead of a generic failure.
+            self.request_shutdown(ShutdownRequest.failed(error.original_exception))
+            return
         raise FatalProcessingError(str(error)) from error.original_exception
 
     async def on_finalize(self, exception: Exception | None) -> None:
@@ -184,6 +190,9 @@ class PhaseOrchestrator(EventBusOrchestrator):
         finally:
             if self._agent_logger is not None:
                 self._agent_logger.close()
+        shutdown = self.shutdown_request
+        if shutdown is not None and shutdown.kind is ShutdownKind.TIMED_OUT and shutdown.error is not None:
+            await self._events.notify(RunTimedOut(shutdown.error))
         if exception is not None and self._failed_phase is not None:
             self._logger.error(
                 "Pipeline aborted: phase '%s' failed: %s",

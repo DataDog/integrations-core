@@ -155,7 +155,7 @@ async def test_dd_auth_reaps_child_when_browser_cannot_open(process, caplog):
     pending = asyncio.Event()
     events: list[dd_auth.DdAuthLoginPending] = []
 
-    def on_progress(event: dd_auth.DdAuthLoginPending) -> None:
+    async def on_progress(event: dd_auth.DdAuthLoginPending) -> None:
         events.append(event)
         pending.set()
 
@@ -191,11 +191,13 @@ async def test_dd_auth_kills_and_reaps_unfinished_child(process, monkeypatch, ca
         monkeypatch.setattr(asyncio, "timeout", lambda _: deadline)
 
     pending = asyncio.Event()
+
+    async def on_progress(_: dd_auth.DdAuthLoginPending) -> None:
+        pending.set()
+
     async with timeout(2):
         task = asyncio.create_task(
-            dd_auth.acquire_datadog_pat(
-                "/auth-bin/dd-auth", rejected_pat=rejected_pat, on_progress=lambda _: pending.set()
-            )
+            dd_auth.acquire_datadog_pat("/auth-bin/dd-auth", rejected_pat=rejected_pat, on_progress=on_progress)
         )
         await pending.wait()
         if cancel:

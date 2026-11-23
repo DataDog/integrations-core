@@ -4,7 +4,7 @@
 
 import asyncio
 from collections.abc import AsyncIterator
-from unittest.mock import AsyncMock, Mock, call
+from unittest.mock import AsyncMock, Mock
 
 import httpx2
 import pytest
@@ -79,10 +79,7 @@ async def test_gateway_reuses_replacement_when_an_old_request_is_rejected_late(m
         ("/ai/v1/messages/count_tokens", b"count", "Bearer ddpat_new"),
         ("/ai/v1/messages", b"generation", "Bearer ddpat_new"),
     ]
-    assert acquire_pat.await_args_list == [
-        call("/auth-bin/dd-auth", rejected_pat=None),
-        call("/auth-bin/dd-auth", rejected_pat="ddpat_old"),
-    ]
+    assert [request.kwargs["rejected_pat"] for request in acquire_pat.await_args_list] == [None, "ddpat_old"]
 
 
 class RejectedBody(httpx2.AsyncByteStream):
