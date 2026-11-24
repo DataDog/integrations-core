@@ -1756,6 +1756,31 @@ class AgentCheck(object):
                 # in-flight call on a check being unscheduled.
                 self._release_lifecycle_operation()
 
+    def run_tunnel_remote_query(self, request_json: str | bytes | bytearray) -> str:
+        """Serve one Agent Magic Tunnel remote-query request and return its final answer.
+
+        The Agent's tunnel path calls a synchronous `remote_query(request_json) -> str` method on
+        the loaded check. Integrations that support remote queries expose it as a one-line
+        delegation to this method; it is deliberately not defined on every check, because the
+        Agent treats the presence of `remote_query` as the capability gate.
+
+        The request is the tunnel's `resolve` or `execute` wire, validated by
+        `datadog_checks.base.utils.remote_queries.tunnel`, and the answer is the single final
+        JSON outcome the Agent parses. Capability, cancellation admission, and the handler are
+        the same as for `run_remote_query`: a `_lifecycle_managed` check refuses a call that
+        arrives after `cancel` with a retryable `cancelled` answer and defers its teardown
+        until the call has unwound.
+        """
+        from datadog_checks.base.utils.remote_queries.tunnel import failed_answer, run_tunnel_remote_query
+
+        if self._lifecycle_managed and not self._admit_lifecycle_operation():
+            return failed_answer('cancelled', 'Remote query run was cancelled.')
+        try:
+            return run_tunnel_remote_query(self.get_remote_query_handler(), request_json)
+        finally:
+            if self._lifecycle_managed:
+                self._release_lifecycle_operation()
+
     def check(self, instance):
         # type: (InstanceType) -> None
         raise NotImplementedError

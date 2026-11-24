@@ -142,6 +142,15 @@ class PostgreSql(DatabaseCheck):
 
         return PostgresRemoteQueryHandler(self)
 
+    def remote_query(self, request: str) -> str:
+        """The Agent Magic Tunnel entry point: one request in, one final JSON answer out.
+
+        The Agent treats the presence of this method as the remote-query capability gate and
+        calls it for both its `resolve` and `execute` operations; the shared base adapter owns
+        the wire, so this check adds no validation of its own.
+        """
+        return self.run_tunnel_remote_query(request)
+
     @contextlib.contextmanager
     def remote_query_connection(self, dbname: str):
         """One pool connection for a remote query, server-side interruptible while in use.

@@ -15,9 +15,10 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 
 from .contract import (
+    REMOTE_QUERY_ABSENT_CRAWL_ID_SIZING_PLACEHOLDER,
     REMOTE_QUERY_PAGE_CONTRACT_VERSION,
+    RemoteQueryDelivery,
     RemoteQueryFailure,
-    RemoteQueryResultDelivery,
     RemoteQueryRunStats,
     RemoteQueryUploadDescriptor,
     SourcePageUploadMetadata,
@@ -74,19 +75,24 @@ class EncodedCell:
 
 def page_prefix(
     *,
-    run_id: str,
+    run_id: str | None,
     task_id: str,
     record_offset: int,
     agent_hostname: str,
     schema_json: bytes | None,
 ) -> bytes:
-    """The envelope bytes through the opening of `data`, with no trailing space."""
+    """The envelope bytes through the opening of `data`, with no trailing space.
+
+    A run that carries no crawl ID (`run_id` is None) is sized with the longest crawl ID intake
+    accepts, which intake then replaces with the session's own: the page bound stays an upper
+    bound without this producer ever inventing, sending, or logging an ID.
+    """
     head = b''.join(
         (
             b'{"contract_version":',
             canonical_json_bytes(REMOTE_QUERY_PAGE_CONTRACT_VERSION),
             b',"crawl_id":',
-            canonical_json_bytes(run_id),
+            canonical_json_bytes(run_id if run_id is not None else REMOTE_QUERY_ABSENT_CRAWL_ID_SIZING_PLACEHOLDER),
             b',"task_id":',
             canonical_json_bytes(task_id),
             b',"record_offset":%d,"agent_hostname":' % record_offset,
@@ -162,7 +168,7 @@ class PageUploader:
 
     def __init__(
         self,
-        delivery: RemoteQueryResultDelivery,
+        delivery: RemoteQueryDelivery,
         creds: UploadCredentials,
         client: UploadClient,
         descriptor: RemoteQueryUploadDescriptor,
@@ -232,11 +238,16 @@ class PageUploader:
             return count, end
 
     def _log_page(self, index: int, rows: int, page_bytes: int, report: SourcePageUploadReport) -> None:
-        """Log one acknowledged page: identifiers, sizes, and timings, never its content."""
+        """Log one acknowledged page: identifiers, sizes, and timings, never its content.
+
+        The crawl ID is logged only when the request carried one; a run without it logs none and
+        never logs its upload ID in its place.
+        """
+        crawl_id = self.delivery.run_id
         LOGGER.debug(
-            'Remote query page_uploaded crawl_id=%s task_id=%s upload_id=%s page=%d rows=%d bytes=%d sent_bytes=%d '
+            'Remote query page_uploaded %stask_id=%s upload_id=%s page=%d rows=%d bytes=%d sent_bytes=%d '
             'encoding=%s compress_ms=%.1f upload_ms=%.1f gzip_not_smaller=%s',
-            self.delivery.run_id,
+            'crawl_id={} '.format(crawl_id) if crawl_id is not None else '',
             self.delivery.task_id,
             self.delivery.upload_id,
             index,
@@ -260,7 +271,7 @@ class SourcePageWriter:
 
     def __init__(
         self,
-        delivery: RemoteQueryResultDelivery,
+        delivery: RemoteQueryDelivery,
         creds: UploadCredentials,
         client: UploadClient,
         descriptor: RemoteQueryUploadDescriptor,

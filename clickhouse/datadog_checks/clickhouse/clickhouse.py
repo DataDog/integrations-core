@@ -65,6 +65,15 @@ class ClickhouseCheck(DatabaseCheck):
 
         return ClickhouseRemoteQueryHandler(self)
 
+    def remote_query(self, request: str) -> str:
+        """The Agent Magic Tunnel entry point: one request in, one final JSON answer out.
+
+        The Agent treats the presence of this method as the remote-query capability gate and
+        calls it for both its `resolve` and `execute` operations; the shared base adapter owns
+        the wire, so this check adds no validation of its own.
+        """
+        return self.run_tunnel_remote_query(request)
+
     def __init__(self, name, init_config, instances):
         super(ClickhouseCheck, self).__init__(name, init_config, instances)
 

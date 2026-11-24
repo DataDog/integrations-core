@@ -18,9 +18,11 @@ from pydantic import ValidationError
 from .contract import (
     RemoteQueryEmit,
     RemoteQueryEvent,
+    RemoteQueryExecuteRequest,
     RemoteQueryFailure,
     RemoteQueryRequest,
     RemoteQueryRunStats,
+    RemoteQueryTunnelRequest,
     validation_message,
 )
 
@@ -55,7 +57,7 @@ def raise_if_cancelled(check: Any) -> None:
         raise RemoteQueryFailure('cancelled', 'Remote query run was cancelled.', retryable=True)
 
 
-def started_metadata(request: RemoteQueryRequest) -> dict[str, Any]:
+def started_metadata(request: RemoteQueryExecuteRequest) -> dict[str, Any]:
     return {
         'status': 'STARTED',
         'operation': request.operation,
@@ -167,7 +169,16 @@ def emit_agent_rpc_events(emit: RemoteQueryEmit, events: Iterator[RemoteQueryEve
         raise
 
 
-def validate_request(request: Any) -> RemoteQueryRequest:
+def validate_request(request: Any) -> RemoteQueryExecuteRequest:
+    """Validate a raw execute request as the Agent's Private Action Runner shape.
+
+    A raw request always takes the strict `RemoteQueryRequest` path, whose delivery requires
+    `runId`. The only request this accepts as is already is a `RemoteQueryTunnelRequest`: an
+    instance only the tunnel wire adapter builds, from a request it has validated against the
+    Magic Tunnel wire. No mapping can reach that branch.
+    """
+    if isinstance(request, RemoteQueryTunnelRequest):
+        return request
     try:
         return RemoteQueryRequest.model_validate(request)
     except ValidationError as error:

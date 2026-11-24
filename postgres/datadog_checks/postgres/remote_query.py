@@ -219,7 +219,7 @@ def logical_type_for_column(column: ResultColumn) -> str:
 
 
 def build_upload_descriptor(
-    request: rq_contract.RemoteQueryRequest,
+    request: rq_contract.RemoteQueryExecuteRequest,
     columns: Sequence[ResultColumn],
     type_map: Mapping[tuple[int, int], ResolvedVendorType],
     agent_hostname: str,
@@ -556,7 +556,7 @@ class PostgresRemoteQueryHandler:
 
     def _produce_remote_query(
         self,
-        request: rq_contract.RemoteQueryRequest,
+        request: rq_contract.RemoteQueryExecuteRequest,
         creds: rq_upload.UploadCredentials,
         client: rq_upload.UploadClient,
         execution_dbname: str,

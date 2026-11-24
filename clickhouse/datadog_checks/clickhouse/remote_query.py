@@ -479,7 +479,7 @@ def validate_columns(columns: Sequence[ResultColumn], max_columns: int) -> None:
 
 
 def build_upload_descriptor(
-    request: rq_contract.RemoteQueryRequest, columns: Sequence[ResultColumn], agent_hostname: str
+    request: rq_contract.RemoteQueryExecuteRequest, columns: Sequence[ResultColumn], agent_hostname: str
 ) -> rq_contract.RemoteQueryUploadDescriptor:
     """Build the immutable source-page descriptor from the streamed header's columns.
 
@@ -651,7 +651,7 @@ def iter_stream_lines(stream: StreamSource, guard: Callable[[], None], bounds: L
 
 
 def _run_streamed_query(
-    request: rq_contract.RemoteQueryRequest,
+    request: rq_contract.RemoteQueryExecuteRequest,
     clickhouse_client: ClickhouseClient,
     creds: rq_upload.UploadCredentials,
     upload_client: rq_upload.UploadClient,
@@ -885,7 +885,7 @@ class ClickhouseRemoteQueryHandler:
 
     def _produce_remote_query(
         self,
-        request: rq_contract.RemoteQueryRequest,
+        request: rq_contract.RemoteQueryExecuteRequest,
         creds: rq_upload.UploadCredentials,
         upload_client: rq_upload.UploadClient,
         started_at: float,

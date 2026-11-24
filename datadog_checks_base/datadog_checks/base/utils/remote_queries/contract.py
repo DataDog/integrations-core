@@ -273,6 +273,46 @@ class RemoteQueryResultDelivery(BaseModel):
     limits: RemoteQueryUploadLimits
 
 
+REMOTE_QUERY_CRAWL_ID_PATTERN = re.compile(
+    r'\A[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}\Z'
+)
+
+
+# The longest identity segment intake accepts for a session's crawl ID (1-128 characters of letters,
+# digits, `_` and `-`, none of which JSON-escapes). It is the sizing stand-in for a run that carries
+# no crawl ID: intake stamps the real one into every final page, so the producer only needs a safe
+# upper bound for its page size accounting. It is never sent, logged, or tagged.
+REMOTE_QUERY_ABSENT_CRAWL_ID_SIZING_PLACEHOLDER = '0' * 128
+
+
+class RemoteQueryTunnelDelivery(BaseModel):
+    """Result delivery as the Agent's Magic Tunnel path injects it.
+
+    It differs from `RemoteQueryResultDelivery` in the run identity alone. The tunnel has no crawl
+    (run) ID of its own: the field is absent from the wire, and when present it is the Agent's
+    `crawlId`, a UUID. The upload ID identifies the intake upload session and is never
+    substituted for it: intake owns the stored crawl ID of the session, and `run_id` stays `None`.
+    """
+
+    model_config = ConfigDict(extra='forbid', frozen=True)
+
+    run_id: StrictStr | None = Field(default=None, alias='crawlId')
+    task_id: StrictStr = Field(alias='taskId', min_length=1)
+    upload_id: StrictStr = Field(alias='uploadId', min_length=1)
+    base_url: StrictStr = Field(alias='baseUrl', min_length=1)
+    limits: RemoteQueryUploadLimits
+
+    @field_validator('run_id')
+    @classmethod
+    def validate_crawl_id(cls, value: str | None) -> str | None:
+        if value is not None and REMOTE_QUERY_CRAWL_ID_PATTERN.match(value) is None:
+            raise ValueError('must be a UUID')
+        return value
+
+
+RemoteQueryDelivery = RemoteQueryResultDelivery | RemoteQueryTunnelDelivery
+
+
 REMOTE_QUERY_TRACE_ID_HEADER = 'x-datadog-trace-id'
 
 
@@ -339,6 +379,28 @@ class RemoteQueryRequest(BaseModel):
     include_schema: StrictBool = Field(default=False, alias='includeSchema')
     result_delivery: RemoteQueryResultDelivery = Field(alias='resultDelivery')
     trace_context: RemoteQueryTraceContext | None = Field(default=None, alias='traceContext')
+
+
+class RemoteQueryTunnelRequest(BaseModel):
+    """A single remote query execution requested over the Agent's Magic Tunnel path.
+
+    Same request as `RemoteQueryRequest` except for its delivery, which carries no run ID. It
+    is built only by the tunnel wire adapter, never validated from a raw request: a raw
+    request handed to a handler is always validated as `RemoteQueryRequest`, whose delivery
+    requires `runId`.
+    """
+
+    model_config = ConfigDict(extra='forbid', frozen=True)
+
+    operation: Literal['produce_json_pages'] = Field(alias='operation')
+    target: RemoteQueryTarget
+    query: StrictStr = Field(min_length=1)
+    include_schema: StrictBool = Field(alias='includeSchema')
+    result_delivery: RemoteQueryTunnelDelivery = Field(alias='resultDelivery')
+    trace_context: RemoteQueryTraceContext | None = Field(default=None, alias='traceContext')
+
+
+RemoteQueryExecuteRequest = RemoteQueryRequest | RemoteQueryTunnelRequest
 
 
 class RemoteQueryResolveRequest(BaseModel):

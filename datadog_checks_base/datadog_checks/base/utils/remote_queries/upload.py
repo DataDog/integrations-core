@@ -22,8 +22,8 @@ from typing import Any, BinaryIO, Protocol
 from datadog_checks.base.agent import datadog_agent
 
 from .contract import (
+    RemoteQueryDelivery,
     RemoteQueryFailure,
-    RemoteQueryResultDelivery,
     RemoteQueryTraceContext,
     SourcePageUploadMetadata,
     canonical_json_bytes,
@@ -635,7 +635,7 @@ def validate_intake_base_url(base_url: str, site: str | None) -> None:
 
 
 def resolve_upload_credentials(
-    delivery: RemoteQueryResultDelivery,
+    delivery: RemoteQueryDelivery,
     started_at: float,
     trace_context: RemoteQueryTraceContext | None = None,
 ) -> UploadCredentials:
