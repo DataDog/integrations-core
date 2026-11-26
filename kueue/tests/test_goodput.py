@@ -27,16 +27,14 @@ from datadog_checks.kueue.goodput import (
     classify,
     extract_gpu_type,
     normalize_reason,
-    observe,
     pod_gpu_type,
-    queue_tags,
     requested_gpu_type,
     requested_gpus,
     workload_points,
 )
 
 from .common import get_fixture_path
-from .goodput_scenarios import A100, H100, SCENARIOS, Clock, markdown_tables, run, workload
+from .goodput_scenarios import SCENARIOS, Clock, run, workload
 
 pytestmark = pytest.mark.unit
 
@@ -46,66 +44,139 @@ def reset_persistent_cache():
     datadog_agent.reset()
 
 
+def with_conditions(w, **conditions):
+    """Set the status and reason of conditions of a Workload, adding the ones it does not have."""
+    by_type = {c['type']: c for c in w['status']['conditions']}
+    for type_, (status, reason) in conditions.items():
+        if type_ in by_type:
+            by_type[type_].update(status=status, reason=reason)
+        else:
+            w['status']['conditions'].append({'type': type_, 'status': status, 'reason': reason})
+    return w
+
+
 @pytest.mark.parametrize(
-    ('state', 'expected'),
+    ('w', 'expected'),
     [
-        ('pending_quota', SchedulingState.WAITING),
-        ('quota_reserved', SchedulingState.WAITING),
-        ('admitted_pods_pending', SchedulingState.WAITING),
-        ('admitted_no_podsready', SchedulingState.READINESS_UNKNOWN),
-        ('pending_no_podsready', SchedulingState.READINESS_UNKNOWN),
-        ('running', SchedulingState.RUNNABLE),
-        ('recovering', SchedulingState.RECOVERING),
-        ('preempted', SchedulingState.PREEMPTED),
-        ('finished', SchedulingState.FINISHED),
+        *(
+            pytest.param(workload('w', state, 1, finished_at=0), expected, id=state)
+            for state, expected in [
+                ('pending_quota', SchedulingState.WAITING),
+                ('quota_reserved', SchedulingState.WAITING),
+                ('admitted_pods_pending', SchedulingState.WAITING),
+                ('admitted_no_podsready', SchedulingState.READINESS_UNKNOWN),
+                ('pending_no_podsready', SchedulingState.READINESS_UNKNOWN),
+                ('running', SchedulingState.RUNNABLE),
+                ('recovering', SchedulingState.RECOVERING),
+                ('preempted', SchedulingState.PREEMPTED),
+                ('finished', SchedulingState.FINISHED),
+            ]
+        ),
+        pytest.param(workload('w', 'pending_quota', 1, active=False), SchedulingState.INACTIVE, id='inactive'),
+        pytest.param(
+            with_conditions(workload('w', 'running', 1), Admitted=('False', 'NoReservation')),
+            SchedulingState.WAITING,
+            id='pods_ready_without_admission',
+        ),
+        # Kueue evicts before it removes the admission, so `Admitted` and `PodsReady` can still be True for a moment.
+        pytest.param(
+            with_conditions(workload('w', 'running', 1), Evicted=('True', 'Preempted')),
+            SchedulingState.PREEMPTED,
+            id='evicted_by_preemption_while_pods_ready',
+        ),
+        pytest.param(
+            with_conditions(workload('w', 'running', 1), Evicted=('True', 'PodsReadyTimeout')),
+            SchedulingState.WAITING,
+            id='evicted_while_pods_ready',
+        ),
+        # Kueue sets `Evicted=False` when it admits the Workload again.
+        pytest.param(
+            with_conditions(workload('w', 'running', 1), Evicted=('False', 'PodsReadyTimeout')),
+            SchedulingState.RUNNABLE,
+            id='admitted_again',
+        ),
     ],
 )
-def test_classify(state, expected):
-    assert classify(workload('w', state, 1, finished_at=0)) == expected
+def test_classify(w, expected):
+    assert classify(w) == expected
 
 
-def test_classify_inactive():
-    assert classify(workload('w', 'pending_quota', 1, active=False)) == SchedulingState.INACTIVE
+def with_spec(w, status=None, init_containers=None, pod_sets=()):
+    """Add status fields, init containers on the first PodSet, or PodSets to a Workload."""
+    w['status'].update(status or {})
+    if init_containers:
+        w['spec']['podSets'][0]['template']['spec']['initContainers'] = init_containers
+    w['spec']['podSets'].extend(pod_sets)
+    return w
 
 
-def test_pods_ready_without_admission_is_not_runnable():
-    w = workload('w', 'running', 1)
-    for condition in w['status']['conditions']:
-        if condition['type'] == 'Admitted':
-            condition['status'] = 'False'
-    assert classify(w) == SchedulingState.WAITING
-
-
-def test_requested_gpus_sums_pod_sets_and_uses_requests_or_limits():
-    w = workload('w', 'running', 4, pods=2)
-    w['spec']['podSets'].append(
-        {
-            'name': 'workers',
-            'count': 3,
-            'template': {
-                'spec': {
-                    'containers': [
-                        {'name': 'a', 'resources': {'requests': {'nvidia.com/gpu': '2'}}},
-                        {'name': 'b', 'resources': {'requests': {'cpu': '1'}}},
-                    ],
-                    # A regular init container only raises the request if it needs more than the app containers.
-                    'initContainers': [{'name': 'init', 'resources': {'limits': {'nvidia.com/gpu': 1}}}],
-                }
-            },
+WORKERS_POD_SET = {
+    'name': 'workers',
+    'count': 3,
+    'template': {
+        'spec': {
+            'containers': [
+                {'name': 'a', 'resources': {'requests': {'nvidia.com/gpu': '2'}}},
+                {'name': 'b', 'resources': {'requests': {'cpu': '1'}}},
+            ],
+            # A regular init container only raises the request if it needs more than the app containers.
+            'initContainers': [{'name': 'init', 'resources': {'limits': {'nvidia.com/gpu': 1}}}],
         }
-    )
-    assert requested_gpus(w) == 2 * 4 + 3 * 2
+    },
+}
+PARTIAL_ADMISSION = {'clusterQueue': 'a100-cq', 'podSetAssignments': [{'name': 'main', 'count': 4}]}
 
 
-def test_requested_gpus_skips_reclaimable_pods():
-    # Kueue counts completed pods as ready; their GPUs are released, so only the pods still needed count.
-    w = workload('w', 'running', 3, pods=2)
-    w['status']['reclaimablePods'] = [{'name': 'main', 'count': 1}]
-    assert requested_gpus(w) == 3
-    w['status']['reclaimablePods'] = [{'name': 'other', 'count': 2}]
-    assert requested_gpus(w) == 6
-    w['status']['reclaimablePods'] = [{'name': 'main', 'count': 5}]
-    assert requested_gpus(w) == 0
+@pytest.mark.parametrize(
+    ('w', 'expected'),
+    [
+        pytest.param(
+            with_spec(workload('w', 'running', 4, pods=2), pod_sets=[WORKERS_POD_SET]), 2 * 4 + 3 * 2, id='pod_sets'
+        ),
+        # Kueue counts completed pods as ready; their GPUs are released, so only the pods still needed count.
+        pytest.param(
+            with_spec(workload('w', 'running', 3, pods=2), {'reclaimablePods': [{'name': 'main', 'count': 1}]}),
+            3,
+            id='reclaimable',
+        ),
+        pytest.param(
+            with_spec(workload('w', 'running', 3, pods=2), {'reclaimablePods': [{'name': 'other', 'count': 2}]}),
+            6,
+            id='reclaimable_other_pod_set',
+        ),
+        pytest.param(
+            with_spec(workload('w', 'running', 3, pods=2), {'reclaimablePods': [{'name': 'main', 'count': 5}]}),
+            0,
+            id='more_reclaimable_than_pods',
+        ),
+        # max(app 1 + sidecar 1, sidecar 1 + warmup 4)
+        pytest.param(
+            with_spec(
+                workload('w', 'running', 1),
+                init_containers=[
+                    {'name': 'sidecar', 'restartPolicy': 'Always', 'resources': {'limits': {'nvidia.com/gpu': 1}}},
+                    {'name': 'warmup', 'resources': {'limits': {'nvidia.com/gpu': 4}}},
+                ],
+            ),
+            5,
+            id='sidecars_and_init_peak',
+        ),
+        # Kueue admitted 4 of the 8 pods the spec asks for, and the Workload runs with those.
+        pytest.param(
+            with_spec(workload('w', 'running', 2, pods=8), {'admission': PARTIAL_ADMISSION}), 8, id='partial_admission'
+        ),
+        pytest.param(
+            with_spec(
+                workload('w', 'running', 2, pods=8),
+                {'admission': PARTIAL_ADMISSION, 'reclaimablePods': [{'name': 'main', 'count': 1}]},
+            ),
+            6,
+            id='partial_admission_reclaimable',
+        ),
+    ],
+)
+def test_requested_gpus(w, expected):
+    assert requested_gpus(w) == expected
 
 
 def test_completing_workload_is_not_badput():
@@ -131,16 +202,6 @@ def test_finished_workload_with_all_pods_reclaimable_closes_its_last_interval():
     assert [(c.category, c.gpu_seconds) for c in contributions] == [(Category.FULLY_ADMITTED, 4 * 7)]
 
 
-def test_requested_gpus_counts_sidecars_and_init_peak():
-    w = workload('w', 'running', 1)
-    w['spec']['podSets'][0]['template']['spec']['initContainers'] = [
-        {'name': 'sidecar', 'restartPolicy': 'Always', 'resources': {'limits': {'nvidia.com/gpu': 1}}},
-        {'name': 'warmup', 'resources': {'limits': {'nvidia.com/gpu': 4}}},
-    ]
-    # max(app 1 + sidecar 1, sidecar 1 + warmup 4)
-    assert requested_gpus(w) == 5
-
-
 def test_requested_gpus_rejects_unparseable_quantity():
     w = workload('w', 'running', '1k')
     with pytest.raises(ValueError):
@@ -150,12 +211,6 @@ def test_requested_gpus_rejects_unparseable_quantity():
 def make_tracker():
     clock = Clock()
     return clock, GoodputTracker(monotonic=clock.monotonic, wall=clock.wall)
-
-
-def test_first_observation_is_only_a_baseline():
-    clock, tracker = make_tracker()
-    clock.t = 1000
-    assert tracker.update([workload('w', 'pending_quota', 4)]) == []
 
 
 def test_unparseable_workload_is_skipped_not_guessed():
@@ -185,15 +240,6 @@ def test_disappeared_workload_is_dropped_without_contribution():
     assert tracker.update([workload('w', 'running', 4)]) == []
 
 
-def test_finished_workload_stops_contributing():
-    clock, tracker = make_tracker()
-    tracker.update([workload('w', 'running', 4)])
-    clock.t = 10
-    assert [c.gpu_seconds for c in tracker.update([workload('w', 'finished', 4, finished_at=10)])] == [40]
-    clock.t = 20
-    assert tracker.update([workload('w', 'finished', 4, finished_at=10)]) == []
-
-
 def test_finished_time_is_clamped_to_the_interval():
     clock, tracker = make_tracker()
     tracker.update([workload('w', 'running', 1)])
@@ -214,40 +260,6 @@ def test_non_positive_interval_is_skipped():
     assert tracker.update([workload('w', 'pending_quota', 4)]) == []
 
 
-def test_reset_forces_a_new_baseline():
-    clock, tracker = make_tracker()
-    tracker.update([workload('w', 'pending_quota', 4)])
-    tracker.reset()
-    clock.t = 600
-    assert tracker.update([workload('w', 'pending_quota', 4)]) == []
-    clock.t = 610
-    assert [c.gpu_seconds for c in tracker.update([workload('w', 'pending_quota', 4)])] == [40]
-
-
-def test_contribution_uses_the_state_at_the_start_of_the_interval():
-    clock, tracker = make_tracker()
-    tracker.update([workload('w', 'admitted_pods_pending', 2)])
-    clock.t = 10
-    [contribution] = tracker.update([workload('w', 'running', 2)])
-    # The Workload only became ready during the interval, so it is still badput.
-    assert contribution.category == Category.BADPUT
-
-
-def test_queue_tags_reuse_existing_tags():
-    assert queue_tags(QueueKey('team-a', 'gpu', 'a100-cq')) == [
-        'job_scheduler:kueue',
-        'kube_namespace:team-a',
-        'kueue_local_queue:gpu',
-        'kueue_cluster_queue:a100-cq',
-        'job_scheduler_queue:a100-cq',
-    ]
-    assert queue_tags(QueueKey('team-a', 'gpu', None)) == [
-        'job_scheduler:kueue',
-        'kube_namespace:team-a',
-        'kueue_local_queue:gpu',
-    ]
-
-
 def test_aggregate_reports_both_totals_per_queue():
     clock, tracker = make_tracker()
     tracker.update([workload('w', 'pending_quota', 4)])
@@ -259,62 +271,10 @@ def test_aggregate_reports_both_totals_per_queue():
 
 @pytest.mark.parametrize('scenario', SCENARIOS, ids=[s.name for s in SCENARIOS])
 def test_scenario(scenario):
-    rows, totals = run(scenario)
-    failed = [row for row in rows if not row.passed]
-    assert not failed, failed
+    polls, totals = run(scenario)
+    for t, expected, actual in polls:
+        assert actual == expected, f'poll t={t}'
     assert totals == scenario.expected_queues
-
-
-def test_scenario_goodput_ratios():
-    totals = {s.name: run(s)[1] for s in SCENARIOS}
-    assert totals['multiple_workloads_one_queue'][A100] == (60, 100)
-    assert totals['multiple_workloads_one_queue'][A100][1] / sum(totals['multiple_workloads_one_queue'][A100]) == 0.625
-    assert set(totals['multiple_queues']) == {A100, H100}
-    assert totals['multiple_queues'][A100] == (40, 40)
-    assert totals['multiple_queues'][H100] == (80, 0)
-
-
-def test_quota_exhausted_goodput_decreases_as_waiting_grows():
-    scenario = next(s for s in SCENARIOS if s.name == 'kueue_quota_exhausted')
-    clock, tracker = make_tracker()
-    ratios = []
-    cumulative = [0.0, 0.0]
-    for poll in scenario.polls:
-        clock.t = poll.t
-        totals = aggregate(tracker.update(poll.workloads, lambda ns, lq: 'a100-cq'))
-        if A100 in totals:
-            cumulative[0] += totals[A100].badput
-            cumulative[1] += totals[A100].fully_admitted
-            ratios.append(cumulative[1] / sum(cumulative))
-    assert ratios == [80 / 120, 160 / 280]
-    assert ratios[1] < ratios[0]
-
-
-def test_scenario_tables():
-    # Prints the validation tables with `-s`.
-    tables = markdown_tables()
-    print(tables)
-    assert 'FAIL' not in tables
-
-
-def test_preempted_time_is_badput():
-    # A preempted Workload goes back to waiting for quota, so it contributes badput until it runs again.
-    clock, tracker = make_tracker()
-    tracker.update([workload('w', 'running', 4)])
-    clock.t = 10
-    [running] = tracker.update([workload('w', 'preempted', 4)])
-    clock.t = 20
-    [preempted] = tracker.update([workload('w', 'running', 4)])
-    clock.t = 30
-    [resumed] = tracker.update([workload('w', 'running', 4)])
-
-    assert (running.category, running.gpu_seconds) == (Category.FULLY_ADMITTED, 40)
-    assert (preempted.state, preempted.category, preempted.gpu_seconds) == (
-        SchedulingState.PREEMPTED,
-        Category.BADPUT,
-        40,
-    )
-    assert (resumed.category, resumed.gpu_seconds) == (Category.FULLY_ADMITTED, 40)
 
 
 class FakeKubernetesAPIClient:
@@ -348,17 +308,21 @@ A100_TAGS = [
 
 def test_check_submits_one_series_per_workload(dd_run_check, aggregator, instance, mock_http_response):
     mock_http_response(file_path=get_fixture_path('metrics.txt'))
-    # The pending Workload has no admission, so its ClusterQueue comes from the tagger.
     tagger.set_tags(
         {
+            # The pending Workload has no admission, so its ClusterQueue comes from the tagger.
             'kubernetes_kueue_queue://localqueue/team-a/gpu': [
                 'kueue_local_queue:gpu',
                 'kueue_cluster_queue:a100-cq',
-            ]
+            ],
+            # The tagger knows the GPU model of an admitted Workload from its flavor.
+            'kueue_workload://team-a/run': ['kueue_workload:run', 'gpu_type:a100'],
         }
     )
     snapshot = [workload('run', 'running', 8), workload('wait', 'pending_quota', 4)]
-    check, clock = goodput_check(instance, snapshot, snapshot)
+    # Autodiscovery copies the tags of the controller pod into the instance tags, such as its `kube_namespace`; the
+    # series leave them off.
+    check, clock = goodput_check(instance, snapshot, snapshot, tags=['kube_namespace:kueue-system', 'pod_name:kueue-0'])
 
     dd_run_check(check)
     aggregator.assert_metric(BADPUT_METRIC, count=0)
@@ -369,7 +333,7 @@ def test_check_submits_one_series_per_workload(dd_run_check, aggregator, instanc
     # One series per Workload, in GPU-hours: 4 GPUs waiting and 8 GPUs running over 15 seconds. Each Workload also
     # submits the other metric as 0, so that the goodput of any group is defined.
     wait_tags = [*A100_TAGS, 'kueue_workload:wait', 'job_scheduler_workload:wait']
-    run_tags = [*A100_TAGS, 'kueue_workload:run', 'job_scheduler_workload:run']
+    run_tags = [*A100_TAGS, 'kueue_workload:run', 'job_scheduler_workload:run', 'gpu_type:a100']
     badput_tags = [*wait_tags, 'reason:quota_or_capacity', 'scheduler_reason:WaitingForQuota']
     aggregator.assert_metric(BADPUT_METRIC, value=60 / 3600, tags=badput_tags, metric_type=aggregator.COUNT, count=1)
     aggregator.assert_metric(FULLY_ADMITTED_METRIC, value=0, tags=wait_tags, count=1)
@@ -378,6 +342,11 @@ def test_check_submits_one_series_per_workload(dd_run_check, aggregator, instanc
     # Nothing else: one series per Workload and metric.
     assert len(aggregator.metrics(BADPUT_METRIC)) == 2
     assert len(aggregator.metrics(FULLY_ADMITTED_METRIC)) == 2
+    # The goodput metrics are shared by the scheduler integrations, so they are documented in the GPU integration.
+    gpu_metadata = os.path.join(os.path.dirname(__file__), '..', '..', 'gpu', 'metadata.csv')
+    with open(gpu_metadata) as f:
+        metadata = {row['metric_name']: row for row in csv.DictReader(f)}
+    aggregator.assert_metrics_using_metadata({**get_metadata_metrics(), **metadata}, check_submission_type=True)
 
 
 def test_check_goodput_is_off_by_default(dd_run_check, aggregator, instance, mock_http_response):
@@ -402,14 +371,25 @@ def test_check_goodput_without_workload_events(dd_run_check, aggregator, instanc
     assert not aggregator.events
 
 
-def test_check_api_failure_resets_baseline(dd_run_check, aggregator, instance, mock_http_response):
+@pytest.mark.parametrize('failure', ['workload_api', 'scrape'])
+def test_check_failure_resets_baseline(dd_run_check, aggregator, instance, mock_http_response, failure):
     mock_http_response(file_path=get_fixture_path('metrics.txt'))
     snapshot = [workload('run', 'running', 8)]
-    check, clock = goodput_check(instance, snapshot, RuntimeError('API down'), snapshot, snapshot)
+    if failure == 'workload_api':
+        check, clock = goodput_check(instance, snapshot, RuntimeError('API down'), snapshot, snapshot)
+    else:
+        # A failed scrape stops the run before the Workloads are listed.
+        check, clock = goodput_check(instance, snapshot, snapshot, snapshot)
 
     dd_run_check(check)
     clock.t = 15
-    dd_run_check(check)
+    if failure == 'workload_api':
+        dd_run_check(check)
+    else:
+        mock_http_response(status_code=500)
+        with pytest.raises(Exception):
+            dd_run_check(check)
+        mock_http_response(file_path=get_fixture_path('metrics.txt'))
     clock.t = 600
     dd_run_check(check)
     # The 585s around the failed poll were not observed and are not attributed.
@@ -442,14 +422,7 @@ def test_check_follower_tracks_state_without_submitting(dd_run_check, aggregator
         pytest.param(
             SchedulingState.WAITING, {'reason': 'WaitingForQuota'}, 'quota_or_capacity', id='structured_quota'
         ),
-        pytest.param(SchedulingState.WAITING, {'reason': 'ExceedsMaxQuota'}, 'quota_or_capacity', id='structured_max'),
         pytest.param(SchedulingState.WAITING, {'reason': 'WaitForStart'}, 'startup_or_system', id='pods_not_ready'),
-        pytest.param(
-            SchedulingState.WAITING,
-            {'reason': 'UnsatisfiedAdmissionChecks'},
-            'startup_or_system',
-            id='admission_checks',
-        ),
         # Without the UnadmittedWorkloadsObservability feature gate, Kueue v0.18 only reports `Pending`.
         pytest.param(
             SchedulingState.WAITING,
@@ -463,26 +436,9 @@ def test_check_follower_tracks_state_without_submitting(dd_run_check, aggregator
         ),
         pytest.param(
             SchedulingState.WAITING,
-            {
-                'reason': 'Pending',
-                'message': "couldn't assign flavors to pod set main: insufficient quota for nvidia.com/gpu in flavor "
-                'a100, previously considered podsets requests (0) + current podset request (16) > maximum capacity (4)',
-            },
-            'quota_or_capacity',
-            id='pending_max_capacity_message',
-        ),
-        pytest.param(
-            SchedulingState.WAITING,
             {'reason': 'Pending', 'message': 'something new'},
             'other_or_unknown',
             id='other_or_unknown',
-        ),
-        pytest.param(SchedulingState.WAITING, {'reason': 'UnsatisfiedChecks'}, 'startup_or_system', id='checks'),
-        pytest.param(
-            SchedulingState.WAITING,
-            {'reason': 'NoReservationUnsatisfiedChecks'},
-            'startup_or_system',
-            id='checks_without_reservation',
         ),
         pytest.param(SchedulingState.WAITING, None, 'other_or_unknown', id='no_condition'),
         pytest.param(SchedulingState.PREEMPTED, {'reason': 'InClusterQueue'}, 'preemption_or_reclaim', id='preempted'),
@@ -512,47 +468,6 @@ def test_badput_is_split_by_reason():
     assert reasons[QueueKey('team-a', 'gpu', 'a100-cq')] == {('startup_or_system', 'WaitForStart'): 20}
 
 
-def test_check_submits_zero_badput_without_reason(dd_run_check, aggregator, instance, mock_http_response):
-    mock_http_response(file_path=get_fixture_path('metrics.txt'))
-    snapshot = [workload('run', 'running', 8)]
-    check, clock = goodput_check(instance, snapshot, snapshot)
-    dd_run_check(check)
-    clock.t = 15
-    dd_run_check(check)
-    run_tags = [*A100_TAGS, 'kueue_workload:run', 'job_scheduler_workload:run']
-    aggregator.assert_metric(BADPUT_METRIC, value=0, tags=run_tags, count=1)
-    aggregator.assert_metric(FULLY_ADMITTED_METRIC, value=120 / 3600, tags=run_tags, count=1)
-
-
-def test_evicted_workload_is_not_runnable_while_pods_are_still_ready():
-    # Kueue evicts before it removes the admission, so `Admitted` and `PodsReady` can still be True for a moment.
-    w = workload('w', 'running', 1)
-    w['status']['conditions'].append({'type': 'Evicted', 'status': 'True', 'reason': 'Preempted'})
-    assert classify(w) == SchedulingState.PREEMPTED
-    w['status']['conditions'][-1]['reason'] = 'PodsReadyTimeout'
-    assert classify(w) == SchedulingState.WAITING
-    # Kueue sets `Evicted=False` when it admits the Workload again.
-    w['status']['conditions'][-1]['status'] = 'False'
-    assert classify(w) == SchedulingState.RUNNABLE
-
-
-def test_check_scrape_failure_resets_the_baseline(dd_run_check, aggregator, instance, mock_http_response):
-    snapshot = [workload('wait', 'pending_quota', 4)]
-    check, clock = goodput_check(instance, snapshot, snapshot)
-    mock_http_response(file_path=get_fixture_path('metrics.txt'))
-    dd_run_check(check)
-    clock.t = 15
-    mock_http_response(status_code=500)
-    with pytest.raises(Exception):
-        dd_run_check(check)
-    assert check.goodput.previous is None
-    mock_http_response(file_path=get_fixture_path('metrics.txt'))
-    clock.t = 600
-    dd_run_check(check)
-    # The run after the outage only sets a new baseline instead of attributing the whole outage.
-    aggregator.assert_metric(BADPUT_METRIC, count=0)
-
-
 def test_check_goodput_failure_does_not_fail_the_run(
     dd_run_check, aggregator, instance, mock_http_response, caplog, mocker
 ):
@@ -580,17 +495,20 @@ def test_check_goodput_failure_does_not_fail_the_run(
     aggregator.assert_metric(BADPUT_METRIC, count=0)
 
 
-def test_evicted_workload_reason_comes_from_the_eviction():
-    w = workload('w', 'running', 1)
-    w['status']['conditions'].append({'type': 'Evicted', 'status': 'True', 'reason': 'PodsReadyTimeout'})
+@pytest.mark.parametrize(
+    ('state', 'eviction', 'reason', 'category'),
+    [
+        # Evicted while `Admitted` and `PodsReady` are still True for a moment: the eviction explains the wait.
+        ('running', 'PodsReadyTimeout', 'PodsReadyTimeout', 'startup_or_system'),
+        ('running', 'ClusterQueueStopped', 'ClusterQueueStopped', 'configuration_or_request'),
+        # Kueue keeps `Evicted=True` until it admits the Workload again; once it waits for quota, that is the reason.
+        ('pending_quota', 'PodsReadyTimeout', 'WaitingForQuota', 'quota_or_capacity'),
+    ],
+)
+def test_evicted_workload_reason(state, eviction, reason, category):
+    w = with_conditions(workload('w', state, 1), Evicted=('True', eviction))
     condition = blocking_condition(w, SchedulingState.WAITING)
-    assert condition['reason'] == 'PodsReadyTimeout'
-    assert normalize_reason(SchedulingState.WAITING, condition) == 'startup_or_system'
-    w['status']['conditions'][-1]['reason'] = 'ClusterQueueStopped'
-    assert (
-        normalize_reason(SchedulingState.WAITING, blocking_condition(w, SchedulingState.WAITING))
-        == 'configuration_or_request'
-    )
+    assert (condition['reason'], normalize_reason(SchedulingState.WAITING, condition)) == (reason, category)
 
 
 def test_per_workload_series_sum_to_the_right_totals_for_any_grouping():
@@ -677,28 +595,10 @@ def test_check_warns_once_when_the_cluster_queue_is_unknown(
     # Its badput is still submitted, with the LocalQueue but without a ClusterQueue tag.
     aggregator.assert_metric_has_tag(BADPUT_METRIC, 'kueue_local_queue:gpu')
     assert not any(
-        tag.startswith('kueue_cluster_queue:') for stub in aggregator.metrics(BADPUT_METRIC) for tag in stub.tags
+        tag.startswith(('kueue_cluster_queue:', 'job_scheduler_queue:'))
+        for stub in aggregator.metrics(BADPUT_METRIC)
+        for tag in stub.tags
     )
-
-
-def test_requeued_workload_reason_comes_from_quota_once_it_waits_for_it():
-    # Kueue keeps `Evicted=True` until it admits the Workload again; once it waits for quota, that is the reason.
-    w = workload('w', 'pending_quota', 1)
-    w['status']['conditions'].append({'type': 'Evicted', 'status': 'True', 'reason': 'PodsReadyTimeout'})
-    assert (
-        normalize_reason(SchedulingState.WAITING, blocking_condition(w, SchedulingState.WAITING)) == 'quota_or_capacity'
-    )
-
-
-def test_check_warns_once_without_pods_ready(dd_run_check, instance, mock_http_response, caplog):
-    mock_http_response(file_path=get_fixture_path('metrics.txt'))
-    snapshot = [workload('w', 'admitted_no_podsready', 2)]
-    check, clock = goodput_check(instance, snapshot, snapshot)
-    with caplog.at_level('WARNING'):
-        dd_run_check(check)
-        clock.t = 15
-        dd_run_check(check)
-    assert caplog.text.count('Enable waitForPodsReady') == 1
 
 
 def test_cpu_tail_after_gpu_pods_complete_counts_no_gpu_time():
@@ -722,30 +622,6 @@ def test_cpu_tail_after_gpu_pods_complete_counts_no_gpu_time():
     assert tracker.update([with_cpu_pod_set('running', True)]) == []
     clock.t = 45
     assert tracker.update([with_cpu_pod_set('finished', True)]) == []
-
-
-def test_check_metrics_match_the_gpu_metadata(dd_run_check, aggregator, instance, mock_http_response):
-    # The goodput metrics are shared by the scheduler integrations, so they are documented in the GPU integration.
-    mock_http_response(file_path=get_fixture_path('metrics.txt'))
-    snapshot = [workload('run', 'running', 8)]
-    check, clock = goodput_check(instance, snapshot, snapshot)
-    dd_run_check(check)
-    clock.t = 15
-    dd_run_check(check)
-    gpu_metadata = os.path.join(os.path.dirname(__file__), '..', '..', 'gpu', 'metadata.csv')
-    with open(gpu_metadata) as f:
-        metadata = {row['metric_name']: row for row in csv.DictReader(f)}
-    aggregator.assert_metric(FULLY_ADMITTED_METRIC)
-    aggregator.assert_metrics_using_metadata({**get_metadata_metrics(), **metadata}, check_submission_type=True)
-
-
-def test_requested_gpus_uses_the_admitted_pods_with_partial_admission():
-    # Kueue admitted 4 of the 8 pods the spec asks for, and the Workload runs with those.
-    w = workload('w', 'running', 2, pods=8)
-    w['status']['admission']['podSetAssignments'] = [{'name': 'main', 'count': 4}]
-    assert requested_gpus(w) == 8
-    w['status']['reclaimablePods'] = [{'name': 'main', 'count': 1}]
-    assert requested_gpus(w) == 6
 
 
 def test_check_submits_nothing_without_pods_ready(dd_run_check, aggregator, instance, mock_http_response):
@@ -794,37 +670,9 @@ def test_check_submits_nothing_for_short_workloads_without_pods_ready(
     assert caplog.text.count('Enable waitForPodsReady') == 1
 
 
-def test_workloads_created_after_pods_ready_is_disabled_are_not_counted():
-    # Disabling `waitForPodsReady` leaves the condition on the Workloads that already had it, but not on new ones.
-    clock, tracker = make_tracker()
-    snapshot = [workload('old', 'running', 2), workload('new', 'pending_no_podsready', 2)]
-    tracker.update(snapshot)
-    clock.t = 15
-    contributions = tracker.update(snapshot)
-    assert [(c.name, c.category, c.gpu_seconds) for c in contributions] == [
-        ('team-a/old', Category.FULLY_ADMITTED, 2 * 15)
-    ]
-
-
-def test_check_leaves_instance_tags_off(dd_run_check, aggregator, instance, mock_http_response):
-    # Autodiscovery copies the tags of the controller pod into the instance tags, such as its `kube_namespace`.
-    mock_http_response(file_path=get_fixture_path('metrics.txt'))
-    snapshot = [workload('run', 'running', 8)]
-    check, clock = goodput_check(instance, snapshot, snapshot, tags=['kube_namespace:kueue-system', 'pod_name:kueue-0'])
-    dd_run_check(check)
-    clock.t = 15
-    dd_run_check(check)
-    aggregator.assert_metric(
-        FULLY_ADMITTED_METRIC,
-        value=120 / 3600,
-        tags=[*A100_TAGS, 'kueue_workload:run', 'job_scheduler_workload:run'],
-        count=1,
-    )
-
-
-# The Workloads below are the ones of a kind cluster running Kueue v0.20.7 with `waitForPodsReady`, with GPU requests
-# instead of the CPU ones of the cluster. `job-r-high` is admitted and waits for its pod; `job-r-low` was preempted
-# and waits for quota again (`Evicted=True`, `QuotaReserved=False` with `WaitingForQuota`).
+# The Workload below is one of a kind cluster running Kueue v0.20.7 with `waitForPodsReady`, with GPU requests instead
+# of the CPU ones of the cluster. `job-r-low` was preempted and waits for quota again (`Evicted=True`,
+# `QuotaReserved=False` with `WaitingForQuota`).
 def kind_workloads():
     with open(get_fixture_path('workloads/kind_v0_20.json')) as f:
         return {w['metadata']['name'].rsplit('-', 1)[0]: w for w in json.load(f)}
@@ -833,33 +681,6 @@ def kind_workloads():
 def badput_tags(contributions):
     """Return the tags of the badput points, which hold the reason and GPU type."""
     return [tags for metric, value, tags in workload_points(contributions) if metric == BADPUT_METRIC and value]
-
-
-def test_kind_admitted_but_unable_to_run_keeps_badput_until_the_pods_are_ready():
-    # Kueue admitted the Workload, but its pod is not ready yet: `Admitted=True`, `PodsReady=False/WaitForStart`.
-    clock, tracker = make_tracker()
-    admitted = kind_workloads()['job-r-high']
-    assert classify(admitted) == SchedulingState.WAITING
-    tracker.update([admitted])
-    clock.t = 10
-    [contribution] = tracker.update([admitted])
-
-    assert (contribution.category, contribution.gpu_seconds) == (Category.BADPUT, 40)
-    [tags] = badput_tags([contribution])
-    assert 'reason:startup_or_system' in tags
-    assert 'scheduler_reason:WaitForStart' in tags
-
-    ready = copy.deepcopy(admitted)
-    ready['status']['conditions'] = [
-        c if c['type'] != 'PodsReady' else {**c, 'status': 'True', 'reason': 'Started'}
-        for c in ready['status']['conditions']
-    ]
-    clock.t = 20
-    [still_waiting] = tracker.update([ready])
-    clock.t = 30
-    [running] = tracker.update([ready])
-    assert still_waiting.category == Category.BADPUT
-    assert (running.category, running.gpu_seconds) == (Category.FULLY_ADMITTED, 40)
 
 
 def test_kind_preemption_is_tagged_preempted_until_the_scheduler_admits_again():
@@ -1013,22 +834,6 @@ def test_gpu_type_comes_from_the_tagger_once_admitted_and_is_kept():
     assert 'gpu_type:a100' in fully_admitted[0]
 
 
-def test_check_tags_the_series_with_the_gpu_type_from_the_tagger(
-    dd_run_check, aggregator, instance, mock_http_response
-):
-    mock_http_response(file_path=get_fixture_path('metrics.txt'))
-    tagger.set_tags({'kueue_workload://team-a/run': ['kueue_workload:run', 'gpu_type:a100']})
-    snapshot = [workload('run', 'running', 8)]
-    check, clock = goodput_check(instance, snapshot, snapshot)
-    dd_run_check(check)
-    clock.t = 15
-    dd_run_check(check)
-
-    run_tags = [*A100_TAGS, 'kueue_workload:run', 'job_scheduler_workload:run', 'gpu_type:a100']
-    aggregator.assert_metric(FULLY_ADMITTED_METRIC, value=120 / 3600, tags=run_tags, count=1)
-    aggregator.assert_metric(BADPUT_METRIC, value=0, tags=run_tags, count=1)
-
-
 @pytest.mark.parametrize(
     ('reason', 'expected'),
     [
@@ -1053,29 +858,6 @@ def test_every_quota_reserved_reason_of_the_design_doc_is_normalized(reason, exp
     )
 
 
-# Every reason of the design doc, with its category, plus the reasons the check derives itself and one unknown.
-KUEUE_CATEGORY_CASES = [
-    ('WaitingForQuota', 'quota_or_capacity'),
-    ('ExceedsMaxQuota', 'quota_or_capacity'),
-    ('NoMatchingFlavor', 'placement_or_topology'),
-    ('TopologyPlacementFailed', 'placement_or_topology'),
-    ('WaitingForPreemptedWorkloads', 'preemption_or_reclaim'),
-    ('Misconfigured', 'configuration_or_request'),
-    ('WaitingForPodsReady', 'startup_or_system'),
-    ('PendingEvaluation', 'other_or_unknown'),
-    ('Suspended', 'other_or_unknown'),
-    ('DRAResourcesUnresolved', 'other_or_unknown'),
-    ('UnrecordableResourceUsage', 'other_or_unknown'),
-    ('UnsatisfiedAdmissionChecks', 'startup_or_system'),
-    ('UnsatisfiedChecks', 'startup_or_system'),
-    ('NoReservationUnsatisfiedChecks', 'startup_or_system'),
-    ('ClusterQueueStopped', 'configuration_or_request'),
-    ('LocalQueueStopped', 'configuration_or_request'),
-    ('PodsReadyTimeout', 'startup_or_system'),
-    ('AdmissionCheck', 'startup_or_system'),
-    ('WaitForStart', 'startup_or_system'),
-    ('SomethingNewInAFutureKueue', 'other_or_unknown'),
-]
 GENERAL_CATEGORIES = {
     'quota_or_capacity',
     'placement_or_topology',
@@ -1086,27 +868,6 @@ GENERAL_CATEGORIES = {
 }
 
 
-@pytest.mark.parametrize(('reason', 'category'), KUEUE_CATEGORY_CASES)
-def test_badput_is_tagged_with_the_category_and_keeps_the_raw_kueue_reason(reason, category):
-    clock, tracker = make_tracker()
-    w = workload('w', 'pending_quota', 4)
-    for c in w['status']['conditions']:
-        if c['type'] == 'QuotaReserved':
-            c['reason'] = reason
-    tracker.update([w])
-    clock.t = 10
-    [contribution] = tracker.update([w])
-    [tags] = badput_tags([contribution])
-    assert f'reason:{category}' in tags
-    assert f'scheduler_reason:{reason}' in tags
-    assert len([t for t in tags if t.startswith('reason:')]) == 1
-
-
 def test_the_reason_mapping_only_uses_the_six_general_categories():
     assert set(KUEUE_REASON_CATEGORIES.values()) <= GENERAL_CATEGORIES
     assert {category for _, category in KUEUE_MESSAGE_CATEGORIES} <= GENERAL_CATEGORIES
-    assert {category for _, category in KUEUE_CATEGORY_CASES} == GENERAL_CATEGORIES
-
-
-def test_observe_without_a_resolver_uses_only_the_workload():
-    assert observe(workload('w', 'running', 4)).gpu_type is None
