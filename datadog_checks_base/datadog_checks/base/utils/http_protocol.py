@@ -213,7 +213,9 @@ class HTTPClient(Protocol):
         """
         ...
 
-    def close(self) -> None: ...
+    def close(self) -> None:
+        """Close connections and discard all persisted cookies."""
+        ...
 
     def get_cookie(
         self, name: str, default: str | None = None, *, domain: str | None = None, path: str | None = None
@@ -225,10 +227,12 @@ class HTTPClient(Protocol):
         """
         ...
 
-    def set_cookie(self, name: str, value: str, *, domain: str, path: str = '/') -> None:
-        """Create or replace a persisted cookie for the given name, domain, and path.
+    def set_cookie(self, name: str, value: str, *, domain: str, path: str = '/', secure: bool = True) -> None:
+        """Set the value of a persisted cookie for the given name, domain, and path.
 
-        An empty domain raises `ValueError`.
+        Existing cookies keep their attributes. New cookies are HTTPS-only by default. Pass
+        `secure=False` when creating a cookie that should also be sent over HTTP.
+        Creating a cookie for an empty domain or a single-label hostname raises `ValueError`.
         """
         ...
 

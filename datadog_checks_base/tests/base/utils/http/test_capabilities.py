@@ -1,6 +1,8 @@
 # (C) Datadog, Inc. 2026-present
 # All rights reserved
 # Licensed under a 3-clause BSD style license (see LICENSE)
+from time import time
+
 import mock
 import pytest
 import requests
@@ -174,9 +176,46 @@ class TestCookies:
         assert client.get_cookie('session') is None
         assert client.get_cookie('csrf') is None
 
-    def test_set_cookie_rejects_empty_domain(self, client: RequestsWrapper | FakeHTTPClient):
-        with pytest.raises(ValueError, match='Cookie domain must be non-empty'):
-            client.set_cookie('session', 'abc', domain='')
+    @pytest.mark.parametrize(
+        'domain, error',
+        [
+            ('', 'Cookie domain must be non-empty'),
+            ('localhost', 'single-label hostnames'),
+            ('.localhost', 'single-label hostnames'),
+        ],
+    )
+    def test_set_cookie_rejects_unsupported_creation_domains(
+        self, client: RequestsWrapper | FakeHTTPClient, domain: str, error: str
+    ):
+        with pytest.raises(ValueError, match=error):
+            client.set_cookie('session', 'abc', domain=domain)
+
+    def test_new_cookie_is_https_only_by_default(self):
+        http = RequestsWrapper({}, {}, agnostic=True)
+        http.set_cookie('session', 'abc', domain='example.com')
+
+        https_request = http.session.prepare_request(requests.Request('GET', 'https://example.com/'))
+        http_request = http.session.prepare_request(requests.Request('GET', 'http://example.com/'))
+
+        assert https_request.headers['Cookie'] == 'session=abc'
+        assert 'Cookie' not in http_request.headers
+
+    def test_updating_a_cookie_preserves_its_attributes(self):
+        http = RequestsWrapper({}, {}, agnostic=True)
+        expires = int(time()) + 3600
+        cookie = requests.cookies.create_cookie(
+            'session', 'original', domain='example.com', secure=True, expires=expires
+        )
+        cookie.domain_specified = False
+        http.session.cookies.set_cookie(cookie)
+
+        http.set_cookie('session', 'updated', domain='EXAMPLE.COM', secure=False)
+
+        (updated_cookie,) = http.session.cookies
+        assert updated_cookie.value == 'updated'
+        assert updated_cookie.secure
+        assert updated_cookie.expires == expires
+        assert not updated_cookie.domain_specified
 
     def test_cookie_updates_reach_subsequent_requests(self):
         transport = common.RequestsTransport()
@@ -187,7 +226,7 @@ class TestCookies:
         http = common.create_requests_client(transport)
         url = 'http://example.com/admin'
 
-        http.set_cookie('session', 'original', domain='example.com', path='/admin')
+        http.set_cookie('session', 'original', domain='example.com', path='/admin', secure=False)
         http.get(url)
         http.set_cookie('session', 'updated', domain='example.com', path='/admin')
         http.get('http://example.com/public')

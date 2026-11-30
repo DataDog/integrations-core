@@ -11,6 +11,7 @@ from enum import Enum, auto
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Unpack
 
+from datadog_checks.base.utils._http_utils import validate_cookie_creation_domain
 from datadog_checks.base.utils.headers import get_default_headers
 from datadog_checks.base.utils.headers import get_header as get_header_value
 from datadog_checks.base.utils.headers import set_header as set_header_value
@@ -200,7 +201,11 @@ class FakeHTTPResponse:
 
 
 class FakeHTTPClient:
-    """Backend-neutral HTTP client fake with explicit response registration."""
+    """Backend-neutral HTTP client fake with explicit response registration.
+
+    The `cookies` constructor argument seeds cookies with an empty domain and path `/`.
+    Use `set_cookie` to seed cookies for a specific domain or path.
+    """
 
     def __init__(
         self,
@@ -321,9 +326,8 @@ class FakeHTTPClient:
         keys = self._matching_cookie_keys(name, domain, path)
         return self._cookies[keys[0]] if len(keys) == 1 else default
 
-    def set_cookie(self, name: str, value: str, *, domain: str, path: str = '/') -> None:
-        if not domain:
-            raise ValueError('Cookie domain must be non-empty')
+    def set_cookie(self, name: str, value: str, *, domain: str, path: str = '/', secure: bool = True) -> None:
+        validate_cookie_creation_domain(domain)
         self._cookies[name, domain.lower(), path] = value
 
     def delete_cookie(self, name: str, *, domain: str | None = None, path: str | None = None) -> None:

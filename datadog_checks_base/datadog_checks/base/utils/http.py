@@ -11,7 +11,7 @@ import warnings
 from collections import ChainMap
 from collections.abc import Iterator, Mapping
 from contextlib import AbstractContextManager, ExitStack, contextmanager, nullcontext
-from copy import deepcopy
+from copy import copy, deepcopy
 from hashlib import sha256
 from types import MethodType
 from typing import TYPE_CHECKING, Any
@@ -714,10 +714,19 @@ class RequestsWrapper(object):
         except requests_cookies.CookieConflictError:
             return default
 
-    def set_cookie(self, name: str, value: str, *, domain: str, path: str = '/') -> None:
-        if not domain:
-            raise ValueError('Cookie domain must be non-empty')
-        self.session.cookies.set(name, value, domain=domain, path=path)
+    def set_cookie(self, name: str, value: str, *, domain: str, path: str = '/', secure: bool = True) -> None:
+        domain = domain.lower()
+        session = self._session
+        if domain and session is not None:
+            for cookie in session.cookies:
+                if (cookie.name, cookie.domain, cookie.path) == (name, domain, path):
+                    updated_cookie = copy(cookie)
+                    updated_cookie.value = value
+                    session.cookies.set_cookie(updated_cookie)
+                    return
+
+        _http_utils.validate_cookie_creation_domain(domain)
+        self.session.cookies.set(name, value, domain=domain, path=path, secure=secure)
 
     def delete_cookie(self, name: str, *, domain: str | None = None, path: str | None = None) -> None:
         if self._session is not None:

@@ -6,6 +6,16 @@ from __future__ import annotations
 from typing import Any
 
 
+def validate_cookie_creation_domain(domain: str) -> None:
+    if not domain:
+        raise ValueError('Cookie domain must be non-empty')
+
+    # CookieJar maps single-label hostnames to `.local` for delivery. Using that
+    # suffix for a new cookie would also match a hostname that actually ends in `.local`.
+    if '.' not in domain.removeprefix('.') and ':' not in domain:
+        raise ValueError('Cannot create session cookies for single-label hostnames')
+
+
 def __getattr__(name: str) -> Any:
     # This is used to lazily load imports when the path contains subpackages
     if name == 'HostHeaderSSLAdapter':

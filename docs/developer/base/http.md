@@ -108,10 +108,13 @@ Set `persist_connections: true` in the instance configuration or pass `persist=T
 cookies. The client stores cookies received from those responses in its session.
 
 - Call `self.http.get_cookie(name)` to read a cookie. Pass `domain` and `path` to resolve same-name cookies.
-- Call `self.http.set_cookie(name, value, domain=domain, path=path)` to add or replace a cookie in that scope.
-  The path defaults to `/`.
+- Call `self.http.set_cookie(name, value, domain=domain, path=path)` to set a cookie's value in that scope. The path defaults
+  to `/`. Updating a cookie preserves its attributes. New cookies are HTTPS-only by default. Pass `secure=False` to allow
+  sending a new cookie over HTTP. Creating a cookie for an empty domain or a single-label hostname such as `localhost`
+  raises `ValueError`.
 - Call `self.http.delete_cookie(name)` to remove cookies by name. Pass `domain` or `path` to narrow the removal.
 - Call `self.http.clear_cookies()` to empty the session's cookie store while keeping its connections open.
+- Call `self.http.close()` to close connections and discard the session's cookies.
 
 ## Errors
 
