@@ -228,19 +228,12 @@ class HTTPClient(Protocol):
         ...
 
     def set_cookie(self, name: str, value: str, *, domain: str, path: str = '/', secure: bool = True) -> None:
-        """Set the value of a persisted cookie for the given name, domain, and path.
+        """Set a persisted cookie by name, domain, and path.
 
-        Unexpired cookies keep their attributes. An expired cookie is treated as absent.
-        New cookies are HTTPS-only by default. Pass `secure=False` to allow sending a new
-        cookie over HTTP.
-
-        Use a multi-label ASCII DNS name or an IPv4 address. Use ASCII IDNA form for
-        internationalized names. Unsupported domains, including IPv6 literals, single-label
-        hostnames, and two-label `.local` domains, raise `ValueError`.
-        A new cookie set for a DNS domain can also be sent to its subdomains, even when
-        the domain has no leading dot.
-
-        Pass the request path starting with `/`, with any required percent-encoding already applied.
+        Unexpired cookies keep their attributes. Expired cookies are treated as absent.
+        New cookies are HTTPS-only unless `secure=False`.
+        New DNS-domain cookies can reach subdomains even without a leading dot.
+        Unsupported domains raise `ValueError`. Pass a path starting with `/`, percent-encoded as needed.
         """
         ...
 
