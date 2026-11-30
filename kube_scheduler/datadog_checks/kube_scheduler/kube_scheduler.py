@@ -5,11 +5,13 @@ from __future__ import division
 
 import re
 
+import requests
+
 from datadog_checks.base import AgentCheck
 from datadog_checks.base.checks.kube_leader import KubeLeaderElectionMixin
 from datadog_checks.base.checks.openmetrics import OpenMetricsBaseCheck
 from datadog_checks.base.config import is_affirmative
-from datadog_checks.base.utils.http_exceptions import HTTPClientError
+from datadog_checks.base.utils.http import RequestsWrapper
 
 from .sli_metrics import SliMetricsScraperMixin
 
@@ -141,7 +143,6 @@ IGNORE_METRICS = [
 
 
 class KubeSchedulerCheck(KubeLeaderElectionMixin, SliMetricsScraperMixin, OpenMetricsBaseCheck):
-    AGNOSTIC_HTTP_CLIENT = True
     DEFAULT_METRIC_LIMIT = 0
 
     KUBE_SCHEDULER_NAMESPACE = "kube_scheduler"
@@ -237,7 +238,7 @@ class KubeSchedulerCheck(KubeLeaderElectionMixin, SliMetricsScraperMixin, OpenMe
             response = http_handler.get(url)
             response.raise_for_status()
             self.service_check(service_check_name, AgentCheck.OK, tags=tags)
-        except HTTPClientError as e:
+        except requests.exceptions.RequestException as e:
             message = str(e)
             self.service_check(service_check_name, AgentCheck.CRITICAL, message=message, tags=tags)
 
@@ -256,6 +257,8 @@ class KubeSchedulerCheck(KubeLeaderElectionMixin, SliMetricsScraperMixin, OpenMe
             config['tls_ignore_warning'] = True
             config['tls_verify'] = False
 
-        http_handler = self._http_handlers[endpoint] = self.create_http_client(config)
+        http_handler = self._http_handlers[endpoint] = RequestsWrapper(
+            config, self.init_config, self.HTTP_CONFIG_REMAPPER, self.log
+        )
 
         return http_handler

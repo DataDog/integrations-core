@@ -6,10 +6,10 @@ import os
 
 import mock
 import pytest
+import requests
 
 from datadog_checks.base import AgentCheck
 from datadog_checks.base.checks.kube_leader import ElectionRecordAnnotation
-from datadog_checks.base.utils.http_exceptions import HTTPClientStatusError
 from datadog_checks.kube_scheduler import KubeSchedulerCheck
 
 instance = {'prometheus_url': 'http://localhost:10251/metrics', 'send_histograms_buckets': True}
@@ -20,13 +20,17 @@ NAMESPACE = 'kube_scheduler'
 
 
 @pytest.fixture()
-def mock_metrics(fake_http_response):
+def mock_metrics():
     f_name = os.path.join(os.path.dirname(__file__), 'fixtures', 'metrics_1.14.0.txt')
     with open(f_name, 'r') as f:
         text_data = f.read()
-    fake_http_response('http://localhost:10251/metrics', text_data, headers={'Content-Type': 'text/plain'})
-    fake_http_response('http://localhost:10251/metrics/slis', status_code=404)
-    fake_http_response('http://localhost:10251/healthz')
+    with mock.patch(
+        'requests.Session.get',
+        return_value=mock.MagicMock(
+            status_code=200, iter_lines=lambda **kwargs: text_data.split("\n"), headers={'Content-Type': "text/plain"}
+        ),
+    ):
+        yield
 
 
 @pytest.fixture()
@@ -100,7 +104,7 @@ def test_check_metrics_1_14(aggregator, mock_metrics, mock_leader):
     aggregator.assert_all_metrics_covered()
 
 
-def test_service_check_ok(monkeypatch, fake_http_response):
+def test_service_check_ok(monkeypatch):
     instance = {'prometheus_url': 'http://localhost:10251/metrics'}
     instance_tags = []
 
@@ -114,16 +118,13 @@ def test_service_check_ok(monkeypatch, fake_http_response):
     ]
 
     # successful health check
-    fake_http_response('http://localhost:10251/healthz', once=True)
-    check._perform_service_check(instance)
+    with mock.patch('requests.Session.get', return_value=mock.MagicMock(status_code=200)):
+        check._perform_service_check(instance)
 
     # failed health check
-    fake_http_response(
-        'http://localhost:10251/healthz',
-        status_code=500,
-        status_error=HTTPClientStatusError('health check failed'),
-        once=True,
-    )
-    check._perform_service_check(instance)
+    raise_error = mock.Mock()
+    raise_error.side_effect = requests.HTTPError('health check failed')
+    with mock.patch('requests.Session.get', return_value=mock.MagicMock(raise_for_status=raise_error)):
+        check._perform_service_check(instance)
 
     check.service_check.assert_has_calls(calls)
