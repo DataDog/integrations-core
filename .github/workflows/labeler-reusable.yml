@@ -43,13 +43,17 @@ jobs:
           GITHUB_TOKEN: "${{ steps.token-generator.outputs.token }}"
           GH_REPO: ${{ github.repository }}
           NUMBER: ${{ github.event.number }}
+      # Run even when the internal label step fails, so the pull request keeps
+      # its other labels (including changelog/no-changelog).
       - name: Add labels
+        if: ${{ !cancelled() && steps.token-generator.outcome == 'success' }}
         uses: actions/labeler@bf12e9b00b37c5c0ca2b87b79b2daf7891dbda13 # v7.0.0
         with:
           configuration-path: .github/workflows/config/labeler.yml
           repo-token: "${{ steps.token-generator.outputs.token }}"
           sync-labels: true
       - name: Add team labels
+        if: ${{ !cancelled() && steps.token-generator.outcome == 'success' }}
         run: |
           jq -r '.event.pull_request.requested_teams[].name' <<< "$GITHUB_CONTEXT" | while read -r team; do
             team_normalized=$(echo "$team" | sed 's/ /-/g')
