@@ -1,1 +1,1 @@
-Run the SLI endpoint detection after the trusted-provider validation so the bearer token is not sent from an untrusted configuration.
+Validate the default `bearer_token_auth` against the trusted-provider settings when the instance does not set it.
