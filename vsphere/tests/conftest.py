@@ -27,10 +27,8 @@ from .common import (
     VM_INVALID_PROPERTIES_EX,
     VM_PROPERTIES_EX,
     VSPHERE_VERSION,
-    MockHttpV6,
-    MockHttpV7,
 )
-from .mocked_api import MockedAPI, mock_http_rest_api_v6, mock_http_rest_api_v7
+from .mocked_api import MockedAPI, register_rest_api
 
 try:
     from contextlib import ExitStack
@@ -245,33 +243,14 @@ def service_instance(
 
 
 @pytest.fixture
-def mock_http_api(monkeypatch):
-    if VSPHERE_VERSION.startswith('7.'):
-        http = MockHttpV7()
-    else:
-        http = MockHttpV6()
-
-    def mock_get(*args, **kwargs):
-        return http.get(*args, **kwargs)
-
-    def mock_post(*args, **kwargs):
-        import logging
-
-        logger = logging.getLogger(__name__)
-        logger.warning(args)
-
-        return http.post(*args, **kwargs)
-
-    monkeypatch.setattr('requests.Session.get', MagicMock(side_effect=mock_get))
-    monkeypatch.setattr('requests.Session.post', MagicMock(side_effect=mock_post))
-    yield http
+def mock_http_api(fake_http):
+    """REST API answers for the infrastructure that `mock_api` serves; register an exception on a URL to fail it."""
+    register_rest_api(fake_http, vm_id='vm1', host_id='host1', datastore_id='ds1')
+    return fake_http
 
 
 @pytest.fixture
-def mock_rest_api():
-    if VSPHERE_VERSION.startswith('7.'):
-        with patch('requests.Session.request', mock_http_rest_api_v7):
-            yield
-    else:
-        with patch('requests.Session.request', mock_http_rest_api_v6):
-            yield
+def mock_rest_api(fake_http):
+    """REST API answers for the infrastructure in the `mock_type` fixtures."""
+    register_rest_api(fake_http, vm_id='VM4-4-1', host_id='10.0.0.104-1', datastore_id='NFS-Share-1')
+    return fake_http

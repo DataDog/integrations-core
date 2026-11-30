@@ -24,10 +24,10 @@ def mock_vsan_stub():
         yield GetStub
 
 
-@pytest.mark.usefixtures("mock_rest_api", "mock_type")
-def test_get_resource_tags(realtime_instance):
+@pytest.mark.usefixtures("mock_type")
+def test_get_resource_tags(realtime_instance, mock_rest_api):
     config = VSphereConfig(realtime_instance, {}, logger)
-    mock_api = build_rest_api_client(config, logger)
+    mock_api = build_rest_api_client(config, logger, mock_rest_api)
     mock_mors = [MagicMock(spec=vim.VirtualMachine, _moId="foo")]
 
     resource_tags = mock_api.get_resource_tags_for_mors(mock_mors)
@@ -239,20 +239,18 @@ def test_rest_api_config(init_config, instance_config, expected_shared_rest_api_
     assert check._config.shared_rest_api_options == expected_shared_rest_api_options
 
 
-@pytest.mark.usefixtures("mock_rest_api")
-def test_create_session(realtime_instance):
+def test_create_session(realtime_instance, mock_rest_api):
     config = VSphereConfig(realtime_instance, {}, logger)
-    mock_api = build_rest_api_client(config, logger)
+    mock_api = build_rest_api_client(config, logger, mock_rest_api)
 
-    assert mock_api._client._http.options['headers']['vmware-api-session-id'] == "dummy-token"
+    assert mock_api._client._http.get_header('vmware-api-session-id') == "dummy-token"
 
 
-@pytest.mark.usefixtures("mock_rest_api")
 @pytest.mark.parametrize(("batch_size", "number_of_batches"), [(25, 40), (100, 10), (101, 10)])
-def test_make_batch(realtime_instance, batch_size, number_of_batches):
+def test_make_batch(realtime_instance, batch_size, number_of_batches, mock_rest_api):
     realtime_instance['batch_tags_collector_size'] = batch_size
     config = VSphereConfig(realtime_instance, {}, logger)
-    mock_api = build_rest_api_client(config, logger)
+    mock_api = build_rest_api_client(config, logger, mock_rest_api)
     data_to_batch = list(range(1000))
 
     batches = list(VSphereRestAPI.make_batch(mock_api, data_to_batch))
