@@ -162,6 +162,8 @@ class Observation(NamedTuple):
     """General category of the reason, shared across schedulers, submitted as `reason`. Only set for badput states."""
     gpu_type: str | None = None
     """Normalized GPU model, submitted as `gpu_type`, or None when it is not known."""
+    mixed_gpu_types: bool = False
+    """The assigned flavors have several GPU models, so the Workload has no single model and none is kept."""
 
 
 class Contribution(NamedTuple):
@@ -413,11 +415,9 @@ def requested_gpu_type(workload: dict) -> str | None:
     return _single(types)
 
 
-def flavor_gpu_type(workload: dict, flavor_node_labels: Mapping[str, Mapping[str, str]]) -> str | None:
-    """Return the GPU model of the ResourceFlavors that Kueue assigned to the GPU resources of an admitted Workload.
-
-    A flavor that is unknown, has no GPU model label, or a Workload whose flavors have different models, has no type.
-    """
+def flavor_gpu_types(workload: dict, flavor_node_labels: Mapping[str, Mapping[str, str]]) -> list[str | None]:
+    """Return the GPU model of each ResourceFlavor that Kueue assigned to the GPU resources of an admitted Workload,
+    None for a flavor that is unknown or has no GPU model label."""
     types = []
     admission = (workload.get('status') or {}).get('admission') or {}
     for assignment in admission.get('podSetAssignments') or []:
@@ -425,7 +425,15 @@ def flavor_gpu_type(workload: dict, flavor_node_labels: Mapping[str, Mapping[str
             if resource in GPU_RESOURCE_NAMES:
                 labels = flavor_node_labels.get(flavor) or {}
                 types.append(_single(extract_gpu_type(labels.get(label)) for label in GPU_PRODUCT_LABELS))
-    return _single(types)
+    return types
+
+
+def flavor_gpu_type(workload: dict, flavor_node_labels: Mapping[str, Mapping[str, str]]) -> str | None:
+    """Return the GPU model of the ResourceFlavors of an admitted Workload.
+
+    A flavor that is unknown, has no GPU model label, or a Workload whose flavors have different models, has no type.
+    """
+    return _single(flavor_gpu_types(workload, flavor_node_labels))
 
 
 def parse_timestamp(value: str | None) -> float | None:
@@ -455,7 +463,8 @@ def observe(
 
     # Once Kueue assigned flavors, the GPU model is in their node labels. Before that, or when the flavors tell
     # nothing, the only source is what the Workload explicitly requires.
-    gpu_type = flavor_gpu_type(workload, flavor_node_labels or {}) or requested_gpu_type(workload)
+    flavor_types = flavor_gpu_types(workload, flavor_node_labels or {})
+    gpu_type = _single(flavor_types) or requested_gpu_type(workload)
 
     state = classify(workload)
     finished = conditions_by_type(workload).get('Finished')
@@ -468,6 +477,7 @@ def observe(
         reason=blocking_reason(workload, state),
         cause=normalize_reason(state, blocking_condition(workload, state)),
         gpu_type=gpu_type,
+        mixed_gpu_types=len({t for t in flavor_types if t}) > 1,
     )
 
 
@@ -560,9 +570,15 @@ class GoodputTracker:
                 # Keep the ClusterQueue once known, so that the series of a Workload keep the same queue tags when the
                 # tagger briefly cannot resolve its LocalQueue.
                 observation = observation._replace(queue=previous.queue)
-            if observation.gpu_type is None and previous is not None and previous.gpu_type:
+            if (
+                observation.gpu_type is None
+                and not observation.mixed_gpu_types
+                and previous is not None
+                and previous.gpu_type
+            ):
                 # Keep the GPU model once known, so that the series of a Workload do not change when the
-                # ResourceFlavors briefly cannot be listed.
+                # ResourceFlavors briefly cannot be listed, but not once it is admitted again on flavors of several
+                # models.
                 observation = observation._replace(gpu_type=previous.gpu_type)
             if observation.state == SchedulingState.READINESS_UNKNOWN and previous is None:
                 # Without `PodsReady`, the time the Workload runs cannot be told apart from its waits: counting only

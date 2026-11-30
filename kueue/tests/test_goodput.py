@@ -877,6 +877,14 @@ def test_gpu_type_comes_from_the_flavors_once_admitted_and_is_kept():
     ]
     assert 'gpu_type:a100' in fully_admitted[0]
 
+    # Admitted again on flavors of two models: the Workload has no single model, so the old one is not kept.
+    mixed = admitted_on(workload('w', 'running', 4), 'a100-flavor', 'h100-flavor')
+    clock.t = 50
+    tracker.update([mixed], None, FLAVORS)
+    clock.t = 60
+    [unset_again] = tracker.update([mixed], None, FLAVORS)
+    assert unset_again.gpu_type is None
+
 
 def test_flavors_win_over_the_pod_requirements_and_the_requirements_are_the_fallback():
     selector = {'nvidia.com/gpu.product': 'NVIDIA-H100-80GB-HBM3'}
