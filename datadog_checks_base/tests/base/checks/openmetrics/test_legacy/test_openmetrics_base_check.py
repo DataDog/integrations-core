@@ -235,7 +235,7 @@ def scrape_metrics():
         yield scrape_metrics
 
 
-def process_with_default_token(prometheus_url, bearer_token_auth, provider):
+def process_with_default_token(prometheus_url: str, bearer_token_auth: bool | str, provider: str) -> None:
     instance = {'prometheus_url': prometheus_url, 'namespace': 'test', 'bearer_token_auth': bearer_token_auth}
     check = OpenMetricsBaseCheck('prometheus_check', {}, {}, [instance])
     check.provider = provider

@@ -208,6 +208,12 @@ class TestShareLabels:
         aggregator.assert_all_metrics_covered()
 
 
+OAUTH_TOKEN = {
+    'reader': {'type': 'oauth', 'url': 'https://auth', 'client_id': 'id', 'client_secret': 'secret'},
+    'writer': {'type': 'header', 'name': 'Authorization', 'value': 'Bearer <TOKEN>'},
+}
+
+
 class TestDefaultBearerTokenPath:
     @pytest.fixture(autouse=True)
     def ignore_untrusted_file_params(self, datadog_agent, monkeypatch):
@@ -224,29 +230,30 @@ class TestDefaultBearerTokenPath:
             check.configure_scrapers()
 
     @pytest.mark.parametrize(
-        'instance, provider',
+        'instance, provider, auth_token',
         [
             pytest.param(
-                {
-                    'bearer_token_auth': True,
-                    'auth_token': {
-                        'reader': {
-                            'type': 'oauth',
-                            'url': 'https://auth',
-                            'client_id': 'id',
-                            'client_secret': 'secret',
-                        },
-                        'writer': {'type': 'header', 'name': 'Authorization', 'value': 'Bearer <TOKEN>'},
-                    },
-                },
+                {'bearer_token_auth': True, 'auth_token': OAUTH_TOKEN},
                 'kubernetes',
+                OAUTH_TOKEN,
                 id='explicit auth_token',
             ),
-            pytest.param({'bearer_token_auth': True}, 'file', id='trusted provider'),
+            pytest.param(
+                {'bearer_token_auth': True},
+                'file',
+                {
+                    'reader': {'type': 'file', 'path': '/var/run/secrets/kubernetes.io/serviceaccount/token'},
+                    'writer': {'type': 'header', 'name': 'Authorization', 'value': 'Bearer <TOKEN>'},
+                },
+                id='trusted provider',
+            ),
         ],
     )
-    def test_allowed(self, instance, provider):
+    def test_allowed(self, mocker, instance, provider, auth_token):
         check = get_legacy_check(instance)
         check.provider = provider
+        create_http_client = mocker.spy(check, 'create_http_client')
 
         check.configure_scrapers()
+
+        assert create_http_client.call_args.args[0]['auth_token'] == auth_token
