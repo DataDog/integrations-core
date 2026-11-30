@@ -356,40 +356,62 @@ def test_infer_volt_type_distinguishes_bool_int_float_string():
     assert _infer_volt_type('CPU') == FastSerializer.VOLTTYPE_STRING
 
 
-def test_http_client_serializes_list_params_as_json():
+def test_http_client_serializes_list_params_as_json(fake_http, fake_http_response):
     """`HttpClient.call_procedure` accepts both pre-serialized parameter strings
     and Python lists; lists must be JSON-encoded the way VoltDB's HTTP/JSON
     interface expects."""
-    import json
-
-    import mock
-
     from datadog_checks.voltdb.http_client import HttpClient
 
-    calls = []
+    fake_http_response('http://vmc.example:8080/api/1.0/', json_data={'status': 1, 'results': []})
 
-    def fake_get(url, auth=None, params=None, **_):
-        calls.append(params)
-        resp = mock.MagicMock()
-        resp.raise_for_status = lambda: None
-        resp.json = lambda: {'status': 1, 'results': []}
-        return resp
-
-    client = HttpClient(url='http://vmc.example:8080', http_get=fake_get, username='u', password='p')
+    client = HttpClient(url='http://vmc.example:8080', http=fake_http, username='u', password='p')
     client.call_procedure('@Statistics', ['CPU', 0])
     client.call_procedure('@Statistics', '[CPU, 0]')  # passthrough string
     client.call_procedure('@Ping')  # no parameters
 
-    assert calls[0] == {'Procedure': '@Statistics', 'Parameters': json.dumps(['CPU', 0])}
-    assert calls[1] == {'Procedure': '@Statistics', 'Parameters': '[CPU, 0]'}
-    assert calls[2] == {'Procedure': '@Ping'}
+    calls = [dict(request.options['params']) for request in fake_http.requests]
+    credentials = {'User': 'u', 'Password': 'p'}
+    assert calls[0] == {'Procedure': '@Statistics', 'Parameters': json.dumps(['CPU', 0]), **credentials}
+    assert calls[1] == {'Procedure': '@Statistics', 'Parameters': '[CPU, 0]', **credentials}
+    assert calls[2] == {'Procedure': '@Ping', **credentials}
 
 
-def test_http_client_raise_for_status():
+@pytest.mark.parametrize(
+    'password_hashed, password_param',
+    [
+        pytest.param(False, 'Password', id='plain'),
+        pytest.param(True, 'Hashedpassword', id='hashed'),
+    ],
+)
+def test_http_client_sends_credentials_in_query(fake_http, fake_http_response, password_hashed, password_param):
+    """VoltDB's JSON API reads credentials from the query string."""
+    from datadog_checks.voltdb.http_client import HttpClient
+
+    fake_http_response('http://vmc.example:8080/api/1.0/', json_data={'status': 1, 'results': []})
+
+    client = HttpClient(
+        url='http://vmc.example:8080', http=fake_http, username='u', password='p', password_hashed=password_hashed
+    )
+    client.call_procedure('@Ping')
+
+    (request,) = fake_http.requests
+    assert request.options['params'] == {'Procedure': '@Ping', 'User': 'u', password_param: 'p'}
+
+
+def test_http_mode_does_not_send_credentials_as_basic_auth():
+    """The instance `username` and `password` must reach VoltDB only in the query string,
+    not also as a Basic `Authorization` header built by the HTTP client."""
+    instance = {'url': 'http://vmc.example:8080', 'username': 'doggo', 'password': 'doggopass'}
+    check = VoltDBCheck('voltdb', {}, [instance])
+
+    assert check.http.options['auth'] not in ((b'doggo', b'doggopass'), ('doggo', 'doggopass'))
+
+
+def test_http_client_raise_for_status(fake_http):
     from datadog_checks.voltdb.client import VoltDBError
     from datadog_checks.voltdb.http_client import HttpClient, HttpResponse
 
-    client = HttpClient(url='http://vmc.example:8080', http_get=lambda *a, **k: None, username='u', password='p')
+    client = HttpClient(url='http://vmc.example:8080', http=fake_http, username='u', password='p')
     ok = HttpResponse({'status': 1, 'results': []})
     client.raise_for_status(ok)
 
