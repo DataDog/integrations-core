@@ -82,9 +82,15 @@ def test_cant_connect(init_config, instance, aggregator):
 @pytest.mark.parametrize(
     'error, expected_warning',
     [
-        pytest.param(HTTPClientConnectionError('Connection refused'), "Couldn't connect to URL", id='connection'),
         pytest.param(
-            HTTPClientConnectTimeoutError('Connect timed out'), "Couldn't connect to URL", id='connect-timeout'
+            HTTPClientConnectionError('Connection refused'),
+            'Please verify the address is reachable',
+            id='connection',
+        ),
+        pytest.param(
+            HTTPClientConnectTimeoutError('Connect timed out'),
+            'Please verify the address is reachable',
+            id='connect-timeout',
         ),
         pytest.param(HTTPClientReadTimeoutError('Read timed out'), 'Connection timeout', id='read-timeout'),
     ],
@@ -95,7 +101,7 @@ def test_make_request_warns_on_http_failure(init_config, instance, fake_http, er
 
     assert ambari._make_request('localhost/api/v1/clusters') is None
     assert len(ambari.warnings) == 1
-    assert ambari.warnings[0].startswith(expected_warning)
+    assert expected_warning in ambari.warnings[0]
 
 
 def test_get_clusters(init_config, instance, aggregator):
