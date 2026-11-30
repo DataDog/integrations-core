@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING, Final
 import click
 from httpx import HTTPError, HTTPStatusError, ReadError, ReadTimeout, RemoteProtocolError
 from packaging.version import Version
+from pydantic import ValidationError
 
 from ddev.utils.github_errors import GitHubAuthenticationError
 
@@ -25,6 +26,8 @@ BRANCH_NAME_REGEX = re.compile(BRANCH_NAME_PATTERN)
 GITHUB_LABEL_COLOR = '5319e7'
 # The milestone bump only touches release.json, so it never needs QA.
 MILESTONE_PR_LABELS: Final = ['qa/skip-qa']
+# GitHub answered, but the response body could not be parsed (the types `github_async` re-raises).
+MALFORMED_RESPONSE_ERRORS: Final = (ValidationError, json.JSONDecodeError, UnicodeDecodeError)
 
 
 @click.command
@@ -132,18 +135,9 @@ def bump_milestone(app: Application, branch_name: str) -> None:
         except OSError:
             app.display_warning('Failed to checkout master. You may need to run: git checkout master')
 
-    from pydantic import ValidationError
-
     # These are raised after the request reached GitHub, so the pull request may exist although the call failed.
     # Connection errors raised before sending fall through to `HTTPError`: nothing was created.
-    maybe_created_errors = (
-        ReadError,
-        ReadTimeout,
-        RemoteProtocolError,
-        ValidationError,
-        json.JSONDecodeError,
-        UnicodeDecodeError,
-    )
+    maybe_created_errors = (ReadError, ReadTimeout, RemoteProtocolError, *MALFORMED_RESPONSE_ERRORS)
 
     app.display_waiting("Creating a pull request...")
     try:
@@ -184,8 +178,6 @@ def bump_milestone(app: Application, branch_name: str) -> None:
 
 def summarize_error(app: Application, error: Exception) -> str:
     """Keep a warning on one line: pydantic's multi-line report goes to debug output instead."""
-    from pydantic import ValidationError
-
     if isinstance(error, ValidationError):
         app.display_debug(str(error))
         return f'{error.error_count()} validation error(s) in the GitHub response'
@@ -203,8 +195,6 @@ def create_and_label_milestone_pr(
     """
     import asyncio
 
-    from pydantic import ValidationError
-
     from ddev.utils.github_async import async_github_client
 
     async def create_and_label() -> tuple[PullRequest, Exception | None]:
@@ -217,7 +207,7 @@ def create_and_label_milestone_pr(
                 await client.add_labels_to_issue(
                     app.repo.github_owner, app.repo.full_name, pr.number, MILESTONE_PR_LABELS
                 )
-            except (HTTPError, ValidationError, json.JSONDecodeError, UnicodeDecodeError) as e:
+            except (HTTPError, *MALFORMED_RESPONSE_ERRORS) as e:
                 return pr, e
             return pr, None
 
