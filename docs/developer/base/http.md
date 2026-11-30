@@ -113,9 +113,9 @@ cookies. The client stores cookies received from those responses in its session.
   New cookies are HTTPS-only by default. Pass `secure=False` to allow sending a new cookie over HTTP.
   Names and values must follow [RFC 6265 cookie syntax](https://www.rfc-editor.org/rfc/rfc6265.html#section-4.1.1).
   Invalid names or values raise `ValueError`.
-  Use a multi-label ASCII DNS name or an IPv4 address for `domain`. Use ASCII IDNA form
-  for internationalized names. Unsupported domains, including IPv6 literals, single-label hostnames such as `localhost`,
-  and two-label `.local` domains such as `printer.local`, raise `ValueError`.
+  Use a multi-label ASCII DNS name for `domain` and ASCII IDNA form for internationalized names.
+  IP literals, including legacy IPv4 spellings, single-label hostnames such as `localhost`, and two-label `.local`
+  domains such as `printer.local` raise `ValueError`.
 - Call `self.http.delete_cookie(name)` to remove cookies by name. Pass `domain` or `path` to narrow the removal.
 - Call `self.http.clear_cookies()` to empty the session's cookie store while keeping its connections open.
 - Call `self.http.close()` to close connections and discard the session's cookies.

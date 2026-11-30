@@ -10,6 +10,7 @@ from typing import Any
 COOKIE_NAME_PATTERN = re.compile(r"[!#$%&'*+\-.^_`|~0-9A-Za-z]+")
 COOKIE_VALUE_PATTERN = re.compile(r'("?)[\x21\x23-\x2B\x2D-\x3A\x3C-\x5B\x5D-\x7E]*\1')
 COOKIE_DOMAIN_LABEL_PATTERN = re.compile(r'[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?', re.ASCII | re.IGNORECASE)
+IPV4_COMPONENT_PATTERN = re.compile(r'[0-9]+|0x[0-9a-f]+', re.ASCII | re.IGNORECASE)
 
 
 def validate_cookie(name: str, value: str, domain: str) -> None:
@@ -23,7 +24,12 @@ def validate_cookie(name: str, value: str, domain: str) -> None:
 
     labels = domain.removeprefix('.').removesuffix('.').split('.')
     if any(COOKIE_DOMAIN_LABEL_PATTERN.fullmatch(label) is None for label in labels):
-        raise ValueError('Cookie domain must be an ASCII DNS name or IPv4 address')
+        raise ValueError('Cookie domain must be an ASCII DNS name')
+
+    # CookieJar applies DNS suffix matching to IPv4 domains. Reject numeric
+    # IPv4 forms, including abbreviated, zero-padded, and hexadecimal spellings.
+    if len(labels) <= 4 and all(IPV4_COMPONENT_PATTERN.fullmatch(label) is not None for label in labels):
+        raise ValueError('Cannot set session cookies for IPv4 addresses')
     if len(labels) == 1:
         raise ValueError('Cannot set session cookies for single-label hostnames')
 

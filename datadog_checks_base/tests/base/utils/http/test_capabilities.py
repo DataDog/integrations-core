@@ -182,10 +182,16 @@ class TestCookies:
             ('', 'Cookie domain must be non-empty'),
             ('localhost', 'single-label hostnames'),
             ('.localhost', 'single-label hostnames'),
-            ('::1', 'ASCII DNS name or IPv4 address'),
-            ('[::1]', 'ASCII DNS name or IPv4 address'),
-            ('bücher.example', 'ASCII DNS name or IPv4 address'),
-            ('example.com:443', 'ASCII DNS name or IPv4 address'),
+            ('192.0.2.10', 'IPv4 addresses'),
+            ('.192.0.2.10.', 'IPv4 addresses'),
+            ('192.2.10', 'IPv4 addresses'),
+            ('0300.0.2.10', 'IPv4 addresses'),
+            ('0XC0.0.2.10', 'IPv4 addresses'),
+            ('3221225994', 'IPv4 addresses'),
+            ('::1', 'ASCII DNS name'),
+            ('[::1]', 'ASCII DNS name'),
+            ('bücher.example', 'ASCII DNS name'),
+            ('example.com:443', 'ASCII DNS name'),
             ('printer.local', r'two-label \.local domains'),
             ('.PRINTER.LOCAL', r'two-label \.local domains'),
         ],
@@ -193,17 +199,24 @@ class TestCookies:
     def test_set_cookie_rejects_unsupported_domains(
         self, client: RequestsWrapper | FakeHTTPClient, domain: str, error: str
     ):
+        client.set_cookie('session', 'original', domain='example.com')
+
         with pytest.raises(ValueError, match=error):
             client.set_cookie('session', 'abc', domain=domain)
-        assert client.get_cookie('session') is None
 
-    def test_set_cookie_rejects_replacing_a_cookie_in_an_unsupported_domain(self):
+        assert client.get_cookie('session') == 'original'
+
+    @pytest.mark.parametrize(
+        'domain, error',
+        [('printer.local', r'two-label \.local domains'), ('192.0.2.10', 'IPv4 addresses')],
+    )
+    def test_set_cookie_rejects_replacing_a_cookie_in_an_unsupported_domain(self, domain: str, error: str):
         http = RequestsWrapper({}, {}, agnostic=True)
-        http.session.cookies.set('session', 'original', domain='printer.local')
+        http.session.cookies.set('session', 'original', domain=domain)
 
-        with pytest.raises(ValueError, match=r'two-label \.local domains'):
-            http.set_cookie('session', 'updated', domain='printer.local')
-        assert http.get_cookie('session', domain='printer.local') == 'original'
+        with pytest.raises(ValueError, match=error):
+            http.set_cookie('session', 'updated', domain=domain)
+        assert http.get_cookie('session', domain=domain) == 'original'
 
     @pytest.mark.parametrize(
         ('name', 'value', 'expected_value', 'invalid_field'),
@@ -240,7 +253,6 @@ class TestCookies:
         ('domain', 'host'),
         [
             ('example.com', 'example.com'),
-            ('192.0.2.10', '192.0.2.10'),
             ('xn--bcher-kva.example', 'bücher.example'),
             ('.printer.lab.local', 'printer.lab.local'),
         ],
