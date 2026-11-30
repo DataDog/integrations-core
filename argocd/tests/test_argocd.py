@@ -27,7 +27,7 @@ from .common import (
     NOTIFICATIONS_CONTROLLER_METRICS,
     REPO_SERVER_METRICS,
 )
-from .utils import get_fixture_path
+from .utils import read_fixture
 
 
 @pytest.mark.parametrize(
@@ -42,9 +42,9 @@ from .utils import get_fixture_path
         ('commit_server', MOCKED_COMMIT_SERVER_INSTANCE, COMMIT_SERVER_METRICS),
     ],
 )
-def test_app_controller(dd_run_check, aggregator, mock_http_response, namespace, instance, metrics):
-    mock_http_response(file_path=get_fixture_path('{}_metrics.txt'.format(namespace)))
+def test_app_controller(dd_run_check, aggregator, fake_http_response, namespace, instance, metrics):
     endpoint = instance.get('{}_endpoint'.format(namespace))
+    fake_http_response(endpoint, read_fixture('{}_metrics.txt'.format(namespace)))
     tags = ["endpoint:{}".format(endpoint)]
     check = ArgocdCheck('argocd', {}, [instance])
     dd_run_check(check)
@@ -75,10 +75,12 @@ def test_empty_instance(dd_run_check):
         dd_run_check(check)
 
 
-def test_app_controller_service_check(dd_run_check, aggregator, mock_http_response):
+def test_app_controller_service_check(dd_run_check, aggregator, fake_http_response):
     # Test for transformer. The prometheus source submits a 1 or 0. 1 being OK and 0 being CRITICAL.
     # Anything else will be reported as UNKNOWN.
-    mock_http_response(file_path=get_fixture_path('app_controller_metrics.txt'))
+    fake_http_response(
+        MOCKED_APP_CONTROLLER_INSTANCE['app_controller_endpoint'], read_fixture('app_controller_metrics.txt')
+    )
     check = ArgocdCheck('argocd', {}, [MOCKED_APP_CONTROLLER_INSTANCE])
     dd_run_check(check)
 
