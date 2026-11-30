@@ -5,6 +5,7 @@ import mock
 import pytest
 import requests
 
+from datadog_checks.base.stubs.http import FakeHTTPClient
 from datadog_checks.base.utils.http import RequestsWrapper
 
 from . import common
@@ -119,6 +120,12 @@ class TestDisableAuth:
 
 
 class TestCookies:
+    @pytest.fixture(params=['requests', 'fake'])
+    def client(self, request: pytest.FixtureRequest) -> RequestsWrapper | FakeHTTPClient:
+        if request.param == 'fake':
+            return FakeHTTPClient()
+        return RequestsWrapper({}, {}, agnostic=True)
+
     def test_get_cookie_missing_returns_default(self):
         http = RequestsWrapper({}, {})
         assert http.get_cookie('missing') is None
@@ -136,6 +143,65 @@ class TestCookies:
         http.session.cookies.set('dup', 'a', domain='a.example.com')
         http.session.cookies.set('dup', 'b', domain='b.example.com')
         assert http.get_cookie('dup', 'fallback') == 'fallback'
+
+    def test_set_and_delete_scoped_cookies(self, client: RequestsWrapper | FakeHTTPClient):
+        client.set_cookie('session', 'one', domain='a.example.com')
+        client.set_cookie('session', 'two', domain='a.example.com', path='/admin')
+        client.set_cookie('session', 'three', domain='b.example.com')
+        client.set_cookie('theme', 'dark', domain='a.example.com')
+        assert client.get_cookie('session', 'ambiguous', domain='a.example.com') == 'ambiguous'
+
+        client.set_cookie('session', 'updated', domain='A.EXAMPLE.COM')
+        assert client.get_cookie('session', domain='A.EXAMPLE.COM', path='/') == 'updated'
+        assert client.get_cookie('session', domain='a.example.com', path='/admin') == 'two'
+
+        client.delete_cookie('session', domain='A.EXAMPLE.COM', path='/')
+        client.delete_cookie('session', domain='a.example.com', path='/')
+        assert client.get_cookie('session', domain='a.example.com') == 'two'
+        assert client.get_cookie('session', domain='b.example.com') == 'three'
+
+        client.delete_cookie('session')
+        assert client.get_cookie('session', domain='a.example.com', path='/admin') is None
+        assert client.get_cookie('session', domain='b.example.com', path='/') is None
+        assert client.get_cookie('theme') == 'dark'
+
+    def test_clear_cookies_removes_all_scopes(self, client: RequestsWrapper | FakeHTTPClient):
+        client.set_cookie('session', 'abc', domain='a.example.com')
+        client.set_cookie('csrf', 'xyz', domain='b.example.com', path='/login')
+
+        client.clear_cookies()
+
+        assert client.get_cookie('session') is None
+        assert client.get_cookie('csrf') is None
+
+    def test_set_cookie_rejects_empty_domain(self, client: RequestsWrapper | FakeHTTPClient):
+        with pytest.raises(ValueError, match='Cookie domain must be non-empty'):
+            client.set_cookie('session', 'abc', domain='')
+
+    def test_cookie_updates_reach_subsequent_requests(self):
+        transport = common.RequestsTransport()
+        transport.respond()
+        transport.respond()
+        transport.respond()
+        transport.respond()
+        http = common.create_requests_client(transport)
+        url = 'http://example.com/admin'
+
+        http.set_cookie('session', 'original', domain='example.com', path='/admin')
+        http.get(url)
+        http.set_cookie('session', 'updated', domain='example.com', path='/admin')
+        http.get('http://example.com/public')
+        http.get(url)
+        http.clear_cookies()
+        http.get(url)
+
+        assert [request.headers.get('Cookie') for request in transport.requests] == [
+            'session=original',
+            None,
+            'session=updated',
+            None,
+        ]
+        assert not transport.closed
 
     def test_per_request_cookies_reach_the_request(self):
         http = RequestsWrapper({}, {})

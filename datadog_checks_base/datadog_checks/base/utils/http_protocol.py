@@ -215,8 +215,32 @@ class HTTPClient(Protocol):
 
     def close(self) -> None: ...
 
-    def get_cookie(self, name: str, default: str | None = None) -> str | None:
-        """Return default for missing or ambiguous persisted cookies."""
+    def get_cookie(
+        self, name: str, default: str | None = None, *, domain: str | None = None, path: str | None = None
+    ) -> str | None:
+        """Read a persisted cookie, or return the default if zero or multiple cookies match.
+
+        Domain and path match the stored cookie scope exactly, with case-insensitive domain matching.
+        Omit either selector to allow any value for it.
+        """
+        ...
+
+    def set_cookie(self, name: str, value: str, *, domain: str, path: str = '/') -> None:
+        """Create or replace a persisted cookie for the given name, domain, and path.
+
+        An empty domain raises `ValueError`.
+        """
+        ...
+
+    def delete_cookie(self, name: str, *, domain: str | None = None, path: str | None = None) -> None:
+        """Delete every persisted cookie with this name that matches the supplied domain and path.
+
+        Domain and path match as in `get_cookie`. If no cookies match, do nothing.
+        """
+        ...
+
+    def clear_cookies(self) -> None:
+        """Delete all persisted cookies without closing the client."""
         ...
 
     def should_bypass_proxy(self, url: str) -> bool: ...

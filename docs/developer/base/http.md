@@ -102,6 +102,17 @@ This applies to existing and newly created sessions, including requests with `au
 environment settings, such as proxies. It does not suppress `auth_token` handling or an `Authorization` entry in `headers`.
 Explicit per-request authentication still overrides client configuration.
 
+## Managing session cookies
+
+Set `persist_connections: true` in the instance configuration or pass `persist=True` on each request that should share
+cookies. The client stores cookies received from those responses in its session.
+
+- Call `self.http.get_cookie(name)` to read a cookie. Pass `domain` and `path` to resolve same-name cookies.
+- Call `self.http.set_cookie(name, value, domain=domain, path=path)` to add or replace a cookie in that scope.
+  The path defaults to `/`.
+- Call `self.http.delete_cookie(name)` to remove cookies by name. Pass `domain` or `path` to narrow the removal.
+- Call `self.http.clear_cookies()` to empty the session's cookie store while keeping its connections open.
+
 ## Errors
 
 With `AGNOSTIC_HTTP_CLIENT` set, a failed request raises one of the backend-neutral types from the

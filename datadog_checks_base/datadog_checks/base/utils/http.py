@@ -704,12 +704,30 @@ class RequestsWrapper(object):
         for adapter in self._https_adapters.values():
             adapter.close()
 
-    def get_cookie(self, name: str, default: str | None = None) -> str | None:
-        """Return a persistent cookie, or default if it is missing or ambiguous."""
+    def get_cookie(
+        self, name: str, default: str | None = None, *, domain: str | None = None, path: str | None = None
+    ) -> str | None:
         try:
-            return self.session.cookies.get(name, default)
+            return self.session.cookies.get(
+                name, default, domain=domain.lower() if domain is not None else None, path=path
+            )
         except requests_cookies.CookieConflictError:
             return default
+
+    def set_cookie(self, name: str, value: str, *, domain: str, path: str = '/') -> None:
+        if not domain:
+            raise ValueError('Cookie domain must be non-empty')
+        self.session.cookies.set(name, value, domain=domain, path=path)
+
+    def delete_cookie(self, name: str, *, domain: str | None = None, path: str | None = None) -> None:
+        if self._session is not None:
+            requests_cookies.remove_cookie_by_name(
+                self._session.cookies, name, domain=domain.lower() if domain is not None else None, path=path
+            )
+
+    def clear_cookies(self) -> None:
+        if self._session is not None:
+            self._session.cookies.clear()
 
     def should_bypass_proxy(self, url: str) -> bool:
         """Whether url should bypass any configured proxy under the client's no_proxy rules."""

@@ -230,7 +230,7 @@ class FakeHTTPClient:
         # Recorded only: responses are preset, so tests simulate the cap with `stream_error`.
         self.max_line_size: int | None = None
         self.closed = False
-        self._cookies = dict(cookies or {})
+        self._cookies = {(name, '', '/'): value for name, value in (cookies or {}).items()}
         # Shared with created clients so a setting changed after a check starts still reaches it.
         self._proxy_bypass: dict[str, bool | Callable[[str], bool]] = {'value': should_bypass_proxy}
         self.requests: list[RecordedRequest] = []
@@ -313,9 +313,25 @@ class FakeHTTPClient:
 
     def close(self) -> None:
         self.closed = True
+        self.clear_cookies()
 
-    def get_cookie(self, name: str, default: str | None = None) -> str | None:
-        return self._cookies.get(name, default)
+    def get_cookie(
+        self, name: str, default: str | None = None, *, domain: str | None = None, path: str | None = None
+    ) -> str | None:
+        keys = self._matching_cookie_keys(name, domain, path)
+        return self._cookies[keys[0]] if len(keys) == 1 else default
+
+    def set_cookie(self, name: str, value: str, *, domain: str, path: str = '/') -> None:
+        if not domain:
+            raise ValueError('Cookie domain must be non-empty')
+        self._cookies[name, domain.lower(), path] = value
+
+    def delete_cookie(self, name: str, *, domain: str | None = None, path: str | None = None) -> None:
+        for key in self._matching_cookie_keys(name, domain, path):
+            del self._cookies[key]
+
+    def clear_cookies(self) -> None:
+        self._cookies.clear()
 
     def set_should_bypass_proxy(self, value: bool | Callable[[str], bool]) -> None:
         """Set what should_bypass_proxy returns, for this client and every client created from it."""
@@ -340,6 +356,17 @@ class FakeHTTPClient:
         if pending:
             noun = 'response was' if len(pending) == 1 else 'responses were'
             raise AssertionError(f'{len(pending)} registered {noun} not consumed: {pending!r}.')
+
+    def _matching_cookie_keys(self, name: str, domain: str | None, path: str | None) -> list[tuple[str, str, str]]:
+        if domain is not None:
+            domain = domain.lower()
+        return [
+            (cookie_name, cookie_domain, cookie_path)
+            for cookie_name, cookie_domain, cookie_path in self._cookies
+            if cookie_name == name
+            and (domain is None or cookie_domain == domain)
+            and (path is None or cookie_path == path)
+        ]
 
     def _request(self, method: str, url: str, options: Mapping[str, Any]) -> HTTPResponse:
         request = RecordedRequest(method=method, url=url, options=options)
