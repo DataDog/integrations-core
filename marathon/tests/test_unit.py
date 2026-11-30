@@ -96,7 +96,7 @@ def test_get_instance_config(check):
             "new config",
             {},
             {'timeout': 5, 'username': 'foo', 'password': 'bar', 'tls_verify': False},
-            {'timeout': 5, 'auth': ('foo', 'bar'), 'verify': False},
+            {'timeout': (5, 5), 'auth': ('foo', 'bar'), 'verify': False},
         ),
         ("connect_timeout", {'default_timeout': 5}, {'connect_timeout': 2}, {'timeout': (5.0, 2.0)}),
         ("read_timeout", {}, {'timeout': 7, 'read_timeout': 3}, {'timeout': (3.0, 7.0)}),
@@ -104,7 +104,7 @@ def test_get_instance_config(check):
             "legacy config",
             {'default_timeout': 3},
             {'user': 'foo', 'password': 'bar', 'disable_ssl_validation': True},
-            {'timeout': 3, 'auth': ('foo', 'bar'), 'verify': False},
+            {'timeout': (3, 3), 'auth': ('foo', 'bar'), 'verify': False},
         ),
         ("default config", {}, {}, {'verify': True}),
     ],
@@ -123,15 +123,11 @@ def test_config(test_case, init_config, extra_config, expected_http_kwargs):
     [
         pytest.param(HTTPClientConnectionError('refused'), 'Connection refused when hitting', id='connection error'),
         pytest.param(HTTPClientSSLError('bad certificate'), 'Connection refused when hitting', id='tls error'),
-        pytest.param(HTTPClientConnectTimeoutError('connect timed out'), 'Timeout when hitting', id='connect timeout'),
-        pytest.param(HTTPClientReadTimeoutError('read timed out'), 'Timeout when hitting', id='read timeout'),
         pytest.param(FakeHTTPResponse(status_code=500), 'Got 500 when hitting', id='error status'),
     ],
 )
 def test_get_json_failure_reports_critical(aggregator, fake_http, outcome, error):
     instance = deepcopy(INSTANCE_INTEGRATION)
-    # A timeout pair keeps the timeout message formattable; the scalar default raises TypeError (AI-7492).
-    instance.update({'connect_timeout': 5, 'read_timeout': 5})
     check = Marathon('marathon', {}, [instance])
     url = instance['url'] + '/v2/apps'
     fake_http.register_response('GET', url, outcome)
@@ -140,6 +136,35 @@ def test_get_json_failure_reports_critical(aggregator, fake_http, outcome, error
         check.get_json(url, None)
 
     aggregator.assert_service_check('marathon.can_connect', Marathon.CRITICAL, tags=['url:{}'.format(url)], count=1)
+
+
+@pytest.mark.parametrize(
+    'extra_config, outcome, expected_timeout',
+    [
+        pytest.param({}, HTTPClientConnectTimeoutError('connect timed out'), 5, id='default connect timeout'),
+        pytest.param({}, HTTPClientReadTimeoutError('read timed out'), 5, id='default read timeout'),
+        pytest.param(
+            {'read_timeout': 3}, HTTPClientReadTimeoutError('read timed out'), 3.0, id='explicit read timeout'
+        ),
+    ],
+)
+def test_get_json_timeout_submits_critical(aggregator, fake_http, extra_config, outcome, expected_timeout):
+    instance = deepcopy(INSTANCE_INTEGRATION)
+    instance.update(extra_config)
+    check = Marathon('marathon', {}, [instance])
+    url = instance['url'] + '/v2/apps'
+    fake_http.register_response('GET', url, outcome)
+
+    with pytest.raises(Exception, match='Timeout when hitting {}'.format(url)):
+        check.get_json(url, None)
+
+    aggregator.assert_service_check(
+        Marathon.SERVICE_CHECK_NAME,
+        status=Marathon.CRITICAL,
+        message='{} timed out after {} seconds.'.format(url, expected_timeout),
+        tags=['url:{}'.format(url)],
+        count=1,
+    )
 
 
 def test_get_json_authenticates_with_acs_token(fake_http, fake_http_response):
