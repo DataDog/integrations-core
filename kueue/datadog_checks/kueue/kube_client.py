@@ -47,6 +47,23 @@ class KubernetesAPIClient:
             plural='workloads',
         )['items']
 
+    def list_resource_flavors(self) -> dict[str, dict[str, str]]:
+        """Return the node labels of each ResourceFlavor, by flavor name."""
+        try:
+            items = self.list_resource_flavors_for_version('v1beta2')
+        except ApiException as e:
+            if e.status != 404:
+                raise
+            items = self.list_resource_flavors_for_version('v1beta1')
+        return {item['metadata']['name']: (item.get('spec') or {}).get('nodeLabels') or {} for item in items}
+
+    def list_resource_flavors_for_version(self, version: str) -> list[dict]:
+        return self.custom_obj_client.list_cluster_custom_object(
+            group='kueue.x-k8s.io',
+            version=version,
+            plural='resourceflavors',
+        )['items']
+
 
 def to_mutable_config(value: Any) -> Any:
     # The configuration models turn the kubeconfig into frozen models, mappings and tuples, which the kubernetes

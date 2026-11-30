@@ -209,6 +209,43 @@ def test_workload_api_version_fallback(namespace, method_name):
     assert [call.kwargs['version'] for call in method.call_args_list] == ['v1beta2', 'v1beta1']
 
 
+@pytest.mark.parametrize(
+    ('not_found', 'versions'),
+    [([], ['v1beta2']), (['v1beta2'], ['v1beta2', 'v1beta1'])],
+    ids=['v1beta2', 'v1beta1_fallback'],
+)
+def test_list_resource_flavors_returns_the_node_labels_by_name(not_found, versions):
+    kube_client = object.__new__(KubernetesAPIClient)
+    kube_client.custom_obj_client = Mock()
+    items = [
+        {
+            'apiVersion': 'kueue.x-k8s.io/v1beta2',
+            'kind': 'ResourceFlavor',
+            'metadata': {'name': 'a100-flavor'},
+            'spec': {'nodeLabels': {'nvidia.com/gpu.product': 'NVIDIA-A100-SXM4-80GB'}},
+        },
+        {'metadata': {'name': 'default-flavor'}, 'spec': {}},
+    ]
+    method = kube_client.custom_obj_client.list_cluster_custom_object
+    method.side_effect = [ApiException(status=404) for _ in not_found] + [{'items': items}]
+
+    assert kube_client.list_resource_flavors() == {
+        'a100-flavor': {'nvidia.com/gpu.product': 'NVIDIA-A100-SXM4-80GB'},
+        'default-flavor': {},
+    }
+    assert [call.kwargs['version'] for call in method.call_args_list] == versions
+    assert {call.kwargs['plural'] for call in method.call_args_list} == {'resourceflavors'}
+
+
+def test_list_resource_flavors_raises_other_errors():
+    kube_client = object.__new__(KubernetesAPIClient)
+    kube_client.custom_obj_client = Mock()
+    kube_client.custom_obj_client.list_cluster_custom_object.side_effect = ApiException(status=403)
+
+    with pytest.raises(ApiException):
+        kube_client.list_resource_flavors()
+
+
 class FakeKubernetesAPIClient:
     def __init__(self, *workload_snapshots):
         self.workload_snapshots = list(workload_snapshots)

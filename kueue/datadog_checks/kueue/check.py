@@ -91,6 +91,7 @@ class KueueCheck(OpenMetricsBaseCheckV2, ConfigMixin):
         self._workload_event_index_dirty = False
         self.goodput = GoodputTracker(log=self.log)
         self.goodput_failing = False
+        self.flavors_failing = False
         self.warned_unresolved_cluster_queues = False
         self.unresolved_cluster_queue_polls = 0
         self.skipping_workloads = False
@@ -250,7 +251,7 @@ class KueueCheck(OpenMetricsBaseCheckV2, ConfigMixin):
         """
         # Several Workloads share a LocalQueue, so the tagger is asked once per LocalQueue and poll.
         contributions = self.goodput.update(
-            workloads, functools.cache(self.resolve_cluster_queue), self.resolve_gpu_type
+            workloads, functools.cache(self.resolve_cluster_queue), self.fetch_resource_flavors()
         )
         if self.goodput.skipped and not self.skipping_workloads:
             self.log.warning(
@@ -305,14 +306,26 @@ class KueueCheck(OpenMetricsBaseCheckV2, ConfigMixin):
                 return tag.split(':', 1)[1]
         return None
 
-    @staticmethod
-    def resolve_gpu_type(namespace: str, name: str) -> str | None:
-        """Return the GPU model of an admitted Workload from the Agent tagger, which knows it from the node labels of
-        the ResourceFlavor that Kueue assigned."""
-        for tag in tagger.tag(f'{KUEUE_WORKLOAD_ENTITY_PREFIX}{namespace}/{name}', tagger.ORCHESTRATOR) or []:
-            if tag.startswith('gpu_type:'):
-                return tag.split(':', 1)[1]
-        return None
+    def fetch_resource_flavors(self) -> dict[str, dict[str, str]]:
+        """Return the node labels of the ResourceFlavors by name, or nothing when they cannot be listed.
+
+        The GPU model of an admitted Workload is a node label of its flavors. Without them, goodput still works and
+        falls back to what the Workload's pods require.
+        """
+        try:
+            flavors = self.kube_client.list_resource_flavors()
+        except Exception as e:
+            if not self.flavors_failing:
+                self.log.warning(
+                    'Cannot list Kueue ResourceFlavors, so the `gpu_type` of admitted Workloads only comes from what '
+                    'their pods require. Grant `get` and `list` on `resourceflavors` in `kueue.x-k8s.io` to the '
+                    'node Agent: %s',
+                    e,
+                )
+            self.flavors_failing = True
+            return {}
+        self.flavors_failing = False
+        return flavors
 
     def collect_workload_events_from_api(self, submit_events: bool, workloads: list[dict] | None = None) -> None:
         """Poll Workloads, update the tracked state and submit events for new transitions.

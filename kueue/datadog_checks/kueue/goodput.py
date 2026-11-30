@@ -23,7 +23,7 @@ from __future__ import annotations
 import re
 import time
 from collections import defaultdict
-from collections.abc import Callable, Iterable
+from collections.abc import Callable, Iterable, Mapping
 from datetime import datetime
 from enum import Enum
 from typing import NamedTuple
@@ -47,7 +47,7 @@ WORKLOAD_TAG = 'kueue_workload'
 SCHEDULER_TAG = 'job_scheduler'
 SCHEDULER_QUEUE_TAG = 'job_scheduler_queue'
 SCHEDULER_WORKLOAD_TAG = 'job_scheduler_workload'
-# The GPU model, as the Agent tags it on GPU metrics and on pods that Kueue admitted on a GPU flavor.
+# The GPU model, as the Agent tags it on GPU metrics.
 GPU_TYPE_TAG = 'gpu_type'
 # Node label that carries the GPU model, which a Workload can require in the `nodeSelector` or `nodeAffinity` of its
 # pods, and a ResourceFlavor in its node labels.
@@ -413,6 +413,21 @@ def requested_gpu_type(workload: dict) -> str | None:
     return _single(types)
 
 
+def flavor_gpu_type(workload: dict, flavor_node_labels: Mapping[str, Mapping[str, str]]) -> str | None:
+    """Return the GPU model of the ResourceFlavors that Kueue assigned to the GPU resources of an admitted Workload.
+
+    A flavor that is unknown, has no GPU model label, or a Workload whose flavors have different models, has no type.
+    """
+    types = []
+    admission = (workload.get('status') or {}).get('admission') or {}
+    for assignment in admission.get('podSetAssignments') or []:
+        for resource, flavor in (assignment.get('flavors') or {}).items():
+            if resource in GPU_RESOURCE_NAMES:
+                labels = flavor_node_labels.get(flavor) or {}
+                types.append(_single(extract_gpu_type(labels.get(label)) for label in GPU_PRODUCT_LABELS))
+    return _single(types)
+
+
 def parse_timestamp(value: str | None) -> float | None:
     if not value:
         return None
@@ -427,7 +442,7 @@ def parse_timestamp(value: str | None) -> float | None:
 def observe(
     workload: dict,
     cluster_queue_resolver: Callable[[str, str], str | None] | None = None,
-    gpu_type_resolver: Callable[[str, str], str | None] | None = None,
+    flavor_node_labels: Mapping[str, Mapping[str, str]] | None = None,
 ) -> Observation:
     metadata = workload.get('metadata') or {}
     spec = workload.get('spec') or {}
@@ -438,12 +453,9 @@ def observe(
         # Unadmitted Workloads have no admission, so their ClusterQueue comes from their LocalQueue.
         cluster_queue = cluster_queue_resolver(namespace, local_queue)
 
-    # Once Kueue assigned a flavor, the Agent knows the GPU model from the flavor's node labels. Before that, the only
-    # source is what the Workload explicitly requires.
-    gpu_type = None
-    if gpu_type_resolver and namespace and metadata.get('name') and (workload.get('status') or {}).get('admission'):
-        gpu_type = gpu_type_resolver(namespace, metadata['name'])
-    gpu_type = gpu_type or requested_gpu_type(workload)
+    # Once Kueue assigned flavors, the GPU model is in their node labels. Before that, or when the flavors tell
+    # nothing, the only source is what the Workload explicitly requires.
+    gpu_type = flavor_gpu_type(workload, flavor_node_labels or {}) or requested_gpu_type(workload)
 
     state = classify(workload)
     finished = conditions_by_type(workload).get('Finished')
@@ -510,7 +522,7 @@ class GoodputTracker:
         self,
         workloads: Iterable[dict],
         cluster_queue_resolver: Callable[[str, str], str | None] | None = None,
-        gpu_type_resolver: Callable[[str, str], str | None] | None = None,
+        flavor_node_labels: Mapping[str, Mapping[str, str]] | None = None,
     ) -> list[Contribution]:
         """Record a successful poll and return the contributions of the interval since the previous one."""
         now = self.monotonic()
@@ -525,7 +537,7 @@ class GoodputTracker:
             if not uid:
                 continue
             try:
-                observation = observe(workload, cluster_queue_resolver, gpu_type_resolver)
+                observation = observe(workload, cluster_queue_resolver, flavor_node_labels)
             except Exception as e:
                 # Not tracking it means it re-baselines once it can be parsed, instead of contributing a guess.
                 self.skipped += 1
@@ -549,8 +561,8 @@ class GoodputTracker:
                 # tagger briefly cannot resolve its LocalQueue.
                 observation = observation._replace(queue=previous.queue)
             if observation.gpu_type is None and previous is not None and previous.gpu_type:
-                # Keep the GPU model once known, so that the series of a Workload do not change when the tagger
-                # briefly cannot resolve it.
+                # Keep the GPU model once known, so that the series of a Workload do not change when the
+                # ResourceFlavors briefly cannot be listed.
                 observation = observation._replace(gpu_type=previous.gpu_type)
             if observation.state == SchedulingState.READINESS_UNKNOWN and previous is None:
                 # Without `PodsReady`, the time the Workload runs cannot be told apart from its waits: counting only

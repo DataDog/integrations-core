@@ -60,8 +60,9 @@ files:
         Goodput is `fully_admitted_time / (fully_admitted_time + badput_time)`. The metrics have no `kueue.` prefix so
         that every scheduler integration submits the same metrics. The ClusterQueue of a Workload that is not admitted
         yet comes from the Agent tagger, which needs Kueue metadata in the Cluster Agent. Both metrics are also tagged
-        with `gpu_type`, when known: from the Agent tagger once Kueue assigned a ResourceFlavor, or else from the
-        `nvidia.com/gpu.product` node label that the pods require in their `nodeSelector` or `nodeAffinity`.
+        with `gpu_type`, when known: from the `nvidia.com/gpu.product` node label of the ResourceFlavors that Kueue
+        assigned, which requires `get` and `list` RBAC permissions on `resourceflavors.kueue.x-k8s.io`, or else from
+        the same label that the pods require in their `nodeSelector` or `nodeAffinity`.
 
         Each GPU Workload active in an hour adds at least two custom metric series, plus one per extra badput reason.
 

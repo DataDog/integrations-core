@@ -8,6 +8,7 @@ import os
 from collections import defaultdict
 
 import pytest
+from kubernetes.client.exceptions import ApiException
 
 from datadog_checks.base.stubs import datadog_agent, tagger
 from datadog_checks.dev.utils import get_metadata_metrics
@@ -26,7 +27,9 @@ from datadog_checks.kueue.goodput import (
     blocking_condition,
     classify,
     extract_gpu_type,
+    flavor_gpu_type,
     normalize_reason,
+    observe,
     pod_gpu_type,
     requested_gpu_type,
     requested_gpus,
@@ -278,8 +281,9 @@ def test_scenario(scenario):
 
 
 class FakeKubernetesAPIClient:
-    def __init__(self, *snapshots):
+    def __init__(self, *snapshots, flavors=None):
         self.snapshots = list(snapshots)
+        self.flavors = flavors or {}
 
     def list_workloads(self, namespace=None):
         snapshot = self.snapshots.pop(0)
@@ -287,14 +291,38 @@ class FakeKubernetesAPIClient:
             raise snapshot
         return snapshot
 
+    def list_resource_flavors(self):
+        if isinstance(self.flavors, Exception):
+            raise self.flavors
+        return self.flavors
 
-def goodput_check(instance, *snapshots, **config):
+
+def goodput_check(instance, *snapshots, flavors=None, **config):
     check = KueueCheck('kueue', {}, [{**instance, 'collect_scheduling_goodput': True, **config}])
-    check.kube_client = FakeKubernetesAPIClient(*snapshots)
+    check.kube_client = FakeKubernetesAPIClient(*snapshots, flavors=flavors)
     clock = Clock()
     check.goodput.monotonic = clock.monotonic
     check.goodput.wall = clock.wall
     return check, clock
+
+
+# The node labels of ResourceFlavors, as `list_resource_flavors` returns them: the GPU model is the
+# `nvidia.com/gpu.product` label that the NVIDIA GPU Feature Discovery sets on the nodes.
+FLAVORS = {
+    'default-flavor': {},
+    'a100-flavor': {'nvidia.com/gpu.product': 'NVIDIA-A100-SXM4-80GB', 'cloud.example/pool': 'gpu'},
+    'h100-flavor': {'nvidia.com/gpu.product': 'NVIDIA-H100-80GB-HBM3'},
+    'unlabeled-flavor': {'cloud.example/pool': 'gpu'},
+}
+
+
+def admitted_on(w, *gpu_flavors, cpu_flavor='default-flavor'):
+    """Assign flavors to an admitted Workload: one PodSet per GPU flavor, each with a CPU flavor as Kueue sets."""
+    w['status']['admission']['podSetAssignments'] = [
+        {'name': f'ps{i}', 'flavors': {'cpu': cpu_flavor, 'nvidia.com/gpu': flavor}, 'count': 1}
+        for i, flavor in enumerate(gpu_flavors)
+    ]
+    return w
 
 
 A100_TAGS = [
@@ -315,14 +343,14 @@ def test_check_submits_one_series_per_workload(dd_run_check, aggregator, instanc
                 'kueue_local_queue:gpu',
                 'kueue_cluster_queue:a100-cq',
             ],
-            # The tagger knows the GPU model of an admitted Workload from its flavor.
-            'kueue_workload://team-a/run': ['kueue_workload:run', 'gpu_type:a100'],
         }
     )
-    snapshot = [workload('run', 'running', 8), workload('wait', 'pending_quota', 4)]
+    snapshot = [admitted_on(workload('run', 'running', 8), 'a100-flavor'), workload('wait', 'pending_quota', 4)]
     # Autodiscovery copies the tags of the controller pod into the instance tags, such as its `kube_namespace`; the
     # series leave them off.
-    check, clock = goodput_check(instance, snapshot, snapshot, tags=['kube_namespace:kueue-system', 'pod_name:kueue-0'])
+    check, clock = goodput_check(
+        instance, snapshot, snapshot, flavors=FLAVORS, tags=['kube_namespace:kueue-system', 'pod_name:kueue-0']
+    )
 
     dd_run_check(check)
     aggregator.assert_metric(BADPUT_METRIC, count=0)
@@ -799,39 +827,93 @@ def test_requested_gpu_type_ignores_non_gpu_pod_sets():
     assert requested_gpu_type(with_pod_sets(cpu)) is None
 
 
-def test_gpu_type_comes_from_the_tagger_once_admitted_and_is_kept():
-    workload_without_constraint = workload('w', 'running', 4)
-    resolved = {}
+@pytest.mark.parametrize(
+    ('flavors', 'expected'),
+    [
+        pytest.param(['a100-flavor'], 'a100', id='one_flavor'),
+        pytest.param(['a100-flavor', 'a100-flavor'], 'a100', id='same_model_in_several_pod_sets'),
+        pytest.param(['a100-flavor', 'h100-flavor'], None, id='different_models'),
+        pytest.param(['unlabeled-flavor'], None, id='flavor_without_the_label'),
+        pytest.param(['missing-flavor'], None, id='flavor_not_in_the_list'),
+        pytest.param(['a100-flavor', 'missing-flavor'], None, id='one_flavor_not_in_the_list'),
+        pytest.param([], None, id='no_assignment'),
+    ],
+)
+def test_flavor_gpu_type(flavors, expected):
+    assert flavor_gpu_type(admitted_on(workload('w', 'running', 4), *flavors), FLAVORS) == expected
+
+
+def test_flavor_gpu_type_only_reads_the_flavors_of_gpu_resources():
+    w = admitted_on(workload('w', 'running', 4), 'a100-flavor', cpu_flavor='h100-flavor')
+    assert flavor_gpu_type(w, FLAVORS) == 'a100'
+    # A Workload that is not admitted has no flavors.
+    assert flavor_gpu_type(workload('w', 'pending_quota', 4), FLAVORS) is None
+
+
+def test_gpu_type_comes_from_the_flavors_once_admitted_and_is_kept():
     clock, tracker = make_tracker()
     # Pending: nothing says the model, so the tag is unset.
     pending = workload('w', 'pending_quota', 4)
-    tracker.update([pending], None, lambda namespace, name: resolved.get((namespace, name)))
+    tracker.update([pending], None, FLAVORS)
     clock.t = 10
-    [unset] = tracker.update([pending], None, lambda namespace, name: resolved.get((namespace, name)))
+    [unset] = tracker.update([pending], None, FLAVORS)
     assert unset.gpu_type is None
     assert not any(tag.startswith('gpu_type:') for tag in badput_tags([unset])[0])
 
-    # Admitted on an A100 flavor: the tagger knows the model from the flavor.
-    resolved[('team-a', 'w')] = 'a100'
+    # Admitted on an A100 flavor.
+    admitted = admitted_on(workload('w', 'running', 4), 'a100-flavor')
     clock.t = 20
-    tracker.update([workload_without_constraint], None, lambda namespace, name: resolved.get((namespace, name)))
+    tracker.update([admitted], None, FLAVORS)
     clock.t = 30
-    [admitted] = tracker.update(
-        [workload_without_constraint], None, lambda namespace, name: resolved.get((namespace, name))
-    )
-    assert admitted.gpu_type == 'a100'
+    [known] = tracker.update([admitted], None, FLAVORS)
+    assert known.gpu_type == 'a100'
 
-    # The tagger briefly loses it: the series keep the model.
-    resolved.clear()
+    # The flavors briefly cannot be listed: the series keep the model.
     clock.t = 40
-    [kept] = tracker.update(
-        [workload_without_constraint], None, lambda namespace, name: resolved.get((namespace, name))
-    )
+    [kept] = tracker.update([admitted], None, {})
     assert kept.gpu_type == 'a100'
     fully_admitted = [
         tags for metric, value, tags in workload_points([kept]) if metric == FULLY_ADMITTED_METRIC and value
     ]
     assert 'gpu_type:a100' in fully_admitted[0]
+
+
+def test_flavors_win_over_the_pod_requirements_and_the_requirements_are_the_fallback():
+    selector = {'nvidia.com/gpu.product': 'NVIDIA-H100-80GB-HBM3'}
+    w = admitted_on(workload('w', 'running', 4), 'a100-flavor')
+    w['spec']['podSets'][0]['template']['spec']['nodeSelector'] = selector
+    assert observe(w, None, FLAVORS).gpu_type == 'a100'
+    assert observe(w, None, {}).gpu_type == 'h100'
+    # Flavors that tell nothing fall back as well.
+    assert observe(admitted_on(w, 'unlabeled-flavor'), None, FLAVORS).gpu_type == 'h100'
+
+
+def gpu_types(aggregator):
+    return {
+        tag.split(':', 1)[1]
+        for metric in aggregator.metrics(FULLY_ADMITTED_METRIC)
+        for tag in metric.tags
+        if tag.startswith('gpu_type:')
+    }
+
+
+def test_check_forbidden_resource_flavors_warn_once_and_keep_the_pod_requirements(
+    dd_run_check, aggregator, instance, mock_http_response, caplog
+):
+    mock_http_response(file_path=get_fixture_path('metrics.txt'))
+    w = admitted_on(workload('run', 'running', 8), 'a100-flavor')
+    w['spec']['podSets'][0]['template']['spec']['nodeSelector'] = {'nvidia.com/gpu.product': 'NVIDIA-H100-80GB-HBM3'}
+    snapshot = [w]
+    check, clock = goodput_check(instance, snapshot, snapshot, snapshot, flavors=ApiException(status=403))
+    with caplog.at_level('WARNING'):
+        for t in (0, 15, 30):
+            clock.t = t
+            dd_run_check(check)
+
+    assert caplog.text.count('Cannot list Kueue ResourceFlavors') == 1
+    assert 'resourceflavors' in caplog.text
+    # The check did not fail, and the model comes from the `nodeSelector`.
+    assert gpu_types(aggregator) == {'h100'}
 
 
 @pytest.mark.parametrize(
