@@ -3,17 +3,26 @@
 # Licensed under a 3-clause BSD style license (see LICENSE)
 from __future__ import annotations
 
+import re
 from typing import Any
 
+COOKIE_DOMAIN_LABEL_PATTERN = re.compile(r'[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?', re.ASCII | re.IGNORECASE)
 
-def validate_cookie_creation_domain(domain: str) -> None:
+
+def validate_cookie_domain(domain: str) -> None:
     if not domain:
         raise ValueError('Cookie domain must be non-empty')
 
-    # CookieJar maps single-label hostnames to `.local` for delivery. Using that
-    # suffix for a new cookie would also match a hostname that actually ends in `.local`.
-    if '.' not in domain.removeprefix('.') and ':' not in domain:
-        raise ValueError('Cannot create session cookies for single-label hostnames')
+    labels = domain.removeprefix('.').removesuffix('.').split('.')
+    if any(COOKIE_DOMAIN_LABEL_PATTERN.fullmatch(label) is None for label in labels):
+        raise ValueError('Cookie domain must be an ASCII DNS name or IPv4 address')
+    if len(labels) == 1:
+        raise ValueError('Cannot set session cookies for single-label hostnames')
+
+    # CookieJar appends `.local` to single-label request hosts, so a cookie set
+    # for `printer.local` would also be sent to `printer`.
+    if len(labels) == 2 and labels[-1].lower() == 'local':
+        raise ValueError('Cannot set session cookies for two-label .local domains')
 
 
 def __getattr__(name: str) -> Any:

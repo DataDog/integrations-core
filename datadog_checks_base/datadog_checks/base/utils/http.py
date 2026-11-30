@@ -715,9 +715,10 @@ class RequestsWrapper(object):
             return default
 
     def set_cookie(self, name: str, value: str, *, domain: str, path: str = '/', secure: bool = True) -> None:
+        _http_utils.validate_cookie_domain(domain)
         domain = domain.lower()
         session = self._session
-        if domain and session is not None:
+        if session is not None:
             for cookie in session.cookies:
                 if (cookie.name, cookie.domain, cookie.path) == (name, domain, path):
                     updated_cookie = copy(cookie)
@@ -725,7 +726,6 @@ class RequestsWrapper(object):
                     session.cookies.set_cookie(updated_cookie)
                     return
 
-        _http_utils.validate_cookie_creation_domain(domain)
         self.session.cookies.set(name, value, domain=domain, path=path, secure=secure)
 
     def delete_cookie(self, name: str, *, domain: str | None = None, path: str | None = None) -> None:

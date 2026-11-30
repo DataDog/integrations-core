@@ -182,20 +182,44 @@ class TestCookies:
             ('', 'Cookie domain must be non-empty'),
             ('localhost', 'single-label hostnames'),
             ('.localhost', 'single-label hostnames'),
+            ('::1', 'ASCII DNS name or IPv4 address'),
+            ('[::1]', 'ASCII DNS name or IPv4 address'),
+            ('bücher.example', 'ASCII DNS name or IPv4 address'),
+            ('example.com:443', 'ASCII DNS name or IPv4 address'),
+            ('printer.local', r'two-label \.local domains'),
+            ('.PRINTER.LOCAL', r'two-label \.local domains'),
         ],
     )
-    def test_set_cookie_rejects_unsupported_creation_domains(
+    def test_set_cookie_rejects_unsupported_domains(
         self, client: RequestsWrapper | FakeHTTPClient, domain: str, error: str
     ):
         with pytest.raises(ValueError, match=error):
             client.set_cookie('session', 'abc', domain=domain)
+        assert client.get_cookie('session') is None
 
-    def test_new_cookie_is_https_only_by_default(self):
+    def test_set_cookie_rejects_replacing_a_cookie_in_an_unsupported_domain(self):
         http = RequestsWrapper({}, {}, agnostic=True)
-        http.set_cookie('session', 'abc', domain='example.com')
+        http.session.cookies.set('session', 'original', domain='printer.local')
 
-        https_request = http.session.prepare_request(requests.Request('GET', 'https://example.com/'))
-        http_request = http.session.prepare_request(requests.Request('GET', 'http://example.com/'))
+        with pytest.raises(ValueError, match=r'two-label \.local domains'):
+            http.set_cookie('session', 'updated', domain='printer.local')
+        assert http.get_cookie('session', domain='printer.local') == 'original'
+
+    @pytest.mark.parametrize(
+        ('domain', 'host'),
+        [
+            ('example.com', 'example.com'),
+            ('192.0.2.10', '192.0.2.10'),
+            ('xn--bcher-kva.example', 'bücher.example'),
+            ('.printer.lab.local', 'printer.lab.local'),
+        ],
+    )
+    def test_new_cookie_is_https_only_by_default(self, domain: str, host: str):
+        http = RequestsWrapper({}, {}, agnostic=True)
+        http.set_cookie('session', 'abc', domain=domain)
+
+        https_request = http.session.prepare_request(requests.Request('GET', f'https://{host}/'))
+        http_request = http.session.prepare_request(requests.Request('GET', f'http://{host}/'))
 
         assert https_request.headers['Cookie'] == 'session=abc'
         assert 'Cookie' not in http_request.headers

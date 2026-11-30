@@ -232,7 +232,10 @@ class HTTPClient(Protocol):
 
         Existing cookies keep their attributes. New cookies are HTTPS-only by default. Pass
         `secure=False` when creating a cookie that should also be sent over HTTP.
-        Creating a cookie for an empty domain or a single-label hostname raises `ValueError`.
+
+        Use a multi-label ASCII DNS name or an IPv4 address. Use ASCII IDNA form for
+        internationalized names. Unsupported domains, including IPv6 literals, single-label
+        hostnames, and two-label `.local` domains, raise `ValueError`.
         """
         ...
 
