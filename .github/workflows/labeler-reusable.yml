@@ -26,9 +26,19 @@ jobs:
       # This runs before the labeler: GitHub caps a pull request at 100 labels, and
       # the labeler keeps existing labels first when trimming to that cap, so adding
       # this label afterwards fails on pull requests that touch many integrations.
+      # A pull request already at the cap only warns here, so the labeler can still
+      # drop labels that no longer match and a later run can add this one.
       - name: Add the internal label
         if: github.event.pull_request.head.repo.full_name == github.repository
-        run: gh pr edit "$NUMBER" --add-label internal
+        run: |
+          if ! out=$(gh pr edit "$NUMBER" --add-label internal 2>&1); then
+            if grep -q 'maximum of 100 labels' <<< "$out"; then
+              echo "::warning::The pull request is at GitHub's 100-label cap; the internal label will be added once the labeler frees room."
+            else
+              echo "$out" >&2
+              exit 1
+            fi
+          fi
         env:
           GITHUB_TOKEN: "${{ steps.token-generator.outputs.token }}"
           GH_REPO: ${{ github.repository }}
