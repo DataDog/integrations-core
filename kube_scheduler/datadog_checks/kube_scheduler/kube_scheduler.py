@@ -185,6 +185,10 @@ class KubeSchedulerCheck(KubeLeaderElectionMixin, SliMetricsScraperMixin, OpenMe
             default_namespace="kube_scheduler",
         )
 
+        # The SLI probe can send the bearer token, so it must wait until the config provider is known.
+        self.check_initializations.append(lambda: self._configure_instances(instances))
+
+    def _configure_instances(self, instances):
         if instances is not None:
             for instance in instances:
                 url = instance.get('health_url')
@@ -198,6 +202,7 @@ class KubeSchedulerCheck(KubeLeaderElectionMixin, SliMetricsScraperMixin, OpenMe
         inst = instances[0] if instances else None
         slis_instance = self.create_sli_prometheus_instance(inst)
         self.slis_scraper_config = self.get_scraper_config(slis_instance)
+        self.check_default_bearer_token(self.slis_scraper_config)
         self.detect_sli_endpoint(self.get_http_handler(self.slis_scraper_config), slis_instance.get('prometheus_url'))
 
     def check(self, instance):
