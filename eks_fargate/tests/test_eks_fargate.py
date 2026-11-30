@@ -18,7 +18,10 @@ def mock_from_file(fname):
         return f.read()
 
 
-def test_eksfargate(dd_run_check, monkeypatch, aggregator):
+def test_eksfargate(dd_run_check, aggregator, fake_http_response):
+    # The root conftest stubs kubeutil with this kubelet URL. The pod list is served over HTTP so the run covers
+    # the kubelet query, whose errors retrieve_pod_list would otherwise swallow.
+    fake_http_response('http://127.0.0.1:10255/pods', mock_from_file('pods.json'))
     with EnvVars(
         {
             KUBELET_NODE_ENV_VAR: 'fargate-foo',
@@ -26,7 +29,6 @@ def test_eksfargate(dd_run_check, monkeypatch, aggregator):
     ):
         instance = {'tags': ['foo:bar']}
         check = EksFargateCheck('eks_fargate', {}, [instance])
-        monkeypatch.setattr(check, 'retrieve_pod_list', mock.Mock(return_value=json.loads(mock_from_file('pods.json'))))
         dd_run_check(check)
         aggregator.assert_metric(
             check.NAMESPACE + '.pods.running',

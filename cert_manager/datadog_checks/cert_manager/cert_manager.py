@@ -9,6 +9,7 @@ from .metrics import ACME_METRICS, CERT_METRICS, CONTROLLER_METRICS
 
 class CertManagerCheck(OpenMetricsBaseCheckV2):
     __NAMESPACE__ = 'cert_manager'
+    AGNOSTIC_HTTP_CLIENT = True
 
     DEFAULT_METRIC_LIMIT = 0
 
