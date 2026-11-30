@@ -443,6 +443,7 @@ def http_status_error() -> httpx.HTTPStatusError:
         pytest.param(httpx.HTTPError('API error'), id='http_error'),
         pytest.param(GitHubAuthenticationError.from_http_status_error(http_status_error()), id='authentication'),
         pytest.param(malformed_response_error(), id='malformed_response'),
+        pytest.param(json.JSONDecodeError('Expecting value', '', 0), id='non_json_response'),
     ],
 )
 def test_create_branch_label_failure_keeps_the_created_pr(
@@ -466,13 +467,22 @@ def test_create_branch_label_failure_keeps_the_created_pr(
     assert 'All done' in result.output
 
 
-def test_create_branch_unreadable_pr_response_asks_to_check_for_the_pr(
-    ddev: CliRunner, mocker: MockerFixture, fake_async_github: FakeAsyncGitHubClient
+@pytest.mark.parametrize(
+    'error',
+    [
+        pytest.param(httpx.ReadTimeout('timed out'), id='read_timeout'),
+        pytest.param(httpx.RemoteProtocolError('connection dropped'), id='dropped_connection'),
+        pytest.param(malformed_response_error(), id='malformed_response'),
+        pytest.param(json.JSONDecodeError('Expecting value', '', 0), id='non_json_response'),
+    ],
+)
+def test_create_branch_unconfirmed_pr_asks_to_check_for_the_pr(
+    ddev: CliRunner, mocker: MockerFixture, fake_async_github: FakeAsyncGitHubClient, error: Exception
 ):
     mocker.patch('ddev.utils.git.GitRepository.run')
     mocker.patch('ddev.utils.github.GitHubManager.create_label')
     mocker.patch('ddev.utils.github.GitHubManager.create_milestone')
-    fake_async_github.mock_response('create_pull_request', malformed_response_error())
+    fake_async_github.mock_response('create_pull_request', error)
     mocker.patch('ddev.cli.release.branch.create.ensure_build_agent_yaml_updated', return_value=False)
     mocker.patch('ddev.cli.release.branch.create.update_release_json')
     mocker.patch('click.confirm', return_value=True)
@@ -481,5 +491,6 @@ def test_create_branch_unreadable_pr_response_asks_to_check_for_the_pr(
 
     assert result.exit_code == 0, result.output
     assert 'Check whether a pull request from `release/bump-milestone-7.80.0` already exists' in result.output
-    assert 'create one manually from `release/bump-milestone-7.80.0` to `master`' in result.output
+    assert 'Failed to create the pull request' not in result.output
+    assert 'errors.pydantic.dev' not in result.output
     fake_async_github.assert_not_called('add_labels_to_issue')

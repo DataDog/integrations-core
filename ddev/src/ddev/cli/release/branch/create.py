@@ -9,7 +9,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Final
 
 import click
-from httpx import HTTPError, HTTPStatusError
+from httpx import HTTPError, HTTPStatusError, ReadError, ReadTimeout, RemoteProtocolError
 from packaging.version import Version
 
 from ddev.utils.github_errors import GitHubAuthenticationError
@@ -134,6 +134,17 @@ def bump_milestone(app: Application, branch_name: str) -> None:
 
     from pydantic import ValidationError
 
+    # These are raised after the request reached GitHub, so the pull request may exist although the call failed.
+    # Connection errors raised before sending fall through to `HTTPError`: nothing was created.
+    maybe_created_errors = (
+        ReadError,
+        ReadTimeout,
+        RemoteProtocolError,
+        ValidationError,
+        json.JSONDecodeError,
+        UnicodeDecodeError,
+    )
+
     app.display_waiting("Creating a pull request...")
     try:
         pr, label_error = create_and_label_milestone_pr(
@@ -147,16 +158,16 @@ def bump_milestone(app: Application, branch_name: str) -> None:
             f'Failed to create the pull request. Please create one manually from `{bump_branch}` to `master`.'
         )
         raise
+    except maybe_created_errors as e:
+        app.display_warning(
+            f'Could not confirm the pull request was created ({summarize_error(app, e)}). Check whether a pull '
+            f'request from `{bump_branch}` already exists, otherwise create one manually from `{bump_branch}` to '
+            '`master`.'
+        )
+        return
     except HTTPError as e:
         app.display_warning(
             f'Failed to create the pull request ({e}). Please create one manually from `{bump_branch}` to `master`.'
-        )
-        return
-    except ValidationError as e:
-        # The response could not be parsed, so GitHub may have created the pull request anyway.
-        app.display_warning(
-            f'Could not read the pull request creation response ({e}). Check whether a pull request from '
-            f'`{bump_branch}` already exists, otherwise create one manually from `{bump_branch}` to `master`.'
         )
         return
 
@@ -165,7 +176,20 @@ def bump_milestone(app: Application, branch_name: str) -> None:
     if label_error is None:
         app.display_success(f'Added {labels} to the pull request.')
     else:
-        app.display_warning(f'Failed to add {labels} to {pr.html_url} ({label_error}). Please add the labels manually.')
+        app.display_warning(
+            f'Failed to add {labels} to {pr.html_url} ({summarize_error(app, label_error)}). '
+            'Please add the labels manually.'
+        )
+
+
+def summarize_error(app: Application, error: Exception) -> str:
+    """Keep a warning on one line: pydantic's multi-line report goes to debug output instead."""
+    from pydantic import ValidationError
+
+    if isinstance(error, ValidationError):
+        app.display_debug(str(error))
+        return f'{error.error_count()} validation error(s) in the GitHub response'
+    return str(error)
 
 
 def create_and_label_milestone_pr(
@@ -193,7 +217,7 @@ def create_and_label_milestone_pr(
                 await client.add_labels_to_issue(
                     app.repo.github_owner, app.repo.full_name, pr.number, MILESTONE_PR_LABELS
                 )
-            except (HTTPError, ValidationError) as e:
+            except (HTTPError, ValidationError, json.JSONDecodeError, UnicodeDecodeError) as e:
                 return pr, e
             return pr, None
 
