@@ -18,7 +18,7 @@ from datadog_checks.base.agent import datadog_agent
 from datadog_checks.base.checks import AgentCheck
 from datadog_checks.base.checks.libs.prometheus import text_fd_to_metric_families
 from datadog_checks.base.config import is_affirmative
-from datadog_checks.base.errors import CheckException
+from datadog_checks.base.errors import CheckException, ConfigurationError
 from datadog_checks.base.utils.common import to_native_string
 from datadog_checks.base.utils.http import OPENMETRICS_MAX_LINE_SIZE, limit_line_size
 from datadog_checks.base.utils.http_exceptions import (
@@ -26,6 +26,7 @@ from datadog_checks.base.utils.http_exceptions import (
     HTTPClientSSLError,
     HTTPClientStatusError,
 )
+from datadog_checks.base.utils.models.validation.security import check_field_trusted_provider
 
 
 class OpenMetricsScraperMixin(object):
@@ -573,6 +574,7 @@ class OpenMetricsScraperMixin(object):
         if not scraper_config['_flush_first_value'] and scraper_config['use_process_start_time']:
             agent_start_time = datadog_agent.get_process_start_time()
 
+        self.check_default_bearer_token(scraper_config)
         if scraper_config['bearer_token_auth']:
             self._refresh_bearer_token(scraper_config)
 
@@ -1214,6 +1216,19 @@ class OpenMetricsScraperMixin(object):
         except Exception as err:
             self.log.error("Cannot get bearer token from path: %s - error: %s", path, err)
             raise
+
+    def check_default_bearer_token(self, scraper_config):
+        """
+        Raise ConfigurationError if the default token file may not be read for this check's config provider.
+
+        Call it before sending a request: the provider is only known after `__init__`, and an unset
+        `bearer_token_path` falls back to a file that no configured field exposes to the validation.
+        """
+        if scraper_config['bearer_token_auth'] and scraper_config['bearer_token_path'] is None:
+            try:
+                check_field_trusted_provider('bearer_token_auth', self.KUBERNETES_TOKEN_PATH, self.security_config)
+            except ValueError as e:
+                raise ConfigurationError(str(e)) from None
 
     def _refresh_bearer_token(self, scraper_config):
         """

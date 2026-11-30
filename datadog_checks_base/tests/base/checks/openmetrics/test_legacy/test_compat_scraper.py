@@ -3,6 +3,8 @@
 # Licensed under a 3-clause BSD style license (see LICENSE)
 import pytest
 
+from datadog_checks.base.errors import ConfigurationError
+
 from .utils import get_legacy_check
 
 
@@ -204,3 +206,47 @@ class TestShareLabels:
         datadog_agent.assert_metadata('test:instance', version_metadata)
         datadog_agent.assert_metadata_count(len(version_metadata))
         aggregator.assert_all_metrics_covered()
+
+
+class TestDefaultBearerTokenPath:
+    @pytest.fixture(autouse=True)
+    def ignore_untrusted_file_params(self, datadog_agent, monkeypatch):
+        monkeypatch.setitem(datadog_agent._config, 'integration_ignore_untrusted_file_params', True)
+        monkeypatch.setitem(datadog_agent._config, 'integration_trusted_providers', ['file'])
+
+    @pytest.mark.parametrize('bearer_token_auth', [True, 'tls_only'])
+    def test_blocked_for_untrusted_provider(self, bearer_token_auth):
+        """Without `bearer_token_path`, the default token file is read and must pass the validation."""
+        check = get_legacy_check({'bearer_token_auth': bearer_token_auth})
+        check.provider = 'kubernetes'
+
+        with pytest.raises(ConfigurationError, match="bearer_token_auth.*not allowed from untrusted provider"):
+            check.configure_scrapers()
+
+    @pytest.mark.parametrize(
+        'instance, provider',
+        [
+            pytest.param(
+                {
+                    'bearer_token_auth': True,
+                    'auth_token': {
+                        'reader': {
+                            'type': 'oauth',
+                            'url': 'https://auth',
+                            'client_id': 'id',
+                            'client_secret': 'secret',
+                        },
+                        'writer': {'type': 'header', 'name': 'Authorization', 'value': 'Bearer <TOKEN>'},
+                    },
+                },
+                'kubernetes',
+                id='explicit auth_token',
+            ),
+            pytest.param({'bearer_token_auth': True}, 'file', id='trusted provider'),
+        ],
+    )
+    def test_allowed(self, instance, provider):
+        check = get_legacy_check(instance)
+        check.provider = provider
+
+        check.configure_scrapers()

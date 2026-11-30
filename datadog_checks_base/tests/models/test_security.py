@@ -335,39 +335,3 @@ def test_secure_field_allowed_when_check_excluded(dd_run_check):
     dd_run_check(check)
 
     assert check.config.tls_cert == '/etc/ssl/cert.pem'
-
-
-@pytest.mark.parametrize('bearer_token_auth', [True, 'true', 'tls_only'])
-def test_implicit_bearer_token_blocked_from_untrusted_provider(dd_run_check, bearer_token_auth):
-    """`bearer_token_auth` without `bearer_token_path` would send the Agent's own service account token."""
-    instance = {'bearer_token_auth': bearer_token_auth}
-    security_config = SecurityConfig(check_name='test', provider='kubernetes', ignore_untrusted_file_params=True)
-    check = Check('test', {}, [instance], security_config=security_config)
-    check.check_id = 'test:123'
-
-    with pytest.raises(
-        Exception, match="(?s)ConfigurationError.*bearer_token_auth.*not allowed from untrusted provider"
-    ):
-        dd_run_check(check)
-
-
-@pytest.mark.parametrize(
-    'provider, file_paths_allowlist, bearer_token_auth',
-    [
-        pytest.param('file', [], True, id='trusted provider'),
-        pytest.param('kubernetes', ['/var/run/secrets/kubernetes.io/serviceaccount'], True, id='allowlisted'),
-        pytest.param('kubernetes', [], False, id='disabled'),
-    ],
-)
-def test_implicit_bearer_token_allowed(dd_run_check, provider, file_paths_allowlist, bearer_token_auth):
-    instance = {'bearer_token_auth': bearer_token_auth}
-    security_config = SecurityConfig(
-        check_name='test',
-        provider=provider,
-        ignore_untrusted_file_params=True,
-        file_paths_allowlist=file_paths_allowlist,
-    )
-    check = Check('test', {}, [instance], security_config=security_config)
-    check.check_id = 'test:123'
-
-    dd_run_check(check)

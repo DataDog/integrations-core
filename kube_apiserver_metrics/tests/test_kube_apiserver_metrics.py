@@ -144,16 +144,18 @@ class TestKubeAPIServerMetrics:
         assert apiserver_instance["prometheus_url"] == "https://localhost:443/metrics"
 
 
-def test_default_bearer_token_blocked_for_untrusted_provider(dd_run_check, datadog_agent, monkeypatch):
-    """`bearer_token_auth` defaults to true, so an untrusted instance that omits it must still be validated."""
+def test_default_bearer_token_not_sent_for_untrusted_provider(dd_run_check, datadog_agent, monkeypatch):
+    """`bearer_token_auth` defaults to true, so no request may carry the token before the provider is validated."""
     monkeypatch.setitem(datadog_agent._config, 'integration_ignore_untrusted_file_params', True)
 
     with (
         mock.patch.object(KubeAPIServerMetricsCheck, '_get_bearer_token', return_value='token'),
-        mock.patch.object(KubeAPIServerMetricsCheck, 'detect_sli_endpoint', return_value=False),
+        mock.patch('requests.Session.request') as request,
     ):
         check = KubeAPIServerMetricsCheck('kube_apiserver_metrics', {}, [dict(minimal_instance)])
-    check.provider = 'kubernetes'
+        check.provider = 'kubernetes'
 
-    with pytest.raises(Exception, match="(?s)ConfigurationError.*bearer_token_auth.*not allowed"):
-        dd_run_check(check)
+        with pytest.raises(Exception, match="(?s)ConfigurationError.*bearer_token_auth.*not allowed"):
+            dd_run_check(check)
+
+    request.assert_not_called()

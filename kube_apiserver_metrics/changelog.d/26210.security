@@ -1,1 +1,1 @@
-Validate the default `bearer_token_auth` against the trusted-provider settings when the instance does not set it.
+Run the SLI endpoint detection once the config provider is known, so the default bearer token is validated before it is sent.
