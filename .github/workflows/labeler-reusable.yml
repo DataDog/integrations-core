@@ -33,7 +33,7 @@ jobs:
         run: |
           if ! out=$(gh pr edit "$NUMBER" --add-label internal 2>&1); then
             if grep -q 'maximum of 100 labels' <<< "$out"; then
-              echo "::warning::The pull request is at GitHub's 100-label cap; the internal label will be added once the labeler frees room."
+              echo "::warning::Could not add the internal label: the pull request is at GitHub's 100-label cap."
             else
               echo "$out" >&2
               exit 1
