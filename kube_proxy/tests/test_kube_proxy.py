@@ -6,9 +6,9 @@ import os
 
 import mock
 import pytest
-import requests
 
 from datadog_checks.base import AgentCheck
+from datadog_checks.base.utils.http_exceptions import HTTPClientStatusError
 from datadog_checks.kube_proxy import KubeProxyCheck
 
 instance = {'prometheus_url': 'http://localhost:10249/metrics'}
@@ -20,33 +20,21 @@ NAMESPACE = 'kubeproxy'
 
 
 @pytest.fixture()
-def mock_iptables():
+def mock_iptables(fake_http_response):
     f_name = os.path.join(os.path.dirname(__file__), 'fixtures', 'metrics_iptables.txt')
     with open(f_name, 'r') as f:
         text_data = f.read()
-    mock_iptables = mock.patch(
-        'requests.Session.get',
-        return_value=mock.MagicMock(
-            status_code=200, iter_lines=lambda **kwargs: text_data.split("\n"), headers={'Content-Type': "text/plain"}
-        ),
-    )
-    yield mock_iptables.start()
-    mock_iptables.stop()
+    fake_http_response('http://localhost:10249/metrics', text_data, headers={'Content-Type': 'text/plain'})
+    fake_http_response('http://localhost:10256/healthz')
 
 
 @pytest.fixture()
-def mock_userspace():
+def mock_userspace(fake_http_response):
     f_name = os.path.join(os.path.dirname(__file__), 'fixtures', 'metrics_userspace.txt')
     with open(f_name, 'r') as f:
         text_data = f.read()
-    mock_userspace = mock.patch(
-        'requests.Session.get',
-        return_value=mock.MagicMock(
-            status_code=200, iter_lines=lambda **kwargs: text_data.split("\n"), headers={'Content-Type': "text/plain"}
-        ),
-    )
-    yield mock_userspace.start()
-    mock_userspace.stop()
+    fake_http_response('http://localhost:10249/metrics', text_data, headers={'Content-Type': 'text/plain'})
+    fake_http_response('http://localhost:10256/healthz')
 
 
 def test_check_iptables(aggregator, mock_iptables):
@@ -106,7 +94,7 @@ def test_service_check_custom_url():
     assert c.instance['health_url'] == 'http://1.2.3.4:5678/healthz'
 
 
-def test_service_check_ok(monkeypatch):
+def test_service_check_ok(monkeypatch, fake_http_response):
     instance_tags = []
 
     check = KubeProxyCheck(CHECK_NAME, {}, [instance])
@@ -119,13 +107,16 @@ def test_service_check_ok(monkeypatch):
     ]
 
     # successful health check
-    with mock.patch('requests.Session.get', return_value=mock.MagicMock(status_code=200)):
-        check._perform_service_check(instance)
+    fake_http_response('http://localhost:10256/healthz', once=True)
+    check._perform_service_check(instance)
 
     # failed health check
-    raise_error = mock.Mock()
-    raise_error.side_effect = requests.HTTPError('health check failed')
-    with mock.patch('requests.Session.get', return_value=mock.MagicMock(raise_for_status=raise_error)):
-        check._perform_service_check(instance)
+    fake_http_response(
+        'http://localhost:10256/healthz',
+        status_code=500,
+        status_error=HTTPClientStatusError('health check failed'),
+        once=True,
+    )
+    check._perform_service_check(instance)
 
     check.service_check.assert_has_calls(calls)

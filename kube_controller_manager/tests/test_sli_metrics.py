@@ -4,9 +4,7 @@
 
 import os
 
-import mock
 import pytest
-import requests_mock
 
 from datadog_checks.kube_controller_manager import KubeControllerManagerCheck
 
@@ -17,21 +15,16 @@ CHECK_NAME = 'kube_controller_manager'
 
 
 @pytest.fixture()
-def mock_metrics():
+def mock_metrics(fake_http_response):
     f_name = os.path.join(HERE, 'fixtures', 'metrics_slis_1.27.3.txt')
     with open(f_name, 'r') as f:
         text_data = f.read()
-    with mock.patch(
-        'requests.Session.get',
-        return_value=mock.MagicMock(
-            status_code=200, iter_lines=lambda **kwargs: text_data.split("\n"), headers={'Content-Type': "text/plain"}
-        ),
-    ):
-        yield
+    fake_http_response('http://localhost:10257/metrics')
+    fake_http_response('http://localhost:10257/metrics/slis', text_data, headers={'Content-Type': 'text/plain'})
+    fake_http_response('http://localhost:10257/healthz')
 
 
-def test_check_metrics_slis(aggregator, mock_metrics, mock_request, instance):
-    mock_request.get('http://localhost:10257/metrics/slis', status_code=200)
+def test_check_metrics_slis(aggregator, mock_metrics, instance):
     c = KubeControllerManagerCheck(CHECK_NAME, {}, [instance])
     c.check(instance)
 
@@ -157,8 +150,7 @@ def test_check_metrics_slis(aggregator, mock_metrics, mock_request, instance):
     aggregator.assert_all_metrics_covered()
 
 
-def test_check_metrics_slis_transform(aggregator, mock_metrics, mock_request, instance):
-    mock_request.get('http://localhost:10257/metrics/slis', status_code=200)
+def test_check_metrics_slis_transform(aggregator, mock_metrics, instance):
     c = KubeControllerManagerCheck(CHECK_NAME, {}, [instance])
     c.check(instance)
 
@@ -176,8 +168,7 @@ def test_check_metrics_slis_transform(aggregator, mock_metrics, mock_request, in
     )
 
 
-def test_check_metrics_slis_filter_by_type(aggregator, mock_metrics, mock_request, instance):
-    mock_request.get('http://localhost:10257/metrics/slis', status_code=200)
+def test_check_metrics_slis_filter_by_type(aggregator, mock_metrics, instance):
     c = KubeControllerManagerCheck(CHECK_NAME, {}, [instance])
     c.check(instance)
 
@@ -198,31 +189,21 @@ def test_check_metrics_slis_filter_by_type(aggregator, mock_metrics, mock_reques
     )
 
 
-@pytest.fixture()
-def mock_request():
-    with requests_mock.Mocker() as m:
-        yield m
-
-
 def test_detect_sli_endpoint(mock_metrics, instance):
-    with mock.patch('requests.Session.get') as mock_request:
-        mock_request.return_value.status_code = 200
-        c = KubeControllerManagerCheck(CHECK_NAME, {}, [instance])
-        c.check(instance)
-        assert instance["slis_available"] is True
+    c = KubeControllerManagerCheck(CHECK_NAME, {}, [instance])
+    c.check(instance)
+    assert instance["slis_available"] is True
 
 
-def test_detect_sli_endpoint_404(mock_metrics, instance):
-    with mock.patch('requests.Session.get') as mock_request:
-        mock_request.return_value.status_code = 404
-        c = KubeControllerManagerCheck(CHECK_NAME, {}, [instance])
-        c.check(instance)
-        assert instance["slis_available"] is False
+def test_detect_sli_endpoint_404(mock_metrics, fake_http_response, instance):
+    fake_http_response('http://localhost:10257/metrics/slis', status_code=404)
+    c = KubeControllerManagerCheck(CHECK_NAME, {}, [instance])
+    c.check(instance)
+    assert instance["slis_available"] is False
 
 
-def test_detect_sli_endpoint_403(mock_metrics, mock_request, instance):
-    with mock.patch('requests.Session.get') as mock_request:
-        mock_request.return_value.status_code = 403
-        c = KubeControllerManagerCheck(CHECK_NAME, {}, [instance])
-        c.check(instance)
-        assert instance["slis_available"] is False
+def test_detect_sli_endpoint_403(mock_metrics, fake_http_response, instance):
+    fake_http_response('http://localhost:10257/metrics/slis', status_code=403)
+    c = KubeControllerManagerCheck(CHECK_NAME, {}, [instance])
+    c.check(instance)
+    assert instance["slis_available"] is False
