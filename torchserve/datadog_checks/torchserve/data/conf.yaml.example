@@ -264,9 +264,9 @@ instances:
     ## @param target_info - boolean - optional - default: false
     ## Whether to apply the labels of the `target_info` metric to all other metrics as tags.
     ##
-    ## The `target_info` metric is the OpenMetrics convention for exposing metadata about the target,
-    ## and the way OpenTelemetry SDKs expose resource attributes. For example, with this option enabled,
-    ## the following payload tags `http_requests_total` with `env:prod` and `region:europe`:
+    ## The `target_info` metric is the OpenMetrics convention for exposing metadata about a target.
+    ## OpenTelemetry SDKs also use it to expose resource attributes. For example, with this option enabled,
+    ## the check tags `http_requests_total` with `env:prod` and `region:europe` for the following payload:
     ##
     ##   target_info{env="prod",region="europe"} 1
     ##   http_requests_total{method="get"} 1027
