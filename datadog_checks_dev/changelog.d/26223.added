@@ -1,0 +1,1 @@
+Support recursive nested `options` and opt-in `default: {}` nested defaults in configuration model generation.
