@@ -623,17 +623,14 @@ pipeline:
               ObjectType=DockerMetrics, ObjectName=DockerMetrics,
               Component=System Configuration, ObjectInternalID=unknown, "
           grok:
-            supportRules: ""
-            matchRules: >-
-              cisco_ise_body_kv_response %{date("yyyy-MM-dd HH:mm:ss.SSS
-              ZZ"):timestamp} %{notSpace:cisco_ise.sequence}
-              %{notSpace:cisco_ise.message_code} %{word:cisco_ise.severity}\s+%{regex("[A-Za-z-]+"):cisco_ise.message_class}:
-              %{regex("[^,]*"):cisco_ise.message_text}%{data:cisco_ise.attributes:keyvalue("=","
-              :/#{};=<>()+%*'!?&|$~\\[\\]","",",")},
-              Response=\{%{data:cisco_ise.response:keyvalue("=","
-              :/#","",";")}\},%{data}
+            supportRules: >-
+              _header %{date("yyyy-MM-dd HH:mm:ss.SSS ZZ"):timestamp} %{notSpace:cisco_ise.sequence} %{notSpace:cisco_ise.message_code} %{word:cisco_ise.severity}\s+%{regex("[A-Za-z-]+"):cisco_ise.message_class}: %{regex("[^,]*"):cisco_ise.message_text}
 
-              cisco_ise_body_kv %{date("yyyy-MM-dd HH:mm:ss.SSS ZZ"):timestamp} %{notSpace:cisco_ise.sequence} %{notSpace:cisco_ise.message_code} %{word:cisco_ise.severity}\s+%{regex("[A-Za-z-]+"):cisco_ise.message_class}: %{regex("[^,]*"):cisco_ise.message_text}%{data:cisco_ise.attributes:keyvalue("="," :/#{};=<>()+%*'!?&|$~\\[\\]","",",")}
+              _attributes %{data:cisco_ise.attributes:keyvalue("="," :/#{};=<>()+%*'!?&|$~\\[\\]","",",")}
+            matchRules: >-
+              cisco_ise_body_kv_response %{_header}%{_attributes}, Response=\{%{data:cisco_ise.response:keyvalue("="," :/#","",";")}\},%{data}
+
+              cisco_ise_body_kv %{_header}%{_attributes}
         - type: date-remapper
           name: Define timestamp
           enabled: true
@@ -690,17 +687,26 @@ pipeline:
             - Location#All Locations#Spain
             - Location#All Locations#Spain#Madrid#Campus1#Building2#Floor3#Room4
           grok:
-            supportRules: ""
+            supportRules: >-
+              _site_level1 Location\#All Locations\#%{regex("[^#]+"):cisco_ise.site.level1}
+
+              _site_level2 %{_site_level1}\#%{regex("[^#]+"):cisco_ise.site.level2}
+
+              _site_level3 %{_site_level2}\#%{regex("[^#]+"):cisco_ise.site.level3}
+
+              _site_level4 %{_site_level3}\#%{regex("[^#]+"):cisco_ise.site.level4}
+
+              _site_level5 %{_site_level4}\#%{regex("[^#]+"):cisco_ise.site.level5}
             matchRules: >-
-              site_5 Location\#All Locations\#%{regex("[^#]+"):cisco_ise.site.level1}\#%{regex("[^#]+"):cisco_ise.site.level2}\#%{regex("[^#]+"):cisco_ise.site.level3}\#%{regex("[^#]+"):cisco_ise.site.level4}\#%{regex("[^#]+"):cisco_ise.site.level5}%{data}
+              site_5 %{_site_level5}%{data}
 
-              site_4 Location\#All Locations\#%{regex("[^#]+"):cisco_ise.site.level1}\#%{regex("[^#]+"):cisco_ise.site.level2}\#%{regex("[^#]+"):cisco_ise.site.level3}\#%{regex("[^#]+"):cisco_ise.site.level4}
+              site_4 %{_site_level4}
 
-              site_3 Location\#All Locations\#%{regex("[^#]+"):cisco_ise.site.level1}\#%{regex("[^#]+"):cisco_ise.site.level2}\#%{regex("[^#]+"):cisco_ise.site.level3}
+              site_3 %{_site_level3}
 
-              site_2 Location\#All Locations\#%{regex("[^#]+"):cisco_ise.site.level1}\#%{regex("[^#]+"):cisco_ise.site.level2}
+              site_2 %{_site_level2}
 
-              site_1 Location\#All Locations\#%{regex("[^#]+"):cisco_ise.site.level1}
+              site_1 %{_site_level1}
         - type: attribute-remapper
           name: Copy the endpoint MAC to cisco_ise.endpoint.mac_raw
           enabled: true
@@ -724,12 +730,22 @@ pipeline:
             - 3C:A9:F4:10:61:01
             - aabb.cc04.6001
           grok:
-            supportRules: ""
-            matchRules: >-
-              mac_separated
-              %{regex("[0-9A-Fa-f][0-9A-Fa-f]"):cisco_ise.endpoint.mac_octets.o1:lowercase}(:|-)%{regex("[0-9A-Fa-f][0-9A-Fa-f]"):cisco_ise.endpoint.mac_octets.o2:lowercase}(:|-)%{regex("[0-9A-Fa-f][0-9A-Fa-f]"):cisco_ise.endpoint.mac_octets.o3:lowercase}(:|-)%{regex("[0-9A-Fa-f][0-9A-Fa-f]"):cisco_ise.endpoint.mac_octets.o4:lowercase}(:|-)%{regex("[0-9A-Fa-f][0-9A-Fa-f]"):cisco_ise.endpoint.mac_octets.o5:lowercase}(:|-)%{regex("[0-9A-Fa-f][0-9A-Fa-f]"):cisco_ise.endpoint.mac_octets.o6:lowercase}
+            supportRules: >-
+              _octet1 %{regex("[0-9A-Fa-f][0-9A-Fa-f]"):cisco_ise.endpoint.mac_octets.o1:lowercase}
 
-              mac_dotted %{regex("[0-9A-Fa-f][0-9A-Fa-f]"):cisco_ise.endpoint.mac_octets.o1:lowercase}%{regex("[0-9A-Fa-f][0-9A-Fa-f]"):cisco_ise.endpoint.mac_octets.o2:lowercase}\.%{regex("[0-9A-Fa-f][0-9A-Fa-f]"):cisco_ise.endpoint.mac_octets.o3:lowercase}%{regex("[0-9A-Fa-f][0-9A-Fa-f]"):cisco_ise.endpoint.mac_octets.o4:lowercase}\.%{regex("[0-9A-Fa-f][0-9A-Fa-f]"):cisco_ise.endpoint.mac_octets.o5:lowercase}%{regex("[0-9A-Fa-f][0-9A-Fa-f]"):cisco_ise.endpoint.mac_octets.o6:lowercase}
+              _octet2 %{regex("[0-9A-Fa-f][0-9A-Fa-f]"):cisco_ise.endpoint.mac_octets.o2:lowercase}
+
+              _octet3 %{regex("[0-9A-Fa-f][0-9A-Fa-f]"):cisco_ise.endpoint.mac_octets.o3:lowercase}
+
+              _octet4 %{regex("[0-9A-Fa-f][0-9A-Fa-f]"):cisco_ise.endpoint.mac_octets.o4:lowercase}
+
+              _octet5 %{regex("[0-9A-Fa-f][0-9A-Fa-f]"):cisco_ise.endpoint.mac_octets.o5:lowercase}
+
+              _octet6 %{regex("[0-9A-Fa-f][0-9A-Fa-f]"):cisco_ise.endpoint.mac_octets.o6:lowercase}
+            matchRules: >-
+              mac_separated %{_octet1}(:|-)%{_octet2}(:|-)%{_octet3}(:|-)%{_octet4}(:|-)%{_octet5}(:|-)%{_octet6}
+
+              mac_dotted %{_octet1}%{_octet2}\.%{_octet3}%{_octet4}\.%{_octet5}%{_octet6}
         - type: string-builder-processor
           name: Build MAC
           enabled: true
