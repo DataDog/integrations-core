@@ -241,6 +241,14 @@ class TestCookies:
         assert updated_cookie.expires == expires
         assert not updated_cookie.domain_specified
 
+    def test_replacing_an_expired_cookie_sends_the_new_value(self):
+        http = RequestsWrapper({}, {}, agnostic=True)
+        http.session.cookies.set('session', 'expired', domain='example.com', expires=1)
+
+        http.set_cookie('session', 'fresh', domain='example.com', secure=False)
+
+        assert get_wire_headers(http).get('Cookie') == 'session=fresh'
+
     def test_cookie_updates_reach_subsequent_requests(self):
         transport = common.RequestsTransport()
         transport.respond()

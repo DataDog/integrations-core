@@ -720,7 +720,7 @@ class RequestsWrapper(object):
         session = self._session
         if session is not None:
             for cookie in session.cookies:
-                if (cookie.name, cookie.domain, cookie.path) == (name, domain, path):
+                if (cookie.name, cookie.domain, cookie.path) == (name, domain, path) and not cookie.is_expired():
                     updated_cookie = copy(cookie)
                     updated_cookie.value = value
                     session.cookies.set_cookie(updated_cookie)

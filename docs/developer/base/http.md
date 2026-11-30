@@ -109,8 +109,9 @@ cookies. The client stores cookies received from those responses in its session.
 
 - Call `self.http.get_cookie(name)` to read a cookie. Pass `domain` and `path` to resolve same-name cookies.
 - Call `self.http.set_cookie(name, value, domain=domain, path=path)` to set a cookie's value in that scope. The path defaults
-  to `/`. Updating a cookie preserves its attributes. New cookies are HTTPS-only by default. Pass `secure=False` to allow
-  sending a new cookie over HTTP. Use a multi-label ASCII DNS name or an IPv4 address for `domain`. Use ASCII IDNA form
+  to `/`. Updating an unexpired cookie preserves its attributes. An expired cookie is treated as absent.
+  New cookies are HTTPS-only by default. Pass `secure=False` to allow sending a new cookie over HTTP.
+  Use a multi-label ASCII DNS name or an IPv4 address for `domain`. Use ASCII IDNA form
   for internationalized names. Unsupported domains, including IPv6 literals, single-label hostnames such as `localhost`,
   and two-label `.local` domains such as `printer.local`, raise `ValueError`.
 - Call `self.http.delete_cookie(name)` to remove cookies by name. Pass `domain` or `path` to narrow the removal.
