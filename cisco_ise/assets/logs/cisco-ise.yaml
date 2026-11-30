@@ -419,7 +419,7 @@ pipeline:
       sourceType: attribute
       target: cisco_ise.node
       targetType: attribute
-      preserveSource: true
+      preserveSource: false
       overrideOnConflict: false
     - type: category-processor
       name: Define severity from the syslog priority
@@ -799,7 +799,7 @@ pipeline:
           sourceType: attribute
           target: evt.name
           targetType: attribute
-          preserveSource: true
+          preserveSource: false
           overrideOnConflict: false
     - type: pipeline
       name: ISE authorization and access
