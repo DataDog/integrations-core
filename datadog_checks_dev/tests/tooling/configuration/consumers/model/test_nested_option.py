@@ -4,7 +4,10 @@
 import sys
 import types
 
+import pytest
+
 from datadog_checks.dev.tooling.configuration.consumers.model.model_consumer import VALIDATORS_DOCUMENTATION
+from datadog_checks.dev.tooling.configuration.consumers.model.model_file import _fix_defaults
 
 from ...utils import get_model_consumer, normalize_yaml
 
@@ -406,3 +409,112 @@ def test_nested_options_with_defaults():
     assert partial_inner.aws.managed_auth.enabled is True
     assert partial_inner.aws.managed_auth.patterns == ('plpgsql%',)
     assert partial_inner.aws.managed_auth.timeout == 30
+
+
+def test_child_nested_options_default_without_parent_opt_in():
+    consumer = get_model_consumer(
+        """
+        name: test
+        version: 0.0.0
+        files:
+        - name: test.yaml
+          options:
+          - template: instances
+            options:
+            - name: aws
+              description: words
+              options:
+              - name: region
+                description: words
+                value:
+                  type: string
+                  default: us-east-1
+              - name: managed_authentication
+                description: words
+                default: {}
+                options:
+                - name: enabled
+                  description: words
+                  value:
+                    type: boolean
+                    example: false
+                    default: false
+        """
+    )
+
+    files = consumer.render()['test.yaml']
+    assert 'defaults.py' not in files
+
+    instance_model_contents, instance_model_errors = files['instance.py']
+    assert not instance_model_errors
+    assert (
+        '    managed_authentication: Optional[ManagedAuthentication] = Field(default_factory=ManagedAuthentication)\n'
+        in instance_model_contents
+    )
+    assert '    region: Optional[str] = None\n' in instance_model_contents
+
+    instance_config_cls = _load_generated_instance_config(files, '_test_child_default_without_parent')
+
+    omitted = instance_config_cls.model_validate({}, context={'configured_fields': set()})
+    assert omitted.aws is None
+
+    partial = instance_config_cls.model_validate(
+        {'aws': {'region': 'eu-west-1'}},
+        context={'configured_fields': {'aws'}},
+    )
+    assert partial.aws.region == 'eu-west-1'
+    assert partial.aws.managed_authentication is not None
+    assert partial.aws.managed_authentication.enabled is False
+
+
+def test_nested_option_missing_value_and_options_reports_error():
+    consumer = get_model_consumer(
+        """
+        name: test
+        version: 0.0.0
+        files:
+        - name: test.yaml
+          options:
+          - template: instances
+            options:
+            - name: aws
+              description: words
+              options:
+              - name: broken
+                description: words
+        """
+    )
+
+    files = consumer.render()['test.yaml']
+    _, errors = files['instance.py']
+    assert 'Option `aws.broken` must have a `value` or `options` attribute' in errors
+
+
+@pytest.mark.parametrize(
+    ('import_block', 'expected_import'),
+    [
+        (
+            'from pydantic import (\n    BaseModel,\n    ConfigDict,\n)',
+            'from pydantic import BaseModel, ConfigDict, Field',
+        ),
+        (
+            'from typing import Optional',
+            'from typing import Optional\nfrom pydantic import Field',
+        ),
+    ],
+)
+def test_fix_defaults_ensures_field_import(import_block: str, expected_import: str):
+    lines = (
+        f'{import_block}\n'
+        '\n'
+        'class Child(BaseModel):\n'
+        '    enabled: Optional[bool] = False\n'
+        '\n'
+        'class Parent(BaseModel):\n'
+        '    child: Optional[Child] = {}\n'
+    ).splitlines()
+
+    _fix_defaults(lines)
+    out = '\n'.join(lines)
+    assert expected_import in out
+    assert 'child: Optional[Child] = Field(default_factory=Child)' in out

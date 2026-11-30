@@ -267,14 +267,33 @@ def _fix_defaults(model_file_lines: list[str]) -> None:
     model_file_lines[:] = updated.decode('utf-8').split('\n')
 
     if need_field_import:
-        for i, line in enumerate(model_file_lines):
-            if line.startswith('from pydantic import '):
-                names = [n.strip() for n in line.removeprefix('from pydantic import ').split(',')]
-                if 'Field' not in names:
-                    names.append('Field')
-                    names.sort(key=lambda name: (name[:1].islower(), name))
-                    model_file_lines[i] = f'from pydantic import {", ".join(names)}'
-                break
+        _ensure_field_import(model_file_lines)
+
+
+def _ensure_field_import(model_file_lines: list[str]) -> None:
+    tree = ast.parse('\n'.join(model_file_lines))
+    pydantic_import: ast.ImportFrom | None = None
+    last_import_end = 0
+
+    for node in tree.body:
+        if isinstance(node, (ast.Import, ast.ImportFrom)):
+            last_import_end = node.end_lineno or node.lineno
+            if isinstance(node, ast.ImportFrom) and node.module == 'pydantic':
+                if any(alias.name == 'Field' for alias in node.names):
+                    return
+                pydantic_import = node
+
+    if pydantic_import is not None:
+        names = [
+            alias.name if alias.asname is None else f'{alias.name} as {alias.asname}' for alias in pydantic_import.names
+        ]
+        names.append('Field')
+        names.sort(key=lambda name: (name[:1].islower(), name))
+        start = pydantic_import.lineno - 1
+        end = pydantic_import.end_lineno or pydantic_import.lineno
+        model_file_lines[start:end] = [f'from pydantic import {", ".join(names)}']
+    else:
+        model_file_lines.insert(last_import_end, 'from pydantic import Field')
 
 
 def _add_secure_fields_constant(model_file_lines, require_trusted_providers):
