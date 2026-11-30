@@ -1,1 +1,0 @@
-Run the SLI endpoint detection once the config provider is known, so the default bearer token is validated before it is sent.
