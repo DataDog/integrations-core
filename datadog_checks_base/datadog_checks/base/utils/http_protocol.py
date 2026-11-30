@@ -234,7 +234,7 @@ class HTTPClient(Protocol):
         New cookies are HTTPS-only unless `secure=False`.
         New DNS-domain cookies can reach subdomains even without a leading dot.
         Invalid names, values, or domains raise `ValueError`.
-        Pass a path starting with `/`, percent-encoded as needed.
+        Pass the normalized request path, starting with `/` and including any percent escapes.
         """
         ...
 

@@ -120,12 +120,14 @@ cookies. The client stores cookies received from those responses in its session.
 - Call `self.http.clear_cookies()` to empty the session's cookie store while keeping its connections open.
 - Call `self.http.close()` to close connections and discard the session's cookies.
 
-Pass the request path starting with `/` and apply any required percent-encoding before calling `set_cookie`.
-Use `path='/team%20settings'` for a URL path containing a space. A new cookie set with `domain='example.com'` can also be
-sent to `api.example.com` when the request matches the cookie's path and satisfies any HTTPS requirement.
+The setter stores the path exactly as supplied. Requests normalizes `/caf%c3%a9` to `/caf%C3%A9`,
+so pass `path='/caf%C3%A9'`. Use the same spelling when looking up or deleting that cookie by path.
 
-When selecting a cookie with `get_cookie` or `delete_cookie`, use its stored path and domain, including any leading dot
-in the domain. Domain matching for these selectors is case-insensitive.
+A new cookie set with `domain='example.com'` can also be sent to `api.example.com` when the request matches the cookie's
+path and satisfies any HTTPS requirement.
+
+When selecting a cookie by domain with `get_cookie` or `delete_cookie`, use its stored domain, including any leading dot.
+Domain matching for these selectors is case-insensitive.
 
 In tests, `FakeHTTPClient(cookies=...)` seeds cookies with an empty domain and path `/`. Use `set_cookie` to seed cookies
 with a specific domain or path.
