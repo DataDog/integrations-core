@@ -116,6 +116,9 @@ cookies. The client stores cookies received from those responses in its session.
 - Call `self.http.clear_cookies()` to empty the session's cookie store while keeping its connections open.
 - Call `self.http.close()` to close connections and discard the session's cookies.
 
+In tests, `FakeHTTPClient(cookies=...)` seeds cookies with an empty domain and path `/`. Use `set_cookie` to seed cookies
+with a specific domain or path.
+
 ## Errors
 
 With `AGNOSTIC_HTTP_CLIENT` set, a failed request raises one of the backend-neutral types from the

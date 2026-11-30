@@ -201,11 +201,7 @@ class FakeHTTPResponse:
 
 
 class FakeHTTPClient:
-    """Backend-neutral HTTP client fake with explicit response registration.
-
-    The `cookies` constructor argument seeds cookies with an empty domain and path `/`.
-    Use `set_cookie` to seed cookies for a specific domain or path.
-    """
+    """Backend-neutral HTTP client fake with explicit response registration."""
 
     def __init__(
         self,
