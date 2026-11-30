@@ -6,7 +6,7 @@ from __future__ import annotations
 import json
 import re
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Final
 
 import click
 from httpx import HTTPError, HTTPStatusError
@@ -24,7 +24,7 @@ BRANCH_NAME_PATTERN = r"^\d+\.\d+\.x$"
 BRANCH_NAME_REGEX = re.compile(BRANCH_NAME_PATTERN)
 GITHUB_LABEL_COLOR = '5319e7'
 # The milestone bump only touches release.json, so it never needs QA.
-MILESTONE_PR_LABELS = ['qa/skip-qa']
+MILESTONE_PR_LABELS: Final = ['qa/skip-qa']
 
 
 @click.command
@@ -132,9 +132,11 @@ def bump_milestone(app: Application, branch_name: str) -> None:
         except OSError:
             app.display_warning('Failed to checkout master. You may need to run: git checkout master')
 
+    from pydantic import ValidationError
+
     app.display_waiting("Creating a pull request...")
     try:
-        pr = create_milestone_pr(
+        pr, label_error = create_and_label_milestone_pr(
             app,
             title=f'Update current_milestone to {next_milestone}',
             head=bump_branch,
@@ -150,41 +152,52 @@ def bump_milestone(app: Application, branch_name: str) -> None:
             f'Failed to create the pull request ({e}). Please create one manually from `{bump_branch}` to `master`.'
         )
         return
+    except ValidationError as e:
+        # The response could not be parsed, so GitHub may have created the pull request anyway.
+        app.display_warning(
+            f'Could not read the pull request creation response ({e}). Check whether a pull request from '
+            f'`{bump_branch}` already exists, otherwise create one manually from `{bump_branch}` to `master`.'
+        )
+        return
 
     app.display_success(f'Pull request created: {pr.html_url}')
-    # The pull request already exists at this point, so a labeling failure must not read as a creation failure.
     labels = ', '.join(f'`{label}`' for label in MILESTONE_PR_LABELS)
-    try:
-        label_milestone_pr(app, pr.number)
-    except HTTPError as e:
-        app.display_warning(f'Failed to add {labels} to {pr.html_url} ({e}). Please add the labels manually.')
+    if label_error is None:
+        app.display_success(f'Added {labels} to the pull request.')
+    else:
+        app.display_warning(f'Failed to add {labels} to {pr.html_url} ({label_error}). Please add the labels manually.')
 
 
-def create_milestone_pr(app: Application, title: str, head: str, body: str) -> PullRequest:
+def create_and_label_milestone_pr(
+    app: Application, title: str, head: str, body: str
+) -> tuple[PullRequest, Exception | None]:
+    """Create the milestone bump PR and label it in a single GitHub session.
+
+    Returns the pull request and the labeling error, if any. Errors raised while creating the pull request
+    propagate. The labeling error is returned instead of raised because the pull request already exists at that point,
+    so even an authentication failure is downgraded to a warning, unlike during creation.
+    """
     import asyncio
+
+    from pydantic import ValidationError
 
     from ddev.utils.github_async import async_github_client
 
-    async def create() -> PullRequest:
+    async def create_and_label() -> tuple[PullRequest, Exception | None]:
         async with async_github_client(token=app.config.github.token) as client:
             response = await client.create_pull_request(
                 app.repo.github_owner, app.repo.full_name, title=title, head=head, base='master', body=body
             )
-            return response.data
+            pr = response.data
+            try:
+                await client.add_labels_to_issue(
+                    app.repo.github_owner, app.repo.full_name, pr.number, MILESTONE_PR_LABELS
+                )
+            except (HTTPError, ValidationError) as e:
+                return pr, e
+            return pr, None
 
-    return asyncio.run(create())
-
-
-def label_milestone_pr(app: Application, pr_number: int) -> None:
-    import asyncio
-
-    from ddev.utils.github_async import async_github_client
-
-    async def label() -> None:
-        async with async_github_client(token=app.config.github.token) as client:
-            await client.add_labels_to_issue(app.repo.github_owner, app.repo.full_name, pr_number, MILESTONE_PR_LABELS)
-
-    asyncio.run(label())
+    return asyncio.run(create_and_label())
 
 
 def milestone_pr_body(app: Application, milestone: str, branch_name: str) -> str:

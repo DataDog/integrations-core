@@ -4,16 +4,32 @@
 from __future__ import annotations
 
 import json
+from typing import TYPE_CHECKING
 from unittest.mock import call
 
 import httpx
 import pytest
+from pydantic import TypeAdapter, ValidationError
 
 from ddev.cli.release.branch.build_agent import ensure_build_agent_yaml_updated
 from ddev.cli.release.branch.create import compute_next_milestone, update_release_json
 from ddev.cli.validate.pr_description import _check_pr_description, _checklist
 from ddev.utils.fs import Path
 from ddev.utils.github_errors import GitHubAuthenticationError
+
+if TYPE_CHECKING:
+    from pytest_mock import MockerFixture
+
+    from tests.helpers.github_async import FakeAsyncGitHubClient
+    from tests.helpers.runner import CliRunner
+
+
+def malformed_response_error() -> ValidationError:
+    try:
+        TypeAdapter(int).validate_python('not an int')
+    except ValidationError as e:
+        return e
+    raise AssertionError('validation unexpectedly passed')
 
 
 @pytest.mark.parametrize(
@@ -283,6 +299,7 @@ def test_create_branch_creates_milestone_and_pr(ddev, mocker, fake_async_github)
     assert 'Creating the `7.80.0` milestone' in result.output
     assert 'Updating release.json with new milestone `7.80.0`' in result.output
     assert 'Pull request created' in result.output
+    assert 'Added `qa/skip-qa` to the pull request.' in result.output
     assert 'All done' in result.output
     fake_async_github.assert_called_once_with(
         'add_labels_to_issue',
@@ -415,11 +432,26 @@ def test_create_branch_pr_authentication_failure_uses_central_handler(ddev, mock
     assert 'Please create one manually from `release/bump-milestone-7.80.0` to `master`' in result.output
 
 
-def test_create_branch_label_failure_keeps_the_created_pr(ddev, mocker, fake_async_github):
+def http_status_error() -> httpx.HTTPStatusError:
+    request = httpx.Request('POST', 'https://api.github.com/repos/DataDog/integrations-core/issues/1/labels')
+    return httpx.HTTPStatusError('forbidden', request=request, response=httpx.Response(403, request=request))
+
+
+@pytest.mark.parametrize(
+    'error',
+    [
+        pytest.param(httpx.HTTPError('API error'), id='http_error'),
+        pytest.param(GitHubAuthenticationError.from_http_status_error(http_status_error()), id='authentication'),
+        pytest.param(malformed_response_error(), id='malformed_response'),
+    ],
+)
+def test_create_branch_label_failure_keeps_the_created_pr(
+    ddev: CliRunner, mocker: MockerFixture, fake_async_github: FakeAsyncGitHubClient, error: Exception
+):
     mocker.patch('ddev.utils.git.GitRepository.run')
     mocker.patch('ddev.utils.github.GitHubManager.create_label')
     mocker.patch('ddev.utils.github.GitHubManager.create_milestone')
-    fake_async_github.mock_response('add_labels_to_issue', httpx.HTTPError('API error'))
+    fake_async_github.mock_response('add_labels_to_issue', error)
     mocker.patch('ddev.cli.release.branch.create.ensure_build_agent_yaml_updated', return_value=False)
     mocker.patch('ddev.cli.release.branch.create.update_release_json')
     mocker.patch('click.confirm', return_value=True)
@@ -430,4 +462,24 @@ def test_create_branch_label_failure_keeps_the_created_pr(ddev, mocker, fake_asy
     assert 'Pull request created' in result.output
     assert 'Failed to create the pull request' not in result.output
     assert 'Please add the labels manually' in result.output
+    assert 'Added `qa/skip-qa`' not in result.output
     assert 'All done' in result.output
+
+
+def test_create_branch_unreadable_pr_response_asks_to_check_for_the_pr(
+    ddev: CliRunner, mocker: MockerFixture, fake_async_github: FakeAsyncGitHubClient
+):
+    mocker.patch('ddev.utils.git.GitRepository.run')
+    mocker.patch('ddev.utils.github.GitHubManager.create_label')
+    mocker.patch('ddev.utils.github.GitHubManager.create_milestone')
+    fake_async_github.mock_response('create_pull_request', malformed_response_error())
+    mocker.patch('ddev.cli.release.branch.create.ensure_build_agent_yaml_updated', return_value=False)
+    mocker.patch('ddev.cli.release.branch.create.update_release_json')
+    mocker.patch('click.confirm', return_value=True)
+
+    result = ddev('release', 'branch', 'create', '7.79.x')
+
+    assert result.exit_code == 0, result.output
+    assert 'Check whether a pull request from `release/bump-milestone-7.80.0` already exists' in result.output
+    assert 'create one manually from `release/bump-milestone-7.80.0` to `master`' in result.output
+    fake_async_github.assert_not_called('add_labels_to_issue')
