@@ -19,6 +19,7 @@ __all__ = [
     'HTTPClientInvalidURLError',
     'HTTPClientLineTooLongError',
     'HTTPClientSSLError',
+    'HTTPCookieConflictError',
 ]
 
 
@@ -82,3 +83,7 @@ class HTTPClientLineTooLongError(HTTPClientRequestError, ValueError):
 
     Also a ValueError, so handlers written before this type existed keep matching.
     """
+
+
+class HTTPCookieConflictError(HTTPClientError):
+    """More than one persisted cookie matched a lookup; narrow it with `domain` or `path`."""

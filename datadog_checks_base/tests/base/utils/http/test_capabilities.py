@@ -137,6 +137,28 @@ class TestCookies:
         http.session.cookies.set('dup', 'b', domain='b.example.com')
         assert http.get_cookie('dup', 'fallback') == 'fallback'
 
+    def test_persisted_cookies_reach_requests_until_cleared(self):
+        transport = common.RequestsTransport()
+        for _ in range(3):
+            transport.respond()
+        http = common.create_requests_client(transport)
+
+        http.cookies.set('session', 'abc', domain='example.com')
+        http.get('http://example.com/')
+        http.get('http://api.example.com/')
+        http.cookies.clear()
+        http.get('http://example.com/')
+
+        assert [request.headers.get('Cookie') for request in transport.requests] == ['session=abc', 'session=abc', None]
+
+    def test_close_discards_persisted_cookies(self):
+        http = RequestsWrapper({}, {})
+        http.cookies.set('session', 'abc', domain='example.com')
+
+        http.close()
+
+        assert http.cookies.get('session') is None
+
     def test_per_request_cookies_reach_the_request(self):
         http = RequestsWrapper({}, {})
 
