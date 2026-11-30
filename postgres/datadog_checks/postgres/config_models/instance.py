@@ -28,8 +28,8 @@ class AutomaticDiagnostics(BaseModel):
         arbitrary_types_allowed=True,
         frozen=True,
     )
-    enabled: Optional[bool] = None
-    interval: Optional[float] = None
+    enabled: Optional[bool] = False
+    interval: Optional[float] = 600
 
 
 class ManagedAuthentication(BaseModel):
@@ -37,8 +37,8 @@ class ManagedAuthentication(BaseModel):
         arbitrary_types_allowed=True,
         frozen=True,
     )
-    enabled: Optional[bool] = Field(None, examples=[False])
-    role_arn: Optional[str] = Field(None, examples=['arn:aws:iam::123456789012:role/MyRole'])
+    enabled: Optional[bool] = None
+    role_arn: Optional[str] = None
 
 
 class Aws(BaseModel):
@@ -47,7 +47,7 @@ class Aws(BaseModel):
         frozen=True,
     )
     instance_endpoint: Optional[str] = None
-    managed_authentication: Optional[ManagedAuthentication] = None
+    managed_authentication: Optional[ManagedAuthentication] = Field(default_factory=ManagedAuthentication)
     region: Optional[str] = None
 
 
@@ -56,25 +56,11 @@ class ManagedAuthentication1(BaseModel):
         arbitrary_types_allowed=True,
         frozen=True,
     )
-    auth_type: Optional[str] = Field(
-        None,
-        description='The authentication method. Use `managed_identity` (default) or `workload_identity` for AKS.\n',
-        examples=['managed_identity'],
-    )
-    client_id: Optional[str] = Field(
-        None,
-        description='The client ID of the managed identity or application registration.\nRequired for `managed_identity` auth. Optional for `workload_identity`,\nwhere it defaults to the `AZURE_CLIENT_ID` environment variable.\n',
-    )
-    enabled: Optional[bool] = Field(None, examples=[False])
-    identity_scope: Optional[str] = Field(
-        None,
-        description='The permission scope from where to access the identity token.\n',
-        examples=['https://ossrdbms-aad.database.windows.net/.default'],
-    )
-    tenant_id: Optional[str] = Field(
-        None,
-        description='The Azure AD tenant ID. Only used for `workload_identity` auth.\nDefaults to the `AZURE_TENANT_ID` environment variable.\n',
-    )
+    auth_type: Optional[str] = None
+    client_id: Optional[str] = None
+    enabled: Optional[bool] = None
+    identity_scope: Optional[str] = None
+    tenant_id: Optional[str] = None
 
 
 class Azure(BaseModel):
@@ -84,7 +70,7 @@ class Azure(BaseModel):
     )
     deployment_type: Optional[str] = None
     fully_qualified_domain_name: Optional[str] = None
-    managed_authentication: Optional[ManagedAuthentication1] = None
+    managed_authentication: Optional[ManagedAuthentication1] = Field(default_factory=ManagedAuthentication1)
 
 
 class CollectColumnStatistics(BaseModel):
@@ -146,10 +132,10 @@ class CollectSettings(BaseModel):
         arbitrary_types_allowed=True,
         frozen=True,
     )
-    collection_interval: Optional[float] = None
-    enabled: Optional[bool] = None
-    ignored_settings_patterns: Optional[tuple[str, ...]] = None
-    run_sync: Optional[bool] = None
+    collection_interval: Optional[float] = 600
+    enabled: Optional[bool] = True
+    ignored_settings_patterns: Optional[tuple[str, ...]] = ('plpgsql%',)
+    run_sync: Optional[bool] = False
 
 
 class CustomQuery(BaseModel):
@@ -257,9 +243,9 @@ class LocksIdleInTransaction(BaseModel):
         arbitrary_types_allowed=True,
         frozen=True,
     )
-    collection_interval: Optional[float] = None
-    enabled: Optional[bool] = None
-    max_rows: Optional[int] = None
+    collection_interval: Optional[float] = 300
+    enabled: Optional[bool] = True
+    max_rows: Optional[int] = 100
 
 
 class MetricPatterns(BaseModel):
@@ -309,13 +295,13 @@ class QueryMetrics(BaseModel):
         frozen=True,
     )
     batch_max_content_size: Optional[int] = None
-    collection_interval: Optional[float] = None
-    enabled: Optional[bool] = None
-    full_statement_text_cache_max_size: Optional[float] = None
-    full_statement_text_samples_per_hour_per_query: Optional[float] = None
-    incremental_query_metrics: Optional[bool] = None
-    pg_stat_statements_max_warning_threshold: Optional[float] = None
-    run_sync: Optional[bool] = None
+    collection_interval: Optional[float] = 10
+    enabled: Optional[bool] = True
+    full_statement_text_cache_max_size: Optional[float] = 10000
+    full_statement_text_samples_per_hour_per_query: Optional[float] = 1
+    incremental_query_metrics: Optional[bool] = True
+    pg_stat_statements_max_warning_threshold: Optional[float] = 10000
+    run_sync: Optional[bool] = False
 
 
 class QuerySamples(BaseModel):

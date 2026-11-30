@@ -17,7 +17,7 @@ from datadog_checks.postgres.config import (
     sanitize,
 )
 from datadog_checks.postgres.config_models import dict_defaults
-from datadog_checks.postgres.config_models.instance import Relations
+from datadog_checks.postgres.config_models.instance import QueryMetrics, Relations
 from datadog_checks.postgres.relationsmanager import RelationsManager
 
 
@@ -258,7 +258,7 @@ def test_invalid_numbers(mock_check, minimal_instance):
     mock_check.init_config = {}
     config, result = build_config(check=mock_check)
     assert any("query_metrics.collection_interval must be greater than 0" in w for w in result.warnings)
-    assert config.query_metrics.collection_interval == dict_defaults.instance_query_metrics().collection_interval
+    assert config.query_metrics.collection_interval == QueryMetrics().collection_interval
 
 
 def test_relations_validation(mock_check, minimal_instance):
@@ -286,9 +286,9 @@ def test_relations_validation(mock_check, minimal_instance):
         (
             "query_metrics",
             {"collection_interval": "not_a_number"},
-            dict_defaults.instance_query_metrics().collection_interval,
+            QueryMetrics().collection_interval,
         ),
-        ("query_metrics", {"collection_interval": "0"}, dict_defaults.instance_query_metrics().collection_interval),
+        ("query_metrics", {"collection_interval": "0"}, QueryMetrics().collection_interval),
         ("query_metrics", {"collection_interval": "1"}, 1),
         (
             "query_samples",
@@ -747,3 +747,46 @@ def test_do_query_both_schedule_and_interval_parsed(mock_check, minimal_instance
     query = config.data_observability.queries[0]
     assert query.schedule == '0 * * * *'
     assert query.interval_seconds == 3600
+
+
+def test_partial_nested_overrides_preserve_model_defaults(mock_check, minimal_instance):
+    minimal_instance.update(
+        {
+            'query_metrics': {'collection_interval': 30},
+            'collect_settings': {'enabled': False},
+            'locks_idle_in_transaction': {'max_rows': 50},
+            'automatic_diagnostics': {'enabled': True},
+            'aws': {'region': 'us-east-1'},
+            'azure': {'deployment_type': 'flexible_server'},
+        }
+    )
+    mock_check.instance = minimal_instance
+    mock_check.init_config = {}
+    config, result = build_config(check=mock_check)
+    assert result.valid
+
+    assert config.query_metrics.collection_interval == 30
+    assert config.query_metrics.enabled is True
+    assert config.query_metrics.incremental_query_metrics is True
+    assert config.query_metrics.pg_stat_statements_max_warning_threshold == 10000
+    assert config.query_metrics.batch_max_content_size == 20_000_000
+
+    assert config.collect_settings.enabled is False
+    assert config.collect_settings.collection_interval == 600
+    assert config.collect_settings.ignored_settings_patterns == ('plpgsql%',)
+    assert config.collect_settings.run_sync is False
+
+    assert config.locks_idle_in_transaction.enabled is True
+    assert config.locks_idle_in_transaction.collection_interval == 300
+    assert config.locks_idle_in_transaction.max_rows == 50
+
+    assert config.automatic_diagnostics.enabled is True
+    assert config.automatic_diagnostics.interval == 600
+
+    assert config.aws.region == 'us-east-1'
+    assert config.aws.managed_authentication is not None
+    assert config.aws.managed_authentication.enabled is None
+
+    assert config.azure.deployment_type == 'flexible_server'
+    assert config.azure.managed_authentication is not None
+    assert config.azure.managed_authentication.enabled is None

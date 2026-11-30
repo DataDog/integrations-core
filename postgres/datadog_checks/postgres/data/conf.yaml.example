@@ -713,7 +713,6 @@ instances:
         #
         # region: us-east-1
 
-        ## @param managed_authentication - mapping - optional
         ## Configure section used for AWS IAM Authentication with RDS.
         ##
         ## This supports using IAM database authentication to connect to your database instance.
@@ -731,7 +730,17 @@ instances:
         ## Optionally, you can set `aws.managed_authentication.role_arn` to specify the IAM role ARN.
         ## This can be used to perform cross-account authentication.
         #
-        # managed_authentication: {}
+        # managed_authentication:
+
+            ## @param enabled - boolean - optional - default: false
+            ## Set to `true` to enable AWS IAM Authentication with RDS.
+            #
+            # enabled: false
+
+            ## @param role_arn - string - optional
+            ## Specify the IAM role ARN to perform cross-account authentication.
+            #
+            # role_arn: arn:aws:iam::123456789012:role/MyRole
 
     ## This block defines the configuration for Google Cloud SQL instances.
     ##
@@ -788,7 +797,6 @@ instances:
         #
         # fully_qualified_domain_name: my-postgres-database.database.windows.net
 
-        ## @param managed_authentication - mapping - optional
         ## Configuration section used for Azure AD Authentication.
         ##
         ## This supports using System or User assigned managed identities, as well as
@@ -804,18 +812,36 @@ instances:
         ##
         ## For more information on Workload Identity, see the Azure docs
         ## https://learn.microsoft.com/en-us/azure/aks/workload-identity-overview
-        ##
-        ## The following fields are supported:
-        ##
-        ## enabled: Set to `true` to enable Azure AD authentication.
-        ## auth_type: The authentication method. Use `managed_identity` (default) or `workload_identity` for AKS.
-        ## client_id: The client ID of the managed identity or app registration. Required for `managed_identity`.
-        ##   Optional for `workload_identity` (defaults to the `AZURE_CLIENT_ID` environment variable).
-        ## tenant_id: The Azure AD tenant ID. Only used for `workload_identity`
-        ##   (defaults to the `AZURE_TENANT_ID` environment variable).
-        ## identity_scope: The permission scope for the identity token.
         #
-        # managed_authentication: {}
+        # managed_authentication:
+
+            ## @param enabled - boolean - optional - default: false
+            ## Set to `true` to enable Azure AD authentication.
+            #
+            # enabled: false
+
+            ## @param auth_type - string - optional - default: managed_identity
+            ## The authentication method. Use `managed_identity` (default) or `workload_identity` for AKS.
+            #
+            # auth_type: managed_identity
+
+            ## @param client_id - string - optional
+            ## The client ID of the managed identity or application registration.
+            ## Required for `managed_identity` auth. Optional for `workload_identity`,
+            ## where it defaults to the `AZURE_CLIENT_ID` environment variable.
+            #
+            # client_id: <CLIENT_ID>
+
+            ## @param tenant_id - string - optional
+            ## The Azure AD tenant ID. Only used for `workload_identity` auth.
+            ## Defaults to the `AZURE_TENANT_ID` environment variable.
+            #
+            # tenant_id: <TENANT_ID>
+
+            ## @param identity_scope - string - optional - default: https://ossrdbms-aad.database.windows.net/.default
+            ## The permission scope from where to access the identity token.
+            #
+            # identity_scope: https://ossrdbms-aad.database.windows.net/.default
 
     ## Configure how the SQL obfuscator behaves.
     ## Note: This option only applies when `dbm` is enabled.
