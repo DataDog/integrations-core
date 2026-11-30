@@ -237,6 +237,10 @@ class HTTPClient(Protocol):
         Use a multi-label ASCII DNS name or an IPv4 address. Use ASCII IDNA form for
         internationalized names. Unsupported domains, including IPv6 literals, single-label
         hostnames, and two-label `.local` domains, raise `ValueError`.
+        A new cookie set for a DNS domain can also be sent to its subdomains, even when
+        the domain has no leading dot.
+
+        Pass the request path starting with `/`, with any required percent-encoding already applied.
         """
         ...
 
