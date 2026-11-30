@@ -13,6 +13,10 @@ COOKIE_DOMAIN_LABEL_PATTERN = re.compile(r'[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?'
 IPV4_COMPONENT_PATTERN = re.compile(r'[0-9]+|0x[0-9a-f]+', re.ASCII | re.IGNORECASE)
 
 
+def cookie_scope_domain(domain: str) -> str:
+    return domain.lower().removeprefix('.')
+
+
 def validate_cookie(name: str, value: str, domain: str) -> None:
     if COOKIE_NAME_PATTERN.fullmatch(name) is None:
         raise ValueError('Invalid cookie name')

@@ -126,6 +126,8 @@ so pass `path='/caf%C3%A9'`. Use the same spelling when looking up or deleting t
 A new cookie set with `domain='example.com'` can also be sent to `api.example.com` when the request matches the cookie's
 path and satisfies any HTTPS requirement.
 
+A server cookie sent with `Domain=example.com` is stored as `.example.com`. `set_cookie` treats `example.com` and
+`.example.com` as the same scope, and updates every unexpired cookie in it.
 When selecting a cookie by domain with `get_cookie` or `delete_cookie`, use its stored domain, including any leading dot.
 Domain matching for these selectors is case-insensitive.
 

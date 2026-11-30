@@ -230,6 +230,7 @@ class HTTPClient(Protocol):
     def set_cookie(self, name: str, value: str, *, domain: str, path: str = '/', secure: bool = True) -> None:
         """Set a persisted cookie by name, domain, and path.
 
+        A leading dot on `domain` does not change the scope: `example.com` also updates `.example.com`.
         Unexpired cookies keep their attributes. Expired cookies are treated as absent.
         New cookies are HTTPS-only unless `secure=False`.
         New DNS-domain cookies can reach subdomains even without a leading dot.

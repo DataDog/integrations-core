@@ -718,15 +718,23 @@ class RequestsWrapper(object):
         _http_utils.validate_cookie(name, value, domain)
         domain = domain.lower()
         session = self._session
+        updated = False
         if session is not None:
-            for cookie in session.cookies:
-                if (cookie.name, cookie.domain, cookie.path) == (name, domain, path) and not cookie.is_expired():
+            # `Domain=example.com` is stored as `.example.com`; both forms reach the same hosts.
+            scope = (name, _http_utils.cookie_scope_domain(domain), path)
+            for cookie in list(session.cookies):
+                if (
+                    cookie.name,
+                    _http_utils.cookie_scope_domain(cookie.domain),
+                    cookie.path,
+                ) == scope and not cookie.is_expired():
                     updated_cookie = copy(cookie)
                     updated_cookie.value = value
                     session.cookies.set_cookie(updated_cookie)
-                    return
+                    updated = True
 
-        self.session.cookies.set(name, value, domain=domain, path=path, secure=secure)
+        if not updated:
+            self.session.cookies.set(name, value, domain=domain, path=path, secure=secure)
 
     def delete_cookie(self, name: str, *, domain: str | None = None, path: str | None = None) -> None:
         if self._session is not None:

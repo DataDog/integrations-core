@@ -167,6 +167,31 @@ class TestCookies:
         assert client.get_cookie('session', domain='b.example.com', path='/') is None
         assert client.get_cookie('theme') == 'dark'
 
+    @pytest.mark.parametrize(
+        ('stored_domain', 'domain'), [('.example.com', 'example.com'), ('example.com', '.EXAMPLE.COM')]
+    )
+    def test_set_cookie_updates_a_cookie_stored_with_or_without_a_leading_dot(
+        self, client: RequestsWrapper | FakeHTTPClient, stored_domain: str, domain: str
+    ):
+        client.set_cookie('session', 'old', domain=stored_domain)
+
+        client.set_cookie('session', 'new', domain=domain)
+
+        assert client.get_cookie('session') == 'new'
+
+    def test_set_cookie_updates_every_cookie_in_the_scope(self):
+        http = RequestsWrapper({}, {}, agnostic=True)
+        # A server can issue both: `Domain=example.com` is stored with a leading dot, a host-only cookie without one.
+        http.session.cookies.set('session', 'old', domain='.example.com')
+        http.session.cookies.set('session', 'old', domain='example.com')
+
+        http.set_cookie('session', 'new', domain='example.com')
+
+        assert sorted((cookie.domain, cookie.value) for cookie in http.session.cookies) == [
+            ('.example.com', 'new'),
+            ('example.com', 'new'),
+        ]
+
     def test_clear_cookies_removes_all_scopes(self, client: RequestsWrapper | FakeHTTPClient):
         client.set_cookie('session', 'abc', domain='a.example.com')
         client.set_cookie('csrf', 'xyz', domain='b.example.com', path='/login')
