@@ -233,7 +233,8 @@ class HTTPClient(Protocol):
         Unexpired cookies keep their attributes. Expired cookies are treated as absent.
         New cookies are HTTPS-only unless `secure=False`.
         New DNS-domain cookies can reach subdomains even without a leading dot.
-        Unsupported domains raise `ValueError`. Pass a path starting with `/`, percent-encoded as needed.
+        Invalid names, values, or domains raise `ValueError`.
+        Pass a path starting with `/`, percent-encoded as needed.
         """
         ...
 

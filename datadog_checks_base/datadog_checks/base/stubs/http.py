@@ -11,7 +11,7 @@ from enum import Enum, auto
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Unpack
 
-from datadog_checks.base.utils._http_utils import validate_cookie_domain
+from datadog_checks.base.utils._http_utils import validate_cookie
 from datadog_checks.base.utils.headers import get_default_headers
 from datadog_checks.base.utils.headers import get_header as get_header_value
 from datadog_checks.base.utils.headers import set_header as set_header_value
@@ -323,7 +323,7 @@ class FakeHTTPClient:
         return self._cookies[keys[0]] if len(keys) == 1 else default
 
     def set_cookie(self, name: str, value: str, *, domain: str, path: str = '/', secure: bool = True) -> None:
-        validate_cookie_domain(domain)
+        validate_cookie(name, value, domain)
         self._cookies[name, domain.lower(), path] = value
 
     def delete_cookie(self, name: str, *, domain: str | None = None, path: str | None = None) -> None:

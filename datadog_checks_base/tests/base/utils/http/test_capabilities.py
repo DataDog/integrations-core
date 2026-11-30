@@ -206,6 +206,37 @@ class TestCookies:
         assert http.get_cookie('session', domain='printer.local') == 'original'
 
     @pytest.mark.parametrize(
+        ('name', 'value', 'expected_value', 'invalid_field'),
+        [
+            ('session id', 'sample', None, 'name'),
+            ('new', 'sample;extra', None, 'value'),
+            ('session', 'sample\nvalue', 'original', 'value'),
+        ],
+    )
+    def test_set_cookie_rejects_invalid_input_without_changing_the_store(
+        self,
+        client: RequestsWrapper | FakeHTTPClient,
+        name: str,
+        value: str,
+        expected_value: str | None,
+        invalid_field: str,
+    ):
+        client.set_cookie('session', 'original', domain='example.com')
+
+        with pytest.raises(ValueError) as error:
+            client.set_cookie(name, value, domain='example.com')
+
+        assert str(error.value) == f'Invalid cookie {invalid_field}'
+        assert client.get_cookie(name, domain='example.com') == expected_value
+
+    @pytest.mark.parametrize('value', ['', 'YWJjZA==', '"abc"'])
+    def test_set_cookie_sends_valid_values(self, value: str):
+        http = RequestsWrapper({}, {}, agnostic=True)
+        http.set_cookie('session-id', value, domain='example.com', secure=False)
+
+        assert get_wire_headers(http).get('Cookie') == f'session-id={value}'
+
+    @pytest.mark.parametrize(
         ('domain', 'host'),
         [
             ('example.com', 'example.com'),

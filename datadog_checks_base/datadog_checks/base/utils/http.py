@@ -715,7 +715,7 @@ class RequestsWrapper(object):
             return default
 
     def set_cookie(self, name: str, value: str, *, domain: str, path: str = '/', secure: bool = True) -> None:
-        _http_utils.validate_cookie_domain(domain)
+        _http_utils.validate_cookie(name, value, domain)
         domain = domain.lower()
         session = self._session
         if session is not None:

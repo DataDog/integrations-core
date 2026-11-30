@@ -6,10 +6,18 @@ from __future__ import annotations
 import re
 from typing import Any
 
+# RFC 6265 uses an HTTP token for the name and allows paired quotes around the value.
+COOKIE_NAME_PATTERN = re.compile(r"[!#$%&'*+\-.^_`|~0-9A-Za-z]+")
+COOKIE_VALUE_PATTERN = re.compile(r'("?)[\x21\x23-\x2B\x2D-\x3A\x3C-\x5B\x5D-\x7E]*\1')
 COOKIE_DOMAIN_LABEL_PATTERN = re.compile(r'[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?', re.ASCII | re.IGNORECASE)
 
 
-def validate_cookie_domain(domain: str) -> None:
+def validate_cookie(name: str, value: str, domain: str) -> None:
+    if COOKIE_NAME_PATTERN.fullmatch(name) is None:
+        raise ValueError('Invalid cookie name')
+    if COOKIE_VALUE_PATTERN.fullmatch(value) is None:
+        raise ValueError('Invalid cookie value')
+
     if not domain:
         raise ValueError('Cookie domain must be non-empty')
 

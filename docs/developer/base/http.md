@@ -111,6 +111,8 @@ cookies. The client stores cookies received from those responses in its session.
 - Call `self.http.set_cookie(name, value, domain=domain, path=path)` to set a cookie's value in that scope. The path defaults
   to `/`. Updating an unexpired cookie preserves its attributes. An expired cookie is treated as absent.
   New cookies are HTTPS-only by default. Pass `secure=False` to allow sending a new cookie over HTTP.
+  Names and values must follow [RFC 6265 cookie syntax](https://www.rfc-editor.org/rfc/rfc6265.html#section-4.1.1).
+  Invalid names or values raise `ValueError`.
   Use a multi-label ASCII DNS name or an IPv4 address for `domain`. Use ASCII IDNA form
   for internationalized names. Unsupported domains, including IPv6 literals, single-label hostnames such as `localhost`,
   and two-label `.local` domains such as `printer.local`, raise `ValueError`.
