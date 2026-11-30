@@ -53,8 +53,13 @@ jobs:
         AGENT_IMAGE_WINDOWS: ${{ inputs.agent-image-windows }}
       run: |
         images=("$AGENT_IMAGE" "$AGENT_IMAGE_WINDOWS")
-        # JMX environments pull the same tag with a `-jmx` suffix, as `ddev` does.
-        [[ "$AGENT_IMAGE" == *-jmx* ]] || images+=("$AGENT_IMAGE-jmx")
+        # JMX environments pull a `-jmx` variant. Mirror `normalize_agent_image_name` in
+        # `ddev/src/ddev/e2e/agent/image.py`, which adds the suffix only to a versioned Datadog tag and
+        # leaves digests and other references unchanged.
+        version_tag='([0-9]+(\.[0-9x]+)*|latest|main|master|nightly)(-rc(\.[0-9]+)?)?(-[a-zA-Z0-9]+)*'
+        if [[ "$AGENT_IMAGE" =~ ^(datadog|registry\.datadoghq\.com)/[^:]+:${version_tag}$ && "$AGENT_IMAGE" != *-jmx* ]]; then
+          images+=("$AGENT_IMAGE-jmx")
+        fi
         for image in "${images[@]}"; do
           until docker manifest inspect "$image" > /dev/null 2>&1; do
             echo "Waiting for $image to be published"
