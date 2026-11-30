@@ -10,11 +10,8 @@ from typing import TYPE_CHECKING, Optional, Tuple
 from datadog_checks.postgres.azure import AZURE_AUTH_TYPES, AZURE_DEFAULT_AUTH_TYPE
 from datadog_checks.postgres.config_models import InstanceConfig, defaults, dict_defaults
 from datadog_checks.postgres.config_models.instance import (
-    Aws,
-    Azure,
-    Gcp,
-    ManagedAuthentication,
-    ManagedAuthentication1,
+    AutomaticDiagnostics,
+    QueryMetrics,
     Union,
 )
 from datadog_checks.postgres.relationsmanager import RelationsManager
@@ -102,7 +99,10 @@ def build_config(check: PostgreSql) -> Tuple[InstanceConfig, ValidationResult]:
         except AttributeError:
             args[f] = None
         if f in instance:
-            args[f] = instance[f]
+            if isinstance(args[f], dict):
+                args[f] = dict(instance[f]) if instance[f] is not None else args[f]
+            else:
+                args[f] = instance[f]
 
     # Build database_autodiscovery config first, as we may need it for dbname defaulting
     database_autodiscovery_config = {
@@ -136,11 +136,8 @@ def build_config(check: PostgreSql) -> Tuple[InstanceConfig, ValidationResult]:
             },
             "database_autodiscovery": database_autodiscovery_config,
             "query_metrics": {
-                **dict_defaults.instance_query_metrics().model_dump(),
-                **{
-                    "batch_max_content_size": init_config.get('metrics', {}).get('batch_max_content_size', 20_000_000),
-                },
-                **(instance.get('query_metrics', {})),
+                "batch_max_content_size": init_config.get('metrics', {}).get('batch_max_content_size', 20_000_000),
+                **(instance.get('query_metrics') or {}),
             },
             "query_samples": {
                 **dict_defaults.instance_query_samples().model_dump(),
@@ -152,10 +149,6 @@ def build_config(check: PostgreSql) -> Tuple[InstanceConfig, ValidationResult]:
                 **(instance.get('query_activity', {})),
             },
             # Metadata collection
-            "collect_settings": {
-                **dict_defaults.instance_collect_settings().model_dump(),
-                **(instance.get('collect_settings') or {}),
-            },
             "collect_schemas": {
                 **dict_defaults.instance_collect_schemas().model_dump(),
                 **(instance.get('collect_schemas', {})),
@@ -168,19 +161,6 @@ def build_config(check: PostgreSql) -> Tuple[InstanceConfig, ValidationResult]:
                 **dict_defaults.instance_collect_column_statistics().model_dump(),
                 **(instance.get('collect_column_statistics', {})),
             },
-            # Cloud
-            "aws": {
-                **Aws(managed_authentication=ManagedAuthentication()).model_dump(),
-                **(instance.get('aws', {})),
-            },
-            "gcp": {
-                **Gcp().model_dump(),
-                **(instance.get('gcp', {})),
-            },
-            "azure": {
-                **Azure(managed_authentication=ManagedAuthentication1()).model_dump(),
-                **(instance.get('azure', {})),
-            },
             # Obfuscation and query logging
             "obfuscator_options": {
                 **dict_defaults.instance_obfuscator_options().model_dump(),
@@ -189,14 +169,6 @@ def build_config(check: PostgreSql) -> Tuple[InstanceConfig, ValidationResult]:
             "collect_raw_query_statement": {
                 **dict_defaults.instance_collect_raw_query_statement().model_dump(),
                 **(instance.get('collect_raw_query_statement', {})),
-            },
-            "locks_idle_in_transaction": {
-                **dict_defaults.instance_locks_idle_in_transaction().model_dump(),
-                **(instance.get('locks_idle_in_transaction', {})),
-            },
-            "automatic_diagnostics": {
-                **dict_defaults.instance_automatic_diagnostics().model_dump(),
-                **(instance.get('automatic_diagnostics') or {}),
             },
             "propagate_agent_tags": should_propagate_agent_tags(instance=instance, init_config=init_config),
             "service": instance.get('service', init_config.get('service', None)),
@@ -306,8 +278,8 @@ def apply_validated_defaults(args: dict, instance: dict, validation_result: Vali
         validation_result.add_warning(warning)
         args['ssl'] = "allow"
 
-    if safefloat(args['query_metrics']['collection_interval']) <= 0:
-        default_value = dict_defaults.instance_query_metrics().collection_interval
+    if 'collection_interval' in args['query_metrics'] and safefloat(args['query_metrics']['collection_interval']) <= 0:
+        default_value = QueryMetrics().collection_interval
         args['query_metrics']['collection_interval'] = default_value
         validation_result.add_warning(
             f"query_metrics.collection_interval must be greater than 0, defaulting to {default_value} seconds."
@@ -341,8 +313,8 @@ def apply_validated_defaults(args: dict, instance: dict, validation_result: Vali
             f"collect_roles.max_query_duration must be greater than 0, defaulting to {default_value} seconds."
         )
 
-    if safefloat(args['automatic_diagnostics']['interval']) <= 0:
-        default_value = dict_defaults.instance_automatic_diagnostics().interval
+    if 'interval' in args['automatic_diagnostics'] and safefloat(args['automatic_diagnostics']['interval']) <= 0:
+        default_value = AutomaticDiagnostics().interval
         args['automatic_diagnostics']['interval'] = default_value
         validation_result.add_warning(
             f"automatic_diagnostics.interval must be greater than 0, defaulting to {default_value} seconds."

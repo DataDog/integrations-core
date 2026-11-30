@@ -403,12 +403,14 @@ files:
       display_priority: 0
       description: Configure collection of idle in transaction lock age metrics
       hidden: true
+      default: {}
       options:
         - name: enabled
           description: Enable collection of idle in transaction lock age metrics.
           value:
             type: boolean
             example: true
+            default: true
             display_default: true
           hidden: true
           fleet_configurable: false
@@ -417,6 +419,7 @@ files:
           value:
             type: number
             example: 300
+            default: 300
             display_default: 300
           hidden: true
           fleet_configurable: false
@@ -425,6 +428,7 @@ files:
           value:
             type: integer
             example: 100
+            default: 100
             display_default: 100
           hidden: true
           fleet_configurable: false
@@ -753,6 +757,7 @@ files:
       display_priority: 0
       fleet_configurable: true
       description: Configure collection of query metrics
+      default: {}
       options:
         - name: enabled
           fleet_configurable: true
@@ -761,6 +766,7 @@ files:
           value:
             type: boolean
             example: true
+            default: true
         - name: collection_interval
           fleet_configurable: true
           description: |
@@ -770,6 +776,7 @@ files:
           value:
             type: number
             example: 10
+            default: 10
         - name: pg_stat_statements_max_warning_threshold
           hidden: true
           description: |
@@ -802,6 +809,7 @@ files:
             type: boolean
             display_default: true
             example: true
+            default: true
         - name: run_sync
           hidden: true
           description: |
@@ -810,6 +818,7 @@ files:
           value:
             type: boolean
             example: false
+            default: false
           fleet_configurable: false
         - name: batch_max_content_size
           hidden: true
@@ -939,6 +948,7 @@ files:
       display_priority: 0
       fleet_configurable: true
       description: Configure collection of pg_settings.
+      default: {}
       options:
         - name: enabled
           fleet_configurable: true
@@ -947,6 +957,7 @@ files:
           value:
             type: boolean
             example: true
+            default: true
         - name: collection_interval
           fleet_configurable: true
           description: |
@@ -955,6 +966,7 @@ files:
           value:
             type: number
             example: 600
+            default: 600
         - name: ignored_settings_patterns
           fleet_configurable: true
           description: |
@@ -977,6 +989,7 @@ files:
           value:
             type: boolean
             example: false
+            default: false
     - name: collect_schemas
       display_priority: 0
       fleet_configurable: true
@@ -1265,6 +1278,7 @@ files:
     - name: aws
       display_priority: 0
       fleet_configurable: true
+      default: {}
       description: |
         This block defines the configuration for AWS RDS and Aurora instances.
 
@@ -1296,6 +1310,7 @@ files:
             example: us-east-1
           fleet_configurable: true
         - name: managed_authentication
+          default: {}
           description: |
             Configure section used for AWS IAM Authentication with RDS.
 
@@ -1313,20 +1328,28 @@ files:
 
             Optionally, you can set `aws.managed_authentication.role_arn` to specify the IAM role ARN.
             This can be used to perform cross-account authentication.
-          value:
-            type: object
-            properties:
+          options:
             - name: enabled
-              type: boolean
-              example: false
+              description: |
+                Set to `true` to enable AWS IAM Authentication with RDS.
+              value:
+                type: boolean
+                example: false
+              fleet_configurable: false
             - name: role_arn
-              type: string
-              example: arn:aws:iam::123456789012:role/MyRole
+              description: |
+                Specify the IAM role ARN to perform cross-account authentication.
+              value:
+                type: string
+                example: arn:aws:iam::123456789012:role/MyRole
+                display_default: null
+              fleet_configurable: false
           fleet_configurable: false
 
     - name: gcp
       display_priority: 0
       fleet_configurable: true
+      default: {}
       description: |
         This block defines the configuration for Google Cloud SQL instances.
 
@@ -1360,6 +1383,7 @@ files:
     - name: azure
       display_priority: 0
       fleet_configurable: true
+      default: {}
       description: |
         This block defines the configuration for Azure Database for PostgreSQL.
 
@@ -1393,6 +1417,7 @@ files:
             example: my-postgres-database.database.windows.net
           fleet_configurable: true
         - name: managed_authentication
+          default: {}
           description: |
             Configuration section used for Azure AD Authentication.
 
@@ -1409,43 +1434,43 @@ files:
 
             For more information on Workload Identity, see the Azure docs
             https://learn.microsoft.com/en-us/azure/aks/workload-identity-overview
-
-            The following fields are supported:
-
-            enabled: Set to `true` to enable Azure AD authentication.
-            auth_type: The authentication method. Use `managed_identity` (default) or `workload_identity` for AKS.
-            client_id: The client ID of the managed identity or app registration. Required for `managed_identity`.
-              Optional for `workload_identity` (defaults to the `AZURE_CLIENT_ID` environment variable).
-            tenant_id: The Azure AD tenant ID. Only used for `workload_identity`
-              (defaults to the `AZURE_TENANT_ID` environment variable).
-            identity_scope: The permission scope for the identity token.
-          value:
-            type: object
-            properties:
+          options:
             - name: enabled
-              type: boolean
-              example: false
+              description: |
+                Set to `true` to enable Azure AD authentication.
+              value:
+                type: boolean
+                example: false
+              fleet_configurable: false
             - name: auth_type
-              type: string
-              example: managed_identity
               description: |
                 The authentication method. Use `managed_identity` (default) or `workload_identity` for AKS.
+              value:
+                type: string
+                example: managed_identity
+              fleet_configurable: false
             - name: client_id
               description: |
                 The client ID of the managed identity or application registration.
                 Required for `managed_identity` auth. Optional for `workload_identity`,
                 where it defaults to the `AZURE_CLIENT_ID` environment variable.
-              type: string
+              value:
+                type: string
+              fleet_configurable: false
             - name: tenant_id
               description: |
                 The Azure AD tenant ID. Only used for `workload_identity` auth.
                 Defaults to the `AZURE_TENANT_ID` environment variable.
-              type: string
+              value:
+                type: string
+              fleet_configurable: false
             - name: identity_scope
               description: |
                 The permission scope from where to access the identity token.
-              type: string
-              example: https://ossrdbms-aad.database.windows.net/.default
+              value:
+                type: string
+                example: https://ossrdbms-aad.database.windows.net/.default
+              fleet_configurable: false
           fleet_configurable: false
     - name: obfuscator_options
       display_priority: 0
@@ -1653,6 +1678,7 @@ files:
     - name: automatic_diagnostics
       fleet_configurable: false
       hidden: true
+      default: {}
       description: |
         Configure automatic diagnostics. When enabled, the integration runs its setup diagnostics and
         reports the results to the Datadog platform.
@@ -1662,6 +1688,7 @@ files:
           value:
             type: boolean
             example: false
+            default: false
             display_default: false
           hidden: true
           fleet_configurable: false
@@ -1672,6 +1699,7 @@ files:
           value:
             type: number
             example: 600
+            default: 600
             display_default: 600
           hidden: true
           fleet_configurable: false

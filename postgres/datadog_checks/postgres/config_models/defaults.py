@@ -20,6 +20,18 @@ def instance_application_name():
     return 'datadog-agent'
 
 
+def instance_automatic_diagnostics():
+    return {'enabled': False, 'interval': 600}
+
+
+def instance_aws():
+    return {'managed_authentication': {}}
+
+
+def instance_azure():
+    return {'managed_authentication': {}}
+
+
 def instance_collect_activity_metrics():
     return False
 
@@ -50,6 +62,10 @@ def instance_collect_default_database():
 
 def instance_collect_function_metrics():
     return False
+
+
+def instance_collect_settings():
+    return {'collection_interval': 600, 'enabled': True, 'ignored_settings_patterns': ['plpgsql%'], 'run_sync': False}
 
 
 def instance_data_directory():
@@ -88,6 +104,10 @@ def instance_exclude_hostname():
     return False
 
 
+def instance_gcp():
+    return {}
+
+
 def instance_host():
     return 'localhost'
 
@@ -110,6 +130,10 @@ def instance_ignore_databases():
 
 def instance_ignore_schemas_owned_by():
     return ['rds_superuser', 'rdsadmin']
+
+
+def instance_locks_idle_in_transaction():
+    return {'collection_interval': 300, 'enabled': True, 'max_rows': 100}
 
 
 def instance_log_unobfuscated_plans():
@@ -154,6 +178,18 @@ def instance_propagate_agent_tags():
 
 def instance_query_encodings():
     return ['utf8']
+
+
+def instance_query_metrics():
+    return {
+        'collection_interval': 10,
+        'enabled': True,
+        'full_statement_text_cache_max_size': 10000,
+        'full_statement_text_samples_per_hour_per_query': 1,
+        'incremental_query_metrics': True,
+        'pg_stat_statements_max_warning_threshold': 10000,
+        'run_sync': False,
+    }
 
 
 def instance_query_timeout():

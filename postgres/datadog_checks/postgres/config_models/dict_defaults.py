@@ -38,18 +38,6 @@ def instance_database_autodiscovery():
     )
 
 
-def instance_query_metrics():
-    return instance.QueryMetrics(
-        enabled=True,
-        collection_interval=10,
-        pg_stat_statements_max_warning_threshold=10000,
-        incremental_query_metrics=True,
-        full_statement_text_cache_max_size=10000,
-        full_statement_text_samples_per_hour_per_query=1,
-        run_sync=False,
-    )
-
-
 def instance_query_samples():
     return instance.QuerySamples(
         enabled=True,
@@ -71,15 +59,6 @@ def instance_query_activity():
         enabled=True,
         collection_interval=10,
         payload_row_limit=3500,
-    )
-
-
-def instance_collect_settings():
-    return instance.CollectSettings(
-        enabled=True,
-        collection_interval=600,
-        ignored_settings_patterns=["plpgsql%"],
-        run_sync=False,
     )
 
 
@@ -149,14 +128,6 @@ def instance_collect_raw_query_statement():
     )
 
 
-def instance_locks_idle_in_transaction():
-    return instance.LocksIdleInTransaction(
-        enabled=True,
-        collection_interval=300,
-        max_rows=100,
-    )
-
-
 def instance_data_observability():
     return instance.DataObservability(
         enabled=False,
@@ -164,11 +135,4 @@ def instance_data_observability():
         run_sync=False,
         config_id=None,
         queries=(),
-    )
-
-
-def instance_automatic_diagnostics():
-    return instance.AutomaticDiagnostics(
-        enabled=False,
-        interval=600,
     )

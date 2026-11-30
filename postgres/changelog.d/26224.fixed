@@ -1,0 +1,1 @@
+Use spec-defined nested configuration defaults for Postgres cloud, `query_metrics`, `collect_settings`, `locks_idle_in_transaction`, and `automatic_diagnostics` options.
