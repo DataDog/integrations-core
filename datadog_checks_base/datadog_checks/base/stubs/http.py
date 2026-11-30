@@ -8,13 +8,15 @@ from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass, field
 from datetime import timedelta
 from enum import Enum, auto
+from http.cookiejar import CookieJar
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Unpack
 
 from datadog_checks.base.utils.headers import get_default_headers
 from datadog_checks.base.utils.headers import get_header as get_header_value
 from datadog_checks.base.utils.headers import set_header as set_header_value
-from datadog_checks.base.utils.http_exceptions import HTTPClientStatusError
+from datadog_checks.base.utils.http_cookies import JarCookies
+from datadog_checks.base.utils.http_exceptions import HTTPClientStatusError, HTTPCookieConflictError
 from datadog_checks.base.utils.http_protocol import HTTPHeaders, HTTPRequestOptions, HTTPResponse
 from datadog_checks.base.utils.tls import TlsConfig
 
@@ -230,7 +232,9 @@ class FakeHTTPClient:
         # Recorded only: responses are preset, so tests simulate the cap with `stream_error`.
         self.max_line_size: int | None = None
         self.closed = False
-        self._cookies = dict(cookies or {})
+        self._cookie_jar = CookieJar()
+        for name, value in (cookies or {}).items():
+            self.cookies.set(name, value)
         # Shared with created clients so a setting changed after a check starts still reaches it.
         self._proxy_bypass: dict[str, bool | Callable[[str], bool]] = {'value': should_bypass_proxy}
         self.requests: list[RecordedRequest] = []
@@ -313,9 +317,17 @@ class FakeHTTPClient:
 
     def close(self) -> None:
         self.closed = True
+        self.cookies.clear()
+
+    @property
+    def cookies(self) -> JarCookies:
+        return JarCookies(lambda: self._cookie_jar)
 
     def get_cookie(self, name: str, default: str | None = None) -> str | None:
-        return self._cookies.get(name, default)
+        try:
+            return self.cookies.get(name, default)
+        except HTTPCookieConflictError:
+            return default
 
     def set_should_bypass_proxy(self, value: bool | Callable[[str], bool]) -> None:
         """Set what should_bypass_proxy returns, for this client and every client created from it."""

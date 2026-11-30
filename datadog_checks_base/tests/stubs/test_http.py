@@ -321,6 +321,15 @@ def test_fake_client_reads_configured_cookies_and_falls_back_for_missing_names()
 
     assert client.get_cookie('session') == 'abc'
     assert client.get_cookie('missing', 'fallback') == 'fallback'
+    assert client.cookies.get('session') == 'abc'
+
+
+def test_fake_client_close_discards_cookies():
+    client = FakeHTTPClient(cookies={'session': 'abc'})
+
+    client.close()
+
+    assert client.cookies.get('session') is None
 
 
 @pytest.mark.parametrize(
