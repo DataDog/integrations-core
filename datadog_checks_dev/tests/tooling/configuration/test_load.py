@@ -1,6 +1,8 @@
 # (C) Datadog, Inc. 2019-present
 # All rights reserved
 # Licensed under a 3-clause BSD style license (see LICENSE)
+import pytest
+
 from datadog_checks.dev import TempDir
 from datadog_checks.dev.fs import ensure_parent_dir_exists, path_join, write_file
 
@@ -3954,3 +3956,62 @@ def test_value_one_of_type_recursive_validation_success():
     spec.load()
 
     assert not spec.errors
+
+
+def test_options_default_empty_mapping():
+    spec = get_spec(
+        """
+        version: 0.0.0
+        files:
+        - name: test.yaml
+          example_name: test.yaml.example
+          options:
+          - name: instances
+            description: words
+            options:
+            - name: settings
+              description: words
+              default: {}
+              options:
+              - name: enabled
+                description: words
+                value:
+                  type: boolean
+                  example: false
+                  default: false
+        """
+    )
+    spec.load()
+
+    assert not spec.errors
+
+
+@pytest.mark.parametrize('default_yaml', ['{enabled: false}', 'true'])
+def test_options_default_invalid(default_yaml: str):
+    spec = get_spec(
+        f"""
+        version: 0.0.0
+        files:
+        - name: test.yaml
+          example_name: test.yaml.example
+          options:
+          - name: instances
+            description: words
+            options:
+            - name: settings
+              description: words
+              default: {default_yaml}
+              options:
+              - name: enabled
+                description: words
+                value:
+                  type: boolean
+                  example: false
+        """
+    )
+    spec.load()
+
+    assert (
+        'test, test.yaml, instances, settings: Attribute `default` for an option with `options` '
+        'must be an empty mapping `{}` (define field defaults on each nested option)'
+    ) in spec.errors

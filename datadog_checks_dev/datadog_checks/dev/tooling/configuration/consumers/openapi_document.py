@@ -1,6 +1,8 @@
 # (C) Datadog, Inc. 2021-present
 # All rights reserved
 # Licensed under a 3-clause BSD style license (see LICENSE)
+from __future__ import annotations
+
 from keyword import iskeyword
 from typing import List
 
@@ -117,27 +119,42 @@ def _normalize_option_name(option_name):
     return option_name.replace('-', '_')
 
 
-def _build_type_data(section_option: dict) -> dict:
+def _build_type_data(section_option: dict, *, include_nested_defaults: bool = False) -> dict | None:
     """
     Builds the data structure with the type information (example, default value, nested types...)
     """
     type_data = None
     if 'value' in section_option:
         # Simple type like str, number
-        type_data = section_option['value']
-    # Some integrations (like `mysql`) have options that are grouped under a top-level option
+        type_data = dict(section_option['value'])
+    # Some integrations (like `mysql` and `postgres`) have options that are grouped under a top-level option
     elif 'options' in section_option:
         # Object type
+        use_defaults = include_nested_defaults or ('default' in section_option)
+        allowed_fields = ALLOWED_TYPE_FIELDS | {'default'} if use_defaults else ALLOWED_TYPE_FIELDS
         nested_properties = []
+        nested_defaults: dict = {}
         type_data = {'type': 'object', 'properties': nested_properties}
         for nested_option in section_option['options']:
-            nested_type_data = nested_option['value']
+            nested_type_data = _build_type_data(nested_option, include_nested_defaults=use_defaults)
+            if not nested_type_data:
+                continue
+
+            if use_defaults and 'default' in nested_type_data:
+                nested_defaults[nested_option['name']] = nested_type_data['default']
+                # Nested object sub-models declare their own field defaults; emit `{}` in OpenAPI so
+                # model_file.py rewrites it to `Field(default_factory=<SubModel>)`.
+                if 'options' in nested_option:
+                    nested_type_data['default'] = {}
 
             # Remove fields that aren't part of the OpenAPI specification
-            for extra_field in set(nested_type_data) - ALLOWED_TYPE_FIELDS:
+            for extra_field in set(nested_type_data) - allowed_fields:
                 nested_type_data.pop(extra_field, None)
 
             nested_properties.append({'name': nested_option['name'], **nested_type_data})
+
+        if 'default' in section_option:
+            type_data['default'] = dict(sorted(nested_defaults.items()))
     return type_data
 
 
