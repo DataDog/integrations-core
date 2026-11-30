@@ -6,6 +6,8 @@ from __future__ import annotations
 import os
 from dataclasses import dataclass, field
 
+from datadog_checks.base.errors import ConfigurationError
+
 DEFAULT_TRUSTED_PROVIDERS: tuple[str, ...] = ('file', 'remote-config')
 
 
@@ -90,3 +92,15 @@ def check_field_trusted_provider(
     """Raise ValueError if the field value is not allowed from an untrusted provider."""
     if not validate_require_trusted_provider(field_name, value, security_config):
         raise ValueError(f"Field '{field_name}' is not allowed from untrusted provider '{security_config.provider}'")
+
+
+def check_default_bearer_token_path(path: str, security_config: SecurityConfig | None) -> None:
+    """
+    Raise ConfigurationError if the default bearer token file may not be read for the check's config provider.
+
+    The default applies when `bearer_token_path` is unset, so no configured field exposes it to the field-level checks.
+    """
+    try:
+        check_field_trusted_provider('bearer_token_auth', path, security_config)
+    except ValueError as e:
+        raise ConfigurationError(str(e)) from None
