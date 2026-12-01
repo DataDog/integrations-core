@@ -1,11 +1,9 @@
 # (C) Datadog, Inc. 2026-present
 # All rights reserved
 # Licensed under a 3-clause BSD style license (see LICENSE)
-"""Backend-neutral cookie access over the standard library cookie jar.
+"""Cookie access over the standard library cookie jar.
 
-`requests` and `httpx` both persist cookies in an `http.cookiejar.CookieJar`, so one adapter serves every backend
-and the test fake. Storage, expiry, and the rules for which requests receive a cookie stay in the standard library.
-The `requests` helpers used here take and return standard library types, so they work on any backend's jar.
+Storage, expiry, and the rules for which requests receive a cookie stay in the standard library.
 """
 
 from __future__ import annotations
