@@ -3,17 +3,13 @@
 # Licensed under a 3-clause BSD style license (see LICENSE)
 import asyncio
 from pathlib import Path
-from unittest.mock import AsyncMock, MagicMock, patch
+from unittest.mock import AsyncMock, patch
 
 import pytest
 
 from ddev.ai.tools.shell.kubectl import KubectlTool
 
-
-def make_process(returncode: int = 0, stdout: bytes = b"", stderr: bytes = b"") -> MagicMock:
-    proc = MagicMock(returncode=returncode)
-    proc.communicate = AsyncMock(return_value=(stdout, stderr))
-    return proc
+from .helpers import make_proc
 
 
 @pytest.mark.parametrize("explicit_cwd", [False, True])
@@ -25,7 +21,7 @@ async def test_kubectl_executes_literal_arguments_against_the_environment_cluste
     if explicit_cwd:
         raw["cwd"] = cwd
 
-    with patch("asyncio.create_subprocess_exec", new=AsyncMock(return_value=make_process())) as create:
+    with patch("asyncio.create_subprocess_exec", new=AsyncMock(return_value=make_proc())) as create:
         result = await KubectlTool().run(raw)
 
     assert result.success
@@ -50,10 +46,22 @@ async def test_kubectl_executes_literal_arguments_against_the_environment_cluste
         ["get", "pods", "--server", "https://prod:6443"],
         ["get", "pods", "-s", "https://prod:6443"],
         ["get", "pods", "--server=https://prod:6443"],
+        ["get", "pods", "-shttps://prod:6443"],
+        ["get", "pods", "-As", "https://prod:6443"],
         ["get", "pods", "--token", "secret"],
         ["get", "pods", "--context", "prod"],
     ],
-    ids=["kubeconfig", "kubeconfig_equals", "server", "server_short", "server_equals", "token", "context"],
+    ids=[
+        "kubeconfig",
+        "kubeconfig_equals",
+        "server",
+        "server_short",
+        "server_equals",
+        "server_short_attached",
+        "server_short_grouped",
+        "token",
+        "context",
+    ],
 )
 async def test_kubectl_rejects_flags_that_select_another_cluster(args: list[str]):
     with patch("asyncio.create_subprocess_exec", new=AsyncMock()) as create:
@@ -63,8 +71,21 @@ async def test_kubectl_rejects_flags_that_select_another_cluster(args: list[str]
     create.assert_not_awaited()
 
 
+@pytest.mark.parametrize(
+    "args",
+    [["get", "pods", "-ojson"], ["get", "pods", "-n", "crossplane-system"], ["get", "pods", "-lapp=crossplane"]],
+    ids=["output_attached", "namespace", "selector_attached"],
+)
+async def test_kubectl_allows_short_flags_whose_value_contains_s(args: list[str]):
+    with patch("asyncio.create_subprocess_exec", new=AsyncMock(return_value=make_proc())) as create:
+        result = await KubectlTool().run({"integration": "my_check", "environment": "py3.13", "args": args})
+
+    assert result.success
+    assert create.await_args_list[-1].args[3:] == tuple(args)
+
+
 async def test_kubectl_reports_a_missing_cluster_without_running_kubectl():
-    missing = make_process(returncode=1, stderr=b'ERROR: could not locate any control plane nodes for cluster "x"')
+    missing = make_proc(returncode=1, stderr=b'ERROR: could not locate any control plane nodes for cluster "x"')
     with patch("asyncio.create_subprocess_exec", new=AsyncMock(return_value=missing)) as create:
         result = await KubectlTool().run({"integration": "my_check", "environment": "py3.13", "args": ["get", "pods"]})
 

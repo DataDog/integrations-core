@@ -14,17 +14,11 @@ from ddev.ai.tools.core.truncation import MAX_CHARS
 from ddev.ai.tools.core.types import ToolResult
 from ddev.ai.tools.shell.base import CmdTool, run_command
 
+from .helpers import make_proc
+
 # ---------------------------------------------------------------------------
 # Helpers
 # ---------------------------------------------------------------------------
-
-
-def make_proc(returncode: int = 0, stdout: bytes = b"", stderr: bytes = b"") -> MagicMock:
-    proc = MagicMock()
-    proc.returncode = returncode
-    proc.communicate = AsyncMock(return_value=(stdout, stderr))
-    proc.kill = MagicMock()
-    return proc
 
 
 def patch_proc(proc: MagicMock):

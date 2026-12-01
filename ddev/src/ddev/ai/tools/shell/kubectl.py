@@ -19,6 +19,7 @@ CLUSTER_FLAGS = frozenset(
         "--as",
         "--as-group",
         "--as-uid",
+        "--as-user-extra",
         "--certificate-authority",
         "--client-certificate",
         "--client-key",
@@ -26,13 +27,34 @@ CLUSTER_FLAGS = frozenset(
         "--context",
         "--insecure-skip-tls-verify",
         "--kubeconfig",
+        "--kuberc",
+        "--password",
+        "--proxy-url",
         "--server",
         "--tls-server-name",
         "--token",
         "--user",
-        "-s",
+        "--username",
     }
 )
+# `-s` is the shorthand for `--server`. Shorthands can be grouped (`-As URL`) or take an attached
+# value (`-sURL`), so a single-dash argument is scanned up to the first shorthand that takes a value.
+SERVER_SHORTHAND = "s"
+VALUE_SHORTHANDS = frozenset("cfklLnopv")
+
+
+def selects_another_cluster(arg: str) -> str | None:
+    """Return the flag in `arg` that would select another cluster or credentials, if any."""
+    if arg.startswith("--"):
+        flag = arg.split("=", 1)[0]
+        return flag if flag in CLUSTER_FLAGS else None
+    if arg.startswith("-"):
+        for shorthand in arg[1:]:
+            if shorthand == SERVER_SHORTHAND:
+                return "-s"
+            if shorthand in VALUE_SHORTHANDS or not shorthand.isalpha():
+                return None
+    return None
 
 
 class KubectlInput(BaseToolInput):
@@ -47,8 +69,7 @@ class KubectlInput(BaseToolInput):
         # Arguments after a standalone `--` belong to the command run in a container, not to kubectl.
         kubectl_args = args[: args.index("--")] if "--" in args else args
         for arg in kubectl_args:
-            flag = arg.split("=", 1)[0]
-            if flag in CLUSTER_FLAGS:
+            if flag := selects_another_cluster(arg):
                 raise ValueError(f"{flag} is not allowed: the tool always targets the environment's own cluster")
         return args
 
