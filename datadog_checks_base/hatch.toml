@@ -5,7 +5,6 @@ check-types = true
 mypy-args = ["--follow-imports=silent"]
 mypy-files = [
   "datadog_checks/base/utils/http_protocol.py",
-  "datadog_checks/base/utils/http_cookies.py",
   "datadog_checks/base/utils/requests_adapter.py",
   "datadog_checks/base/stubs/http.py",
 ]

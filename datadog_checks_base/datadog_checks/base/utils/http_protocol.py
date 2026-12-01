@@ -128,7 +128,8 @@ class HTTPCookies(Protocol):
         """Set the value of the cookie with this name, domain, and path, creating it if needed.
 
         Updating an unexpired cookie keeps its other attributes. A new cookie is not restricted to HTTPS.
-        A domain makes it reach that host and its subdomains; an empty domain makes it reach every host.
+        A domain makes it reach that host and its subdomains. An empty domain makes it reach every host, including
+        redirect targets, so pass `domain` for credentials.
         """
         ...
 

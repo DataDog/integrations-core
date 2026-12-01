@@ -118,6 +118,10 @@ The client follows the standard rules for which requests receive a cookie. A coo
 and path. When several cookies share a name, the `get` method raises `HTTPCookieConflictError` unless `domain` or `path`
 selects one. Closing the client discards its cookies.
 
+Pass `domain` when setting a credential, such as a session token or a CSRF cookie. A cookie set without a domain is
+sent to every host, including the target of a redirect to another host, because the client follows redirects by
+default.
+
 ## Errors
 
 With `AGNOSTIC_HTTP_CLIENT` set, a failed request raises one of the backend-neutral types from the
@@ -135,7 +139,6 @@ module `datadog_checks.base.utils.http_exceptions`. Catch these instead:
 | `HTTPClientConnectTimeoutError` | `HTTPClientTimeoutError` | The timeout elapsed while establishing the connection. |
 | `HTTPClientReadTimeoutError` | `HTTPClientTimeoutError` | The timeout elapsed while waiting for response data. |
 | `HTTPClientStatusError` | `HTTPClientError` | An error status was raised through `raise_for_status()`. |
-| `HTTPCookieConflictError` | `HTTPClientError` | `cookies.get` matched more than one persisted cookie. |
 
 Unlike in `requests`, a timeout is never a connection error. Catch `HTTPClientRequestError` to handle both.
 
@@ -161,6 +164,8 @@ A few failures fall outside this tree, so handle them separately from the types 
 - Calling `response.json()` on a body that is not valid JSON raises the standard library's `json.JSONDecodeError`, a
   subclass of `ValueError`.
 - Errors that an `auth_token` reader or writer raises, other than HTTP failures, propagate unchanged.
+- Calling `cookies.get` when more than one persisted cookie matches raises `HTTPCookieConflictError`, a subclass of
+  `RuntimeError`. The lookup is ambiguous; the endpoint did not fail.
 
 ## Reference
 

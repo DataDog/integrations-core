@@ -85,5 +85,9 @@ class HTTPClientLineTooLongError(HTTPClientRequestError, ValueError):
     """
 
 
-class HTTPCookieConflictError(HTTPClientError):
-    """More than one persisted cookie matched a lookup; narrow it with `domain` or `path`."""
+class HTTPCookieConflictError(RuntimeError):
+    """More than one persisted cookie matched a lookup; narrow it with `domain` or `path`.
+
+    Outside the HTTPClientError tree: the caller's lookup is ambiguous, the endpoint did not fail. A RuntimeError,
+    like the `requests` conflict error it replaces.
+    """
