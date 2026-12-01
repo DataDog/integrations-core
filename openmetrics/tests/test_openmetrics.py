@@ -111,6 +111,18 @@ def test_openmetrics_empty_response(aggregator, dd_run_check, fake_http_response
     aggregator.assert_all_metrics_covered()
 
 
+def test_openmetrics_extra_metrics_without_metrics(aggregator, dd_run_check, fake_http_response, prometheus_payload):
+    # The V2 scraper accepts `extra_metrics` alone, unlike the V1 instance model that requires `metrics`.
+    instance = {'openmetrics_endpoint': ENDPOINT, 'namespace': 'openmetrics', 'extra_metrics': ['metric2']}
+    fake_http_response(ENDPOINT, prometheus_payload)
+
+    check = OpenMetricsCheck('openmetrics', {}, [instance])
+    dd_run_check(check)
+
+    aggregator.assert_metric('{}.metric2'.format(CHECK_NAME), metric_type=aggregator.GAUGE)
+    aggregator.assert_all_metrics_covered()
+
+
 def test_openmetrics_endpoint_unavailable(aggregator, dd_run_check):
     check = OpenMetricsCheck('openmetrics', {}, [instance_unavailable])
     dd_run_check(check)
