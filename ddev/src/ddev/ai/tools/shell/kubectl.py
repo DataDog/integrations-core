@@ -5,12 +5,34 @@ import os
 import tempfile
 from typing import Annotated
 
-from pydantic import Field
+from pydantic import Field, field_validator
 
 from ddev.ai.tools.core.base import BaseToolInput
 from ddev.ai.tools.core.types import ToolResult
 
 from .base import CmdTool, run_command
+
+# kubectl uses the last value of a repeated flag, so any of these would override the injected
+# kubeconfig or its credentials and could reach a cluster other than the environment's.
+CLUSTER_FLAGS = frozenset(
+    {
+        "--as",
+        "--as-group",
+        "--as-uid",
+        "--certificate-authority",
+        "--client-certificate",
+        "--client-key",
+        "--cluster",
+        "--context",
+        "--insecure-skip-tls-verify",
+        "--kubeconfig",
+        "--server",
+        "--tls-server-name",
+        "--token",
+        "--user",
+        "-s",
+    }
+)
 
 
 class KubectlInput(BaseToolInput):
@@ -18,6 +40,17 @@ class KubectlInput(BaseToolInput):
     environment: Annotated[str, Field(description="Environment name (e.g. py3.13-2.4.3)")]
     args: Annotated[list[str], Field(min_length=1, description="Arguments after `kubectl`.")]
     cwd: Annotated[str | None, Field(description="Working directory; defaults to the flow process directory")] = None
+
+    @field_validator("args")
+    @classmethod
+    def reject_cluster_flags(cls, args: list[str]) -> list[str]:
+        # Arguments after a standalone `--` belong to the command run in a container, not to kubectl.
+        kubectl_args = args[: args.index("--")] if "--" in args else args
+        for arg in kubectl_args:
+            flag = arg.split("=", 1)[0]
+            if flag in CLUSTER_FLAGS:
+                raise ValueError(f"{flag} is not allowed: the tool always targets the environment's own cluster")
+        return args
 
 
 def kind_cluster_name(integration: str, environment: str) -> str:
@@ -28,6 +61,7 @@ def kind_cluster_name(integration: str, environment: str) -> str:
 class KubectlTool(CmdTool[KubectlInput]):
     """Runs kubectl CLI arguments without a shell against the kind cluster of a running E2E
     environment. Start the environment with `ddev_env_start` first.
+    Flags that select another cluster or credentials are rejected.
     Commands time out after 300 seconds; cluster operations may continue afterward.
     Avoid watching resources and following logs.
     """
@@ -42,23 +76,16 @@ class KubectlTool(CmdTool[KubectlInput]):
         return ["kubectl", *tool_input.args]
 
     async def __call__(self, tool_input: KubectlInput) -> ToolResult:
-        # kind_run keeps the kubeconfig in a temporary directory, so read it back from kind.
+        # kind_run keeps the kubeconfig in a temporary directory, so export a copy for this call.
         cluster = kind_cluster_name(tool_input.integration, tool_input.environment)
-        kubeconfig = await run_command(["kind", "get", "kubeconfig", "--name", cluster], timeout=30)
-        if not kubeconfig.success or not kubeconfig.data:
-            return ToolResult(
-                success=False,
-                error=(
-                    f"No kind cluster named {cluster!r}. Start the environment with ddev_env_start first. "
-                    f"kind output: {kubeconfig.error or kubeconfig.data}"
-                ),
-            )
-
         with tempfile.TemporaryDirectory() as temp_dir:
-            kubeconfig_path = os.path.join(temp_dir, "config")
-            with open(kubeconfig_path, "w", encoding="utf-8") as f:
-                f.write(kubeconfig.data)
+            kubeconfig = os.path.join(temp_dir, "config")
+            exported = await run_command(
+                ["kind", "export", "kubeconfig", "--name", cluster, "--kubeconfig", kubeconfig]
+            )
+            if not exported.success:
+                return exported
             cmd = self.cmd(tool_input)
             return await run_command(
-                [cmd[0], "--kubeconfig", kubeconfig_path, *cmd[1:]], timeout=self.timeout, cwd=tool_input.cwd
+                [cmd[0], "--kubeconfig", kubeconfig, *cmd[1:]], timeout=self.timeout, cwd=tool_input.cwd
             )
