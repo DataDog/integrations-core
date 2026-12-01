@@ -23,7 +23,7 @@
       }
     },
     "priority": null,
-    "query": "min(last_15m):default_zero(max:gpu.device.needs_recovery{gpu_host:true,!recovery_action:none,!gpu_uuid:mig-*,!gpu_virtualization_mode:vgpu,!gpu_slicing_mode:mig*,!maintenance:true} by {host,gpu_uuid}) + 0 * max:gpu.device.needs_recovery{gpu_host:true,!gpu_uuid:mig-*,!gpu_virtualization_mode:vgpu,!gpu_slicing_mode:mig*,!maintenance:true} by {host,gpu_uuid} > 0",
+    "query": "min(last_15m):max:gpu.device.needs_recovery{gpu_host:true,!gpu_uuid:mig-*,!gpu_virtualization_mode:vgpu,!gpu_slicing_mode:mig*,!maintenance:true} by {host,gpu_uuid} > 0",
     "tags": [
       "integration:gpu",
       "gpu_availability:unavailable",
