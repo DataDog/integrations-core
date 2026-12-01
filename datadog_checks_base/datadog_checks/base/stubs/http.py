@@ -11,6 +11,7 @@ from enum import Enum, auto
 from http.cookiejar import CookieJar
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Unpack
+from urllib.parse import urlsplit
 
 from datadog_checks.base.utils.headers import get_default_headers
 from datadog_checks.base.utils.headers import get_header as get_header_value
@@ -354,6 +355,15 @@ class FakeHTTPClient:
         outcome = self._take_outcome(request)
         if isinstance(outcome, Exception):
             raise outcome
+
+        persist = options.get('persist')
+        if persist is None:
+            persist = self.persist_connections
+        if persist:
+            # Like the real session, keep the cookies the server set.
+            host = (urlsplit(url).hostname or '').lower()
+            for name, value in outcome.cookies.items():
+                self.cookies.set(name, value, domain=host)
         return outcome
 
     def _take_outcome(self, request: RecordedRequest) -> HTTPResponse | Exception:
