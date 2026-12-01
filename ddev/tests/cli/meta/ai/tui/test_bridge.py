@@ -8,7 +8,7 @@ from textual.screen import Screen
 
 from ddev.ai.phases.notices import PhaseStarted
 from ddev.ai.run_events import Notice, RunEvents
-from ddev.cli.meta.ai.tui.bridge import subscribe_run_notices
+from ddev.cli.meta.ai.tui.bridge import subscribe_to_run_events
 from ddev.cli.meta.ai.tui.messages import NoticeMessage
 
 
@@ -30,7 +30,7 @@ class NoticeSink(Screen):
 async def test_bridge_forwards_any_notice_to_the_current_target(make_togo_app):
     app = make_togo_app([])
     events = RunEvents()
-    subscribe_run_notices(events, app)
+    subscribe_to_run_events(events, app)
     started = PhaseStarted("plan")
     progress = Progress(completed=2)
 

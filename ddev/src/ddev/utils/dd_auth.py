@@ -7,7 +7,7 @@ import logging
 import os
 import re
 import shutil
-from collections.abc import AsyncIterator, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
 from contextlib import suppress
 from dataclasses import dataclass
 
@@ -68,7 +68,7 @@ class DdAuthLoginPending:
     """
 
 
-ProgressCallback = Callable[[DdAuthLoginPending], None]
+ProgressCallback = Callable[[DdAuthLoginPending], Awaitable[None]]
 
 
 def find_dd_auth() -> str | None:
@@ -123,7 +123,7 @@ async def _run_dd_auth(executable: str, env: dict[str, str], on_progress: Progre
     assert process.stdout is not None and process.stderr is not None
     try:
         if on_progress is not None and process.returncode is None:
-            on_progress(DdAuthLoginPending())
+            await on_progress(DdAuthLoginPending())
         # Catch the no-browser banner before exit without letting a full stderr pipe block the child.
         async with asyncio.TaskGroup() as group:
             failure = group.create_task(_read_failure(process.stderr))

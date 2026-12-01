@@ -2,8 +2,37 @@
 # All rights reserved
 # Licensed under a 3-clause BSD style license (see LICENSE)
 
-from ddev.ai.run_events import Notice
+from dataclasses import dataclass
+from enum import StrEnum, auto
+
+from ddev.ai.run_events import Notice, Question
+from ddev.ai.runtime.errors import RefreshFailureCause
+
+
+@dataclass(frozen=True)
+class GatewayLoginPending(Notice):
+    pending: bool
+
+
+class GatewayLoginInterrupted(Notice):
+    """The run cancelled an in-flight login or its recovery dialog."""
+
+
+class LoginAction(StrEnum):
+    RETRY = auto()
+    CANCEL = auto()
+
+
+@dataclass(frozen=True)
+class GatewayLoginFailed(Question[LoginAction]):
+    cause: RefreshFailureCause
+    rejected: bool
 
 
 class RunErrored(Notice):
     """A phase failure requested run shutdown."""
+
+
+@dataclass(frozen=True)
+class RunTimedOut(Notice):
+    error: Exception

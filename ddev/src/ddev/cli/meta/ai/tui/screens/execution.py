@@ -33,7 +33,13 @@ from ddev.ai.react.notices import (
 from ddev.ai.react.process import TOOL_RESULTS_SENTINEL
 from ddev.ai.run_events import RunEvents
 from ddev.ai.runtime.errors import CredentialRefreshError
-from ddev.ai.runtime.notices import RunErrored
+from ddev.ai.runtime.gateway_auth import LOGIN_INTERRUPTED_NOTE
+from ddev.ai.runtime.notices import (
+    GatewayLoginInterrupted,
+    GatewayLoginPending,
+    RunErrored,
+    RunTimedOut,
+)
 from ddev.cli.meta.ai.rendering import (
     render_agent_error_line,
     render_agent_finish_line,
@@ -125,6 +131,7 @@ class ExecutionScreen(TogoScreen):
 
     def on_mount(self) -> None:
         self.togo_app.bridge_target = self
+        self._login_interrupted = False
         if self.resume:
             runs_dir = self._runs_dir or ai_runs_dir(self.togo_app.ddev_app.repo.path)
             for phase_id in resume_completed_phases(self.flow, runs_dir):
@@ -140,6 +147,7 @@ class ExecutionScreen(TogoScreen):
     def on_unmount(self) -> None:
         self._cancel_run_worker()
         if self.togo_app.bridge_target is self:
+            self.togo_app.gateway_login_pending = False
             self.togo_app.execution_status = ExecutionStatus.IDLE
             self.togo_app.bridge_target = self.togo_app
 
@@ -178,20 +186,21 @@ class ExecutionScreen(TogoScreen):
     @work(exit_on_error=False)
     async def _run_orchestrator(self) -> None:
         from ddev.ai.runtime.orchestrator import RUN_LOGGER
-        from ddev.cli.meta.ai.tui.bridge import subscribe_run_notices
+        from ddev.cli.meta.ai.tui.bridge import subscribe_to_run_events
 
         orchestrator: OrchestratorLike | None = None
         try:
             async with asyncio.TaskGroup() as notice_task_group:
                 events = RunEvents(logger=RUN_LOGGER, notice_task_group=notice_task_group)
-                subscribe_run_notices(events, self.togo_app)
+                subscribe_to_run_events(events, self.togo_app)
                 if self._orchestrator_builder is not None:
                     orchestrator = self._orchestrator_builder(events)
                 else:
                     orchestrator = self._build_real_orchestrator(events)
                 self._orchestrator = orchestrator
                 await orchestrator.run_async()
-            self.togo_app.execution_status = ExecutionStatus.COMPLETED
+            # Let queued notices (including a possible timeout) update the screen first.
+            self.call_later(self._mark_execution_completed)
         except asyncio.CancelledError:
             if self.togo_app.bridge_target is self:
                 self.togo_app.execution_status = ExecutionStatus.IDLE
@@ -202,6 +211,13 @@ class ExecutionScreen(TogoScreen):
                 error = error.exceptions[0]
             if isinstance(error, CredentialRefreshError) or orchestrator is None or orchestrator.failed_phase is None:
                 self.post_message(ExecutionFailed(error))
+        finally:
+            if self.togo_app.bridge_target is self:
+                self.togo_app.gateway_login_pending = False
+
+    def _mark_execution_completed(self) -> None:
+        if self.togo_app.bridge_target is self and self.togo_app.execution_status.is_active:
+            self.togo_app.execution_status = ExecutionStatus.COMPLETED
 
     def _build_real_orchestrator(self, events: RunEvents) -> PhaseOrchestrator:
         """Construct the real PhaseOrchestrator for production use."""
@@ -363,6 +379,16 @@ class ExecutionScreen(TogoScreen):
                 self._on_phase_errored(notice)
             case RunErrored():
                 self._on_run_errored()
+            case GatewayLoginPending(pending):
+                self.togo_app.gateway_login_pending = pending
+                if pending:
+                    self._login_interrupted = False
+            case GatewayLoginInterrupted():
+                self._login_interrupted = True
+            case RunTimedOut(error):
+                self.togo_app.execution_status = ExecutionStatus.FAILED
+                detail = f"{error}\n\n{LOGIN_INTERRUPTED_NOTE}" if self._login_interrupted else str(error)
+                self._show_error_banner(detail)
             case AgentStarted() as notice:
                 self._on_agent_started(notice)
             case AgentBeforeSend() as notice:
@@ -421,6 +447,9 @@ class ExecutionScreen(TogoScreen):
     def on_execution_failed(self, msg: ExecutionFailed) -> None:
         self.togo_app.execution_status = ExecutionStatus.FAILED
         if isinstance(msg.error, CredentialRefreshError):
+            if msg.error.login_cancelled:
+                self._show_error_banner(str(msg.error))
+                return
             self.app.push_screen(CredentialRefreshModal(msg.error))
             if self._phase_errors:
                 return

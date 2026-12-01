@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import asyncio
 from pathlib import Path
 from types import SimpleNamespace
 from typing import Any
@@ -1511,8 +1512,7 @@ async def test_phase_error_notice_only_marks_reported_failed_phase() -> None:
 async def test_gateway_credential_failure_opens_recovery_modal(startup, title):
     from textual.widgets import Static
 
-    from ddev.ai.model_catalog import Route
-    from ddev.ai.runtime.errors import CredentialRefreshError, RefreshFailureCause
+    from ddev.ai.runtime.errors import RefreshFailureCause
     from ddev.ai.runtime.gateway_auth import gateway_refresh_error
     from ddev.cli.meta.ai.tui.screens.credential_refresh_modal import CredentialRefreshModal
     from ddev.cli.meta.ai.tui.screens.execution import ExecutionScreen
@@ -1524,13 +1524,11 @@ async def test_gateway_credential_failure_opens_recovery_modal(startup, title):
             self.events = events
 
         async def run_async(self) -> None:
-            cause = RefreshFailureCause.LOGIN_TIMED_OUT
-            if self.failed_phase is None:
-                raise CredentialRefreshError(Route.AI_GATEWAY, cause, "AI Gateway startup failed.", (), startup=True)
-            await self.events.notify(phase_notices.PhaseStarted(self.failed_phase))
-            error = gateway_refresh_error(cause)
-            await self.events.notify(phase_notices.PhaseErrored(self.failed_phase, error))
-            await self.events.notify(RunErroredNotice())
+            error = gateway_refresh_error(RefreshFailureCause.LOGIN_TIMED_OUT, startup=startup)
+            if self.failed_phase is not None:
+                await self.events.notify(phase_notices.PhaseStarted(self.failed_phase))
+                await self.events.notify(phase_notices.PhaseErrored(self.failed_phase, error))
+                await self.events.notify(RunErroredNotice())
             raise error
 
     flow = _make_flow()
@@ -1542,18 +1540,156 @@ async def test_gateway_credential_failure_opens_recovery_modal(startup, title):
 
         assert isinstance(app.screen, CredentialRefreshModal)
         assert str(app.screen.query_one("#dialog").border_title) == title
-        if not startup:
-            message = str(app.screen.query_one("#credential-refresh-message", Static).render())
+        message = str(app.screen.query_one("#credential-refresh-message", Static).render())
+        assert "Run dd-auth -- true in a terminal" in message
+        assert "browser" in message and "curl instructions" in message
+        if startup:
+            assert "The run could not start" in message
+            assert "choose the same action as before (Launch or Resume)" in message
+        else:
             assert "This run uses the AI Gateway" in message
             assert "could not be refreshed" in message
-            assert "Run dd-auth -- true in a terminal" in message
-            assert "browser" in message and "curl instructions" in message
             assert "ddev meta ai, select the flow, then choose Resume" in message
             assert "Completed phases are kept" in message
             assert "starts again from its first task and may redo work" in message
 
         await pilot.click("#btn-close")
         assert app.screen is screen
+
+
+@pytest.mark.parametrize(
+    ("cause", "rejected", "expected", "button", "action"),
+    [
+        ("NO_BROWSER", False, "Run dd-auth -- true in a terminal", "retry", "RETRY"),
+        ("NO_BROWSER", True, "Run dd-auth --no-cache -- true in a terminal", "retry", "RETRY"),
+        ("LOGIN_TIMED_OUT", False, "The dd-auth login was not completed in time", "cancel", "CANCEL"),
+        ("CALLBACK_PORTS_UNAVAILABLE", False, "Another dd-auth login may be in progress", "escape", "CANCEL"),
+    ],
+    ids=["no-browser", "no-browser-rejected", "callback-timeout", "ports-unavailable"],
+)
+async def test_gateway_login_recovery_renders_instructions_and_actions(cause, rejected, expected, button, action):
+    from textual.widgets import Button, Static
+
+    from ddev.ai.run_events import Answered, NotAnswered
+    from ddev.ai.runtime.errors import RefreshFailureCause
+    from ddev.ai.runtime.notices import GatewayLoginFailed, GatewayLoginPending, LoginAction
+    from ddev.cli.meta.ai.tui.screens.credential_refresh_modal import LoginRecoveryModal
+    from ddev.cli.meta.ai.tui.screens.execution import ExecutionScreen
+
+    login_started = asyncio.Event()
+    login_failed = asyncio.Event()
+    answer: asyncio.Future[Answered[LoginAction] | NotAnswered] = asyncio.get_running_loop().create_future()
+
+    class LoginRun:
+        failed_phase = None
+
+        def __init__(self, events: RunEvents) -> None:
+            self.events = events
+
+        async def run_async(self) -> None:
+            await self.events.notify(GatewayLoginPending(True))
+            login_started.set()
+            await login_failed.wait()
+            await self.events.notify(GatewayLoginPending(False))
+            answer.set_result(
+                await self.events.ask(GatewayLoginFailed(RefreshFailureCause[cause], rejected), timeout=3)
+            )
+
+    flow = _make_flow()
+    app = _app(flow)
+    async with app.run_test() as pilot, asyncio.timeout(3):
+        screen = ExecutionScreen(flow, orchestrator_builder=LoginRun)
+        await app.push_screen(screen)
+        await login_started.wait()
+        await pilot.pause()
+        notice = screen.query_one("#gateway-login-notice", Static)
+        assert notice.display
+        assert "A browser window may have opened" in str(notice.render())
+
+        login_failed.set()
+        await pilot.pause()
+
+        assert not notice.display
+        assert isinstance(app.screen, LoginRecoveryModal)
+        message = str(app.screen.query_one("#credential-refresh-message", Static).render())
+        assert expected in message
+        if button == "escape":
+            await pilot.press("escape")
+        else:
+            app.screen.query_one(f"#btn-{button}", Button).press()
+        assert await answer == Answered(LoginAction[action])
+        assert app.screen is screen
+
+
+async def test_gateway_login_prompt_closes_on_outer_cancellation():
+    from ddev.ai.runtime.errors import RefreshFailureCause
+    from ddev.ai.runtime.notices import GatewayLoginFailed
+    from ddev.cli.meta.ai.tui.screens.credential_refresh_modal import LoginRecoveryModal
+    from ddev.cli.meta.ai.tui.screens.execution import ExecutionScreen
+
+    asking = asyncio.Event()
+    closed = asyncio.Event()
+
+    class LoginRun:
+        failed_phase = None
+
+        def __init__(self, events: RunEvents) -> None:
+            self.events = events
+
+        async def run_async(self) -> None:
+            asking.set()
+            try:
+                await self.events.ask(GatewayLoginFailed(RefreshFailureCause.NO_BROWSER, False), timeout=3)
+            finally:
+                closed.set()
+
+    flow = _make_flow()
+    app = _app(flow)
+    async with app.run_test() as pilot, asyncio.timeout(3):
+        screen = ExecutionScreen(flow, orchestrator_builder=LoginRun)
+        await app.push_screen(screen)
+        await asking.wait()
+        await pilot.pause()
+        assert isinstance(app.screen, LoginRecoveryModal)
+
+        screen.action_cancel_run()
+        await closed.wait()
+        assert app.screen is screen
+
+
+@pytest.mark.parametrize("during_login", [False, True], ids=["run-timeout", "login-interrupted"])
+async def test_run_timeout_reports_failure_with_relevant_recovery(during_login):
+    from textual.widgets import Static
+
+    from ddev.ai.runtime.notices import GatewayLoginInterrupted, RunTimedOut
+    from ddev.cli.meta.ai.tui.screens.execution import ExecutionScreen
+    from ddev.cli.meta.ai.tui.status import ExecutionStatus
+    from ddev.event_bus.orchestrator import OrchestratorTimeout
+
+    class TimedOutRun:
+        failed_phase = None
+
+        def __init__(self, events: RunEvents) -> None:
+            self.events = events
+
+        async def run_async(self) -> None:
+            if during_login:
+                await self.events.notify(GatewayLoginInterrupted())
+            await self.events.notify(RunTimedOut(OrchestratorTimeout("Orchestrator exceeded max_timeout of 60.0s")))
+
+    flow = _make_flow()
+    app = _app(flow)
+    async with app.run_test() as pilot:
+        await pilot.pause()
+        screen = ExecutionScreen(flow, orchestrator_builder=TimedOutRun)
+        await app.push_screen(screen)
+        await pilot.pause()
+
+        assert app.execution_status is ExecutionStatus.FAILED
+        message = str(screen.query_one("#execution-error", Static).render())
+        assert "max_timeout of 60.0s" in message
+        assert ("waiting for the dd-auth login" in message) is during_login
+        assert ("choose Resume" in message) is during_login
 
 
 async def test_orchestrator_exception_without_failed_phase_is_not_attributed() -> None:
