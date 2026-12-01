@@ -48,6 +48,8 @@ async def test_kubectl_executes_literal_arguments_against_the_environment_cluste
         ["get", "pods", "--server=https://prod:6443"],
         ["get", "pods", "-shttps://prod:6443"],
         ["get", "pods", "-As", "https://prod:6443"],
+        ["logs", "pod/app", "-fs", "https://prod:6443"],
+        ["get", "pods", "--namespace", "--", "--server=https://prod:6443"],
         ["get", "pods", "--token", "secret"],
         ["get", "pods", "--context", "prod"],
     ],
@@ -59,6 +61,8 @@ async def test_kubectl_executes_literal_arguments_against_the_environment_cluste
         "server_equals",
         "server_short_attached",
         "server_short_grouped",
+        "server_short_after_boolean",
+        "server_after_dashes_taken_as_value",
         "token",
         "context",
     ],
@@ -73,10 +77,16 @@ async def test_kubectl_rejects_flags_that_select_another_cluster(args: list[str]
 
 @pytest.mark.parametrize(
     "args",
-    [["get", "pods", "-ojson"], ["get", "pods", "-n", "crossplane-system"], ["get", "pods", "-lapp=crossplane"]],
-    ids=["output_attached", "namespace", "selector_attached"],
+    [
+        ["get", "pods", "-o", "json"],
+        ["get", "pods", "-n", "crossplane-system"],
+        ["get", "pods", "-lapp=crossplane"],
+        ["exec", "pod/app", "-it", "--", "curl", "-s", "--server", "x"],
+        ["exec", "pod/app", "--container=app", "--", "curl", "-s"],
+    ],
+    ids=["output", "namespace", "selector_attached", "exec_command_after_tty", "exec_command_after_attached_value"],
 )
-async def test_kubectl_allows_short_flags_whose_value_contains_s(args: list[str]):
+async def test_kubectl_allows_values_and_container_commands_containing_s(args: list[str]):
     with patch("asyncio.create_subprocess_exec", new=AsyncMock(return_value=make_proc())) as create:
         result = await KubectlTool().run({"integration": "my_check", "environment": "py3.13", "args": args})
 

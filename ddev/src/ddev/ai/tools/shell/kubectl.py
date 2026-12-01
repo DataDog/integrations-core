@@ -37,10 +37,8 @@ CLUSTER_FLAGS = frozenset(
         "--username",
     }
 )
-# `-s` is the shorthand for `--server`. Shorthands can be grouped (`-As URL`) or take an attached
-# value (`-sURL`), so a single-dash argument is scanned up to the first shorthand that takes a value.
-SERVER_SHORTHAND = "s"
-VALUE_SHORTHANDS = frozenset("cfklLnopv")
+# Flags that are always booleans and commonly precede the `--` of `kubectl exec`.
+STDIN_TTY_FLAGS = frozenset({"-i", "-t", "-it", "-ti", "--stdin", "--tty"})
 
 
 def selects_another_cluster(arg: str) -> str | None:
@@ -48,13 +46,27 @@ def selects_another_cluster(arg: str) -> str | None:
     if arg.startswith("--"):
         flag = arg.split("=", 1)[0]
         return flag if flag in CLUSTER_FLAGS else None
-    if arg.startswith("-"):
-        for shorthand in arg[1:]:
-            if shorthand == SERVER_SHORTHAND:
-                return "-s"
-            if shorthand in VALUE_SHORTHANDS or not shorthand.isalpha():
-                return None
+    # `-s` is the shorthand for `--server`. Shorthands can be grouped (`-As URL`, `-fs URL`) or take an
+    # attached value (`-sURL`), and whether a letter takes a value depends on the subcommand, so any `s`
+    # before the first `=` is rejected. Values containing an `s` can be passed separately (`-o json`).
+    if arg.startswith("-") and "s" in arg[1:].split("=", 1)[0]:
+        return "-s"
     return None
+
+
+def kubectl_flag_args(args: list[str]) -> list[str]:
+    """The arguments kubectl parses as its own, up to the `--` that starts a container command.
+
+    kubectl takes the argument after a flag such as `--namespace` as that flag's value even when it is
+    `--`, so a `--` only ends kubectl's flags when the argument before it is not a flag, already has its
+    value attached (`--container=app`), or is one of the boolean flags of `kubectl exec`.
+    """
+    for index, arg in enumerate(args):
+        if arg == "--":
+            previous = args[index - 1] if index else ""
+            if not previous.startswith("-") or "=" in previous or previous in STDIN_TTY_FLAGS:
+                return args[:index]
+    return args
 
 
 class KubectlInput(BaseToolInput):
@@ -66,9 +78,7 @@ class KubectlInput(BaseToolInput):
     @field_validator("args")
     @classmethod
     def reject_cluster_flags(cls, args: list[str]) -> list[str]:
-        # Arguments after a standalone `--` belong to the command run in a container, not to kubectl.
-        kubectl_args = args[: args.index("--")] if "--" in args else args
-        for arg in kubectl_args:
+        for arg in kubectl_flag_args(args):
             if flag := selects_another_cluster(arg):
                 raise ValueError(f"{flag} is not allowed: the tool always targets the environment's own cluster")
         return args
