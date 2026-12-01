@@ -63,7 +63,7 @@ class MaprCheck(AgentCheck):
                 "cause authentication issues if your cluster requires authenticated requests.",
                 TICKET_LOCATION_ENV_VAR,
             )
-        elif not os.access(self.auth_ticket, os.R_OK):
+        elif not self.os.access(self.auth_ticket, os.R_OK):
             raise CheckException(
                 "MapR authentication ticket located at %s is not readable by the dd-agent "
                 "user. Please update the file permissions.",

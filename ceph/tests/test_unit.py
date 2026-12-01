@@ -292,7 +292,7 @@ def test_num_mons_active_leader_down(aggregator, dd_run_check):
         pytest.param({'num_mons': 3, 'min_mon_release_name': 'umbrella'}, False, id='umbrella'),
     ],
 )
-def test_mon_status_only_runs_before_octopus(monmap, runs_mon_status):
+def test_mon_status_only_runs_before_octopus(mock_os, monmap, runs_mon_status):
     commands = []
 
     def run_ceph(args, log):
@@ -300,8 +300,8 @@ def test_mon_status_only_runs_before_octopus(monmap, runs_mon_status):
         commands.append(cmd)
         return json.dumps({'monmap': monmap} if cmd == 'status' else {}), '', 0
 
-    with mock.patch('datadog_checks.ceph.ceph.get_subprocess_output', side_effect=run_ceph):
-        Ceph(CHECK_NAME, {}, [copy.deepcopy(BASIC_CONFIG)])._collect_raw('ceph', 'ceph', {})
+    mock_os.get_subprocess_output.side_effect = run_ceph
+    Ceph(CHECK_NAME, {}, [copy.deepcopy(BASIC_CONFIG)])._collect_raw('ceph', 'ceph', {})
 
     assert commands[0] == 'status'
     assert ('mon_status' in commands) is runs_mon_status

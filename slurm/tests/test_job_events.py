@@ -96,7 +96,7 @@ def poll(check, sacct, window='', by_id=None, reasons=None):
     sacct.queried_ids = []
     check._squeue_pending_reasons = reasons
     with (
-        mock.patch('datadog_checks.slurm.check.get_subprocess_output', side_effect=sacct),
+        mock.patch('datadog_checks.slurm.check.SlurmCheck.get_subprocess_output', side_effect=sacct),
         mock.patch('datadog_checks.slurm.check.time.time', return_value=NOW),
     ):
         check.collect_sacct_job_events()
@@ -104,7 +104,7 @@ def poll(check, sacct, window='', by_id=None, reasons=None):
 
 # Catch accidental suppression of cluster events on collectors without GPU monitoring.
 @pytest.mark.parametrize('collect_job_events', [True, False])
-@mock.patch('datadog_checks.slurm.check.get_subprocess_output')
+@mock.patch('datadog_checks.slurm.check.SlurmCheck.get_subprocess_output')
 def test_job_events_opt_in(mock_output, instance, datadog_agent, dd_run_check, collect_job_events):
     mock_output.return_value = ('', '', 0)
     instance['collect_job_events'] = collect_job_events
@@ -115,7 +115,7 @@ def test_job_events_opt_in(mock_output, instance, datadog_agent, dd_run_check, c
     assert any('-anXP' in call.args[0] for call in mock_output.call_args_list) is collect_job_events
 
 
-@mock.patch('datadog_checks.slurm.check.get_subprocess_output')
+@mock.patch('datadog_checks.slurm.check.SlurmCheck.get_subprocess_output')
 def test_job_events_poll_window(mock_output, events_instance):
     check = SlurmCheck('slurm', {}, [events_instance])
 
@@ -143,7 +143,7 @@ def test_job_events_poll_window(mock_output, events_instance):
     assert_polled_from(SACCT_JOB_EVENT_MAX_LOOKBACK)
 
 
-@mock.patch('datadog_checks.slurm.check.get_subprocess_output')
+@mock.patch('datadog_checks.slurm.check.SlurmCheck.get_subprocess_output')
 @mock.patch('datadog_checks.slurm.check.time.time', return_value=NOW)
 def test_job_events_failed_poll_keeps_state(_, mock_output, events_instance, aggregator):
     check = SlurmCheck('slurm', {}, [events_instance])
@@ -388,7 +388,7 @@ def test_job_events_pending_reason_from_squeue_run(events_instance, aggregator, 
     sacct = FakeSacct()
     sacct.window = sacct_output(sacct_line('45', 'PENDING'))
 
-    with mock.patch('datadog_checks.slurm.check.get_subprocess_output', side_effect=sacct):
+    with mock.patch('datadog_checks.slurm.check.SlurmCheck.get_subprocess_output', side_effect=sacct):
         sacct.squeue = '45|root|train|PENDING||1|(Priority)|gres/gpu:2|gpu\n'
         dd_run_check(check)
         sacct.squeue = mock_output_file('squeue.txt')

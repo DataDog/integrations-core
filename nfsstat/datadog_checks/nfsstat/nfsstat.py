@@ -4,7 +4,6 @@
 import os
 
 from datadog_checks.base import AgentCheck, ensure_unicode, is_affirmative
-from datadog_checks.base.utils.subprocess_output import get_subprocess_output
 
 EVENT_TYPE = SOURCE_TYPE_NAME = 'nfsstat'
 
@@ -13,16 +12,6 @@ BUNDLED_NFSIOSTAT_PATHS = (
     '/opt/datadog-packages/datadog-agent/stable/embedded/sbin/nfsiostat',
 )
 SOURCE_NFSIOSTAT_PATH = '/usr/local/sbin/nfsiostat'
-
-
-def _get_bundled_nfsiostat_command(nfsiostat_path: str) -> list[str] | None:
-    """Return a command when the bundled script and its interpreter are available."""
-    embedded_path = os.path.dirname(os.path.dirname(nfsiostat_path))
-    python_path = os.path.join(embedded_path, 'bin', 'python')
-    if os.path.exists(nfsiostat_path) and os.path.exists(python_path):
-        return [python_path, nfsiostat_path, '1', '2']
-
-    return None
 
 
 def _get_device_key(device_data: list[list[str]]) -> tuple[str, str] | None:
@@ -44,12 +33,12 @@ class NfsStatCheck(AgentCheck):
             self.nfs_cmd = init_config['nfsiostat_path'].split() + ['1', '2']
         else:
             for nfsiostat_path in BUNDLED_NFSIOSTAT_PATHS:
-                nfs_cmd = _get_bundled_nfsiostat_command(nfsiostat_path)
+                nfs_cmd = self._get_bundled_nfsiostat_command(nfsiostat_path)
                 if nfs_cmd:
                     self.nfs_cmd = nfs_cmd
                     break
             else:
-                if os.path.exists(SOURCE_NFSIOSTAT_PATH):
+                if self.os.exists(SOURCE_NFSIOSTAT_PATH):
                     self.nfs_cmd = [SOURCE_NFSIOSTAT_PATH, '1', '2']
                 else:
                     raise Exception(
@@ -61,8 +50,17 @@ class NfsStatCheck(AgentCheck):
             self.instance.get('disable_missing_mountpoints_warning', False)
         )
 
+    def _get_bundled_nfsiostat_command(self, nfsiostat_path: str) -> list[str] | None:
+        """Return a command when the bundled script and its interpreter are available."""
+        embedded_path = os.path.dirname(os.path.dirname(nfsiostat_path))
+        python_path = os.path.join(embedded_path, 'bin', 'python')
+        if self.os.exists(nfsiostat_path) and self.os.exists(python_path):
+            return [python_path, nfsiostat_path, '1', '2']
+
+        return None
+
     def check(self, instance):
-        stat_out, err, _ = get_subprocess_output(self.nfs_cmd, self.log)
+        stat_out, err, _ = self.os.get_subprocess_output(self.nfs_cmd, self.log)
         latest_devices = {}
         this_device = []
         custom_tags = instance.get("tags", [])

@@ -3,12 +3,12 @@
 # Licensed under a 3-clause BSD style license (see LICENSE)
 import os
 import re
-import shutil
 import sys
 from typing import Dict, Optional, Sequence
 from xml.etree import ElementTree
 
 from datadog_checks.base.utils.db.sql_commenter import generate_sql_comment
+from datadog_checks.base.utils.os_wrapper import unchecked_os
 from datadog_checks.base.utils.platform import Platform
 from datadog_checks.sqlserver.const import ENGINE_EDITION_AZURE_MANAGED_INSTANCE, ENGINE_EDITION_SQL_DATABASE
 
@@ -76,10 +76,10 @@ def get_agent_default_driver_config(python_executable):
 
 
 def is_non_empty_file(path):
-    if not os.path.exists(path):
+    if not unchecked_os.exists(path):
         return False
     try:
-        if os.path.getsize(path) > 0:
+        if unchecked_os.getsize(path) > 0:
             return True
     # exists and getsize aren't atomic
     except FileNotFoundError:
@@ -112,7 +112,7 @@ def set_default_driver_conf():
     elif is_non_empty_file(os.path.join(sysconfig, ODBC_INI)) and defaults:
         # DSNs in odbc.ini only resolve against drivers registered in the same directory.
         try:
-            shutil.copy(os.path.join(defaults[0], ODBC_INST_INI), os.path.join(sysconfig, ODBC_INST_INI))
+            unchecked_os.copy(os.path.join(defaults[0], ODBC_INST_INI), os.path.join(sysconfig, ODBC_INST_INI))
             selected = sysconfig
         except OSError:
             pass

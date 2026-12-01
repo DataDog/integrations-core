@@ -35,41 +35,35 @@ class TestNfsstat:
 
     INIT_CONFIG = {'nfsiostat_path': '/opt/datadog-agent/embedded/sbin/nfsiostat'}
 
-    def test_no_devices(self, aggregator):
+    def test_no_devices(self, aggregator, mock_os):
         instance = self.INSTANCES['main']
         c = NfsStatCheck(self.CHECK_NAME, self.INIT_CONFIG, [instance])
         c.log = mock.MagicMock()
 
-        with mock.patch(
-            'datadog_checks.nfsstat.nfsstat.get_subprocess_output',
-            return_value=('No NFS mount points were found', '', 0),
-        ):
-            c.check(instance)
+        mock_os.get_subprocess_output.return_value = ('No NFS mount points were found', '', 0)
+        c.check(instance)
         c.log.warning.assert_called_once_with("No NFS mount points were found.", extra=mock.ANY)
 
-    def test_autofs_enabled(self, aggregator):
+    def test_autofs_enabled(self, aggregator, mock_os):
         instance = self.INSTANCES['main']
         init_config = deepcopy(self.INIT_CONFIG)
         init_config['autofs_enabled'] = True
         c = NfsStatCheck(self.CHECK_NAME, init_config, [instance])
         c.log = mock.MagicMock()
 
-        with mock.patch(
-            'datadog_checks.nfsstat.nfsstat.get_subprocess_output',
-            return_value=('No NFS mount points were found', '', 0),
-        ):
-            c.check(instance)
+        mock_os.get_subprocess_output.return_value = ('No NFS mount points were found', '', 0)
+        c.check(instance)
         c.log.debug.assert_called_once_with("AutoFS enabled: no mount points currently.")
 
-    def test_check(self, aggregator):
+    def test_check(self, aggregator, mock_os):
         instance = self.INSTANCES['main']
         c = NfsStatCheck(self.CHECK_NAME, self.INIT_CONFIG, [instance])
 
         with open(os.path.join(FIXTURE_DIR, 'nfsiostat'), 'rb') as f:
             mock_output = ensure_unicode(f.read())
 
-        with mock.patch('datadog_checks.nfsstat.nfsstat.get_subprocess_output', return_value=(mock_output, '', 0)):
-            c.check(instance)
+        mock_os.get_subprocess_output.return_value = (mock_output, '', 0)
+        c.check(instance)
 
         tags = list(instance['tags'])
         tags.extend(['nfs_server:192.168.34.1', 'nfs_export:/exports/nfs/datadog/two', 'nfs_mount:/mnt/datadog/two'])
@@ -123,7 +117,7 @@ class TestNfsstat:
             '192.168.34.1:/exports/nfs/datadog/one mounted on /mnt/datadog/one:\n\n'
             '192.168.34.1:/exports/nfs/datadog/two mounted on /mnt/datadog/two:\n\n' + mock_output
         )
-        with mock.patch('datadog_checks.nfsstat.nfsstat.get_subprocess_output', return_value=(mock_output, '', 0)):
+        with mock.patch.object(check.os, 'get_subprocess_output', return_value=(mock_output, '', 0)):
             check.check(instance)
 
         aggregator.assert_metric(
@@ -166,8 +160,9 @@ class TestNfsstat:
         incomplete_report = (
             f'{device_name} mounted on {mount}:\n\n           ops/s       rpc bklog\n         111.507           0.000\n'
         )
-        with mock.patch(
-            'datadog_checks.nfsstat.nfsstat.get_subprocess_output',
+        with mock.patch.object(
+            check.os,
+            'get_subprocess_output',
             return_value=(complete_report + incomplete_report, '', 0),
         ):
             check.check(instance)
@@ -193,8 +188,9 @@ class TestNfsstat:
 @pytest.mark.unit
 class TestNfsiostatPathResolution:
     def assert_check_uses_command(self, check: NfsStatCheck, expected_command: list[str]) -> None:
-        with mock.patch(
-            'datadog_checks.nfsstat.nfsstat.get_subprocess_output',
+        with mock.patch.object(
+            check.os,
+            'get_subprocess_output',
             return_value=('No NFS mount points were found', '', 0),
         ) as get_subprocess_output:
             check.check({})

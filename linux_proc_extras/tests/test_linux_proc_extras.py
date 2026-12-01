@@ -15,41 +15,33 @@ from . import common
 pytestmark = pytest.mark.unit
 
 
+def _read_fixture(name):
+    with open(os.path.join(common.FIXTURE_DIR, name)) as f:
+        return f.read()
+
+
 # Really a basic check to see if all metrics are there
-def test_check(aggregator, check):
+def test_check(aggregator, check, mock_os):
     check.tags = []
     check.set_paths()
 
-    with open(os.path.join(common.FIXTURE_DIR, "entropy_avail")) as f:
-        m = mock_open(read_data=f.read())
-        with patch('datadog_checks.linux_proc_extras.linux_proc_extras.open', m):
-            check.get_entropy_info()
+    mock_os.add_files(
+        {
+            check.proc_path_map['entropy_info']: _read_fixture("entropy_avail"),
+            check.proc_path_map['inode_info']: _read_fixture("inode-nr"),
+            check.proc_path_map['stat_info']: _read_fixture("proc-stat"),
+            check.proc_path_map['interrupts_info']: _read_fixture("interrupts"),
+            check.proc_path_map['fips_info']: _read_fixture("fips_enabled"),
+        }
+    )
+    mock_os.set_command_output(['ps', '--no-header', '-eo', 'stat'], stdout=_read_fixture("process_stats"))
 
-    with open(os.path.join(common.FIXTURE_DIR, "inode-nr")) as f:
-        m = mock_open(read_data=f.read())
-        with patch('datadog_checks.linux_proc_extras.linux_proc_extras.open', m):
-            check.get_inode_info()
-
-    with open(os.path.join(common.FIXTURE_DIR, "proc-stat")) as f:
-        m = mock_open(read_data=f.read())
-        with patch('datadog_checks.linux_proc_extras.linux_proc_extras.open', m):
-            check.get_stat_info()
-
-    with open(os.path.join(common.FIXTURE_DIR, "fips_enabled")) as f:
-        m = mock_open(read_data=f.read())
-        with patch('datadog_checks.linux_proc_extras.linux_proc_extras.open', m):
-            check.get_fips_info()
-
-    with open(os.path.join(common.FIXTURE_DIR, "process_stats")) as f:
-        with patch(
-            'datadog_checks.linux_proc_extras.linux_proc_extras.get_subprocess_output', return_value=(f.read(), "", 0)
-        ):
-            check.get_process_states()
-
-    with open(os.path.join(common.FIXTURE_DIR, "interrupts")) as f:
-        m = mock_open(read_data=f.read())
-        with patch('datadog_checks.linux_proc_extras.linux_proc_extras.open', m):
-            check.get_interrupts_info()
+    check.get_entropy_info()
+    check.get_inode_info()
+    check.get_stat_info()
+    check.get_process_states()
+    check.get_interrupts_info()
+    check.get_fips_info()
 
     # Assert metrics
     for metric in common.EXPECTED_METRICS:
@@ -66,7 +58,7 @@ def test_check(aggregator, check):
 @pytest.mark.parametrize('content, expected_value', [('1\n', 1.0), ('0\n', 0.0)])
 def test_fips_info(aggregator: AggregatorStub, check: MoreUnixCheck, content: str, expected_value: float) -> None:
     m = mock_open(read_data=content)
-    with patch('datadog_checks.linux_proc_extras.linux_proc_extras.open', m):
+    with patch.object(check.os, 'open', m):
         check.get_fips_info()
 
     m.assert_called_once_with('/proc/sys/crypto/fips_enabled', 'r')
@@ -81,7 +73,7 @@ def test_fips_info_honors_procfs_path(
         check.set_paths()
 
     m = mock_open(read_data='1\n')
-    with patch('datadog_checks.linux_proc_extras.linux_proc_extras.open', m):
+    with patch.object(check.os, 'open', m):
         check.get_fips_info()
 
     m.assert_called_once_with('/host/proc/sys/crypto/fips_enabled', 'r')
@@ -90,7 +82,7 @@ def test_fips_info_honors_procfs_path(
 
 
 def test_fips_info_missing_file(aggregator: AggregatorStub, check: MoreUnixCheck) -> None:
-    with patch('datadog_checks.linux_proc_extras.linux_proc_extras.open', side_effect=FileNotFoundError):
+    with patch.object(check.os, 'open', side_effect=FileNotFoundError):
         check.get_fips_info()
 
     aggregator.assert_metric('system.crypto.fips_enabled', value=0.0, count=1, tags=[common.EXPECTED_TAG])
@@ -98,7 +90,7 @@ def test_fips_info_missing_file(aggregator: AggregatorStub, check: MoreUnixCheck
 
 
 def test_fips_info_unreadable(aggregator: AggregatorStub, check: MoreUnixCheck) -> None:
-    with patch('datadog_checks.linux_proc_extras.linux_proc_extras.open', side_effect=PermissionError):
+    with patch.object(check.os, 'open', side_effect=PermissionError):
         check.get_fips_info()
 
     aggregator.assert_metric('system.crypto.fips_enabled', count=0)
@@ -106,7 +98,7 @@ def test_fips_info_unreadable(aggregator: AggregatorStub, check: MoreUnixCheck) 
 
 def test_fips_info_unparseable(aggregator: AggregatorStub, check: MoreUnixCheck) -> None:
     m = mock_open(read_data='not a number\n')
-    with patch('datadog_checks.linux_proc_extras.linux_proc_extras.open', m):
+    with patch.object(check.os, 'open', m):
         check.get_fips_info()
 
     aggregator.assert_metric('system.crypto.fips_enabled', count=0)
