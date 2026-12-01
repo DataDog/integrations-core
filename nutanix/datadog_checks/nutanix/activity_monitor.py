@@ -19,6 +19,15 @@ if TYPE_CHECKING:
 
 SEVERITY_TO_ALERT_TYPE = {"CRITICAL": "error", "WARNING": "warning", "INFO": "info"}
 
+# Task fields rendered as "<label>: <value>" lines in the task event message, in this order.
+TASK_DETAIL_FIELDS = (
+    ("extId", "Task ID"),
+    ("createdTime", "Created"),
+    ("startedTime", "Started"),
+    ("completedTime", "Completed"),
+    ("lastUpdatedTime", "Last updated"),
+)
+
 
 class _SafeDict(dict):
     """Dict that returns missing keys as template placeholders for safe string formatting."""
@@ -683,11 +692,14 @@ class ActivityMonitor:
 
         task_tags.append("ntnx_type:task")
 
-        msg_text = task_description
-        if progress := task.get("progressPercentage"):
-            msg_text += f" (Progress: {progress}%)"
+        summary = task_description
+        if (progress := task.get("progressPercentage")) is not None:
+            summary = f"{summary} (Progress: {progress}%)".strip()
+        details = [f"{label}: {value}" for field, label in TASK_DETAIL_FIELDS if (value := task.get(field))]
+        sections = [summary, "\n".join(details)]
         if alert_titles:
-            msg_text += "\n\nAffected alerts:\n" + "\n".join(f"- {t}" for t in alert_titles)
+            sections.append("Affected alerts:\n" + "\n".join(f"- {t}" for t in alert_titles))
+        msg_text = "\n\n".join(section for section in sections if section)
 
         self.check.event(
             {
