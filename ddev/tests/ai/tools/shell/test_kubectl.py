@@ -58,6 +58,18 @@ async def test_kubectl_rejects_flags_that_select_another_cluster(args: list[str]
     create.assert_not_awaited()
 
 
+async def test_kubectl_tells_the_agent_to_separate_attached_short_flag_values():
+    with patch("asyncio.create_subprocess_exec", new=AsyncMock()) as create:
+        result = await KubectlTool().run(
+            {"integration": "my_check", "environment": "py3.13", "args": ["get", "pods", "-ojsonpath={.status.phase}"]}
+        )
+
+    assert not result.success
+    assert "-ojsonpath={.status.phase}" in result.error
+    assert "-o json, not -ojson" in result.error
+    create.assert_not_awaited()
+
+
 async def test_kubectl_reports_a_missing_cluster_without_running_kubectl():
     missing = make_proc(returncode=1, stderr=b'ERROR: could not locate any control plane nodes for cluster "x"')
     with patch("asyncio.create_subprocess_exec", new=AsyncMock(return_value=missing)) as create:

@@ -42,7 +42,7 @@ def selects_another_cluster(arg: str) -> str | None:
     if arg.startswith("--"):
         flag = arg.split("=", 1)[0]
         return flag if flag in CLUSTER_FLAGS else None
-    # `-s` is `--server`, and shorthands can be grouped (`-fs URL`) or take an attached value (`-sURL`).
+    # The shorthand `-s` is `--server`, and shorthands can be grouped (`-fs URL`) or take an attached value (`-sURL`).
     if arg.startswith("-") and "s" in arg[1:].split("=", 1)[0]:
         return "-s"
     return None
@@ -60,7 +60,10 @@ class KubectlInput(BaseToolInput):
         # kubectl can read `--` as a flag's value (`--namespace --`), so arguments after it are checked too.
         for arg in args:
             if flag := selects_another_cluster(arg):
-                raise ValueError(f"{flag} is not allowed: the tool always targets the environment's own cluster")
+                message = f"{arg!r} is not allowed: {flag} would target a cluster other than the environment's."
+                if flag == "-s" and arg != "-s":
+                    message += " Pass short-flag values as separate arguments (-o json, not -ojson)."
+                raise ValueError(message)
         return args
 
 
@@ -73,6 +76,7 @@ class KubectlTool(CmdTool[KubectlInput]):
     """Runs kubectl CLI arguments without a shell against the kind cluster of a running E2E
     environment. Start the environment with `ddev_env_start` first.
     Flags that select another cluster or credentials are rejected anywhere in the arguments.
+    Pass short-flag values as separate arguments (-o json, not -ojson).
     Read an endpoint with `get --raw /api/v1/namespaces/<ns>/services/<svc>:<port>/proxy/<path>`.
     Commands time out after 300 seconds; cluster operations may continue afterward.
     Avoid watching resources and following logs.
