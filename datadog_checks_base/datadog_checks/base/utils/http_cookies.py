@@ -4,7 +4,7 @@
 """Backend-neutral cookie access over the standard library cookie jar.
 
 `requests` and `httpx` both persist cookies in an `http.cookiejar.CookieJar`, so one adapter serves every backend
-and the test fake. Storage, expiry and the rules for which requests receive a cookie stay in the standard library.
+and the test fake. Storage, expiry, and the rules for which requests receive a cookie stay in the standard library.
 The `requests` helpers used here take and return standard library types, so they work on any backend's jar.
 """
 
