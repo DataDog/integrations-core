@@ -170,8 +170,10 @@ tests:
         device:
           interface_name: "eth0"
           ip: "185.64.148.0"
+          name: "ab_mgmt"
           type: "Firewall"
           type_id: 9
+          vendor_name: "Check Point"
         disposition: "Allowed"
         disposition_id: 1
         dst_endpoint:
@@ -203,6 +205,7 @@ tests:
         src_endpoint:
           ip: "185.64.148.0"
           zone: "Internal"
+        start_time: 1702027299000
         time: 1702027299000
         traffic:
           bytes: 187659
@@ -718,6 +721,7 @@ tests:
           ip: "185.64.148.0"
           type: "Firewall"
           type_id: 9
+          vendor_name: "Check Point"
         disposition: "Allowed"
         disposition_id: 1
         dst_endpoint:
@@ -1132,8 +1136,10 @@ tests:
         device:
           interface_name: "eth0"
           ip: "185.64.148.0"
+          name: "cp_mgmt"
           type: "Firewall"
           type_id: 9
+          vendor_name: "Check Point"
         disposition: "Allowed"
         disposition_id: 1
         dst_endpoint:
@@ -1164,6 +1170,7 @@ tests:
         src_endpoint:
           ip: "185.64.148.0"
           zone: "Internal"
+        start_time: 1702027684000
         time: 1702027684000
         traffic:
           bytes: 106200
@@ -1343,18 +1350,12 @@ tests:
       "flags" : 411908,
       "rule_action_" : {
         "_" : {
-          "_match_table" : [
-            "Accept",
-            "Accept"
-          ]
+          "_match_table" : [ "Accept", "Accept" ]
         }
       },
       "parent_rule_" : {
         "_" : {
-          "_match_table" : [
-            0,
-            0
-          ]
+          "_match_table" : [ 0, 0 ]
         }
       },
       "h_version" : 5,
@@ -1363,29 +1364,20 @@ tests:
       "nat_rulenum" : 115,
       "rule_name_" : {
         "_" : {
-          "_match_table" : [
-            "rule-01",
-            "rule-02"
-          ]
+          "_match_table" : [ "rule-01", "rule-02" ]
         }
       },
       "service_id" : "https",
       "action" : "Accept",
       "layer_name_" : {
         "_" : {
-          "_match_table" : [
-            "layer-01",
-            "layer-02"
-          ]
+          "_match_table" : [ "layer-01", "layer-02" ]
         }
       },
       "__policy_id_tag" : "product=VPN-1 & FireWall-1[db_tag={123E4567-E89B-12D3-A456-222222222222};mgmt=mgmt-01;date=1790273200;policy_name=policy-01]",
       "layer_uuid_" : {
         "_" : {
-          "_match_table" : [
-            "123e4567-e89b-12d3-a456-333333333333",
-            "123e4567-e89b-12d3-a456-444444444444"
-          ]
+          "_match_table" : [ "123e4567-e89b-12d3-a456-333333333333", "123e4567-e89b-12d3-a456-444444444444" ]
         }
       },
       "dst_uo_name" : "Microsoft Defender For Endpoint Public - Global Services",
@@ -1401,10 +1393,7 @@ tests:
       "dst_uo_icon" : "@app/cp_azure_azure",
       "match_id_" : {
         "_" : {
-          "_match_table" : [
-            113,
-            33554431
-          ]
+          "_match_table" : [ 113, 33554431 ]
         }
       },
       "service" : 443,
@@ -1414,9 +1403,7 @@ tests:
       "time" : 1791235035,
       "rule_uid_" : {
         "_" : {
-          "_match_table" : [
-            "123e4567-e89b-12d3-a456-555555555555"
-          ]
+          "_match_table" : [ "123e4567-e89b-12d3-a456-555555555555" ]
         }
       }
     }
@@ -1473,6 +1460,7 @@ tests:
           name: "gw-01"
           type: "Firewall"
           type_id: 9
+          vendor_name: "Check Point"
         disposition: "Allowed"
         disposition_id: 1
         dst_endpoint:
@@ -1551,18 +1539,12 @@ tests:
         "flags" : 411908,
         "rule_action_" : {
           "_" : {
-            "_match_table" : [
-              "Accept",
-              "Accept"
-            ]
+            "_match_table" : [ "Accept", "Accept" ]
           }
         },
         "parent_rule_" : {
           "_" : {
-            "_match_table" : [
-              0,
-              0
-            ]
+            "_match_table" : [ 0, 0 ]
           }
         },
         "h_version" : 5,
@@ -1571,29 +1553,20 @@ tests:
         "nat_rulenum" : 115,
         "rule_name_" : {
           "_" : {
-            "_match_table" : [
-              "rule-01",
-              "rule-02"
-            ]
+            "_match_table" : [ "rule-01", "rule-02" ]
           }
         },
         "service_id" : "https",
         "action" : "Accept",
         "layer_name_" : {
           "_" : {
-            "_match_table" : [
-              "layer-01",
-              "layer-02"
-            ]
+            "_match_table" : [ "layer-01", "layer-02" ]
           }
         },
         "__policy_id_tag" : "product=VPN-1 & FireWall-1[db_tag={123E4567-E89B-12D3-A456-222222222222};mgmt=mgmt-01;date=1790273200;policy_name=policy-01]",
         "layer_uuid_" : {
           "_" : {
-            "_match_table" : [
-              "123e4567-e89b-12d3-a456-333333333333",
-              "123e4567-e89b-12d3-a456-444444444444"
-            ]
+            "_match_table" : [ "123e4567-e89b-12d3-a456-333333333333", "123e4567-e89b-12d3-a456-444444444444" ]
           }
         },
         "dst_uo_name" : "Microsoft Defender For Endpoint Public - Global Services",
@@ -1609,10 +1582,7 @@ tests:
         "dst_uo_icon" : "@app/cp_azure_azure",
         "match_id_" : {
           "_" : {
-            "_match_table" : [
-              113,
-              33554431
-            ]
+            "_match_table" : [ 113, 33554431 ]
           }
         },
         "service" : 443,
@@ -1622,9 +1592,7 @@ tests:
         "time" : 1791235035,
         "rule_uid_" : {
           "_" : {
-            "_match_table" : [
-              "123e4567-e89b-12d3-a456-555555555555"
-            ]
+            "_match_table" : [ "123e4567-e89b-12d3-a456-555555555555" ]
           }
         }
       }
@@ -1642,17 +1610,13 @@ tests:
       "flags" : 395524,
       "rule_action_" : {
         "_" : {
-          "_match_table" : [
-            "Drop"
-          ]
+          "_match_table" : [ "Drop" ]
         }
       },
       "icmp" : "Echo Request",
       "parent_rule_" : {
         "_" : {
-          "_match_table" : [
-            0
-          ]
+          "_match_table" : [ 0 ]
         }
       },
       "h_version" : 5,
@@ -1660,9 +1624,7 @@ tests:
       "ifname" : "eth3",
       "rule_name_" : {
         "_" : {
-          "_match_table" : [
-            "rule-03"
-          ]
+          "_match_table" : [ "rule-03" ]
         }
       },
       "service_id" : "echo-request",
@@ -1670,17 +1632,13 @@ tests:
       "icmp_code" : 0,
       "layer_name_" : {
         "_" : {
-          "_match_table" : [
-            "layer-01"
-          ]
+          "_match_table" : [ "layer-01" ]
         }
       },
       "__policy_id_tag" : "product=VPN-1 & FireWall-1[db_tag={123E4567-E89B-12D3-A456-222222222222};mgmt=mgmt-01;date=1790273200;policy_name=policy-01]",
       "layer_uuid_" : {
         "_" : {
-          "_match_table" : [
-            "123e4567-e89b-12d3-a456-333333333333"
-          ]
+          "_match_table" : [ "123e4567-e89b-12d3-a456-333333333333" ]
         }
       },
       "dst_uo_name" : "United States",
@@ -1695,9 +1653,7 @@ tests:
       "dst_uo_icon" : "@app/cp_geo_us",
       "match_id_" : {
         "_" : {
-          "_match_table" : [
-            1
-          ]
+          "_match_table" : [ 1 ]
         }
       },
       "proto" : 1,
@@ -1705,9 +1661,7 @@ tests:
       "time" : 1791235035,
       "rule_uid_" : {
         "_" : {
-          "_match_table" : [
-            "123e4567-e89b-12d3-a456-666666666666"
-          ]
+          "_match_table" : [ "123e4567-e89b-12d3-a456-666666666666" ]
         }
       },
       "src_uo_name" : "China"
@@ -1762,6 +1716,7 @@ tests:
           name: "gw-01"
           type: "Firewall"
           type_id: 9
+          vendor_name: "Check Point"
         disposition: "Dropped"
         disposition_id: 6
         dst_endpoint:
@@ -1826,17 +1781,13 @@ tests:
         "flags" : 395524,
         "rule_action_" : {
           "_" : {
-            "_match_table" : [
-              "Drop"
-            ]
+            "_match_table" : [ "Drop" ]
           }
         },
         "icmp" : "Echo Request",
         "parent_rule_" : {
           "_" : {
-            "_match_table" : [
-              0
-            ]
+            "_match_table" : [ 0 ]
           }
         },
         "h_version" : 5,
@@ -1844,9 +1795,7 @@ tests:
         "ifname" : "eth3",
         "rule_name_" : {
           "_" : {
-            "_match_table" : [
-              "rule-03"
-            ]
+            "_match_table" : [ "rule-03" ]
           }
         },
         "service_id" : "echo-request",
@@ -1854,17 +1803,13 @@ tests:
         "icmp_code" : 0,
         "layer_name_" : {
           "_" : {
-            "_match_table" : [
-              "layer-01"
-            ]
+            "_match_table" : [ "layer-01" ]
           }
         },
         "__policy_id_tag" : "product=VPN-1 & FireWall-1[db_tag={123E4567-E89B-12D3-A456-222222222222};mgmt=mgmt-01;date=1790273200;policy_name=policy-01]",
         "layer_uuid_" : {
           "_" : {
-            "_match_table" : [
-              "123e4567-e89b-12d3-a456-333333333333"
-            ]
+            "_match_table" : [ "123e4567-e89b-12d3-a456-333333333333" ]
           }
         },
         "dst_uo_name" : "United States",
@@ -1879,9 +1824,7 @@ tests:
         "dst_uo_icon" : "@app/cp_geo_us",
         "match_id_" : {
           "_" : {
-            "_match_table" : [
-              1
-            ]
+            "_match_table" : [ 1 ]
           }
         },
         "proto" : 1,
@@ -1889,9 +1832,7 @@ tests:
         "time" : 1791235035,
         "rule_uid_" : {
           "_" : {
-            "_match_table" : [
-              "123e4567-e89b-12d3-a456-666666666666"
-            ]
+            "_match_table" : [ "123e4567-e89b-12d3-a456-666666666666" ]
           }
         },
         "src_uo_name" : "China"
@@ -1912,19 +1853,13 @@ tests:
       "peer_gateway" : "203.0.113.5",
       "rule_action_" : {
         "_" : {
-          "_match_table" : [
-            "Accept",
-            "Accept"
-          ]
+          "_match_table" : [ "Accept", "Accept" ]
         }
       },
       "vpn_local_link" : "0.0.0.0",
       "parent_rule_" : {
         "_" : {
-          "_match_table" : [
-            0,
-            0
-          ]
+          "_match_table" : [ 0, 0 ]
         }
       },
       "h_version" : 5,
@@ -1933,29 +1868,21 @@ tests:
       "nat_rulenum" : 180,
       "rule_name_" : {
         "_" : {
-          "_match_table" : [
-            "rule-02"
-          ]
+          "_match_table" : [ "rule-02" ]
         }
       },
       "service_id" : "ldap",
       "action" : "Encrypt",
       "layer_name_" : {
         "_" : {
-          "_match_table" : [
-            "layer-01",
-            "layer-02"
-          ]
+          "_match_table" : [ "layer-01", "layer-02" ]
         }
       },
       "__policy_id_tag" : "product=VPN-1 & FireWall-1[db_tag={123E4567-E89B-12D3-A456-222222222222};mgmt=mgmt-01;date=1790273200;policy_name=policy-01]",
       "methods:" : "ESP: AES-GCM-256",
       "layer_uuid_" : {
         "_" : {
-          "_match_table" : [
-            "123e4567-e89b-12d3-a456-333333333333",
-            "123e4567-e89b-12d3-a456-444444444444"
-          ]
+          "_match_table" : [ "123e4567-e89b-12d3-a456-333333333333", "123e4567-e89b-12d3-a456-444444444444" ]
         }
       },
       "s_port" : 35844,
@@ -1972,10 +1899,7 @@ tests:
       "fw_subproduct" : "VPN-1",
       "match_id_" : {
         "_" : {
-          "_match_table" : [
-            99,
-            33554431
-          ]
+          "_match_table" : [ 99, 33554431 ]
         }
       },
       "service" : 389,
@@ -1984,9 +1908,7 @@ tests:
       "time" : 1791235026,
       "rule_uid_" : {
         "_" : {
-          "_match_table" : [
-            "123e4567-e89b-12d3-a456-888888888888"
-          ]
+          "_match_table" : [ "123e4567-e89b-12d3-a456-888888888888" ]
         }
       }
     }
@@ -2044,6 +1966,7 @@ tests:
           name: "gw-01"
           type: "Firewall"
           type_id: 9
+          vendor_name: "Check Point"
         disposition: "Allowed"
         disposition_id: 1
         dst_endpoint:
@@ -2118,19 +2041,13 @@ tests:
         "peer_gateway" : "203.0.113.5",
         "rule_action_" : {
           "_" : {
-            "_match_table" : [
-              "Accept",
-              "Accept"
-            ]
+            "_match_table" : [ "Accept", "Accept" ]
           }
         },
         "vpn_local_link" : "0.0.0.0",
         "parent_rule_" : {
           "_" : {
-            "_match_table" : [
-              0,
-              0
-            ]
+            "_match_table" : [ 0, 0 ]
           }
         },
         "h_version" : 5,
@@ -2139,29 +2056,21 @@ tests:
         "nat_rulenum" : 180,
         "rule_name_" : {
           "_" : {
-            "_match_table" : [
-              "rule-02"
-            ]
+            "_match_table" : [ "rule-02" ]
           }
         },
         "service_id" : "ldap",
         "action" : "Encrypt",
         "layer_name_" : {
           "_" : {
-            "_match_table" : [
-              "layer-01",
-              "layer-02"
-            ]
+            "_match_table" : [ "layer-01", "layer-02" ]
           }
         },
         "__policy_id_tag" : "product=VPN-1 & FireWall-1[db_tag={123E4567-E89B-12D3-A456-222222222222};mgmt=mgmt-01;date=1790273200;policy_name=policy-01]",
         "methods:" : "ESP: AES-GCM-256",
         "layer_uuid_" : {
           "_" : {
-            "_match_table" : [
-              "123e4567-e89b-12d3-a456-333333333333",
-              "123e4567-e89b-12d3-a456-444444444444"
-            ]
+            "_match_table" : [ "123e4567-e89b-12d3-a456-333333333333", "123e4567-e89b-12d3-a456-444444444444" ]
           }
         },
         "s_port" : 35844,
@@ -2178,10 +2087,7 @@ tests:
         "fw_subproduct" : "VPN-1",
         "match_id_" : {
           "_" : {
-            "_match_table" : [
-              99,
-              33554431
-            ]
+            "_match_table" : [ 99, 33554431 ]
           }
         },
         "service" : 389,
@@ -2190,9 +2096,7 @@ tests:
         "time" : 1791235026,
         "rule_uid_" : {
           "_" : {
-            "_match_table" : [
-              "123e4567-e89b-12d3-a456-888888888888"
-            ]
+            "_match_table" : [ "123e4567-e89b-12d3-a456-888888888888" ]
           }
         }
       }
@@ -2210,19 +2114,13 @@ tests:
       "peer_gateway" : "203.0.113.5",
       "rule_action_" : {
         "_" : {
-          "_match_table" : [
-            "Accept",
-            "Accept"
-          ]
+          "_match_table" : [ "Accept", "Accept" ]
         }
       },
       "vpn_local_link" : "0.0.0.0",
       "parent_rule_" : {
         "_" : {
-          "_match_table" : [
-            0,
-            0
-          ]
+          "_match_table" : [ 0, 0 ]
         }
       },
       "h_version" : 5,
@@ -2230,29 +2128,21 @@ tests:
       "ifname" : "eth3",
       "rule_name_" : {
         "_" : {
-          "_match_table" : [
-            "rule-02"
-          ]
+          "_match_table" : [ "rule-02" ]
         }
       },
       "service_id" : "ldap",
       "action" : "Decrypt",
       "layer_name_" : {
         "_" : {
-          "_match_table" : [
-            "layer-01",
-            "layer-02"
-          ]
+          "_match_table" : [ "layer-01", "layer-02" ]
         }
       },
       "__policy_id_tag" : "product=VPN-1 & FireWall-1[db_tag={123E4567-E89B-12D3-A456-222222222222};mgmt=mgmt-01;date=1790273200;policy_name=policy-01]",
       "methods:" : "ESP: AES-GCM-256",
       "layer_uuid_" : {
         "_" : {
-          "_match_table" : [
-            "123e4567-e89b-12d3-a456-333333333333",
-            "123e4567-e89b-12d3-a456-444444444444"
-          ]
+          "_match_table" : [ "123e4567-e89b-12d3-a456-333333333333", "123e4567-e89b-12d3-a456-444444444444" ]
         }
       },
       "s_port" : 50532,
@@ -2269,10 +2159,7 @@ tests:
       "fw_subproduct" : "VPN-1",
       "match_id_" : {
         "_" : {
-          "_match_table" : [
-            99,
-            33554431
-          ]
+          "_match_table" : [ 99, 33554431 ]
         }
       },
       "service" : 389,
@@ -2281,9 +2168,7 @@ tests:
       "time" : 1791235029,
       "rule_uid_" : {
         "_" : {
-          "_match_table" : [
-            "123e4567-e89b-12d3-a456-888888888888"
-          ]
+          "_match_table" : [ "123e4567-e89b-12d3-a456-888888888888" ]
         }
       }
     }
@@ -2338,6 +2223,7 @@ tests:
           name: "gw-01"
           type: "Firewall"
           type_id: 9
+          vendor_name: "Check Point"
         disposition: "Allowed"
         disposition_id: 1
         dst_endpoint:
@@ -2410,19 +2296,13 @@ tests:
         "peer_gateway" : "203.0.113.5",
         "rule_action_" : {
           "_" : {
-            "_match_table" : [
-              "Accept",
-              "Accept"
-            ]
+            "_match_table" : [ "Accept", "Accept" ]
           }
         },
         "vpn_local_link" : "0.0.0.0",
         "parent_rule_" : {
           "_" : {
-            "_match_table" : [
-              0,
-              0
-            ]
+            "_match_table" : [ 0, 0 ]
           }
         },
         "h_version" : 5,
@@ -2430,29 +2310,21 @@ tests:
         "ifname" : "eth3",
         "rule_name_" : {
           "_" : {
-            "_match_table" : [
-              "rule-02"
-            ]
+            "_match_table" : [ "rule-02" ]
           }
         },
         "service_id" : "ldap",
         "action" : "Decrypt",
         "layer_name_" : {
           "_" : {
-            "_match_table" : [
-              "layer-01",
-              "layer-02"
-            ]
+            "_match_table" : [ "layer-01", "layer-02" ]
           }
         },
         "__policy_id_tag" : "product=VPN-1 & FireWall-1[db_tag={123E4567-E89B-12D3-A456-222222222222};mgmt=mgmt-01;date=1790273200;policy_name=policy-01]",
         "methods:" : "ESP: AES-GCM-256",
         "layer_uuid_" : {
           "_" : {
-            "_match_table" : [
-              "123e4567-e89b-12d3-a456-333333333333",
-              "123e4567-e89b-12d3-a456-444444444444"
-            ]
+            "_match_table" : [ "123e4567-e89b-12d3-a456-333333333333", "123e4567-e89b-12d3-a456-444444444444" ]
           }
         },
         "s_port" : 50532,
@@ -2469,10 +2341,7 @@ tests:
         "fw_subproduct" : "VPN-1",
         "match_id_" : {
           "_" : {
-            "_match_table" : [
-              99,
-              33554431
-            ]
+            "_match_table" : [ 99, 33554431 ]
           }
         },
         "service" : 389,
@@ -2481,9 +2350,7 @@ tests:
         "time" : 1791235029,
         "rule_uid_" : {
           "_" : {
-            "_match_table" : [
-              "123e4567-e89b-12d3-a456-888888888888"
-            ]
+            "_match_table" : [ "123e4567-e89b-12d3-a456-888888888888" ]
           }
         }
       }
@@ -2555,6 +2422,7 @@ tests:
           name: "gw-01"
           type: "Firewall"
           type_id: 9
+          vendor_name: "Check Point"
         disposition: "Allowed"
         disposition_id: 1
         dst_endpoint:
@@ -2701,12 +2569,14 @@ tests:
           name: "gw-01"
           type: "Firewall"
           type_id: 9
+          vendor_name: "Check Point"
         disposition: "Allowed"
         disposition_id: 1
         dst_endpoint:
           ip: "203.0.113.10"
           port: 443
         duration: 0
+        end_time: 1791235035000
         metadata:
           correlation_uid: "{0x00000000,0x0,0x0,0x0}-09"
           product:
@@ -2725,6 +2595,8 @@ tests:
         severity_id: 1
         src_endpoint:
           ip: "10.10.101.20"
+        start_time: 1791235035000
+        status_detail: "Rule Match"
         time: 1791235035000
       origin: "10.10.99.12"
       originsicname: "CN=gw-01,O=mgmt-02.example.com"
@@ -2779,16 +2651,12 @@ tests:
       "flags" : 411908,
       "rule_action_" : {
         "_" : {
-          "_match_table" : [
-            "Accept"
-          ]
+          "_match_table" : [ "Accept" ]
         }
       },
       "parent_rule_" : {
         "_" : {
-          "_match_table" : [
-            0
-          ]
+          "_match_table" : [ 0 ]
         }
       },
       "h_version" : 5,
@@ -2797,26 +2665,20 @@ tests:
       "nat_rulenum" : 60,
       "rule_name_" : {
         "_" : {
-          "_match_table" : [
-            "rule-01"
-          ]
+          "_match_table" : [ "rule-01" ]
         }
       },
       "service_id" : "domain-udp",
       "action" : "Accept",
       "layer_name_" : {
         "_" : {
-          "_match_table" : [
-            "layer-01"
-          ]
+          "_match_table" : [ "layer-01" ]
         }
       },
       "__policy_id_tag" : "product=VPN-1 & FireWall-1[db_tag={123E4567-E89B-12D3-A456-222222222222};mgmt=mgmt-01;date=1791087716;policy_name=policy-01]",
       "layer_uuid_" : {
         "_" : {
-          "_match_table" : [
-            "123e4567-e89b-12d3-a456-333333333333"
-          ]
+          "_match_table" : [ "123e4567-e89b-12d3-a456-333333333333" ]
         }
       },
       "member_id" : "1_3",
@@ -2830,9 +2692,7 @@ tests:
       "outzone" : "External",
       "match_id_" : {
         "_" : {
-          "_match_table" : [
-            207
-          ]
+          "_match_table" : [ 207 ]
         }
       },
       "service" : 53,
@@ -2841,9 +2701,7 @@ tests:
       "time" : 1791299541000,
       "rule_uid_" : {
         "_" : {
-          "_match_table" : [
-            "123e4567-e89b-12d3-a456-444444444444"
-          ]
+          "_match_table" : [ "123e4567-e89b-12d3-a456-444444444444" ]
         }
       }
     }
@@ -2906,6 +2764,7 @@ tests:
           name: "gw-01"
           type: "Firewall"
           type_id: 9
+          vendor_name: "Check Point"
         disposition: "Allowed"
         disposition_id: 1
         dst_endpoint:
@@ -2974,16 +2833,12 @@ tests:
         "flags" : 411908,
         "rule_action_" : {
           "_" : {
-            "_match_table" : [
-              "Accept"
-            ]
+            "_match_table" : [ "Accept" ]
           }
         },
         "parent_rule_" : {
           "_" : {
-            "_match_table" : [
-              0
-            ]
+            "_match_table" : [ 0 ]
           }
         },
         "h_version" : 5,
@@ -2992,26 +2847,20 @@ tests:
         "nat_rulenum" : 60,
         "rule_name_" : {
           "_" : {
-            "_match_table" : [
-              "rule-01"
-            ]
+            "_match_table" : [ "rule-01" ]
           }
         },
         "service_id" : "domain-udp",
         "action" : "Accept",
         "layer_name_" : {
           "_" : {
-            "_match_table" : [
-              "layer-01"
-            ]
+            "_match_table" : [ "layer-01" ]
           }
         },
         "__policy_id_tag" : "product=VPN-1 & FireWall-1[db_tag={123E4567-E89B-12D3-A456-222222222222};mgmt=mgmt-01;date=1791087716;policy_name=policy-01]",
         "layer_uuid_" : {
           "_" : {
-            "_match_table" : [
-              "123e4567-e89b-12d3-a456-333333333333"
-            ]
+            "_match_table" : [ "123e4567-e89b-12d3-a456-333333333333" ]
           }
         },
         "member_id" : "1_3",
@@ -3025,9 +2874,7 @@ tests:
         "outzone" : "External",
         "match_id_" : {
           "_" : {
-            "_match_table" : [
-              207
-            ]
+            "_match_table" : [ 207 ]
           }
         },
         "service" : 53,
@@ -3036,9 +2883,7 @@ tests:
         "time" : 1791299541000,
         "rule_uid_" : {
           "_" : {
-            "_match_table" : [
-              "123e4567-e89b-12d3-a456-444444444444"
-            ]
+            "_match_table" : [ "123e4567-e89b-12d3-a456-444444444444" ]
           }
         }
       }
@@ -3119,6 +2964,7 @@ tests:
           name: "gw-01"
           type: "Firewall"
           type_id: 9
+          vendor_name: "Check Point"
         disposition: "Rejected"
         disposition_id: 25
         dst_endpoint:
@@ -3196,16 +3042,12 @@ tests:
       "peer_gateway" : "203.0.113.5",
       "rule_action_" : {
         "_" : {
-          "_match_table" : [
-            "Accept"
-          ]
+          "_match_table" : [ "Accept" ]
         }
       },
       "parent_rule_" : {
         "_" : {
-          "_match_table" : [
-            0
-          ]
+          "_match_table" : [ 0 ]
         }
       },
       "h_version" : 5,
@@ -3214,27 +3056,21 @@ tests:
       "nat_rulenum" : 4,
       "rule_name_" : {
         "_" : {
-          "_match_table" : [
-            "rule-04"
-          ]
+          "_match_table" : [ "rule-04" ]
         }
       },
       "service_id" : "service-object-03",
       "action" : "Decrypt",
       "layer_name_" : {
         "_" : {
-          "_match_table" : [
-            "layer-01"
-          ]
+          "_match_table" : [ "layer-01" ]
         }
       },
       "__policy_id_tag" : "product=VPN-1 & FireWall-1[db_tag={123E4567-E89B-12D3-A456-222222222222};mgmt=mgmt-01;date=1791087716;policy_name=policy-01]",
       "methods:" : "ESP: AES-128 + SHA1 + PFS (group 2)",
       "layer_uuid_" : {
         "_" : {
-          "_match_table" : [
-            "123e4567-e89b-12d3-a456-333333333333"
-          ]
+          "_match_table" : [ "123e4567-e89b-12d3-a456-333333333333" ]
         }
       },
       "member_id" : "1_3",
@@ -3252,9 +3088,7 @@ tests:
       "fw_subproduct" : "VPN-1",
       "match_id_" : {
         "_" : {
-          "_match_table" : [
-            143
-          ]
+          "_match_table" : [ 143 ]
         }
       },
       "service" : 1611,
@@ -3263,9 +3097,7 @@ tests:
       "time" : 1791299541000,
       "rule_uid_" : {
         "_" : {
-          "_match_table" : [
-            "123e4567-e89b-12d3-a456-888888888888"
-          ]
+          "_match_table" : [ "123e4567-e89b-12d3-a456-888888888888" ]
         }
       }
     }
@@ -3331,6 +3163,7 @@ tests:
           name: "gw-01"
           type: "Firewall"
           type_id: 9
+          vendor_name: "Check Point"
         disposition: "Allowed"
         disposition_id: 1
         dst_endpoint:
@@ -3403,16 +3236,12 @@ tests:
         "peer_gateway" : "203.0.113.5",
         "rule_action_" : {
           "_" : {
-            "_match_table" : [
-              "Accept"
-            ]
+            "_match_table" : [ "Accept" ]
           }
         },
         "parent_rule_" : {
           "_" : {
-            "_match_table" : [
-              0
-            ]
+            "_match_table" : [ 0 ]
           }
         },
         "h_version" : 5,
@@ -3421,27 +3250,21 @@ tests:
         "nat_rulenum" : 4,
         "rule_name_" : {
           "_" : {
-            "_match_table" : [
-              "rule-04"
-            ]
+            "_match_table" : [ "rule-04" ]
           }
         },
         "service_id" : "service-object-03",
         "action" : "Decrypt",
         "layer_name_" : {
           "_" : {
-            "_match_table" : [
-              "layer-01"
-            ]
+            "_match_table" : [ "layer-01" ]
           }
         },
         "__policy_id_tag" : "product=VPN-1 & FireWall-1[db_tag={123E4567-E89B-12D3-A456-222222222222};mgmt=mgmt-01;date=1791087716;policy_name=policy-01]",
         "methods:" : "ESP: AES-128 + SHA1 + PFS (group 2)",
         "layer_uuid_" : {
           "_" : {
-            "_match_table" : [
-              "123e4567-e89b-12d3-a456-333333333333"
-            ]
+            "_match_table" : [ "123e4567-e89b-12d3-a456-333333333333" ]
           }
         },
         "member_id" : "1_3",
@@ -3459,9 +3282,7 @@ tests:
         "fw_subproduct" : "VPN-1",
         "match_id_" : {
           "_" : {
-            "_match_table" : [
-              143
-            ]
+            "_match_table" : [ 143 ]
           }
         },
         "service" : 1611,
@@ -3470,9 +3291,7 @@ tests:
         "time" : 1791299541000,
         "rule_uid_" : {
           "_" : {
-            "_match_table" : [
-              "123e4567-e89b-12d3-a456-888888888888"
-            ]
+            "_match_table" : [ "123e4567-e89b-12d3-a456-888888888888" ]
           }
         }
       }
@@ -3491,16 +3310,12 @@ tests:
       "app_sig_id" : "60342605:6",
       "rule_action_" : {
         "_" : {
-          "_match_table" : [
-            "Accept"
-          ]
+          "_match_table" : [ "Accept" ]
         }
       },
       "parent_rule_" : {
         "_" : {
-          "_match_table" : [
-            0
-          ]
+          "_match_table" : [ 0 ]
         }
       },
       "h_version" : 5,
@@ -3510,18 +3325,14 @@ tests:
       "ifname" : "bond3",
       "rule_name_" : {
         "_" : {
-          "_match_table" : [
-            "rule-06"
-          ]
+          "_match_table" : [ "rule-06" ]
         }
       },
       "service_id" : "https",
       "action" : "Accept",
       "layer_name_" : {
         "_" : {
-          "_match_table" : [
-            "layer-01"
-          ]
+          "_match_table" : [ "layer-01" ]
         }
       },
       "aggregated_log_count" : 3,
@@ -3530,9 +3341,7 @@ tests:
       "matched_category" : "Instant Messaging",
       "layer_uuid_" : {
         "_" : {
-          "_match_table" : [
-            "123e4567-e89b-12d3-a456-333333333333"
-          ]
+          "_match_table" : [ "123e4567-e89b-12d3-a456-333333333333" ]
         }
       },
       "member_id" : "1_2",
@@ -3547,9 +3356,7 @@ tests:
       "browse_time" : 0,
       "match_id_" : {
         "_" : {
-          "_match_table" : [
-            254
-          ]
+          "_match_table" : [ 254 ]
         }
       },
       "connection_count" : 3,
@@ -3562,9 +3369,7 @@ tests:
       "app_desc" : "WhatsApp Messenger is a widely used cross-platform instant messaging app for smartphones that supports text, photo, voice, video messaging, and voice/video calls. It offers end-to-end encryption for privacy but has faced scrutiny over metadata collection and potential misuse for spam or misinformation.",
       "rule_uid_" : {
         "_" : {
-          "_match_table" : [
-            "123e4567-e89b-12d3-a456-123456789010"
-          ]
+          "_match_table" : [ "123e4567-e89b-12d3-a456-123456789010" ]
         }
       },
       "src" : "10.10.0.5",
@@ -3637,8 +3442,8 @@ tests:
         class_name: "Network Activity"
         class_uid: 4001
         connection_info:
-          direction: "Unknown"
-          direction_id: 0
+          direction: "Outbound"
+          direction_id: 2
           protocol_name: "tcp"
           protocol_num: 6
           uid: "{0x00000000,0x0,0x0,0x0}-07"
@@ -3649,6 +3454,7 @@ tests:
           name: "gw-01"
           type: "Firewall"
           type_id: 9
+          vendor_name: "Check Point"
         disposition: "Allowed"
         disposition_id: 1
         dst_endpoint:
@@ -3678,6 +3484,7 @@ tests:
         severity_id: 1
         src_endpoint:
           ip: "10.10.0.5"
+        start_time: 1791299477000
         time: 1791299477000
       origin: "10.10.0.2"
       originsicname: "CN=gw-01,O=mgmt-02.example.com"
@@ -3714,16 +3521,12 @@ tests:
         "app_sig_id" : "60342605:6",
         "rule_action_" : {
           "_" : {
-            "_match_table" : [
-              "Accept"
-            ]
+            "_match_table" : [ "Accept" ]
           }
         },
         "parent_rule_" : {
           "_" : {
-            "_match_table" : [
-              0
-            ]
+            "_match_table" : [ 0 ]
           }
         },
         "h_version" : 5,
@@ -3733,18 +3536,14 @@ tests:
         "ifname" : "bond3",
         "rule_name_" : {
           "_" : {
-            "_match_table" : [
-              "rule-06"
-            ]
+            "_match_table" : [ "rule-06" ]
           }
         },
         "service_id" : "https",
         "action" : "Accept",
         "layer_name_" : {
           "_" : {
-            "_match_table" : [
-              "layer-01"
-            ]
+            "_match_table" : [ "layer-01" ]
           }
         },
         "aggregated_log_count" : 3,
@@ -3753,9 +3552,7 @@ tests:
         "matched_category" : "Instant Messaging",
         "layer_uuid_" : {
           "_" : {
-            "_match_table" : [
-              "123e4567-e89b-12d3-a456-333333333333"
-            ]
+            "_match_table" : [ "123e4567-e89b-12d3-a456-333333333333" ]
           }
         },
         "member_id" : "1_2",
@@ -3770,9 +3567,7 @@ tests:
         "browse_time" : 0,
         "match_id_" : {
           "_" : {
-            "_match_table" : [
-              254
-            ]
+            "_match_table" : [ 254 ]
           }
         },
         "connection_count" : 3,
@@ -3785,9 +3580,7 @@ tests:
         "app_desc" : "WhatsApp Messenger is a widely used cross-platform instant messaging app for smartphones that supports text, photo, voice, video messaging, and voice/video calls. It offers end-to-end encryption for privacy but has faced scrutiny over metadata collection and potential misuse for spam or misinformation.",
         "rule_uid_" : {
           "_" : {
-            "_match_table" : [
-              "123e4567-e89b-12d3-a456-123456789010"
-            ]
+            "_match_table" : [ "123e4567-e89b-12d3-a456-123456789010" ]
           }
         },
         "src" : "10.10.0.5",
@@ -3809,16 +3602,12 @@ tests:
       "last_hit_time" : 1791299454,
       "rule_action_" : {
         "_" : {
-          "_match_table" : [
-            "Accept"
-          ]
+          "_match_table" : [ "Accept" ]
         }
       },
       "parent_rule_" : {
         "_" : {
-          "_match_table" : [
-            0
-          ]
+          "_match_table" : [ 0 ]
         }
       },
       "h_version" : 5,
@@ -3829,18 +3618,14 @@ tests:
       "ifname" : "bond1",
       "rule_name_" : {
         "_" : {
-          "_match_table" : [
-            "rule-07"
-          ]
+          "_match_table" : [ "rule-07" ]
         }
       },
       "service_id" : "ssl_v3",
       "action" : "Accept",
       "layer_name_" : {
         "_" : {
-          "_match_table" : [
-            "layer-01"
-          ]
+          "_match_table" : [ "layer-01" ]
         }
       },
       "aggregated_log_count" : 1,
@@ -3849,9 +3634,7 @@ tests:
       "matched_category" : "Business / Economy",
       "layer_uuid_" : {
         "_" : {
-          "_match_table" : [
-            "123e4567-e89b-12d3-a456-333333333333"
-          ]
+          "_match_table" : [ "123e4567-e89b-12d3-a456-333333333333" ]
         }
       },
       "member_id" : "1_2",
@@ -3867,9 +3650,7 @@ tests:
       "browse_time" : 0,
       "match_id_" : {
         "_" : {
-          "_match_table" : [
-            253
-          ]
+          "_match_table" : [ 253 ]
         }
       },
       "connection_count" : 1,
@@ -3882,9 +3663,7 @@ tests:
       "sig_id" : 13,
       "rule_uid_" : {
         "_" : {
-          "_match_table" : [
-            "123e4567-e89b-12d3-a456-123456789011"
-          ]
+          "_match_table" : [ "123e4567-e89b-12d3-a456-123456789011" ]
         }
       },
       "src" : "172.16.200.8",
@@ -3968,6 +3747,7 @@ tests:
           name: "gw-01"
           type: "Firewall"
           type_id: 9
+          vendor_name: "Check Point"
         disposition: "Allowed"
         disposition_id: 1
         dst_endpoint:
@@ -3976,6 +3756,7 @@ tests:
           svc_name: "ssl_v3"
           zone: "External"
         duration: 0
+        end_time: 1791299454000
         firewall_rule:
           name: "rule-07"
           uid: "123e4567-e89b-12d3-a456-123456789011"
@@ -3998,6 +3779,7 @@ tests:
         src_endpoint:
           ip: "172.16.200.8"
           zone: "Internal"
+        start_time: 1791299454000
         time: 1791299454000
       origin: "10.10.0.2"
       originsicname: "CN=gw-01,O=mgmt-02.example.com"
@@ -4036,16 +3818,12 @@ tests:
         "last_hit_time" : 1791299454,
         "rule_action_" : {
           "_" : {
-            "_match_table" : [
-              "Accept"
-            ]
+            "_match_table" : [ "Accept" ]
           }
         },
         "parent_rule_" : {
           "_" : {
-            "_match_table" : [
-              0
-            ]
+            "_match_table" : [ 0 ]
           }
         },
         "h_version" : 5,
@@ -4056,18 +3834,14 @@ tests:
         "ifname" : "bond1",
         "rule_name_" : {
           "_" : {
-            "_match_table" : [
-              "rule-07"
-            ]
+            "_match_table" : [ "rule-07" ]
           }
         },
         "service_id" : "ssl_v3",
         "action" : "Accept",
         "layer_name_" : {
           "_" : {
-            "_match_table" : [
-              "layer-01"
-            ]
+            "_match_table" : [ "layer-01" ]
           }
         },
         "aggregated_log_count" : 1,
@@ -4076,9 +3850,7 @@ tests:
         "matched_category" : "Business / Economy",
         "layer_uuid_" : {
           "_" : {
-            "_match_table" : [
-              "123e4567-e89b-12d3-a456-333333333333"
-            ]
+            "_match_table" : [ "123e4567-e89b-12d3-a456-333333333333" ]
           }
         },
         "member_id" : "1_2",
@@ -4094,9 +3866,7 @@ tests:
         "browse_time" : 0,
         "match_id_" : {
           "_" : {
-            "_match_table" : [
-              253
-            ]
+            "_match_table" : [ 253 ]
           }
         },
         "connection_count" : 1,
@@ -4109,9 +3879,7 @@ tests:
         "sig_id" : 13,
         "rule_uid_" : {
           "_" : {
-            "_match_table" : [
-              "123e4567-e89b-12d3-a456-123456789011"
-            ]
+            "_match_table" : [ "123e4567-e89b-12d3-a456-123456789011" ]
           }
         },
         "src" : "172.16.200.8",
@@ -4212,6 +3980,7 @@ tests:
           name: "gw-01"
           type: "Firewall"
           type_id: 9
+          vendor_name: "Check Point"
         disposition: "Allowed"
         disposition_id: 1
         dst_endpoint:
@@ -4316,18 +4085,12 @@ tests:
       "flags" : 411908,
       "rule_action_" : {
         "_" : {
-          "_match_table" : [
-            "Accept",
-            "Accept"
-          ]
+          "_match_table" : [ "Accept", "Accept" ]
         }
       },
       "parent_rule_" : {
         "_" : {
-          "_match_table" : [
-            0,
-            0
-          ]
+          "_match_table" : [ 0, 0 ]
         }
       },
       "h_version" : 5,
@@ -4335,29 +4098,20 @@ tests:
       "ifname" : "eth1",
       "rule_name_" : {
         "_" : {
-          "_match_table" : [
-            "rule-01",
-            "rule-02"
-          ]
+          "_match_table" : [ "rule-01", "rule-02" ]
         }
       },
       "service_id" : "https",
       "action" : "Accept",
       "layer_name_" : {
         "_" : {
-          "_match_table" : [
-            "layer-01",
-            "layer-02"
-          ]
+          "_match_table" : [ "layer-01", "layer-02" ]
         }
       },
       "__policy_id_tag" : "product=VPN-1 & FireWall-1[db_tag={123E4567-E89B-12D3-A456-222222222222};mgmt=mgmt-01;date=1790273200;policy_name=policy-01]",
       "layer_uuid_" : {
         "_" : {
-          "_match_table" : [
-            "123e4567-e89b-12d3-a456-333333333333",
-            "123e4567-e89b-12d3-a456-444444444444"
-          ]
+          "_match_table" : [ "123e4567-e89b-12d3-a456-333333333333", "123e4567-e89b-12d3-a456-444444444444" ]
         }
       },
       "dst_uo_name" : "Microsoft Defender For Endpoint Public - Global Services",
@@ -4372,10 +4126,7 @@ tests:
       "dst_uo_icon" : "@app/cp_azure_azure",
       "match_id_" : {
         "_" : {
-          "_match_table" : [
-            113,
-            33554431
-          ]
+          "_match_table" : [ 113, 33554431 ]
         }
       },
       "service" : 443,
@@ -4384,9 +4135,7 @@ tests:
       "time" : 1791235035,
       "rule_uid_" : {
         "_" : {
-          "_match_table" : [
-            "123e4567-e89b-12d3-a456-555555555555"
-          ]
+          "_match_table" : [ "123e4567-e89b-12d3-a456-555555555555" ]
         }
       },
       "sent_bytes" : 1200,
@@ -4442,6 +4191,7 @@ tests:
           name: "gw-01"
           type: "Firewall"
           type_id: 9
+          vendor_name: "Check Point"
         disposition: "Allowed"
         disposition_id: 1
         dst_endpoint:
@@ -4515,18 +4265,12 @@ tests:
         "flags" : 411908,
         "rule_action_" : {
           "_" : {
-            "_match_table" : [
-              "Accept",
-              "Accept"
-            ]
+            "_match_table" : [ "Accept", "Accept" ]
           }
         },
         "parent_rule_" : {
           "_" : {
-            "_match_table" : [
-              0,
-              0
-            ]
+            "_match_table" : [ 0, 0 ]
           }
         },
         "h_version" : 5,
@@ -4534,29 +4278,20 @@ tests:
         "ifname" : "eth1",
         "rule_name_" : {
           "_" : {
-            "_match_table" : [
-              "rule-01",
-              "rule-02"
-            ]
+            "_match_table" : [ "rule-01", "rule-02" ]
           }
         },
         "service_id" : "https",
         "action" : "Accept",
         "layer_name_" : {
           "_" : {
-            "_match_table" : [
-              "layer-01",
-              "layer-02"
-            ]
+            "_match_table" : [ "layer-01", "layer-02" ]
           }
         },
         "__policy_id_tag" : "product=VPN-1 & FireWall-1[db_tag={123E4567-E89B-12D3-A456-222222222222};mgmt=mgmt-01;date=1790273200;policy_name=policy-01]",
         "layer_uuid_" : {
           "_" : {
-            "_match_table" : [
-              "123e4567-e89b-12d3-a456-333333333333",
-              "123e4567-e89b-12d3-a456-444444444444"
-            ]
+            "_match_table" : [ "123e4567-e89b-12d3-a456-333333333333", "123e4567-e89b-12d3-a456-444444444444" ]
           }
         },
         "dst_uo_name" : "Microsoft Defender For Endpoint Public - Global Services",
@@ -4571,10 +4306,7 @@ tests:
         "dst_uo_icon" : "@app/cp_azure_azure",
         "match_id_" : {
           "_" : {
-            "_match_table" : [
-              113,
-              33554431
-            ]
+            "_match_table" : [ 113, 33554431 ]
           }
         },
         "service" : 443,
@@ -4583,9 +4315,7 @@ tests:
         "time" : 1791235035,
         "rule_uid_" : {
           "_" : {
-            "_match_table" : [
-              "123e4567-e89b-12d3-a456-555555555555"
-            ]
+            "_match_table" : [ "123e4567-e89b-12d3-a456-555555555555" ]
           }
         },
         "sent_bytes" : 1200,
@@ -4604,16 +4334,12 @@ tests:
       "flags" : 395524,
       "rule_action_" : {
         "_" : {
-          "_match_table" : [
-            "Drop"
-          ]
+          "_match_table" : [ "Drop" ]
         }
       },
       "parent_rule_" : {
         "_" : {
-          "_match_table" : [
-            0
-          ]
+          "_match_table" : [ 0 ]
         }
       },
       "h_version" : 5,
@@ -4622,26 +4348,20 @@ tests:
       "action_reason" : "Early Drop: blocking the connection before final rule match.\nFor more information, see sk111643.\n",
       "rule_name_" : {
         "_" : {
-          "_match_table" : [
-            "rule-02"
-          ]
+          "_match_table" : [ "rule-02" ]
         }
       },
       "service_id" : "service-object-01",
       "action" : "Drop",
       "layer_name_" : {
         "_" : {
-          "_match_table" : [
-            "layer-01"
-          ]
+          "_match_table" : [ "layer-01" ]
         }
       },
       "__policy_id_tag" : "product=VPN-1 & FireWall-1[db_tag={123E4567-E89B-12D3-A456-222222222222};mgmt=mgmt-01;date=1791087716;policy_name=policy-01]",
       "layer_uuid_" : {
         "_" : {
-          "_match_table" : [
-            "123e4567-e89b-12d3-a456-333333333333"
-          ]
+          "_match_table" : [ "123e4567-e89b-12d3-a456-333333333333" ]
         }
       },
       "member_id" : "1_3",
@@ -4655,9 +4375,7 @@ tests:
       "outzone" : "External",
       "match_id_" : {
         "_" : {
-          "_match_table" : [
-            16777214
-          ]
+          "_match_table" : [ 16777214 ]
         }
       },
       "service" : 993,
@@ -4722,6 +4440,7 @@ tests:
           name: "gw-01"
           type: "Firewall"
           type_id: 9
+          vendor_name: "Check Point"
         disposition: "Dropped"
         disposition_id: 6
         dst_endpoint:
@@ -4751,6 +4470,7 @@ tests:
           ip: "10.10.0.3"
           port: 57518
           zone: "Internal"
+        status_detail: "Early Drop: blocking the connection before final rule match.\nFor more information, see sk111643.\n"
         time: 1791299541000
       origin: "10.10.0.2"
       originsicname: "CN=gw-01,O=mgmt-02.example.com"
@@ -4783,16 +4503,12 @@ tests:
         "flags" : 395524,
         "rule_action_" : {
           "_" : {
-            "_match_table" : [
-              "Drop"
-            ]
+            "_match_table" : [ "Drop" ]
           }
         },
         "parent_rule_" : {
           "_" : {
-            "_match_table" : [
-              0
-            ]
+            "_match_table" : [ 0 ]
           }
         },
         "h_version" : 5,
@@ -4801,26 +4517,20 @@ tests:
         "action_reason" : "Early Drop: blocking the connection before final rule match.\nFor more information, see sk111643.\n",
         "rule_name_" : {
           "_" : {
-            "_match_table" : [
-              "rule-02"
-            ]
+            "_match_table" : [ "rule-02" ]
           }
         },
         "service_id" : "service-object-01",
         "action" : "Drop",
         "layer_name_" : {
           "_" : {
-            "_match_table" : [
-              "layer-01"
-            ]
+            "_match_table" : [ "layer-01" ]
           }
         },
         "__policy_id_tag" : "product=VPN-1 & FireWall-1[db_tag={123E4567-E89B-12D3-A456-222222222222};mgmt=mgmt-01;date=1791087716;policy_name=policy-01]",
         "layer_uuid_" : {
           "_" : {
-            "_match_table" : [
-              "123e4567-e89b-12d3-a456-333333333333"
-            ]
+            "_match_table" : [ "123e4567-e89b-12d3-a456-333333333333" ]
           }
         },
         "member_id" : "1_3",
@@ -4834,9 +4544,7 @@ tests:
         "outzone" : "External",
         "match_id_" : {
           "_" : {
-            "_match_table" : [
-              16777214
-            ]
+            "_match_table" : [ 16777214 ]
           }
         },
         "service" : 993,
@@ -4859,16 +4567,12 @@ tests:
       "app_sig_id" : "60342605:6",
       "rule_action_" : {
         "_" : {
-          "_match_table" : [
-            "Drop"
-          ]
+          "_match_table" : [ "Drop" ]
         }
       },
       "parent_rule_" : {
         "_" : {
-          "_match_table" : [
-            0
-          ]
+          "_match_table" : [ 0 ]
         }
       },
       "h_version" : 5,
@@ -4878,18 +4582,14 @@ tests:
       "ifname" : "bond3",
       "rule_name_" : {
         "_" : {
-          "_match_table" : [
-            "rule-06"
-          ]
+          "_match_table" : [ "rule-06" ]
         }
       },
       "service_id" : "https",
       "action" : "Block",
       "layer_name_" : {
         "_" : {
-          "_match_table" : [
-            "layer-01"
-          ]
+          "_match_table" : [ "layer-01" ]
         }
       },
       "aggregated_log_count" : 3,
@@ -4898,9 +4598,7 @@ tests:
       "matched_category" : "Instant Messaging",
       "layer_uuid_" : {
         "_" : {
-          "_match_table" : [
-            "123e4567-e89b-12d3-a456-333333333333"
-          ]
+          "_match_table" : [ "123e4567-e89b-12d3-a456-333333333333" ]
         }
       },
       "member_id" : "1_2",
@@ -4915,9 +4613,7 @@ tests:
       "browse_time" : 0,
       "match_id_" : {
         "_" : {
-          "_match_table" : [
-            254
-          ]
+          "_match_table" : [ 254 ]
         }
       },
       "connection_count" : 3,
@@ -4930,9 +4626,7 @@ tests:
       "app_desc" : "WhatsApp Messenger is a widely used cross-platform instant messaging app for smartphones that supports text, photo, voice, video messaging, and voice/video calls. It offers end-to-end encryption for privacy but has faced scrutiny over metadata collection and potential misuse for spam or misinformation.",
       "rule_uid_" : {
         "_" : {
-          "_match_table" : [
-            "123e4567-e89b-12d3-a456-123456789010"
-          ]
+          "_match_table" : [ "123e4567-e89b-12d3-a456-123456789010" ]
         }
       },
       "src" : "10.10.0.5",
@@ -5005,8 +4699,8 @@ tests:
         class_name: "Network Activity"
         class_uid: 4001
         connection_info:
-          direction: "Unknown"
-          direction_id: 0
+          direction: "Outbound"
+          direction_id: 2
           protocol_name: "tcp"
           protocol_num: 6
           uid: "{0x00000000,0x0,0x0,0x0}-14"
@@ -5017,6 +4711,7 @@ tests:
           name: "gw-01"
           type: "Firewall"
           type_id: 9
+          vendor_name: "Check Point"
         disposition: "Blocked"
         disposition_id: 2
         dst_endpoint:
@@ -5046,6 +4741,7 @@ tests:
         severity_id: 1
         src_endpoint:
           ip: "10.10.0.5"
+        start_time: 1791299477000
         time: 1791299477000
       origin: "10.10.0.2"
       originsicname: "CN=gw-01,O=mgmt-02.example.com"
@@ -5082,16 +4778,12 @@ tests:
         "app_sig_id" : "60342605:6",
         "rule_action_" : {
           "_" : {
-            "_match_table" : [
-              "Drop"
-            ]
+            "_match_table" : [ "Drop" ]
           }
         },
         "parent_rule_" : {
           "_" : {
-            "_match_table" : [
-              0
-            ]
+            "_match_table" : [ 0 ]
           }
         },
         "h_version" : 5,
@@ -5101,18 +4793,14 @@ tests:
         "ifname" : "bond3",
         "rule_name_" : {
           "_" : {
-            "_match_table" : [
-              "rule-06"
-            ]
+            "_match_table" : [ "rule-06" ]
           }
         },
         "service_id" : "https",
         "action" : "Block",
         "layer_name_" : {
           "_" : {
-            "_match_table" : [
-              "layer-01"
-            ]
+            "_match_table" : [ "layer-01" ]
           }
         },
         "aggregated_log_count" : 3,
@@ -5121,9 +4809,7 @@ tests:
         "matched_category" : "Instant Messaging",
         "layer_uuid_" : {
           "_" : {
-            "_match_table" : [
-              "123e4567-e89b-12d3-a456-333333333333"
-            ]
+            "_match_table" : [ "123e4567-e89b-12d3-a456-333333333333" ]
           }
         },
         "member_id" : "1_2",
@@ -5138,9 +4824,7 @@ tests:
         "browse_time" : 0,
         "match_id_" : {
           "_" : {
-            "_match_table" : [
-              254
-            ]
+            "_match_table" : [ 254 ]
           }
         },
         "connection_count" : 3,
@@ -5153,9 +4837,7 @@ tests:
         "app_desc" : "WhatsApp Messenger is a widely used cross-platform instant messaging app for smartphones that supports text, photo, voice, video messaging, and voice/video calls. It offers end-to-end encryption for privacy but has faced scrutiny over metadata collection and potential misuse for spam or misinformation.",
         "rule_uid_" : {
           "_" : {
-            "_match_table" : [
-              "123e4567-e89b-12d3-a456-123456789010"
-            ]
+            "_match_table" : [ "123e4567-e89b-12d3-a456-123456789010" ]
           }
         },
         "src" : "10.10.0.5",
@@ -5177,16 +4859,12 @@ tests:
       "last_hit_time" : 1791299454,
       "rule_action_" : {
         "_" : {
-          "_match_table" : [
-            "Accept"
-          ]
+          "_match_table" : [ "Accept" ]
         }
       },
       "parent_rule_" : {
         "_" : {
-          "_match_table" : [
-            0
-          ]
+          "_match_table" : [ 0 ]
         }
       },
       "h_version" : 5,
@@ -5197,18 +4875,14 @@ tests:
       "ifname" : "bond1",
       "rule_name_" : {
         "_" : {
-          "_match_table" : [
-            "rule-07"
-          ]
+          "_match_table" : [ "rule-07" ]
         }
       },
       "service_id" : "ssl_v3",
       "action" : "Allow",
       "layer_name_" : {
         "_" : {
-          "_match_table" : [
-            "layer-01"
-          ]
+          "_match_table" : [ "layer-01" ]
         }
       },
       "aggregated_log_count" : 1,
@@ -5217,9 +4891,7 @@ tests:
       "matched_category" : "Business / Economy",
       "layer_uuid_" : {
         "_" : {
-          "_match_table" : [
-            "123e4567-e89b-12d3-a456-333333333333"
-          ]
+          "_match_table" : [ "123e4567-e89b-12d3-a456-333333333333" ]
         }
       },
       "member_id" : "1_2",
@@ -5235,9 +4907,7 @@ tests:
       "browse_time" : 0,
       "match_id_" : {
         "_" : {
-          "_match_table" : [
-            253
-          ]
+          "_match_table" : [ 253 ]
         }
       },
       "connection_count" : 1,
@@ -5250,9 +4920,7 @@ tests:
       "sig_id" : 13,
       "rule_uid_" : {
         "_" : {
-          "_match_table" : [
-            "123e4567-e89b-12d3-a456-123456789011"
-          ]
+          "_match_table" : [ "123e4567-e89b-12d3-a456-123456789011" ]
         }
       },
       "src" : "172.16.200.8",
@@ -5336,6 +5004,7 @@ tests:
           name: "gw-01"
           type: "Firewall"
           type_id: 9
+          vendor_name: "Check Point"
         disposition: "Allowed"
         disposition_id: 1
         dst_endpoint:
@@ -5344,6 +5013,7 @@ tests:
           svc_name: "ssl_v3"
           zone: "External"
         duration: 0
+        end_time: 1791299454000
         firewall_rule:
           name: "rule-07"
           uid: "123e4567-e89b-12d3-a456-123456789011"
@@ -5366,6 +5036,7 @@ tests:
         src_endpoint:
           ip: "172.16.200.8"
           zone: "Internal"
+        start_time: 1791299454000
         time: 1791299454000
       origin: "10.10.0.2"
       originsicname: "CN=gw-01,O=mgmt-02.example.com"
@@ -5404,16 +5075,12 @@ tests:
         "last_hit_time" : 1791299454,
         "rule_action_" : {
           "_" : {
-            "_match_table" : [
-              "Accept"
-            ]
+            "_match_table" : [ "Accept" ]
           }
         },
         "parent_rule_" : {
           "_" : {
-            "_match_table" : [
-              0
-            ]
+            "_match_table" : [ 0 ]
           }
         },
         "h_version" : 5,
@@ -5424,18 +5091,14 @@ tests:
         "ifname" : "bond1",
         "rule_name_" : {
           "_" : {
-            "_match_table" : [
-              "rule-07"
-            ]
+            "_match_table" : [ "rule-07" ]
           }
         },
         "service_id" : "ssl_v3",
         "action" : "Allow",
         "layer_name_" : {
           "_" : {
-            "_match_table" : [
-              "layer-01"
-            ]
+            "_match_table" : [ "layer-01" ]
           }
         },
         "aggregated_log_count" : 1,
@@ -5444,9 +5107,7 @@ tests:
         "matched_category" : "Business / Economy",
         "layer_uuid_" : {
           "_" : {
-            "_match_table" : [
-              "123e4567-e89b-12d3-a456-333333333333"
-            ]
+            "_match_table" : [ "123e4567-e89b-12d3-a456-333333333333" ]
           }
         },
         "member_id" : "1_2",
@@ -5462,9 +5123,7 @@ tests:
         "browse_time" : 0,
         "match_id_" : {
           "_" : {
-            "_match_table" : [
-              253
-            ]
+            "_match_table" : [ 253 ]
           }
         },
         "connection_count" : 1,
@@ -5477,9 +5136,7 @@ tests:
         "sig_id" : 13,
         "rule_uid_" : {
           "_" : {
-            "_match_table" : [
-              "123e4567-e89b-12d3-a456-123456789011"
-            ]
+            "_match_table" : [ "123e4567-e89b-12d3-a456-123456789011" ]
           }
         },
         "src" : "172.16.200.8",
@@ -5491,3 +5148,142 @@ tests:
     tags:
      - "source:LOGS_SOURCE"
     timestamp: 1791299454000
+ -
+  # Synthetic: HTTPS Inspection Detect
+  sample: |-
+    {
+      "creation_time" : 1791235035,
+      "dst" : "203.0.113.10",
+      "origin" : "10.10.99.12",
+      "flags" : 147456,
+      "last_hit_time" : 1791235035,
+      "h_version" : 5,
+      "duration" : 0,
+      "loguid" : "{0x00000000,0x0,0x0,0x0}-16",
+      "ifname" : "bond0.101",
+      "action" : "Detect",
+      "aggregated_log_count" : 1,
+      "__policy_id_tag" : "product=VPN-1 & FireWall-1[db_tag={123E4567-E89B-12D3-A456-222222222222};mgmt=mgmt-01;date=1790273200;policy_name=policy-01]",
+      "product" : "HTTPS Inspection",
+      "sequencenum" : 8,
+      "src" : "10.10.101.20",
+      "ifdir" : "inbound",
+      "update_count" : 1,
+      "originsicname" : "CN=gw-01,O=mgmt-02.example.com",
+      "service" : 443,
+      "connection_count" : 1,
+      "proto" : 6,
+      "logid" : 259,
+      "hll_key" : 13572468091234567890,
+      "time" : 1791235035,
+      "https_inspection_rule_id" : "123E4567-E89B-12D3-A456-123456789016"
+    }
+  result:
+    custom:
+      __policy_id_tag: "product=VPN-1 & FireWall-1[db_tag={123E4567-E89B-12D3-A456-222222222222};mgmt=mgmt-01;date=1790273200;policy_name=policy-01]"
+      action: "Detect"
+      aggregated_log_count: 1
+      connection_count: 1
+      creation_time: 1791235035
+      dst: "203.0.113.10"
+      duration: 0
+      flags: 147456
+      h_version: 5
+      hll_key: 13572468091234567890
+      https_inspection_rule_id: "123E4567-E89B-12D3-A456-123456789016"
+      ifdir: "inbound"
+      ifname: "bond0.101"
+      last_hit_time: 1791235035
+      logid: 259
+      loguid: "{0x00000000,0x0,0x0,0x0}-16"
+      ocsf:
+        action: "Observed"
+        action_id: 3
+        activity_id: 6
+        activity_name: "Traffic"
+        category_name: "Network Activity"
+        category_uid: 4
+        class_name: "Network Activity"
+        class_uid: 4001
+        connection_info:
+          direction: "Unknown"
+          direction_id: 0
+          protocol_name: "tcp"
+          protocol_num: 6
+          uid: "{0x00000000,0x0,0x0,0x0}-16"
+        count: 1
+        device:
+          interface_name: "bond0.101"
+          ip: "10.10.99.12"
+          name: "gw-01"
+          type: "Firewall"
+          type_id: 9
+          vendor_name: "Check Point"
+        disposition: "Detected"
+        disposition_id: 15
+        dst_endpoint:
+          ip: "203.0.113.10"
+          port: 443
+        duration: 0
+        end_time: 1791235035000
+        metadata:
+          correlation_uid: "{0x00000000,0x0,0x0,0x0}-16"
+          product:
+            feature:
+              name: "HTTPS Inspection"
+            name: "Quantum Firewall"
+            vendor_name: "Check Point"
+          profiles:
+           - "host"
+           - "security_control"
+          sequence: 8
+          version: "1.5.0"
+        policy:
+          name: "policy-01"
+        severity: "Informational"
+        severity_id: 1
+        src_endpoint:
+          ip: "10.10.101.20"
+        start_time: 1791235035000
+        time: 1791235035000
+      origin: "10.10.99.12"
+      originsicname: "CN=gw-01,O=mgmt-02.example.com"
+      product: "HTTPS Inspection"
+      proto: 6
+      sequencenum: 8
+      service: 443
+      src: "10.10.101.20"
+      time: 1791235035
+      update_count: 1
+    message: |-
+      {
+        "creation_time" : 1791235035,
+        "dst" : "203.0.113.10",
+        "origin" : "10.10.99.12",
+        "flags" : 147456,
+        "last_hit_time" : 1791235035,
+        "h_version" : 5,
+        "duration" : 0,
+        "loguid" : "{0x00000000,0x0,0x0,0x0}-16",
+        "ifname" : "bond0.101",
+        "action" : "Detect",
+        "aggregated_log_count" : 1,
+        "__policy_id_tag" : "product=VPN-1 & FireWall-1[db_tag={123E4567-E89B-12D3-A456-222222222222};mgmt=mgmt-01;date=1790273200;policy_name=policy-01]",
+        "product" : "HTTPS Inspection",
+        "sequencenum" : 8,
+        "src" : "10.10.101.20",
+        "ifdir" : "inbound",
+        "update_count" : 1,
+        "originsicname" : "CN=gw-01,O=mgmt-02.example.com",
+        "service" : 443,
+        "connection_count" : 1,
+        "proto" : 6,
+        "logid" : 259,
+        "hll_key" : 13572468091234567890,
+        "time" : 1791235035,
+        "https_inspection_rule_id" : "123E4567-E89B-12D3-A456-123456789016"
+      }
+    service: "HTTPS Inspection"
+    tags:
+     - "source:LOGS_SOURCE"
+    timestamp: 1791235035
