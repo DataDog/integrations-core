@@ -46,6 +46,9 @@ RESULT_FILE_HELP = (
     'such as the outcome on each repository. Used by the Agent for its install telemetry.'
 )
 
+# Version of the result file's format, increased only on breaking changes. See `_write_result`.
+REPORT_VERSION = 1
+
 INTEGRITY_ERRORS: tuple[type[BaseException], ...] = (
     DigestMismatch,
     LengthMismatch,
@@ -133,8 +136,9 @@ def _attempt(result: dict[str, Any], repository: str) -> Iterator[None]:
 def _write_result(path: str | None, result: dict[str, Any]) -> None:
     """Write the download summary that the Agent reads for its install telemetry.
 
-    Fields are only added, never removed or retyped; a field whose meaning changes gets a new name, so an Agent
-    built against an older downloader never reports a value it misreads.
+    `report_version` is increased only when a field is removed, renamed or retyped, or a value changes meaning.
+    Adding a field or a value doesn't increase it. The Agent reports it with the event, so consumers can tell
+    the formats apart when a downloader is paired with a different Agent.
     """
     if not path:
         return
@@ -272,6 +276,7 @@ def download() -> None:
     # Read up front so that the result is written even when validating the other arguments fails.
     result_file = _v2_parser().parse_args().result_file
     result: dict[str, Any] = {
+        'report_version': REPORT_VERSION,
         'downloader_version': __version__,
         'v2': {'result': 'skipped'},
         'v1': {'result': 'skipped'},

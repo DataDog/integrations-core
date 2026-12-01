@@ -660,6 +660,7 @@ class TestDownloadResultFile:
         cli.download()
 
         assert json.loads(result_file.read_text()) == {
+            'report_version': 1,
             'downloader_version': __version__,
             'wheel_path': self.V2_WHEEL_PATH,
             'v2': {'result': 'success', 'duration_ms': 1500},
@@ -673,6 +674,7 @@ class TestDownloadResultFile:
         cli.download()
 
         assert json.loads(result_file.read_text()) == {
+            'report_version': 1,
             'downloader_version': __version__,
             'wheel_path': self.V1_WHEEL_PATH,
             'v2': {'result': 'failure', 'exception_class': 'DownloadError', 'duration_ms': 1500},
@@ -687,6 +689,7 @@ class TestDownloadResultFile:
             cli.download()
 
         assert json.loads(result_file.read_text()) == {
+            'report_version': 1,
             'downloader_version': __version__,
             'wheel_path': self.V2_WHEEL_PATH,
             'error_category': 'integrity',
@@ -711,6 +714,7 @@ class TestDownloadResultFile:
             cli.download()
 
         assert json.loads(result_file.read_text()) == {
+            'report_version': 1,
             'downloader_version': __version__,
             'error_category': error_category,
             'v2': {'result': 'failure', 'exception_class': 'DownloadError', 'duration_ms': 1500},
@@ -725,6 +729,7 @@ class TestDownloadResultFile:
             cli.download()
 
         assert json.loads(path.read_text()) == {
+            'report_version': 1,
             'downloader_version': __version__,
             'error_category': 'other',
             'v2': {'result': 'skipped'},
