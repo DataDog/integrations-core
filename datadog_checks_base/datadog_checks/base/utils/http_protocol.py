@@ -111,7 +111,7 @@ class HTTPResponse(Protocol):
 class HTTPCookies(Protocol):
     """Cookies the client persists and sends with matching persistent requests.
 
-    A cookie is identified by its name, domain and path, all matched exactly. A cookie received with
+    A cookie is identified by its name, domain, and path, all matched exactly. A cookie received with
     `Domain=example.com` is stored with the domain `.example.com`, so pass that spelling to select it.
     """
 
@@ -125,7 +125,7 @@ class HTTPCookies(Protocol):
         ...
 
     def set(self, name: str, value: str, *, domain: str = '', path: str = '/') -> None:
-        """Set the value of the cookie with this name, domain and path, creating it if needed.
+        """Set the value of the cookie with this name, domain, and path, creating it if needed.
 
         Updating an unexpired cookie keeps its other attributes. A new cookie is not restricted to HTTPS.
         A domain makes it reach that host and its subdomains; an empty domain makes it reach every host.
