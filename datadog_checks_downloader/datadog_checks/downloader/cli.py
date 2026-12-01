@@ -131,6 +131,11 @@ def _attempt(result: dict[str, Any], repository: str) -> Iterator[None]:
 
 
 def _write_result(path: str | None, result: dict[str, Any]) -> None:
+    """Write the download summary that the Agent reads for its install telemetry.
+
+    Fields are only added, never removed or retyped; a field whose meaning changes gets a new name, so an Agent
+    built against an older downloader never reports a value it misreads.
+    """
     if not path:
         return
     try:
