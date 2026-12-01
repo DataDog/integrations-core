@@ -52,6 +52,10 @@ def instance_collect_histogram_buckets():
     return True
 
 
+def instance_collect_histograms_as_distributions():
+    return False
+
+
 def instance_collect_status_metrics():
     return False
 
@@ -173,6 +177,10 @@ def instance_tag_by_endpoint():
 
 
 def instance_tag_service_check_by_host():
+    return False
+
+
+def instance_target_info():
     return False
 
 

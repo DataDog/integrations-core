@@ -16,7 +16,6 @@ import httpx
 import pytest
 
 from ddev.cli.application import Application
-from ddev.cli.ci.dispatch_run import resolve_run
 from ddev.cli.ci.dispatch_tests import RUN_OUTCOME_METRICS, attach_datadog_log_handler
 from ddev.cli.ci.tests.batching.exceptions import PlanningError
 from ddev.cli.ci.tests.batching.jobs import AgentImageOverride
@@ -55,7 +54,6 @@ if TYPE_CHECKING:
     from pytest_mock import MockerFixture
 
     from ddev.cli.application import Application
-    from ddev.cli.ci.dispatch_run import ResolvedRun
     from ddev.cli.ci.tests.messages import TestBatch
     from ddev.config.file import ConfigFileWithOverrides
     from ddev.monitoring import ComponentMonitor
@@ -514,8 +512,8 @@ def test_invocation_options_reach_the_plan_and_batch_workflow(
 
 @pytest.mark.parametrize(
     'mode_options',
-    [[], ['--dry-run'], ['--resolve-only']],
-    ids=['executing', 'dry-run', 'resolve-only'],
+    [[], ['--dry-run']],
+    ids=['executing', 'dry-run'],
 )
 def test_metric_delivery_follows_the_dispatch_mode(
     ddev: CliRunner,
@@ -524,7 +522,7 @@ def test_metric_delivery_follows_the_dispatch_mode(
     config_file: ConfigFileWithOverrides,
     mode_options: list[str],
 ):
-    """A mode that dispatches nothing reports no metrics; an executing run delivers them."""
+    """Dry runs skip metric delivery; executing runs deliver operation and outcome metrics."""
     config_file.model.orgs['default']['api_key'] = 'test-api-key'
     config_file.save()
     submitter = FakeMetricsSubmitter()
@@ -533,11 +531,6 @@ def test_metric_delivery_follows_the_dispatch_mode(
         partial(DatadogMetricsSink, submitter=submitter),
     )
 
-    def resolve(*args: Any, monitor: ComponentMonitor, **kwargs: Any) -> ResolvedRun | None:
-        monitor.metrics.count('probe')
-        return resolve_run(*args, monitor=monitor, **kwargs)
-
-    mocker.patch('ddev.cli.ci.dispatch_tests.resolve_run', resolve)
     mocker.patch('ddev.cli.ci.dispatch_tests.build_plan', return_value=[])
 
     result = ddev('ci', 'dispatch-tests', '--pr', str(PR_NUMBER), *mode_options)
@@ -548,13 +541,87 @@ def test_metric_delivery_follows_the_dispatch_mode(
         assert submitter.distributions == []
     else:
         assert {
-            'agent_integrations.test_dispatcher.probe',
+            'agent_integrations.test_dispatcher.operations.count',
             'agent_integrations.test_dispatcher.runs.count',
         } <= {series['metric'] for series in submitter.series}
         assert {series['metric'] for series in submitter.distributions} == {
             'agent_integrations.test_dispatcher.operation.duration',
             'agent_integrations.test_dispatcher.run.duration',
         }
+
+
+@pytest.mark.parametrize('api_key', ['', 'test-api-key'], ids=['without-key', 'with-key'])
+@pytest.mark.parametrize(
+    ('scenario', 'exit_code', 'outcome', 'operation_failed'),
+    [('resolved', 0, 'resolved', 0), ('superseded', 0, 'no-op', 0), ('failed', 1, 'failed', 1)],
+)
+def test_resolve_only_exports_its_own_component(
+    ddev: CliRunner,
+    github: FakeAsyncGitHubClient,
+    mocker: MockerFixture,
+    config_file: ConfigFileWithOverrides,
+    tmp_path: Path,
+    api_key: str,
+    scenario: str,
+    exit_code: int,
+    outcome: str,
+    operation_failed: int,
+):
+    config_file.model.orgs['default']['api_key'] = api_key
+    config_file.save()
+    metrics = FakeMetricsSubmitter()
+    logs = FakeLogSubmitter()
+    mocker.patch(
+        'ddev.monitoring.datadog_metrics.DatadogMetricsSink',
+        partial(DatadogMetricsSink, submitter=metrics),
+    )
+    mocker.patch('ddev.monitoring.datadog.DatadogLogHandler', partial(DatadogLogHandler, submitter=logs))
+    if scenario == 'superseded':
+        github.mock_response('get_pull_request', pull_request(head_sha='a-newer-sha'))
+    elif scenario == 'failed':
+        github.mock_response('get_pull_request', httpx.ConnectError('resolution failed'))
+
+    result = ddev(
+        'ci',
+        'dispatch-tests',
+        '--pr',
+        str(PR_NUMBER),
+        '--pr-head-sha',
+        HEAD_SHA,
+        '--resolve-only',
+        '--output-dir',
+        str(tmp_path),
+    )
+
+    assert result.exit_code == exit_code, result.output
+    assert 'component=run-resolution' in result.output
+    assert f'outcome={outcome}' in result.output
+    if not api_key:
+        assert logs.logs == []
+        assert metrics.series == []
+        assert metrics.distributions == []
+        return
+
+    messages = {log['message'] for log in logs.logs}
+    assert {'Dispatcher invocation started', 'Dispatcher run finished', 'Resolving pull request'} <= messages
+    assert {log['dispatcher.component'] for log in logs.logs} == {'run-resolution'}
+    [finished] = [log for log in logs.logs if log['message'] == 'Dispatcher run finished']
+    assert finished['dispatcher.outcome'] == outcome
+    if scenario == 'superseded':
+        [no_op] = [log for log in logs.logs if log['message'] == 'Nothing to test']
+        assert no_op['dispatcher.reason'] == 'no open pull request matches the requested revision'
+    assert {series['metric'] for series in metrics.series} == {
+        'agent_integrations.test_dispatcher.operations.count',
+        'agent_integrations.test_dispatcher.operations.failed',
+    }
+    [failed] = [series for series in metrics.series if series['metric'].endswith('.failed')]
+    assert failed['points'][0]['value'] == operation_failed
+    assert {series['metric'] for series in metrics.distributions} == {
+        'agent_integrations.test_dispatcher.operation.duration'
+    }
+    assert all(
+        'dispatcher.component:run-resolution' in series['tags'] for series in [*metrics.series, *metrics.distributions]
+    )
 
 
 def test_early_exit_disables_monitoring(
@@ -663,7 +730,10 @@ def test_metrics_are_tagged_with_the_workflow_running_the_dispatcher(
     assert {record.tags.get('ci.pipeline.id') for record in sink.records} == {pipeline_id}
 
 
-def test_pull_request_resolution_meters_the_rate_limit_wait_it_sits_out(ddev, resolved_changes, mocker, monkeypatch):
+@pytest.mark.parametrize('resolve_only', [False, True], ids=['executing', 'resolve-only'])
+def test_pull_request_resolution_meters_the_rate_limit_wait_it_sits_out(
+    ddev, resolved_changes, mocker, monkeypatch, resolve_only: bool
+):
     """Resolution builds its own client before the Dispatcher's exists, so its waits need their own wiring."""
     clock = FakeClock()
     advance_clock_on_sleep(clock, monkeypatch)
@@ -681,13 +751,23 @@ def test_pull_request_resolution_meters_the_rate_limit_wait_it_sits_out(ddev, re
     handler = RecordingJsonHandler()
     sink = recording_runtime(mocker, handler)
 
-    result = ddev('ci', 'dispatch-tests', '--pr', str(PR_NUMBER))
+    options = ['--resolve-only'] if resolve_only else []
+    result = ddev('ci', 'dispatch-tests', '--pr', str(PR_NUMBER), *options)
 
     assert result.exit_code == 0, result.output
     # The 30 seconds GitHub asked for, plus the governor's one-second buffer.
     assert [(record.value, dict(record.tags)) for record in sink.records_named('throttle.wait.duration')] == [
-        (31, {'ci.pipeline.id': '12345', 'dispatcher.reason': 'secondary_limit', 'dispatcher.rate_limiter': 'github'})
+        (
+            31,
+            {
+                'ci.pipeline.id': '12345',
+                'dispatcher.reason': 'secondary_limit',
+                'dispatcher.rate_limiter': 'github',
+            },
+        )
     ]
+    if resolve_only:
+        assert {event['component'] for event in handler.events} == {'run-resolution'}
     # Resolution's own requests are observed too, under the same pipeline ID.
     assert [
         (record.value, record.tags.get('ci.pipeline.id')) for record in sink.records_named('requests.throttled')
@@ -799,13 +879,14 @@ def test_a_failing_datadog_metrics_constructor_leaves_the_dispatcher_usable(
     assert 'Nothing to test' in result.output
 
 
+@pytest.mark.parametrize('resolve_only', [False, True], ids=['executing', 'resolve-only'])
 def test_sink_failures_are_reported_through_the_dedicated_exporter_component(
     ddev: CliRunner,
     github: FakeAsyncGitHubClient,
     mocker: MockerFixture,
     config_file: ConfigFileWithOverrides,
+    resolve_only: bool,
 ):
-    """One HTTP batch carries several components' metrics, so its failures are not any one of theirs."""
     config_file.model.orgs['default']['api_key'] = 'test-api-key'
     config_file.save()
     submitter = FakeMetricsSubmitter()
@@ -837,14 +918,19 @@ def test_sink_failures_are_reported_through_the_dedicated_exporter_component(
     mocker.patch('ddev.monitoring.MonitoringRuntime', make_runtime)
     mocker.patch('ddev.cli.ci.dispatch_tests.build_plan', observe_plan)
 
-    result = ddev('ci', 'dispatch-tests', '--pr', str(PR_NUMBER))
+    options = ['--resolve-only'] if resolve_only else []
+    result = ddev('ci', 'dispatch-tests', '--pr', str(PR_NUMBER), *options)
 
     assert result.exit_code == 0, result.output
     # The submission fails while the runtime drains the sink, and the report still reaches the
     # runtime's handlers before they detach.
-    exporter_events = [event for event in json_handler.events if event.get('component') == 'datadog-metrics']
+    component = 'run-resolution' if resolve_only else 'datadog-metrics'
+    exporter_events = [
+        event
+        for event in json_handler.events
+        if event.get('component') == component and event.get('category') == 'submission'
+    ]
     assert exporter_events
-    assert all(event['category'] == 'submission' for event in exporter_events)
     assert any(event['event'].startswith('submitting') for event in exporter_events)
 
 
@@ -1322,26 +1408,53 @@ def test_a_change_comparison_failure_fails_its_operation(
     assert operation_error['event'] == 'Operation resolve_changes failed: Could not compare a-sha with its parent'
 
 
-@pytest.mark.parametrize('from_manifest', [False, True], ids=['resolution', 'manifest'])
+@pytest.mark.parametrize(
+    ('source', 'content', 'message', 'context'),
+    [
+        pytest.param('--pr', None, 'reports no merge commit', 'pr', id='resolution'),
+        pytest.param('--run-manifest', None, 'Could not read run manifest', 'unresolved', id='missing-file'),
+        pytest.param('--run-manifest', '{not json', 'is not a valid run', 'unresolved', id='malformed-json'),
+        pytest.param(
+            '--run-manifest',
+            {'repository': 'DataDog/integrations-extras'},
+            'describes repository DataDog/integrations-extras, not DataDog/integrations-core.',
+            'unresolved',
+            id='other-repository',
+        ),
+    ],
+)
 def test_a_resolution_failure_keeps_unresolved_metric_dimensions(
     ddev: CliRunner,
     fake_async_github: FakeAsyncGitHubClient,
     mocker: MockerFixture,
     monkeypatch: pytest.MonkeyPatch,
+    planned: MagicMock,
     tmp_path: Path,
-    from_manifest: bool,
+    source: str,
+    content: str | dict[str, str] | None,
+    message: str,
+    context: str,
 ):
     monkeypatch.setenv('GITHUB_RUN_ID', '12345')
-    mocker.patch('ddev.cli.ci.dispatch_run.MERGE_COMMIT_REFRESH_SECONDS', 0.0)
-    fake_async_github.mock_response('get_pull_request', pull_request(merge_commit_sha=None))
+    if source == '--pr':
+        mocker.patch('ddev.cli.ci.dispatch_run.MERGE_COMMIT_REFRESH_SECONDS', 0.0)
+        fake_async_github.mock_response('get_pull_request', pull_request(merge_commit_sha=None))
+        value = str(PR_NUMBER)
+    else:
+        manifest = tmp_path / 'run.json'
+        if isinstance(content, dict):
+            content = json.dumps({**PULL_REQUEST_RUN_MANIFEST, **content})
+        if content is not None:
+            manifest.write_text(content, encoding='utf-8')
+        value = str(manifest)
     handler = RecordingJsonHandler()
     sink = recording_runtime(mocker, handler=handler)
-    options = ['--run-manifest', str(tmp_path / 'missing.json')] if from_manifest else ['--pr', str(PR_NUMBER)]
 
     result = ddev(
         'ci',
         'dispatch-tests',
-        *options,
+        source,
+        value,
         '--output-dir',
         str(tmp_path),
         '--tags',
@@ -1349,41 +1462,50 @@ def test_a_resolution_failure_keeps_unresolved_metric_dimensions(
     )
 
     assert result.exit_code == 1, result.output
-    assert ('Could not read run manifest' if from_manifest else 'reports no merge commit') in result.output
+    assert message in result.output
+    planned.assert_not_called()
     assert [record.value for record in sink.records_named('runs.count')] == [1]
-    assert [record.value for record in sink.records_named('runs.failed')] == [1]
     assert [record.value for record in sink.records_named('runs.no_op')] == [0]
     assert not any(record.name.startswith('jobs.') for record in sink.records)
     [failed] = sink.records_named('runs.failed')
+    assert failed.value == 1
     assert failed.tags == {
         'team': 'agent-integrations',
         'git.repository.id_v2': 'github.com/datadog/integrations-core',
-        'dispatcher.context': 'unresolved',
+        'dispatcher.context': context,
         'git.branch': 'unresolved',
         'dispatcher.base_branch': 'unresolved',
         'dispatcher.run.is_fork': 'unresolved',
         'ci.pipeline.id': '12345',
         'dispatcher.component': 'dispatcher',
     }
-    [started] = [event for event in handler.events if event['event'] == 'Dispatcher invocation started']
-    assert started['team'] == 'agent-integrations'
-    assert all(started[name] == 'unresolved' for name in ('context', 'head_branch', 'base_branch', 'is_fork'))
+    lifecycle = ('Dispatcher invocation started', 'Dispatcher run finished')
+    events = [event for event in handler.events if event['event'] in lifecycle]
+    assert [event['event'] for event in events] == list(lifecycle)
+    for event in events:
+        assert event['team'] == 'agent-integrations'
+        assert event['context'] == context
+        assert all(event[name] == 'unresolved' for name in ('head_branch', 'base_branch', 'is_fork'))
 
 
 def test_a_superseded_revision_is_a_no_op_run_not_a_failure(
     ddev: CliRunner, github: FakeAsyncGitHubClient, planned: MagicMock, mocker: MockerFixture
 ):
     github.mock_response('list_pull_requests', pulls_page())
-    sink = recording_runtime(mocker)
+    handler = RecordingJsonHandler()
+    sink = recording_runtime(mocker, handler=handler)
 
     result = ddev('ci', 'dispatch-tests', *HEAD_LOOKUP_OPTIONS)
 
     assert result.exit_code == 0, result.output
     assert 'No open pull request matches the requested revision' in result.output
     assert [record.value for record in sink.records_named('runs.count')] == [1]
-    assert [record.value for record in sink.records_named('runs.no_op')] == [1]
+    [no_op] = sink.records_named('runs.no_op')
+    assert no_op.value == 1
+    assert no_op.tags['dispatcher.context'] == 'pr'
     assert [record.value for record in sink.records_named('runs.failed')] == [0]
     assert not any(record.name.startswith('jobs.') for record in sink.records)
+    assert {event['context'] for event in handler.events} == {'pr'}
 
 
 @pytest.mark.usefixtures('resolved_changes')
@@ -1599,9 +1721,16 @@ def test_a_pull_request_round_trips_through_its_manifest(
 
     merge_checkout(mocker)
     github_calls = len(fake_async_github.requests)
+    handler = RecordingJsonHandler()
+    recording_runtime(mocker, handler=handler)
     second = ddev('ci', 'dispatch-tests', '--run-manifest', str(tmp_path / 'run.json'), '--dry-run')
 
     assert second.exit_code == 0, second.output
+    [started] = [event for event in handler.events if event['event'] == 'Dispatcher invocation started']
+    assert started['context'] == 'pr'
+    assert started['head_branch'] == 'hs/a-branch'
+    assert started['base_branch'] == 'a-target-branch'
+    assert started['is_fork'] is False
     assert len(fake_async_github.requests) == github_calls
     local_changes.assert_called_once_with(ANY, MERGE_SHA)
     assert planned.call_args.kwargs['changed_files'] == local_changes.return_value
@@ -1664,8 +1793,6 @@ def test_an_all_target_run_round_trips_through_its_recorded_scope(
 @pytest.mark.parametrize(
     ('content', 'message'),
     [
-        pytest.param(None, 'Could not read run manifest', id='missing-file'),
-        pytest.param('{not json', 'is not a valid run', id='malformed-json'),
         pytest.param(b'\xff', 'is not a valid run', id='invalid-utf8'),
         pytest.param(
             json.dumps({**PULL_REQUEST_RUN_MANIFEST, 'schema_version': 5}),
@@ -1684,11 +1811,6 @@ def test_an_all_target_run_round_trips_through_its_recorded_scope(
             id='older-schema',
         ),
         pytest.param(
-            json.dumps({**PULL_REQUEST_RUN_MANIFEST, 'repository': 'DataDog/integrations-extras'}),
-            'describes repository',
-            id='other-repository',
-        ),
-        pytest.param(
             json.dumps({**PULL_REQUEST_RUN_MANIFEST, 'head_tag': '7.85.0'}),
             'is not a valid run',
             id='both-branch-and-tag',
@@ -1700,11 +1822,11 @@ def test_an_all_target_run_round_trips_through_its_recorded_scope(
         ),
     ],
 )
-def test_an_unusable_manifest_is_refused(ddev, planned, tmp_path, content: str | bytes | None, message: str):
+def test_an_unusable_manifest_is_refused(ddev, planned, tmp_path, content: str | bytes, message: str):
     """Whatever is wrong with the file, planning never starts from a run that could not be read."""
     if isinstance(content, bytes):
         (tmp_path / 'run.json').write_bytes(content)
-    elif content is not None:
+    else:
         (tmp_path / 'run.json').write_text(content, encoding='utf-8')
 
     result = ddev('ci', 'dispatch-tests', '--run-manifest', str(tmp_path / 'run.json'), '--dry-run')
@@ -1994,9 +2116,14 @@ def test_a_tag_is_the_whole_selection(ddev, planned, resolved_changes, conflicti
     planned.assert_not_called()
 
 
-def test_a_called_run_round_trips_its_scope_and_context(ddev, planned, resolved_changes, mocker, tmp_path):
-    """Phase two plans what phase one resolved, and tags it with the caller's context."""
+@pytest.mark.parametrize(('tags', 'context'), [((), 'master'), (('--tags', 'context:nightly'), 'nightly')])
+def test_a_called_run_round_trips_its_scope_and_context(
+    ddev, planned, resolved_changes, mocker, tmp_path, tags, context
+):
+    """Both phases start with the same context, even though only phase one takes the caller's tags."""
     mocker.patch('ddev.utils.git.GitRepository.current_branch', return_value='7.85.x')
+    handler = RecordingJsonHandler()
+    recording_runtime(mocker, handler=handler)
     first = ddev(
         'ci',
         'dispatch-tests',
@@ -2004,8 +2131,7 @@ def test_a_called_run_round_trips_its_scope_and_context(ddev, planned, resolved_
         'a-sha',
         '--targets',
         'ntp',
-        '--tags',
-        'context:test-agent',
+        *tags,
         '--resolve-only',
         '--output-dir',
         str(tmp_path),
@@ -2025,6 +2151,10 @@ def test_a_called_run_round_trips_its_scope_and_context(ddev, planned, resolved_
     )
 
     assert second.exit_code == 0, second.output
+    assert [event['context'] for event in handler.events if event['event'] == 'Dispatcher invocation started'] == [
+        context,
+        context,
+    ]
     kwargs = planned.call_args.kwargs
     assert (kwargs['targets'], kwargs['all_targets']) == (('ntp',), False)
     assert kwargs['agent_image_resolver'] == AgentImageOverride(linux='registry/agent:7.85.0')

@@ -48,6 +48,10 @@ def instance_collect_histogram_buckets():
     return True
 
 
+def instance_collect_histograms_as_distributions():
+    return False
+
+
 def instance_collect_workload_events():
     return True
 
@@ -114,6 +118,10 @@ def instance_skip_proxy():
 
 def instance_tag_by_endpoint():
     return True
+
+
+def instance_target_info():
+    return False
 
 
 def instance_telemetry():
