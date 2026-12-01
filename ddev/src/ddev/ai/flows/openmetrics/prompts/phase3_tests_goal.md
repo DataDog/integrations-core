@@ -62,21 +62,28 @@ passes only because it asserts nothing is **not** valid. Check that:
   `docker-compose.yml`, or something ending in `.compose`. Any of those is correct; what matters is
   that the path in `conftest.py` resolves to the file that is really there. Do not fail an
   environment for its directory name and do not ask for it to be moved.
-- `conftest.py` supplies, via `docker_run(env_vars=...)`, **every** variable that
+- For a Docker Compose environment, `conftest.py` supplies, via `docker_run(env_vars=...)`, **every** variable that
   compose references (image version tags, credentials, ports). An unset variable the
   compose needs is a likely cause of a startup failure — flag it specifically.
-- `conftest.py`'s ports are consistent with the compose: it must not invent arbitrary
+- For a Docker Compose environment, `conftest.py`'s ports are consistent with the compose: it must not invent arbitrary
   "non-standard" port numbers that the compose does not read (they make the health check
   wait on a port nothing is listening on). Either the compose's ports come from env vars
   and the conftest chooses them with `find_free_port`, or the conftest uses the compose's
   actual published ports. Flag a mismatch between the URL ports and what the compose binds.
 - For a kind environment, `conftest.py`'s `dd_environment` creates the cluster with `kind_run`,
   installs the technology from the reported chart and manifests in a setup condition, and waits
-  for real readiness (`kubectl wait`, `kubectl rollout status`, or `helm --wait`), never a fixed
-  `sleep`. The Helm chart version comes from the Hatch environment variable. Every instance URL is
-  the in-cluster address of a Service that the environment actually creates, and the fixture yields
-  the instances together with `{"agent_type": "kubernetes", "kubernetes": {"kubeconfig": kubeconfig}}`
-  so the Agent runs inside the cluster. Flag any `port_forward`, host port, or `localhost` URL.
+  for real readiness, never a fixed `sleep`. Readiness means workload readiness (`kubectl wait`,
+  `kubectl rollout status`, or `helm --wait`) and also a `WaitFor` on each endpoint through the API
+  server's service proxy (`kubectl get --raw .../services/<service>:<port>/proxy/<path>`). The Helm
+  chart version comes from the Hatch environment variable. Every instance URL is the in-cluster
+  address of a Service that the setup creates: one from the chart or manifests, or a Service manifest
+  the suite added for an endpoint the handoff reported without one, whose selector and target port
+  match that workload. The cluster has one node: flag a `kind_config` with worker nodes or
+  `extraPortMappings`. The fixture yields the instances together with
+  `{"agent_type": "kubernetes", "kubernetes": {"kubeconfig": kubeconfig}}` so the Agent runs inside
+  the cluster. Flag any `port_forward`, host port, or `localhost` URL.
+- For a kind environment, the end-to-end run must actually execute `test_e2e.py`. A skipped or
+  deselected e2e test is not a pass, so report it as an obstacle.
 - There are no pointless or redundant tests, **and nothing extraneous is left in `tests/`**. List
   the directory: it should hold the suite files for the environment type, shared helpers that the
   suite uses, the fixtures, and the environment. The fixtures and environment are required materialized inputs

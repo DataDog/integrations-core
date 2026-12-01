@@ -62,7 +62,10 @@ thing here worth reading rather than copying:
   the Kubernetes Service that exposes it — name, namespace, and port — so the tests can use its
   in-cluster URL (`http://<service>.<namespace>.svc.cluster.local:<port>/<path>`). Charts often do
   not create a Service for the metrics port: name every endpoint that has none, and do not invent
-  one.
+  one. For each of those, report the workload behind it, its pod labels, and the container port
+  that serves the metrics, so the test author can write the Service. Also report any kind cluster
+  config (its node count and any `extraPortMappings`) and any image that is built locally rather
+  than pulled.
 
 If neither branch leaves you with an environment — no path was supplied **and** there is nothing
 resembling a compose file or kind environment under `tests/` — stop and say so plainly as your

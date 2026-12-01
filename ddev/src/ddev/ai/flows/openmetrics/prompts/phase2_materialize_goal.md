@@ -39,7 +39,7 @@ What must be true for a **kind** environment:
 - Nothing is left unresolved — no placeholder chart version, image, namespace, or port.
 - The worker's summary reports the type as kind, and its chart, namespace, manifests, and the
   Service, namespace, and port behind every endpoint match the files. Every endpoint without a
-  Service is named as such.
+  Service is named as such, and its reported pod labels and container port match the workload.
 
 The next phase writes `conftest.py` from this report without seeing your verdict, so a wrong path, a
 missed environment variable, or a wrong Service is a fail even when the environment itself is fine.

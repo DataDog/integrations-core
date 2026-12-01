@@ -261,10 +261,22 @@ existing integration such as `kuma/tests/conftest.py`. The pieces to get right:
 - **Install in a setup condition.** Pass `kind_run(conditions=[setup])`, where `setup` runs, with
   `run_command(..., check=True)` from `datadog_checks.dev.subprocess`: `helm upgrade --install` with
   the chart version from the Hatch environment variable, then the reported manifests in order with
-  `kubectl apply`. Apply the Services the handoff says are missing for any endpoint.
-- **Wait for real readiness.** End the setup with `kubectl rollout status`, `kubectl wait
-  --for=condition=...`, or `helm --wait`, so it returns only when every workload behind an endpoint
-  is ready. Never pass a fixed `sleep=`.
+  `kubectl apply`. Name the chart repository with `--repo <url>` (or install an OCI reference)
+  rather than `helm repo add`, which changes the caller's global Helm configuration. If `hatch.toml`
+  has no variable for the chart version, add one to the matrix rather than hardcoding the version.
+  If the environment uses an image built locally, put `KindLoad(<image>)` (from
+  `datadog_checks.dev.kind`) before `setup` in the conditions.
+- **Add the missing Services as files.** For each endpoint the handoff reports without a Service,
+  write a Service manifest under the environment's directory whose selector matches the pod labels
+  and whose port targets the container port the handoff reports, and apply it in the setup.
+- **Keep the cluster to one node.** The Kubernetes Agent backend requires exactly one schedulable
+  node. Do not pass a `kind_config` that adds worker nodes, and do not add `extraPortMappings`.
+- **Wait for real readiness.** After `helm --wait`, `kubectl rollout status`, or `kubectl wait
+  --for=condition=...`, gate on every endpoint itself: wrap
+  `kubectl get --raw /api/v1/namespaces/<namespace>/services/<service>:<port>/proxy/<path>` in
+  `WaitFor` (from `datadog_checks.dev.conditions`) until it returns exposition text. A ready pod does
+  not prove that the Service selects it, that the port is right, or that the metrics are being served.
+  This probe proves all three from the host, without a port-forward. Never pass a fixed `sleep=`.
 - **Use in-cluster URLs.** Each instance's `openmetrics_endpoint` is the Service's in-cluster address,
   `http://<service>.<namespace>.svc.cluster.local:<port>/<path>`. Do not use `port_forward`,
   `find_free_port`, `get_docker_hostname`, `localhost`, or host ports: the Agent runs in the cluster
@@ -305,6 +317,11 @@ environment's cluster, and read an endpoint with `kubectl get --raw
 /api/v1/namespaces/<namespace>/services/<service>:<port>/proxy/<path>`. Pass the integration and the
 environment name; the tool always targets that environment's cluster. Install and change resources
 only through the setup in `conftest.py`.
+
+The cluster exists only between a successful `ddev_env_start` and `ddev_env_stop`. A failed start
+deletes it, so diagnose a failed start from the start output. To inspect a cluster that starts but
+fails the end-to-end test, start it, inspect it, then stop it. The Agent runs as pod `ddev-agent` in
+namespace `ddev-agent`: read its logs when the Agent cannot reach an endpoint.
 
 ## The test files
 

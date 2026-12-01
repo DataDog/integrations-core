@@ -87,8 +87,9 @@ Inputs:
   is empty, a Compose file or kind environment must already exist under the integration's `tests/`;
   otherwise the run fails. For Compose, the tests start it and pass it every variable it references.
   For kind, the tests create the cluster with `kind_run`, install the product, and run the Agent
-  inside the cluster, so every endpoint must be exposed by a Kubernetes Service; there are unit and
-  end-to-end tests but no integration tests.
+  inside the cluster. They reach each endpoint through a Kubernetes Service and add one when the lab
+  has none. The cluster has a single node. There are unit and end-to-end tests but no integration
+  tests.
 - **Metric fan-out threshold** (`fanout_threshold`, optional, default 100): with one endpoint, how
   many metric families one agent maps before the work is split among parallel agents (several
   endpoints are always split by endpoint). It is a cost and speed setting, not a product decision.

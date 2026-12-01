@@ -24,7 +24,9 @@ Keep it tight and factual. Include:
     hardcoded or read from variables, and every environment variable it references.
   - kind: the Helm chart, its version or the variable that sets it, and its values; the namespace;
     the manifests to apply and their order; and for every endpoint the Service, namespace, and port
-    that expose it, or that none does.
+    that expose it, or that none does, with the workload's pod labels and container port. Include
+    the kind cluster config's node count and `extraPortMappings`, if any, and any locally built
+    image.
 - **Anything already under `tests/` that this phase did not create** — test modules, helper modules,
   fixtures you did not copy. Name them plainly and state that you left them untouched. The test
   author owns that directory and decides what to keep; it needs to know what is there.
