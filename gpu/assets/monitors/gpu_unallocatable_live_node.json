@@ -1,0 +1,40 @@
+{
+  "version": 2,
+  "created_at": "2026-12-01",
+  "last_updated_at": "2026-12-01",
+  "title": "GPUs are unallocatable on a live Kubernetes node",
+  "description": "Notifies when a schedulable Kubernetes node with a running Datadog Agent reports fewer allocatable GPUs than its GPU capacity for 30 minutes. This usually means a GPU failed or the device plugin lost it. Requires the Kubernetes State Core check.",
+  "tags": [
+    "integration:gpu"
+  ],
+  "definition": {
+    "message": "{{#is_alert}}\n## What's happening?\n\nSchedulable node `{{host.name}}` in cluster `{{kube_cluster_name.name}}` has had fewer allocatable GPUs than its GPU capacity for 30 minutes, while the Datadog Agent is running.\n{{/is_alert}}\n\n{{#is_recovery}}\n## Recovered\n\nAll GPUs on node `{{host.name}}` are allocatable again.\n{{/is_recovery}}\n\n{{^is_recovery}}\n\n---\n\n## Impact\n\nThe node accepts pods but cannot schedule GPU workloads on the missing GPUs, so the cluster loses GPU capacity without the node being marked unhealthy.\n\n---\n\n## How to troubleshoot and resolve the issue?\n\n1. Compare `Capacity` and `Allocatable` for `nvidia.com/gpu` in `kubectl describe node {{host.name}}`.\n2. Check the NVIDIA device plugin or GPU Operator logs on `{{host.name}}`.\n3. Check for recent hardware XID errors (`gpu.errors.xid`) and pending row remaps on the same host.\n4. Reboot the node to clear a stuck device or apply pending row remaps. If the deficit persists, drain the node and escalate to your hardware provider.\n\n---\n\n## Related links\n\n* [Open in GPU Monitoring](/gpu-monitoring?mEnd={{eval \"last_triggered_at_epoch+1800000\"}}&mFilter=host:{{host.name}}&mGpuResource=host&mPage=fleet&mStart={{eval \"first_triggered_at_epoch-1800000\"}}&mView=nvidia&paused=true)\n* [Documentation](https://docs.datadoghq.com/gpu_monitoring/)\n{{/is_recovery}}",
+    "name": "[GPU] GPUs unallocatable on live node {{host.name}}",
+    "options": {
+      "evaluation_delay": 120,
+      "include_tags": true,
+      "new_group_delay": 1800,
+      "notify_audit": false,
+      "on_missing_data": "default",
+      "renotify_interval": 0,
+      "require_full_window": true,
+      "silenced": {},
+      "thresholds": {
+        "critical": 0,
+        "critical_recovery": -0.5
+      },
+      "timeout_h": 1
+    },
+    "priority": null,
+    "query": "min(last_30m):(2 * default_zero(max:kubernetes_state.node.gpu_capacity{gpu_host:true} by {kube_cluster_name,host}.rollup(max, 60) - max:kubernetes_state.node.gpu_allocatable{gpu_host:true} by {kube_cluster_name,host}.rollup(max, 60)) * default_zero(max:kubernetes_state.node.status{gpu_host:true,status:schedulable} by {kube_cluster_name,host}.rollup(max, 60)) - 1) * default_zero(max:datadog.agent.running{gpu_host:true} by {kube_cluster_name,host}.rollup(max, 60)) > 0",
+    "tags": [
+      "integration:gpu",
+      "gpu_availability:unavailable",
+      "gpu_state:unallocatable",
+      "gpu_issue:gpu_unallocatable",
+      "gpu_monitor_id:gpu_unallocatable_live_node",
+      "template_version:1"
+    ],
+    "type": "query alert"
+  }
+}

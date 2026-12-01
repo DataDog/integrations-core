@@ -1,0 +1,37 @@
+{
+  "version": 2,
+  "created_at": "2026-12-01",
+  "last_updated_at": "2026-12-01",
+  "title": "GPU reported a hardware XID error",
+  "description": "Notifies when a GPU reports an NVIDIA XID error that indicates a hardware fault. XID codes caused by applications or normal teardown (13, 31, 43, 44, 45, 109 and 145) are excluded. Each GPU alerts at most once per 24 hours, and MIG and vGPU devices are excluded.",
+  "tags": [
+    "integration:gpu"
+  ],
+  "definition": {
+    "message": "{{#is_alert}}\n## What's happening?\n\nGPU `{{gpu_uuid.name}}` on host `{{host.name}}` reported a hardware XID error in the last 24 hours.\n{{/is_alert}}\n\n{{#is_recovery}}\n## Recovered\n\nNo hardware XID error was reported on GPU `{{gpu_uuid.name}}` of host `{{host.name}}` in the last 24 hours.\n{{/is_recovery}}\n\n{{^is_recovery}}\n\n---\n\n## Impact\n\nXID errors from the NVIDIA driver signal GPU hardware faults. Workloads on this GPU can crash or produce wrong results, and the fault often comes before a full GPU failure.\n\n---\n\n## How to troubleshoot and resolve the issue?\n\n1. Run `nvidia-smi -q -i {{gpu_uuid.name}}` on `{{host.name}}` and check the kernel log (`dmesg | grep NVRM`) for the XID code and its context.\n2. Look up the XID code in the [NVIDIA XID error catalog](https://docs.nvidia.com/deploy/xid-errors/) to see the recommended action.\n3. On Kubernetes, compare `Capacity` and `Allocatable` for `nvidia.com/gpu` in `kubectl describe node {{host.name}}`.\n4. Drain the node and reset the GPU or reboot the host. If the error repeats, escalate to your hardware provider.\n\n---\n\n## Related links\n\n* [Open in GPU Monitoring](/gpu-monitoring?mEnd={{eval \"last_triggered_at_epoch+1800000\"}}&mFilter=host:{{host.name}}&mGpuResource=gpu_uuid&mPage=fleet&mStart={{eval \"first_triggered_at_epoch-1800000\"}}&mView=nvidia&paused=true)\n* [Documentation](https://docs.datadoghq.com/gpu_monitoring/)\n{{/is_recovery}}",
+    "name": "[GPU] Hardware XID error on {{host.name}}",
+    "options": {
+      "include_tags": true,
+      "new_group_delay": 0,
+      "notify_audit": false,
+      "on_missing_data": "resolve",
+      "renotify_interval": 0,
+      "require_full_window": false,
+      "silenced": {},
+      "thresholds": {
+        "critical": 1
+      }
+    },
+    "priority": null,
+    "query": "sum(last_1d):sum:gpu.errors.xid{gpu_host:true,!gpu_uuid:mig-*,!gpu_uuid:N/A,!gpu_virtualization_mode:vgpu,!gpu_slicing_mode:mig*,!type:13,!type:31,!type:43,!type:44,!type:45,!type:109,!type:145} by {host,gpu_uuid}.as_count() >= 1",
+    "tags": [
+      "integration:gpu",
+      "gpu_availability:unavailable",
+      "gpu_state:unhealthy",
+      "gpu_issue:hardware_xid",
+      "gpu_monitor_id:gpu_hardware_xid",
+      "template_version:1"
+    ],
+    "type": "query alert"
+  }
+}
