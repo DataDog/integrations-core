@@ -4,6 +4,7 @@
 
 import asyncio
 import json
+import traceback
 from collections.abc import AsyncIterator
 from functools import partial
 from pathlib import Path
@@ -15,6 +16,7 @@ import httpx2
 import pytest
 import yaml
 
+from ddev.ai.agent.exceptions import AgentError
 from ddev.ai.agent.provider import AgentProvider, ModelAccessCheck
 from ddev.ai.agent.registry import AgentProviderRegistry, build_agent_provider_registry
 from ddev.ai.agent.scope import AgentRole
@@ -152,11 +154,12 @@ def _orchestrator(
     resume: bool = False,
     events: RunEvents | None = None,
     max_timeout: str | None = None,
+    catalog: Path | None = None,
 ) -> PhaseOrchestrator:
     _stub_dd_auth(monkeypatch, available=has_dd_auth)
     monkeypatch.setattr("ddev.ai.runtime.resources.GatewayConnection", partial(GatewayConnection, transport=transport))
     monkeypatch.setattr("ddev.ai.runtime.resources.DirectConnection", partial(DirectConnection, transport=transport))
-    registry = _gateway_registry("direct-secret" if has_direct_key else None)
+    registry = _gateway_registry("direct-secret" if has_direct_key else None, catalog)
     phases = PhaseRegistry()
     phases.register("AgenticPhase", AgenticPhase)
     if flow is None:
@@ -194,25 +197,177 @@ def _message(model: str) -> dict:
     }
 
 
-def _stream_message(message: dict, *, tool_call: dict | None = None) -> httpx2.Response:
-    events = [("message_start", {"message": message})]
-    if tool_call is None:
-        events.append(("content_block_start", {"index": 0, "content_block": {"type": "text", "text": "Done"}}))
-    else:
-        block = {"type": "tool_use", "id": "toolu_test", "name": tool_call["name"], "input": {}}
-        events.append(("content_block_start", {"index": 0, "content_block": block}))
-        delta = {"type": "input_json_delta", "partial_json": json.dumps(tool_call["input"])}
-        events.append(("content_block_delta", {"index": 0, "delta": delta}))
-    stop_reason = "end_turn" if tool_call is None else "tool_use"
+def _event_stream(events: list[tuple[str, dict]]) -> httpx2.Response:
+    stream = "".join(f"event: {name}\ndata: {json.dumps({'type': name, **data})}\n\n" for name, data in events)
+    return httpx2.Response(200, text=stream, headers={"content-type": "text/event-stream"})
+
+
+def _stream_message(
+    message: dict, *, tool_call: dict | None = None, blocks: list[dict] | None = None, stop_reason: str = "end_turn"
+) -> httpx2.Response:
+    events = [("message_start", {"message": {**message, "stop_reason": None}})]
+    content = list(blocks) if blocks is not None else ([] if tool_call else [{"type": "text", "text": "Done"}])
+    if tool_call is not None:
+        content.append({"type": "tool_use", "id": "toolu_test", **tool_call})
+        stop_reason = "tool_use"
+    for index, block in enumerate(content):
+        start = dict(block)
+        tool_input = start.pop("input", None)
+        if tool_input is not None:
+            start["input"] = {}
+        events.append(("content_block_start", {"index": index, "content_block": start}))
+        if tool_input is not None:
+            delta = {"type": "input_json_delta", "partial_json": json.dumps(tool_input)}
+            events.append(("content_block_delta", {"index": index, "delta": delta}))
+        events.append(("content_block_stop", {"index": index}))
     events.extend(
         [
-            ("content_block_stop", {"index": 0}),
             ("message_delta", {"delta": {"stop_reason": stop_reason}, "usage": {"output_tokens": 1}}),
             ("message_stop", {}),
         ]
     )
-    stream = "".join(f"event: {name}\ndata: {json.dumps({'type': name, **data})}\n\n" for name, data in events)
-    return httpx2.Response(200, text=stream, headers={"content-type": "text/event-stream"})
+    return _event_stream(events)
+
+
+async def test_gateway_streams_research_and_local_tools_with_binding_headers(tmp_path, monkeypatch):
+    monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
+    monkeypatch.delenv("DD_ANTHROPIC_API_KEY", raising=False)
+    monkeypatch.delenv("ANTHROPIC_AUTH_TOKEN", raising=False)
+    monkeypatch.setenv("ANTHROPIC_CUSTOM_HEADERS", "Anthropic-Beta: feature-a, shared")
+    source = tmp_path / "metrics.txt"
+    source.write_text("demo_requests_total 42\n", encoding="utf-8")
+    models = {}
+    for name, headers in (("wide", {"ANTHROPIC-BETA": "shared, context-1m-2025-08-07"}), ("plain", {})):
+        models[name] = {
+            "provider": "anthropic",
+            "context_window": 100_000,
+            "max_output_tokens": 8192,
+            "bindings": {
+                "ai-gateway": {"protocol": "anthropic-messages", "model": f"anthropic/{name}", "headers": headers}
+            },
+        }
+    catalog = tmp_path / "catalog.yaml"
+    catalog.write_text(yaml.safe_dump({"models": models}), encoding="utf-8")
+    registry = _gateway_registry(catalog=catalog)
+    config = {"model": "wide", "max_tokens": 2048, "tools": ["read_file", "web_search", "web_fetch"]}
+    flow = ResolvedFlow(
+        name="demo",
+        agents={
+            "writer": AgentConfig.model_validate(config, context={"provider_registry": registry}),
+            "plain": _agent(registry, "plain"),
+        },
+        flow=[FlowEntry(phase="write"), FlowEntry(phase="plain", dependencies=["write"])],
+        phases={
+            "write": PhaseConfig(
+                name="write",
+                agent="writer",
+                context_compact_threshold_pct=70,
+                tasks=[
+                    TaskConfig(name="research", prompt="Research metrics"),
+                    TaskConfig(name="verify", prompt="Verify"),
+                ],
+            ),
+            "plain": PhaseConfig(name="plain", agent="plain", tasks=[TaskConfig(name="check", prompt="Check")]),
+        },
+        variables={},
+    )
+    url = "https://docs.example/metrics"
+    search = {"type": "web_search_result", "url": url, "title": "Metrics", "encrypted_content": "opaque"}
+    search_blocks = [
+        {"type": "server_tool_use", "id": "srvtoolu_search", "name": "web_search", "input": {"query": "demo metrics"}},
+        {"type": "web_search_tool_result", "tool_use_id": "srvtoolu_search", "content": [search]},
+    ]
+    fetched = {
+        "type": "web_fetch_result",
+        "url": url,
+        "retrieved_at": "2026-11-01T00:00:00Z",
+        "content": {"type": "document", "source": {"type": "text", "media_type": "text/plain", "data": "Requests"}},
+    }
+    fetch_blocks = [
+        {"type": "server_tool_use", "id": "srvtoolu_fetch", "name": "web_fetch", "input": {"url": url}},
+        {"type": "web_fetch_tool_result", "tool_use_id": "srvtoolu_fetch", "content": fetched},
+        {
+            "type": "text",
+            "text": "Request counter",
+            "citations": [
+                {
+                    "type": "web_search_result_location",
+                    "url": url,
+                    "title": "Metrics",
+                    "cited_text": "Requests",
+                    "encrypted_index": "opaque",
+                }
+            ],
+        },
+    ]
+    message = _message("wide")
+    replies = iter(
+        [
+            httpx2.Response(200, json=message),
+            _stream_message(message, blocks=search_blocks, stop_reason="pause_turn"),
+            _stream_message(
+                message, blocks=fetch_blocks, tool_call={"name": "read_file", "input": {"path": str(source)}}
+            ),
+            _stream_message(
+                {**message, "usage": {"input_tokens": 68_000, "cache_read_input_tokens": 4_000, "output_tokens": 1}}
+            ),
+            _stream_message(message, blocks=[{"type": "text", "text": "Compacted research"}]),
+            _stream_message(message),
+            _stream_message(message),
+            _stream_message(_message("plain")),
+            _stream_message(_message("plain")),
+        ]
+    )
+    bodies = []
+
+    def handle(request: httpx2.Request) -> httpx2.Response:
+        assert request.method == "POST"
+        assert request.url == "https://ai-gateway.datadoghq.com/ai/v1/messages"
+        assert request.headers["ml-app-id"] == "togo"
+        assert request.headers["authorization"] == "Bearer ddpat_testing_secret"
+        assert "x-api-key" not in request.headers
+        body = json.loads(request.content)
+        bodies.append((body, request.headers["anthropic-beta"]))
+        return next(replies)
+
+    transport = TrackingTransport(handle)
+    orchestrator = _orchestrator(tmp_path, transport, monkeypatch, has_direct_key=False, flow=flow, catalog=catalog)
+    await orchestrator.run_async()
+
+    requests, beta_headers = zip(*bodies, strict=True)
+    probe, initial, continued, tool_result, compact, after_compact, _, plain, _ = requests
+    assert not probe.get("stream")
+    assert all(body["stream"] for body in requests[1:])
+    assert [body["model"] for body in requests] == ["anthropic/wide"] * 7 + ["anthropic/plain"] * 2
+    expected_flags = ["feature-a", "shared"]
+    assert [[flag.strip() for flag in header.split(",")] for header in beta_headers] == [
+        [*expected_flags, "context-1m-2025-08-07"],
+    ] * 7 + [expected_flags] * 2
+    assert all(body["max_tokens"] == 2048 for body in (initial, continued, tool_result, compact, after_compact))
+    assert {tool["name"]: tool["type"] for tool in initial["tools"] if "type" in tool} == {
+        "web_search": "web_search_20250305",
+        "web_fetch": "web_fetch_20250910",
+    }
+    static_cache = {"type": "ephemeral", "ttl": "1h"}
+    assert initial["system"][0]["cache_control"] == initial["tools"][-1]["cache_control"] == static_cache
+    assert continued["messages"][-1]["content"][-1]["content"][0]["encrypted_content"] == "opaque"
+    result_block = tool_result["messages"][-1]["content"][0]
+    assert (result_block["tool_use_id"], result_block["content"], result_block["cache_control"]) == (
+        "toolu_test",
+        "0: demo_requests_total 42\n",
+        {"type": "ephemeral"},
+    )
+    assert not result_block["is_error"]
+    assert "tools" not in compact
+    assert after_compact["messages"][1] == {"role": "assistant", "content": "Compacted research"}
+    assert plain["messages"][-1]["content"][0]["text"] == "Check"
+    agent_log = (tmp_path / "phase" / "write.jsonl").read_text(encoding="utf-8")
+    records = [json.loads(line) for line in agent_log.splitlines()]
+    research = next(record for record in records if record["event"] == "agent_response")
+    assert research["web_searches"] == [{"query": "demo metrics", "result_count": 1, "error": None}]
+    assert research["web_fetches"] == [{"url": url, "retrieved_at": fetched["retrieved_at"], "error": None}]
+    assert research["web_citations"] == [{"url": url, "title": "Metrics", "cited_text": "Requests"}]
+    assert CheckpointManager(tmp_path / "checkpoints.yaml").successful_phases() == {"write", "plain"}
 
 
 @pytest.mark.parametrize("has_dd_auth", [True, False], ids=["gateway", "direct-fallback"])
@@ -577,6 +732,33 @@ async def test_gateway_login_does_not_extend_run_timeout(tmp_path, monkeypatch):
     timeout = notices[-1]
     assert isinstance(timeout, RunTimedOut)
     assert "max_timeout of 60.0s" in str(timeout.error)
+
+
+async def test_gateway_redacts_error_events_from_a_successful_http_stream(tmp_path, monkeypatch, caplog):
+    diagnostic = "private gateway diagnostic"
+    message = _message("claude-haiku-4-5-20251001")
+
+    def handle(request: httpx2.Request) -> httpx2.Response:
+        if not json.loads(request.content).get("stream"):
+            return httpx2.Response(200, json=message)
+        return _event_stream(
+            [
+                ("message_start", {"message": {**message, "stop_reason": None}}),
+                ("error", {"error": {"type": "api_error", "message": diagnostic}}),
+            ]
+        )
+
+    transport = TrackingTransport(handle)
+    orchestrator = _orchestrator(tmp_path, transport, monkeypatch, has_direct_key=False)
+    with pytest.raises(AgentError, match="Anthropic Messages stream returned an error") as caught:
+        await orchestrator.run_async()
+
+    agent_log = (tmp_path / "phase" / "run.jsonl").read_text(encoding="utf-8")
+    assert "Anthropic Messages stream returned an error" in agent_log
+    assert diagnostic not in agent_log
+    assert diagnostic not in caplog.text
+    assert diagnostic not in "".join(traceback.format_exception(caught.value))
+    assert transport.closed
 
 
 async def test_gateway_stream_failure_closes_connection_without_replaying_generation(tmp_path, monkeypatch):

@@ -5,6 +5,7 @@
 import asyncio
 
 import anthropic
+import httpx2
 
 from ddev.ai.agent.exceptions import AgentConnectionError, AgentError, ModelAccessError
 from ddev.ai.agent.provider import ModelAccessCheck
@@ -34,6 +35,18 @@ def messages_client(connection: RouteConnection) -> anthropic.AsyncAnthropic:
     )
 
 
+def messages_headers(client: anthropic.AsyncAnthropic, model: ResolvedModel) -> dict[str, str]:
+    """Apply binding headers per request, preserving the client's other beta flags."""
+    headers = httpx2.Headers(model.binding.headers)
+    if "anthropic-beta" in headers:
+        defaults = httpx2.Headers(
+            {name: value for name, value in client.default_headers.items() if isinstance(value, str)}
+        )
+        flags = f"{defaults.get('anthropic-beta', '')},{headers['anthropic-beta']}".split(",")
+        headers["anthropic-beta"] = ",".join(dict.fromkeys(flag.strip() for flag in flags if flag.strip()))
+    return dict(headers)
+
+
 async def check_messages_access(client: anthropic.AsyncAnthropic, model: ResolvedModel) -> ModelAccessCheck:
     """Verify Messages access with a one-token request and report failures without response bodies."""
     requested_model = model.binding.model
@@ -43,7 +56,7 @@ async def check_messages_access(client: anthropic.AsyncAnthropic, model: Resolve
                 model=requested_model,
                 max_tokens=1,
                 messages=[{"role": "user", "content": "Hi"}],
-                extra_headers=dict(model.binding.headers),
+                extra_headers=messages_headers(client, model),
             )
             message = await response.parse()
     except (TimeoutError, anthropic.APITimeoutError):

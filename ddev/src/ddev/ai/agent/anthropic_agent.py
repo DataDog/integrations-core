@@ -10,10 +10,10 @@ from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Final, overload
 
 import anthropic
-import httpx
 from anthropic.types import MessageParam
 from pydantic import BaseModel
 
+from ddev.ai.agent.anthropic_client import messages_headers
 from ddev.ai.agent.base import COMPACT_REQUEST, COMPACT_SYSTEM_PROMPT, BaseAgent
 from ddev.ai.agent.exceptions import AgentAPIError, AgentConnectionError, AgentError, AgentRateLimitError
 from ddev.ai.agent.types import (
@@ -112,7 +112,6 @@ class AnthropicAgent(BaseAgent[MessageParam]):
         self._client = client
         self._model = model
         self._max_tokens = max_tokens
-        self._extra_headers = dict(model.binding.headers) if model.binding.headers else None
 
     @staticmethod
     def _without_thinking(message: MessageParam) -> MessageParam:
@@ -310,16 +309,8 @@ class AnthropicAgent(BaseAgent[MessageParam]):
         paused_turns: list[MessageParam] = []
         all_responses: list[Message] = []
         messages = request_messages
-        # Per request, not on the shared client, so headers do not leak between agents.
-        request_kwargs: dict[str, Any] = {}
-        if self._extra_headers:
-            headers = httpx.Headers(self._extra_headers)
-            client_beta = httpx.Headers(self._client.default_headers).get("anthropic-beta")
-            if client_beta and "anthropic-beta" in headers:
-                # The SDK otherwise replaces the client's beta flags with the binding's.
-                flags = f"{client_beta},{headers['anthropic-beta']}".split(",")
-                headers["anthropic-beta"] = ",".join(dict.fromkeys(flag.strip() for flag in flags if flag.strip()))
-            request_kwargs["extra_headers"] = dict(headers)
+        headers = messages_headers(self._client, self._model)
+        request_kwargs = {"extra_headers": headers} if headers else {}
         for _ in range(MAX_CONTINUATIONS):
             # Streaming avoids the SDK's non-streaming timeout guard on large max_tokens values;
             # get_final_message() accumulates the stream into the same Message shape create() returned.
@@ -430,6 +421,9 @@ class AnthropicAgent(BaseAgent[MessageParam]):
         except anthropic.RateLimitError as e:
             raise AgentRateLimitError(f"Rate limit exceeded: {e}") from e
         except anthropic.APIStatusError as e:
+            if 200 <= e.status_code < 300:
+                # The SDK puts the error event's body in the exception, even after HTTP success.
+                raise AgentError("Anthropic Messages stream returned an error.") from None
             raise AgentAPIError(e.status_code, e.message) from e
         except anthropic.APIResponseValidationError as e:
             raise AgentError(f"Response validation failed: {e}") from e
