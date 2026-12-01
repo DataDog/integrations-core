@@ -13,7 +13,7 @@ import requests
 import requests_mock
 
 from datadog_checks.base.checks.kubelet_base.base import KubeletCredentials
-from datadog_checks.base.errors import SkipInstanceError
+from datadog_checks.base.errors import ConfigurationError, SkipInstanceError
 from datadog_checks.base.utils.date import parse_rfc3339
 from datadog_checks.dev.http import MockResponse
 from datadog_checks.kubelet import KubeletCheck, PodListUtils
@@ -1646,3 +1646,47 @@ def test_kubelet_does_not_init_if_kubelet_core_config_var_set_to_true(monkeypatc
         with pytest.raises(SkipInstanceError):
             KubeletCheck('kubelet', {}, [{}])
         return
+
+
+KUBELET_CONN_INFO = {'url': 'https://127.0.0.1:10250', 'token': 'kubelet-token'}
+
+
+@pytest.fixture
+def ignore_untrusted_file_params(datadog_agent, monkeypatch):
+    monkeypatch.setitem(datadog_agent._config, 'integration_ignore_untrusted_file_params', True)
+    monkeypatch.setitem(datadog_agent._config, 'integration_trusted_providers', ['file'])
+
+
+@pytest.mark.parametrize(
+    'instance, field',
+    [
+        pytest.param({'cadvisor_metrics_endpoint': 'https://untrusted/metrics/cadvisor'}, 'cadvisor_metrics_endpoint'),
+        pytest.param({'metrics_endpoint': 'https://untrusted/metrics/cadvisor'}, 'metrics_endpoint'),
+        pytest.param({'kubelet_metrics_endpoint': 'https://untrusted/metrics'}, 'kubelet_metrics_endpoint'),
+        pytest.param({'probes_metrics_endpoint': 'https://untrusted/metrics/probes'}, 'probes_metrics_endpoint'),
+        pytest.param({'bearer_token_auth': True}, 'bearer_token_auth', id='default bearer token'),
+    ],
+)
+def test_credentials_not_sent_for_untrusted_provider(monkeypatch, ignore_untrusted_file_params, instance, field):
+    """These requests carry the Agent's kubelet credentials or default token, so they must not be sent."""
+    with (
+        mock.patch('datadog_checks.kubelet.kubelet.get_connection_info', return_value=KUBELET_CONN_INFO),
+        mock.patch.object(KubeletCheck, '_get_bearer_token', return_value='token'),
+        mock.patch('requests.Session.request') as request,
+    ):
+        check = mock_kubelet_check(monkeypatch, [instance])
+        check.provider = 'kubernetes'
+
+        with pytest.raises(ConfigurationError, match=f"{field}.*not allowed from untrusted provider"):
+            check.check(instance)
+
+    request.assert_not_called()
+
+
+def test_endpoint_override_allowed_for_trusted_provider(monkeypatch, ignore_untrusted_file_params):
+    instance = {'probes_metrics_endpoint': 'https://probes/metrics/probes'}
+    with mock.patch('datadog_checks.kubelet.kubelet.get_connection_info', return_value=KUBELET_CONN_INFO):
+        check = mock_kubelet_check(monkeypatch, [instance])
+        check.provider = 'file'
+
+        check.check(instance)

@@ -15,7 +15,7 @@ from kubeutil import get_connection_info
 from datadog_checks.base import AgentCheck, OpenMetricsBaseCheck
 from datadog_checks.base.checks.kubelet_base.base import KubeletBase, KubeletCredentials, urljoin
 from datadog_checks.base.config import _is_affirmative
-from datadog_checks.base.errors import CheckException, SkipInstanceError
+from datadog_checks.base.errors import CheckException, ConfigurationError, SkipInstanceError
 from datadog_checks.base.utils.tagging import tagger
 
 try:
@@ -44,6 +44,14 @@ CADVISOR_METRICS_PATH = '/metrics/cadvisor'
 KUBELET_METRICS_PATH = '/metrics'
 STATS_PATH = '/stats/summary/'
 PROBES_METRICS_PATH = '/metrics/probes'
+
+# Instance options that redirect requests carrying the Agent's kubelet credentials.
+ENDPOINT_OVERRIDE_FIELDS = (
+    'cadvisor_metrics_endpoint',
+    'metrics_endpoint',
+    'kubelet_metrics_endpoint',
+    'probes_metrics_endpoint',
+)
 
 # Suffixes per
 # https://github.com/kubernetes/kubernetes/blob/8fd414537b5143ab039cb910590237cabf4af783/pkg/api/resource/suffix.go#L108
@@ -335,6 +343,8 @@ class KubeletCheck(
         return pod_tags_by_pvc
 
     def check(self, instance):
+        self._check_trusted_endpoint_overrides(instance)
+
         # Kubelet credential defaults are determined dynamically during every
         # check run so we must make sure that configuration is always reset
         self.reset_http_config()
@@ -364,6 +374,7 @@ class KubeletCheck(
         if 'metrics_endpoint' in instance:
             self.log.warning('metrics_endpoint is deprecated, please specify cadvisor_metrics_endpoint instead.')
 
+        self.check_default_bearer_token(self.probes_scraper_config)
         http_handler = self.get_http_handler(self.probes_scraper_config)
         probes_metrics_endpoint = urljoin(endpoint, PROBES_METRICS_PATH)
         if not self.detect_probes(http_handler, probes_metrics_endpoint):
@@ -642,6 +653,21 @@ class KubeletCheck(
 
             gauge_name = '{}.containers.{}.{}'.format(self.NAMESPACE, metric_name, state_name)
             self.gauge(gauge_name, 1, tags + reason_tags)
+
+    def _check_trusted_endpoint_overrides(self, instance: dict) -> None:
+        # These endpoints receive the Agent's kubelet credentials, so an untrusted config must not redirect them.
+        security_config = self.security_config
+        if (
+            not security_config.is_enabled()
+            or security_config.is_check_excluded(security_config.check_name)
+            or security_config.is_provider_trusted(security_config.provider)
+        ):
+            return
+        for field in ENDPOINT_OVERRIDE_FIELDS:
+            if field in instance:
+                raise ConfigurationError(
+                    f"Field '{field}' is not allowed from untrusted provider '{security_config.provider}'"
+                )
 
     def _update_kubelet_url_and_bearer_token(self, instance, endpoint):
         if 'cadvisor_metrics_endpoint' in instance:
