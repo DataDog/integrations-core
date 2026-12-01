@@ -12,8 +12,7 @@ from ddev.ai.tools.core.types import ToolResult
 
 from .base import CmdTool, run_command
 
-# kubectl uses the last value of a repeated flag, so any of these would override the injected
-# kubeconfig or its credentials and could reach a cluster other than the environment's.
+# kubectl uses the last value of a repeated flag, so these would override the injected kubeconfig.
 CLUSTER_FLAGS = frozenset(
     {
         "--as",
@@ -40,13 +39,10 @@ CLUSTER_FLAGS = frozenset(
 
 
 def selects_another_cluster(arg: str) -> str | None:
-    """Return the flag in `arg` that would select another cluster or credentials, if any."""
     if arg.startswith("--"):
         flag = arg.split("=", 1)[0]
         return flag if flag in CLUSTER_FLAGS else None
-    # `-s` is the shorthand for `--server`. Shorthands can be grouped (`-As URL`, `-fs URL`) or take an
-    # attached value (`-sURL`), and whether a letter takes a value depends on the subcommand, so any `s`
-    # before the first `=` is rejected. Values containing an `s` can be passed separately (`-o json`).
+    # `-s` is `--server`, and shorthands can be grouped (`-fs URL`) or take an attached value (`-sURL`).
     if arg.startswith("-") and "s" in arg[1:].split("=", 1)[0]:
         return "-s"
     return None
@@ -61,8 +57,7 @@ class KubectlInput(BaseToolInput):
     @field_validator("args")
     @classmethod
     def reject_cluster_flags(cls, args: list[str]) -> list[str]:
-        # Every argument is checked, including those after `--`: kubectl can read a `--` as a flag's value
-        # (`--namespace --`), so the arguments after it may still be its own.
+        # kubectl can read `--` as a flag's value (`--namespace --`), so arguments after it are checked too.
         for arg in args:
             if flag := selects_another_cluster(arg):
                 raise ValueError(f"{flag} is not allowed: the tool always targets the environment's own cluster")
@@ -93,7 +88,6 @@ class KubectlTool(CmdTool[KubectlInput]):
         return ["kubectl", *tool_input.args]
 
     async def __call__(self, tool_input: KubectlInput) -> ToolResult:
-        # kind_run keeps the kubeconfig in a temporary directory, so export a copy for this call.
         cluster = kind_cluster_name(tool_input.integration, tool_input.environment)
         with tempfile.TemporaryDirectory() as temp_dir:
             kubeconfig = os.path.join(temp_dir, "config")
