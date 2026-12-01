@@ -27,4 +27,13 @@ class DdevEnvTestTool(CmdTool[EnvTestInput]):
         return "ddev_env_test"
 
     def cmd(self, tool_input: EnvTestInput) -> list[str]:
-        return ["ddev", "--no-interactive", "env", "test", "--dev", tool_input.integration, tool_input.environment]
+        return [
+            "ddev",
+            "--no-interactive",
+            "env",
+            "test",
+            "--dev",
+            tool_input.integration,
+            "--envs",
+            tool_input.environment,
+        ]
