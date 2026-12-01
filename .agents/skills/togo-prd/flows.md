@@ -79,12 +79,16 @@ Inputs:
 - **Integration name** (`integration`, required): used as given for the display name in the
   configuration spec and for creating the package. The directory and the metric namespace are both
   this name lowercased, with each run of characters other than letters and digits replaced by `_`.
-- **Docker folder** (`docker_source_path`, optional): a folder with a Compose file that runs the
-  product and serves the endpoints. The flow copies the whole folder, unchanged, into the
-  integration's `tests/docker/`, so it must hold only lab-only values and no data (no database
-  files or volume contents; the Compose file may still declare volumes). When the input is empty, a
-  Compose file must already exist under the integration's `tests/`; otherwise the run fails. The
-  tests start it and pass it every variable it references.
+- **Test environment folder** (`docker_source_path`, optional): a folder that runs the product and
+  serves the endpoints, either a Compose file or, for products that run on Kubernetes, kind
+  manifests or Helm values. The flow copies the whole folder, unchanged, into the integration's
+  `tests/docker/` (Compose) or `tests/kind/` (kind), so it must hold only lab-only values and no data
+  (no database files or volume contents; the Compose file may still declare volumes). When the input
+  is empty, a Compose file or kind environment must already exist under the integration's `tests/`;
+  otherwise the run fails. For Compose, the tests start it and pass it every variable it references.
+  For kind, the tests create the cluster with `kind_run`, install the product, and run the Agent
+  inside the cluster, so every endpoint must be exposed by a Kubernetes Service; there are unit and
+  end-to-end tests but no integration tests.
 - **Metric fan-out threshold** (`fanout_threshold`, optional, default 100): with one endpoint, how
   many metric families one agent maps before the work is split among parallel agents (several
   endpoints are always split by endpoint). It is a cost and speed setting, not a product decision.
@@ -103,10 +107,11 @@ What the caller should know:
 - The first phase captures each endpoint once, and the unit tests use that capture. The lab must
   already produce its workload when the run starts (so gated, traffic-driven, and event-driven
   families and labels are in the capture), and again during the tests.
-- The test phase starts the copied Compose project itself and must finish with a passing end-to-end
-  run, or the run stops before the README. Docker must stay available, the images pullable, and the
-  caller's own lab must not hold the same host ports or container names (stop it after the run
-  starts, or use variable host ports).
+- The test phase starts the copied environment itself and must finish with a passing end-to-end
+  run, or the run stops before the README. Docker (and for kind, kind, kubectl, and Helm) must stay
+  available and the images pullable. For Compose, the caller's own lab must not hold the same host
+  ports or container names (stop it after the run starts, or use variable host ports); for kind, it
+  must not be a kind cluster with the name the tests create.
 - Without requirements, the flow maps every family on the endpoints plus the ones the official docs
   or source document, keeps histograms as bucket, count, and sum counts, renames reserved and
   generic labels and excludes unbounded ones, and adds no service checks.
@@ -155,7 +160,7 @@ Give it in the chat, in this order. Do not propose values for inputs the PRD doe
    - what the flow needs from the lab, from the flow's section above: when it must be running, a
      lab-only credential when the API needs auth, only lab-only values and no data in the assets,
      and for the `openmetrics` flow, endpoints live and producing their workload when the run
-     starts, and Docker available through the tests.
+     starts, and Docker (and for kind, kind, kubectl, and Helm) available through the tests.
 4. **Requirements the flow cannot honor** that the caller kept, one line each.
 5. **Risks**: anything else you noticed, such as an auth scheme the flow may not be able to call,
    an area users can turn off or a copied label from the flow's section above, an existing

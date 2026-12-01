@@ -23,7 +23,7 @@ config:
       type: string
       required: true
     - name: docker_source_path
-      label: Docker folder
+      label: Test environment folder
       type: path
       required: false
       default: ""

@@ -12,6 +12,6 @@ Include:
   `conf.yaml.example` were regenerated.
 - The tests written (unit, integration, e2e, conftest), every endpoint/fixture exercised,
   and how the single metadata union was asserted after scraping all endpoints. Note anything
-  pre-existing under `tests/` that you absorbed or deleted, and where the Docker environment lives.
+  pre-existing under `tests/` that you absorbed or deleted, and the test environment's type and location.
 - The final result of the format/lint pass and the end-to-end test run.
 - Anything still flagged or worth a human's attention.
