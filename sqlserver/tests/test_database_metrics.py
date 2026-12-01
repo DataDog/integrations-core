@@ -432,6 +432,7 @@ def test_sqlserver_availability_replicas_query_uses_parameterized_queries(init_c
     'engine_edition, major_version, expected',
     [
         (ENGINE_EDITION_AZURE_MANAGED_INSTANCE, 12, True),
+        (ENGINE_EDITION_SQL_DATABASE, 12, False),
         (SQLSERVER_ENGINE_EDITION, 12, False),
         (SQLSERVER_ENGINE_EDITION, 13, True),
     ],
@@ -2351,7 +2352,6 @@ def test_cpu_metrics_enabled_by_default_only_with_dbm(init_config, instance_dock
         (ENGINE_EDITION_EXPRESS, 15, True),
         (ENGINE_EDITION_AZURE_MANAGED_INSTANCE, 12, True),
         (ENGINE_EDITION_ENTERPRISE, 12, False),
-        (ENGINE_EDITION_SQL_DATABASE, 12, False),
         (ENGINE_EDITION_SQL_DATABASE, 16, False),
         (ENGINE_EDITION_AZURE_SYNAPSE_ANALYTICS, 16, False),
         (ENGINE_EDITION_AZURE_SYNAPSE_SERVERLESS_POOL, 16, False),
