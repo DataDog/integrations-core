@@ -118,6 +118,63 @@ class TestDisableAuth:
         assert all('Authorization' not in request.headers for request in transport.requests)
 
 
+class TestUnixSocketRedirects:
+    @pytest.mark.parametrize(
+        'location',
+        [
+            pytest.param('unix://%2Fhost%2Fvar%2Frun%2Fdocker.sock/containers/create', id='quoted'),
+            pytest.param('UNIX://%2Fhost%2Fvar%2Frun%2Fdocker.sock/containers/create', id='uppercase-scheme'),
+        ],
+    )
+    @pytest.mark.parametrize('persist', [True, False])
+    def test_http_redirect_to_unix_socket_is_refused(self, location, persist):
+        transport = common.RequestsTransport()
+        transport.respond(status_code=307, headers={'Location': location})
+        http = RequestsWrapper({'persist_connections': persist}, {})
+        create_session = RequestsWrapper._create_session
+
+        with mock.patch.object(
+            RequestsWrapper, '_create_session', lambda self: _mount_transport(create_session(self), transport)
+        ):
+            with pytest.raises(requests.exceptions.InvalidSchema):
+                http.post('http://example.com/start', data='{}')
+
+        assert len(transport.requests) == 1
+
+    def test_unix_socket_redirect_is_returned_when_redirects_are_disabled(self):
+        transport = common.RequestsTransport()
+        transport.respond(status_code=302, headers={'Location': 'unix://%2Fvar%2Frun%2Fdocker.sock/info'})
+        http = RequestsWrapper({'allow_redirects': False}, {})
+        _mount_transport(http.session, transport)
+        http.persist_connections = True
+
+        response = http.get('http://example.com/start')
+
+        assert response.status_code == 302
+        assert len(transport.requests) == 1
+
+    def test_redirect_between_unix_socket_urls_is_followed(self):
+        transport = common.RequestsTransport()
+        transport.respond(status_code=302, headers={'Location': 'unix://%2Fvar%2Frun%2Ftest.sock/final'})
+        transport.respond()
+        http = RequestsWrapper({}, {})
+        _mount_transport(http.session, transport)
+
+        response = http.get('unix:///var/run/test.sock/start')
+
+        assert response.status_code == 200
+        assert [request.url for request in transport.requests] == [
+            'unix://%2Fvar%2Frun%2Ftest.sock/start',
+            'unix://%2Fvar%2Frun%2Ftest.sock/final',
+        ]
+
+
+def _mount_transport(session, transport):
+    session.mount('http://', transport)
+    session.mount('unix://', transport)
+    return session
+
+
 class TestCookies:
     def test_get_cookie_missing_returns_default(self):
         http = RequestsWrapper({}, {})

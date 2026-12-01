@@ -457,6 +457,41 @@ def _suppress_netrc_auth(session: requests.Session) -> None:
     session.rebuild_auth = MethodType(_rebuild_auth_without_netrc, session)
 
 
+class UnixSocketRedirectError(requests.exceptions.InvalidSchema):
+    """Raised when a request to a network URL is redirected to a Unix socket URL."""
+
+
+def _get_redirect_target_blocking_uds(session: requests.Session, response: requests.Response) -> str | None:
+    target = requests.Session.get_redirect_target(session, response)
+    # Every session mounts the UDS adapter, so a network server could otherwise redirect a request into a local
+    # socket such as the container runtime's API.
+    if target and is_uds_url(target) and not is_uds_url(response.request.url):
+        raise UnixSocketRedirectError(
+            f'Refusing to follow a redirect from `{response.request.url}` to Unix socket URL `{target}`'
+        )
+    return target
+
+
+def _resolve_redirects_blocking_uds(
+    session: requests.Session, response: requests.Response, request: requests.PreparedRequest, *args, **kwargs
+) -> Iterator[requests.Response | requests.PreparedRequest]:
+    redirects = requests.Session.resolve_redirects(session, response, request, *args, **kwargs)
+    if not kwargs.get('yield_requests'):
+        return redirects
+    # With redirects disabled, Session.send still peeks at the next hop to populate `response.next` without
+    # sending it, so a refused target must leave `next` unset rather than fail the request.
+    return _skip_refused_uds_redirect(redirects)
+
+
+def _skip_refused_uds_redirect(
+    redirects: Iterator[requests.Response | requests.PreparedRequest],
+) -> Iterator[requests.Response | requests.PreparedRequest]:
+    try:
+        yield from redirects
+    except UnixSocketRedirectError:
+        return
+
+
 class RequestsWrapper(object):
     __slots__ = (
         '_agnostic',
@@ -1001,6 +1036,8 @@ class RequestsWrapper(object):
         # Enable Unix Domain Socket (UDS) support.
         # See: https://github.com/msabramo/requests-unixsocket
         session.mount('{}://'.format(UDS_SCHEME), requests_unixsocket.UnixAdapter())
+        session.get_redirect_target = MethodType(_get_redirect_target_blocking_uds, session)
+        session.resolve_redirects = MethodType(_resolve_redirects_blocking_uds, session)
 
         # Options cannot be passed to the requests.Session init method
         # but can be set as attributes on an initialized Session instance.
