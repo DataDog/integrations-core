@@ -47,7 +47,7 @@ missed environment variable, or a wrong Service is a fail even when the environm
 **If there is no environment of either type under `tests/`, fail.** Say so as the entire reason: no
 test environment is present, and no folder was supplied for this run. This is not something the
 worker can fix by trying again — the flow needs either a prepared environment in the integration or
-the environment folder input, and a human has to supply one. Make that unmistakable in `reason`
+the lab folder input, and a human has to supply one. Make that unmistakable in `reason`
 rather than describing it as a copy that went wrong.
 
 ## 2 — The endpoint fixtures

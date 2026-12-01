@@ -33,7 +33,7 @@ where it is.
 A folder holding that environment may have been supplied for this run. The path is on the next
 line, and **that line is empty when no folder was supplied**:
 
-Supplied environment folder: ${docker_source_path}
+Supplied lab folder: ${lab_path}
 
 **If a path is given,** copy that whole directory with a single `copy_path` call: to
 `<integration_name>/tests/docker/` when it holds a compose file, otherwise to

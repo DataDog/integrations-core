@@ -79,7 +79,7 @@ Inputs:
 - **Integration name** (`integration`, required): used as given for the display name in the
   configuration spec and for creating the package. The directory and the metric namespace are both
   this name lowercased, with each run of characters other than letters and digits replaced by `_`.
-- **Test environment folder** (`docker_source_path`, optional): a folder that runs the product and
+- **Lab folder** (`lab_path`, optional): a folder that runs the product and
   serves the endpoints, either a Compose file or, for products that run on Kubernetes, kind
   manifests or Helm values. The flow copies the whole folder, unchanged, into the integration's
   `tests/docker/` (Compose) or `tests/kind/` (kind), so it must hold only lab-only values and no data

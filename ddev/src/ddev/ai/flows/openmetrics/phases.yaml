@@ -39,7 +39,7 @@
     agent: integration_coder
     variables:
       - name: integration
-      - name: docker_source_path
+      - name: lab_path
       - name: prd
     context_compact_threshold_pct: 75
     tasks:
