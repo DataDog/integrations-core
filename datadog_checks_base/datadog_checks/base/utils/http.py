@@ -36,7 +36,7 @@ from .headers import get_default_headers, update_headers
 from .headers import get_header as get_header_value
 from .headers import set_header as set_header_value
 from .http_cookies import JarCookies
-from .http_exceptions import HTTPClientLineTooLongError, HTTPCookieConflictError
+from .http_exceptions import HTTPClientLineTooLongError
 from .http_protocol import HTTPClient, HTTPResponse
 from .time import get_timestamp
 from .tls import SUPPORTED_PROTOCOL_VERSIONS, TlsConfig, create_ssl_context
@@ -708,13 +708,6 @@ class RequestsWrapper(object):
     def cookies(self) -> JarCookies:
         # Built per access: storing it would create a reference cycle through the lambda, delaying `__del__`.
         return JarCookies(lambda: self.session.cookies)
-
-    def get_cookie(self, name: str, default: str | None = None) -> str | None:
-        """Return a persistent cookie, or default if it is missing or ambiguous."""
-        try:
-            return self.cookies.get(name, default)
-        except HTTPCookieConflictError:
-            return default
 
     def should_bypass_proxy(self, url: str) -> bool:
         """Whether url should bypass any configured proxy under the client's no_proxy rules."""

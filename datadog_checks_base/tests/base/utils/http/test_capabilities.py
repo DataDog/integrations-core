@@ -119,23 +119,11 @@ class TestDisableAuth:
 
 
 class TestCookies:
-    def test_get_cookie_missing_returns_default(self):
-        http = RequestsWrapper({}, {})
-        assert http.get_cookie('missing') is None
-        assert http.get_cookie('missing', 'fallback') == 'fallback'
-
-    def test_get_cookie_returns_value(self):
+    def test_cookies_read_the_session_jar(self):
         http = RequestsWrapper({}, {})
         http.session.cookies.set('csrftoken', 'abc123')
-        value = http.get_cookie('csrftoken')
-        assert value == 'abc123'
-        assert isinstance(value, str)
 
-    def test_get_cookie_conflict_returns_default(self):
-        http = RequestsWrapper({}, {})
-        http.session.cookies.set('dup', 'a', domain='a.example.com')
-        http.session.cookies.set('dup', 'b', domain='b.example.com')
-        assert http.get_cookie('dup', 'fallback') == 'fallback'
+        assert http.cookies.get('csrftoken') == 'abc123'
 
     def test_persisted_cookies_reach_requests_until_cleared(self):
         transport = common.RequestsTransport()
