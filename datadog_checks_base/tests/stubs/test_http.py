@@ -324,6 +324,28 @@ def test_fake_client_reads_configured_cookies_and_falls_back_for_missing_names()
 
 
 @pytest.mark.parametrize(
+    ('persist_connections', 'request_options', 'expected'),
+    [
+        pytest.param(True, {}, 'fresh', id='client-persists'),
+        pytest.param(False, {'persist': True}, 'fresh', id='request-persists'),
+        pytest.param(True, {'persist': False}, None, id='request-opts-out'),
+    ],
+)
+def test_fake_client_keeps_response_cookies_only_from_persistent_requests(
+    persist_connections: bool, request_options: dict, expected: str | None
+):
+    client = FakeHTTPClient(cookies={'csrftoken': 'stale'})
+    client.persist_connections = persist_connections
+    url = 'https://controller.example/login'
+    client.register_response('POST', url, FakeHTTPResponse(cookies={'csrftoken': 'fresh'}))
+
+    client.close()
+    client.post(url, **request_options)
+
+    assert client.get_cookie('csrftoken', domain='controller.example') == expected
+
+
+@pytest.mark.parametrize(
     'bypass',
     [
         pytest.param(True, id='flag'),
