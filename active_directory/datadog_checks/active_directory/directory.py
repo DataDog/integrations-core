@@ -8,6 +8,7 @@ Every crawl is a full snapshot: change detection happens downstream, and records
 `EXPIRY_INTERVALS` missed crawls, which is how deleted objects drop out.
 """
 
+import math
 import re
 import struct
 import time
@@ -367,34 +368,46 @@ class AdsiDirectory:
             searcher.CloseSearchHandle(handle)
 
 
+def resolve_interval(configured: float | None) -> tuple[int, int | None]:
+    """Return the real crawl period, and the minimum gap the check enforces between crawls.
+
+    - Not set: the Agent runs the check every 15s, so the check gates crawls to one per hour.
+    - Below the minimum: the Agent still runs at the configured interval and the check skips runs until the
+      minimum has passed, so crawls land on the first scheduled run at or after it.
+    - Otherwise: the Agent already schedules one run per interval. No gate is added, since it would skip runs
+      that start a little early.
+    """
+    if not configured:
+        return DEFAULT_CRAWL_INTERVAL, DEFAULT_CRAWL_INTERVAL
+    configured = int(configured)
+    if configured < MIN_CRAWL_INTERVAL:
+        return math.ceil(MIN_CRAWL_INTERVAL / configured) * configured, MIN_CRAWL_INTERVAL
+    return configured, None
+
+
 class ActiveDirectoryDirectoryCheck(AgentCheck):
     __NAMESPACE__ = 'active_directory'
 
     def __init__(self, name, init_config, instances):
         super().__init__(name, init_config, instances)
-        interval = self.instance.get('min_collection_interval')
-        self._interval = int(interval or DEFAULT_CRAWL_INTERVAL)
-        # The Agent runs the check every 15s unless `min_collection_interval` is set, so only then is the crawl
-        # interval enforced here. When it is set, the Agent already schedules one run per interval, and a second
-        # gate would skip runs that start a little early.
-        self._throttle = not interval
-        if self._interval < MIN_CRAWL_INTERVAL:
+        configured = self.instance.get('min_collection_interval')
+        self._interval, self._min_gap = resolve_interval(configured)
+        if configured and self._min_gap == MIN_CRAWL_INTERVAL:
             # Every crawl reads the whole directory from the PDC emulator.
             self.log.warning(
-                'min_collection_interval %s is below the minimum of %s seconds for directory collection; using %s',
+                'min_collection_interval %s is below the minimum of %s seconds for directory collection; '
+                'crawling every %s seconds',
+                configured,
+                MIN_CRAWL_INTERVAL,
                 self._interval,
-                MIN_CRAWL_INTERVAL,
-                MIN_CRAWL_INTERVAL,
             )
-            self._interval = MIN_CRAWL_INTERVAL
-            self._throttle = True
         self._tags = list(self.instance.get('tags', []))
         self._last_crawl: int | None = None
         self._directory: Directory | None = None
 
     def check(self, _: dict) -> None:
         now = int(time.time())
-        if self._throttle and self._last_crawl is not None and now - self._last_crawl < self._interval:
+        if self._min_gap and self._last_crawl is not None and now - self._last_crawl < self._min_gap:
             return
         # Set before crawling so a failing crawl is retried next interval, not on every run.
         self._last_crawl = now
@@ -475,10 +488,19 @@ class ActiveDirectoryDirectoryCheck(AgentCheck):
             group_dn = _first(group, 'distinguishedName')
             group_name = _first(group, 'sAMAccountName')
             for member in directory.search(domain_dn, nested_members_filter(group_dn), ['objectGUID']):
-                privileged_groups[guid_to_str(_first(member, 'objectGUID'))].add(group_name)
-            nested = directory.search(domain_dn, nested_groups_filter(group_dn), ['objectSid'])
+                # A member without a readable GUID has no record either, so skipping it loses nothing.
+                if object_guid := _first(member, 'objectGUID'):
+                    privileged_groups[guid_to_str(object_guid)].add(group_name)
+            nested = directory.search(domain_dn, nested_groups_filter(group_dn), ['distinguishedName', 'objectSid'])
             for group_with_rid in [group, *nested]:
-                rid = int(sid_to_str(_first(group_with_rid, 'objectSid')).rsplit('-', 1)[1])
+                if not (sid := _first(group_with_rid, 'objectSid')):
+                    # Users whose primary group this is can't be matched, so they may be reported as unprivileged.
+                    self.log.warning(
+                        'Cannot read the SID of %s; its primary-group members are not marked privileged',
+                        _first(group_with_rid, 'distinguishedName'),
+                    )
+                    continue
+                rid = int(sid_to_str(sid).rsplit('-', 1)[1])
                 privileged_by_primary_rid[rid].add(group_name)
         return privileged_groups, privileged_by_primary_rid
 
@@ -492,8 +514,11 @@ class ActiveDirectoryDirectoryCheck(AgentCheck):
         """
         try:
             record = build(entry)
-        except Exception as e:
-            self.log.warning('Skipping %s %s: %s', record_type, _first(entry, 'distinguishedName'), e)
+        # The errors a missing or malformed attribute raises in the converters; anything else is a bug and fails.
+        except (TypeError, ValueError, KeyError, IndexError, struct.error) as e:
+            dn = _first(entry, 'distinguishedName')
+            self.log.warning('Skipping %s %s: %s', record_type, dn, e)
+            self.log.debug('Failed to build %s %s', record_type, dn, exc_info=True)
             return False
         # Records are built field by field from the attribute allow-lists above, never from raw entries.
         self.submit_generic_resource(

@@ -608,6 +608,34 @@ def test_pdc_sends_all_users_and_computers(aggregator, dd_run_check, fake_direct
     )
     aggregator.assert_metric('active_directory.directory.crawl.duration', tags=tags)
     aggregator.assert_metrics_using_metadata(get_metadata_metrics())
+    aggregator.assert_all_metrics_covered()
+
+
+def test_unreadable_privileged_group_entries_do_not_stop_the_crawl(
+    aggregator, dd_run_check, fake_directory, clock, caplog
+):
+    # A member or nested group the Agent account can't fully read must not stop the snapshot, which would then expire.
+    domain_admins = {
+        'distinguishedName': [DOMAIN_ADMINS_DN],
+        'sAMAccountName': ['Domain Admins'],
+        'objectSid': [sid_to_bytes(f'{DOMAIN_SID}-512')],
+    }
+    nested_without_sid = {'distinguishedName': [f'CN=Tier0,OU=Groups,{DOMAIN_DN}']}
+    fake_directory(
+        FakeDirectory(
+            users=[user_entry(1, JDOE_DN), user_entry(2, BOSS_DN)],
+            groups=[domain_admins],
+            nested={DOMAIN_ADMINS_DN: [{}, {'objectGUID': [guid(2)]}]},
+            nested_groups={DOMAIN_ADMINS_DN: [nested_without_sid]},
+        )
+    )
+    dd_run_check(ActiveDirectoryDirectoryCheck('active_directory', {}, [{'collect_directory': True}]))
+
+    records = {r.key: json.loads(r.fields_json) for r in decode_resources(aggregator)}
+    assert records[guid_str(2)]['privilege']['privileged_groups'] == ['Domain Admins']
+    assert records[guid_str(1)]['privilege']['is_privileged'] is False
+    # Its primary-group members can no longer be matched, so this must be visible.
+    assert f'Cannot read the SID of CN=Tier0,OU=Groups,{DOMAIN_DN}' in caplog.text
 
 
 def test_primary_group_counts_as_privileged_membership(aggregator, dd_run_check, fake_directory, clock):
@@ -700,27 +728,37 @@ def test_scheduled_interval_is_not_gated_again(dd_run_check, fake_directory, clo
     assert directory.searches.count(USER_FILTER) == 2
 
 
-@pytest.mark.parametrize('interval', [pytest.param(15, id='agent_default'), pytest.param(1799, id='just_below')])
+@pytest.mark.parametrize(
+    'interval, period',
+    [
+        pytest.param(15, 1800, id='agent_default'),
+        # The Agent still runs every 1799s, so the first run at least 1800s later is the second one.
+        pytest.param(1799, 3598, id='just_below'),
+        pytest.param(700, 2100, id='not_a_divisor'),
+    ],
+)
 def test_interval_below_minimum_is_raised_to_30_minutes(
-    aggregator, dd_run_check, fake_directory, clock, caplog, interval
+    aggregator, dd_run_check, fake_directory, clock, caplog, interval, period
 ):
     # Every crawl reads the whole directory from the PDC emulator; a short interval would load it continuously.
+    # Records must outlive 3 real crawl periods, or a single failed crawl expires them all.
     directory = fake_directory(FakeDirectory(users=[user_entry(1, JDOE_DN)]))
     check = ActiveDirectoryDirectoryCheck(
         'active_directory', {}, [{'collect_directory': True, 'min_collection_interval': interval}]
     )
 
-    dd_run_check(check)
+    crawls = []
+    start = clock.return_value
+    # Run the check on the Agent's schedule, one run per configured interval.
+    for run in range(2 * period // interval + 1):
+        clock.return_value = start + run * interval
+        dd_run_check(check)
+        if directory.searches.count(USER_FILTER) > len(crawls):
+            crawls.append(clock.return_value - start)
+
     assert 'below the minimum of 1800' in caplog.text
-    assert [r.expire_at.seconds for r in decode_resources(aggregator)] == [1_800_000_000 + 3 * 1800]
-
-    clock.return_value += 1799
-    dd_run_check(check)
-    assert directory.searches.count(USER_FILTER) == 1
-
-    clock.return_value += 1
-    dd_run_check(check)
-    assert directory.searches.count(USER_FILTER) == 2
+    assert crawls == [0, period, 2 * period]
+    assert decode_resources(aggregator)[0].expire_at.seconds == start + 3 * period
 
 
 def test_failed_crawl_is_retried_next_interval(dd_run_check, fake_directory, clock, mocker):
