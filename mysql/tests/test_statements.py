@@ -910,7 +910,7 @@ def test_collect_plan_for_statement_raw_plan(dbm_instance, datadog_agent, enable
     with (
         mock.patch.object(datadog_agent, 'obfuscate_sql', side_effect=obfuscate_sql_literals),
         mock.patch.object(datadog_agent, 'obfuscate_sql_exec_plan', side_effect=obfuscate_exec_plan_literals),
-        mock.patch.object(mysql_check.statement_samples, '_get_db_connection'),
+        mock.patch.object(mysql_check.statement_samples, '_get_connection'),
         mock.patch.object(mysql_check.statement_samples, '_explain_statement', return_value=(plan, [])),
     ):
         events = mysql_check.statement_samples._collect_plan_for_statement(row)
@@ -1200,7 +1200,7 @@ def test_statement_samples_failed_explain_handling(
     dd_run_check(mysql_check)
 
     total_error_states = []
-    with closing(mysql_check.statement_samples._get_db_connection().cursor()) as cursor:
+    with mysql_check.statement_samples._get_connection() as db, closing(db.cursor()) as cursor:
         if optimal_strategy_cached:
             # run a query in that schema which we know will succeed to ensure the optimal strategy is cached
             _, error_states = mysql_check.statement_samples._explain_statement(
