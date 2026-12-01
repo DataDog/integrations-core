@@ -272,6 +272,7 @@ async def test_from_names_scopes_delete_file_tool_to_integration_root(tmp_path):
         (["read_file", "list_files"], ["read_file", "list_files"]),
         (["read_file", "stop_flow"], ["read_file"]),
         (["read_file", "docker"], ["read_file"]),
+        (["read_file", "kubectl"], ["read_file"]),
         (["http_get", "http_post"], ["http_get"]),
     ],
     ids=[
@@ -281,6 +282,7 @@ async def test_from_names_scopes_delete_file_tool_to_integration_root(tmp_path):
         "all_reads",
         "stop_flow_excluded",
         "docker_excluded",
+        "kubectl_excluded",
         "http_post_excluded",
     ],
 )

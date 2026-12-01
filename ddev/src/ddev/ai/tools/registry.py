@@ -76,42 +76,43 @@ NATIVE_TOOL_READ_ONLY: dict[str, bool] = {
 NATIVE_TOOL_NAMES: list[str] = list(NATIVE_TOOL_READ_ONLY)
 
 TOOL_MANIFEST: dict[str, ToolSpec] = {
-    "read_file": ToolSpec("fs.read_file", "ReadFileTool", factory=_file_registry_factory, read_only=True),
-    "create_file": ToolSpec("fs.create_file", "CreateFileTool", factory=_file_registry_factory, read_only=False),
-    "edit_file": ToolSpec("fs.edit_file", "EditFileTool", factory=_file_registry_factory, read_only=False),
     "append_file": ToolSpec("fs.append_file", "AppendFileTool", factory=_file_registry_factory, read_only=False),
-    "delete_file": ToolSpec("fs.delete_file", "DeleteFileTool", factory=_file_registry_factory, read_only=False),
     "copy_path": ToolSpec("fs.copy_path", "CopyPathTool", factory=_file_policy_factory, read_only=False),
-    "grep": ToolSpec("shell.grep", "GrepTool", factory=_file_policy_factory, read_only=True),
-    "list_files": ToolSpec("shell.list_files", "ListFilesTool", read_only=True),
-    "docker": ToolSpec("shell.docker", "DockerTool", read_only=False),
-    "mkdir": ToolSpec("fs.mkdir", "MkdirTool", factory=_file_policy_factory, read_only=False),
-    "http_get": ToolSpec("http.http_get", "HttpGetTool", read_only=True),
-    # POST may mutate state; reviewers inspect saved responses with read_file/grep.
-    "http_post": ToolSpec("http.http_post", "HttpPostTool", read_only=False),
-    # read_only=False because a reviewer must never be able to end the run on its own.
-    "stop_flow": ToolSpec("stop_flow", "StopFlowTool", read_only=False),
+    "create_file": ToolSpec("fs.create_file", "CreateFileTool", factory=_file_registry_factory, read_only=False),
     "ddev_create": ToolSpec("shell.ddev.create", "DdevCreateTool", read_only=False),
-    "ddev_test": ToolSpec("shell.ddev.ddev_test", "DdevTestTool", read_only=True),
-    "ddev_lint": ToolSpec("shell.ddev.ddev_lint", "DdevLintTool", read_only=False),
     "ddev_env_show": ToolSpec("shell.ddev.env_show", "DdevEnvShowTool", read_only=True),
     "ddev_env_start": ToolSpec("shell.ddev.env_start", "DdevEnvStartTool", read_only=False),
     "ddev_env_stop": ToolSpec("shell.ddev.env_stop", "DdevEnvStopTool", read_only=False),
     "ddev_env_test": ToolSpec("shell.ddev.env_test", "DdevEnvTestTool", read_only=True),
+    "ddev_lint": ToolSpec("shell.ddev.ddev_lint", "DdevLintTool", read_only=False),
     "ddev_release_changelog": ToolSpec("shell.ddev.release_changelog", "DdevReleaseChangelogTool", read_only=False),
+    "ddev_test": ToolSpec("shell.ddev.ddev_test", "DdevTestTool", read_only=True),
     "ddev_validate": ToolSpec("shell.ddev.validate", "DdevValidateTool", read_only=False),
-    "spawn_subagent": ToolSpec(
-        "agents.spawn_subagent",
-        "SpawnSubagentTool",
-        factory=_spawn_subagent_factory,
-        read_only=False,
-    ),
+    "delete_file": ToolSpec("fs.delete_file", "DeleteFileTool", factory=_file_registry_factory, read_only=False),
+    "docker": ToolSpec("shell.docker", "DockerTool", read_only=False),
+    "edit_file": ToolSpec("fs.edit_file", "EditFileTool", factory=_file_registry_factory, read_only=False),
+    "grep": ToolSpec("shell.grep", "GrepTool", factory=_file_policy_factory, read_only=True),
+    "http_get": ToolSpec("http.http_get", "HttpGetTool", read_only=True),
+    # POST may mutate state; reviewers inspect saved responses with read_file/grep.
+    "http_post": ToolSpec("http.http_post", "HttpPostTool", read_only=False),
+    "kubectl": ToolSpec("shell.kubectl", "KubectlTool", read_only=False),
+    "list_files": ToolSpec("shell.list_files", "ListFilesTool", read_only=True),
+    "mkdir": ToolSpec("fs.mkdir", "MkdirTool", factory=_file_policy_factory, read_only=False),
+    "read_file": ToolSpec("fs.read_file", "ReadFileTool", factory=_file_registry_factory, read_only=True),
     "spawn_identical_subagents": ToolSpec(
         "agents.spawn_identical_subagents",
         "SpawnIdenticalSubagentsTool",
         factory=_spawn_subagent_factory,
         read_only=False,
     ),
+    "spawn_subagent": ToolSpec(
+        "agents.spawn_subagent",
+        "SpawnSubagentTool",
+        factory=_spawn_subagent_factory,
+        read_only=False,
+    ),
+    # read_only=False because a reviewer must never be able to end the run on its own.
+    "stop_flow": ToolSpec("stop_flow", "StopFlowTool", read_only=False),
 }
 
 
