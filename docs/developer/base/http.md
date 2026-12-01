@@ -114,10 +114,9 @@ response = self.http.post(login_url, data=credentials, persist=True)
 csrf_token = self.http.cookies.get('csrftoken')
 ```
 
-The interface follows the cookie API that `requests` and `httpx` share, and the client keeps their rules for which
-requests receive a cookie. A cookie is identified by its name, domain, and path. When several cookies share a name, the
-`get` method raises `HTTPCookieConflictError` unless `domain` or `path` selects one. Closing the client discards its
-cookies.
+The client follows the standard rules for which requests receive a cookie. A cookie is identified by its name, domain,
+and path. When several cookies share a name, the `get` method raises `HTTPCookieConflictError` unless `domain` or `path`
+selects one. Closing the client discards its cookies.
 
 ## Errors
 
