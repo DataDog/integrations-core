@@ -5,6 +5,7 @@
 
 `requests` and `httpx` both persist cookies in an `http.cookiejar.CookieJar`, so one adapter serves every backend
 and the test fake. Storage, expiry and the rules for which requests receive a cookie stay in the standard library.
+The `requests` helpers used here take and return standard library types, so they work on any backend's jar.
 """
 
 from __future__ import annotations
@@ -12,6 +13,8 @@ from __future__ import annotations
 from collections.abc import Callable, Iterator
 from copy import copy
 from http.cookiejar import Cookie, CookieJar
+
+from requests.cookies import create_cookie, remove_cookie_by_name
 
 from datadog_checks.base.utils.http_exceptions import HTTPCookieConflictError
 
@@ -46,34 +49,11 @@ class JarCookies:
             cookie = copy(existing)
             cookie.value = value
         else:
-            # Defaults of `requests.cookies.create_cookie` and `httpx.Cookies.set`, minus their `HttpOnly` marker:
-            # only browsers act on it.
-            cookie = Cookie(
-                version=0,
-                name=name,
-                value=value,
-                port=None,
-                port_specified=False,
-                domain=domain,
-                domain_specified=bool(domain),
-                domain_initial_dot=domain.startswith('.'),
-                path=path,
-                path_specified=bool(path),
-                secure=False,
-                expires=None,
-                discard=True,
-                comment=None,
-                comment_url=None,
-                rest={},
-                rfc2109=False,
-            )
+            cookie = create_cookie(name, value, domain=domain, path=path)
         jar.set_cookie(cookie)
 
     def delete(self, name: str, *, domain: str | None = None, path: str | None = None) -> None:
-        jar = self._get_jar()
-        # Collect first: removing cookies while iterating the jar mutates it.
-        for cookie in list(self._matching(jar, name, domain, path)):
-            jar.clear(cookie.domain, cookie.path, cookie.name)
+        remove_cookie_by_name(self._get_jar(), name, domain=domain, path=path)
 
     def clear(self) -> None:
         self._get_jar().clear()
