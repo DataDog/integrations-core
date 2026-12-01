@@ -12,6 +12,7 @@ from collections.abc import Callable, Iterator
 from copy import copy
 from http.cookiejar import Cookie, CookieJar
 
+# These helpers only build and remove standard library cookies, so they work on any backend's jar.
 from requests.cookies import create_cookie, remove_cookie_by_name
 
 from datadog_checks.base.utils.http_exceptions import HTTPCookieConflictError
