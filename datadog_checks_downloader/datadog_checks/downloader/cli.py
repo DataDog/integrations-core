@@ -19,6 +19,7 @@ from typing import Any
 
 # 2nd party.
 from requests.exceptions import HTTPError, RequestException
+from securesystemslib.exceptions import StorageError, UnsupportedLibraryError
 from tuf.api.exceptions import DownloadError, DownloadLengthMismatchError, LengthOrHashMismatchError, RepositoryError
 
 from .__about__ import __version__
@@ -65,6 +66,8 @@ NOT_FOUND_ERRORS: tuple[type[BaseException], ...] = (
 METADATA_ERRORS: tuple[type[BaseException], ...] = (RepositoryError, InconsistentSimpleIndex, DuplicatePackage)
 NETWORK_ERRORS: tuple[type[BaseException], ...] = (DownloadError, RequestException, urllib.error.URLError, TimeoutError)
 VERIFICATION_MODULES = ('in_toto', 'securesystemslib')
+# Errors of the verification libraries that come from the host failing to read a file or load a library.
+HOST_ERRORS: tuple[type[BaseException], ...] = (StorageError, UnsupportedLibraryError)
 
 V2_FALLBACK_ERRORS: tuple[type[BaseException], ...] = (
     MissingVersion,
@@ -100,6 +103,8 @@ def download_error_category(exc: BaseException) -> str:
         return 'not_found'
     if isinstance(exc, METADATA_ERRORS):
         return 'metadata'
+    if isinstance(exc, HOST_ERRORS):
+        return 'other'
     if isinstance(exc, TUFInTotoError) or type(exc).__module__.split('.')[0] in VERIFICATION_MODULES:
         return 'verification'
     if isinstance(exc, NETWORK_ERRORS):
@@ -319,8 +324,16 @@ def _download(result: dict[str, Any]) -> None:
         )
         # wheel_path is that of the last repository tried.
         result.pop('wheel_path', None)
-        with _attempt(result, 'v1'):
-            result['wheel_path'] = run_downloader(*instantiate_downloader())
+        v1_downloader = None
+        try:
+            with _attempt(result, 'v1'):
+                v1_downloader, *v1_args = instantiate_downloader()
+                result['wheel_path'] = run_downloader(v1_downloader, *v1_args)
+        except BaseException:
+            # The wheel v1 resolved before failing, if any.
+            if wheel_path := getattr(v1_downloader, 'wheel_path', None):
+                result['wheel_path'] = wheel_path
+            raise
     except CLIError:
         # NonDatadogPackage and NonCanonicalVersion: v1 would raise the same.
         raise

@@ -15,6 +15,7 @@ from tuf.api.exceptions import DownloadError, DownloadHTTPError
 
 from datadog_checks.downloader import cli
 from datadog_checks.downloader.__about__ import __version__
+from datadog_checks.downloader.download import TUFDownloader
 from datadog_checks.downloader.download_v2 import (
     V2_POINTER_TARGET_DELEGATION,
     V2_POINTER_TARGET_PREFIX,
@@ -194,6 +195,7 @@ class TestMalformedPointer:
         [
             pytest.param(b'["digest", "length", "wheel_path"]', id='list'),
             pytest.param(b'"not an object"', id='string'),
+            pytest.param(b'{"digest": ', id='not-json'),
         ],
     )
     def test_raises_when_pointer_payload_is_not_object(self, mock_get, mock_updater_cls, tmp_path, pointer_bytes):
@@ -719,6 +721,30 @@ class TestDownloadResultFile:
             'error_category': error_category,
             'v2': {'result': 'failure', 'exception_class': 'DownloadError', 'duration_ms': 1500},
             'v1': {'result': 'failure', 'exception_class': exception_class, 'duration_ms': 1500},
+        }
+
+    def test_v1_failure_after_resolving_the_wheel_reports_its_path(self, monkeypatch, result_file, mocker):
+        monkeypatch.setattr(cli, 'run_v2_downloader', MagicMock(side_effect=DownloadError('unreachable')))
+        mocker.patch('datadog_checks.downloader.download.Updater')
+        v1 = TUFDownloader()
+        mocker.patch.object(
+            v1,
+            '_TUFDownloader__get_versions',
+            return_value={VERSION: {'py2.py3': self.V1_WHEEL_PATH.rsplit('/', 1)[1]}},
+        )
+        mocker.patch.object(v1, 'download', side_effect=TimeoutError('slow'))
+        monkeypatch.setattr(cli, 'instantiate_downloader', MagicMock(return_value=(v1, PROJECT, VERSION, False)))
+
+        with pytest.raises(TimeoutError):
+            cli.download()
+
+        assert json.loads(result_file.read_text()) == {
+            'report_version': 1,
+            'downloader_version': __version__,
+            'wheel_path': self.V1_WHEEL_PATH,
+            'error_category': 'network',
+            'v2': {'result': 'failure', 'exception_class': 'DownloadError', 'duration_ms': 1500},
+            'v1': {'result': 'failure', 'exception_class': 'TimeoutError', 'duration_ms': 1500},
         }
 
     def test_invalid_arguments_skip_both_repositories(self, monkeypatch, tmp_path):

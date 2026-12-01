@@ -6,6 +6,7 @@ import urllib.error
 import pytest
 import requests
 from in_toto.exceptions import LinkNotFoundError
+from securesystemslib.exceptions import StorageError, UnsupportedLibraryError
 from tuf.api.exceptions import (
     DownloadError,
     DownloadHTTPError,
@@ -68,6 +69,9 @@ def _http_error(status_code: int) -> requests.HTTPError:
         pytest.param(DuplicatePackage('datadog-x', '1.0.0', 'py3'), 'metadata', id='v1-duplicate-package'),
         pytest.param(NoInTotoLinkMetadataFound('simple/x.whl'), 'verification', id='in-toto-missing-links'),
         pytest.param(LinkNotFoundError('missing'), 'verification', id='in-toto-library'),
+        # The host failing to read a file or load a library, not a problem with the repository.
+        pytest.param(StorageError('cannot read key'), 'other', id='local-storage-error'),
+        pytest.param(UnsupportedLibraryError('no cryptography'), 'other', id='local-missing-library'),
         pytest.param(NonDatadogPackage('requests'), 'other', id='non-datadog-package'),
         pytest.param(IncorrectRootLayoutType('core', 'extras'), 'other', id='incorrect-root-layout'),
         pytest.param(PythonVersionMismatch('datadog-x', '1.0.0', 'py3', {}), 'other', id='python-mismatch'),
@@ -77,6 +81,18 @@ def _http_error(status_code: int) -> requests.HTTPError:
 )
 def test_download_error_category(exc, expected):
     assert download_error_category(exc) == expected
+
+
+def test_missing_in_toto_root_layout_is_a_verification_failure(mocker):
+    # The root layout is Datadog's to publish, so its absence is not a missing package or version.
+    mocker.patch('datadog_checks.downloader.download.Updater')
+    downloader = TUFDownloader()
+    mocker.patch.object(downloader, '_download_with_tuf', side_effect=TargetNotFoundError('missing'))
+
+    with pytest.raises(Exception) as exc_info:
+        downloader._TUFDownloader__download_in_toto_root_layout()
+
+    assert download_error_category(exc_info.value) == 'verification'
 
 
 def test_non_official_wheel_filter(mocker):
