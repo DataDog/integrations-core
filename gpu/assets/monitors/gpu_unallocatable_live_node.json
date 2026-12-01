@@ -3,7 +3,7 @@
   "created_at": "2026-12-01",
   "last_updated_at": "2026-12-01",
   "title": "GPUs are unallocatable on a live Kubernetes node",
-  "description": "Notifies when a schedulable Kubernetes node with a running Datadog Agent reports fewer allocatable GPUs than its GPU capacity for 30 minutes, compared per GPU resource type so that mixed MIG profiles cannot hide a deficit. This usually means a GPU failed or the device plugin lost it. Requires the Kubernetes State Core check.",
+  "description": "Notifies when a schedulable Kubernetes node with a running Agent has had fewer allocatable GPUs than its capacity, per GPU resource type, for 30 minutes. A GPU usually failed or the device plugin lost it. Requires the Kubernetes State Core check.",
   "tags": [
     "integration:gpu"
   ],
