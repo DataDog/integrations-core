@@ -316,11 +316,9 @@ def test_fake_client_raises_registered_exception():
     assert exc_info.value is error
 
 
-def test_fake_client_reads_configured_cookies_and_falls_back_for_missing_names():
+def test_fake_client_reads_configured_cookies():
     client = FakeHTTPClient(cookies={'session': 'abc'})
 
-    assert client.get_cookie('session') == 'abc'
-    assert client.get_cookie('missing', 'fallback') == 'fallback'
     assert client.cookies.get('session') == 'abc'
 
 

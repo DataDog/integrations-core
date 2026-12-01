@@ -16,7 +16,7 @@ from datadog_checks.base.utils.headers import get_default_headers
 from datadog_checks.base.utils.headers import get_header as get_header_value
 from datadog_checks.base.utils.headers import set_header as set_header_value
 from datadog_checks.base.utils.http_cookies import JarCookies
-from datadog_checks.base.utils.http_exceptions import HTTPClientStatusError, HTTPCookieConflictError
+from datadog_checks.base.utils.http_exceptions import HTTPClientStatusError
 from datadog_checks.base.utils.http_protocol import HTTPHeaders, HTTPRequestOptions, HTTPResponse
 from datadog_checks.base.utils.tls import TlsConfig
 
@@ -322,12 +322,6 @@ class FakeHTTPClient:
     @property
     def cookies(self) -> JarCookies:
         return JarCookies(lambda: self._cookie_jar)
-
-    def get_cookie(self, name: str, default: str | None = None) -> str | None:
-        try:
-            return self.cookies.get(name, default)
-        except HTTPCookieConflictError:
-            return default
 
     def set_should_bypass_proxy(self, value: bool | Callable[[str], bool]) -> None:
         """Set what should_bypass_proxy returns, for this client and every client created from it."""
