@@ -2,6 +2,7 @@
 # All rights reserved
 # Licensed under a 3-clause BSD style license (see LICENSE)
 
+import logging
 
 import pytest
 
@@ -173,14 +174,15 @@ def test_resource_ids_collected_when_enabled(dd_run_check, aggregator, mock_inst
 def test_excluded_host_tags_stay_on_metrics_only(dd_run_check, aggregator, mock_instance, mock_http_get, datadog_agent):
     instance = mock_instance.copy()
     instance['collect_resource_ids_as_tags'] = True
-    # `team` is how Datadog displays the `Team` category key, since tag keys are lowercased.
-    instance['excluded_host_tags'] = ['ntnx_host_name', 'ntnx_host_id', 'team']
+    # `team` matches the `Team` category key; `NTNX_HOST_ID` matches the lowercase `ntnx_host_id` tag.
+    instance['excluded_host_tags'] = ['ntnx_host_name', 'NTNX_HOST_ID', 'team']
 
     check = NutanixCheck('nutanix', {}, [instance])
     dd_run_check(check)
 
     excluded = {f"ntnx_host_name:{HOST_NAME}", "Team:agent-integrations"}
-    for metric_name in ("nutanix.host.count", "nutanix.vm.count"):
+    # Both metrics are submitted after the host tags are set, so they would catch the filter changing the list in place.
+    for metric_name in ("nutanix.host.cpu.cores", "nutanix.vm.count"):
         for tag in excluded | {f"ntnx_host_id:{HOST_ID}"}:
             aggregator.assert_metric_has_tag(metric_name, tag)
 
@@ -196,6 +198,19 @@ def test_excluded_host_tags_stay_on_metrics_only(dd_run_check, aggregator, mock_
             + [f"ntnx_vm_id:{UBUNTU_VM_ID}", f"ntnx_cluster_id:{CLUSTER_ID}"]
         },
     )
+
+
+def test_excluded_host_tags_warns_on_key_value_entries(dd_run_check, mock_instance, mock_http_get, caplog):
+    instance = mock_instance.copy()
+    instance['excluded_host_tags'] = ['ntnx_host_name:foo', 'team']
+
+    check = NutanixCheck('nutanix', {}, [instance])
+    with caplog.at_level(logging.WARNING):
+        dd_run_check(check)
+
+    warnings = [r.message for r in caplog.records if "these entries never match" in r.message]
+    assert len(warnings) == 1
+    assert "['ntnx_host_name:foo']" in warnings[0]
 
 
 def test_invalid_hostname_transform_raises_error(dd_run_check, mock_instance):

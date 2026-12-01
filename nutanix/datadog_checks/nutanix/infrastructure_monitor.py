@@ -65,8 +65,15 @@ class InfrastructureMonitor:
     def __init__(self, check: NutanixCheck):
         self.check = check
         self._pc_label = f"PC:{self.check.pc_ip}"
+        excluded_keys = self.check.config.excluded_host_tags or ()
+        if invalid := [key for key in excluded_keys if ":" in key]:
+            self.check.log.warning(
+                "[%s] excluded_host_tags expects tag keys, not key:value tags; these entries never match: %s",
+                self._pc_label,
+                invalid,
+            )
         # Datadog lowercases tag keys, so users copy them from the UI in lowercase.
-        self._excluded_host_tags = frozenset(key.lower() for key in self.check.config.excluded_host_tags or ())
+        self._excluded_host_tags = frozenset(key.lower() for key in excluded_keys)
         self.external_tags = []
         self.cluster_names = {}  # cluster_id -> cluster_name
         self.host_names = {}  # host_id -> host_name

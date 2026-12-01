@@ -153,8 +153,9 @@ instances:
     ## Tag keys listed here are removed from the host tags of both Nutanix hosts and VMs. Keys are matched
     ## case-insensitively. The tags still appear on Nutanix metrics, but you can no longer filter hosts by
     ## them, and they are not added to metrics from an Agent running on the VM.
-    ## A good use case is `[ntnx_host_name, ntnx_host_id]`: these tags change when a VM migrates to
-    ## another host, and listing them removes spikes from `count by {ntnx_host_name}` queries.
+    ## For example, set this to `[ntnx_host_name, ntnx_host_id]`. These tags change when a VM migrates
+    ## to another host, so excluding them stops `count by {ntnx_host_name}` queries from counting the VM
+    ## under both hosts.
     ## The `ntnx_host_id` tag is only collected when `collect_resource_ids_as_tags` is true.
     ## Default is an empty list.
     #
