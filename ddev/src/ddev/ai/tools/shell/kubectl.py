@@ -37,8 +37,6 @@ CLUSTER_FLAGS = frozenset(
         "--username",
     }
 )
-# Flags that are always booleans and commonly precede the `--` of `kubectl exec`.
-STDIN_TTY_FLAGS = frozenset({"-i", "-t", "-it", "-ti", "--stdin", "--tty"})
 
 
 def selects_another_cluster(arg: str) -> str | None:
@@ -54,21 +52,6 @@ def selects_another_cluster(arg: str) -> str | None:
     return None
 
 
-def kubectl_flag_args(args: list[str]) -> list[str]:
-    """The arguments kubectl parses as its own, up to the `--` that starts a container command.
-
-    kubectl takes the argument after a flag such as `--namespace` as that flag's value even when it is
-    `--`, so a `--` only ends kubectl's flags when the argument before it is not a flag, already has its
-    value attached (`--container=app`), or is one of the boolean flags of `kubectl exec`.
-    """
-    for index, arg in enumerate(args):
-        if arg == "--":
-            previous = args[index - 1] if index else ""
-            if not previous.startswith("-") or "=" in previous or previous in STDIN_TTY_FLAGS:
-                return args[:index]
-    return args
-
-
 class KubectlInput(BaseToolInput):
     integration: Annotated[str, Field(description="Integration name")]
     environment: Annotated[str, Field(description="Environment name (e.g. py3.13-2.4.3)")]
@@ -78,7 +61,9 @@ class KubectlInput(BaseToolInput):
     @field_validator("args")
     @classmethod
     def reject_cluster_flags(cls, args: list[str]) -> list[str]:
-        for arg in kubectl_flag_args(args):
+        # Every argument is checked, including those after `--`: kubectl can read a `--` as a flag's value
+        # (`--namespace --`), so the arguments after it may still be its own.
+        for arg in args:
             if flag := selects_another_cluster(arg):
                 raise ValueError(f"{flag} is not allowed: the tool always targets the environment's own cluster")
         return args
@@ -92,7 +77,8 @@ def kind_cluster_name(integration: str, environment: str) -> str:
 class KubectlTool(CmdTool[KubectlInput]):
     """Runs kubectl CLI arguments without a shell against the kind cluster of a running E2E
     environment. Start the environment with `ddev_env_start` first.
-    Flags that select another cluster or credentials are rejected.
+    Flags that select another cluster or credentials are rejected anywhere in the arguments.
+    Read an endpoint with `get --raw /api/v1/namespaces/<ns>/services/<svc>:<port>/proxy/<path>`.
     Commands time out after 300 seconds; cluster operations may continue afterward.
     Avoid watching resources and following logs.
     """
