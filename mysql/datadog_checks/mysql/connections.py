@@ -20,6 +20,7 @@ from .util import supports_explain_json_format_version
 
 # PyMySQL client error codes indicating a broken or out-of-sync connection.
 CONNECTION_ERROR_CODES = frozenset({2002, 2003, 2006, 2013, 2014})
+ACCESS_DENIED_ERROR_CODE = 1045
 
 
 def _is_connection_error(exc: Exception, conn: pymysql.connections.Connection) -> bool:
@@ -42,6 +43,7 @@ class TokenProvider(ABC):
         self._lock = threading.Lock()
         self._token: str | None = None
         self._expires_at: float = 0.0
+        self._fetched_at: float = 0.0
 
     def get_token(self) -> str:
         with self._lock:
@@ -50,7 +52,19 @@ class TokenProvider(ABC):
                 token, expires_at = self._fetch_token()
                 self._token = token
                 self._expires_at = float(expires_at)
+                self._fetched_at = now
             return self._token
+
+    def invalidate(self, *, min_age_seconds: float = 60.0) -> None:
+        """
+        Drop the cached token so the next `get_token` fetches a new one.
+
+        Tokens younger than `min_age_seconds` are kept, so a persistently rejected credential
+        (for example a misconfigured IAM user) does not trigger a token fetch on every attempt.
+        """
+        with self._lock:
+            if time.time() - self._fetched_at >= min_age_seconds:
+                self._token = None
 
     @abstractmethod
     def _fetch_token(self) -> tuple[str, float]:
@@ -99,10 +113,11 @@ class MySQLConnectionArgs:
     host: str = ''
     port: int = 0
     user: str = ''
-    password: str = ''
+    password: str = field(default='', repr=False)
     unix_socket: str = ''
     defaults_file: str = ''
-    ssl: dict[str, Any] | None = None
+    # PyMySQL accepts a private key passphrase under `ssl['password']`.
+    ssl: dict[str, Any] | None = field(default=None, repr=False)
     connect_timeout: int = 10
     read_timeout: int | None = None
     charset: str | None = None
@@ -272,7 +287,14 @@ class MySQLConnectionManager:
 
     def _create(self) -> pymysql.connections.Connection:
         kwargs = self._args.as_kwargs()
-        db = pymysql.connect(**kwargs)
+        try:
+            db = pymysql.connect(**kwargs)
+        except pymysql.err.OperationalError as exc:
+            # A cached managed-auth token can be rejected before its own expiry, for example when
+            # the credentials that signed it expire or are revoked first.
+            if exc.args and exc.args[0] == ACCESS_DENIED_ERROR_CODE and self._args.token_provider is not None:
+                self._args.token_provider.invalidate()
+            raise
         try:
             self._apply_session_variables(db)
         except Exception:

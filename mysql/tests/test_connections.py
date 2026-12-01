@@ -435,6 +435,36 @@ def test_manager_refreshes_token_on_reconnect(mock_connect):
     assert mock_connect.call_args_list[1].kwargs['password'] == 'token2'
 
 
+@pytest.mark.parametrize(
+    'error, rejected_after, expected_retry_password',
+    [
+        pytest.param(pymysql.err.OperationalError(1045, 'Access denied'), 300, 'token2', id='access_denied_refetches'),
+        pytest.param(pymysql.err.OperationalError(1045, 'Access denied'), 10, 'token1', id='access_denied_cooldown'),
+        pytest.param(pymysql.err.OperationalError(2003, "Can't connect"), 300, 'token1', id='network_error_keeps'),
+    ],
+)
+@patch('datadog_checks.mysql.connections.pymysql.connect')
+def test_manager_invalidates_token_on_access_denied(mock_connect, error, rejected_after, expected_retry_password):
+    clock = [1000.0]
+    provider = FakeTokenProvider(ttl_seconds=900)
+    args = MySQLConnectionArgs(host='h', port=3306, user='u', token_provider=provider)
+    check, _ = _make_manager()
+    manager = MySQLConnectionManager(check, args)
+    mock_connect.side_effect = [_make_conn('first'), error, _make_conn('retry')]
+
+    with patch('datadog_checks.mysql.connections.time.time', side_effect=lambda: clock[0]):
+        with manager.open_connection():
+            pass
+        clock[0] += rejected_after
+        with pytest.raises(pymysql.err.OperationalError):
+            with manager.open_connection():
+                pass
+        with manager.open_connection():
+            pass
+
+    assert mock_connect.call_args_list[2].kwargs['password'] == expected_retry_password
+
+
 # ---------------------------------------------------------------------------
 # Check wiring
 # ---------------------------------------------------------------------------
