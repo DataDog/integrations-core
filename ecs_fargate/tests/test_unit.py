@@ -84,7 +84,7 @@ def test_successful_check_linux(check, aggregator, dd_run_check, fake_http_respo
     Testing successful fargate check on Linux.
     """
     # Fully mocked (HTTP, tagger, exclusion) end-to-end run; kills the bulk of the core/*
-    # mutants across check()/submit_perf_metrics() (ecs_fargate.py:111-372) that a
+    # mutants across check() and submit_perf_metrics() that a
     # unit-only test selection previously never exercised under the integration marker.
     serve_linux(fake_http_response)
     with mock.patch("datadog_checks.ecs_fargate.ecs_fargate.get_tags", side_effect=mocked_get_tags):
@@ -166,7 +166,7 @@ def test_successful_check_windows(check, aggregator, dd_run_check, fake_http_res
     Testing successful fargate check on Windows.
     """
     # Fully mocked; covers the Windows-only storage_stats path and the blkio 'None' skip
-    # branch (ecs_fargate.py:343-358) that the Linux fixture never reaches.
+    # branch that the Linux fixture never reaches.
     serve_windows(fake_http_response)
     with mock.patch("datadog_checks.ecs_fargate.ecs_fargate.get_tags", side_effect=mocked_get_tags):
         with mock.patch("datadog_checks.ecs_fargate.ecs_fargate.c_is_excluded", side_effect=mocked_is_excluded):
@@ -225,7 +225,7 @@ def test_successful_check_wrong_sys_delta(check, aggregator, dd_run_check, fake_
     """
     Testing successful fargate check.
     """
-    # Fully mocked; exercises the anomalous-CPU fallback branch (ecs_fargate.py:282-309)
+    # Fully mocked; exercises the anomalous-CPU fallback branch
     # where system_delta does not exceed cpu_delta.
     serve_sys_delta(fake_http_response)
     with mock.patch("datadog_checks.ecs_fargate.ecs_fargate.get_tags", side_effect=mocked_get_tags):
@@ -316,20 +316,20 @@ def test_config(test_case, extra_config, expected_http_kwargs):
 
 @pytest.mark.unit
 def test_c_is_excluded_fallback_returns_false():
-    # Kills the core/ReplaceFalseWithTrue mutant at ecs_fargate.py:36 (the `containers`-less
+    # Kills the core/ReplaceFalseWithTrue mutant in the `containers`-less
     # fallback stub used whenever the Agent's filtering module isn't importable).
     assert c_is_excluded("some-name", "some-image") is False
 
 
 @pytest.mark.unit
 def test_cgroup_no_value_constant():
-    # Kills the core/NumberReplacer mutants at ecs_fargate.py:54 (CGROUP_NO_VALUE literal).
+    # Kills the core/NumberReplacer mutants on the CGROUP_NO_VALUE literal.
     assert CGROUP_NO_VALUE == 0x7FFFFFFFFFFFF000
 
 
 @pytest.mark.unit
 def test_metadata_timeout_triggers_critical(check, aggregator, dd_run_check, fake_http):
-    # Kills the core/ExceptionReplacer mutant at ecs_fargate.py:119 (the timeout handler).
+    # Kills the core/ExceptionReplacer mutant on the metadata endpoint's timeout handler.
     fake_http.register_response('GET', V2_METADATA_URL, HTTPClientReadTimeoutError('read timed out'))
     dd_run_check(check)
 
@@ -338,7 +338,7 @@ def test_metadata_timeout_triggers_critical(check, aggregator, dd_run_check, fak
 
 @pytest.mark.unit
 def test_metadata_connection_error_triggers_critical(check, aggregator, dd_run_check, fake_http):
-    # Kills the core/ExceptionReplacer mutant at ecs_fargate.py:126 (the HTTP error handler).
+    # Kills the core/ExceptionReplacer mutant on the metadata endpoint's HTTP error handler.
     fake_http.register_response('GET', V2_METADATA_URL, HTTPClientConnectionError('connection refused'))
     dd_run_check(check)
 
@@ -347,8 +347,9 @@ def test_metadata_connection_error_triggers_critical(check, aggregator, dd_run_c
 
 @pytest.mark.unit
 def test_metadata_status_code_100_triggers_critical(check, aggregator, dd_run_check, fake_http_response):
-    # Kills the core/ReplaceComparisonOperator_NotEq_Gt mutant at ecs_fargate.py:132: a code
-    # below 200 is `!= 200` (should alert) but not `> 200`, unlike the existing 500 case.
+    # Kills the core/ReplaceComparisonOperator_NotEq_Gt mutant on the metadata endpoint's
+    # status-code check: a code below 200 is `!= 200` (should alert) but not `> 200`, unlike
+    # the existing 500 case.
     fake_http_response(V2_METADATA_URL, json_data={}, status_code=100)
     dd_run_check(check)
 
@@ -357,8 +358,8 @@ def test_metadata_status_code_100_triggers_critical(check, aggregator, dd_run_ch
 
 @pytest.mark.unit
 def test_metadata_invalid_json_triggers_warning(check, aggregator, dd_run_check, fake_http_response):
-    # Kills the core/ExceptionReplacer mutant at ecs_fargate.py:140 (except ValueError around
-    # request.json() for the metadata endpoint), distinct from the missing-keys case below.
+    # Kills the core/ExceptionReplacer mutant on the `except ValueError` around
+    # request.json() for the metadata endpoint, distinct from the missing-keys case below.
     fake_http_response(V2_METADATA_URL, 'not-json', json_error=INVALID_JSON_ERROR)
     dd_run_check(check)
 
@@ -367,7 +368,7 @@ def test_metadata_invalid_json_triggers_warning(check, aggregator, dd_run_check,
 
 @pytest.mark.unit
 def test_stats_timeout_triggers_warning(check, aggregator, dd_run_check, fake_http, fake_http_response):
-    # Kills the core/ExceptionReplacer mutant at ecs_fargate.py:205 (the timeout handler).
+    # Kills the core/ExceptionReplacer mutant on the stats endpoint's timeout handler.
     serve_metadata_fixture(fake_http_response)
     fake_http.register_response('GET', V2_STATS_URL, HTTPClientReadTimeoutError('read timed out'))
     dd_run_check(check)
@@ -377,7 +378,7 @@ def test_stats_timeout_triggers_warning(check, aggregator, dd_run_check, fake_ht
 
 @pytest.mark.unit
 def test_stats_connection_error_triggers_warning(check, aggregator, dd_run_check, fake_http, fake_http_response):
-    # Kills the core/ExceptionReplacer mutant at ecs_fargate.py:210 (the HTTP error handler).
+    # Kills the core/ExceptionReplacer mutant on the stats endpoint's HTTP error handler.
     serve_metadata_fixture(fake_http_response)
     fake_http.register_response('GET', V2_STATS_URL, HTTPClientConnectionError('connection refused'))
     dd_run_check(check)
@@ -387,8 +388,8 @@ def test_stats_connection_error_triggers_warning(check, aggregator, dd_run_check
 
 @pytest.mark.unit
 def test_stats_status_code_100_triggers_warning(check, aggregator, dd_run_check, fake_http_response):
-    # Kills the core/ReplaceComparisonOperator_NotEq_Gt mutant at ecs_fargate.py:216, same
-    # reasoning as the metadata endpoint's status-code check above.
+    # Kills the core/ReplaceComparisonOperator_NotEq_Gt mutant on the stats endpoint's
+    # status-code check, same reasoning as the metadata endpoint's check above.
     serve_metadata_fixture(fake_http_response)
     fake_http_response(V2_STATS_URL, json_data={}, status_code=100)
     dd_run_check(check)
@@ -398,8 +399,8 @@ def test_stats_status_code_100_triggers_warning(check, aggregator, dd_run_check,
 
 @pytest.mark.unit
 def test_stats_invalid_json_still_reports_ok_service_check(check, aggregator, dd_run_check, fake_http_response):
-    # Kills the core/ExceptionReplacer mutant at ecs_fargate.py:225 (except ValueError around
-    # request.json() for the stats endpoint); the check logs a warning but keeps running.
+    # Kills the core/ExceptionReplacer mutant on the `except ValueError` around
+    # request.json() for the stats endpoint; the check logs a warning but keeps running.
     serve_metadata_fixture(fake_http_response)
     fake_http_response(V2_STATS_URL, 'not-json', json_error=INVALID_JSON_ERROR)
     dd_run_check(check)
@@ -409,8 +410,8 @@ def test_stats_invalid_json_still_reports_ok_service_check(check, aggregator, dd
 
 @pytest.mark.unit
 def test_container_cpu_limit_boundary_values(check, aggregator, dd_run_check, fake_http_response):
-    # Kills the core/ReplaceComparisonOperator_Gt_* and core/NumberReplacer mutants at
-    # ecs_fargate.py:175 across a missing-key, positive, and negative container CPU limit.
+    # Kills the core/ReplaceComparisonOperator_Gt_* and core/NumberReplacer mutants on
+    # the per-container `Limits.CPU > 0` guard across a missing-key, positive, and negative limit.
     metadata = {
         "Cluster": "test-cluster",
         "Containers": [
@@ -428,8 +429,8 @@ def test_container_cpu_limit_boundary_values(check, aggregator, dd_run_check, fa
 
 @pytest.mark.unit
 def test_task_limits_missing_are_not_reported(check, aggregator, dd_run_check, fake_http_response):
-    # Kills the core/ReplaceComparisonOperator_Gt_* and core/NumberReplacer mutants at
-    # ecs_fargate.py:197,200 (the task-level `.get(..., 0) > 0` default-value guards).
+    # Kills the core/ReplaceComparisonOperator_Gt_* and core/NumberReplacer mutants on
+    # the task-level `.get(..., 0) > 0` default-value guards on the CPU and memory limits.
     metadata = {"Cluster": "test-cluster", "Containers": []}
 
     serve_metadata_only(fake_http_response, metadata)
@@ -441,7 +442,7 @@ def test_task_limits_missing_are_not_reported(check, aggregator, dd_run_check, f
 
 @pytest.mark.unit
 def test_task_limits_negative_are_not_reported(check, aggregator, dd_run_check, fake_http_response):
-    # Kills the core/ReplaceComparisonOperator_Gt_* mutants at ecs_fargate.py:197,200.
+    # Kills the core/ReplaceComparisonOperator_Gt_* mutants on the task-level `> 0` limit guards.
     metadata = {"Cluster": "test-cluster", "Containers": [], "Limits": {"CPU": -4, "Memory": -8}}
 
     serve_metadata_only(fake_http_response, metadata)
@@ -453,8 +454,8 @@ def test_task_limits_negative_are_not_reported(check, aggregator, dd_run_check, 
 
 @pytest.mark.unit
 def test_task_limits_positive_use_exact_multipliers(check, aggregator, dd_run_check, fake_http_response):
-    # Kills the core/NumberReplacer mutants at ecs_fargate.py:198,201 (the `* 10**9` CPU and
-    # `* 1024**2` memory unit conversions).
+    # Kills the core/NumberReplacer mutants on the task limit unit conversions
+    # (`* 10**9` for CPU, `* 1024**2` for memory).
     metadata = {"Cluster": "test-cluster", "Containers": [], "Limits": {"CPU": 4, "Memory": 8}}
 
     serve_metadata_only(fake_http_response, metadata)
@@ -466,8 +467,8 @@ def test_task_limits_positive_use_exact_multipliers(check, aggregator, dd_run_ch
 
 @pytest.mark.unit
 def test_ephemeral_storage_metrics_v4(aggregator, dd_run_check, monkeypatch, fake_http_response):
-    # Kills the core/AddNot and core/ZeroIterationForLoop mutants at ecs_fargate.py:191,193
-    # (the EphemeralStorageMetrics gate/loop), which only the v4 metadata payload exercises.
+    # Kills the core/AddNot and core/ZeroIterationForLoop mutants on the
+    # EphemeralStorageMetrics gate and loop, which only the v4 metadata payload exercises.
     monkeypatch.setenv('ECS_CONTAINER_METADATA_URI_V4', V4_ENDPOINT)
     check = FargateCheck('ecs_fargate', {}, [{}])
 
@@ -480,8 +481,8 @@ def test_ephemeral_storage_metrics_v4(aggregator, dd_run_check, monkeypatch, fak
 
 @pytest.mark.unit
 def test_container_stats_none_emits_no_metrics(check, aggregator):
-    # Kills the core/ReplaceTrueWithFalse and core/AddNot mutants at ecs_fargate.py:238
-    # (`if container_stats is None: return`).
+    # Kills the core/ReplaceTrueWithFalse and core/AddNot mutants on the
+    # `if container_stats is None: return` guard in submit_perf_metrics().
     check.submit_perf_metrics({"c1": ["foo:bar"]}, "c1", None)
 
     assert aggregator.metric_names == []
@@ -489,7 +490,7 @@ def test_container_stats_none_emits_no_metrics(check, aggregator):
 
 @pytest.mark.unit
 def test_submit_perf_metrics_unexpected_exception_logs_warning(check):
-    # Kills the core/ExceptionReplacer mutant at ecs_fargate.py:374 (`except Exception as e`).
+    # Kills the core/ExceptionReplacer mutant on submit_perf_metrics()'s `except Exception as e`.
     check.submit_perf_metrics({"c1": ["foo:bar"]}, "c1", "not-a-dict")
 
     assert any("Cannot retrieve metrics for c1" in warning for warning in check.warnings)
@@ -497,8 +498,8 @@ def test_submit_perf_metrics_unexpected_exception_logs_warning(check):
 
 @pytest.mark.unit
 def test_cpu_percent_normal_branch_computes_exact_value(check, aggregator):
-    # Kills the core/ReplaceBinaryOperator_{Sub,Mul,Div}_* mutants at ecs_fargate.py:271-283
-    # (the cpu_delta/system_delta/cpu_percent arithmetic on the non-anomalous path).
+    # Kills the core/ReplaceBinaryOperator_{Sub,Mul,Div}_* mutants on the
+    # cpu_delta/system_delta/cpu_percent arithmetic on the non-anomalous path.
     container_stats = {
         "cpu_stats": {
             "cpu_usage": {"total_usage": 300},
@@ -518,8 +519,8 @@ def test_cpu_percent_normal_branch_computes_exact_value(check, aggregator):
 
 @pytest.mark.unit
 def test_cpu_percent_anomalous_branch_computes_exact_value(check, aggregator):
-    # Kills the core/ReplaceBinaryOperator_{Sub,Mul,Div}_* and core/NumberReplacer mutants at
-    # ecs_fargate.py:303-306 (the time-delta fallback formula used when system_delta <= cpu_delta).
+    # Kills the core/ReplaceBinaryOperator_{Sub,Mul,Div}_* and core/NumberReplacer mutants on
+    # the time-delta fallback formula used when system_delta <= cpu_delta.
     container_stats = {
         "cpu_stats": {
             "cpu_usage": {"total_usage": 5000001000},
@@ -541,8 +542,8 @@ def test_cpu_percent_anomalous_branch_computes_exact_value(check, aggregator):
 
 @pytest.mark.unit
 def test_cpu_percent_anomalous_branch_swallows_invalid_timestamps(check, aggregator):
-    # Kills the core/ExceptionReplacer mutant at ecs_fargate.py:308 (except ValueError around
-    # the isoparse fallback) by feeding it unparseable read/preread timestamps.
+    # Kills the core/ExceptionReplacer mutant on the `except ValueError` around
+    # the isoparse fallback by feeding it unparseable read/preread timestamps.
     container_stats = {
         "cpu_stats": {
             "cpu_usage": {"total_usage": 5000001000},
@@ -564,8 +565,8 @@ def test_cpu_percent_anomalous_branch_swallows_invalid_timestamps(check, aggrega
 
 @pytest.mark.unit
 def test_memory_cgroup_no_value_boundary(check, aggregator):
-    # Kills the core/ReplaceComparisonOperator_Lt_* mutants at ecs_fargate.py:316
-    # (`value < CGROUP_NO_VALUE`) using below/at/above threshold values.
+    # Kills the core/ReplaceComparisonOperator_Lt_* mutants on the memory stats
+    # `value < CGROUP_NO_VALUE` guard using below/at/above threshold values.
     container_stats = {
         "memory_stats": {
             "stats": {
@@ -587,8 +588,8 @@ def test_memory_cgroup_no_value_boundary(check, aggregator):
 
 @pytest.mark.unit
 def test_memory_limit_sentinel_boundary(check, aggregator):
-    # Kills the core/ReplaceComparisonOperator_NotEq_* and core/NumberReplacer mutants at
-    # ecs_fargate.py:334 (`value != 9223372036854771712` "no hard limit" sentinel).
+    # Kills the core/ReplaceComparisonOperator_NotEq_* and core/NumberReplacer mutants on
+    # the memory limit's `value != 9223372036854771712` "no hard limit" sentinel.
     check.submit_perf_metrics({"below": ["c:below"]}, "below", {"memory_stats": {"limit": 9223372036854771711}})
     check.submit_perf_metrics({"at": ["c:at"]}, "at", {"memory_stats": {"limit": 9223372036854771712}})
     check.submit_perf_metrics({"above": ["c:above"]}, "above", {"memory_stats": {"limit": 9223372036854771713}})
@@ -602,7 +603,7 @@ def test_memory_limit_sentinel_boundary(check, aggregator):
 
 @pytest.mark.unit
 def test_storage_stats_falsy_value_not_reported(check, aggregator):
-    # Kills the core/AddNot mutant at ecs_fargate.py:358 (`if value:` around storage_stats).
+    # Kills the core/AddNot mutant on the `if value:` guard around storage_stats.
     container_stats = {
         "storage_stats": {
             "read_count_normalized": 0,
@@ -622,9 +623,9 @@ def test_storage_stats_falsy_value_not_reported(check, aggregator):
 
 @pytest.mark.unit
 def test_io_metrics_only_sum_matching_ops_with_value(check, aggregator):
-    # Kills the core/ReplaceContinueWithBreak mutant at ecs_fargate.py:344 and the
-    # core/ReplaceComparisonOperator_Eq_*/core/ReplaceAndWithOr mutants at ecs_fargate.py:347,349
-    # (op-matching and the "has value" guard in the blkio accounting loop).
+    # Kills the core/ReplaceContinueWithBreak mutant on the blkio 'None' skip and the
+    # core/ReplaceComparisonOperator_Eq_*/core/ReplaceAndWithOr mutants on op-matching
+    # and the "has value" guard in the blkio accounting loop.
     container_stats = {
         "blkio_stats": {
             "io_service_bytes_recursive": "None",
