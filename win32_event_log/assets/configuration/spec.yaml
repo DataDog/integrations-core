@@ -100,6 +100,7 @@ files:
         Supported values:
           - `low`: sends only the most important and crtical Security events
           - `high`: sends a higher volume of Security events
+          - `ueba`: sends all `high` Security events plus detailed file share access (5145)
 
         The `dd_security_events` option cannot be used with the `path` option.
       value:
@@ -109,6 +110,7 @@ files:
         enum:
         - high
         - low
+        - ueba
       fleet_configurable: true
     - name: start
       description: |
