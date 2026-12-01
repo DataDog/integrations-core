@@ -144,10 +144,6 @@ class FileAccessPolicy:
         return self._write_root
 
     @property
-    def integration_root(self) -> Path:
-        return self._integration_root
-
-    @property
     def basename_patterns(self) -> tuple[str, ...]:
         return self._basename_patterns
 

@@ -7,14 +7,9 @@ from unittest.mock import AsyncMock, MagicMock, patch
 
 import pytest
 
-from ddev.ai.tools.fs.file_access_policy import FileAccessPolicy
 from ddev.ai.tools.shell.kubectl import KubectlTool
 
 KUBECONFIG = b"apiVersion: v1\nkind: Config\n"
-
-
-def make_tool(tmp_path: Path) -> KubectlTool:
-    return KubectlTool(FileAccessPolicy(write_root=tmp_path, integration_name="my_check"))
 
 
 def make_process(stdout: bytes, returncode: int = 0, stderr: bytes = b"") -> MagicMock:
@@ -27,7 +22,7 @@ def make_process(stdout: bytes, returncode: int = 0, stderr: bytes = b"") -> Mag
 async def test_kubectl_executes_literal_arguments_against_the_environment_cluster(tmp_path: Path, explicit_cwd: bool):
     cwd = str(tmp_path / "manifests dir") if explicit_cwd else None
     args = ["get", "pods", "-n", "crossplane-system", "-l", "$(echo unsafe); echo unsafe", "*"]
-    raw: dict[str, object] = {"environment": "py3.13-2.4.3", "args": args}
+    raw: dict[str, object] = {"integration": "my_check", "environment": "py3.13-2.4.3", "args": args}
     if explicit_cwd:
         raw["cwd"] = cwd
 
@@ -41,7 +36,7 @@ async def test_kubectl_executes_literal_arguments_against_the_environment_cluste
         return make_process(b"")
 
     with patch("asyncio.create_subprocess_exec", new=AsyncMock(side_effect=create_process)) as create:
-        await make_tool(tmp_path).run(raw)
+        await KubectlTool().run(raw)
 
     kind_call, kubectl_call = create.await_args_list
     assert kind_call.args == ("kind", "get", "kubeconfig", "--name", "cluster-my-check-py3.13-2.4.3")
@@ -51,10 +46,10 @@ async def test_kubectl_executes_literal_arguments_against_the_environment_cluste
     assert seen_kubeconfigs == [KUBECONFIG]
 
 
-async def test_kubectl_reports_a_missing_cluster_without_running_kubectl(tmp_path: Path):
+async def test_kubectl_reports_a_missing_cluster_without_running_kubectl():
     missing = make_process(b"", returncode=1, stderr=b"ERROR: could not locate any control plane nodes")
     with patch("asyncio.create_subprocess_exec", new=AsyncMock(return_value=missing)) as create:
-        result = await make_tool(tmp_path).run({"environment": "py3.13", "args": ["get", "pods"]})
+        result = await KubectlTool().run({"integration": "my_check", "environment": "py3.13", "args": ["get", "pods"]})
 
     assert not result.success
     assert "cluster-my-check-py3.13" in result.error
