@@ -1,0 +1,1 @@
+Add the `mock_os` pytest fixture for checks that use `AgentCheck.os`.
