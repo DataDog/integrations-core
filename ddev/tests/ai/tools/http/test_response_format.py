@@ -17,8 +17,7 @@ from ddev.ai.tools.http.response_format import (
     response_metadata,
 )
 from ddev.ai.tools.http.response_store import ResponseStore
-
-from .helpers import parse_result
+from tests.ai.helpers import parse_result
 
 
 @pytest.mark.parametrize(

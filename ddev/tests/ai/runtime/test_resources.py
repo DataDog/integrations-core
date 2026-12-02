@@ -18,7 +18,7 @@ from ddev.ai.tools.fs.file_access_policy import FileAccessPolicy
 from ddev.ai.tools.http.base import HttpRequestInput, HttpRequestTool
 from ddev.ai.tools.http.response_format import BufferedResponse
 from tests.ai.config.utils import make_agent_config
-from tests.ai.tools.http.helpers import parse_result
+from tests.ai.helpers import parse_result
 
 
 def make_resources(tmp_path: Path, run_root: Path) -> RunResources:

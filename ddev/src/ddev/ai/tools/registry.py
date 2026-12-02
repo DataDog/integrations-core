@@ -162,7 +162,7 @@ class ToolRegistry:
         each owner must still read-before-write on its own.
 
         ``process_factory`` is only consumed by tools that spawn child agents.
-        ``response_store`` is only consumed by the HTTP tools.
+        `response_store` is only consumed by the HTTP tools.
         """
         ctx = ToolContext(
             file_registry=file_registry,

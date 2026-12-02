@@ -17,8 +17,9 @@ from ddev.ai.tools.http.http_post import HttpPostTool
 from ddev.ai.tools.http.response_format import MAX_BUFFER_BYTES, MAX_INLINE_CHARS, MAX_LOCATION_CHARS
 from ddev.ai.tools.http.response_store import ResponseStore
 from ddev.ai.tools.shell.grep import GrepTool
+from tests.ai.helpers import parse_result
 
-from .helpers import TARGET, RecordingTransport, parse_result, respond, saved_files
+from .helpers import TARGET, RecordingTransport, respond, saved_files
 
 OPENAPI_URL = f"{TARGET}/api/openapi.json"
 

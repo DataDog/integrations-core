@@ -6,8 +6,9 @@ import pytest
 
 from ddev.ai.tools.http.http_get import HttpGetTool
 from ddev.ai.tools.http.response_store import ResponseStore
+from tests.ai.helpers import parse_result
 
-from .helpers import RecordingTransport, parse_result, respond
+from .helpers import RecordingTransport, respond
 
 METRICS_URL = "http://localhost:9090/metrics"
 
