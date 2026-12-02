@@ -5,9 +5,13 @@
 from __future__ import annotations
 
 import asyncio
+import uuid
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from functools import cached_property
+from pathlib import Path
+from typing import Final
 
 from ddev.ai.agent.build import AgentRuntimeFactory, AgentRuntimeFactoryProtocol
 from ddev.ai.agent.exceptions import AgentConnectionError, ModelAccessError
@@ -30,7 +34,15 @@ from ddev.ai.runtime.gateway_auth import (
 from ddev.ai.runtime.tokens import TokenProducer
 from ddev.ai.tools.fs.file_access_policy import FileAccessPolicy
 from ddev.ai.tools.fs.file_registry import FileRegistry
+from ddev.ai.tools.http.response_store import ResponseStore
 from ddev.config.model import ConfigurationError
+
+HTTP_RESPONSES_DIR_NAME: Final = "http_responses"
+
+
+def new_execution_id() -> str:
+    """A sortable, unique ID for one launch or resume of a run."""
+    return f"{datetime.now(UTC):%Y%m%dT%H%M%SZ}-{uuid.uuid4().hex[:8]}"
 
 
 @dataclass(frozen=True)
@@ -61,12 +73,14 @@ class RunResources:
         file_access_policy: FileAccessPolicy,
         agents: dict[str, AgentConfig],
         events: RunEvents,
+        run_root: Path,
     ) -> None:
         self._configured_registry = provider_registry
         self._run_registry: AgentProviderRegistry | None = None
         self._file_access_policy = file_access_policy
         self._agents = agents
         self._events = events
+        self._run_root = run_root
         self._tokens: TokenProducer | None = None
         self._connection: RouteConnection | None = None
         self._route: RunRoute | None = None
@@ -186,11 +200,18 @@ class RunResources:
             raise ResourceUnavailableError(f"No agent definition named {name!r}. Known: {sorted(self._agents)}") from e
 
     @cached_property
+    def response_store(self) -> ResponseStore:
+        """Run-wide HTTP response store."""
+        # Each launch or resume writes to its own directory, so earlier executions' files are kept.
+        return ResponseStore(self._run_root / HTTP_RESPONSES_DIR_NAME / new_execution_id())
+
+    @cached_property
     def agent_runtime_factory(self) -> AgentRuntimeFactoryProtocol:
         """Ready-to-use generic runtime factory."""
         return AgentRuntimeFactory(
             provider_registry=self._run_registry or self._configured_registry,
             file_registry=self.file_registry,
+            response_store=self.response_store,
         )
 
     @cached_property

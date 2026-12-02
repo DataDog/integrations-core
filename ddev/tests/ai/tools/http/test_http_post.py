@@ -8,8 +8,9 @@ import pytest
 
 from ddev.ai.tools.http.http_post import HttpPostTool
 from ddev.ai.tools.http.response_store import ResponseStore
+from tests.ai.helpers import parse_result
 
-from .helpers import TARGET, parse_result, respond
+from .helpers import TARGET, respond
 
 FILTER_URL = f"{TARGET}/api/task_runs/filter"
 

@@ -116,6 +116,7 @@ class PhaseOrchestrator(EventBusOrchestrator):
             file_access_policy=self._file_access_policy,
             agents=self._resolved_flow.agents,
             events=self._events,
+            run_root=checkpoint_manager.root,
         )
         try:
             check = await self._resources.prepare(self._announce_route, initial_agent=initial_agent)
