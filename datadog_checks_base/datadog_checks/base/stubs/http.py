@@ -376,6 +376,12 @@ class FakeHTTPClient:
         self.closed = True
         self.cookies.clear()
 
+    def get_cookie(self, name: str, default: str | None = None) -> str | None:
+        try:
+            return self.cookies.get(name, default)
+        except HTTPCookieConflictError:
+            return default
+
     def set_should_bypass_proxy(self, value: bool | Callable[[str], bool]) -> None:
         """Set what should_bypass_proxy returns, for this client and every client created from it."""
         self._proxy_bypass['value'] = value

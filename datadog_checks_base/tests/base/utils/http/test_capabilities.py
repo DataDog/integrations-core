@@ -5,6 +5,7 @@ import mock
 import pytest
 import requests
 
+from datadog_checks.base.stubs.http import FakeHTTPClient
 from datadog_checks.base.utils.http import RequestsWrapper
 
 from . import common
@@ -119,6 +120,21 @@ class TestDisableAuth:
 
 
 class TestCookies:
+    @pytest.mark.parametrize(
+        'make_client',
+        [pytest.param(lambda: RequestsWrapper({}, {}), id='requests'), pytest.param(FakeHTTPClient, id='fake')],
+    )
+    def test_deprecated_get_cookie_keeps_returning_the_default_on_conflict(self, make_client):
+        # `cookies.get` raises on ambiguity; `get_cookie` must keep its 38.11.0 behavior so it is not a breaking change.
+        http = make_client()
+        http.cookies.set('csrftoken', 'abc123', domain='example.com')
+        http.cookies.set('dup', 'a', domain='a.example.com')
+        http.cookies.set('dup', 'b', domain='b.example.com')
+
+        assert http.get_cookie('csrftoken') == 'abc123'
+        assert http.get_cookie('missing', 'fallback') == 'fallback'
+        assert http.get_cookie('dup', 'fallback') == 'fallback'
+
     def test_cookies_read_the_session_jar(self):
         http = RequestsWrapper({}, {})
         http.session.cookies.set('csrftoken', 'abc123')

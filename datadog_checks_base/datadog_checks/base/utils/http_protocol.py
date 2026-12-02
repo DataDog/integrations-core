@@ -256,4 +256,11 @@ class HTTPClient(Protocol):
         """Persisted cookies, which only persistent requests send. See `persist` in `HTTPRequestOptions`."""
         ...
 
+    def get_cookie(self, name: str, default: str | None = None) -> str | None:
+        """Deprecated: use `cookies.get`, which reports ambiguous matches.
+
+        Return the persisted cookie, or default if it is missing or several cookies match.
+        """
+        ...
+
     def should_bypass_proxy(self, url: str) -> bool: ...

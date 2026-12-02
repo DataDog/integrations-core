@@ -1,1 +1,0 @@
-Remove `get_cookie` from the backend-neutral HTTP client. Read cookies with `cookies.get` instead.
