@@ -255,35 +255,45 @@ paths.
 ### kind environments
 
 Start the cluster with `kind_run` (from `datadog_checks.dev.kind`) and run the E2E Agent inside it
-with the Kubernetes Agent backend. Follow `docs/developer/ddev/test.md` ("Kubernetes Agent") and an
-existing integration such as `kuma/tests/conftest.py`. The pieces to get right:
+with the Kubernetes Agent backend. Follow `docs/developer/ddev/test.md` ("Kubernetes Agent") and
+`tekton/tests/conftest.py`, which applies every rule below. The pieces to get right:
 
 - **Install in a setup condition.** Pass `kind_run(conditions=[setup])`, where `setup` runs, with
-  `run_command(..., check=True)` from `datadog_checks.dev.subprocess`: `helm upgrade --install` with
-  the chart version from the Hatch environment variable, then the reported manifests in order with
-  `kubectl apply`. Name the chart repository with `--repo <url>` (or install an OCI reference)
-  rather than `helm repo add`, which changes the caller's global Helm configuration. If `hatch.toml`
-  has no variable for the chart version, add one to the matrix rather than hardcoding the version.
-  If the environment uses an image built locally, put `KindLoad(<image>)` (from
-  `datadog_checks.dev.kind`) before `setup` in the conditions.
+  `run_command(..., check=True)` from `datadog_checks.dev.subprocess`: when the environment has a
+  Helm chart, `helm upgrade --install` with the chart version from the Hatch environment variable;
+  then the reported manifests in order with `kubectl apply`. Name the chart repository with
+  `--repo <url>` (or install an OCI reference) rather than `helm repo add`, which changes the
+  caller's global Helm configuration. If `hatch.toml` has no variable for the chart version, add one
+  to the matrix rather than hardcoding the version. An environment of manifests only has no chart
+  and no chart version.
+  If the environment uses an image built locally, build it with `docker build` in a context manager
+  passed as `kind_run(wrappers=[...])`, and put `KindLoad(<image>)` (from `datadog_checks.dev.kind`)
+  before `setup` in the conditions, as `velero/tests/conftest.py` does.
 - **Add the missing Services as files.** For each endpoint the handoff reports without a Service,
   write a Service manifest under the environment's directory whose selector matches the pod labels
   and whose port targets the container port the handoff reports, and apply it in the setup.
 - **Keep the cluster to one node.** The Kubernetes Agent backend requires exactly one schedulable
-  node. Do not pass a `kind_config` that adds worker nodes, and do not add `extraPortMappings`.
+  node. Do not pass a `kind_config` that adds worker nodes.
 - **Wait for real readiness.** After `helm --wait`, `kubectl rollout status`, or `kubectl wait
-  --for=condition=...`, gate on every endpoint itself: wrap
-  `kubectl get --raw /api/v1/namespaces/<namespace>/services/<service>:<port>/proxy/<path>` in
-  `WaitFor` (from `datadog_checks.dev.conditions`) until it returns exposition text. A ready pod does
-  not prove that the Service selects it, that the port is right, or that the metrics are being served.
-  This probe proves all three from the host, without a port-forward. Never pass a fixed `sleep=`.
+  --for=condition=...`, gate on every endpoint itself with `WaitFor` (from
+  `datadog_checks.dev.conditions`). Its function reads
+  `kubectl get --raw /api/v1/namespaces/<namespace>/services/<service>:<port>/proxy/<path>` and
+  raises until the response contains the expected metric families, then returns `None`. `WaitFor`
+  succeeds only when the function returns `None` or `True`; returning the response text makes it
+  retry until it fails. A ready pod does not prove that the Service selects it, that the port is
+  right, or that the metrics are being served. This probe proves all three from the host, without a
+  port-forward. Never pass a fixed `sleep=`.
 - **Use in-cluster URLs.** Each instance's `openmetrics_endpoint` is the Service's in-cluster address,
   `http://<service>.<namespace>.svc.cluster.local:<port>/<path>`. Do not use `port_forward`,
-  `find_free_port`, `get_docker_hostname`, `localhost`, or host ports: the Agent runs in the cluster
-  and reaches the Services directly.
+  `find_free_port`, `get_docker_hostname`, `localhost`, host ports, or a `kind_config` with
+  `extraPortMappings`: the Agent runs in the cluster and reaches the Services directly.
 - **Yield the Kubernetes Agent metadata.** Yield the instances together with
   `{"agent_type": "kubernetes", "kubernetes": {"kubeconfig": kubeconfig}}`, where `kubeconfig` is
-  the path `kind_run` returns.
+  the path `kind_run` returns. When the package has `datadog_checks/<integration_name>/data/auto_conf.yaml`,
+  also pass it as `"auto_conf": os.path.join(CHECK_ROOT, "datadog_checks", "<integration_name>", "data",
+  "auto_conf.yaml")` in the `kubernetes` mapping so the Agent loads it, with
+  `CHECK_ROOT = os.path.dirname(HERE)` and `HERE = get_here()` (from `datadog_checks.dev`). Do not
+  create one.
 - **Traffic generation.** When the metric set needs activity, apply it in the setup as Kubernetes
   resources that exercise the technology (for example the custom resources it reconciles), then
   wait for them to be ready.
@@ -303,7 +313,8 @@ around it in the suite.
 Then use `ddev_env_show` to resolve the concrete environment names. Start each environment with
 `ddev_env_start` and `dev=true` to prove its services can start, then stop it with
 `ddev_env_stop` before running the test commands. Always stop an environment you started, including
-after a failed startup attempt, so validation does not leave containers or clusters running. This startup
+after a failed startup attempt, so validation does not leave containers or clusters running (a kind
+cluster from a failed start needs the cleanup described below). This startup
 check complements `ddev_env_test`: it isolates environment wiring failures before the tests run.
 
 Use `docker` to inspect this integration's containers, published ports, health, and logs, or for
@@ -318,10 +329,14 @@ environment's cluster, and read an endpoint with `kubectl get --raw
 environment name; the tool always targets that environment's cluster. Install and change resources
 only through the setup in `conftest.py`.
 
-The cluster exists only between a successful `ddev_env_start` and `ddev_env_stop`. A failed start
-deletes it, so diagnose a failed start from the start output. To inspect a cluster that starts but
-fails the end-to-end test, start it, inspect it, then stop it. The Agent runs as pod `ddev-agent` in
-namespace `ddev-agent`: read its logs when the Agent cannot reach an endpoint.
+A failed `ddev_env_start` does not delete the cluster: when the setup or a readiness condition
+fails, the cluster `cluster-<integration_name with _ replaced by ->-<environment>` stays up, but ddev
+records no running environment, so `ddev_env_stop` reports that it is not running. Inspect the
+cluster with `kubectl` to diagnose the failure, then remove it with `docker` (`rm -f
+<cluster>-control-plane`) before starting again; otherwise the next start, and `ddev_env_test`, fail
+because the cluster name is taken. To inspect a cluster that starts but fails the end-to-end test,
+start it, inspect it, then stop it. The Agent runs as pod `ddev-agent` in namespace `ddev-agent`:
+read its logs when the Agent cannot reach an endpoint.
 
 ## The test files
 

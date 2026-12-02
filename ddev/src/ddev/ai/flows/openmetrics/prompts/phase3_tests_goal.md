@@ -74,16 +74,23 @@ passes only because it asserts nothing is **not** valid. Check that:
   installs the technology from the reported chart and manifests in a setup condition, and waits
   for real readiness, never a fixed `sleep`. Readiness means workload readiness (`kubectl wait`,
   `kubectl rollout status`, or `helm --wait`) and also a `WaitFor` on each endpoint through the API
-  server's service proxy (`kubectl get --raw .../services/<service>:<port>/proxy/<path>`). The Helm
-  chart version comes from the Hatch environment variable. Every instance URL is the in-cluster
+  server's service proxy (`kubectl get --raw .../services/<service>:<port>/proxy/<path>`), whose
+  function raises until the expected families are served and then returns `None`. Flag a function
+  that returns the response text: `WaitFor` treats it as not ready and fails. When the environment
+  installs a Helm chart, its version comes from the Hatch environment variable; an environment of
+  manifests only has no chart. Every instance URL is the in-cluster
   address of a Service that the setup creates: one from the chart or manifests, or a Service manifest
   the suite added for an endpoint the handoff reported without one, whose selector and target port
   match that workload. The cluster has one node: flag a `kind_config` with worker nodes or
   `extraPortMappings`. The fixture yields the instances together with
   `{"agent_type": "kubernetes", "kubernetes": {"kubeconfig": kubeconfig}}` so the Agent runs inside
-  the cluster. Flag any `port_forward`, host port, or `localhost` URL.
+  the cluster. When `datadog_checks/<integration_name>/data/auto_conf.yaml` exists, the `kubernetes`
+  mapping also passes its path as `auto_conf`; flag it when missing. Flag any `port_forward`, host
+  port, or `localhost` URL.
 - For a kind environment, the end-to-end run must actually execute `test_e2e.py`. A skipped or
-  deselected e2e test is not a pass, so report it as an obstacle.
+  deselected e2e test is not a pass. When it was skipped because kind is not installed (`Kind not
+  available`), report that as an obstacle. Any other cause, such as a missing `e2e` marker or an
+  environment with `e2e-env = false`, is a fail the worker can fix.
 - There are no pointless or redundant tests, **and nothing extraneous is left in `tests/`**. List
   the directory: it should hold the suite files for the environment type, shared helpers that the
   suite uses, the fixtures, and the environment. The fixtures and environment are required materialized inputs
