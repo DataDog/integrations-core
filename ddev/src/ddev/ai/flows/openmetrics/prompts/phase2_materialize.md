@@ -62,30 +62,18 @@ thing here worth reading rather than copying:
 - **Docker Compose:** the service names, the ports it publishes, and the environment variables it
   references.
 - **kind:**
-  - The Helm chart, when there is one: its repository, name, and version (or the variable that
-    sets it), as the lab's files state them (a README, a script, or a comment in the values file),
-    and its values. A values file does not name its chart. When nothing in the lab names the
-    chart's repository, name, and version, stop and say so plainly as your outcome: a human has to
-    add them. Do not guess them.
+  - The Helm chart, when there is one: its repository, name, and concrete version as the lab's
+    files state them (a README, a script, or a comment in the values file), and its values. A values
+    file does not name its chart. When the lab does not state the repository, name, and version,
+    stop and say so plainly as your outcome: a human has to add them. Do not guess them.
   - The namespace, and the manifests to apply and their order relative to the chart.
-  - For every inspected endpoint, the Kubernetes Service that exposes it — name, namespace, and
-    port — so the tests can use its in-cluster URL
-    (`<scheme>://<service>.<namespace>.svc.cluster.local:<port>/<path>`). The inspected URL is how this
-    machine reached the caller's lab, usually `localhost` through a port-forward, so its host says
-    nothing about the cluster. Match each endpoint to its workload by its path and its port (the
-    container port that serves that path) and by its name, and say how you matched it. Name any
-    endpoint you could not match, rather than picking one.
-  - For every endpoint, its scheme (`http` or `https`, from the inspected URL and the lab's files)
-    and whether it needs credentials: a bearer token (for example a controller's secured metrics
-    endpoint behind Kubernetes RBAC) or a client certificate. When it needs a token, report the
-    ServiceAccount, role, or `ClusterRole` the lab or chart provides for reading metrics, or that
-    none is provided.
-  - Where the lab's own manifests declare the workload but no Service for its metrics port, name
-    the endpoint as having none, and report the workload, its pod labels, and the container port
-    that serves the metrics, so the test author can write the Service. Do not invent one.
-  - Where the Service would come from the chart, you cannot see it: the chart renders it from
-    templates outside the lab. Report the workload and metrics port the chart's values or official
-    documentation give, and mark the Service as rendered by the chart, to confirm in the cluster.
+  - For every inspected endpoint, the workload that serves it, its pod labels, and its container
+    port, from the lab's files or, for a chart, its values and official documentation; and the
+    Service that exposes that port when the lab's files declare one (name, namespace, and port), or
+    that they declare none. The inspected URL is how this machine reached the caller's lab, usually
+    `localhost` through a port-forward, so its host says nothing about the cluster: match each
+    endpoint to its workload by its path, its port, and its name, and say how. Name any endpoint you
+    could not match rather than picking one. Do not invent a Service.
   - Any kind cluster config (its node count and any `extraPortMappings`) and any image that is
     built locally rather than pulled.
 

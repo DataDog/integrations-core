@@ -255,71 +255,49 @@ paths.
 ### kind environments
 
 Start the cluster with `kind_run` (from `datadog_checks.dev.kind`) and run the E2E Agent inside it
-with the Kubernetes Agent backend. Follow `docs/developer/ddev/test.md` ("Kubernetes Agent"). For
-the endpoint readiness probe, see `wait_for_metric_families` in `tekton/tests/conftest.py`; do not
-copy the rest of that file, which differs from the rules below. The pieces to get right:
+with the Kubernetes Agent backend, as `docs/developer/ddev/test.md` ("Kubernetes Agent") describes.
+The pieces to get right:
 
-- **Install in a setup condition.** Pass `kind_run(conditions=[setup])`, where `setup` runs, with
-  `run_command(..., check=True)` from `datadog_checks.dev.subprocess`, the reported manifests with
-  `kubectl apply` and, when the environment has a Helm chart, `helm upgrade --install` with the
-  chart version from the Hatch environment variable. Apply first whatever the chart depends on (a
-  namespace, Secrets, CRDs its values refer to), then the chart, then whatever depends on the chart.
-  Install the chart with `--namespace <namespace> --create-namespace`. Name the chart repository
-  with `--repo <url>` (or install an OCI reference) rather than `helm repo add`, which changes the
-  caller's global Helm configuration. An environment of manifests only has no chart and no chart
-  version.
-- **Pass the chart version through Hatch.** If `hatch.toml` has no variable for the chart version,
-  add one to the matrix rather than hardcoding it, and map it to an environment variable so the
-  conftest can read it: a matrix entry alone does not reach `os.environ`. For example
-  `<chart>_version = ["<version>"]` in `[[envs.default.matrix]]` and
+- **Install in a setup condition.** Pass `kind_run(conditions=[setup])`. In `setup`, run each
+  command with `run_command(..., check=True)` (from `datadog_checks.dev.subprocess`): first what
+  the chart needs (a namespace, Secrets, CRDs), then the chart with `helm upgrade --install
+  <release> <chart> --repo <url> --version <version> --namespace <namespace> --create-namespace`
+  (or an OCI reference instead of `--repo`), then the other manifests with `kubectl apply`. Do not
+  use `helm repo add`: it changes the caller's Helm configuration. An environment of manifests only
+  has no chart.
+- **Pass the chart version through Hatch.** Read it from an environment variable that `hatch.toml`
+  sets: a matrix entry (`<chart>_version = ["<version>"]` under `[[envs.default.matrix]]`) plus
   `matrix.<chart>_version.env-vars = "<CHART>_VERSION"` under `[envs.default.overrides]`, as
-  `kuma/hatch.toml` does.
-- **Load locally built images.** If the environment uses an image built locally, build it with
-  `docker build` in a context manager passed as `kind_run(wrappers=[...])`, put `KindLoad(<image>)`
-  (from `datadog_checks.dev.kind`) before `setup` in the conditions, and set the workload's
-  `imagePullPolicy` to `Never` (or `IfNotPresent` with a tag other than `latest`). Otherwise
-  Kubernetes tries to pull the loaded image and the pod fails with `ErrImagePull`.
-  `velero/tests/conftest.py` and `velero/tests/kind/velero-values.yaml` show the pattern.
-- **Add the missing Services as files.** For each endpoint the handoff reports without a Service,
-  write a Service manifest under the environment's directory whose selector matches the pod labels
-  and whose port targets the container port the handoff reports, and apply it in the setup. For an
-  endpoint whose Service the handoff marks as rendered by the chart, start the environment once and
-  list the Services in the namespace with `kubectl`: use the one that selects the pod and targets
-  the metrics port, and write a Service manifest only when none does.
+  `kuma/hatch.toml` does. A matrix entry alone does not reach `os.environ`.
+- **Load locally built images.** Build the image with `docker build` in a context manager passed
+  as `kind_run(wrappers=[...])`, put `KindLoad(<image>)` (from `datadog_checks.dev.kind`) before
+  `setup` in the conditions, and set the workload's `imagePullPolicy` to `Never`, as
+  `velero/tests/conftest.py` does. Otherwise Kubernetes tries to pull the image and the pod fails
+  with `ErrImagePull`.
+- **Expose every endpoint through a Service.** Use the Service the handoff reports for an endpoint.
+  When it reports none, start the environment once and list the Services in the namespace with
+  `kubectl`: the chart may create one. When no Service selects the pod on the metrics port, write a
+  Service manifest under the environment's directory, with a selector matching the pod labels and
+  a port targeting the container port the handoff reports, and apply it in the setup.
 - **Keep the cluster to one node.** The Kubernetes Agent backend requires exactly one schedulable
-  node. Do not pass a `kind_config` that adds worker nodes.
-- **Wait for real readiness.** After `helm --wait`, `kubectl rollout status`, or `kubectl wait
-  --for=condition=...`, gate on every endpoint itself with `WaitFor` (from
-  `datadog_checks.dev.conditions`). Its function reads
-  `kubectl get --raw /api/v1/namespaces/<namespace>/services/<service>:<port>/proxy/<path>` and
-  raises until the response contains the expected metric families, then returns `None`. `WaitFor`
-  succeeds only when the function returns `None` or `True`; returning the response text makes it
-  retry until it fails. A ready pod does not prove that the Service selects it, that the port is
-  right, or that the metrics are being served. This probe proves all three from the host, without a
-  port-forward. For an HTTPS port, name the scheme in the proxy path
-  (`services/https:<service>:<port>/proxy/<path>`). The proxy cannot send credentials, so for an
-  endpoint that needs a bearer token or a client certificate, gate on workload readiness only, say
-  why in a comment, and let the end-to-end test prove the endpoint. Never pass a fixed `sleep=`.
-- **Use in-cluster URLs.** Each instance's `openmetrics_endpoint` is the Service's in-cluster address,
-  `<scheme>://<service>.<namespace>.svc.cluster.local:<port>/<path>`, with the scheme the handoff
-  reports for that endpoint. Do not use `port_forward`,
-  `find_free_port`, `get_docker_hostname`, `localhost`, host ports, or a `kind_config` with
-  `extraPortMappings`: the Agent runs in the cluster and reaches the Services directly.
-- **Configure TLS and credentials.** For an HTTPS endpoint whose certificate the lab generates
-  (self-signed or from an in-cluster issuer), set `tls_verify: false` on the instance; this is a
-  lab-only setting. For an endpoint that needs a bearer token, apply a ServiceAccount bound to a
-  role that can read the metrics paths (the chart's metrics-reader `ClusterRole` when it has one,
-  otherwise a `ClusterRole` whose `nonResourceURLs` lists every protected endpoint path from the
-  handoff and whose verbs include `get`; Kubernetes matches these paths exactly) in the setup,
-  then mint a token with `kubectl create token <serviceaccount> -n <namespace> --duration=24h` in
-  `dd_environment` and pass it as `extra_headers: {"Authorization": "Bearer <token>"}`. Run that
-  `kubectl` call with `check=False`: `dd_environment` runs again when the environment stops, after
-  the cluster may be gone. The Agent's own ServiceAccount cannot read metrics paths, so do not use
-  `bearer_token_auth`. `kueue/tests/conftest.py` and `kueue/tests/kind/metrics-reader.yaml` show
-  the token pattern.
-- **Yield the Kubernetes Agent metadata.** Yield the instances together with
-  `{"agent_type": "kubernetes", "kubernetes": {"kubeconfig": kubeconfig}}`, where `kubeconfig` is
-  the path `kind_run` returns.
+  node: do not pass a `kind_config` that adds worker nodes.
+- **Wait for real readiness, never a fixed `sleep=`.** After `helm --wait`, `kubectl rollout
+  status`, or `kubectl wait`, gate on each endpoint with `WaitFor` (from
+  `datadog_checks.dev.conditions`), as `wait_for_metric_families` in `tekton/tests/conftest.py`
+  does. Its function reads
+  `kubectl get --raw /api/v1/namespaces/<namespace>/services/<service>:<port>/proxy/<path>`,
+  raises until the response contains the expected metric families, and then returns `None`.
+  `WaitFor` succeeds only on `None` or `True`, so a function that returns the response text makes
+  it fail. This proves from the host that the Service selects the pod, the port is right, and the
+  metrics are served.
+- **Use in-cluster URLs.** Each instance's `openmetrics_endpoint` is
+  `http://<service>.<namespace>.svc.cluster.local:<port>/<path>`. Do not use `port_forward`,
+  `find_free_port`, `get_docker_hostname`, `localhost`, host ports, or `extraPortMappings`: the
+  Agent runs in the cluster and reaches the Services directly.
+- **Yield a tuple.** `yield {"instances": [...]}, {"agent_type": "kubernetes", "kubernetes":
+  {"kubeconfig": kubeconfig}}`, where `kubeconfig` is the path `kind_run` returns. The metadata
+  must be the second item: keys merged into the config dict are ignored, and the Agent then runs
+  outside the cluster.
 - **Traffic generation.** When the metric set needs activity, apply it in the setup as Kubernetes
   resources that exercise the technology (for example the custom resources it reconciles), then
   wait for them to be ready.
@@ -355,14 +333,12 @@ environment's cluster, and read an endpoint with `kubectl get --raw
 environment name; the tool always targets that environment's cluster. Install and change resources
 only through the setup in `conftest.py`.
 
-A failed `ddev_env_start` does not delete the cluster: when the setup or a readiness condition
-fails, the cluster `cluster-<integration_name with _ replaced by ->-<environment>` stays up, but ddev
-records no running environment, so `ddev_env_stop` reports that it is not running. Inspect the
-cluster with `kubectl` to diagnose the failure, then remove it with `docker` (`rm -f
-<cluster>-control-plane`) before starting again; otherwise the next start, and `ddev_env_test`, fail
-because the cluster name is taken. To inspect a cluster that starts but fails the end-to-end test,
-start it, inspect it, then stop it. The Agent runs as pod `ddev-agent` in namespace `ddev-agent`:
-read its logs when the Agent cannot reach an endpoint.
+A failed `ddev_env_start` leaves the kind cluster
+(`cluster-<integration_name with _ replaced by ->-<environment>`) running, and `ddev_env_stop`
+reports that the environment is not running. Inspect the cluster with `kubectl`, then remove it with
+`docker` (`rm -f <cluster>-control-plane`) before you start again; otherwise the next start fails
+because the cluster name is taken. The Agent runs as pod `ddev-agent` in namespace `ddev-agent`:
+read its logs when it cannot reach an endpoint.
 
 ## The test files
 
@@ -380,13 +356,13 @@ else in `tests/` is either folded into these or removed before you finish.
   fixture. Instantiate the check on the **endpoint `dd_environment` actually publishes** —
   read the endpoint from the yielded instance, not from a hardcoded `localhost:<port>` that
   ignores the free port the conftest chose (that would scrape nothing). Run it once, adding a
-  second call only when prior-scrape state is required, and make the metadata cross-check, applying
-  the live-service `exclude=[...]` for families an idle/minimally-exercised service does not emit.
+  second call only when prior-scrape state is required, and make the metadata cross-check with the
+  same live-service `exclude=[...]` as `test_e2e.py`.
 - **`test_e2e.py`** — mark it `@pytest.mark.e2e`, call `dd_agent_check(check_rate=True)`, and make
-  the metadata cross-check with the **same** `check_submission_type=True` and the same
-  live-service `exclude=[...]` as the integration test (for kind, the handoff's doc-only names plus
-  specifically justified families absent from the live service). This file is nearly identical across
-  OpenMetrics integrations.
+  the metadata cross-check with `check_submission_type=True` and the live-service `exclude=[...]`:
+  the handoff's doc-only names plus families an idle or minimally exercised service does not emit,
+  each for a specific reason. For Docker Compose, the integration test uses the same list. This file
+  is nearly identical across OpenMetrics integrations.
 
 When a test inspects `check.get_config_with_defaults(instance)["metrics"]` directly, remember
 that multiple `MetricsMapping` declarations produce a **list of mapping dictionaries**. Inspect

@@ -90,13 +90,11 @@ Inputs:
   For kind, the tests create the cluster with `kind_run`, install the product, and run the Agent
   inside the cluster. They reach each endpoint through a Kubernetes Service and add one when the lab
   has none. The cluster has a single node. There are unit and end-to-end tests but no integration
-  tests. A kind lab folder must:
-  - hold only environment files, no `conftest.py` or other test code;
-  - name the Helm chart's repository, name, and version when it uses one (a values file alone does
-    not), for example in a README or the install script.
-
-  The kind endpoint URLs must be reachable from the machine running the flow, for example with
-  `kubectl port-forward` from the caller's own cluster. Forward each endpoint to the same port the
+  tests. A kind lab folder holds only environment files (no `conftest.py` or other test code),
+  states the Helm chart's repository, name, and version when it uses one (a values file alone does
+  not; a README or the install script can), and serves its metrics over plain HTTP without auth.
+  Its endpoint URLs must be reachable from the machine running the flow, for example with
+  `kubectl port-forward` from the caller's own cluster: forward each endpoint to the same port the
   container serves, so the flow can match the URL to its workload.
 - **Metric fan-out threshold** (`fanout_threshold`, optional, default 100): with one endpoint, how
   many metric families one agent maps before the work is split among parallel agents (several
@@ -160,7 +158,7 @@ Give it in the chat, in this order. Do not propose values for inputs the PRD doe
    the lab. From the adapter's lab needs, as short bullets:
    - the product version (an image tag, or for kind the chart version) and edition, and the customer setup from the PRD;
    - what the lab must exercise for the in-scope signals: the workload, failures, in-flight or stuck
-     work, each state and dimension in scope, several nodes, instances, or parents where the PRD
+     work, each state and dimension in scope, several nodes (not for kind, which runs one), instances, or parents where the PRD
      needs them, a trigger for each event category, logs the Agent can read, the optional signals,
      and the settings that make gated families appear;
    - host secrets the product needs, by variable name, never values;

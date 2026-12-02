@@ -22,13 +22,10 @@ Keep it tight and factual. Include:
   `conftest.py` from what you state here rather than from any convention.
   - Docker Compose: the service names, the ports the compose publishes and whether they are
     hardcoded or read from variables, and every environment variable it references.
-  - kind: the Helm chart, its version or the variable that sets it, and its values; the namespace;
-    the manifests to apply and their order; and for every endpoint the Service, namespace, and port
-    that expose it, or that none does, with the workload's pod labels and container port; each
-    endpoint's scheme and whether it needs a bearer token or client certificate, and any
-    metrics-reader ServiceAccount or role the lab provides. Include
-    the kind cluster config's node count and `extraPortMappings`, if any, and any locally built
-    image.
+  - kind: the Helm chart (repository, name, and version) and its values; the namespace; the
+    manifests to apply and their order; for every endpoint the workload, pod labels, and container
+    port, and the Service the lab declares for it or that it declares none; the kind cluster
+    config's node count and `extraPortMappings`, if any; and any locally built image.
 - **Anything already under `tests/` that this phase did not create** — test modules, helper modules,
   fixtures you did not copy. Name them plainly and state that you left them untouched. The test
   author owns that directory and decides what to keep; it needs to know what is there.

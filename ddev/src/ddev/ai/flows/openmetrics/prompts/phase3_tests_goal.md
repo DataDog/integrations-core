@@ -47,14 +47,13 @@ passes only because it asserts nothing is **not** valid. Check that:
   an injected tag).
 - For a Docker Compose environment, `test_integration.py` is marked `@pytest.mark.integration`, uses the real environment,
   runs the check once unless prior-scrape state requires a second call, and makes the same metadata
-  cross-check. Its live `exclude=[...]` contains the handoff's
-  doc-only names when the environment does not expose them, plus only specifically justified
-  families that remain absent from the live service after reasonable traffic generation. A kind
-  environment has no `test_integration.py`: its endpoints are only reachable inside the cluster.
+  cross-check with the same live exclusion list as `test_e2e.py`. A kind environment has no
+  `test_integration.py`: its endpoints are only reachable inside the cluster.
 - `test_e2e.py` is marked `@pytest.mark.e2e`, asserts metrics via
-  `dd_agent_check(check_rate=True)` so the Agent performs the two runs needed for rate coverage,
-  and uses the same justified live exclusion list as the integration test (for kind, the same
-  rules: the handoff's doc-only names plus specifically justified absent families).
+  `dd_agent_check(check_rate=True)` so the Agent performs the two runs needed for rate coverage.
+  Its live `exclude=[...]` holds only the handoff's doc-only names the environment does not expose
+  and families that remain absent from the live service after reasonable traffic generation, each
+  specifically justified.
 - `conftest.py`'s `dd_environment` waits for every configured metrics endpoint to be healthy
   before yielding all endpoint instances.
 - For a Docker Compose environment, `conftest.py` points at the integration's **actual** compose file. Locate it yourself by listing
@@ -70,32 +69,22 @@ passes only because it asserts nothing is **not** valid. Check that:
   wait on a port nothing is listening on). Either the compose's ports come from env vars
   and the conftest chooses them with `find_free_port`, or the conftest uses the compose's
   actual published ports. Flag a mismatch between the URL ports and what the compose binds.
-- For a kind environment, `conftest.py`'s `dd_environment` creates the cluster with `kind_run`,
-  installs the technology from the reported chart and manifests in a setup condition, and waits
-  for real readiness, never a fixed `sleep`. Readiness means workload readiness (`kubectl wait`,
-  `kubectl rollout status`, or `helm --wait`) and also a `WaitFor` on each endpoint through the API
-  server's service proxy (`kubectl get --raw .../services/<service>:<port>/proxy/<path>`), whose
-  function raises until the expected families are served and then returns `None`. Flag a function
-  that returns the response text: `WaitFor` treats it as not ready and fails. An endpoint that
-  needs credentials cannot be probed through the proxy: workload readiness alone is enough there
-  when a comment says why. When the environment
-  installs a Helm chart, its version comes from the Hatch environment variable; an environment of
-  manifests only has no chart. Every instance URL is the in-cluster
-  address of a Service that the setup creates: one from the chart or manifests, or a Service manifest
-  the suite added for an endpoint without one, whose selector and target port match that
-  workload. Each URL uses the endpoint's scheme from the handoff; flag an `http://` URL for an HTTPS
-  endpoint. An HTTPS endpoint with a lab-generated certificate sets `tls_verify: false`, and an
-  endpoint that needs a token passes one minted for a ServiceAccount that the setup binds to a role
-  allowed to read every protected endpoint path, in `extra_headers`. Flag a token endpoint with no credentials or
-  with `bearer_token_auth`. The cluster has one node: flag a `kind_config` with worker nodes or
-  `extraPortMappings`. The fixture yields the instances together with
-  `{"agent_type": "kubernetes", "kubernetes": {"kubeconfig": kubeconfig}}` so the Agent runs inside
-  the cluster. Flag any `port_forward`, host port, or `localhost` URL.
-- For a kind environment, the end-to-end run must actually execute `test_e2e.py`. A skipped or
-  deselected e2e test is not a pass; a missing `e2e` marker or an environment with
-  `e2e-env = false` is a fail the worker can fix. When kind is not installed, `kind_run` skips
-  inside the fixture, and the start fails with `No E2E result file found` and `Kind not available`
-  in its output: report that as an obstacle, not a test failure.
+- For a kind environment, `conftest.py`'s `dd_environment`:
+  - creates the cluster with `kind_run` and installs the reported chart and manifests in a setup
+    condition, with the chart version read from a Hatch environment variable when there is a chart;
+  - waits for workload readiness and then for each endpoint with a `WaitFor` through the API
+    server's service proxy (`kubectl get --raw .../services/<service>:<port>/proxy/<path>`), whose
+    function raises until the expected families are served and then returns `None`. Flag a
+    function that returns the response text, and any fixed `sleep`;
+  - points every instance at `http://<service>.<namespace>.svc.cluster.local:<port>/<path>` for a
+    Service the setup creates, whose selector and target port match the workload. Flag any
+    `port_forward`, host port, or `localhost` URL;
+  - keeps one node. Flag a `kind_config` with worker nodes or `extraPortMappings`;
+  - yields a tuple whose second item is
+    `{"agent_type": "kubernetes", "kubernetes": {"kubeconfig": kubeconfig}}`. Flag metadata merged
+    into the config dict: the Agent would run outside the cluster.
+- For a kind environment, the end-to-end run must actually execute `test_e2e.py`: a skipped or
+  deselected e2e test is not a pass.
 - There are no pointless or redundant tests, **and nothing extraneous is left in `tests/`**. List
   the directory: it should hold the suite files for the environment type, shared helpers that the
   suite uses, the fixtures, and the environment. The fixtures and environment are required materialized inputs
