@@ -24,8 +24,8 @@ inspected endpoints. It is one of two types:
 
 - **Docker Compose** — a compose file that starts the service in containers.
 - **kind** — a local Kubernetes cluster for technologies that run on Kubernetes (Helm charts,
-  operators, controllers). It is described by Kubernetes manifests, Helm values, or a `conftest.py`
-  whose `dd_environment` calls `kind_run(`.
+  operators, controllers). It is described by Kubernetes manifests, or Helm values together with
+  the chart they configure, and possibly a kind cluster config and Dockerfiles.
 
 It arrives one of two ways, and your job is to end this task knowing exactly what type it is and
 where it is.
@@ -35,7 +35,11 @@ line, and **that line is empty when no folder was supplied**:
 
 Supplied lab folder: ${lab_path}
 
-**If a path is given,** copy that whole directory with a single `copy_path` call: to
+**If a path is given,** list it first. A lab folder holds only environment files: a compose file,
+or kind manifests, Helm values, a kind cluster config, Dockerfiles, and notes. If it holds a
+`conftest.py` or any other Python test file, stop and say so plainly as your outcome: test code does
+not belong in the lab, and copying it into `tests/` would make pytest load it as a second
+`conftest.py`. Otherwise copy that whole directory with a single `copy_path` call: to
 `<integration_name>/tests/docker/` when it holds a compose file, otherwise to
 `<integration_name>/tests/kind/`. This brings the entire tree across verbatim. Do not rename or
 "improve" anything inside it.
@@ -57,15 +61,28 @@ thing here worth reading rather than copying:
 
 - **Docker Compose:** the service names, the ports it publishes, and the environment variables it
   references.
-- **kind:** the Helm chart (repository, name, and the version or the variable that sets it) and its
-  values, the namespace, the manifests to apply and their order, and for every inspected endpoint
-  the Kubernetes Service that exposes it — name, namespace, and port — so the tests can use its
-  in-cluster URL (`http://<service>.<namespace>.svc.cluster.local:<port>/<path>`). Charts often do
-  not create a Service for the metrics port: name every endpoint that has none, and do not invent
-  one. For each of those, report the workload behind it, its pod labels, and the container port
-  that serves the metrics, so the test author can write the Service. Also report any kind cluster
-  config (its node count and any `extraPortMappings`) and any image that is built locally rather
-  than pulled.
+- **kind:**
+  - The Helm chart, when there is one: its repository, name, and version (or the variable that
+    sets it), as the lab's files state them (a README, a script, or a comment in the values file),
+    and its values. A values file does not name its chart. When nothing in the lab names the
+    chart's repository, name, and version, stop and say so plainly as your outcome: a human has to
+    add them. Do not guess them.
+  - The namespace, and the manifests to apply and their order relative to the chart.
+  - For every inspected endpoint, the Kubernetes Service that exposes it — name, namespace, and
+    port — so the tests can use its in-cluster URL
+    (`http://<service>.<namespace>.svc.cluster.local:<port>/<path>`). The inspected URL is how this
+    machine reached the caller's lab, usually `localhost` through a port-forward, so its host says
+    nothing about the cluster. Match each endpoint to its workload by its path and its port (the
+    container port that serves that path) and by its name, and say how you matched it. Name any
+    endpoint you could not match, rather than picking one.
+  - Where the lab's own manifests declare the workload but no Service for its metrics port, name
+    the endpoint as having none, and report the workload, its pod labels, and the container port
+    that serves the metrics, so the test author can write the Service. Do not invent one.
+  - Where the Service would come from the chart, you cannot see it: the chart renders it from
+    templates outside the lab. Report the workload and metrics port the chart's values or official
+    documentation give, and mark the Service as rendered by the chart, to confirm in the cluster.
+  - Any kind cluster config (its node count and any `extraPortMappings`) and any image that is
+    built locally rather than pulled.
 
 If neither branch leaves you with an environment — no path was supplied **and** there is nothing
 resembling a compose file or kind environment under `tests/` — stop and say so plainly as your

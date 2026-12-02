@@ -282,7 +282,10 @@ copy the rest of that file, which differs from the rules below. The pieces to ge
   `velero/tests/conftest.py` and `velero/tests/kind/velero-values.yaml` show the pattern.
 - **Add the missing Services as files.** For each endpoint the handoff reports without a Service,
   write a Service manifest under the environment's directory whose selector matches the pod labels
-  and whose port targets the container port the handoff reports, and apply it in the setup.
+  and whose port targets the container port the handoff reports, and apply it in the setup. For an
+  endpoint whose Service the handoff marks as rendered by the chart, start the environment once and
+  list the Services in the namespace with `kubectl`: use the one that selects the pod and targets
+  the metrics port, and write a Service manifest only when none does.
 - **Keep the cluster to one node.** The Kubernetes Agent backend requires exactly one schedulable
   node. Do not pass a `kind_config` that adds worker nodes.
 - **Wait for real readiness.** After `helm --wait`, `kubectl rollout status`, or `kubectl wait
@@ -293,7 +296,10 @@ copy the rest of that file, which differs from the rules below. The pieces to ge
   succeeds only when the function returns `None` or `True`; returning the response text makes it
   retry until it fails. A ready pod does not prove that the Service selects it, that the port is
   right, or that the metrics are being served. This probe proves all three from the host, without a
-  port-forward. Never pass a fixed `sleep=`.
+  port-forward. For an HTTPS port, name the scheme in the proxy path
+  (`services/https:<service>:<port>/proxy/<path>`). The proxy cannot send credentials, so for an
+  endpoint that needs a bearer token or a client certificate, gate on workload readiness only, say
+  why in a comment, and let the end-to-end test prove the endpoint. Never pass a fixed `sleep=`.
 - **Use in-cluster URLs.** Each instance's `openmetrics_endpoint` is the Service's in-cluster address,
   `http://<service>.<namespace>.svc.cluster.local:<port>/<path>`. Do not use `port_forward`,
   `find_free_port`, `get_docker_hostname`, `localhost`, host ports, or a `kind_config` with

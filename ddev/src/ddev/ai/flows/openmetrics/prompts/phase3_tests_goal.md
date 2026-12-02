@@ -76,12 +76,14 @@ passes only because it asserts nothing is **not** valid. Check that:
   `kubectl rollout status`, or `helm --wait`) and also a `WaitFor` on each endpoint through the API
   server's service proxy (`kubectl get --raw .../services/<service>:<port>/proxy/<path>`), whose
   function raises until the expected families are served and then returns `None`. Flag a function
-  that returns the response text: `WaitFor` treats it as not ready and fails. When the environment
+  that returns the response text: `WaitFor` treats it as not ready and fails. An endpoint that
+  needs credentials cannot be probed through the proxy: workload readiness alone is enough there
+  when a comment says why. When the environment
   installs a Helm chart, its version comes from the Hatch environment variable; an environment of
   manifests only has no chart. Every instance URL is the in-cluster
   address of a Service that the setup creates: one from the chart or manifests, or a Service manifest
-  the suite added for an endpoint the handoff reported without one, whose selector and target port
-  match that workload. The cluster has one node: flag a `kind_config` with worker nodes or
+  the suite added for an endpoint without one, whose selector and target port match that
+  workload. The cluster has one node: flag a `kind_config` with worker nodes or
   `extraPortMappings`. The fixture yields the instances together with
   `{"agent_type": "kubernetes", "kubernetes": {"kubeconfig": kubeconfig}}` so the Agent runs inside
   the cluster. Flag any `port_forward`, host port, or `localhost` URL.

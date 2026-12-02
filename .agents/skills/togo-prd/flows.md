@@ -90,7 +90,14 @@ Inputs:
   For kind, the tests create the cluster with `kind_run`, install the product, and run the Agent
   inside the cluster. They reach each endpoint through a Kubernetes Service and add one when the lab
   has none. The cluster has a single node. There are unit and end-to-end tests but no integration
-  tests.
+  tests. A kind lab folder must:
+  - hold only environment files, no `conftest.py` or other test code;
+  - name the Helm chart's repository, name, and version when it uses one (a values file alone does
+    not), for example in a README or the install script.
+
+  The kind endpoint URLs must be reachable from the machine running the flow, for example with
+  `kubectl port-forward` from the caller's own cluster. Forward each endpoint to the same port the
+  container serves, so the flow can match the URL to its workload.
 - **Metric fan-out threshold** (`fanout_threshold`, optional, default 100): with one endpoint, how
   many metric families one agent maps before the work is split among parallel agents (several
   endpoints are always split by endpoint). It is a cost and speed setting, not a product decision.
