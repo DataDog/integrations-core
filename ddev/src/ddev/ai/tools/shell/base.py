@@ -4,6 +4,7 @@
 import asyncio
 import os
 import signal
+import sys
 from abc import abstractmethod
 from collections.abc import Callable
 from contextlib import suppress
@@ -57,7 +58,7 @@ async def run_command(
         return ToolResult(success=False, error=f"{type(e).__name__}: {e}")
 
     def kill() -> None:
-        if kill_process_group:
+        if sys.platform != "win32" and kill_process_group:
             with suppress(ProcessLookupError):
                 os.killpg(proc.pid, signal.SIGKILL)
         elif proc.returncode is None:

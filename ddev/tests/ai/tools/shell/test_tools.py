@@ -1,6 +1,7 @@
 # (C) Datadog, Inc. 2026-present
 # All rights reserved
 # Licensed under a 3-clause BSD style license (see LICENSE)
+import os
 from pathlib import Path
 from unittest.mock import Mock
 
@@ -83,7 +84,7 @@ async def test_grep_skips_generated_directories_but_searches_hidden_and_ignored_
 
     assert result.success is True
     assert result.data is not None
-    assert set(result.data.splitlines()) == {f"./{name}:2:token=abc;" for name in included}
+    assert set(result.data.replace(os.sep, "/").splitlines()) == {f"./{name}:2:token=abc;" for name in included}
 
 
 @pytest.mark.usefixtures("grep_backend")
@@ -99,7 +100,8 @@ async def test_grep_excludes_run_directory_when_searched_directly(
     result = await grep_tool(GrepInput(pattern="hit", path=path))
 
     assert result.success is True
-    assert result.data == expected
+    assert result.data is not None
+    assert result.data.replace(os.sep, "/") == expected
 
 
 # ---------------------------------------------------------------------------

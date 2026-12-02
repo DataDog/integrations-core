@@ -3,6 +3,7 @@
 # Licensed under a 3-clause BSD style license (see LICENSE)
 """End-to-end policy enforcement: tools must respect the two-zone read/write model."""
 
+import os
 from unittest.mock import AsyncMock, patch
 
 import pytest
@@ -230,7 +231,9 @@ async def test_grep_returns_single_file_matches(permissive_policy: FileAccessPol
     tool = GrepTool(permissive_policy)
     result = await tool.run({"pattern": "hello", "path": str(target), "recursive": recursive})
     assert result.success is True
-    assert result.data == (f"{target}:2:hello world" if recursive else "2:hello world\n")
+    assert result.data is not None
+    expected = f"{target.as_posix()}:2:hello world" if recursive else "2:hello world"
+    assert result.data.replace(os.sep, "/").splitlines() == [expected]
 
 
 @pytest.mark.usefixtures("grep_backend")
@@ -245,7 +248,10 @@ async def test_grep_spanning_write_root_only_returns_allowed_basename_matches(tm
     result = await tool.run({"pattern": "hello", "path": str(tmp_path), "recursive": True})
     assert result.success is True
     assert result.data is not None
-    assert set(result.data.splitlines()) == {f"{sandbox}/.env:1:ALLOWED=hello", f"{outside}: Read denied by policy"}
+    assert set(result.data.replace(os.sep, "/").splitlines()) == {
+        f"{sandbox.as_posix()}/.env:1:ALLOWED=hello",
+        f"{outside.as_posix()}: Read denied by policy",
+    }
 
 
 @pytest.mark.usefixtures("grep_backend")
@@ -264,9 +270,9 @@ async def test_grep_post_filter_strips_denied_path_pattern_matches(tmp_path) -> 
     result = await tool.run({"pattern": "hello", "path": str(tmp_path), "recursive": True})
     assert result.success is True
     assert result.data is not None
-    assert set(result.data.splitlines()) == {
-        f"{project}/ok.txt:1:hello world",
-        f"{secrets}/leak.txt: Read denied by policy",
+    assert set(result.data.replace(os.sep, "/").splitlines()) == {
+        f"{project.as_posix()}/ok.txt:1:hello world",
+        f"{secrets.as_posix()}/leak.txt: Read denied by policy",
     }
 
 
@@ -302,7 +308,8 @@ async def test_grep_excludes_denied_basenames_without_skipping_directories_of_th
     tool = GrepTool(policy)
     result = await tool.run({"pattern": "token", "path": str(project), "recursive": True})
     assert result.success is True
-    assert result.data == f"{project}/src/.env/config.py:1:token=abc"
+    assert result.data is not None
+    assert result.data.replace(os.sep, "/") == f"{project.as_posix()}/src/.env/config.py:1:token=abc"
 
 
 # ---------------------------------------------------------------------------
