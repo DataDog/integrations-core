@@ -2,12 +2,14 @@
 # All rights reserved
 # Licensed under a 3-clause BSD style license (see LICENSE)
 import logging
+from collections.abc import Callable
 from copy import deepcopy
 
 import mock
 import pytest
 
 from datadog_checks.base import ConfigurationError, is_affirmative
+from datadog_checks.base.stubs.aggregator import AggregatorStub
 from datadog_checks.dev.http import MockResponse
 from datadog_checks.elastic import ESCheck
 from datadog_checks.elastic.elastic import AuthenticationError, get_value_from_path
@@ -266,6 +268,23 @@ def test_v8_process_stats_data(aggregator, instance, dd_run_check, mock_es_endpo
     aggregator.assert_metric("elasticsearch.breakers.inflight_requests.overhead", metric_type=aggregator.GAUGE)
     aggregator.assert_metric(
         "elasticsearch.breakers.inflight_requests.estimated_size_in_bytes", metric_type=aggregator.GAUGE
+    )
+
+
+def test_fs_disk_io_sizes_in_bytes(
+    aggregator: AggregatorStub, instance: dict, dd_run_check: Callable, mock_es_endpoints: Callable
+):
+    # AGENT-17509: ES >= 5 reports cumulative disk I/O sizes in KiB.
+    mock_es_endpoints()
+    check = ESCheck('elastic', {}, instances=[instance])
+
+    dd_run_check(check)
+
+    aggregator.assert_metric(
+        'elasticsearch.fs.total.disk_read_size_in_bytes', value=353256 * 1024, metric_type=aggregator.GAUGE
+    )
+    aggregator.assert_metric(
+        'elasticsearch.fs.total.disk_write_size_in_bytes', value=41152 * 1024, metric_type=aggregator.GAUGE
     )
 
 
