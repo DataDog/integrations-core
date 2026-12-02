@@ -2,7 +2,7 @@
 # All rights reserved
 # Licensed under a 3-clause BSD style license (see LICENSE)
 
-from unittest.mock import MagicMock
+from unittest.mock import ANY, MagicMock
 
 import pytest
 
@@ -42,9 +42,28 @@ def test_runtime_factory_delegates_agent_building_and_builds_tools(file_registry
     provider.build_agent.assert_called_once_with(
         config,
         tools=runtime.tool_registry,
-        system_prompt="system",
+        system_prompt=ANY,
         owner_id="p1",
     )
+
+
+def test_runtime_factory_informs_agent_of_subdirectory_and_repository_root(tmp_path, monkeypatch):
+    workdir = tmp_path / "ddev"
+    workdir.mkdir()
+    monkeypatch.chdir(workdir)
+    file_registry = FileRegistry(policy=FileAccessPolicy(write_root=tmp_path, integration_name="my_integration"))
+    provider = MagicMock()
+    provider_registry = AgentProviderRegistry()
+    provider_registry.register("test", provider)
+    factory = AgentRuntimeFactory(provider_registry=provider_registry, file_registry=file_registry)
+
+    build_runtime(factory, make_agent_config(provider="test", tools=[]), scope=AgentScope("p1", AgentRole.PHASE, "p1"))
+
+    prompt = provider.build_agent.call_args.kwargs["system_prompt"]
+    assert prompt.startswith("system\n\n")
+    assert f"Process working directory: `{workdir.resolve()}`" in prompt
+    assert f"Repository root this flow writes to: `{tmp_path.resolve()}`" in prompt
+    assert "Relative paths passed to tools resolve against the process working directory." in prompt
 
 
 def make_factory(file_registry: FileRegistry) -> AgentRuntimeFactory:
