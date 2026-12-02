@@ -10,6 +10,7 @@ from contextlib import closing
 from os import environ
 
 import mock
+import pymysql
 import pytest
 from packaging.version import parse as parse_version
 
@@ -17,7 +18,8 @@ from datadog_checks.base.utils.db.sql import compute_sql_signature
 from datadog_checks.base.utils.db.utils import DBMAsyncJob, RateLimitingTTLCache
 from datadog_checks.base.utils.serialization import json, to_json
 from datadog_checks.mysql import MySql, statements
-from datadog_checks.mysql.statement_samples import StatementTruncationState
+from datadog_checks.mysql.config import MySQLConfig
+from datadog_checks.mysql.statement_samples import MySQLStatementSamples, StatementTruncationState
 
 from . import common
 from .common import MYSQL_FLAVOR, MYSQL_REPLICATION, MYSQL_VERSION_PARSED
@@ -1505,3 +1507,18 @@ def test_has_sampled_since_completion(
     event_timestamp = query_end_time + event_timestamp_offset
 
     assert mysql_check.statement_samples._has_sampled_since_completion(row, event_timestamp) == expected_result
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize('schema', ['appdb', None], ids=['use_schema', 'explain'])
+def test_statement_samples_reraises_connection_error(dbm_instance, schema):
+    check = mock.Mock(_get_debug_tags=mock.Mock(return_value=[]))
+    samples = MySQLStatementSamples(check, MySQLConfig(dbm_instance, {}))
+    samples._tags = []
+    cursor = mock.Mock(connection=mock.Mock(open=True))
+    cursor.execute.side_effect = pymysql.err.OperationalError(2014, 'Commands out of sync')
+
+    with pytest.raises(pymysql.err.OperationalError):
+        samples._explain_statement(cursor, 'SELECT 1', schema, 'SELECT ?', 'sig1')
+
+    assert cursor.execute.call_count == 1
