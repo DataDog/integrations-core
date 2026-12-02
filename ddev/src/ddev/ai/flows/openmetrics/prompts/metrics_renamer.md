@@ -11,6 +11,7 @@ tools:
   - create_file
   - edit_file
   - append_file
+  - cwd
   - list_files
   - grep
   - ddev_create

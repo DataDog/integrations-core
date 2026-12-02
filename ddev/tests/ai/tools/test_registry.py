@@ -179,6 +179,18 @@ def from_names(tool_names: list[str], tmp_path, *, scope: AgentScope = SCOPE) ->
     )
 
 
+async def test_cwd_tool_reports_process_working_directory(tmp_path, monkeypatch):
+    workdir = tmp_path / "ddev"
+    workdir.mkdir()
+    registry = from_names(["cwd"], tmp_path)
+    monkeypatch.chdir(workdir)
+
+    result = await registry.run("cwd", {})
+
+    assert result.success
+    assert result.data == str(workdir.resolve())
+
+
 def test_from_names_empty(tmp_path):
     registry = from_names([], tmp_path)
     assert registry.definitions == []
@@ -269,7 +281,7 @@ async def test_from_names_scopes_delete_file_tool_to_integration_root(tmp_path):
         (["read_file", "edit_file", "grep", "create_file"], ["read_file", "grep"]),
         (["edit_file", "create_file"], []),
         ([], []),
-        (["read_file", "list_files"], ["read_file", "list_files"]),
+        (["read_file", "cwd", "list_files"], ["read_file", "cwd", "list_files"]),
         (["read_file", "stop_flow"], ["read_file"]),
         (["read_file", "docker"], ["read_file"]),
         (["read_file", "kubectl"], ["read_file"]),
