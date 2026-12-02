@@ -360,7 +360,7 @@ async def test_gateway_streams_research_and_local_tools_with_binding_headers(tmp
     assert not result_block["is_error"]
     assert "tools" not in compact
     assert after_compact["messages"][1] == {"role": "assistant", "content": "Compacted research"}
-    assert plain["messages"][-1]["content"][0]["text"] == "Check"
+    assert plain["messages"][-1]["content"][0]["text"].endswith("\n\nCheck")
     agent_log = (tmp_path / "phase" / "write.jsonl").read_text(encoding="utf-8")
     records = [json.loads(line) for line in agent_log.splitlines()]
     research = next(record for record in records if record["event"] == "agent_response")

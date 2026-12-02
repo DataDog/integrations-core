@@ -2,15 +2,22 @@
 # All rights reserved
 # Licensed under a 3-clause BSD style license (see LICENSE)
 
+from pathlib import Path
 from typing import Any
+
+from pytest import MonkeyPatch
+from pytest_mock import MockerFixture
 
 from ddev.ai.agent.base import BaseAgent
 from ddev.ai.agent.build import AgentRuntime
+from ddev.ai.agent.registry import AgentProviderRegistry
 from ddev.ai.agent.scope import AgentRole, AgentScope
-from ddev.ai.agent.types import AgentResponse, ToolResultMessage
+from ddev.ai.agent.types import AgentResponse, StopReason, TokenUsage, ToolResultMessage
 from ddev.ai.react.factory import ReActProcessFactory
 from ddev.ai.react.notices import ContextCleared
 from ddev.ai.run_events import RunEvents
+from ddev.ai.runtime.resources import RunResources
+from ddev.ai.tools.fs.file_access_policy import FileAccessPolicy
 from ddev.ai.tools.registry import ToolRegistry
 from tests.ai.config.utils import make_agent_config
 
@@ -25,7 +32,7 @@ class _StubAgent(BaseAgent[Any]):
         raise AssertionError("send should not be called")
 
 
-async def test_created_process_emits_scoped_notices_on_run_pipe():
+async def test_created_process_emits_scoped_notices_on_run_pipe(tmp_path):
     calls: list[dict] = []
 
     def runtime_builder(*, agent_config, system_prompt, process_factory, scope):
@@ -46,7 +53,7 @@ async def test_created_process_emits_scoped_notices_on_run_pipe():
         cleared.append(notice.scope)
 
     events.subscribe(ContextCleared, record)
-    factory = ReActProcessFactory(runtime_builder, events)
+    factory = ReActProcessFactory(runtime_builder, events, repository_root=tmp_path)
 
     scope = AgentScope(owner_id="p1.sub.001-x", role=AgentRole.SUBAGENT, phase_id="p1")
     config = make_agent_config(tools=["read_file"])
@@ -62,3 +69,42 @@ async def test_created_process_emits_scoped_notices_on_run_pipe():
     assert calls[0]["system_prompt"] == "be helpful"
     # The factory injects itself so nested spawn tools can create children.
     assert calls[0]["process_factory"] is factory
+
+
+async def test_task_prompts_include_path_context_from_a_repository_subdirectory(
+    tmp_path: Path, monkeypatch: MonkeyPatch, mocker: MockerFixture
+):
+    workdir = tmp_path / "ddev"
+    workdir.mkdir()
+    monkeypatch.chdir(workdir)
+    scope = AgentScope(owner_id="p1", role=AgentRole.PHASE, phase_id="p1")
+    agent = _StubAgent(scope.owner_id)
+    provider = mocker.Mock()
+    provider.supported_models.return_value = []
+    provider.build_agent.return_value = agent
+    providers = AgentProviderRegistry()
+    providers.register("test", provider)
+    config = make_agent_config(provider="test", tools=[])
+    resources = RunResources(providers, FileAccessPolicy(tmp_path, "my_integration"), {"agent": config}, RunEvents())
+    response = AgentResponse(
+        stop_reason=StopReason.END_TURN,
+        text="Done",
+        tool_calls=[],
+        usage=TokenUsage(input_tokens=1, output_tokens=1, cache_read_input_tokens=0, cache_creation_input_tokens=0),
+    )
+    send = mocker.patch.object(agent, "send", return_value=response)
+    process = resources.process_factory.create(scope=scope, agent_config=config, system_prompt="Be helpful.")
+
+    await process.start("Find the integration.")
+    await process.start("Update the integration.")
+    await process.run_once("Summarize the work.")
+
+    assert provider.build_agent.call_args.kwargs["system_prompt"] == "Be helpful."
+    prompts = [call.args[0] for call in send.await_args_list]
+    for prompt, task in zip(
+        prompts, ("Find the integration.", "Update the integration.", "Summarize the work."), strict=True
+    ):
+        assert f"Process working directory: `{workdir.resolve()}`" in prompt
+        assert f"Repository root this flow writes to: `{tmp_path.resolve()}`" in prompt
+        assert "Relative paths passed to tools resolve against the process working directory." in prompt
+        assert prompt.endswith(task)

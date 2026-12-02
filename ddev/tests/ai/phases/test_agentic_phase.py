@@ -414,7 +414,7 @@ async def test_spawn_subagent_wiring(flow_dir, flow_context, monkeypatch, messag
 
     submitted = [message_queue.get_nowait() for _ in range(message_queue.qsize())]
     assert not any(isinstance(m, PhaseFailedMessage) for m in submitted)
-    assert subagent._system_prompt.startswith("you are a helper\n\n")
+    assert subagent._system_prompt == "you are a helper"
 
     log_file = checkpoint_manager.root / "subagent" / "p1.sub.001-child.jsonl"
     assert log_file.exists()
