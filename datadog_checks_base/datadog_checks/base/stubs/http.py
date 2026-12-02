@@ -219,6 +219,7 @@ class FakeCookies:
         return matches[0].value
 
     def set(self, name: str, value: str, *, domain: str = '', path: str = '/') -> None:
+        domain = domain.lower()
         existing = next((cookie for cookie in self._matching(name, domain, path) if not cookie.is_expired()), None)
         if existing is not None:
             cookie = copy.copy(existing)
@@ -253,6 +254,8 @@ class FakeCookies:
         self._jar.clear()
 
     def _matching(self, name: str, domain: str | None, path: str | None) -> Iterator[Cookie]:
+        # Domains are case-insensitive, as in `RequestsCookies`.
+        domain = None if domain is None else domain.lower()
         for cookie in self._jar:
             if cookie.name == name and domain in (None, cookie.domain) and path in (None, cookie.path):
                 yield cookie

@@ -111,8 +111,9 @@ class HTTPResponse(Protocol):
 class HTTPCookies(Protocol):
     """Cookies the client persists and sends with matching persistent requests.
 
-    A cookie is identified by its name, domain, and path, all matched exactly. A cookie received with
-    `Domain=example.com` is stored with the domain `.example.com`, so pass that spelling to select it.
+    A cookie is identified by its name, domain, and path. Names and paths match exactly; domains match
+    case-insensitively. A cookie received with `Domain=example.com` is stored with the domain `.example.com`, so
+    pass that spelling to select it.
     """
 
     def get(

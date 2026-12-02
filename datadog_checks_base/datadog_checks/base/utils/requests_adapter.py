@@ -276,6 +276,10 @@ class RequestsResponseAdapter:
         return str(self._response)
 
 
+def _lower(domain: str | None) -> str | None:
+    return None if domain is None else domain.lower()
+
+
 class RequestsCookies:
     """Implements `HTTPCookies` over the cookie jar of a `requests` session."""
 
@@ -287,11 +291,14 @@ class RequestsCookies:
         self, name: str, default: str | None = None, *, domain: str | None = None, path: str | None = None
     ) -> str | None:
         try:
-            return self._get_jar().get(name, default, domain=domain, path=path)
+            return self._get_jar().get(name, default, domain=_lower(domain), path=path)
         except requests_cookies.CookieConflictError as e:
             raise HTTPCookieConflictError(str(e)) from None
 
     def set(self, name: str, value: str, *, domain: str = '', path: str = '/') -> None:
+        # Domains are case-insensitive. Matching them exactly would miss an existing cookie and replace it with a
+        # new one, dropping attributes such as `secure`.
+        domain = domain.lower()
         jar = self._get_jar()
         for cookie in jar:
             if (cookie.name, cookie.domain, cookie.path) == (name, domain, path) and not cookie.is_expired():
@@ -303,7 +310,7 @@ class RequestsCookies:
         jar.set(name, value, domain=domain, path=path)
 
     def delete(self, name: str, *, domain: str | None = None, path: str | None = None) -> None:
-        requests_cookies.remove_cookie_by_name(self._get_jar(), name, domain=domain, path=path)
+        requests_cookies.remove_cookie_by_name(self._get_jar(), name, domain=_lower(domain), path=path)
 
     def clear(self) -> None:
         self._get_jar().clear()

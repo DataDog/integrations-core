@@ -82,6 +82,17 @@ def test_delete_without_a_match_is_a_noop(cookies: HTTPCookies):
     assert cookies.get('session') == 'abc'
 
 
+def test_domains_match_case_insensitively(cookies: HTTPCookies):
+    cookies.set('session', 'one', domain='Example.COM')
+    cookies.set('session', 'two', domain='EXAMPLE.com')
+
+    assert cookies.get('session', domain='example.com') == 'two'
+
+    cookies.delete('session', domain='EXAMPLE.COM')
+
+    assert cookies.get('session') is None
+
+
 def test_clear_removes_every_cookie(cookies: HTTPCookies):
     cookies.set('session', 'abc', domain='a.example.com')
     cookies.set('csrftoken', 'xyz', domain='b.example.com', path='/login')
@@ -104,6 +115,16 @@ class TestRequestsCookies:
 
         (cookie,) = jar
         assert (cookie.value, cookie.secure, cookie.expires) == ('updated', True, expires)
+
+    def test_updating_with_other_domain_casing_keeps_secure(self):
+        # Regression: an exact domain match missed the cookie and replaced it without `secure`.
+        jar = RequestsCookieJar()
+        jar.set_cookie(create_cookie('token', 'old', domain='example.com', secure=True, expires=int(time()) + 3600))
+
+        RequestsCookies(lambda: jar).set('token', 'new', domain='EXAMPLE.COM')
+
+        (cookie,) = jar
+        assert (cookie.value, cookie.secure) == ('new', True)
 
     def test_setting_over_an_expired_cookie_creates_a_live_one(self):
         jar = RequestsCookieJar()
