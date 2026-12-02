@@ -67,10 +67,10 @@ thing here worth reading rather than copying:
     file does not name its chart. When the lab does not state the repository, name, and version,
     stop and say so plainly as your outcome: a human has to add them. Do not guess them.
   - The namespace, and the manifests to apply and their order relative to the chart.
-  - For every inspected endpoint, the workload that serves it, its pod labels, and its container
-    port, from the lab's files or, for a chart, its values and official documentation; and the
-    Service that exposes that port when the lab's files declare one (name, namespace, and port), or
-    that they declare none. The inspected URL is how this machine reached the caller's lab, usually
+  - For every inspected endpoint whose workload the lab's files declare, the workload, its pod
+    labels, its container port, and the Service that exposes that port (name, namespace, and port),
+    or that they declare none. For a workload a chart creates, name the chart; the test author reads
+    its pods and Services from the running cluster. The inspected URL is how this machine reached the caller's lab, usually
     `localhost` through a port-forward, so its host says nothing about the cluster: match each
     endpoint to its workload by its path, its port, and its name, and say how. Name any endpoint you
     could not match rather than picking one. Do not invent a Service.

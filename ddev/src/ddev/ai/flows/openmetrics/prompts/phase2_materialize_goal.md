@@ -40,10 +40,9 @@ What must be true for a **kind** environment:
 - Nothing is left unresolved — no placeholder chart version, image, namespace, or port. A Helm
   chart's repository, name, and concrete version are stated in the lab's files.
 - The worker's summary reports the type as kind, and its chart, namespace, manifests, and their
-  order match the files. For every endpoint it reports the workload, pod labels, and container
-  port, and how it matched the endpoint to them. Where the lab's files declare the workload or its
-  Service, the reported values match them; details of a chart's workload that the files do not show
-  are acceptable when they come from the chart's values or official documentation.
+  order match the files. For every endpoint whose workload the lab's files declare, the reported
+  workload, pod labels, container port, and Service match them, and the summary says how it matched
+  the endpoint to them. An endpoint served by a chart's workload only needs the chart named.
 
 **A lab with test code, or a chart the lab does not name, is not retryable.** Fail and say in
 `reason` that a human must fix the lab folder, the same as when no environment is present.

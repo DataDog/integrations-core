@@ -274,11 +274,12 @@ The pieces to get right:
   `setup` in the conditions, and set the workload's `imagePullPolicy` to `Never`, as
   `velero/tests/conftest.py` and `velero/tests/kind/velero-values.yaml` do. With a `latest` tag or
   `Always`, Kubernetes otherwise tries to pull the image and the pod fails with `ErrImagePull`.
-- **Expose every endpoint through a Service.** Use the Service the handoff reports for an endpoint.
-  When it reports none, start the environment once and list the Services in the namespace with
-  `kubectl`: the chart may create one. When no Service selects the pod on the metrics port, write a
-  Service manifest under the environment's directory, with a selector matching the pod labels and
-  a port targeting the container port the handoff reports, and apply it in the setup.
+- **Expose every endpoint through a Service.** Start the environment once and read, with
+  `kubectl`, the pod that serves each endpoint, its labels, its container port, and the Services in
+  the namespace; the handoff only points at what the lab's files declare, and a chart creates its
+  own resources. Use the Service that selects the pod on the metrics port. When none does, write a
+  Service manifest under the environment's directory, with a selector matching the pod labels and a
+  port targeting the container port, and apply it in the setup.
 - **Keep the cluster to one node.** The Kubernetes Agent backend requires exactly one schedulable
   node: do not pass a `kind_config` that adds worker nodes.
 - **Wait for real readiness, never a fixed `sleep=`.** After `helm --wait`, `kubectl rollout
