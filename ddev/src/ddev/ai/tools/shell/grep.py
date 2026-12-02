@@ -1,6 +1,8 @@
 # (C) Datadog, Inc. 2026-present
 # All rights reserved
 # Licensed under a 3-clause BSD style license (see LICENSE)
+import os
+import sys
 from fnmatch import fnmatch
 from functools import cache, partial
 from pathlib import Path
@@ -75,11 +77,20 @@ class GrepTool(CmdTool[GrepInput]):
         stdout_filter = None
         if tool_input.recursive:
             stdout_filter = partial(self._filter_stdout, basename_excludes=self._basename_excludes(search_path))
+        walk_with_find = tool_input.recursive and _ripgrep_path() is None
+        env = None
+        if walk_with_find and sys.platform == "win32":
+            # Git for Windows (MSYS2) can expand wildcard arguments from native
+            # Python before find sees them. Let find interpret its own patterns.
+            env = os.environ.copy()
+            for setting in ("MSYS", "CYGWIN"):
+                env[setting] = f"{env.get(setting, '')} noglob".strip()
         result = await run_command(
             self.cmd(tool_input),
             timeout=self.timeout,
             stdout_filter=stdout_filter,
-            kill_process_group=tool_input.recursive and _ripgrep_path() is None,
+            env=env,
+            kill_process_group=walk_with_find,
         )
         # Both backends exit nonzero when no lines match — not a failure.
         if not result.success and result.error is None:
