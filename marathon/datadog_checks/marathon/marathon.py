@@ -56,7 +56,7 @@ class Marathon(AgentCheck):
         )
         if not ('read_timeout' in self.instance or 'connect_timeout' in self.instance):
             # `default_timeout` config option will be removed with Agent 5
-            self.http.options['timeout'] = timeout
+            self.http.options['timeout'] = (timeout, timeout)
         else:
             self.http.options['timeout'] = (
                 float(self.instance.get('read_timeout', timeout)),

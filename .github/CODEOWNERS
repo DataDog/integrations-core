@@ -110,15 +110,15 @@ manifest.json         @DataDog/documentation @DataDog/agent-integrations
 /tcp_queue_length/manifest.json                 @DataDog/container-integrations @DataDog/agent-integrations @DataDog/documentation
 
 # NDM
-/cisco_aci/                                                        @DataDog/ndm-integrations @DataDog/agent-integrations
-/cisco_aci/*.md                                                    @DataDog/ndm-integrations @DataDog/agent-integrations @DataDog/documentation
-/cisco_aci/manifest.json                                           @DataDog/ndm-integrations @DataDog/agent-integrations @DataDog/documentation
-/cisco_sdwan/                                                      @DataDog/ndm-integrations @DataDog/agent-integrations
-/cisco_sdwan/*.md                                                  @DataDog/ndm-integrations @DataDog/agent-integrations @DataDog/documentation
-/cisco_sdwan/manifest.json                                         @DataDog/ndm-integrations @DataDog/agent-integrations @DataDog/documentation
-/pan_firewall/                                                     @DataDog/ndm-integrations @DataDog/agent-integrations
-/pan_firewall/*.md                                                 @DataDog/ndm-integrations @DataDog/agent-integrations @DataDog/documentation
-/pan_firewall/manifest.json                                        @DataDog/ndm-integrations @DataDog/agent-integrations @DataDog/documentation
+/cisco_aci/                                                        @DataDog/network-device-monitoring-integrations @DataDog/agent-integrations
+/cisco_aci/*.md                                                    @DataDog/network-device-monitoring-integrations @DataDog/agent-integrations @DataDog/documentation
+/cisco_aci/manifest.json                                           @DataDog/network-device-monitoring-integrations @DataDog/agent-integrations @DataDog/documentation
+/cisco_sdwan/                                                      @DataDog/network-device-monitoring-integrations @DataDog/agent-integrations
+/cisco_sdwan/*.md                                                  @DataDog/network-device-monitoring-integrations @DataDog/agent-integrations @DataDog/documentation
+/cisco_sdwan/manifest.json                                         @DataDog/network-device-monitoring-integrations @DataDog/agent-integrations @DataDog/documentation
+/pan_firewall/                                                     @DataDog/network-device-monitoring-integrations @DataDog/agent-integrations
+/pan_firewall/*.md                                                 @DataDog/network-device-monitoring-integrations @DataDog/agent-integrations @DataDog/documentation
+/pan_firewall/manifest.json                                        @DataDog/network-device-monitoring-integrations @DataDog/agent-integrations @DataDog/documentation
 /snmp/                                                             @DataDog/network-device-monitoring-core @DataDog/agent-integrations
 /snmp/*.md                                                         @DataDog/network-device-monitoring-core @DataDog/agent-integrations @DataDog/documentation
 /snmp/manifest.json                                                @DataDog/network-device-monitoring-core @DataDog/agent-integrations @DataDog/documentation
@@ -129,7 +129,7 @@ manifest.json         @DataDog/documentation @DataDog/agent-integrations
 /network_path/*.md                                                 @DataDog/network-path @DataDog/Networks @DataDog/agent-integrations @DataDog/documentation
 /network_path/assets                                               @DataDog/network-path @DataDog/Networks @DataDog/agent-integrations @DataDog/documentation
 /network_path/manifest.json                                        @DataDog/network-path @DataDog/Networks @DataDog/agent-integrations @DataDog/documentation
-/versa/                                                            @DataDog/ndm-integrations @DataDog/agent-integrations @DataDog/documentation
+/versa/                                                            @DataDog/network-device-monitoring-integrations @DataDog/agent-integrations @DataDog/documentation
 
 /datadog_checks_dev/datadog_checks/dev/tooling/commands/meta/snmp/ @DataDog/network-device-monitoring-core @DataDog/agent-integrations
 /docs/developer/tutorials/snmp/                                    @DataDog/network-device-monitoring-core @DataDog/agent-integrations
@@ -416,6 +416,11 @@ datadog_checks_base/datadog_checks/base/checks/windows/              @DataDog/wi
 /llm_d/manifest.json                                                   @DataDog/gpu-monitoring-agent @DataDog/agent-integrations @DataDog/documentation
 /llm_d/metadata.csv                                                    @DataDog/gpu-monitoring-agent @DataDog/agent-integrations @DataDog/documentation
 
+/tensorrt_llm/                                                         @DataDog/accelerator-telemetry
+/tensorrt_llm/*.md                                                     @DataDog/accelerator-telemetry @DataDog/documentation
+/tensorrt_llm/manifest.json                                            @DataDog/accelerator-telemetry @DataDog/agent-integrations @DataDog/documentation
+/tensorrt_llm/metadata.csv                                             @DataDog/accelerator-telemetry @DataDog/agent-integrations @DataDog/documentation
+
 /linux_audit_logs/                                                  @DataDog/agent-integrations
 /linux_audit_logs/*.md                                              @DataDog/agent-integrations @DataDog/documentation
 /linux_audit_logs/manifest.json                                     @DataDog/agent-integrations @DataDog/documentation
@@ -500,6 +505,11 @@ datadog_checks_base/datadog_checks/base/checks/windows/              @DataDog/wi
 /cisco_asa/*.md                                                       @DataDog/agent-integrations @DataDog/documentation
 /cisco_asa/manifest.json                                              @DataDog/agent-integrations @DataDog/documentation
 /cisco_asa/assets/logs/                                               @DataDog/agent-integrations @DataDog/documentation @DataDog/logs-integrations-reviewers
+
+/cisco_ise/                                                           @DataDog/agent-integrations
+/cisco_ise/*.md                                                       @DataDog/agent-integrations @DataDog/documentation
+/cisco_ise/manifest.json                                              @DataDog/agent-integrations @DataDog/documentation
+/cisco_ise/assets/logs/                                               @DataDog/agent-integrations @DataDog/documentation @DataDog/logs-integrations-reviewers
 
 /cisco_secure_client/                                                @DataDog/agent-integrations
 /cisco_secure_client/*.md                                            @DataDog/agent-integrations @DataDog/documentation
