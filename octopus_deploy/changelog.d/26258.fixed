@@ -1,0 +1,1 @@
+Reject an `octopus_endpoint` without an `http` or `https` scheme or host at startup.

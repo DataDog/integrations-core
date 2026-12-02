@@ -1,0 +1,1 @@
+Reject a `prefect_url` without an `http` or `https` scheme or host at startup.
