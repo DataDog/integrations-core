@@ -38,14 +38,16 @@ What must be true for a **kind** environment:
   empty or placeholder file. A supplied lab folder copied into `tests/` holds no `conftest.py` or
   other Python test file.
 - Nothing is left unresolved — no placeholder chart version, image, namespace, or port. A Helm
-  chart's repository, name, and concrete version are stated in the lab's files.
+  chart's repository, name, and concrete version are stated in the test environment's files or
+  `hatch.toml`.
 - The worker's summary reports the type as kind, and its chart, namespace, manifests, and their
-  order match the files. For every endpoint whose workload the lab's files declare, the reported
+  order match the files. For every endpoint whose workload the test environment's files declare, the reported
   workload, pod labels, container port, and Service match them, and the summary says how it matched
   the endpoint to them. An endpoint served by a chart's workload only needs the chart named.
 
-**A lab with test code, or a chart the lab does not name, is not retryable.** Fail and say in
-`reason` that a human must fix the lab folder, the same as when no environment is present.
+**A lab folder with test code, or a chart the files do not name, is not retryable.** Fail and say
+in `reason` that a human must fix the lab folder or the test environment, the same as when no
+environment is present.
 
 The next phase writes `conftest.py` from this report without seeing your verdict, so a wrong path, a
 missed environment variable, or a wrong Service is a fail even when the environment itself is fine.

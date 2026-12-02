@@ -23,9 +23,9 @@ Keep it tight and factual. Include:
   - Docker Compose: the service names, the ports the compose publishes and whether they are
     hardcoded or read from variables, and every environment variable it references.
   - kind: the Helm chart (repository, name, and version) and its values; the namespace; the
-    manifests to apply and their order; for every endpoint whose workload the lab declares, the
-    workload, pod labels, container port, and the Service the lab declares for it or that it
-    declares none, and otherwise the chart that creates it; the kind cluster
+    manifests to apply and their order; for every endpoint whose workload the test environment's
+    files declare, the workload, pod labels, container port, and the Service they declare for it or
+    that they declare none, and otherwise the chart that creates it; the kind cluster
     config's node count and `extraPortMappings`, if any; and any locally built image.
 - **Anything already under `tests/` that this phase did not create** — test modules, helper modules,
   fixtures you did not copy. Name them plainly and state that you left them untouched. The test

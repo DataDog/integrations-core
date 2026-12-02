@@ -30,15 +30,19 @@ inspected endpoints. It is one of two types:
 It arrives one of two ways, and your job is to end this task knowing exactly what type it is and
 where it is.
 
-A folder holding that environment may have been supplied for this run. The path is on the next
-line, and **that line is empty when no folder was supplied**:
+A **lab** is a setup that runs the product and serves the endpoints, however it was prepared. The
+**lab folder** holds its files, and **the running lab** is the copy the endpoints were inspected
+from. The copy under `tests/` that the tests start is the **test environment**.
+
+A lab folder may have been supplied for this run. The path is on the next line, and **that line is
+empty when no folder was supplied**:
 
 Supplied lab folder: ${lab_path}
 
 **If a path is given,** list it first. A lab folder holds only environment files: a compose file,
 or kind manifests, Helm values, a kind cluster config, Dockerfiles, and notes. If it holds a
 `conftest.py` or any other Python test file, stop and say so plainly as your outcome: test code does
-not belong in the lab, and copying it into `tests/` would make pytest load it as a second
+not belong in the lab folder, and copying it into `tests/` would make pytest load it as a second
 `conftest.py`. Otherwise copy that whole directory with a single `copy_path` call: to
 `<integration_name>/tests/docker/` when it holds a compose file, otherwise to
 `<integration_name>/tests/kind/`. This brings the entire tree across verbatim. Do not rename or
@@ -62,15 +66,16 @@ thing here worth reading rather than copying:
 - **Docker Compose:** the service names, the ports it publishes, and the environment variables it
   references.
 - **kind:**
-  - The Helm chart, when there is one: its repository, name, and concrete version as the lab's
-    files state them (a README, a script, or a comment in the values file), and its values. A values
-    file does not name its chart. When the lab does not state the repository, name, and version,
-    stop and say so plainly as your outcome: a human has to add them. Do not guess them.
+  - The Helm chart, when there is one: its repository, name, and concrete version as the test
+    environment's files or `hatch.toml` state them (a README, a script, a comment in the values
+    file, or the Hatch matrix), and its values. A values file does not name its chart. When none of
+    them states the repository, name, and version, stop and say so plainly as your outcome: a human
+    has to add them. Do not guess them.
   - The namespace, and the manifests to apply and their order relative to the chart.
-  - For every inspected endpoint whose workload the lab's files declare, the workload, its pod
+  - For every inspected endpoint whose workload the test environment's files declare, the workload, its pod
     labels, its container port, and the Service that exposes that port (name, namespace, and port),
     or that they declare none. For a workload a chart creates, name the chart; the test author reads
-    its pods and Services from the running cluster. The inspected URL is how this machine reached the caller's lab, usually
+    its pods and Services from the running cluster. The inspected URL is how this machine reached the running lab, usually
     `localhost` through a port-forward, so its host says nothing about the cluster: match each
     endpoint to its workload by its path, its port, and its name, and say how. Name any endpoint you
     could not match rather than picking one. Do not invent a Service.

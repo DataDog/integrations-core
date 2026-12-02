@@ -284,7 +284,7 @@ The pieces to get right:
   `Always`, Kubernetes otherwise tries to pull the image and the pod fails with `ErrImagePull`.
 - **Expose every endpoint through a Service.** Start the environment once and read, with
   `kubectl`, the pod that serves each endpoint, its labels, its container port, and the Services in
-  the namespace; the handoff only points at what the lab's files declare, and a chart creates its
+  the namespace; the handoff only points at what the test environment's files declare, and a chart creates its
   own resources. Use the Service that selects the pod on the metrics port. When none does, write a
   Service manifest under the environment's directory, with a selector matching the pod labels and a
   port targeting the container port, and apply it in the setup.

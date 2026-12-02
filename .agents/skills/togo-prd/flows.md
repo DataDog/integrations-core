@@ -19,9 +19,10 @@ file.
   checked the directory, and give the PRD as an absolute path.
 - A flow agent cannot open a URL it composes itself: it opens links from the PRD or from its own
   search results, so the PRD's documentation links matter.
-- The flows do not build the lab. A person prepares the lab (Docker Compose, or kind for the
-  `openmetrics` flow) the flow uses for live design checks and tests; the hand-off tells them what
-  it must exercise.
+- The flows do not build the lab: a setup that runs the product and serves what the flow inspects
+  (Docker Compose, or kind for the `openmetrics` flow), however it was prepared. The lab folder
+  holds its files, and the running lab is the copy the flow inspects. The hand-off tells whoever
+  prepares it what it must exercise.
 
 Every flow takes these built-in inputs, besides its own:
 
