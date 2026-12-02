@@ -1,10 +1,7 @@
 # (C) Datadog, Inc. 2020
 # All rights reserved
 # Licensed under a 3-clause BSD style license (see LICENSE)
-import json
 import os
-
-import mock
 
 from datadog_checks.dev import EnvVars
 from datadog_checks.eks_fargate import EksFargateCheck
@@ -45,7 +42,9 @@ def test_eksfargate(dd_run_check, aggregator, fake_http_response):
         )
 
 
-def test_not_eksfargate(dd_run_check, monkeypatch, aggregator):
+def test_not_eksfargate(dd_run_check, aggregator, fake_http_response):
+    # The kubelet serves pods, so no metrics means the check skipped them because the node isn't a Fargate one.
+    fake_http_response('http://127.0.0.1:10255/pods', mock_from_file('pods.json'))
     with EnvVars(
         {
             KUBELET_NODE_ENV_VAR: 'foo',
@@ -53,7 +52,6 @@ def test_not_eksfargate(dd_run_check, monkeypatch, aggregator):
     ):
         instance = {}
         check = EksFargateCheck('eks_fargate', {}, [instance])
-        monkeypatch.setattr(check, 'retrieve_pod_list', mock.Mock(return_value=json.loads(mock_from_file('pods.json'))))
         dd_run_check(check)
         assert check.NAMESPACE + '.pods.running' not in aggregator._metrics
         assert check.NAMESPACE + '.cpu.capacity' not in aggregator._metrics
