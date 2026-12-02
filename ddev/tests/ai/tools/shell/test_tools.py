@@ -3,12 +3,15 @@
 # Licensed under a 3-clause BSD style license (see LICENSE)
 import os
 from pathlib import Path
-from unittest.mock import Mock
+from shutil import which
+from unittest.mock import AsyncMock, Mock
 
 import pytest
 
+from ddev.ai.tools.core.types import ToolResult
 from ddev.ai.tools.fs.file_access_policy import FileAccessPolicy
 from ddev.ai.tools.shell import grep
+from ddev.ai.tools.shell.base import CommandResult
 from ddev.ai.tools.shell.grep import GrepInput, GrepTool
 from ddev.ai.tools.shell.list_files import ListFilesInput, ListFilesTool
 
@@ -192,6 +195,84 @@ async def test_grep_no_matches_returns_success(grep_tool: GrepTool, tmp_path: Pa
 
     assert result.success is True
     assert result.data == "(no output)"
+
+
+async def test_grep_backreference_with_ripgrep_installed(
+    grep_tool: GrepTool, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    rg = which("rg")
+    if rg is None:
+        pytest.skip("ripgrep is not installed")
+    monkeypatch.setattr(grep, "_ripgrep_path", lambda: rg)
+    target = tmp_path / "input.txt"
+    target.write_text("abac\nabab\n")
+
+    result = await grep_tool(GrepInput(pattern=r"^(ab)\1$", path=str(target), recursive=False))
+
+    assert result.success
+    assert result.data is not None
+    assert result.data.splitlines() == ["2:abab"]
+
+
+@pytest.mark.parametrize(
+    ("pattern", "expected"),
+    [
+        ("^[a[:alpha:]]+$", ["./input.txt:1:alpha", "./input.txt:2:beta", "./input.txt:3:gamma"]),
+        ("^alpha$\n^beta$", ["./input.txt:1:alpha", "./input.txt:2:beta"]),
+    ],
+)
+async def test_grep_uses_grep_for_posix_classes_and_newline_alternatives(
+    grep_tool: GrepTool, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, pattern: str, expected: list[str]
+):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(grep, "_ripgrep_path", lambda: "rg")
+    # The class is ASCII in this fixture for portability; selecting ripgrep
+    # would miss valid characters under some locales even if it exited normally.
+    monkeypatch.setattr(grep, "run_command_with_status", AsyncMock(side_effect=AssertionError("ran ripgrep")))
+    (tmp_path / "input.txt").write_text("alpha\nbeta\ngamma\n4\n")
+
+    result = await grep_tool(GrepInput(pattern=pattern, path="."))
+
+    assert result.success
+    assert result.data is not None
+    assert result.data.replace(os.sep, "/").splitlines() == expected
+
+
+@pytest.mark.parametrize(
+    ("returncode", "stderr", "success", "retry"),
+    [
+        (2, "rg: regex could not be compiled with either the default regex engine or with PCRE2.\n", True, True),
+        (1, "", True, False),
+        (2, "rg: input.txt: Permission denied\n", False, False),
+    ],
+)
+async def test_grep_retries_only_regex_rejections_and_keeps_policy(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, returncode: int, stderr: str, success: bool, retry: bool
+):
+    monkeypatch.chdir(tmp_path)
+    monkeypatch.setattr(grep, "_ripgrep_path", lambda: "rg")
+    # Simulate rg without PCRE2 even when the installed binary supports it.
+    ripgrep = AsyncMock(
+        return_value=CommandResult(ToolResult(success=False, data=stderr or "(no output)"), returncode, stderr)
+    )
+    monkeypatch.setattr(grep, "run_command_with_status", ripgrep)
+    (tmp_path / "ok.txt").write_text("abab\n")
+    (tmp_path / "denied.txt").write_text("abab\n")
+    policy = FileAccessPolicy(
+        write_root=tmp_path / "sandbox", integration_name="my_integration", deny_patterns=("denied.txt",)
+    )
+
+    result = await GrepTool(policy)(GrepInput(pattern=r"^(ab)\1$", path="."))
+
+    assert result.success == success
+    if retry:
+        assert result.data is not None
+        assert set(result.data.replace(os.sep, "/").splitlines()) == {
+            "./ok.txt:1:abab",
+            "./denied.txt: Read denied by policy",
+        }
+    else:
+        assert result.data == (stderr or "(no output)")
 
 
 # ---------------------------------------------------------------------------

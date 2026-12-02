@@ -1,7 +1,9 @@
 # (C) Datadog, Inc. 2026-present
 # All rights reserved
 # Licensed under a 3-clause BSD style license (see LICENSE)
+import re
 import shlex
+from collections.abc import Callable
 from fnmatch import fnmatch
 from functools import cache, partial
 from pathlib import Path
@@ -14,7 +16,7 @@ from ddev.ai.tools.core.base import BaseToolInput
 from ddev.ai.tools.core.types import ToolResult
 from ddev.ai.tools.fs.file_access_policy import FileAccessError, FileAccessPolicy, canonicalize_path
 
-from .base import CmdTool, run_command
+from .base import CmdTool, run_command, run_command_with_status
 
 EXCLUDED_DIRS = (
     ".git",
@@ -29,11 +31,25 @@ EXCLUDED_DIRS = (
 )
 RUN_DIR = ".ddev/ai-runs"
 GREP_FLAGS = ("-n", "-E", "-I", "--no-messages")
+POSIX_BRACKET_ELEMENT = re.compile(r"\[([:.=])[^\[\]\n]+\1\]")
+RIPGREP_REGEX_ERRORS = (
+    "regex could not be compiled with either the default regex engine or with PCRE2",
+    "regex parse error:",
+    "PCRE2 is not available in this build of ripgrep",
+)
 
 
 @cache
 def _ripgrep_path() -> str | None:
     return which("rg")
+
+
+def _ripgrep_for_pattern(pattern: str) -> str | None:
+    # grep treats newlines as pattern separators and interprets POSIX bracket
+    # elements in the current locale. rg can accept these patterns but miss matches.
+    if "\n" in pattern or POSIX_BRACKET_ELEMENT.search(pattern):
+        return None
+    return _ripgrep_path()
 
 
 def _is_excluded_directory(path: Path) -> bool:
@@ -76,8 +92,22 @@ class GrepTool(CmdTool[GrepInput]):
         stdout_filter = None
         if tool_input.recursive:
             stdout_filter = partial(self._filter_stdout, basename_excludes=self._basename_excludes(search_path))
-        cmd = self.cmd(tool_input)
-        walk_with_find = cmd[0] == "find"
+        if rg := _ripgrep_for_pattern(tool_input.pattern):
+            command = await run_command_with_status(
+                self._ripgrep_cmd(tool_input, rg), timeout=self.timeout, stdout_filter=stdout_filter
+            )
+            if command.returncode == 1:  # No matches.
+                return command.result.model_copy(update={"success": True})
+            # PCRE2 is optional, and even with it extended regex syntax can
+            # differ. Retry only if rg could not compile the pattern.
+            stderr = command.stderr.removeprefix("rg: ")
+            if command.returncode != 2 or not stderr.startswith(RIPGREP_REGEX_ERRORS):
+                return command.result
+        return await self._run_grep(tool_input, stdout_filter)
+
+    async def _run_grep(self, tool_input: GrepInput, stdout_filter: Callable[[str], str] | None) -> ToolResult:
+        cmd = self._grep_cmd(tool_input)
+        walk_with_find = tool_input.recursive
         script = None
         if walk_with_find:
             # Sending a quoted script via stdin keeps both glob patterns and
@@ -92,27 +122,31 @@ class GrepTool(CmdTool[GrepInput]):
             stdin=script,
             kill_process_group=walk_with_find,
         )
-        # Both backends exit nonzero when no lines match — not a failure.
+        # Preserve grep's existing handling of nonzero exits without a tool error.
         if not result.success and result.error is None:
             return result.model_copy(update={"success": True})
         return result
 
     def cmd(self, tool_input: GrepInput) -> list[str]:
-        pattern, path = tool_input.pattern, tool_input.path
-        if rg := _ripgrep_path():
-            cmd = [rg, "-n", "--hidden", "--no-ignore", "--no-config", "--no-messages"]
-            if tool_input.recursive:
-                cmd.extend(("--with-filename", "--null"))
-                for directory in EXCLUDED_DIRS:
-                    cmd.extend(("--glob", f"!{directory}/"))
-                cmd.extend(("--glob", f"!**/{RUN_DIR}/"))
-            else:
-                cmd.extend(("--no-filename", "--maxdepth", "0"))
-            return [*cmd, "--", pattern, path]
-        if not tool_input.recursive:
-            return ["grep", *GREP_FLAGS, "--", pattern, path]
+        if rg := _ripgrep_for_pattern(tool_input.pattern):
+            return self._ripgrep_cmd(tool_input, rg)
+        return self._grep_cmd(tool_input)
 
-        return self._find_grep_cmd(path)
+    def _ripgrep_cmd(self, tool_input: GrepInput, rg: str) -> list[str]:
+        cmd = [rg, "-n", "--engine=auto", "--hidden", "--no-ignore", "--no-config", "--no-messages"]
+        if tool_input.recursive:
+            cmd.extend(("--with-filename", "--null"))
+            for directory in EXCLUDED_DIRS:
+                cmd.extend(("--glob", f"!{directory}/"))
+            cmd.extend(("--glob", f"!**/{RUN_DIR}/"))
+        else:
+            cmd.extend(("--no-filename", "--maxdepth", "0"))
+        return [*cmd, "--", tool_input.pattern, tool_input.path]
+
+    def _grep_cmd(self, tool_input: GrepInput) -> list[str]:
+        if not tool_input.recursive:
+            return ["grep", *GREP_FLAGS, "--", tool_input.pattern, tool_input.path]
+        return self._find_grep_cmd(tool_input.path)
 
     def _find_grep_cmd(self, path: str) -> list[str]:
         # GNU grep's --exclude-dir matches basenames when recursing, so it cannot
