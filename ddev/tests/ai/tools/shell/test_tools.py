@@ -1,11 +1,13 @@
 # (C) Datadog, Inc. 2026-present
 # All rights reserved
 # Licensed under a 3-clause BSD style license (see LICENSE)
-from unittest.mock import AsyncMock, patch
+from pathlib import Path
+from unittest.mock import Mock
 
 import pytest
 
 from ddev.ai.tools.fs.file_access_policy import FileAccessPolicy
+from ddev.ai.tools.shell import grep
 from ddev.ai.tools.shell.grep import GrepInput, GrepTool
 from ddev.ai.tools.shell.list_files import ListFilesInput, ListFilesTool
 
@@ -36,85 +38,68 @@ def grep_tool(tmp_path) -> GrepTool:
     return GrepTool(FileAccessPolicy(write_root=tmp_path, integration_name="my_integration", deny_patterns=()))
 
 
-def test_grep_cmd_full_command(grep_tool: GrepTool):
-    # deny_patterns=() so no --exclude= flags; paths outside write_root still produce no flags.
-    assert grep_tool.cmd(GrepInput(pattern="ERROR", path="/var/log", recursive=True)) == [
-        "grep",
-        "-n",
-        "-E",
-        "--null",
-        "-I",
-        "--no-messages",
-        "-r",
-        "--",
-        "ERROR",
-        "/var/log",
-    ]
-    assert grep_tool.cmd(GrepInput(pattern="ERROR", path="/var/log", recursive=False)) == [
-        "grep",
-        "-n",
-        "-E",
-        "--null",
-        "-I",
-        "--no-messages",
-        "--",
-        "ERROR",
-        "/var/log",
-    ]
+@pytest.mark.parametrize("rg_path", ["/usr/local/bin/rg", None])
+def test_grep_backend_lookup_is_cached_across_instances(
+    rg_path: str | None, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    lookup = Mock(return_value=rg_path)
+    monkeypatch.setattr(grep, "which", lookup)
+    grep._ripgrep_path.cache_clear()
+    try:
+        policy = FileAccessPolicy(write_root=tmp_path, integration_name="my_integration")
+        args = GrepInput(pattern="match", path=str(tmp_path / "file.txt"), recursive=False)
+        assert GrepTool(policy).cmd(args)[0] == (rg_path or "grep")
+        assert GrepTool(policy).cmd(args)[0] == (rg_path or "grep")
+        lookup.assert_called_once_with("rg")
+    finally:
+        grep._ripgrep_path.cache_clear()
 
 
-def test_grep_cmd_pattern_and_path_placement(grep_tool: GrepTool):
-    # pattern is always second-to-last, path is always last
-    pattern = r"^\d+\.\d+\.\d+"
-    cmd = grep_tool.cmd(GrepInput(pattern=pattern, path="/my dir/sub dir"))
-    assert cmd[-2] == pattern
-    assert cmd[-1] == "/my dir/sub dir"
-
-
-def test_grep_cmd_recursive_outside_write_root_adds_basename_excludes(tmp_path) -> None:
-    """--exclude= flags are added only for basename patterns when search is outside write_root."""
-    policy = FileAccessPolicy(
-        write_root=tmp_path, integration_name="my_integration", deny_patterns=(".env", "*.pem", f"{tmp_path}/secrets/*")
+@pytest.mark.usefixtures("grep_backend")
+async def test_grep_skips_generated_directories_but_searches_hidden_and_ignored_source(
+    grep_tool: GrepTool, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / ".gitignore").write_text("ignored.txt\n")
+    included = (".github/workflows/ci.yml", ".ddev/settings.toml", "package/ai-runs/source.txt", "ignored.txt")
+    excluded = (
+        ".git",
+        ".venv",
+        "venv",
+        "node_modules",
+        ".mypy_cache",
+        ".ruff_cache",
+        ".pytest_cache",
+        "__pycache__",
+        ".benchmarks",
+        ".ddev/ai-runs",
     )
-    tool = GrepTool(policy)
-    # /project is outside tmp_path (write_root)
-    cmd = tool.cmd(GrepInput(pattern="SECRET", path="/project", recursive=True))
-    flags_before_sep = cmd[: cmd.index("--")]
-    assert "--exclude=.env" in flags_before_sep
-    assert "--exclude=*.pem" in flags_before_sep
-    # Path patterns must NOT become flags — they ride on the post-filter.
-    assert not any(f.startswith("--exclude-dir") for f in flags_before_sep)
-    assert not any("secrets" in f for f in flags_before_sep)
-    assert cmd[-2] == "SECRET"
-    assert cmd[-1] == "/project"
+    for name in (*included, *(f"nested/{directory}/artifact.txt" for directory in excluded), ".git/config"):
+        file = tmp_path / name
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_text("first line\ntoken=abc;\n")
+
+    result = await grep_tool(GrepInput(pattern=";", path="."))
+
+    assert result.success is True
+    assert result.data is not None
+    assert set(result.data.splitlines()) == {f"./{name}:2:token=abc;" for name in included}
 
 
-def test_grep_cmd_recursive_inside_write_root_no_excludes(tmp_path) -> None:
-    """No --exclude= flags when search path is inside write_root."""
-    policy = FileAccessPolicy(write_root=tmp_path, integration_name="my_integration", deny_patterns=(".env", "*.pem"))
-    tool = GrepTool(policy)
-    # Search inside write_root — deny patterns are bypassed, so no excludes.
-    cmd = tool.cmd(GrepInput(pattern="SECRET", path=str(tmp_path / "project"), recursive=True))
-    assert not any(arg.startswith("--exclude") for arg in cmd)
+@pytest.mark.usefixtures("grep_backend")
+@pytest.mark.parametrize(("path", "expected"), [(".ddev", ".ddev/config.txt:1:hit"), (".ddev/ai-runs", "(no output)")])
+async def test_grep_excludes_run_directory_when_searched_directly(
+    grep_tool: GrepTool, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, path: str, expected: str
+):
+    monkeypatch.chdir(tmp_path)
+    (tmp_path / ".ddev/ai-runs").mkdir(parents=True)
+    (tmp_path / ".ddev/ai-runs/output.txt").write_text("hit\n")
+    (tmp_path / ".ddev/config.txt").write_text("hit\n")
 
+    result = await grep_tool(GrepInput(pattern="hit", path=path))
 
-def test_grep_cmd_recursive_spanning_write_root_no_excludes(tmp_path) -> None:
-    """No --exclude= flags when write_root is inside the search path (mixed zone)."""
-    write_root = tmp_path / "sandbox"
-    policy = FileAccessPolicy(write_root=write_root, integration_name="my_integration", deny_patterns=(".env", "*.pem"))
-    tool = GrepTool(policy)
-    # Search starts at tmp_path which is a parent of write_root — spanning case.
-    cmd = tool.cmd(GrepInput(pattern="SECRET", path=str(tmp_path), recursive=True))
-    assert not any(arg.startswith("--exclude") for arg in cmd)
-
-
-def test_grep_cmd_non_recursive_no_exclude_flags(tmp_path) -> None:
-    policy = FileAccessPolicy(
-        write_root=tmp_path, integration_name="my_integration", deny_patterns=(".env", "*.pem", f"{tmp_path}/secrets/*")
-    )
-    tool = GrepTool(policy)
-    cmd = tool.cmd(GrepInput(pattern="SECRET", path="/project/file.txt", recursive=False))
-    assert not any(arg.startswith("--exclude") for arg in cmd)
+    assert result.success is True
+    assert result.data == expected
 
 
 # ---------------------------------------------------------------------------
@@ -133,10 +118,9 @@ def test_filter_stdout_keeps_allowed_lines(tmp_path) -> None:
 
 def test_filter_stdout_filters_denied_path_lines(tmp_path) -> None:
     write_root = tmp_path / "sandbox"
-    secrets = tmp_path / "secrets"
-    secrets.mkdir()
+    # The NUL separator keeps a newline in the filename from masking the deny rule.
+    secrets = tmp_path / "secrets\nfolder"
     leak = secrets / "leak.txt"
-    leak.write_text("x")
     public = tmp_path / "ok.txt"
     public.write_text("x")
 
@@ -190,12 +174,12 @@ def test_filter_stdout_resolves_symlink_to_denied(tmp_path) -> None:
     assert out == f"{link}: Read denied by policy"
 
 
-async def test_grep_no_matches_returns_success(grep_tool: GrepTool):
-    from ddev.ai.tools.core.types import ToolResult
+@pytest.mark.usefixtures("grep_backend")
+async def test_grep_no_matches_returns_success(grep_tool: GrepTool, tmp_path: Path):
+    (tmp_path / "input.txt").write_text("unrelated\n")
 
-    no_match_result = ToolResult(success=False, data="(no output)", error=None)
-    with patch("ddev.ai.tools.shell.grep.run_command", new=AsyncMock(return_value=no_match_result)):
-        result = await grep_tool(GrepInput(pattern="nomatch", path="/tmp"))
+    result = await grep_tool(GrepInput(pattern="nomatch", path=str(tmp_path)))
+
     assert result.success is True
     assert result.data == "(no output)"
 

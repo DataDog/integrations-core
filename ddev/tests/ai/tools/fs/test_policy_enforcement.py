@@ -222,36 +222,33 @@ async def test_grep_refuses_denied_name(tmp_path) -> None:
     mock_run.assert_not_called()
 
 
-async def test_grep_allows_normal_path(permissive_policy: FileAccessPolicy, tmp_path) -> None:
+@pytest.mark.usefixtures("grep_backend")
+@pytest.mark.parametrize("recursive", [True, False])
+async def test_grep_returns_single_file_matches(permissive_policy: FileAccessPolicy, tmp_path, recursive: bool):
     target = tmp_path / "data.txt"
-    target.write_text("hello world")
+    target.write_text("not a match\nhello world\n")
     tool = GrepTool(permissive_policy)
-    result = await tool.run({"pattern": "hello", "path": str(target)})
+    result = await tool.run({"pattern": "hello", "path": str(target), "recursive": recursive})
     assert result.success is True
+    assert result.data == (f"{target}:2:hello world" if recursive else "2:hello world\n")
 
 
-async def test_grep_non_recursive_returns_file_matches(permissive_policy: FileAccessPolicy, tmp_path) -> None:
-    """Non-recursive grep on a single file returns actual matches (no post-filter applied)."""
-    target = tmp_path / "data.txt"
-    target.write_text("hello world\n")
-    tool = GrepTool(permissive_policy)
-    result = await tool.run({"pattern": "hello", "path": str(target), "recursive": False})
-    assert result.success is True
-    assert "hello" in (result.data or "")
-
-
-async def test_grep_inside_write_root_returns_denied_name_files(tmp_path) -> None:
-    """Recursive grep inside write_root returns .env and other denied-name files."""
+@pytest.mark.usefixtures("grep_backend")
+async def test_grep_spanning_write_root_only_returns_allowed_basename_matches(tmp_path):
     sandbox = tmp_path / "sandbox"
     sandbox.mkdir()
-    (sandbox / ".env").write_text("SECRET=hello\n")
+    (sandbox / ".env").write_text("ALLOWED=hello\n")
+    outside = tmp_path / ".env"
+    outside.write_text("DENIED=hello\n")
     policy = FileAccessPolicy(write_root=sandbox, integration_name="my_integration", deny_patterns=(".env",))
     tool = GrepTool(policy)
-    result = await tool.run({"pattern": "hello", "path": str(sandbox), "recursive": True})
+    result = await tool.run({"pattern": "hello", "path": str(tmp_path), "recursive": True})
     assert result.success is True
-    assert ".env" in (result.data or "")
+    assert result.data is not None
+    assert set(result.data.splitlines()) == {f"{sandbox}/.env:1:ALLOWED=hello", f"{outside}: Read denied by policy"}
 
 
+@pytest.mark.usefixtures("grep_backend")
 async def test_grep_post_filter_strips_denied_path_pattern_matches(tmp_path) -> None:
     """Denied path-pattern files are stripped from grep output even when grep walks them."""
     write_root = tmp_path / "sandbox"
@@ -266,8 +263,11 @@ async def test_grep_post_filter_strips_denied_path_pattern_matches(tmp_path) -> 
     tool = GrepTool(policy)
     result = await tool.run({"pattern": "hello", "path": str(tmp_path), "recursive": True})
     assert result.success is True
-    assert "ok.txt" in result.data
-    assert "leak.txt: Read denied by policy" in result.data
+    assert result.data is not None
+    assert set(result.data.splitlines()) == {
+        f"{project}/ok.txt:1:hello world",
+        f"{secrets}/leak.txt: Read denied by policy",
+    }
 
 
 async def test_grep_post_filter_strips_symlink_to_denied(tmp_path) -> None:
@@ -289,20 +289,20 @@ async def test_grep_post_filter_strips_symlink_to_denied(tmp_path) -> None:
     assert result.data
 
 
-async def test_grep_excludes_basename_pattern_matches(tmp_path) -> None:
-    """Basename patterns ride on grep's --exclude flag; verify denied files are absent."""
-    write_root = tmp_path / "sandbox"
+@pytest.mark.usefixtures("grep_backend")
+async def test_grep_excludes_denied_basenames_without_skipping_directories_of_the_same_name(tmp_path):
     project = tmp_path / "project"
-    project.mkdir()
-    (project / "config.py").write_text("token=abc\n")
-    (project / ".env").write_text("token=abc\n")
+    (project / "src/.env").mkdir(parents=True)
+    (project / "src/.env/config.py").write_text("token=abc\n")
+    (project / ".env").write_text("token=def\n")
 
-    policy = FileAccessPolicy(write_root=write_root, integration_name="my_integration", deny_patterns=(".env",))
+    policy = FileAccessPolicy(
+        write_root=tmp_path / "sandbox", integration_name="my_integration", deny_patterns=(".env",)
+    )
     tool = GrepTool(policy)
     result = await tool.run({"pattern": "token", "path": str(project), "recursive": True})
     assert result.success is True
-    assert "config.py" in result.data
-    assert ".env" not in result.data
+    assert result.data == f"{project}/src/.env/config.py:1:token=abc"
 
 
 # ---------------------------------------------------------------------------

@@ -2,6 +2,8 @@
 # All rights reserved
 # Licensed under a 3-clause BSD style license (see LICENSE)
 import asyncio
+import os
+import sys
 from pathlib import Path
 from typing import Annotated
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -156,12 +158,21 @@ async def test_run_command_reports_missing_working_directory(tmp_path: Path, fil
 
 async def test_run_command_timeout():
     proc = make_proc()
+    proc.returncode = None
     with patch_proc(proc):
         with patch("asyncio.wait_for", new=_raise_timeout):
             result = await run_command(["sleep", "100"], timeout=5)
     assert result.success is False
     assert "5s" in result.error
     proc.kill.assert_called_once()
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX process groups are required")
+async def test_run_command_timeout_kills_descendants_holding_the_pipes():
+    cmd = [sys.executable, "-c", "import subprocess; subprocess.Popen(['sleep', '10'])"]
+    result = await asyncio.wait_for(run_command(cmd, timeout=1, kill_process_group=True), timeout=4)
+    assert result.success is False
+    assert result.error is not None and result.error.startswith("Command timed out after 1s:")
 
 
 async def test_run_command_cancellation_kills_child():

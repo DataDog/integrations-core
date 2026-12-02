@@ -2,14 +2,21 @@
 # All rights reserved
 # Licensed under a 3-clause BSD style license (see LICENSE)
 import asyncio
+import os
+import signal
 from abc import abstractmethod
 from collections.abc import Callable
+from contextlib import suppress
 from pathlib import Path
-from typing import ClassVar
+from typing import ClassVar, TypedDict
 
 from ddev.ai.tools.core.base import BaseTool, BaseToolInput
 from ddev.ai.tools.core.truncation import make_tool_result, truncate
 from ddev.ai.tools.core.types import ToolResult
+
+
+class SubprocessSpawnOptions(TypedDict, total=False):
+    start_new_session: bool
 
 
 class CmdTool[TInput: BaseToolInput](BaseTool[TInput]):
@@ -32,10 +39,15 @@ async def run_command(
     stdout_filter: Callable[[str], str] | None = None,
     *,
     cwd: str | None = None,
+    kill_process_group: bool = False,
 ) -> ToolResult:
+    # Commands that launch workers need a private group so none retain the
+    # stdout or stderr pipes after the parent is killed.
+    kill_process_group = kill_process_group and os.name == "posix"
+    spawn_options: SubprocessSpawnOptions = {"start_new_session": True} if kill_process_group else {}
     try:
         proc = await asyncio.create_subprocess_exec(
-            *cmd, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE, cwd=cwd
+            *cmd, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE, cwd=cwd, **spawn_options
         )
     except FileNotFoundError as e:
         if cwd is not None and (e.filename == cwd or not Path(cwd).is_dir()):
@@ -44,18 +56,23 @@ async def run_command(
     except Exception as e:
         return ToolResult(success=False, error=f"{type(e).__name__}: {e}")
 
+    def kill() -> None:
+        if kill_process_group:
+            with suppress(ProcessLookupError):
+                os.killpg(proc.pid, signal.SIGKILL)
+        elif proc.returncode is None:
+            proc.kill()
+
     try:
         stdout_bytes, stderr_bytes = await asyncio.wait_for(proc.communicate(), timeout=timeout)
     except asyncio.TimeoutError:
-        proc.kill()
+        kill()
         await proc.communicate()
         return ToolResult(success=False, error=f"Command timed out after {timeout}s: {cmd}")
     except asyncio.CancelledError:
-        # Don't leave the child running after the caller is cancelled.
-        if proc.returncode is None:
-            proc.kill()
-            # Shield so a repeated cancellation can't interrupt reaping the child.
-            await asyncio.shield(proc.wait())
+        # Shield so a repeated cancellation can't interrupt reaping the child.
+        kill()
+        await asyncio.shield(proc.wait())
         raise
     except Exception as e:
         return ToolResult(success=False, error=f"{type(e).__name__}: {e}")
