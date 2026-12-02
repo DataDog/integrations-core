@@ -28,6 +28,12 @@ class AgentBeforeSend(Notice):
     scope: AgentScope
     prompt: str
     iteration: int
+    task_context: str = ""
+
+    @property
+    def model_prompt(self) -> str:
+        """Return the full prompt for the model and the run log."""
+        return f"{self.task_context}\n\n{self.prompt}" if self.task_context else self.prompt
 
 
 @dataclass(frozen=True)

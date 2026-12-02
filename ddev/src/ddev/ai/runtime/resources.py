@@ -199,4 +199,5 @@ class RunResources:
         return ReActProcessFactory(
             self.agent_runtime_factory.build_runtime,
             self._events,
+            repository_root=self._file_access_policy.write_root,
         )

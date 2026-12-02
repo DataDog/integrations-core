@@ -505,6 +505,26 @@ def test_interleaved_phase_error_only_mutates_scoped_phase() -> None:
     assert not any("phase A failed" in str(entry) for entry in screen._phase_logs["phase_2"])
 
 
+def test_phase_log_prompt_panel_shows_task_without_path_context():
+    from rich.console import Console
+
+    from ddev.ai.agent.scope import AgentRole, AgentScope
+    from ddev.cli.meta.ai.tui.screens.execution import ExecutionScreen
+
+    screen = ExecutionScreen(_make_flow())
+    scope = AgentScope(owner_id="phase_1", role=AgentRole.PHASE, phase_id="phase_1")
+    notice = notices.AgentBeforeSend(scope, "Find the integration.", 1, task_context="Process directory: /project/ddev")
+
+    screen.on_notice_message(NoticeMessage(notice))
+
+    console = Console(width=100)
+    with console.capture() as capture:
+        console.print(*screen._phase_logs["phase_1"])
+    rendered = capture.get()
+    assert "Find the integration." in rendered
+    assert "/project/ddev" not in rendered
+
+
 def test_phase_error_is_written_in_full_to_failed_phase_log() -> None:
     from ddev.cli.meta.ai.tui.screens.execution import ExecutionScreen
 

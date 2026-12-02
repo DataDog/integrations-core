@@ -69,7 +69,9 @@ class AgentLogger:
         self._emit(notice.scope, {"event": "start", "system_prompt": notice.system_prompt, "tools": notice.tools})
 
     async def _on_before_agent_send(self, notice: notices.AgentBeforeSend) -> None:
-        self._emit(notice.scope, {"event": "before_agent_send", "iter": notice.iteration, "prompt": notice.prompt})
+        self._emit(
+            notice.scope, {"event": "before_agent_send", "iter": notice.iteration, "prompt": notice.model_prompt}
+        )
 
     async def _on_agent_response(self, notice: notices.AgentResponded) -> None:
         response = notice.response
