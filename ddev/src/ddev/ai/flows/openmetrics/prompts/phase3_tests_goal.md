@@ -77,8 +77,9 @@ passes only because it asserts nothing is **not** valid. Check that:
     function raises until the expected families are served and then returns `None`. Flag a
     function that returns the response text, and any fixed `sleep`;
   - points every instance at `http://<service>.<namespace>.svc.cluster.local:<port>/<path>` for a
-    Service the setup creates, whose selector and target port match the workload. Flag any
-    `port_forward`, host port, or `localhost` URL;
+    Service from the lab, the chart, or a manifest the setup applies; the passing `WaitFor` through
+    that Service proves it selects the workload on the right port. Flag any `port_forward`, host
+    port, or `localhost` URL;
   - keeps one node. Flag a `kind_config` with worker nodes or `extraPortMappings`;
   - yields a tuple whose second item is
     `{"agent_type": "kubernetes", "kubernetes": {"kubeconfig": kubeconfig}}`. Flag metadata merged

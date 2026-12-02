@@ -272,8 +272,8 @@ The pieces to get right:
 - **Load locally built images.** Build the image with `docker build` in a context manager passed
   as `kind_run(wrappers=[...])`, put `KindLoad(<image>)` (from `datadog_checks.dev.kind`) before
   `setup` in the conditions, and set the workload's `imagePullPolicy` to `Never`, as
-  `velero/tests/conftest.py` does. Otherwise Kubernetes tries to pull the image and the pod fails
-  with `ErrImagePull`.
+  `velero/tests/conftest.py` and `velero/tests/kind/velero-values.yaml` do. With a `latest` tag or
+  `Always`, Kubernetes otherwise tries to pull the image and the pod fails with `ErrImagePull`.
 - **Expose every endpoint through a Service.** Use the Service the handoff reports for an endpoint.
   When it reports none, start the environment once and list the Services in the namespace with
   `kubectl`: the chart may create one. When no Service selects the pod on the metrics port, write a
@@ -333,9 +333,10 @@ environment's cluster, and read an endpoint with `kubectl get --raw
 environment name; the tool always targets that environment's cluster. Install and change resources
 only through the setup in `conftest.py`.
 
-A failed `ddev_env_start` leaves the kind cluster
+When the `conftest.py` setup fails, `ddev_env_start` fails but leaves the kind cluster
 (`cluster-<integration_name with _ replaced by ->-<environment>`) running, and `ddev_env_stop`
-reports that the environment is not running. Inspect the cluster with `kubectl`, then remove it with
+reports that the environment is not running. (When the Agent itself fails to start, ddev deletes
+the cluster.) Inspect the cluster with `kubectl`, then remove it with
 `docker` (`rm -f <cluster>-control-plane`) before you start again; otherwise the next start fails
 because the cluster name is taken. The Agent runs as pod `ddev-agent` in namespace `ddev-agent`:
 read its logs when it cannot reach an endpoint.
