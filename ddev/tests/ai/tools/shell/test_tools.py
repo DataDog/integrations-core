@@ -88,8 +88,15 @@ async def test_grep_skips_generated_directories_but_searches_hidden_and_ignored_
 
 
 @pytest.mark.usefixtures("grep_backend")
-@pytest.mark.parametrize(("path", "expected"), [(".ddev", ".ddev/config.txt:1:hit"), (".ddev/ai-runs", "(no output)")])
-async def test_grep_excludes_run_directory_when_searched_directly(
+@pytest.mark.parametrize(
+    ("path", "expected"),
+    [
+        (".ddev", ".ddev/config.txt:1:hit"),
+        (".ddev/ai-runs", "(no output)"),
+        (".ddev/ai-runs/output.txt", ".ddev/ai-runs/output.txt:1:hit"),
+    ],
+)
+async def test_grep_prunes_run_directory_but_can_search_an_explicit_file(
     grep_tool: GrepTool, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, path: str, expected: str
 ):
     monkeypatch.chdir(tmp_path)

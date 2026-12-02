@@ -35,10 +35,9 @@ def _ripgrep_path() -> str | None:
     return which("rg")
 
 
-def _skip_path(path: Path, *, is_dir: bool) -> bool:
-    directory = path if is_dir else path.parent
-    return any(part in EXCLUDED_DIRS for part in directory.parts) or any(
-        parent.as_posix().endswith(f"/{RUN_DIR}") for parent in (directory, *directory.parents)
+def _is_excluded_directory(path: Path) -> bool:
+    return any(part in EXCLUDED_DIRS for part in path.parts) or any(
+        parent.as_posix().endswith(f"/{RUN_DIR}") for parent in (path, *path.parents)
     )
 
 
@@ -68,7 +67,9 @@ class GrepTool(CmdTool[GrepInput]):
             search_path = self._policy.assert_readable(tool_input.path)
         except FileAccessError as e:
             return ToolResult(success=False, error=str(e))
-        if _skip_path(search_path, is_dir=search_path.is_dir()):
+        # Prune directory walks, but allow an explicit file (for example, an
+        # HTTP response saved under .ddev/ai-runs) through the normal policy.
+        if _is_excluded_directory(search_path) and search_path.is_dir():
             return ToolResult(success=True, data="(no output)")
 
         stdout_filter = None
