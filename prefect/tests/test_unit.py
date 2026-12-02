@@ -7,6 +7,7 @@ from unittest.mock import Mock
 
 import pytest
 
+from datadog_checks.base import ConfigurationError
 from datadog_checks.base.stubs.aggregator import AggregatorStub
 from datadog_checks.base.stubs.http import FakeHTTPClient, FakeHTTPResponse, RecordedRequest
 from datadog_checks.base.utils.http_exceptions import HTTPClientInvalidURLError
@@ -747,6 +748,20 @@ def test_paginate_events_allows_same_host_absolute_next_page():
 
     assert events == [{"id": "event-1"}, {"id": "event-2"}]
     http.assert_has_request(RecordedRequest('GET', 'http://prefect.local/api/events/filter?page=2'))
+
+
+@pytest.mark.parametrize(
+    'prefect_url',
+    ['prefect.local/api', 'localhost:4200/api', 'ftp://prefect.local/api', 'http:///api'],
+)
+def test_prefect_url_without_http_scheme_and_host_rejected(prefect_url: str, fake_http):
+    # Otherwise the check reports Prefect as unhealthy and not ready, so a configuration mistake looks like an outage.
+    check = PrefectCheck('prefect', {}, [{'prefect_url': prefect_url}])
+
+    with pytest.raises(ConfigurationError, match='prefect_url'):
+        check.run_check_initializations()
+
+    assert fake_http.requests == []
 
 
 @pytest.fixture()
