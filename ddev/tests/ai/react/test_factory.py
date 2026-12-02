@@ -91,7 +91,9 @@ async def test_task_prompts_include_path_context_from_a_repository_subdirectory(
     log_root = tmp_path / "logs"
     logger = AgentLogger(log_root)
     logger.subscribe(events)
-    resources = RunResources(providers, FileAccessPolicy(tmp_path, "my_integration"), {"agent": config}, events)
+    resources = RunResources(
+        providers, FileAccessPolicy(tmp_path, "my_integration"), {"agent": config}, events, run_root=tmp_path
+    )
     response = AgentResponse(
         stop_reason=StopReason.END_TURN,
         text="Done",
