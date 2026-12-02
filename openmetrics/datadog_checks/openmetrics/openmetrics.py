@@ -8,9 +8,9 @@ class OpenMetricsCheckV2(OpenMetricsBaseCheckV2):
     AGNOSTIC_HTTP_CLIENT = True
 
     def load_configuration_models(self, package_path: str | None = None) -> None:
-        # This package's config models describe V1 instances and require `metrics`, which V2 instances may
-        # omit in favor of `extra_metrics`. V2 instances were never validated against them: before this
-        # subclass existed they ran as a bare `OpenMetricsBaseCheckV2`, whose package ships no config models.
+        # The spec marks `metrics` as required (`metrics.required: true`), but the V2 scraper accepts
+        # `extra_metrics` alone. V2 instances were never validated against this package's models: before
+        # this subclass existed they ran as a bare `OpenMetricsBaseCheckV2`, whose package ships none.
         pass
 
 

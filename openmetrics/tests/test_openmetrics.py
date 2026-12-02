@@ -112,7 +112,7 @@ def test_openmetrics_empty_response(aggregator, dd_run_check, fake_http_response
 
 
 def test_openmetrics_extra_metrics_without_metrics(aggregator, dd_run_check, fake_http_response, prometheus_payload):
-    # The V2 scraper accepts `extra_metrics` alone, unlike the V1 instance model that requires `metrics`.
+    # The V2 scraper accepts `extra_metrics` alone, although the spec marks `metrics` as required.
     instance = {'openmetrics_endpoint': ENDPOINT, 'namespace': 'openmetrics', 'extra_metrics': ['metric2']}
     fake_http_response(ENDPOINT, prometheus_payload)
 
