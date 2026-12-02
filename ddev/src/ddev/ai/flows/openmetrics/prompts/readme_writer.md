@@ -6,6 +6,7 @@ model: sonnet
 tools:
   - read_file
   - edit_file
+  - cwd
   - list_files
   - grep
   - web_search

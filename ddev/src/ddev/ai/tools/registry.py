@@ -79,6 +79,7 @@ TOOL_MANIFEST: dict[str, ToolSpec] = {
     "append_file": ToolSpec("fs.append_file", "AppendFileTool", factory=_file_registry_factory, read_only=False),
     "copy_path": ToolSpec("fs.copy_path", "CopyPathTool", factory=_file_policy_factory, read_only=False),
     "create_file": ToolSpec("fs.create_file", "CreateFileTool", factory=_file_registry_factory, read_only=False),
+    "cwd": ToolSpec("fs.cwd", "CwdTool", read_only=True),
     "ddev_create": ToolSpec("shell.ddev.create", "DdevCreateTool", read_only=False),
     "ddev_env_show": ToolSpec("shell.ddev.env_show", "DdevEnvShowTool", read_only=True),
     "ddev_env_start": ToolSpec("shell.ddev.env_start", "DdevEnvStartTool", read_only=False),
