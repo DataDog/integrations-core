@@ -31,7 +31,19 @@ EXCLUDED_DIRS = (
 )
 RUN_DIR = ".ddev/ai-runs"
 GREP_FLAGS = ("-n", "-E", "-I", "--no-messages")
-POSIX_BRACKET_ELEMENT = re.compile(r"\[([:.=])[^\[\]\n]+\1\]")
+RIPGREP_SHARED_TOKEN = re.compile(
+    r"""
+    (?P<atom>
+        \\[.^$*+?{}()\[\]|\\]                              # escaped ERE metacharacter
+        | \[\^?-?(?:[A-Za-z]-[A-Za-z]|[0-9]-[0-9]|[A-Za-z0-9_./: ])+-?\]
+        | \.                                             # wildcard
+        | (?![\\|*+?(){}\[\]^$.])[ -~]                   # printable ASCII literal
+    )
+    | (?P<repeat>[*+?]|\{[0-9]+(?:,[0-9]*)?\})
+    | [|()^$]
+    """,
+    re.VERBOSE,
+)
 RIPGREP_REGEX_ERRORS = (
     "regex could not be compiled with either the default regex engine or with PCRE2",
     "regex parse error:",
@@ -44,12 +56,31 @@ def _ripgrep_path() -> str | None:
     return which("rg")
 
 
+def _uses_shared_regex_syntax(pattern: str) -> bool:
+    # The engines can accept the same pattern but match different lines. Only
+    # opt into rg for a conservative subset of their shared regex syntax.
+    pos = depth = 0
+    can_repeat = False
+    while pos < len(pattern):
+        token = RIPGREP_SHARED_TOKEN.match(pattern, pos)
+        if token is None or (token.lastgroup == "repeat" and not can_repeat):
+            return False
+        operator = token[0]
+        if operator == "(":
+            depth += 1
+        elif operator == ")":
+            if depth == 0:
+                return False
+            depth -= 1
+        # This also excludes Rust extensions like (?i:...) and lazy a+?.
+        can_repeat = token.lastgroup == "atom" or operator == ")"
+        pos = token.end()
+    return depth == 0
+
+
 def _ripgrep_for_pattern(pattern: str) -> str | None:
-    # grep treats newlines as pattern separators and interprets POSIX bracket
-    # elements in the current locale. rg can accept these patterns but miss matches.
-    if "\n" in pattern or POSIX_BRACKET_ELEMENT.search(pattern):
-        return None
-    return _ripgrep_path()
+    rg = _ripgrep_path()
+    return rg if rg is not None and _uses_shared_regex_syntax(pattern) else None
 
 
 def _is_excluded_directory(path: Path) -> bool:

@@ -197,45 +197,56 @@ async def test_grep_no_matches_returns_success(grep_tool: GrepTool, tmp_path: Pa
     assert result.data == "(no output)"
 
 
-async def test_grep_backreference_with_ripgrep_installed(
-    grep_tool: GrepTool, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+@pytest.mark.parametrize("pattern", ["beta", r"^(alpha|beta)[0-9]{1,2}\.txt$"])
+async def test_grep_uses_ripgrep_for_shared_patterns(
+    grep_tool: GrepTool, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, pattern: str
 ):
     rg = which("rg")
     if rg is None:
         pytest.skip("ripgrep is not installed")
     monkeypatch.setattr(grep, "_ripgrep_path", lambda: rg)
+    monkeypatch.setattr(grep, "run_command", AsyncMock(side_effect=AssertionError("ran fallback grep")))
     target = tmp_path / "input.txt"
-    target.write_text("abac\nabab\n")
+    target.write_text("alpha.md\nbeta2.txt\n")
 
-    result = await grep_tool(GrepInput(pattern=r"^(ab)\1$", path=str(target), recursive=False))
+    result = await grep_tool(GrepInput(pattern=pattern, path=str(target), recursive=False))
 
     assert result.success
     assert result.data is not None
-    assert result.data.splitlines() == ["2:abab"]
+    assert result.data.splitlines() == ["2:beta2.txt"]
 
 
 @pytest.mark.parametrize(
-    ("pattern", "expected"),
+    ("pattern", "contents", "expected"),
     [
-        ("^[a[:alpha:]]+$", ["./input.txt:1:alpha", "./input.txt:2:beta", "./input.txt:3:gamma"]),
-        ("^alpha$\n^beta$", ["./input.txt:1:alpha", "./input.txt:2:beta"]),
+        (r"^(ab)\1$", "abac\nabab\n", ["2:abab"]),
+        # Use ASCII data so this also runs where the shell lacks a UTF-8 locale.
+        ("^[a[:alpha:]]+$", "alpha\n4\n", ["1:alpha"]),
+        ("^alpha$\n^beta$", "alpha\nbeta\ngamma\n", ["1:alpha", "2:beta"]),
+        (r"^foo[\/]bar$", "foo/bar\nfoo\\bar\nunrelated\n", ["1:foo/bar", r"2:foo\bar"]),
     ],
 )
-async def test_grep_uses_grep_for_posix_classes_and_newline_alternatives(
-    grep_tool: GrepTool, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, pattern: str, expected: list[str]
+async def test_grep_preserves_ere_patterns_outside_shared_subset(
+    grep_tool: GrepTool,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    pattern: str,
+    contents: str,
+    expected: list[str],
 ):
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(grep, "_ripgrep_path", lambda: "rg")
-    # The class is ASCII in this fixture for portability; selecting ripgrep
-    # would miss valid characters under some locales even if it exited normally.
     monkeypatch.setattr(grep, "run_command_with_status", AsyncMock(side_effect=AssertionError("ran ripgrep")))
-    (tmp_path / "input.txt").write_text("alpha\nbeta\ngamma\n4\n")
+    (tmp_path / "input.txt").write_text(contents)
 
     result = await grep_tool(GrepInput(pattern=pattern, path="."))
 
     assert result.success
     assert result.data is not None
-    assert result.data.replace(os.sep, "/").splitlines() == expected
+    matches = [line.partition(":") for line in result.data.splitlines()]
+    assert [(path.replace(os.sep, "/"), match) for path, _, match in matches] == [
+        ("./input.txt", match) for match in expected
+    ]
 
 
 @pytest.mark.parametrize(
@@ -251,7 +262,7 @@ async def test_grep_retries_only_regex_rejections_and_keeps_policy(
 ):
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(grep, "_ripgrep_path", lambda: "rg")
-    # Simulate rg without PCRE2 even when the installed binary supports it.
+    # Simulate regex compilation failure or another exit without depending on the installed rg.
     ripgrep = AsyncMock(
         return_value=CommandResult(ToolResult(success=False, data=stderr or "(no output)"), returncode, stderr)
     )
@@ -262,7 +273,7 @@ async def test_grep_retries_only_regex_rejections_and_keeps_policy(
         write_root=tmp_path / "sandbox", integration_name="my_integration", deny_patterns=("denied.txt",)
     )
 
-    result = await GrepTool(policy)(GrepInput(pattern=r"^(ab)\1$", path="."))
+    result = await GrepTool(policy)(GrepInput(pattern="^abab$", path="."))
 
     assert result.success == success
     if retry:
