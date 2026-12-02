@@ -10,7 +10,7 @@ Keep it tight and factual. Include:
 - **What the package already contained.** State whether you created it or adopted one that was
   already there, and if it was already there, what it held that later phases will inherit: a test
   environment (give its type, its directory, and the compose file or kind manifests you saw), a `check.py` with real content
-  beyond the scaffold, any test files (name them), a `hatch.toml`, a `data/auto_conf.yaml`. Say so explicitly when the
+  beyond the scaffold, any test files (name them), a `hatch.toml`. Say so explicitly when the
   package was created fresh and none of this applies. Report only what you observed — none of it
   is authoritative, and the phases that own those files decide what to do with them.
 - Every endpoint name, its mapping YAML path, and how many families that file maps.

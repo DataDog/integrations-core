@@ -289,11 +289,7 @@ with the Kubernetes Agent backend. Follow `docs/developer/ddev/test.md` ("Kubern
   `extraPortMappings`: the Agent runs in the cluster and reaches the Services directly.
 - **Yield the Kubernetes Agent metadata.** Yield the instances together with
   `{"agent_type": "kubernetes", "kubernetes": {"kubeconfig": kubeconfig}}`, where `kubeconfig` is
-  the path `kind_run` returns. When the package has `datadog_checks/<integration_name>/data/auto_conf.yaml`,
-  also pass it as `"auto_conf": os.path.join(CHECK_ROOT, "datadog_checks", "<integration_name>", "data",
-  "auto_conf.yaml")` in the `kubernetes` mapping so the Agent loads it, with
-  `CHECK_ROOT = os.path.dirname(HERE)` and `HERE = get_here()` (from `datadog_checks.dev`). Do not
-  create one.
+  the path `kind_run` returns.
 - **Traffic generation.** When the metric set needs activity, apply it in the setup as Kubernetes
   resources that exercise the technology (for example the custom resources it reconciles), then
   wait for them to be ready.

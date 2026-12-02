@@ -84,9 +84,7 @@ passes only because it asserts nothing is **not** valid. Check that:
   match that workload. The cluster has one node: flag a `kind_config` with worker nodes or
   `extraPortMappings`. The fixture yields the instances together with
   `{"agent_type": "kubernetes", "kubernetes": {"kubeconfig": kubeconfig}}` so the Agent runs inside
-  the cluster. When `datadog_checks/<integration_name>/data/auto_conf.yaml` exists, the `kubernetes`
-  mapping also passes its path as `auto_conf`; flag it when missing. Flag any `port_forward`, host
-  port, or `localhost` URL.
+  the cluster. Flag any `port_forward`, host port, or `localhost` URL.
 - For a kind environment, the end-to-end run must actually execute `test_e2e.py`. A skipped or
   deselected e2e test is not a pass. When it was skipped because kind is not installed (`Kind not
   available`), report that as an obstacle. Any other cause, such as a missing `e2e` marker or an
