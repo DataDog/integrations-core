@@ -3,6 +3,7 @@
 # Licensed under a 3-clause BSD style license (see LICENSE)
 from typing import Any, Dict  # noqa: F401
 
+import mock
 import pytest
 
 from datadog_checks.base import AgentCheck
@@ -177,6 +178,26 @@ def test_counter_delta(aggregator, instance, metrics_text, old_line, new_line, t
         NAMESPACE + '.datadog.requests',
         value=expected,
         tags=['is_leader:true', 'join_leader:true'] + tags,
+        metric_type=aggregator.COUNT,
+    )
+
+
+def test_counter_state_expires(aggregator, instance, metrics_text):
+    check = DatadogClusterAgentCheck('datadog_cluster_agent', {}, [instance])
+    with mock.patch('datadog_checks.datadog_cluster_agent.check.time.monotonic', return_value=0):
+        with mock_metrics_response(metrics_text):
+            check.check(instance)
+            check.check(instance)
+    aggregator.reset()
+
+    with mock.patch('datadog_checks.datadog_cluster_agent.check.time.monotonic', return_value=25 * 60 * 60 + 1):
+        with mock_metrics_response(metrics_text):
+            check.check(instance)
+
+    aggregator.assert_metric(
+        NAMESPACE + '.datadog.requests',
+        value=13006,
+        tags=['is_leader:true', 'join_leader:true', 'status:success'],
         metric_type=aggregator.COUNT,
     )
 

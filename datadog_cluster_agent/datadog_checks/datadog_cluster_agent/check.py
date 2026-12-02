@@ -131,9 +131,8 @@ class DatadogClusterAgentCheck(OpenMetricsBaseCheck):
         self._counter_state = {}
 
     def check(self, instance):
-        expired = time.time() - COUNTER_STATE_EXPIRATION
-        for key in [key for key, (_, last_seen) in self._counter_state.items() if last_seen < expired]:
-            del self._counter_state[key]
+        expired = time.monotonic() - COUNTER_STATE_EXPIRATION
+        self._counter_state = {key: state for key, state in self._counter_state.items() if state[1] >= expired}
         super(DatadogClusterAgentCheck, self).check(instance)
 
     # Counters are diffed here instead of in the Agent, which keys its state on the full tag set: a leader election
@@ -144,14 +143,14 @@ class DatadogClusterAgentCheck(OpenMetricsBaseCheck):
         tags = list(tags or [])
         key = (name, hostname, device_name, raw, tuple(sorted(_without_leader_tag(tags))))
         previous = self._counter_state.get(key)
-        self._counter_state[key] = (value, time.time())
+        self._counter_state[key] = (value, time.monotonic())
 
         if previous is None:
             if not flush_first_value:
                 return
             delta = value
         elif value < previous[0]:
-            delta = value
+            delta = value if flush_first_value else 0
         else:
             delta = value - previous[0]
 
