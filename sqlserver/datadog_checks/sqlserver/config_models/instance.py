@@ -119,6 +119,18 @@ class QueryErrors(BaseModel):
     max_events: Optional[int] = Field(None, examples=[1000])
 
 
+class QueryPlans(BaseModel):
+    model_config = ConfigDict(
+        arbitrary_types_allowed=True,
+        frozen=True,
+    )
+    collection_interval: Optional[float] = Field(None, examples=[10])
+    enabled: Optional[bool] = Field(None, examples=[False])
+    max_events: Optional[int] = Field(None, examples=[1000])
+    max_plan_size_bytes: Optional[int] = Field(None, examples=[1000000])
+    samples_per_hour_per_query: Optional[int] = Field(None, examples=[4])
+
+
 class CollectXe(BaseModel):
     model_config = ConfigDict(
         arbitrary_types_allowed=True,
@@ -127,6 +139,7 @@ class CollectXe(BaseModel):
     debug_sample_events: Optional[int] = None
     query_completions: Optional[QueryCompletions] = None
     query_errors: Optional[QueryErrors] = None
+    query_plans: Optional[QueryPlans] = None
 
 
 class CustomQuery(BaseModel):
@@ -216,6 +229,14 @@ class AoMetrics(BaseModel):
     availability_group: Optional[str] = None
     enabled: Optional[bool] = Field(None, examples=[False])
     only_emit_local: Optional[bool] = Field(None, examples=[False])
+
+
+class CpuMetrics(BaseModel):
+    model_config = ConfigDict(
+        arbitrary_types_allowed=True,
+        frozen=True,
+    )
+    enabled: Optional[bool] = Field(None, examples=[True])
 
 
 class DbBackupMetrics(BaseModel):
@@ -358,6 +379,7 @@ class DatabaseMetrics(BaseModel):
         frozen=True,
     )
     ao_metrics: Optional[AoMetrics] = None
+    cpu_metrics: Optional[CpuMetrics] = None
     db_backup_metrics: Optional[DbBackupMetrics] = None
     db_files_metrics: Optional[DbFilesMetrics] = None
     db_fragmentation_metrics: Optional[DbFragmentationMetrics] = None
