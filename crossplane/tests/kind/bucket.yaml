@@ -1,0 +1,10 @@
+# A bucket LocalStack creates, so provider-aws-s3 makes successful external API calls and the bucket becomes Ready.
+apiVersion: s3.aws.upbound.io/v1beta1
+kind: Bucket
+metadata:
+  name: crossplane-e2e-valid
+spec:
+  forProvider:
+    region: us-east-1
+  providerConfigRef:
+    name: localstack
