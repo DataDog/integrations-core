@@ -11,7 +11,6 @@ import pytest
 import urllib3.exceptions
 from clickhouse_connect.driver.exceptions import DatabaseError
 
-from datadog_checks.base.utils.remote_queries import pages as rq_pages
 from datadog_checks.base.utils.remote_queries import tracing as rq_tracing
 from datadog_checks.base.utils.remote_queries import upload as rq_upload
 from datadog_checks.clickhouse import ClickhouseCheck, remote_query
@@ -19,9 +18,8 @@ from datadog_checks.clickhouse import ClickhouseCheck, remote_query
 from .remote_query_fakes import (
     AGENT_HOSTNAME,
     BASE_URL,
-    BOUND_ROW,
-    ROW_RECORD,
     RUN_ID,
+    SINGLE_ROW_PAGE_LINE,
     TASK_ID,
     UPLOAD_ID,
     ExplodingCheck,
@@ -32,18 +30,15 @@ from .remote_query_fakes import (
     assert_success,
     bounded_request,
     collect_events,
-    compact_json_line,
-    csv_record,
     event_metadata,
     make_check,
     make_client,
     patch_upload_credentials,
     prefix_bytes,
-    quoted_numeric_rows_client,
     raw_stream_body,
-    row_object_bound,
+    single_row_pages_client,
+    single_row_pages_request,
     stream_body,
-    two_row_client,
     valid_request,
 )
 
@@ -148,9 +143,8 @@ def test_stream_binary_proof_query_preserves_nul_payload_exactly(monkeypatch):
 
     assert_success(events)
     (page,) = assembled_pages(fake).values()
-    # The source page carries the cell's canonical token, CSV-framed: the NUL stays
-    # JSON-escaped exactly as the server rendered it.
-    assert page == csv_record([b'"\\u0000ab"'])
+    # The row line is forwarded as the server rendered it, with the NUL still escaped.
+    assert page == b'["\\u0000ab"]\n'
 
 
 def test_stream_requires_dbname_match_even_when_host_and_port_match(monkeypatch):
@@ -284,7 +278,7 @@ def test_producer_emits_started_and_status_only_success(monkeypatch):
     assert all(event.payload == b'' for event in events)
 
 
-def test_producer_writes_exact_rfc_v1_envelope_json(monkeypatch):
+def test_producer_registers_the_descriptor_and_forwards_the_row_line(monkeypatch):
     patch_upload_credentials(monkeypatch)
     clickhouse_client = make_client(rows=[[1]])
     fake = FakeUploadClient()
@@ -293,11 +287,9 @@ def test_producer_writes_exact_rfc_v1_envelope_json(monkeypatch):
 
     assert_success(events)
     (page,) = assembled_pages(fake).values()
-    # The source page is pure CSV records of canonical cell tokens: no final JSON envelope
-    # is built or uploaded here; intake assembles it from the registered descriptor.
-    assert page == b'1\n'
+    assert page == b'[1]\n'
     assert json.loads(fake.descriptor_bodies[0]) == {
-        'format_version': 'csv-json-cell-v1',
+        'format_version': 'clickhouse-jsoncompact-rows-v1',
         'include_schema': False,
         'agent_hostname': AGENT_HOSTNAME,
         'columns': [
@@ -468,54 +460,23 @@ def test_producer_rejects_malformed_header_rows(monkeypatch, header):
     assert fake.put_page_calls == []
 
 
-def test_producer_splits_pages_by_the_schema_bearing_envelope_bound(monkeypatch):
+def test_producer_closes_a_page_when_its_estimated_final_size_reaches_the_target(monkeypatch):
     patch_upload_credentials(monkeypatch)
-    clickhouse_client = make_client(
-        names=('city', 'country'), types=('String', 'String'), rows=[['New York', 'USA'], ['Paris', 'France']]
-    )
-    request = bounded_request(query='SELECT city, country FROM cities ORDER BY city')
-    request['includeSchema'] = True
-    schema_json = json.dumps(
-        [
-            {'column_name': 'city', 'vendor_data_type': 'String'},
-            {'column_name': 'country', 'vendor_data_type': 'String'},
-        ],
-        separators=(',', ':'),
-    ).encode('utf-8')
-    # Intake stamps the schema into every final page, so the producer's bound carries the
-    # schema-bearing envelope: maxFileBytes here fits that envelope plus exactly the
-    # longer row, so both rows never fit one page and the second row forces a second page.
-    request['resultDelivery']['limits']['maxFileBytes'] = (
-        len(prefix_bytes(schema_json=schema_json))
-        + row_object_bound({'city': 'New York', 'country': 'USA'})
-        + len(rq_pages.PAGE_SUFFIX)
-    )
+    clickhouse_client = single_row_pages_client(rows=3)
     fake = FakeUploadClient()
 
-    events = collect_events(request, make_check(), upload_client=fake, clickhouse_client=clickhouse_client)
+    events = collect_events(
+        single_row_pages_request(), make_check(), upload_client=fake, clickhouse_client=clickhouse_client
+    )
 
     assert_success(events)
-    pages = assembled_pages(fake)
-    assert list(pages) == [0, 1]
-    assert pages[0] == csv_record([json.dumps('New York').encode('utf-8'), json.dumps('USA').encode('utf-8')])
-    assert pages[1] == csv_record([json.dumps('Paris').encode('utf-8'), json.dumps('France').encode('utf-8')])
-    assert [call.batch_index for call in fake.put_page_calls] == [0, 1]
-    assert [call.record_offset for call in fake.put_page_calls] == [0, 1]
-    descriptor = json.loads(fake.descriptor_bodies[0])
-    assert descriptor['include_schema'] is True
-    assert descriptor['columns'] == [
-        {
-            'column_name': 'city',
-            'vendor_data_type': 'String',
-            'logical_type': 'string',
-        },
-        {
-            'column_name': 'country',
-            'vendor_data_type': 'String',
-            'logical_type': 'string',
-        },
-    ]
-    assert event_metadata(events[0])['includeSchema'] is True
+    # Each 166-byte line alone is under 90% of maxFileBytes (180); the key and punctuation
+    # intake adds to the row bring the page to the target. Pages upload in order, once each,
+    # and the run finalizes last.
+    assert assembled_pages(fake) == {0: SINGLE_ROW_PAGE_LINE, 1: SINGLE_ROW_PAGE_LINE, 2: SINGLE_ROW_PAGE_LINE}
+    assert [call.record_offset for call in fake.put_page_calls] == [0, 1, 2]
+    assert fake.finalize_expected_page_counts == [3]
+    assert fake.abort_calls == 0
 
 
 def test_producer_descriptor_carries_clickhouse_type_strings_and_logical_types(monkeypatch):
@@ -548,7 +509,7 @@ def test_producer_descriptor_carries_clickhouse_type_strings_and_logical_types(m
         },
         {'column_name': 'flag', 'vendor_data_type': 'Bool', 'logical_type': 'boolean'},
     ]
-    assert page == csv_record([b'null', b'"x"', b'true'])
+    assert page == b'[null,"x",true]\n'
 
 
 def test_producer_enforces_max_schema_bytes(monkeypatch):
@@ -576,79 +537,15 @@ def test_producer_enforces_max_file_bytes_for_schema_bearing_pages(monkeypatch):
 
 def test_page_split_row_too_large_when_record_exceeds_max_row_bytes(monkeypatch):
     patch_upload_credentials(monkeypatch)
-    # maxRowBytes bounds one framed source record: the 9-byte record for ['aaaa'] cannot fit 8.
-    request = bounded_request(maxRowBytes=len(ROW_RECORD) - 1)
-    clickhouse_client = two_row_client()
+    # maxRowBytes bounds one native line including its LF: `["aaaa"]` plus LF is 9 bytes.
+    request = bounded_request(maxRowBytes=8)
+    clickhouse_client = make_client(names=('payload',), types=('String',), rows=[['aaaa']])
     fake = FakeUploadClient()
 
     events = collect_events(request, make_check(), upload_client=fake, clickhouse_client=clickhouse_client)
 
     assert_failed_event(events, 'row_too_large', 'maxRowBytes')
     assert fake.put_page_calls == []
-
-
-def test_page_split_row_too_large_when_line_exceeds_the_buffer_ceiling(monkeypatch):
-    patch_upload_credentials(monkeypatch)
-    # A single row line far beyond the row budget: the run fails during the read, without
-    # buffering the whole line and without reading the rest of the stream.
-    big_value = 'x' * 4096
-    clickhouse_client = make_client(names=('payload',), types=('String',), rows=[[big_value]])
-    request = bounded_request(maxRowBytes=64, maxFileBytes=1024)
-
-    events = collect_events(request, make_check(), clickhouse_client=clickhouse_client)
-
-    assert_failed_event(events, 'row_too_large', 'maxRowBytes')
-    stream = clickhouse_client.stream
-    header_bound = max(64, 256) + remote_query.REMOTE_QUERY_HEADER_LINE_SLACK
-    # Reads are sized to the line bound, so only the header-sized prefix was fetched.
-    assert all(size <= header_bound for size in stream.read_sizes)
-    assert stream.offset <= header_bound
-    assert not stream.exhausted
-    assert clickhouse_client.closed
-
-
-def test_row_line_ceiling_reserves_quote_bytes_for_quoted_numeric_columns(monkeypatch):
-    patch_upload_credentials(monkeypatch)
-    # Servers that quote 64-bit integers (output_format_json_quote_64bit_integers) deliver
-    # each value as a JSON string, and the declared column type normalizes it back to its
-    # unquoted number token, so a row line runs two quote bytes per column longer than its
-    # framed record. Row lines at that length must pass the read-time ceiling whenever the
-    # normalized record still fits maxRowBytes: only the exact record-size gate may reject
-    # rows. The row repeats so the later lines accumulate through row-bound-sized reads
-    # (the first read is sized by the larger header bound), which is where the ceiling
-    # binds.
-    names = tuple('c{}'.format(index) for index in range(8))
-    quoted_value = '18446744073709551615'
-    row = [quoted_value] * len(names)
-    record = csv_record([quoted_value.encode('utf-8')] * len(names))
-    row_line = compact_json_line(row)
-    assert len(row_line) == len(record) + 2 * len(names) + 1
-    assert len(row_line) > len(record) + remote_query.REMOTE_QUERY_ROW_LINE_SLACK
-    rows = 8
-
-    request = bounded_request(maxRowBytes=len(record), maxFileBytes=2048)
-    fake = FakeUploadClient()
-
-    events = collect_events(
-        request, make_check(), upload_client=fake, clickhouse_client=quoted_numeric_rows_client(names, row, rows)
-    )
-
-    assert_success(events)
-    (page,) = assembled_pages(fake).values()
-    assert page == record * rows
-
-    # One byte too many in the normalized record: the exact maxRowBytes gate fails the run
-    # on the framed record, with the read-time ceiling out of the way.
-    request = bounded_request(maxRowBytes=len(record) - 1, maxFileBytes=2048)
-
-    events = collect_events(
-        request,
-        make_check(),
-        upload_client=FakeUploadClient(),
-        clickhouse_client=quoted_numeric_rows_client(names, row, rows),
-    )
-
-    assert_failed_event(events, 'row_too_large', 'A single record exceeds maxRowBytes')
 
 
 def test_stream_fails_closed_on_row_line_larger_than_any_read_chunk(monkeypatch):
@@ -662,17 +559,15 @@ def test_stream_fails_closed_on_row_line_larger_than_any_read_chunk(monkeypatch)
     events = collect_events(request, make_check(), clickhouse_client=clickhouse_client)
 
     assert_failed_event(events, 'row_too_large', 'maxRowBytes')
-    stream = clickhouse_client.stream
-    assert not stream.exhausted
-    header_bound = max(128, 256) + remote_query.REMOTE_QUERY_HEADER_LINE_SLACK
-    assert stream.offset <= header_bound + remote_query.REMOTE_QUERY_STREAM_CHUNK_BYTES
+    assert not clickhouse_client.stream.exhausted
+    assert clickhouse_client.closed
 
 
 def test_stream_fails_closed_on_oversized_header_row(monkeypatch):
     patch_upload_credentials(monkeypatch)
     # A column name far beyond the header bound (the larger of the schema and row
     # budgets): the header row fails deterministically instead of being buffered whole.
-    big_alias = 'a' * (64 * 1024)
+    big_alias = 'a' * (512 * 1024)
     clickhouse_client = make_client(names=(big_alias,), types=('UInt8',), rows=[[1]])
     request = bounded_request(maxRowBytes=64, maxFileBytes=1024, maxSchemaBytes=256)
 
@@ -681,8 +576,7 @@ def test_stream_fails_closed_on_oversized_header_row(monkeypatch):
     assert_failed_event(events, 'query_failed', 'header row exceeded the allowed size')
     stream = clickhouse_client.stream
     assert not stream.exhausted
-    header_bound = max(64, 256) + remote_query.REMOTE_QUERY_HEADER_LINE_SLACK
-    assert stream.offset <= header_bound + remote_query.REMOTE_QUERY_STREAM_CHUNK_BYTES
+    assert stream.offset <= 2 * remote_query.REMOTE_QUERY_STREAM_CHUNK_BYTES
 
 
 def test_page_upload_streams_before_the_result_stream_is_exhausted(monkeypatch):
@@ -716,32 +610,16 @@ def test_page_upload_streams_before_the_result_stream_is_exhausted(monkeypatch):
     assert sum(call.rows for call in fake.put_page_calls) == 40000
 
 
-def test_stream_uploads_pages_and_finalizes_run_in_order(monkeypatch):
-    patch_upload_credentials(monkeypatch)
-    prefix_len = len(prefix_bytes())
-    request = bounded_request(maxFileBytes=prefix_len + row_object_bound(BOUND_ROW) + len(rq_pages.PAGE_SUFFIX))
-    clickhouse_client = two_row_client()
-    fake = FakeUploadClient()
-
-    events = collect_events(request, make_check(), upload_client=fake, clickhouse_client=clickhouse_client)
-
-    assert_success(events)
-    # Pages are uploaded in order, each exactly once, and run finalize is the last call.
-    assert [call.batch_index for call in fake.put_page_calls] == [0, 1]
-    assert fake.run_finalize_calls == 1
-    assert fake.abort_calls == 0
-
-
 def test_stream_enforces_timeout_with_retryable_error(monkeypatch):
     patch_upload_credentials(monkeypatch)
     clickhouse_client = make_client(rows=[[1], [2], [3]])
     request = valid_request()
     request['resultDelivery']['limits']['timeoutMs'] = 1000
     # The leading zeros cover every earlier clock read (started_at, the client factory's and
-    # settings' remaining-time derivations, the chunk guard, the setup guard, and the
-    # per-row guards) so the wall still expires at the page-close guard, after rows were
+    # settings' remaining-time derivations, the header read guard, the setup guard, and the
+    # per-block guard) so the wall still expires at the page-close guard, after rows were
     # produced.
-    values = iter([0.0] * 8 + [10.0] * 50)
+    values = iter([0.0] * 6 + [10.0] * 50)
     monkeypatch.setattr(remote_query.time, 'monotonic', lambda: next(values))
 
     events = collect_events(request, make_check(), clickhouse_client=clickhouse_client)
@@ -923,9 +801,8 @@ def recording_tracing_factory(tracing):
 
 def test_producer_opens_spans_at_each_phase_boundary(monkeypatch):
     patch_upload_credentials(monkeypatch)
-    prefix_len = len(prefix_bytes())
-    request = bounded_request(maxFileBytes=prefix_len + row_object_bound(BOUND_ROW) + len(rq_pages.PAGE_SUFFIX))
-    clickhouse_client = two_row_client()
+    request = single_row_pages_request()
+    clickhouse_client = single_row_pages_client()
     fake = FakeUploadClient()
     tracing = RecordingTracing()
     monkeypatch.setattr(rq_tracing, 'open_remote_query_producer_tracing', recording_tracing_factory(tracing))
@@ -936,11 +813,10 @@ def test_producer_opens_spans_at_each_phase_boundary(monkeypatch):
     # The native spans open at exactly the producer's phase boundaries: the root
     # before the run, both setup segments (client creation and stream open through
     # descriptor registration) with the header read's fetch boundary inside, encode around
-    # the row loop with one fetch boundary per raw stream read — the second read is the
-    # exhaustion read the loop makes after the second row — and the page acknowledgments
-    # at the writer's own closes (the first page closes when the overflow row arrives,
-    # the final page inside finish), then the finalize span around run finalization,
-    # closed by the terminal success and the single close.
+    # the page-framing loop with one fetch boundary per raw stream read — the one read
+    # carries both rows, so both pages close and acknowledge before the exhaustion read —
+    # then the finalize span around run finalization, closed by the terminal success and
+    # the single close.
     assert tracing.calls == [
         ('factory', None, 'clickhouse'),
         ('open_root', RUN_ID, UPLOAD_ID),
@@ -949,8 +825,8 @@ def test_producer_opens_spans_at_each_phase_boundary(monkeypatch):
         'fetch',
         ('enter', 'encode_and_page_build'),
         'page_ack',
-        'fetch',
         'page_ack',
+        'fetch',
         'finalize',
         ('succeed', 2),
         'close',

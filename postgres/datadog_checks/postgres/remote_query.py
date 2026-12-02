@@ -5,7 +5,7 @@
 """Execute remote queries through Postgres COPY in a read-only transaction.
 
 Describe the result without fetching it, then execute the query once through COPY.
-CopyPageWriter frames the native CSV; the shared uploader only sends complete records
+NativePageWriter frames the native CSV; the shared uploader only sends complete records
 and waits for intake to record each page. The successful Agent callback carries status only,
 never result bytes. resolve_target and execution use the same configured database scope.
 """
@@ -15,8 +15,7 @@ from __future__ import annotations
 import logging
 import time
 import uuid
-from array import array
-from collections.abc import Callable, Iterator, Mapping, Sequence
+from collections.abc import Iterator, Mapping, Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
@@ -287,88 +286,6 @@ def native_copy_sql(query: str) -> str:
 
 
 # ---------------------------------------------------------------------------
-# Native COPY CSV page writer
-# ---------------------------------------------------------------------------
-
-
-class CopyPageWriter:
-    """Frame COPY CSV blocks without decoding values or copying individual records.
-
-    An LF outside a quoted field terminates a record.
-    Preserve parity across arbitrary libpq block boundaries, including doubled quotes.
-    """
-
-    def __init__(
-        self,
-        delivery: rq_contract.RemoteQueryResultDelivery,
-        creds: rq_upload.UploadCredentials,
-        client: rq_upload.UploadClient,
-        descriptor: rq_contract.RemoteQueryUploadDescriptor,
-        guard: Callable[[], None],
-        stats: rq_contract.RemoteQueryRunStats,
-        tracing: rq_tracing.RemoteQueryProducerTracing | None = None,
-    ):
-        self._uploader = rq_pages.PageUploader(delivery, creds, client, descriptor, guard, stats, tracing)
-        self._guard = guard
-        self._max_row_bytes = delivery.limits.max_row_bytes
-        self._target = delivery.limits.max_file_bytes * 4 // 5
-        self._buf = bytearray()
-        self._record_ends = array('q')
-        self._scan_pos = self._record_start = self._quote_parity = 0
-
-    def feed_native_copy_block(self, block: bytes | bytearray | memoryview) -> None:
-        buf = self._buf
-        buf += block
-        pos, start, parity = self._scan_pos, self._record_start, self._quote_parity
-        while True:
-            end = buf.find(b'\n', pos)
-            if end < 0:
-                break
-            parity ^= buf.count(b'"', pos, end) & 1
-            pos = end + 1
-            if parity:
-                continue
-            if pos - start > self._max_row_bytes:
-                raise rq_contract.RemoteQueryFailure('row_too_large', 'A single native record exceeds maxRowBytes.')
-            self._guard()
-            self._record_ends.append(pos)
-            start = pos
-            if pos >= self._target:
-                consumed = self._close_page()
-                pos -= consumed
-                start -= consumed
-        parity ^= buf.count(b'"', pos) & 1
-        self._scan_pos, self._record_start, self._quote_parity = len(buf), start, parity
-        if len(buf) - start > self._max_row_bytes:
-            raise rq_contract.RemoteQueryFailure('row_too_large', 'A single native record exceeds maxRowBytes.')
-
-    def finish_native_copy_stream(self) -> None:
-        if len(self._buf) != self._record_start:
-            raise rq_contract.RemoteQueryFailure(
-                'query_failed', 'The COPY stream ended before the open native record was complete.'
-            )
-
-    def _close_page(self) -> int:
-        count, consumed = self._uploader.upload(self._buf, self._record_ends)
-        del self._buf[:consumed]
-        self._record_ends = array('q', (end - consumed for end in self._record_ends[count:]))
-        return consumed
-
-    def finish(self) -> None:
-        self.finish_native_copy_stream()
-        while self._record_ends:
-            self._close_page()
-        if not self._uploader.stats.pages_emitted:
-            self._uploader.upload(self._buf, ())
-        self._uploader.finalize()
-
-    def discard(self) -> None:
-        self._buf.clear()
-        del self._record_ends[:]
-        self._scan_pos = self._record_start = self._quote_parity = 0
-
-
-# ---------------------------------------------------------------------------
 # Remote query capability handler: resolve and execute composed with one check
 # ---------------------------------------------------------------------------
 
@@ -582,7 +499,7 @@ class PostgresRemoteQueryHandler:
         description yields the column metadata; the single `COPY (query) TO STDOUT` then
         evaluates the query and streams its native CSV records. Session output settings are
         pinned in the same transaction, the vendor-type lookup and descriptor registration both
-        precede the first record, and CopyPageWriter frames the native blocks,
+        precede the first record, and NativePageWriter frames the native blocks,
         buffers one bounded source page, and uploads it without re-querying.
 
         Producer span boundaries: connection acquisition through descriptor registration and
@@ -644,7 +561,9 @@ class PostgresRemoteQueryHandler:
                             # The executing check's Agent-reported hostname: the descriptor carries it
                             # so intake stamps the envelope with the agent node identity Fleet reports,
                             # never socket.gethostname().
-                            writer = CopyPageWriter(delivery, creds, client, descriptor, guard, stats, tracing)
+                            writer = rq_pages.NativePageWriter(
+                                delivery, creds, client, descriptor, guard, stats, tracing
+                            )
                             guard()
                             with conn.cursor() as stream_cursor:
                                 with stream_cursor.copy(native_copy_sql(request.query)) as copy:
@@ -659,12 +578,9 @@ class PostgresRemoteQueryHandler:
                                                 block = copy.read()
                                                 if not block:
                                                     break
-                                                guard()
-                                                writer.feed_native_copy_block(block)
-                                            # Fail closed unless the COPY stream ended exactly at a
-                                            # record boundary; the final page close and the run
-                                            # finalize below are their own phases.
-                                            writer.finish_native_copy_stream()
+                                                writer.feed(block)
+                                        # Fails closed unless the COPY stream ended exactly at a
+                                        # record boundary.
                                         writer.finish()
                                     finally:
                                         # Release the page even if record framing or the copy fails.

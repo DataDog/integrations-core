@@ -474,9 +474,9 @@ def test_instance_timeout_larger_than_delivery_cannot_lengthen_the_wall(monkeypa
     # expire at the delivered wall, which is exactly the case the old replacement semantics
     # silently allowed to run past its parent budget. The leading constant values cover every
     # clock read before the page-close guard (started_at, statement-timeout resolution, the
-    # pre-copy guard, and the per-block and per-record guards) so the wall still expires at
-    # the page-close guard, after the record was produced and the page assembled.
-    clock = iter([100.0] * 5 + [101.5] * 50)
+    # pre-copy guard, and the per-block guard) so the wall still expires at the page-close
+    # guard, after the record was produced and the page assembled.
+    clock = iter([100.0] * 4 + [101.5] * 50)
     monkeypatch.setattr(remote_query.time, 'monotonic', lambda: next(clock))
 
     events = collect_events(request, check, client=fake)
@@ -820,10 +820,10 @@ def test_stream_enforces_timeout_with_retryable_error(monkeypatch):
     request = valid_request()
     request['resultDelivery']['limits']['timeoutMs'] = 1000
     # The leading zeros cover every clock read before the page-close guard (started_at,
-    # statement-timeout resolution, the pre-copy guard, and the per-block and per-record
-    # guards) so the wall still expires at the page-close guard, after the record was
-    # produced and the page assembled.
-    values = iter([0.0] * 5 + [10.0] * 50)
+    # statement-timeout resolution, the pre-copy guard, and the per-block guard) so the wall
+    # still expires at the page-close guard, after the record was produced and the page
+    # assembled.
+    values = iter([0.0] * 4 + [10.0] * 50)
     monkeypatch.setattr(remote_query.time, 'monotonic', lambda: next(values))
 
     events = collect_events(request, make_check(pool=pool), client=FakeUploadClient())
