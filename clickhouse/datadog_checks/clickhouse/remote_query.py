@@ -18,7 +18,7 @@ The request, event, descriptor, and intake-upload contracts mirror the Postgres
 executor so the standard check remote-query interface and its-agent-intake treat both
 integrations uniformly.
 
-Wire format (`clickhouse-jsoncompact-rows-v1`, internal to the check<->server hop, not a public
+Wire format (identifier `csv-json-cell-v1`, internal to the check<->server hop, not a public
 result format): `FORMAT JSONCompactEachRowWithNamesAndTypes`. The stream carries the column
 names, the ClickHouse type strings (schema for `includeSchema`, no second metadata query, so the
 user query executes exactly once), and one JSON array per row line. Only the header lines are
@@ -297,7 +297,7 @@ def build_upload_descriptor(
     (when requested) into every final page from it.
     """
     return rq_contract.RemoteQueryUploadDescriptor(
-        format_version='clickhouse-jsoncompact-rows-v1',
+        format_version='csv-json-cell-v1',
         include_schema=request.include_schema,
         agent_hostname=agent_hostname,
         columns=[

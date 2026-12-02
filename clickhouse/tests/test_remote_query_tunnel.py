@@ -134,7 +134,7 @@ def test_execute_uploads_the_fixture_result_through_the_intake_session(monkeypat
 
     descriptor, page, finalize = intake
     assert json.loads(descriptor.body) == {
-        'format_version': 'clickhouse-jsoncompact-rows-v1',
+        'format_version': 'csv-json-cell-v1',
         'include_schema': True,
         'agent_hostname': FIXTURE_AGENT_HOSTNAME,
         'columns': [{'column_name': 'current_db', 'vendor_data_type': 'String', 'logical_type': 'string'}],

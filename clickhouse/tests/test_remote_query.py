@@ -289,7 +289,7 @@ def test_producer_registers_the_descriptor_and_forwards_the_row_line(monkeypatch
     (page,) = assembled_pages(fake).values()
     assert page == b'[1]\n'
     assert json.loads(fake.descriptor_bodies[0]) == {
-        'format_version': 'clickhouse-jsoncompact-rows-v1',
+        'format_version': 'csv-json-cell-v1',
         'include_schema': False,
         'agent_hostname': AGENT_HOSTNAME,
         'columns': [
