@@ -553,7 +553,7 @@ def test_active_spans_replace_the_manual_trace_headers_only_on_spanned_requests(
     client = rq_upload.RequestsUploadClient(tracing=tracing)
 
     # The descriptor registration carries no span, so its manual trace headers stand.
-    client.register_descriptor(traced, b'{"format_version":"csv-json-cell-v1"}')
+    client.register_descriptor(traced, b'{"format_version":"test-native-rows-v1"}')
     assert calls[0][rq_contract.REMOTE_QUERY_TRACE_ID_HEADER] == TRACE_ID
     assert calls[0][rq_contract.REMOTE_QUERY_TRACE_PARENT_ID_HEADER] == PARENT_ID
     assert calls[0][rq_contract.REMOTE_QUERY_TRACE_SAMPLING_PRIORITY_HEADER] == '2'
@@ -660,6 +660,47 @@ def test_retry_exhausted_upload_failure_reports_only_safe_diagnostics(monkeypatc
     )
     assert 'SECRET_DO_NOT_LOG' not in message
     assert 'SECRET_DO_NOT_LOG' not in caplog.text
+
+
+def test_abort_body_carries_the_failure_reason_only_when_there_is_a_code(monkeypatch, creds):
+    import requests
+
+    bodies = []
+
+    def request(method, url, headers, data, timeout):
+        bodies.append(data)
+        return SimpleNamespace(status_code=204, content=b'')
+
+    monkeypatch.setattr(requests.Session, 'request', as_session_request(request))
+    client = rq_upload.RequestsUploadClient()
+
+    client.abort(creds, 'query_failed', 'Remote query execution failed.')
+    client.abort(creds, 'timeout')
+    client.abort(creds, None, 'a message without a code')
+    client.abort(creds)
+
+    assert [json.loads(body) for body in bodies] == [
+        {'error': {'code': 'query_failed', 'message': 'Remote query execution failed.'}},
+        {'error': {'code': 'timeout'}},
+        {},
+        {},
+    ]
+
+
+def test_safe_abort_forwards_the_failure_reason_only_when_there_is_a_code(creds):
+    class RecordingClient:
+        def __init__(self):
+            self.calls = []
+
+        def abort(self, creds, *reason):
+            self.calls.append(reason)
+
+    client = RecordingClient()
+
+    rq_upload.safe_abort(client, creds, 'upload_failed', 'its-agent-intake page upload answered HTTP 400.')
+    rq_upload.safe_abort(client, creds)
+
+    assert client.calls == [('upload_failed', 'its-agent-intake page upload answered HTTP 400.'), ()]
 
 
 def test_abort_failures_log_fixed_text_only(monkeypatch, creds, caplog):

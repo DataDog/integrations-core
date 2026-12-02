@@ -21,7 +21,7 @@ import requests
 from datadog_checks.base.utils.remote_queries import tracing as rq_tracing
 from datadog_checks.clickhouse import ClickhouseCheck
 
-from .remote_query_fakes import csv_record, make_client, valid_request
+from .remote_query_fakes import compact_json_line, make_client, valid_request
 
 # The synthetic harness fixture.
 FIXTURE_PORT = 48123
@@ -134,15 +134,14 @@ def test_execute_uploads_the_fixture_result_through_the_intake_session(monkeypat
 
     descriptor, page, finalize = intake
     assert json.loads(descriptor.body) == {
-        'format_version': 'csv-json-cell-v1',
+        'format_version': 'clickhouse-jsoncompact-rows-v1',
         'include_schema': True,
         'agent_hostname': FIXTURE_AGENT_HOSTNAME,
         'columns': [{'column_name': 'current_db', 'vendor_data_type': 'String', 'logical_type': 'string'}],
     }
-    # The page is the CSV source record of one canonical JSON cell (a CSV-quoted JSON string token),
-    # with intake's page headers.
+    # The page is the server's row line, forwarded unchanged, with intake's page headers.
     source = page.body if 'Content-Encoding' not in page.headers else gzip.decompress(page.body)
-    assert source == csv_record([json.dumps(FIXTURE_DB).encode()])
+    assert source == compact_json_line([FIXTURE_DB]) + b'\n'
     assert page.headers['X-DD-Source-Page-Rows'] == '1'
     assert page.headers['X-DD-Record-Offset'] == '0'
     assert page.headers['X-DD-Source-Page-Bytes'] == str(len(source))

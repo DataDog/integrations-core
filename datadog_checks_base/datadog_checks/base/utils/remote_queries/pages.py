@@ -7,12 +7,9 @@
 
 from __future__ import annotations
 
-import csv
-import io
 import logging
 from array import array
 from collections.abc import Callable, Sequence
-from dataclasses import dataclass
 
 from .contract import (
     REMOTE_QUERY_ABSENT_CRAWL_ID_SIZING_PLACEHOLDER,
@@ -41,36 +38,6 @@ PAGE_SUFFIX = b']}'
 
 
 REMOTE_QUERY_REDACTED_MARKER_TOKEN = b'"[REDACTED]"'
-
-
-def redactable_leaf_final_bound(token: bytes | bytearray) -> int:
-    """A redactable scalar leaf's final bytes: its own token or the marker, whichever is larger.
-
-    Intake scans string and number leaves alike and substitutes the fixed marker string token
-    for any match, so both families bound against the marker; booleans and null are never
-    scanned and keep their exact token bounds at the encoding call sites.
-    """
-    return max(len(token), len(REMOTE_QUERY_REDACTED_MARKER_TOKEN))
-
-
-def string_cell_token(text: str) -> tuple[bytes, int]:
-    """A scalar string cell: its canonical JSON token and the redactable-leaf final bound."""
-    token = canonical_json_bytes(text)
-    return token, redactable_leaf_final_bound(token)
-
-
-@dataclass(frozen=True)
-class EncodedCell:
-    """One canonical JSON value token plus the conservative bound on its final JSON bytes.
-
-    `token` is the pinned value-contract encoding of the cell. `final_bound` bounds the
-    bytes intake can emit for the cell after redaction: every scalar string or number leaf
-    either keeps its token or is replaced by the fixed `[REDACTED]` marker, whichever is
-    longer; booleans and null are never scanned and keep their exact token bounds.
-    """
-
-    token: bytes
-    final_bound: int
 
 
 def page_prefix(
@@ -107,16 +74,6 @@ def page_prefix(
         parts.append(b',')
     parts.append(b'"data":[')
     return b''.join(parts)
-
-
-def frame_csv_record(tokens: Sequence[bytes]) -> bytes:
-    """Frame canonical cell tokens as one source-page CSV record."""
-    for token in tokens:
-        if b'\r' in token:
-            raise RemoteQueryFailure('unsupported_value', 'A canonical cell token carried a raw carriage return.')
-    sink = io.StringIO()
-    csv.writer(sink, lineterminator='\n').writerow([token.decode('utf-8') for token in tokens])
-    return sink.getvalue().encode('utf-8')
 
 
 class _SourcePageBody:
@@ -160,10 +117,9 @@ class _SourcePageBody:
 
 
 class PageUploader:
-    """Upload complete CSV records; retry oversized pages at a record boundary.
+    """Upload complete records; retry oversized pages at a record boundary.
 
-    Callers own their buffers and supply record ends. Optional row bounds describe
-    final JSON sizes; otherwise statistics count uploaded source bytes.
+    Callers own their buffers and supply record ends. Statistics count uploaded source bytes.
     """
 
     def __init__(
@@ -185,26 +141,21 @@ class PageUploader:
             raise RemoteQueryFailure('max_columns_exceeded', 'Descriptor exceeds maxColumns.')
         if self.schema_json is not None and len(self.schema_json) > limits.max_schema_bytes:
             raise RemoteQueryFailure('max_schema_bytes_exceeded', 'Encoded schema exceeds maxSchemaBytes.')
-        if self.page_bound(0, ()) > limits.max_file_bytes:
+        envelope = page_prefix(
+            run_id=delivery.run_id,
+            task_id=delivery.task_id,
+            record_offset=0,
+            agent_hostname=descriptor.agent_hostname,
+            schema_json=self.schema_json,
+        )
+        if len(envelope) + len(PAGE_SUFFIX) > limits.max_file_bytes:
             raise RemoteQueryFailure(
                 'max_file_bytes_exceeded', 'The repeated schema plus the minimal page envelope exceeds maxFileBytes.'
             )
         body = descriptor_request_bytes(descriptor)
         client.register_descriptor(creds, body)
 
-    def page_bound(self, offset: int, row_bounds: Sequence[int]) -> int:
-        prefix = page_prefix(
-            run_id=self.delivery.run_id,
-            task_id=self.delivery.task_id,
-            record_offset=offset,
-            agent_hostname=self.descriptor.agent_hostname,
-            schema_json=self.schema_json,
-        )
-        return len(prefix) + len(PAGE_SUFFIX) + sum(row_bounds) + max(0, len(row_bounds) - 1)
-
-    def upload(
-        self, buffer: bytearray, record_ends: Sequence[int], row_bounds: Sequence[int] | None = None
-    ) -> tuple[int, int]:
+    def upload(self, buffer: bytearray, record_ends: Sequence[int]) -> tuple[int, int]:
         """Return the accepted record count and byte count; leave the buffer untouched."""
         stats, limits = self.stats, self.delivery.limits
         if stats.pages_emitted >= limits.max_pages:
@@ -212,8 +163,7 @@ class PageUploader:
         count = len(record_ends)
         while True:
             end = record_ends[count - 1] if count else 0
-            bound = end if row_bounds is None else self.page_bound(stats.rows_emitted, row_bounds[:count])
-            if stats.bytes_emitted + bound > limits.max_result_bytes:
+            if stats.bytes_emitted + end > limits.max_result_bytes:
                 raise RemoteQueryFailure('max_result_bytes_exceeded', 'Result pages exceed maxResultBytes.')
             page = SourcePageUploadMetadata(stats.pages_emitted, stats.rows_emitted, end, count)
             try:
@@ -232,7 +182,7 @@ class PageUploader:
                 self._log_page(page.batch_index, count, end, report)
             stats.pages_emitted += 1
             stats.rows_emitted += count
-            stats.bytes_emitted += bound
+            stats.bytes_emitted += end
             # The root span's time_to_first_page_ms counts the first recorded page.
             self.tracing.note_page_acknowledged()
             return count, end
@@ -266,8 +216,17 @@ class PageUploader:
             self.client.finalize_run(self.creds, self.stats.pages_emitted)
 
 
-class SourcePageWriter:
-    """Buffer canonical JSON cells as CSV, bounded by their final JSON sizes."""
+class NativePageWriter:
+    """Frame a native LF-terminated record stream into pages without decoding values.
+
+    Feed the stream in blocks of any size. Records stay in one buffer, so a page keeps its bytes
+    for a replayed upload. A page closes once its source bytes plus `row_overhead` per record
+    reach 80% of maxFileBytes.
+
+    With `csv`, an LF inside a quoted field does not end a record: quote parity is kept across
+    block boundaries, doubled quotes included. Without it every LF ends a record, and an empty
+    line fails the run.
+    """
 
     def __init__(
         self,
@@ -278,53 +237,66 @@ class SourcePageWriter:
         guard: Callable[[], None],
         stats: RemoteQueryRunStats,
         tracing: RemoteQueryProducerTracing | None = None,
+        *,
+        csv: bool = True,
+        row_overhead: int = 0,
     ):
         self._uploader = PageUploader(delivery, creds, client, descriptor, guard, stats, tracing)
-        self._limits = delivery.limits
-        self._columns = len(descriptor.columns)
-        self._key_bound = sum(len(canonical_json_bytes(c.column_name)) for c in descriptor.columns)
+        self._guard = guard
+        self._csv = csv
+        self._row_overhead = row_overhead
+        self._max_row_bytes = delivery.limits.max_row_bytes
+        self._target = delivery.limits.max_file_bytes * 4 // 5
         self._buf = bytearray()
         self._record_ends = array('q')
-        self._record_bounds = array('q')
-        self._page_bound = self._uploader.page_bound(stats.rows_emitted, ())
+        self._scan_pos = self._record_start = self._quote_parity = 0
 
-    def add_row(self, cells: Sequence[EncodedCell]) -> None:
-        if len(cells) != self._columns:
-            raise RemoteQueryFailure('query_failed', 'Result row width does not match the described columns.')
-        record = frame_csv_record([cell.token for cell in cells])
-        if len(record) > self._limits.max_row_bytes:
-            raise RemoteQueryFailure('row_too_large', 'A single record exceeds maxRowBytes.')
-        row_bound = 1 + self._key_bound + 2 * len(cells) + sum(cell.final_bound for cell in cells)
+    def feed(self, block: bytes | bytearray | memoryview) -> None:
+        self._guard()
+        buf = self._buf
+        buf += block
+        pos, start, parity = self._scan_pos, self._record_start, self._quote_parity
         while True:
-            needed = self._page_bound + bool(self._record_ends) + row_bound
-            if needed > self._limits.max_file_bytes and self._record_ends:
-                self._close_page()
+            end = buf.find(b'\n', pos)
+            if end < 0:
+                break
+            if self._csv:
+                parity ^= buf.count(b'"', pos, end) & 1
+            elif end == start:
+                raise RemoteQueryFailure('query_failed', 'The result stream carried an empty line.')
+            pos = end + 1
+            if parity:
                 continue
-            if needed > self._limits.max_file_bytes:
-                raise RemoteQueryFailure('row_too_large', 'A single row plus the page envelope exceeds maxFileBytes.')
-            if self._uploader.stats.bytes_emitted + needed > self._limits.max_result_bytes:
-                raise RemoteQueryFailure('max_result_bytes_exceeded', 'Result pages exceed maxResultBytes.')
-            break
-        self._buf += record
-        self._record_ends.append(len(self._buf))
-        self._record_bounds.append(row_bound)
-        self._page_bound = needed
+            if pos - start > self._max_row_bytes:
+                raise RemoteQueryFailure('row_too_large', 'A single native record exceeds maxRowBytes.')
+            self._record_ends.append(pos)
+            start = pos
+            if pos + len(self._record_ends) * self._row_overhead >= self._target:
+                consumed = self._close_page()
+                pos -= consumed
+                start -= consumed
+        if self._csv:
+            parity ^= buf.count(b'"', pos) & 1
+        self._scan_pos, self._record_start, self._quote_parity = len(buf), start, parity
+        if len(buf) - start > self._max_row_bytes:
+            raise RemoteQueryFailure('row_too_large', 'A single native record exceeds maxRowBytes.')
 
-    def _close_page(self) -> None:
-        count, consumed = self._uploader.upload(self._buf, self._record_ends, self._record_bounds)
+    def _close_page(self) -> int:
+        count, consumed = self._uploader.upload(self._buf, self._record_ends)
         del self._buf[:consumed]
         self._record_ends = array('q', (end - consumed for end in self._record_ends[count:]))
-        del self._record_bounds[:count]
-        self._page_bound = self._uploader.page_bound(self._uploader.stats.rows_emitted, self._record_bounds)
+        return consumed
 
     def finish(self) -> None:
+        if len(self._buf) != self._record_start:
+            raise RemoteQueryFailure('query_failed', 'The stream ended before the open native record was complete.')
         while self._record_ends:
             self._close_page()
         if not self._uploader.stats.pages_emitted:
-            self._uploader.upload(self._buf, (), ())
+            self._uploader.upload(self._buf, ())
         self._uploader.finalize()
 
     def discard(self) -> None:
         self._buf.clear()
         del self._record_ends[:]
-        del self._record_bounds[:]
+        self._scan_pos = self._record_start = self._quote_parity = 0

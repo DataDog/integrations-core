@@ -29,25 +29,19 @@ BASE_URL = 'https://dd.datad0g.com/api/unstable/its-agent-intake'
 AGENT_HOSTNAME = 'rq-proof-agent-a'
 
 
+def compact_json_line(values):
+    """One stream line rendered with ClickHouse's compact JSON separators (no spaces)."""
+    return json.dumps(list(values), separators=(',', ':')).encode('utf-8')
+
+
 def stream_body(names, types, rows):
     """A JSONCompactEachRowWithNamesAndTypes body: names row, types row, then data rows."""
-    lines = [json.dumps(list(names)), json.dumps(list(types))]
-    lines.extend(json.dumps(list(row)) for row in rows)
-    return ('\n'.join(lines) + '\n').encode('utf-8')
+    return b''.join(compact_json_line(line) + b'\n' for line in (names, types, *rows))
 
 
 def raw_stream_body(*lines):
     """A body from raw lines, for malformed-stream cases."""
     return b'\n'.join(line if isinstance(line, bytes) else line.encode('utf-8') for line in lines) + b'\n'
-
-
-def compact_json_line(values):
-    """One stream line rendered with ClickHouse's compact JSON separators (no spaces).
-
-    The shared ``stream_body`` helper uses ``json.dumps`` default separators, whose spaces
-    do not exist on the real wire; byte-exact line arithmetic needs the compact form.
-    """
-    return json.dumps(list(values), separators=(',', ':')).encode('utf-8')
 
 
 class FakeStream:
@@ -143,6 +137,7 @@ class FakeUploadClient:
         self.run_finalize_calls = 0
         self.finalize_expected_page_counts = []
         self.abort_calls = 0
+        self.abort_reasons = []
         self.put_log = put_log
 
     def register_descriptor(self, creds, body):
@@ -166,8 +161,9 @@ class FakeUploadClient:
         self.run_finalize_calls += 1
         self.finalize_expected_page_counts.append(expected_page_count)
 
-    def abort(self, creds):
+    def abort(self, creds, code=None, message=None):
         self.abort_calls += 1
+        self.abort_reasons.append((code, message))
 
 
 def make_check(
@@ -360,58 +356,16 @@ def assembled_pages(fake_client):
     return {call.batch_index: call.payload for call in fake_client.put_page_calls}
 
 
-def row_object_bound(row):
-    """The conservative final-JSON bound of one row object, computed independently.
-
-    Mirrors the intake envelope arithmetic without reusing the producer's implementation:
-    braces plus commas, each descriptor key plus its colon, and each scalar string or number
-    leaf at its own token length or the fixed redaction marker, whichever is larger.
-    """
-    bound = 2 + (len(row) - 1)
-    for name, value in row.items():
-        bound += len(json.dumps(name, ensure_ascii=False).encode('utf-8')) + 1
-        bound += rq_pages.redactable_leaf_final_bound(json.dumps(value, ensure_ascii=False).encode('utf-8'))
-    return bound
+# One 161-byte value makes a 166-byte source line; with the 14 bytes its row gains in the
+# final JSON (the "payload" key and the object punctuation) that reaches the 90% close
+# target of a 200-byte maxFileBytes: every page holds exactly one row.
+SINGLE_ROW_PAGE_VALUE = 'a' * 161
+SINGLE_ROW_PAGE_LINE = compact_json_line([SINGLE_ROW_PAGE_VALUE]) + b'\n'
 
 
-def csv_field(token):
-    """The expected CSV field for one canonical token, computed independently of the producer."""
-    if b'"' in token or b',' in token or b'\n' in token:
-        return b'"' + token.replace(b'"', b'""') + b'"'
-    return token
+def single_row_pages_request():
+    return bounded_request(maxFileBytes=200, maxRowBytes=200)
 
 
-def csv_record(tokens):
-    """The expected framed CSV record for one row of canonical tokens."""
-    return b','.join(csv_field(token) for token in tokens) + b'\n'
-
-
-BOUND_ROW = {'payload': 'aaaa'}
-
-
-ROW_RECORD = csv_record([b'"aaaa"'])
-
-
-def two_row_boundary_request(monkeypatch, extra_bound_bytes=0):
-    """A budget that fits exactly two bound rows in one page (minus the extra bytes)."""
-    patch_upload_credentials(monkeypatch)
-    prefix_len = len(prefix_bytes())
-    request = bounded_request()
-    limits = request['resultDelivery']['limits']
-    row_bound = row_object_bound(BOUND_ROW)
-    limits['maxFileBytes'] = prefix_len + row_bound + 1 + row_bound + len(rq_pages.PAGE_SUFFIX) + extra_bound_bytes
-    # Same constraint as bounded_request: the schema budget must stay within the page budget.
-    limits['maxSchemaBytes'] = min(limits['maxSchemaBytes'], limits['maxFileBytes'])
-    return request
-
-
-def two_row_client(**stream_kwargs):
-    return make_client(names=('payload',), types=('String',), rows=[['aaaa'], ['aaaa']], **stream_kwargs)
-
-
-def quoted_numeric_rows_client(names, row, row_count):
-    """A client whose stream repeats one quoted-numeric row on the real compact wire."""
-    body = raw_stream_body(
-        compact_json_line(names), compact_json_line(('UInt64',) * len(names)), *[compact_json_line(row)] * row_count
-    )
-    return FakeClickhouseClient(body)
+def single_row_pages_client(rows=2, **stream_kwargs):
+    return make_client(names=('payload',), types=('String',), rows=[[SINGLE_ROW_PAGE_VALUE]] * rows, **stream_kwargs)

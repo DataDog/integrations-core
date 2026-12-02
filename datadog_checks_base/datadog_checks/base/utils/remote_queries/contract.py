@@ -41,9 +41,6 @@ REMOTE_QUERY_DEFAULT_TIMEOUT_MS = 30_000
 REMOTE_QUERY_PAGE_CONTRACT_VERSION = '1.0.0'
 
 
-REMOTE_QUERY_DESCRIPTOR_FORMAT_VERSION = 'csv-json-cell-v1'
-
-
 RemoteQueryLogicalType = Literal[
     'boolean', 'integer', 'decimal', 'float', 'string', 'temporal', 'json', 'binary', 'vendor'
 ]

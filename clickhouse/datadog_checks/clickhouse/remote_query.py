@@ -4,14 +4,12 @@
 
 """Remote query source-page producer for the ClickHouse integration.
 
-Executes one validated query through a dedicated `clickhouse-connect` client,
-streams the server-rendered rows with bounded memory, normalizes ClickHouse values into
-the pinned cross-language JSON contract, and sends them as record-complete CSV source
-pages to its-agent-intake. The stream's own header supplies the descriptor — column names,
-ClickHouse type strings, logical types — registered once before any result row is read; the
-shared source-page writer frames, bounds, and uploads each page. Intake decodes, redacts,
-and writes the final JSON pages, so this module no longer constructs a final JSON envelope
-and no longer claims source bytes are final artifact metadata. Bulk page bytes
+Executes one validated query through a dedicated `clickhouse-connect` client, streams the
+server-rendered rows with bounded memory, and forwards ClickHouse's own row lines byte for byte
+as record-complete source pages to its-agent-intake. The stream's own header supplies the
+descriptor — column names, ClickHouse type strings, logical types — registered once before any
+result row is read; the shared native page writer frames, bounds, and uploads each page. Intake
+decodes, redacts, and writes the final JSON pages. Bulk page bytes
 never traverse the native emit bridge, AgentSecure, PAR, or AP action output; the emit
 callback carries only `metadata`/`final`/`error` events, and the final event carries
 only the successful status.
@@ -19,45 +17,21 @@ only the successful status.
 The request, event, descriptor, and intake-upload contracts mirror the Postgres
 executor so the standard check remote-query interface and its-agent-intake treat both
 integrations uniformly.
-The integration-specific parts are the internal source format, the read-only posture, and
-the value normalization documented below. The public result contract is unchanged: ITS and
-its consumers see the same RFC-format JSON page artifact (labeled contract_version "1.0.0") and events
-as Postgres, now produced by intake from the shared source wire.
 
-Wire format (internal to the check<->server hop, not a public result format): `FORMAT
-JSONCompactEachRowWithNamesAndTypes`. The stream carries the column names, the ClickHouse
-type strings (schema for `includeSchema`, no second metadata query, so the user query
-executes exactly once), and one JSON array per row line. Rows are read line-by-line, so
-nothing materializes. Values arrive server-rendered: any exact-text CSV/TSV format would
-force a custom incremental CSV state machine plus a ClickHouse array/tuple/map literal
-parser for composite types, which is the largest correctness risk in the conversion. One
-consequence: queries with `WITH TOTALS` fail closed, because the totals arrive as extra
-rows after a blank separator line, which is not a row line; merging totals into `data`
-would misrepresent them.
+Wire format (`clickhouse-jsoncompact-rows-v1`, internal to the check<->server hop, not a public
+result format): `FORMAT JSONCompactEachRowWithNamesAndTypes`. The stream carries the column
+names, the ClickHouse type strings (schema for `includeSchema`, no second metadata query, so the
+user query executes exactly once), and one JSON array per row line. Only the header lines are
+parsed here; each data line ends at an LF, which the server never writes inside a value, so pages
+are framed by finding LFs. One consequence: queries with `WITH TOTALS` fail
+closed, because the totals arrive as extra rows after an empty separator line.
 
-Value contract (pinned, cross-language):
-
-  ClickHouse family          JSON representation
-  NULL (Nullable)           null
-  Bool                       JSON boolean (`0`/`1` spellings, quoted or not, are
-                            normalized by type)
-  integer types              JSON number with the exact database text (rows are parsed
-                            with number hooks that keep every lexeme verbatim; quoted
-                            spellings on servers that quote 64-bit+ integers are validated
-                            against the JSON integer grammar and lose only their quotes)
-  Float/Decimal              JSON number with the exact database text (the same lexeme
-                            hooks; quoted decimals are validated against the JSON number
-                            grammar and normalized by type)
-  non-finite floats          ClickHouse JSON formats render them as `null` by default;
-                            the `output_format_json_quote_denormals` setting cannot be
-                            requested for read-only-profile users, so the null rendering is
-                            accepted rather than rendered inconsistently across users
-  String/FixedString         JSON string (server-rendered; result data must be valid UTF-8,
-                            otherwise the run fails closed)
-  Date/DateTime/UUID/Enum/IP documented ISO-8601/plain strings (exact server text)
-  JSON type                  nested JSON value
-  Array/Map/Tuple            JSON array/object/array with recursive server rendering
-  unknown families           fail closed on values that cannot be converted deliberately
+Value contract: intake owns value decoding. It reads each line by the descriptor's column types,
+accepts the server's quoting of 64-bit and wider integers, decimals, and booleans, and fails the
+page on malformed JSON, invalid UTF-8, or a wrong column count. Only scalar columns are
+supported: Array, Map, Tuple, Nested, JSON, and Object columns, also inside LowCardinality or
+SimpleAggregateFunction, fail before the descriptor is registered with `unsupported_column`; a
+query converts them with `toJSONString(column)`.
 
 Read-only posture, defense in depth:
 
@@ -86,7 +60,6 @@ from __future__ import annotations
 import json
 import logging
 import math
-import re
 import time
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from dataclasses import dataclass
@@ -156,11 +129,10 @@ REMOTE_QUERY_STREAM_CHUNK_BYTES = 256 * 1024
 
 @dataclass(frozen=True)
 class ResultColumn:
-    """One described result field: name, type string, normalization family, logical type."""
+    """One described result field: name, type string, logical type."""
 
     name: str
     vendor_data_type: str
-    family: str
     logical_type: str
 
 
@@ -205,64 +177,14 @@ class TracedStreamSource:
         self._stream.close()
 
 
-# ---------------------------------------------------------------------------
-# ClickHouse value contract (pinned, cross-language)
-#
-# Rows arrive server-rendered as JSON arrays, so string quoting, NULLs, booleans, and
-# composite types (Array/Map/Tuple/JSON) are already valid JSON; the encoder below only
-# re-serializes values into the row object. Numbers keep their exact server lexemes:
-# rows are parsed with number hooks that carry each lexeme through verbatim, nested
-# composite values included, so no int()/Decimal/repr round-trip can rewrite the text.
-# Servers that quote 64-bit+ integers or decimals (ClickHouse JSON output settings)
-# deliver them as JSON strings; the declared column type validates the text against its
-# family's JSON number grammar and normalizes it back to the same raw lexeme, removing
-# only the quotes.
-
-# A JSON number per RFC 8259: no leading zeros, optional fraction and exponent. Server
-# numeric text must already satisfy this; anything else fails closed. The shared
-# `JSON_NUMBER_PATTERN` pins the grammar for quoted decimal/float spellings; quoted
-# integer spellings accept the JSON integer form alone (no exponent, no plus sign, no
-# leading zeros).
-JSON_NUMBER_PATTERN = re.compile(r'\A-?(?:0|[1-9][0-9]*)(?:\.[0-9]+)?(?:[eE][-+]?[0-9]+)?\Z')
-
-JSON_INTEGER_PATTERN = re.compile(r'\A-?(?:0|[1-9][0-9]*)\Z')
-
-
-@dataclass(frozen=True)
-class RawJsonNumber:
-    """One server-rendered JSON number, carried as its exact lexeme.
-
-    The row-line parse hooks and the quoted-spelling normalization both produce this
-    instead of an `int` or `Decimal`, so the encoder emits the server's exact numeric
-    text: no int()/Decimal/str round-trip can rewrite it (`0.000000001` stays itself,
-    never `1E-9`; `1e-7` keeps its case and sign; `-0` survives). By construction
-    the text satisfies the JSON number grammar — the parse hooks only see JSON lexemes,
-    and quoted spellings are validated before their quotes are removed.
-    """
-
-    text: str
-
-
-_INTEGER_TYPE_NAMES = frozenset(
-    (
-        'Int8',
-        'Int16',
-        'Int32',
-        'Int64',
-        'Int128',
-        'Int256',
-        'UInt8',
-        'UInt16',
-        'UInt32',
-        'UInt64',
-        'UInt128',
-        'UInt256',
-    )
-)
+# Intake writes decimal and these wide-integer columns as JSON strings holding the exact text.
+_WIDE_INTEGER_TYPE_NAMES = frozenset(('Int64', 'Int128', 'Int256', 'UInt64', 'UInt128', 'UInt256'))
+_INTEGER_TYPE_NAMES = _WIDE_INTEGER_TYPE_NAMES | frozenset(('Int8', 'Int16', 'Int32', 'UInt8', 'UInt16', 'UInt32'))
 _FLOAT_TYPE_NAMES = frozenset(('Float32', 'Float64', 'BFloat16'))
 # Type wrappers that carry the base type as their argument.
 _TYPE_WRAPPER_PREFIXES = ('Nullable(', 'LowCardinality(')
 _AGGREGATE_FUNCTION_PREFIX = 'SimpleAggregateFunction('
+_NESTED_TYPE_PREFIXES = ('JSON(', 'Array(', 'Map(', 'Tuple(', 'Nested(', 'Object(')
 
 
 def base_type_name(type_string: str) -> str:
@@ -283,29 +205,12 @@ def base_type_name(type_string: str) -> str:
         current = next_type
 
 
-def type_family(type_string: str) -> str:
-    """Classify a ClickHouse type string into a normalization family."""
-    base = base_type_name(type_string)
-    if base in _INTEGER_TYPE_NAMES:
-        return 'integer'
-    if base.startswith('Decimal'):
-        # Decimal, Decimal32/64/128/256, and parameterized spellings Decimal(P, S).
-        return 'decimal'
-    if base in _FLOAT_TYPE_NAMES:
-        return 'float'
-    if base == 'Bool':
-        return 'bool'
-    return 'other'
-
-
 def logical_type_for_type_string(type_string: str) -> str:
     """Map one ClickHouse type string to a closed descriptor logical type, deterministically.
 
     Wrappers (Nullable/LowCardinality/SimpleAggregateFunction) peel to the base type; the
-    pinned families map to their stable cross-database families; array/map/tuple/nested
-    families and the JSON type carry nested JSON values. Anything else — exotic or
-    vendor-specific families whose values still must pass the fail-closed value contract —
-    is `vendor`, never a stringify escape hatch.
+    pinned families map to their stable cross-database families. Anything else is `vendor`.
+    Nested types never get here: `validate_columns` rejects them.
     """
     base = base_type_name(type_string)
     if base in _INTEGER_TYPE_NAMES:
@@ -324,100 +229,7 @@ def logical_type_for_type_string(type_string: str) -> str:
         return 'string'
     if base in ('IPv4', 'IPv6'):
         return 'vendor'
-    if base == 'JSON' or base.startswith(('Array(', 'Map(', 'Tuple(', 'Nested(')):
-        return 'json'
     return 'vendor'
-
-
-def normalize_typed_value(family: str, value: Any) -> Any:
-    """Normalize server value spellings that depend on server JSON output settings.
-
-    Only type-known numeric/bool families are touched, so a String column holding digits
-    stays a JSON string. A quoted integer/decimal/float spelling is validated against its
-    family's JSON number grammar and becomes the same raw-lexeme representation the parse
-    hooks produce, losing only its two quotes; a spelling outside the grammar stays a
-    string for the encoder to accept verbatim. Bool's legacy spellings — quoted or not —
-    become JSON booleans. Anything unexpected is left for the encoder to fail closed on.
-    """
-    if family == 'integer' and isinstance(value, str):
-        if JSON_INTEGER_PATTERN.match(value):
-            return RawJsonNumber(value)
-        return value
-    if family in ('decimal', 'float') and isinstance(value, str):
-        if JSON_NUMBER_PATTERN.match(value):
-            return RawJsonNumber(value)
-        return value
-    if family == 'bool':
-        if isinstance(value, str) and value in ('true', 'false', '0', '1'):
-            return value in ('true', '1')
-        if isinstance(value, RawJsonNumber) and value.text in ('0', '1'):
-            return value.text == '1'
-        return value
-    return value
-
-
-def _encode_cell_token(value: Any) -> tuple[bytes, int]:
-    """Encode parsed server JSON, preserving numeric lexemes and redaction size bounds."""
-    if value is None:
-        return b'null', 4
-    if isinstance(value, bool):
-        token = b'true' if value else b'false'
-        return token, len(token)
-    if isinstance(value, RawJsonNumber):
-        token = value.text.encode('ascii')
-        return token, rq_pages.redactable_leaf_final_bound(token)
-    if isinstance(value, str):
-        return rq_pages.string_cell_token(value)
-    if isinstance(value, list):
-        parts: list[bytes] = [b'[']
-        bound = 2
-        for index, item in enumerate(value):
-            if index:
-                parts.append(b',')
-                bound += 1
-            token, item_bound = _encode_cell_token(item)
-            parts.append(token)
-            bound += item_bound
-        parts.append(b']')
-        return b''.join(parts), bound
-    if isinstance(value, dict):
-        parts = [b'{']
-        bound = 2
-        first = True
-        for key, item in value.items():
-            if not isinstance(key, str):
-                raise rq_contract.RemoteQueryFailure('unsupported_value', 'JSON object keys must be strings.')
-            if not first:
-                parts.append(b',')
-                bound += 1
-            first = False
-            key_token = rq_contract.canonical_json_bytes(key)
-            parts.append(key_token)
-            parts.append(b':')
-            bound += rq_pages.redactable_leaf_final_bound(key_token) + 1
-            token, item_bound = _encode_cell_token(item)
-            parts.append(token)
-            bound += item_bound
-        parts.append(b'}')
-        return b''.join(parts), bound
-    raise rq_contract.RemoteQueryFailure(
-        'unsupported_value',
-        'ClickHouse value of type {} has no conversion in the JSON contract.'.format(type(value).__name__),
-    )
-
-
-def encode_row(values: Sequence[Any], columns: Sequence[ResultColumn]) -> list[rq_pages.EncodedCell]:
-    """Encode one result row as one canonical cell token per described column.
-
-    The row-object JSON document is never built: intake assembles the final rows from these
-    cell tokens in descriptor order.
-    """
-    if len(values) != len(columns):
-        raise rq_contract.RemoteQueryFailure('query_failed', 'Result row width does not match the described columns.')
-    return [
-        rq_pages.EncodedCell(*_encode_cell_token(normalize_typed_value(column.family, value)))
-        for column, value in zip(columns, values)
-    ]
 
 
 # ---------------------------------------------------------------------------
@@ -425,20 +237,12 @@ def encode_row(values: Sequence[Any], columns: Sequence[ResultColumn]) -> list[r
 # ---------------------------------------------------------------------------
 
 
-def _parse_json_line(line: bytes) -> Any:
-    try:
-        # Number hooks carry every numeric lexeme through verbatim — nested composite
-        # values included — so no int()/Decimal/str round-trip can rewrite the text.
-        return json.loads(line, parse_float=RawJsonNumber, parse_int=RawJsonNumber, parse_constant=str)
-    except (UnicodeDecodeError, ValueError):
-        # Result data must be valid UTF-8 JSON; never echo the offending line.
-        raise rq_contract.RemoteQueryFailure(
-            'query_failed', 'The result stream carried a row that is not valid JSON.'
-        ) from None
-
-
 def _parse_header_row(line: bytes, expected: str) -> list[str]:
-    parsed = _parse_json_line(line)
+    try:
+        parsed = json.loads(line)
+    except ValueError:
+        # Never echo the offending line.
+        parsed = None
     if not isinstance(parsed, list) or not parsed or not all(isinstance(entry, str) and entry for entry in parsed):
         raise rq_contract.RemoteQueryFailure(
             'query_failed', 'The result stream did not carry usable {} in its header row.'.format(expected)
@@ -455,7 +259,6 @@ def build_columns(names: Sequence[str], types: Sequence[str]) -> list[ResultColu
         ResultColumn(
             name=name,
             vendor_data_type=vendor_data_type,
-            family=type_family(vendor_data_type),
             logical_type=logical_type_for_type_string(vendor_data_type),
         )
         for name, vendor_data_type in zip(names, types)
@@ -476,6 +279,12 @@ def validate_columns(columns: Sequence[ResultColumn], max_columns: int) -> None:
                 'Duplicate result-column name {!r} cannot key a JSON row object.'.format(column.name),
             )
         seen.add(column.name)
+        base = base_type_name(column.vendor_data_type)
+        if base == 'JSON' or base.startswith(_NESTED_TYPE_PREFIXES):
+            raise rq_contract.RemoteQueryFailure(
+                'unsupported_column',
+                'Column {!r} has an unsupported nested type; convert it with toJSONString(column).'.format(column.name),
+            )
 
 
 def build_upload_descriptor(
@@ -488,7 +297,7 @@ def build_upload_descriptor(
     (when requested) into every final page from it.
     """
     return rq_contract.RemoteQueryUploadDescriptor(
-        format_version=rq_contract.REMOTE_QUERY_DESCRIPTOR_FORMAT_VERSION,
+        format_version='clickhouse-jsoncompact-rows-v1',
         include_schema=request.include_schema,
         agent_hostname=agent_hostname,
         columns=[
@@ -502,77 +311,23 @@ def build_upload_descriptor(
     )
 
 
+def row_overhead(columns: Sequence[ResultColumn]) -> int:
+    """The bytes one source row line can gain in the final row object.
+
+    Intake repeats every column name as a key, and writes decimal and wide-integer values as
+    strings, which adds their two quotes.
+    """
+    quoted = sum(
+        1
+        for column in columns
+        if column.logical_type == 'decimal' or base_type_name(column.vendor_data_type) in _WIDE_INTEGER_TYPE_NAMES
+    )
+    return sum(len(rq_contract.canonical_json_bytes(column.name)) + 3 for column in columns) + 2 + 2 * quoted
+
+
 # Slack for header-row buffering: the header lines carry names and type strings whose
 # byte accounting belongs to the schema/columns budgets, not the row budgets.
 REMOTE_QUERY_HEADER_LINE_SLACK = 1024
-
-# A few bytes of slack beyond the derived line bound, keeping the read-time ceiling safely
-# above any line whose framed record still fits maxRowBytes.
-REMOTE_QUERY_ROW_LINE_SLACK = 8
-
-# The two quote bytes one column's value can lose to normalization: removing a type-known
-# quoted spelling's quotes is the only normalization that shortens a cell below its
-# server-rendered spelling — quoted 64-bit integer/decimal/float lexemes (ClickHouse JSON
-# output settings) validate against the family's JSON number grammar and become raw
-# numbers, quoted `true`/`false` become JSON booleans. Every other value keeps the
-# server's exact bytes (strings verbatim, numbers with their exact lexemes, composites
-# re-serialized from the same tokens) or grows the record (CSV quoting of tokens carrying
-# separators, bool numeric spellings widened to true/false).
-REMOTE_QUERY_ROW_COLUMN_QUOTE_RESERVE = 2
-
-
-def row_line_ceiling(max_row_bytes: int, max_columns: int) -> int:
-    """A line-length bound past which the framed record cannot fit `maxRowBytes`.
-
-    A compliant framed record is never shorter than its server line minus one byte and
-    minus two quote bytes per column: the line's brackets and commas are the record's
-    fields and separators, the record adds one trailing newline, and the quote removal
-    above is the only shrinking normalization, once per column. The delivered max column
-    count bounds how many columns can lose their quotes, so a line longer than
-    `maxRowBytes` plus that reserve plus the fixed slack cannot produce a compliant
-    record. The ceiling bounds the read buffer, so an oversized line fails the run during
-    the read instead of being buffered whole; the exact `maxRowBytes` check still runs
-    on the framed record.
-    """
-    return max(64, max_row_bytes + REMOTE_QUERY_ROW_COLUMN_QUOTE_RESERVE * max_columns + REMOTE_QUERY_ROW_LINE_SLACK)
-
-
-class LineBoundTracker:
-    """The maximum buffered line size for each line of the result stream.
-
-    Line 0 is the column-name header row, line 1 the column-type header row, and lines 2+
-    are data rows. The bound is enforced while bytes accumulate (a row line may exceed a
-    normal read chunk), so a single unterminated or oversized line fails the run
-    deterministically instead of growing the buffer without limit; nothing is ever
-    truncated silently.
-
-    Header rows are bounded by the larger of the two byte budgets: with `includeSchema`
-    the encoded schema (names plus types) must fit `maxSchemaBytes` anyway, and without it
-    the column names must repeat inside every `maxRowBytes`-bounded row. An exotic
-    oversized type string on a schema-less run fails closed here rather than buffering it.
-    Request validation caps both budgets at `maxFileBytes`, so the header bound stays
-    within the platform page ceiling plus the fixed header slack.
-    """
-
-    def __init__(self, limits: rq_contract.RemoteQueryUploadLimits):
-        self._header_bound = max(limits.max_schema_bytes, limits.max_row_bytes) + REMOTE_QUERY_HEADER_LINE_SLACK
-        self._row_bound = row_line_ceiling(limits.max_row_bytes, limits.max_columns)
-        self._max_row_bytes = limits.max_row_bytes
-
-    def for_index(self, index: int) -> int:
-        return self._header_bound if index < 2 else self._row_bound
-
-    def too_large_failure(self, index: int, buffered: int) -> rq_contract.RemoteQueryFailure:
-        if index < 2:
-            return rq_contract.RemoteQueryFailure(
-                'query_failed', 'The result stream header row exceeded the allowed size.'
-            )
-        return rq_contract.RemoteQueryFailure(
-            'row_too_large',
-            'A single row exceeds maxRowBytes ({} buffered bytes; the limit is {} bytes).'.format(
-                buffered, self._max_row_bytes
-            ),
-        )
 
 
 # ---------------------------------------------------------------------------
@@ -612,42 +367,23 @@ def resolve_readonly_settings(client: ClickhouseClient, timeout_ms: int) -> dict
     return {'readonly': 1, 'max_execution_time': timeout_ms / 1000}
 
 
-def iter_stream_lines(stream: StreamSource, guard: Callable[[], None], bounds: LineBoundTracker) -> Iterator[bytes]:
-    """Yield newline-terminated lines from the byte stream, reading bounded chunks.
-
-    Row values are JSON-escaped by the server, so a raw newline in the stream only occurs
-    at row boundaries. The guard runs after every chunk so a silent server still trips the
-    deadline/cancellation checks between reads. Reads are sized to the line bound, so the
-    buffer never grows past it; a line that reaches its bound without completing fails
-    the run instead of being buffered whole.
-    """
+def read_header_lines(stream: StreamSource, guard: Callable[[], None], bound: int) -> tuple[bytes, bytes, bytes]:
+    """Read the names and types header lines; return them with the bytes read after them."""
     buffer = bytearray()
-    line_index = 0
-    while True:
-        bound = bounds.for_index(line_index)
-        allowance = bound - len(buffer)
-        if allowance <= 0:
-            raise bounds.too_large_failure(line_index, len(buffer))
-        chunk = stream.read(min(REMOTE_QUERY_STREAM_CHUNK_BYTES, allowance))
+    while buffer.count(b'\n') < 2:
+        if len(buffer) > bound:
+            raise rq_contract.RemoteQueryFailure(
+                'query_failed', 'The result stream header row exceeded the allowed size.'
+            )
+        chunk = stream.read(REMOTE_QUERY_STREAM_CHUNK_BYTES)
         if not chunk:
-            break
+            raise rq_contract.RemoteQueryFailure(
+                'query_failed', 'The result stream did not carry the column name and type header rows.'
+            )
         guard()
         buffer += chunk
-        while True:
-            index = buffer.find(b'\n')
-            if index < 0:
-                break
-            if index > bound:
-                raise bounds.too_large_failure(line_index, index)
-            yield bytes(buffer[:index])
-            line_index += 1
-            del buffer[: index + 1]
-        if len(buffer) > bounds.for_index(line_index):
-            raise bounds.too_large_failure(line_index, len(buffer))
-    if buffer:
-        # The server writes a trailing newline after every row, so a non-empty remainder
-        # can only be a truncated final line; it is yielded and rejected by the JSON parse.
-        yield bytes(buffer)
+    names, types, rest = bytes(buffer).split(b'\n', 2)
+    return names, types, rest
 
 
 def _run_streamed_query(
@@ -661,7 +397,7 @@ def _run_streamed_query(
     deadline: float,
     tracing: rq_tracing.RemoteQueryProducerTracing | None = None,
 ) -> None:
-    """Stream the query result into bounded JSON pages and finalize its upload."""
+    """Forward the query result's native row lines as bounded pages and finalize its upload."""
     tracing = tracing if tracing is not None else rq_tracing.NULL_PRODUCER_TRACING
     delivery = request.result_delivery
     limits = delivery.limits
@@ -678,15 +414,9 @@ def _run_streamed_query(
                 clickhouse_client.raw_stream(request.query, settings=settings, fmt=REMOTE_QUERY_STREAM_FORMAT),
                 tracing,
             )
-            bounds = LineBoundTracker(limits)
-            lines = iter_stream_lines(stream, guard, bounds)
-            try:
-                names_line = next(lines)
-                types_line = next(lines)
-            except StopIteration:
-                raise rq_contract.RemoteQueryFailure(
-                    'query_failed', 'The result stream did not carry the column name and type header rows.'
-                ) from None
+            names_line, types_line, first_rows = read_header_lines(
+                stream, guard, max(limits.max_schema_bytes, limits.max_row_bytes) + REMOTE_QUERY_HEADER_LINE_SLACK
+            )
             columns = build_columns(
                 _parse_header_row(names_line, 'column names'), _parse_header_row(types_line, 'column types')
             )
@@ -696,19 +426,26 @@ def _run_streamed_query(
             # stamps the envelope with the agent node identity Fleet reports, never
             # socket.gethostname().
             descriptor = build_upload_descriptor(request, columns, agent_hostname)
-            writer = rq_pages.SourcePageWriter(delivery, creds, upload_client, descriptor, guard, stats, tracing)
+            writer = rq_pages.NativePageWriter(
+                delivery,
+                creds,
+                upload_client,
+                descriptor,
+                guard,
+                stats,
+                tracing,
+                csv=False,
+                row_overhead=row_overhead(columns),
+            )
         try:
             guard()
             with tracing.phase('encode_and_page_build'):
-                for line in lines:
-                    guard()
-                    values = _parse_json_line(line)
-                    if not isinstance(values, list):
-                        raise rq_contract.RemoteQueryFailure('query_failed', 'A result row was not a JSON array.')
-                    writer.add_row(encode_row(values, columns))
+                writer.feed(first_rows)
+                while chunk := stream.read(REMOTE_QUERY_STREAM_CHUNK_BYTES):
+                    writer.feed(chunk)
             writer.finish()
         finally:
-            # Release the page even if the response stream or row conversion fails.
+            # Release the page even if the response stream or row framing fails.
             writer.discard()
     finally:
         # Always close (never drain) the response: closing the socket is what lets the server
@@ -858,9 +595,17 @@ class ClickhouseRemoteQueryHandler:
                     tracing=tracing,
                 )
             except BaseException as error:
+                # The abort reports the same code and message the failure answers the Agent
+                # with; a terminated stream has no answer, so its abort carries no reason.
+                failure = rq_events.sanitized_failure(error) if isinstance(error, Exception) else None
                 if upload_client is not None:
                     with tracing.abort_span():
-                        rq_upload.safe_abort(upload_client, creds)
+                        rq_upload.safe_abort(
+                            upload_client,
+                            creds,
+                            failure.code if failure is not None else None,
+                            failure.message if failure is not None else None,
+                        )
                 # The root span's counters mirror the stats the failure event carries; the
                 # failure classification rides the same closed event error-code vocabulary, and
                 # an admission failure before the run's stats exist carries all-zero counters.
@@ -874,7 +619,7 @@ class ClickhouseRemoteQueryHandler:
                 tracing.fail(
                     error.code if isinstance(error, rq_contract.RemoteQueryFailure) else 'query_failed', terminal_stats
                 )
-                yield rq_events.query_failure_event(error, started_at, stats)
+                yield rq_events.query_failure_event(failure, started_at, stats)
                 return
             tracing.succeed(stats)
             yield rq_contract.RemoteQueryEvent('final', rq_events.succeeded_metadata())
@@ -897,7 +642,7 @@ class ClickhouseRemoteQueryHandler:
 
         The query runs exactly once, through a dedicated client whose query retries are
         disabled; it is never wrapped in a probe and never executed twice. Row lines are read
-        from the streamed response incrementally and encoded one row at a time.
+        from the streamed response in bounded chunks and forwarded unchanged.
 
         Producer span boundaries: client creation, stream open, header/column building, and
         descriptor registration are database setup; every raw stream read opens the
