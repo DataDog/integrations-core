@@ -6,7 +6,7 @@ import os
 import signal
 import sys
 from abc import abstractmethod
-from collections.abc import Callable, Mapping
+from collections.abc import Callable
 from contextlib import suppress
 from pathlib import Path
 from typing import ClassVar, TypedDict
@@ -18,7 +18,7 @@ from ddev.ai.tools.core.types import ToolResult
 
 class SubprocessSpawnOptions(TypedDict, total=False):
     start_new_session: bool
-    env: Mapping[str, str]
+    stdin: int
 
 
 class CmdTool[TInput: BaseToolInput](BaseTool[TInput]):
@@ -41,15 +41,15 @@ async def run_command(
     stdout_filter: Callable[[str], str] | None = None,
     *,
     cwd: str | None = None,
-    env: Mapping[str, str] | None = None,
+    stdin: bytes | None = None,
     kill_process_group: bool = False,
 ) -> ToolResult:
     # Commands that launch workers need a private group so none retain the
     # stdout or stderr pipes after the parent is killed.
     kill_process_group = kill_process_group and os.name == "posix"
     spawn_options: SubprocessSpawnOptions = {"start_new_session": True} if kill_process_group else {}
-    if env is not None:
-        spawn_options["env"] = env
+    if stdin is not None:
+        spawn_options["stdin"] = asyncio.subprocess.PIPE
     try:
         proc = await asyncio.create_subprocess_exec(
             *cmd, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE, cwd=cwd, **spawn_options
@@ -69,7 +69,7 @@ async def run_command(
             proc.kill()
 
     try:
-        stdout_bytes, stderr_bytes = await asyncio.wait_for(proc.communicate(), timeout=timeout)
+        stdout_bytes, stderr_bytes = await asyncio.wait_for(proc.communicate(stdin), timeout=timeout)
     except asyncio.TimeoutError:
         kill()
         await proc.communicate()

@@ -1,8 +1,7 @@
 # (C) Datadog, Inc. 2026-present
 # All rights reserved
 # Licensed under a 3-clause BSD style license (see LICENSE)
-import os
-import sys
+import shlex
 from fnmatch import fnmatch
 from functools import cache, partial
 from pathlib import Path
@@ -77,19 +76,20 @@ class GrepTool(CmdTool[GrepInput]):
         stdout_filter = None
         if tool_input.recursive:
             stdout_filter = partial(self._filter_stdout, basename_excludes=self._basename_excludes(search_path))
-        walk_with_find = tool_input.recursive and _ripgrep_path() is None
-        env = None
-        if walk_with_find and sys.platform == "win32":
-            # Git for Windows (MSYS2) can expand wildcard arguments from native
-            # Python before find sees them. Let find interpret its own patterns.
-            env = os.environ.copy()
-            for setting in ("MSYS", "CYGWIN"):
-                env[setting] = f"{env.get(setting, '')} noglob".strip()
+        cmd = self.cmd(tool_input)
+        walk_with_find = cmd[0] == "find"
+        script = None
+        if walk_with_find:
+            # Sending a quoted script via stdin keeps both glob patterns and
+            # embedded quotes out of Git for Windows' native argv parser.
+            # Keep the regex out of find -exec, which interprets {} and ;.
+            script = f"export DDEV_GREP_PATTERN={shlex.quote(tool_input.pattern)}\nexec {shlex.join(cmd)}\n".encode()
+            cmd = ["sh", "-s"]
         result = await run_command(
-            self.cmd(tool_input),
+            cmd,
             timeout=self.timeout,
             stdout_filter=stdout_filter,
-            env=env,
+            stdin=script,
             kill_process_group=walk_with_find,
         )
         # Both backends exit nonzero when no lines match — not a failure.
@@ -112,15 +112,14 @@ class GrepTool(CmdTool[GrepInput]):
         if not tool_input.recursive:
             return ["grep", *GREP_FLAGS, "--", pattern, path]
 
-        return self._find_grep_cmd(pattern, path)
+        return self._find_grep_cmd(path)
 
-    def _find_grep_cmd(self, pattern: str, path: str) -> list[str]:
+    def _find_grep_cmd(self, path: str) -> list[str]:
         # GNU grep's --exclude-dir matches basenames when recursing, so it cannot
         # prune .ddev/ai-runs without also skipping other ai-runs directories.
-        # Pass the regex outside -exec: find interprets {} and ; in its arguments.
         if path.startswith(("-", "!", "(")):
             path = f"./{path}"
-        cmd = ["env", f"DDEV_GREP_PATTERN={pattern}", "find", "-H", path, "-type", "d", "("]
+        cmd = ["find", "-H", path, "-type", "d", "("]
         for directory in EXCLUDED_DIRS:
             cmd.extend(("-name", directory, "-o"))
         cmd.extend(("-path", RUN_DIR, "-o", "-path", f"*/{RUN_DIR}", ")", "-prune", "-o", "-type", "f"))

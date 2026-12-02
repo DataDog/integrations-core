@@ -75,16 +75,17 @@ async def test_grep_skips_generated_directories_but_searches_hidden_and_ignored_
         ".benchmarks",
         ".ddev/ai-runs",
     )
+    pattern = "'abc; \"'"
     for name in (*included, *(f"nested/{directory}/artifact.txt" for directory in excluded), ".git/config"):
         file = tmp_path / name
         file.parent.mkdir(parents=True, exist_ok=True)
-        file.write_text("first line\ntoken=abc;\n")
+        file.write_text(f"first line\ntoken={pattern}\n")
 
-    result = await grep_tool(GrepInput(pattern=";", path="."))
+    result = await grep_tool(GrepInput(pattern=pattern, path="."))
 
     assert result.success is True
     assert result.data is not None
-    assert set(result.data.replace(os.sep, "/").splitlines()) == {f"./{name}:2:token=abc;" for name in included}
+    assert set(result.data.replace(os.sep, "/").splitlines()) == {f"./{name}:2:token={pattern}" for name in included}
 
 
 @pytest.mark.usefixtures("grep_backend")
