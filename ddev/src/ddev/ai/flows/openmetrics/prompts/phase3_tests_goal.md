@@ -86,9 +86,10 @@ passes only because it asserts nothing is **not** valid. Check that:
   `{"agent_type": "kubernetes", "kubernetes": {"kubeconfig": kubeconfig}}` so the Agent runs inside
   the cluster. Flag any `port_forward`, host port, or `localhost` URL.
 - For a kind environment, the end-to-end run must actually execute `test_e2e.py`. A skipped or
-  deselected e2e test is not a pass. When it was skipped because kind is not installed (`Kind not
-  available`), report that as an obstacle. Any other cause, such as a missing `e2e` marker or an
-  environment with `e2e-env = false`, is a fail the worker can fix.
+  deselected e2e test is not a pass; a missing `e2e` marker or an environment with
+  `e2e-env = false` is a fail the worker can fix. When kind is not installed, `kind_run` skips
+  inside the fixture, and the start fails with `No E2E result file found` and `Kind not available`
+  in its output: report that as an obstacle, not a test failure.
 - There are no pointless or redundant tests, **and nothing extraneous is left in `tests/`**. List
   the directory: it should hold the suite files for the environment type, shared helpers that the
   suite uses, the fixtures, and the environment. The fixtures and environment are required materialized inputs

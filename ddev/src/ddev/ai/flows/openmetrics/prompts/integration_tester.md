@@ -255,20 +255,31 @@ paths.
 ### kind environments
 
 Start the cluster with `kind_run` (from `datadog_checks.dev.kind`) and run the E2E Agent inside it
-with the Kubernetes Agent backend. Follow `docs/developer/ddev/test.md` ("Kubernetes Agent") and
-`tekton/tests/conftest.py`, which applies every rule below. The pieces to get right:
+with the Kubernetes Agent backend. Follow `docs/developer/ddev/test.md` ("Kubernetes Agent"). For
+the endpoint readiness probe, see `wait_for_metric_families` in `tekton/tests/conftest.py`; do not
+copy the rest of that file, which differs from the rules below. The pieces to get right:
 
 - **Install in a setup condition.** Pass `kind_run(conditions=[setup])`, where `setup` runs, with
-  `run_command(..., check=True)` from `datadog_checks.dev.subprocess`: when the environment has a
-  Helm chart, `helm upgrade --install` with the chart version from the Hatch environment variable;
-  then the reported manifests in order with `kubectl apply`. Name the chart repository with
-  `--repo <url>` (or install an OCI reference) rather than `helm repo add`, which changes the
-  caller's global Helm configuration. If `hatch.toml` has no variable for the chart version, add one
-  to the matrix rather than hardcoding the version. An environment of manifests only has no chart
-  and no chart version.
-  If the environment uses an image built locally, build it with `docker build` in a context manager
-  passed as `kind_run(wrappers=[...])`, and put `KindLoad(<image>)` (from `datadog_checks.dev.kind`)
-  before `setup` in the conditions, as `velero/tests/conftest.py` does.
+  `run_command(..., check=True)` from `datadog_checks.dev.subprocess`, the reported manifests with
+  `kubectl apply` and, when the environment has a Helm chart, `helm upgrade --install` with the
+  chart version from the Hatch environment variable. Apply first whatever the chart depends on (a
+  namespace, Secrets, CRDs its values refer to), then the chart, then whatever depends on the chart.
+  Install the chart with `--namespace <namespace> --create-namespace`. Name the chart repository
+  with `--repo <url>` (or install an OCI reference) rather than `helm repo add`, which changes the
+  caller's global Helm configuration. An environment of manifests only has no chart and no chart
+  version.
+- **Pass the chart version through Hatch.** If `hatch.toml` has no variable for the chart version,
+  add one to the matrix rather than hardcoding it, and map it to an environment variable so the
+  conftest can read it: a matrix entry alone does not reach `os.environ`. For example
+  `<chart>_version = ["<version>"]` in `[[envs.default.matrix]]` and
+  `matrix.<chart>_version.env-vars = "<CHART>_VERSION"` under `[envs.default.overrides]`, as
+  `kuma/hatch.toml` does.
+- **Load locally built images.** If the environment uses an image built locally, build it with
+  `docker build` in a context manager passed as `kind_run(wrappers=[...])`, put `KindLoad(<image>)`
+  (from `datadog_checks.dev.kind`) before `setup` in the conditions, and set the workload's
+  `imagePullPolicy` to `Never` (or `IfNotPresent` with a tag other than `latest`). Otherwise
+  Kubernetes tries to pull the loaded image and the pod fails with `ErrImagePull`.
+  `velero/tests/conftest.py` and `velero/tests/kind/velero-values.yaml` show the pattern.
 - **Add the missing Services as files.** For each endpoint the handoff reports without a Service,
   write a Service manifest under the environment's directory whose selector matches the pod labels
   and whose port targets the container port the handoff reports, and apply it in the setup.

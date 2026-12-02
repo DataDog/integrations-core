@@ -19,8 +19,9 @@ file.
   checked the directory, and give the PRD as an absolute path.
 - A flow agent cannot open a URL it composes itself: it opens links from the PRD or from its own
   search results, so the PRD's documentation links matter.
-- The flows do not build the lab. A person prepares the Docker lab the flow uses for live design
-  checks and for integration and end-to-end tests; the hand-off tells them what it must exercise.
+- The flows do not build the lab. A person prepares the lab (Docker Compose, or kind for the
+  `openmetrics` flow) the flow uses for live design checks and tests; the hand-off tells them what
+  it must exercise.
 
 Every flow takes these built-in inputs, besides its own:
 
@@ -150,7 +151,7 @@ Give it in the chat, in this order. Do not propose values for inputs the PRD doe
    and what it requires, from the flow's section above.
 3. **Lab**: the PRD has no test environment section; this item is the input for whoever prepares
    the lab. From the adapter's lab needs, as short bullets:
-   - the product version (an image tag) and edition, and the customer setup from the PRD;
+   - the product version (an image tag, or for kind the chart version) and edition, and the customer setup from the PRD;
    - what the lab must exercise for the in-scope signals: the workload, failures, in-flight or stuck
      work, each state and dimension in scope, several nodes, instances, or parents where the PRD
      needs them, a trigger for each event category, logs the Agent can read, the optional signals,
