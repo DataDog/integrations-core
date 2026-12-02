@@ -24,11 +24,11 @@ RUSTUP_VERSION="1.29.3"
 case "$(uname -m)" in
     x86_64)
         RUST_TARGET="x86_64-apple-darwin"
-        RUSTUP_SHA256="b9610730ddeef52765723847866fd1e3540b2bf7d5ab0c324aa143a5edf25ba0"
+        RUSTUP_SHA256="bc107f1fb0228de7fa32413c89c1b305cea9cd256e94b01150cd054128145429"
         ;;
     arm64)
         RUST_TARGET="aarch64-apple-darwin"
-        RUSTUP_SHA256="f7c7e11eb2e07f006e532a8aaac77b32f4527d305ac386c0c633ca6133d35ca9"
+        RUSTUP_SHA256="63752a1919a3a4793173ec70f8f212621a7ce38ba6a246095984482f4de20f9f"
         ;;
     *)
         echo "Unsupported architecture for the Rust toolchain: $(uname -m)" >&2
