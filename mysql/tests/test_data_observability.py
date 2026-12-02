@@ -867,24 +867,36 @@ def test_connection_error_is_reported_again_after_a_failed_send(instance_basic, 
 
 
 @pytest.mark.parametrize(
-    'error, code',
+    'error, code, conn_open',
     [
-        (pymysql.err.OperationalError(2013, 'lost connection'), '2013'),
-        (pymysql.err.OperationalError('server closed the connection'), None),
-        (pymysql.err.OperationalError(1205, 'Lock wait timeout exceeded'), '1205'),
+        (pymysql.err.OperationalError(2013, 'lost connection'), '2013', False),
+        (pymysql.err.OperationalError('server closed the connection'), None, False),
+        (pymysql.err.OperationalError(1205, 'Lock wait timeout exceeded'), '1205', False),
         # pymysql's error for a socket that is already closed.
-        (pymysql.err.InterfaceError(0, ''), None),
+        (pymysql.err.InterfaceError(0, ''), None, False),
+        # Commands out of sync and proxy-returned disconnect packets can leave conn.open True.
+        (pymysql.err.OperationalError(2014, 'Commands out of sync'), '2014', True),
+        (pymysql.err.OperationalError(2006, 'MySQL server has gone away'), '2006', True),
     ],
-    ids=['connection_code', 'no_code', 'lock_timeout_code', 'closed_socket'],
+    ids=[
+        'connection_code',
+        'no_code',
+        'lock_timeout_code',
+        'closed_socket',
+        'out_of_sync_open_socket',
+        'proxy_gone_away_open_socket',
+    ],
 )
-def test_lost_connection_reports_failed_and_unstarted_queries(instance_basic, aggregator, error, code):
+def test_lost_connection_reports_failed_and_unstarted_queries(instance_basic, aggregator, error, code, conn_open):
     check = _create_check(instance_basic, queries=deepcopy(MULTI_QUERIES))
-    conn, cursor = _make_mock_conn(open=False)
+    conn, cursor = _make_mock_conn(open=conn_open)
     cursor.execute.side_effect = [None, error]
     _set_do_conn(check, conn)
     with patch.object(MySql, 'event_platform_event') as events:
         with pytest.raises(type(error)):
             check.data_observability.run_job()
+    assert not check._connection_manager.has_connection('data-observability')
+    conn.close.assert_called_once()
     payloads = [json.loads(c.args[0]) for c in _get_do_event_calls(events)]
     assert [p['error'].startswith('Query not executed:') for p in payloads] == [False, True]
     assert all(p['error_kind'] == 'connection_error' for p in payloads)

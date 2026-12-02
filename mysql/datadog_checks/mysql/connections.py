@@ -23,10 +23,10 @@ CONNECTION_ERROR_CODES = frozenset({2002, 2003, 2006, 2013, 2014})
 ACCESS_DENIED_ERROR_CODE = 1045
 
 
-def _is_connection_error(exc: Exception, conn: pymysql.connections.Connection) -> bool:
+def is_connection_error(exc: Exception, conn: pymysql.connections.Connection | None = None) -> bool:
     if isinstance(exc, (pymysql.err.InterfaceError, OSError)):
         return True
-    if not getattr(conn, 'open', True):
+    if conn is not None and not getattr(conn, 'open', True):
         return True
     if isinstance(exc, pymysql.err.OperationalError):
         code = exc.args[0] if exc.args and isinstance(exc.args[0], int) else None
@@ -231,7 +231,7 @@ class MySQLConnectionManager:
             try:
                 yield conn
             except Exception as exc:
-                if _is_connection_error(exc, conn):
+                if is_connection_error(exc, conn):
                     self._close_slot(slot, key)
                 raise
             else:

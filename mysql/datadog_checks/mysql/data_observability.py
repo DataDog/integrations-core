@@ -16,6 +16,7 @@ from datadog_checks.base.utils.cron import CronScheduler
 from datadog_checks.base.utils.db.utils import default_json_event_encoding
 from datadog_checks.base.utils.serialization import json
 
+from .connections import CONNECTION_ERROR_CODES, is_connection_error
 from .util import MySQLAsyncJob
 
 if TYPE_CHECKING:
@@ -229,7 +230,7 @@ class MySQLDataObservability(MySQLAsyncJob):
                 'error': None,
             }
         except pymysql.err.DatabaseError as e:
-            if not conn.open:
+            if is_connection_error(e, conn):
                 self._close_db_conn()
                 raise
             duration = time.time() - start
@@ -246,7 +247,7 @@ class MySQLDataObservability(MySQLAsyncJob):
     def _error_result(error: Exception, duration: float, phase: str) -> dict[str, Any]:
         # pymysql reports a closed socket as InterfaceError(0, ''); 0 is not a database error code.
         code = error.args[0] if error.args and isinstance(error.args[0], int) and error.args[0] else None
-        if phase != 'execute' or isinstance(error, pymysql.err.InterfaceError) or code in (2002, 2003, 2006, 2013):
+        if phase != 'execute' or isinstance(error, pymysql.err.InterfaceError) or code in CONNECTION_ERROR_CODES:
             kind = 'connection_error'
         elif code in (3024, 1969):  # MySQL max_execution_time / MariaDB max_statement_time
             kind = 'statement_timeout'

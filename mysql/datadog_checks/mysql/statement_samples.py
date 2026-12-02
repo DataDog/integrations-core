@@ -31,6 +31,7 @@ from datadog_checks.base.utils.db.utils import (
 from datadog_checks.base.utils.serialization import json
 from datadog_checks.base.utils.tracking import tracked_method
 
+from .connections import is_connection_error
 from .util import (
     DatabaseConfigurationError,
     MySQLAsyncJob,
@@ -309,7 +310,7 @@ class MySQLStatementSamples(MySQLAsyncJob):
                 self._cursor_run(cursor, 'USE `{}`'.format(schema))
                 return None
         except pymysql.err.DatabaseError as e:
-            if len(e.args) != 2:
+            if len(e.args) != 2 or is_connection_error(e, getattr(cursor, 'connection', None)):
                 raise
             error_msg = f"{e.args[0]}: {e.args[1]}" if len(e.args) >= 2 else str(e)
             error_state = ExplainState(
@@ -792,7 +793,7 @@ class MySQLStatementSamples(MySQLAsyncJob):
                     )
                     return plan, None
             except pymysql.err.DatabaseError as e:
-                if len(e.args) != 2:
+                if len(e.args) != 2 or is_connection_error(e, getattr(cursor, 'connection', None)):
                     raise
                 mysql_error_code = e.args[0] if len(e.args) > 0 else None
                 error_msg = f"{e.args[0]}: {e.args[1]}" if len(e.args) >= 2 else str(e)
