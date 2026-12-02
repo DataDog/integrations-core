@@ -308,8 +308,9 @@ copy the rest of that file, which differs from the rules below. The pieces to ge
 - **Configure TLS and credentials.** For an HTTPS endpoint whose certificate the lab generates
   (self-signed or from an in-cluster issuer), set `tls_verify: false` on the instance; this is a
   lab-only setting. For an endpoint that needs a bearer token, apply a ServiceAccount bound to a
-  role that can read the metrics path (the chart's metrics-reader `ClusterRole` when it has one,
-  otherwise a `ClusterRole` with `nonResourceURLs: ["/metrics"]` and verb `get`) in the setup,
+  role that can read the metrics paths (the chart's metrics-reader `ClusterRole` when it has one,
+  otherwise a `ClusterRole` whose `nonResourceURLs` lists every protected endpoint path from the
+  handoff and whose verbs include `get`; Kubernetes matches these paths exactly) in the setup,
   then mint a token with `kubectl create token <serviceaccount> -n <namespace> --duration=24h` in
   `dd_environment` and pass it as `extra_headers: {"Authorization": "Bearer <token>"}`. Run that
   `kubectl` call with `check=False`: `dd_environment` runs again when the environment stops, after

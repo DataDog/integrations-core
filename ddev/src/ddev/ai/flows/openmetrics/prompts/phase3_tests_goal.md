@@ -86,7 +86,7 @@ passes only because it asserts nothing is **not** valid. Check that:
   workload. Each URL uses the endpoint's scheme from the handoff; flag an `http://` URL for an HTTPS
   endpoint. An HTTPS endpoint with a lab-generated certificate sets `tls_verify: false`, and an
   endpoint that needs a token passes one minted for a ServiceAccount that the setup binds to a role
-  allowed to read the metrics path, in `extra_headers`. Flag a token endpoint with no credentials or
+  allowed to read every protected endpoint path, in `extra_headers`. Flag a token endpoint with no credentials or
   with `bearer_token_auth`. The cluster has one node: flag a `kind_config` with worker nodes or
   `extraPortMappings`. The fixture yields the instances together with
   `{"agent_type": "kubernetes", "kubernetes": {"kubeconfig": kubeconfig}}` so the Agent runs inside
