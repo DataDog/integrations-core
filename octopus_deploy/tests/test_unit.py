@@ -9,6 +9,7 @@ from contextlib import nullcontext as does_not_raise
 import mock
 import pytest
 
+from datadog_checks.base import ConfigurationError
 from datadog_checks.dev.http import MockResponse
 from datadog_checks.dev.utils import get_metadata_metrics
 from datadog_checks.octopus_deploy import OctopusDeployCheck
@@ -2942,3 +2943,12 @@ def test_throttled_request_gives_up_after_bounded_retries(instance, caplog):
     assert http_get.call_count == 4
     assert sleep.call_count == 3
     assert 'Failed to access endpoint: api/spaces' in caplog.text
+
+
+@pytest.mark.parametrize('url', ['octopus.local', 'localhost:80', 'ftp://octopus.local', 'http:///api'])
+def test_octopus_endpoint_without_http_scheme_and_host_rejected(url, instance):
+    # No HTTP client can request such a URL, so it must fail as a configuration error before any request.
+    check = OctopusDeployCheck('octopus_deploy', {}, [{**instance, 'octopus_endpoint': url}])
+
+    with pytest.raises(ConfigurationError, match='octopus_endpoint'):
+        check.run_check_initializations()

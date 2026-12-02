@@ -8,6 +8,7 @@ from unittest.mock import Mock
 import pytest
 from requests.exceptions import InvalidURL
 
+from datadog_checks.base import ConfigurationError
 from datadog_checks.base.stubs.aggregator import AggregatorStub
 from datadog_checks.dev.utils import get_metadata_metrics
 from datadog_checks.prefect import PrefectCheck
@@ -980,3 +981,12 @@ def test_events(ready_check: PrefectCheck, aggregator: AggregatorStub):
             raise AssertionError(
                 f"Excluded event was emitted: id='{ee.mid}', msg_title='{ee.msg_title}':\n{err}"
             ) from err
+
+
+@pytest.mark.parametrize('url', ['prefect.local/api', 'localhost:4200/api', 'ftp://prefect.local/api', 'http:///api'])
+def test_prefect_url_without_http_scheme_and_host_rejected(url):
+    # No HTTP client can request such a URL, so it must fail as a configuration error before any request.
+    check = PrefectCheck('prefect', {}, [{'prefect_url': url}])
+
+    with pytest.raises(ConfigurationError, match='prefect_url'):
+        check.run_check_initializations()

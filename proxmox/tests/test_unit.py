@@ -9,6 +9,7 @@ from datetime import datetime, timezone
 import mock
 import pytest
 
+from datadog_checks.base import ConfigurationError
 from datadog_checks.dev.http import MockResponse
 from datadog_checks.dev.utils import get_metadata_metrics
 from datadog_checks.proxmox import ProxmoxCheck
@@ -1585,3 +1586,14 @@ def test_resource_filters_events(
         aggregator.assert_event(**event)
 
     assert len(aggregator.events) == len(expected_events)
+
+
+@pytest.mark.parametrize(
+    'url', ['proxmox.local/api2/json', 'localhost:8006/api2/json', 'ftp://proxmox.local/api2/json', 'http:///api2/json']
+)
+def test_proxmox_server_without_http_scheme_and_host_rejected(url, instance):
+    # No HTTP client can request such a URL, so it must fail as a configuration error before any request.
+    check = ProxmoxCheck('proxmox', {}, [{**instance, 'proxmox_server': url}])
+
+    with pytest.raises(ConfigurationError, match='proxmox_server'):
+        check.run_check_initializations()

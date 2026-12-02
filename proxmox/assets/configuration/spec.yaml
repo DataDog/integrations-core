@@ -19,6 +19,7 @@ files:
       value:
         example: http://localhost:8006/api2/json
         type: string
+        pattern: '^https?://[^/?#\s]+'
       required: true
     - name: collect_tasks
       fleet_configurable: true
