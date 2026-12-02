@@ -125,8 +125,10 @@ class ReActProcess:
             results.append(ToolResult(success=False, error=TRUNCATED_TOOL_CALL_PREFIX + hint))
         return results
 
-    def _with_task_context(self, prompt: str) -> str:
-        return f"{self._task_context}\n\n{prompt}" if self._task_context else prompt
+    async def _send_task_prompt(self, prompt: str, allowed_tools: list[str] | None) -> AgentResponse:
+        notice = notices.AgentBeforeSend(self._scope, prompt, 1, task_context=self._task_context)
+        await self._events.notify(notice)
+        return await self._agent.send(notice.model_prompt, allowed_tools)
 
     async def start(self, prompt: str, allowed_tools: list[str] | None = None) -> ReActResult:
         """
@@ -143,12 +145,10 @@ class ReActProcess:
             Every exception is re-raised after notifying observers.
         """
         try:
-            prompt = self._with_task_context(prompt)
             tool_names = [d["name"] for d in self._tool_registry.definitions]
             await self._events.notify(notices.AgentStarted(self._scope, self._agent.system_prompt, tool_names))
-            await self._events.notify(notices.AgentBeforeSend(self._scope, prompt, 1))
 
-            response = await self._agent.send(prompt, allowed_tools)
+            response = await self._send_task_prompt(prompt, allowed_tools)
             iterations = 1
             total_input = response.usage.total_input_tokens
             total_output = response.usage.output_tokens
@@ -229,9 +229,7 @@ class ReActProcess:
         """Run one turn without tools or agent start and finish notices.
         The caller is responsible for token accounting."""
         try:
-            prompt = self._with_task_context(prompt)
-            await self._events.notify(notices.AgentBeforeSend(self._scope, prompt, 1))
-            response = await self._agent.send(prompt, allowed_tools=[])
+            response = await self._send_task_prompt(prompt, allowed_tools=[])
             await self._events.notify(notices.AgentResponded(self._scope, response, 1))
             return response
         except BaseException as e:

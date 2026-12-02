@@ -2,6 +2,7 @@
 # All rights reserved
 # Licensed under a 3-clause BSD style license (see LICENSE)
 
+import json
 from pathlib import Path
 from typing import Any
 
@@ -16,6 +17,7 @@ from ddev.ai.agent.types import AgentResponse, StopReason, TokenUsage, ToolResul
 from ddev.ai.react.factory import ReActProcessFactory
 from ddev.ai.react.notices import ContextCleared
 from ddev.ai.run_events import RunEvents
+from ddev.ai.runtime.agent_log import AgentLogger
 from ddev.ai.runtime.resources import RunResources
 from ddev.ai.tools.fs.file_access_policy import FileAccessPolicy
 from ddev.ai.tools.registry import ToolRegistry
@@ -85,7 +87,11 @@ async def test_task_prompts_include_path_context_from_a_repository_subdirectory(
     providers = AgentProviderRegistry()
     providers.register("test", provider)
     config = make_agent_config(provider="test", tools=[])
-    resources = RunResources(providers, FileAccessPolicy(tmp_path, "my_integration"), {"agent": config}, RunEvents())
+    events = RunEvents()
+    log_root = tmp_path / "logs"
+    logger = AgentLogger(log_root)
+    logger.subscribe(events)
+    resources = RunResources(providers, FileAccessPolicy(tmp_path, "my_integration"), {"agent": config}, events)
     response = AgentResponse(
         stop_reason=StopReason.END_TURN,
         text="Done",
@@ -95,12 +101,19 @@ async def test_task_prompts_include_path_context_from_a_repository_subdirectory(
     send = mocker.patch.object(agent, "send", return_value=response)
     process = resources.process_factory.create(scope=scope, agent_config=config, system_prompt="Be helpful.")
 
-    await process.start("Find the integration.")
-    await process.start("Update the integration.")
-    await process.run_once("Summarize the work.")
+    try:
+        await process.start("Find the integration.")
+        await process.start("Update the integration.")
+        await process.run_once("Summarize the work.")
+    finally:
+        logger.close()
 
     assert provider.build_agent.call_args.kwargs["system_prompt"] == "Be helpful."
     prompts = [call.args[0] for call in send.await_args_list]
+    records = (log_root / "phase" / "p1.jsonl").read_text(encoding="utf-8").splitlines()
+    assert [
+        record["prompt"] for record in map(json.loads, records) if record["event"] == "before_agent_send"
+    ] == prompts
     for prompt, task in zip(
         prompts, ("Find the integration.", "Update the integration.", "Summarize the work."), strict=True
     ):
