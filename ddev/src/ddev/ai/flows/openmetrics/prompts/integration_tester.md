@@ -301,9 +301,21 @@ copy the rest of that file, which differs from the rules below. The pieces to ge
   endpoint that needs a bearer token or a client certificate, gate on workload readiness only, say
   why in a comment, and let the end-to-end test prove the endpoint. Never pass a fixed `sleep=`.
 - **Use in-cluster URLs.** Each instance's `openmetrics_endpoint` is the Service's in-cluster address,
-  `http://<service>.<namespace>.svc.cluster.local:<port>/<path>`. Do not use `port_forward`,
+  `<scheme>://<service>.<namespace>.svc.cluster.local:<port>/<path>`, with the scheme the handoff
+  reports for that endpoint. Do not use `port_forward`,
   `find_free_port`, `get_docker_hostname`, `localhost`, host ports, or a `kind_config` with
   `extraPortMappings`: the Agent runs in the cluster and reaches the Services directly.
+- **Configure TLS and credentials.** For an HTTPS endpoint whose certificate the lab generates
+  (self-signed or from an in-cluster issuer), set `tls_verify: false` on the instance; this is a
+  lab-only setting. For an endpoint that needs a bearer token, apply a ServiceAccount bound to a
+  role that can read the metrics path (the chart's metrics-reader `ClusterRole` when it has one,
+  otherwise a `ClusterRole` with `nonResourceURLs: ["/metrics"]` and verb `get`) in the setup,
+  then mint a token with `kubectl create token <serviceaccount> -n <namespace> --duration=24h` in
+  `dd_environment` and pass it as `extra_headers: {"Authorization": "Bearer <token>"}`. Run that
+  `kubectl` call with `check=False`: `dd_environment` runs again when the environment stops, after
+  the cluster may be gone. The Agent's own ServiceAccount cannot read metrics paths, so do not use
+  `bearer_token_auth`. `kueue/tests/conftest.py` and `kueue/tests/kind/metrics-reader.yaml` show
+  the token pattern.
 - **Yield the Kubernetes Agent metadata.** Yield the instances together with
   `{"agent_type": "kubernetes", "kubernetes": {"kubeconfig": kubeconfig}}`, where `kubeconfig` is
   the path `kind_run` returns.

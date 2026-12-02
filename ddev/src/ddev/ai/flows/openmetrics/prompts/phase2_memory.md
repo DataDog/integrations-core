@@ -24,7 +24,9 @@ Keep it tight and factual. Include:
     hardcoded or read from variables, and every environment variable it references.
   - kind: the Helm chart, its version or the variable that sets it, and its values; the namespace;
     the manifests to apply and their order; and for every endpoint the Service, namespace, and port
-    that expose it, or that none does, with the workload's pod labels and container port. Include
+    that expose it, or that none does, with the workload's pod labels and container port; each
+    endpoint's scheme and whether it needs a bearer token or client certificate, and any
+    metrics-reader ServiceAccount or role the lab provides. Include
     the kind cluster config's node count and `extraPortMappings`, if any, and any locally built
     image.
 - **Anything already under `tests/` that this phase did not create** — test modules, helper modules,

@@ -70,11 +70,16 @@ thing here worth reading rather than copying:
   - The namespace, and the manifests to apply and their order relative to the chart.
   - For every inspected endpoint, the Kubernetes Service that exposes it — name, namespace, and
     port — so the tests can use its in-cluster URL
-    (`http://<service>.<namespace>.svc.cluster.local:<port>/<path>`). The inspected URL is how this
+    (`<scheme>://<service>.<namespace>.svc.cluster.local:<port>/<path>`). The inspected URL is how this
     machine reached the caller's lab, usually `localhost` through a port-forward, so its host says
     nothing about the cluster. Match each endpoint to its workload by its path and its port (the
     container port that serves that path) and by its name, and say how you matched it. Name any
     endpoint you could not match, rather than picking one.
+  - For every endpoint, its scheme (`http` or `https`, from the inspected URL and the lab's files)
+    and whether it needs credentials: a bearer token (for example a controller's secured metrics
+    endpoint behind Kubernetes RBAC) or a client certificate. When it needs a token, report the
+    ServiceAccount, role, or `ClusterRole` the lab or chart provides for reading metrics, or that
+    none is provided.
   - Where the lab's own manifests declare the workload but no Service for its metrics port, name
     the endpoint as having none, and report the workload, its pod labels, and the container port
     that serves the metrics, so the test author can write the Service. Do not invent one.

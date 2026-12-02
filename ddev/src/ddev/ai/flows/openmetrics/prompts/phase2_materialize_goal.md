@@ -40,7 +40,8 @@ What must be true for a **kind** environment:
 - Nothing is left unresolved — no placeholder chart version, image, namespace, or port. A Helm
   chart's repository, name, and version are stated in the lab's files.
 - The worker's summary reports the type as kind, and its chart, namespace, manifests, and their
-  order match the files. For every endpoint it reports how it matched the endpoint to a workload.
+  order match the files. For every endpoint it reports how it matched the endpoint to a workload,
+  its scheme, and whether it needs credentials, consistent with the inspected URL and the files.
   Where the lab's manifests declare the Service, the reported name, namespace, and port match them;
   where they declare the workload but no Service, the endpoint is named as having none, with pod
   labels and container port matching the workload. A Service the summary marks as rendered by the
