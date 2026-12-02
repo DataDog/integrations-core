@@ -1,6 +1,8 @@
 # (C) Datadog, Inc. 2026-present
 # All rights reserved
 # Licensed under a 3-clause BSD style license (see LICENSE)
+import shlex
+
 import pytest
 
 from ddev.ai.tools.shell.ddev.create import DdevCreateInput, DdevCreateTool
@@ -38,15 +40,10 @@ def test_ddev_test_cmd_no_flags():
 
 
 def test_ddev_test_cmd_pytest_args():
-    cmd = DdevTestTool().cmd(DdevTestInput(integration="mycheck", pytest_args=["-k", "test_my_func", "-s"]))
-    separator_idx = cmd.index("--")
-    assert cmd[separator_idx + 1 :] == ["-k", "test_my_func", "-s"]
-    assert cmd[separator_idx - 1] == "mycheck"
-
-
-def test_ddev_test_cmd_no_pytest_args_omits_separator():
-    cmd = DdevTestTool().cmd(DdevTestInput(integration="mycheck"))
-    assert "--" not in cmd
+    pytest_args = ["-k", "not integration and not e2e", "-v"]
+    cmd = DdevTestTool().cmd(DdevTestInput(integration="mycheck", pytest_args=pytest_args))
+    assert cmd[:-1] == ["ddev", "--no-interactive", "test", "mycheck", "--pytest-args"]
+    assert shlex.split(cmd[-1]) == pytest_args
 
 
 # --- ddev lint ---
@@ -92,28 +89,10 @@ def test_env_start_cmd(dev, expected):
 # --- ddev env test ---
 
 
-def test_env_test_cmd_default_env():
-    assert DdevEnvTestTool().cmd(EnvTestInput(integration="mycheck")) == [
-        "ddev",
-        "--no-interactive",
-        "env",
-        "test",
-        "--dev",
-        "mycheck",
-        "all",
-    ]
-
-
-def test_env_test_cmd_specific_env():
-    assert DdevEnvTestTool().cmd(EnvTestInput(integration="mycheck", environment="py3.11-1.23")) == [
-        "ddev",
-        "--no-interactive",
-        "env",
-        "test",
-        "--dev",
-        "mycheck",
-        "py3.11-1.23",
-    ]
+@pytest.mark.parametrize("kwargs,expected_envs", [({}, "all"), ({"environment": "py3.11-1.23"}, "py3.11-1.23")])
+def test_env_test_cmd(kwargs: dict[str, str], expected_envs: str):
+    cmd = DdevEnvTestTool().cmd(EnvTestInput(integration="mycheck", **kwargs))
+    assert cmd == ["ddev", "--no-interactive", "env", "test", "--dev", "mycheck", "--envs", expected_envs]
 
 
 # --- ddev env stop ---
