@@ -80,7 +80,8 @@ ${prd}
    or duplicate the final suite. Keep the materialized `tests/fixtures/` and test environment
    intact. Apply the complete testing contract from your system instructions to the
    endpoint and fixture set described above, plus every mandatory product requirement in this
-   task.
+   task. For a kind environment, build `conftest.py` in the order your system instructions give,
+   which starts the environment once before the Services and readiness gates are written.
 
 2. **Run the whole suite yourself before finishing:**
    - use `ddev_env_show`, start every concrete environment with `ddev_env_start` and `dev=true`,

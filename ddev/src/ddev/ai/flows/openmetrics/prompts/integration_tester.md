@@ -256,6 +256,14 @@ paths.
 
 Start the cluster with `kind_run` (from `datadog_checks.dev.kind`) and run the E2E Agent inside it
 with the Kubernetes Agent backend, as `docs/developer/ddev/test.md` ("Kubernetes Agent") describes.
+The Services and readiness gates depend on what the cluster actually runs, so build the fixture in
+this order:
+
+1. Write `dd_environment` with only the install setup and the yielded instances and metadata.
+2. Start it with `ddev_env_start` and read the pods and Services with `kubectl`.
+3. Add the missing Services and the `WaitFor` gates from what you saw.
+4. Stop it with `ddev_env_stop`, then run the tests.
+
 The pieces to get right:
 
 - **Install in a setup condition.** Pass `kind_run(conditions=[setup])`. In `setup`, run each
