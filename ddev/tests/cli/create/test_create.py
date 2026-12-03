@@ -422,3 +422,19 @@ def test_create_aborts_without_writing_when_base_version_is_unknown(ddev, empty_
     assert result.exit_code == 1, result.output
     assert 'datadog-checks-base' in result.output
     assert not (empty_repo.path / 'my_integration').exists()
+
+
+@pytest.mark.parametrize(
+    'args',
+    [
+        pytest.param(['check', 'my_integration', '--dry-run'], id='dry-run'),
+        pytest.param(['event', 'my_integration'], id='event'),
+        pytest.param(['metrics-crawler', 'my_integration'], id='metrics-crawler'),
+    ],
+)
+def test_create_skips_base_version_lookup_when_unused(ddev, empty_repo, base_version_responses, args):
+    base_version_responses[PYPI_URL] = AssertionError('the base version must not be looked up')
+    base_version_responses[BASE_CHANGELOG_URL] = AssertionError('the base version must not be looked up')
+
+    result = ddev('create', *args)
+    assert result.exit_code == 0, result.output

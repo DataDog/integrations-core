@@ -24,6 +24,7 @@ PYPI_URL = 'https://pypi.org/pypi/datadog-checks-base/json'
 BASE_CHANGELOG_URL = (
     'https://raw.githubusercontent.com/DataDog/integrations-core/master/datadog_checks_base/CHANGELOG.md'
 )
+BASE_PACKAGE_TYPES = frozenset({'check', 'check_only', 'jmx', 'logs'})
 FETCH_ATTEMPTS = 2
 BASE_VERSION_ERROR = (
     'Could not determine the `datadog-checks-base` version for the new integration. '

@@ -10,10 +10,12 @@ import pytest
 
 from ddev.cli.create._base_version import (
     BASE_CHANGELOG_URL,
+    BASE_PACKAGE_TYPES,
     PYPI_URL,
     get_base_package_version,
     latest_agent_base_version,
 )
+from ddev.cli.create._scaffold import TEMPLATES_ROOT
 
 from .conftest import AGENT_BASE_VERSION, PYPI_BASE_VERSION
 
@@ -69,3 +71,17 @@ def test_latest_agent_base_version_skips_releases_without_agent():
 
 def test_latest_agent_base_version_without_agent_release():
     assert latest_agent_base_version('# CHANGELOG\n\n## 1.0.0 / 2026-01-01\n') is None
+
+
+def test_base_package_types_match_templates_using_the_placeholder():
+    types_using_placeholder = {
+        template_dir.name
+        for template_dir in TEMPLATES_ROOT.iterdir()
+        if template_dir.is_dir()
+        and any(
+            '{base_package_version}' in path.read_text()
+            for path in template_dir.rglob('*')
+            if path.is_file() and path.suffix != '.png'
+        )
+    }
+    assert types_using_placeholder == BASE_PACKAGE_TYPES
