@@ -28,19 +28,31 @@ pytestmark = [pytest.mark.unit]
         ),
     ],
 )
-def test_paginated_request_without_limit_follows_next_pages(resource_name, next_signifier, first_page):
-    """Without `paginated_limit`, servers still truncate long collections to their default page size."""
+@pytest.mark.parametrize(
+    ('openstack_config_file_path', 'expected_ids'),
+    [
+        pytest.param('/etc/openstack/clouds.yaml', ['a', 'b'], id='clouds.yaml follows pages like openstacksdk'),
+        pytest.param(None, ['a'], id='keystone_server_url reads only the first page'),
+    ],
+)
+def test_paginated_request_without_limit(
+    resource_name, next_signifier, first_page, openstack_config_file_path, expected_ids
+):
     pages = {None: first_page, 'a': {resource_name: [{'id': 'b'}]}}
     http = mock.MagicMock()
     http.get.side_effect = lambda url, params, **kwargs: MockResponse(json_data=pages[params.get('marker')])
     config = mock.MagicMock(
-        paginated_limit=None, nova_microversion=None, ironic_microversion=None, cinder_microversion=None
+        paginated_limit=None,
+        openstack_config_file_path=openstack_config_file_path,
+        nova_microversion=None,
+        ironic_microversion=None,
+        cinder_microversion=None,
     )
     api = ApiRest(config, mock.MagicMock(), http)
 
     items = api.make_paginated_request('http://service/resources', resource_name, 'id', next_signifier=next_signifier)
 
-    assert [item['id'] for item in items] == ['a', 'b']
+    assert [item['id'] for item in items] == expected_ids
     assert all('limit' not in call.kwargs['params'] for call in http.get.call_args_list)
 
 
@@ -50,7 +62,11 @@ def test_paginated_request_stops_when_marker_does_not_advance():
     http = mock.MagicMock()
     http.get.side_effect = lambda url, params, **kwargs: MockResponse(json_data=page)
     config = mock.MagicMock(
-        paginated_limit=None, nova_microversion=None, ironic_microversion=None, cinder_microversion=None
+        paginated_limit=None,
+        openstack_config_file_path='/etc/openstack/clouds.yaml',
+        nova_microversion=None,
+        ironic_microversion=None,
+        cinder_microversion=None,
     )
     api = ApiRest(config, mock.MagicMock(), http)
 

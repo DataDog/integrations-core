@@ -496,9 +496,13 @@ class ApiRest(Api):
         item_list = []
         params = {} if params is None else params
 
-        # Without `paginated_limit`, servers still split long collections into pages of their default size.
         if self.config.paginated_limit is not None:
             params['limit'] = self.config.paginated_limit
+        elif not self.config.openstack_config_file_path:
+            # Without `paginated_limit`, `keystone_server_url` instances have always read a single page, while
+            # openstacksdk followed every page of the server's default size.
+            response_json = make_request(url, params)
+            return response_json if resource_name is None else response_json.get(resource_name, [])
         while True:
             self.log.debug(
                 "making paginated request [limit=%s, marker=%s]",
