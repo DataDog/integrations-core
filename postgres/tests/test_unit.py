@@ -4,7 +4,9 @@
 import copy
 import gc
 import weakref
+from collections.abc import Callable
 from itertools import groupby
+from typing import Any
 
 import mock
 import psycopg
@@ -355,6 +357,43 @@ def test_get_databases_autodiscovery_uses_parameterized_queries(pg_instance, int
 )
 def test_strip_indentation(query: str, expected: str):
     assert _strip_indentation(query) == expected
+
+
+@pytest.mark.unit
+def test_ignore_schemas_owned_by_uses_parameterized_queries(
+    pg_instance: dict[str, Any], integration_check: Callable[..., PostgreSql]
+):
+    """Configured owner names must be bound as parameters so indentation stripping cannot mutate them."""
+    owners = ['rds_superuser', '"team\n  owner"', "x') OR 1=1--"]
+    pg_instance['collect_schemas'] = {'enabled': True}
+    pg_instance['ignore_schemas_owned_by'] = owners
+    check = integration_check(pg_instance)
+    check.version = '14.0'
+    collector = PostgresSchemaCollector(check)
+
+    execute_calls = []
+    mock_cursor = mock.MagicMock()
+    mock_cursor.execute.side_effect = lambda q, p=None: execute_calls.append((q, p))
+
+    mock_conn = mock.MagicMock()
+    mock_conn.cursor.return_value.__enter__.return_value = mock_cursor
+    mock_conn.transaction.return_value.__enter__.return_value = None
+
+    conn_cm = mock.MagicMock()
+    conn_cm.__enter__.return_value = mock_conn
+
+    with mock.patch.object(check.db_pool, 'get_connection', return_value=conn_cm):
+        with collector._get_cursor('datadog_test'):
+            pass
+
+    assert len(execute_calls) == 2
+    query, params = execute_calls[1]
+
+    for owner in owners:
+        assert owner not in query, f"Owner {owner!r} must not appear in the SQL string"
+
+    assert params == owners
+    assert query.count('%s') == len(params)
 
 
 @pytest.mark.unit

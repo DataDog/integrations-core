@@ -258,9 +258,9 @@ class PostgresSchemaCollector(SchemaCollector):
         params.extend(self._config.include_schemas)
 
         if self._check._config.ignore_schemas_owned_by:
-            query += " AND nspowner :: regrole :: text not IN ({})".format(
-                ", ".join(f"'{owner}'" for owner in self._check._config.ignore_schemas_owned_by)
-            )
+            in_clause = ", ".join(["%s"] * len(self._check._config.ignore_schemas_owned_by))
+            query += f" AND nspowner :: regrole :: text NOT IN ({in_clause})"
+            params.extend(self._check._config.ignore_schemas_owned_by)
         return query, params
 
     def _get_tables_query(self):
