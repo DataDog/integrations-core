@@ -91,7 +91,7 @@ files:
         type: boolean
         example: false
         default: false
-      fleet_configurable: false
+      fleet_configurable: true
     - name: database_identifier
       description: |
         Controls how the database is identified. Each unique value of this identifier will appear in DBM as a separate
@@ -121,7 +121,7 @@ files:
             - instance_name: The resolved instance name of the instance.
             - full_server_name: The resolved full server name of the instance i.e. the value returned by `@@SERVERNAME`.
             In addition, you can use any key from the `tags` section of the configuration.
-          fleet_configurable: false
+          fleet_configurable: true
     - name: database_autodiscovery
       fleet_configurable: true
       description: |
@@ -218,7 +218,23 @@ files:
               example: false
             - name: ao_database
               type: string
-          fleet_configurable: false
+          fleet_configurable: true
+        - name: cpu_metrics
+          description: |
+            Configure collection of instance-level CPU metrics from `sys.dm_os_schedulers` and `sys.dm_os_wait_stats`.
+
+            Set `cpu_metrics.enabled` to true to enable collection of CPU usage, scheduler delay, signal wait
+            and online scheduler metrics. Defaults to true when `dbm` is true, and to false otherwise.
+
+            These metrics are not collected on Azure SQL Database, Azure Synapse Analytics, or SQL Server
+            versions earlier than 2016.
+          value:
+            type: object
+            properties:
+            - name: enabled
+              type: boolean
+              example: true
+          fleet_configurable: true
         - name: db_backup_metrics
           description: |
             Configure collection of database backup metrics.
@@ -239,7 +255,7 @@ files:
               type: integer
               example: 300
               display_default: 300
-          fleet_configurable: false
+          fleet_configurable: true
         - name: db_files_metrics
           description: |
             Configure collection of database files metrics.
@@ -252,7 +268,7 @@ files:
               - name: enabled
                 type: boolean
                 example: true
-          fleet_configurable: false
+          fleet_configurable: true
         - name: db_stats_metrics
           description: |
             Configure collection of database stats metrics
@@ -265,7 +281,7 @@ files:
             - name: enabled
               type: boolean
               example: true
-          fleet_configurable: false
+          fleet_configurable: true
         - name: db_fragmentation_metrics
           description: |
             Configure collection of database fragmentation metrics.
@@ -299,7 +315,7 @@ files:
                 type: integer
                 example: 300
                 display_default: 300
-          fleet_configurable: false
+          fleet_configurable: true
         - name: fci_metrics
           description: |
             Configure collection of Failover Cluster Instance metrics. Note that these metrics
@@ -313,7 +329,7 @@ files:
               - name: enabled
                 type: boolean
                 example: false
-          fleet_configurable: false
+          fleet_configurable: true
         - name: file_stats_metrics
           description: |
             Configure collection of file stats metrics.
@@ -326,7 +342,7 @@ files:
             - name: enabled
               type: boolean
               example: true
-          fleet_configurable: false
+          fleet_configurable: true
         - name: index_usage_metrics
           description: |
             Configure collection of user table index usage statistics from the `sys.dm_db_index_usage_stats` DMV.
@@ -359,7 +375,7 @@ files:
               type: integer
               example: 300
               display_default: 300
-          fleet_configurable: false
+          fleet_configurable: true
         - name: instance_metrics
           description: |
             Configure collection of server-level instance metrics.  When setting up multiple instances for
@@ -373,7 +389,7 @@ files:
             - name: enabled
               type: boolean
               example: true
-          fleet_configurable: false
+          fleet_configurable: true
         - name: master_files_metrics
           description: |
             Configure collection of database file size and state from `sys.master_files`
@@ -386,7 +402,7 @@ files:
             - name: enabled
               type: boolean
               example: false
-          fleet_configurable: false
+          fleet_configurable: true
         - name: primary_log_shipping_metrics
           description: |
             Configure collection of metrics for a log shipping setup. Required to run against the
@@ -401,7 +417,7 @@ files:
             - name: enabled
               type: boolean
               example: false
-          fleet_configurable: false
+          fleet_configurable: true
         - name: secondary_log_shipping_metrics
           description: |
             Configure collection of metrics for a log shipping setup. Required to run against the
@@ -416,7 +432,7 @@ files:
             - name: enabled
               type: boolean
               example: false
-          fleet_configurable: false
+          fleet_configurable: true
         - name: server_state_metrics
           description: |
             Configure collection of server state metrics
@@ -429,7 +445,7 @@ files:
             - name: enabled
               type: boolean
               example: true
-          fleet_configurable: false
+          fleet_configurable: true
         - name: task_scheduler_metrics
           description: |
             Configure collection of additional Task and Scheduler metrics.
@@ -442,7 +458,7 @@ files:
             - name: enabled
               type: boolean
               example: false
-          fleet_configurable: false
+          fleet_configurable: true
         - name: tempdb_file_space_usage_metrics
           description: |
             Configure collection of tempdb file space usage metrics for how space is used in tempdb data files.
@@ -455,7 +471,7 @@ files:
             - name: enabled
               type: boolean
               example: true
-          fleet_configurable: false
+          fleet_configurable: true
         - name: xe_metrics
           description: |
             Configure collection of extended events (XE) metrics.
@@ -467,7 +483,7 @@ files:
             - name: enabled
               type: boolean
               example: false
-          fleet_configurable: false
+          fleet_configurable: true
         - name: table_size_metrics
           description: |
             Configure collection of table size metrics.
@@ -485,7 +501,7 @@ files:
               type: integer
               example: 600
               display_default: 600
-          fleet_configurable: false
+          fleet_configurable: true
     - name: include_instance_metrics
       deprecation:
         Agent version: 7.84.0
@@ -506,7 +522,7 @@ files:
           value:
             type: boolean
             example: false
-          fleet_configurable: false
+          fleet_configurable: true
         - name: collection_interval
           description: |
             Configure the interval (in seconds) for the collection of agent jobs events and metrics.
@@ -514,14 +530,14 @@ files:
           value:
             type: number
             example: 15
-          fleet_configurable: false
+          fleet_configurable: true
         - name: history_row_limit
           description: |
             Set the maximum number of job step rows that can be retrieved in a single check run.
           value:
             type: integer
             example: 10000
-          fleet_configurable: false
+          fleet_configurable: true
     - name: db_fragmentation_object_names
       description: |
         Fragmentation metrics normally emit metrics for all objects within a database.
@@ -705,7 +721,7 @@ files:
           value:
             type: boolean
             example: true
-          fleet_configurable: false
+          fleet_configurable: true
     - name: procedure_metrics
       description: Configure collection of procedure metrics
       options:
@@ -715,7 +731,7 @@ files:
           value:
             type: boolean
             example: true
-          fleet_configurable: false
+          fleet_configurable: true
         - name: collection_interval
           description: |
             Set the procedure metric collection interval (in seconds). Each collection involves one query to
@@ -725,14 +741,14 @@ files:
           value:
             type: number
             example: 60
-          fleet_configurable: false
+          fleet_configurable: true
         - name: dm_exec_procedure_stats_row_limit
           description: |
             Set the maximum number of procedure stats rows that can be retrieved in a single check run.
           value:
             type: integer
             example: 10000
-          fleet_configurable: false
+          fleet_configurable: true
         - name: max_procedures
           description: |
             Limit the number of procedures sent to the backend.
@@ -743,18 +759,20 @@ files:
             example: 250
             display_default: 250
           hidden: true
-          fleet_configurable: false
+          fleet_configurable: true
     - name: query_activity
       description: Configure collection of active sessions monitoring
       fleet_configurable: true
       options:
         - name: enabled
+          fleet_configurable: true
           description: |
             Enable collection of active sessions. Requires `dbm: true`.
           value:
             type: boolean
             example: true
         - name: collection_interval
+          fleet_configurable: true
           description: |
             Set the activity collection interval in seconds. Each collection involves querying several
             different DMV tables such as `dm_exec_requests`, `dm_exec_sessions`, and `dm_exec_sql_text`.
@@ -785,6 +803,7 @@ files:
         with SQL Server integration telemetry.
 
         These values are only applied when `dbm: true` option is set.
+      fleet_configurable: true
       options:
         - name: instance_endpoint
           description: |
@@ -796,7 +815,7 @@ files:
           value:
             type: string
             example: mydb.cfxgae8cilcf.us-east-1.rds.amazonaws.com
-          fleet_configurable: false
+          fleet_configurable: true
 
     - name: gcp
       description: |
@@ -807,6 +826,7 @@ files:
         with SQL Server integration telemetry.
 
         These values are only applied when `dbm: true` option is set.
+      fleet_configurable: true
       options:
         - name: project_id
           description: |
@@ -817,7 +837,7 @@ files:
           value:
             type: string
             example: foo-project
-          fleet_configurable: false
+          fleet_configurable: true
         - name: instance_id
           description: |
             Equal to the GCP resource's instance ID.
@@ -827,7 +847,7 @@ files:
           value:
             type: string
             example: foo-database
-          fleet_configurable: false
+          fleet_configurable: true
 
     - name: azure
       description: |
@@ -839,6 +859,7 @@ files:
         with SQL Server integration telemetry.
 
         These values are only applied when `dbm: true` option is set.
+      fleet_configurable: true
       options:
         - name: deployment_type
           description: |
@@ -858,7 +879,7 @@ files:
             - sql_database
             - managed_instance
             - virtual_machine
-          fleet_configurable: false
+          fleet_configurable: true
         - name: fully_qualified_domain_name
           description: |
             Equal to the name of the SQL Database, Managed Instance (SQL MI) or virtual machine.
@@ -867,7 +888,7 @@ files:
           value:
             type: string
             example: my-sqlserver-database.database.windows.net
-          fleet_configurable: false
+          fleet_configurable: true
         - name: aggregate_sql_databases
           description: |
             Aggregate individual Azure SQL Databases under a single logical SQL server database instance.
@@ -877,7 +898,7 @@ files:
           value:
             type: boolean
             example: false
-          fleet_configurable: false
+          fleet_configurable: true
 
     - name: managed_identity
       description: |
@@ -930,7 +951,7 @@ files:
           value:
             type: boolean
             example: false
-          fleet_configurable: false
+          fleet_configurable: true
         - name: collect_metadata
           description: |
             Set to `false` to disable the collection of metadata in your SQL statements.
@@ -938,7 +959,7 @@ files:
           value:
             type: boolean
             example: true
-          fleet_configurable: false
+          fleet_configurable: true
         - name: collect_tables
           description: |
             Set to `false` to disable the collection of tables in your SQL statements.
@@ -946,7 +967,7 @@ files:
           value:
             type: boolean
             example: true
-          fleet_configurable: false
+          fleet_configurable: true
         - name: collect_commands
           description: |
             Set to `false` to disable the collection of commands in your SQL statements.
@@ -956,7 +977,7 @@ files:
           value:
             type: boolean
             example: true
-          fleet_configurable: false
+          fleet_configurable: true
         - name: collect_comments
           description: |
             Set to `false` to disable the collection of comments in your SQL statements.
@@ -966,7 +987,7 @@ files:
           value:
             type: boolean
             example: true
-          fleet_configurable: false
+          fleet_configurable: true
         - name: collect_procedures
           description: |
             Set to `false` to disable the collection of procedure names in your SQL statements.
@@ -974,7 +995,7 @@ files:
           value:
             type: boolean
             example: true
-          fleet_configurable: false
+          fleet_configurable: true
         - name: keep_sql_alias
           description: |
             Set to `true` to keep sql aliases in obfuscated SQL statements. Examples of aliases are
@@ -984,7 +1005,7 @@ files:
             type: boolean
             example: true
             display_default: true
-          fleet_configurable: false
+          fleet_configurable: true
         - name: remove_space_between_parentheses
           description: |
             Set to `true` to remove spaces between parentheses in your normalized SQL statements.
@@ -992,7 +1013,7 @@ files:
             type: boolean
             example: false
             display_default: false
-          fleet_configurable: false
+          fleet_configurable: true
         - name: keep_null
           description: |
             Set to `true` to keep the keyword `NULL` in your obfuscated SQL statements.
@@ -1000,7 +1021,7 @@ files:
             type: boolean
             example: false
             display_default: false
-          fleet_configurable: false
+          fleet_configurable: true
         - name: keep_boolean
           description: |
             Set to `true` to keep the keywords `TRUE` and `FALSE` in your obfuscated SQL statements.
@@ -1008,7 +1029,7 @@ files:
             type: boolean
             example: false
             display_default: false
-          fleet_configurable: false
+          fleet_configurable: true
         - name: keep_positional_parameter
           description: |
             Set to `true` to keep positional parameters (e.g. `$1`) in your obfuscated SQL statements.
@@ -1016,7 +1037,7 @@ files:
             type: boolean
             example: false
             display_default: false
-          fleet_configurable: false
+          fleet_configurable: true
         - name: replace_bind_parameter
           description: |
             Set to `true` to replace bind parameters (e.g. `@p1`) with `?` in your obfuscated SQL statements.
@@ -1024,7 +1045,7 @@ files:
             type: boolean
             example: false
             display_default: false
-          fleet_configurable: false
+          fleet_configurable: true
         - name: keep_trailing_semicolon
           description: |
             Set to `true` to keep trailing semicolons in your normalized SQL statements.
@@ -1032,7 +1053,7 @@ files:
             type: boolean
             example: false
             display_default: false
-          fleet_configurable: false
+          fleet_configurable: true
         - name: keep_identifier_quotation
           description: |
             Set to `true` to keep identifier quotations (e.g. `"my_table"`) in your normalized SQL statements.
@@ -1040,7 +1061,7 @@ files:
             type: boolean
             example: false
             display_default: false
-          fleet_configurable: false
+          fleet_configurable: true
     - name: collect_raw_query_statement
       description: |
         Configure the collection of raw query statements in query activity, and XE events.
@@ -1051,7 +1072,6 @@ files:
         Enabling this option will allow the collection and ingestion of raw query statements 
         into Datadog, which can then become viewable in query samples.
         This option is disabled by default.
-        Note: Collection of raw query statements is currently in preview.
         This option only applies when dbm is enabled.
       options:
         - name: enabled
@@ -1131,7 +1151,7 @@ files:
         type: number
         example: 1800
         display_default: 300
-      fleet_configurable: false
+      fleet_configurable: true
     - name: collect_schemas
       description: |
         Configure collection of schemas. If `database_autodiscovery` is not enabled, data is collected
@@ -1144,6 +1164,14 @@ files:
             type: boolean
             example: false
           fleet_configurable: true
+        - name: collect_views
+          description: |
+            Enable collection of SQL Server views when schema collection is enabled. View definitions are sent
+            as written, without obfuscation. Defaults to false.
+          value:
+            type: boolean
+            example: false
+          fleet_configurable: false
         - name: collection_interval
           description: |
             Set the database schema collection interval (in seconds). Defaults to 600 seconds.
@@ -1158,6 +1186,14 @@ files:
             type: integer
             example: 300
           fleet_configurable: true
+        - name: max_views
+          description: |
+            Set the maximum number of views to collect from each database when `collect_views` is enabled.
+            Defaults to 1000.
+          value:
+            type: integer
+            example: 1000
+          fleet_configurable: true
         - name: max_execution_time
           deprecation:
             Agent version: 7.74.0
@@ -1168,6 +1204,36 @@ files:
           value:
             type: number
             example: 10
+          fleet_configurable: false
+    - name: collect_column_statistics
+      description: |
+        Configure collection of column statistics, which the query benchmarker uses to generate data shaped like
+        yours. Requires the `datadog.column_statistics` procedure in each database, as described in the setup
+        documentation. Only statistics properties and histogram counts are collected, never column values. If
+        `database_autodiscovery` is not enabled, data is collected only for the database configured with `database`
+        parameter. System databases and databases that are offline or inaccessible are skipped.
+        Requires SQL Server 2017 or later.
+      options:
+        - name: enabled
+          description: |
+            Enable collection of column statistics. Requires `dbm: true`. Defaults to false.
+          value:
+            type: boolean
+            example: false
+          fleet_configurable: false
+        - name: collection_interval
+          description: |
+            Set the column statistics collection interval (in seconds). Defaults to 3600 seconds.
+          value:
+            type: number
+            example: 3600
+          fleet_configurable: false
+        - name: max_tables
+          description: |
+            Set the maximum number of tables to collect column statistics for in each database. Defaults to 500.
+          value:
+            type: integer
+            example: 500
           fleet_configurable: false
     - name: schemas_collection
       deprecation:
@@ -1209,7 +1275,7 @@ files:
       value:
         example: false
         type: boolean
-      fleet_configurable: false
+      fleet_configurable: true
     - name: collect_xe
       description: |
         Configure the collection of events from XE (Extended Events) sessions. Requires `dbm: true`.
@@ -1281,6 +1347,68 @@ files:
               type: integer
               example: 1000
               display_default: 1000
+          fleet_configurable: true
+        - name: query_plans
+          description: |
+            Configure the collection of real execution plans from the `datadog_query_plans` XE session. Each plan is
+            the actual plan of one statement execution: it holds that execution's parameter values, the actual rows
+            and executions of each operator, the memory grant and the degree of parallelism. Plans are sent as plan
+            events of the `real` type.
+
+            The Agent never creates, alters or starts this session. Create the `datadog_query_plans` session first;
+            see https://docs.datadoghq.com/database_monitoring/guide/sql_real_execution_plans/ for the script for each
+            platform.
+
+            Overhead: while the session runs, SQL Server profiles every statement on the server, whatever the
+            session's predicate, which limits the number of events, not the cost. On SQL Server 2019, 2022 and 2025,
+            `query_post_execution_plan_profile` added about 0.25 ms of CPU to each small statement, and 0 to 1% to
+            statements of 30 ms or more: about 2 to 2.5 cores at 10,000 small statements per second.
+            `query_post_execution_showplan` added about 0.35 ms to each small statement, and 2 to 4% to statements of
+            30 ms or more. On busy OLTP servers, run the session in time windows rather than all the time.
+
+            The Agent's login needs `VIEW SERVER STATE`, or `VIEW SERVER PERFORMANCE STATE` on SQL Server 2022 and
+            later, to read the session.
+
+            Values in the plans, including the runtime parameter values, are obfuscated. When
+            `collect_raw_query_statement.enabled` is `true`, a raw copy of each plan and its statement is also sent.
+
+            Set `query_plans.enabled` to `true` to enable the collection of real execution plans.
+
+            Use `query_plans.collection_interval` to set the interval (in seconds) for reading the session.
+            Defaults to 10 seconds.
+
+            Use `query_plans.max_events` to set the maximum number of events to read per collection. Defaults to
+            1000.
+
+            Use `query_plans.samples_per_hour_per_query` to set how many plans are collected per hour for each query
+            and plan shape (query hash and query plan hash). Of the executions read in one collection, the slowest
+            is kept. Defaults to 4.
+
+            Use `query_plans.max_plan_size_bytes` to skip plans larger than this size. Defaults to 1000000.
+            The plans kept per collection are capped at about 64 MB in total, and further distinct plans are
+            skipped until the next collection.
+          value:
+            type: object
+            properties:
+            - name: enabled
+              type: boolean
+              example: false
+            - name: collection_interval
+              type: number
+              example: 10
+              display_default: 10
+            - name: max_events
+              type: integer
+              example: 1000
+              display_default: 1000
+            - name: samples_per_hour_per_query
+              type: integer
+              example: 4
+              display_default: 4
+            - name: max_plan_size_bytes
+              type: integer
+              example: 1000000
+              display_default: 1000000
           fleet_configurable: true
     - name: xe_collection
       deprecation:
@@ -1404,7 +1532,7 @@ files:
           value:
             type: number
             example: 600
-          fleet_configurable: false
+          fleet_configurable: true
         - name: max_deadlocks
           description: |
             Set the maximum number of deadlocks to retrieve per collection.

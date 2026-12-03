@@ -101,6 +101,10 @@ CREATE INDEX ix_include ON datadog_test_schemas.test_schema.index_coverage (c) I
 CREATE INDEX ix_prefix ON datadog_test_schemas.test_schema.index_coverage (c, a) INCLUDE (e);
 GO
 
+-- ix_filtered covers only rows where e is not null.
+CREATE INDEX ix_filtered ON datadog_test_schemas.test_schema.index_coverage (a) WHERE e IS NOT NULL;
+GO
+
 -- Clustered (b, a) is not table column order, and ix_desc keeps the DESC suffix.
 CREATE TABLE datadog_test_schemas.test_schema.key_order (
     a INT,
@@ -419,11 +423,12 @@ ADD EVENT sqlserver.rpc_completed (
         sqlserver.client_app_name,
         sqlserver.client_hostname,
         sqlserver.session_id,
-        sqlserver.request_id
+        sqlserver.request_id,
+        sqlserver.context_info
     )
     WHERE (
-        sql_text <> '' AND
-        duration > 1000000 -- in microseconds, 1 second
+        duration > 1000000 AND -- in microseconds, 1 second
+        statement <> N'' -- not sql_text: it's NULL for stored procedures called by RPC
     )
 ),
 ADD EVENT sqlserver.sql_batch_completed(
@@ -434,11 +439,12 @@ ADD EVENT sqlserver.sql_batch_completed(
         sqlserver.client_app_name,
         sqlserver.client_hostname,
         sqlserver.session_id,
-        sqlserver.request_id
+        sqlserver.request_id,
+        sqlserver.context_info
     )
     WHERE (
-        sql_text <> '' AND
-        duration > 1000000
+        duration > 1000000 AND
+        batch_text <> N''
     )
 ),
 ADD EVENT sqlserver.module_end(
@@ -450,11 +456,12 @@ ADD EVENT sqlserver.module_end(
         sqlserver.client_app_name,
         sqlserver.client_hostname,
         sqlserver.session_id,
-        sqlserver.request_id
+        sqlserver.request_id,
+        sqlserver.context_info
     )
     WHERE (
-        sql_text <> '' AND
-        duration > 1000000
+        duration > 1000000 AND
+        statement <> N''
     )
 )
 ADD TARGET package0.ring_buffer
@@ -483,7 +490,8 @@ ADD EVENT sqlserver.error_reported(
         sqlserver.client_app_name,
         sqlserver.client_hostname,
         sqlserver.session_id,
-        sqlserver.request_id
+        sqlserver.request_id,
+        sqlserver.context_info
     )
     WHERE severity >= 11
 ),
@@ -495,7 +503,8 @@ ADD EVENT sqlserver.attention(
         sqlserver.client_app_name,
         sqlserver.client_hostname,
         sqlserver.session_id,
-        sqlserver.request_id
+        sqlserver.request_id,
+        sqlserver.context_info
     )
 )
 ADD TARGET package0.ring_buffer

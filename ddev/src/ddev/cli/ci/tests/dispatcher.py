@@ -26,10 +26,12 @@ from ddev.monitoring.adapter import ComponentLogAdapter
 from ddev.monitoring.context import MonitorContext
 from ddev.monitoring.runtime import MonitoringRuntime
 from ddev.utils.github_actions import get_workflow_run_url, write_step_summary
+from ddev.utils.octo_sts import octo_sts_token_provider_from_env
 from ddev.utils.rate_limiting import RelaxedRateLimits
 
 if TYPE_CHECKING:
     from collections.abc import Sequence
+    from datetime import datetime
     from pathlib import Path
 
     from ddev.cli.ci.dispatch_run import ResolvedRun
@@ -224,6 +226,7 @@ def build_dispatcher(
     monitoring: MonitoringRuntime,
     tags: Sequence[str] = (),
     pytest_args: str = '',
+    started_at: datetime | None = None,
 ) -> Dispatcher:
     """Assemble the client, monitored tasks and Dispatcher from a plan and its resolved run.
 
@@ -246,6 +249,8 @@ def build_dispatcher(
         rate_limiter=rate_limiters.get_limiter(integrations),
         logger=client_logger,
         observer=github_monitor,
+        # None unless the Dispatcher workflow opts in; its runs outlive the one-hour token.
+        token_provider=octo_sts_token_provider_from_env(initial_token=token, logger=client_logger),
     )
 
     canonical_run_fields = run_fields(run, tags=tags)
@@ -279,6 +284,7 @@ def build_dispatcher(
         client,
         RunReporterOptions(owner=run.owner, repo=run.repo, pr_number=run.pr_number),
         monitor=monitoring.component('run-reporter'),
+        started_at=started_at,
     )
 
     return Dispatcher(

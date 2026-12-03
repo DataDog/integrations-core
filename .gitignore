@@ -142,8 +142,18 @@ size-compressed.txt
 .env
 treemap*.png
 
-# Claude Code customizations
-.claude
+# Claude Code customizations (keep worktrees and local settings ignored,
+# but track shared, checked-in skills)
+.claude/*
+!.claude/skills/
+.claude/skills/*
+!.claude/skills/onboard-evalya/
+!.claude/skills/agint-review
+!.claude/agents/
+.claude/agents/*
+!.claude/agents/agint-review-*.md
+.agents/skills/*
+!.agents/skills/agint-review/
 
 # Claude Code PR review artifacts
 .agint-review/

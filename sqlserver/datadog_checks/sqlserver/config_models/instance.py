@@ -49,6 +49,16 @@ class Azure(BaseModel):
     fully_qualified_domain_name: Optional[str] = None
 
 
+class CollectColumnStatistics(BaseModel):
+    model_config = ConfigDict(
+        arbitrary_types_allowed=True,
+        frozen=True,
+    )
+    collection_interval: Optional[float] = None
+    enabled: Optional[bool] = None
+    max_tables: Optional[int] = None
+
+
 class CollectDeadlocks(BaseModel):
     model_config = ConfigDict(
         arbitrary_types_allowed=True,
@@ -72,10 +82,12 @@ class CollectSchemas(BaseModel):
         arbitrary_types_allowed=True,
         frozen=True,
     )
+    collect_views: Optional[bool] = None
     collection_interval: Optional[float] = None
     enabled: Optional[bool] = None
     max_execution_time: Optional[float] = None
     max_tables: Optional[int] = None
+    max_views: Optional[int] = None
 
 
 class CollectSettings(BaseModel):
@@ -107,6 +119,18 @@ class QueryErrors(BaseModel):
     max_events: Optional[int] = Field(None, examples=[1000])
 
 
+class QueryPlans(BaseModel):
+    model_config = ConfigDict(
+        arbitrary_types_allowed=True,
+        frozen=True,
+    )
+    collection_interval: Optional[float] = Field(None, examples=[10])
+    enabled: Optional[bool] = Field(None, examples=[False])
+    max_events: Optional[int] = Field(None, examples=[1000])
+    max_plan_size_bytes: Optional[int] = Field(None, examples=[1000000])
+    samples_per_hour_per_query: Optional[int] = Field(None, examples=[4])
+
+
 class CollectXe(BaseModel):
     model_config = ConfigDict(
         arbitrary_types_allowed=True,
@@ -115,6 +139,7 @@ class CollectXe(BaseModel):
     debug_sample_events: Optional[int] = None
     query_completions: Optional[QueryCompletions] = None
     query_errors: Optional[QueryErrors] = None
+    query_plans: Optional[QueryPlans] = None
 
 
 class CustomQuery(BaseModel):
@@ -204,6 +229,14 @@ class AoMetrics(BaseModel):
     availability_group: Optional[str] = None
     enabled: Optional[bool] = Field(None, examples=[False])
     only_emit_local: Optional[bool] = Field(None, examples=[False])
+
+
+class CpuMetrics(BaseModel):
+    model_config = ConfigDict(
+        arbitrary_types_allowed=True,
+        frozen=True,
+    )
+    enabled: Optional[bool] = Field(None, examples=[True])
 
 
 class DbBackupMetrics(BaseModel):
@@ -346,6 +379,7 @@ class DatabaseMetrics(BaseModel):
         frozen=True,
     )
     ao_metrics: Optional[AoMetrics] = None
+    cpu_metrics: Optional[CpuMetrics] = None
     db_backup_metrics: Optional[DbBackupMetrics] = None
     db_files_metrics: Optional[DbFilesMetrics] = None
     db_fragmentation_metrics: Optional[DbFragmentationMetrics] = None
@@ -492,6 +526,7 @@ class InstanceConfig(BaseModel):
     autodiscovery_include: Optional[tuple[str, ...]] = None
     aws: Optional[Aws] = None
     azure: Optional[Azure] = None
+    collect_column_statistics: Optional[CollectColumnStatistics] = None
     collect_deadlocks: Optional[CollectDeadlocks] = None
     collect_raw_query_statement: Optional[CollectRawQueryStatement] = None
     collect_schemas: Optional[CollectSchemas] = None

@@ -2,6 +2,8 @@
 # All rights reserved
 # Licensed under a 3-clause BSD style license (see LICENSE)
 
+import time
+
 from datadog_checks.base import OpenMetricsBaseCheck
 
 DEFAULT_METRICS = {
@@ -76,6 +78,7 @@ DEFAULT_METRICS = {
     'kubernetes_apiserver_kube_events': 'kubernetes_apiserver.kube_events',
     'language_detection_dca_handler_processed_requests': 'language_detection_dca_handler.processed_requests',
     'language_detection_patcher_patches': 'language_detection_patcher.patches',
+    'metadata_streaming_history_resyncs': 'metadata_streaming.history_resyncs',
     'rate_limit_queries_limit': 'datadog.rate_limit_queries.limit',
     'rate_limit_queries_period': 'datadog.rate_limit_queries.period',
     'rate_limit_queries_remaining': 'datadog.rate_limit_queries.remaining',
@@ -89,6 +92,14 @@ DEFAULT_METRICS = {
     'workloadmeta_stored_entities': 'workloadmeta.stored_entities',
     'workloadmeta_subscribers': 'workloadmeta.subscribers',
 }
+
+LEADER_TAG_PREFIX = 'is_leader:'
+# Matches the Agent's default `check_sampler_stateful_metric_expiration_time`.
+COUNTER_STATE_EXPIRATION = 25 * 60 * 60
+
+
+def _without_leader_tag(tags):
+    return [tag for tag in tags if not tag.startswith(LEADER_TAG_PREFIX)]
 
 
 class DatadogClusterAgentCheck(OpenMetricsBaseCheck):
@@ -117,3 +128,31 @@ class DatadogClusterAgentCheck(OpenMetricsBaseCheck):
             },
             default_namespace='datadog.cluster_agent',
         )
+        self._counter_state = {}
+
+    def check(self, instance):
+        expired = time.monotonic() - COUNTER_STATE_EXPIRATION
+        for key in [key for key, (_, last_seen) in self._counter_state.items() if last_seen < expired]:
+            del self._counter_state[key]
+        super(DatadogClusterAgentCheck, self).check(instance)
+
+    # Counters are diffed here instead of in the Agent, which keys its state on the full tag set: a leader election
+    # changes `is_leader`, and the Agent would flush the counter's lifetime total as a single delta.
+    def monotonic_count(
+        self, name, value, tags=None, hostname=None, device_name=None, raw=False, flush_first_value=False
+    ):
+        tags = list(tags or [])
+        key = (name, hostname, device_name, raw, tuple(sorted(_without_leader_tag(tags))))
+        previous = self._counter_state.get(key)
+        self._counter_state[key] = (value, time.monotonic())
+
+        if previous is None:
+            if not flush_first_value:
+                return
+            delta = value
+        elif value < previous[0]:
+            delta = value if flush_first_value else 0
+        else:
+            delta = value - previous[0]
+
+        self.count(name, delta, tags=tags, hostname=hostname, device_name=device_name, raw=raw)
