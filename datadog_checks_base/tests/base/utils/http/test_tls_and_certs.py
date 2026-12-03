@@ -806,7 +806,10 @@ class TestAIAChasing:
         assert content == b'intermediate'
 
     @pytest.mark.parametrize('agnostic', [False, True])
-    def test_fetch_intermediate_cert_retries_untrusted_issuer_without_verification(self, tmp_path, agnostic: bool):
+    def test_fetch_intermediate_cert_retries_untrusted_issuer_without_verification(
+        self, tmp_path, caplog, agnostic: bool
+    ):
+        caplog.set_level(logging.DEBUG)
         _, _, leaf, leaf_key = build_chain('http://unused.test/ca.der')
         write_cert(tmp_path / 'leaf.pem', leaf)
         write_key(tmp_path / 'leaf.key', leaf_key)
@@ -822,7 +825,7 @@ class TestAIAChasing:
                 'https://localhost:{}/ca.der'.format(server.server_port), logging.getLogger(), agnostic=agnostic
             )
 
-        assert content == b'intermediate'
+        assert content == b'intermediate', caplog.text
 
     def test_aia_fetch_session_does_not_chase(self):
         session = mock.MagicMock()
