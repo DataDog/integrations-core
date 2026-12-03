@@ -1,0 +1,1 @@
+Validate the default service account token path used by `bearer_token_auth` when `bearer_token_path` is not set.
