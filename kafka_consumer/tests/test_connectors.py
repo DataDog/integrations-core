@@ -2,10 +2,13 @@
 # All rights reserved
 # Licensed under a 3-clause BSD style license (see LICENSE)
 import copy
+from collections.abc import Callable, Mapping
+from typing import Any
 
 import mock
 import pytest
 
+from datadog_checks.base.stubs.http import FakeHTTPClient, RecordedRequest
 from datadog_checks.base.utils.http_exceptions import HTTPClientConnectionError
 from datadog_checks.dev.utils import get_metadata_metrics
 from datadog_checks.kafka_consumer import KafkaCheck
@@ -31,22 +34,24 @@ def metrics_with_tag(aggregator, name, tag):
     return [metric for metric in aggregator.metrics(name) if tag in metric.tags]
 
 
-def requests_to(fake_http, url_suffix, method='GET'):
+def requests_to(fake_http: FakeHTTPClient, url_suffix: str, method: str = 'GET') -> list[RecordedRequest]:
     """Return the recorded requests whose URL ends with `url_suffix`."""
     return [request for request in fake_http.requests if request.method == method and request.url.endswith(url_suffix)]
 
 
-def connector_request_options(fake_http):
+def connector_request_options(fake_http: FakeHTTPClient) -> Mapping[str, Any]:
     """Return the options of the first Connect /connectors request."""
     for request in requests_to(fake_http, '/connectors'):
         return request.options
     raise AssertionError("no /connectors request was made")
 
 
-def fail_all_topics(error_or_status):
+def fail_all_topics(
+    error_or_status: Exception | int,
+) -> Callable[[Callable[..., Any], Callable[..., None]], None]:
     """Build a `register_overrides` that fails every sample connector's topics request."""
 
-    def register(respond, fail):
+    def register(respond: Callable[..., Any], fail: Callable[..., None]) -> None:
         for name in SAMPLE_CONNECTORS_RESPONSE:
             url = topics_url(CONNECT_URL, name)
             if isinstance(error_or_status, Exception):
