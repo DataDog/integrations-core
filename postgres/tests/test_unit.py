@@ -13,7 +13,7 @@ from pytest import fail
 from semver import VersionInfo
 
 from datadog_checks.postgres import PostgreSql, util
-from datadog_checks.postgres.schemas import PostgresSchemaCollector
+from datadog_checks.postgres.schemas import PostgresSchemaCollector, _strip_indentation
 from datadog_checks.postgres.statements import PostgresStatementMetrics
 from datadog_checks.postgres.statements_v2 import PostgresStatementMetricsV2
 
@@ -330,6 +330,31 @@ def test_get_databases_autodiscovery_uses_parameterized_queries(pg_instance, int
 
     assert all(name in params for name in db_names), "All database names must be present in query parameters"
     assert query.count('%s') == len(params), "Number of placeholders must equal number of parameters"
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    'query, expected',
+    [
+        pytest.param(
+            "    SELECT 1\n        FROM pg_class\n    WHERE oid = 1",
+            "SELECT 1\nFROM pg_class\nWHERE oid = 1",
+            id='strips-leading-indentation',
+        ),
+        pytest.param(
+            "    SELECT nspname FROM pg_namespace\n    WHERE nspowner::regrole::text NOT IN ('team  owner', 'a\tb')",
+            "SELECT nspname FROM pg_namespace\nWHERE nspowner::regrole::text NOT IN ('team  owner', 'a\tb')",
+            id='preserves-internal-whitespace-in-literals',
+        ),
+        pytest.param(
+            "    SELECT 1 -- trailing comment\n    FROM pg_class",
+            "SELECT 1 -- trailing comment\nFROM pg_class",
+            id='preserves-newlines-for-line-comments',
+        ),
+    ],
+)
+def test_strip_indentation(query: str, expected: str):
+    assert _strip_indentation(query) == expected
 
 
 @pytest.mark.unit

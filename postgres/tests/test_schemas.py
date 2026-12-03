@@ -246,12 +246,12 @@ def test_tables_include_and_exclude_filter(dbm_instance: dict[str, Any], integra
     assert set(tables) == expected
 
 
-def _collect_table_columns(collector: PostgresSchemaCollector, table_name: str) -> list[dict[str, Any]]:
+def _collect_table(collector: PostgresSchemaCollector, table_name: str) -> dict[str, Any]:
     with collector._get_cursor('datadog_test') as cursor:
         rows = [row for row in cursor if row['table_name'] == table_name]
     assert len(rows) == 1
     database_object = collector._map_row({'name': 'datadog_test'}, rows[0])
-    return database_object['schemas'][0]['tables'][0]['columns']
+    return database_object['schemas'][0]['tables'][0]
 
 
 @pytest.fixture
@@ -264,7 +264,32 @@ def table_without_columns() -> Iterator[str]:
         try:
             yield 'no_columns'
         finally:
-            conn.execute('DROP TABLE public.no_columns')
+            conn.execute('DROP TABLE IF EXISTS public.no_columns')
+
+
+@pytest.fixture
+def table_with_indexes_and_foreign_keys() -> Iterator[str]:
+    with psycopg.connect(
+        host=HOST, dbname='datadog_test', user='postgres', password='datad0g', autocommit=True
+    ) as conn:
+        conn.execute(
+            """
+            CREATE TABLE IF NOT EXISTS public.multi_rel (
+                z_col int PRIMARY KEY,
+                m_city VARCHAR(255),
+                a_city VARCHAR(255),
+                CONSTRAINT fk_z_city FOREIGN KEY (m_city) REFERENCES public.cities(city),
+                CONSTRAINT fk_a_city FOREIGN KEY (a_city) REFERENCES public.cities(city)
+            )
+            """
+        )
+        conn.execute('CREATE INDEX IF NOT EXISTS idx_z_m_city ON public.multi_rel (m_city)')
+        conn.execute('CREATE INDEX IF NOT EXISTS idx_a_a_city ON public.multi_rel (a_city)')
+        conn.execute('GRANT SELECT ON public.multi_rel TO datadog')
+        try:
+            yield 'multi_rel'
+        finally:
+            conn.execute('DROP TABLE IF EXISTS public.multi_rel')
 
 
 def test_table_without_columns(
@@ -275,7 +300,7 @@ def test_table_without_columns(
     check.version = POSTGRES_VERSION
     collector = PostgresSchemaCollector(check)
 
-    assert _collect_table_columns(collector, table_without_columns) == []
+    assert _collect_table(collector, table_without_columns)['columns'] == []
 
 
 def test_columns_truncated_to_max_columns(dbm_instance: dict[str, Any], integration_check: IntegrationCheck):
@@ -285,10 +310,25 @@ def test_columns_truncated_to_max_columns(dbm_instance: dict[str, Any], integrat
     check.version = POSTGRES_VERSION
     collector = PostgresSchemaCollector(check)
 
-    columns = _collect_table_columns(collector, 'persons')
+    columns = _collect_table(collector, 'persons')['columns']
 
     # persons has 5 columns; the limit keeps the first ones by name
     assert [column['name'] for column in columns] == ['address', 'city']
+
+
+def test_table_with_multiple_indexes_and_foreign_keys(
+    dbm_instance: dict[str, Any], integration_check: IntegrationCheck, table_with_indexes_and_foreign_keys: str
+):
+    dbm_instance['collect_schemas']['include_tables'] = [f'^{table_with_indexes_and_foreign_keys}$']
+    check = integration_check(dbm_instance)
+    check.version = POSTGRES_VERSION
+    collector = PostgresSchemaCollector(check)
+
+    table = _collect_table(collector, table_with_indexes_and_foreign_keys)
+
+    assert [column['name'] for column in table['columns']] == ['a_city', 'm_city', 'z_col']
+    assert [index['name'] for index in table['indexes']] == ['idx_a_a_city', 'idx_z_m_city', 'multi_rel_pkey']
+    assert [fk['name'] for fk in table['foreign_keys']] == ['fk_a_city', 'fk_z_city']
 
 
 # def test_columns(dbm_instance: dict[str, Any], integration_check: IntegrationCheck):
