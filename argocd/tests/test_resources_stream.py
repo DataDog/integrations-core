@@ -197,9 +197,10 @@ def test_ensure_listener_gives_the_listener_its_own_http_session(fake_http):
 
     http = listener_cls.call_args.kwargs["http"]
     assert http is not None
+    # built from the check's own HTTP configuration, so the stream inherits its auth and TLS settings;
+    # checked before reading check.http, which lazily records the shared client as well
+    assert fake_http.created_clients == [RecordedClient(instance=check.instance, init_config=check.init_config)]
     assert http is not check.http  # a dedicated client, not the check's shared session
-    # built from the check's own HTTP configuration, so the stream inherits its auth and TLS settings
-    assert fake_http.created_clients[-1] == RecordedClient(instance=check.instance, init_config=check.init_config)
 
 
 def test_ensure_listener_passes_the_configured_read_timeout():
