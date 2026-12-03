@@ -25,7 +25,7 @@ from securesystemslib.formats import encode_canonical
 from securesystemslib.signer import SSlibKey
 from tuf.ngclient import Updater
 
-from .download_v2 import RetryingRequestsFetcher
+from .download_v2 import RetryingUrllib3Fetcher
 from .exceptions import (
     DuplicatePackage,
     InconsistentSimpleIndex,
@@ -134,17 +134,10 @@ class TUFDownloader:
             metadata_base_url=f'{repository_url_prefix}/metadata.staged/',
             target_base_url=f'{repository_url_prefix}/targets/',
             target_dir=self.__targets_dir,
-            fetcher=RetryingRequestsFetcher(),
+            fetcher=RetryingUrllib3Fetcher(socket_timeout=60),
             # Use the root.json already cached in metadata_dir, which persists the latest trusted root across runs.
             bootstrap=None,
         )
-
-        # Increase requests timeout.
-        # There's no officially supported way to do this without either writing our own
-        # fetcher from scratch or relying on internals. We're choosing the latter for now.
-        # - https://github.com/theupdateframework/python-tuf/blob/v2.0.0/tuf/ngclient/updater.py#L99
-        # - https://github.com/theupdateframework/python-tuf/blob/v2.0.0/tuf/ngclient/_internal/requests_fetcher.py#L49
-        self.__updater._fetcher.socket_timeout = 60
 
         # NOTE: Update to the latest top-level role metadata only ONCE, so that
         # we use the same consistent snapshot to download targets.

@@ -16,11 +16,10 @@ import tempfile
 from collections.abc import Mapping
 from pathlib import Path
 
-import requests
-from requests.adapters import HTTPAdapter
-from tuf.ngclient import Updater
+import tuf
+from tuf.ngclient import Updater, Urllib3Fetcher
+from tuf.ngclient._internal.proxy import ProxyEnvironment
 from tuf.ngclient.config import UpdaterConfig
-from tuf.ngclient.requests_fetcher import RequestsFetcher
 from urllib3.util.retry import Retry
 
 from .exceptions import (
@@ -35,7 +34,7 @@ logger = logging.getLogger(__name__)
 
 V2_REPOSITORY_URL = "https://agent-integration-wheels.datadoghq.com"
 
-# tuf.ngclient sets its own fetcher timeout; this applies only to the raw wheel session.get().
+# Applies only to the wheel GET; TUF metadata uses the fetcher's default socket timeout.
 WHEEL_FETCH_TIMEOUT_SECONDS = 60
 
 REQUIRED_POINTER_KEYS = ('digest', 'length', 'wheel_path')
@@ -45,29 +44,24 @@ V2_POINTER_TARGET_PREFIX = f'{V2_POINTER_TARGET_DELEGATION}/{V2_POINTER_TARGET_S
 SHA256_HEX_RE = re.compile(r'^[0-9a-f]{64}$')
 
 
-def _mount_retry_adapter(session: requests.Session) -> None:
-    """Mount the shared retry policy on *session*."""
-    retry = Retry(
-        backoff_factor=1,
-        raise_on_status=False,  # exhaustion still raises DownloadHTTPError with its status, not a bare urllib3 error
-        respect_retry_after_header=False,  # a caller-controlled --repository could stall retries for hours otherwise
-        status_forcelist=frozenset({429, *range(500, 600)}),  # respect_retry_after_header=False discards default 429
-        total=3,
-    )
-    adapter = HTTPAdapter(max_retries=retry)
-    session.mount('http://', adapter)
-    session.mount('https://', adapter)
+RETRY = Retry(
+    backoff_factor=1,
+    raise_on_status=False,  # exhaustion still raises DownloadHTTPError with its status, not a bare urllib3 error
+    respect_retry_after_header=False,  # a caller-controlled --repository could stall retries for hours otherwise
+    status_forcelist=frozenset({429, *range(500, 600)}),  # respect_retry_after_header=False discards default 429
+    total=3,
+)
 
 
-class RetryingRequestsFetcher(RequestsFetcher):
-    """RequestsFetcher that retries transient 5xx/network errors on TUF metadata GETs."""
+class RetryingUrllib3Fetcher(Urllib3Fetcher):
+    """Urllib3Fetcher that retries transient 429/5xx and network errors."""
 
-    def _get_session(self, url: str) -> requests.Session:
-        seen = len(self._sessions)
-        session = super()._get_session(url)
-        if len(self._sessions) > seen:
-            _mount_retry_adapter(session)
-        return session
+    def __init__(self, socket_timeout: int = 30):
+        super().__init__(socket_timeout=socket_timeout)
+        # Urllib3Fetcher exposes no retry option. ProxyEnvironment passes its keyword arguments to every pool
+        # manager it creates, so this keeps upstream's proxy environment handling and User-Agent and adds RETRY.
+        # tuf is pinned, so a change to these internals fails the retry tests instead of reaching users.
+        self._proxy_env = ProxyEnvironment(headers={'User-Agent': f'python-tuf/{tuf.__version__}'}, retries=RETRY)
 
 
 class TUFPointerDownloader:
@@ -92,7 +86,7 @@ class TUFPointerDownloader:
             target_base_url=f'{self._repository_url}/targets/',
             target_dir=str(target_dir),
             config=UpdaterConfig(prefix_targets_with_hash=True),
-            fetcher=RetryingRequestsFetcher(),
+            fetcher=RetryingUrllib3Fetcher(),
             # Use the root.json that _bootstrap_metadata_dir copied from the packaged data into metadata_dir.
             bootstrap=None,
         )
@@ -183,11 +177,7 @@ class TUFPointerDownloader:
         dest = (dest_dir or Path(tempfile.mkdtemp())) / wheel_filename
 
         logger.info('Downloading wheel from %s', wheel_url)
-        with requests.Session() as session:
-            _mount_retry_adapter(session)
-            response = session.get(wheel_url, timeout=WHEEL_FETCH_TIMEOUT_SECONDS)
-            response.raise_for_status()
-            content = response.content
+        content = b''.join(RetryingUrllib3Fetcher(socket_timeout=WHEEL_FETCH_TIMEOUT_SECONDS).fetch(wheel_url))
 
         if pointer is not None:
             self._verify_content(project, content, pointer)

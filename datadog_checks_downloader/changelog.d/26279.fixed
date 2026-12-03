@@ -1,0 +1,1 @@
+Replace `requests` with a urllib3-based TUF fetcher that keeps the existing retry policy.
