@@ -375,14 +375,21 @@ def render(
     if integration_type != 'check_only' and integration_dir.exists():
         app.abort(f'Path `{integration_dir}` already exists!')
 
-    from ddev.cli.create._base_version import BASE_PACKAGE_TYPES, BASE_VERSION_ERROR, get_base_package_version
+    from ddev.cli.create._base_version import (
+        BASE_PACKAGE_TYPES,
+        base_version_error,
+        creates_core_integration,
+        get_base_package_version,
+    )
 
     # Dry runs only list paths, and the other types have no base dependency, so neither needs the lookup.
     base_package_version = None
     if not dry_run and integration_type in BASE_PACKAGE_TYPES:
-        base_package_version = get_base_package_version(app)
+        core = creates_core_integration(app, root)
+        with app.status('Resolving the `datadog-checks-base` version'):
+            base_package_version = get_base_package_version(core)
         if base_package_version is None:
-            app.abort(BASE_VERSION_ERROR)
+            app.abort(base_version_error(core))
 
     config = construct_template_fields(
         name,

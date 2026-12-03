@@ -3,31 +3,20 @@
 # Licensed under a 3-clause BSD style license (see LICENSE)
 from __future__ import annotations
 
+from collections.abc import Iterator
+
 import httpx
 import pytest
+import stamina
 
 from ddev.cli.create import _base_version
 from ddev.repo.core import Repository
 
-PYPI_BASE_VERSION = '38.11.0'
-AGENT_BASE_VERSION = '38.10.0'
-BASE_CHANGELOG = f"""\
-# CHANGELOG - datadog_checks_base
-
-<!-- towncrier release notes start -->
-
-## {AGENT_BASE_VERSION} / 2026-11-16 / Agent 7.86.0
-
-***Added***:
-
-* Something.
-
-## 38.8.0 / 2026-10-27 / Agent 7.85.0
-"""
+from .helpers import BASE_CHANGELOG, PYPI_BASE_VERSION
 
 
 @pytest.fixture(autouse=True)
-def base_version_responses(monkeypatch) -> dict[str, httpx.Response | Exception]:
+def base_version_responses(monkeypatch) -> Iterator[dict[str, httpx.Response | Exception]]:
     """Serve the PyPI and GitHub base version lookups; tests edit the mapping to simulate failures."""
     responses: dict[str, httpx.Response | Exception] = {
         _base_version.PYPI_URL: httpx.Response(200, json={'info': {'version': PYPI_BASE_VERSION}}),
@@ -42,7 +31,8 @@ def base_version_responses(monkeypatch) -> dict[str, httpx.Response | Exception]
         return response
 
     monkeypatch.setattr(httpx, 'get', fake_get)
-    return responses
+    with stamina.set_testing(True, attempts=_base_version.FETCH_ATTEMPTS, cap=True):
+        yield responses
 
 
 @pytest.fixture

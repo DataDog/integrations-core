@@ -12,7 +12,7 @@ import pytest
 
 from ddev.cli.create._base_version import BASE_CHANGELOG_URL, PYPI_URL
 
-from .conftest import PYPI_BASE_VERSION
+from .helpers import AGENT_BASE_VERSION, PYPI_BASE_VERSION
 
 
 @pytest.mark.parametrize(
@@ -438,3 +438,14 @@ def test_create_skips_base_version_lookup_when_unused(ddev, empty_repo, base_ver
 
     result = ddev('create', *args)
     assert result.exit_code == 0, result.output
+
+
+def test_location_outside_core_requires_latest_agent_shipped_base(ddev, empty_repo, tmp_path):
+    target = tmp_path / 'marketplace'
+    target.mkdir()
+
+    result = ddev('create', 'check', 'my_integration', '--location', str(target))
+    assert result.exit_code == 0, result.output
+
+    pyproject = (target / 'my_integration' / 'pyproject.toml').read_text()
+    assert f'"datadog-checks-base>={AGENT_BASE_VERSION}"' in pyproject

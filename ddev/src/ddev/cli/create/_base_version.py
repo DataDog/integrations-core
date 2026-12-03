@@ -19,6 +19,7 @@ if TYPE_CHECKING:
     import httpx
 
     from ddev.cli.application import Application
+    from ddev.utils.fs import Path
 
 PYPI_URL = 'https://pypi.org/pypi/datadog-checks-base/json'
 BASE_CHANGELOG_URL = (
@@ -26,21 +27,31 @@ BASE_CHANGELOG_URL = (
 )
 BASE_PACKAGE_TYPES = frozenset({'check', 'check_only', 'jmx', 'logs'})
 FETCH_ATTEMPTS = 2
-BASE_VERSION_ERROR = (
-    'Could not determine the `datadog-checks-base` version for the new integration. '
-    'Check your network connection and try again.'
-)
 FETCH_TIMEOUT = 10
 AGENT_RELEASE_HEADER = re.compile(r'^## (\d+\.\d+\.\d+) / [^/\n]+ / Agent \d', re.MULTILINE)
 
 
-def get_base_package_version(app: Application) -> str | None:
-    """Return the `datadog-checks-base` floor for an integration created in the current repository."""
+def creates_core_integration(app: Application, target_root: Path) -> bool:
+    """Whether the integration is written into the configured integrations-core checkout."""
+    return app.repo.name == 'core' and target_root.resolve().is_relative_to(app.repo.path.resolve())
+
+
+def get_base_package_version(core: bool) -> str | None:
+    """Return the `datadog-checks-base` floor, or None when no source can be reached."""
     sources: list[Callable[[], str | None]] = [agent_base_version_from_github]
-    if app.repo.name == 'core':
+    if core:
         sources.insert(0, latest_base_version_from_pypi)
 
     return next(filter(None, (source() for source in sources)), None)
+
+
+def base_version_error(core: bool) -> str:
+    urls = [PYPI_URL, BASE_CHANGELOG_URL] if core else [BASE_CHANGELOG_URL]
+    tried = ' and '.join(urls)
+    return (
+        'Could not determine the `datadog-checks-base` version for the new integration. '
+        f'Check that you can reach {tried}, then try again.'
+    )
 
 
 def latest_agent_base_version(changelog: str) -> str | None:
