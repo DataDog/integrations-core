@@ -1,6 +1,7 @@
 # (C) Datadog, Inc. 2026-present
 # All rights reserved
 # Licensed under a 3-clause BSD style license (see LICENSE)
+import json
 import os
 from pathlib import Path
 from shutil import which
@@ -152,6 +153,34 @@ def test_filter_stdout_drops_lines_without_nul(tmp_path) -> None:
     assert tool._filter_stdout("grep: something: Permission denied\n") == ""
 
 
+def test_filter_ripgrep_stdout_preserves_path_policy_and_ignores_non_text_matches(tmp_path: Path):
+    public = tmp_path / ("public\nsource.txt" if os.name == "posix" else "public.txt")
+    private = tmp_path / "private" / "source.txt"
+    binary = tmp_path / "image.dat"
+    policy = FileAccessPolicy(
+        write_root=tmp_path / "sandbox", integration_name="my_integration", deny_patterns=(f"{private.parent}/*",)
+    )
+
+    def record(kind: str, path: Path, **fields: object) -> str:
+        return json.dumps({"type": kind, "data": {"path": {"text": str(path)}, **fields}})
+
+    output = "\n".join(
+        [
+            record("match", binary, line_number=1, lines={"text": "partial data\n"}),
+            record("end", binary, binary_offset=200),
+            "search diagnostic (not a match record)",
+            record("match", private, line_number=2, lines={"text": "private match\n"}),
+            record("end", private, binary_offset=None),
+            record("match", public, line_number=3, lines={"text": "visible match\r\n"}),
+            record("end", public, binary_offset=None),
+        ]
+    )
+
+    assert (
+        GrepTool(policy)._filter_ripgrep_stdout(output) == f"{private}: Read denied by policy\n{public}:3:visible match"
+    )
+
+
 def test_filter_stdout_caches_per_filename(tmp_path, monkeypatch) -> None:
     f = tmp_path / "ok.txt"
     f.write_text("x")
@@ -197,7 +226,7 @@ async def test_grep_no_matches_returns_success(grep_tool: GrepTool, tmp_path: Pa
     assert result.data == "(no output)"
 
 
-@pytest.mark.parametrize("pattern", ["beta", r"^(alpha|beta)[0-9]{1,2}\.txt$"])
+@pytest.mark.parametrize("pattern", ["beta", r"^(alpha|beta)[0123456789]{1,2}\.txt$"])
 async def test_grep_uses_ripgrep_for_shared_patterns(
     grep_tool: GrepTool, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, pattern: str
 ):
@@ -222,6 +251,7 @@ async def test_grep_uses_ripgrep_for_shared_patterns(
         (r"^(ab)\1$", "abac\nabab\n", ["2:abab"]),
         # Use ASCII data so this also runs where the shell lacks a UTF-8 locale.
         ("^[a[:alpha:]]+$", "alpha\n4\n", ["1:alpha"]),
+        ("^[a-z]+$", "alpha\n4\n", ["1:alpha"]),
         ("^alpha$\n^beta$", "alpha\nbeta\ngamma\n", ["1:alpha", "2:beta"]),
         (r"^foo[\/]bar$", "foo/bar\nfoo\\bar\nunrelated\n", ["1:foo/bar", r"2:foo\bar"]),
     ],
@@ -247,6 +277,28 @@ async def test_grep_preserves_ere_patterns_outside_shared_subset(
     assert [(path.replace(os.sep, "/"), match) for path, _, match in matches] == [
         ("./input.txt", match) for match in expected
     ]
+
+
+@pytest.mark.parametrize("recursive", [True, False])
+async def test_grep_does_not_strip_bom_or_decode_utf16(
+    grep_tool: GrepTool, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, recursive: bool
+):
+    rg = which("rg")
+    if rg is None:
+        pytest.skip("ripgrep is not installed")
+    monkeypatch.setattr(grep, "_ripgrep_path", lambda: rg)
+    target = tmp_path / "input.txt"
+    inputs = GrepInput(pattern="^needle", path=str(target), recursive=recursive)
+    for encoding in ("utf-8-sig", "utf-16"):
+        target.write_bytes("needle café\n".encode(encoding))
+        result = await grep_tool(inputs)
+        assert result.success and result.data == "(no output)"
+
+    target.write_text("needle café\n", encoding="utf-8")
+    result = await grep_tool(inputs)
+    assert result.success and result.data is not None
+    prefix = f"{target.as_posix()}:" if recursive else ""
+    assert result.data.replace(os.sep, "/").splitlines() == [f"{prefix}1:needle café"]
 
 
 @pytest.mark.parametrize(

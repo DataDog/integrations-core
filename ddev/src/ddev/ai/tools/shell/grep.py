@@ -1,9 +1,12 @@
 # (C) Datadog, Inc. 2026-present
 # All rights reserved
 # Licensed under a 3-clause BSD style license (see LICENSE)
+import json
 import re
 import shlex
-from collections.abc import Callable
+from base64 import b64decode
+from collections.abc import Callable, Iterable, Iterator
+from contextlib import suppress
 from fnmatch import fnmatch
 from functools import cache, partial
 from pathlib import Path
@@ -35,7 +38,7 @@ RIPGREP_SHARED_TOKEN = re.compile(
     r"""
     (?P<atom>
         \\[.^$*+?{}()\[\]|\\]                              # escaped ERE metacharacter
-        | \[\^?-?(?:[A-Za-z]-[A-Za-z]|[0-9]-[0-9]|[A-Za-z0-9_./: ])+-?\]
+        | \[\^?-?[A-Za-z0-9_./: ]+-?\]                    # literals, not locale-sensitive ranges
         | \.                                             # wildcard
         | (?![\\|*+?(){}\[\]^$.])[ -~]                   # printable ASCII literal
     )
@@ -89,6 +92,59 @@ def _is_excluded_directory(path: Path) -> bool:
     )
 
 
+def _grep_matches(stdout: str) -> Iterator[tuple[str, str]]:
+    start = 0
+    # The filename can contain a newline. Consume the NUL before finding
+    # the end of the match line.
+    while (nul := stdout.find("\0", start)) != -1:
+        end = stdout.find("\n", nul + 1)
+        if end == -1:
+            end = len(stdout)
+        yield stdout[start:nul], stdout[nul + 1 : end].removesuffix("\r")
+        start = end + 1
+
+
+def _ripgrep_text(value: object, *, errors: str = "strict") -> str | None:
+    if not isinstance(value, dict):
+        return None
+    if isinstance(text := value.get("text"), str):
+        return text
+    if isinstance(encoded := value.get("bytes"), str):
+        with suppress(ValueError):
+            return b64decode(encoded, validate=True).decode("utf-8", errors=errors)
+    return None
+
+
+def _ripgrep_matches(stdout: str) -> Iterator[tuple[str, str]]:
+    pending: dict[str, list[str]] = {}
+    for line in stdout.split("\n"):
+        try:
+            record = json.loads(line)
+        except ValueError:
+            continue
+        if not isinstance(record, dict) or not isinstance(data := record.get("data"), dict):
+            continue
+        kind = record.get("type")
+        if kind not in ("match", "end"):
+            continue
+        # Never use a lossy filename for the policy lookup.
+        filename = _ripgrep_text(data.get("path"))
+        if not filename or "\0" in filename:
+            continue
+        if kind == "end":
+            matches = pending.pop(filename, ())
+            # A file may emit a match before rg discovers it is binary. Only
+            # release a file's matches after its end record confirms otherwise.
+            if "binary_offset" in data and data["binary_offset"] is None:
+                yield from ((filename, match) for match in matches)
+        else:
+            number = data.get("line_number")
+            content = _ripgrep_text(data.get("lines"), errors="replace")
+            if type(number) is int and number > 0 and content is not None:
+                content = content.removesuffix("\n").removesuffix("\r")
+                pending.setdefault(filename, []).append(f"{number}:{content}")
+
+
 class GrepInput(BaseToolInput):
     pattern: Annotated[str, Field(description="Regex pattern to search for")]
     path: Annotated[str, Field(description="File or directory to search in")]
@@ -120,12 +176,15 @@ class GrepTool(CmdTool[GrepInput]):
         if _is_excluded_directory(search_path) and search_path.is_dir():
             return ToolResult(success=True, data="(no output)")
 
-        stdout_filter = None
-        if tool_input.recursive:
-            stdout_filter = partial(self._filter_stdout, basename_excludes=self._basename_excludes(search_path))
+        basename_excludes = self._basename_excludes(search_path) if tool_input.recursive else ()
         if rg := _ripgrep_for_pattern(tool_input.pattern):
+            rg_filter = (
+                partial(self._filter_ripgrep_stdout, basename_excludes=basename_excludes)
+                if tool_input.recursive
+                else None
+            )
             command = await run_command_with_status(
-                self._ripgrep_cmd(tool_input, rg), timeout=self.timeout, stdout_filter=stdout_filter
+                self._ripgrep_cmd(tool_input, rg), timeout=self.timeout, stdout_filter=rg_filter
             )
             if command.returncode == 1:  # No matches.
                 return command.result.model_copy(update={"success": True})
@@ -134,7 +193,10 @@ class GrepTool(CmdTool[GrepInput]):
             stderr = command.stderr.removeprefix("rg: ")
             if command.returncode != 2 or not stderr.startswith(RIPGREP_REGEX_ERRORS):
                 return command.result
-        return await self._run_grep(tool_input, stdout_filter)
+        grep_filter = (
+            partial(self._filter_stdout, basename_excludes=basename_excludes) if tool_input.recursive else None
+        )
+        return await self._run_grep(tool_input, grep_filter)
 
     async def _run_grep(self, tool_input: GrepInput, stdout_filter: Callable[[str], str] | None) -> ToolResult:
         cmd = self._grep_cmd(tool_input)
@@ -164,9 +226,9 @@ class GrepTool(CmdTool[GrepInput]):
         return self._grep_cmd(tool_input)
 
     def _ripgrep_cmd(self, tool_input: GrepInput, rg: str) -> list[str]:
-        cmd = [rg, "-n", "--engine=auto", "--hidden", "--no-ignore", "--no-config", "--no-messages"]
+        cmd = [rg, "-n", "--engine=auto", "--encoding=none", "--hidden", "--no-ignore", "--no-config", "--no-messages"]
         if tool_input.recursive:
-            cmd.extend(("--with-filename", "--null"))
+            cmd.append("--json")
             for directory in EXCLUDED_DIRS:
                 cmd.extend(("--glob", f"!{directory}/"))
             cmd.extend(("--glob", f"!**/{RUN_DIR}/"))
@@ -216,19 +278,16 @@ class GrepTool(CmdTool[GrepInput]):
         return self._policy.basename_patterns
 
     def _filter_stdout(self, stdout: str, *, basename_excludes: tuple[str, ...] = ()) -> str:
-        """Filter recursive output in the shared <filename> NUL <lineno>:<content> format."""
+        return self._filter_matches(_grep_matches(stdout), basename_excludes=basename_excludes)
+
+    def _filter_ripgrep_stdout(self, stdout: str, *, basename_excludes: tuple[str, ...] = ()) -> str:
+        return self._filter_matches(_ripgrep_matches(stdout), basename_excludes=basename_excludes)
+
+    def _filter_matches(self, matches: Iterable[tuple[str, str]], *, basename_excludes: tuple[str, ...]) -> str:
         decision: dict[str, bool] = {}
         result: list[str] = []
         emitted_denials: set[str] = set()
-        start = 0
-        # The filename can contain a newline; only look for the end of a line
-        # after consuming the NUL-terminated filename.
-        while (nul := stdout.find("\0", start)) != -1:
-            end = stdout.find("\n", nul + 1)
-            if end == -1:
-                end = len(stdout)
-            filename, rest = stdout[start:nul], stdout[nul + 1 : end].removesuffix("\r")
-            start = end + 1
+        for filename, rest in matches:
             allowed = decision.get(filename)
             if allowed is None:
                 # Keep basename exclusions silent in both backends. Unlike find's
