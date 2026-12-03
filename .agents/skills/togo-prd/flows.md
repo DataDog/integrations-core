@@ -45,6 +45,8 @@ Branch `loa/api-flow`. Inputs:
   `tests/docker/`. Without it, the design phase uses a running local service if it finds one, and
   the tests stay fixture-based: live tests need a lab, or one already under the integration's
   `tests/`.
+  The copy is refused as a whole when the folder holds a file the flow's file policy denies, such as
+  `.env`, `.env.*`, `*.pem`, or `*.key`: keep lab-only values in the Compose file instead.
 
 What the caller should know:
 
