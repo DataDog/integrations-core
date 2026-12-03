@@ -375,7 +375,14 @@ def render(
     if integration_type != 'check_only' and integration_dir.exists():
         app.abort(f'Path `{integration_dir}` already exists!')
 
-    config = construct_template_fields(name, integration_type, **extra_fields)
+    from ddev.cli.create._base_version import get_base_package_version
+
+    config = construct_template_fields(
+        name,
+        integration_type,
+        base_package_version=get_base_package_version(app),
+        **extra_fields,
+    )
 
     files = collect_template_files(
         integration_type,

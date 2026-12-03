@@ -2,6 +2,7 @@
 # All rights reserved
 # Licensed under a 3-clause BSD style license (see LICENSE)
 import os
+import re
 from datetime import datetime, timezone
 from operator import attrgetter
 from uuid import uuid4
@@ -17,6 +18,7 @@ from datadog_checks.dev.fs import (
     write_file_binary,
 )
 
+from .config import load_config
 from .constants import REPO_CHOICES, integration_type_links
 from .utils import (
     get_config_models_documentation,
@@ -31,6 +33,14 @@ TEMPLATES_DIR = path_join(os.path.dirname(os.path.abspath(__file__)), 'templates
 BINARY_EXTENSIONS = ('.png',)
 SIMPLE_NAME = r'^\w+$'
 EXCLUDE_TEMPLATES = {"marketplace"}
+BASE_PYPI_URL = 'https://pypi.org/pypi/datadog-checks-base/json'
+BASE_CHANGELOG_URL = (
+    'https://raw.githubusercontent.com/DataDog/integrations-core/master/datadog_checks_base/CHANGELOG.md'
+)
+DEFAULT_BASE_PACKAGE_VERSION = '38.10.0'
+FETCH_ATTEMPTS = 2
+FETCH_TIMEOUT = 10
+AGENT_RELEASE_HEADER = re.compile(r'^## (\d+\.\d+\.\d+) / [^/\n]+ / Agent \d', re.MULTILINE)
 
 
 class TemplateType(object):
@@ -70,6 +80,65 @@ def prefill_template_fields_for_check_only(manifest: dict, normalized_integratio
         }.items()
         if v is not None
     }
+
+
+def get_base_package_version(repo_choice):
+    """Core takes the latest base on PyPI, other repos the newest base shipped with an Agent."""
+    sources = [agent_base_version_from_github, agent_base_version_from_core_checkout]
+    if repo_choice == 'core':
+        sources.insert(0, latest_base_version_from_pypi)
+
+    for source in sources:
+        version = source()
+        if version:
+            return version
+
+    return DEFAULT_BASE_PACKAGE_VERSION
+
+
+def latest_agent_base_version(changelog):
+    match = AGENT_RELEASE_HEADER.search(changelog)
+    return match.group(1) if match else None
+
+
+def latest_base_version_from_pypi():
+    response = fetch(BASE_PYPI_URL)
+    if response is None:
+        return None
+    try:
+        return response.json()['info']['version']
+    except (ValueError, KeyError, TypeError):
+        return None
+
+
+def agent_base_version_from_github():
+    response = fetch(BASE_CHANGELOG_URL)
+    return latest_agent_base_version(response.text) if response is not None else None
+
+
+def agent_base_version_from_core_checkout():
+    core_path = load_config().get('repos', {}).get('core')
+    if not core_path:
+        return None
+    try:
+        changelog = read_file(os.path.join(os.path.expanduser(core_path), 'datadog_checks_base', 'CHANGELOG.md'))
+    except OSError:
+        return None
+    return latest_agent_base_version(changelog)
+
+
+def fetch(url):
+    import requests
+
+    for _ in range(FETCH_ATTEMPTS):
+        try:
+            response = requests.get(url, timeout=FETCH_TIMEOUT)
+            response.raise_for_status()
+        except requests.RequestException:
+            continue
+        return response
+
+    return None
 
 
 def construct_template_fields(integration_name, repo_choice, integration_type, **kwargs):
@@ -178,6 +247,8 @@ To install the {integration_name} check on your host:
         # Based on current timestamp with subtraction to start the IDs at around a few million, allowing room to grow.
         "source_type_id": int(datetime.now(timezone.utc).timestamp()) - 1700000000,
     }
+    if 'base_package_version' not in kwargs:
+        config['base_package_version'] = get_base_package_version(repo_choice)
     config.update(kwargs)
 
     return config

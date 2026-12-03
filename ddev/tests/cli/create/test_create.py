@@ -9,6 +9,8 @@ import json
 
 import pytest
 
+from .conftest import PYPI_BASE_VERSION
+
 
 @pytest.mark.parametrize(
     'subcommand',
@@ -398,3 +400,12 @@ def test_non_check_only_partial_write_failure_recommends_deleting_directory(ddev
     assert result.exit_code != 0
     assert 'Remove `' in result.output
     assert 'my_integration' in result.output
+
+
+@pytest.mark.parametrize('subcommand', ['check', 'jmx', 'logs'])
+def test_core_templates_require_latest_base_on_pypi(ddev, empty_repo, subcommand):
+    result = ddev('create', subcommand, 'my_integration')
+    assert result.exit_code == 0, result.output
+
+    pyproject = (empty_repo.path / 'my_integration' / 'pyproject.toml').read_text()
+    assert f'"datadog-checks-base>={PYPI_BASE_VERSION}"' in pyproject
