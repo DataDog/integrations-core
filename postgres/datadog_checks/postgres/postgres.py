@@ -94,7 +94,7 @@ from .util import (
     payload_pg_version,
     warning_with_tags,
 )
-from .version_utils import V9, V9_2, V10, V12, V13, V14, V15, V16, V17, V18, V19, VersionUtils
+from .version_utils import V9, V9_2, V10, V12, V13, V14, V15, V16, V17, V18, V19, PostgresVersion, VersionUtils
 
 try:
     import datadog_agent
@@ -115,7 +115,6 @@ class PostgreSql(DatabaseCheck):
 
     SOURCE_TYPE_NAME = 'postgresql'
     SERVICE_CHECK_NAME = 'postgres.can_connect'
-    METADATA_TRANSFORMERS = {'version': VersionUtils.transform_version}
 
     HA_SUPPORTED = True
 
@@ -592,9 +591,19 @@ class PostgreSql(DatabaseCheck):
                 self.cluster_name = cursor.fetchone()[0]
 
     def load_version(self):
-        self.raw_version = self._version_utils.get_raw_version(self.db())
-        self.version = self._version_utils.parse_version(self.raw_version)
-        self.set_metadata('version', self.raw_version)
+        version_num, self.raw_version = self._version_utils.get_version_info(self.db())
+        self.version = PostgresVersion.from_version_num(version_num)
+        self.set_metadata(
+            'version',
+            self.raw_version,
+            scheme='parts',
+            final_scheme='semver',
+            part_map={
+                'major': str(self.version.major),
+                'minor': str(self.version.minor),
+                'patch': str(self.version.patch),
+            },
+        )
 
     def _initialize_statement_metrics(self):
         if not self._config.dbm:
