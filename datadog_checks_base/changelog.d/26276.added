@@ -1,0 +1,1 @@
+Add an `agnostic` argument to `fetch_intermediate_cert` so intermediate certificate downloads can use the backend-neutral HTTP client.
