@@ -203,10 +203,13 @@ def test_task_with_alert_entity_includes_alert_message(
     task = next(t for t in resolve_tasks if "VM CPU Usage" in t["msg_text"])
 
     assert task["msg_title"] == "Task: RESOLVE"
-    assert "Resolve (Progress: 100%)" in task["msg_text"]
+    summary, details, alerts = task["msg_text"].split("\n\n")
+    assert summary == "Resolve (Progress: 100%)"
+    assert details.startswith("Task ID: ")
+    assert alerts.startswith("Affected alerts:\n- ")
     assert (
-        'NTNX-10-0-0-165-PCVM-1767014640 - VM CPU Usage for "NTNX-10-0-0-165-PCVM-1767014640" (entity type: vm).'
-        in task["msg_text"]
+        '- NTNX-10-0-0-165-PCVM-1767014640 - VM CPU Usage for "NTNX-10-0-0-165-PCVM-1767014640" (entity type: vm).'
+        in alerts
     )
 
 
@@ -254,8 +257,7 @@ def test_task_with_alert_entity_includes_alert_message(
 def test_task_event_message_includes_id_progress_and_timing(
     dd_run_check, aggregator, mock_instance, mock_http_get, task, expected_msg_text
 ):
-    """Task events carry the ID, progress, and timestamps Prism Central reports, so queued, running,
-    and finished tasks can be told apart."""
+    """Task events carry the ID, progress, and timestamps Prism Central reports, leaving out unset ones."""
     check = NutanixCheck('nutanix', {}, [mock_instance])
     dd_run_check(check)
     aggregator.reset()
