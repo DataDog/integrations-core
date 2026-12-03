@@ -47,11 +47,7 @@ def get_base_package_version(core: bool) -> str | None:
 
 def base_version_error(core: bool) -> str:
     urls = [PYPI_URL, BASE_CHANGELOG_URL] if core else [BASE_CHANGELOG_URL]
-    tried = ' and '.join(urls)
-    return (
-        'Could not determine the `datadog-checks-base` version for the new integration. '
-        f'Check that you can reach {tried}, then try again.'
-    )
+    return f"Couldn't determine the `datadog-checks-base` version from {' and '.join(urls)}."
 
 
 def latest_agent_base_version(changelog: str) -> str | None:
