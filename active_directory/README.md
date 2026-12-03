@@ -24,6 +24,31 @@ If installing the Datadog Agent on a domain environment, see [the installation r
 
 **Note**: Use version 4.4.0 or later of this check to collect the latest metrics.
 
+#### Directory collection
+
+Directory collection sends Active Directory users and computers to Datadog, to give security detections identity context such as privileged groups, account state, and service accounts. It is disabled by default.
+
+1. On every domain controller, add an instance with `collect_directory` to the `active_directory.d/conf.yaml` file, next to the instance that collects performance metrics. Only the domain controller holding the PDC emulator role reads the directory, so each domain is collected once.
+
+2. [Restart the Agent][5]
+
+Example configuration:
+```yaml
+instances:
+  - {}
+  - collect_directory: true
+```
+
+**Note:** The directory is read every hour by default. To change this, set `min_collection_interval` on the directory instance.
+
+**Note:** For large directories, raise `genresources.input_chan_size` in the [Agent's main configuration file][12] above the number of users and computers. Check it if fewer records reach Datadog than the directory holds.
+
+The check reads the directory as the Agent's Windows account, and needs the following permissions:
+
+- **No credentials**: The check uses the Agent's own account, so no username or password is configured.
+- **Read access**: The Agent account needs read access to user, computer, and group objects. On a domain controller, this is a domain account (see [the installation requirements for the Agent][2]), and domain accounts have this access by default. No administrative rights are required.
+- **Hidden attributes**: If an ACL hides an attribute the check needs, the record is skipped and a warning is logged. Secrets such as password hashes are never read.
+
 #### Service checks
 Datadog recommends enabling the [Windows Services][10] integration to also monitor the state of the Active Directory services.
 
@@ -100,3 +125,4 @@ Need help? Contact [Datadog support][9].
 [9]: https://docs.datadoghq.com/help/
 [10]: https://docs.datadoghq.com/integrations/windows-service/
 [11]: https://docs.datadoghq.com/integrations/windows-service/#service-permissions
+[12]: https://docs.datadoghq.com/agent/guide/agent-configuration-files/#agent-main-configuration-file
