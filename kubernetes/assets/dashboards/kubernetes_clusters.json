@@ -4343,7 +4343,7 @@
                                         {
                                             "data_source": "metrics",
                                             "name": "query2",
-                                            "query": "sum:kubernetes.containers.running{$cluster,$scope}"
+                                            "query": "default_zero(sum:kubernetes.containers.running{$cluster,$scope})"
                                         },
                                         {
                                             "data_source": "metrics",
