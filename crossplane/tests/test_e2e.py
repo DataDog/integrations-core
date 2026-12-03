@@ -35,6 +35,11 @@ def test_e2e(dd_agent_check: Any) -> None:
             tag_keys = {tag.split(':', 1)[0] for tag in metric.tags}
             assert not tag_keys & {'host', 'type', 'service', 'version'}
 
+    # `go_info`'s `version` is the Go version, not a managed resource's API version.
+    aggregator.assert_metric_has_tag_prefix('crossplane.go.info', 'go_version:go')
+    for metric in aggregator.metrics('crossplane.go.info'):
+        assert not any(tag.startswith('resource_version:') for tag in metric.tags)
+
     # `function_package` and `grpc_target` add nothing over the function name and must be dropped.
     for metric in aggregator.metrics('crossplane.function.run_function.request.count'):
         tag_keys = {tag.split(':', 1)[0] for tag in metric.tags}

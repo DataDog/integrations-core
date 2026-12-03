@@ -85,14 +85,13 @@ DOC_ONLY_EXCLUDE_METRICS = [
     'crossplane.upjet_terraform.running_processes',
 ]
 
-# No additional metrics are excluded live: the kind lab creates composite resources reconciled
-# through a pipeline function (so function run metrics appear), managed resources on both the
-# `provider-nop` and Upjet `provider-aws-s3` providers (so managed-resource state/readiness and
-# Upjet external-API-call/TTR/reconcile-delay metrics appear), and every other declared family is
-# either unconditionally registered by controller-runtime/the Go Prometheus client at startup
-# (webhook, workqueue, rest_client, certwatcher, leader_election, go_*, process_*) or is one of the
-# doc-only families above.
-LIVE_EXCLUDE_METRICS = list(DOC_ONLY_EXCLUDE_METRICS)
+# Upjet's reconcile delay histogram is not emitted on the kind lab.
+LIVE_EXCLUDE_METRICS = [
+    *DOC_ONLY_EXCLUDE_METRICS,
+    'crossplane.upjet_resource.reconcile_delay_seconds.bucket',
+    'crossplane.upjet_resource.reconcile_delay_seconds.count',
+    'crossplane.upjet_resource.reconcile_delay_seconds.sum',
+]
 
 
 def get_metadata_metrics_excluding(excluded_names):

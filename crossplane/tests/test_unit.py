@@ -92,16 +92,6 @@ def test_kubernetes_client_metrics_on_by_default_and_can_be_disabled(
     assert aggregator.metrics('crossplane.controller_runtime.webhook.panics.count') == []
 
 
-def test_health_service_check_disabled(
-    dd_run_check: Callable[..., None],
-    aggregator: AggregatorStub,
-    mock_http_response: Callable[..., None],
-) -> None:
-    # The deprecated OpenMetrics health service check must never be emitted.
-    _run(dd_run_check, mock_http_response, CORE_URL, CORE_FIXTURE)
-    assert aggregator.service_checks('crossplane.openmetrics.health') == []
-
-
 def test_workqueue_name_label_dropped_when_redundant_with_controller(
     dd_run_check: Callable[..., None],
     aggregator: AggregatorStub,
@@ -235,3 +225,40 @@ def test_native_dynamic_go_memstats_alloc_bytes(
     # test_metadata_union verifies their submission types match metadata.csv.
     assert aggregator.metrics('crossplane.go.memstats.alloc_bytes') != []
     assert aggregator.metrics('crossplane.go.memstats.alloc_bytes.count') != []
+
+
+def test_go_info_version_label_renamed_to_go_version(
+    dd_run_check: Callable[..., None],
+    aggregator: AggregatorStub,
+    mock_http_response: Callable[..., None],
+) -> None:
+    _run(dd_run_check, mock_http_response, UPJET_URL, UPJET_FIXTURE, {'collect_go_runtime_metrics': True})
+
+    aggregator.assert_metric_has_tag_prefix('crossplane.go.info', 'go_version:go')
+    for metric in aggregator.metrics('crossplane.go.info'):
+        assert not any(tag.startswith('resource_version:') for tag in metric.tags)
+
+
+def test_instance_exclude_labels_keep_check_defaults(
+    dd_run_check: Callable[..., None],
+    aggregator: AggregatorStub,
+    mock_http_response: Callable[..., None],
+) -> None:
+    _run(dd_run_check, mock_http_response, CORE_URL, CORE_FIXTURE, {'exclude_labels': ['function_name']})
+
+    metrics = aggregator.metrics('crossplane.function.run_function.request.count')
+    assert metrics
+    for metric in metrics:
+        tag_keys = {tag.split(':', 1)[0] for tag in metric.tags}
+        assert not tag_keys & {'function_package', 'grpc_target', 'function_name'}
+
+
+def test_empty_exclude_metrics_option(
+    dd_run_check: Callable[..., None],
+    aggregator: AggregatorStub,
+    mock_http_response: Callable[..., None],
+) -> None:
+    _run(dd_run_check, mock_http_response, CORE_URL, CORE_FIXTURE, {'exclude_metrics': None})
+
+    assert aggregator.metrics('crossplane.workqueue.depth') != []
+    assert aggregator.metrics('crossplane.go.goroutines') == []

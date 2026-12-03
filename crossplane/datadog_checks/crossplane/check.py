@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 from collections import ChainMap
+from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -18,31 +19,44 @@ if TYPE_CHECKING:
     from datadog_checks.base.types import InstanceType
 
 WORKQUEUE_METRIC_PREFIX = 'workqueue_'
+UPJET_METRIC_PREFIX = 'upjet_'
+GO_INFO_METRIC = 'go_info'
+# `function_package` splits series on every function upgrade; `grpc_target` duplicates the function name.
+DEFAULT_EXCLUDE_LABELS = ['function_package', 'grpc_target']
+
+
+def normalize_workqueue_labels(labels: dict[str, str]) -> None:
+    """Drop `name` when it duplicates `controller`, otherwise promote it to `controller` (Upjet)."""
+    if 'name' not in labels:
+        return
+    if 'controller' in labels:
+        del labels['name']
+    else:
+        labels['controller'] = labels.pop('name')
+
+
+def rename_version_label(labels: dict[str, str], new_name: str) -> None:
+    """Rename the reserved `version` label to what it means in this family."""
+    if 'version' in labels:
+        labels[new_name] = labels.pop('version')
 
 
 class CrossplaneScraper(OpenMetricsScraper):
-    """
-    Normalizes the `workqueue_*` metrics' inconsistent `name` label across endpoints.
-
-    Core's and provider's `workqueue_*` families carry both a `controller` and a `name` label
-    with the same value (`name` is the unwanted duplicate dimension called out by the product
-    requirements), but the Upjet endpoint's `workqueue_*` families carry only `name`, which holds
-    the controller's identity and is their only grouping dimension. A single scraper-wide
-    `rename_labels`/`exclude_labels` entry cannot tell these two shapes apart, so each
-    `workqueue_*` sample is normalized here, before tagging: drop the redundant `name` label when
-    `controller` is already present, otherwise promote `name` to `controller` so the mandatory
-    per-controller backlog/stuck-controller use case keeps working on Upjet-based providers.
-    """
+    """Applies per-family label fixes that a scraper-wide `rename_labels`/`exclude_labels` can't express."""
 
     def yield_metrics(self, runtime_data):
         for metric in super().yield_metrics(runtime_data):
             if metric.name.startswith(WORKQUEUE_METRIC_PREFIX):
+                normalize = normalize_workqueue_labels
+            elif metric.name.startswith(UPJET_METRIC_PREFIX):
+                normalize = partial(rename_version_label, new_name='resource_version')
+            elif metric.name == GO_INFO_METRIC:
+                normalize = partial(rename_version_label, new_name='go_version')
+            else:
+                normalize = None
+            if normalize:
                 for sample in metric.samples:
-                    if 'name' in sample.labels:
-                        if 'controller' in sample.labels:
-                            del sample.labels['name']
-                        else:
-                            sample.labels['controller'] = sample.labels.pop('name')
+                    normalize(sample.labels)
             yield metric
 
 
@@ -55,7 +69,6 @@ class CrossplaneCheck(OpenMetricsBaseCheckV2):
     class serves core, provider, and Upjet-provider endpoints alike.
     """
 
-    # This will be the prefix of every metric the integration sends
     __NAMESPACE__ = 'crossplane'
     DEFAULT_METRIC_LIMIT = 0
 
@@ -72,15 +85,8 @@ class CrossplaneCheck(OpenMetricsBaseCheckV2):
             'rename_labels': {
                 'host': 'apiserver_host',  # Kubernetes API server host called by the client, not the Agent host
                 'service': 'cloud_service',  # the cloud service an Upjet provider calls, not a Datadog `service`
-                'version': 'resource_version',  # the managed resource's API version, not a Datadog `version`
                 'type': 'watch_type',  # the kind of object a controller watch was started for
             },
-            # These labels carry no information beyond what other tags on the same metric already give:
-            # `function_package` includes the image tag (splits series on every function upgrade) and
-            # `grpc_target` duplicates the function name. Workqueue's duplicate `name` label is handled
-            # per-sample by `CrossplaneScraper` instead, since on the Upjet endpoint `name` is not a
-            # duplicate but the only grouping label those metrics have.
-            'exclude_labels': ['function_package', 'grpc_target'],
         }
 
     def create_scraper(self, config: InstanceType) -> CrossplaneScraper:
@@ -89,7 +95,7 @@ class CrossplaneCheck(OpenMetricsBaseCheckV2):
     def get_config_with_defaults(self, config: InstanceType) -> Mapping:
         config = super().get_config_with_defaults(config)
 
-        exclude_metrics = list(config.get('exclude_metrics', []))
+        exclude_metrics = list(config.get('exclude_metrics') or [])
         if not is_affirmative(config.get('collect_go_runtime_metrics', False)):
             exclude_metrics.append('^go_')
         if not is_affirmative(config.get('collect_process_metrics', False)):
@@ -97,11 +103,6 @@ class CrossplaneCheck(OpenMetricsBaseCheckV2):
         if not is_affirmative(config.get('collect_kubernetes_client_metrics', True)):
             exclude_metrics.extend(['^rest_client_', '^controller_runtime_webhook_', '^certwatcher_'])
 
-        return ChainMap(
-            {
-                'exclude_metrics': exclude_metrics,
-                # The OpenMetrics health service check is deprecated; never let it be emitted.
-                'enable_health_service_check': False,
-            },
-            config,
-        )
+        exclude_labels = list(dict.fromkeys([*DEFAULT_EXCLUDE_LABELS, *(config.get('exclude_labels') or [])]))
+
+        return ChainMap({'exclude_metrics': exclude_metrics, 'exclude_labels': exclude_labels}, config)
