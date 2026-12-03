@@ -39,7 +39,7 @@ from ddev.monitoring import ComponentMonitor
 from ddev.utils.github_async import AsyncGitHubClient, GitHubResponse
 from ddev.utils.github_async.models import Artifact, WorkflowJob, WorkflowRun
 from ddev.utils.github_async.models.workflow import WorkflowJobStatus
-from ddev.utils.github_async.retry import PRE_SEND_TRANSPORT_ERRORS, SAFE_RETRY, on_status
+from ddev.utils.github_async.retry import PRE_SEND_TRANSPORT_ERRORS, on_status
 from ddev.utils.platform import PlatformName
 
 # A cancelled job has roughly ten seconds before it is killed, and there may be several runs to stop.
@@ -53,13 +53,6 @@ WORKFLOW_INPUTS_LIMIT = 65535
 
 # Observed ~10 s timeouts at 100 jobs/page; smaller pages may avoid them (AI-7507).
 WORKFLOW_JOBS_PER_PAGE = 50
-
-# GitHub can answer 404 while a resource is becoming visible after a successful mutation.
-SAFE_RETRY_WITH_404 = SAFE_RETRY.also_on(on_status(404))
-
-# A failed run read aborts the batch, so give it time to become visible after dispatch (AI-7574).
-# A failed job listing only skips one poll, so it keeps the shorter budget.
-WORKFLOW_RUN_RETRY = SAFE_RETRY_WITH_404.replace(attempts=8)
 
 DISPATCH_LOOKUP_DELAYS = (10, 30, 60)
 DISPATCH_CLOCK_SKEW_SECONDS = 60
@@ -167,6 +160,10 @@ class TaskTestRunner(AsyncProcessor[TestBatch]):
         self._client = client
         self._artifact_client = artifact_client
         self._options = options
+        # GitHub can answer 404 while a dispatched run and its jobs become visible.
+        self._job_list_retry = client.safe_retry_policy.also_on(on_status(404))
+        # A failed run read aborts the batch; a failed job listing only skips one poll (AI-7574).
+        self._workflow_run_retry = self._job_list_retry.replace(attempts=8)
         self._runs_in_flight: dict[str, int] = {}
         # Each batch's latest queued/running counts by platform, so the gauges can sum concurrent
         # batches; a completed batch keeps its platforms at zero.
@@ -525,7 +522,7 @@ class TaskTestRunner(AsyncProcessor[TestBatch]):
             with self._metrics.operation(Operation.FETCH_WORKFLOW) as op:
                 try:
                     run = await self._client.get_workflow_run(
-                        self._options.owner, self._options.repo, run_id, retry=WORKFLOW_RUN_RETRY
+                        self._options.owner, self._options.repo, run_id, retry=self._workflow_run_retry
                     )
                 except ValidationError as error:
                     raise self._response_failure(
@@ -650,7 +647,7 @@ class TaskTestRunner(AsyncProcessor[TestBatch]):
                     self._options.repo,
                     run_id,
                     per_page=WORKFLOW_JOBS_PER_PAGE,
-                    retry=SAFE_RETRY_WITH_404,
+                    retry=self._job_list_retry,
                 ):
                     jobs.extend(page.data.jobs)
             except ValidationError as error:
