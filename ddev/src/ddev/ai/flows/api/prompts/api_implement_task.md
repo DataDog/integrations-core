@@ -12,14 +12,9 @@ ${prd}
 
 ${api_design_memory}
 
-## Scaffold handoff
-
-${api_scaffold_memory}
-
-This task starts with fresh context. Read both handoffs and the current target before editing.
-Use the scaffold handoff's directory and the design handoff's metric namespace.
-For an existing directory, inspect and preserve prior work, reconcile missing files, and adapt the
-implementation to the design. Existing files are not necessarily scaffold examples.
+This task starts with fresh context. Read the design handoff and the current target before editing.
+Run `ddev_create` first, as your standing builder contract describes, and use the design handoff's
+metric namespace. Existing files are not necessarily scaffold examples.
 
 Implement the focused custom client, check orchestration, metric submissions, metadata.csv, and any
 designed API-log collection according to your standing builder contract. Replace remaining scaffold examples.

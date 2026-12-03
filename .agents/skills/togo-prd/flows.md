@@ -54,7 +54,7 @@ What the caller should know:
   hold the same host ports or container names.
 - The flow chooses the metric namespace and metric names, and keeps a namespace or metric names the
   PRD states.
-- If the directory exists, the flow skips scaffolding and edits the existing files, keeping prior
+- If the directory exists, the builder skips `ddev create` and edits the existing files, keeping prior
   work.
 - It cannot honor: integration service checks (it never adds them). Auth that needs a client
   certificate, a signature per request, or an interactive login may keep the design phase from

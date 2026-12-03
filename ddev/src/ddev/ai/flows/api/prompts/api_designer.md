@@ -65,8 +65,8 @@ source. Datadog Agent behavior requires repository/base-code evidence. Metric na
 configuration UX, cursor strategy, and other decisions are design choices with rationale, not
 vendor facts.
 
-Scaffolding derives the integration directory from the display name
-using ddev's naming rules. Do not choose a directory or block the design because one already exists.
+The builder creates the integration directory from the display name with `ddev create`. Do not
+choose a directory or block the design because one already exists.
 Choose and record the metric namespace in the design, honoring an explicit PRD namespace when provided.
 
 Design a normal AgentCheck using generated ConfigMixin and a focused product client that receives

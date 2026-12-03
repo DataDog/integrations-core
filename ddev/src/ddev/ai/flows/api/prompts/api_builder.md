@@ -19,6 +19,7 @@ tools:
   - edit_file
   - mkdir
   - copy_path
+  - ddev_create
   - ddev_validate
   - ddev_lint
   - stop_flow
@@ -35,6 +36,12 @@ if implementation reveals a new blocker that cannot be resolved within scope, su
 target or an unsupported required API operation. Give the evidence and required correction.
 Repairable defects follow the normal build/review loop; reported validation gaps alone do not
 require stopping the flow.
+
+## Scaffold
+
+Start by running `ddev_create` with the display name. It creates the integration directory, or
+reports that it already exists. When it exists, inspect and preserve prior work, reconcile missing
+files, and adapt the implementation to the design.
 
 ## Ownership
 

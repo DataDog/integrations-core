@@ -16,16 +16,8 @@
 
 - type: phase
   config:
-    name: api_scaffold
-    description: Create the integration scaffold or report an existing directory without modifying it.
-    class: ApiScaffoldPhase
-    variables:
-      - name: integration
-
-- type: phase
-  config:
     name: api_build
-    description: Implement API collection and generate configuration in the scaffolded integration.
+    description: Implement API collection and generate configuration in the integration, creating it with `ddev create` when missing.
     class: AgenticPhase
     agent: api_builder
     variables:
