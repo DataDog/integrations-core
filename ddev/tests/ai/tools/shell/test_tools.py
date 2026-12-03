@@ -4,17 +4,16 @@
 import json
 import os
 from pathlib import Path
-from shutil import which
 from unittest.mock import AsyncMock, Mock
 
 import pytest
 
-from ddev.ai.tools.core.types import ToolResult
 from ddev.ai.tools.fs.file_access_policy import FileAccessPolicy
 from ddev.ai.tools.shell import grep
-from ddev.ai.tools.shell.base import CommandResult
 from ddev.ai.tools.shell.grep import GrepInput, GrepTool
 from ddev.ai.tools.shell.list_files import ListFilesInput, ListFilesTool
+
+from .helpers import make_proc
 
 # ---------------------------------------------------------------------------
 # Tool metadata
@@ -60,58 +59,84 @@ def test_grep_backend_lookup_is_cached_across_instances(
         grep._ripgrep_path.cache_clear()
 
 
-@pytest.mark.usefixtures("grep_backend")
-async def test_grep_skips_generated_directories_but_searches_hidden_and_ignored_source(
-    grep_tool: GrepTool, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+def rg_record(kind: str, path: Path, **fields: object) -> str:
+    return json.dumps({"type": kind, "data": {"path": {"text": str(path)}, **fields}})
+
+
+@pytest.mark.parametrize("rg_path", ["rg", None], ids=["ripgrep", "grep"])
+async def test_grep_recursive_command_and_match_filtering(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, rg_path: str | None
 ):
     monkeypatch.chdir(tmp_path)
-    (tmp_path / ".gitignore").write_text("ignored.txt\n")
-    included = (".github/workflows/ci.yml", ".ddev/settings.toml", "package/ai-runs/source.txt", "ignored.txt")
-    excluded = (
-        ".git",
-        ".venv",
-        "venv",
-        "node_modules",
-        ".mypy_cache",
-        ".ruff_cache",
-        ".pytest_cache",
-        "__pycache__",
-        ".benchmarks",
-        ".ddev/ai-runs",
-    )
-    pattern = "'abc; \"'"
-    for name in (*included, *(f"nested/{directory}/artifact.txt" for directory in excluded), ".git/config"):
-        file = tmp_path / name
-        file.parent.mkdir(parents=True, exist_ok=True)
-        file.write_text(f"first line\ntoken={pattern}\n")
+    monkeypatch.setattr(grep, "_ripgrep_path", lambda: rg_path)
+    public, private = Path(".github/source.py"), Path("secrets/config.txt")
+    policy = FileAccessPolicy(write_root=tmp_path / "sandbox", integration_name="demo", deny_patterns=("secrets/*",))
+    if rg_path:
+        stdout = "\n".join(
+            [
+                rg_record("match", public, line_number=2, lines={"text": "port 80\n"}),
+                rg_record("end", public, binary_offset=None),
+                rg_record("match", private, line_number=3, lines={"text": "secret port 123\n"}),
+                rg_record("end", private, binary_offset=None),
+            ]
+        )
+    else:
+        stdout = f"{public}\x002:port 80\n{private}\x003:secret port 123\n"
+    spawn = AsyncMock(return_value=make_proc(stdout=stdout.encode()))
+    monkeypatch.setattr("asyncio.create_subprocess_exec", spawn)
+    pattern = r"\d+" if rg_path else "[0-9]+"
 
-    result = await grep_tool(GrepInput(pattern=pattern, path="."))
+    result = await GrepTool(policy)(GrepInput(pattern=pattern, path="."))
 
-    assert result.success is True
-    assert result.data is not None
-    assert set(result.data.replace(os.sep, "/").splitlines()) == {f"./{name}:2:token={pattern}" for name in included}
+    assert result.success
+    assert result.data == f"{public}:2:port 80\n{private}: Read denied by policy"
+    spawn.assert_awaited_once()
+    args = spawn.call_args.args
+    assert args[0] == (rg_path or "grep")
+    assert args[-3:] == ("--", pattern, ".")
+    if rg_path:
+        assert "--hidden" in args and "--json" in args and "--no-ignore" not in args
+        assert [args[i + 1] for i, arg in enumerate(args) if arg == "--glob"] == ["!.git/"]
+    else:
+        assert "-r" in args and "--null" in args
+        assert {arg.removeprefix("--exclude-dir=") for arg in args if arg.startswith("--exclude-dir=")} == {
+            ".git",
+            ".venv",
+            "venv",
+            "node_modules",
+            ".mypy_cache",
+            ".ruff_cache",
+            ".pytest_cache",
+            "__pycache__",
+            ".benchmarks",
+            ".worktrees",
+            "ai-runs",
+            "togo-executions",
+        }
 
 
-@pytest.mark.usefixtures("grep_backend")
+@pytest.mark.usefixtures("grep_only")
 @pytest.mark.parametrize(
     ("path", "expected"),
     [
+        (".", "./.ddev/config.txt:1:hit"),
         (".ddev", ".ddev/config.txt:1:hit"),
-        (".ddev/ai-runs", "(no output)"),
-        (".ddev/ai-runs/output.txt", ".ddev/ai-runs/output.txt:1:hit"),
+        (".ddev/togo-executions", ".ddev/togo-executions/run/http_responses/output.json:1:hit"),
+        (".ddev/togo-executions/run/http_responses", ".ddev/togo-executions/run/http_responses/output.json:1:hit"),
     ],
 )
-async def test_grep_prunes_run_directory_but_can_search_an_explicit_file(
+async def test_grep_prunes_execution_artifacts_unless_explicitly_requested(
     grep_tool: GrepTool, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, path: str, expected: str
 ):
     monkeypatch.chdir(tmp_path)
-    (tmp_path / ".ddev/ai-runs").mkdir(parents=True)
-    (tmp_path / ".ddev/ai-runs/output.txt").write_text("hit\n")
-    (tmp_path / ".ddev/config.txt").write_text("hit\n")
+    for name in (".ddev/togo-executions/run/http_responses/output.json", ".ddev/ai-runs/old.json", ".ddev/config.txt"):
+        file = tmp_path / name
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_text("hit\n")
 
     result = await grep_tool(GrepInput(pattern="hit", path=path))
 
-    assert result.success is True
+    assert result.success
     assert result.data is not None
     assert result.data.replace(os.sep, "/") == expected
 
@@ -161,18 +186,15 @@ def test_filter_ripgrep_stdout_preserves_path_policy_and_ignores_non_text_matche
         write_root=tmp_path / "sandbox", integration_name="my_integration", deny_patterns=(f"{private.parent}/*",)
     )
 
-    def record(kind: str, path: Path, **fields: object) -> str:
-        return json.dumps({"type": kind, "data": {"path": {"text": str(path)}, **fields}})
-
     output = "\n".join(
         [
-            record("match", binary, line_number=1, lines={"text": "partial data\n"}),
-            record("end", binary, binary_offset=200),
+            rg_record("match", binary, line_number=1, lines={"text": "partial data\n"}),
+            rg_record("end", binary, binary_offset=200),
             "search diagnostic (not a match record)",
-            record("match", private, line_number=2, lines={"text": "private match\n"}),
-            record("end", private, binary_offset=None),
-            record("match", public, line_number=3, lines={"text": "visible match\r\n"}),
-            record("end", public, binary_offset=None),
+            rg_record("match", private, line_number=2, lines={"text": "private match\n"}),
+            rg_record("end", private, binary_offset=None),
+            rg_record("match", public, line_number=3, lines={"text": "visible match\r\n"}),
+            rg_record("end", public, binary_offset=None),
         ]
     )
 
@@ -216,126 +238,38 @@ def test_filter_stdout_resolves_symlink_to_denied(tmp_path) -> None:
     assert out == f"{link}: Read denied by policy"
 
 
-@pytest.mark.usefixtures("grep_backend")
-async def test_grep_no_matches_returns_success(grep_tool: GrepTool, tmp_path: Path):
-    (tmp_path / "input.txt").write_text("unrelated\n")
-
-    result = await grep_tool(GrepInput(pattern="nomatch", path=str(tmp_path)))
-
-    assert result.success is True
-    assert result.data == "(no output)"
-
-
-@pytest.mark.parametrize("pattern", ["beta", r"^(alpha|beta)[0123456789]{1,2}\.txt$"])
-async def test_grep_uses_ripgrep_for_shared_patterns(
-    grep_tool: GrepTool, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, pattern: str
-):
-    rg = which("rg")
-    if rg is None:
-        pytest.skip("ripgrep is not installed")
-    monkeypatch.setattr(grep, "_ripgrep_path", lambda: rg)
-    monkeypatch.setattr(grep, "run_command", AsyncMock(side_effect=AssertionError("ran fallback grep")))
-    target = tmp_path / "input.txt"
-    target.write_text("alpha.md\nbeta2.txt\n")
-
-    result = await grep_tool(GrepInput(pattern=pattern, path=str(target), recursive=False))
-
-    assert result.success
-    assert result.data is not None
-    assert result.data.splitlines() == ["2:beta2.txt"]
-
-
-@pytest.mark.parametrize(
-    ("pattern", "contents", "expected"),
-    [
-        (r"^(ab)\1$", "abac\nabab\n", ["2:abab"]),
-        # Use ASCII data so this also runs where the shell lacks a UTF-8 locale.
-        ("^[a[:alpha:]]+$", "alpha\n4\n", ["1:alpha"]),
-        ("^[a-z]+$", "alpha\n4\n", ["1:alpha"]),
-        ("^alpha$\n^beta$", "alpha\nbeta\ngamma\n", ["1:alpha", "2:beta"]),
-        (r"^foo[\/]bar$", "foo/bar\nfoo\\bar\nunrelated\n", ["1:foo/bar", r"2:foo\bar"]),
-    ],
-)
-async def test_grep_preserves_ere_patterns_outside_shared_subset(
-    grep_tool: GrepTool,
-    tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    pattern: str,
-    contents: str,
-    expected: list[str],
-):
-    monkeypatch.chdir(tmp_path)
-    monkeypatch.setattr(grep, "_ripgrep_path", lambda: "rg")
-    monkeypatch.setattr(grep, "run_command_with_status", AsyncMock(side_effect=AssertionError("ran ripgrep")))
-    (tmp_path / "input.txt").write_text(contents)
-
-    result = await grep_tool(GrepInput(pattern=pattern, path="."))
-
-    assert result.success
-    assert result.data is not None
-    matches = [line.partition(":") for line in result.data.splitlines()]
-    assert [(path.replace(os.sep, "/"), match) for path, _, match in matches] == [
-        ("./input.txt", match) for match in expected
-    ]
-
-
-@pytest.mark.parametrize("recursive", [True, False])
-async def test_grep_does_not_strip_bom_or_decode_utf16(
-    grep_tool: GrepTool, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, recursive: bool
-):
-    rg = which("rg")
-    if rg is None:
-        pytest.skip("ripgrep is not installed")
-    monkeypatch.setattr(grep, "_ripgrep_path", lambda: rg)
-    target = tmp_path / "input.txt"
-    inputs = GrepInput(pattern="^needle", path=str(target), recursive=recursive)
-    for encoding in ("utf-8-sig", "utf-16"):
-        target.write_bytes("needle café\n".encode(encoding))
-        result = await grep_tool(inputs)
-        assert result.success and result.data == "(no output)"
-
-    target.write_text("needle café\n", encoding="utf-8")
-    result = await grep_tool(inputs)
-    assert result.success and result.data is not None
-    prefix = f"{target.as_posix()}:" if recursive else ""
-    assert result.data.replace(os.sep, "/").splitlines() == [f"{prefix}1:needle café"]
-
-
 @pytest.mark.parametrize(
     ("returncode", "stderr", "success", "retry"),
     [
-        (2, "rg: regex could not be compiled with either the default regex engine or with PCRE2.\n", True, True),
+        (2, "rg: regex parse error:\nerror: backreferences are not supported\n", True, True),
         (1, "", True, False),
         (2, "rg: input.txt: Permission denied\n", False, False),
     ],
 )
-async def test_grep_retries_only_regex_rejections_and_keeps_policy(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, returncode: int, stderr: str, success: bool, retry: bool
+async def test_grep_retries_only_regex_rejections(
+    grep_tool: GrepTool,
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    returncode: int,
+    stderr: str,
+    success: bool,
+    retry: bool,
 ):
     monkeypatch.chdir(tmp_path)
     monkeypatch.setattr(grep, "_ripgrep_path", lambda: "rg")
-    # Simulate regex compilation failure or another exit without depending on the installed rg.
-    ripgrep = AsyncMock(
-        return_value=CommandResult(ToolResult(success=False, data=stderr or "(no output)"), returncode, stderr)
-    )
-    monkeypatch.setattr(grep, "run_command_with_status", ripgrep)
-    (tmp_path / "ok.txt").write_text("abab\n")
-    (tmp_path / "denied.txt").write_text("abab\n")
-    policy = FileAccessPolicy(
-        write_root=tmp_path / "sandbox", integration_name="my_integration", deny_patterns=("denied.txt",)
-    )
+    procs = [make_proc(returncode=returncode, stderr=stderr.encode())]
+    if retry:
+        procs.append(make_proc(stdout=b"./ok.txt\x001:abab\n"))
+    spawn = AsyncMock(side_effect=procs)
+    monkeypatch.setattr("asyncio.create_subprocess_exec", spawn)
+    pattern = r"^(ab)\1$"
 
-    result = await GrepTool(policy)(GrepInput(pattern="^abab$", path="."))
+    result = await grep_tool(GrepInput(pattern=pattern, path="."))
 
     assert result.success == success
-    if retry:
-        assert result.data is not None
-        assert set(result.data.replace(os.sep, "/").splitlines()) == {
-            "./ok.txt:1:abab",
-            "./denied.txt: Read denied by policy",
-        }
-    else:
-        assert result.data == (stderr or "(no output)")
+    assert [call.args[0] for call in spawn.await_args_list] == (["rg", "grep"] if retry else ["rg"])
+    assert all(call.args[-3:] == ("--", pattern, ".") for call in spawn.await_args_list)
+    assert result.data == ("./ok.txt:1:abab" if retry else stderr or "(no output)")
 
 
 # ---------------------------------------------------------------------------

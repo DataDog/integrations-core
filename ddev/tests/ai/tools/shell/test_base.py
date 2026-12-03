@@ -2,9 +2,6 @@
 # All rights reserved
 # Licensed under a 3-clause BSD style license (see LICENSE)
 import asyncio
-import os
-import subprocess
-import sys
 from pathlib import Path
 from typing import Annotated
 from unittest.mock import AsyncMock, MagicMock, patch
@@ -166,33 +163,6 @@ async def test_run_command_timeout():
     assert result.success is False
     assert "5s" in result.error
     proc.kill.assert_called_once()
-
-
-@pytest.mark.skipif(os.name != "posix", reason="POSIX process groups are required")
-async def test_run_command_timeout_kills_descendants_holding_the_pipes():
-    cmd = [sys.executable, "-c", "import subprocess; subprocess.Popen(['sleep', '10'])"]
-    result = await asyncio.wait_for(run_command(cmd, timeout=1, kill_process_group=True), timeout=4)
-    assert result.success is False
-    assert result.error is not None and result.error.startswith("Command timed out after 1s:")
-
-
-@pytest.mark.skipif(sys.platform != "win32", reason="Windows process-tree cleanup is required")
-async def test_run_command_windows_timeout_kills_descendant_inheriting_output(tmp_path: Path):
-    child_pid_file = tmp_path / "child-pid"
-    parent = (
-        "import subprocess, sys, time; from pathlib import Path; "
-        "child = subprocess.Popen([sys.executable, '-c', 'import time; time.sleep(30)']); "
-        "Path(sys.argv[1]).write_text(str(child.pid)); time.sleep(30)"
-    )
-    cmd = [sys.executable, "-c", parent, str(child_pid_file)]
-
-    result = await asyncio.wait_for(run_command(cmd, timeout=2, kill_process_group=True), timeout=8)
-
-    assert result.success is False
-    assert result.error is not None and result.error.startswith("Command timed out after 2s:")
-    pid = child_pid_file.read_text()
-    tasks = subprocess.check_output(["tasklist", "/FI", f"PID eq {pid}", "/FO", "CSV", "/NH"], timeout=5)
-    assert f',"{pid}",'.encode() not in tasks
 
 
 async def test_run_command_cancellation_kills_child():

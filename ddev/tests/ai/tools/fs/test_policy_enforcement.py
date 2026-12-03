@@ -223,7 +223,7 @@ async def test_grep_refuses_denied_name(tmp_path) -> None:
     mock_run.assert_not_called()
 
 
-@pytest.mark.usefixtures("grep_backend")
+@pytest.mark.usefixtures("grep_only")
 @pytest.mark.parametrize("recursive", [True, False])
 async def test_grep_returns_single_file_matches(permissive_policy: FileAccessPolicy, tmp_path, recursive: bool):
     target = tmp_path / "data.txt"
@@ -236,7 +236,7 @@ async def test_grep_returns_single_file_matches(permissive_policy: FileAccessPol
     assert result.data.replace(os.sep, "/").splitlines() == [expected]
 
 
-@pytest.mark.usefixtures("grep_backend")
+@pytest.mark.usefixtures("grep_only")
 async def test_grep_spanning_write_root_only_returns_allowed_basename_matches(tmp_path):
     sandbox = tmp_path / "sandbox"
     sandbox.mkdir()
@@ -254,7 +254,7 @@ async def test_grep_spanning_write_root_only_returns_allowed_basename_matches(tm
     }
 
 
-@pytest.mark.usefixtures("grep_backend")
+@pytest.mark.usefixtures("grep_only")
 async def test_grep_post_filter_strips_denied_path_pattern_matches(tmp_path) -> None:
     """Denied path-pattern files are stripped from grep output even when grep walks them."""
     write_root = tmp_path / "sandbox"
@@ -295,7 +295,7 @@ async def test_grep_post_filter_strips_symlink_to_denied(tmp_path) -> None:
     assert result.data
 
 
-@pytest.mark.usefixtures("grep_backend")
+@pytest.mark.usefixtures("grep_only")
 async def test_grep_excludes_denied_basenames_without_skipping_directories_of_the_same_name(tmp_path):
     project = tmp_path / "project"
     (project / "src/.env").mkdir(parents=True)

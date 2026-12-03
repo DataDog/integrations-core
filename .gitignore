@@ -130,7 +130,9 @@ benchmark_*.svg
 ## Local overrides for ddev
 .ddev.toml
 
-## AI flow run artifacts (ddev ai)
+## Togo run artifacts (ddev meta ai)
+.ddev/togo-executions/
+# Legacy run folder; existing runs are not migrated.
 .ddev/ai-runs/
 
 ## Size metrics

@@ -281,7 +281,7 @@ async def test_binary_response_body_is_never_read(store: ResponseStore):
 
 
 async def test_saved_response_is_readable_by_another_agents_file_tools(tmp_path: Path):
-    store = ResponseStore(tmp_path / ".ddev" / "ai-runs" / "flow" / "http_responses" / "exec")
+    store = ResponseStore(tmp_path / ".ddev" / "togo-executions" / "flow" / "http_responses" / "exec")
     result = await get_tool(store, respond(httpx.Response(200, json=openapi_document(50)))).run({"url": OPENAPI_URL})
     saved_to = parse_result(result.data)[0]["saved_to"]
     policy = FileAccessPolicy(write_root=tmp_path, integration_name="prefect")

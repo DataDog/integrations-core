@@ -2224,7 +2224,7 @@ async def test_fresh_real_run_refuses_run_root_symlink_outside_repo(tmp_path: Pa
     keep = outside_run / "keep.txt"
     keep.write_text("keep")
     (tmp_path / ".ddev").mkdir()
-    (tmp_path / ".ddev" / "ai-runs").symlink_to(outside, target_is_directory=True)
+    (tmp_path / ".ddev" / "togo-executions").symlink_to(outside, target_is_directory=True)
     fake_ddev_app, mock_orch_instance = _setup_default_builder_mocks(tmp_path)
 
     with patch("ddev.ai.runtime.orchestrator.PhaseOrchestrator", return_value=mock_orch_instance) as mock_orch:
