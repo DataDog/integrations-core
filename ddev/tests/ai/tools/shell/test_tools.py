@@ -110,7 +110,6 @@ async def test_grep_recursive_command_and_match_filtering(
             "__pycache__",
             ".benchmarks",
             ".worktrees",
-            "ai-runs",
             "togo-executions",
         }
 
@@ -129,7 +128,7 @@ async def test_grep_prunes_execution_artifacts_unless_explicitly_requested(
     grep_tool: GrepTool, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, path: str, expected: str
 ):
     monkeypatch.chdir(tmp_path)
-    for name in (".ddev/togo-executions/run/http_responses/output.json", ".ddev/ai-runs/old.json", ".ddev/config.txt"):
+    for name in (".ddev/togo-executions/run/http_responses/output.json", ".ddev/config.txt"):
         file = tmp_path / name
         file.parent.mkdir(parents=True, exist_ok=True)
         file.write_text("hit\n")
@@ -239,17 +238,21 @@ def test_filter_stdout_resolves_symlink_to_denied(tmp_path) -> None:
 
 
 @pytest.mark.parametrize(
-    ("returncode", "stderr", "success", "retry"),
+    ("pattern", "returncode", "stderr", "success", "retry"),
     [
-        (2, "rg: regex parse error:\nerror: backreferences are not supported\n", True, True),
-        (1, "", True, False),
-        (2, "rg: input.txt: Permission denied\n", False, False),
+        (r"^(ab)\1$", 2, "rg: regex parse error:\nerror: backreferences are not supported\n", True, True),
+        ("^alpha$\n^beta$", 2, 'rg: the literal "\\n" is not allowed in a regex\n', True, True),
+        ("(?:alpha|beta){10000000}", 2, "rg: compiled regex exceeds size limit of 104857600\n", True, True),
+        ("absent", 1, "", True, False),
+        ("needle", 2, "rg: input.txt: Permission denied\n", False, False),
+        ("needle", 2, "rg: compiled regex exceeds size limit of 104857600: Permission denied\n", False, False),
     ],
 )
 async def test_grep_retries_only_regex_rejections(
     grep_tool: GrepTool,
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
+    pattern: str,
     returncode: int,
     stderr: str,
     success: bool,
@@ -262,7 +265,6 @@ async def test_grep_retries_only_regex_rejections(
         procs.append(make_proc(stdout=b"./ok.txt\x001:abab\n"))
     spawn = AsyncMock(side_effect=procs)
     monkeypatch.setattr("asyncio.create_subprocess_exec", spawn)
-    pattern = r"^(ab)\1$"
 
     result = await grep_tool(GrepInput(pattern=pattern, path="."))
 

@@ -31,7 +31,6 @@ EXCLUDED_DIRS = (
     "__pycache__",
     ".benchmarks",
     ".worktrees",
-    "ai-runs",  # Legacy run folder; existing runs are not migrated.
 )
 GREP_FLAGS = ("-n", "-E", "-I", "--no-messages")
 
@@ -39,6 +38,14 @@ GREP_FLAGS = ("-n", "-E", "-I", "--no-messages")
 @cache
 def _ripgrep_path() -> str | None:
     return which("rg")
+
+
+def _ripgrep_rejected_pattern(stderr: str) -> bool:
+    diagnostic = stderr.removeprefix("rg: ").partition("\n")[0].removesuffix("\r")
+    if diagnostic in ("regex parse error:", r'the literal "\n" is not allowed in a regex'):
+        return True
+    size_limit = "compiled regex exceeds size limit of "
+    return diagnostic.startswith(size_limit) and diagnostic[len(size_limit) :].isdecimal()
 
 
 def _is_execution_path(path: Path) -> bool:
@@ -137,7 +144,7 @@ class GrepTool(CmdTool[GrepInput]):
             )
             if command.returncode == 1:  # No matches.
                 return command.result.model_copy(update={"success": True})
-            if command.returncode != 2 or not command.stderr.removeprefix("rg: ").startswith("regex parse error:"):
+            if command.returncode != 2 or not _ripgrep_rejected_pattern(command.stderr):
                 return command.result
 
         result = await run_command(

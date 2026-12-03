@@ -132,8 +132,6 @@ benchmark_*.svg
 
 ## Togo run artifacts (ddev meta ai)
 .ddev/togo-executions/
-# Legacy run folder; existing runs are not migrated.
-.ddev/ai-runs/
 
 ## Size metrics
 size-uncompressed.txt
