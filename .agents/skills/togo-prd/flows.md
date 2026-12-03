@@ -55,7 +55,8 @@ What the caller should know:
   the flow can find in the assets.
 - The test phase starts and stops the Compose project itself: the assets must hold only lab-only
   values and no data (no database files or volume contents; the Compose file may still declare
-  volumes), and the caller's own lab must not hold the same host ports or container names.
+  volumes). The flow avoids the caller's own running lab by choosing free host ports and no fixed
+  container names.
 - The flow chooses the metric namespace and metric names, and keeps a namespace or metric names the
   PRD states.
 - If the directory exists, the builder skips `ddev create` and edits the existing files, keeping prior

@@ -61,6 +61,16 @@ pre-existing services intact. Prefer ddev tools for the normal test lifecycle. V
 changed local API requests with `http_get`/`http_post`, checking HTTP status and saving evidence.
 API reachability alone does not establish an Agent E2E pass.
 
+The caller's own copy of the lab may still be running on this machine, so the test environment must
+not collide with it:
+
+- choose every published host port with `find_free_port` (from `datadog_checks.dev.utils`) and pass
+  it to the compose through `docker_run(env_vars=...)`, editing the compose to read the port from a
+  variable when it hardcodes it;
+- do not set a fixed `container_name`;
+- never stop or remove a container this run did not start;
+- if a conflict cannot be avoided, report it as an environment obstacle that needs the caller.
+
 Read the actual tests/docker Dockerfile/compose and existing conftest before writing live tests.
 Create or repair Docker-backed tests only when that lab establishes a runnable local API. If it does
 not, keep fixture-backed unit coverage and report integration/E2E unavailable rather than
