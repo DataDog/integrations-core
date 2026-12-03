@@ -488,7 +488,7 @@ Starting with Agent 7.54, you can automatically send Security Events to Datadog 
 
    - `low`: sends only the most important and critical Security events, including Audit log cleared (1102), Replay attack detected (4649), and System audit policy was changed (4719). For a full list of events collected on the `low` setting, [see here][30]. 
    - `high`: sends a higher volume of Security events, including Encrypted data recovery policy was changed (4714), Domain policy was changed (4739), and Security-disabled group was deleted (4764). For a full list of events collected on the `high` setting, [see here][31].
-   - `ueba`: sends all `high` Security events plus detailed file share access (5145), for User and Entity Behavior Analytics (UEBA). Event 5145 is high volume on file servers. For a full list of events collected on the `ueba` setting, [see here][34].
+   - `ueba`: sends the Security events used for User and Entity Behavior Analytics (UEBA), including all events from the `high` setting and Detailed file share access (5145), which is high volume on file servers. For a full list of events collected on the `ueba` setting, [see here][34].
   
 Teams can change which event IDs are associated with `low`, `high`, or `ueba` settings by editing these profiles. 
 
