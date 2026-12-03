@@ -353,7 +353,7 @@ def _get_aia_request_options(request_options: Mapping[str, object] | None) -> di
 
 
 def _fetch_aia_content(
-    session: RequestsWrapper,
+    session: HTTPClient,
     uri: str,
     request_options: dict[str, object],
     logger: logging.Logger | logging.LoggerAdapter,
@@ -431,11 +431,12 @@ def _aia_fetch_session(
     tls_verify: bool,
     logger: logging.Logger | logging.LoggerAdapter,
     agnostic: bool,
-) -> RequestsWrapper:
-    session = RequestsWrapper(_get_aia_tls_config(tls_config, tls_verify), {}, logger=logger, agnostic=agnostic)
+) -> HTTPClient:
+    session = create_http_client(_get_aia_tls_config(tls_config, tls_verify), {}, logger=logger, agnostic=agnostic)
     # Override after construction since the constructor always sets DEFAULT_AIA_CHASING_MAX_DEPTH:
-    # the fetch itself must never recurse into another AIA chase.
-    session.aia_chasing_max_depth = 0
+    # the fetch itself must never recurse into another AIA chase. The attribute is not part of
+    # HTTPClient, so every backend that create_http_client returns must honor it.
+    session.aia_chasing_max_depth = 0  # type: ignore[attr-defined]
     return session
 
 

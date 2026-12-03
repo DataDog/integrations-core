@@ -539,7 +539,7 @@ class TestAIAChasing:
         session = mock.MagicMock()
         session.get.return_value = aia_response(build_cert())
 
-        with mock.patch('datadog_checks.base.utils.http.RequestsWrapper', return_value=session) as wrapper:
+        with mock.patch('datadog_checks.base.utils.http.create_http_client', return_value=session) as wrapper:
             http.load_intermediate_certs(build_cert('https://issuer.test/ca.der'), [])
 
         wrapper.assert_called_once_with(
@@ -766,7 +766,7 @@ class TestAIAChasing:
         def make_wrapper(instance, init_config, *args, **kwargs):
             return plain if instance['tls_verify'] is False else secure
 
-        with mock.patch('datadog_checks.base.utils.http.RequestsWrapper', side_effect=make_wrapper) as wrapper:
+        with mock.patch('datadog_checks.base.utils.http.create_http_client', side_effect=make_wrapper) as wrapper:
             http.load_intermediate_certs(build_cert('https://issuer.test/ca.der'), [])
 
         # Verified attempt first, then a single no-verify fallback.
