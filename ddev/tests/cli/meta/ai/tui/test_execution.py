@@ -505,6 +505,26 @@ def test_interleaved_phase_error_only_mutates_scoped_phase() -> None:
     assert not any("phase A failed" in str(entry) for entry in screen._phase_logs["phase_2"])
 
 
+def test_phase_log_prompt_panel_shows_task_without_path_context():
+    from rich.console import Console
+
+    from ddev.ai.agent.scope import AgentRole, AgentScope
+    from ddev.cli.meta.ai.tui.screens.execution import ExecutionScreen
+
+    screen = ExecutionScreen(_make_flow())
+    scope = AgentScope(owner_id="phase_1", role=AgentRole.PHASE, phase_id="phase_1")
+    notice = notices.AgentBeforeSend(scope, "Find the integration.", 1, task_context="Process directory: /project/ddev")
+
+    screen.on_notice_message(NoticeMessage(notice))
+
+    console = Console(width=100)
+    with console.capture() as capture:
+        console.print(*screen._phase_logs["phase_1"])
+    rendered = capture.get()
+    assert "Find the integration." in rendered
+    assert "/project/ddev" not in rendered
+
+
 def test_phase_error_is_written_in_full_to_failed_phase_log() -> None:
     from ddev.cli.meta.ai.tui.screens.execution import ExecutionScreen
 
@@ -857,11 +877,15 @@ async def test_agent_output_routes_to_phase_logs_by_scope_phase_id():
     assert screen._phase_logs["phase_1"] is not screen._phase_logs["phase_2"]
 
 
-async def test_phase_log_shows_thinking_block_until_agent_response():
-    """Open phase logs show a transient component while an agent response is pending."""
+async def test_phase_log_shows_thinking_block_until_agent_response(monkeypatch):
+    """The thinking timer stays visible only while a model response is pending."""
     from ddev.ai.agent.scope import AgentRole, AgentScope
+    from ddev.cli.meta.ai.tui.screens import phase_log as phase_log_module
     from ddev.cli.meta.ai.tui.screens.execution import ExecutionScreen
-    from ddev.cli.meta.ai.tui.screens.phase_log import PhaseLogScreen, ThinkingBlock
+    from ddev.cli.meta.ai.tui.screens.phase_log import ActivityBlock, PhaseLogScreen
+
+    now = 100.0
+    monkeypatch.setattr(phase_log_module, "time", SimpleNamespace(monotonic=lambda: now))
 
     class _IdleOrchestrator:
         async def run_async(self) -> None:
@@ -881,17 +905,16 @@ async def test_phase_log_shows_thinking_block_until_agent_response():
 
         scope = AgentScope(owner_id="phase_1", role=AgentRole.PHASE, phase_id="phase_1")
         screen.on_notice_message(NoticeMessage(notices.AgentBeforeSend(scope, "do the work", 1)))
+        now += 12
         await pilot.pause()
 
-        thinking_blocks = phase_log.query(ThinkingBlock)
-        assert len(thinking_blocks) == 1
-        assert "phase_1:phase:1" in screen._active_thinking["phase_1"]
+        banner = phase_log.query_one(ActivityBlock)
+        assert str(banner.content).endswith(" thinking · phase_1 · phase · 12s")
 
         screen.on_notice_message(NoticeMessage(notices.AgentResponded(scope, _make_agent_response("done"), 1)))
         await pilot.pause()
 
-        assert len(phase_log.query(ThinkingBlock)) == 0
-        assert "phase_1:phase:1" not in screen._active_thinking["phase_1"]
+        assert len(phase_log.query(ActivityBlock)) == 0
 
 
 async def test_sentinel_send_shows_thinking_without_prompt_block():
@@ -899,7 +922,7 @@ async def test_sentinel_send_shows_thinking_without_prompt_block():
     from ddev.ai.agent.scope import AgentRole, AgentScope
     from ddev.ai.react.process import TOOL_RESULTS_SENTINEL
     from ddev.cli.meta.ai.tui.screens.execution import ExecutionScreen
-    from ddev.cli.meta.ai.tui.screens.phase_log import PhaseLogScreen, ThinkingBlock
+    from ddev.cli.meta.ai.tui.screens.phase_log import ActivityBlock, PhaseLogScreen
 
     class _IdleOrchestrator:
         async def run_async(self) -> None:
@@ -922,19 +945,23 @@ async def test_sentinel_send_shows_thinking_without_prompt_block():
         await pilot.pause()
 
         assert screen._phase_logs["phase_1"] == []
-        assert len(phase_log.query(ThinkingBlock)) == 1
+        assert len(phase_log.query(ActivityBlock)) == 1
 
         screen.on_notice_message(NoticeMessage(notices.AgentResponded(scope, _make_agent_response("done"), 2)))
         await pilot.pause()
 
-        assert len(phase_log.query(ThinkingBlock)) == 0
+        assert len(phase_log.query(ActivityBlock)) == 0
 
 
-async def test_phase_log_replays_entries_before_active_thinking_block():
-    """Opening a log mid-turn appends transient state after historical entries."""
+async def test_phase_log_replays_running_tool_with_elapsed_time(monkeypatch):
+    """Opening a log mid-batch keeps the original start time and puts the banner after the log entries."""
     from ddev.ai.agent.scope import AgentRole, AgentScope
+    from ddev.cli.meta.ai.tui.screens import phase_log as phase_log_module
     from ddev.cli.meta.ai.tui.screens.execution import ExecutionScreen
-    from ddev.cli.meta.ai.tui.screens.phase_log import PhaseLogBlock, PhaseLogScreen, ThinkingBlock
+    from ddev.cli.meta.ai.tui.screens.phase_log import ActivityBlock, PhaseLogBlock, PhaseLogScreen
+
+    now = 100.0
+    monkeypatch.setattr(phase_log_module, "time", SimpleNamespace(monotonic=lambda: now))
 
     class _IdleOrchestrator:
         async def run_async(self) -> None:
@@ -949,8 +976,8 @@ async def test_phase_log_replays_entries_before_active_thinking_block():
         await pilot.pause()
 
         scope = AgentScope(owner_id="phase_1", role=AgentRole.PHASE, phase_id="phase_1")
-        screen.on_notice_message(NoticeMessage(notices.AgentBeforeSend(scope, "do the work", 1)))
-        await pilot.pause()
+        screen.on_notice_message(NoticeMessage(notices.AgentResponded(scope, _make_tool_response(["ddev_test"]), 1)))
+        now += 185
 
         phase_log = PhaseLogScreen(flow, "phase_1", screen._phase_logs["phase_1"], source=screen)
         await app.push_screen(phase_log)
@@ -958,7 +985,116 @@ async def test_phase_log_replays_entries_before_active_thinking_block():
 
         output_children = list(phase_log.query_one("#phase-log-output").children)
         assert isinstance(output_children[-2], PhaseLogBlock)
-        assert isinstance(output_children[-1], ThinkingBlock)
+        banner = output_children[-1]
+        assert isinstance(banner, ActivityBlock)
+        assert str(banner.content).endswith(" running tool (ddev_test) · 3m5s")
+
+
+@pytest.mark.parametrize(
+    "seconds, expected",
+    [(0.4, "0s"), (59.9, "59s"), (185, "3m5s"), (3725, "1h2m")],
+)
+def test_format_elapsed(seconds, expected):
+    from ddev.cli.meta.ai.tui.screens.phase_log import format_elapsed
+
+    assert format_elapsed(seconds) == expected
+
+
+def _make_tool_response(tool_names: list[str]) -> Any:
+    from ddev.ai.agent.types import AgentResponse, StopReason, ToolCall, WebActivity
+
+    return AgentResponse(
+        stop_reason=StopReason.TOOL_USE,
+        text="",
+        tool_calls=[ToolCall(id=f"tc{i}", name=name, input={}) for i, name in enumerate(tool_names)],
+        usage=_make_token_usage(),
+        web_activity=WebActivity(),
+    )
+
+
+@pytest.mark.parametrize(
+    "tool_names, expected_text",
+    [
+        pytest.param(["ddev_test"], "running tool (ddev_test)", id="single"),
+        pytest.param(["read_file", "grep", "read_file"], "running tools batch (read_file, grep)", id="batch"),
+    ],
+)
+async def test_tool_batch_shows_activity_block_until_results(tool_names, expected_text):
+    """Notices from the run pipe show the tool banner until batch results arrive."""
+    from ddev.ai.agent.scope import AgentRole, AgentScope
+    from ddev.ai.tools.core.types import ToolResult
+    from ddev.cli.meta.ai.tui.screens.execution import ExecutionScreen
+    from ddev.cli.meta.ai.tui.screens.phase_log import ActivityBlock, PhaseLogScreen
+
+    class _IdleOrchestrator:
+        async def run_async(self) -> None:
+            pass
+
+    events_ready: asyncio.Future[RunEvents] = asyncio.get_running_loop().create_future()
+
+    def build(run_events: RunEvents) -> _IdleOrchestrator:
+        events_ready.set_result(run_events)
+        return _IdleOrchestrator()
+
+    flow = _make_flow()
+    app = _app(flow)
+    async with app.run_test() as pilot:
+        await pilot.pause()
+        screen = ExecutionScreen(flow, orchestrator_builder=build)
+        await app.push_screen(screen)
+        await pilot.pause()
+
+        phase_log = PhaseLogScreen(flow, "phase_1", screen._phase_logs["phase_1"], source=screen)
+        await app.push_screen(phase_log)
+        await pilot.pause()
+
+        scope = AgentScope(owner_id="phase_1", role=AgentRole.PHASE, phase_id="phase_1")
+        response = _make_tool_response(tool_names)
+        events = events_ready.result()
+        await events.notify(notices.AgentResponded(scope, response, 1))
+        await pilot.pause()
+
+        banner = phase_log.query_one(ActivityBlock)
+        assert f" {expected_text} · " in str(banner.content)
+
+        for tool_call in response.tool_calls:
+            await events.notify(notices.ToolCalled(scope, tool_call, ToolResult(success=True, data="ok"), 1))
+        await pilot.pause()
+
+        assert len(phase_log.query(ActivityBlock)) == 0
+
+
+async def test_tool_result_arriving_before_banner_mounts_leaves_no_banner():
+    """A tool result handled before its banner finishes mounting still removes the banner."""
+    from ddev.ai.agent.scope import AgentRole, AgentScope
+    from ddev.ai.tools.core.types import ToolResult
+    from ddev.cli.meta.ai.tui.screens.execution import ExecutionScreen
+    from ddev.cli.meta.ai.tui.screens.phase_log import ActivityBlock, PhaseLogScreen
+
+    class _IdleOrchestrator:
+        async def run_async(self) -> None:
+            pass
+
+    flow = _make_flow()
+    app = _app(flow)
+    async with app.run_test() as pilot:
+        await pilot.pause()
+        screen = ExecutionScreen(flow, orchestrator_builder=lambda _events: _IdleOrchestrator())
+        await app.push_screen(screen)
+        await pilot.pause()
+
+        phase_log = PhaseLogScreen(flow, "phase_1", screen._phase_logs["phase_1"], source=screen)
+        await app.push_screen(phase_log)
+        await pilot.pause()
+
+        scope = AgentScope(owner_id="phase_1", role=AgentRole.PHASE, phase_id="phase_1")
+        response = _make_tool_response(["read_file"])
+        screen.on_notice_message(NoticeMessage(notices.AgentResponded(scope, response, 1)))
+        result = notices.ToolCalled(scope, response.tool_calls[0], ToolResult(success=True, data="ok"), 1)
+        screen.on_notice_message(NoticeMessage(result))
+        await pilot.pause()
+
+        assert len(phase_log.query(ActivityBlock)) == 0
 
 
 # ---------------------------------------------------------------------------
@@ -2088,7 +2224,7 @@ async def test_fresh_real_run_refuses_run_root_symlink_outside_repo(tmp_path: Pa
     keep = outside_run / "keep.txt"
     keep.write_text("keep")
     (tmp_path / ".ddev").mkdir()
-    (tmp_path / ".ddev" / "ai-runs").symlink_to(outside, target_is_directory=True)
+    (tmp_path / ".ddev" / "togo-executions").symlink_to(outside, target_is_directory=True)
     fake_ddev_app, mock_orch_instance = _setup_default_builder_mocks(tmp_path)
 
     with patch("ddev.ai.runtime.orchestrator.PhaseOrchestrator", return_value=mock_orch_instance) as mock_orch:

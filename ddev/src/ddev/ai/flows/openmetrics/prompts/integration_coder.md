@@ -9,6 +9,7 @@ tools:
   - edit_file
   - delete_file
   - copy_path
+  - cwd
   - list_files
   - grep
   - mkdir

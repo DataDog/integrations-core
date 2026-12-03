@@ -15,8 +15,9 @@ from pytest import MonkeyPatch
 from ddev.ai.tools.http import base
 from ddev.ai.tools.http.http_get import HttpGetTool
 from ddev.ai.tools.http.response_store import ResponseStore
+from tests.ai.helpers import parse_result
 
-from .helpers import TARGET, parse_result, respond, saved_files
+from .helpers import TARGET, respond, saved_files
 
 
 @pytest.fixture

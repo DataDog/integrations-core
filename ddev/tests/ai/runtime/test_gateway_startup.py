@@ -93,7 +93,7 @@ async def test_missing_dd_auth_uses_direct_only_when_all_selected_models_can_run
     registry = _gateway_registry(None if missing == "key" else "direct-secret", catalog)
     agents = {name: _agent(registry, name) for name in ("default", "narrow")}
     acquire_pat = _stub_dd_auth(monkeypatch, available=False)
-    resources = RunResources(registry, FileAccessPolicy(tmp_path, "demo"), agents, RunEvents())
+    resources = RunResources(registry, FileAccessPolicy(tmp_path, "demo"), agents, RunEvents(), run_root=tmp_path)
     routes = []
     try:
         if missing is None:
@@ -133,7 +133,7 @@ async def test_gateway_startup_probes_the_adapter_for_the_initial_agent(tmp_path
         return expected
 
     bound_adapters["provider-b"].check_access.side_effect = check_access
-    resources = RunResources(registry, FileAccessPolicy(tmp_path, "demo"), agents, RunEvents())
+    resources = RunResources(registry, FileAccessPolicy(tmp_path, "demo"), agents, RunEvents(), run_root=tmp_path)
 
     try:
         assert await resources.prepare(lambda _: None, initial_agent=agents["provider-b"]) == expected
@@ -360,7 +360,7 @@ async def test_gateway_streams_research_and_local_tools_with_binding_headers(tmp
     assert not result_block["is_error"]
     assert "tools" not in compact
     assert after_compact["messages"][1] == {"role": "assistant", "content": "Compacted research"}
-    assert plain["messages"][-1]["content"][0]["text"] == "Check"
+    assert plain["messages"][-1]["content"][0]["text"].endswith("\n\nCheck")
     agent_log = (tmp_path / "phase" / "write.jsonl").read_text(encoding="utf-8")
     records = [json.loads(line) for line in agent_log.splitlines()]
     research = next(record for record in records if record["event"] == "agent_response")
@@ -573,7 +573,7 @@ async def test_startup_probe_reacquires_outside_probe_before_retry(tmp_path, mon
     events = RunEvents()
     respond = AsyncMock(side_effect=retry)
     events.respond(GatewayLoginFailed.answered_by(respond))
-    resources = RunResources(registry, FileAccessPolicy(tmp_path, "demo"), {"agent": agent}, events)
+    resources = RunResources(registry, FileAccessPolicy(tmp_path, "demo"), {"agent": agent}, events, run_root=tmp_path)
     try:
         check = await resources.prepare(lambda _: None, initial_agent=agent)
     finally:

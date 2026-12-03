@@ -11,6 +11,7 @@ from pathlib import Path
 
 from ddev.ai.config.errors import ConfigError
 from ddev.ai.config.models import ResolvedFlow
+from ddev.ai.constants import TOGO_EXECUTIONS_DIR
 from ddev.ai.runtime.checkpoints import CheckpointManager, resolve_resume_state
 
 
@@ -24,7 +25,7 @@ def flow_slug(flow: ResolvedFlow) -> str:
 
 def ai_runs_dir(repo_root: str | Path) -> Path:
     """Return the shared run root below a repository."""
-    return Path(repo_root) / ".ddev" / "ai-runs"
+    return Path(repo_root) / ".ddev" / TOGO_EXECUTIONS_DIR
 
 
 def has_resumable_run(flow: ResolvedFlow, runs_dir: Path) -> bool:

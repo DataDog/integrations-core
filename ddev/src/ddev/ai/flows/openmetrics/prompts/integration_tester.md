@@ -7,6 +7,7 @@ tools:
   - read_file
   - create_file
   - edit_file
+  - cwd
   - list_files
   - grep
   - ddev_test

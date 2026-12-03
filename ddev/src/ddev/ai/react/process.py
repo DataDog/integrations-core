@@ -48,6 +48,7 @@ class ReActProcess:
         scope: AgentScope,
         events: RunEvents,
         compact_threshold_pct: float | None = 75.0,
+        task_context: str = "",
     ) -> None:
         """
         Args:
@@ -56,12 +57,14 @@ class ReActProcess:
             events: The run's event pipe.
             compact_threshold_pct: Context usage percentage at which the loop auto-compacts.
                 None disables auto-compaction entirely.
+            task_context: Run-specific context to prepend to each task prompt.
         """
         self._agent = runtime.agent
         self._tool_registry = runtime.tool_registry
         self._events = events
         self._scope = scope
         self._compact_threshold_pct = compact_threshold_pct
+        self._task_context = task_context
 
     async def reset(self) -> None:
         """Clear the agent's conversation history."""
@@ -122,6 +125,11 @@ class ReActProcess:
             results.append(ToolResult(success=False, error=TRUNCATED_TOOL_CALL_PREFIX + hint))
         return results
 
+    async def _send_task_prompt(self, prompt: str, allowed_tools: list[str] | None) -> AgentResponse:
+        notice = notices.AgentBeforeSend(self._scope, prompt, 1, task_context=self._task_context)
+        await self._events.notify(notice)
+        return await self._agent.send(notice.model_prompt, allowed_tools)
+
     async def start(self, prompt: str, allowed_tools: list[str] | None = None) -> ReActResult:
         """
         Run the ReAct loop for a single task.
@@ -139,9 +147,8 @@ class ReActProcess:
         try:
             tool_names = [d["name"] for d in self._tool_registry.definitions]
             await self._events.notify(notices.AgentStarted(self._scope, self._agent.system_prompt, tool_names))
-            await self._events.notify(notices.AgentBeforeSend(self._scope, prompt, 1))
 
-            response = await self._agent.send(prompt, allowed_tools)
+            response = await self._send_task_prompt(prompt, allowed_tools)
             iterations = 1
             total_input = response.usage.total_input_tokens
             total_output = response.usage.output_tokens
@@ -222,8 +229,7 @@ class ReActProcess:
         """Run one turn without tools or agent start and finish notices.
         The caller is responsible for token accounting."""
         try:
-            await self._events.notify(notices.AgentBeforeSend(self._scope, prompt, 1))
-            response = await self._agent.send(prompt, allowed_tools=[])
+            response = await self._send_task_prompt(prompt, allowed_tools=[])
             await self._events.notify(notices.AgentResponded(self._scope, response, 1))
             return response
         except BaseException as e:

@@ -156,6 +156,7 @@ async def test_run_command_reports_missing_working_directory(tmp_path: Path, fil
 
 async def test_run_command_timeout():
     proc = make_proc()
+    proc.returncode = None
     with patch_proc(proc):
         with patch("asyncio.wait_for", new=_raise_timeout):
             result = await run_command(["sleep", "100"], timeout=5)
