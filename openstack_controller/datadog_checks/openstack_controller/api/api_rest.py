@@ -263,7 +263,7 @@ class ApiRest(Api):
         )
         return server_min, server_max
 
-    def _identity_endpoint(self):
+    def _identity_endpoint(self) -> str:
         # Catalogs often register Keystone with its `/v3` suffix, which the identity request paths already include.
         return self._catalog.get_endpoint_by_type(Component.Types.IDENTITY.value).rstrip('/').removesuffix('/v3')
 

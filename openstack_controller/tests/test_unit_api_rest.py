@@ -86,14 +86,14 @@ CATALOG = [
 ]
 
 
-def nova_root(min_version, max_version):
+def nova_root(min_version: str, max_version: str) -> dict:
     return {'version': {'id': 'v2.1', 'status': 'CURRENT', 'min_version': min_version, 'version': max_version}}
 
 
-def make_api(roots, negotiate=True, **microversions):
+def make_api(roots: dict[str, dict], negotiate: bool = True, **microversions: str) -> tuple[ApiRest, mock.MagicMock]:
     """`ApiRest` scoped to `project`, whose service roots answer with `roots` (a URL missing from it answers 404)."""
 
-    def get(url, **kwargs):
+    def get(url: str, **kwargs) -> MockResponse:
         if url in roots:
             return MockResponse(json_data=roots[url])
         if url.rstrip('/') in (COMPUTE_ROOT, BAREMETAL_ROOT, VOLUME_ROOT.rstrip('/')):
@@ -111,7 +111,7 @@ def make_api(roots, negotiate=True, **microversions):
     return api, http
 
 
-def headers_sent(http, url):
+def headers_sent(http: mock.MagicMock, url: str) -> dict[str, str] | None:
     (call,) = [c for c in http.get.call_args_list if c.args[0] == url]
     return call.kwargs.get('extra_headers')
 

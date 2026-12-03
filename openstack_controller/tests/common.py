@@ -12,7 +12,7 @@ def remove_service_from_catalog(d, services):
     return {**d, **{'token': {**d['token'], 'catalog': new_catalog}}}
 
 
-def version_identity_endpoints(d):
+def version_identity_endpoints(d: dict) -> dict:
     catalog = []
     for service in d.get('token', {}).get('catalog', []):
         if service['type'] == 'identity':
