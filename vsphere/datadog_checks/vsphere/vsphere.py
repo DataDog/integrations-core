@@ -110,7 +110,7 @@ class VSphereCheck(AgentCheck):
 
     def _create_rest_api(self, deprecated_api):
         # type: (bool) -> VSphereRestAPI
-        # Each REST API gets its own client: a failed vSphere 7 attempt must not leave its session header behind.
+        # The REST API gets its own client, built from rest_api_options (vCenter credentials and TLS settings).
         http = self.create_http_client(self._config.rest_api_options, init_config=self._config.shared_rest_api_options)
         return VSphereRestAPI(self._config, self.log, http, deprecated_api)
 
