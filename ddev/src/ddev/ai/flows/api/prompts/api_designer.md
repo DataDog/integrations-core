@@ -72,11 +72,12 @@ choose a directory or block the design because one already exists.
 Choose and record the metric namespace in the design, honoring an explicit PRD namespace when provided.
 
 Design a normal AgentCheck using generated ConfigMixin and a focused product client that receives
-the check's shared self.http RequestsWrapper. The client owns transport details, endpoint methods,
+the check's shared `self.http` client (`AGNOSTIC_HTTP_CLIENT = True`, so the client depends on the HTTP
+protocol and not on a library). The client owns transport details, endpoint methods,
 response-envelope validation, and pagination. The check owns orchestration, joins, filtering, metric
-semantics, tags, log submission, and failure policy. Do not design a second requests session, a
+semantics, tags, log submission, and failure policy. Do not design a second HTTP session, a
 generic vendor SDK, or a parallel integration framework. Before a repository design choice, inspect
-existing integrations with a client wrapping `self.http`, shared HTTP configuration templates, and
+existing integrations that set `AGNOSTIC_HTTP_CLIENT = True` with a client wrapping `self.http`, shared HTTP configuration templates, and
 the pagination mechanism the PRD needs. Record the lesson borrowed, not just a path, and do not copy
 them blindly. Inspect persistent collection state only when the design needs it. For remote log
 collection, inspect only the examples relevant to the chosen transport and checkpoint. For Agent log

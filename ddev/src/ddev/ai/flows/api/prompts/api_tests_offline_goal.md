@@ -15,11 +15,11 @@ The goal is met only when:
 
 1. The target has the integration artifacts required by applicable repository guidance. A
    scaffold or identity defect is reported as build-phase work, not authored by the test phase.
-2. Custom-client tests instantiate the real client with a mocked RequestsWrapper and validate
+2. Custom-client tests instantiate the real client with `fake_http` and validate
    the exact HTTP contract, envelopes, pagination/poll/download behavior, and relevant errors
    without instantiating the check.
 3. Check tests replace the client with an autospecced or strict stub, execute the real check,
-   and assert intended metrics/logs/tags/state rather than self.http details or implementation
+   and assert intended metrics/logs/tags/state rather than HTTP details or implementation
    constants.
 4. Metric tests cover representative values/types/tags and metadata consistency without hiding
    broken emitted metrics behind exclusions. They prove filters apply to dependent collection,

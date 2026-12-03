@@ -53,9 +53,9 @@ What the caller should know:
   an endpoint or field that does not exist, or permissions the API cannot grant).
 - The flow has no credential input: when the API needs auth, the lab must hold a lab-only credential
   the flow can find in the assets.
-- The test phase starts and stops the Compose project itself: the assets must hold only lab-only values and no data (no database files
-  or volume contents; the Compose file may still declare volumes), and the caller's own lab must not
-  hold the same host ports or container names.
+- The test phase starts and stops the Compose project itself: the assets must hold only lab-only
+  values and no data (no database files or volume contents; the Compose file may still declare
+  volumes), and the caller's own lab must not hold the same host ports or container names.
 - The flow chooses the metric namespace and metric names, and keeps a namespace or metric names the
   PRD states.
 - If the directory exists, the builder skips `ddev create` and edits the existing files, keeping prior

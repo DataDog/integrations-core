@@ -24,16 +24,19 @@ client/check, tests, fixtures, and lab assets before editing.
 
 ## Maintain two strict unit-test layers
 
-Test the custom product client independently from the check. Instantiate it with a mocked or
-spec'd Agent RequestsWrapper and assert its public contract: exact method and URL, parameters or
+Test the custom product client independently from the check. Instantiate it with the `fake_http`
+fixture as its HTTP client, register each response with `fake_http_response`, and assert its public
+contract: exact method and URL, parameters or
 JSON/body, product-specific headers it owns, status handling, response-envelope validation,
 normalization, pagination tokens/pages/termination, safe continuation URLs, export polling,
-downloads, and documented errors. Mock every network operation, including POST and downloads.
-Do not instantiate the check in client tests and do not retest generic RequestsWrapper internals.
+downloads, and documented errors. Register a response for every network operation, including POST and downloads: `fake_http` raises
+on any request without a registered response, and `fake_http.assert_all_responses_consumed()`
+checks that every `once=True` response was served. Never patch `requests`.
+Do not instantiate the check in client tests and do not retest generic HTTP client internals.
 
 Test the check separately with the custom client patched at the import location, preferably using
-`create_autospec(<Product>Client, instance=True)` or an explicit strict stub. Do not mock self.http
-in these check tests. Configure deterministic client return values, run the real check with
+`create_autospec(<Product>Client, instance=True)` or an explicit strict stub. Do not fake the HTTP
+layer in these check tests. Configure deterministic client return values, run the real check with
 dd_run_check, and assert Datadog behavior with the aggregator/datadog_agent: metric values and
 types, tags, units/conversions, filters, joins, valid zero versus missing values, fatal versus
 optional failures, log payloads, events when designed, and cache/cursor transitions. A stub must
@@ -122,9 +125,8 @@ renames the environment.
 
 Two harness details commonly break these tests. E2E sessions skip the body of `dd_environment`, so
 an instance built inside it (for example one with a free port) must be stored with `dd_save_state`
-and read back with `dd_get_state` in the fixtures E2E tests use. `RequestsWrapper` defines
-`__slots__`, so `mock.patch.object(check.http, 'get')` fails; patch the product client, or patch at
-the wrapper class or session level.
+and read back with `dd_get_state` in the fixtures E2E tests use. Do not patch `check.http`
+methods; use `fake_http` or the product client stub.
 
 When the lab's compose mounts `{DD_LOG_<N>}` or the design collects log files, pass
 `mount_logs=True` to `docker_run`. It creates one file per spec `logs` example entry (entry N is

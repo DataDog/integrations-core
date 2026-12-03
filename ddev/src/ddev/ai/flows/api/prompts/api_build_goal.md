@@ -22,7 +22,8 @@ The goal is met only when:
 
 - the implemented subset is explicitly traceable to validated PRD requirements and any omitted
   requirement is honestly reported;
-- a focused custom client wraps self.http and owns exact request, response, pagination, polling,
+- a focused custom client wraps self.http, with `AGNOSTIC_HTTP_CLIENT = True` on the check and
+  `datadog-checks-base>=38.11.0` required, and owns exact request, response, pagination, polling,
   and download behavior without a second HTTP stack;
 - authentication uses the shared HTTP options (`headers`, `auth_token`, `username`/`password`, and
   their template overrides), with no custom credential option, unless the official API requires a

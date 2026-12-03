@@ -65,7 +65,8 @@ service with `docker` and verify the affected local request with `http_get`/`htt
 Check the HTTP status and save useful responses; correct unsupported assumptions before coding.
 
 Use AgentCheck and generated ConfigMixin. Create a small typed product client, such as
-`<Product>Client`, that receives the normalized base URL, `self.http` RequestsWrapper, and logger.
+`<Product>Client`, that receives the normalized base URL, the check's `self.http` client, and logger. The client talks
+only the HTTP protocol of `self.http`; it must not depend on the underlying HTTP library.
 It should expose intent-level vendor operations, centralize URL construction, status/error handling,
 response-envelope validation, pagination, export polling, and downloads. The check should own
 collection orchestration, resource joins, tag construction, metric/log submission, and decisions
@@ -75,7 +76,12 @@ Polling ownership must stay explicit. The client may expose create-export and ge
 for collector-controlled polling, or a bounded wait method whose deadline/attempt/backoff contract
 is explicit and testable. It must never hide an unbounded loop or advance a log delivery cursor.
 
-Do not instantiate requests, requests.Session, httpx, or another HTTP stack. Do not duplicate
+Follow the repository's HTTP layer rules (AGENTS.md, "HTTP Requests"): set
+`AGNOSTIC_HTTP_CLIENT = True` on the check class, require `datadog-checks-base>=38.11.0` in
+pyproject.toml, send every request through `self.http` (or `create_http_client()` for an additional
+client), and catch the exceptions in `datadog_checks.base.utils.http_exceptions`, never
+`requests.exceptions`. Do not instantiate requests, requests.Session, httpx, or `RequestsWrapper`,
+or another HTTP stack. Do not duplicate
 shared authentication, TLS, proxy, timeout, headers, retry, or request-logging behavior in custom
 configuration or per-call arguments. Product-specific login/token refresh may live in the client
 only when the official API requires it. Find an in-repository focused client before coding and use
@@ -99,7 +105,7 @@ query values through `params=`. Prefer rebuilding continuation requests on the c
 from an offset, marker, or token extracted from a next link. Before requesting any response-supplied
 continuation, polling, or download URL, resolve it against the configured base and reject a
 different scheme, host, or port by comparing parsed components, not string prefixes:
-`RequestsWrapper` attaches credentials to every request regardless of host.
+the HTTP client attaches credentials to every request regardless of host.
 
 ## Metrics and collection behavior
 
