@@ -24,7 +24,6 @@ PYPI_URL = 'https://pypi.org/pypi/datadog-checks-base/json'
 BASE_CHANGELOG_URL = (
     'https://raw.githubusercontent.com/DataDog/integrations-core/master/datadog_checks_base/CHANGELOG.md'
 )
-CORE_REPO = 'integrations-core'
 FETCH_ATTEMPTS = 2
 BASE_VERSION_ERROR = (
     'Could not determine the `datadog-checks-base` version for the new integration. '
@@ -37,7 +36,7 @@ AGENT_RELEASE_HEADER = re.compile(r'^## (\d+\.\d+\.\d+) / [^/\n]+ / Agent \d', r
 def get_base_package_version(app: Application) -> str | None:
     """Return the `datadog-checks-base` floor for an integration created in the current repository."""
     sources: list[Callable[[], str | None]] = [agent_base_version_from_github]
-    if app.repo.full_name == CORE_REPO:
+    if app.repo.name == 'core':
         sources.insert(0, latest_base_version_from_pypi)
 
     return next(filter(None, (source() for source in sources)), None)
@@ -66,13 +65,15 @@ def agent_base_version_from_github() -> str | None:
 
 def fetch(url: str) -> httpx.Response | None:
     import httpx
+    import stamina
 
-    for _ in range(FETCH_ATTEMPTS):
-        try:
-            response = httpx.get(url, follow_redirects=True, timeout=FETCH_TIMEOUT)
-            response.raise_for_status()
-        except httpx.HTTPError:
-            continue
+    @stamina.retry(on=httpx.HTTPError, attempts=FETCH_ATTEMPTS, timeout=None)
+    def get() -> httpx.Response:
+        response = httpx.get(url, follow_redirects=True, timeout=FETCH_TIMEOUT)
+        response.raise_for_status()
         return response
 
-    return None
+    try:
+        return get()
+    except httpx.HTTPError:
+        return None

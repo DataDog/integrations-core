@@ -19,16 +19,16 @@ from .conftest import AGENT_BASE_VERSION, PYPI_BASE_VERSION
 
 
 def make_app(repo: str) -> SimpleNamespace:
-    return SimpleNamespace(repo=SimpleNamespace(full_name=repo))
+    return SimpleNamespace(repo=SimpleNamespace(name=repo))
 
 
 def test_core_takes_latest_pypi_version():
-    assert get_base_package_version(make_app('integrations-core')) == PYPI_BASE_VERSION
+    assert get_base_package_version(make_app('core')) == PYPI_BASE_VERSION
 
 
-@pytest.mark.parametrize('repo', ['integrations-extras', 'marketplace', 'integrations-internal-core'])
+@pytest.mark.parametrize('repo', ['extras', 'marketplace', 'internal', 'local'])
 def test_other_repos_take_latest_agent_shipped_version(repo, base_version_responses):
-    base_version_responses[PYPI_URL] = AssertionError('PyPI must not be queried outside integrations-core')
+    base_version_responses[PYPI_URL] = AssertionError('PyPI must only be queried for the core repository')
     assert get_base_package_version(make_app(repo)) == AGENT_BASE_VERSION
 
 
@@ -44,20 +44,20 @@ def test_pypi_is_retried_once(base_version_responses, monkeypatch):
         return succeed
 
     monkeypatch.setattr(httpx, 'get', flaky_get)
-    assert get_base_package_version(make_app('integrations-core')) == PYPI_BASE_VERSION
+    assert get_base_package_version(make_app('core')) == PYPI_BASE_VERSION
     assert calls == [PYPI_URL, PYPI_URL]
 
 
 def test_core_falls_back_to_changelog_when_pypi_fails(base_version_responses):
     base_version_responses[PYPI_URL] = httpx.ConnectError('down')
-    assert get_base_package_version(make_app('integrations-core')) == AGENT_BASE_VERSION
+    assert get_base_package_version(make_app('core')) == AGENT_BASE_VERSION
 
 
 def test_returns_none_when_no_source_answers(base_version_responses):
     base_version_responses[PYPI_URL] = httpx.ConnectError('down')
     base_version_responses[BASE_CHANGELOG_URL] = httpx.ConnectError('down')
 
-    assert get_base_package_version(make_app('integrations-core')) is None
+    assert get_base_package_version(make_app('core')) is None
 
 
 def test_latest_agent_base_version_skips_releases_without_agent():
