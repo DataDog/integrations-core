@@ -399,7 +399,7 @@ def test_connectivity_false_when_endpoint_unreachable(run_connect_check, aggrega
 
 
 def test_partial_failure_across_endpoints(run_connect_check, aggregator):
-    def register(respond, fail):
+    def register(respond: Callable[..., Any], fail: Callable[..., None]) -> None:
         respond(connectors_url('http://ok:8083'), json_data=SAMPLE_CONNECTORS_RESPONSE)
         fail(connectors_url('http://bad:8083'), HTTPClientConnectionError("refused"))
 
@@ -582,7 +582,7 @@ def test_single_expand_sections_merged(run_connect_check, aggregator, fake_http)
         }
     }
 
-    def register(respond, fail):
+    def register(respond: Callable[..., Any], fail: Callable[..., None]) -> None:
         url = connectors_url(CONFLUENT_CLOUD_URL)
         respond(url, json_data=info_only)
         respond(url, json_data=status_only, match_options={'params': {'expand': 'status'}})
@@ -632,7 +632,7 @@ def test_combined_expand_list_ignored_falls_back_to_single_expand(run_connect_ch
         }
     }
 
-    def register(respond, fail):
+    def register(respond: Callable[..., Any], fail: Callable[..., None]) -> None:
         url = connectors_url(CONFLUENT_CLOUD_URL)
         respond(url, json_data=name_list)
         respond(url, json_data=info_only, match_options={'params': {'expand': 'info'}})
