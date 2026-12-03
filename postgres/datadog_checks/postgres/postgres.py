@@ -591,8 +591,10 @@ class PostgreSql(DatabaseCheck):
                 self.cluster_name = cursor.fetchone()[0]
 
     def load_version(self):
-        version_num, self.raw_version = self._version_utils.get_version_info(self.db())
-        self.version = PostgresVersion.from_version_num(version_num)
+        version_num, raw_version = self._version_utils.get_version_info(self.db())
+        version = PostgresVersion.from_version_num(version_num)
+        self.version = version
+        self.raw_version = raw_version
         self.set_metadata(
             'version',
             self.raw_version,

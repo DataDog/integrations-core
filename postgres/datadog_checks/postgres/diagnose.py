@@ -253,7 +253,9 @@ class PostgresDiagnose:
         if not row or row[0] is None or row[1] is None:
             self._fail(
                 code,
-                diagnosis="Unable to determine Postgres version: server_version_num query returned no rows.",
+                diagnosis=(
+                    "Unable to determine Postgres version: server_version_num query returned no rows or NULL values."
+                ),
                 category=self._category,
             )
             return
@@ -263,7 +265,9 @@ class PostgresDiagnose:
         except (TypeError, ValueError) as e:
             self._fail(
                 code,
-                diagnosis="Unable to parse Postgres version {!r}: {}".format(raw_version, e),
+                diagnosis="Unable to parse Postgres server_version_num {!r} (server_version {!r}): {}".format(
+                    version_num, raw_version, e
+                ),
                 category=self._category,
                 rawerror=str(e),
             )

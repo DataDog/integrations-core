@@ -7,7 +7,7 @@ from dataclasses import dataclass
 
 from datadog_checks.base.log import get_check_logger
 
-VERSION_QUERY = "SELECT current_setting('server_version_num'), current_setting('server_version');"
+VERSION_QUERY = "SELECT pg_catalog.current_setting('server_version_num'), pg_catalog.current_setting('server_version');"
 
 
 @dataclass(frozen=True, order=True)
@@ -71,7 +71,9 @@ class VersionUtils:
                 cursor.execute(VERSION_QUERY)
                 row = cursor.fetchone()
                 if not row or row[0] is None or row[1] is None:
-                    raise ValueError('Unable to determine Postgres version: server_version_num query returned no rows')
+                    raise ValueError(
+                        'Unable to determine Postgres version: server_version_num query returned no rows or NULL values'
+                    )
                 version_num, raw_version = row
                 return int(version_num), raw_version
 

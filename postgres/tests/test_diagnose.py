@@ -441,6 +441,16 @@ def test_version_probe_no_rows_fails_clearly(integration_check, pg_instance):
     assert 'server_version_num' in entry['diagnosis']
 
 
+@pytest.mark.parametrize('bad_version_num', ['abc', '0'])
+def test_version_probe_invalid_version_num_fails_clearly(integration_check, pg_instance, bad_version_num):
+    """A non-numeric or non-positive server_version_num should surface the invalid value in the diagnosis."""
+    check = integration_check(pg_instance)
+    diagnoses = _run(check, _happy_server_responses(server_version_num=bad_version_num, server_version='16.2'))
+    entry = _by_name(diagnoses, DatabaseConfigurationError.postgres_version_unsupported.value)[0]
+    assert entry['result'] == Diagnosis.DIAGNOSIS_FAIL
+    assert bad_version_num in entry['diagnosis']
+
+
 # -- Privilege diagnostics ----------------------------------------------------
 
 
