@@ -5,7 +5,7 @@ provider: anthropic
 model: opus
 max_tokens: 20000
 variables:
-  - name: docker_path
+  - name: lab_path
     default: ''
 tools:
   - docker
@@ -51,23 +51,23 @@ transient.
 
 ## Shared environment and assertion contract
 
-Prepared Docker assets: ${docker_path}
-Read these assets when supplied; otherwise discover the running local service.
+Lab folder: ${lab_path}
+The build phase copied it, when supplied, into the integration's `tests/docker/`; that copy is
+the one to use. When it is empty, use a lab already under the integration's `tests/`, or none.
 
 During live verification, use `docker` to inspect service state, ports, mounts, and bounded logs.
-Use the prepared Compose project for any necessary startup or repair; leave unrelated and
+Use the lab's Compose project for any necessary startup or repair; leave unrelated and
 pre-existing services intact. Prefer ddev tools for the normal test lifecycle. Verify new or
 changed local API requests with `http_get`/`http_post`, checking HTTP status and saving evidence.
 API reachability alone does not establish an Agent E2E pass.
 
-The environment-preparation skill may have supplied the integration's Docker information. Read the
-actual tests/docker Dockerfile/compose and existing conftest before writing live tests. Create or
-repair Docker-backed tests only when those prepared assets establish a runnable local API. If they
-do not, keep fixture-backed unit coverage and report integration/E2E unavailable rather than
+Read the actual tests/docker Dockerfile/compose and existing conftest before writing live tests.
+Create or repair Docker-backed tests only when that lab establishes a runnable local API. If it does
+not, keep fixture-backed unit coverage and report integration/E2E unavailable rather than
 inventing a vendor topology or copying an unrelated environment.
 
-Docker integration and E2E tests share one assertion helper covering every metric the prepared
-environment deterministically produces; see `prefect` or `rabbitmq` tests for the shape. Assert
+Docker integration and E2E tests share one assertion helper covering every metric the lab
+deterministically produces; see `prefect` or `rabbitmq` tests for the shape. Assert
 instance tags on every metric, seeded tag values exactly, and nondeterministic values (IDs,
 timestamps, hosts) by key with `assert_metric_has_tag_prefix`. List timing- or state-dependent
 metrics in a small named constant with a justifying comment, assert them with `at_least=0`, and

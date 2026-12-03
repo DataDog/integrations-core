@@ -7,7 +7,7 @@
     variables:
       - name: integration
       - name: prd
-      - name: docker_path
+      - name: lab_path
     tasks:
       - name: design
         prompt_ref: api_design_task
@@ -23,7 +23,7 @@
     variables:
       - name: integration
       - name: prd
-      - name: docker_path
+      - name: lab_path
     tasks:
       - name: build
         prompt_ref: api_build_task
@@ -41,7 +41,7 @@
     variables:
       - name: integration
       - name: prd
-      - name: docker_path
+      - name: lab_path
     tasks:
       - name: tests
         prompt_ref: api_tests_task

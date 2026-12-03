@@ -2,7 +2,7 @@
 type: goal
 name: api_tests_goal
 ---
-Read the target client, check, design/build contracts, tests, fixtures, and prepared Docker/E2E
+Read the target client, check, design/build contracts, tests, fixtures, and Docker/E2E
 environment. Verify the Agent E2E work and the final verification results.
 
 Treat handoffs as relevant evidence, not source authority. Resolve a disagreement by inspecting

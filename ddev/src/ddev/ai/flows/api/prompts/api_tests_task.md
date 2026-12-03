@@ -20,7 +20,7 @@ This task owns deterministic unit and Docker-backed integration coverage; the ne
 Agent E2E discovery and execution.
 
 Derive cases from the PRD, cited design decisions, and current implementation. Read the current
-client/check, tests, fixtures, and prepared environment assets before editing.
+client/check, tests, fixtures, and lab assets before editing.
 
 ## Maintain two strict unit-test layers
 
@@ -116,7 +116,7 @@ tests.
 
 Compose variables that select a product or runtime version come from the Hatch matrix, not test
 code: map a `hatch.toml` axis to them through `[envs.default.overrides]` (see existing Docker-based
-integrations), set to the version the prepared assets use, and read it from the environment where
+integrations), set to the version the lab uses, and read it from the environment where
 tests need it, with no hard-coded fallback. Set this up before the first ddev_env_show, because it
 renames the environment.
 
@@ -126,7 +126,7 @@ and read back with `dd_get_state` in the fixtures E2E tests use. `RequestsWrappe
 `__slots__`, so `mock.patch.object(check.http, 'get')` fails; patch the product client, or patch at
 the wrapper class or session level.
 
-When the prepared compose mounts `{DD_LOG_<N>}` or the design collects log files, pass
+When the lab's compose mounts `{DD_LOG_<N>}` or the design collects log files, pass
 `mount_logs=True` to `docker_run`. It creates one file per spec `logs` example entry (entry N is
 `DD_LOG_<N>`), mounts it into the Agent, and injects that entry as the Agent's logs configuration;
 the service must append to the mounted file. Never set `DD_LOG_<N>` or create those files yourself:

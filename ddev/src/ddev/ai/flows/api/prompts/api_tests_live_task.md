@@ -16,7 +16,7 @@ ${api_design_memory}
 
 ${api_build_memory}
 
-Start from current files and actual prepared environment assets. Do not repeat or weaken offline
+Start from current files and actual lab assets. Do not repeat or weaken offline
 assertions from the preceding task.
 
 Use ddev_env_show to discover valid E2E environments unless a still-applicable result is recorded.

@@ -5,7 +5,7 @@ provider: anthropic
 model: opus
 max_tokens: 20000
 variables:
-  - name: docker_path
+  - name: lab_path
     default: ''
 tools:
   - docker
@@ -53,8 +53,12 @@ leaving a stray artifact.
 
 ## Architecture and HTTP ownership
 
-Prepared Docker assets: ${docker_path}
-Read these assets when supplied; otherwise discover the running local service.
+Lab folder: ${lab_path}
+When supplied, copy it once into `tests/docker/` of the integration with a single `copy_path` call,
+verbatim, after `ddev_create` and before anything else reads it; `ddev_create` does not create
+`tests/docker/`. When it is empty, any lab already under the integration's `tests/` stays as it is,
+and otherwise you discover the running local service. Read the lab only to understand the service;
+later phases own its Docker and E2E use.
 
 Reuse recorded API evidence. When a contract is missing or contradicted, inspect the existing
 service with `docker` and verify the affected local request with `http_get`/`http_post`.

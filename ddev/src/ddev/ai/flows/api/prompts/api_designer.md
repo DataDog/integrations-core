@@ -5,7 +5,7 @@ provider: anthropic
 model: opus
 max_tokens: 30000
 variables:
-  - name: docker_path
+  - name: lab_path
     default: ''
 tools:
   - docker
@@ -83,16 +83,18 @@ behavior, start with `datadog_checks_base/datadog_checks/base/checks/base.py` an
 
 ## Metrics and API collection
 
-Prepared Docker assets: ${docker_path}
-Read these assets when supplied; otherwise discover the running local service.
+Lab folder: ${lab_path}
+A lab is a Docker Compose setup that runs the product and serves its API, however it was prepared.
+Read its assets when supplied; otherwise discover the running local service. Only Docker Compose
+labs are supported: if the folder is a kind or Kubernetes lab, call `stop_flow` and say so.
 
 Use `docker` to discover the running service and published ports without changing containers.
 Find the relevant documentation/schema operations, then verify the proposed collection requests
 with `http_get` or `http_post`, using small limits. Check HTTP status, accepted filters, and
 response shape; an empty result validates request acceptance, not field semantics. Correct
-rejected requests before handing off the design. When prepared Docker assets are supplied but the
+rejected requests before handing off the design. When a lab folder is supplied but the
 service is not running or not reachable, call `stop_flow` and ask the user to start it rather than
-designing from documentation alone; without supplied assets, record the missing service as an
+designing from documentation alone; without a lab folder, record the missing service as an
 environment gap. When the API exposes the same data both as structured records and as rendered text, design
 around the structured form; parse text only when no structured source carries the data.
 Save useful responses. For a large saved schema, use `grep` for the exact endpoint, component,
