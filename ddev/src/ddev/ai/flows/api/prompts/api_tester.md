@@ -90,7 +90,7 @@ failure persists without new evidence, report it as unresolved instead of repeat
 An unchanged external condition does not justify another attempt.
 
 Repair the integration, never its environment identity. Do not rename or remove Hatch environments
-or version labels, or add one to escape lifecycle state; initial version wiring in the offline task is setup,
+or version labels, or add one to escape lifecycle state; initial version wiring in the tests task is setup,
 not repair. Do not work around global ddev lifecycle state, host Docker behavior, or bind-mount
 failures. Those are external conditions: name the exact command and observed error and stop retrying
 that command until the condition changes.

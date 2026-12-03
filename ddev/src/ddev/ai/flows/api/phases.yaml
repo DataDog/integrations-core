@@ -25,11 +25,8 @@
       - name: prd
       - name: docker_path
     tasks:
-      - name: implement
-        prompt_ref: api_implement_task
-      - name: configuration
-        prompt_ref: api_configuration_task
-        compact_context_before: true
+      - name: build
+        prompt_ref: api_build_task
         goal_ref: api_build_goal
         max_goal_attempts: 3
     checkpoint:
@@ -46,11 +43,11 @@
       - name: prd
       - name: docker_path
     tasks:
-      - name: offline_tests
+      - name: tests
         prompt_ref: api_tests_task
         goal_ref: api_tests_offline_goal
         max_goal_attempts: 3
-      - name: e2e_and_final_verification
+      - name: e2e
         prompt_ref: api_tests_live_task
         compact_context_before: true
         goal_ref: api_tests_goal

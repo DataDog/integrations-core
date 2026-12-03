@@ -10,7 +10,7 @@ current code and tests, recorded API responses, and cited official API evidence.
 limits required behavior only when that primary evidence supports it; otherwise report the contract
 gap rather than preserving an earlier assumption.
 
-The offline_tests goal already accepted the client, check, metric, log, fixture, and unit and
+The tests task goal already accepted the client, check, metric, log, fixture, and unit and
 Docker-backed integration criteria. Re-check one of those only when its files changed after that
 acceptance or E2E work exposed a defect in it.
 
