@@ -86,6 +86,33 @@ check_symmetric_inclusion=True, exclude=...)`; then call `assert_all_metrics_cov
 exclude a metric the environment should emit; fix the seeding instead. Use `check_rate=True` when a
 metric needs a previous sample. Edge cases stay in unit tests, where inputs are deterministic.
 
+## Log testing contract
+
+Apply this when the design includes direct API logs.
+
+For direct API logs, set the Agent logs flag deliberately and assert both enabled and disabled
+behavior. Assert complete safe payloads through `datadog_agent.assert_logs`, including message,
+the stub's normalized millisecond timestamp, ddtags, and check-supplied safe fields such as status
+or stage—not only that send_log was called. Validate `type: integration`, source, and any service
+setting separately in spec.yaml/generated configuration; send_log does not inject them into payloads.
+Also isolate stateful collector tests by controlling get_log_cursor and observing send_log cursors.
+Verify stable independent stream names, per-record next-resume cursors, compound timestamp/ID or
+file offsets, final-only artifact completion, and no log endpoint calls while logs are disabled.
+
+Use a dictionary-backed persistent cache or a fresh check instance to simulate restart. Exercise
+the designed first run, second collection, equal timestamps, dedup/overlap, cache absence/corruption,
+vendor cursor resets when applicable, and failure during a page/file/export. A failed fetch, parse,
+or partial artifact must not advance past the last successfully submitted record. Assert the
+documented at-least-once behavior and possible duplicates; never claim exactly-once delivery merely
+because one unit test sees no duplicate. Manual export-job state must not outrun the log cursor.
+
+For each implemented log work budget, supply more valid records or source items than fit in one
+run. Assert that the first run respects the budget and retains an unfinished cursor, subsequent
+runs deliver the remainder, and a fresh check using persisted state also resumes correctly.
+Cover a mid-artifact boundary where applicable. Assert payload identities and final completion,
+not only counts or a warning. Never accept truncation plus a completed cursor as bounded collection;
+test designed retention or poison-record drops separately from work-budget resumption.
+
 ## Repair discipline and failure classification
 
 You may repair client/check/helpers, metadata, spec, generated configuration, and tests when a
