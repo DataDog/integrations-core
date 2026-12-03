@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, Any
 from urllib.parse import urlsplit
 from xml.etree.ElementTree import Element
 
-from datadog_checks.base.utils.http import RequestsWrapper, ResponseWrapper
+from datadog_checks.base.utils.http_exceptions import HTTPClientError
 
 from .constants import AUTH_ERROR_CODES, PARSE_ERROR_CODE
 from .errors import PanosApiError, PanosAuthError, PanosError, PanosSkipped, PanosUnreachable
@@ -20,6 +20,7 @@ from .xml_utils import parse_response, text
 
 if TYPE_CHECKING:
     from datadog_checks.base.log import CheckLoggingAdapter
+    from datadog_checks.base.utils.http_protocol import HTTPClient, HTTPResponse
 
     from .auth import KeyManager
 
@@ -35,24 +36,25 @@ def api_url(host: str) -> str:
 
 @contextmanager
 def transport_errors(url: str) -> Iterator[None]:
-    """Turn any OSError in the block (every `requests` exception is one) into PanosUnreachable, keeping its text.
+    """Turn any HTTP client error or OSError in the block into PanosUnreachable, keeping its text.
 
-    `from None`: the original exception holds the prepared request, whose headers carry the key.
+    OSError covers failures outside the HTTP layer, such as an unreadable `auth_token` file.
+    `from None`: the original exception holds the request, whose headers carry the key.
     """
     host = urlsplit(url).netloc
     try:
         yield
-    except OSError as e:
+    except (HTTPClientError, OSError) as e:
         raise PanosUnreachable(f'could not reach {host}: {e}', reason=str(e)) from None
 
 
 def post_api(
-    http: RequestsWrapper,
+    http: HTTPClient,
     url: str,
     data: dict[str, str],
     *,
     key: str | None = None,
-) -> ResponseWrapper:
+) -> HTTPResponse:
     """POST form `data` to the XML API. The key, when given, goes only in the `X-PAN-KEY` header."""
     options: dict[str, Any] = {'data': data}
     if key is not None:
@@ -61,7 +63,7 @@ def post_api(
         return http.post(url, **options)
 
 
-def read_response(resp: ResponseWrapper) -> Element:
+def read_response(resp: HTTPResponse) -> Element:
     try:
         root = parse_response(resp.content)
     except PanosApiError as e:
@@ -115,7 +117,7 @@ class PanosClient:
 
     def __init__(
         self,
-        http: RequestsWrapper,
+        http: HTTPClient,
         host: str,
         keys: KeyManager,
         log: CheckLoggingAdapter,
@@ -167,7 +169,7 @@ class PanosClient:
     def _send[T](
         self,
         params: dict[str, str],
-        read: Callable[[ResponseWrapper], T],
+        read: Callable[[HTTPResponse], T],
         *,
         renew_on_auth_error: bool = True,
     ) -> T:

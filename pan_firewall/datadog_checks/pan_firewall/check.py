@@ -15,6 +15,7 @@ from .poller import FirewallPoller
 
 class PanFirewallCheck(AgentCheck, ConfigMixin):
     __NAMESPACE__ = 'pan_firewall'
+    AGNOSTIC_HTTP_CLIENT = True
     # The documented default timeout (30 s) instead of the HTTP wrapper's (10 s).
     HTTP_CONFIG_REMAPPER = {'timeout': {'name': 'timeout', 'default': 30}}
 

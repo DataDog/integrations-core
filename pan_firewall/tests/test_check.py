@@ -6,6 +6,7 @@ import threading
 
 import pytest
 
+from datadog_checks.base import AgentCheck
 from datadog_checks.pan_firewall.collectors import COLLECTORS
 from datadog_checks.pan_firewall.collectors.base import Sample
 from datadog_checks.pan_firewall.collectors.jobs import JOBS_PENDING_CMD
@@ -418,18 +419,12 @@ def test_unexpected_poller_error_does_not_stop_other_firewalls(dd_run_check, agg
         pytest.param({'timeout': 5}, (5, 5), id='configured'),
     ],
 )
-def test_calls_use_the_instance_timeout(dd_run_check, fake_panos, mocker, options, expected):
-    timeouts = set()
+def test_http_client_uses_the_instance_timeout(mocker, options, expected):
+    # `fake_http` does not apply the configuration, so undo its patch to build the real client. Creating the client
+    # sends no request, and no call overrides the client's timeout.
+    mocker.stop(AgentCheck.create_http_client)
 
-    def post(url, **kwargs):
-        timeouts.add(kwargs['timeout'])
-        return fake_panos.post(url, **kwargs)
-
-    mocker.patch('requests.Session.post', side_effect=post)
-
-    dd_run_check(new_check(make_instance(**options)))
-
-    assert timeouts == {expected}
+    assert new_check(make_instance(**options)).http.options['timeout'] == expected
 
 
 @pytest.mark.parametrize('cached', ['not json', '{"unknown": 1}'], ids=['not-json', 'unknown-field'])
