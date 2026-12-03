@@ -75,10 +75,17 @@ Design a normal AgentCheck using generated ConfigMixin and a focused product cli
 the check's shared `self.http` client (`AGNOSTIC_HTTP_CLIENT = True`, so the client depends on the HTTP
 protocol and not on a library). The client owns transport details, endpoint methods,
 response-envelope validation, and pagination. The check owns orchestration, joins, filtering, metric
-semantics, tags, log submission, and failure policy. Do not design a second HTTP session, a
-generic vendor SDK, or a parallel integration framework. Before a repository design choice, inspect
-existing integrations that set `AGNOSTIC_HTTP_CLIENT = True` with a client wrapping `self.http`, shared HTTP configuration templates, and
-the pagination mechanism the PRD needs. Record the lesson borrowed, not just a path, and do not copy
+semantics, tags, log submission, and failure policy. Do not design a second HTTP session or a
+parallel integration framework.
+
+Build our own client by default. Choose an existing Python library only when it handles something
+we should not reimplement, such as a signing or token-exchange scheme, a non-HTTP protocol, or
+streaming. A library that only wraps HTTP calls adds a dependency without saving work. When the
+design picks a library, record the reason in the handoff.
+
+Before a repository design choice, inspect existing integrations that set
+`AGNOSTIC_HTTP_CLIENT = True` with a client wrapping `self.http`, shared HTTP configuration
+templates, and the pagination mechanism the PRD needs. Record the lesson borrowed, not just a path, and do not copy
 them blindly. Inspect persistent collection state only when the design needs it. For remote log
 collection, inspect only the examples relevant to the chosen transport and checkpoint. For Agent log
 behavior, start with `datadog_checks_base/datadog_checks/base/checks/base.py` and

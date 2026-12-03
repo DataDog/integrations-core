@@ -20,7 +20,7 @@ Use these four sections, without an additional recap:
    unsupported or partial requirements, assumptions, and blockers. READY requires an implementable
    contract for every required behavior. Separate representative live-data gaps from facts still
    needed to implement safely; name the affected requirement and follow-up.
-2. **Collection decisions** — group by collector: validated operation and fields, source location,
+2. **Collection decisions** — the client library chosen, if any, and why; group by collector: validated operation and fields, source location,
    and metric/log/event semantics. Define common naming, tags, types, units, aggregation, and
    missing/zero behavior once. Preserve consequential exceptions without repeating the PRD or a
    verbose metric catalog.

@@ -70,7 +70,8 @@ only the HTTP protocol of `self.http`; it must not depend on the underlying HTTP
 It should expose intent-level vendor operations, centralize URL construction, status/error handling,
 response-envelope validation, pagination, export polling, and downloads. The check should own
 collection orchestration, resource joins, tag construction, metric/log submission, and decisions
-about fatal versus optional collection.
+about fatal versus optional collection. Write the client yourself on `self.http`; use a library
+only when the design handoff chose one and recorded its reason.
 
 Polling ownership must stay explicit. The client may expose create-export and get-status methods
 for collector-controlled polling, or a bounded wait method whose deadline/attempt/backoff contract
