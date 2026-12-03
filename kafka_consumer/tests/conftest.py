@@ -86,19 +86,15 @@ def topics_url(connect_url: str, connector: str) -> str:
 
 @pytest.fixture
 def run_connect_check(check, kafka_instance, dd_run_check, datadog_agent, fake_http, fake_http_response):
-    """Run full KafkaCheck cycles with Kafka Connect monitoring enabled, served by `fake_http`.
+    """Run KafkaCheck cycles with Kafka Connect monitoring enabled, served by `fake_http`.
 
-    On every configured Connect URL, serves `connectors_response` (or the entry of `connectors_per_run` for
-    each run), the plugin list and each connector's topics, plus the OAuth token when a token provider is
-    configured. `register_overrides(respond, fail)` then runs, so a test can replace any of these: the latest
-    registration for a request wins. `respond(url, **kwargs)` takes the `fake_http_response` arguments and
-    `fail(url, error, method='GET')` makes the request raise `error`.
+    Registers each run's `/connectors` response, the plugin list, each connector's topics and, when
+    `oauth_token_response` is given, the OAuth token. `register_overrides(respond, fail)` can replace any of these
+    except `/connectors`: `respond(url, **kwargs)` takes `fake_http_response` arguments and
+    `fail(url, error, method='GET')` makes the request raise `error`. A request to an unregistered URL fails the
+    test, because the check would swallow the error.
 
-    The check catches errors around each Connect request, so a request to an unregistered URL would fail
-    silently. The harness fails the test instead.
-
-    Returns the check; requests are recorded in `fake_http.requests`. Depends on `datadog_agent` so the
-    persistent cache is reset between tests.
+    Depends on `datadog_agent` so the persistent cache is reset between tests.
     """
 
     def _run(
