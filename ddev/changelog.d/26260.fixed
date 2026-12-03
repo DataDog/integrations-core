@@ -1,0 +1,1 @@
+Require datadog-checks-base 38.10.0, the version shipped with Agent 7.86.0, in the integration templates.
