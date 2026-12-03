@@ -208,19 +208,24 @@ def test_clouds_yaml_instance_sends_openstacksdk_microversion(request_resource, 
 
 
 @pytest.mark.parametrize(
-    ('negotiate', 'microversions'),
+    ('negotiate', 'expected'),
     [
-        pytest.param(True, {'nova': '2.60'}, id='configured microversion'),
-        pytest.param(False, {}, id='keystone_server_url instance'),
+        # openstacksdk set its own microversion on each request, which took precedence over the configured one.
+        pytest.param(
+            True,
+            {'X-OpenStack-Nova-API-Version': '2.93', 'OpenStack-API-Version': 'compute 2.93'},
+            id='clouds.yaml instance',
+        ),
+        pytest.param(False, None, id='keystone_server_url instance'),
     ],
 )
-def test_microversion_not_negotiated(negotiate, microversions):
-    api, http = make_api({COMPUTE_ROOT: nova_root('2.1', '2.93')}, negotiate=negotiate, **microversions)
+def test_configured_microversion(negotiate, expected):
+    api, http = make_api({COMPUTE_ROOT: nova_root('2.1', '2.93')}, negotiate=negotiate, nova='2.60')
 
     api.get_compute_servers('project')
 
-    assert headers_sent(http, COMPUTE_ROOT + '/servers/detail') is None
-    assert all(c.args[0] != COMPUTE_ROOT for c in http.get.call_args_list)
+    assert headers_sent(http, COMPUTE_ROOT + '/servers/detail') == expected
+    assert any(c.args[0] == COMPUTE_ROOT for c in http.get.call_args_list) == negotiate
 
 
 @pytest.mark.parametrize(

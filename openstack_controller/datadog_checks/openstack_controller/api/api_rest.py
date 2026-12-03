@@ -15,9 +15,9 @@ MicroversionRange = tuple[Microversion, Microversion]
 MicroversionService = Literal['compute', 'baremetal', 'volume']
 
 # Highest microversion openstacksdk 4.18 requests for each resource (its `_max_microversion`). Instances configured with
-# `openstack_config_file_path` went through openstacksdk, which sent this value capped by the server's maximum, so
-# they keep doing so for each service whose `<service>_microversion` option is unset. Resources missing here,
-# such as compute limits, were requested without a microversion.
+# `openstack_config_file_path` went through openstacksdk, which sent this value capped by the server's maximum on each
+# request, overriding any `<service>_microversion` option, so they keep doing so. Resources missing here, such as
+# compute limits, were requested with the configured microversion only.
 OPENSTACKSDK_MICROVERSIONS: dict[MicroversionService, dict[str, Microversion]] = {
     'compute': {
         'servers': (2, 100),
@@ -209,13 +209,8 @@ class ApiRest(Api):
 
     def _microversion_headers(self, service: MicroversionService, resource: str) -> dict[str, str] | None:
         """Headers requesting `resource` at the microversion openstacksdk would have used, or None."""
-        configured = {
-            'compute': self.config.nova_microversion,
-            'baremetal': self.config.ironic_microversion,
-            'volume': self.config.cinder_microversion,
-        }[service]
         sdk_max = OPENSTACKSDK_MICROVERSIONS[service].get(resource)
-        if not self.config.negotiate_microversions or configured or sdk_max is None:
+        if not self.config.negotiate_microversions or sdk_max is None:
             return None
         server_range = self._server_microversion_range(service)
         if server_range is None:
