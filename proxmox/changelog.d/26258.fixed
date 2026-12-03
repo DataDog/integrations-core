@@ -1,1 +1,1 @@
-Reject a `proxmox_server` without an `http` or `https` scheme or host at startup.
+Reject a `proxmox_server` at startup unless it is an `http` or `https` URL with a host, or a `unix://` socket URL.
