@@ -96,7 +96,9 @@ bound, and that a cache entry cannot advance past an authoritative log cursor or
 Select cases from the actual design rather than imposing a generic checklist. Paginated clients
 normally need initial request, continuation propagation, multiple pages, terminal condition,
 loop/limit safety, later-page failure policy, and, when the client follows response-supplied
-URLs, one foreign-origin case proving no request leaves the configured origin. Async exports
+URLs, one foreign-origin case proving no request leaves the configured origin, except for a
+download the design records as a credential-free cross-origin exception, which needs a case proving
+it is fetched without Agent credentials. Async exports
 need create/status terminal states, bounded polling, download validation, parsing, and retryable
 failure. Joins, filters, counter resets, rate limits, malformed records, and partial collection
 need tests only when the integration implements them.

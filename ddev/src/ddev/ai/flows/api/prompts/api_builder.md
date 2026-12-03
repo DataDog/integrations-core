@@ -114,8 +114,10 @@ Treat response values as untrusted. Pass dynamic path segments through `quote(va
 query values through `params=`. Prefer rebuilding continuation requests on the configured base URL
 from an offset, marker, or token extracted from a next link. Before requesting any response-supplied
 continuation, polling, or download URL, resolve it against the configured base and reject a
-different scheme, host, or port by comparing parsed components, not string prefixes:
-the HTTP client attaches credentials to every request regardless of host.
+different scheme, host, or port by comparing parsed components, not string prefixes: the HTTP client
+attaches credentials to every request regardless of host. The only exception is a cross-origin download
+the design records as a credential-free exception (for example a pre-signed URL): fetch it without
+Agent credentials, never with the check's authenticated client.
 
 ## Metrics and collection behavior
 
