@@ -145,7 +145,8 @@ def write_description(option, writer, indent, option_type):
 def write_option(option, writer, indent='', start_list=False):
     option_name = option['name']
 
-    validate_fields(option, option_name, ALLOWED_OPTION_FIELDS, 'option-level', writer)
+    allowed_fields = ALLOWED_OPTION_FIELDS | {'default'} if 'options' in option else ALLOWED_OPTION_FIELDS
+    validate_fields(option, option_name, allowed_fields, 'option-level', writer)
 
     if 'value' in option:
         value = option['value']
