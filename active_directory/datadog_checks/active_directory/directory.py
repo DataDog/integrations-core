@@ -379,7 +379,7 @@ def resolve_interval(configured: float | None) -> tuple[int, int | None]:
     """
     if not configured:
         return DEFAULT_CRAWL_INTERVAL, DEFAULT_CRAWL_INTERVAL
-    configured = int(configured)
+    configured = max(1, int(configured))  # sub-second values would truncate to 0
     if configured < MIN_CRAWL_INTERVAL:
         return math.ceil(MIN_CRAWL_INTERVAL / configured) * configured, MIN_CRAWL_INTERVAL
     return configured, None

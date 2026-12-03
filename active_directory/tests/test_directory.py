@@ -728,6 +728,15 @@ def test_scheduled_interval_is_not_gated_again(dd_run_check, fake_directory, clo
     assert directory.searches.count(USER_FILTER) == 2
 
 
+@pytest.mark.parametrize('interval', [pytest.param(0.5, id='sub_second'), pytest.param(0.001, id='near_zero')])
+def test_sub_second_interval_is_raised_to_30_minutes(interval):
+    # Truncating a sub-second interval to 0 would divide by zero and stop directory collection altogether.
+    check = ActiveDirectoryDirectoryCheck(
+        'active_directory', {}, [{'collect_directory': True, 'min_collection_interval': interval}]
+    )
+    assert (check._interval, check._min_gap) == (1800, 1800)
+
+
 @pytest.mark.parametrize(
     'interval, period',
     [
