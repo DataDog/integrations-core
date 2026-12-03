@@ -359,7 +359,7 @@ async def test_resume_discovery_uses_repository_root_when_cwd_differs(tmp_path, 
     repo_path.mkdir()
     other_cwd.mkdir()
     flow = make_flow("Repo Flow", n_phases=2)
-    run_dir = repo_path / ".ddev" / "ai-runs" / flow_slug(flow)
+    run_dir = repo_path / ".ddev" / "togo-executions" / flow_slug(flow)
     run_dir.mkdir(parents=True)
     (run_dir / "checkpoints.yaml").write_text(
         """phase_0:
