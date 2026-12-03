@@ -375,12 +375,16 @@ def render(
     if integration_type != 'check_only' and integration_dir.exists():
         app.abort(f'Path `{integration_dir}` already exists!')
 
-    from ddev.cli.create._base_version import get_base_package_version
+    from ddev.cli.create._base_version import BASE_VERSION_ERROR, get_base_package_version
+
+    base_package_version = get_base_package_version(app)
+    if base_package_version is None:
+        app.abort(BASE_VERSION_ERROR)
 
     config = construct_template_fields(
         name,
         integration_type,
-        base_package_version=get_base_package_version(app),
+        base_package_version=base_package_version,
         **extra_fields,
     )
 

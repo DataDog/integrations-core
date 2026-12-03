@@ -7,7 +7,10 @@ from __future__ import annotations
 
 import json
 
+import httpx
 import pytest
+
+from ddev.cli.create._base_version import BASE_CHANGELOG_URL, PYPI_URL
 
 from .conftest import PYPI_BASE_VERSION
 
@@ -409,3 +412,13 @@ def test_core_templates_require_latest_base_on_pypi(ddev, empty_repo, subcommand
 
     pyproject = (empty_repo.path / 'my_integration' / 'pyproject.toml').read_text()
     assert f'"datadog-checks-base>={PYPI_BASE_VERSION}"' in pyproject
+
+
+def test_create_aborts_without_writing_when_base_version_is_unknown(ddev, empty_repo, base_version_responses):
+    base_version_responses[PYPI_URL] = httpx.ConnectError('down')
+    base_version_responses[BASE_CHANGELOG_URL] = httpx.ConnectError('down')
+
+    result = ddev('create', 'check', 'my_integration')
+    assert result.exit_code == 1, result.output
+    assert 'datadog-checks-base' in result.output
+    assert not (empty_repo.path / 'my_integration').exists()
