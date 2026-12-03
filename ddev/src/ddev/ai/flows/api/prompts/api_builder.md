@@ -64,8 +64,17 @@ Reuse recorded API evidence. When a contract is missing or contradicted, inspect
 service with `docker` and verify the affected local request with `http_get`/`http_post`.
 Check the HTTP status and save useful responses; correct unsupported assumptions before coding.
 
-Use AgentCheck and generated ConfigMixin. Create a small typed product client, such as
-`<Product>Client`, that receives the normalized base URL, the check's `self.http` client, and logger. The client talks
+Use AgentCheck and generated ConfigMixin. Every API integration has the same layout:
+
+```
+datadog_checks/<name>/client.py   <Product>Client: built on self.http, one method per API operation
+datadog_checks/<name>/check.py    orchestration, metrics, logs; talks to the API only through the client
+tests/test_client.py              real client + fake_http, fixtures from tests/fixtures/
+tests/test_unit.py                real check + client stub
+tests/fixtures/<operation>*.json  captured responses, unchanged
+```
+
+Put the client in `client.py` as a small typed `<Product>Client` that receives the normalized base URL, the check's `self.http` client, and logger. The client talks
 only the HTTP protocol of `self.http`; it must not depend on the underlying HTTP library.
 It should expose intent-level vendor operations, centralize URL construction, status/error handling,
 response-envelope validation, pagination, export polling, and downloads. The check should own
@@ -85,8 +94,7 @@ client), and catch the exceptions in `datadog_checks.base.utils.http_exceptions`
 or another HTTP stack. Do not duplicate
 shared authentication, TLS, proxy, timeout, headers, retry, or request-logging behavior in custom
 configuration or per-call arguments. Product-specific login/token refresh may live in the client
-only when the official API requires it. Find an in-repository focused client before coding and use
-it only to understand the boundary; adapt behavior to the verified vendor contract and requirements.
+only when the official API requires it. Adapt behavior to the verified vendor contract and requirements, not to another integration.
 
 Read current repository examples for the particular concern before implementing it: a focused
 `self.http` client, shared HTTP templates, `AgentCheck.send_log`/`get_log_cursor`, compound
@@ -111,8 +119,8 @@ the HTTP client attaches credentials to every request regardless of host.
 ## Metrics and collection behavior
 
 Split check collection into focused methods matching the designed operations. Move a self-contained
-concern, such as a log collector or incremental window state, into its own module when the check grows hard
-to review. Normalize and validate response containers at the boundary, retain valid zero and false
+concern, such as a log collector or incremental window state, into its own module next to `check.py`
+when the check grows hard to review. Normalize and validate response containers at the boundary, retain valid zero and false
 values, and skip/log malformed optional records without inventing defaults. Past that boundary, work
 with the validated data instead of re-checking the type of every vendor field at each use. Build
 resource maps before dependent joins and define missing join behavior exactly as designed.

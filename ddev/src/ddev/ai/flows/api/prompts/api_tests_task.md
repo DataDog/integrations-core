@@ -24,6 +24,9 @@ client/check, tests, fixtures, and lab assets before editing.
 
 ## Maintain two strict unit-test layers
 
+Use the layout the builder created: client tests in `tests/test_client.py`, check tests in
+`tests/test_unit.py`, and captured responses in `tests/fixtures/<operation>*.json`.
+
 Test the custom product client independently from the check. Instantiate it with the `fake_http`
 fixture as its HTTP client, register each response with `fake_http_response`, and assert its public
 contract: exact method and URL, parameters or
@@ -40,9 +43,7 @@ layer in these check tests. Configure deterministic client return values, run th
 dd_run_check, and assert Datadog behavior with the aggregator/datadog_agent: metric values and
 types, tags, units/conversions, filters, joins, valid zero versus missing values, fatal versus
 optional failures, log payloads, events when designed, and cache/cursor transitions. A stub must
-fail on unexpected operations so a new request cannot silently escape coverage. Find a current
-integration that uses this two-layer pattern, but test the new integration's public contract rather
-than reproducing another integration's fixture layout.
+fail on unexpected operations so a new request cannot silently escape coverage.
 
 Inspect `datadog_checks_base/tests/base/checks/test_agent_check.py` for log payload/cursor assertions;
 `mac_audit_logs/tests/test_unit.py` for interrupted file, same-timestamp, and final-cursor cases;
@@ -50,7 +51,7 @@ Inspect `datadog_checks_base/tests/base/checks/test_agent_check.py` for log payl
 for logs_enabled and datadog_agent.assert_logs behavior. Adapt their principles to this design.
 
 Captured API responses are observed vendor data, not an exhaustive schema. Keep captures unchanged and
-organize them by operation/page/case. Synthetic edge payloads are encouraged when needed, but label
+name them by operation, page, or case under `tests/fixtures/`. Synthetic edge payloads are encouraged when needed, but label
 them clearly in a helper docstring or test comment and never present them as vendor captures.
 Reusable loaders/builders belong in a helper module, not imported from conftest.py. Avoid tests that
 only construct the check, inventory constants, repeat metadata names without executing behavior, or
