@@ -8,7 +8,7 @@ import os
 from mock import MagicMock
 from pyVmomi import vim
 
-from datadog_checks.base.stubs.http import FakeHTTPResponse
+from datadog_checks.base.stubs.http import FakeHTTPClient, FakeHTTPResponse
 from datadog_checks.vsphere.api import VersionInfo
 from datadog_checks.vsphere.constants import CPU_COUNT_PROPERTY_BY_RESOURCE_TYPE
 from tests.common import HERE, VSPHERE_URL, VSPHERE_VERSION
@@ -197,18 +197,18 @@ JSON_REQUEST_OPTIONS = {'extra_headers': {'Content-Type': 'application/json'}}
 REST_API_SESSION_URLS = (REST_API_V7_BASE_URL + 'session', REST_API_V6_BASE_URL + 'session')
 
 
-def fail_rest_api_sessions(fake_http):
+def fail_rest_api_sessions(fake_http: FakeHTTPClient):
     for url in REST_API_SESSION_URLS:
         fake_http.register_response('POST', url, Exception())
 
 
-def rest_api_tag_association_url():
+def rest_api_tag_association_url() -> str:
     if VSPHERE_VERSION.startswith('7.'):
         return REST_API_V7_BASE_URL + 'cis/tagging/tag-association?action=list-attached-tags-on-objects'
     return REST_API_V6_BASE_URL + 'tagging/tag-association?~action=list-attached-tags-on-objects'
 
 
-def register_rest_api(fake_http, vm_id, host_id, datastore_id):
+def register_rest_api(fake_http: FakeHTTPClient, vm_id: str, host_id: str, datastore_id: str):
     """Answer the vSphere REST API calls of the tested version: tags tag_id_1 and tag_id_2 in cat_id_1 and cat_id_2."""
     vm_tags = {'object_id': {'id': vm_id, 'type': 'VirtualMachine'}, 'tag_ids': ['tag_id_1', 'tag_id_2']}
     host_tags = {'object_id': {'id': host_id, 'type': 'HostSystem'}, 'tag_ids': ['tag_id_2']}
