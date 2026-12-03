@@ -95,7 +95,9 @@ Beginning with Agent version 7.73, the check automatically adds a `windows_servi
 
 ### Metrics
 
-Beginning with Agent version 7.74, the check automatically collects metrics for Windows services.
+Beginning with Agent version 7.74, the check automatically collects the `windows_service.state`, `windows_service.uptime`, and `windows_service.restarts` metrics.
+
+The `windows_service.status` metric was added in integration version 6.10.0, which is bundled with Agent version 7.87.0 and later. It reports the service status as a numeric gauge (0 = running, 1 = pending or paused, 2 = stopped, 3 = unknown or not found), using the same values as the `windows_service.state` service check.
 
 See [metadata.csv][19] for a list of metrics provided by this integration.
 

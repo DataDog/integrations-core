@@ -283,7 +283,7 @@ class PostgresStatementSamples(DBMAsyncJob):
         cur_time_func = ""
         blocking_func = ""
         backend_type_predicate = ""
-        if self._check.version.compare(V10) >= 0:
+        if self._check.version >= V10:
             backend_type_predicate = "backend_type != 'client backend' OR"
         # minimum version for pg_blocking_pids function is v9.6
         # only call pg_blocking_pids as often as we collect activity snapshots

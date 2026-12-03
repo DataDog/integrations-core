@@ -62,6 +62,7 @@ from tests.helpers.github_async import (
     make_artifact,
     make_artifacts_list,
     make_response,
+    make_workflow_dispatch_result,
     make_workflow_job,
     make_workflow_jobs_list,
     make_workflow_run,
@@ -392,7 +393,34 @@ async def test_a_workflow_run_not_yet_visible_after_dispatch_is_retried(
     assert failed_by_operation(sink) == {"fetch_workflow": 0, "refresh_jobs": 0}
 
 
-@pytest.mark.parametrize("status_code, attempts", [(404, 3), (403, 1)], ids=["not-found", "forbidden"])
+async def test_a_batch_finishes_when_its_dispatched_run_is_slow_to_become_visible(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    advance_clock_on_sleep(FakeClock(), monkeypatch)
+    batch = make_batch()
+    jobs = make_workflow_jobs_list([make_workflow_job(name=batch.job_list[0].name)]).model_dump(mode="json")
+    responses = [
+        httpx.Response(200, json=make_workflow_dispatch_result().model_dump(mode="json")),
+        *(httpx.Response(404) for _ in range(4)),
+        httpx.Response(200, json=make_workflow_run().model_dump(mode="json")),
+        httpx.Response(200, json=jobs),
+        httpx.Response(200, json=make_artifacts_list([]).model_dump(mode="json")),
+        httpx.Response(200, json=jobs),
+    ]
+    client = AsyncGitHubClient("token", transport=httpx.MockTransport(lambda request: responses.pop(0)))
+    runner = make_runner(client, tmp_path)  # type: ignore[arg-type]
+
+    try:
+        await runner.process_message(batch)
+    finally:
+        await client.aclose()
+
+    [finished] = finished_messages(runner)
+    assert finished.batch_id == batch.batch_id
+    assert finished.status is Status.SUCCESS
+
+
+@pytest.mark.parametrize("status_code, attempts", [(404, 8), (403, 1)], ids=["not-found", "forbidden"])
 async def test_a_workflow_run_read_failure_stops_after_its_retry_budget(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, status_code: int, attempts: int
 ):
@@ -1575,6 +1603,32 @@ async def test_process_message_reports_completed_workflow_status(
 
     [finished] = finished_messages(runner)
     assert finished.status is expected
+
+
+async def test_batch_passes_when_only_teardown_fails(tmp_path: Path):
+    batch = make_batch("batch-01")
+    fake = FakeAsyncGitHubClient()
+    fake.mock_response("get_workflow_run", make_workflow_run(status="in_progress", run_attempt=1), once=True)
+    fake.mock_response("get_workflow_run", make_workflow_run(conclusion="failure", run_attempt=2))
+    mock_artifacts(fake, [])
+    teardown = make_workflow_job(id=3, name="teardown", conclusion=WorkflowJobConclusion.FAILURE, run_attempt=2)
+    mock_jobs(
+        fake,
+        [
+            make_workflow_job(id=1, name="setup", run_attempt=2),
+            make_workflow_job(id=2, name=batch.job_list[0].name, run_attempt=2),
+            teardown,
+        ],
+    )
+    handler = RecordingJsonHandler()
+    runner = make_runner(fake, tmp_path, handler=handler)
+
+    await runner.process_message(batch)
+
+    [finished] = finished_messages(runner)
+    assert finished.status is Status.SUCCESS
+    [warning] = [event for event in handler.events if event["level"] == "warning"]
+    assert (warning["batch_id"], warning["run_id"], warning["job_id"]) == (batch.batch_id, teardown.run_id, teardown.id)
 
 
 @pytest.mark.asyncio

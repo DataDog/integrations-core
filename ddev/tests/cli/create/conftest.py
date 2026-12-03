@@ -3,9 +3,36 @@
 # Licensed under a 3-clause BSD style license (see LICENSE)
 from __future__ import annotations
 
-import pytest
+from collections.abc import Iterator
 
+import httpx
+import pytest
+import stamina
+
+from ddev.cli.create import _base_version
 from ddev.repo.core import Repository
+
+from .helpers import BASE_CHANGELOG, PYPI_BASE_VERSION
+
+
+@pytest.fixture(autouse=True)
+def base_version_responses(monkeypatch) -> Iterator[dict[str, httpx.Response | Exception]]:
+    """Serve the PyPI and GitHub base version lookups; tests edit the mapping to simulate failures."""
+    responses: dict[str, httpx.Response | Exception] = {
+        _base_version.PYPI_URL: httpx.Response(200, json={'info': {'version': PYPI_BASE_VERSION}}),
+        _base_version.BASE_CHANGELOG_URL: httpx.Response(200, text=BASE_CHANGELOG),
+    }
+
+    def fake_get(url: str, **kwargs) -> httpx.Response:
+        response = responses[url]
+        if isinstance(response, Exception):
+            raise response
+        response.request = httpx.Request('GET', url)
+        return response
+
+    monkeypatch.setattr(httpx, 'get', fake_get)
+    with stamina.set_testing(True, attempts=_base_version.FETCH_ATTEMPTS, cap=True):
+        yield responses
 
 
 @pytest.fixture

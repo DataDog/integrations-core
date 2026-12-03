@@ -74,11 +74,11 @@ def test_metrics_metadata_cache():
         assert cache.get_metadata(k) == v
 
 
-@pytest.mark.usefixtures("mock_type", "mock_rest_api")
-def test_infrastructure_cache(realtime_instance):
+@pytest.mark.usefixtures("mock_type")
+def test_infrastructure_cache(realtime_instance, mock_rest_api):
     cache = InfrastructureCache(float('inf'))
     config = VSphereConfig(realtime_instance, {}, logger)
-    mock_api = build_rest_api_client(config, logger)
+    mock_api = build_rest_api_client(config, logger, mock_rest_api)
 
     mors = {MagicMock(spec=k, _moId="foo"): object() for k in ALL_RESOURCES_WITH_METRICS * 2}
     with cache.update():
