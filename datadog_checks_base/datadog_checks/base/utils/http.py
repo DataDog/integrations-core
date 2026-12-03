@@ -36,7 +36,7 @@ from .common import ensure_bytes, ensure_unicode
 from .headers import get_default_headers, update_headers
 from .headers import get_header as get_header_value
 from .headers import set_header as set_header_value
-from .http_exceptions import HTTPClientLineTooLongError
+from .http_exceptions import HTTPClientLineTooLongError, HTTPClientRequestError, HTTPClientSSLError
 from .http_protocol import HTTPClient, HTTPResponse
 from .time import get_timestamp
 from .tls import SUPPORTED_PROTOCOL_VERSIONS, TlsConfig, create_ssl_context
@@ -116,6 +116,8 @@ AIA_TLS_CONFIG_FIELDS = frozenset(
 AIA_ALLOWED_SCHEMES = frozenset({'http', 'https'})
 MAX_AIA_CERT_SIZE = 64 * 1024
 MAX_AIA_REDIRECTS = 10
+# The statuses `requests` treats as redirects when a Location header is present.
+AIA_REDIRECT_STATUSES = frozenset({301, 302, 303, 307, 308})
 DEFAULT_AIA_CHASING_MAX_DEPTH = 5
 
 PROXY_SETTINGS_DISABLED = {
@@ -364,7 +366,7 @@ def _fetch_aia_content(
     while _is_safe_aia_url(uri, logger):
         response = session.get(uri, **request_options)
         try:
-            if response.is_redirect:
+            if response.status_code in AIA_REDIRECT_STATUSES and 'location' in response.headers:
                 if not follow_redirects:
                     return None
 
@@ -380,9 +382,7 @@ def _fetch_aia_content(
                     )
                     return None
                 if redirect_count >= MAX_AIA_REDIRECTS:
-                    raise requests.exceptions.TooManyRedirects(
-                        f'Exceeded {MAX_AIA_REDIRECTS} redirects.', response=response
-                    )
+                    raise HTTPClientRequestError(f'Exceeded {MAX_AIA_REDIRECTS} redirects.', response=response)
                 uri = urljoin(uri, location)
                 redirect_count += 1
                 continue
@@ -402,6 +402,8 @@ def fetch_intermediate_cert(
     logger: logging.Logger | logging.LoggerAdapter,
     tls_config: Mapping[str, object] | None = None,
     request_options: Mapping[str, object] | None = None,
+    *,
+    agnostic: bool = False,
 ) -> bytes | None:
     if not _is_safe_aia_url(uri, logger):
         return None
@@ -410,15 +412,15 @@ def fetch_intermediate_cert(
 
     # Verified attempt first; only retry without verification on TLS failures.
     try:
-        return _fetch_aia_content(_aia_fetch_session(tls_config, True, logger), uri, options, logger)
-    except SSLError as e:
+        return _fetch_aia_content(_aia_fetch_session(tls_config, True, logger, agnostic), uri, options, logger)
+    except (SSLError, HTTPClientSSLError) as e:
         logger.debug('Error fetching intermediate certificate from `%s` (tls_verify=True): %s', uri, e)
     except Exception as e:
         logger.error('Error fetching intermediate certificate from `%s`: %s', uri, e)
         return None
 
     try:
-        return _fetch_aia_content(_aia_fetch_session(tls_config, False, logger), uri, options, logger)
+        return _fetch_aia_content(_aia_fetch_session(tls_config, False, logger, agnostic), uri, options, logger)
     except Exception as e:
         logger.error('Error fetching intermediate certificate from `%s` after TLS fallback: %s', uri, e)
         return None
@@ -428,8 +430,9 @@ def _aia_fetch_session(
     tls_config: Mapping[str, object] | None,
     tls_verify: bool,
     logger: logging.Logger | logging.LoggerAdapter,
+    agnostic: bool,
 ) -> RequestsWrapper:
-    session = RequestsWrapper(_get_aia_tls_config(tls_config, tls_verify), {}, logger=logger)
+    session = RequestsWrapper(_get_aia_tls_config(tls_config, tls_verify), {}, logger=logger, agnostic=agnostic)
     # Override after construction since the constructor always sets DEFAULT_AIA_CHASING_MAX_DEPTH:
     # the fetch itself must never recurse into another AIA chase.
     session.aia_chasing_max_depth = 0
@@ -963,7 +966,9 @@ class RequestsWrapper(object):
                 continue
 
             uri = access_description.access_location.value
-            intermediate_certs = fetch_intermediate_cert(uri, self.logger, self.tls_config, self.options)
+            intermediate_certs = fetch_intermediate_cert(
+                uri, self.logger, self.tls_config, self.options, agnostic=self._agnostic
+            )
             if intermediate_certs is None:
                 continue
 

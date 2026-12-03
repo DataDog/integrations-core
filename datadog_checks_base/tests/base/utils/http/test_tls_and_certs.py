@@ -128,7 +128,6 @@ def write_cert(path, cert):
 def aia_response(content):
     response = mock.MagicMock()
     response.status_code = 200
-    response.is_redirect = False
     response.headers = {}
     response.iter_content.return_value = iter([content])
     return response
@@ -553,6 +552,7 @@ class TestAIAChasing:
             },
             {},
             logger=http.logger,
+            agnostic=False,
         )
 
     def test_load_intermediate_certs_rejects_non_http_scheme(self):
@@ -571,7 +571,7 @@ class TestAIAChasing:
         http = RequestsWrapper({}, {})
         certs = []
         response = aia_response(b'')
-        response.is_redirect = True
+        response.status_code = 302
         response.headers = {'location': 'unix://%2Fvar%2Frun%2Fdocker.sock/info'}
         session = mock.MagicMock()
         session.get.return_value = response
@@ -595,7 +595,7 @@ class TestAIAChasing:
         http = RequestsWrapper({}, {})
         certs = []
         response = aia_response(b'')
-        response.is_redirect = True
+        response.status_code = 302
         response.headers = {'location': location}
         session = mock.MagicMock()
         session.get.return_value = response
@@ -611,7 +611,7 @@ class TestAIAChasing:
         http = RequestsWrapper({'allow_redirects': False}, {})
         certs = []
         response = aia_response(build_cert())
-        response.is_redirect = True
+        response.status_code = 302
         response.headers = {'location': '/intermediate.der'}
         session = mock.MagicMock()
         session.get.return_value = response
@@ -628,7 +628,7 @@ class TestAIAChasing:
         http = RequestsWrapper({}, {})
         certs = []
         response = aia_response(b'')
-        response.is_redirect = True
+        response.status_code = 302
         response.headers = {'location': '/next.der'}
         session = mock.MagicMock()
         session.get.return_value = response
@@ -644,7 +644,7 @@ class TestAIAChasing:
         http = RequestsWrapper({}, {})
         certs = []
         redirect = aia_response(b'')
-        redirect.is_redirect = True
+        redirect.status_code = 302
         redirect.headers = {'location': '/intermediate.der'}
         certificate = aia_response(build_cert())
         session = mock.MagicMock()
@@ -772,12 +772,57 @@ class TestAIAChasing:
         # Verified attempt first, then a single no-verify fallback.
         wrapper.assert_has_calls(
             [
-                mock.call(http_module._get_aia_tls_config(http.tls_config, True), {}, logger=http.logger),
-                mock.call(http_module._get_aia_tls_config(http.tls_config, False), {}, logger=http.logger),
+                mock.call(
+                    http_module._get_aia_tls_config(http.tls_config, True), {}, logger=http.logger, agnostic=False
+                ),
+                mock.call(
+                    http_module._get_aia_tls_config(http.tls_config, False), {}, logger=http.logger, agnostic=False
+                ),
             ]
         )
         secure.get.assert_called_once_with('https://issuer.test/ca.der', **AIA_GET_KWARGS)
         plain.get.assert_called_once_with('https://issuer.test/ca.der', **AIA_GET_KWARGS)
+
+    @pytest.mark.parametrize('agnostic', [False, True])
+    def test_fetch_intermediate_cert_follows_redirect(self, agnostic: bool):
+        class RedirectHandler(RecordingHandler):
+            def do_GET(self):
+                if self.path == '/ca.der':
+                    self.send_response(302)
+                    self.send_header('Location', '/intermediate.der')
+                    self.end_headers()
+                else:
+                    super().do_GET()
+
+        server = ThreadingHTTPServer(('127.0.0.1', 0), RedirectHandler)
+        server.headers = []
+        server.body = b'intermediate'
+
+        with run_server(server):
+            content = http_module.fetch_intermediate_cert(
+                'http://127.0.0.1:{}/ca.der'.format(server.server_port), logging.getLogger(), agnostic=agnostic
+            )
+
+        assert content == b'intermediate'
+
+    @pytest.mark.parametrize('agnostic', [False, True])
+    def test_fetch_intermediate_cert_retries_untrusted_issuer_without_verification(self, tmp_path, agnostic: bool):
+        _, _, leaf, leaf_key = build_chain('http://unused.test/ca.der')
+        write_cert(tmp_path / 'leaf.pem', leaf)
+        write_key(tmp_path / 'leaf.key', leaf_key)
+        server = ThreadingHTTPServer(('127.0.0.1', 0), RecordingHandler)
+        server.headers = []
+        server.body = b'intermediate'
+        context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        context.load_cert_chain(str(tmp_path / 'leaf.pem'), str(tmp_path / 'leaf.key'))
+        server.socket = context.wrap_socket(server.socket, server_side=True)
+
+        with run_server(server):
+            content = http_module.fetch_intermediate_cert(
+                'https://localhost:{}/ca.der'.format(server.server_port), logging.getLogger(), agnostic=agnostic
+            )
+
+        assert content == b'intermediate'
 
     def test_aia_fetch_session_does_not_chase(self):
         session = mock.MagicMock()
