@@ -8,6 +8,7 @@
       - name: integration
       - name: prd
       - name: lab_path
+      - name: api_base_url
     tasks:
       - name: design
         prompt_ref: api_design_task

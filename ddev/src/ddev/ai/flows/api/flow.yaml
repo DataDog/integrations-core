@@ -8,6 +8,11 @@ config:
       label: Integration display name
       type: string
       required: true
+    - name: api_base_url
+      label: API base URL of the running lab (optional)
+      type: string
+      required: false
+      default: ''
     - name: lab_path
       label: Lab folder (optional)
       type: path

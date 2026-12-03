@@ -7,6 +7,8 @@ max_tokens: 30000
 variables:
   - name: lab_path
     default: ''
+  - name: api_base_url
+    default: ''
 tools:
   - docker
   - http_get
@@ -88,7 +90,12 @@ A lab is a Docker Compose setup that runs the product and serves its API, howeve
 Read its assets when supplied; otherwise discover the running local service. Only Docker Compose
 labs are supported: if the folder is a kind or Kubernetes lab, call `stop_flow` and say so.
 
-Use `docker` to discover the running service and published ports without changing containers.
+API base URL: ${api_base_url}
+When supplied, send every live request to this URL and do not discover the service with `docker`:
+the lab may not run in Docker (a port-forward or a vendor sandbox). If it is not reachable, call
+`stop_flow` and ask the user to fix it. When empty, use `docker` to discover the running service
+and published ports without changing containers.
+
 Find the relevant documentation/schema operations, then verify the proposed collection requests
 with `http_get` or `http_post`, using small limits. Check HTTP status, accepted filters, and
 response shape; an empty result validates request acceptance, not field semantics. Correct

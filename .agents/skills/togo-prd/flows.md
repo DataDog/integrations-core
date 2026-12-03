@@ -35,6 +35,9 @@ Branch `loa/api-flow`. Inputs:
 
 - **Integration display name** (`integration`, required): the display name from the PRD title.
   `ddev` derives the directory from it with the rule in step 2 of the workflow.
+- **API base URL** (`api_base_url`, optional): where the running lab's API answers, for a lab that is
+  not in Docker (a port-forward or a vendor sandbox). When it is given, the design phase probes this
+  URL and does not look for Docker containers.
 - **Lab folder** (`lab_path`, optional): the directory with the lab's Compose file, however it was
   prepared. Only Docker Compose labs are supported; a kind folder stops the design phase. When it is
   given, the lab must be running and reachable when the flow starts; otherwise the design phase
@@ -50,8 +53,7 @@ What the caller should know:
   an endpoint or field that does not exist, or permissions the API cannot grant).
 - The flow has no credential input: when the API needs auth, the lab must hold a lab-only credential
   the flow can find in the assets.
-- The test phase starts and stops the
-  Compose project itself: the assets must hold only lab-only values and no data (no database files
+- The test phase starts and stops the Compose project itself: the assets must hold only lab-only values and no data (no database files
   or volume contents; the Compose file may still declare volumes), and the caller's own lab must not
   hold the same host ports or container names.
 - The flow chooses the metric namespace and metric names, and keeps a namespace or metric names the
