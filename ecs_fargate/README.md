@@ -1175,7 +1175,7 @@ Monitor Fargate logs by using the `awslogs` log driver and a Lambda function to 
     - **Log stream name**: Use the default log stream format, `<AWSLOGS_STREAM_PREFIX>/<CONTAINER_NAME>/<TASK_ID>`. The value of `awslogs-stream-prefix` can't contain `/`.
     - **Fargate log groups**: If the log group name contains `fargate` (case-insensitive), Datadog assigns `source:fargate` and doesn't enrich the logs. To enrich them, set `DD_SOURCE` to `ecs` on the Forwarder. Other values, such as `myapp`, prevent enrichment.
 
-    **Note**: `DD_SOURCE` applies to every log the Forwarder sends, not only ECS logs.
+    **Note**: `DD_SOURCE` is set on the Forwarder, so it applies to the logs the Forwarder sends from all log groups, not only ECS logs.
 
     If the log group or log stream name doesn't match these formats, Datadog doesn't add ECS task tags. Log group tags added through `DD_ENRICH_CLOUDWATCH_TAGS` are not affected.
 
