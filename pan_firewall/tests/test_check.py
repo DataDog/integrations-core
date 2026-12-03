@@ -420,8 +420,8 @@ def test_unexpected_poller_error_does_not_stop_other_firewalls(dd_run_check, agg
     ],
 )
 def test_http_client_uses_the_instance_timeout(mocker, options, expected):
-    # `fake_http` does not apply the configuration, so undo its patch to build the real client. Creating the client
-    # sends no request, and no call overrides the client's timeout.
+    # The fake_http fixture does not apply the configuration, so undo its patch to build the real client. Creating
+    # the client sends no request, and no call overrides the client's timeout.
     mocker.stop(AgentCheck.create_http_client)
 
     assert new_check(make_instance(**options)).http.options['timeout'] == expected

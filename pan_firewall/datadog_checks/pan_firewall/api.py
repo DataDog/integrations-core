@@ -39,7 +39,7 @@ def transport_errors(url: str) -> Iterator[None]:
     """Turn any HTTP client error or OSError in the block into PanosUnreachable, keeping its text.
 
     OSError covers failures outside the HTTP layer, such as an unreadable `auth_token` file.
-    `from None`: the original exception holds the request, whose headers carry the key.
+    Raised from None: the original exception holds the request, whose headers carry the key.
     """
     host = urlsplit(url).netloc
     try:
