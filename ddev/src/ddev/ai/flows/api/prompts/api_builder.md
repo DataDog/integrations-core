@@ -70,7 +70,8 @@ Use AgentCheck and generated ConfigMixin. Every API integration has the same lay
 datadog_checks/<name>/client.py   <Product>Client: built on self.http, one method per API operation
 datadog_checks/<name>/check.py    orchestration, metrics, logs; talks to the API only through the client
 tests/test_client.py              real client + fake_http, fixtures from tests/fixtures/
-tests/test_unit.py                real check + client stub
+tests/test_unit.py                real check + client stub (built with tests/helpers.py)
+tests/helpers.py                  make_client stub helper, fixture loader
 tests/fixtures/<operation>*.json  captured responses, unchanged
 ```
 
@@ -151,7 +152,8 @@ on the next run; never retry the same oversized window forever.
 Implement the designed failure policy. Raise `ConfigurationError` only from a
 `check_initializations` callback. Raise immediately at the step the design marks fatal. A raise
 marks the run as failed, while metrics already submitted are still sent. Wrap each optional section,
-resource, or enrichment separately: skip only its dependent telemetry, never turn an unknown
+resource, or enrichment separately, catching `HTTPClientError` and the client's malformed-response
+error rather than a bare `Exception`: skip only its dependent telemetry, never turn an unknown
 aggregate into zero, warn with the operation name, and continue. Use `self.warning` for
 user-actionable or persistent gaps (shown in `agent status`), `self.log.warning` for per-resource or
 transient failures, and `self.log.debug` for tracebacks and malformed records. Never collect errors

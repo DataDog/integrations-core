@@ -37,23 +37,48 @@ on any request without a registered response, and `fake_http.assert_all_response
 checks that every `once=True` response was served. Never patch `requests`.
 Do not instantiate the check in client tests and do not retest generic HTTP client internals.
 
-Test the check separately with the custom client patched at the import location, preferably using
-`create_autospec(<Product>Client, instance=True)` or an explicit strict stub. Do not fake the HTTP
-layer in these check tests. Configure deterministic client return values, run the real check with
+Test the check separately with the custom client patched at the import location, using the
+standard stub helper below. Do not fake the HTTP layer in these check tests. Configure deterministic client return values, run the real check with
 dd_run_check, and assert Datadog behavior with the aggregator/datadog_agent: metric values and
 types, tags, units/conversions, filters, joins, valid zero versus missing values, fatal versus
 optional failures, log payloads, events when designed, and cache/cursor transitions. A stub must
 fail on unexpected operations so a new request cannot silently escape coverage.
+
+A bare `create_autospec` does not fail: an unconfigured method returns a `MagicMock` that iterates as
+empty, so the check sees an empty inventory and the test passes. Create `tests/helpers.py` with this
+one standard helper, and have every check test build its client with it:
+
+```python
+def make_client(**returns):
+    stub = create_autospec(ProductClient, instance=True, spec_set=True)
+    for name, _ in inspect.getmembers(ProductClient, inspect.isfunction):
+        if name.startswith('_'):
+            continue
+        method = getattr(stub, name)
+        if name in returns:
+            method.return_value = returns[name]
+        else:
+            method.side_effect = AssertionError(f'unexpected client call: {name}')
+    return stub
+```
+
+`make_client(list_deployments=[{'id': 1}])` returns the configured list, and an unconfigured call
+raises `unexpected client call: <name>`. The check's optional-section handlers catch
+`HTTPClientError`, not `Exception`, so that error surfaces instead of being swallowed as a skipped
+section.
 
 Inspect `datadog_checks_base/tests/base/checks/test_agent_check.py` for log payload/cursor assertions;
 `mac_audit_logs/tests/test_unit.py` for interrupted file, same-timestamp, and final-cursor cases;
 `lustre/tests/test_unit.py` for independent stream cursors; and `octopus_deploy/tests/test_unit.py`
 for logs_enabled and datadog_agent.assert_logs behavior. Adapt their principles to this design.
 
-Captured API responses are observed vendor data, not an exhaustive schema. Keep captures unchanged and
-name them by operation, page, or case under `tests/fixtures/`. Synthetic edge payloads are encouraged when needed, but label
-them clearly in a helper docstring or test comment and never present them as vendor captures.
-Reusable loaders/builders belong in a helper module, not imported from conftest.py. Avoid tests that
+Captured API responses are observed vendor data, not an exhaustive schema. The design handoff lists
+each consequential response the designer saved, with its operation and saved path. Copy exactly
+those files with `copy_path` into `tests/fixtures/`, named by operation, page, or case with a
+`.json` suffix, and keep them unchanged. Never list or browse the run-artifact folder, and name a
+saved file, not its directory, when you grep or read it. Synthetic edge payloads are encouraged when
+needed, but put them in a clearly labelled helper and never present them as vendor captures.
+Reusable loaders/builders belong in `tests/helpers.py`, not in conftest.py. Avoid tests that
 only construct the check, inventory constants, repeat metadata names without executing behavior, or
 re-test bounds, defaults, and required options the spec declares.
 

@@ -112,7 +112,7 @@ service is not running or not reachable, call `stop_flow` and ask the user to st
 designing from documentation alone; without a lab folder, record the missing service as an
 environment gap. When the API exposes the same data both as structured records and as rendered text, design
 around the structured form; parse text only when no structured source carries the data.
-Save useful responses. For a large saved schema, use `grep` for the exact endpoint, component,
+Save useful responses; the tool reports each saved path, and the handoff must list it. For a large saved schema, use `grep` for the exact endpoint, component,
 or field, then use bounded `read_file` calls for the matching section and relevant references.
 Avoid repeated full-file reads, broad output, and fetching the same schema again when the saved
 copy answers the question.

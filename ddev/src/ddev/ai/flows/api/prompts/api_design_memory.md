@@ -29,6 +29,6 @@ Use these four sections, without an additional recap:
    product option's user need, default, bounds, and cross-field rules once. Preserve details needed
    to prevent data loss; planned behavior is not implemented behavior.
 4. **Build and validation focus** — material repository references and the lesson borrowed,
-   highest-value unresolved checks, and reusable evidence paths. For a consequential probe, give
-   its request, observed outcome, and saved response path. Cite evidence once, prefer the latest
+   highest-value unresolved checks, and reusable evidence paths. For each consequential probe, list the operation, request,
+   observed outcome, and the exact saved response path (the tester copies these into fixtures). Cite evidence once, prefer the latest
    applicable result, and distinguish unavailable service/data from an unsupported API contract.
