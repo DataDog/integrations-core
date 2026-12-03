@@ -29,9 +29,8 @@ classifiers = [
     "Topic :: System :: Monitoring",
 ]
 dependencies = [
-    # 38.11.0 is the first release with the backend-neutral HTTP layer (`AGNOSTIC_HTTP_CLIENT`).
-    # It also covers 37.39.0, which added the convention-based metrics.yaml discovery for
-    # OpenMetricsBaseCheckV2 that this check relies on to load its metric mappings.
+    # 37.39.0: convention-based metrics.yaml discovery, which loads this check's metric mappings.
+    # 38.11.0: backend-neutral HTTP layer, which `AGNOSTIC_HTTP_CLIENT = True` requires.
     "datadog-checks-base>=38.11.0",
 ]
 dynamic = [
