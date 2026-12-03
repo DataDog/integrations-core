@@ -11,7 +11,7 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from functools import partial
-from http.server import SimpleHTTPRequestHandler
+from http.server import BaseHTTPRequestHandler, SimpleHTTPRequestHandler
 from pathlib import Path
 from socketserver import BaseRequestHandler, TCPServer
 
@@ -175,3 +175,36 @@ def serve_flaky_directory(directory: Path, fail_path: str, fail_count: int, fail
             super().do_GET()
 
     yield from _serve(partial(_FlakyHandler, directory=str(directory)))
+
+
+@contextmanager
+def serve_proxy(body: bytes) -> Iterator[tuple[str, list[str]]]:
+    """Act as a forward HTTP proxy that answers every GET with *body*; yield its URL and the URLs it was asked for."""
+    requested_urls: list[str] = []
+
+    class _ProxyHandler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            # A client talking to a forward proxy sends the absolute URL as the request target.
+            requested_urls.append(self.path)
+            self.send_response(200)
+            self.send_header('Content-Length', str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+    with contextmanager(_serve)(_ProxyHandler) as url:
+        yield url, requested_urls
+
+
+@contextmanager
+def serve_truncated_body(body: bytes) -> Iterator[str]:
+    """Answer every GET by announcing more bytes than *body* and closing the connection after sending it."""
+
+    class _TruncatingHandler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(200)
+            self.send_header('Content-Length', str(len(body) + 1))
+            self.end_headers()
+            self.wfile.write(body)
+            self.close_connection = True
+
+    yield from _serve(_TruncatingHandler)

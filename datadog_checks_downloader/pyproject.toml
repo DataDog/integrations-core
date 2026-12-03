@@ -35,7 +35,6 @@ license = "BSD-3-Clause"
 deps = [
     "in-toto==3.1.0",
     "packaging==26.3",
-    "requests==2.34.2",
     "securesystemslib[crypto]==1.6.0",
     "tuf==7.0.1",
 ]
