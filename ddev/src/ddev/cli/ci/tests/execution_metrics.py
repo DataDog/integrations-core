@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import sys
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Generator
 from contextlib import contextmanager
 from dataclasses import dataclass, field
 from enum import StrEnum, auto
@@ -139,7 +139,7 @@ class MetricsHelper:
         self._clock = clock
 
     @contextmanager
-    def operation(self, operation: Operation) -> Iterator[OperationState]:
+    def operation(self, operation: Operation) -> Generator[OperationState]:
         """Settle counters, duration and one log line when the body ends.
 
         An escaped `Exception` fails the operation and propagates. Cancellation and other

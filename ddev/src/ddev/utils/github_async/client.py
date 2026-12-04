@@ -10,7 +10,7 @@ import io
 import logging
 import re
 import zipfile
-from collections.abc import AsyncIterator, Awaitable, Callable, Hashable
+from collections.abc import AsyncGenerator, AsyncIterator, Awaitable, Callable, Hashable
 from contextlib import asynccontextmanager, suppress
 from copy import copy
 from dataclasses import dataclass, replace
@@ -102,7 +102,7 @@ _LINK_RE = re.compile(r'<([^>]+)>;\s*rel="([^"]+)"')
 
 
 @cache
-def _response_adapter(model: Hashable) -> TypeAdapter[Any]:
+def _response_adapter(model: Any) -> TypeAdapter[Any]:
     return TypeAdapter(model)
 
 
@@ -1754,7 +1754,7 @@ async def async_github_client(
     transport: httpx.AsyncBaseTransport | None = None,
     observer: RequestObserver | None = None,
     token_provider: Callable[[], Awaitable[str]] | None = None,
-) -> AsyncIterator[AsyncGitHubClient]:
+) -> AsyncGenerator[AsyncGitHubClient]:
     """
     Async context manager that creates an AsyncGitHubClient and ensures it is closed on exit.
 

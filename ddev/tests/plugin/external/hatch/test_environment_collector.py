@@ -178,7 +178,7 @@ def test_explicit_package_bases_is_only_used_for_the_namespace_packaged_integrat
     integrations_core, integration_root = fake_checkout(*([package_name] if package_name else []))
     package_root = integrations_core / package_name if package_name else integration_root
 
-    collector = DatadogChecksEnvironmentCollector(package_root, {'check-types': True})
+    collector = DatadogChecksEnvironmentCollector(package_root, {'check-types': True, 'mypy-files': ['.']})
     [command] = collector.get_initial_config()['lint']['scripts']['typing']
 
     assert ('--explicit-package-bases' in tokenize(command)) is expects_flag
@@ -196,7 +196,7 @@ def test_lint_commands_survive_whitespace_checkout(fake_checkout, monkeypatch, t
     integrations_core, integration_root = fake_checkout(whitespace=True)
     monkeypatch.chdir(tmp_path)
 
-    collector = DatadogChecksEnvironmentCollector(integration_root, {'check-types': True})
+    collector = DatadogChecksEnvironmentCollector(integration_root, {'check-types': True, 'mypy-files': ['.']})
     scripts = collector.get_initial_config()['lint']['scripts']
 
     for command in scripts[script_name]:
@@ -209,6 +209,42 @@ def test_lint_commands_survive_whitespace_checkout(fake_checkout, monkeypatch, t
             # ruff's config path is always joined with `/`, regardless of platform.
             config_path = f'{integrations_core}/pyproject.toml'
             assert config_path == tokens[tokens.index('--config') + 1]
+
+
+@pytest.mark.parametrize(
+    'config, checker',
+    [
+        pytest.param({'check-types': True}, 'ty', id='ty_by_default'),
+        pytest.param({'check-types': True, 'ty-files': ['datadog_checks']}, 'ty', id='ty_options'),
+        pytest.param({'check-types': True, 'mypy-deps': ['types-requests']}, 'mypy', id='mypy_deps'),
+        pytest.param({'check-types': True, 'mypy-args': ['--strict']}, 'mypy', id='mypy_args'),
+    ],
+)
+def test_packages_configuring_mypy_keep_it(fake_checkout, config, checker):
+    """Repositories that have not migrated yet still run the checker their `mypy-*` options were written for."""
+    _, integration_root = fake_checkout()
+
+    collector = DatadogChecksEnvironmentCollector(integration_root, config)
+    [command] = collector.get_initial_config()['lint']['scripts']['typing']
+
+    assert tokenize(command)[0] == checker
+
+
+def test_ty_lint_env_installs_the_package_dependencies(fake_checkout):
+    """ty resolves imports against the environment, so the lint env must inherit what the package installs.
+
+    A detached env, or one whose own `dependencies` replace the inherited ones, leaves every import unresolved.
+    """
+    _, integration_root = fake_checkout()
+
+    collector = DatadogChecksEnvironmentCollector(
+        integration_root, {'check-types': True, 'ty-deps': ['types-requests']}
+    )
+    lint_env = collector.get_initial_config()['lint']
+
+    assert 'detached' not in lint_env
+    assert 'dependencies' not in lint_env
+    assert 'types-requests' in lint_env['extra-dependencies']
 
 
 def test_lint_env_pydantic_follows_agent_requirements(fake_checkout):

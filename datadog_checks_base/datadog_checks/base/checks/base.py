@@ -66,6 +66,7 @@ if TYPE_CHECKING:
     import traceback as _module_traceback
     import unicodedata as _module_unicodedata
 
+    from datadog_checks.base.types import AgentConfigType, InitConfigType, InstanceType
     from datadog_checks.base.utils.diagnose import Diagnosis
     from datadog_checks.base.utils.discovery import Service
     from datadog_checks.base.utils.http_protocol import HTTPClient
@@ -291,7 +292,7 @@ class AgentCheck(object):
         instance = instances[0] if instances else None
 
         self.provider = ''
-        self.name = name  # type: str
+        self.name: str = name
 
         # Built before `check_id` is assigned below, because its setter forwards the value here.
         # Held separately from `self.log` because subclasses are free to replace that with a logger
@@ -301,11 +302,11 @@ class AgentCheck(object):
         self.log = self._log_adapter
 
         self.check_id = ''
-        self.init_config = init_config  # type: InitConfigType
-        self.agentConfig = agentConfig  # type: AgentConfigType
-        self.instance = instance  # type: InstanceType
-        self.instances = instances  # type: List[InstanceType]
-        self.warnings = []  # type: List[str]
+        self.init_config: InitConfigType = init_config
+        self.agentConfig: AgentConfigType = agentConfig
+        self.instance: InstanceType = instance
+        self.instances: list[InstanceType] = instances
+        self.warnings: list[str] = []
         self.disable_generic_tags = (
             is_affirmative(self.instance.get('disable_generic_tags', False)) if instance else False
         )
@@ -1678,7 +1679,7 @@ class AgentCheck(object):
         tag = self.DOT_UNDERSCORE_CLEANUP.sub(rb'.', tag).strip(b'_')
         return to_native_string(tag)
 
-    def check(self, instance):
+    def check(self, instance, /):
         # type: (InstanceType) -> None
         raise NotImplementedError
 

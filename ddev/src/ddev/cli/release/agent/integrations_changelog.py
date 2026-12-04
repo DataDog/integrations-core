@@ -23,7 +23,7 @@ INTEGRATION_CHANGELOG_PATTERN = r'^## (\d+\.\d+\.\d+) / \d{4}-\d{2}-\d{2}$'
     '--write', '-w', is_flag=True, help="Write to the changelog file, if omitted contents will be printed to stdout"
 )
 @click.pass_obj
-def integrations_changelog(app: Application, integrations: tuple[str], since: str, to: str, write: bool):
+def integrations_changelog(app: Application, integrations: tuple[str, ...], since: str, to: str, write: bool):
     """
     Update integration CHANGELOG.md by adding the Agent version.
 
@@ -37,7 +37,7 @@ def integrations_changelog(app: Application, integrations: tuple[str], since: st
 
     # Process all checks if no check is passed
     if not integrations:
-        integrations = [integration.name for integration in app.repo.integrations.iter_all('all')]
+        integrations = tuple(integration.name for integration in app.repo.integrations.iter_all('all'))
 
     try:
         changes_per_agent = get_changes_per_agent(app.repo, since, to)

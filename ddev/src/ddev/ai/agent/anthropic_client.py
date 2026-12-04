@@ -3,6 +3,7 @@
 # Licensed under a 3-clause BSD style license (see LICENSE)
 
 import asyncio
+from typing import cast
 
 import anthropic
 import httpx2
@@ -58,7 +59,7 @@ async def check_messages_access(client: anthropic.AsyncAnthropic, model: Resolve
                 messages=[{"role": "user", "content": "Hi"}],
                 extra_headers=messages_headers(client, model),
             )
-            message = await response.parse()
+            message = cast(anthropic.types.Message, await response.parse())
     except (TimeoutError, anthropic.APITimeoutError):
         raise AgentConnectionError("Model access check timed out.", timed_out=True) from None
     except anthropic.APIConnectionError as error:

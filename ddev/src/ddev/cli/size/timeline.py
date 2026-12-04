@@ -838,7 +838,8 @@ def plot_linegraph(
     title = f"Disk Usage Evolution of {module} for {platform}" if platform else f"Disk Usage Evolution of {module}"
 
     plt.figure(figsize=(10, 6))
-    plt.plot(dates, sizes, linestyle="-")
+    # Matplotlib converts dates to axis values, but its annotations only accept numbers and strings.
+    plt.plot(dates, sizes, linestyle="-")  # ty: ignore[invalid-argument-type]
     plt.title(title)
     plt.xlabel("Date")
     plt.ylabel("Size_Bytes")

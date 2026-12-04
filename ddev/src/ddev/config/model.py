@@ -2,6 +2,7 @@
 # All rights reserved
 # Licensed under a 3-clause BSD style license (see LICENSE)
 import os
+import sys
 from typing import cast
 
 FIELD_TO_PARSE = object()
@@ -56,9 +57,7 @@ class LazilyParsedConfig:
                 parse_config(getattr(self, name))
 
     def raise_error(self, message, *, extra_steps=()):
-        import inspect
-
-        field = inspect.currentframe().f_back.f_code.co_name
+        field = sys._getframe(1).f_code.co_name
         raise ConfigurationError(message, location=' -> '.join([*self.steps, field, *extra_steps]))
 
 
@@ -898,7 +897,7 @@ class AIConfig(LazilyParsedConfig):
             else:
                 self._field_models_catalog = None
 
-        return self._field_models_catalog
+        return cast('str | None', self._field_models_catalog)
 
     @models_catalog.setter
     def models_catalog(self, value: str):

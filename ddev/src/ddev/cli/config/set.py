@@ -43,7 +43,7 @@ def validate_final_config(app: Application, overrides: bool, config: dict[str, A
     from ddev.config.model import ConfigurationError, RootConfig
 
     if overrides:
-        config = deep_merge_with_list_handling(cast(RootConfig, app.config_file.combined_model).raw_data, config)
+        config = deep_merge_with_list_handling(app.config_file.combined_model.raw_data, config)
     try:
         RootConfig(config).parse_fields()
     except ConfigurationError as e:

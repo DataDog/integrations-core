@@ -44,7 +44,7 @@ class GitHubMonitor:
 
     def attempt_finished(self, attempt: RequestAttempt) -> None:
         fault = attempt.fault
-        status = {} if attempt.response is None else {'status_code': attempt.response.status_code}
+        status: dict[str, Any] = {} if attempt.response is None else {'status_code': attempt.response.status_code}
         self._metrics.count('requests.count', 1, **status)
         is_fault = fault not in (RequestFault.NONE, RequestFault.CANCELLED)
         self._metrics.count('requests.fault', int(is_fault), reason=fault, **status)

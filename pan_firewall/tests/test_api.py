@@ -8,6 +8,7 @@ from typing import Any
 import pytest
 import requests
 
+from datadog_checks.base.log import CheckLoggingAdapter
 from datadog_checks.dev.http import MockResponse
 from datadog_checks.pan_firewall.api import (
     PanosApiError,
@@ -80,7 +81,8 @@ class FakeHttp:
 
 
 def make_client(http: Any, creds: Credentials = PASSWORD_CREDS) -> PanosClient:
-    return PanosClient(http, HOST, KeyManager(http, HOST, creds), logging.getLogger('test_api'), max_in_flight=2)
+    log = CheckLoggingAdapter(logging.getLogger('test_api'))
+    return PanosClient(http, HOST, KeyManager(http, HOST, creds), log, max_in_flight=2)
 
 
 @pytest.mark.parametrize(
@@ -220,7 +222,7 @@ def test_rejected_keygen_is_not_retried_until_reset(keygen, api, keygens_before_
 
 
 def test_calls_rejected_with_the_same_key_renew_it_once():
-    http = FakeHttp(keygen=[(200, keygen_ok(key)) for key in (KEY_1, KEY_2, 'GENERATED-KEY-3')])
+    http: Any = FakeHttp(keygen=[(200, keygen_ok(key)) for key in (KEY_1, KEY_2, 'GENERATED-KEY-3')])
     keys = KeyManager(http, HOST, PASSWORD_CREDS)
     assert keys.key() == KEY_1
 

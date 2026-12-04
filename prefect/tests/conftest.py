@@ -47,12 +47,16 @@ def dd_environment(instance: Callable[[str], dict[str, str | dict[str, list[str]
         CheckEndpoints(f"{prefect_url}/ready", attempts=120, wait=2),
         CheckEndpoints(f"{prefect_url}/health", attempts=120, wait=2),
         CheckDockerLogs(
-            COMPOSE_FILE_E2E, patterns=["Finished in state Completed()"], service="prefect-worker", attempts=120, wait=1
+            str(COMPOSE_FILE_E2E),
+            patterns=["Finished in state Completed()"],
+            service="prefect-worker",
+            attempts=120,
+            wait=1,
         ),
         CheckDockerLogs(
-            COMPOSE_FILE_E2E, patterns=["Finished all tasks"], service="prefect-worker", attempts=120, wait=1
+            str(COMPOSE_FILE_E2E), patterns=["Finished all tasks"], service="prefect-worker", attempts=120, wait=1
         ),
-        CheckDockerLogs(COMPOSE_FILE_E2E, patterns=["Retried"], service="prefect-worker", attempts=120, wait=1),
+        CheckDockerLogs(str(COMPOSE_FILE_E2E), patterns=["Retried"], service="prefect-worker", attempts=120, wait=1),
         WaitFor(lambda: _check_task_runs_available(prefect_url), attempts=60, wait=2),
     ]
 

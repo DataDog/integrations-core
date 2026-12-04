@@ -8,7 +8,7 @@ from __future__ import annotations
 import itertools
 import logging
 import threading
-from collections.abc import Collection, Iterator, Mapping
+from collections.abc import Collection, Generator, Mapping
 from contextlib import contextmanager, suppress
 from typing import Any
 
@@ -44,7 +44,7 @@ class ComponentMonitor:
         return ComponentMonitor(self._logger.bind(**fields), self._metrics.bind(**fields), self._context)
 
     @contextmanager
-    def scope(self, **fields: Any) -> Iterator[None]:
+    def scope(self, **fields: Any) -> Generator[None]:
         """Task-local fields shared with every component view of the runtime inside the block."""
         with self._context.scope(fields):
             yield

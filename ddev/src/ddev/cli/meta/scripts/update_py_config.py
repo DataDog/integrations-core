@@ -13,7 +13,7 @@ from ddev.integration.core import Integration
 
 if TYPE_CHECKING:
     from ddev.cli.application import Application
-    from ddev.src.ddev.validation.tracker import ValidationTracker
+    from ddev.validation.tracker import ValidationTracker
 
 
 @click.command('update-python-config', short_help='Update Python version references in repository config files')

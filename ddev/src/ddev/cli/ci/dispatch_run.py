@@ -12,7 +12,7 @@ from typing import TYPE_CHECKING, Literal
 from pydantic import BaseModel, ConfigDict, ValidationError, model_validator
 
 if TYPE_CHECKING:
-    from collections.abc import Callable, Iterator
+    from collections.abc import Callable, Generator
     from contextlib import AbstractAsyncContextManager
     from pathlib import Path
 
@@ -76,7 +76,7 @@ def resolution_github_client(token: str, *, monitor: ComponentMonitor) -> Resolu
 
 
 @contextmanager
-def resolution_failures(*, description: str, not_found: str | None = None) -> Iterator[None]:
+def resolution_failures(*, description: str, not_found: str | None = None) -> Generator[None]:
     """Map everything a resolver's API session can fail with onto `RunResolutionError`.
 
     `description` prefixes the generic failures; `not_found` replaces it for a 404, for a resolver

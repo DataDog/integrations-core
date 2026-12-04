@@ -3,7 +3,7 @@
 | | |
 | --- | --- |
 | Docs | [![Docs - Release][19]][20] |
-| Meta | [![Hatch project][26]][27] [![Linting - Ruff][24]][25] [![Typing - Mypy][28]][29] [![License - BSD-3-Clause][30]][31] |
+| Meta | [![Hatch project][26]][27] [![Linting - Ruff][24]][25] [![Typing - ty][28]][29] [![License - BSD-3-Clause][30]][31] |
 
 This repository contains open source integrations that Datadog officially develops and supports.
 To add a new integration, please see the [Integrations Extras][5] repository and the
@@ -44,7 +44,7 @@ For more information on integrations, please reference our [documentation][11] a
 [25]: https://github.com/astral-sh/ruff
 [26]: https://img.shields.io/badge/%F0%9F%A5%9A-Hatch-4051b5.svg
 [27]: https://github.com/pypa/hatch
-[28]: https://img.shields.io/badge/typing-Mypy-blue.svg
-[29]: https://github.com/python/mypy
+[28]: https://img.shields.io/badge/typing-ty-blue.svg
+[29]: https://github.com/astral-sh/ty
 [30]: https://img.shields.io/badge/license-BSD--3--Clause-9400d3.svg
 [31]: https://spdx.org/licenses/BSD-3-Clause.html

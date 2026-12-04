@@ -9,7 +9,7 @@ import threading
 import time
 from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from typing import Any
+from typing import Any, cast
 
 from datadog_checks.base import AgentCheck
 from datadog_checks.base.utils.http import RequestsWrapper
@@ -62,7 +62,8 @@ class HpeArubaEdgeconnectCheck(AgentCheck, ConfigMixin):
         if self._orch_client is not None:
             return self._orch_client
         client = OrchestratorClient(
-            self.http,
+            # Without AGNOSTIC_HTTP_CLIENT, `self.http` is a RequestsWrapper, whose session the client uses.
+            cast(RequestsWrapper, self.http),
             self.config.orchestrator_ip,
             self.config.orchestrator_login_type,
             self.config.orchestrator_api_key,

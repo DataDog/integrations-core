@@ -1,0 +1,1 @@
+Type check packages that set `check-types` with ty instead of mypy, unless they set a `mypy-*` option, in a lint environment that installs the package and its dependencies. Add the `ty-files`, `ty-args` and `ty-deps` options.

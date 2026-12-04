@@ -2,6 +2,7 @@
 # All rights reserved
 # Licensed under a 3-clause BSD style license (see LICENSE)
 import copy
+from typing import Any
 from unittest import mock
 
 import pytest
@@ -14,7 +15,7 @@ from .common import MOCKED_INSTANCE
 pytestmark = [pytest.mark.unit]
 
 # Every field the configuration spec declares, with each supported authentication method.
-FULL_KUBECONFIG = {
+FULL_KUBECONFIG: dict[str, Any] = {
     'apiVersion': 'v1',
     'kind': 'Config',
     'current-context': 'token',

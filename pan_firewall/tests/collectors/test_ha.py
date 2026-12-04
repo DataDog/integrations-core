@@ -58,6 +58,7 @@ def test_dataplane_shape_on_ha1_is_tagged_ha1():
     # Hardware firewalls can run HA1 on a dedicated dataplane port: the shape decides, not the link name.
     samples = parse_ha_interface(load_xml(FW_C / 'ha_interface_ha2.xml'), 'ha1')
 
+    assert samples is not None
     assert len(samples) == 6
     assert {s.tags for s in samples} == {HA1}
     assert series(samples)[('ha.interface.tx.bytes', HA1)] == (309660, 'monotonic_count')
@@ -68,7 +69,10 @@ def test_dataplane_packets_are_not_sent_when_a_cast_counter_is_missing():
     port = root.find('result/entry/ifnet/counters/hw/entry/port')
     port.remove(port.find('rx-multicast'))
 
-    names = {s.name for s in parse_ha_interface(root, 'ha2')}
+    samples = parse_ha_interface(root, 'ha2')
+
+    assert samples is not None
+    names = {s.name for s in samples}
 
     assert 'ha.interface.rx.packets' not in names
     assert 'ha.interface.tx.packets' in names

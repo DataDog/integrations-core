@@ -20,9 +20,6 @@ def read_metadata_rows(metadata_file):
     with metadata_file.open(encoding='utf-8') as f:
         reader = csv.DictReader(f, delimiter=',')
 
-        # Read header
-        reader._fieldnames = reader.fieldnames
-
         for line_no, row in enumerate(reader, 2):
             yield line_no, row
 

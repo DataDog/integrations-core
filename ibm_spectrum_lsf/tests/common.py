@@ -1,6 +1,7 @@
 # (C) Datadog, Inc. 2025-present
 # All rights reserved
 # Licensed under a 3-clause BSD style license (see LICENSE)
+from typing import Any
 
 LSID_METRICS = [{"name": "ibm_spectrum_lsf.can_connect", "tags": ["lsf_cluster_name:test-cluster"], "val": 1}]
 
@@ -2576,7 +2577,7 @@ ALL_METRICS = (
     + BHIST_DETAILS_METRICS
 )
 
-ALL_DEFAULT_METRICS = (
+ALL_DEFAULT_METRICS: list[dict[str, Any]] = (
     LSID_METRICS
     + CLUSTER_METRICS
     + BHOST_METRICS

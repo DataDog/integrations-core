@@ -363,7 +363,10 @@ def raise_(error):
         pytest.param(lambda ctx: raise_(ValueError('unexpected shape')), id='bug'),
         pytest.param(lambda ctx: raise_(PanosApiError('400', 'bad command')), id='api-error'),
         # Submitting it fails, after the collector returned.
-        pytest.param(lambda ctx: [Sample('stub', 1, (), 'unknown')], id='malformed-sample'),  # type: ignore[arg-type]
+        pytest.param(
+            lambda ctx: [Sample('stub', 1, (), 'unknown')],  # ty: ignore[invalid-argument-type]
+            id='malformed-sample',
+        ),
     ],
 )
 def test_failing_collector_does_not_stop_the_others(dd_run_check, aggregator, monkeypatch, bgp):

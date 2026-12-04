@@ -4,7 +4,7 @@
 from __future__ import annotations
 
 import re
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import click
 
@@ -245,7 +245,7 @@ def scrape_license_data(urls, app):
     import concurrent.futures
     from collections import defaultdict
 
-    package_data = defaultdict(
+    package_data: defaultdict[tuple[str, str], dict[str, Any]] = defaultdict(
         lambda: {'copyright': {}, 'licenses': set(), 'classifiers': set(), 'home_page': None, 'author': None}
     )
 
@@ -288,9 +288,6 @@ def read_license_file_rows(license_file):
         lines = f.readlines()
         f.seek(0)
         reader = csv.DictReader(f, delimiter=',')
-
-        # Read header
-        reader._fieldnames = reader.fieldnames
 
         for line_no, row in enumerate(reader, 2):
             # return the original line because it will be needed to append to the original file

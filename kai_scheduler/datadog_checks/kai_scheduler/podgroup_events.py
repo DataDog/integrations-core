@@ -9,6 +9,8 @@ from datetime import datetime, timezone
 from functools import cached_property
 from typing import TYPE_CHECKING, Any, NamedTuple
 
+from pydantic import BaseModel
+
 from .kube_client import KubernetesAPIClient
 
 if TYPE_CHECKING:
@@ -56,7 +58,7 @@ class PodGroupEventCollector:
     reported.
     """
 
-    def __init__(self, check: AgentCheck, kube_config_dict: Mapping[str, Any] | None):
+    def __init__(self, check: AgentCheck, kube_config_dict: BaseModel | Mapping[str, Any] | None):
         self.check = check
         self.kube_config_dict = kube_config_dict
         self.state: dict[str, PodGroupState] | None = None

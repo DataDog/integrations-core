@@ -51,7 +51,7 @@ class CatalystCenterClient:
         self,
         instance: dict[str, Any],
         http: Any,
-        log: logging.Logger | None = None,
+        log: logging.Logger | logging.LoggerAdapter | None = None,
     ) -> None:
         self.base_url = self._normalize_host(instance['catalyst_center_host'])
         self.http = http

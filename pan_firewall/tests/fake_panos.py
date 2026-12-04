@@ -191,7 +191,7 @@ class FakePanos:
         if override is not None:
             bodies = override
         elif fixture is not None:
-            bodies = [fixture]
+            bodies: list[JobBody] = [fixture]
         else:
             return 200, NO_CAPTURE
         job_id = str(next(self._job_ids))

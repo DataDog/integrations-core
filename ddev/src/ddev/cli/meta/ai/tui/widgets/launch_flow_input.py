@@ -308,9 +308,7 @@ class LaunchFlowInput[T](Widget, ABC, metaclass=WidgetABCMeta):
         LaunchFlowInput[str]
         | LaunchFlowInput[bool]
         | LaunchFlowInput[dict[str, str | bool]]
-        | LaunchFlowInput[list[str]]
-        | LaunchFlowInput[list[bool]]
-        | LaunchFlowInput[list[dict[str, str | bool]]]
+        | LaunchFlowInput[list[object]]
     ):
         """Create the launch widget declared by a flow input."""
         if flow_input.multi:
