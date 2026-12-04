@@ -44,7 +44,7 @@ Directory collection sends Active Directory user and computer records to Datadog
 
 **Note**: If fewer records reach Datadog than your directory contains, increase `genresources.input_chan_size` in the [Agent's main configuration file][12] to a value greater than the total number of users and computers in the directory.
 
-The check reads the directory as the Agent's Windows account, and needs the following permissions:
+Directory collection has the following access requirements:
 
 - **No credentials**: The check uses the Agent's own account, so no username or password is configured.
 - **Read access**: The Agent account needs read access to user, computer, and group objects. On a domain controller, this is a domain account (see [the installation requirements for the Agent][2]), and domain accounts have this access by default. No administrative rights are required.
