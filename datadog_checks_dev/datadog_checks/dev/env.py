@@ -2,7 +2,7 @@
 # All rights reserved
 # Licensed under a 3-clause BSD style license (see LICENSE)
 import time
-from contextlib import contextmanager, suppress
+from contextlib import contextmanager
 
 from tenacity import retry, stop_after_attempt, wait_fixed
 
@@ -120,13 +120,16 @@ def environment_run(
                 if result:
                     yield deserialize_data(result)
         except BaseException as exc:
-            if on_error is not None:
-                on_error(exc)
-            # Under `ddev env start`, nothing else can remove a failed setup
-            if not tear_down_env() and not isinstance(exc, GeneratorExit):
-                # Don't let a cleanup failure hide the original error
-                with suppress(Exception):
-                    down()
+            try:
+                if on_error is not None:
+                    on_error(exc)
+            finally:
+                # Under `ddev env start`, nothing else can remove a failed setup
+                if not tear_down_env() and not isinstance(exc, GeneratorExit):
+                    try:
+                        down()
+                    except Exception as cleanup_exc:
+                        exc.add_note(f'Tearing down the failed environment also failed: {cleanup_exc!r}')
             raise
         finally:
             if tear_down_env():
