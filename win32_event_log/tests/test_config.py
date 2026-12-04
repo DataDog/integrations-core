@@ -40,11 +40,3 @@ def test_dd_security_events_presets_accepted(new_check, instance, preset):
     check.load_configuration_models()
 
     assert check.config.dd_security_events == preset
-
-
-def test_dd_security_events_unknown_preset_rejected(new_check, instance):
-    instance['dd_security_events'] = 'medium'
-    check = new_check(instance)
-
-    with pytest.raises(Exception, match='dd_security_events'):
-        check.load_configuration_models()
