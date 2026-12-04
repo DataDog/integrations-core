@@ -32,3 +32,7 @@ answer.
   handle it in the screen's notice handler. Do not reach into harness internals from a screen.
 - Keep rendering in `rendering.py` and take every color from `palette.py`.
 - Behavior of a run belongs in the flow or the harness, never in the TUI.
+
+## Keeping this file current
+
+Follow the [rules for Togo `AGENTS.md` files](../../../ai/AGENTS.md#keeping-these-files-current).

@@ -55,7 +55,8 @@ If the layer that owns a change is not the one you were asked to change, say so 
    the TUI. Every question it asks must handle being left unanswered.
 
 If a change needs to cross one of these boundaries, raise it to the human. Get explicit confirmation that the
-exception is acceptable, or a plan with a tracked issue that removes it.
+exception is acceptable, or a plan with a tracked issue that removes it. Record the decision and its reason in the
+parent Jira issue or in the PR that makes the change.
 
 ## Provider boundary
 
@@ -91,3 +92,12 @@ Define each notice or question in the `notices.py` next to the code that publish
 
 The event bus is separate. It carries messages between the orchestrator and the phases, such as `PhaseTrigger` and
 `PhaseFailedMessage`, and stays internal to the run. Observers use run events, never event bus messages.
+
+## Keeping these files current
+
+These rules apply to every Togo `AGENTS.md`:
+
+- Write general rules, never lower-level details. Implementation specifics belong in the code and its docstrings.
+- Changing a tenet needs the human's approval. The PR body must include a section explaining why the tenet changed,
+  with the decision record.
+- Update these files in the PR where the change takes effect, not in a follow-up PR.
