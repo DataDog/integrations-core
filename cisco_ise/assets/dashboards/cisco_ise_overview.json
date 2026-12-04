@@ -103,7 +103,7 @@
                             "url_dark_theme": "/static/images/logos/cisco-ise_reversed_large.svg",
                             "vertical_align": "center"
                         },
-                        "id": 7403396878773488,
+                        "id": 7797302381537393,
                         "layout": {
                             "height": 2,
                             "width": 6,
@@ -124,7 +124,7 @@
                             "type": "note",
                             "vertical_align": "center"
                         },
-                        "id": 4321865834025477,
+                        "id": 1591458274735204,
                         "layout": {
                             "height": 4,
                             "width": 6,
@@ -134,7 +134,7 @@
                     }
                 ]
             },
-            "id": 4381697517336221,
+            "id": 687381006993971,
             "layout": {
                 "height": 6,
                 "width": 6,
@@ -153,17 +153,17 @@
                     {
                         "definition": {
                             "background_color": "blue",
-                            "content": "Network logins and device administration at a glance.",
+                            "content": "Network logins and device administration at a glance.\n\nRed numbers, lines and bars are failures. A yellow or red background is a warning.",
                             "font_size": "14",
                             "has_padding": true,
                             "show_tick": false,
-                            "text_align": "left",
+                            "text_align": "center",
                             "tick_edge": "left",
                             "tick_pos": "50%",
                             "type": "note",
                             "vertical_align": "center"
                         },
-                        "id": 3015305046002155,
+                        "id": 2283301311239458,
                         "layout": {
                             "height": 2,
                             "width": 6,
@@ -178,14 +178,6 @@
                             "precision": 0,
                             "requests": [
                                 {
-                                    "conditional_formats": [
-                                        {
-                                            "comparator": ">=",
-                                            "custom_bg_color": "#96beeb",
-                                            "palette": "custom_bg",
-                                            "value": 0
-                                        }
-                                    ],
                                     "formulas": [
                                         {
                                             "alias": "Passed logins",
@@ -221,7 +213,7 @@
                             "title_size": "16",
                             "type": "query_value"
                         },
-                        "id": 3508760173958689,
+                        "id": 5168803777054677,
                         "layout": {
                             "height": 2,
                             "width": 2,
@@ -238,16 +230,15 @@
                                 {
                                     "conditional_formats": [
                                         {
-                                            "comparator": ">=",
-                                            "custom_bg_color": "#96beeb",
-                                            "palette": "custom_bg",
+                                            "comparator": ">",
+                                            "palette": "red_on_white",
                                             "value": 0
                                         }
                                     ],
                                     "formulas": [
                                         {
                                             "alias": "Failed logins",
-                                            "formula": "query1"
+                                            "formula": "default_zero(query1)"
                                         }
                                     ],
                                     "queries": [
@@ -279,7 +270,7 @@
                             "title_size": "16",
                             "type": "query_value"
                         },
-                        "id": 4787836364718288,
+                        "id": 6262313405461945,
                         "layout": {
                             "height": 2,
                             "width": 2,
@@ -290,16 +281,20 @@
                     {
                         "definition": {
                             "autoscale": true,
-                            "description": "Failed network logins as a percentage of all network logins. Ignores the endpoint profile, authentication method and posture filters.",
+                            "description": "Failed network logins as a percentage of all network logins. Ignores the access type, endpoint profile, authentication method and posture filters. Yellow from 10%, red from 20%: clone the dashboard to change the thresholds.",
                             "precision": 1,
                             "requests": [
                                 {
                                     "conditional_formats": [
                                         {
                                             "comparator": ">=",
-                                            "custom_bg_color": "#96beeb",
-                                            "palette": "custom_bg",
-                                            "value": 0
+                                            "palette": "black_on_light_red",
+                                            "value": 20
+                                        },
+                                        {
+                                            "comparator": ">=",
+                                            "palette": "black_on_light_yellow",
+                                            "value": 10
                                         }
                                     ],
                                     "formulas": [
@@ -358,7 +353,7 @@
                             "title_size": "16",
                             "type": "query_value"
                         },
-                        "id": 2450339455938648,
+                        "id": 3407449379065895,
                         "layout": {
                             "height": 2,
                             "width": 2,
@@ -373,14 +368,6 @@
                             "precision": 0,
                             "requests": [
                                 {
-                                    "conditional_formats": [
-                                        {
-                                            "comparator": ">=",
-                                            "custom_bg_color": "#96beeb",
-                                            "palette": "custom_bg",
-                                            "value": 0
-                                        }
-                                    ],
                                     "formulas": [
                                         {
                                             "alias": "Users",
@@ -417,7 +404,7 @@
                             "title_size": "16",
                             "type": "query_value"
                         },
-                        "id": 2265538985123904,
+                        "id": 1406058662033875,
                         "layout": {
                             "height": 2,
                             "width": 2,
@@ -432,14 +419,6 @@
                             "precision": 0,
                             "requests": [
                                 {
-                                    "conditional_formats": [
-                                        {
-                                            "comparator": ">=",
-                                            "custom_bg_color": "#96beeb",
-                                            "palette": "custom_bg",
-                                            "value": 0
-                                        }
-                                    ],
                                     "formulas": [
                                         {
                                             "alias": "Endpoints",
@@ -476,7 +455,7 @@
                             "title_size": "16",
                             "type": "query_value"
                         },
-                        "id": 3128294614599358,
+                        "id": 1198835905927069,
                         "layout": {
                             "height": 2,
                             "width": 2,
@@ -493,9 +472,8 @@
                                 {
                                     "conditional_formats": [
                                         {
-                                            "comparator": ">=",
-                                            "custom_bg_color": "#96beeb",
-                                            "palette": "custom_bg",
+                                            "comparator": ">",
+                                            "palette": "red_on_white",
                                             "value": 0
                                         }
                                     ],
@@ -534,7 +512,7 @@
                             "title_size": "16",
                             "type": "query_value"
                         },
-                        "id": 6126594106056674,
+                        "id": 8501534309540261,
                         "layout": {
                             "height": 2,
                             "width": 2,
@@ -544,7 +522,7 @@
                     }
                 ]
             },
-            "id": 3780560345180487,
+            "id": 5914017428052439,
             "layout": {
                 "height": 6,
                 "width": 6,
@@ -567,13 +545,13 @@
                             "font_size": "14",
                             "has_padding": true,
                             "show_tick": false,
-                            "text_align": "left",
+                            "text_align": "center",
                             "tick_edge": "left",
                             "tick_pos": "50%",
                             "type": "note",
                             "vertical_align": "center"
                         },
-                        "id": 8006218997683759,
+                        "id": 455447310214418,
                         "layout": {
                             "height": 1,
                             "width": 12,
@@ -653,7 +631,7 @@
                                         "line_type": "solid",
                                         "line_width": "normal",
                                         "order_by": "values",
-                                        "palette": "warm"
+                                        "palette": "red"
                                     }
                                 }
                             ],
@@ -663,7 +641,7 @@
                             "title_size": "16",
                             "type": "timeseries"
                         },
-                        "id": 4513862203901066,
+                        "id": 7527174201817226,
                         "layout": {
                             "height": 3,
                             "width": 8,
@@ -734,7 +712,7 @@
                             "title_size": "16",
                             "type": "toplist"
                         },
-                        "id": 5067159261600644,
+                        "id": 279667637025002,
                         "layout": {
                             "height": 3,
                             "width": 4,
@@ -839,7 +817,7 @@
                             "title_size": "16",
                             "type": "timeseries"
                         },
-                        "id": 4572827299126351,
+                        "id": 7509983906577946,
                         "layout": {
                             "height": 3,
                             "width": 8,
@@ -917,7 +895,7 @@
                             "title_size": "16",
                             "type": "toplist"
                         },
-                        "id": 8810703304356200,
+                        "id": 4994823004601745,
                         "layout": {
                             "height": 3,
                             "width": 4,
@@ -981,14 +959,15 @@
                                 "display": {
                                     "legend": "automatic",
                                     "type": "stacked"
-                                }
+                                },
+                                "palette": "warm"
                             },
                             "title": "Top failure reasons",
                             "title_align": "left",
                             "title_size": "16",
                             "type": "toplist"
                         },
-                        "id": 63869445586165,
+                        "id": 4733833162465961,
                         "layout": {
                             "height": 4,
                             "width": 6,
@@ -1059,7 +1038,7 @@
                             "title_size": "16",
                             "type": "sunburst"
                         },
-                        "id": 7880989226558273,
+                        "id": 2556593770384249,
                         "layout": {
                             "height": 4,
                             "width": 6,
@@ -1123,14 +1102,15 @@
                                 "display": {
                                     "legend": "automatic",
                                     "type": "stacked"
-                                }
+                                },
+                                "palette": "warm"
                             },
                             "title": "Top failing users",
                             "title_align": "left",
                             "title_size": "16",
                             "type": "toplist"
                         },
-                        "id": 3827917091458548,
+                        "id": 82548580728242,
                         "layout": {
                             "height": 3,
                             "width": 6,
@@ -1194,14 +1174,15 @@
                                 "display": {
                                     "legend": "automatic",
                                     "type": "stacked"
-                                }
+                                },
+                                "palette": "warm"
                             },
                             "title": "Top failing endpoints",
                             "title_align": "left",
                             "title_size": "16",
                             "type": "toplist"
                         },
-                        "id": 8955057368631002,
+                        "id": 6306089098661234,
                         "layout": {
                             "height": 3,
                             "width": 6,
@@ -1320,7 +1301,7 @@
                             "title_size": "16",
                             "type": "query_table"
                         },
-                        "id": 3512788204695487,
+                        "id": 2418906721405706,
                         "layout": {
                             "height": 4,
                             "width": 6,
@@ -1451,7 +1432,7 @@
                             "title_size": "16",
                             "type": "query_table"
                         },
-                        "id": 7736529687560127,
+                        "id": 6130877213978110,
                         "layout": {
                             "height": 4,
                             "width": 6,
@@ -1504,7 +1485,7 @@
                             "title_size": "16",
                             "type": "list_stream"
                         },
-                        "id": 4260246822122890,
+                        "id": 7067667458571503,
                         "layout": {
                             "height": 4,
                             "width": 12,
@@ -1514,7 +1495,7 @@
                     }
                 ]
             },
-            "id": 6577332866301659,
+            "id": 4862322134815690,
             "layout": {
                 "height": 23,
                 "width": 12,
@@ -1537,13 +1518,13 @@
                             "font_size": "14",
                             "has_padding": true,
                             "show_tick": false,
-                            "text_align": "left",
+                            "text_align": "center",
                             "tick_edge": "left",
                             "tick_pos": "50%",
                             "type": "note",
                             "vertical_align": "center"
                         },
-                        "id": 7040105996682074,
+                        "id": 2157311774203588,
                         "layout": {
                             "height": 1,
                             "width": 12,
@@ -1616,7 +1597,7 @@
                             "title_size": "16",
                             "type": "sunburst"
                         },
-                        "id": 4586630223730422,
+                        "id": 8816949806783758,
                         "layout": {
                             "height": 4,
                             "width": 6,
@@ -1747,7 +1728,7 @@
                             "title_size": "16",
                             "type": "query_table"
                         },
-                        "id": 3315579504539661,
+                        "id": 2190152418015804,
                         "layout": {
                             "height": 4,
                             "width": 6,
@@ -1757,7 +1738,7 @@
                     },
                     {
                         "definition": {
-                            "description": "Passed and failed network logins per network device (switch, wireless controller, VPN), most failures first.",
+                            "description": "Passed and failed network logins per network device (switch, wireless controller, VPN), most failures first. Failure % is yellow from 10% and red from 20%: clone the dashboard to change the thresholds.",
                             "has_search_bar": "auto",
                             "requests": [
                                 {
@@ -1775,6 +1756,18 @@
                                         {
                                             "alias": "Failure %",
                                             "cell_display_mode": "number",
+                                            "conditional_formats": [
+                                                {
+                                                    "comparator": ">=",
+                                                    "palette": "black_on_light_red",
+                                                    "value": 20
+                                                },
+                                                {
+                                                    "comparator": ">=",
+                                                    "palette": "black_on_light_yellow",
+                                                    "value": 10
+                                                }
+                                            ],
                                             "formula": "100 * query2 / (query1 + query2)",
                                             "number_format": {
                                                 "unit": {
@@ -1856,7 +1849,7 @@
                             "title_size": "16",
                             "type": "query_table"
                         },
-                        "id": 6972851838091913,
+                        "id": 5129893525360819,
                         "layout": {
                             "height": 3,
                             "width": 4,
@@ -1920,14 +1913,15 @@
                                 "display": {
                                     "legend": "automatic",
                                     "type": "stacked"
-                                }
+                                },
+                                "palette": "warm"
                             },
                             "title": "Failed logins by site",
                             "title_align": "left",
                             "title_size": "16",
                             "type": "toplist"
                         },
-                        "id": 2702371715940924,
+                        "id": 6951144765834705,
                         "layout": {
                             "height": 3,
                             "width": 4,
@@ -1998,7 +1992,7 @@
                             "title_size": "16",
                             "type": "toplist"
                         },
-                        "id": 7562806064532379,
+                        "id": 3319003218980706,
                         "layout": {
                             "height": 3,
                             "width": 4,
@@ -2157,7 +2151,7 @@
                             "title_size": "16",
                             "type": "query_table"
                         },
-                        "id": 6052299680188132,
+                        "id": 7771915941167560,
                         "layout": {
                             "height": 4,
                             "width": 12,
@@ -2167,7 +2161,7 @@
                     },
                     {
                         "definition": {
-                            "description": "Which user and endpoint MAC address had each IP address, from RADIUS accounting (start, interim update, stop). Needs RADIUS accounting on the network devices.",
+                            "description": "Which user and endpoint MAC address had each IP address, from RADIUS accounting (start, interim update, stop).",
                             "has_search_bar": "auto",
                             "requests": [
                                 {
@@ -2244,7 +2238,7 @@
                             "title_size": "16",
                             "type": "query_table"
                         },
-                        "id": 8452293951002062,
+                        "id": 5349710572754544,
                         "layout": {
                             "height": 4,
                             "width": 12,
@@ -2254,7 +2248,7 @@
                     }
                 ]
             },
-            "id": 6914370968674828,
+            "id": 1843466181815115,
             "layout": {
                 "height": 17,
                 "width": 12,
@@ -2277,13 +2271,13 @@
                             "font_size": "14",
                             "has_padding": true,
                             "show_tick": false,
-                            "text_align": "left",
+                            "text_align": "center",
                             "tick_edge": "left",
                             "tick_pos": "50%",
                             "type": "note",
                             "vertical_align": "center"
                         },
-                        "id": 5018402809060324,
+                        "id": 4276986579083323,
                         "layout": {
                             "height": 1,
                             "width": 6,
@@ -2293,7 +2287,7 @@
                     },
                     {
                         "definition": {
-                            "description": "Passed network logins over time by posture status: `Compliant`, `NonCompliant`, `Pending`, `NotApplicable` (no posture policy matched). Needs ISE posture policies.",
+                            "description": "Passed network logins over time by posture status: `Compliant`, `NonCompliant`, `Pending`, `NotApplicable` (no posture policy matched).",
                             "legend_columns": [
                                 "value",
                                 "sum"
@@ -2351,7 +2345,7 @@
                             "title_size": "16",
                             "type": "timeseries"
                         },
-                        "id": 8543967317967810,
+                        "id": 2679405354722665,
                         "layout": {
                             "height": 3,
                             "width": 6,
@@ -2422,7 +2416,7 @@
                             "title_size": "16",
                             "type": "sunburst"
                         },
-                        "id": 8337341247127678,
+                        "id": 8067214091073291,
                         "layout": {
                             "height": 4,
                             "width": 6,
@@ -2486,7 +2480,7 @@
                                             ],
                                             "name": "query1",
                                             "search": {
-                                                "query": "source:cisco-ise @evt.name:Passed-Authentication -@cisco_ise.attributes.Protocol:Tacacs -@cisco_ise.message_code:5232 @cisco_ise.attributes.PostureAssessmentStatus:NonCompliant $ise_node $site_level1 $site_level2 $site_level3 $network_device $ssid $access_type $user $endpoint_mac $endpoint_profile $auth_method $posture"
+                                                "query": "source:cisco-ise @evt.name:Passed-Authentication -@cisco_ise.attributes.Protocol:Tacacs -@cisco_ise.message_code:5232 @cisco_ise.attributes.PostureAssessmentStatus:(\"NonCompliant\" OR \"Noncompliant\" OR \"noncompliant\" OR \"nonCompliant\" OR \"NONCOMPLIANT\" OR \"Non-Compliant\" OR \"Non-compliant\" OR \"non-compliant\" OR \"non-Compliant\" OR \"NON-COMPLIANT\") $ise_node $site_level1 $site_level2 $site_level3 $network_device $ssid $access_type $user $endpoint_mac $endpoint_profile $auth_method $posture"
                                             },
                                             "storage": "hot"
                                         }
@@ -2509,7 +2503,7 @@
                             "title_size": "16",
                             "type": "query_table"
                         },
-                        "id": 7040189992176168,
+                        "id": 1540615241171347,
                         "layout": {
                             "height": 7,
                             "width": 6,
@@ -2519,7 +2513,7 @@
                     }
                 ]
             },
-            "id": 5738177918714837,
+            "id": 137637435289791,
             "layout": {
                 "height": 15,
                 "width": 6,
@@ -2542,13 +2536,13 @@
                             "font_size": "14",
                             "has_padding": true,
                             "show_tick": false,
-                            "text_align": "left",
+                            "text_align": "center",
                             "tick_edge": "left",
                             "tick_pos": "50%",
                             "type": "note",
                             "vertical_align": "center"
                         },
-                        "id": 2857624163619045,
+                        "id": 3834010214510243,
                         "layout": {
                             "height": 1,
                             "width": 6,
@@ -2563,14 +2557,6 @@
                             "precision": 0,
                             "requests": [
                                 {
-                                    "conditional_formats": [
-                                        {
-                                            "comparator": ">=",
-                                            "custom_bg_color": "#96beeb",
-                                            "palette": "custom_bg",
-                                            "value": 0
-                                        }
-                                    ],
                                     "formulas": [
                                         {
                                             "alias": "Endpoints",
@@ -2607,7 +2593,7 @@
                             "title_size": "16",
                             "type": "query_value"
                         },
-                        "id": 5804676344158079,
+                        "id": 7573939176052462,
                         "layout": {
                             "height": 2,
                             "width": 3,
@@ -2622,14 +2608,6 @@
                             "precision": 0,
                             "requests": [
                                 {
-                                    "conditional_formats": [
-                                        {
-                                            "comparator": ">=",
-                                            "custom_bg_color": "#96beeb",
-                                            "palette": "custom_bg",
-                                            "value": 0
-                                        }
-                                    ],
                                     "formulas": [
                                         {
                                             "alias": "Endpoints",
@@ -2666,7 +2644,7 @@
                             "title_size": "16",
                             "type": "query_value"
                         },
-                        "id": 4227662094247102,
+                        "id": 4207348955576968,
                         "layout": {
                             "height": 2,
                             "width": 3,
@@ -2738,7 +2716,7 @@
                             "title_size": "16",
                             "type": "toplist"
                         },
-                        "id": 5892351263238642,
+                        "id": 882235657106270,
                         "layout": {
                             "height": 3,
                             "width": 3,
@@ -2748,7 +2726,7 @@
                     },
                     {
                         "definition": {
-                            "description": "Endpoints ISE profiled or re-profiled in the time range (Profiler, `80002`), by operating system. Needs ISE profiling probes that detect the OS.",
+                            "description": "Endpoints ISE profiled or re-profiled in the time range (Profiler, `80002`), by operating system.",
                             "requests": [
                                 {
                                     "formulas": [
@@ -2810,7 +2788,7 @@
                             "title_size": "16",
                             "type": "toplist"
                         },
-                        "id": 5288872182960821,
+                        "id": 8192204008153934,
                         "layout": {
                             "height": 3,
                             "width": 3,
@@ -2882,7 +2860,7 @@
                             "title_size": "16",
                             "type": "toplist"
                         },
-                        "id": 5594462920764082,
+                        "id": 6045131943042749,
                         "layout": {
                             "height": 3,
                             "width": 6,
@@ -2954,7 +2932,7 @@
                             "title_size": "16",
                             "type": "toplist"
                         },
-                        "id": 2155130295182050,
+                        "id": 3790630519893614,
                         "layout": {
                             "height": 3,
                             "width": 6,
@@ -3041,7 +3019,7 @@
                             "title_size": "16",
                             "type": "query_table"
                         },
-                        "id": 7193702624878919,
+                        "id": 3673805400263513,
                         "layout": {
                             "height": 3,
                             "width": 6,
@@ -3051,7 +3029,7 @@
                     }
                 ]
             },
-            "id": 659773978750136,
+            "id": 6177194277719284,
             "layout": {
                 "height": 15,
                 "width": 6,
@@ -3074,13 +3052,13 @@
                             "font_size": "14",
                             "has_padding": true,
                             "show_tick": false,
-                            "text_align": "left",
+                            "text_align": "center",
                             "tick_edge": "left",
                             "tick_pos": "50%",
                             "type": "note",
                             "vertical_align": "center"
                         },
-                        "id": 4205545701328943,
+                        "id": 6672300673910544,
                         "layout": {
                             "height": 1,
                             "width": 12,
@@ -3160,7 +3138,7 @@
                                         "line_type": "solid",
                                         "line_width": "normal",
                                         "order_by": "values",
-                                        "palette": "warm"
+                                        "palette": "red"
                                     }
                                 }
                             ],
@@ -3170,7 +3148,7 @@
                             "title_size": "16",
                             "type": "timeseries"
                         },
-                        "id": 1027942585724691,
+                        "id": 7445599767385985,
                         "layout": {
                             "height": 3,
                             "width": 8,
@@ -3274,7 +3252,7 @@
                             "title_size": "16",
                             "type": "query_table"
                         },
-                        "id": 5889714601910764,
+                        "id": 7234950525021312,
                         "layout": {
                             "height": 3,
                             "width": 4,
@@ -3361,7 +3339,7 @@
                             "title_size": "16",
                             "type": "query_table"
                         },
-                        "id": 4229668728676847,
+                        "id": 1488658917308669,
                         "layout": {
                             "height": 3,
                             "width": 6,
@@ -3448,7 +3426,7 @@
                             "title_size": "16",
                             "type": "query_table"
                         },
-                        "id": 4833072231724558,
+                        "id": 2813281895450416,
                         "layout": {
                             "height": 3,
                             "width": 6,
@@ -3535,7 +3513,7 @@
                             "title_size": "16",
                             "type": "query_table"
                         },
-                        "id": 5831439562392127,
+                        "id": 4714472763688473,
                         "layout": {
                             "height": 3,
                             "width": 6,
@@ -3603,7 +3581,7 @@
                             "title_size": "16",
                             "type": "timeseries"
                         },
-                        "id": 7404538665541177,
+                        "id": 6658313477714976,
                         "layout": {
                             "height": 3,
                             "width": 6,
@@ -3660,7 +3638,7 @@
                             "title_size": "16",
                             "type": "list_stream"
                         },
-                        "id": 4166484419049133,
+                        "id": 1137750575689617,
                         "layout": {
                             "height": 4,
                             "width": 12,
@@ -3670,7 +3648,7 @@
                     },
                     {
                         "definition": {
-                            "description": "Adaptive Network Control operations such as quarantine (`87751`), with the administrator, endpoint, operation and result, and Change of Authorization requests that failed (`5417`). Needs the Posture and Client Provisioning Audit and Failed Attempts Logging Categories.",
+                            "description": "Adaptive Network Control operations such as quarantine (`87751`), with the administrator, endpoint, operation and result, and Change of Authorization requests, successful (`5205`) and failed (`5417`).",
                             "requests": [
                                 {
                                     "columns": [
@@ -3714,7 +3692,7 @@
                                     "query": {
                                         "data_source": "logs_stream",
                                         "indexes": [],
-                                        "query_string": "source:cisco-ise @cisco_ise.message_code:(87751 OR 5417) $ise_node $endpoint_mac",
+                                        "query_string": "source:cisco-ise @cisco_ise.message_code:(87751 OR 5205 OR 5417) $ise_node $endpoint_mac",
                                         "storage": "hot"
                                     },
                                     "response_format": "event_list"
@@ -3725,7 +3703,7 @@
                             "title_size": "16",
                             "type": "list_stream"
                         },
-                        "id": 4696841985352563,
+                        "id": 8335899560583138,
                         "layout": {
                             "height": 3,
                             "width": 12,
@@ -3735,7 +3713,7 @@
                     }
                 ]
             },
-            "id": 4026085503883156,
+            "id": 3477742181984352,
             "layout": {
                 "height": 18,
                 "width": 12,
@@ -3758,13 +3736,13 @@
                             "font_size": "14",
                             "has_padding": true,
                             "show_tick": false,
-                            "text_align": "left",
+                            "text_align": "center",
                             "tick_edge": "left",
                             "tick_pos": "50%",
                             "type": "note",
                             "vertical_align": "center"
                         },
-                        "id": 6969364142487209,
+                        "id": 7236575975741217,
                         "layout": {
                             "height": 1,
                             "width": 12,
@@ -3822,7 +3800,7 @@
                                         "line_type": "solid",
                                         "line_width": "normal",
                                         "order_by": "values",
-                                        "palette": "dog_classic"
+                                        "palette": "semantic"
                                     }
                                 }
                             ],
@@ -3832,7 +3810,7 @@
                             "title_size": "16",
                             "type": "timeseries"
                         },
-                        "id": 8606104488990345,
+                        "id": 264127220577688,
                         "layout": {
                             "height": 3,
                             "width": 8,
@@ -3862,7 +3840,7 @@
                                     "formulas": [
                                         {
                                             "alias": "Logs",
-                                            "formula": "query1"
+                                            "formula": "default_zero(query1)"
                                         }
                                     ],
                                     "queries": [
@@ -3894,7 +3872,7 @@
                             "title_size": "16",
                             "type": "query_value"
                         },
-                        "id": 8046827018317208,
+                        "id": 7071212780659046,
                         "layout": {
                             "height": 3,
                             "width": 4,
@@ -3965,7 +3943,7 @@
                             "title_size": "16",
                             "type": "toplist"
                         },
-                        "id": 3332175018519693,
+                        "id": 5368253652817249,
                         "layout": {
                             "height": 3,
                             "width": 6,
@@ -4010,7 +3988,7 @@
                             "title_size": "16",
                             "type": "list_stream"
                         },
-                        "id": 8895832703983288,
+                        "id": 8217093632277844,
                         "layout": {
                             "height": 3,
                             "width": 6,
@@ -4020,7 +3998,7 @@
                     }
                 ]
             },
-            "id": 5093407062160982,
+            "id": 6615750416936448,
             "layout": {
                 "height": 8,
                 "width": 12,

@@ -16,9 +16,9 @@ The integration collects ISE's logs for each kind of activity ISE controls:
 | **Network sessions (RADIUS accounting)** | *RADIUS Accounting* | Session start, interim updates, and stop. They link each endpoint IP address to its user and MAC address. Requires RADIUS accounting on the network devices. |
 | **Device administration (TACACS+)** | *Passed Authentications* and *Failed Attempts* (logins), *TACACS Accounting* (commands) | Administrator logins on switches and routers, their privilege level, and the commands they type. |
 | **ISE administration** | *Administrative and Operational Audit* | ISE administrator logins and configuration changes. |
-| **Endpoint profiling** | *Profiler* | The device type, operating system, and vendor ISE assigns to each endpoint. |
+| **Endpoint profiling** | *Profiler* | The device type, operating system, and vendor ISE assigns to each endpoint. Requires ISE profiling probes. |
 | **Guest and My Devices portals** | *Guest*, *MyDevices* | Guest self-registration and logins, and the devices employees register. |
-| **Posture and quarantine** | *Posture and Client Provisioning Audit* | Posture results and quarantine (Adaptive Network Control) actions. |
+| **Posture and quarantine** | *Posture and Client Provisioning Audit* | Posture results and quarantine (Adaptive Network Control) actions. Posture results require ISE posture policies. |
 
 ### Supported versions
 
