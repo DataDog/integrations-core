@@ -7,11 +7,11 @@ The `ddev meta ai` command opens the Togo TUI, a Textual app for browsing, confi
 ## Components
 
 - **App** (`tui/app.py`): `TogoApp` holds the configuration engine, the execution status of the active flow and the
-  target the event bridge posts to. It runs the orchestrator as a worker.
+  target the event bridge posts to.
 - **Screens** (`tui/screens/`): the main screen lists valid and broken flows. The flow screen previews a flow's
-  pipeline and launches or resumes it. The execution screen shows the pipeline graph, the status of every phase and
-  task, and each phase's log. Modals collect launch inputs and handle cancellation, phase errors, diagnostics and AI
-  Gateway login.
+  pipeline and launches or resumes it. The execution screen runs the orchestrator as a worker, cancels it when the
+  screen closes, and shows the pipeline graph, the status of every phase and task, and each phase's log. Modals
+  collect launch inputs and handle cancellation, phase errors, diagnostics and AI Gateway login.
 - **Bridge** (`tui/bridge.py`): connects a run's events to the app. It forwards every notice as one `NoticeMessage`
   and registers the TUI's responders to the run's questions.
 - **Rendering** (`rendering.py`): pure functions that turn run events into Rich renderables, with no side effects.
