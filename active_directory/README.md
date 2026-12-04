@@ -4,6 +4,8 @@
 
 Get metrics from Microsoft Active Directory to visualize and monitor its performances.
 
+The integration can also collect Active Directory user and computer records for User and Entity Behavior Analytics (UEBA). See [Directory collection](#directory-collection).
+
 **Minimum Agent version:** 6.0.0
 
 ## Setup
@@ -23,6 +25,32 @@ If installing the Datadog Agent on a domain environment, see [the installation r
 2. [Restart the Agent][5]
 
 **Note**: Use version 4.4.0 or later of this check to collect the latest metrics.
+
+#### Directory collection
+
+Directory collection sends Active Directory user and computer records to Datadog. Security detections use these records for identity context, such as privileged group membership, account state, and service accounts. Directory collection is disabled by default.
+
+1. On every domain controller, add an instance with `collect_directory: true` to the `active_directory.d/conf.yaml` file, alongside the instance that collects performance metrics. Only the domain controller that holds the primary domain controller (PDC) emulator role reads the directory, so each domain is collected once.
+
+   Example configuration:
+
+   ```yaml
+   instances:
+     - {}
+     - collect_directory: true
+   ```
+
+2. [Restart the Agent][5].
+
+**Note**: The check reads the directory every hour by default. To change the interval, set `min_collection_interval` on the directory instance.
+
+**Note**: If fewer records reach Datadog than your directory contains, increase `genresources.input_chan_size` in the [Agent's main configuration file][12] to a value greater than the total number of users and computers in the directory.
+
+Directory collection has the following access requirements:
+
+- **No credentials**: The check uses the Agent's own Windows account, so you don't need to configure a username or password.
+- **Read access**: The Agent account needs read access to user, computer, and group objects. On a domain controller, the Agent runs as a domain account, which has this access by default. Administrative rights are not required. For details, see [the installation requirements for the Agent][2].
+- **Hidden attributes**: If an access control list (ACL) hides an attribute that the check needs, the check skips the record and logs a warning. The check never reads secrets such as password hashes.
 
 #### Service checks
 Datadog recommends enabling the [Windows Services][10] integration to also monitor the state of the Active Directory services.
@@ -82,6 +110,15 @@ The Netlogon and Security metrics help address several monitoring scenarios:
 - **Monitor authentication protocol usage**: Track the ratio of NTLM vs Kerberos authentications to ensure proper protocol usage
 - **Detect authentication timeouts and failures**: Rising `semaphore_timeouts` indicate authentication infrastructure issues
 
+### Active Directory records
+
+When [directory collection](#directory-collection) is enabled, the integration sends a record for each user and computer in the domain. User and Entity Behavior Analytics (UEBA) uses these records to compare activity with a baseline for each user or machine and detect risky behavior, such as a compromised account, lateral movement, or data exfiltration.
+
+- **Users** (`active_directory_user`): account and logon names, security ID, UPN, email, employee ID, names, domain and organizational unit, account state (enabled, locked, expiry, password and pre-authentication flags), creation, last logon and password change dates, group memberships, privileged groups, service accounts, and department, title, office, and manager.
+- **Computers** (`active_directory_computer`): account and computer names, security ID, hostname, domain and organizational unit, role (domain controller or member), creation and last logon dates, operating system, and delegation settings.
+
+Each crawl sends every record again. A record that is not sent for three crawl intervals expires, which is how deleted objects drop out.
+
 ### Events
 
 The Active Directory check does not include any events.
@@ -100,3 +137,4 @@ Need help? Contact [Datadog support][9].
 [9]: https://docs.datadoghq.com/help/
 [10]: https://docs.datadoghq.com/integrations/windows-service/
 [11]: https://docs.datadoghq.com/integrations/windows-service/#service-permissions
+[12]: https://docs.datadoghq.com/agent/guide/agent-configuration-files/#main-configuration-file

@@ -1,0 +1,921 @@
+# (C) Datadog, Inc. 2026-present
+# All rights reserved
+# Licensed under a 3-clause BSD style license (see LICENSE)
+import json
+from datetime import datetime, timedelta, timezone
+
+import pytest
+from win32com.adsi import adsicon
+
+from datadog_checks.active_directory import ActiveDirectoryCheck
+from datadog_checks.active_directory.directory import (
+    COMPUTER_FILTER,
+    USER_FILTER,
+    ActiveDirectoryDirectoryCheck,
+    AdsiDirectory,
+    build_computer_record,
+    build_user_record,
+    column_values,
+    crossref_filter,
+    domain_from_dn,
+    escape_filter_value,
+    filetime_to_iso,
+    forest_root_group_filter,
+    guid_to_str,
+    nested_groups_filter,
+    nested_members_filter,
+    ou_path_from_dn,
+    privileged_group_filter,
+    sid_to_bytes,
+    sid_to_str,
+)
+from datadog_checks.base.utils.genresources import GenericResourceEvent
+from datadog_checks.dev.utils import get_metadata_metrics
+
+DOMAIN_DN = 'DC=corp,DC=example,DC=com'
+DOMAIN_SID = 'S-1-5-21-1377283216-344919071-3415362939'
+CONFIG_DN = f'CN=Configuration,{DOMAIN_DN}'
+NETBIOS_NAME = 'ACME'
+DC1_SERVICE = f'CN=NTDS Settings,CN=DC1,CN=Servers,CN=Default-First-Site-Name,CN=Sites,CN=Configuration,{DOMAIN_DN}'
+DC2_SERVICE = f'CN=NTDS Settings,CN=DC2,CN=Servers,CN=Default-First-Site-Name,CN=Sites,CN=Configuration,{DOMAIN_DN}'
+
+# {00112233-4455-6677-8899-aabbccddeeff} in the little-endian byte layout AD stores objectGUID in.
+GUID_BYTES = bytes.fromhex('33221100554477668899aabbccddeeff')
+GUID_STR = '00112233-4455-6677-8899-aabbccddeeff'
+# S-1-5-32-544 (BUILTIN\Administrators) in binary SID form.
+ADMINISTRATORS_SID_BYTES = bytes.fromhex('01020000000000052000000020020000')
+
+JDOE_DN = f'CN=jdoe,OU=Engineering,OU=Users,{DOMAIN_DN}'
+BOSS_DN = f'CN=boss,OU=Users,{DOMAIN_DN}'
+DOMAIN_ADMINS_DN = f'CN=Domain Admins,CN=Users,{DOMAIN_DN}'
+# Forest root domain, of which DOMAIN_DN is a child domain.
+ROOT_DN = 'DC=example,DC=com'
+ROOT_SID = 'S-1-5-21-111-222-333'
+ENTERPRISE_ADMINS_DN = f'CN=Enterprise Admins,CN=Users,{ROOT_DN}'
+ADMINISTRATORS_DN = f'CN=Administrators,CN=Builtin,{DOMAIN_DN}'
+UTC = timezone.utc
+
+
+def escape_filter_value_bytes(value):
+    return ''.join(f'\\{b:02x}' for b in value)
+
+
+def guid(n):
+    return bytes([n]) * 16
+
+
+def guid_str(n):
+    return guid_to_str(guid(n))
+
+
+def user_entry(n, dn, **attributes):
+    entry = {
+        'objectGUID': [guid(n)],
+        'objectSid': [sid_to_bytes(f'{DOMAIN_SID}-{1000 + n}')],
+        'sAMAccountName': [dn.split(',')[0][3:]],
+        'distinguishedName': [dn],
+        'userAccountControl': [512],
+        'whenCreated': [datetime(2026, 10, 30, 8, 12, 44, tzinfo=UTC)],
+    }
+    entry.update(attributes)
+    return entry
+
+
+def computer_entry(n, name, **attributes):
+    entry = {
+        'objectGUID': [guid(n)],
+        'distinguishedName': [f'CN={name},CN=Computers,{DOMAIN_DN}'],
+        'objectSid': [sid_to_bytes(f'{DOMAIN_SID}-{2000 + n}')],
+        'sAMAccountName': [f'{name}$'],
+        'name': [name],
+        'whenCreated': [datetime(2026, 10, 30, 8, 12, 44, tzinfo=UTC)],
+        'dNSHostName': [f'{name.lower()}.corp.example.com'],
+        'userAccountControl': [4096],
+    }
+    entry.update(attributes)
+    return entry
+
+
+class FakeDirectory:
+    """Stands in for ADSI. Answers only the queries the crawl is expected to make."""
+
+    def __init__(
+        self,
+        *,
+        server=DC1_SERVICE,
+        pdc=DC1_SERVICE,
+        users=(),
+        computers=(),
+        groups=(),
+        nested=None,
+        nested_groups=None,
+        netbios=NETBIOS_NAME,
+        root_dn=DOMAIN_DN,
+        root_groups=(),
+        gc_nested=None,
+        gc_nested_groups=None,
+        gc_error=None,
+    ):
+        self.root_dn = root_dn
+        self.root_groups = list(root_groups)
+        self.gc_nested = gc_nested or {}
+        self.gc_nested_groups = gc_nested_groups or {}
+        self.gc_error = gc_error
+        self.gc_searches = []
+        self.server = server
+        self.nested_groups = nested_groups or {}
+        self.netbios = netbios
+        self.pdc = pdc
+        self.users = list(users)
+        self.computers = list(computers)
+        self.groups = list(groups)
+        self.nested = nested or {}
+        self.searches = []
+
+    def read_root_dse(self, attribute):
+        return {
+            'defaultNamingContext': DOMAIN_DN,
+            'configurationNamingContext': CONFIG_DN,
+            'dsServiceName': self.server,
+            'rootDomainNamingContext': self.root_dn,
+        }[attribute]
+
+    def read_object(self, dn, attributes, global_catalog=False):
+        if global_catalog:
+            # Only a child domain needs the Global Catalog.
+            assert self.root_dn != DOMAIN_DN and dn == self.root_dn
+            if self.gc_error:
+                raise self.gc_error
+            return {'objectSid': [sid_to_bytes(ROOT_SID)]}
+        assert dn == DOMAIN_DN
+        return {'fSMORoleOwner': [self.pdc], 'objectSid': [sid_to_bytes(DOMAIN_SID)]}
+
+    def search(self, base_dn, ldap_filter, attributes, global_catalog=False):
+        if global_catalog:
+            return self._search_global_catalog(base_dn, ldap_filter)
+        self.searches.append(ldap_filter)
+        if base_dn == f'CN=Partitions,{CONFIG_DN}':
+            assert ldap_filter == crossref_filter(DOMAIN_DN)
+            return iter([{'nETBIOSName': [self.netbios]}] if self.netbios else [])
+        assert base_dn == DOMAIN_DN
+        if ldap_filter == USER_FILTER:
+            return iter(self.users)
+        if ldap_filter == COMPUTER_FILTER:
+            return iter(self.computers)
+        if ldap_filter == privileged_group_filter(DOMAIN_SID):
+            return iter(self.groups)
+        for group in self.groups:
+            group_dn = group['distinguishedName'][0]
+            if ldap_filter == nested_members_filter(group_dn):
+                return iter(self.nested.get(group_dn, []))
+            if ldap_filter == nested_groups_filter(group_dn):
+                return iter(self.nested_groups.get(group_dn, []))
+        raise AssertionError(f'unexpected search filter {ldap_filter}')
+
+    def _search_global_catalog(self, base_dn, ldap_filter):
+        assert self.root_dn != DOMAIN_DN
+        self.gc_searches.append(ldap_filter)
+        if base_dn == self.root_dn and ldap_filter == forest_root_group_filter(ROOT_SID):
+            return iter(self.root_groups)
+        # Members are looked up in this domain only: other domains have their own PDC emulator.
+        assert base_dn == DOMAIN_DN
+        for group in self.root_groups:
+            group_dn = group['distinguishedName'][0]
+            if ldap_filter == nested_members_filter(group_dn):
+                return iter(self.gc_nested.get(group_dn, []))
+            if ldap_filter == nested_groups_filter(group_dn):
+                return iter(self.gc_nested_groups.get(group_dn, []))
+        raise AssertionError(f'unexpected Global Catalog search filter {ldap_filter}')
+
+
+def decode_resources(aggregator):
+    resources = []
+    for payload in aggregator.get_event_platform_events('genresources', parse_json=False):
+        event = GenericResourceEvent()
+        event.ParseFromString(payload)
+        resources.append(event.resource)
+    return resources
+
+
+@pytest.fixture
+def fake_directory(mocker):
+    def install(directory):
+        mocker.patch('datadog_checks.active_directory.directory.AdsiDirectory', return_value=directory)
+        return directory
+
+    return install
+
+
+@pytest.fixture
+def clock(mocker):
+    mock_time = mocker.patch('datadog_checks.active_directory.directory.time')
+    mock_time.time.return_value = 1_800_000_000
+    return mock_time.time
+
+
+# --- value conversions -------------------------------------------------------------------------
+
+
+def test_guid_to_str_uses_ad_byte_order():
+    # A wrong byte order produces an ID that matches nothing else that reports the same object.
+    assert guid_to_str(GUID_BYTES) == GUID_STR
+
+
+def test_sid_conversion_matches_windows_string_form():
+    # The SID string must equal the TargetUserSid Windows writes into logon events.
+    assert sid_to_str(ADMINISTRATORS_SID_BYTES) == 'S-1-5-32-544'
+    assert sid_to_bytes('S-1-5-32-544') == ADMINISTRATORS_SID_BYTES
+    user_sid = f'{DOMAIN_SID}-1104'
+    assert sid_to_str(sid_to_bytes(user_sid)) == user_sid
+
+
+@pytest.mark.parametrize(
+    'value, expected',
+    [
+        pytest.param(None, None, id='attribute_missing'),
+        pytest.param(0, None, id='never_zero'),
+        pytest.param(0x7FFFFFFFFFFFFFFF, None, id='never_max'),
+        pytest.param(116444736000000000, '1970-01-01T00:00:00Z', id='unix_epoch'),
+        pytest.param(134380845000000000, '2026-11-02T09:15:00Z', id='recent'),
+        # Past year 9999: unrepresentable, and one such account must not fail the whole crawl.
+        pytest.param(0x7FFFFFFFFFFFFFFE, None, id='beyond_year_9999'),
+    ],
+)
+def test_filetime_to_iso(value, expected):
+    assert filetime_to_iso(value) == expected
+
+
+@pytest.mark.parametrize(
+    'dn, domain, ou_path',
+    [
+        pytest.param(JDOE_DN, 'corp.example.com', 'Users/Engineering', id='nested_ous'),
+        pytest.param(f'CN=PC1,CN=Computers,{DOMAIN_DN}', 'corp.example.com', 'Computers', id='container'),
+        pytest.param(
+            'CN=Doe\\, John,OU=Sales\\, EMEA,DC=corp,DC=example,DC=com',
+            'corp.example.com',
+            'Sales, EMEA',
+            id='escaped_commas',
+        ),
+        pytest.param(f'CN=root,{DOMAIN_DN}', 'corp.example.com', '', id='domain_root'),
+        # The comma after an escaped backslash is a real separator.
+        pytest.param(
+            'CN=x,OU=Ops\\\\,DC=corp,DC=example,DC=com', 'corp.example.com', 'Ops\\', id='value_ending_in_backslash'
+        ),
+    ],
+)
+def test_dn_parsing(dn, domain, ou_path):
+    assert domain_from_dn(dn) == domain
+    assert ou_path_from_dn(dn) == ou_path
+
+
+def test_escape_filter_value_escapes_ldap_specials():
+    # An unescaped "(" in a group name would break or alter the privileged-member query.
+    assert escape_filter_value('CN=Ops (tier*0)\\x') == 'CN=Ops \\28tier\\2a0\\29\\5cx'
+
+
+def test_nested_members_filter_escapes_group_dn():
+    # Group DNs may contain parentheses; unescaped they change which users are marked privileged.
+    assert nested_members_filter('CN=Ops (EU),DC=corp') == (
+        f'(&{USER_FILTER}(memberOf:1.2.840.113556.1.4.1941:=CN=Ops \\28EU\\29,DC=corp))'
+    )
+
+
+class FakeSearcher:
+    """Stands in for an ADSI IDirectorySearch returning the given rows of {column name: values}."""
+
+    def __init__(self, rows):
+        self.rows = rows
+        self.index = -1
+
+    def SetSearchPreference(self, prefs):
+        pass
+
+    def ExecuteSearch(self, ldap_filter, attributes):
+        return 1
+
+    def GetNextRow(self, handle):
+        self.index += 1
+        if self.index >= len(self.rows):
+            return adsicon.S_ADS_NOMORE_ROWS
+        self.columns = iter(list(self.rows[self.index]))
+        return 0
+
+    def GetNextColumnName(self, handle):
+        return next(self.columns, None)
+
+    def GetColumn(self, handle, name):
+        return name, 3, [(value, 3) for value in self.rows[self.index][name]]
+
+    def CloseSearchHandle(self, handle):
+        pass
+
+
+def test_adsi_search_reads_every_value_range(mocker):
+    # Past AD's per-attribute limit, values arrive as `memberOf;range=0-1499`; reading only `memberOf` drops them all.
+    # Large attributes take several follow-up reads, each returning the next range, until one ends in `*`.
+    dn = 'CN=big/user,OU=Users,DC=corp'
+    searchers = {
+        'LDAP://dc1/DC=corp': [
+            FakeSearcher([{'ADsPath': ['LDAP://dc1/x'], 'distinguishedName': [dn], 'memberOf;range=0-1': ['g1', 'g2']}])
+        ],
+        # The rest is read from the object itself; `/` must be escaped in an ADsPath.
+        'LDAP://dc1/CN=big\\/user,OU=Users,DC=corp': [
+            FakeSearcher([{'distinguishedName': [dn], 'memberOf;range=2-3': ['g3', 'g4']}]),
+            FakeSearcher([{'distinguishedName': [dn], 'memberOf;range=4-*': ['g5']}]),
+        ],
+    }
+    mocker.patch('win32api.GetComputerNameEx', return_value='dc1')
+    mocker.patch('win32com.adsi.ADsGetObject', side_effect=lambda path, iid: searchers[path].pop(0))
+
+    entries = list(AdsiDirectory().search('DC=corp', '(objectClass=user)', ['distinguishedName', 'memberOf']))
+
+    assert entries == [{'distinguishedName': [dn], 'memberOf': ['g1', 'g2', 'g3', 'g4', 'g5']}]
+
+
+def test_adsi_global_catalog_search_binds_to_the_global_catalog(mocker):
+    # Forest-root group membership is only complete in the Global Catalog, which is reached through `GC://`.
+    paths = []
+    searcher = FakeSearcher([{'objectSid': [b'sid']}])
+    mocker.patch('win32api.GetComputerNameEx', return_value='dc1.corp.example.com')
+    mocker.patch('win32com.adsi.ADsGetObject', side_effect=lambda path, iid: paths.append(path) or searcher)
+
+    entry = AdsiDirectory().read_object(ROOT_DN, ['objectSid'], global_catalog=True)
+
+    assert entry == {'objectSid': [b'sid']}
+    assert paths == [f'GC://example.com/{ROOT_DN}']
+
+
+def test_column_values_normalizes_adsi_buffers():
+    # ADSI returns binary attributes as memoryview; the record builders expect bytes.
+    assert column_values([(memoryview(GUID_BYTES), 8), ('jdoe', 3)]) == [GUID_BYTES, 'jdoe']
+
+
+# --- record mapping ----------------------------------------------------------------------------
+
+
+def test_build_user_record_full():
+    entry = user_entry(
+        1,
+        JDOE_DN,
+        objectSid=[sid_to_bytes(f'{DOMAIN_SID}-1104')],
+        lastLogonTimestamp=[134380845000000000],
+        pwdLastSet=[134378215640000000],
+        memberOf=[DOMAIN_ADMINS_DN],
+        adminCount=[1],
+        servicePrincipalName=['HTTP/web.corp.example.com'],
+        department=['Engineering'],
+        title=['SRE'],
+        manager=[BOSS_DN],
+        userPrincipalName=['jdoe@corp.example.com'],
+        mail=['john.doe@example.com'],
+        employeeID=['E1234'],
+        givenName=['John'],
+        sn=['Doe'],
+        displayName=['John Doe'],
+        physicalDeliveryOfficeName=['Paris'],
+        accountExpires=[134380845000000000],
+        objectClass=['top', 'person', 'organizationalPerson', 'user'],
+        # Secrets must never reach the payload even if the directory returns them.
+        unicodePwd=[b'secret'],
+        lastLogon=[134380845000000000],
+    )
+    record = build_user_record(
+        entry, {BOSS_DN.lower(): guid_str(2)}, {guid_str(1): {'Domain Admins'}}, domain_netbios_name=NETBIOS_NAME
+    )
+
+    assert record == {
+        'id': guid_str(1),
+        'sid': f'{DOMAIN_SID}-1104',
+        'account_name': 'jdoe',
+        'user_principal_name': 'jdoe@corp.example.com',
+        'email': 'john.doe@example.com',
+        'employee_id': 'E1234',
+        'given_name': 'John',
+        'surname': 'Doe',
+        'full_display_name': 'John Doe',
+        'domain': 'corp.example.com',
+        'domain_netbios_name': NETBIOS_NAME,
+        'ou_path': 'Users/Engineering',
+        'account': {
+            'enabled': True,
+            'locked': False,
+            'expires_at': '2026-11-02T09:15:00Z',
+            'password_never_expires': False,
+            'password_not_required': False,
+            'preauth_not_required': False,
+        },
+        'created_at': '2026-10-30T08:12:44Z',
+        'last_logon_at': '2026-11-02T09:15:00Z',
+        'password_last_set_at': '2026-10-30T08:12:44Z',
+        'groups': {'member_of': [DOMAIN_ADMINS_DN]},
+        'privilege': {'is_privileged': True, 'privileged_groups': ['Domain Admins'], 'admin_count': True},
+        'service_account': {'service_principal_names': ['HTTP/web.corp.example.com'], 'managed': False},
+        'organization': {'department': 'Engineering', 'title': 'SRE', 'office': 'Paris', 'manager_id': guid_str(2)},
+    }
+
+
+def test_build_user_record_minimal_entry():
+    # A fresh account has no logon, groups, SPNs or org data; the record must still be complete.
+    record = build_user_record(user_entry(1, JDOE_DN), {}, {})
+
+    assert record['user_principal_name'] is None
+    assert record['email'] is None
+    assert record['employee_id'] is None
+    assert record['given_name'] is None
+    assert record['surname'] is None
+    assert record['full_display_name'] is None
+    assert record['domain_netbios_name'] is None
+    assert record['account']['expires_at'] is None
+    assert record['last_logon_at'] is None
+    assert record['password_last_set_at'] is None
+    assert record['groups'] == {'member_of': []}
+    assert record['privilege'] == {'is_privileged': False, 'privileged_groups': [], 'admin_count': False}
+    assert record['service_account'] == {'service_principal_names': [], 'managed': False}
+    assert record['organization'] == {'department': None, 'title': None, 'office': None, 'manager_id': None}
+
+
+@pytest.mark.parametrize(
+    'when_created',
+    [
+        pytest.param(datetime(2026, 10, 30, 8, 12, 44, tzinfo=UTC), id='utc'),
+        pytest.param(datetime(2026, 10, 30, 10, 12, 44, tzinfo=timezone(timedelta(hours=2))), id='offset'),
+        pytest.param(datetime(2026, 10, 30, 8, 12, 44), id='naive_is_utc'),
+    ],
+)
+def test_build_user_record_created_at_is_utc(when_created):
+    record = build_user_record(user_entry(1, JDOE_DN, whenCreated=[when_created]), {}, {})
+    assert record['created_at'] == '2026-10-30T08:12:44Z'
+
+
+@pytest.mark.parametrize(
+    'uac, expected',
+    [
+        pytest.param(0x200, {}, id='normal'),
+        pytest.param(0x202, {'enabled': False}, id='disabled'),
+        pytest.param(0x10200, {'password_never_expires': True}, id='password_never_expires'),
+        pytest.param(0x220, {'password_not_required': True}, id='password_not_required'),
+        pytest.param(0x400200, {'preauth_not_required': True}, id='preauth_not_required'),
+        pytest.param(0x10202, {'enabled': False, 'password_never_expires': True}, id='combined'),
+    ],
+)
+def test_build_user_record_account_flags(uac, expected):
+    # Each flag is read from its own userAccountControl bit; a wrong mask hides or invents posture risk.
+    defaults = {
+        'enabled': True,
+        'locked': False,
+        'expires_at': None,
+        'password_never_expires': False,
+        'password_not_required': False,
+        'preauth_not_required': False,
+    }
+    record = build_user_record(user_entry(1, JDOE_DN, userAccountControl=[uac]), {}, {})
+    assert record['account'] == {**defaults, **expected}
+
+
+@pytest.mark.parametrize(
+    'admin_count, groups, expected',
+    [
+        pytest.param(
+            None, set(), {'is_privileged': False, 'privileged_groups': [], 'admin_count': False}, id='regular'
+        ),
+        # AD never clears adminCount when an account leaves a protected group, so it alone is not privilege.
+        pytest.param(
+            [1], set(), {'is_privileged': False, 'privileged_groups': [], 'admin_count': True}, id='stale_admin_count'
+        ),
+        pytest.param(
+            None,
+            {'Domain Admins', 'Backup Operators'},
+            {'is_privileged': True, 'privileged_groups': ['Backup Operators', 'Domain Admins'], 'admin_count': False},
+            id='nested_groups_sorted',
+        ),
+    ],
+)
+def test_build_user_record_privilege(admin_count, groups, expected):
+    extra = {'adminCount': admin_count} if admin_count is not None else {}
+    record = build_user_record(user_entry(1, JDOE_DN, **extra), {}, {guid_str(1): groups})
+    assert record['privilege'] == expected
+
+
+@pytest.mark.parametrize(
+    'computed_uac, locked',
+    [
+        pytest.param(None, False, id='attribute_missing'),
+        pytest.param([0], False, id='not_locked'),
+        pytest.param([0x10], True, id='locked'),
+        pytest.param([0x800010], True, id='locked_and_password_expired'),
+        pytest.param([0x800000], False, id='password_expired_only'),
+    ],
+)
+def test_build_user_record_locked(computed_uac, locked):
+    # Lockout lives in the computed attribute, not in userAccountControl; reading the wrong bit hides lockouts.
+    extra = {'msDS-User-Account-Control-Computed': computed_uac} if computed_uac is not None else {}
+    record = build_user_record(user_entry(1, JDOE_DN, **extra), {}, {})
+    assert record['account']['locked'] is locked
+
+
+@pytest.mark.parametrize(
+    'object_class, managed',
+    [
+        pytest.param(['top', 'person', 'organizationalPerson', 'user'], False, id='user'),
+        pytest.param(['top', 'user', 'computer', 'msDS-GroupManagedServiceAccount'], True, id='gmsa'),
+        pytest.param(['top', 'user', 'computer', 'msDS-ManagedServiceAccount'], True, id='msa'),
+    ],
+)
+def test_build_user_record_managed_service_account(object_class, managed):
+    # gMSAs and MSAs are non-human identities even when they have no SPN.
+    record = build_user_record(user_entry(1, JDOE_DN, objectClass=object_class), {}, {})
+    assert record['service_account']['managed'] is managed
+
+
+def test_build_user_record_manager_outside_crawl():
+    # A manager in another domain is not in the DN map; we report no ID rather than a wrong one.
+    record = build_user_record(user_entry(1, JDOE_DN, manager=['CN=x,DC=other,DC=com']), {}, {})
+    assert record['organization']['manager_id'] is None
+
+
+def test_build_user_record_manager_dn_case_insensitive():
+    record = build_user_record(user_entry(1, JDOE_DN, manager=[BOSS_DN.upper()]), {BOSS_DN.lower(): guid_str(2)}, {})
+    assert record['organization']['manager_id'] == guid_str(2)
+
+
+def test_build_computer_record_full():
+    entry = computer_entry(
+        3,
+        'WEB1',
+        operatingSystem=['Windows Server 2022 Datacenter'],
+        operatingSystemVersion=['10.0 (20348)'],
+        lastLogonTimestamp=[134380845000000000],
+        userAccountControl=[4096 | 0x80000],
+        **{'msDS-AllowedToDelegateTo': ['cifs/fs1.corp.example.com']},
+    )
+    assert build_computer_record(entry, domain_netbios_name=NETBIOS_NAME) == {
+        'id': guid_str(3),
+        'sid': f'{DOMAIN_SID}-2003',
+        'account_name': 'WEB1$',
+        'computer_name': 'WEB1',
+        'hostname': 'web1.corp.example.com',
+        'domain': 'corp.example.com',
+        'domain_netbios_name': NETBIOS_NAME,
+        'ou_path': 'Computers',
+        'role': 'member',
+        'created_at': '2026-10-30T08:12:44Z',
+        'enabled': True,
+        'os': {'name': 'Windows Server 2022 Datacenter', 'version': '10.0 (20348)'},
+        'last_logon_at': '2026-11-02T09:15:00Z',
+        'delegation': {'unconstrained': True, 'allowed_targets': ['cifs/fs1.corp.example.com']},
+    }
+
+
+def test_build_computer_record_prestaged_account():
+    # Pre-staged computer accounts have no hostname, OS or logon until the machine joins.
+    entry = computer_entry(3, 'NEW1', userAccountControl=[4098])
+    del entry['dNSHostName']
+    record = build_computer_record(entry)
+
+    assert record['hostname'] is None
+    assert record['computer_name'] == 'NEW1'
+    assert record['enabled'] is False
+    assert record['os'] == {'name': None, 'version': None}
+    assert record['last_logon_at'] is None
+    assert record['delegation'] == {'unconstrained': False, 'allowed_targets': []}
+
+
+@pytest.mark.parametrize(
+    'uac, role',
+    [
+        pytest.param(0x1000, 'member', id='workstation_or_server'),
+        pytest.param(0x82000, 'domain_controller', id='domain_controller'),
+        pytest.param(0x5001000, 'read_only_domain_controller', id='read_only_domain_controller'),
+    ],
+)
+def test_build_computer_record_role(uac, role):
+    # DCs always have unconstrained delegation; without the role they look like the riskiest machines.
+    record = build_computer_record(computer_entry(3, 'DC1', userAccountControl=[uac]))
+    assert record['role'] == role
+
+
+# --- check -------------------------------------------------------------------------------------
+
+
+def test_routes_directory_instances_to_directory_check():
+    check = ActiveDirectoryCheck('active_directory', {}, [{'collect_directory': True}])
+    assert isinstance(check, ActiveDirectoryDirectoryCheck)
+
+
+def test_non_pdc_domain_controller_sends_nothing(aggregator, dd_run_check, fake_directory, clock):
+    directory = fake_directory(FakeDirectory(server=DC2_SERVICE, users=[user_entry(1, JDOE_DN)]))
+    check = ActiveDirectoryDirectoryCheck('active_directory', {}, [{'collect_directory': True, 'tags': ['team:x']}])
+    dd_run_check(check)
+
+    assert directory.searches == []
+    assert decode_resources(aggregator) == []
+    aggregator.assert_metric('active_directory.directory.is_pdc_emulator', 0, tags=['team:x'])
+    aggregator.assert_metric('active_directory.directory.records', count=0)
+
+
+@pytest.mark.parametrize(
+    'instance, ttl',
+    [
+        pytest.param({}, 3 * 3600, id='default_interval'),
+        pytest.param({'min_collection_interval': 7200, 'tags': ['team:x']}, 3 * 7200, id='custom_interval_and_tags'),
+    ],
+)
+def test_pdc_sends_all_users_and_computers(aggregator, dd_run_check, fake_directory, clock, instance, ttl):
+    fake_directory(
+        FakeDirectory(
+            users=[user_entry(1, JDOE_DN, manager=[BOSS_DN]), user_entry(2, BOSS_DN)],
+            computers=[computer_entry(3, 'WEB1')],
+            groups=[
+                {
+                    'distinguishedName': [DOMAIN_ADMINS_DN],
+                    'sAMAccountName': ['Domain Admins'],
+                    'objectSid': [sid_to_bytes(f'{DOMAIN_SID}-512')],
+                }
+            ],
+            nested={DOMAIN_ADMINS_DN: [{'objectGUID': [guid(2)]}]},
+        )
+    )
+    check = ActiveDirectoryDirectoryCheck('active_directory', {}, [{'collect_directory': True, **instance}])
+    dd_run_check(check)
+
+    resources = {r.key: r for r in decode_resources(aggregator)}
+    assert sorted((r.type, k) for k, r in resources.items()) == [
+        ('active_directory_computer', guid_str(3)),
+        ('active_directory_user', guid_str(1)),
+        ('active_directory_user', guid_str(2)),
+    ]
+    for resource in resources.values():
+        assert resource.seen_at.seconds == 1_800_000_000
+        assert resource.expire_at.seconds == 1_800_000_000 + ttl
+
+    jdoe = json.loads(resources[guid_str(1)].fields_json)
+    boss = json.loads(resources[guid_str(2)].fields_json)
+    web1 = json.loads(resources[guid_str(3)].fields_json)
+    assert jdoe['domain_netbios_name'] == web1['domain_netbios_name'] == NETBIOS_NAME
+    assert jdoe['account_name'] == 'jdoe'
+    assert jdoe['organization']['manager_id'] == guid_str(2)
+    assert jdoe['privilege']['is_privileged'] is False
+    assert boss['privilege'] == {'is_privileged': True, 'privileged_groups': ['Domain Admins'], 'admin_count': False}
+
+    tags = instance.get('tags', [])
+    aggregator.assert_metric('active_directory.directory.is_pdc_emulator', 1, tags=tags)
+    aggregator.assert_metric('active_directory.directory.records', 2, tags=tags + ['record_type:active_directory_user'])
+    aggregator.assert_metric(
+        'active_directory.directory.records', 1, tags=tags + ['record_type:active_directory_computer']
+    )
+    aggregator.assert_metric('active_directory.directory.crawl.duration', tags=tags)
+    aggregator.assert_metrics_using_metadata(get_metadata_metrics())
+    aggregator.assert_all_metrics_covered()
+
+
+def test_unreadable_privileged_group_entries_do_not_stop_the_crawl(
+    aggregator, dd_run_check, fake_directory, clock, caplog
+):
+    # A member or nested group the Agent account can't fully read must not stop the snapshot, which would then expire.
+    domain_admins = {
+        'distinguishedName': [DOMAIN_ADMINS_DN],
+        'sAMAccountName': ['Domain Admins'],
+        'objectSid': [sid_to_bytes(f'{DOMAIN_SID}-512')],
+    }
+    nested_without_sid = {'distinguishedName': [f'CN=Tier0,OU=Groups,{DOMAIN_DN}']}
+    fake_directory(
+        FakeDirectory(
+            users=[user_entry(1, JDOE_DN), user_entry(2, BOSS_DN)],
+            groups=[domain_admins],
+            nested={DOMAIN_ADMINS_DN: [{}, {'objectGUID': [guid(2)]}]},
+            nested_groups={DOMAIN_ADMINS_DN: [nested_without_sid]},
+        )
+    )
+    dd_run_check(ActiveDirectoryDirectoryCheck('active_directory', {}, [{'collect_directory': True}]))
+
+    records = {r.key: json.loads(r.fields_json) for r in decode_resources(aggregator)}
+    assert records[guid_str(2)]['privilege']['privileged_groups'] == ['Domain Admins']
+    assert records[guid_str(1)]['privilege']['is_privileged'] is False
+    # Its primary-group members can no longer be matched, so this must be visible.
+    assert f'Cannot read the SID of CN=Tier0,OU=Groups,{DOMAIN_DN}' in caplog.text
+
+
+def test_child_domain_users_are_privileged_through_forest_root_groups(aggregator, dd_run_check, fake_directory, clock):
+    # Enterprise Admins and Schema Admins exist only in the forest root, so a child-domain search can't find them.
+    enterprise_admins = {
+        'distinguishedName': [ENTERPRISE_ADMINS_DN],
+        'sAMAccountName': ['Enterprise Admins'],
+        'objectSid': [sid_to_bytes(f'{ROOT_SID}-519')],
+    }
+    tier0 = {
+        'distinguishedName': [f'CN=Tier0,OU=Groups,{DOMAIN_DN}'],
+        'objectSid': [sid_to_bytes(f'{DOMAIN_SID}-1105')],
+    }
+    # The Global Catalog also returns groups of domains below this one; their RIDs mean nothing here.
+    grandchild_group = {
+        'distinguishedName': [f'CN=DevOps,OU=Groups,DC=dev,{DOMAIN_DN}'],
+        'objectSid': [sid_to_bytes('S-1-5-21-444-555-666-1106')],
+    }
+    directory = fake_directory(
+        FakeDirectory(
+            root_dn=ROOT_DN,
+            users=[
+                user_entry(1, JDOE_DN),
+                user_entry(2, BOSS_DN),
+                user_entry(3, f'CN=ops,{DOMAIN_DN}', primaryGroupID=[1105]),
+                user_entry(4, f'CN=unrelated,{DOMAIN_DN}', primaryGroupID=[1106]),
+            ],
+            root_groups=[enterprise_admins],
+            gc_nested={ENTERPRISE_ADMINS_DN: [{'objectGUID': [guid(2)]}]},
+            gc_nested_groups={ENTERPRISE_ADMINS_DN: [tier0, grandchild_group]},
+        )
+    )
+    dd_run_check(ActiveDirectoryDirectoryCheck('active_directory', {}, [{'collect_directory': True}]))
+
+    records = {r.key: json.loads(r.fields_json)['privilege'] for r in decode_resources(aggregator)}
+    assert records[guid_str(1)]['is_privileged'] is False
+    assert records[guid_str(2)]['privileged_groups'] == ['Enterprise Admins']
+    # A child-domain group nested in Enterprise Admins can be a primary group, which memberOf never shows.
+    assert records[guid_str(3)]['privileged_groups'] == ['Enterprise Admins']
+    # Same RID as the other domain's privileged group, but a different group: not privileged.
+    assert records[guid_str(4)]['is_privileged'] is False
+    assert directory.gc_searches[0] == forest_root_group_filter(ROOT_SID)
+
+
+def test_unreachable_global_catalog_does_not_stop_the_crawl(aggregator, dd_run_check, fake_directory, clock, caplog):
+    # The forest-root lookup is an extra: without a Global Catalog the rest of the snapshot must still be sent.
+    fake_directory(FakeDirectory(root_dn=ROOT_DN, users=[user_entry(1, JDOE_DN)], gc_error=RuntimeError('no GC')))
+    dd_run_check(ActiveDirectoryDirectoryCheck('active_directory', {}, [{'collect_directory': True}]))
+
+    assert [r.key for r in decode_resources(aggregator)] == [guid_str(1)]
+    assert 'Cannot read the forest root privileged groups from the Global Catalog' in caplog.text
+
+
+def test_forest_root_group_filter_matches_schema_and_enterprise_admins():
+    # These two groups exist only in the forest root, under the root domain's SID.
+    assert forest_root_group_filter(ROOT_SID) == (
+        '(&(objectCategory=group)(|'
+        f'(objectSid={escape_filter_value_bytes(sid_to_bytes(f"{ROOT_SID}-518"))})'
+        f'(objectSid={escape_filter_value_bytes(sid_to_bytes(f"{ROOT_SID}-519"))})))'
+    )
+
+
+def test_primary_group_counts_as_privileged_membership(aggregator, dd_run_check, fake_directory, clock):
+    # AD keeps the primary group out of memberOf; making Domain Admins the primary group is a known way to hide it.
+    domain_admins = {
+        'distinguishedName': [DOMAIN_ADMINS_DN],
+        'sAMAccountName': ['Domain Admins'],
+        'objectSid': [sid_to_bytes(f'{DOMAIN_SID}-512')],
+    }
+    administrators = {
+        'distinguishedName': [ADMINISTRATORS_DN],
+        'sAMAccountName': ['Administrators'],
+        'objectSid': [ADMINISTRATORS_SID_BYTES],
+    }
+    fake_directory(
+        FakeDirectory(
+            users=[user_entry(1, JDOE_DN, primaryGroupID=[512]), user_entry(2, BOSS_DN, primaryGroupID=[513])],
+            groups=[domain_admins, administrators],
+            nested_groups={ADMINISTRATORS_DN: [domain_admins]},
+        )
+    )
+    dd_run_check(ActiveDirectoryDirectoryCheck('active_directory', {}, [{'collect_directory': True}]))
+
+    records = {r.key: json.loads(r.fields_json) for r in decode_resources(aggregator)}
+    assert records[guid_str(1)]['privilege'] == {
+        'is_privileged': True,
+        'privileged_groups': ['Administrators', 'Domain Admins'],
+        'admin_count': False,
+    }
+    assert records[guid_str(2)]['privilege']['is_privileged'] is False
+
+
+def test_unreadable_entry_is_skipped_without_stopping_the_snapshot(
+    aggregator, dd_run_check, fake_directory, clock, caplog
+):
+    # An attribute hidden by an ACL must cost one record, not the rest of the snapshot, which would then expire.
+    unreadable = user_entry(1, JDOE_DN)
+    del unreadable['userAccountControl']
+    fake_directory(
+        FakeDirectory(
+            users=[unreadable, user_entry(2, BOSS_DN)],
+            computers=[computer_entry(3, 'WEB1', objectSid=[]), computer_entry(4, 'WEB2')],
+        )
+    )
+    dd_run_check(ActiveDirectoryDirectoryCheck('active_directory', {}, [{'collect_directory': True}]))
+
+    assert sorted(r.key for r in decode_resources(aggregator)) == sorted([guid_str(2), guid_str(4)])
+    aggregator.assert_metric('active_directory.directory.records', 1, tags=['record_type:active_directory_user'])
+    aggregator.assert_metric('active_directory.directory.records', 1, tags=['record_type:active_directory_computer'])
+    assert f'Skipping active_directory_user {JDOE_DN}' in caplog.text
+    assert f'Skipping active_directory_computer CN=WEB1,CN=Computers,{DOMAIN_DN}' in caplog.text
+
+
+def test_unreadable_pdc_role_owner_is_reported(aggregator, dd_run_check, fake_directory, clock, caplog):
+    # Every DC would then skip collection, so it must be visible rather than look like the normal non-PDC case.
+    directory = fake_directory(FakeDirectory(pdc=None, users=[user_entry(1, JDOE_DN)]))
+    dd_run_check(ActiveDirectoryDirectoryCheck('active_directory', {}, [{'collect_directory': True}]))
+
+    assert directory.searches == []
+    aggregator.assert_metric('active_directory.directory.is_pdc_emulator', 0)
+    assert 'Cannot read fSMORoleOwner' in caplog.text
+
+
+def test_crawls_once_per_interval(aggregator, dd_run_check, fake_directory, clock):
+    # Without min_collection_interval the Agent runs the check every 15s; the PDC must not be crawled each time.
+    directory = fake_directory(FakeDirectory(users=[user_entry(1, JDOE_DN)]))
+    check = ActiveDirectoryDirectoryCheck('active_directory', {}, [{'collect_directory': True}])
+
+    dd_run_check(check)
+    crawls_after_first_run = directory.searches.count(USER_FILTER)
+    clock.return_value += 3599
+    dd_run_check(check)
+    assert directory.searches.count(USER_FILTER) == crawls_after_first_run == 1
+
+    clock.return_value += 1
+    dd_run_check(check)
+    assert directory.searches.count(USER_FILTER) == 2
+
+
+def test_scheduled_interval_is_not_gated_again(dd_run_check, fake_directory, clock):
+    # With min_collection_interval set the Agent schedules each run; one starting a second early must still crawl.
+    directory = fake_directory(FakeDirectory(users=[user_entry(1, JDOE_DN)]))
+    check = ActiveDirectoryDirectoryCheck(
+        'active_directory', {}, [{'collect_directory': True, 'min_collection_interval': 3600}]
+    )
+
+    dd_run_check(check)
+    clock.return_value += 3599
+    dd_run_check(check)
+    assert directory.searches.count(USER_FILTER) == 2
+
+
+@pytest.mark.parametrize('interval', [pytest.param(0.5, id='sub_second'), pytest.param(0.001, id='near_zero')])
+def test_sub_second_interval_is_raised_to_30_minutes(interval):
+    # Truncating a sub-second interval to 0 would divide by zero and stop directory collection altogether.
+    check = ActiveDirectoryDirectoryCheck(
+        'active_directory', {}, [{'collect_directory': True, 'min_collection_interval': interval}]
+    )
+    assert (check._interval, check._min_gap) == (1800, 1800)
+
+
+@pytest.mark.parametrize(
+    'interval, period',
+    [
+        pytest.param(15, 1800, id='agent_default'),
+        # The Agent still runs every 1799s, so the first run at least 1800s later is the second one.
+        pytest.param(1799, 3598, id='just_below'),
+        pytest.param(700, 2100, id='not_a_divisor'),
+    ],
+)
+def test_interval_below_minimum_is_raised_to_30_minutes(
+    aggregator, dd_run_check, fake_directory, clock, caplog, interval, period
+):
+    # Every crawl reads the whole directory from the PDC emulator; a short interval would load it continuously.
+    # Records must outlive 3 real crawl periods, or a single failed crawl expires them all.
+    directory = fake_directory(FakeDirectory(users=[user_entry(1, JDOE_DN)]))
+    check = ActiveDirectoryDirectoryCheck(
+        'active_directory', {}, [{'collect_directory': True, 'min_collection_interval': interval}]
+    )
+
+    crawls = []
+    start = clock.return_value
+    # Run the check on the Agent's schedule, one run per configured interval.
+    for run in range(2 * period // interval + 1):
+        clock.return_value = start + run * interval
+        dd_run_check(check)
+        if directory.searches.count(USER_FILTER) > len(crawls):
+            crawls.append(clock.return_value - start)
+
+    assert 'below the minimum of 1800' in caplog.text
+    assert crawls == [0, period, 2 * period]
+    assert decode_resources(aggregator)[0].expire_at.seconds == start + 3 * period
+
+
+def test_failed_crawl_is_retried_next_interval(dd_run_check, fake_directory, clock, mocker):
+    # A failing crawl must surface as a check error, not be retried against the PDC on every 15s run, and be
+    # retried once the interval has passed.
+    directory = fake_directory(FakeDirectory(users=[user_entry(1, JDOE_DN)]))
+    search = mocker.patch.object(directory, 'search', side_effect=RuntimeError('LDAP unavailable'))
+    check = ActiveDirectoryDirectoryCheck('active_directory', {}, [{'collect_directory': True}])
+
+    with pytest.raises(Exception, match='LDAP unavailable'):
+        dd_run_check(check)
+    clock.return_value += 15
+    dd_run_check(check)
+    assert search.call_count == 1
+
+    clock.return_value += 3600
+    with pytest.raises(Exception, match='LDAP unavailable'):
+        dd_run_check(check)
+    assert search.call_count == 2
+
+
+def test_pdc_role_moving_moves_collection(aggregator, dd_run_check, fake_directory, clock):
+    # After the PDC role is transferred, the old holder must stop sending and the new one start.
+    directory = fake_directory(FakeDirectory(users=[user_entry(1, JDOE_DN)]))
+    check = ActiveDirectoryDirectoryCheck('active_directory', {}, [{'collect_directory': True}])
+    dd_run_check(check)
+    assert len(decode_resources(aggregator)) == 1
+
+    aggregator.reset()
+    directory.pdc = DC2_SERVICE
+    clock.return_value += 3600
+    dd_run_check(check)
+    assert decode_resources(aggregator) == []
+    aggregator.assert_metric('active_directory.directory.is_pdc_emulator', 0)
