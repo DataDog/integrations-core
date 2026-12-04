@@ -20,6 +20,7 @@ from datadog_checks.active_directory.directory import (
     domain_from_dn,
     escape_filter_value,
     filetime_to_iso,
+    forest_root_group_filter,
     guid_to_str,
     nested_groups_filter,
     nested_members_filter,
@@ -47,8 +48,16 @@ ADMINISTRATORS_SID_BYTES = bytes.fromhex('01020000000000052000000020020000')
 JDOE_DN = f'CN=jdoe,OU=Engineering,OU=Users,{DOMAIN_DN}'
 BOSS_DN = f'CN=boss,OU=Users,{DOMAIN_DN}'
 DOMAIN_ADMINS_DN = f'CN=Domain Admins,CN=Users,{DOMAIN_DN}'
+# Forest root domain, of which DOMAIN_DN is a child domain.
+ROOT_DN = 'DC=example,DC=com'
+ROOT_SID = 'S-1-5-21-111-222-333'
+ENTERPRISE_ADMINS_DN = f'CN=Enterprise Admins,CN=Users,{ROOT_DN}'
 ADMINISTRATORS_DN = f'CN=Administrators,CN=Builtin,{DOMAIN_DN}'
 UTC = timezone.utc
+
+
+def escape_filter_value_bytes(value):
+    return ''.join(f'\\{b:02x}' for b in value)
 
 
 def guid(n):
@@ -101,7 +110,18 @@ class FakeDirectory:
         nested=None,
         nested_groups=None,
         netbios=NETBIOS_NAME,
+        root_dn=DOMAIN_DN,
+        root_groups=(),
+        gc_nested=None,
+        gc_nested_groups=None,
+        gc_error=None,
     ):
+        self.root_dn = root_dn
+        self.root_groups = list(root_groups)
+        self.gc_nested = gc_nested or {}
+        self.gc_nested_groups = gc_nested_groups or {}
+        self.gc_error = gc_error
+        self.gc_searches = []
         self.server = server
         self.nested_groups = nested_groups or {}
         self.netbios = netbios
@@ -117,13 +137,22 @@ class FakeDirectory:
             'defaultNamingContext': DOMAIN_DN,
             'configurationNamingContext': CONFIG_DN,
             'dsServiceName': self.server,
+            'rootDomainNamingContext': self.root_dn,
         }[attribute]
 
-    def read_object(self, dn, attributes):
+    def read_object(self, dn, attributes, global_catalog=False):
+        if global_catalog:
+            # Only a child domain needs the Global Catalog.
+            assert self.root_dn != DOMAIN_DN and dn == self.root_dn
+            if self.gc_error:
+                raise self.gc_error
+            return {'objectSid': [sid_to_bytes(ROOT_SID)]}
         assert dn == DOMAIN_DN
         return {'fSMORoleOwner': [self.pdc], 'objectSid': [sid_to_bytes(DOMAIN_SID)]}
 
-    def search(self, base_dn, ldap_filter, attributes):
+    def search(self, base_dn, ldap_filter, attributes, global_catalog=False):
+        if global_catalog:
+            return self._search_global_catalog(base_dn, ldap_filter)
         self.searches.append(ldap_filter)
         if base_dn == f'CN=Partitions,{CONFIG_DN}':
             assert ldap_filter == crossref_filter(DOMAIN_DN)
@@ -142,6 +171,21 @@ class FakeDirectory:
             if ldap_filter == nested_groups_filter(group_dn):
                 return iter(self.nested_groups.get(group_dn, []))
         raise AssertionError(f'unexpected search filter {ldap_filter}')
+
+    def _search_global_catalog(self, base_dn, ldap_filter):
+        assert self.root_dn != DOMAIN_DN
+        self.gc_searches.append(ldap_filter)
+        if base_dn == self.root_dn and ldap_filter == forest_root_group_filter(ROOT_SID):
+            return iter(self.root_groups)
+        # Members are looked up in this domain only: other domains have their own PDC emulator.
+        assert base_dn == DOMAIN_DN
+        for group in self.root_groups:
+            group_dn = group['distinguishedName'][0]
+            if ldap_filter == nested_members_filter(group_dn):
+                return iter(self.gc_nested.get(group_dn, []))
+            if ldap_filter == nested_groups_filter(group_dn):
+                return iter(self.gc_nested_groups.get(group_dn, []))
+        raise AssertionError(f'unexpected Global Catalog search filter {ldap_filter}')
 
 
 def decode_resources(aggregator):
@@ -286,6 +330,19 @@ def test_adsi_search_reads_every_value_range(mocker):
     entries = list(AdsiDirectory().search('DC=corp', '(objectClass=user)', ['distinguishedName', 'memberOf']))
 
     assert entries == [{'distinguishedName': [dn], 'memberOf': ['g1', 'g2', 'g3', 'g4', 'g5']}]
+
+
+def test_adsi_global_catalog_search_binds_to_the_global_catalog(mocker):
+    # Forest-root group membership is only complete in the Global Catalog, which is reached through `GC://`.
+    paths = []
+    searcher = FakeSearcher([{'objectSid': [b'sid']}])
+    mocker.patch('win32api.GetComputerNameEx', return_value='dc1.corp.example.com')
+    mocker.patch('win32com.adsi.ADsGetObject', side_effect=lambda path, iid: paths.append(path) or searcher)
+
+    entry = AdsiDirectory().read_object(ROOT_DN, ['objectSid'], global_catalog=True)
+
+    assert entry == {'objectSid': [b'sid']}
+    assert paths == [f'GC://example.com/{ROOT_DN}']
 
 
 def test_column_values_normalizes_adsi_buffers():
@@ -636,6 +693,58 @@ def test_unreadable_privileged_group_entries_do_not_stop_the_crawl(
     assert records[guid_str(1)]['privilege']['is_privileged'] is False
     # Its primary-group members can no longer be matched, so this must be visible.
     assert f'Cannot read the SID of CN=Tier0,OU=Groups,{DOMAIN_DN}' in caplog.text
+
+
+def test_child_domain_users_are_privileged_through_forest_root_groups(aggregator, dd_run_check, fake_directory, clock):
+    # Enterprise Admins and Schema Admins exist only in the forest root, so a child-domain search can't find them.
+    enterprise_admins = {
+        'distinguishedName': [ENTERPRISE_ADMINS_DN],
+        'sAMAccountName': ['Enterprise Admins'],
+        'objectSid': [sid_to_bytes(f'{ROOT_SID}-519')],
+    }
+    tier0 = {
+        'distinguishedName': [f'CN=Tier0,OU=Groups,{DOMAIN_DN}'],
+        'objectSid': [sid_to_bytes(f'{DOMAIN_SID}-1105')],
+    }
+    directory = fake_directory(
+        FakeDirectory(
+            root_dn=ROOT_DN,
+            users=[
+                user_entry(1, JDOE_DN),
+                user_entry(2, BOSS_DN),
+                user_entry(3, f'CN=ops,{DOMAIN_DN}', primaryGroupID=[1105]),
+            ],
+            root_groups=[enterprise_admins],
+            gc_nested={ENTERPRISE_ADMINS_DN: [{'objectGUID': [guid(2)]}]},
+            gc_nested_groups={ENTERPRISE_ADMINS_DN: [tier0]},
+        )
+    )
+    dd_run_check(ActiveDirectoryDirectoryCheck('active_directory', {}, [{'collect_directory': True}]))
+
+    records = {r.key: json.loads(r.fields_json)['privilege'] for r in decode_resources(aggregator)}
+    assert records[guid_str(1)]['is_privileged'] is False
+    assert records[guid_str(2)]['privileged_groups'] == ['Enterprise Admins']
+    # A child-domain group nested in Enterprise Admins can be a primary group, which memberOf never shows.
+    assert records[guid_str(3)]['privileged_groups'] == ['Enterprise Admins']
+    assert directory.gc_searches[0] == forest_root_group_filter(ROOT_SID)
+
+
+def test_unreachable_global_catalog_does_not_stop_the_crawl(aggregator, dd_run_check, fake_directory, clock, caplog):
+    # The forest-root lookup is an extra: without a Global Catalog the rest of the snapshot must still be sent.
+    fake_directory(FakeDirectory(root_dn=ROOT_DN, users=[user_entry(1, JDOE_DN)], gc_error=RuntimeError('no GC')))
+    dd_run_check(ActiveDirectoryDirectoryCheck('active_directory', {}, [{'collect_directory': True}]))
+
+    assert [r.key for r in decode_resources(aggregator)] == [guid_str(1)]
+    assert 'Cannot read the forest root privileged groups from the Global Catalog' in caplog.text
+
+
+def test_forest_root_group_filter_matches_schema_and_enterprise_admins():
+    # These two groups exist only in the forest root, under the root domain's SID.
+    assert forest_root_group_filter(ROOT_SID) == (
+        '(&(objectCategory=group)(|'
+        f'(objectSid={escape_filter_value_bytes(sid_to_bytes(f"{ROOT_SID}-518"))})'
+        f'(objectSid={escape_filter_value_bytes(sid_to_bytes(f"{ROOT_SID}-519"))})))'
+    )
 
 
 def test_primary_group_counts_as_privileged_membership(aggregator, dd_run_check, fake_directory, clock):
