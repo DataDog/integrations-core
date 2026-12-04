@@ -784,7 +784,7 @@ class TestAIAChasing:
         assert certs == [http_module._der_to_pem(issuer)]
         assert redirect.closed and response.closed
 
-    def test_aia_download_does_not_fetch_download_servers_issuer(self, tmp_path):
+    def test_aia_download_does_not_fetch_download_servers_issuer(self, tmp_path, caplog):
         nested = ThreadingHTTPServer(('127.0.0.1', 0), RecordingHandler)
         nested.headers = []
         _, intermediate, leaf, key = build_chain(f'http://127.0.0.1:{nested.server_port}/issuer.der')
@@ -799,14 +799,13 @@ class TestAIAChasing:
         context.load_cert_chain(tmp_path / 'leaf.pem', tmp_path / 'leaf.key')
         server.socket = context.wrap_socket(server.socket, server_side=True)
 
-        with run_server(nested), run_server(server):
-            result = http_module.fetch_intermediate_cert(
-                f'https://localhost:{server.server_port}/ca.der', logging.getLogger()
-            )
+        logger = logging.getLogger(__name__ + '.aia_download')
+        with run_server(nested), run_server(server), caplog.at_level(logging.DEBUG, logger=logger.name):
+            result = http_module.fetch_intermediate_cert(f'https://localhost:{server.server_port}/ca.der', logger)
 
-        assert result == server.body
-        assert len(server.headers) == 1
-        assert not nested.headers
+        assert result == server.body and len(server.headers) == 1 and not nested.headers, (
+            f'Issuer GETs: {len(server.headers)}; nested GETs: {len(nested.headers)}.\n{caplog.text[-2000:]}'
+        )
 
     def test_load_intermediate_certs_stops_at_max_depth(self):
         http = RequestsWrapper({}, {})
