@@ -2,7 +2,7 @@
 # All rights reserved
 # Licensed under a 3-clause BSD style license (see LICENSE)
 import time
-from contextlib import contextmanager
+from contextlib import contextmanager, suppress
 
 from tenacity import retry, stop_after_attempt, wait_fixed
 
@@ -122,6 +122,13 @@ def environment_run(
         except BaseException as exc:
             if on_error is not None:
                 on_error(exc)
+            # When only setting up (`ddev env start`), a failed setup must not leave a half-built environment
+            # behind: ddev never records it, so `ddev env stop` cannot remove it. `GeneratorExit` means the
+            # generator was closed rather than failed, so the environment is kept.
+            if not tear_down_env() and not isinstance(exc, GeneratorExit):
+                # Don't let a cleanup failure hide the original error
+                with suppress(Exception):
+                    down()
             raise
         finally:
             if tear_down_env():
