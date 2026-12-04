@@ -1,0 +1,1 @@
+Collect SQL Server cached execution plans using `sys.dm_exec_text_query_plan` so plans with 128 or more nested XML levels are not dropped as `NULL`.
