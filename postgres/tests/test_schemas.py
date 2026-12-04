@@ -7,9 +7,7 @@ from unittest import mock
 import pytest
 
 from datadog_checks.postgres.schemas import PostgresSchemaCollector
-from datadog_checks.postgres.version_utils import VersionUtils
-
-from .common import POSTGRES_VERSION
+from datadog_checks.postgres.version_utils import V11
 
 pytestmark = [pytest.mark.integration, pytest.mark.usefixtures('dd_environment')]
 
@@ -108,7 +106,7 @@ def test_databases_dbstrict_with_autodiscovery(dbm_instance, integration_check):
 
 def test_get_cursor(dbm_instance, integration_check):
     check = integration_check(dbm_instance)
-    check.version = POSTGRES_VERSION
+    check.load_version()
     collector = PostgresSchemaCollector(check)
 
     with collector._get_cursor('datadog_test') as cursor:
@@ -123,7 +121,7 @@ def test_get_cursor(dbm_instance, integration_check):
 def test_schemas_filters(dbm_instance, integration_check):
     dbm_instance['collect_schemas']['exclude_schemas'] = ['public', 'rdsadmin_test']
     check = integration_check(dbm_instance)
-    check.version = POSTGRES_VERSION
+    check.load_version()
     collector = PostgresSchemaCollector(check)
 
     with collector._get_cursor('datadog_test') as cursor:
@@ -138,7 +136,7 @@ def test_schemas_filters(dbm_instance, integration_check):
 def test_schemas_include_filter(dbm_instance, integration_check):
     dbm_instance['collect_schemas']['include_schemas'] = ['^datadog$']
     check = integration_check(dbm_instance)
-    check.version = POSTGRES_VERSION
+    check.load_version()
     collector = PostgresSchemaCollector(check)
 
     with collector._get_cursor('datadog_test') as cursor:
@@ -154,7 +152,7 @@ def test_schemas_include_and_exclude_filter(dbm_instance, integration_check):
     dbm_instance['collect_schemas']['exclude_schemas'] = ['^hstore$']
     dbm_instance['collect_schemas']['include_schemas'] = ['^datadog$', '^public2$']
     check = integration_check(dbm_instance)
-    check.version = POSTGRES_VERSION
+    check.load_version()
     collector = PostgresSchemaCollector(check)
 
     with collector._get_cursor('datadog_test') as cursor:
@@ -168,7 +166,7 @@ def test_schemas_include_and_exclude_filter(dbm_instance, integration_check):
 
 def test_tables(dbm_instance, integration_check):
     check = integration_check(dbm_instance)
-    check.version = POSTGRES_VERSION
+    check.load_version()
     collector = PostgresSchemaCollector(check)
 
     with collector._get_cursor('datadog_test') as cursor:
@@ -199,7 +197,7 @@ def test_tables(dbm_instance, integration_check):
         'cities',
         'sample_foreign_d73a8c',
     }
-    if float(POSTGRES_VERSION) >= 11:
+    if check.version >= V11:
         expected_tables.update({'test_part', 'test_part_no_children', 'test_part_no_activity'})
 
     assert set(tables) == expected_tables
@@ -208,7 +206,7 @@ def test_tables(dbm_instance, integration_check):
 def test_tables_include_filter(dbm_instance, integration_check):
     dbm_instance['collect_schemas']['include_tables'] = ['^persons$']
     check = integration_check(dbm_instance)
-    check.version = POSTGRES_VERSION
+    check.load_version()
     collector = PostgresSchemaCollector(check)
 
     with collector._get_cursor('datadog_test') as cursor:
@@ -222,7 +220,7 @@ def test_tables_include_and_exclude_filter(dbm_instance, integration_check):
     dbm_instance['collect_schemas']['include_tables'] = ['^persons']
     dbm_instance['collect_schemas']['exclude_tables'] = ['^personsdup[1-9]$']
     check = integration_check(dbm_instance)
-    check.version = POSTGRES_VERSION
+    check.load_version()
     collector = PostgresSchemaCollector(check)
 
     with collector._get_cursor('datadog_test') as cursor:
@@ -242,7 +240,7 @@ def test_tables_include_and_exclude_filter(dbm_instance, integration_check):
 
 # def test_columns(dbm_instance, integration_check):
 #     check = integration_check(dbm_instance)
-#     check.version = POSTGRES_VERSION
+#     check.load_version()
 #     collector = PostgresSchemaCollector(check)
 
 #     with collector._get_cursor('datadog_test') as cursor:
@@ -261,7 +259,7 @@ def test_tables_include_and_exclude_filter(dbm_instance, integration_check):
 
 # def test_indexes(dbm_instance, integration_check):
 #     check = integration_check(dbm_instance)
-#     check.version = POSTGRES_VERSION
+#     check.load_version()
 #     collector = PostgresSchemaCollector(check)
 
 #     with collector._get_cursor('datadog_test') as cursor:
@@ -280,7 +278,7 @@ def test_tables_include_and_exclude_filter(dbm_instance, integration_check):
 
 def test_collect_schemas(dbm_instance, integration_check):
     check = integration_check(dbm_instance)
-    check.version = VersionUtils().parse_version(POSTGRES_VERSION)
+    check.load_version()
     collector = PostgresSchemaCollector(check)
 
     collector.collect_schemas()
