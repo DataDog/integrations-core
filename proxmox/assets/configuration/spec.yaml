@@ -52,6 +52,9 @@ files:
         'proxmox_name' uses the VM's name as configured in Proxmox, exposed by this integration as `proxmox_name`
         tag, without querying the guest agent. This avoids the Windows casing behavior and the extra API call,
         at the cost of not reflecting the VM's actual live hostname if it differs from the configured name.
+
+        Changing this option changes the host that VM metrics and host tags are reported under, and the value
+        that `resource_filters` entries with `property: hostname` match against for VMs.
       fleet_configurable: true
       value:
         type: string
