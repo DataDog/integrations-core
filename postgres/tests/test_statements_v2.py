@@ -15,7 +15,6 @@ from unittest import mock
 import psycopg
 import pytest
 from psycopg.adapt import Transformer
-from semver import VersionInfo
 
 from datadog_checks.base.utils.db.query_metrics import ObfuscationResult, TextKind
 from datadog_checks.postgres import PostgreSql
@@ -32,6 +31,7 @@ from datadog_checks.postgres.statements_v2 import (
     PostgresStatementMetricsV2,
     classify_query_text,
 )
+from datadog_checks.postgres.version_utils import PostgresVersion
 
 
 @pytest.mark.parametrize(
@@ -59,7 +59,7 @@ class TestPostgresStatementMetricsV2:
         config, _ = build_config(outer_check)
 
         mock_check = mock.MagicMock()
-        mock_check.version = VersionInfo(16, 0, 0)
+        mock_check.version = PostgresVersion(16, 0, 0)
         mock_check.pg_settings = {}
         mock_check.reported_hostname = 'test.host'
         mock_check._get_debug_tags.return_value = []
@@ -257,7 +257,7 @@ class TestPostgresStatementMetricsV2:
     def test_emit_dealloc_skipped_before_v14(self):
         """_emit_pg_stat_statements_dealloc returns early for PG < 14."""
         v2 = self._make()
-        v2._check.version = VersionInfo(13, 9, 0)
+        v2._check.version = PostgresVersion(13, 9, 0)
         v2._emit_pg_stat_statements_dealloc()
         v2._check.monotonic_count.assert_not_called()
         v2._check._get_main_db.assert_not_called()

@@ -19,7 +19,7 @@ from datadog_checks.vsphere.config import VSphereConfig
 from tests.legacy.utils import mock_alarm_event
 
 from .common import HERE, VSPHERE_VERSION, build_rest_api_client
-from .mocked_api import MockedAPI
+from .mocked_api import MockedAPI, fail_rest_api_sessions
 
 
 @pytest.fixture(autouse=True)
@@ -102,13 +102,13 @@ def test_events_only(aggregator, events_only_instance):
     aggregator.assert_all_metrics_covered()
 
 
-@pytest.mark.usefixtures("mock_type", 'mock_rest_api')
-def test_external_host_tags(aggregator, realtime_instance):
+@pytest.mark.usefixtures("mock_type")
+def test_external_host_tags(aggregator, realtime_instance, mock_rest_api):
     realtime_instance['collect_tags'] = True
     check = VSphereCheck('vsphere', {}, [realtime_instance])
     config = VSphereConfig(realtime_instance, {}, MagicMock())
     check.api = MockedAPI(config)
-    check.api_rest = build_rest_api_client(config, MagicMock())
+    check.api_rest = build_rest_api_client(config, MagicMock(), mock_rest_api)
 
     with check.infrastructure_cache.update():
         check.refresh_infrastructure_cache()
@@ -277,13 +277,13 @@ def test_tag_prefix(aggregator, dd_run_check, realtime_instance):
 
 
 @pytest.mark.usefixtures('mock_type', 'mock_threadpool', 'mock_api')
-def test_continue_if_tag_collection_fail(aggregator, dd_run_check, realtime_instance):
+def test_continue_if_tag_collection_fail(aggregator, dd_run_check, realtime_instance, fake_http):
     realtime_instance.update({'collect_tags': True})
     check = VSphereCheck('vsphere', {}, [realtime_instance])
     check.log = MagicMock()
+    fail_rest_api_sessions(fake_http)
 
-    with mock.patch('requests.Session.post', side_effect=Exception, autospec=True):
-        dd_run_check(check)
+    dd_run_check(check)
 
     aggregator.assert_metric('vsphere.cpu.usage.avg', tags=['vcenter_server:FAKE'], hostname='10.0.0.104')
 
@@ -306,12 +306,12 @@ def test_refresh_tags_cache_should_not_raise_exception(aggregator, dd_run_check,
     check.log.error.assert_called_once_with("Failed to collect tags: %s", mock.ANY)
 
 
-@pytest.mark.usefixtures('mock_type', 'mock_threadpool', 'mock_api', 'mock_rest_api')
-def test_renew_rest_api_session_on_failure(aggregator, dd_run_check, realtime_instance):
+@pytest.mark.usefixtures('mock_type', 'mock_threadpool', 'mock_api')
+def test_renew_rest_api_session_on_failure(aggregator, dd_run_check, realtime_instance, mock_rest_api):
     realtime_instance.update({'collect_tags': True})
     check = VSphereCheck('vsphere', {}, [realtime_instance])
     config = VSphereConfig(realtime_instance, {}, MagicMock())
-    check.api_rest = build_rest_api_client(config, MagicMock())
+    check.api_rest = build_rest_api_client(config, MagicMock(), mock_rest_api)
     check.api_rest.make_batch = MagicMock(side_effect=[Exception, []])
     check.api_rest.smart_connect = MagicMock()
 
