@@ -1,0 +1,9 @@
+[env.collectors.datadog-checks]
+check-types = true
+
+[[envs.default.matrix]]
+python = ["3.13"]
+crossplane_version = ["2.4.3"]
+
+[envs.default.overrides]
+matrix.crossplane_version.env-vars = "CROSSPLANE_VERSION"

@@ -1,0 +1,21 @@
+# Upjet-based AWS S3 provider. Crossplane resolves its provider-family-aws dependency automatically.
+apiVersion: pkg.crossplane.io/v1
+kind: Provider
+metadata:
+  name: provider-aws-s3
+spec:
+  package: xpkg.upbound.io/upbound/provider-aws-s3:v1.23.2
+---
+# Provider deployments are named after their hashed package revision, so the metrics port needs a stable Service.
+apiVersion: v1
+kind: Service
+metadata:
+  name: provider-aws-s3-metrics
+  namespace: crossplane-system
+spec:
+  selector:
+    pkg.crossplane.io/provider: provider-aws-s3
+  ports:
+  - name: metrics
+    port: 8080
+    targetPort: 8080
