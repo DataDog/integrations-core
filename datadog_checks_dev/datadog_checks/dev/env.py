@@ -122,9 +122,7 @@ def environment_run(
         except BaseException as exc:
             if on_error is not None:
                 on_error(exc)
-            # When only setting up (`ddev env start`), a failed setup must not leave a half-built environment
-            # behind: ddev never records it, so `ddev env stop` cannot remove it. `GeneratorExit` means the
-            # generator was closed rather than failed, so the environment is kept.
+            # Under `ddev env start`, nothing else can remove a failed setup
             if not tear_down_env() and not isinstance(exc, GeneratorExit):
                 # Don't let a cleanup failure hide the original error
                 with suppress(Exception):
