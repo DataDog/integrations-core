@@ -47,7 +47,7 @@ Directory collection sends Active Directory user and computer records to Datadog
 Directory collection has the following access requirements:
 
 - **No credentials**: The check uses the Agent's own Windows account, so you don't need to configure a username or password.
-- **Read access**: The Agent account needs read access to user, computer, and group objects. On a domain controller, this is a domain account (see [the installation requirements for the Agent][2]), and domain accounts have this access by default. No administrative rights are required.
+- **Read access**: The Agent account needs read access to user, computer, and group objects. On a domain controller, the Agent runs as a domain account, which has this access by default. Administrative rights are not required. For details, see [the installation requirements for the Agent][2].
 - **Hidden attributes**: If an ACL hides an attribute the check needs, the record is skipped and a warning is logged. Secrets such as password hashes are never read.
 
 #### Service checks
