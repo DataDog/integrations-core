@@ -126,4 +126,4 @@ Need help? Contact [Datadog support][9].
 [9]: https://docs.datadoghq.com/help/
 [10]: https://docs.datadoghq.com/integrations/windows-service/
 [11]: https://docs.datadoghq.com/integrations/windows-service/#service-permissions
-[12]: https://docs.datadoghq.com/agent/guide/agent-configuration-files/#agent-main-configuration-file
+[12]: https://docs.datadoghq.com/agent/guide/agent-configuration-files/#main-configuration-file
