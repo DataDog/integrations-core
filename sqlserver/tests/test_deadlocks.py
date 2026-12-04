@@ -401,8 +401,12 @@ def test_deadlock_signature_source(deadlocks_collection_instance, first_frame, s
     assert signatures == [{'spid': 51, 'signature': f'sig:{expected_sql}'}]
 
 
-@pytest.mark.parametrize('second_spid', ['51', 'not-an-int'], ids=['duplicate', 'non_integer'])
-def test_deadlock_skipped_signatures_are_still_obfuscated(deadlocks_collection_instance, second_spid):
+@pytest.mark.parametrize(
+    'second_spid_attribute',
+    ['spid="51"', 'spid="not-an-int"', ''],
+    ids=['duplicate', 'non_integer', 'missing'],
+)
+def test_deadlock_skipped_signatures_are_still_obfuscated(deadlocks_collection_instance, second_spid_attribute):
     root = ET.fromstring(
         f"""
         <deadlock>
@@ -411,7 +415,7 @@ def test_deadlock_skipped_signatures_are_still_obfuscated(deadlocks_collection_i
               <executionStack><frame>SELECT 1</frame></executionStack>
               <inputbuf>SELECT 1</inputbuf>
             </process>
-            <process spid="{second_spid}">
+            <process {second_spid_attribute}>
               <executionStack><frame>SELECT 2</frame></executionStack>
               <inputbuf>SELECT 2</inputbuf>
             </process>

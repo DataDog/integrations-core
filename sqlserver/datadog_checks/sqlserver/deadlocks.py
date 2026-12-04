@@ -110,6 +110,7 @@ class Deadlocks(DBMAsyncJob):
                     seen_spids.add(spid)
             else:
                 self._log.error("spid not found in process element. Skipping query signature computation.")
+                skip_signature = True
 
             # Setting `signature` for the first function on the stack
             signature = None
