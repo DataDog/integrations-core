@@ -35,11 +35,18 @@ Branch `loa/api-flow`. Inputs:
 
 - **Integration display name** (`integration`, required): the display name from the PRD title.
   `ddev` derives the directory from it with the rule in step 2 of the workflow.
-- **Prepared Docker assets** (`docker_path`, optional): the directory with the lab's Compose file.
-  When it is given, the lab must be running and reachable when the flow starts; otherwise the design
-  phase stops and asks the caller to start it. Without it, the design phase uses a running local
-  service if it finds one, and the tests stay fixture-based: live tests need the prepared assets,
-  or a lab already under the integration's `tests/`.
+- **API base URL** (`api_base_url`, optional): where the running lab's API answers, for a lab that is
+  not in Docker (a port-forward or a vendor sandbox). When it is given, the design phase probes this
+  URL and does not look for Docker containers.
+- **Lab folder** (`lab_path`, optional): the directory with the lab's Compose file, however it was
+  prepared. Only Docker Compose labs are supported; a kind folder stops the design phase. When it is
+  given, the lab must be running and reachable when the flow starts; otherwise the design phase
+  stops and asks the caller to start it. The build phase copies the folder into the integration's
+  `tests/docker/`. Without it, the design phase uses a running local service if it finds one, and
+  the tests stay fixture-based: live tests need a lab, or one already under the integration's
+  `tests/`.
+  The copy is refused as a whole when the folder holds a file the flow's file policy denies, such as
+  `.env`, `.env.*`, `*.pem`, or `*.key`: keep lab-only values in the Compose file instead.
 
 What the caller should know:
 
@@ -48,13 +55,13 @@ What the caller should know:
   an endpoint or field that does not exist, or permissions the API cannot grant).
 - The flow has no credential input: when the API needs auth, the lab must hold a lab-only credential
   the flow can find in the assets.
-- The test phase may copy the assets into the integration's `tests/`, and starts and stops the
-  Compose project itself: the assets must hold only lab-only values and no data (no database files
-  or volume contents; the Compose file may still declare volumes), and the caller's own lab must not
-  hold the same host ports or container names.
+- The test phase starts and stops the Compose project itself: the assets must hold only lab-only
+  values and no data (no database files or volume contents; the Compose file may still declare
+  volumes). The flow avoids the caller's own running lab by choosing free host ports and no fixed
+  container names.
 - The flow chooses the metric namespace and metric names, and keeps a namespace or metric names the
   PRD states.
-- If the directory exists, the flow skips scaffolding and edits the existing files, keeping prior
+- If the directory exists, the builder skips `ddev create` and edits the existing files, keeping prior
   work.
 - It cannot honor: integration service checks (it never adds them). Auth that needs a client
   certificate, a signature per request, or an interactive login may keep the design phase from
