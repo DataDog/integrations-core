@@ -163,7 +163,8 @@ class Deadlocks(DBMAsyncJob):
                         return
         raise NoXESessionError(NO_XE_SESSION_ERROR)
 
-    def _query_deadlocks(self):
+    def _query_deadlocks(self) -> list[dict] | None:
+        """The deadlocks since the last collection, or None when no XE session to read them from was found."""
         raise_if_cancelled(self._cancel_event)
 
         if self._xe_session_name is None:
@@ -176,7 +177,7 @@ class Deadlocks(DBMAsyncJob):
                 self._set_xe_session_name()
             except NoXESessionError as e:
                 self._log.error(str(e))
-                return
+                return None
             self._log.info(
                 f'Using XE session [{self._xe_session_name}], target [{self._xe_session_target}] to collect deadlocks'
             )
@@ -216,6 +217,9 @@ class Deadlocks(DBMAsyncJob):
 
     def _create_deadlock_rows(self):
         db_rows = self._query_deadlocks()
+        if db_rows is None:
+            # Nothing was read, so the timestamp stays and the next read gets the deadlocks since it.
+            return []
         deadlock_events = []
         total_number_of_characters = 0
         for i, row in enumerate(db_rows):

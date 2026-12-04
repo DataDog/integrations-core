@@ -2,14 +2,11 @@
 # All rights reserved
 # Licensed under Simplified BSD License (see LICENSE)
 import os
-import re
-from urllib.parse import urlparse
 
 import mock
 from pyVmomi import vim, vmodl
 
 from datadog_checks.base.utils.time import get_current_datetime
-from datadog_checks.dev.http import MockResponse
 from datadog_checks.vsphere.api_rest import VSphereRestAPI
 
 HERE = os.path.abspath(os.path.dirname(__file__))
@@ -118,10 +115,11 @@ EVENTS_ONLY_INSTANCE = {
 }
 
 
-def build_rest_api_client(config, logger):
+def build_rest_api_client(config, logger, fake_http):
+    http = fake_http.create_client()
     if VSPHERE_VERSION.startswith('7.'):
-        return VSphereRestAPI(config, logger, False)
-    return VSphereRestAPI(config, logger, True)
+        return VSphereRestAPI(config, logger, http, False)
+    return VSphereRestAPI(config, logger, http, True)
 
 
 EVENTS = [
@@ -1113,141 +1111,3 @@ VM_INVALID_GATEWAY_PROPERTIES_EX = mock.MagicMock(
         ]
     )
 )
-
-
-class MockHttpV6:
-    def __init__(self):
-        self.exceptions = {}
-
-    def get(self, url, *args, **kwargs):
-        if '/api/' in url:
-            return MockResponse({}, 404)
-        parsed_url = urlparse(url)
-        path_and_args = parsed_url.path + "?" + parsed_url.query if parsed_url.query else parsed_url.path
-        path_parts = path_and_args.split('/')
-        subpath = os.path.join(*path_parts)
-        if subpath in self.exceptions:
-            raise self.exceptions[subpath]
-        if re.match(r'.*/category/id:.*$', url):
-            parts = url.split('_')
-            num = parts[len(parts) - 1]
-            return MockResponse(
-                json_data={
-                    "value": {
-                        "name": "my_cat_name_{}".format(num),
-                        "description": "",
-                        "id": "cat_id_{}".format(num),
-                        "used_by": [],
-                        "cardinality": "SINGLE",
-                    }
-                },
-                status_code=200,
-            )
-        elif re.match(r'.*/tagging/tag/id:.*$', url):
-            parts = url.split('_')
-            num = parts[len(parts) - 1]
-            return MockResponse(
-                json_data={
-                    "value": {
-                        "category_id": "cat_id_{}".format(num),
-                        "name": "my_tag_name_{}".format(num),
-                        "description": "",
-                        "id": "xxx",
-                        "used_by": [],
-                    }
-                },
-                status_code=200,
-            )
-        raise Exception("Rest api mock request not matched: method={}, url={}".format('get', url))
-
-    def post(self, url, *args, **kwargs):
-        if '/api/' in url:
-            return MockResponse({}, 404)
-        assert kwargs['headers']['Content-Type'] == 'application/json'
-        parsed_url = urlparse(url)
-        path_and_args = parsed_url.path + "?" + parsed_url.query if parsed_url.query else parsed_url.path
-        path_parts = path_and_args.split('/')
-        subpath = os.path.join(*path_parts)
-        if subpath in self.exceptions:
-            raise self.exceptions[subpath]
-        if re.match(r'.*/session$', url):
-            return MockResponse(
-                json_data={"value": "dummy-token"},
-                status_code=200,
-            )
-        elif re.match(r'.*/tagging/tag-association\?~action=list-attached-tags-on-objects$', url):
-            return MockResponse(
-                json_data={
-                    "value": [
-                        {"object_id": {"id": "vm1", "type": "VirtualMachine"}, "tag_ids": ["tag_id_1", "tag_id_2"]},
-                        {"object_id": {"id": "host1", "type": "HostSystem"}, "tag_ids": ["tag_id_2"]},
-                        {"object_id": {"id": "ds1", "type": "Datastore"}, "tag_ids": ["tag_id_2"]},
-                    ]
-                },
-                status_code=200,
-            )
-        raise Exception("Rest api mock request not matched: method={}, url={}".format('post', url))
-
-
-class MockHttpV7:
-    def __init__(self):
-        self.exceptions = []
-
-    def get(self, url, *args, **kwargs):
-        parsed_url = urlparse(url)
-        path_and_args = parsed_url.path + "?" + parsed_url.query if parsed_url.query else parsed_url.path
-        path_parts = path_and_args.split('/')
-        subpath = os.path.join(*path_parts)
-        if subpath in self.exceptions:
-            raise self.exceptions[subpath]
-        if re.match(r'.*/category/.*$', url):
-            parts = url.split('_')
-            num = parts[len(parts) - 1]
-            return MockResponse(
-                json_data={
-                    'name': 'my_cat_name_{}'.format(num),
-                    'description': 'VM category description',
-                    'id': 'cat_id_{}'.format(num),
-                    'used_by': [],
-                    'cardinality': 'SINGLE',
-                },
-                status_code=200,
-            )
-        elif re.match(r'.*/tagging/tag/.*$', url):
-            parts = url.split('_')
-            num = parts[len(parts) - 1]
-            return MockResponse(
-                json_data={
-                    'category_id': 'cat_id_{}'.format(num),
-                    'name': 'my_tag_name_{}'.format(num),
-                    'description': '',
-                    'id': 'tag_id_{}'.format(num),
-                    'used_by': [],
-                },
-                status_code=200,
-            )
-        raise Exception("Rest api mock request not matched: method={}, url={}".format('get', url))
-
-    def post(self, url, *args, **kwargs):
-        assert kwargs['headers']['Content-Type'] == 'application/json'
-        parsed_url = urlparse(url)
-        path_and_args = parsed_url.path + "?" + parsed_url.query if parsed_url.query else parsed_url.path
-        path_parts = path_and_args.split('/')
-        subpath = os.path.join(*path_parts)
-        if subpath in self.exceptions:
-            raise self.exceptions[subpath]
-        if re.match(r'.*/session$', url):
-            return MockResponse(
-                json_data="dummy-token",
-                status_code=200,
-            )
-        elif re.match(r'.*/tagging/tag-association\?action=list-attached-tags-on-objects$', url):
-            return MockResponse(
-                json_data=[
-                    {'tag_ids': ['tag_id_1', 'tag_id_2'], 'object_id': {'id': 'vm1', 'type': 'VirtualMachine'}},
-                    {'tag_ids': ['tag_id_2'], 'object_id': {'id': 'ds1', 'type': 'Datastore'}},
-                    {'tag_ids': ['tag_id_2'], 'object_id': {'id': 'host1', 'type': 'HostSystem'}},
-                ],
-                status_code=200,
-            )
-        raise Exception("Rest api mock request not matched: method={}, url={}".format('post', url))

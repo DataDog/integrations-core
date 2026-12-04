@@ -12,7 +12,6 @@ import psycopg
 import pytest
 from dateutil import parser
 from psycopg import ClientCursor
-from semver import VersionInfo
 
 from datadog_checks.base.utils.db.sql import compute_sql_signature
 from datadog_checks.base.utils.serialization import json
@@ -31,7 +30,7 @@ from datadog_checks.postgres.statements import (
     _row_key,
 )
 from datadog_checks.postgres.util import payload_pg_version
-from datadog_checks.postgres.version_utils import V12
+from datadog_checks.postgres.version_utils import V12, PostgresVersion
 
 from .common import (
     DB_NAME,
@@ -49,6 +48,13 @@ from .utils import WaitGroup, _get_conn, _get_superconn, requires_over_10, requi
 pytestmark = [pytest.mark.integration, pytest.mark.usefixtures('dd_environment')]
 
 CLOSE_TO_ZERO_INTERVAL = 0.0000001
+
+# PG 19 reworked the "function does not exist" diagnostics and no longer appends this hint.
+NO_FUNCTION_MATCH_HINT = (
+    "HINT:  No function matches the given name and argument types. You might need to add explicit type casts.\n"
+    if float(POSTGRES_VERSION) < 19
+    else ""
+)
 
 
 @pytest.fixture(autouse=True)
@@ -194,7 +200,7 @@ def test_statement_samples_enabled_config(
 @pytest.mark.parametrize(
     "version,expected_payload_version",
     [
-        (VersionInfo(*[9, 6, 0]), "v9.6.0"),
+        (PostgresVersion(9, 6, 0), "v9.6.0"),
         (None, ""),
     ],
 )
@@ -697,9 +703,9 @@ def test_failed_explain_handling(
                 "https://docs.datadoghq.com/database_monitoring/setup_postgres/troubleshooting#undefined-explain-function"
                 " for more details: function datadog.explain_statement(unknown) does not exist\nLINE 1: "
                 "... DDIGNORE */ /* service='datadog-agent' */ SELECT datadog.ex...\n"
-                "                                                             ^\nHINT:  No function matches the given "
-                "name and argument types. You might need to add explicit type casts.\ncode=undefined-explain-function"
-                " dbname=dogs_nofunc host=stubbed.hostname",
+                "                                                             ^\n"
+                + NO_FUNCTION_MATCH_HINT
+                + "code=undefined-explain-function dbname=dogs_nofunc host=stubbed.hostname",
             ],
         ),
         (
