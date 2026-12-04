@@ -15,12 +15,12 @@ from datadog_checks.base.log import get_check_logger
 from datadog_checks.base.utils.common import to_native_string
 from datadog_checks.base.utils.db.sql import compute_sql_signature
 from datadog_checks.base.utils.db.statement_metrics import StatementMetrics
-from datadog_checks.base.utils.db.utils import DBMAsyncJob, default_json_event_encoding, obfuscate_sql_with_metadata
+from datadog_checks.base.utils.db.utils import default_json_event_encoding, obfuscate_sql_with_metadata
 from datadog_checks.base.utils.serialization import json
 from datadog_checks.base.utils.tracking import tracked_method
 from datadog_checks.mysql.cursor import CommenterDictCursor
 
-from .util import DatabaseConfigurationError, ManagedAuthConnectionMixin, warning_with_tags
+from .util import DatabaseConfigurationError, MySQLAsyncJob, warning_with_tags
 
 PyMysqlRow = Dict[str, Any]
 Row = Dict[str, Any]
@@ -94,13 +94,13 @@ def _merge_rows_by_query_signature(rows):
     return list(merged_rows.values())
 
 
-class MySQLStatementMetrics(ManagedAuthConnectionMixin, DBMAsyncJob):
+class MySQLStatementMetrics(MySQLAsyncJob):
     """
     MySQLStatementMetrics collects database metrics per normalized MySQL statement
     """
 
-    def __init__(self, check, config, connection_args_provider, uses_managed_auth=False):
-        # (MySql, MySQLConfig, Callable, bool) -> None
+    def __init__(self, check, config):
+        # (MySql, MySQLConfig) -> None
         collection_interval = float(config.statement_metrics_config.get('collection_interval', 10))
         if collection_interval <= 0:
             collection_interval = 10
@@ -118,10 +118,6 @@ class MySQLStatementMetrics(ManagedAuthConnectionMixin, DBMAsyncJob):
         self._check = check
         self._collect_prepared_statements = None
         self._metric_collection_interval = collection_interval
-        self._connection_args_provider = connection_args_provider
-        self._uses_managed_auth = uses_managed_auth
-        self._db_created_at = 0
-        self._db = None
         self._config = config
         self.log = get_check_logger()
         self._state = StatementMetrics()
@@ -145,16 +141,6 @@ class MySQLStatementMetrics(ManagedAuthConnectionMixin, DBMAsyncJob):
     def shutdown(self) -> None:
         self._close_db_conn()
         self._check = None
-        self._connection_args_provider = None
-
-    def _close_db_conn(self):
-        if self._db:
-            try:
-                self._db.close()
-            except Exception:
-                self._log.debug("Failed to close db connection", exc_info=1)
-            finally:
-                self._db = None
 
     def run_job(self):
         start = time.time()
@@ -237,7 +223,7 @@ class MySQLStatementMetrics(ManagedAuthConnectionMixin, DBMAsyncJob):
 
     def _get_statement_count(self, tags):
         self._raise_if_cancelled()
-        with closing(self._get_db_connection().cursor(CommenterDictCursor)) as cursor:
+        with self._get_connection() as db, closing(db.cursor(CommenterDictCursor)) as cursor:
             cursor.execute("SELECT count(*) AS count from performance_schema.events_statements_summary_by_digest")
 
             rows = cursor.fetchall() or []  # type: ignore
@@ -345,7 +331,7 @@ class MySQLStatementMetrics(ManagedAuthConnectionMixin, DBMAsyncJob):
                 """
 
         self._raise_if_cancelled()
-        with closing(self._get_db_connection().cursor(CommenterDictCursor)) as cursor:
+        with self._get_connection() as db, closing(db.cursor(CommenterDictCursor)) as cursor:
             args = [self._last_seen] if only_query_recent_statements else None
             cursor.execute(sql_statement_summary, args)
 
