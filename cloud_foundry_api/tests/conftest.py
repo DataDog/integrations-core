@@ -205,21 +205,3 @@ def event_v3():
     """
     with open(os.path.join(HERE, 'fixtures', 'event_v3.json')) as f:
         return json.loads(f.read())
-
-
-@pytest.fixture()
-def api_info_v3():
-    """
-    Returns API info with recent enough v3
-    """
-    with open(os.path.join(HERE, 'fixtures', 'api_info_v3.json')) as f:
-        return json.loads(f.read())
-
-
-@pytest.fixture()
-def api_info_v2():
-    """
-    Returns API info without recent enough v3
-    """
-    with open(os.path.join(HERE, 'fixtures', 'api_info_v2.json')) as f:
-        return json.loads(f.read())

@@ -26,7 +26,7 @@ from .util import (
     build_remediation,
     parse_shared_preload_libraries,
 )
-from .version_utils import V9_6, VersionUtils
+from .version_utils import V9_6, VERSION_QUERY, PostgresVersion
 
 # Recommended minimum track_activity_query_size. Default Postgres value is 1024, which
 # silently truncates queries and breaks explain plan collection.
@@ -240,7 +240,7 @@ class PostgresDiagnose:
         code = DatabaseConfigurationError.postgres_version_unsupported
         try:
             with conn.cursor() as cursor:
-                cursor.execute("SHOW SERVER_VERSION")
+                cursor.execute(VERSION_QUERY)
                 row = cursor.fetchone()
         except psycopg.Error as e:
             self._fail(
@@ -250,20 +250,24 @@ class PostgresDiagnose:
                 rawerror=str(e),
             )
             return
-        if not row or row[0] is None:
+        if not row or row[0] is None or row[1] is None:
             self._fail(
                 code,
-                diagnosis="Unable to determine Postgres version: SHOW SERVER_VERSION returned no rows.",
+                diagnosis=(
+                    "Unable to determine Postgres version: server_version_num query returned no rows or NULL values."
+                ),
                 category=self._category,
             )
             return
-        raw_version = row[0]
+        version_num, raw_version = row
         try:
-            version = VersionUtils.parse_version(raw_version)
-        except Exception as e:
+            version = PostgresVersion.from_version_num(int(version_num))
+        except (TypeError, ValueError) as e:
             self._fail(
                 code,
-                diagnosis="Unable to parse Postgres version {!r}: {}".format(raw_version, e),
+                diagnosis="Unable to parse Postgres server_version_num {!r} (server_version {!r}): {}".format(
+                    version_num, raw_version, e
+                ),
                 category=self._category,
                 rawerror=str(e),
             )
