@@ -1,0 +1,38 @@
+{
+  "version": 2,
+  "created_at": "2026-12-01",
+  "last_updated_at": "2026-12-01",
+  "title": "GPU memory row remapping is pending",
+  "description": "Notifies when a GPU reports a pending memory row remap for 15 minutes. The GPU found an uncorrectable memory error and needs a reset to finish replacing the faulty row.",
+  "tags": [
+    "integration:gpu"
+  ],
+  "definition": {
+    "message": "{{#is_alert}}\n## What's happening?\n\nGPU `{{gpu_uuid.name}}` on host `{{host.name}}` has reported a pending memory row remap for 15 minutes.\n{{/is_alert}}\n\n{{#is_recovery}}\n## Recovered\n\nGPU `{{gpu_uuid.name}}` on host `{{host.name}}` no longer reports a pending memory row remap.\n{{/is_recovery}}\n\n{{^is_recovery}}\n\n---\n\n## Impact\n\nThe GPU found an uncorrectable memory error. The faulty row is only replaced after a GPU reset, and until then workloads can hit the same error again.\n\n---\n\n## Why?\n\nPossible causes:\n* **An uncorrectable ECC error hit GPU memory (HBM).** The GPU has a spare row ready, but row remapping only takes effect after a GPU reset.\n\n---\n\n## How to troubleshoot and resolve the issue?\n\n1. Run `nvidia-smi -q -d ROW_REMAPPER -i {{gpu_uuid.name}}` on `{{host.name}}` to confirm the pending remap.\n2. Drain workloads from `{{host.name}}` at the next maintenance window.\n3. Reset the GPU or reboot the host to apply the remap, then confirm the alert recovers.\n\n---\n\n## Related links\n\n* [Open in GPU Monitoring](/gpu-monitoring?mEnd={{eval \"last_triggered_at_epoch+1800000\"}}&mFilter=host:{{host.name}}&mGpuResource=gpu_uuid&mPage=fleet&mStart={{eval \"first_triggered_at_epoch-1800000\"}}&mView=nvidia&paused=true)\n* [Documentation](https://docs.datadoghq.com/gpu_monitoring/)\n{{/is_recovery}}",
+    "name": "[GPU] Memory row remapping pending on {{host.name}}",
+    "options": {
+      "include_tags": true,
+      "new_group_delay": 1800,
+      "notify_audit": false,
+      "on_missing_data": "default",
+      "renotify_interval": 0,
+      "require_full_window": true,
+      "silenced": {},
+      "thresholds": {
+        "critical": 1,
+        "critical_recovery": 0.5
+      }
+    },
+    "priority": null,
+    "query": "min(last_15m):max:gpu.remapped_rows.pending{gpu_host:true,!gpu_uuid:mig-*,!gpu_virtualization_mode:vgpu,!gpu_slicing_mode:mig*} by {host,gpu_uuid} >= 1",
+    "tags": [
+      "integration:gpu",
+      "gpu_availability:degraded",
+      "gpu_state:degraded",
+      "gpu_issue:row_remap_pending",
+      "gpu_monitor_id:gpu_row_remap_pending",
+      "template_version:1"
+    ],
+    "type": "query alert"
+  }
+}
