@@ -6,7 +6,7 @@ from __future__ import annotations
 import re
 import time
 from collections.abc import Iterator
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, overload
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -216,6 +216,10 @@ def batch_payloads(
         yield payload
 
 
+@overload
+def _bool_to_status(value: bool | None, up: int, down: int, unknown: int) -> int: ...
+@overload
+def _bool_to_status(value: bool | None, up: int, down: int, unknown: None = None) -> int | None: ...
 def _bool_to_status(value: bool | None, up: int, down: int, unknown: int | None = None) -> int | None:
     if value is None:
         return unknown

@@ -1,6 +1,6 @@
 [env.collectors.datadog-checks]
 check-types = true
-mypy-files = [
+ty-files = [
   "src/ddev",
 ]
 

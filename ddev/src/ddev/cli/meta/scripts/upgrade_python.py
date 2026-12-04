@@ -339,7 +339,7 @@ def get_latest_python_version(app: Application, major_minor: str) -> str | None:
         # Explicitly verify SSL/TLS certificate
         response = httpx.get(PYTHON_FTP_URL, timeout=30, verify=True)
         response.raise_for_status()
-    except httpx.RequestException as e:
+    except httpx.HTTPError as e:
         app.display_error(f"Error fetching Python versions: {e}")
         return None
 
@@ -407,7 +407,7 @@ def get_pbs_release_info(app: Application, python_version: str) -> dict[str, str
 
         return hashes
 
-    except httpx.RequestException as e:
+    except httpx.HTTPError as e:
         app.display_warning(f"Error fetching PBS release info: {e}")
         return None
 

@@ -56,11 +56,11 @@ class Path(_PathBase):
             with self.open(encoding=encoding) as f:
                 yield from f
 
-    def open(self, **kwargs):
-        if not kwargs.get('mode', 'r')[1:].startswith('b'):
-            kwargs.setdefault('encoding', 'utf-8')
+    def open(self, mode='r', buffering=-1, encoding=None, errors=None, newline=None):
+        if encoding is None and 'b' not in mode:
+            encoding = 'utf-8'
 
-        return super().open(**kwargs)
+        return super().open(mode, buffering, encoding, errors, newline)
 
     def remove(self):
         if self.is_file():

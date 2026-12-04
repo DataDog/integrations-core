@@ -5,7 +5,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Collection, Iterator, Mapping
+from collections.abc import Collection, Generator, Mapping
 from contextlib import contextmanager
 from contextvars import ContextVar
 from types import MappingProxyType
@@ -55,7 +55,7 @@ class MonitorContext:
         return MappingProxyType(enrich(self._base, self._scope.get(), EMPTY_FIELDS, self._protected))
 
     @contextmanager
-    def scope(self, fields: Mapping[str, Any] | None = None) -> Iterator[None]:
+    def scope(self, fields: Mapping[str, Any] | None = None) -> Generator[None]:
         """Restore the enclosing scope on exit, including cancellation."""
         if not fields:
             yield

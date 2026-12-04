@@ -5,11 +5,13 @@ import copy
 import json
 import logging
 from datetime import datetime
+from typing import cast
 
 import pytest
 from kubernetes.client.exceptions import ApiException
 
 from datadog_checks.kai_scheduler import KaiSchedulerCheck
+from datadog_checks.kai_scheduler.kube_client import KubernetesAPIClient
 from datadog_checks.kai_scheduler.podgroup_events import PodGroupEventCollector
 
 from .common import CHECK_NAME, SCHEDULER_ENDPOINT, get_fixture_path
@@ -127,7 +129,7 @@ def podgroup(pending=None, last_start=None, last_eviction=None, uid='pg-uid'):
 
 def make_collector(instance, *snapshots, evict_events=None):
     collector = PodGroupEventCollector(KaiSchedulerCheck(CHECK_NAME, {}, [instance]), None)
-    collector.kube_client = FakeKubernetesAPIClient(*snapshots, evict_events=evict_events)
+    collector.kube_client = cast(KubernetesAPIClient, FakeKubernetesAPIClient(*snapshots, evict_events=evict_events))
     return collector
 
 

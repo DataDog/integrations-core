@@ -86,7 +86,7 @@ def test_interface_tags(state, serial, tags):
 
 def test_tunnel_rows_vpn_listed_are_ipsec_counters():
     # `tunnel.2` is a tunnel row too, but `vpn` did not list it.
-    tunnel_tags = {'tunnel.1': FW_A_TUNNEL}
+    tunnel_tags: dict[str, tuple[str, ...]] = {'tunnel.1': FW_A_TUNNEL}
 
     samples = parse_interface_counters(
         load_op(COUNTER_INTERFACE_CMD), FirewallState(), FW_A_SERIAL, tunnel_tags, mock.Mock()

@@ -1,5 +1,7 @@
 [env.collectors.datadog-checks]
 check-types = true
+# Installed by the test matrix and the lab environment, which the lint environment does not inherit.
+ty-deps = ["click", "httpx"]
 
 [[envs.default.matrix]]
 python = ["3.13"]

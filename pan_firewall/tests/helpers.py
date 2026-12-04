@@ -9,6 +9,7 @@ without the check installed, so none of those may import this one.
 
 import copy
 from unittest import mock
+from xml.etree.ElementTree import Element
 
 from datadog_checks.pan_firewall import PanFirewallCheck
 from datadog_checks.pan_firewall.collectors import COLLECTORS
@@ -28,6 +29,13 @@ class FakeClock:
 
     def __call__(self) -> float:
         return self.now
+
+
+def find(elem: Element, path: str) -> Element:
+    """`elem.find(path)`, failing the test when nothing matches."""
+    found = elem.find(path)
+    assert found is not None, path
+    return found
 
 
 def load_xml(path):
@@ -54,8 +62,13 @@ def series(samples):
 
 def make_ctx(response=None, *, state=None, identity=None, config=None, **kwargs):
     """A `CollectContext` with mocks; the client's `op` answers `response`, a parsed root or a dict by command."""
-    ctx = CollectContext(
-        client=mock.Mock(),
+    client = mock.Mock()
+    if isinstance(response, dict):
+        client.op.side_effect = lambda cmd: response[cmd]
+    elif response is not None:
+        client.op.return_value = response
+    return CollectContext(
+        client=client,
         identity=mock.Mock() if identity is None else identity,
         state=FirewallState() if state is None else state,
         config=mock.Mock() if config is None else config,
@@ -63,11 +76,6 @@ def make_ctx(response=None, *, state=None, identity=None, config=None, **kwargs)
         ip=FW_A_IP,
         **kwargs,
     )
-    if isinstance(response, dict):
-        ctx.client.op.side_effect = lambda cmd: response[cmd]
-    elif response is not None:
-        ctx.client.op.return_value = response
-    return ctx
 
 
 def make_instance(ip=FW_A_IP, **options):

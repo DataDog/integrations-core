@@ -26,60 +26,35 @@ An extremely fast Python linter and formatter that subsumes the roles previously
 
 Run via `ddev test -ls <integration>`. Use `--fix` to auto-apply fixes where ruff can.
 
-## [Mypy][mypy-github]
+## Type checking
 
-A comment-based type checker allowing a mix of dynamic and static typing. This is optional for now. In order to enable `mypy` for a specific integration, open its `hatch.toml` file and add the lines in the correct section:
+Packages opt into type checking in the `[env.collectors.datadog-checks]` section of their `hatch.toml`:
 
-```
+```toml
 [env.collectors.datadog-checks]
-check-types: true
-mypy-args = [
-    "--install-types",
-    "--non-interactive",
-]
-mypy-files = [
-    "datadog_checks/",
-    "tests/",
-]
-mypy-deps = [
-  "types-mock==0.1.5",
-]
-...
+check-types = true
 ```
 
-The `mypy-args` defines the [mypy command line option][mypy-command-line] for this specific integration. Here are some useful flags you can add:
+The `typing` script of the `lint` environment, which `ddev test --lint` runs, then type checks the package with [ty](https://docs.astral.sh/ty/). The `lint` environment installs the package and the dependencies of its `default` environment, so ty checks imports against their real types. The configuration shared by every package ships with `ddev`, in `ddev/src/ddev/plugin/external/hatch/ty.toml`.
 
-- `--check-untyped-defs`: Type-checks the interior of functions without type annotations.
-- `--disallow-untyped-defs`: Disallows defining functions without type annotations or with incomplete type annotations.
+These options adjust the check for one package:
 
-The `datadog_checks/ tests/` arguments in `mypy-files` represent the list of files that `mypy` should type check. Feel free to edit them as desired, including removing `tests/` (if you'd prefer to not type-check the test suite), or targeting specific files (when doing partial type checking). If no files are listed, `mypy` will type-check the entire integration.
+- `ty-files`: the files and directories to check. Defaults to the whole package.
+- `ty-args`: extra [`ty check` options](https://docs.astral.sh/ty/reference/cli/#ty-check), such as `--ignore <rule>`.
+- `ty-deps`: extra packages to install, such as stub packages or dependencies the `default` environment does not install.
 
-Note that the default configuration lives in the root `pyproject.toml` file of the `integrations-core` repository.
-
-### Example
-
-Extracted from `rethinkdb`:
-
-```python
-from typing import Any, Iterator # Contains the different types used
-
-import rethinkdb
-
-from .document_db.types import Metric
-
-class RethinkDBCheck(AgentCheck):
-    def __init__(self, *args, **kwargs):
-        # type: (*Any, **Any) -> None
-        super(RethinkDBCheck, self).__init__(*args, **kwargs)
-
-    def collect_metrics(self, conn):
-        # type: (rethinkdb.net.Connection) -> Iterator[Metric]
-        """
-        Collect metrics from the RethinkDB cluster we are connected to.
-        """
-        for query in self.queries:
-            for metric in query.run(logger=self.log, conn=conn, config=self._config):
-                yield metric
+```toml
+[env.collectors.datadog-checks]
+check-types = true
+ty-files = [
+  "datadog_checks/",
+  "tests/",
+]
+ty-deps = [
+  "types-requests",
+]
 ```
 
-Take a look at `vsphere` or `ibm_mq` integrations for more examples.
+Suppress a single diagnostic with a `# ty: ignore[<rule>]` comment on the line ty reports. ty ignores `# type: ignore[<code>]` comments that name a mypy error code.
+
+Packages that set any `mypy-args`, `mypy-files` or `mypy-deps` option are still checked with mypy, using the `[tool.mypy]` configuration in the root `pyproject.toml`. This keeps repositories that have not migrated yet working; new packages use ty.

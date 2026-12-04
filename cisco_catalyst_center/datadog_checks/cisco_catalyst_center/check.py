@@ -177,7 +177,7 @@ class CiscoCatalystCenterCheck(AgentCheck, ConfigMixin):
     def check(self, _: InstanceType) -> None:
         # The instance's `tags` option is a convention every integration honours, so it is
         # folded in ahead of anything this check derives itself.
-        base_tags = list(self.instance.get('tags') or [])
+        base_tags = list(self.config.tags or [])
         # The host as the user wrote it in conf.yaml, not the client's base URL: users are told
         # to omit the scheme, so the client's https:// prefix would otherwise leak into the tag.
         base_tags.append(f'catalyst_center_host:{self.config.catalyst_center_host}')

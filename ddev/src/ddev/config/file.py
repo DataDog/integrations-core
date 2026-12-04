@@ -161,7 +161,7 @@ class ConfigFileWithOverrides:
 
         self.combined_model = RootConfig(
             deep_merge_with_list_handling(
-                cast(RootConfig, self.global_model).raw_data,
+                self.global_model.raw_data,
                 {key: value for key, value in self.overrides_model.raw_data.items() if key != "ai"},
             )
         )
@@ -172,13 +172,13 @@ class ConfigFileWithOverrides:
             raise ConfigFileError("Config file not loaded")
 
         if scrubbed:
-            scrub_config(cast(RootConfig, self.combined_model).raw_data)
-            combined_content = dumps_toml_data(cast(RootConfig, self.combined_model).raw_data)
+            scrub_config(self.combined_model.raw_data)
+            combined_content = dumps_toml_data(self.combined_model.raw_data)
             combined_lines = combined_content.splitlines()
-            scrub_config(cast(RootConfig, self.global_model).raw_data)
-            global_content = dumps_toml_data(cast(RootConfig, self.global_model).raw_data)
-            scrub_config(cast(RootConfig, self.overrides_model).raw_data)
-            overrides_content = dumps_toml_data(cast(RootConfig, self.overrides_model).raw_data)
+            scrub_config(self.global_model.raw_data)
+            global_content = dumps_toml_data(self.global_model.raw_data)
+            scrub_config(self.overrides_model.raw_data)
+            overrides_content = dumps_toml_data(self.overrides_model.raw_data)
         else:
             combined_lines = self.combined_content.splitlines()
             combined_content = self.combined_content

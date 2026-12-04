@@ -14,13 +14,13 @@ from ddev.cli.release.test_agent import registry
 from ddev.cli.release.test_agent.validation import Branch, ReleaseTarget
 
 if TYPE_CHECKING:
-    from collections.abc import Iterator
+    from collections.abc import Generator
 
     from ddev.cli.application import Application
 
 
 @contextlib.contextmanager
-def registry_errors(app: Application, scope: str) -> Iterator[None]:
+def registry_errors(app: Application, scope: str) -> Generator[None]:
     """Translate any `httpx.HTTPError` raised inside the block into a clean `app.abort` message.
 
     `scope` is interpolated into the abort text — e.g. `'tags'` for the tag listing or an

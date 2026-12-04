@@ -12,7 +12,7 @@ import subprocess
 import tempfile
 import zipfile
 import zlib
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from datetime import date
 from types import TracebackType
 from typing import TYPE_CHECKING, Literal, Optional, Type, TypedDict, get_args
@@ -825,7 +825,7 @@ def plot_treemap(
 
 def plot_status_treemap(
     modules: list[FileDataEntry] | list[FileDataEntryPlatformVersion],
-) -> tuple[list[dict[str, float]], list[tuple[float, float, float, float]], list[Patch]]:
+) -> tuple[list[dict[str, float]], list[tuple[float, float, float, float] | str], list[Patch]]:
     import matplotlib.pyplot as plt
     from matplotlib.patches import Patch
 
@@ -926,7 +926,7 @@ def draw_treemap_rects_with_labels(
     ax: Axes,
     rects: list[dict],
     modules: list[FileDataEntry] | list[FileDataEntryPlatformVersion],
-    colors: list[tuple[float, float, float, float]],
+    colors: Sequence[tuple[float, float, float, float] | str],
 ) -> None:
     from matplotlib.patches import Rectangle
 

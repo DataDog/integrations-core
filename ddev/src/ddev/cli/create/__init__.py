@@ -38,7 +38,7 @@ DROPPED_LEGACY_TYPES = {'tile', 'snmp_tile', 'marketplace'}
 class _CreateGroup(click.Group):
     """Group that accepts ``ddev create NAME --type=...`` as a deprecation shim."""
 
-    def resolve_command(  # type: ignore[override]
+    def resolve_command(
         self, ctx: click.Context, args: list[str]
     ) -> tuple[str | None, click.Command | None, list[str]]:
         from ddev.cli.application import Application
@@ -69,9 +69,6 @@ class _CreateGroup(click.Group):
         if legacy_type in DROPPED_LEGACY_TYPES:
             app.abort(f'`--type={legacy_type}` is no longer supported.')
 
-        # mypy doesn't propagate `app.abort`'s NoReturn through the typed `ctx.obj`
-        # assignment, so narrow explicitly here.
-        assert isinstance(legacy_type, str)
         target = LEGACY_TYPE_TO_SUBCOMMAND.get(legacy_type)
         if target is None:
             app.abort(f'Unknown integration type: `{legacy_type}`.')
@@ -79,7 +76,6 @@ class _CreateGroup(click.Group):
         subcommand = self.get_command(ctx, target)
         if subcommand is None:
             app.abort(f'Internal error: subcommand `{target}` not registered.')
-        assert subcommand is not None  # for the type checker; abort above is NoReturn
 
         app.display_warning(
             f'`--type={legacy_type}` is deprecated. '
@@ -91,7 +87,7 @@ class _CreateGroup(click.Group):
 
 
 class _TypeFlagSentinel(enum.Enum):
-    """Nominal sentinel type so mypy can narrow ``_extract_legacy_type``'s return value."""
+    """Nominal sentinel type so type checkers can narrow ``_extract_legacy_type``'s return value."""
 
     MISSING = 'missing'
 

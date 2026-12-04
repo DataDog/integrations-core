@@ -38,7 +38,7 @@ class ToolContext:
         return self.file_registry.policy
 
 
-def _plain_factory(tool_cls: type[ToolProtocol], ctx: ToolContext) -> ToolProtocol:
+def _plain_factory(tool_cls: type, ctx: ToolContext) -> ToolProtocol:
     return tool_cls()
 
 

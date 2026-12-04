@@ -72,7 +72,7 @@ def dd_environment(dd_save_state, is_lab):
         'KRAKEND_VERSION': os.environ['KRAKEND_VERSION'],
     }
 
-    conditions = [
+    conditions: list[LazyFunction] = [
         CheckEndpoints(f"{GATEWAY_ENDPOINT}/__health", attempts=120, wait=2),  # KrakenD health
         CheckEndpoints(OPEN_METRICS_ENDPOINT, attempts=120, wait=2),  # Metrics endpoint
         CheckEndpoints(f"{BAKEND_API_ENDPOINT}/valid/", attempts=120, wait=2),  # FastAPI backend

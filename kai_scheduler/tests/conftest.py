@@ -4,7 +4,7 @@
 import ipaddress
 import os
 import tempfile
-from collections.abc import Iterator
+from collections.abc import Generator
 from contextlib import ExitStack, contextmanager
 from unittest import mock
 
@@ -114,7 +114,7 @@ def pinned_subnets() -> tuple[str, str] | None:
 
 
 @contextmanager
-def build_kind_config() -> Iterator[str]:
+def build_kind_config() -> Generator[str]:
     """Yield a kind config whose subnets are known not to collide with a host route."""
     with open(manifest_path('kind-config.yaml')) as f:
         config = yaml.safe_load(f)

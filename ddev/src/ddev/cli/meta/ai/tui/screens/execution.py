@@ -9,7 +9,7 @@ import asyncio
 import shutil
 from collections.abc import Callable, Iterator
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from textual import events, work
 from textual.binding import Binding
@@ -119,7 +119,7 @@ class ExecutionScreen(TogoScreen):
         self._open_phase_log_screens: dict[str, list[PhaseLogScreen]] = {entry.phase: [] for entry in flow.flow}
         self._active_activities: dict[str, dict[str, Activity]] = {entry.phase: {} for entry in flow.flow}
         self._orchestrator: OrchestratorLike | None = None
-        self._run_worker: Worker[None] | None = None
+        self._run_worker: Worker[Any] | None = None
         self._phase_errors: dict[str, BaseException] = {}
         # Records every renderable produced by the run — used by tests and to
         # populate phase log screens opened after the fact.
@@ -179,7 +179,7 @@ class ExecutionScreen(TogoScreen):
             return
         from ddev.cli.meta.ai.tui.screens.cancel_run_modal import CancelRunModal
 
-        def on_dismiss(confirmed: bool) -> None:
+        def on_dismiss(confirmed: bool | None) -> None:
             if confirmed:
                 self.action_cancel_run()
                 self.app.pop_screen()

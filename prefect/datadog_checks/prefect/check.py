@@ -15,6 +15,7 @@ from requests.exceptions import ConnectionError, HTTPError, InvalidURL, Timeout
 from datadog_checks.base import AgentCheck
 from datadog_checks.base.utils.common import pattern_filter
 from datadog_checks.base.utils.http import RequestsWrapper
+from datadog_checks.base.utils.http_protocol import HTTPClient
 
 from .config_models import ConfigMixin
 from .metrics import METRICS_SPEC
@@ -102,7 +103,9 @@ class PrefectCheck(AgentCheck, ConfigMixin):
             self.last_check_time = parsed_last_check
         else:
             self.log.info("Last check time not found, setting to now - min_collection_interval")
-            self.last_check_time = _utcnow() - timedelta(seconds=self.config.min_collection_interval)
+            self.last_check_time = _utcnow() - timedelta(
+                seconds=self.config.min_collection_interval,  # ty: ignore[invalid-argument-type]
+            )
             self.last_check_time_iso = self.last_check_time.isoformat()
 
     def _clean_and_emit_metric(self, name: str, value: float, tags: list[str]):
@@ -742,7 +745,7 @@ class PrefectCheck(AgentCheck, ConfigMixin):
 class PrefectClient:
     """HTTP client wrapping GET/POST requests and pagination for the Prefect API."""
 
-    def __init__(self, url: str, http: RequestsWrapper, log: CheckLoggingAdapter):
+    def __init__(self, url: str, http: HTTPClient, log: CheckLoggingAdapter):
         self.http_exceptions = (HTTPError, InvalidURL, ConnectionError, Timeout, JSONDecodeError)
         self.url = url
         parsed_url = urlparse(url)

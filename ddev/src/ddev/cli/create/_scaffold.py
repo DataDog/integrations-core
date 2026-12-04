@@ -98,7 +98,7 @@ HYPHEN = '──'
 class TemplateFile:
     """A single rendered template file ready to be written to disk.
 
-    Invariant on ``contents`` (mirrored by the ``# type: ignore`` lines in ``write()``):
+    Invariant on ``contents``:
       - ``binary=True``  => ``contents`` is ``bytes`` after ``read()``.
       - ``binary=False`` => ``contents`` is ``str``   after ``read()``.
       - ``contents`` is ``None`` only before ``read()`` has run.
@@ -129,10 +129,10 @@ class TemplateFile:
         if self.contents is None:
             raise RuntimeError(f'read() must be called before write() (target: {self.target_path})')
         self.target_path.ensure_parent_dir_exists()
-        if self.binary:
-            self.target_path.write_bytes(self.contents)  # type: ignore[arg-type]
+        if isinstance(self.contents, bytes):
+            self.target_path.write_bytes(self.contents)
         else:
-            self.target_path.write_text(self.contents)  # type: ignore[arg-type]
+            self.target_path.write_text(self.contents)
 
 
 @dataclass

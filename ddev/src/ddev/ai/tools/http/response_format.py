@@ -328,7 +328,7 @@ def _redact_content(content: str, headers: dict[str, str] | None) -> str:
     """Redact credential-like fields of a form-encoded or JSON body; other raw bodies are recorded as sent."""
     media_type = _media_type(httpx.Headers(headers).get("content-type", ""))
     if media_type == "application/x-www-form-urlencoded":
-        return str(httpx.QueryParams(_redact_params(httpx.QueryParams(content).multi_items())))
+        return str(httpx.QueryParams(tuple(_redact_params(httpx.QueryParams(content).multi_items()))))
     if _is_json(media_type):
         try:
             parsed = json.loads(content)

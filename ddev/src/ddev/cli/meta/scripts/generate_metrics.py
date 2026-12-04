@@ -49,7 +49,7 @@ def generate_metrics(app: Application, integration: str, site: str, api_key: str
     try:
         intg = app.repo.integrations.get(integration)
     except OSError:
-        app.abort(f'Unknown target: {intg}')
+        app.abort(f'Unknown target: {integration}')
 
     default_api_key = app.config.org.config['api_key']
     default_site = app.config.org.config['site']

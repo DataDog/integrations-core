@@ -27,7 +27,7 @@ from .common import (
 )
 from .fake_panos import FIREWALL_SETS
 from .fixture_map import NO_CAPTURE
-from .helpers import interface_state, load_xml, make_instance, new_check
+from .helpers import find, interface_state, load_xml, make_instance, new_check
 
 pytestmark = pytest.mark.unit
 
@@ -190,12 +190,12 @@ def test_device_event_carries_the_ha_state_of_an_ha_firewall(dd_run_check, aggre
 
 def test_250_interfaces_are_sent_in_three_events(dd_run_check, aggregator, fake_panos):
     root = ET.fromstring(FW_A_INTERFACE_ALL.read_text())
-    ifnet, template = root.find('./result/ifnet'), root.find('./result/ifnet/entry')
+    ifnet, template = find(root, './result/ifnet'), find(root, './result/ifnet/entry')
     for entry in list(ifnet):
         ifnet.remove(entry)
     for index in range(250):
         entry = copy.deepcopy(template)
-        entry.find('name').text = f'ethernet1/{index}'
+        find(entry, 'name').text = f'ethernet1/{index}'
         ifnet.append(entry)
     fake_panos.answer_op(FW_A_IP, INTERFACE_ALL_CMD, (200, ET.tostring(root)))
 

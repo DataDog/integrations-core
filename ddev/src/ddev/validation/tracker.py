@@ -10,12 +10,20 @@ from rich.text import Text
 
 if TYPE_CHECKING:
     from rich.console import Console
-    from rich.style import Style
+    from rich.style import StyleType
     from rich.tree import Tree
 
 
 class ValidationTracker:
-    def __init__(self, console: Console, tree: Tree, *, success_style: Style, error_style: Style, warning_style: Style):
+    def __init__(
+        self,
+        console: Console,
+        tree: Tree,
+        *,
+        success_style: StyleType,
+        error_style: StyleType,
+        warning_style: StyleType,
+    ):
         self.__console = console
         self.__tree = tree
         self.__success_style = success_style
@@ -79,7 +87,7 @@ class ValidationTracker:
         self.__add_branch(self.__warning_style, branch, message)
         self.__warnings += 1
 
-    def __add_branch(self, style: Style, branch: tuple[str, ...], message: str):
+    def __add_branch(self, style: StyleType, branch: tuple[str, ...], message: str):
         branches = self.__branches
         leaf = cast(ValidationNode, None)
         for node in branch:

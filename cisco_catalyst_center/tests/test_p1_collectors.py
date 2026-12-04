@@ -17,6 +17,7 @@ find out why. Security still emits metrics only.
 from __future__ import annotations
 
 from contextlib import nullcontext as does_not_raise
+from typing import Any
 
 import pytest
 
@@ -179,7 +180,7 @@ def test_collect_assurance_issues_given_several_issues_breakdown_sums_to_the_num
 # Issues are stateful in a way assurance events are not: an open issue comes back on every cycle
 # until it clears. What was reported last cycle, by `issueId`, is what stops one open issue
 # becoming one Datadog event per cycle for as long as it stays open.
-OPEN_ISSUE = {
+OPEN_ISSUE: dict[str, Any] = {
     'issueId': 'i1',
     'name': 'Switch unreachable',
     'severity': 'High',
