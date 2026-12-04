@@ -251,11 +251,15 @@ jobs:
 
       - name: Get Datadog credentials
         id: dd-wif
+        # Release refs whose test-agent.yml predates WIF call this file at @master without forwarding
+        # DATADOG_ORG_UUID; the key is optional telemetry, so a failed exchange must not block dispatch.
+        continue-on-error: true
         uses: DataDog/datadog-workload-identity-federation-github-action/intake@c99aa70b13689969f606ae732c7f9eaaeb44cd70 # v1.1.0
         with:
           org_uuid: ${{ secrets.DATADOG_ORG_UUID }}
 
       - name: Configure Datadog
+        if: steps.dd-wif.outcome == 'success'
         env:
           DD_API_KEY: ${{ steps.dd-wif.outputs.api_key }}
         run: |
