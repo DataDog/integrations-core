@@ -1,0 +1,5 @@
+provides:
+  - id: kong-ai-gateway-api-query
+    always_on: true
+    data_type: resources
+    direction: inbound
