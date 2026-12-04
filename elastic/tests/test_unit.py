@@ -271,20 +271,32 @@ def test_v8_process_stats_data(aggregator, instance, dd_run_check, mock_es_endpo
     )
 
 
+@pytest.mark.parametrize('operation, kibibytes', [('read', 353256), ('write', 41152)])
 def test_fs_disk_io_sizes_in_bytes(
-    aggregator: AggregatorStub, instance: dict, dd_run_check: Callable, mock_es_endpoints: Callable
+    aggregator: AggregatorStub,
+    instance: dict,
+    dd_run_check: Callable,
+    mock_es_endpoints: Callable,
+    operation: str,
+    kibibytes: int,
 ):
-    # AGENT-17509: ES >= 5 reports cumulative disk I/O sizes in KiB.
+    # AGENT-17509: convert the new metrics to bytes while preserving legacy KiB values.
     mock_es_endpoints()
     check = ESCheck('elastic', {}, instances=[instance])
 
     dd_run_check(check)
 
     aggregator.assert_metric(
-        'elasticsearch.fs.total.disk_read_size_in_bytes', value=353256 * 1024, metric_type=aggregator.GAUGE
+        f'elasticsearch.fs.total.disk_{operation}_bytes',
+        value=kibibytes * 1024,
+        metric_type=aggregator.GAUGE,
+        count=1,
     )
     aggregator.assert_metric(
-        'elasticsearch.fs.total.disk_write_size_in_bytes', value=41152 * 1024, metric_type=aggregator.GAUGE
+        f'elasticsearch.fs.total.disk_{operation}_size_in_bytes',
+        value=kibibytes,
+        metric_type=aggregator.GAUGE,
+        count=1,
     )
 
 

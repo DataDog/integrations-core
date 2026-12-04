@@ -447,12 +447,14 @@ ADDITIONAL_METRICS_BY_VERSION = {
         'elasticsearch.fs.total.disk_io_op': ('rate', 'fs.io_stats.total.operations'),
         'elasticsearch.fs.total.disk_reads': ('rate', 'fs.io_stats.total.read_operations'),
         'elasticsearch.fs.total.disk_writes': ('rate', 'fs.io_stats.total.write_operations'),
-        'elasticsearch.fs.total.disk_read_size_in_bytes': (
+        'elasticsearch.fs.total.disk_read_size_in_bytes': ('gauge', 'fs.io_stats.total.read_kilobytes'),
+        'elasticsearch.fs.total.disk_write_size_in_bytes': ('gauge', 'fs.io_stats.total.write_kilobytes'),
+        'elasticsearch.fs.total.disk_read_bytes': (
             'gauge',
             'fs.io_stats.total.read_kilobytes',
             lambda kib: kibibyte_to_byte(kib),
         ),
-        'elasticsearch.fs.total.disk_write_size_in_bytes': (
+        'elasticsearch.fs.total.disk_write_bytes': (
             'gauge',
             'fs.io_stats.total.write_kilobytes',
             lambda kib: kibibyte_to_byte(kib),
