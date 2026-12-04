@@ -1,0 +1,1 @@
+Remove the `semver` dependency by using `packaging` for version parsing.
