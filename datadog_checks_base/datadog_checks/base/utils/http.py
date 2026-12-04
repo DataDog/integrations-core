@@ -8,10 +8,12 @@ import os
 import re
 import socket
 import warnings
+import weakref
 from collections import ChainMap
 from collections.abc import Iterator, Mapping
 from contextlib import AbstractContextManager, ExitStack, contextmanager, nullcontext
 from copy import deepcopy
+from functools import partial
 from hashlib import sha256
 from types import MethodType
 from typing import TYPE_CHECKING, Any
@@ -455,6 +457,53 @@ def _rebuild_auth_without_netrc(
 
 def _suppress_netrc_auth(session: requests.Session) -> None:
     session.rebuild_auth = MethodType(_rebuild_auth_without_netrc, session)
+
+
+class UnixSocketRedirectError(requests.exceptions.InvalidSchema):
+    """Raised when a request to a network URL is redirected to a Unix socket URL."""
+
+
+def _is_network_to_uds_redirect(target: str, source_url: str) -> bool:
+    try:
+        return is_uds_url(target) and not is_uds_url(source_url)
+    except ValueError:
+        # Requests raises the same parsing error itself, after it has released the redirect response.
+        return False
+
+
+def _get_redirect_target_blocking_uds(session: requests.Session, response: requests.Response) -> str | None:
+    target = requests.Session.get_redirect_target(session, response)
+    # Every session mounts the UDS adapter, so a network server could otherwise redirect a request into a local
+    # socket such as the container runtime's API. The message omits both URLs, which may carry credentials.
+    if target and _is_network_to_uds_redirect(target, response.request.url):
+        raise UnixSocketRedirectError('Refusing to follow a redirect to a Unix socket URL', response=response)
+    return target
+
+
+def _resolve_redirects_blocking_uds(
+    session: requests.Session, response: requests.Response, request: requests.PreparedRequest, *args, **kwargs
+) -> Iterator[requests.Response | requests.PreparedRequest]:
+    try:
+        yield from requests.Session.resolve_redirects(session, response, request, *args, **kwargs)
+    except UnixSocketRedirectError as e:
+        # With redirects disabled, Session.send still peeks at the next hop to populate `response.next` without
+        # sending it, so the 3xx response is returned to the caller and must stay readable.
+        if kwargs.get('yield_requests'):
+            return
+        # The refusal is raised before Requests consumes and closes the redirect response, so close it here
+        # rather than holding its connection until garbage collection. It is detached first because the
+        # unread, closed 3xx response would otherwise surface as the error's response.
+        refused_response, e.response = e.response, None
+        refused_response.close()
+        raise
+
+
+def _refuse_uds_redirects(session: requests.Session) -> None:
+    # Bind through a weak reference: a bound method stored on the session would form a reference cycle, keeping
+    # every per-request session and its connection pools alive until cyclic garbage collection runs.
+    session_ref = weakref.proxy(session)
+    session.get_redirect_target = partial(_get_redirect_target_blocking_uds, session_ref)
+    session.resolve_redirects = partial(_resolve_redirects_blocking_uds, session_ref)
 
 
 class RequestsWrapper(object):
@@ -1001,6 +1050,7 @@ class RequestsWrapper(object):
         # Enable Unix Domain Socket (UDS) support.
         # See: https://github.com/msabramo/requests-unixsocket
         session.mount('{}://'.format(UDS_SCHEME), requests_unixsocket.UnixAdapter())
+        _refuse_uds_redirects(session)
 
         # Options cannot be passed to the requests.Session init method
         # but can be set as attributes on an initialized Session instance.
