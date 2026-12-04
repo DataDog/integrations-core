@@ -2,19 +2,17 @@
 # All rights reserved
 # Licensed under a 3-clause BSD style license (see LICENSE)
 # ruff: noqa
+import hashlib
 import json
 import os
 import shutil
 
-# How long ddev will wait for GPG to finish, especially when asking dev for signature.
-import securesystemslib.settings
-
-securesystemslib.settings.SUBPROCESS_TIMEOUT = 60
-
-from securesystemslib.gpg.constants import gpg_command
-
+from cryptography.hazmat.primitives.serialization import load_pem_private_key
 from in_toto import runlib
-from securesystemslib.interface import import_rsa_privatekey_from_file
+from in_toto.models._signer import GPGSignature, GPGSigner
+from securesystemslib._gpg import functions as gpg_functions
+from securesystemslib.formats import encode_canonical
+from securesystemslib.signer import CryptoSigner, SSlibKey
 
 from .constants import get_root
 from .git import ignored_by_git, tracked_by_git
@@ -23,6 +21,9 @@ from ..fs import chdir, ensure_dir_exists, file_exists, path_join, stream_file_l
 
 LINK_DIR = '.in-toto'
 STEP_NAME = 'tag'
+
+# How long ddev will wait for GPG to finish, especially when asking dev for signature.
+GPG_TIMEOUT_SECONDS = 60
 
 
 class YubikeyException(Exception):
@@ -64,6 +65,42 @@ def get_key_id(gpg_exe):
             return line.split(':')[1].replace(' ', '')
     else:
         raise YubikeyException('Could not find private signing key on Yubikey!')
+
+
+def gpg_command():
+    return os.environ.get('GNUPG') or ('gpg2' if shutil.which('gpg2') else 'gpg')
+
+
+class TimeoutGPGSigner(GPGSigner):
+    """GPGSigner that waits longer for GPG, since securesystemslib 1.x no longer lets callers configure the timeout."""
+
+    def sign(self, payload):
+        return GPGSignature(
+            **gpg_functions.create_signature(payload, self.keyid, self.homedir, timeout=GPG_TIMEOUT_SECONDS)
+        )
+
+
+def legacy_keyid(key):
+    """Compute the keyid that securesystemslib < 1.0 assigned to this public key.
+
+    The in-toto root layout lists keys by these keyids, so links must be signed with them to be verifiable.
+    """
+    key_meta = {
+        'keytype': key.keytype,
+        'scheme': key.scheme,
+        'keyid_hash_algorithms': ['sha256', 'sha512'],
+        'keyval': {'public': key.keyval['public'].rstrip('\n')},
+    }
+    return hashlib.sha256(encode_canonical(key_meta).encode('utf-8')).hexdigest()
+
+
+def load_rsa_signer(path, password=None):
+    with open(path, 'rb') as f:
+        private_key = load_pem_private_key(f.read(), password.encode('utf-8') if password else None)
+
+    public_key = SSlibKey.from_crypto(private_key.public_key())
+    public_key.keyid = legacy_keyid(public_key)
+    return CryptoSigner(private_key, public_key)
 
 
 def run_in_toto(products, **kwargs):
@@ -117,19 +154,19 @@ def update_link_metadata(checks, core_workflow=True):
 
         tag_link = f'{STEP_NAME}.{key_id_prefix}.link'
         # Normalize line endings, particularly on Windows, to deal with git.
-        options = {'gpg_keyid': key_id, 'normalize_line_endings': True}
+        options = {'signer': TimeoutGPGSigner(keyid=key_id), 'normalize_line_endings': True}
     else:
         signing_key_path = os.getenv('IN_TOTO_SIGNING_KEY_PATH', '')
-        signing_key = import_rsa_privatekey_from_file(signing_key_path, os.getenv('IN_TOTO_SIGNING_KEY_PASSWORD'))
+        signer = load_rsa_signer(signing_key_path, os.getenv('IN_TOTO_SIGNING_KEY_PASSWORD'))
 
         # NOTE: in-toto currently uses the first 8 characters of the signing keyID,
         # the latter of which we assume is the key filename.
-        key_id_prefix = signing_key['keyid'][:8].lower()
+        key_id_prefix = signer.public_key.keyid[:8].lower()
 
         tag_link = f'{STEP_NAME}.{key_id_prefix}.link'
         # Do not allow machine to normalize line endings, because it is not on Windows,
         # for which git might rewrite line endings in files.
-        options = {'signing_key': signing_key, 'normalize_line_endings': False}
+        options = {'signer': signer, 'normalize_line_endings': False}
 
     # Final location of metadata file.
     metadata_file = path_join(LINK_DIR, tag_link)

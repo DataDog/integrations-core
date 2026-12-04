@@ -3,6 +3,7 @@
 # Licensed under a 3-clause BSD style license (see LICENSE)
 import collections
 import glob
+import hashlib
 import logging
 import logging.config
 import os
@@ -15,11 +16,13 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+from cryptography.hazmat.primitives.serialization import load_pem_public_key
 from in_toto import verifylib
 from in_toto.exceptions import LinkNotFoundError
 from in_toto.models.metadata import Metablock
 from packaging.version import parse as parse_version
-from securesystemslib import interface
+from securesystemslib.formats import encode_canonical
+from securesystemslib.signer import SSlibKey
 from tuf.ngclient import Updater
 
 from .download_v2 import RetryingRequestsFetcher
@@ -56,6 +59,35 @@ DEFAULT_ROOT_LAYOUT_TYPE = 'core'
 
 # Global variables.
 logger = logging.getLogger(__name__)
+
+
+def _legacy_keyid(key):
+    """Compute the keyid that securesystemslib < 1.0 assigned to this public key.
+
+    Our in-toto root layout and link metadata were signed with these keyids and cannot be re-signed offline,
+    whereas securesystemslib 1.x derives different keyids for the same key.
+    """
+    key_meta = {
+        'keytype': key.keytype,
+        'scheme': key.scheme,
+        'keyid_hash_algorithms': ['sha256', 'sha512'],
+        'keyval': {'public': key.keyval['public'].rstrip('\n')},
+    }
+    return hashlib.sha256(encode_canonical(key_meta).encode('utf-8')).hexdigest()
+
+
+def _load_public_keys(paths):
+    """Load PEM public keys into the keyid -> key dict that in-toto's verifylib expects.
+
+    This replaces securesystemslib.interface.import_publickeys_from_file, which was removed in securesystemslib 1.0.
+    """
+    keys = {}
+    for path in paths:
+        with open(path, 'rb') as f:
+            key = SSlibKey.from_crypto(load_pem_public_key(f.read()))
+        keyid = _legacy_keyid(key)
+        keys[keyid] = {**key.to_dict(), 'keyid': keyid}
+    return keys
 
 
 class TUFDownloader:
@@ -103,6 +135,8 @@ class TUFDownloader:
             target_base_url=f'{repository_url_prefix}/targets/',
             target_dir=self.__targets_dir,
             fetcher=RetryingRequestsFetcher(),
+            # Use the root.json already cached in metadata_dir, which persists the latest trusted root across runs.
+            bootstrap=None,
         )
 
         # Increase requests timeout.
@@ -232,8 +266,7 @@ class TUFDownloader:
 
     def __load_root_layout(self, target_relpath):
         root_layout = Metablock.load(self.__root_layout)
-        root_layout_pubkeys = glob.glob('*.pub')
-        root_layout_pubkeys = interface.import_publickeys_from_file(root_layout_pubkeys)
+        root_layout_pubkeys = _load_public_keys(glob.glob('*.pub'))
         # Parameter substitution.
         root_layout_params = substitute(target_relpath)
         return root_layout, root_layout_pubkeys, root_layout_params
