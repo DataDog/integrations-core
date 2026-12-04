@@ -1,6 +1,7 @@
 # (C) Datadog, Inc. 2026-present
 # All rights reserved
 # Licensed under a 3-clause BSD style license (see LICENSE)
+from contextlib import nullcontext as does_not_raise
 from datetime import datetime, timezone
 from typing import Callable, NamedTuple
 from unittest.mock import Mock
@@ -8,6 +9,7 @@ from unittest.mock import Mock
 import pytest
 from requests.exceptions import InvalidURL
 
+from datadog_checks.base import ConfigurationError
 from datadog_checks.base.stubs.aggregator import AggregatorStub
 from datadog_checks.dev.utils import get_metadata_metrics
 from datadog_checks.prefect import PrefectCheck
@@ -980,3 +982,30 @@ def test_events(ready_check: PrefectCheck, aggregator: AggregatorStub):
             raise AssertionError(
                 f"Excluded event was emitted: id='{ee.mid}', msg_title='{ee.msg_title}':\n{err}"
             ) from err
+
+
+@pytest.mark.parametrize(
+    'url, expectation',
+    [
+        pytest.param('https://prefect.local/api', does_not_raise(), id='https'),
+        pytest.param('unix:///var/run/prefect.sock/api', does_not_raise(), id='unix socket'),
+        pytest.param('prefect.local/api', pytest.raises(ConfigurationError, match='prefect_url'), id='no scheme'),
+        pytest.param(
+            'localhost:4200/api',
+            pytest.raises(ConfigurationError, match='prefect_url'),
+            id='host and port without scheme',
+        ),
+        pytest.param(
+            'ftp://prefect.local/api',
+            pytest.raises(ConfigurationError, match='prefect_url'),
+            id='ftp scheme',
+        ),
+        pytest.param('http:///api', pytest.raises(ConfigurationError, match='prefect_url'), id='no host'),
+    ],
+)
+def test_prefect_url_scheme_validation(url, expectation):
+    # Only http(s) URLs with a host and unix:// socket URLs can be requested; anything else is a configuration error.
+    check = PrefectCheck('prefect', {}, [{'prefect_url': url}])
+
+    with expectation:
+        check.run_check_initializations()

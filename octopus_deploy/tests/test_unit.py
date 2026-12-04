@@ -9,6 +9,7 @@ from contextlib import nullcontext as does_not_raise
 import mock
 import pytest
 
+from datadog_checks.base import ConfigurationError
 from datadog_checks.dev.http import MockResponse
 from datadog_checks.dev.utils import get_metadata_metrics
 from datadog_checks.octopus_deploy import OctopusDeployCheck
@@ -2942,3 +2943,30 @@ def test_throttled_request_gives_up_after_bounded_retries(instance, caplog):
     assert http_get.call_count == 4
     assert sleep.call_count == 3
     assert 'Failed to access endpoint: api/spaces' in caplog.text
+
+
+@pytest.mark.parametrize(
+    'url, expectation',
+    [
+        pytest.param('https://octopus.local', does_not_raise(), id='https'),
+        pytest.param('unix:///var/run/octopus.sock', does_not_raise(), id='unix socket'),
+        pytest.param('octopus.local', pytest.raises(ConfigurationError, match='octopus_endpoint'), id='no scheme'),
+        pytest.param(
+            'localhost:80',
+            pytest.raises(ConfigurationError, match='octopus_endpoint'),
+            id='host and port without scheme',
+        ),
+        pytest.param(
+            'ftp://octopus.local',
+            pytest.raises(ConfigurationError, match='octopus_endpoint'),
+            id='ftp scheme',
+        ),
+        pytest.param('http:///api', pytest.raises(ConfigurationError, match='octopus_endpoint'), id='no host'),
+    ],
+)
+def test_octopus_endpoint_scheme_validation(url, expectation, instance):
+    # Only http(s) URLs with a host and unix:// socket URLs can be requested; anything else is a configuration error.
+    check = OctopusDeployCheck('octopus_deploy', {}, [{**instance, 'octopus_endpoint': url}])
+
+    with expectation:
+        check.run_check_initializations()

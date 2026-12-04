@@ -4,11 +4,13 @@
 
 import copy
 import logging
+from contextlib import nullcontext as does_not_raise
 from datetime import datetime, timezone
 
 import mock
 import pytest
 
+from datadog_checks.base import ConfigurationError
 from datadog_checks.dev.http import MockResponse
 from datadog_checks.dev.utils import get_metadata_metrics
 from datadog_checks.proxmox import ProxmoxCheck
@@ -1585,3 +1587,42 @@ def test_resource_filters_events(
         aggregator.assert_event(**event)
 
     assert len(aggregator.events) == len(expected_events)
+
+
+@pytest.mark.parametrize(
+    'url, expectation',
+    [
+        pytest.param('https://proxmox.local:8006/api2/json', does_not_raise(), id='https'),
+        pytest.param(
+            'unix:///var/run/proxmox.sock/api2/json',
+            does_not_raise(),
+            id='unix socket',
+        ),
+        pytest.param(
+            'proxmox.local/api2/json',
+            pytest.raises(ConfigurationError, match='proxmox_server'),
+            id='no scheme',
+        ),
+        pytest.param(
+            'localhost:8006/api2/json',
+            pytest.raises(ConfigurationError, match='proxmox_server'),
+            id='host and port without scheme',
+        ),
+        pytest.param(
+            'ftp://proxmox.local/api2/json',
+            pytest.raises(ConfigurationError, match='proxmox_server'),
+            id='ftp scheme',
+        ),
+        pytest.param(
+            'http:///api2/json',
+            pytest.raises(ConfigurationError, match='proxmox_server'),
+            id='no host',
+        ),
+    ],
+)
+def test_proxmox_server_scheme_validation(url, expectation, instance):
+    # Only http(s) URLs with a host and unix:// socket URLs can be requested; anything else is a configuration error.
+    check = ProxmoxCheck('proxmox', {}, [{**instance, 'proxmox_server': url}])
+
+    with expectation:
+        check.run_check_initializations()

@@ -18,6 +18,7 @@ files:
       value:
         example: http://localhost:80
         type: string
+        pattern: '^(https?://[^/?#\s]+|unix:///.+)'
       required: true
     - name: spaces
       fleet_configurable: true
