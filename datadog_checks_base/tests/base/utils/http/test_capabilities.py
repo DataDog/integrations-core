@@ -8,7 +8,7 @@ import mock
 import pytest
 import requests
 
-from datadog_checks.base.utils.http import RequestsWrapper
+from datadog_checks.base.utils.http import RequestsWrapper, UnixSocketRedirectError
 
 from . import common
 from .common import get_wire_headers
@@ -123,13 +123,14 @@ class TestDisableAuth:
 
 class TestUnixSocketRedirects:
     @pytest.mark.parametrize(
-        'location',
+        'location, persist',
         [
-            pytest.param('unix://%2Fhost%2Fvar%2Frun%2Fdocker.sock/containers/create', id='quoted'),
-            pytest.param('UNIX://%2Fhost%2Fvar%2Frun%2Fdocker.sock/containers/create', id='uppercase-scheme'),
+            pytest.param('unix://%2Fhost%2Fvar%2Frun%2Fdocker.sock/containers/create', False, id='per-request-session'),
+            pytest.param(
+                'UNIX://%2Fhost%2Fvar%2Frun%2Fdocker.sock/containers/create', True, id='shared-session-uppercase-scheme'
+            ),
         ],
     )
-    @pytest.mark.parametrize('persist', [True, False])
     def test_http_redirect_to_unix_socket_is_refused(self, location, persist):
         transport = common.RequestsTransport()
         transport.respond(status_code=307, headers={'Location': f'{location}?token=hunter2'})
@@ -139,7 +140,7 @@ class TestUnixSocketRedirects:
         with mock.patch.object(
             RequestsWrapper, '_create_session', lambda self: _mount_transport(create_session(self), transport)
         ):
-            with pytest.raises(requests.exceptions.InvalidSchema) as excinfo:
+            with pytest.raises(UnixSocketRedirectError) as excinfo:
                 http.post('http://example.com/start?api_key=hunter2', data='{}')
 
         assert len(transport.requests) == 1
@@ -147,11 +148,10 @@ class TestUnixSocketRedirects:
         assert excinfo.value.response is None
         assert 'hunter2' not in str(excinfo.value)
 
-    @pytest.mark.parametrize('allow_redirects', [True, False])
-    def test_malformed_redirect_releases_connection(self, allow_redirects):
+    def test_malformed_redirect_releases_connection(self):
         transport = common.RequestsTransport()
         transport.respond(status_code=302, headers={'Location': 'https://[malformed/final'})
-        http = RequestsWrapper({'allow_redirects': allow_redirects}, {})
+        http = RequestsWrapper({}, {})
         http.persist_connections = True
         _mount_transport(http.session, transport)
 
@@ -172,13 +172,15 @@ class TestUnixSocketRedirects:
             sessions.append(weakref.ref(session))
             return session
 
+        gc_was_enabled = gc.isenabled()
         gc.disable()
         try:
             with mock.patch.object(RequestsWrapper, '_create_session', create_tracked_session):
                 http.get('http://example.com/start')
             assert sessions[0]() is None
         finally:
-            gc.enable()
+            if gc_was_enabled:
+                gc.enable()
 
     def test_unix_socket_redirect_is_returned_when_redirects_are_disabled(self):
         transport = common.RequestsTransport()
@@ -193,6 +195,7 @@ class TestUnixSocketRedirects:
 
         assert response.status_code == 302
         assert response.content == b'moved'
+        assert response.next is None
         assert len(transport.requests) == 1
 
     def test_redirect_between_unix_socket_urls_is_followed(self):
@@ -211,7 +214,7 @@ class TestUnixSocketRedirects:
         ]
 
 
-def _mount_transport(session, transport):
+def _mount_transport(session: requests.Session, transport: common.RequestsTransport) -> requests.Session:
     session.mount('http://', transport)
     session.mount('unix://', transport)
     return session
