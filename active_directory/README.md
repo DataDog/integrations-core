@@ -42,7 +42,7 @@ Directory collection sends Active Directory user and computer records to Datadog
 
 **Note**: The check reads the directory every hour by default. To change the interval, set `min_collection_interval` on the directory instance.
 
-**Note:** For large directories, raise `genresources.input_chan_size` in the [Agent's main configuration file][12] above the number of users and computers. Check it if fewer records reach Datadog than the directory holds.
+**Note**: If fewer records reach Datadog than your directory contains, increase `genresources.input_chan_size` in the [Agent's main configuration file][12] to a value greater than the total number of users and computers in the directory.
 
 The check reads the directory as the Agent's Windows account, and needs the following permissions:
 
