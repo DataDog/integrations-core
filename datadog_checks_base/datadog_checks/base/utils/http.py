@@ -8,10 +8,12 @@ import os
 import re
 import socket
 import warnings
+import weakref
 from collections import ChainMap
 from collections.abc import Iterator, Mapping
 from contextlib import AbstractContextManager, ExitStack, contextmanager, nullcontext
 from copy import deepcopy
+from functools import partial
 from hashlib import sha256
 from types import MethodType
 from typing import TYPE_CHECKING, Any
@@ -116,8 +118,6 @@ AIA_TLS_CONFIG_FIELDS = frozenset(
 AIA_ALLOWED_SCHEMES = frozenset({'http', 'https'})
 MAX_AIA_CERT_SIZE = 64 * 1024
 MAX_AIA_REDIRECTS = 10
-# The statuses `requests` treats as redirects when a Location header is present.
-AIA_REDIRECT_STATUSES = frozenset({301, 302, 303, 307, 308})
 DEFAULT_AIA_CHASING_MAX_DEPTH = 5
 
 PROXY_SETTINGS_DISABLED = {
@@ -366,7 +366,7 @@ def _fetch_aia_content(
     while _is_safe_aia_url(uri, logger):
         response = session.get(uri, **request_options)
         try:
-            if response.status_code in AIA_REDIRECT_STATUSES and 'location' in response.headers:
+            if response.status_code in (301, 302, 303, 307, 308) and 'location' in response.headers:
                 if not follow_redirects:
                     return None
 
@@ -402,8 +402,6 @@ def fetch_intermediate_cert(
     logger: logging.Logger | logging.LoggerAdapter,
     tls_config: Mapping[str, object] | None = None,
     request_options: Mapping[str, object] | None = None,
-    *,
-    agnostic: bool = False,
 ) -> bytes | None:
     if not _is_safe_aia_url(uri, logger):
         return None
@@ -412,15 +410,15 @@ def fetch_intermediate_cert(
 
     # Verified attempt first; only retry without verification on TLS failures.
     try:
-        return _fetch_aia_content(_aia_fetch_session(tls_config, True, logger, agnostic), uri, options, logger)
-    except (SSLError, HTTPClientSSLError) as e:
+        return _fetch_aia_content(_aia_fetch_session(tls_config, True, logger), uri, options, logger)
+    except HTTPClientSSLError as e:
         logger.debug('Error fetching intermediate certificate from `%s` (tls_verify=True): %s', uri, e)
     except Exception as e:
         logger.error('Error fetching intermediate certificate from `%s`: %s', uri, e)
         return None
 
     try:
-        return _fetch_aia_content(_aia_fetch_session(tls_config, False, logger, agnostic), uri, options, logger)
+        return _fetch_aia_content(_aia_fetch_session(tls_config, False, logger), uri, options, logger)
     except Exception as e:
         logger.error('Error fetching intermediate certificate from `%s` after TLS fallback: %s', uri, e)
         return None
@@ -430,14 +428,11 @@ def _aia_fetch_session(
     tls_config: Mapping[str, object] | None,
     tls_verify: bool,
     logger: logging.Logger | logging.LoggerAdapter,
-    agnostic: bool,
 ) -> HTTPClient:
-    session = create_http_client(_get_aia_tls_config(tls_config, tls_verify), {}, logger=logger, agnostic=agnostic)
-    # Override after construction since the constructor always sets DEFAULT_AIA_CHASING_MAX_DEPTH:
-    # the fetch itself must never recurse into another AIA chase. The attribute is not part of
-    # HTTPClient, so every backend that create_http_client returns must honor it.
-    session.aia_chasing_max_depth = 0  # type: ignore[attr-defined]
-    return session
+    # An issuer download must not start its own issuer lookup.
+    return create_http_client(
+        _get_aia_tls_config(tls_config, tls_verify), {}, logger=logger, agnostic=True, aia_chasing_max_depth=0
+    )
 
 
 def suppress_default_auth(request):
@@ -459,6 +454,53 @@ def _rebuild_auth_without_netrc(
 
 def _suppress_netrc_auth(session: requests.Session) -> None:
     session.rebuild_auth = MethodType(_rebuild_auth_without_netrc, session)
+
+
+class UnixSocketRedirectError(requests.exceptions.InvalidSchema):
+    """Raised when a request to a network URL is redirected to a Unix socket URL."""
+
+
+def _is_network_to_uds_redirect(target: str, source_url: str) -> bool:
+    try:
+        return is_uds_url(target) and not is_uds_url(source_url)
+    except ValueError:
+        # Requests raises the same parsing error itself, after it has released the redirect response.
+        return False
+
+
+def _get_redirect_target_blocking_uds(session: requests.Session, response: requests.Response) -> str | None:
+    target = requests.Session.get_redirect_target(session, response)
+    # Every session mounts the UDS adapter, so a network server could otherwise redirect a request into a local
+    # socket such as the container runtime's API. The message omits both URLs, which may carry credentials.
+    if target and _is_network_to_uds_redirect(target, response.request.url):
+        raise UnixSocketRedirectError('Refusing to follow a redirect to a Unix socket URL', response=response)
+    return target
+
+
+def _resolve_redirects_blocking_uds(
+    session: requests.Session, response: requests.Response, request: requests.PreparedRequest, *args, **kwargs
+) -> Iterator[requests.Response | requests.PreparedRequest]:
+    try:
+        yield from requests.Session.resolve_redirects(session, response, request, *args, **kwargs)
+    except UnixSocketRedirectError as e:
+        # With redirects disabled, Session.send still peeks at the next hop to populate `response.next` without
+        # sending it, so the 3xx response is returned to the caller and must stay readable.
+        if kwargs.get('yield_requests'):
+            return
+        # The refusal is raised before Requests consumes and closes the redirect response, so close it here
+        # rather than holding its connection until garbage collection. It is detached first because the
+        # unread, closed 3xx response would otherwise surface as the error's response.
+        refused_response, e.response = e.response, None
+        refused_response.close()
+        raise
+
+
+def _refuse_uds_redirects(session: requests.Session) -> None:
+    # Bind through a weak reference: a bound method stored on the session would form a reference cycle, keeping
+    # every per-request session and its connection pools alive until cyclic garbage collection runs.
+    session_ref = weakref.proxy(session)
+    session.get_redirect_target = partial(_get_redirect_target_blocking_uds, session_ref)
+    session.resolve_redirects = partial(_resolve_redirects_blocking_uds, session_ref)
 
 
 class RequestsWrapper(object):
@@ -483,7 +525,17 @@ class RequestsWrapper(object):
         'tls_config',
     )
 
-    def __init__(self, instance, init_config, remapper=None, logger=None, session=None, *, agnostic=False):
+    def __init__(
+        self,
+        instance,
+        init_config,
+        remapper=None,
+        logger=None,
+        session=None,
+        *,
+        agnostic=False,
+        aia_chasing_max_depth: int = DEFAULT_AIA_CHASING_MAX_DEPTH,
+    ):
         self._agnostic = agnostic
         self.logger = logger or LOGGER
         default_fields = dict(STANDARD_FIELDS)
@@ -648,7 +700,7 @@ class RequestsWrapper(object):
         # Set in bytes by checks that limit the size of lines read with `iter_lines`
         self.max_line_size: int | None = None
 
-        self.aia_chasing_max_depth = DEFAULT_AIA_CHASING_MAX_DEPTH
+        self.aia_chasing_max_depth = aia_chasing_max_depth
 
         self.tls_protocols_allowed = []
         for protocol in config['tls_protocols_allowed']:
@@ -967,9 +1019,7 @@ class RequestsWrapper(object):
                 continue
 
             uri = access_description.access_location.value
-            intermediate_certs = fetch_intermediate_cert(
-                uri, self.logger, self.tls_config, self.options, agnostic=self._agnostic
-            )
+            intermediate_certs = fetch_intermediate_cert(uri, self.logger, self.tls_config, self.options)
             if intermediate_certs is None:
                 continue
 
@@ -1007,6 +1057,7 @@ class RequestsWrapper(object):
         # Enable Unix Domain Socket (UDS) support.
         # See: https://github.com/msabramo/requests-unixsocket
         session.mount('{}://'.format(UDS_SCHEME), requests_unixsocket.UnixAdapter())
+        _refuse_uds_redirects(session)
 
         # Options cannot be passed to the requests.Session init method
         # but can be set as attributes on an initialized Session instance.
@@ -1054,9 +1105,12 @@ def create_http_client(
     logger: logging.Logger | logging.LoggerAdapter | None = None,
     *,
     agnostic: bool = False,
+    aia_chasing_max_depth: int = DEFAULT_AIA_CHASING_MAX_DEPTH,
 ) -> HTTPClient:
     """Construct the HTTP client, using the backend-neutral contract when agnostic is set."""
-    return RequestsWrapper(instance or {}, init_config, remapper, logger, agnostic=agnostic)
+    return RequestsWrapper(
+        instance or {}, init_config, remapper, logger, agnostic=agnostic, aia_chasing_max_depth=aia_chasing_max_depth
+    )
 
 
 @contextmanager
