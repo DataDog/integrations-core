@@ -1,0 +1,1 @@
+Reuse the RDS client for AWS IAM authentication token refreshes instead of creating a new boto3 session and client on every refresh, which caused memory growth in long-running Agents.
