@@ -4,7 +4,7 @@
 
 from bisect import bisect
 
-from .utils import byte_to_mebibyte, ms_to_second
+from .utils import byte_to_mebibyte, kibibyte_to_byte, ms_to_second
 
 # Metrics definition format is a dictionary mapping:
 # datadog_metric_name --> (datadog_metric_type, es_metric_name, optional_conversion_func)
@@ -449,6 +449,16 @@ ADDITIONAL_METRICS_BY_VERSION = {
         'elasticsearch.fs.total.disk_writes': ('rate', 'fs.io_stats.total.write_operations'),
         'elasticsearch.fs.total.disk_read_size_in_bytes': ('gauge', 'fs.io_stats.total.read_kilobytes'),
         'elasticsearch.fs.total.disk_write_size_in_bytes': ('gauge', 'fs.io_stats.total.write_kilobytes'),
+        'elasticsearch.fs.total.disk_read_bytes': (
+            'gauge',
+            'fs.io_stats.total.read_kilobytes',
+            lambda kib: kibibyte_to_byte(kib),
+        ),
+        'elasticsearch.fs.total.disk_write_bytes': (
+            'gauge',
+            'fs.io_stats.total.write_kilobytes',
+            lambda kib: kibibyte_to_byte(kib),
+        ),
         'elasticsearch.search.scroll.total': ('gauge', 'indices.search.scroll_total'),
         'elasticsearch.search.scroll.total.count': ('monotonic_count', 'indices.search.scroll_total'),
         'elasticsearch.search.scroll.time': (
