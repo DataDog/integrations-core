@@ -19,7 +19,7 @@ def test_descriptor_request_bytes_are_canonical_and_deterministic():
         )
 
     expected = (
-        b'{"format_version":"csv-json-cell-v1","include_schema":true,'
+        b'{"format_version":"test-native-rows-v1","include_schema":true,'
         b'"agent_hostname":"rq-proof-agent-a","columns":['
         b'{"column_name":"value","vendor_data_type":"text","logical_type":"string"},'
         b'{"column_name":"payload","vendor_data_type":"bytea","logical_type":"binary"}]}'
@@ -61,7 +61,7 @@ def test_descriptor_request_and_schema_bytes_emit_valid_non_ascii_as_raw_utf8():
 
     body = rq_contract.descriptor_request_bytes(build())
     assert body == (
-        b'{"format_version":"csv-json-cell-v1","include_schema":true,'
+        b'{"format_version":"test-native-rows-v1","include_schema":true,'
         b'"agent_hostname":"agent-h\xc3\xb4te","columns":'
         b'[{"column_name":"colonn\xc3\xa9","vendor_data_type":"v\xc3\xa9ndor","logical_type":"string"}]}'
     )
