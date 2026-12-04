@@ -293,6 +293,12 @@ def test_list_files_cmd_non_recursive(list_files_tool: ListFilesTool):
     assert cmd_explicit == ["find", "/var", "-mindepth", "1", "-maxdepth", "1"]
 
 
+def test_list_files_cmd_keeps_a_dash_path_from_becoming_a_find_option(list_files_tool: ListFilesTool):
+    # GNU find would run `-delete` as an action and delete the listed files.
+    cmd = list_files_tool.cmd(ListFilesInput(path="-delete"))
+    assert cmd == ["find", "./-delete", "-mindepth", "1", "-maxdepth", "1"]
+
+
 def test_list_files_cmd_recursive(list_files_tool: ListFilesTool):
     cmd = list_files_tool.cmd(ListFilesInput(path="/var", recursive=True))
     assert cmd == ["find", "/var", "-mindepth", "1"]

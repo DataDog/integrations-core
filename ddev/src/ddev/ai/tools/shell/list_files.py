@@ -26,7 +26,9 @@ class ListFilesTool(CmdTool[ListFilesInput]):
         return "list_files"
 
     def cmd(self, tool_input: ListFilesInput) -> list[str]:
-        cmd = ["find", tool_input.path, "-mindepth", "1"]
+        # A leading "-" would make find read the path as an option or action, such as -delete.
+        path = f"./{tool_input.path}" if tool_input.path.startswith("-") else tool_input.path
+        cmd = ["find", path, "-mindepth", "1"]
         if not tool_input.recursive:
             cmd += ["-maxdepth", "1"]
         return cmd
