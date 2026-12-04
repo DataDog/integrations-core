@@ -706,6 +706,11 @@ def test_child_domain_users_are_privileged_through_forest_root_groups(aggregator
         'distinguishedName': [f'CN=Tier0,OU=Groups,{DOMAIN_DN}'],
         'objectSid': [sid_to_bytes(f'{DOMAIN_SID}-1105')],
     }
+    # The Global Catalog also returns groups of domains below this one; their RIDs mean nothing here.
+    grandchild_group = {
+        'distinguishedName': [f'CN=DevOps,OU=Groups,DC=dev,{DOMAIN_DN}'],
+        'objectSid': [sid_to_bytes('S-1-5-21-444-555-666-1106')],
+    }
     directory = fake_directory(
         FakeDirectory(
             root_dn=ROOT_DN,
@@ -713,10 +718,11 @@ def test_child_domain_users_are_privileged_through_forest_root_groups(aggregator
                 user_entry(1, JDOE_DN),
                 user_entry(2, BOSS_DN),
                 user_entry(3, f'CN=ops,{DOMAIN_DN}', primaryGroupID=[1105]),
+                user_entry(4, f'CN=unrelated,{DOMAIN_DN}', primaryGroupID=[1106]),
             ],
             root_groups=[enterprise_admins],
             gc_nested={ENTERPRISE_ADMINS_DN: [{'objectGUID': [guid(2)]}]},
-            gc_nested_groups={ENTERPRISE_ADMINS_DN: [tier0]},
+            gc_nested_groups={ENTERPRISE_ADMINS_DN: [tier0, grandchild_group]},
         )
     )
     dd_run_check(ActiveDirectoryDirectoryCheck('active_directory', {}, [{'collect_directory': True}]))
@@ -726,6 +732,8 @@ def test_child_domain_users_are_privileged_through_forest_root_groups(aggregator
     assert records[guid_str(2)]['privileged_groups'] == ['Enterprise Admins']
     # A child-domain group nested in Enterprise Admins can be a primary group, which memberOf never shows.
     assert records[guid_str(3)]['privileged_groups'] == ['Enterprise Admins']
+    # Same RID as the other domain's privileged group, but a different group: not privileged.
+    assert records[guid_str(4)]['is_privileged'] is False
     assert directory.gc_searches[0] == forest_root_group_filter(ROOT_SID)
 
 

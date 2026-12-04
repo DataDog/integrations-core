@@ -503,7 +503,9 @@ class ActiveDirectoryDirectoryCheck(AgentCheck):
         privileged_by_primary_rid = defaultdict(set)
         attributes = ['distinguishedName', 'sAMAccountName', 'objectSid']
         for group in directory.search(domain_dn, privileged_group_filter(domain_sid), attributes):
-            self._add_group_members(directory, domain_dn, group, privileged_groups, privileged_by_primary_rid)
+            self._add_group_members(
+                directory, domain_dn, domain_sid, group, privileged_groups, privileged_by_primary_rid
+            )
 
         root_dn = directory.read_root_dse('rootDomainNamingContext')
         if root_dn.lower() != domain_dn.lower():
@@ -518,7 +520,13 @@ class ActiveDirectoryDirectoryCheck(AgentCheck):
                 )
                 for group in root_groups:
                     self._add_group_members(
-                        directory, domain_dn, group, privileged_groups, privileged_by_primary_rid, global_catalog=True
+                        directory,
+                        domain_dn,
+                        domain_sid,
+                        group,
+                        privileged_groups,
+                        privileged_by_primary_rid,
+                        global_catalog=True,
                     )
             except Exception as e:
                 self.log.warning(
@@ -532,6 +540,7 @@ class ActiveDirectoryDirectoryCheck(AgentCheck):
         self,
         directory: Directory,
         domain_dn: str,
+        domain_sid: str,
         group: Entry,
         privileged_groups: defaultdict[str, set[str]],
         privileged_by_primary_rid: defaultdict[int, set[str]],
@@ -559,8 +568,12 @@ class ActiveDirectoryDirectoryCheck(AgentCheck):
                     _first(group_with_rid, 'distinguishedName'),
                 )
                 continue
-            rid = int(sid_to_str(sid).rsplit('-', 1)[1])
-            privileged_by_primary_rid[rid].add(group_name)
+            group_domain_sid, rid = sid_to_str(sid).rsplit('-', 1)
+            # The Global Catalog also returns groups of the domains below this one. Their RIDs would match
+            # unrelated groups here, since primaryGroupID holds only the RID.
+            if global_catalog and group_domain_sid != domain_sid:
+                continue
+            privileged_by_primary_rid[int(rid)].add(group_name)
 
     def _submit(
         self, record_type: str, entry: Entry, build: Callable[[Entry], dict], seen_at: int, expire_at: int
