@@ -110,18 +110,20 @@ manifest.json         @DataDog/documentation @DataDog/agent-integrations
 /tcp_queue_length/manifest.json                 @DataDog/container-integrations @DataDog/agent-integrations @DataDog/documentation
 
 # NDM
-/cisco_aci/                                                        @DataDog/ndm-integrations @DataDog/agent-integrations
-/cisco_aci/*.md                                                    @DataDog/ndm-integrations @DataDog/agent-integrations @DataDog/documentation
-/cisco_aci/manifest.json                                           @DataDog/ndm-integrations @DataDog/agent-integrations @DataDog/documentation
-/cisco_sdwan/                                                      @DataDog/ndm-integrations @DataDog/agent-integrations
-/cisco_sdwan/*.md                                                  @DataDog/ndm-integrations @DataDog/agent-integrations @DataDog/documentation
-/cisco_sdwan/manifest.json                                         @DataDog/ndm-integrations @DataDog/agent-integrations @DataDog/documentation
-/pan_firewall/                                                     @DataDog/ndm-integrations @DataDog/agent-integrations
-/pan_firewall/*.md                                                 @DataDog/ndm-integrations @DataDog/agent-integrations @DataDog/documentation
-/pan_firewall/manifest.json                                        @DataDog/ndm-integrations @DataDog/agent-integrations @DataDog/documentation
+/cisco_aci/                                                        @DataDog/network-device-monitoring-integrations @DataDog/agent-integrations
+/cisco_aci/*.md                                                    @DataDog/network-device-monitoring-integrations @DataDog/agent-integrations @DataDog/documentation
+/cisco_aci/manifest.json                                           @DataDog/network-device-monitoring-integrations @DataDog/agent-integrations @DataDog/documentation
+/cisco_sdwan/                                                      @DataDog/network-device-monitoring-integrations @DataDog/agent-integrations
+/cisco_sdwan/*.md                                                  @DataDog/network-device-monitoring-integrations @DataDog/agent-integrations @DataDog/documentation
+/cisco_sdwan/manifest.json                                         @DataDog/network-device-monitoring-integrations @DataDog/agent-integrations @DataDog/documentation
+/pan_firewall/                                                     @DataDog/network-device-monitoring-integrations @DataDog/agent-integrations
+/pan_firewall/*.md                                                 @DataDog/network-device-monitoring-integrations @DataDog/agent-integrations @DataDog/documentation
+/pan_firewall/manifest.json                                        @DataDog/network-device-monitoring-integrations @DataDog/agent-integrations @DataDog/documentation
 /snmp/                                                             @DataDog/network-device-monitoring-core @DataDog/agent-integrations
 /snmp/*.md                                                         @DataDog/network-device-monitoring-core @DataDog/agent-integrations @DataDog/documentation
 /snmp/manifest.json                                                @DataDog/network-device-monitoring-core @DataDog/agent-integrations @DataDog/documentation
+/snmp/AGENTS.md                                                    @DataDog/network-device-monitoring-core @DataDog/agent-integrations
+/snmp/CLAUDE.md                                                    @DataDog/network-device-monitoring-core @DataDog/agent-integrations
 /snmp_*/                                                           @DataDog/network-device-monitoring-core @DataDog/agent-integrations @DataDog/documentation
 /snmp_*/*.md                                                       @DataDog/network-device-monitoring-core @DataDog/agent-integrations @DataDog/documentation
 /snmp_*/manifest.json                                              @DataDog/network-device-monitoring-core @DataDog/agent-integrations @DataDog/documentation
@@ -129,7 +131,7 @@ manifest.json         @DataDog/documentation @DataDog/agent-integrations
 /network_path/*.md                                                 @DataDog/network-path @DataDog/Networks @DataDog/agent-integrations @DataDog/documentation
 /network_path/assets                                               @DataDog/network-path @DataDog/Networks @DataDog/agent-integrations @DataDog/documentation
 /network_path/manifest.json                                        @DataDog/network-path @DataDog/Networks @DataDog/agent-integrations @DataDog/documentation
-/versa/                                                            @DataDog/ndm-integrations @DataDog/agent-integrations @DataDog/documentation
+/versa/                                                            @DataDog/network-device-monitoring-integrations @DataDog/agent-integrations @DataDog/documentation
 
 /datadog_checks_dev/datadog_checks/dev/tooling/commands/meta/snmp/ @DataDog/network-device-monitoring-core @DataDog/agent-integrations
 /docs/developer/tutorials/snmp/                                    @DataDog/network-device-monitoring-core @DataDog/agent-integrations
@@ -184,6 +186,8 @@ datadog_checks_base/tests/**/test_sql_commenter.py  @DataDog/database-monitoring
 /clickhouse/                                        @DataDog/database-monitoring-agent @DataDog/agent-integrations
 /clickhouse/*.md                                    @DataDog/database-monitoring @DataDog/agent-integrations @DataDog/documentation
 /clickhouse/manifest.json                           @DataDog/database-monitoring @DataDog/agent-integrations @DataDog/documentation
+/clickhouse/AGENTS.md                               @DataDog/database-monitoring-agent @DataDog/agent-integrations
+/clickhouse/CLAUDE.md                               @DataDog/database-monitoring-agent @DataDog/agent-integrations
 /ibm_db2/                                           @DataDog/database-monitoring-agent @DataDog/agent-integrations
 /ibm_db2/*.md                                       @DataDog/database-monitoring @DataDog/agent-integrations @DataDog/documentation
 /ibm_db2/manifest.json                              @DataDog/database-monitoring @DataDog/agent-integrations @DataDog/documentation
@@ -554,6 +558,10 @@ docs/developer/process/integration-release.md                         @DataDog/a
 # Dev container
 /.devcontainer/                                                        @DataDog/agent-integrations @DataDog/container-integrations
 /.devcontainer/dbm                                                     @DataDog/database-monitoring-agent
+
+# AI agent instructions and skills (internal tooling, not published docs)
+/.agents/                                                             @DataDog/agent-integrations
+/.claude/                                                             @DataDog/agent-integrations
 
 # LEAVE THE FOLLOWING LOG OWNERSHIP LAST IN THE FILE
 # Make sure logs team is the full owner for all logs related files

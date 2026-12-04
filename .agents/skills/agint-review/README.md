@@ -89,7 +89,7 @@ How the agents run depends on the harness: `agint-review-<name>` subagents on Cl
 |---|---|---|
 | [`scout`](./agents/scout.md) | always (Step 2) | Reads the PR end-to-end and produces the shared scout context, including whether each touched integration is new. |
 | [`conventions`](./agents/conventions.md) | every PR | Reviews only against the repository's `AGENTS.md` files as they are on the target branch, even when the PR edits one (setup passes the ones on the changed paths); cites file and section for each finding. The only agent that enforces `AGENTS.md`. |
-| [`integrations`](./agents/integrations.md) | integration roots, `datadog_checks_base/**`, `datadog_checks_dev/**` | Check implementation, metrics, config spec, customer impact and compatibility. Reads [`references/integrations/`](./references/integrations/) (lifecycle, persistent cache, tests, base, dev) by what the PR touches. |
+| [`integrations`](./agents/integrations.md) | integration roots, `datadog_checks_base/**`, `datadog_checks_dev/**` | Check implementation, metrics, config spec, customer impact and compatibility. Reads [`references/integrations/`](./references/integrations/) (lifecycle, persistent cache, tests, base, dev, dashboards, monitors) by what the PR touches. |
 | [`security`](./agents/security.md) | integration roots, `datadog_checks_base/**`, `datadog_checks_dev/**`, `datadog_checks_downloader/**` | Untrusted product data, credentials, TLS, commands, parsing, files and queries. |
 | [`ddev`](./agents/ddev.md) | `ddev/**`, `.ddev/**` | ddev CLI: imports, output, commands, validations, CLI compatibility, repo config (`.ddev/`), tests. References live under [`references/ddev/`](./references/ddev/). |
 | [`github-actions`](./agents/github-actions.md) | `.github/workflows/**`, `.github/actions/**`, `.github/chainguard/**` | Workflows, local actions and octo-sts trust policies: whether they work, security, reliability, cost, maintainability, and callers in other repos (downloaded by setup on integrations-core). |
@@ -120,7 +120,7 @@ All three scripts are pure Python 3.11+ (stdlib only) and live under [`scripts/`
 | Script | When it runs |
 |---|---|
 | [`agint-review-setup`](./scripts/agint-review-setup) | Start of every review (Step 1). Pure plumbing; produces `context.json`. |
-| [`gh-post-review`](./scripts/gh-post-review) | End of every review (Step 7). Checks the PR head SHA, picks the event from the comment labels, snaps comments to diff lines, and falls back to the review body rather than losing a comment. |
+| [`gh-post-review`](./scripts/gh-post-review) | End of every review (Step 7). Checks the PR head SHA, picks the event from the comment labels, posts every comment as a review thread (at its line, at the file level, or at its anchor when it's outside the diff), and falls back to the review body only when GitHub refuses a thread. |
 | [`agint-review-cleanup`](./scripts/agint-review-cleanup) | Right after synthesis, before posting, and from setup for leftover worktrees. Removes worktrees only. |
 
 ---
