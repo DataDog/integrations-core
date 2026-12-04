@@ -17,36 +17,75 @@ these inputs are large, and copying them through your response is impossible and
 unnecessary. `copy_path` copies byte-for-byte on disk and creates missing parent
 directories for you.
 
-## 1 — Ensure the Docker test environment is in place
+## 1 — Ensure the test environment is in place
 
-The integration needs a real, working Docker environment that runs this technology and serves the
-inspected endpoints. It arrives one of two ways, and your job is to end this task knowing exactly
+The integration needs a real, working test environment that runs this technology and serves the
+inspected endpoints. It is one of two types:
+
+- **Docker Compose** — a compose file that starts the service in containers.
+- **kind** — a local Kubernetes cluster for technologies that run on Kubernetes (Helm charts,
+  operators, controllers). It is described by Kubernetes manifests, or Helm values together with
+  the chart they configure, and possibly a kind cluster config and Dockerfiles.
+
+It arrives one of two ways, and your job is to end this task knowing exactly what type it is and
 where it is.
 
-A folder holding that environment may have been supplied for this run. The path is on the next
-line, and **that line is empty when no folder was supplied**:
+A **lab** is a setup that runs the product and serves the endpoints, however it was prepared. The
+**lab folder** holds its files, and **the running lab** is the copy the endpoints were inspected
+from. The copy under `tests/` that the tests start is the **test environment**.
 
-Supplied Docker folder: ${docker_source_path}
+A lab folder may have been supplied for this run. The path is on the next line, and **that line is
+empty when no folder was supplied**:
 
-**If a path is given,** copy that whole directory to `<integration_name>/tests/docker/` with a
-single `copy_path` call (source = the path above, destination = `<integration_name>/tests/docker`).
-This brings the entire tree across verbatim. Do not rename or "improve" anything inside it.
+Supplied lab folder: ${lab_path}
 
-**If the line is empty,** the environment is expected to be in the integration already. Find it:
-list `<integration_name>/tests/` and look for the directory holding the compose file — `docker/`
-and `compose/` are both common, and the compose file itself may be named `docker-compose.yaml`,
-`docker-compose.yml`, or something ending in `.compose`. Leave it exactly where it is; do not move,
-rename, or reorganize it to match some other layout. The tests are written around wherever it
-actually lives, which is why the next section asks you to report it precisely.
+**If a path is given,** list it first. A lab folder holds only environment files: a compose file,
+or kind manifests, Helm values, a kind cluster config, Dockerfiles, and notes. If it holds a
+`conftest.py` or any other Python test file, stop and say so plainly as your outcome: test code does
+not belong in the lab folder, and copying it into `tests/` would make pytest load it as a second
+`conftest.py`. Otherwise copy that whole directory with a single `copy_path` call: to
+`<integration_name>/tests/docker/` when it holds a compose file, otherwise to
+`<integration_name>/tests/kind/`. This brings the entire tree across verbatim. Do not rename or
+"improve" anything inside it.
 
-Either way, read the compose file once you have located it — enough to report the service names,
-the ports it publishes, and the environment variables it references. That is what the test author
-needs from you and the one thing here worth reading rather than copying.
+**If the line is empty,** the environment is expected to be in the integration already. Find it by
+listing `<integration_name>/tests/`:
 
-If neither branch leaves you with a compose file — no path was supplied **and** there is nothing
-resembling an environment under `tests/` — stop and say so plainly as your outcome. Do not invent a
-compose file, do not scaffold one from what you know about the technology, and do not press on as
-though the environment were present.
+- a compose file, usually under `docker/` or `compose/`, named `docker-compose.yaml`,
+  `docker-compose.yml`, or something ending in `.compose`;
+- or a kind environment: manifests or Helm values, usually under `kind/` or `k8s/`, or a
+  `conftest.py` that calls `kind_run(`.
+
+Leave it exactly where it is; do not move, rename, or reorganize it to match some other layout. The
+tests are written around wherever it actually lives, which is why the next section asks you to
+report it precisely.
+
+Either way, read what you located — enough to report what the test author needs. That is the one
+thing here worth reading rather than copying:
+
+- **Docker Compose:** the service names, the ports it publishes, and the environment variables it
+  references.
+- **kind:**
+  - The Helm chart, when there is one: its repository, name, and concrete version as the test
+    environment's files or `hatch.toml` state them (a README, a script, a comment in the values
+    file, or the Hatch matrix), and its values. A values file does not name its chart. When none of
+    them states the repository, name, and version, stop and say so plainly as your outcome: a human
+    has to add them. Do not guess them.
+  - The namespace, and the manifests to apply and their order relative to the chart.
+  - For every inspected endpoint whose workload the test environment's files declare, the workload, its pod
+    labels, its container port, and the Service that exposes that port (name, namespace, and port),
+    or that they declare none. For a workload a chart creates, name the chart; the test author reads
+    its pods and Services from the running cluster. The inspected URL is how this machine reached the running lab, usually
+    `localhost` through a port-forward, so its host says nothing about the cluster: match each
+    endpoint to its workload by its path, its port, and its name, and say how. Name any endpoint you
+    could not match rather than picking one. Do not invent a Service.
+  - Any kind cluster config (its node count and any `extraPortMappings`) and any image that is
+    built locally rather than pulled.
+
+If neither branch leaves you with an environment — no path was supplied **and** there is nothing
+resembling a compose file or kind environment under `tests/` — stop and say so plainly as your
+outcome. Do not invent one, do not scaffold one from what you know about the technology, and do not
+press on as though the environment were present.
 
 ## 2 — Place every endpoint fixture
 
@@ -71,9 +110,9 @@ path. Never overwrite several endpoint snapshots into one `metrics.txt`.
 Confirm every copy succeeded (the tool reports each destination and size/file count), then
 summarize:
 
-- **Where the test environment is** — the directory relative to the integration root and the exact
-  compose filename, whether you copied it in or found it already there. State which of the two it
-  was. Add the service names, published ports, and environment variables the compose references.
+- **What the test environment is and where** — its type (Docker Compose or kind), the directory
+  relative to the integration root and the exact files that define it, and whether you copied it in
+  or found it already there. Add the details listed in section 1 for its type.
 - The complete endpoint-to-fixture mapping.
 - Anything already under `tests/` that you did not put there — test files, helper modules — named
   but not touched, so the phases that own them know what is waiting.

@@ -19,8 +19,10 @@ file.
   checked the directory, and give the PRD as an absolute path.
 - A flow agent cannot open a URL it composes itself: it opens links from the PRD or from its own
   search results, so the PRD's documentation links matter.
-- The flows do not build the lab. A person prepares the Docker lab the flow uses for live design
-  checks and for integration and end-to-end tests; the hand-off tells them what it must exercise.
+- The flows do not build the lab: a setup that runs the product and serves what the flow inspects
+  (Docker Compose, or kind for the `openmetrics` flow), however it was prepared. The lab folder
+  holds its files, and the running lab is the copy the flow inspects. The hand-off tells whoever
+  prepares it what it must exercise.
 
 Every flow takes these built-in inputs, besides its own:
 
@@ -86,12 +88,22 @@ Inputs:
 - **Integration name** (`integration`, required): used as given for the display name in the
   configuration spec and for creating the package. The directory and the metric namespace are both
   this name lowercased, with each run of characters other than letters and digits replaced by `_`.
-- **Docker folder** (`docker_source_path`, optional): a folder with a Compose file that runs the
-  product and serves the endpoints. The flow copies the whole folder, unchanged, into the
-  integration's `tests/docker/`, so it must hold only lab-only values and no data (no database
-  files or volume contents; the Compose file may still declare volumes). When the input is empty, a
-  Compose file must already exist under the integration's `tests/`; otherwise the run fails. The
-  tests start it and pass it every variable it references.
+- **Lab folder** (`lab_path`, optional): a folder that runs the product and
+  serves the endpoints, either a Compose file or, for products that run on Kubernetes, kind
+  manifests or Helm values. The flow copies the whole folder, unchanged, into the integration's
+  `tests/docker/` (Compose) or `tests/kind/` (kind), so it must hold only lab-only values and no data
+  (no database files or volume contents; the Compose file may still declare volumes). When the input
+  is empty, a Compose file or kind environment must already exist under the integration's `tests/`;
+  otherwise the run fails. For Compose, the tests start it and pass it every variable it references.
+  For kind, the tests create the cluster with `kind_run`, install the product, and run the Agent
+  inside the cluster. They reach each endpoint through a Kubernetes Service and add one when the lab
+  has none. The cluster has a single node. There are unit and end-to-end tests but no integration
+  tests. A kind lab folder holds only environment files (no `conftest.py` or other test code),
+  states the Helm chart's repository, name, and version when it uses one (a values file alone does
+  not; a README or the install script can), and serves its metrics over plain HTTP without auth.
+  Its endpoint URLs must be reachable from the machine running the flow, for example with
+  `kubectl port-forward` from the caller's own cluster: forward each endpoint to the same port the
+  container serves, so the flow can match the URL to its workload.
 - **Metric fan-out threshold** (`fanout_threshold`, optional, default 100): with one endpoint, how
   many metric families one agent maps before the work is split among parallel agents (several
   endpoints are always split by endpoint). It is a cost and speed setting, not a product decision.
@@ -110,10 +122,11 @@ What the caller should know:
 - The first phase captures each endpoint once, and the unit tests use that capture. The lab must
   already produce its workload when the run starts (so gated, traffic-driven, and event-driven
   families and labels are in the capture), and again during the tests.
-- The test phase starts the copied Compose project itself and must finish with a passing end-to-end
-  run, or the run stops before the README. Docker must stay available, the images pullable, and the
-  caller's own lab must not hold the same host ports or container names (stop it after the run
-  starts, or use variable host ports).
+- The test phase starts the copied environment itself and must finish with a passing end-to-end
+  run, or the run stops before the README. Docker (and for kind, kind, kubectl, and Helm) must stay
+  available and the images pullable. For Compose, the caller's own lab must not hold the same host
+  ports or container names (stop it after the run starts, or use variable host ports); for kind, it
+  must not be a kind cluster with the name the tests create.
 - Without requirements, the flow maps every family on the endpoints plus the ones the official docs
   or source document, keeps histograms as bucket, count, and sum counts, renames reserved and
   generic labels and excludes unbounded ones, and adds no service checks.
@@ -151,9 +164,9 @@ Give it in the chat, in this order. Do not propose values for inputs the PRD doe
    and what it requires, from the flow's section above.
 3. **Lab**: the PRD has no test environment section; this item is the input for whoever prepares
    the lab. From the adapter's lab needs, as short bullets:
-   - the product version (an image tag) and edition, and the customer setup from the PRD;
+   - the product version (an image tag, or for kind the chart version) and edition, and the customer setup from the PRD;
    - what the lab must exercise for the in-scope signals: the workload, failures, in-flight or stuck
-     work, each state and dimension in scope, several nodes, instances, or parents where the PRD
+     work, each state and dimension in scope, several nodes (not for kind, which runs one), instances, or parents where the PRD
      needs them, a trigger for each event category, logs the Agent can read, the optional signals,
      and the settings that make gated families appear;
    - host secrets the product needs, by variable name, never values;
@@ -162,7 +175,7 @@ Give it in the chat, in this order. Do not propose values for inputs the PRD doe
    - what the flow needs from the lab, from the flow's section above: when it must be running, a
      lab-only credential when the API needs auth, only lab-only values and no data in the assets,
      and for the `openmetrics` flow, endpoints live and producing their workload when the run
-     starts, and Docker available through the tests.
+     starts, and Docker (and for kind, kind, kubectl, and Helm) available through the tests.
 4. **Requirements the flow cannot honor** that the caller kept, one line each.
 5. **Risks**: anything else you noticed, such as an auth scheme the flow may not be able to call,
    an area users can turn off or a copied label from the flow's section above, an existing

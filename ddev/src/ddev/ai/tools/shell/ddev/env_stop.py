@@ -15,7 +15,8 @@ class EnvStopInput(BaseToolInput):
 
 
 class DdevEnvStopTool(CmdTool[EnvStopInput]):
-    """Stops and removes the Docker environment for the given integration and environment name."""
+    """Stops and removes the E2E environment (its containers or its kind cluster) for the given
+    integration and environment name. Only an environment that started successfully can be stopped."""
 
     timeout = 120
 

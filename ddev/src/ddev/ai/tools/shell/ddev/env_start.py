@@ -12,12 +12,12 @@ from ddev.ai.tools.shell.base import CmdTool
 class EnvStartInput(BaseToolInput):
     integration: Annotated[str, Field(description="Integration name")]
     environment: Annotated[str, Field(description="Environment name (e.g. py3.11-1.23)")]
-    dev: Annotated[bool, Field(description="Mount local check code into the container")] = False
+    dev: Annotated[bool, Field(description="Run the local check code in the Agent")] = False
 
 
 class DdevEnvStartTool(CmdTool[EnvStartInput]):
-    """Starts a Docker-based E2E test environment for an integration. Use
-    `dev=true` to mount local check code into the container."""
+    """Starts an E2E test environment for an integration: its Docker Compose services, or its kind
+    cluster with the Agent inside it. Use `dev=true` to run the local check code in the Agent."""
 
     timeout = 1200
 

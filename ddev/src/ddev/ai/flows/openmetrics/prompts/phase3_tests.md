@@ -5,21 +5,22 @@ name: phase3_tests
 # Task — Write the test suite
 
 You are building the Datadog integration for **${integration}**. The check, the spec,
-endpoint mapping YAML(s), and the single `metadata.csv` already exist, and the Docker environment
-and all endpoint fixtures are in place under `tests/` — the handoff below says where the environment
-lives, which is not always the same directory from one integration to the next. In this task you
-deliver the unit, integration, and end-to-end tests, then run the whole suite yourself. Apply your
+endpoint mapping YAML(s), and the single `metadata.csv` already exist, and the test environment
+(Docker Compose or kind) and all endpoint fixtures are in place under `tests/` — the handoff below
+says which type the environment is and where it lives, which is not always the same directory from
+one integration to the next. In this task you deliver the test suite for that environment type, then
+run the whole suite yourself. Apply your
 standing testing expertise — this prompt gives the task-specific inputs and the steps.
 
 `tests/` may already hold files that this flow did not create. The handoff names them. Existing
 test code is not a specification, but it may be usable: fold in what is genuinely right and remove
 only what is irrelevant, incorrect, or duplicates the final suite. Preserve the endpoint fixtures
-and Docker environment materialized by the preceding phase; they are required inputs, not cleanup
+and test environment materialized by the preceding phase; they are required inputs, not cleanup
 targets.
 
 You also have `web_search` and `web_fetch` tools. Reach for them when something you need is not in the inputs —
-how the service must be configured to expose certain metrics, what a compose variable is for,
-how to generate traffic — but consult **official sources only**: the technology's official
+how the service must be configured to expose certain metrics, what a compose variable or chart
+value is for, how to generate traffic — but consult **official sources only**: the technology's official
 documentation or website, or its official source repository (when the technology is open
 source, its public source code is a valid source and often clearer than the docs). Never rely
 on blogs, forums, or other third-party pages.
@@ -59,8 +60,9 @@ ${prd}
 
 - **Endpoint fixtures** — use every fixture identified by the build handoff and present under
   `tests/fixtures/`.
-- **The Docker environment** — at the directory and compose filename the build handoff reports.
-  Confirm both by listing `tests/` and reading the compose file before you wire `conftest.py` to it.
+- **The test environment** — of the type, at the directory, and defined by the files the build
+  handoff reports. Confirm them by listing `tests/` and reading those files before you wire
+  `conftest.py` to them.
 - **`metadata.csv`** — every metric the integration is expected to emit.
 - **Fixture exclusions** — use the exact expanded Datadog names from the handoff for officially
   sourced metrics absent from all captured catalogs. Apply only these names to the unit
@@ -72,20 +74,22 @@ ${prd}
 
 ## Steps
 
-1. Deliver `conftest.py`, `test_unit.py`, `test_integration.py`, and `test_e2e.py`. Reuse or absorb
-   any sound pre-existing test code, and remove only test modules or helpers that are irrelevant,
-   incorrect, or duplicate the final suite. Keep the materialized `tests/fixtures/` and Docker
-   environment intact. Apply the complete testing contract from your system instructions to the
+1. Deliver `conftest.py`, `test_unit.py`, and `test_e2e.py`, plus `test_integration.py` for a Docker
+   Compose environment (a kind environment has no integration tier). Reuse or absorb any sound
+   pre-existing test code, and remove only test modules or helpers that are irrelevant, incorrect,
+   or duplicate the final suite. Keep the materialized `tests/fixtures/` and test environment
+   intact. Apply the complete testing contract from your system instructions to the
    endpoint and fixture set described above, plus every mandatory product requirement in this
-   task.
+   task. For a kind environment, build `conftest.py` in the order your system instructions give,
+   which starts the environment once before the Services and readiness gates are written.
 
 2. **Run the whole suite yourself before finishing:**
    - use `ddev_env_show`, start every concrete environment with `ddev_env_start` and `dev=true`,
      then stop each one with `ddev_env_stop` before running tests;
    - the format/lint pass (`ddev test` in format-and-fix mode);
    - the offline unit suite;
-   - the **end-to-end environment** with the e2e tooling (`ddev env test`), which starts
-     Docker, runs the integration inside a real Agent, and exercises the tests.
+   - the **end-to-end environment** with the e2e tooling (`ddev env test`), which starts the
+     environment, runs the integration inside a real Agent, and exercises the tests.
 
    Fix whatever fails by correcting the test wiring, the environment, or — if the check or
    spec is genuinely wrong — fixing that; do not weaken the tests to force a pass.

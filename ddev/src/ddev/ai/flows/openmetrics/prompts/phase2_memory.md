@@ -14,13 +14,19 @@ Keep it tight and factual. Include:
   (exactly, no trailing dot).
 - Every endpoint mapping file and how `check.py` links it. State whether convention loads the
   single `metrics.yaml` or a `METRICS_MAP` tuple loads multiple endpoint YAMLs.
-- Every endpoint URL and fixture path the tests must mock, and whether the Docker
-  environment exposes all endpoints in one service topology.
-- **Where the Docker environment lives and what it declares.** The directory relative to the
-  integration root and the exact compose filename — it is not always `tests/docker/` and not always
-  `docker-compose.yaml`, and the test author builds `conftest.py` from what you state here rather
-  than from any convention. Include the service names, the ports the compose publishes and whether
-  they are hardcoded or read from variables, and every environment variable it references.
+- Every endpoint URL and fixture path the tests must mock, and whether the test environment
+  exposes all endpoints in one service topology.
+- **What the test environment is, where it lives, and what it declares.** Its type (Docker Compose
+  or kind), the directory relative to the integration root, and the exact files that define it — it
+  is not always `tests/docker/` and not always `docker-compose.yaml`, and the test author builds
+  `conftest.py` from what you state here rather than from any convention.
+  - Docker Compose: the service names, the ports the compose publishes and whether they are
+    hardcoded or read from variables, and every environment variable it references.
+  - kind: the Helm chart (repository, name, and version) and its values; the namespace; the
+    manifests to apply and their order; for every endpoint whose workload the test environment's
+    files declare, the workload, pod labels, container port, and the Service they declare for it or
+    that they declare none, and otherwise the chart that creates it; the kind cluster
+    config's node count and `extraPortMappings`, if any; and any locally built image.
 - **Anything already under `tests/` that this phase did not create** — test modules, helper modules,
   fixtures you did not copy. Name them plainly and state that you left them untouched. The test
   author owns that directory and decides what to keep; it needs to know what is there.

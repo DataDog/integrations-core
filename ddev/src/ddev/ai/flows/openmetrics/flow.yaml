@@ -22,8 +22,8 @@ config:
       label: Integration name
       type: string
       required: true
-    - name: docker_source_path
-      label: Docker folder
+    - name: lab_path
+      label: Lab folder
       type: path
       required: false
       default: ""

@@ -39,7 +39,7 @@
     agent: integration_coder
     variables:
       - name: integration
-      - name: docker_source_path
+      - name: lab_path
       - name: prd
     context_compact_threshold_pct: 75
     tasks:
@@ -59,7 +59,7 @@
   config:
     name: write_tests
     description: >-
-      Build and run the unit, integration, and end-to-end test suite for the completed integration.
+      Build and run the test suite (unit, end-to-end, and for Docker Compose, integration) for the completed integration.
     class: AgenticPhase
     agent: integration_tester
     variables:
