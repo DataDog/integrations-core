@@ -31,6 +31,7 @@ from ddev.ai.runtime.gateway_auth import (
     GatewayAuthError,
     GatewayTokenProducer,
 )
+from ddev.ai.runtime.notices import RouteSelected
 from ddev.ai.runtime.tokens import TokenProducer
 from ddev.ai.tools.fs.file_access_policy import FileAccessPolicy
 from ddev.ai.tools.fs.file_registry import FileRegistry
@@ -134,6 +135,7 @@ class RunResources:
 
         self._route = RunRoute(requested, connection.route, reason)
         report_route(self._route)
+        await self._events.notify(RouteSelected(self._route))
         if gateway_tokens is None or gateway_connection is None:
             return None
         check = await self._check_gateway_access(registry, gateway_tokens, initial_agent) if initial_agent else None

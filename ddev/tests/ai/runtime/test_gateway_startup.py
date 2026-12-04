@@ -31,7 +31,13 @@ from ddev.ai.runtime.checkpoints import CheckpointManager, CheckpointStatus
 from ddev.ai.runtime.connections import DirectConnection, GatewayConnection
 from ddev.ai.runtime.errors import CredentialRefreshError, RefreshFailureCause
 from ddev.ai.runtime.gateway_auth import LOGIN_HELP, GatewayAuthError, GatewayTokenProducer, gateway_refresh_error
-from ddev.ai.runtime.notices import GatewayLoginFailed, GatewayLoginInterrupted, LoginAction, RunTimedOut
+from ddev.ai.runtime.notices import (
+    GatewayLoginFailed,
+    GatewayLoginInterrupted,
+    LoginAction,
+    RouteSelected,
+    RunTimedOut,
+)
 from ddev.ai.runtime.orchestrator import PhaseOrchestrator
 from ddev.ai.runtime.resources import RunResources
 from ddev.ai.tools.fs.file_access_policy import FileAccessPolicy
@@ -93,12 +99,20 @@ async def test_missing_dd_auth_uses_direct_only_when_all_selected_models_can_run
     registry = _gateway_registry(None if missing == "key" else "direct-secret", catalog)
     agents = {name: _agent(registry, name) for name in ("default", "narrow")}
     acquire_pat = _stub_dd_auth(monkeypatch, available=False)
-    resources = RunResources(registry, FileAccessPolicy(tmp_path, "demo"), agents, RunEvents(), run_root=tmp_path)
+    events = RunEvents()
+    notices: list[RouteSelected] = []
+
+    async def collect(notice: RouteSelected) -> None:
+        notices.append(notice)
+
+    events.subscribe(RouteSelected, collect)
+    resources = RunResources(registry, FileAccessPolicy(tmp_path, "demo"), agents, events, run_root=tmp_path)
     routes = []
     try:
         if missing is None:
             assert await resources.prepare(routes.append, initial_agent=agents["default"]) is None
             (route,) = routes
+            assert [notice.route for notice in notices] == [route]
             assert route.requested is Route.AI_GATEWAY
             assert route.effective is Route.DIRECT
             assert "dd-auth was not found on PATH" in route.describe()
@@ -108,6 +122,7 @@ async def test_missing_dd_auth_uses_direct_only_when_all_selected_models_can_run
             with pytest.raises(GatewayAuthError, match=rf"Direct fallback unavailable: .*{reason}"):
                 await resources.prepare(routes.append, initial_agent=agents["default"])
             assert not routes
+            assert not notices
         acquire_pat.assert_not_awaited()
     finally:
         await resources.close()

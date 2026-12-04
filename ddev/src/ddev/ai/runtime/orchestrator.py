@@ -41,7 +41,6 @@ class PhaseOrchestrator(EventBusOrchestrator):
         logger: logging.Logger | None = None,
         *,
         events: RunEvents,
-        report_route: Callable[[RunRoute], None] | None = None,
         prepare_run_directory: Callable[[], None] | None = None,
     ) -> None:
         """Initialize the orchestrator.
@@ -76,7 +75,6 @@ class PhaseOrchestrator(EventBusOrchestrator):
         self._file_access_policy = file_access_policy
         self._events = events
         self._resume = resume
-        self._report_route = report_route
         self._prepare_run_directory = prepare_run_directory
         self._resources: RunResources | None = None
         self._agent_logger: AgentLogger | None = None
@@ -92,8 +90,6 @@ class PhaseOrchestrator(EventBusOrchestrator):
             self._logger.warning("%s", route.describe())
         else:
             self._logger.info("%s", route.describe())
-        if self._report_route is not None:
-            self._report_route(route)
 
     async def on_initialize(self) -> None:
         """Prepare credentials before touching run state or constructing phases."""

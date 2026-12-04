@@ -37,6 +37,7 @@ from ddev.ai.runtime.gateway_auth import LOGIN_INTERRUPTED_NOTE
 from ddev.ai.runtime.notices import (
     GatewayLoginInterrupted,
     GatewayLoginPending,
+    RouteSelected,
     RunErrored,
     RunTimedOut,
 )
@@ -263,7 +264,6 @@ class ExecutionScreen(TogoScreen):
             file_access_policy=FileAccessPolicy(write_root=write_root, integration_name=integration),
             events=events,
             resume=self.resume,
-            report_route=self._show_route,
             prepare_run_directory=prepare_run_directory,
         )
 
@@ -395,6 +395,8 @@ class ExecutionScreen(TogoScreen):
                     self._login_interrupted = False
             case GatewayLoginInterrupted():
                 self._login_interrupted = True
+            case RouteSelected(route):
+                self._show_route(route)
             case RunTimedOut(error):
                 self.togo_app.execution_status = ExecutionStatus.FAILED
                 detail = f"{error}\n\n{LOGIN_INTERRUPTED_NOTE}" if self._login_interrupted else str(error)

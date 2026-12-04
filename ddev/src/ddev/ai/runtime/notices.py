@@ -2,11 +2,24 @@
 # All rights reserved
 # Licensed under a 3-clause BSD style license (see LICENSE)
 
+from __future__ import annotations
+
 from dataclasses import dataclass
 from enum import StrEnum, auto
+from typing import TYPE_CHECKING
 
 from ddev.ai.run_events import Notice, Question
 from ddev.ai.runtime.errors import RefreshFailureCause
+
+if TYPE_CHECKING:
+    from ddev.ai.runtime.resources import RunRoute
+
+
+@dataclass(frozen=True)
+class RouteSelected(Notice):
+    """The run fixed its model route at startup."""
+
+    route: RunRoute
 
 
 @dataclass(frozen=True)

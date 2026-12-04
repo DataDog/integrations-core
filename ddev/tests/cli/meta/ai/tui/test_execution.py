@@ -1757,6 +1757,37 @@ async def test_gateway_login_recovery_renders_instructions_and_actions(cause, re
         assert app.screen is screen
 
 
+async def test_route_notice_shows_the_route_banner():
+    from textual.widgets import Static
+
+    from ddev.ai.model_catalog import Route
+    from ddev.ai.runtime.notices import RouteSelected
+    from ddev.ai.runtime.resources import RunRoute
+    from ddev.cli.meta.ai.tui.screens.execution import ExecutionScreen
+
+    route = RunRoute(Route.AI_GATEWAY, Route.DIRECT, "dd-auth was not found on PATH.")
+
+    class RouteRun:
+        failed_phase = None
+
+        def __init__(self, events: RunEvents) -> None:
+            self.events = events
+
+        async def run_async(self) -> None:
+            await self.events.notify(RouteSelected(route))
+
+    flow = _make_flow()
+    app = _app(flow)
+    async with app.run_test() as pilot, asyncio.timeout(3):
+        screen = ExecutionScreen(flow, orchestrator_builder=RouteRun)
+        await app.push_screen(screen)
+        await pilot.pause()
+
+        banner = screen.query_one("#execution-route", Static)
+        assert banner.display
+        assert "dd-auth was not found on PATH" in str(banner.render())
+
+
 async def test_gateway_login_prompt_closes_on_outer_cancellation():
     from ddev.ai.runtime.errors import RefreshFailureCause
     from ddev.ai.runtime.notices import GatewayLoginFailed
