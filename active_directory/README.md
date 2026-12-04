@@ -28,16 +28,17 @@ If installing the Datadog Agent on a domain environment, see [the installation r
 
 Directory collection sends Active Directory user and computer records to Datadog. Security detections use these records for identity context, such as privileged group membership, account state, and service accounts. Directory collection is disabled by default.
 
-1. On every domain controller, add an instance with `collect_directory` to the `active_directory.d/conf.yaml` file, next to the instance that collects performance metrics. Only the domain controller holding the PDC emulator role reads the directory, so each domain is collected once.
+1. On every domain controller, add an instance with `collect_directory: true` to the `active_directory.d/conf.yaml` file, alongside the instance that collects performance metrics. Only the domain controller that holds the primary domain controller (PDC) emulator role reads the directory, so each domain is collected once.
 
-2. [Restart the Agent][5]
+   Example configuration:
 
-Example configuration:
-```yaml
-instances:
-  - {}
-  - collect_directory: true
-```
+   ```yaml
+   instances:
+     - {}
+     - collect_directory: true
+   ```
+
+2. [Restart the Agent][5].
 
 **Note:** The directory is read every hour by default. To change this, set `min_collection_interval` on the directory instance.
 
