@@ -1,0 +1,68 @@
+{
+  "supported_auth_methods": [
+    {
+      "auth_name": "Konnect API token",
+      "bearer_token": {
+        "password_setting": {
+          "key": "kong_api_token",
+          "label": "Konnect API token",
+          "help": "Use a Konnect bearer token with access to the selected AI Gateway's analytics API, not an LLM provider key.",
+          "editable": true,
+          "required": true,
+          "password": {}
+        }
+      }
+    }
+  ],
+  "additional_config_fields": [
+    {
+      "key": "kong_region",
+      "label": "Konnect region",
+      "help": "Select the region that hosts the AI Gateway in Konnect.",
+      "editable": true,
+      "required": true,
+      "dropdown": {
+        "options": [
+          {
+            "value": "us",
+            "label": "US"
+          },
+          {
+            "value": "eu",
+            "label": "EU"
+          },
+          {
+            "value": "au",
+            "label": "AU"
+          },
+          {
+            "value": "me",
+            "label": "ME"
+          },
+          {
+            "value": "in",
+            "label": "IN"
+          },
+          {
+            "value": "sg",
+            "label": "SG"
+          }
+        ]
+      }
+    },
+    {
+      "key": "kong_ai_gateway_id",
+      "label": "AI Gateway ID",
+      "help": "Use the UUID of the selected AI Gateway in Konnect, with one gateway per account.",
+      "editable": true,
+      "required": true,
+      "text": {}
+    }
+  ],
+  "dataflow_config": [
+    {
+      "dataflow_id": "kong-ai-gateway-api-query",
+      "additional_config_fields": []
+    }
+  ]
+}
