@@ -106,25 +106,18 @@ def test_clear_removes_every_cookie(cookies: HTTPCookies):
 class TestRequestsCookies:
     """Behavior that depends on cookies only a server sets, which the fake cannot create."""
 
-    def test_updating_a_server_cookie_keeps_its_attributes(self):
+    @pytest.mark.parametrize(
+        'domain', [pytest.param('example.com', id='same-case'), pytest.param('EXAMPLE.COM', id='other-case')]
+    )
+    def test_updating_a_server_cookie_keeps_its_attributes(self, domain):
         jar = RequestsCookieJar()
         expires = int(time()) + 3600
         jar.set_cookie(create_cookie('session', 'original', domain='example.com', secure=True, expires=expires))
 
-        RequestsCookies(lambda: jar).set('session', 'updated', domain='example.com')
+        RequestsCookies(lambda: jar).set('session', 'updated', domain=domain)
 
         (cookie,) = jar
         assert (cookie.value, cookie.secure, cookie.expires) == ('updated', True, expires)
-
-    def test_updating_with_other_domain_casing_keeps_secure(self):
-        # Regression: an exact domain match missed the cookie and replaced it without `secure`.
-        jar = RequestsCookieJar()
-        jar.set_cookie(create_cookie('token', 'old', domain='example.com', secure=True, expires=int(time()) + 3600))
-
-        RequestsCookies(lambda: jar).set('token', 'new', domain='EXAMPLE.COM')
-
-        (cookie,) = jar
-        assert (cookie.value, cookie.secure) == ('new', True)
 
     def test_setting_over_an_expired_cookie_creates_a_live_one(self):
         jar = RequestsCookieJar()

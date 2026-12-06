@@ -322,14 +322,6 @@ def test_fake_client_reads_configured_cookies():
     assert client.cookies.get('session') == 'abc'
 
 
-def test_fake_client_close_discards_cookies():
-    client = FakeHTTPClient(cookies={'session': 'abc'})
-
-    client.close()
-
-    assert client.cookies.get('session') is None
-
-
 @pytest.mark.parametrize(
     ('persist_connections', 'request_options', 'expected'),
     [
@@ -341,12 +333,11 @@ def test_fake_client_close_discards_cookies():
 def test_fake_client_keeps_response_cookies_only_from_persistent_requests(
     persist_connections: bool, request_options: dict, expected: str | None
 ):
-    client = FakeHTTPClient(cookies={'csrftoken': 'stale'})
+    client = FakeHTTPClient()
     client.persist_connections = persist_connections
     url = 'https://controller.example/login'
     client.register_response('POST', url, FakeHTTPResponse(cookies={'csrftoken': 'fresh'}))
 
-    client.close()
     client.post(url, **request_options)
 
     assert client.cookies.get('csrftoken', domain='controller.example') == expected

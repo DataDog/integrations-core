@@ -120,13 +120,14 @@ class TestDisableAuth:
 
 
 class TestCookies:
-    @pytest.mark.parametrize(
-        'make_client',
-        [pytest.param(lambda: RequestsWrapper({}, {}), id='requests'), pytest.param(FakeHTTPClient, id='fake')],
+    @pytest.fixture(
+        params=[pytest.param(lambda: RequestsWrapper({}, {}), id='requests'), pytest.param(FakeHTTPClient, id='fake')]
     )
-    def test_deprecated_get_cookie_keeps_returning_the_default_on_conflict(self, make_client):
+    def http(self, request: pytest.FixtureRequest) -> RequestsWrapper | FakeHTTPClient:
+        return request.param()
+
+    def test_deprecated_get_cookie_keeps_returning_the_default_on_conflict(self, http):
         # `cookies.get` raises on ambiguity; `get_cookie` must keep its 38.11.0 behavior so it is not a breaking change.
-        http = make_client()
         http.cookies.set('csrftoken', 'abc123', domain='example.com')
         http.cookies.set('dup', 'a', domain='a.example.com')
         http.cookies.set('dup', 'b', domain='b.example.com')
@@ -155,8 +156,7 @@ class TestCookies:
 
         assert [request.headers.get('Cookie') for request in transport.requests] == ['session=abc', 'session=abc', None]
 
-    def test_close_discards_persisted_cookies(self):
-        http = RequestsWrapper({}, {})
+    def test_close_discards_persisted_cookies(self, http):
         http.cookies.set('session', 'abc', domain='example.com')
 
         http.close()
