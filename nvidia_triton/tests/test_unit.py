@@ -7,10 +7,15 @@ import json
 import pytest
 
 from datadog_checks.base.constants import ServiceCheck
+from datadog_checks.base.stubs.http import FakeHTTPResponse
+from datadog_checks.base.utils.http_exceptions import HTTPClientConnectionError
 from datadog_checks.dev.utils import get_metadata_metrics
 from datadog_checks.nvidia_triton import NvidiaTritonCheck
 
+from . import common
 from .common import METRICS_MOCK, get_fixture_path
+
+API_URL = f'http://{common.HOST}:8000'
 
 
 def test_check_metrics_nvidia_triton(dd_run_check, aggregator, instance_metrics, fake_http_response):
@@ -33,13 +38,13 @@ def test_check_metrics_nvidia_triton(dd_run_check, aggregator, instance_metrics,
 
 
 def test_emits_critical_openemtrics_service_check_when_service_is_down(
-    dd_run_check, aggregator, instance, fake_http_response
+    dd_run_check, aggregator, instance_metrics, fake_http_response
 ):
     """
     If we fail to reach the openmetrics endpoint the openmetrics service check should report as critical
     """
-    fake_http_response(instance['openmetrics_endpoint'], status_code=404)
-    check = NvidiaTritonCheck('nvidia_triton', {}, [instance])
+    fake_http_response(instance_metrics['openmetrics_endpoint'], status_code=404)
+    check = NvidiaTritonCheck('nvidia_triton', {}, [instance_metrics])
     with pytest.raises(Exception, match="HTTPClientStatusError"):
         dd_run_check(check)
 
@@ -98,3 +103,138 @@ def test_server_info_api_url(instance, endpoint, expected):
     check = NvidiaTritonCheck('nvidia_triton', {}, [instance])
 
     assert check.server_info_api == expected
+
+
+def load_topology_fixture(path):
+    with open(get_fixture_path(f'topology/v2/{path}')) as f:
+        return json.load(f)
+
+
+ENSEMBLE_CONFIGS = {
+    model['name']: load_topology_fixture(f'models/{model["name"]}/config')
+    for model in load_topology_fixture('repository/index')
+}
+
+
+def register_topology(fake_http_response, configs, versions=None):
+    """Register a Triton server serving the given model configs, along with the metrics and server info."""
+    versions = versions or {}
+    with open(get_fixture_path('metrics/metrics'), 'rb') as f:
+        fake_http_response(common.INSTANCE['openmetrics_endpoint'], f.read())
+    fake_http_response(f'{API_URL}/v2', json_data={'version': '2.38.0'})
+    fake_http_response(f'{API_URL}/v2/health/ready')
+    fake_http_response(
+        f'{API_URL}/v2/repository/index',
+        method='POST',
+        json_data=[{'name': name, 'version': versions.get(name, '1'), 'state': 'READY'} for name in configs],
+    )
+    for name, config in configs.items():
+        fake_http_response(f'{API_URL}/v2/models/{name}/config', json_data=config)
+
+
+def topology_requests(fake_http):
+    return [request.url for request in fake_http.requests if '/repository/' in request.url or '/models/' in request.url]
+
+
+@pytest.mark.parametrize(
+    'configs, expected_roles',
+    [
+        pytest.param(ENSEMBLE_CONFIGS, common.ENSEMBLE_MODEL_ROLES, id='ensemble'),
+        pytest.param(
+            {
+                'tensorrt_llm_bls': common.BLS_MODEL_CONFIG,
+                'preprocessing': ENSEMBLE_CONFIGS['preprocessing'],
+                'postprocessing': ENSEMBLE_CONFIGS['postprocessing'],
+                'tensorrt_llm': ENSEMBLE_CONFIGS['tensorrt_llm'],
+                'identity': ENSEMBLE_CONFIGS['identity'],
+            },
+            {
+                # Not loaded on this server.
+                'ensemble': None,
+                'preprocessing': 'internal',
+                'postprocessing': 'internal',
+                'tensorrt_llm': 'internal',
+                'identity': 'internal',
+            },
+            id='tensorrt_llm_bls',
+        ),
+        pytest.param(
+            {'tensorrt_llm': ENSEMBLE_CONFIGS['tensorrt_llm']},
+            {
+                'ensemble': None,
+                'identity': None,
+                'preprocessing': None,
+                'postprocessing': None,
+                'tensorrt_llm': 'entry',
+            },
+            id='direct tensorrt_llm',
+        ),
+    ],
+)
+def test_model_role_tags(dd_run_check, aggregator, instance, fake_http_response, configs, expected_roles):
+    register_topology(fake_http_response, configs)
+    check = NvidiaTritonCheck('nvidia_triton', {}, [instance])
+    dd_run_check(check)
+
+    assert common.get_model_roles(aggregator) == {
+        model: {f'triton_model_role:{role}'} if role else set() for model, role in expected_roles.items()
+    }
+
+
+@pytest.mark.parametrize(
+    'method, url, outcome',
+    [
+        pytest.param('POST', '/v2/repository/index', FakeHTTPResponse(status_code=403), id='restricted index'),
+        pytest.param('GET', '/v2/models/ensemble/config', FakeHTTPResponse(status_code=400), id='restricted config'),
+        pytest.param('POST', '/v2/repository/index', HTTPClientConnectionError('refused'), id='connection error'),
+    ],
+)
+def test_model_topology_unavailable(
+    dd_run_check, aggregator, instance, fake_http, fake_http_response, method, url, outcome
+):
+    register_topology(fake_http_response, ENSEMBLE_CONFIGS)
+    fake_http.register_response(method, f'{API_URL}{url}', outcome)
+    check = NvidiaTritonCheck('nvidia_triton', {}, [instance])
+    dd_run_check(check)
+    requests = topology_requests(fake_http)
+    dd_run_check(check)
+
+    # The topology endpoints are not called again within the retry interval.
+    assert topology_requests(fake_http) == requests
+    assert all(roles == set() for roles in common.get_model_roles(aggregator).values())
+    for metric in METRICS_MOCK:
+        aggregator.assert_metric(name=metric)
+
+
+def test_model_configs_fetched_on_new_version(dd_run_check, aggregator, instance, fake_http, fake_http_response):
+    register_topology(fake_http_response, ENSEMBLE_CONFIGS)
+    check = NvidiaTritonCheck('nvidia_triton', {}, [instance])
+    dd_run_check(check)
+    dd_run_check(check)
+
+    index_url = f'{API_URL}/v2/repository/index'
+    config_urls = [f'{API_URL}/v2/models/{name}/config' for name in ENSEMBLE_CONFIGS]
+    assert topology_requests(fake_http) == [index_url, *config_urls, index_url]
+
+    register_topology(fake_http_response, ENSEMBLE_CONFIGS, versions={'tensorrt_llm': '2'})
+    fake_http.requests.clear()
+    dd_run_check(check)
+
+    assert topology_requests(fake_http) == [index_url, f'{API_URL}/v2/models/tensorrt_llm/config']
+
+
+@pytest.mark.parametrize(
+    'options',
+    [
+        pytest.param({'collect_model_topology': False}, id='topology disabled'),
+        pytest.param({'collect_server_info': False}, id='server info disabled'),
+    ],
+)
+def test_model_topology_disabled(dd_run_check, aggregator, instance, fake_http, fake_http_response, options):
+    instance.update(options)
+    register_topology(fake_http_response, ENSEMBLE_CONFIGS)
+    check = NvidiaTritonCheck('nvidia_triton', {}, [instance])
+    dd_run_check(check)
+
+    assert topology_requests(fake_http) == []
+    assert all(roles == set() for roles in common.get_model_roles(aggregator).values())

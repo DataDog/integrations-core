@@ -75,6 +75,26 @@ Nvidia Triton also offers the possibility to expose [custom metrics][12] through
 
 See [metadata.csv][7] for a list of metrics provided by this integration.
 
+#### Model role tag
+
+With [ensembles][17] or [Business Logic Scripting (BLS)][18], one client request increments the per-model metrics of every model it runs through. To tell client-facing models from the models they call, the integration tags every metric that has a `model` tag with `triton_model_role`:
+
+- `triton_model_role:internal`: the model is a step of an ensemble, or a model called by a TensorRT-LLM `tensorrt_llm_bls` model, such as `preprocessing`, `tensorrt_llm`, and `postprocessing`.
+- `triton_model_role:entry`: any other loaded model, such as the ensemble or BLS model itself, or a model served directly.
+
+The integration reads the topology from the Triton HTTP API on `server_port`, through the `POST /v2/repository/index` and `GET /v2/models/<MODEL_NAME>/config` endpoints. Model configurations are only fetched again when a model's loaded version changes. To disable the tag, set `collect_model_topology` to `false`.
+
+If the server restricts these endpoints with `--http-restricted-api=model-repository,model-config:<KEY>=<VALUE>`, set the required header with the `headers` option:
+
+```yaml
+instances:
+  - openmetrics_endpoint: http://localhost:8002/metrics
+    headers:
+      <KEY>: <VALUE>
+```
+
+If the endpoints cannot be reached, metrics are submitted without the `triton_model_role` tag, and the integration retries after 10 minutes.
+
 ### Events
 
 The Nvidia Triton integration does not include any events.
@@ -153,3 +173,5 @@ Need help? Contact [Datadog support][9].
 [14]: https://docs.datadoghq.com/agent/kubernetes/log/#configuration
 [15]: https://docs.nvidia.com/deeplearning/triton-inference-server/user-guide/docs/user_guide/metrics.html#histograms
 [16]: https://github.com/triton-inference-server/tensorrtllm_backend#triton-metrics
+[17]: https://docs.nvidia.com/deeplearning/triton-inference-server/user-guide/docs/user_guide/ensemble_models.html
+[18]: https://docs.nvidia.com/deeplearning/triton-inference-server/user-guide/docs/user_guide/bls.html

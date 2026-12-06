@@ -1,0 +1,7 @@
+{
+  "name": "postprocessing",
+  "platform": "",
+  "backend": "python",
+  "max_batch_size": 64,
+  "parameters": {"tokenizer_dir": {"string_value": "/models/tokenizer"}}
+}
