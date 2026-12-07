@@ -239,9 +239,6 @@ services:
 - id: dns_check
   paths:
   - dns_check/datadog_checks/dns_check/
-- id: do_query_actions
-  paths:
-  - do_query_actions/datadog_checks/do_query_actions/
 - id: dotnetclr
   paths:
   - dotnetclr/datadog_checks/dotnetclr/

@@ -409,10 +409,6 @@ integration/dns_check:
 - changed-files:
   - any-glob-to-any-file:
     - dns_check/**/*
-integration/do_query_actions:
-- changed-files:
-  - any-glob-to-any-file:
-    - do_query_actions/**/*
 integration/docker_daemon:
 - changed-files:
   - any-glob-to-any-file:
