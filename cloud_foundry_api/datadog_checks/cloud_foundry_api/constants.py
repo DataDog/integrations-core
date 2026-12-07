@@ -1,7 +1,7 @@
 # (C) Datadog, Inc. 2020-present
 # All rights reserved
 # Licensed under a 3-clause BSD style license (see LICENSE)
-import semver
+from packaging.version import Version
 
 SOURCE_TYPE_NAME = "Cloud Foundry"
 MAX_LOOKBACK_SECONDS = 600
@@ -12,4 +12,4 @@ MAX_PAGE_SIZE_V3 = 5000
 MAX_PAGE_SIZE_V2 = 100
 DEFAULT_PAGE_SIZE = 100
 DEFAULT_EVENT_FILTER = ["audit.app.restage", "audit.app.update", "audit.app.create", "app.crash"]
-MIN_V3_VERSION = semver.VersionInfo(major=3, minor=78, patch=0)
+MIN_V3_VERSION = Version("3.78.0")
