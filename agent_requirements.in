@@ -12,7 +12,7 @@ clickhouse-connect==1.6.0
 cm-client==45.0.4
 confluent-kafka==2.13.2
 cryptography==50.0.1
-ddtrace==4.16.3
+ddtrace==4.16.5
 dnspython==2.9.2
 fastavro==1.12.2
 foundationdb==6.3.25
