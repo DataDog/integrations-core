@@ -138,7 +138,7 @@ EXPECTED_DEFAULTS = {
             'template1',
             'rdsadmin',
             'azure_maintenance',
-            'azure_sys',
+            '^azure_sys$',
             'cloudsqladmin',
             'alloydbadmin',
             'alloydbmetadata',
@@ -159,7 +159,7 @@ EXPECTED_DEFAULTS = {
             'template1',
             'rdsadmin',
             'azure_maintenance',
-            'azure_sys',
+            '^azure_sys$',
             'cloudsqladmin',
             'alloydbadmin',
             'alloydbmetadata',
@@ -194,7 +194,7 @@ EXPECTED_DEFAULTS = {
             'template1',
             'rdsadmin',
             'azure_maintenance',
-            'azure_sys',
+            '^azure_sys$',
             'cloudsqladmin',
             'alloydbadmin',
             'alloydbmetadata',
@@ -423,3 +423,21 @@ def _compare_nested_object(actual_obj, expected_dict, field_path, failures):
                 all_passed = False
 
     return all_passed
+
+
+@pytest.mark.parametrize(
+    'dbname, excluded',
+    [
+        ('azure_sys', True),
+        ('azure_sys_reporting', False),
+        ('my_azure_sys', False),
+    ],
+)
+def test_default_database_excludes_match_azure_sys_exactly(dbname, excluded):
+    from datadog_checks.base.utils.discovery.filter import Filter
+    from datadog_checks.postgres.config_models.dict_defaults import DEFAULT_EXCLUDED_DATABASES
+
+    db_filter = Filter(limit=None, include={'.*': None}, exclude=DEFAULT_EXCLUDED_DATABASES, key=None)
+    discovered = [key for _, key, _, _ in db_filter.get_items([dbname])]
+
+    assert (discovered == []) is excluded

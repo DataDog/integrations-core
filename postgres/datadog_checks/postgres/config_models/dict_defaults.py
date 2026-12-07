@@ -9,13 +9,14 @@ from . import instance
 
 # Default databases to exclude from schema collection and autodiscovery.
 # These are system databases or cloud provider admin databases that are not accessible to users.
-# This list should match the default value for `ignore_databases` in spec.yaml.
+# This list should match the default value for `ignore_databases` in spec.yaml. These are regexes,
+# so `^azure_sys$` is anchored to keep it from also excluding databases like `azure_sys_reporting`.
 DEFAULT_EXCLUDED_DATABASES = [
     "template0",
     "template1",
     "rdsadmin",
     "azure_maintenance",
-    "azure_sys",
+    "^azure_sys$",
     "cloudsqladmin",
     "alloydbadmin",
     "alloydbmetadata",
