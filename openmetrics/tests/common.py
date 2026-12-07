@@ -10,6 +10,9 @@ HERE = get_here()
 
 HOST = get_docker_hostname()
 
+# The endpoint the unit test instances scrape.
+ENDPOINT = 'http://localhost:10249/metrics'
+
 INSTANCE = {
     'prometheus_url': 'http://{}:9090/metrics'.format(HOST),
     'namespace': 'openmetrics',
