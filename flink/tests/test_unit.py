@@ -2,7 +2,6 @@
 # All rights reserved
 # Licensed under a 3-clause BSD style license (see LICENSE)
 import copy
-import os
 
 import pytest
 
@@ -17,10 +16,6 @@ pytestmark = [pytest.mark.unit]
 OPERATOR_TAGS = TAGS + ["tm_id:tm-1", "job_name:wordcount", "operator_name:Source", "subtask_index:0"]
 
 
-@pytest.mark.skipif(
-    'DDEV_TEST_BASE_PACKAGE_VERSION' in os.environ,
-    reason='Strict port discovery defaults require the current base package.',
-)
 @pytest.mark.parametrize(
     'ports, expected_endpoints',
     [
