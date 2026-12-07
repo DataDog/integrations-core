@@ -1,1 +1,1 @@
-Add an `agnostic` argument to `fetch_intermediate_cert` so intermediate certificate downloads can use the backend-neutral HTTP client.
+Use the backend-neutral HTTP client to download intermediate certificates via Authority Information Access (AIA).

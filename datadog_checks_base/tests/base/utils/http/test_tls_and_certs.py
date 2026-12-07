@@ -6,6 +6,7 @@ import logging
 import ssl
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 from threading import Thread
 
 import mock
@@ -16,8 +17,10 @@ from cryptography.hazmat.primitives.asymmetric import rsa
 from cryptography.x509.oid import AuthorityInformationAccessOID, ExtendedKeyUsageOID, NameOID
 from requests.exceptions import SSLError
 
+from datadog_checks.base.stubs.http import FakeHTTPResponse
 from datadog_checks.base.utils import http as http_module
 from datadog_checks.base.utils.http import RequestsWrapper, load_x509_certificates
+from datadog_checks.base.utils.http_exceptions import HTTPClientSSLError
 from datadog_checks.base.utils.tls import TlsConfig
 from datadog_checks.dev.utils import ON_WINDOWS
 
@@ -539,31 +542,27 @@ class TestAIAChasing:
         session = mock.MagicMock()
         session.get.return_value = aia_response(build_cert())
 
-        with mock.patch('datadog_checks.base.utils.http.create_http_client', return_value=session) as wrapper:
+        with mock.patch.object(http_module, 'create_http_client', return_value=session) as factory:
             http.load_intermediate_certs(build_cert('https://issuer.test/ca.der'), [])
 
-        wrapper.assert_called_once_with(
-            {
-                'tls_ca_cert': '/path/to/ca.pem',
-                'tls_ciphers': 'ECDHE-ECDSA-AES256-GCM-SHA384',
-                'tls_protocols_allowed': ['TLSv1.2'],
-                'tls_validate_hostname': False,
-                'tls_verify': True,
-            },
-            {},
-            logger=http.logger,
-            agnostic=False,
-        )
+        factory.assert_called_once()
+        assert factory.call_args.args[0] == {
+            'tls_ca_cert': '/path/to/ca.pem',
+            'tls_ciphers': 'ECDHE-ECDSA-AES256-GCM-SHA384',
+            'tls_protocols_allowed': ['TLSv1.2'],
+            'tls_validate_hostname': False,
+            'tls_verify': True,
+        }
 
     def test_load_intermediate_certs_rejects_non_http_scheme(self):
         http = RequestsWrapper({}, {})
         certs = []
         session = mock.MagicMock()
 
-        with mock.patch('datadog_checks.base.utils.http.RequestsWrapper', return_value=session) as wrapper:
+        with mock.patch.object(http_module, 'create_http_client', return_value=session) as factory:
             http.load_intermediate_certs(build_cert('unix:///var/run/docker.sock'), certs)
 
-        wrapper.assert_not_called()
+        factory.assert_not_called()
         session.get.assert_not_called()
         assert certs == []
 
@@ -576,7 +575,7 @@ class TestAIAChasing:
         session = mock.MagicMock()
         session.get.return_value = response
 
-        with mock.patch('datadog_checks.base.utils.http.RequestsWrapper', return_value=session):
+        with mock.patch.object(http_module, 'create_http_client', return_value=session):
             http.load_intermediate_certs(build_cert('https://issuer.test/ca.der'), certs)
 
         session.get.assert_called_once_with('https://issuer.test/ca.der', **AIA_GET_KWARGS)
@@ -600,7 +599,7 @@ class TestAIAChasing:
         session = mock.MagicMock()
         session.get.return_value = response
 
-        with mock.patch('datadog_checks.base.utils.http.RequestsWrapper', return_value=session):
+        with mock.patch.object(http_module, 'create_http_client', return_value=session):
             http.load_intermediate_certs(build_cert('https://issuer.test/ca.der'), certs)
 
         session.get.assert_called_once_with('https://issuer.test/ca.der', **AIA_GET_KWARGS)
@@ -616,7 +615,7 @@ class TestAIAChasing:
         session = mock.MagicMock()
         session.get.return_value = response
 
-        with mock.patch('datadog_checks.base.utils.http.RequestsWrapper', return_value=session):
+        with mock.patch.object(http_module, 'create_http_client', return_value=session):
             http.load_intermediate_certs(build_cert('https://issuer.test/ca.der'), certs)
 
         session.get.assert_called_once_with('https://issuer.test/ca.der', **AIA_GET_KWARGS)
@@ -633,7 +632,7 @@ class TestAIAChasing:
         session = mock.MagicMock()
         session.get.return_value = response
 
-        with mock.patch('datadog_checks.base.utils.http.RequestsWrapper', return_value=session):
+        with mock.patch.object(http_module, 'create_http_client', return_value=session):
             http.load_intermediate_certs(build_cert('https://issuer.test/ca.der'), certs)
 
         assert session.get.call_count == 11
@@ -650,7 +649,7 @@ class TestAIAChasing:
         session = mock.MagicMock()
         session.get.side_effect = [redirect, certificate]
 
-        with mock.patch('datadog_checks.base.utils.http.RequestsWrapper', return_value=session):
+        with mock.patch.object(http_module, 'create_http_client', return_value=session):
             http.load_intermediate_certs(build_cert('https://issuer.test/ca.der'), certs)
 
         assert session.get.call_args_list == [
@@ -666,7 +665,7 @@ class TestAIAChasing:
         session = mock.MagicMock()
         session.get.return_value = aia_response(build_cert())
 
-        with mock.patch('datadog_checks.base.utils.http.RequestsWrapper', return_value=session):
+        with mock.patch.object(http_module, 'create_http_client', return_value=session):
             http.load_intermediate_certs(build_cert('https://issuer.test/ca.der'), [])
 
         session.get.assert_called_once_with(
@@ -679,7 +678,7 @@ class TestAIAChasing:
         session = mock.MagicMock()
         session.get.return_value = aia_response(build_cert())
 
-        with mock.patch('datadog_checks.base.utils.http.RequestsWrapper', return_value=session):
+        with mock.patch.object(http_module, 'create_http_client', return_value=session):
             http.load_intermediate_certs(build_cert('http://10.0.0.5/ca.der'), certs)
 
         session.get.assert_called_once_with('http://10.0.0.5/ca.der', **AIA_GET_KWARGS)
@@ -700,7 +699,7 @@ class TestAIAChasing:
         session = mock.MagicMock()
         session.get.return_value = response
 
-        with mock.patch('datadog_checks.base.utils.http.RequestsWrapper', return_value=session):
+        with mock.patch.object(http_module, 'create_http_client', return_value=session):
             http.load_intermediate_certs(build_cert('https://issuer.test/ca.der'), certs)
 
         session.get.assert_called_once_with('https://issuer.test/ca.der', **AIA_GET_KWARGS)
@@ -721,7 +720,7 @@ class TestAIAChasing:
         session = mock.MagicMock()
         session.get.return_value = aia_response(b'not a certificate')
 
-        with mock.patch('datadog_checks.base.utils.http.RequestsWrapper', return_value=session):
+        with mock.patch.object(http_module, 'create_http_client', return_value=session):
             http.load_intermediate_certs(build_cert('http://issuer.test/ca.der'), certs)
 
         assert certs == []
@@ -735,7 +734,7 @@ class TestAIAChasing:
         session = mock.MagicMock()
         session.get.return_value = response
 
-        with mock.patch('datadog_checks.base.utils.http.RequestsWrapper', return_value=session):
+        with mock.patch.object(http_module, 'create_http_client', return_value=session):
             http.load_intermediate_certs(build_cert('http://issuer.test/ca.der'), certs)
 
         response.iter_content.assert_not_called()
@@ -745,96 +744,68 @@ class TestAIAChasing:
     def test_load_intermediate_certs_skips_http_error_response(self):
         http = RequestsWrapper({}, {})
         certs = []
-        response = aia_response(build_cert())
-        response.raise_for_status.side_effect = Exception('HTTP 404')
-        session = mock.MagicMock()
+        response = FakeHTTPResponse(status_code=404, content=build_cert())
+        session = mock.Mock()
         session.get.return_value = response
 
-        with mock.patch('datadog_checks.base.utils.http.RequestsWrapper', return_value=session) as wrapper:
-            http.load_intermediate_certs(build_cert('http://issuer.test/ca.der'), certs)
+        with mock.patch.object(http_module, 'create_http_client', return_value=session):
+            http.load_intermediate_certs(build_cert('https://issuer.test/ca.der'), certs)
 
-        # Non-TLS errors must not trigger the no-verify fallback (single attempt only).
-        assert wrapper.call_count == 1
+        # Non-TLS errors must not trigger the no-verify fallback.
+        session.get.assert_called_once()
+        assert response.closed
         assert certs == []
 
-    def test_load_intermediate_certs_falls_back_to_plain_http(self):
+    def test_legacy_aia_chase_retries_neutral_tls_error_and_follows_redirect(self):
         http = RequestsWrapper({}, {})
-        secure, plain = mock.MagicMock(), mock.MagicMock()
-        secure.get.side_effect = SSLError('TLS handshake failed')
-        plain.get.return_value = aia_response(build_cert())
+        redirect = FakeHTTPResponse(status_code=302, headers={'Location': '/intermediate.der'})
+        issuer = build_cert()
+        response = FakeHTTPResponse(content=issuer)
+        verified, fallback = mock.Mock(), mock.Mock()
+        verified.get.side_effect = HTTPClientSSLError('TLS handshake failed')
+        fallback.get.side_effect = [redirect, response]
+        certs = []
 
-        def make_wrapper(instance, init_config, *args, **kwargs):
-            return plain if instance['tls_verify'] is False else secure
+        with mock.patch.object(http_module, 'create_http_client', side_effect=[verified, fallback]) as factory:
+            http.load_intermediate_certs(build_cert('https://issuer.test/ca.der'), certs)
 
-        with mock.patch('datadog_checks.base.utils.http.create_http_client', side_effect=make_wrapper) as wrapper:
-            http.load_intermediate_certs(build_cert('https://issuer.test/ca.der'), [])
+        assert [call.args[0]['tls_verify'] for call in factory.call_args_list] == [True, False]
+        assert all(call.kwargs['agnostic'] for call in factory.call_args_list)
+        verified.get.assert_called_once_with('https://issuer.test/ca.der', **AIA_GET_KWARGS)
+        assert fallback.get.call_args_list == [
+            mock.call('https://issuer.test/ca.der', **AIA_GET_KWARGS),
+            mock.call('https://issuer.test/intermediate.der', **AIA_GET_KWARGS),
+        ]
+        assert certs == [http_module._der_to_pem(issuer)]
+        assert redirect.closed and response.closed
 
-        # Verified attempt first, then a single no-verify fallback.
-        wrapper.assert_has_calls(
-            [
-                mock.call(
-                    http_module._get_aia_tls_config(http.tls_config, True), {}, logger=http.logger, agnostic=False
-                ),
-                mock.call(
-                    http_module._get_aia_tls_config(http.tls_config, False), {}, logger=http.logger, agnostic=False
-                ),
-            ]
-        )
-        secure.get.assert_called_once_with('https://issuer.test/ca.der', **AIA_GET_KWARGS)
-        plain.get.assert_called_once_with('https://issuer.test/ca.der', **AIA_GET_KWARGS)
-
-    @pytest.mark.parametrize('agnostic', [False, True])
-    def test_fetch_intermediate_cert_follows_redirect(self, agnostic: bool):
-        class RedirectHandler(RecordingHandler):
-            def do_GET(self):
-                if self.path == '/ca.der':
-                    self.send_response(302)
-                    self.send_header('Location', '/intermediate.der')
-                    self.end_headers()
-                else:
-                    super().do_GET()
-
-        server = ThreadingHTTPServer(('127.0.0.1', 0), RedirectHandler)
-        server.headers = []
-        server.body = b'intermediate'
-
-        with run_server(server):
-            content = http_module.fetch_intermediate_cert(
-                'http://127.0.0.1:{}/ca.der'.format(server.server_port), logging.getLogger(), agnostic=agnostic
-            )
-
-        assert content == b'intermediate'
-
-    @pytest.mark.parametrize('agnostic', [False, True])
-    def test_fetch_intermediate_cert_retries_untrusted_issuer_without_verification(
-        self, tmp_path, caplog, agnostic: bool
+    def test_aia_download_does_not_fetch_download_servers_issuer(
+        self, tmp_path: Path, caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
     ):
-        caplog.set_level(logging.DEBUG)
-        _, _, leaf, leaf_key = build_chain('http://unused.test/ca.der')
+        monkeypatch.setenv('no_proxy', 'localhost,127.0.0.1')
+        monkeypatch.setitem(http_module.datadog_agent._config, 'proxy', {})
+
+        nested = ThreadingHTTPServer(('127.0.0.1', 0), RecordingHandler)
+        nested.headers = []
+        _, intermediate, leaf, key = build_chain(f'http://127.0.0.1:{nested.server_port}/issuer.der')
+        nested.body = intermediate.public_bytes(serialization.Encoding.DER)
         write_cert(tmp_path / 'leaf.pem', leaf)
-        write_key(tmp_path / 'leaf.key', leaf_key)
+        write_key(tmp_path / 'leaf.key', key)
+
         server = ThreadingHTTPServer(('127.0.0.1', 0), RecordingHandler)
         server.headers = []
-        server.body = b'intermediate'
+        server.body = build_cert()
         context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-        context.load_cert_chain(str(tmp_path / 'leaf.pem'), str(tmp_path / 'leaf.key'))
+        context.load_cert_chain(tmp_path / 'leaf.pem', tmp_path / 'leaf.key')
         server.socket = context.wrap_socket(server.socket, server_side=True)
 
-        with run_server(server):
-            content = http_module.fetch_intermediate_cert(
-                'https://localhost:{}/ca.der'.format(server.server_port), logging.getLogger(), agnostic=agnostic
-            )
+        logger = logging.getLogger(__name__ + '.aia_download')
+        with run_server(nested), run_server(server), caplog.at_level(logging.DEBUG, logger=logger.name):
+            result = http_module.fetch_intermediate_cert(f'https://localhost:{server.server_port}/ca.der', logger)
 
-        assert content == b'intermediate', caplog.text
-
-    def test_aia_fetch_session_does_not_chase(self):
-        session = mock.MagicMock()
-        session.get.return_value = aia_response(build_cert())
-
-        with mock.patch('datadog_checks.base.utils.http.RequestsWrapper', return_value=session):
-            http_module.fetch_intermediate_cert('https://issuer.test/ca.der', logging.getLogger())
-
-        assert session.aia_chasing_max_depth == 0
+        assert result == server.body and len(server.headers) == 1 and not nested.headers, (
+            f'Issuer GETs: {len(server.headers)}; nested GETs: {len(nested.headers)}.\n{caplog.text[-2000:]}'
+        )
 
     def test_load_intermediate_certs_stops_at_max_depth(self):
         http = RequestsWrapper({}, {})
@@ -851,7 +822,7 @@ class TestAIAChasing:
             for i in range(10)
         ]
 
-        with mock.patch('datadog_checks.base.utils.http.RequestsWrapper', return_value=session):
+        with mock.patch.object(http_module, 'create_http_client', return_value=session):
             http.load_intermediate_certs(
                 build_cert('http://issuer.test/start.der', common_name='leaf', issuer_name='issuer-0'), certs
             )
@@ -866,7 +837,7 @@ class TestAIAChasing:
         session = mock.MagicMock()
         session.get.return_value = aia_response(cert)
 
-        with mock.patch('datadog_checks.base.utils.http.RequestsWrapper', return_value=session):
+        with mock.patch.object(http_module, 'create_http_client', return_value=session):
             http.load_intermediate_certs(cert, certs)
 
         session.get.assert_called_once_with('http://issuer.test/ca.der', **AIA_GET_KWARGS)
@@ -881,7 +852,7 @@ class TestAIAChasing:
             aia_response(build_cert(common_name='root')),
         ]
 
-        with mock.patch('datadog_checks.base.utils.http.RequestsWrapper', return_value=session):
+        with mock.patch.object(http_module, 'create_http_client', return_value=session):
             http.load_intermediate_certs(
                 build_cert('http://issuer.test/intermediate.der', common_name='leaf', issuer_name='intermediate'), certs
             )
