@@ -504,6 +504,29 @@ class TestVault:
         aggregator.assert_service_check(Vault.SERVICE_CHECK_CONNECT, status=Vault.WARNING, count=0)
         aggregator.assert_service_check(Vault.SERVICE_CHECK_CONNECT, status=Vault.CRITICAL, count=0)
 
+    def test_token_renewal_on_forbidden_with_custom_reason(
+        self, aggregator, dd_run_check, global_tags, token_instance, tmp_path, vault_api
+    ):
+        token_instance['use_openmetrics'] = False
+        c = Vault(Vault.CHECK_NAME, {}, [token_instance])
+        c.run_check_initializations()
+        scraper = c.get_http_handler(c._scraper_config)
+        assert scraper.get_header('X-Vault-Token') == 'the-token'
+
+        (tmp_path / 'token').write_text('rotated-token', encoding='utf-8')
+        # A proxy in front of Vault may answer with its own reason phrase instead of `Forbidden`.
+        vault_api(
+            METRICS_URL,
+            status_code=403,
+            status_error=HTTPClientStatusError(f'403 Client Error: Access Denied for url: {METRICS_URL}'),
+        )
+
+        dd_run_check(c)
+
+        assert scraper.get_header('X-Vault-Token') == 'rotated-token'
+        aggregator.assert_service_check(Vault.SERVICE_CHECK_CONNECT, status=Vault.WARNING, count=1, tags=global_tags)
+        aggregator.assert_service_check(Vault.SERVICE_CHECK_CONNECT, status=Vault.CRITICAL, count=0)
+
     @auth_required
     @pytest.mark.parametrize('use_openmetrics', [False, True], indirect=True)
     @pytest.mark.parametrize('use_auth_file', [False, True])
@@ -592,22 +615,6 @@ class TestVault:
             aggregator.assert_metric('{}.count'.format(metric), tags=global_tags)
 
         aggregator.assert_all_metrics_covered()
-
-
-def test_token_renewal_on_forbidden(aggregator, dd_run_check, token_instance, global_tags, vault_api):
-    token_instance['use_openmetrics'] = False
-    c = Vault(Vault.CHECK_NAME, {}, [token_instance])
-    # The check recognizes a forbidden scrape by the error message `raise_for_status` produces.
-    vault_api(
-        METRICS_URL,
-        status_code=403,
-        status_error=HTTPClientStatusError(f'403 Client Error: Forbidden for url: {METRICS_URL}'),
-    )
-
-    dd_run_check(c)
-
-    aggregator.assert_service_check(Vault.SERVICE_CHECK_CONNECT, status=Vault.WARNING, count=1, tags=global_tags)
-    aggregator.assert_service_check(Vault.SERVICE_CHECK_CONNECT, status=Vault.CRITICAL, count=0)
 
 
 @pytest.mark.parametrize('use_openmetrics', [False, True], indirect=True)

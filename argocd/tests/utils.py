@@ -10,3 +10,8 @@ HERE = get_here()
 
 def get_fixture_path(filename):
     return os.path.join(HERE, 'fixtures', filename)
+
+
+def read_fixture(filename: str) -> str:
+    with open(get_fixture_path(filename)) as f:
+        return f.read()

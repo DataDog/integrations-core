@@ -2,6 +2,12 @@
 
 <!-- towncrier release notes start -->
 
+## 1.2.0 / 2026-12-02
+
+***Added***:
+
+* Add the `metrics_namespace` option to collect the metrics of a KAI Scheduler installed with another Prometheus metrics namespace, such as `runai` on NVIDIA Run:ai. ([#26214](https://github.com/DataDog/integrations-core/pull/26214))
+
 ## 1.1.0 / 2026-11-25
 
 ***Added***:

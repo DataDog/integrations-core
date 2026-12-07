@@ -322,23 +322,48 @@ def test_get_oauth_token_errors(_, __, ___, aggregator, instance, fake_http, fak
     aggregator.reset()
 
 
+def make_api_info(version):
+    return {
+        "links": {
+            "cloud_controller_v3": {"href": "https://api.sys.domain.com/v3", "meta": {"version": version}},
+            "uaa": {"href": "https://uaa.sys.domain.com"},
+        }
+    }
+
+
 @mock.patch.object(CloudFoundryApiCheck, "get_orgs", return_value={})
 @mock.patch.object(CloudFoundryApiCheck, "get_spaces", return_value={})
-def test_discover_api(_, __, api_info_v3, api_info_v2, instance, fake_http_response):
+@pytest.mark.parametrize(
+    'version,expected_api_version',
+    [
+        ("3.60.0", "v2"),
+        ("3.78.0", "v3"),
+        ("3.78", "v3"),
+        ("3.78.0-rc1", "v2"),
+        ("3.79.0-beta", "v3"),
+    ],
+)
+def test_discover_api(_, __, instance, version, expected_api_version, fake_http_response):
     # Mock for creating the instance only
     with mock.patch.object(CloudFoundryApiCheck, "discover_api", return_value=("v3", "uaa_url")):
         check = CloudFoundryApiCheck('cloud_foundry_api', {}, [instance])
 
-    # v2
-    fake_http_response(API_URL, json_data=api_info_v2)
+    fake_http_response(API_URL, json_data=make_api_info(version))
     api_version, uaa_url = check.discover_api()
-    assert api_version == "v2"
+    assert api_version == expected_api_version
     assert uaa_url == "https://uaa.sys.domain.com"
-    # v3
-    fake_http_response(API_URL, json_data=api_info_v3)
-    api_version, uaa_url = check.discover_api()
-    assert api_version == "v3"
-    assert uaa_url == "https://uaa.sys.domain.com"
+
+
+@mock.patch.object(CloudFoundryApiCheck, "get_orgs", return_value={})
+@mock.patch.object(CloudFoundryApiCheck, "get_spaces", return_value={})
+def test_discover_api_invalid_version(_, __, instance, fake_http_response):
+    # Mock for creating the instance only
+    with mock.patch.object(CloudFoundryApiCheck, "discover_api", return_value=("v3", "uaa_url")):
+        check = CloudFoundryApiCheck('cloud_foundry_api', {}, [instance])
+
+    fake_http_response(API_URL, json_data=make_api_info("not-a-version"))
+    with pytest.raises(ValueError):
+        check.discover_api()
 
 
 @mock.patch.object(CloudFoundryApiCheck, "get_orgs", return_value={})

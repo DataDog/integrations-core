@@ -35,7 +35,7 @@ from ddev.utils.github_async.models import (
     WorkflowRun,
     WorkflowRunsList,
 )
-from ddev.utils.github_async.retry import RetryPolicy
+from ddev.utils.github_async.retry import SAFE_RETRY, RetryPolicy
 from ddev.utils.github_errors import GitHubBodyTooLongError, github_body_too_long_message
 from ddev.utils.rate_limiting import InstrumentedAsyncLimiter, RelaxedRateLimits
 
@@ -171,7 +171,8 @@ class FakeAsyncGitHubClient:
     `GitHubResponse(data=value, headers={})`. Full `GitHubResponse` instances pass through.
     """
 
-    def __init__(self) -> None:
+    def __init__(self, *, safe_retry_policy: RetryPolicy = SAFE_RETRY) -> None:
+        self.safe_retry_policy = safe_retry_policy
         self.requests: list[RecordedRequest] = []
         self._oneshot_mocks: dict[str, list[_MockEntry]] = {}
         self._sticky_mocks: dict[str, list[_MockEntry]] = {}
@@ -506,6 +507,7 @@ class FakeAsyncGitHubClient:
             repo=repo,
             run_id=run_id,
             timeout=timeout,
+            retry=retry,
         )
 
     async def cancel_workflow_run(
@@ -664,6 +666,7 @@ class FakeAsyncGitHubClient:
             run_id=run_id,
             per_page=per_page,
             timeout=timeout,
+            retry=retry,
         )
         response = self._resolve_response(
             'list_workflow_jobs',
