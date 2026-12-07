@@ -54,7 +54,7 @@ pipeline:
           audit_iso_format %{_timestamp_iso_ns}\s+%{_node}\s+\(%{_subsystem}\)\s+%{_log_index}\s+: %{data:} \[%{_level}\] .*
           volume_format \[%{_timestamp_comma_ms}\]\[%{_function}\]\[%{_level}\s+\] .*
     - type: date-remapper
-      name: Define `date` as the official date of the log
+      name: Define `date` as the official date of the log.
       enabled: true
       sources:
         - date
