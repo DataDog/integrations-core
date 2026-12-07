@@ -6,6 +6,7 @@ import logging
 import ssl
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 from threading import Thread
 
 import mock
@@ -784,7 +785,12 @@ class TestAIAChasing:
         assert certs == [http_module._der_to_pem(issuer)]
         assert redirect.closed and response.closed
 
-    def test_aia_download_does_not_fetch_download_servers_issuer(self, tmp_path, caplog):
+    def test_aia_download_does_not_fetch_download_servers_issuer(
+        self, tmp_path: Path, caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch
+    ):
+        monkeypatch.setenv('no_proxy', 'localhost,127.0.0.1')
+        monkeypatch.setitem(http_module.datadog_agent._config, 'proxy', {})
+
         nested = ThreadingHTTPServer(('127.0.0.1', 0), RecordingHandler)
         nested.headers = []
         _, intermediate, leaf, key = build_chain(f'http://127.0.0.1:{nested.server_port}/issuer.der')

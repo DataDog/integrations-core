@@ -1107,7 +1107,10 @@ def create_http_client(
     agnostic: bool = False,
     aia_chasing_max_depth: int = DEFAULT_AIA_CHASING_MAX_DEPTH,
 ) -> HTTPClient:
-    """Construct the HTTP client, using the backend-neutral contract when agnostic is set."""
+    """Construct the HTTP client, using the backend-neutral contract when agnostic is set.
+
+    Set `aia_chasing_max_depth` to `0` to disable Authority Information Access (AIA) issuer lookups after a TLS error.
+    """
     return RequestsWrapper(
         instance or {}, init_config, remapper, logger, agnostic=agnostic, aia_chasing_max_depth=aia_chasing_max_depth
     )

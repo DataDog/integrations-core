@@ -1,1 +1,1 @@
-Use a dedicated backend-neutral HTTP client to download intermediate certificates without following nested issuer links.
+Use the backend-neutral HTTP client to download intermediate certificates via Authority Information Access (AIA).
