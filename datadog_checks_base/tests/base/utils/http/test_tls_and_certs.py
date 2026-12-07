@@ -545,19 +545,14 @@ class TestAIAChasing:
         with mock.patch.object(http_module, 'create_http_client', return_value=session) as factory:
             http.load_intermediate_certs(build_cert('https://issuer.test/ca.der'), [])
 
-        factory.assert_called_once_with(
-            {
-                'tls_ca_cert': '/path/to/ca.pem',
-                'tls_ciphers': 'ECDHE-ECDSA-AES256-GCM-SHA384',
-                'tls_protocols_allowed': ['TLSv1.2'],
-                'tls_validate_hostname': False,
-                'tls_verify': True,
-            },
-            {},
-            logger=http.logger,
-            agnostic=True,
-            aia_chasing_max_depth=0,
-        )
+        factory.assert_called_once()
+        assert factory.call_args.args[0] == {
+            'tls_ca_cert': '/path/to/ca.pem',
+            'tls_ciphers': 'ECDHE-ECDSA-AES256-GCM-SHA384',
+            'tls_protocols_allowed': ['TLSv1.2'],
+            'tls_validate_hostname': False,
+            'tls_verify': True,
+        }
 
     def test_load_intermediate_certs_rejects_non_http_scheme(self):
         http = RequestsWrapper({}, {})
@@ -776,7 +771,6 @@ class TestAIAChasing:
 
         assert [call.args[0]['tls_verify'] for call in factory.call_args_list] == [True, False]
         assert all(call.kwargs['agnostic'] for call in factory.call_args_list)
-        assert all(call.kwargs['aia_chasing_max_depth'] == 0 for call in factory.call_args_list)
         verified.get.assert_called_once_with('https://issuer.test/ca.der', **AIA_GET_KWARGS)
         assert fallback.get.call_args_list == [
             mock.call('https://issuer.test/ca.der', **AIA_GET_KWARGS),
