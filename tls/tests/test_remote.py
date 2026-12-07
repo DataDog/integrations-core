@@ -239,17 +239,15 @@ def test_load_intermediate_certs_uses_shared_fetch_and_uri_cache(instance_remote
     cert = MagicMock()
     cert.extensions.get_extension_for_oid.return_value = MagicMock(value=[access_description])
 
+    fetch = mocker.patch(
+        'datadog_checks.tls.tls_remote.fetch_intermediate_cert', autospec=True, return_value=b'intermediate'
+    )
     with patch('datadog_checks.tls.tls_remote.load_der_x509_certificate', return_value=cert):
-        with patch('datadog_checks.tls.tls_remote.fetch_intermediate_cert', return_value=b'intermediate') as fetch:
-            c.checker.load_intermediate_certs(b'leaf')
-            c.checker.load_intermediate_certs(b'leaf')
+        c.checker.load_intermediate_certs(b'leaf')
+        c.checker.load_intermediate_certs(b'leaf')
 
     fetch.assert_called_once_with(
-        uri,
-        c.checker.log,
-        {'tls_ca_cert': '/path/to/ca.pem'},
-        {'proxies': {'https': 'http://proxy:3128'}},
-        agnostic=True,
+        uri, c.checker.log, {'tls_ca_cert': '/path/to/ca.pem'}, {'proxies': {'https': 'http://proxy:3128'}}
     )
     validation_context.load_verify_locations.assert_called_once_with(cadata=b'intermediate')
 

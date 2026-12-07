@@ -360,11 +360,7 @@ class TLSRemoteCheck(object):
                 continue
 
             intermediate_cert = fetch_intermediate_cert(
-                uri,
-                self.log,
-                self.agent_check.http.tls_config,
-                self.agent_check.http.options,
-                agnostic=self.agent_check.AGNOSTIC_HTTP_CLIENT,
+                uri, self.log, self.agent_check.http.tls_config, self.agent_check.http.options
             )
             if intermediate_cert is None:
                 continue
