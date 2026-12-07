@@ -752,9 +752,9 @@ def test_paginate_events_allows_same_host_absolute_next_page():
 
 @pytest.mark.parametrize(
     'prefect_url',
-    ['prefect.local/api', 'localhost:4200/api', 'ftp://prefect.local/api', 'http:///api'],
+    ['prefect.local/api', 'localhost:4200/api', 'ftp://prefect.local/api', 'http:///api', 'unix://', 'unix:///'],
 )
-def test_prefect_url_without_http_scheme_and_host_rejected(prefect_url: str, fake_http):
+def test_invalid_prefect_url_rejected(prefect_url: str, fake_http):
     # Otherwise the check reports Prefect as unhealthy and not ready, so a configuration mistake looks like an outage.
     check = PrefectCheck('prefect', {}, [{'prefect_url': prefect_url}])
 
@@ -762,6 +762,16 @@ def test_prefect_url_without_http_scheme_and_host_rejected(prefect_url: str, fak
         check.run_check_initializations()
 
     assert fake_http.requests == []
+
+
+@pytest.mark.parametrize(
+    'prefect_url',
+    ['unix:///run/prefect.sock/api', 'unix://%2Frun%2Fprefect.sock/api'],
+)
+def test_prefect_url_accepts_unix_sockets(prefect_url: str):
+    check = PrefectCheck('prefect', {}, [{'prefect_url': prefect_url}])
+
+    check.run_check_initializations()
 
 
 @pytest.fixture()
