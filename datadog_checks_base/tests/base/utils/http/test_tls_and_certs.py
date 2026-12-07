@@ -748,11 +748,11 @@ class TestAIAChasing:
         session = mock.Mock()
         session.get.return_value = response
 
-        with mock.patch.object(http_module, 'create_http_client', return_value=session) as factory:
-            http.load_intermediate_certs(build_cert('http://issuer.test/ca.der'), certs)
+        with mock.patch.object(http_module, 'create_http_client', return_value=session):
+            http.load_intermediate_certs(build_cert('https://issuer.test/ca.der'), certs)
 
         # Non-TLS errors must not trigger the no-verify fallback.
-        factory.assert_called_once()
+        session.get.assert_called_once()
         assert response.closed
         assert certs == []
 
