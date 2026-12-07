@@ -1,0 +1,1 @@
+Remove `semver` dependency by reading the `server_version_num` GUC directly.

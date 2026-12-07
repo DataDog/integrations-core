@@ -23,6 +23,8 @@ class EksFargateCheck(KubeletBase):
     Generate heartbeat and capacity metrics for Amazon EKS on AWS Fargate workloads
     """
 
+    AGNOSTIC_HTTP_CLIENT = True
+
     def __init__(self, name, init_config, instances):
         super(EksFargateCheck, self).__init__(name, init_config, instances)
         self.NAMESPACE = 'eks.fargate'
