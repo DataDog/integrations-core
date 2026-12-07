@@ -1638,6 +1638,25 @@ def test_kubelet_unavailable_check_can_init(monkeypatch):
         assert check is not None
 
 
+def test_kubelet_inits_logs_deprecation_warning(caplog, monkeypatch):
+    """Initializing the python kubelet check (core check disabled) must warn that it is deprecated."""
+    instance = {
+        'kubelet_metrics_endpoint': 'http://10.8.0.1:10255/metrics',
+        'cadvisor_metrics_endpoint': 'http://10.8.0.1:10255/metrics/cadvisor',
+    }
+    with mock.patch('datadog_checks.kubelet.kubelet.get_connection_info', return_value={}):
+        with caplog.at_level(logging.WARNING):
+            KubeletCheck('kubelet', {}, [instance])
+
+    expected_message = (
+        'The python kubelet check is deprecated and will be removed in a future release. '
+        'Set `kubelet_core_check_enabled` to `true` to use the core kubelet check.'
+    )
+    assert any(
+        record.levelno == logging.WARNING and record.getMessage() == expected_message for record in caplog.records
+    )
+
+
 def test_kubelet_does_not_init_if_kubelet_core_config_var_set_to_true(monkeypatch):
     with mock.patch(
         'datadog_checks.base.stubs.datadog_agent.get_config',

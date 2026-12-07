@@ -60,7 +60,6 @@ requests-unixsocket2==1.0.1
 requests==2.34.2
 rethinkdb==2.4.10.post1
 securesystemslib[crypto,pynacl]==0.28.0
-semver==3.1.0
 service-identity[idna]==26.1.0
 simplejson==4.2.0
 supervisor==4.3.0

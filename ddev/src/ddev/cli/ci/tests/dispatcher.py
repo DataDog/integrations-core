@@ -247,6 +247,7 @@ def build_dispatcher(
     client = AsyncGitHubClient(
         token,
         rate_limiter=rate_limiters.get_limiter(integrations),
+        retry_policies=config.github_retries.to_policies(),
         logger=client_logger,
         observer=github_monitor,
         # None unless the Dispatcher workflow opts in; its runs outlive the one-hour token.
