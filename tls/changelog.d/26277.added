@@ -1,1 +1,1 @@
-Use the backend-neutral HTTP client for intermediate certificate downloads, so they no longer depend on `requests`.
+Opt the TLS check into the backend-neutral HTTP client.

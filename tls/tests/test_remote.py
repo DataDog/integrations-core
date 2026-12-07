@@ -225,12 +225,13 @@ def test_cert_expired(aggregator, instance_remote_cert_expired):
     aggregator.assert_all_metrics_covered()
 
 
-def test_load_intermediate_certs_uses_shared_fetch_and_uri_cache(instance_remote_ok, mocker):
+def test_load_intermediate_certs_uses_shared_fetch_and_uri_cache(instance_remote_ok, mocker, fake_http):
     c = TLSCheck('tls', {}, [instance_remote_ok])
     validation_context = mocker.patch('datadog_checks.tls.tls_remote.SSLContext').return_value
-    c._http = MagicMock(
-        tls_config={'tls_ca_cert': '/path/to/ca.pem'}, options={'proxies': {'https': 'http://proxy:3128'}}
-    )
+    tls_config = {'tls_ca_cert': '/path/to/ca.pem'}
+    options = {'proxies': {'https': 'http://proxy:3128'}}
+    c.http.tls_config = tls_config
+    c.http.options = options
     uri = 'http://issuer.test/ca.der'
     access_description = MagicMock(
         access_method=AuthorityInformationAccessOID.CA_ISSUERS,
@@ -246,9 +247,7 @@ def test_load_intermediate_certs_uses_shared_fetch_and_uri_cache(instance_remote
         c.checker.load_intermediate_certs(b'leaf')
         c.checker.load_intermediate_certs(b'leaf')
 
-    fetch.assert_called_once_with(
-        uri, c.checker.log, {'tls_ca_cert': '/path/to/ca.pem'}, {'proxies': {'https': 'http://proxy:3128'}}
-    )
+    fetch.assert_called_once_with(uri, c.checker.log, tls_config, options)
     validation_context.load_verify_locations.assert_called_once_with(cadata=b'intermediate')
 
 
