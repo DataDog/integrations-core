@@ -1,0 +1,1 @@
+Generate port-based configuration discovery with fallback disabled by default and explicitly pass `fallback=True` for integrations that opt in.
