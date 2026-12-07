@@ -89,10 +89,11 @@ def run_connect_check(check, kafka_instance, dd_run_check, datadog_agent, fake_h
     """Run KafkaCheck cycles with Kafka Connect monitoring enabled, served by `fake_http`.
 
     Registers each run's `/connectors` response, the plugin list and each connector's topics, plus the OAuth token
-    when the test passes `oauth_token_response`. Tests can replace any of these except `/connectors` with the optional
-    callback `register_overrides(respond, fail)`, where `respond(url, **kwargs)` takes `fake_http_response` arguments
-    and `fail(url, error, method='GET')` makes the request raise `error`. A request to an unregistered URL fails the
-    test, because the check would swallow the error.
+    when the test passes `oauth_token_response`. The optional `register_overrides(respond, fail)` callback can
+    replace these responses. Use `respond(url, **kwargs)` with `fake_http_response` arguments, or make the request
+    raise an error with `fail(url, error, method='GET')`. A `/connectors` override applies until the run loop
+    registers a non-`None` response from `connectors_response` or `connectors_per_run`, which supersedes it.
+    A request to an unregistered URL fails the test, because the check would swallow the error.
 
     Depends on `datadog_agent` so the persistent cache is reset between tests.
     """
