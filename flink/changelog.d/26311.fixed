@@ -1,0 +1,1 @@
+Restrict container-based configuration discovery to metrics port 9249 on all supported base package versions to avoid probing RPC and blob ports.
