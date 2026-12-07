@@ -2,6 +2,12 @@
 
 <!-- towncrier release notes start -->
 
+## 38.11.1 / 2026-12-07
+
+***Fixed***:
+
+* Fix Windows performance counters dropping every instance of a counter when its last instance (usually `_Total`) has a negative delta, and skipping the remaining `include_fast` patterns when one of them fails. ([#26002](https://github.com/DataDog/integrations-core/pull/26002))
+
 ## 38.11.0 / 2026-12-07
 
 ***Security***:
