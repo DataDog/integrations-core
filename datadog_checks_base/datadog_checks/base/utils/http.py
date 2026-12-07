@@ -16,7 +16,7 @@ from copy import deepcopy
 from functools import partial
 from hashlib import sha256
 from types import MethodType
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, cast
 from urllib.parse import quote, urljoin, urlparse, urlunparse
 
 import lazy_loader
@@ -39,7 +39,7 @@ from .headers import get_default_headers, update_headers
 from .headers import get_header as get_header_value
 from .headers import set_header as set_header_value
 from .http_exceptions import HTTPClientLineTooLongError, HTTPClientRequestError, HTTPClientSSLError
-from .http_protocol import HTTPClient, HTTPResponse
+from .http_protocol import HTTPClient, HTTPRequestOptions, HTTPResponse
 from .time import get_timestamp
 from .tls import SUPPORTED_PROTOCOL_VERSIONS, TlsConfig, create_ssl_context
 
@@ -342,25 +342,15 @@ def _read_capped_content(
     return b''.join(chunks)
 
 
-AIA_REQUEST_OPTIONS = ('proxies', 'timeout', 'allow_redirects')
-
-
-def _get_aia_request_options(request_options: Mapping[str, object] | None) -> dict[str, object]:
-    # Carry over non-credential request behavior (proxy, timeout, redirects); never auth or client certs.
-    if not request_options:
-        return {}
-    return {key: request_options[key] for key in AIA_REQUEST_OPTIONS if key in request_options}
-
-
 def _fetch_aia_content(
     session: HTTPClient,
     uri: str,
-    request_options: dict[str, object],
+    request_options: HTTPRequestOptions,
     logger: logging.Logger | logging.LoggerAdapter,
+    *,
+    allow_redirects: object,
 ) -> bytes | None:
-    request_options = request_options.copy()
-    follow_redirects = is_affirmative(request_options.pop('allow_redirects', True))
-    request_options.update({'allow_redirects': False, 'stream': True})
+    follow_redirects = is_affirmative(allow_redirects)
     redirect_count = 0
 
     while _is_safe_aia_url(uri, logger):
@@ -406,11 +396,20 @@ def fetch_intermediate_cert(
     if not _is_safe_aia_url(uri, logger):
         return None
 
-    options = _get_aia_request_options(request_options)
+    request_options = request_options or {}
+    allow_redirects = request_options.get('allow_redirects', True)
+    options: HTTPRequestOptions = {'allow_redirects': False, 'stream': True}
+    # Carry over proxy and timeout settings, but never auth or client certificates.
+    if 'proxies' in request_options:
+        options['proxies'] = cast('Mapping[str, str] | None', request_options['proxies'])
+    if 'timeout' in request_options:
+        options['timeout'] = cast('float | tuple[float, float] | None', request_options['timeout'])
 
     # Verified attempt first; only retry without verification on TLS failures.
     try:
-        return _fetch_aia_content(_aia_fetch_session(tls_config, True, logger), uri, options, logger)
+        return _fetch_aia_content(
+            _aia_fetch_session(tls_config, True, logger), uri, options, logger, allow_redirects=allow_redirects
+        )
     except HTTPClientSSLError as e:
         logger.debug('Error fetching intermediate certificate from `%s` (tls_verify=True): %s', uri, e)
     except Exception as e:
@@ -418,7 +417,9 @@ def fetch_intermediate_cert(
         return None
 
     try:
-        return _fetch_aia_content(_aia_fetch_session(tls_config, False, logger), uri, options, logger)
+        return _fetch_aia_content(
+            _aia_fetch_session(tls_config, False, logger), uri, options, logger, allow_redirects=allow_redirects
+        )
     except Exception as e:
         logger.error('Error fetching intermediate certificate from `%s` after TLS fallback: %s', uri, e)
         return None
