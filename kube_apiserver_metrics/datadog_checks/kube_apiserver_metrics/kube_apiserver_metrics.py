@@ -163,6 +163,8 @@ class KubeAPIServerMetricsCheck(SliMetricsScraperMixin, OpenMetricsBaseCheck):
 
         if instance.get('sli_scraper_config'):
             if instance.get('slis_available') is None:
+                if instance['sli_scraper_config']['bearer_token_auth']:
+                    self._refresh_bearer_token(instance['sli_scraper_config'])
                 instance['slis_available'] = self.detect_sli_endpoint(
                     self.get_http_handler(instance['sli_scraper_config']),
                     instance['sli_scraper_config']['prometheus_url'],
