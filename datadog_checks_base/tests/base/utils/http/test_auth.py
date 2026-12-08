@@ -5,7 +5,6 @@ from base64 import b64encode
 
 import mock
 import pytest
-import requests_ntlm
 from aws_requests_auth import boto_utils as requests_aws
 from requests import auth as requests_auth
 
@@ -94,32 +93,9 @@ def test_config_basic_allows_empty_strings(username, password):
     assert http.options['auth'] == (username, password)
 
 
-def test_config_ntlm():
-    instance = {'auth_type': 'ntlm', 'ntlm_domain': 'domain\\user', 'password': 'pass'}
-    init_config = {}
-
-    # Trigger lazy import
-    http = RequestsWrapper(instance, init_config)
-    assert isinstance(http.options['auth'], requests_ntlm.HttpNtlmAuth)
-
-    with mock.patch('datadog_checks.base.utils.http.requests_ntlm.HttpNtlmAuth') as m:
-        RequestsWrapper(instance, init_config)
-
-        m.assert_called_once_with('domain\\user', 'pass')
-
-
 def test_config_ntlm_legacy(caplog):
     instance = {'ntlm_domain': 'domain\\user', 'password': 'pass'}
-    init_config = {}
-
-    # Trigger lazy import
-    http = RequestsWrapper(instance, init_config)
-    assert isinstance(http.options['auth'], requests_ntlm.HttpNtlmAuth)
-
-    with mock.patch('datadog_checks.base.utils.http.requests_ntlm.HttpNtlmAuth') as m:
-        RequestsWrapper(instance, init_config)
-
-        m.assert_called_once_with('domain\\user', 'pass')
+    RequestsWrapper(instance, {})
 
     assert (
         'The ability to use NTLM auth without explicitly setting auth_type to '

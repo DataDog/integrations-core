@@ -48,7 +48,6 @@ if TYPE_CHECKING:
 
 # See Performance Optimizations in this package's README.md.
 requests_kerberos = lazy_loader.load('requests_kerberos')
-requests_ntlm = lazy_loader.load('requests_ntlm')
 requests_oauthlib = lazy_loader.load('requests_oauthlib')
 requests_unixsocket = lazy_loader.load('requests_unixsocket')
 jwt = lazy_loader.load('jwt')
@@ -1193,7 +1192,9 @@ def create_digest_auth(config):
 
 
 def create_ntlm_auth(config):
-    return requests_ntlm.HttpNtlmAuth(config['ntlm_domain'], config['password'])
+    from .requests_ntlm_auth import RequestsNtlmAuth
+
+    return RequestsNtlmAuth(config['ntlm_domain'], config['password'])
 
 
 def create_kerberos_auth(config):
