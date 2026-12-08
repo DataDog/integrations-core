@@ -21,19 +21,16 @@ from datadog_checks.base.utils.db.utils import (
     default_json_event_encoding,
     tracked_query,
 )
-from datadog_checks.base.utils.db.utils import resolve_db_host as agent_host_resolver
 from datadog_checks.base.utils.serialization import json
 from datadog_checks.postgres.connection_pool import (
-    AWSTokenProvider,
-    AzureTokenProvider,
     LRUConnectionPoolManager,
-    PostgresConnectionArgs,
     TokenAwareConnection,
-    TokenProvider,
 )
 from datadog_checks.postgres.data_observability import PostgresDataObservability
 from datadog_checks.postgres.discovery import PostgresAutodiscovery
+from datadog_checks.postgres.do_task import PostgresTaskCheck
 from datadog_checks.postgres.health import PostgresHealth
+from datadog_checks.postgres.instance_mixin import PostgresInstanceMixin
 from datadog_checks.postgres.metadata import PostgresMetadata
 from datadog_checks.postgres.metrics_cache import PostgresMetricsCache
 from datadog_checks.postgres.relationsmanager import (
@@ -48,7 +45,7 @@ from datadog_checks.postgres.statements import PostgresStatementMetrics
 from datadog_checks.postgres.statements_v2 import PostgresStatementMetricsV2
 
 from .__about__ import __version__
-from .config import build_config, sanitize
+from .config import sanitize
 from .diagnose import run_diagnostics
 from .util import (
     ANALYZE_PROGRESS_METRICS,
@@ -106,7 +103,7 @@ MAX_CUSTOM_RESULTS = 100
 PG_SETTINGS_QUERY = "SELECT name, setting FROM pg_settings WHERE name IN (%s, %s, %s, %s)"
 
 
-class PostgreSql(DatabaseCheck):
+class PostgreSql(PostgresInstanceMixin, DatabaseCheck):
     """Collects per-database, and optionally per-relation metrics, custom metrics"""
 
     DBMS = 'postgres'
@@ -118,13 +115,18 @@ class PostgreSql(DatabaseCheck):
 
     HA_SUPPORTED = True
 
+    def __new__(cls, name, init_config, instances):
+        # The Agent schedules a separate run-once check for each one-off Data Observability task,
+        # holding only connection settings and a do_task block. It runs as its own check class, so
+        # none of the instance setup below applies to it.
+        if instances and instances[0].get('do_task'):
+            return PostgresTaskCheck(name, init_config, instances)
+        return super(PostgreSql, cls).__new__(cls)
+
     def __init__(self, name, init_config, instances):
         super(PostgreSql, self).__init__(name, init_config, instances)
         self.health = PostgresHealth(self)
-        self._resolved_hostname = None
-        self._database_hostname = None
         self._db = None
-        self._cloud_metadata: dict[str, dict] = None
         self.version = None
         self.raw_version = None
         self.system_identifier = None
@@ -134,25 +136,15 @@ class PostgreSql(DatabaseCheck):
         self._version_utils = VersionUtils()
         self._last_automatic_diagnostics_run = 0
 
-        config, validation_result = build_config(self)
-        self._config = config
-        self._validation_result = validation_result
-        # Log validation errors and warnings
-        for error in validation_result.errors:
-            self.log.error(error)
-        for warning in validation_result.warnings:
-            self.log.warning(warning)
-
-        self.tag_manager.set_tags_from_list(self._config.tags, replace=True)
-        self.add_core_tags()
+        self._init_instance()
 
         # Submit the initialization health event in case the `check` method is never called
         self._submit_initialization_health_event()
 
         # Abort initializing the check if the config is invalid
-        if validation_result.valid is False:
-            self.log.error("Configuration validation failed: %s", validation_result.errors)
-            raise validation_result.errors[0]
+        if self._validation_result.valid is False:
+            self.log.error("Configuration validation failed: %s", self._validation_result.errors)
+            raise self._validation_result.errors[0]
 
         self.set_resource_tags()
         self.pg_settings = {}
@@ -245,13 +237,6 @@ class PostgreSql(DatabaseCheck):
     @property
     def tags_without_db(self):
         return self.tag_manager.get_tags(include_db=False)
-
-    def add_core_tags(self):
-        """
-        Add tags that should be attached to every metric/event but which require check calculations outside the config.
-        """
-        self.tag_manager.set_tag("database_hostname", self.database_hostname, replace=True)
-        self.tag_manager.set_tag("database_instance", self.database_identifier, replace=True)
 
     def set_resource_tags(self):
         if self._config.gcp.project_id and self._config.gcp.instance_id:
@@ -648,45 +633,6 @@ class PostgreSql(DatabaseCheck):
                 wal_level = cursor.fetchone()[0]
                 return wal_level
 
-    @property
-    def reported_hostname(self):
-        # type: () -> str
-        if self._config.exclude_hostname:
-            return None
-        return self.resolved_hostname
-
-    @property
-    def resolved_hostname(self):
-        # type: () -> str
-        if self._resolved_hostname is None:
-            if self._config.reported_hostname:
-                self._resolved_hostname = self._config.reported_hostname
-            else:
-                self._resolved_hostname = self.resolve_db_host()
-        return self._resolved_hostname
-
-    @property
-    def database_identifier_template(self) -> str:
-        return self._config.database_identifier.template
-
-    @property
-    def database_identifier_params(self) -> dict:
-        return {
-            'resolved_hostname': self.resolved_hostname,
-            'host': str(self._config.host),
-            'port': str(self._config.port),
-        }
-
-    @property
-    def cloud_metadata(self):
-        if self._cloud_metadata is None:
-            self._cloud_metadata = {
-                "aws": self._config.aws.model_dump(),
-                "azure": self._config.azure.model_dump(),
-                "gcp": self._config.gcp.model_dump(),
-            }
-        return self._cloud_metadata
-
     def set_resolved_hostname_metadata(self):
         """
         set_resolved_hostname_metadata cannot be invoked in the __init__ method because it calls self.set_metadata.
@@ -695,16 +641,6 @@ class PostgreSql(DatabaseCheck):
         sets the check_id after initialization has completed.
         """
         self.set_metadata('resolved_hostname', self._resolved_hostname)
-
-    @property
-    def database_hostname(self):
-        # type: () -> str
-        if self._database_hostname is None:
-            self._database_hostname = self.resolve_db_host()
-        return self._database_hostname
-
-    def resolve_db_host(self):
-        return agent_host_resolver(self._config.host)
 
     def _run_query_scope(self, scope, is_custom_metrics, cols, descriptors, dbname=None):
         if scope is None:
@@ -1061,46 +997,6 @@ class PostgreSql(DatabaseCheck):
         if dynamic_queries:
             for dynamic_query in dynamic_queries:
                 dynamic_query.execute()
-
-    def build_token_provider(self) -> TokenProvider:
-        if self._config.aws.managed_authentication.enabled:
-            return AWSTokenProvider(
-                host=self._config.host,
-                port=self._config.port,
-                username=self._config.username,
-                region=self._config.aws.region,
-                role_arn=self._config.aws.managed_authentication.role_arn,
-            )
-        elif self._config.azure.managed_authentication.enabled:
-            auth_type = self._config.azure.managed_authentication.auth_type
-            return AzureTokenProvider(
-                auth_type=auth_type,
-                client_id=self._config.azure.managed_authentication.client_id,
-                tenant_id=self._config.azure.managed_authentication.tenant_id,
-                identity_scope=self._config.azure.managed_authentication.identity_scope,
-            )
-        else:
-            return None
-
-    def build_connection_args(self) -> PostgresConnectionArgs:
-        if self._config.host == 'localhost' and self._config.password == '':
-            return PostgresConnectionArgs(
-                application_name=self._config.application_name,
-                username=self._config.username,
-            )
-        else:
-            return PostgresConnectionArgs(
-                application_name=self._config.application_name,
-                username=self._config.username,
-                host=self._config.host,
-                port=self._config.port,
-                password=self._config.password,
-                ssl_mode=self._config.ssl,
-                ssl_cert=self._config.ssl_cert,
-                ssl_root_cert=self._config.ssl_root_cert,
-                ssl_key=self._config.ssl_key,
-                ssl_password=self._config.ssl_password,
-            )
 
     def _new_connection(self, dbname):
         # TODO: Keeping this main connection outside of the pool for now to keep existing behavior.

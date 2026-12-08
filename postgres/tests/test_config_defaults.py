@@ -211,10 +211,12 @@ EXPECTED_DEFAULTS = {
     'data_observability': {
         'enabled': False,
         'collection_interval': 10,
+        'task_concurrency': None,
         'run_sync': False,
         'config_id': None,
         'queries': (),
     },
+    'do_task': None,
     # === Relations configuration ===
     'relations': [],
     # === Query encodings ===
