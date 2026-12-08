@@ -82,7 +82,8 @@
     },
     "dashboards": {
       "postgresql": "assets/dashboards/postgresql_dashboard.json",
-      "postgresql_screenboard": "assets/dashboards/postgresql_screenboard_dashboard.json"
+      "postgresql_screenboard": "assets/dashboards/postgresql_screenboard_dashboard.json",
+      "PostgreSQL - Security Overview": "assets/dashboards/postgres_security_overview.json"
     },
     "monitors": {
       "Connection pool is reaching saturation point": "assets/monitors/percent_usage_connections.json",
