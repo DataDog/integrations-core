@@ -42,8 +42,9 @@
                         "id": 6806324622707781,
                         "definition": {
                             "type": "image",
-                            "url": "/static/images/integration_dashboard/mongodb_hero_1.png",
-                            "sizing": "cover",
+                            "url": "/static/images/logos/mongodb_large.svg",
+                            "url_dark_theme": "/static/images/logos/mongodb_reversed_large.svg",
+                            "sizing": "contain",
                             "has_background": false,
                             "has_border": false,
                             "vertical_align": "center",
