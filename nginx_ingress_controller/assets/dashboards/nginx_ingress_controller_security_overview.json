@@ -87,7 +87,7 @@
                         }
                     }
                 ],
-                "banner_img": "/static/images/integration_dashboard/nginx-ingress-controller_hero_1.png"
+                "banner_img": "/static/images/logos/nginx-ingress-controller_large.svg"
             },
             "layout": {
                 "x": 0,
