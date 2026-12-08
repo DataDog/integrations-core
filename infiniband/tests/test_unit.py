@@ -298,6 +298,27 @@ def test_host_path_chosen_once_driver_loads(aggregator, instance, mock_fs):
     aggregator.assert_metric('infiniband.rdma.rx_bytes', count=1)
 
 
+def test_check_recovers_when_rdma_core_loads_late(aggregator, instance, mock_fs):
+    # Before the RDMA core module loads, neither class directory exists. The instance must still be
+    # created, report the missing path on each run, and collect once the directories appear.
+    def no_dir(path):
+        raise FileNotFoundError(path)
+
+    with (
+        mock.patch('os.path.exists', return_value=False),
+        mock.patch('os.path.isdir', return_value=False),
+        mock.patch('os.listdir', side_effect=no_dir),
+    ):
+        check = InfinibandCheck('infiniband', {}, [instance])
+        with pytest.raises(Exception, match='does not exist'):
+            check.check({})
+
+    isdir, listdir = _host_fs('full')
+    with mock.patch('os.path.isdir', side_effect=isdir), mock.patch('os.listdir', side_effect=listdir):
+        check.check({})
+    aggregator.assert_metric('infiniband.rdma.rx_bytes', count=1)
+
+
 def test_data_counters_are_scaled_to_bytes(aggregator, instance, mock_fs):
     # IBTA defines PortRcvData/PortXmitData in units of 4-byte words, and the kernel applies
     # the >> 2 itself (mlx5 pma_cnt_ext_assign). metadata.csv declares these metrics in bytes,
