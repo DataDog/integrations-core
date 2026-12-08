@@ -135,13 +135,18 @@ def _merge_duplicate_rows(rows, metrics, key):
     :return (_Tuple[Dict[str, dict], Set[str]_): a dictionary of merged rows and a set of dropped metrics
     """
     queries_by_key = {}
+    copied_keys = set()
     dropped_metrics = set()
     for row in rows:
         query_key = key(row)
         if query_key in queries_by_key:
+            if query_key not in copied_keys:
+                queries_by_key[query_key] = queries_by_key[query_key].copy()
+                copied_keys.add(query_key)
+            merged_row = queries_by_key[query_key]
             for metric in metrics:
                 if metric in row:
-                    queries_by_key[query_key][metric] = queries_by_key[query_key].get(metric, 0) + row[metric]
+                    merged_row[metric] = merged_row.get(metric, 0) + row[metric]
                 else:
                     dropped_metrics.add(metric)
         else:
