@@ -86,16 +86,16 @@ The left-hand side is the Prometheus counter name as n8n exposes it (keep the `_
 
 In queue mode, n8n runs separate worker processes that execute jobs picked up from a Redis-backed queue. Each worker exposes its own `/metrics` endpoint and emits a different subset of metrics than the main process. Worker-observed metrics include `n8n.queue.job.dequeued.count`, `n8n.queue.job.stalled.count`, `n8n.node.started.count`, `n8n.node.finished.count`, and `n8n.runner.task.requested.count`. Main-only metrics include `n8n.instance.role.leader` and the `n8n.scaling.mode.queue.jobs.*` family.
 
-To expose worker metrics, set `QUEUE_HEALTH_CHECK_ACTIVE=true` and `QUEUE_HEALTH_CHECK_PORT=<port>` on each worker.
+To expose worker metrics, set `QUEUE_HEALTH_CHECK_ACTIVE=true` and `QUEUE_HEALTH_CHECK_PORT=5678` on each worker. Workers in separate containers can use the same internal port as the main process.
 
-**Note**: In n8n 2.x, port `5679` is reserved for the task runner broker. Pick a different port (for example `5680`).
+**Note**: In n8n 2.x, port `5679` is reserved for the task runner broker. Port `5678` supports automatic configuration discovery. For a custom metrics port, configure the endpoint explicitly or use an Autodiscovery annotation.
 
 For full coverage in queue deployments, configure one Datadog instance per n8n process exposing `/metrics`, including main and worker processes:
 
 ```yaml
 instances:
   - openmetrics_endpoint: http://n8n-main:5678/metrics
-  - openmetrics_endpoint: http://n8n-worker:5680/metrics
+  - openmetrics_endpoint: http://n8n-worker:5678/metrics
 ```
 
 #### Version-specific metrics
