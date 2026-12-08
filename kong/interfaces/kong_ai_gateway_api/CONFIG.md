@@ -1,10 +1,10 @@
-# AI usage and costs
+### AI usage and costs
 
 > This interface is a draft. Its credential form and raw-data dataflow are defined, but the new interface is not connected to the crawler runtime or ITS scheduling. Kong's Cloud Cost Management parser is also unfinished. Do not release this interface or treat saving an account as proof of collection or CCM availability.
 
 The Konnect API crawler collects AI Gateway request counts, token usage, and Kong-estimated USD costs. It queries Konnect Analytics rather than scraping a gateway's Prometheus endpoint. No Datadog Agent or separately operated OpenTelemetry Collector is required for this API collection path.
 
-## Connection settings
+#### Connection settings
 
 The API interface's account form uses the crawler's existing setting names. Define one account per AI Gateway; the form alone does not start collection.
 
@@ -25,7 +25,7 @@ When the interface is ready for approved testing:
 
 The API interface defines one always-on raw resource dataflow, `kong-ai-gateway-api-query`. Here, always-on means that an enabled API account has no separate dataflow toggle; it does not define a crawl schedule, enable an account, or activate a live task. No CCM collection toggle is exposed by this draft.
 
-## Collection
+#### Collection
 
 The existing QUERY crawler posts read queries to the regional Konnect Analytics endpoint:
 
@@ -43,7 +43,7 @@ The model and Consumer breakdowns represent overlapping views of the same activi
 
 ITS controls invocation and the object-store destination. The crawler's default requested window is the previous 24 hours ending at the last whole UTC hour. That default is not a deployed schedule or a completeness guarantee. Konnect can adjust returned boundaries and use coarser buckets; actual response metadata must be retained.
 
-## Destination and availability
+#### Destination and availability
 
 The intended flow is:
 
@@ -55,7 +55,7 @@ Raw snapshots contain both usage and cost fields. They are not CCM cost records 
 
 Kong-specific ITS account/task wiring and the CCM consumer remain separate implementation steps. Saving this interface must not be described as enabling collection until those steps are implemented and validated. Agent Console consumption is not established by raw S3 delivery.
 
-## Release dependencies
+#### Release dependencies
 
 The new API interface declares source-type ID `96333497` and dataflow `kong-ai-gateway-api-query` under the Kong app. The existing crawler still declares source-type ID `95035195`, dataflow `kong-ai-gateway-query`, and integration ID `kong-ai-gateway`. These are not yet aligned; the new interface must not be released as functional until runtime mapping, a compatible SDK version, and account/task lifecycle wiring are implemented and validated together.
 

@@ -1,14 +1,14 @@
-# Gateway monitoring
+### Gateway monitoring
 
 Use the Datadog Agent to collect Kong Gateway traffic, latency, connections, runtime metrics, and health checks. Optionally collect gateway access and error logs.
 
 This interface uses the existing Kong Agent check. It does not configure the Konnect API crawler, publish Cloud Cost Management records, or configure OpenTelemetry collection. AI token and cost metrics are not included in the check's default metric mapping.
 
-## Installation
+#### Installation
 
 The Kong check is included in the Datadog Agent package. Install the [Datadog Agent][1] on a host or in a container with network access to Kong's metrics endpoint.
 
-## Metric collection
+#### Metric collection
 
 1. Enable Kong's [Prometheus plugin][2] to expose metrics. The Datadog Agent periodically scrapes this endpoint; it does not call the Konnect Analytics API.
 2. Add an instance to `kong.d/conf.yaml` in the Agent's configuration directory:
@@ -32,7 +32,7 @@ For containerized deployments, use an [Autodiscovery configuration][4] with inte
 
 The OpenMetrics implementation requires Python 3. Existing legacy status-API configurations remain separate from this setup. See the [sample configuration][5] for available options and legacy configuration.
 
-## Optional log collection
+#### Optional log collection
 
 Log collection is disabled by default. To collect file-based Kong access and error logs:
 
@@ -63,7 +63,7 @@ Log collection is disabled by default. To collect file-based Kong access and err
 
 For containerized deployments, follow the [Kubernetes log collection instructions][6] and configure the log source as `kong` and the service as your service name.
 
-## Validation
+#### Validation
 
 Run the [Agent status command][7] and find `kong` under **Checks**. Confirm that Kong metrics, such as `kong.nginx.requests.total` when exposed by your Kong version, arrive in Datadog. The available metrics depend on your Kong version and plugin configuration.
 
