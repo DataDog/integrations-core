@@ -27,9 +27,9 @@ This check is part of GPU Monitoring and only runs when GPU monitoring is enable
 
 #### Containerized Agent
 
-When the Agent runs in a container with its own network namespace (for example, a Kubernetes pod without `hostNetwork`), its `/sys/class/infiniband` shows each RDMA device as a namespace copy that has the ports but no `counters` or `hw_counters` directories. Only port state and rate are collected from there. To collect the traffic and error counters, mount the host's whole `/sys` read-only at `/host/sys` in the Agent container, or run the Agent in the host network namespace (`hostNetwork: true`). Mounting only `/sys/class/infiniband` isn't enough: its device entries are symlinks into `/sys/devices`. When `infiniband_path` is not set, the check reads `/host/sys/class/infiniband` when its devices are readable there.
+When the Agent runs in a container with its own network namespace (for example, a Kubernetes pod without `hostNetwork`), its `/sys/class/infiniband` shows each RDMA device as a namespace copy that has the ports but no `counters` or `hw_counters` directories. Only port state and rate are collected from there. To collect the traffic and error counters, mount the host's whole `/sys` read-only at `/host/sys` in the Agent container, or run the Agent in the host network namespace (`hostNetwork: true`). Mounting only `/sys/class/infiniband` isn't enough: its device entries are symlinks into `/sys/devices`. When `infiniband_path` is not set, the check reads `/host/sys/class/infiniband` when its devices are readable there, and checks again on every run.
 
-For Docker, add `-v /sys:/host/sys:ro`. For the Datadog Helm chart:
+For Docker, add `-v /sys:/host/sys:ro`. For the Datadog Helm chart, the following mounts the host's `/sys` in every container of the Agent pod, not only the Agent container: `agents.volumeMounts` applies pod-wide.
 
 ```yaml
 agents:
@@ -42,6 +42,8 @@ agents:
       mountPath: /host/sys
       readOnly: true
 ```
+
+`readOnly: true` protects only the top-level mount: filesystems mounted under the host's `/sys`, such as `fs/bpf` or `kernel/tracing`, stay writable to root in those containers. On Kubernetes 1.31 and later, also set `recursiveReadOnly: IfPossible` on the mount. Older API servers reject that field.
 
 ### Configuration
 
@@ -67,7 +69,8 @@ instances:
   -
     ## @param infiniband_path - string - optional - default: /host/sys/class/infiniband if mounted, else /sys/class/infiniband
     ## The path to the infiniband directory. When unset, the check reads /host/sys/class/infiniband
-    ## if it exists (the host's sysfs, mounted into a containerized Agent) and /sys/class/infiniband otherwise.
+    ## if its devices are readable there (the host's whole /sys mounted at /host/sys), and
+    ## /sys/class/infiniband otherwise. It makes this choice again on every run.
     ## A containerized Agent's own /sys/class/infiniband has the ports but not their counters.
     ## Setting this option turns off that automatic choice.
     #

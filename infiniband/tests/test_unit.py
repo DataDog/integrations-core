@@ -17,6 +17,7 @@ from .common import (
     MOCK_RDMA_COUNTER_DATA,
     MOCK_STATUS_DATA,
 )
+from .conftest import _get_directory_contents, _is_valid_directory
 
 # Loaded at import time: the mock_fs fixture patches open(), which would hide metadata.csv.
 METADATA_METRICS = get_metadata_metrics()
@@ -226,58 +227,75 @@ def test_alternative_path(aggregator, mock_fs):
         assert check.base_path == '/host/sys/class/infiniband'
 
 
-def test_host_path_preferred_when_both_exist(instance, mock_fs):
-    # In a container both paths exist, but the Agent's own /sys only has compat devices without
-    # counters or hw_counters. With no infiniband_path set, the host's sysfs must win.
-    with mock.patch('os.path.isdir', return_value=True), mock.patch('os.path.exists', return_value=True):
-        check = InfinibandCheck('infiniband', {}, [instance])
-        assert check.base_path == '/host/sys/class/infiniband'
+HOST_PATH = '/host/sys/class/infiniband'
+SYS_PATH = '/sys/class/infiniband'
 
 
-def test_sys_path_used_without_host_mount(instance, mock_fs):
-    # On a host install there is no /host/sys: listing the host path raises, and the check
-    # keeps using /sys/class/infiniband.
+def _host_fs(host):
+    # os.path.isdir and os.listdir for a given state of the host's sysfs under /host:
+    # 'full' (whole /sys mounted), 'partial' (only the class directory, so the device symlinks
+    # don't resolve), 'empty' (no RDMA driver loaded yet) or 'missing' (a host install).
+    def isdir(path):
+        if path.startswith('/host') and (host == 'missing' or (host == 'partial' and path.endswith('ports'))):
+            return False
+        # The container's own /sys has compat devices: ports without counters or hw_counters.
+        if path.startswith('/sys') and path.endswith(('/counters', '/hw_counters')):
+            return False
+        return _is_valid_directory(path)
+
     def listdir(path):
-        if path.startswith('/host'):
+        if path.startswith('/host') and host == 'missing':
             raise FileNotFoundError(path)
-        return [MOCK_DEVICE]
+        if path == HOST_PATH and host == 'empty':
+            return []
+        return _get_directory_contents(path)
 
-    with (
-        mock.patch('os.listdir', side_effect=listdir),
-        mock.patch('os.path.exists', side_effect=lambda p: not p.startswith('/host')),
-    ):
+    return isdir, listdir
+
+
+@pytest.mark.parametrize(
+    'configured, host, expected',
+    [
+        (None, 'missing', SYS_PATH),
+        (None, 'partial', SYS_PATH),
+        (None, 'empty', SYS_PATH),
+        (SYS_PATH, 'full', SYS_PATH),
+    ],
+    ids=['host install', 'partial host mount', 'no host devices yet', 'configured path is kept'],
+)
+def test_path_choice(mock_fs, configured, host, expected):
+    instance = {} if configured is None else {'infiniband_path': configured}
+    isdir, listdir = _host_fs(host)
+    with mock.patch('os.path.isdir', side_effect=isdir), mock.patch('os.listdir', side_effect=listdir):
         check = InfinibandCheck('infiniband', {}, [instance])
-        assert check.base_path == '/sys/class/infiniband'
+    assert check.base_path == expected
 
 
-def test_partial_host_mount_is_not_preferred(instance, mock_fs):
-    # Only the host's class directory is mounted: its device symlinks don't resolve, so the
-    # devices have no readable ports there. Keep /sys/class/infiniband.
-    with (
-        mock.patch('os.path.isdir', side_effect=lambda p: not (p.startswith('/host') and p.endswith('ports'))),
-        mock.patch('os.path.exists', return_value=True),
-    ):
+def test_counters_collected_in_container(aggregator, instance, mock_fs):
+    # Regression: in a container, /sys/class/infiniband has ports without counters, so the check
+    # sent only port state and rate. With the host's /sys mounted, the counters must be collected.
+    isdir, listdir = _host_fs('full')
+    with mock.patch('os.path.isdir', side_effect=isdir), mock.patch('os.listdir', side_effect=listdir):
         check = InfinibandCheck('infiniband', {}, [instance])
-        assert check.base_path == '/sys/class/infiniband'
-
-
-def test_counters_collected_from_host_path(aggregator, instance, mock_fs):
-    # With the host's sysfs mounted, the hw_counters are read from under /host.
-    check = InfinibandCheck('infiniband', {}, [instance])
-    assert check.base_path == '/host/sys/class/infiniband'
-    with mock.patch.object(check, '_read_sysfs_file', wraps=check._read_sysfs_file) as read:
         check.check({})
-    assert '/host/sys/class/infiniband/mlx5_0/ports/1/hw_counters/rx_bytes' in [c.args[0] for c in read.call_args_list]
-    aggregator.assert_metric('infiniband.rdma.rx_bytes', value=3000)
+
+    for counter in MOCK_RDMA_COUNTER_DATA:
+        aggregator.assert_metric(f'infiniband.rdma.{counter}')
     aggregator.assert_metrics_using_metadata(METADATA_METRICS, check_submission_type=True)
 
 
-def test_configured_path_is_kept_when_host_path_exists(mock_fs):
-    # An explicit infiniband_path is used as is, even when /host/sys is mounted.
-    instance = {'infiniband_path': '/sys/class/infiniband'}
-    with mock.patch('os.path.isdir', return_value=True), mock.patch('os.path.exists', return_value=True):
+def test_host_path_chosen_once_driver_loads(aggregator, instance, mock_fs):
+    # On Kubernetes, a driver DaemonSet can load the RDMA driver after the Agent starts.
+    isdir, listdir = _host_fs('empty')
+    with mock.patch('os.path.isdir', side_effect=isdir), mock.patch('os.listdir', side_effect=listdir):
         check = InfinibandCheck('infiniband', {}, [instance])
-        assert check.base_path == '/sys/class/infiniband'
+        check.check({})
+    aggregator.assert_metric('infiniband.rdma.rx_bytes', count=0)
+
+    isdir, listdir = _host_fs('full')
+    with mock.patch('os.path.isdir', side_effect=isdir), mock.patch('os.listdir', side_effect=listdir):
+        check.check({})
+    aggregator.assert_metric('infiniband.rdma.rx_bytes', count=1)
 
 
 def test_data_counters_are_scaled_to_bytes(aggregator, instance, mock_fs):

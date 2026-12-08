@@ -57,16 +57,11 @@ class InfinibandCheck(AgentCheck):
         super(InfinibandCheck, self).__init__(name, init_config, instances)
         self.tags = self.instance.get('tags', [])
         self.base_path = self.instance.get('infiniband_path')
-        if self.base_path is None:
-            # A containerized Agent sees /sys/class/infiniband through its own network namespace,
-            # where the kernel exposes each RDMA device as a compat device. Compat devices have the
-            # ports but not their counters and hw_counters groups (setup_port() in
-            # drivers/infiniband/core/sysfs.c creates both only on the full device), so every
-            # traffic counter would be missing. The host's sysfs, mounted at /host/sys, has them.
-            # In exclusive netns mode the container sees no devices at all, and the host path helps too.
-            self.base_path = (
-                HOST_INFINIBAND_PATH if self._has_readable_device(HOST_INFINIBAND_PATH) else DEFAULT_INFINIBAND_PATH
-            )
+        # With no configured path, the check picks one itself, and picks again on every run: on
+        # Kubernetes GPU nodes a driver DaemonSet can load the RDMA driver after the Agent starts.
+        self.auto_path = self.base_path is None
+        if self.auto_path:
+            self.base_path = self._choose_base_path()
 
         # Allow for additional counters to be collected if configured
         self.additional_counters = set(self.instance.get('additional_counters', []))
@@ -95,8 +90,19 @@ class InfinibandCheck(AgentCheck):
 
         self.log.info("Using InfiniBand path: %s", self.base_path)
 
+    def _choose_base_path(self) -> str:
+        # A containerized Agent sees /sys/class/infiniband through its own network namespace,
+        # where the kernel exposes each RDMA device as a compat device. Compat devices have the
+        # ports but not their counters and hw_counters groups (setup_port() in
+        # drivers/infiniband/core/sysfs.c creates both only on the full device), so every
+        # traffic counter would be missing. The host's sysfs, mounted at /host/sys, has them.
+        # In exclusive netns mode the container sees no devices at all, and the host path helps too.
+        if self._has_readable_device(HOST_INFINIBAND_PATH):
+            return HOST_INFINIBAND_PATH
+        return DEFAULT_INFINIBAND_PATH
+
     @staticmethod
-    def _has_readable_device(path):
+    def _has_readable_device(path: str) -> bool:
         # The device entries are relative symlinks into ../../devices, so they resolve only when the
         # whole host /sys is mounted. A partial mount of just the class directory lists devices whose
         # ports can't be read; don't prefer such a path over /sys/class/infiniband.
@@ -106,6 +112,12 @@ class InfinibandCheck(AgentCheck):
             return False
 
     def check(self, _):
+        if self.auto_path:
+            base_path = self._choose_base_path()
+            if base_path != self.base_path and os.path.exists(base_path):
+                self.log.info("Switching InfiniBand path from %s to %s", self.base_path, base_path)
+                self.base_path = base_path
+
         for device in os.listdir(self.base_path):
             # Skip excluded devices
             if device in self.exclude_devices:
