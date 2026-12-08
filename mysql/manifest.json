@@ -59,7 +59,8 @@
     },
     "dashboards": {
       "mysql": "assets/dashboards/overview.json",
-      "mysql-screenboard": "assets/dashboards/overview-screenboard.json"
+      "mysql-screenboard": "assets/dashboards/overview-screenboard.json",
+      "MySQL - Security Overview": "assets/dashboards/mysql_security_overview.json"
     },
     "monitors": {
       "SELECT query volume is dropping": "assets/monitors/select_query_rate.json",
