@@ -1,8 +1,6 @@
 # (C) Datadog, Inc. 2026-present
 # All rights reserved
 # Licensed under a 3-clause BSD style license (see LICENSE)
-import os
-
 import pytest
 
 from datadog_checks.base.utils.discovery import Port, Service
@@ -19,8 +17,9 @@ def generated_urls(service: Service) -> list[str]:
         (Port(number=80), 'http'),
         (Port(number=443), 'https'),
         (Port(number=8443), 'https'),
+        (Port(number=80, name='https'), 'https'),
     ],
-    ids=['port_80', 'port_443', 'port_8443'],
+    ids=['port_80', 'port_443', 'port_8443', 'named_https_hinted_port'],
 )
 def test_discovery_generates_matching_scheme(port, expected_scheme):
     service = Service(id='nginx', host='127.0.0.1', ports=(port,))
@@ -28,10 +27,6 @@ def test_discovery_generates_matching_scheme(port, expected_scheme):
     assert generated_urls(service) == [f'{expected_scheme}://127.0.0.1:{port.number}/nginx_status']
 
 
-@pytest.mark.skipif(
-    'DDEV_TEST_BASE_PACKAGE_VERSION' in os.environ,
-    reason='Strict port discovery defaults require the current base package.',
-)
 @pytest.mark.parametrize(
     'port',
     [Port(number=9000, name='https'), Port(number=9000)],

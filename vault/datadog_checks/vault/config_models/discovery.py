@@ -23,7 +23,7 @@ def _generated_candidates(service: Service) -> Iterator[dict[str, Any]]:
         by_alias=True, mode='json', exclude_none=True
     )
     # discovery[0]: from_ports
-    for port in candidate_ports(service, [8200]):
+    for port in candidate_ports(service, [8200], fallback=False):
         ctx = {'port': port}
         instance_data = {
             'use_openmetrics': 'true',
