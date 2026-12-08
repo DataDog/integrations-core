@@ -1,0 +1,1 @@
+Count a Dispatcher batch as passed when its tests pass and only teardown times out.
