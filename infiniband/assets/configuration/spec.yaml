@@ -20,6 +20,7 @@ files:
               example: "/sys/class/infiniband"
               type: string
               require_trusted_provider: true
+              default: null
               display_default: "/host/sys/class/infiniband if mounted, else /sys/class/infiniband"
           - name: exclude_devices
             description: |

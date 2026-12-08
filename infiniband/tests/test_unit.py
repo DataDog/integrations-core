@@ -6,6 +6,7 @@ import pytest
 
 from datadog_checks.base.errors import SkipInstanceError
 from datadog_checks.base.stubs import datadog_agent
+from datadog_checks.dev.utils import get_metadata_metrics
 from datadog_checks.infiniband import InfinibandCheck
 
 from .common import (
@@ -16,6 +17,9 @@ from .common import (
     MOCK_RDMA_COUNTER_DATA,
     MOCK_STATUS_DATA,
 )
+
+# Loaded at import time: the mock_fs fixture patches open(), which would hide metadata.csv.
+METADATA_METRICS = get_metadata_metrics()
 
 
 def _assert_metrics(aggregator, metrics, metric_prefix, tags, count=1, m_type='gauge'):
@@ -231,9 +235,15 @@ def test_host_path_preferred_when_both_exist(instance, mock_fs):
 
 
 def test_sys_path_used_without_host_mount(instance, mock_fs):
-    # On a host install there is no /host/sys: keep using /sys/class/infiniband.
+    # On a host install there is no /host/sys: listing the host path raises, and the check
+    # keeps using /sys/class/infiniband.
+    def listdir(path):
+        if path.startswith('/host'):
+            raise FileNotFoundError(path)
+        return [MOCK_DEVICE]
+
     with (
-        mock.patch('os.path.isdir', side_effect=lambda p: not p.startswith('/host')),
+        mock.patch('os.listdir', side_effect=listdir),
         mock.patch('os.path.exists', side_effect=lambda p: not p.startswith('/host')),
     ):
         check = InfinibandCheck('infiniband', {}, [instance])
@@ -259,6 +269,7 @@ def test_counters_collected_from_host_path(aggregator, instance, mock_fs):
         check.check({})
     assert '/host/sys/class/infiniband/mlx5_0/ports/1/hw_counters/rx_bytes' in [c.args[0] for c in read.call_args_list]
     aggregator.assert_metric('infiniband.rdma.rx_bytes', value=3000)
+    aggregator.assert_metrics_using_metadata(METADATA_METRICS, check_submission_type=True)
 
 
 def test_configured_path_is_kept_when_host_path_exists(mock_fs):
