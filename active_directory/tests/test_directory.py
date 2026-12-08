@@ -26,6 +26,7 @@ from datadog_checks.active_directory.directory import (
     nested_members_filter,
     ou_path_from_dn,
     privileged_group_filter,
+    resolve_interval,
     sid_to_bytes,
     sid_to_str,
 )
@@ -166,7 +167,7 @@ class FakeDirectory:
         if ldap_filter == privileged_group_filter(DOMAIN_SID):
             return iter(self.groups)
         for group in self.groups:
-            group_dn = group['distinguishedName'][0]
+            group_dn = group.get('distinguishedName', [None])[0]
             if ldap_filter == nested_members_filter(group_dn):
                 return iter(self.nested.get(group_dn, []))
             if ldap_filter == nested_groups_filter(group_dn):
@@ -619,6 +620,7 @@ def test_non_pdc_domain_controller_sends_nothing(aggregator, dd_run_check, fake_
     [
         pytest.param({}, 3 * 3600, id='default_interval'),
         pytest.param({'min_collection_interval': 7200, 'tags': ['team:x']}, 3 * 7200, id='custom_interval_and_tags'),
+        pytest.param({'tags': None}, 3 * 3600, id='empty_tags'),
     ],
 )
 def test_pdc_sends_all_users_and_computers(aggregator, dd_run_check, fake_directory, clock, instance, ttl):
@@ -658,7 +660,7 @@ def test_pdc_sends_all_users_and_computers(aggregator, dd_run_check, fake_direct
     assert jdoe['privilege']['is_privileged'] is False
     assert boss['privilege'] == {'is_privileged': True, 'privileged_groups': ['Domain Admins'], 'admin_count': False}
 
-    tags = instance.get('tags', []) + [DOMAIN_TAG]
+    tags = (instance.get('tags') or []) + [DOMAIN_TAG]
     aggregator.assert_metric('active_directory.directory.is_pdc_emulator', 1, tags=tags)
     aggregator.assert_metric('active_directory.directory.records', 2, tags=tags + ['record_type:active_directory_user'])
     aggregator.assert_metric(
@@ -693,6 +695,37 @@ def test_unreadable_privileged_group_entries_do_not_stop_the_crawl(
     assert records[guid_str(1)]['privilege']['is_privileged'] is False
     # Its primary-group members can no longer be matched, so this must be visible.
     assert f'Cannot read the SID of CN=Tier0,OU=Groups,{DOMAIN_DN}' in caplog.text
+
+
+@pytest.mark.parametrize('missing', ['distinguishedName', 'sAMAccountName'])
+def test_unreadable_privileged_group_is_skipped(aggregator, dd_run_check, fake_directory, clock, caplog, missing):
+    # One unreadable group must neither fail the crawl nor drop the records of users in other privileged groups.
+    domain_admins = {
+        'distinguishedName': [DOMAIN_ADMINS_DN],
+        'sAMAccountName': ['Domain Admins'],
+        'objectSid': [sid_to_bytes(f'{DOMAIN_SID}-512')],
+    }
+    unreadable = {
+        'distinguishedName': [f'CN=Administrators,CN=Builtin,{DOMAIN_DN}'],
+        'sAMAccountName': ['Administrators'],
+        'objectSid': [sid_to_bytes('S-1-5-32-544')],
+    }
+    del unreadable[missing]
+    fake_directory(
+        FakeDirectory(
+            users=[user_entry(2, BOSS_DN)],
+            groups=[domain_admins, unreadable],
+            nested={
+                DOMAIN_ADMINS_DN: [{'objectGUID': [guid(2)]}],
+                f'CN=Administrators,CN=Builtin,{DOMAIN_DN}': [{'objectGUID': [guid(2)]}],
+            },
+        )
+    )
+    dd_run_check(ActiveDirectoryDirectoryCheck('active_directory', {}, [{'collect_directory': True}]))
+
+    records = {r.key: json.loads(r.fields_json) for r in decode_resources(aggregator)}
+    assert records[guid_str(2)]['privilege']['privileged_groups'] == ['Domain Admins']
+    assert 'Cannot read privileged group' in caplog.text
 
 
 def test_child_domain_users_are_privileged_through_forest_root_groups(aggregator, dd_run_check, fake_directory, clock):
@@ -852,10 +885,7 @@ def test_scheduled_interval_is_not_gated_again(dd_run_check, fake_directory, clo
 @pytest.mark.parametrize('interval', [pytest.param(0.5, id='sub_second'), pytest.param(0.001, id='near_zero')])
 def test_sub_second_interval_is_raised_to_30_minutes(interval):
     # Truncating a sub-second interval to 0 would divide by zero and stop directory collection altogether.
-    check = ActiveDirectoryDirectoryCheck(
-        'active_directory', {}, [{'collect_directory': True, 'min_collection_interval': interval}]
-    )
-    assert (check._interval, check._min_gap) == (1800, 1800)
+    assert resolve_interval(interval) == (1800, 1800)
 
 
 @pytest.mark.parametrize(

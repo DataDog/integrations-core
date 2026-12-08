@@ -420,7 +420,7 @@ class ActiveDirectoryDirectoryCheck(AgentCheck):
                 MIN_CRAWL_INTERVAL,
                 self._interval,
             )
-        self._tags = list(self.instance.get('tags', []))
+        self._tags = list(self.instance.get('tags') or [])
         self._last_crawl: int | None = None
         self._directory: Directory | None = None
 
@@ -534,6 +534,7 @@ class ActiveDirectoryDirectoryCheck(AgentCheck):
                     'and Enterprise Admins are not marked privileged: %s',
                     e,
                 )
+                self.log.debug('Global Catalog lookup failed', exc_info=True)
         return privileged_groups, privileged_by_primary_rid
 
     def _add_group_members(
@@ -549,6 +550,9 @@ class ActiveDirectoryDirectoryCheck(AgentCheck):
         """Record this domain's users in a privileged group, directly or through nested groups."""
         group_dn = _first(group, 'distinguishedName')
         group_name = _first(group, 'sAMAccountName')
+        if not group_dn or not group_name:
+            self.log.warning('Cannot read privileged group %s; its members are not marked privileged', group_dn)
+            return
         members = directory.search(domain_dn, nested_members_filter(group_dn), ['objectGUID'], global_catalog)
         for member in members:
             # A member without a readable GUID has no record either, so skipping it loses nothing.
