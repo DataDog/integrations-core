@@ -61,7 +61,8 @@
       "auto_install": true
     },
     "dashboards": {
-      "mongodb": "assets/dashboards/overview.json"
+      "mongodb": "assets/dashboards/overview.json",
+      "MongoDB - Security Overview": "assets/dashboards/mongodb_security_overview.json"
     },
     "monitors": {
       "Connection pool is reaching saturation": "assets/monitors/high_connections.json",
