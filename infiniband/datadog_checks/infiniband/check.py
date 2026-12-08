@@ -37,6 +37,8 @@ COUNTER_MULTIPLIERS = {
     "port_rcv_data": 4,
     "port_xmit_data": 4,
 }
+DEFAULT_INFINIBAND_PATH = '/sys/class/infiniband'
+HOST_INFINIBAND_PATH = '/host/sys/class/infiniband'
 TAG_VALUE_RE = re.compile(r'[^a-z0-9_.-]+')
 RATE_RE = re.compile(r'^\s*(?P<value>\d+(?:\.\d+)?)\s*(?P<prefix>[kmg]?)b/sec\b', re.IGNORECASE)
 
@@ -54,7 +56,17 @@ class InfinibandCheck(AgentCheck):
 
         super(InfinibandCheck, self).__init__(name, init_config, instances)
         self.tags = self.instance.get('tags', [])
-        self.base_path = self.instance.get('infiniband_path', '/sys/class/infiniband')
+        self.base_path = self.instance.get('infiniband_path')
+        if self.base_path is None:
+            # A containerized Agent sees /sys/class/infiniband through its own network namespace,
+            # where the kernel exposes each RDMA device as a compat device. Compat devices have the
+            # ports but not their counters and hw_counters groups (setup_port() in
+            # drivers/infiniband/core/sysfs.c creates both only on the full device), so every
+            # traffic counter would be missing. The host's sysfs, mounted at /host/sys, has them.
+            # In exclusive netns mode the container sees no devices at all, and the host path helps too.
+            self.base_path = (
+                HOST_INFINIBAND_PATH if self._has_readable_device(HOST_INFINIBAND_PATH) else DEFAULT_INFINIBAND_PATH
+            )
 
         # Allow for additional counters to be collected if configured
         self.additional_counters = set(self.instance.get('additional_counters', []))
@@ -82,6 +94,16 @@ class InfinibandCheck(AgentCheck):
                 raise Exception(f"Path {self.base_path} and {alternative_path} does not exist")
 
         self.log.info("Using InfiniBand path: %s", self.base_path)
+
+    @staticmethod
+    def _has_readable_device(path):
+        # The device entries are relative symlinks into ../../devices, so they resolve only when the
+        # whole host /sys is mounted. A partial mount of just the class directory lists devices whose
+        # ports can't be read; don't prefer such a path over /sys/class/infiniband.
+        try:
+            return any(os.path.isdir(os.path.join(path, device, "ports")) for device in os.listdir(path))
+        except OSError:
+            return False
 
     def check(self, _):
         for device in os.listdir(self.base_path):

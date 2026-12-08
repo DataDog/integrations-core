@@ -212,13 +212,61 @@ def test_device_without_directories(aggregator, instance, caplog, mock_fs, direc
         assert expected_message in caplog.text
 
 
-def test_alternative_path(aggregator, instance, mock_fs):
-    # Test alternative path
+def test_alternative_path(aggregator, mock_fs):
+    # A configured path that doesn't exist falls back to the same path under /host
+    instance = {'infiniband_path': '/sys/class/infiniband'}
     with mock.patch('os.path.exists') as mock_exists:
         mock_exists.side_effect = lambda x: not x.startswith('/sys')
 
         check = InfinibandCheck('infiniband', {}, [instance])
-        assert check.base_path.startswith('/host')
+        assert check.base_path == '/host/sys/class/infiniband'
+
+
+def test_host_path_preferred_when_both_exist(instance, mock_fs):
+    # In a container both paths exist, but the Agent's own /sys only has compat devices without
+    # counters or hw_counters. With no infiniband_path set, the host's sysfs must win.
+    with mock.patch('os.path.isdir', return_value=True), mock.patch('os.path.exists', return_value=True):
+        check = InfinibandCheck('infiniband', {}, [instance])
+        assert check.base_path == '/host/sys/class/infiniband'
+
+
+def test_sys_path_used_without_host_mount(instance, mock_fs):
+    # On a host install there is no /host/sys: keep using /sys/class/infiniband.
+    with (
+        mock.patch('os.path.isdir', side_effect=lambda p: not p.startswith('/host')),
+        mock.patch('os.path.exists', side_effect=lambda p: not p.startswith('/host')),
+    ):
+        check = InfinibandCheck('infiniband', {}, [instance])
+        assert check.base_path == '/sys/class/infiniband'
+
+
+def test_partial_host_mount_is_not_preferred(instance, mock_fs):
+    # Only the host's class directory is mounted: its device symlinks don't resolve, so the
+    # devices have no readable ports there. Keep /sys/class/infiniband.
+    with (
+        mock.patch('os.path.isdir', side_effect=lambda p: not (p.startswith('/host') and p.endswith('ports'))),
+        mock.patch('os.path.exists', return_value=True),
+    ):
+        check = InfinibandCheck('infiniband', {}, [instance])
+        assert check.base_path == '/sys/class/infiniband'
+
+
+def test_counters_collected_from_host_path(aggregator, instance, mock_fs):
+    # With the host's sysfs mounted, the hw_counters are read from under /host.
+    check = InfinibandCheck('infiniband', {}, [instance])
+    assert check.base_path == '/host/sys/class/infiniband'
+    with mock.patch.object(check, '_read_sysfs_file', wraps=check._read_sysfs_file) as read:
+        check.check({})
+    assert '/host/sys/class/infiniband/mlx5_0/ports/1/hw_counters/rx_bytes' in [c.args[0] for c in read.call_args_list]
+    aggregator.assert_metric('infiniband.rdma.rx_bytes', value=3000)
+
+
+def test_configured_path_is_kept_when_host_path_exists(mock_fs):
+    # An explicit infiniband_path is used as is, even when /host/sys is mounted.
+    instance = {'infiniband_path': '/sys/class/infiniband'}
+    with mock.patch('os.path.isdir', return_value=True), mock.patch('os.path.exists', return_value=True):
+        check = InfinibandCheck('infiniband', {}, [instance])
+        assert check.base_path == '/sys/class/infiniband'
 
 
 def test_data_counters_are_scaled_to_bytes(aggregator, instance, mock_fs):

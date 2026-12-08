@@ -14,8 +14,11 @@ init_config:
 instances:
 
   -
-    ## @param infiniband_path - string - optional - default: /sys/class/infiniband
-    ## The path to the infiniband directory.
+    ## @param infiniband_path - string - optional - default: /host/sys/class/infiniband if mounted, else /sys/class/infiniband
+    ## The path to the infiniband directory. When unset, the check reads /host/sys/class/infiniband
+    ## if it exists (the host's sysfs, mounted into a containerized Agent) and /sys/class/infiniband otherwise.
+    ## A containerized Agent's own /sys/class/infiniband has the ports but not their counters.
+    ## Setting this option turns off that automatic choice.
     #
     # infiniband_path: /sys/class/infiniband
 

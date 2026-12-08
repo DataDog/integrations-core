@@ -25,6 +25,24 @@ No additional installation is needed on your server.
 
 This check is part of GPU Monitoring and only runs when GPU monitoring is enabled on the Agent. Set `gpu.enabled` to `true` in `datadog.yaml` (or set the `DD_GPU_ENABLED` environment variable to `true`), following the [GPU Monitoring setup instructions][9]. If GPU monitoring is not enabled, the Agent skips this check and no InfiniBand metrics are collected.
 
+#### Containerized Agent
+
+When the Agent runs in a container with its own network namespace (for example, a Kubernetes pod without `hostNetwork`), its `/sys/class/infiniband` shows each RDMA device as a namespace copy that has the ports but no `counters` or `hw_counters` directories. Only port state and rate are collected from there. To collect the traffic and error counters, mount the host's whole `/sys` read-only at `/host/sys` in the Agent container, or run the Agent in the host network namespace (`hostNetwork: true`). Mounting only `/sys/class/infiniband` isn't enough: its device entries are symlinks into `/sys/devices`. When `infiniband_path` is not set, the check reads `/host/sys/class/infiniband` when its devices are readable there.
+
+For Docker, add `-v /sys:/host/sys:ro`. For the Datadog Helm chart:
+
+```yaml
+agents:
+  volumes:
+    - name: hostsys
+      hostPath:
+        path: /sys
+  volumeMounts:
+    - name: hostsys
+      mountPath: /host/sys
+      readOnly: true
+```
+
 ### Configuration
 
 1. To start collecting your InfiniBand performance data, create and edit the `infiniband.d/conf.yaml` file, in the `conf.d/` folder at the root of your Agent's configuration directory. See the [sample infiniband.d/conf.yaml][4] for all available configuration options.
@@ -47,8 +65,11 @@ init_config:
 instances:
 
   -
-    ## @param infiniband_path - string - optional - default: /sys/class/infiniband
-    ## The path to the infiniband directory.
+    ## @param infiniband_path - string - optional - default: /host/sys/class/infiniband if mounted, else /sys/class/infiniband
+    ## The path to the infiniband directory. When unset, the check reads /host/sys/class/infiniband
+    ## if it exists (the host's sysfs, mounted into a containerized Agent) and /sys/class/infiniband otherwise.
+    ## A containerized Agent's own /sys/class/infiniband has the ports but not their counters.
+    ## Setting this option turns off that automatic choice.
     #
     # infiniband_path: /sys/class/infiniband
 
