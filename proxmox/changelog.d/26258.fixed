@@ -1,0 +1,1 @@
+Report a `proxmox_server` without an `http`, `https` or `unix` scheme as a configuration error.
