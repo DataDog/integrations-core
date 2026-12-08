@@ -42,6 +42,42 @@ The primary unit of work in Fargate is the task, which is configured in the task
 The instructions below show you how to configure the task using the [Amazon Web Console][4], [AWS CLI tools][5], or [AWS CloudFormation][6].
 
 <!-- xxx tabs xxx -->
+
+<!-- xxx tab "Datadog CLI" xxx -->
+##### Datadog CLI Task Definition
+
+Use the [Datadog CLI][76] from a shell with [AWS credentials][77] that allow `ecs:DescribeTaskDefinition`, `ecs:RegisterTaskDefinition`, and `ecs:TagResource`. 
+Store your [Datadog API Key][41] in an AWS Secrets Manager secret, and give the task execution role `secretsmanager:GetSecretValue` permission on that secret.
+
+Run the following command to add the Datadog Agent and install the Datadog SDK:
+
+```shell
+export DD_SITE=<DATADOG_SITE>
+npx -y @datadog/datadog-ci@latest ecs-fargate instrument \
+  --task-definition <TASK_DEFINITION> \
+  --region <AWS_REGION> \
+  --api-key-secret-arn <SECRET_ARN> \
+  --tracing inject \
+  --language <LANGUAGE>
+```
+
+<!-- partial
+{{< site-region region="us,us3,us5,eu,ap1,gov,uk1" >}}
+Set `DD_SITE` to {{< region-param key="dd_site" code="true" >}} (defaults to `datadoghq.com`). Use flags such as `--service`, `--env`, and `--version` for unified service tagging, and `--log-collection` to send logs to Datadog. For all options, see the [Datadog CLI documentation][78].
+{{< /site-region >}}
+partial -->
+
+**Single Step Instrumentation (Preview)**: `--tracing inject` installs the Datadog SDK automatically, so you can skip the instrumentation step in [Trace collection](#trace-collection). See [Single Step Instrumentation compatibility][79] for supported runtimes. To speed up deployment times or manage the SDK yourself, omit `--tracing inject` and `--language`, then install the SDK manually in the [Trace collection](#trace-collection) section.
+
+- `--language` accepts `java`, `nodejs`, `csharp`, `python`, `ruby`, or `php`. Setting it is the recommended default. Omitting `--language` enables multi-language auto-detection, which copies a larger tracer image.
+- If the task definition has more than one application container, add `--container-name <CONTAINER_NAME>` to select the container to instrument.
+
+Running tasks don't change until you deploy the new revision. To do so, run the `instrument` command with `--ecs-service <SERVICE_NAME>` and `--cluster <CLUSTER_NAME>`.
+
+To remove all Datadog instrumentation, run `npx -y @datadog/datadog-ci@latest ecs-fargate uninstrument` with the same `--task-definition` and `--region` flags.
+
+<!-- xxz tab xxx -->
+
 <!-- xxx tab "Web UI" xxx -->
 ##### Web UI Task Definition
 
@@ -202,7 +238,7 @@ partial -->
 ```hcl
 module "ecs_fargate_task" {
   source  = "DataDog/ecs-datadog/aws//modules/ecs_fargate"
-  version = "1.0.0"
+  version = "~> 1.3"
 
   # Configure Datadog
   dd_api_key = <DATADOG_API_KEY>
@@ -212,6 +248,9 @@ module "ecs_fargate_task" {
   }
   dd_apm = {
     enabled = true,
+  }
+  dd_apm_instrumentation = {
+    language = "python" // java, js, dotnet, python, ruby, or php
   }
 
   # Configure Task Definition
@@ -225,6 +264,12 @@ module "ecs_fargate_task" {
 ```
 
 Lastly, include your other application containers within the `ContainerDefinitions` and deploy through Terraform.
+
+**Single Step Instrumentation (Preview)**: `dd_apm_instrumentation` installs the Datadog SDK automatically, so you can skip the instrumentation step in Trace collection. See [Single Step Instrumentation compatibility][79] for supported runtimes. To speed up deployment times or manage the SDK yourself, remove `dd_apm_instrumentation` and run `terraform apply`, then install the SDK manually in the [Trace collection](#trace-collection) section.
+
+- Single Step Instrumentation supports Linux tasks only. For Go applications, install `dd-trace-go` in your application image and remove `dd_apm_instrumentation`.
+- If the task definition has more than one application container, set `container_name` to the container you want to instrument.
+- To enable Datadog log Collection, set `dd_log_collection.enabled = true`.
 
 For more information on the Terraform module, see the [Datadog ECS Fargate Terraform documentation][74].
 
@@ -429,6 +474,8 @@ If these are the only metrics you need, you could rely on this integration for c
 Datadog's default CloudWatch crawler polls metrics once every 10 minutes. If you need a faster crawl schedule, contact [Datadog support][18] for availability. **Note**: There are cost increases involved on the AWS side as CloudWatch bills for API calls.
 
 ### Log collection
+
+**Note**: You may skip this section if you enabled log collection using Single Step Instrumentation (Preview) with the Datadog CLI or Terraform in the [Installation](#installation) section.
 
 You can monitor Fargate logs by using either:
 - The AWS FireLens integration built on Datadog's Fluent Bit output plugin to send logs directly to Datadog
@@ -1176,6 +1223,8 @@ Monitor Fargate logs by using the `awslogs` log driver and a Lambda function to 
 
 ### Trace collection
 
+**Note**: You may skip this section if you enabled Single Step Instrumentation (Preview) with the Datadog CLI or Terraform in the [Installation](#installation) section.
+
 <!-- partial
 {{< site-region region="us,us3,us5,eu,ap1,gov,uk1" >}}
 1. Follow the [instructions above](#installation) to add the Datadog Agent container to your task or job definition with the additional environment variable `DD_APM_ENABLED` set to `true`. Set the `DD_SITE` variable to {{< region-param key="dd_site" code="true" >}}. It defaults to `datadoghq.com` if you don't set it.
@@ -1375,6 +1424,7 @@ Need help? Contact [Datadog support][18].
 - Blog post: [Monitor processes running on AWS Fargate with Datadog][58]
 - Blog post: [Monitor AWS Batch on Fargate with Datadog][63]
 - Documentation: [Trace API Gateway when proxying requests to ECS Fargate][73]
+- Documentation: [Single Step APM Instrumentation][80]
 
 [1]: http://docs.datadoghq.com/integrations/eks_fargate
 [2]: https://docs.aws.amazon.com/AmazonECS/latest/developerguide/task-metadata-endpoint.html
@@ -1451,3 +1501,8 @@ Need help? Contact [Datadog support][18].
 [73]: https://docs.datadoghq.com/tracing/trace_collection/proxy_setup/apigateway
 [74]: https://registry.terraform.io/modules/DataDog/ecs-datadog/aws/latest/submodules/ecs_fargate
 [75]: https://docs.datadoghq.com/infrastructure/containers/amazon_elastic_container_explorer
+[76]: https://github.com/DataDog/datadog-ci#how-to-install-the-cli
+[77]: https://docs.aws.amazon.com/cli/latest/userguide/cli-configure-envvars.html#envvars-list
+[78]: https://github.com/DataDog/datadog-ci/tree/master/packages/plugin-ecs-fargate#arguments
+[79]: https://docs.datadoghq.com/tracing/trace_collection/single-step-apm/compatibility/#supported-language-runtimes
+[80]: https://docs.datadoghq.com/tracing/trace_collection/single-step-apm/
