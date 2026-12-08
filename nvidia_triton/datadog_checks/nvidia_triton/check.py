@@ -17,6 +17,9 @@ MODEL_CONFIG_ENDPOINT = DEFAULT_METADATA_ENDPOINT + '/models/{}/config'
 
 # Seconds to wait before calling the topology endpoints again after a failure, such as a restricted API.
 MODEL_TOPOLOGY_RETRY_INTERVAL = 600
+# Seconds after which a cached model config is fetched again, since Triton can reload a config without changing
+# the model version.
+MODEL_CONFIG_CACHE_TTL = 600
 
 # Parameters of the TensorRT-LLM `tensorrt_llm_bls` model naming the models it calls, with their defaults.
 BLS_MODEL_PARAMETERS = {
@@ -150,14 +153,15 @@ class NvidiaTritonCheck(OpenMetricsBaseCheckV2):
             response.raise_for_status()
             versions = {model['name']: model.get('version') for model in response.json()}
 
-            # Only fetch the configs of new models and of models whose loaded version changed.
+            # Only fetch the configs of new models, of models whose loaded version changed, and of expired entries.
+            now = time.monotonic()
             model_configs = {}
             for name, version in versions.items():
                 cached = self._model_configs.get(name)
-                if cached is None or cached[0] != version:
+                if cached is None or cached[0] != version or now - cached[2] >= MODEL_CONFIG_CACHE_TTL:
                     response = self.http.get(urljoin(self.server_info_api, MODEL_CONFIG_ENDPOINT.format(quote(name))))
                     response.raise_for_status()
-                    cached = (version, response.json())
+                    cached = (version, response.json(), now)
                 model_configs[name] = cached
         except (HTTPClientError, ValueError) as e:
             self.log.debug(
@@ -168,7 +172,7 @@ class NvidiaTritonCheck(OpenMetricsBaseCheckV2):
             return
 
         self._model_configs = model_configs
-        internal = get_internal_models({name: config for name, (_, config) in model_configs.items()})
+        internal = get_internal_models({name: config for name, (_, config, _) in model_configs.items()})
         self.model_roles = {name: 'internal' if name in internal else 'entry' for name in model_configs}
 
     def check(self, instance):

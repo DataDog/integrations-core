@@ -11,6 +11,7 @@ from datadog_checks.base.stubs.http import FakeHTTPResponse
 from datadog_checks.base.utils.http_exceptions import HTTPClientConnectionError
 from datadog_checks.dev.utils import get_metadata_metrics
 from datadog_checks.nvidia_triton import NvidiaTritonCheck
+from datadog_checks.nvidia_triton.check import MODEL_CONFIG_CACHE_TTL
 
 from . import common
 from .common import METRICS_MOCK, get_fixture_path
@@ -221,6 +222,26 @@ def test_model_configs_fetched_on_new_version(dd_run_check, aggregator, instance
     dd_run_check(check)
 
     assert topology_requests(fake_http) == [index_url, f'{API_URL}/v2/models/tensorrt_llm/config']
+
+
+def test_model_configs_fetched_again_after_cache_ttl(dd_run_check, aggregator, instance, fake_http_response, mocker):
+    # Triton can reload a config without changing the model version, for example to change an ensemble step.
+    monotonic = mocker.patch('datadog_checks.nvidia_triton.check.time.monotonic', return_value=1000.0)
+    register_topology(fake_http_response, ENSEMBLE_CONFIGS)
+    check = NvidiaTritonCheck('nvidia_triton', {}, [instance])
+    dd_run_check(check)
+
+    ensemble = json.loads(json.dumps(ENSEMBLE_CONFIGS['ensemble']))
+    ensemble['ensemble_scheduling']['step'] = [
+        step for step in ensemble['ensemble_scheduling']['step'] if step['model_name'] != 'postprocessing'
+    ]
+    register_topology(fake_http_response, {**ENSEMBLE_CONFIGS, 'ensemble': ensemble})
+    dd_run_check(check)
+    assert check.model_roles['postprocessing'] == 'internal'
+
+    monotonic.return_value += MODEL_CONFIG_CACHE_TTL
+    dd_run_check(check)
+    assert check.model_roles['postprocessing'] == 'entry'
 
 
 @pytest.mark.parametrize(
