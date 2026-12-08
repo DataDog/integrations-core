@@ -10,6 +10,7 @@ from win32com.adsi import adsicon
 from datadog_checks.active_directory import ActiveDirectoryCheck
 from datadog_checks.active_directory.directory import (
     COMPUTER_FILTER,
+    USER_ATTRIBUTES,
     USER_FILTER,
     ActiveDirectoryDirectoryCheck,
     AdsiDirectory,
@@ -818,6 +819,30 @@ def test_primary_group_counts_as_privileged_membership(aggregator, dd_run_check,
     assert records[guid_str(2)]['privilege']['is_privileged'] is False
 
 
+def test_full_user_entries_are_streamed(aggregator, dd_run_check, fake_directory, clock):
+    # Holding every full user entry at once reached 764 MiB at 200k users; each must be sent before the next is read.
+    users = [user_entry(1, JDOE_DN, manager=[BOSS_DN]), user_entry(2, BOSS_DN)]
+
+    class StreamingDirectory(FakeDirectory):
+        def search(self, base_dn, ldap_filter, attributes, global_catalog=False):
+            if ldap_filter == USER_FILTER and attributes == USER_ATTRIBUTES:
+                self.searches.append(ldap_filter)
+                return self._stream()
+            return super().search(base_dn, ldap_filter, attributes, global_catalog)
+
+        def _stream(self):
+            for sent, entry in enumerate(users):
+                assert len(decode_resources(aggregator)) == sent
+                yield entry
+
+    fake_directory(StreamingDirectory(users=users))
+    dd_run_check(ActiveDirectoryDirectoryCheck('active_directory', {}, [{'collect_directory': True}]))
+
+    records = {r.key: json.loads(r.fields_json) for r in decode_resources(aggregator)}
+    # The manager is listed after its report, so its ID must come from the first, light search.
+    assert records[guid_str(1)]['organization']['manager_id'] == guid_str(2)
+
+
 def test_unreadable_entry_is_skipped_without_stopping_the_snapshot(
     aggregator, dd_run_check, fake_directory, clock, caplog
 ):
@@ -859,14 +884,14 @@ def test_crawls_once_per_interval(aggregator, dd_run_check, fake_directory, cloc
     check = ActiveDirectoryDirectoryCheck('active_directory', {}, [{'collect_directory': True}])
 
     dd_run_check(check)
-    crawls_after_first_run = directory.searches.count(USER_FILTER)
+    crawls_after_first_run = directory.searches.count(COMPUTER_FILTER)
     clock.return_value += 3599
     dd_run_check(check)
-    assert directory.searches.count(USER_FILTER) == crawls_after_first_run == 1
+    assert directory.searches.count(COMPUTER_FILTER) == crawls_after_first_run == 1
 
     clock.return_value += 1
     dd_run_check(check)
-    assert directory.searches.count(USER_FILTER) == 2
+    assert directory.searches.count(COMPUTER_FILTER) == 2
 
 
 def test_scheduled_interval_is_not_gated_again(dd_run_check, fake_directory, clock):
@@ -879,7 +904,7 @@ def test_scheduled_interval_is_not_gated_again(dd_run_check, fake_directory, clo
     dd_run_check(check)
     clock.return_value += 3599
     dd_run_check(check)
-    assert directory.searches.count(USER_FILTER) == 2
+    assert directory.searches.count(COMPUTER_FILTER) == 2
 
 
 @pytest.mark.parametrize('interval', [pytest.param(0.5, id='sub_second'), pytest.param(0.001, id='near_zero')])
@@ -913,7 +938,7 @@ def test_interval_below_minimum_is_raised_to_30_minutes(
     for run in range(2 * period // interval + 1):
         clock.return_value = start + run * interval
         dd_run_check(check)
-        if directory.searches.count(USER_FILTER) > len(crawls):
+        if directory.searches.count(COMPUTER_FILTER) > len(crawls):
             crawls.append(clock.return_value - start)
 
     assert 'below the minimum of 1800' in caplog.text

@@ -468,9 +468,9 @@ class ActiveDirectoryDirectoryCheck(AgentCheck):
 
         privileged_groups, privileged_by_primary_rid = self._privileged_groups(directory, domain_dn, domain_sid)
 
-        users = list(directory.search(domain_dn, USER_FILTER, USER_ATTRIBUTES))
+        # A light first pass maps every user DN to its GUID, so managers resolve without holding full entries.
         guid_by_dn = {}
-        for entry in users:
+        for entry in directory.search(domain_dn, USER_FILTER, ['distinguishedName', 'objectGUID', 'primaryGroupID']):
             dn, object_guid = _first(entry, 'distinguishedName'), _first(entry, 'objectGUID')
             if not dn or not object_guid:
                 continue  # Logged and skipped when its record is built below.
@@ -484,6 +484,7 @@ class ActiveDirectoryDirectoryCheck(AgentCheck):
         def build_computer(entry: Entry) -> dict:
             return build_computer_record(entry, netbios_name)
 
+        users = directory.search(domain_dn, USER_FILTER, USER_ATTRIBUTES)
         sent_users = sum(self._submit(USER_TYPE, entry, build_user, now, expire_at) for entry in users)
         computers = directory.search(domain_dn, COMPUTER_FILTER, COMPUTER_ATTRIBUTES)
         sent_computers = sum(self._submit(COMPUTER_TYPE, entry, build_computer, now, expire_at) for entry in computers)
