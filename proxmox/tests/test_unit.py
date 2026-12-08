@@ -4,11 +4,13 @@
 
 import copy
 import logging
+from contextlib import nullcontext as does_not_raise
 from datetime import datetime, timezone
 
 import mock
 import pytest
 
+from datadog_checks.base import ConfigurationError
 from datadog_checks.dev.utils import get_metadata_metrics
 from datadog_checks.proxmox import ProxmoxCheck
 
@@ -1588,3 +1590,37 @@ def test_resource_filters_events(
         aggregator.assert_event(**event)
 
     assert len(aggregator.events) == len(expected_events)
+
+
+@pytest.mark.parametrize(
+    'url, expectation',
+    [
+        pytest.param(
+            'proxmox.local/api2/json', pytest.raises(ConfigurationError, match='proxmox_server'), id='no scheme'
+        ),
+        pytest.param(
+            'localhost:8006/api2/json',
+            pytest.raises(ConfigurationError, match='proxmox_server'),
+            id='host and port without scheme',
+        ),
+        pytest.param(
+            'ftp://proxmox.local/api2/json',
+            pytest.raises(ConfigurationError, match='proxmox_server'),
+            id='unsupported scheme',
+        ),
+        pytest.param('HTTPS://proxmox.local:8006/api2/json', does_not_raise(), id='uppercase scheme'),
+        pytest.param(' https://proxmox.local:8006/api2/json', does_not_raise(), id='leading whitespace'),
+        pytest.param('unix:///run/proxmox.sock/api2/json', does_not_raise(), id='unix socket path'),
+        pytest.param('unix://%2Frun%2Fproxmox.sock/api2/json', does_not_raise(), id='percent-encoded unix socket'),
+        pytest.param('http:///api2/json', does_not_raise(), id='no host'),
+    ],
+)
+def test_proxmox_server_validation(url, expectation, instance, fake_http):
+    # Without this, a URL the HTTP client can never send reports the API as down instead of only failing the run.
+    # Any other URL must still reach the request, where errors are handled as before the backend-neutral client.
+    check = ProxmoxCheck('proxmox', {}, [{**instance, 'proxmox_server': url}])
+
+    with expectation:
+        check.run_check_initializations()
+
+    assert fake_http.requests == []

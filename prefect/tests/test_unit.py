@@ -1,6 +1,7 @@
 # (C) Datadog, Inc. 2026-present
 # All rights reserved
 # Licensed under a 3-clause BSD style license (see LICENSE)
+from contextlib import nullcontext as does_not_raise
 from datetime import datetime, timezone
 from typing import Callable, NamedTuple
 from unittest.mock import Mock
@@ -751,27 +752,33 @@ def test_paginate_events_allows_same_host_absolute_next_page():
 
 
 @pytest.mark.parametrize(
-    'prefect_url',
-    ['prefect.local/api', 'localhost:4200/api', 'ftp://prefect.local/api', 'http:///api', 'unix://', 'unix:///'],
+    'prefect_url, expectation',
+    [
+        pytest.param('prefect.local/api', pytest.raises(ConfigurationError, match='prefect_url'), id='no scheme'),
+        pytest.param(
+            'localhost:4200/api',
+            pytest.raises(ConfigurationError, match='prefect_url'),
+            id='host and port without scheme',
+        ),
+        pytest.param(
+            'ftp://prefect.local/api', pytest.raises(ConfigurationError, match='prefect_url'), id='unsupported scheme'
+        ),
+        pytest.param('HTTPS://prefect.local/api', does_not_raise(), id='uppercase scheme'),
+        pytest.param(' https://prefect.local/api', does_not_raise(), id='leading whitespace'),
+        pytest.param('unix:///run/prefect.sock/api', does_not_raise(), id='unix socket path'),
+        pytest.param('unix://%2Frun%2Fprefect.sock/api', does_not_raise(), id='percent-encoded unix socket'),
+        pytest.param('http:///api', does_not_raise(), id='no host'),
+    ],
 )
-def test_invalid_prefect_url_rejected(prefect_url: str, fake_http):
-    # Otherwise the check reports Prefect as unhealthy and not ready, so a configuration mistake looks like an outage.
+def test_prefect_url_validation(prefect_url: str, expectation, fake_http):
+    # Without this, a URL the HTTP client can never send reports Prefect as unhealthy instead of failing the run.
+    # Any other URL must still reach the request, where errors are handled as before the backend-neutral client.
     check = PrefectCheck('prefect', {}, [{'prefect_url': prefect_url}])
 
-    with pytest.raises(ConfigurationError, match='prefect_url'):
+    with expectation:
         check.run_check_initializations()
 
     assert fake_http.requests == []
-
-
-@pytest.mark.parametrize(
-    'prefect_url',
-    ['unix:///run/prefect.sock/api', 'unix://%2Frun%2Fprefect.sock/api'],
-)
-def test_prefect_url_accepts_unix_sockets(prefect_url: str):
-    check = PrefectCheck('prefect', {}, [{'prefect_url': prefect_url}])
-
-    check.run_check_initializations()
 
 
 @pytest.fixture()

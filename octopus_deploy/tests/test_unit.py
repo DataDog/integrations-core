@@ -9,6 +9,7 @@ from contextlib import nullcontext as does_not_raise
 import mock
 import pytest
 
+from datadog_checks.base import ConfigurationError
 from datadog_checks.base.stubs.http import FakeHTTPResponse
 from datadog_checks.dev.utils import get_metadata_metrics
 from datadog_checks.octopus_deploy import OctopusDeployCheck
@@ -2935,3 +2936,35 @@ def test_throttled_request_gives_up_after_bounded_retries(instance, fake_http, f
     assert len(fake_http.requests) == 4
     assert sleep.call_count == 3
     assert 'Failed to access endpoint: api/spaces' in caplog.text
+
+
+@pytest.mark.parametrize(
+    'url, expectation',
+    [
+        pytest.param('octopus.local', pytest.raises(ConfigurationError, match='octopus_endpoint'), id='no scheme'),
+        pytest.param(
+            'localhost:80',
+            pytest.raises(ConfigurationError, match='octopus_endpoint'),
+            id='host and port without scheme',
+        ),
+        pytest.param(
+            'ftp://octopus.local',
+            pytest.raises(ConfigurationError, match='octopus_endpoint'),
+            id='unsupported scheme',
+        ),
+        pytest.param('HTTPS://octopus.local', does_not_raise(), id='uppercase scheme'),
+        pytest.param(' https://octopus.local', does_not_raise(), id='leading whitespace'),
+        pytest.param('unix:///run/octopus.sock', does_not_raise(), id='unix socket path'),
+        pytest.param('unix://%2Frun%2Foctopus.sock', does_not_raise(), id='percent-encoded unix socket'),
+        pytest.param('http:///api', does_not_raise(), id='no host'),
+    ],
+)
+def test_octopus_endpoint_validation(url, expectation, instance, fake_http):
+    # Without this, a URL the HTTP client can never send reports the API as unreachable instead of only failing the run.
+    # Any other URL must still reach the request, where errors are handled as before the backend-neutral client.
+    check = OctopusDeployCheck('octopus_deploy', {}, [{**instance, 'octopus_endpoint': url}])
+
+    with expectation:
+        check.run_check_initializations()
+
+    assert fake_http.requests == []

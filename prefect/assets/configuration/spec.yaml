@@ -21,6 +21,7 @@ files:
       value:
         type: string
         example: http://localhost:4200/api
+        pattern: '(?i)^\s*(https?:|unix://)'
       fleet_configurable: false
     - name: prefect_userpass
       description: |
