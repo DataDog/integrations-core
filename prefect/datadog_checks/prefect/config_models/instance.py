@@ -134,7 +134,7 @@ class InstanceConfig(BaseModel):
     ntlm_domain: Optional[str] = None
     password: Optional[str] = None
     persist_connections: Optional[bool] = None
-    prefect_url: str = Field(..., pattern='(?i)^\\s*(https?:|unix://)')
+    prefect_url: str = Field(..., pattern='(?i)^(\\s*(https?:|unix://)|[\\x00-\\x20]*unix:[^?#]*\\.sock)')
     prefect_userpass: Optional[str] = Field(None, pattern='^[^:]+:.+$')
     proxy: Optional[Proxy] = None
     read_timeout: Optional[float] = None

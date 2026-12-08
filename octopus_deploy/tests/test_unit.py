@@ -2956,6 +2956,12 @@ def test_throttled_request_gives_up_after_bounded_retries(instance, fake_http, f
         pytest.param(' https://octopus.local', does_not_raise(), id='leading whitespace'),
         pytest.param('unix:///run/octopus.sock', does_not_raise(), id='unix socket path'),
         pytest.param('unix://%2Frun%2Foctopus.sock', does_not_raise(), id='percent-encoded unix socket'),
+        pytest.param('unix:/run/octopus.sock', does_not_raise(), id='unix socket path without authority'),
+        pytest.param(
+            'unix:/run/octopus',
+            pytest.raises(ConfigurationError, match='octopus_endpoint'),
+            id='unix path without socket file',
+        ),
         pytest.param('http:///api', does_not_raise(), id='no host'),
     ],
 )

@@ -99,7 +99,7 @@ class InstanceConfig(BaseModel):
     ntlm_domain: Optional[str] = None
     password: Optional[str] = None
     persist_connections: Optional[bool] = None
-    proxmox_server: str = Field(..., pattern='(?i)^\\s*(https?:|unix://)')
+    proxmox_server: str = Field(..., pattern='(?i)^(\\s*(https?:|unix://)|[\\x00-\\x20]*unix:[^?#]*\\.sock)')
     proxy: Optional[Proxy] = None
     read_timeout: Optional[float] = None
     request_size: Optional[float] = None

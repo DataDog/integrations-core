@@ -1612,6 +1612,12 @@ def test_resource_filters_events(
         pytest.param(' https://proxmox.local:8006/api2/json', does_not_raise(), id='leading whitespace'),
         pytest.param('unix:///run/proxmox.sock/api2/json', does_not_raise(), id='unix socket path'),
         pytest.param('unix://%2Frun%2Fproxmox.sock/api2/json', does_not_raise(), id='percent-encoded unix socket'),
+        pytest.param('unix:/run/proxmox.sock/api2/json', does_not_raise(), id='unix socket path without authority'),
+        pytest.param(
+            'unix:/run/proxmox/api2/json',
+            pytest.raises(ConfigurationError, match='proxmox_server'),
+            id='unix path without socket file',
+        ),
         pytest.param('http:///api2/json', does_not_raise(), id='no host'),
     ],
 )

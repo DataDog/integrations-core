@@ -767,6 +767,12 @@ def test_paginate_events_allows_same_host_absolute_next_page():
         pytest.param(' https://prefect.local/api', does_not_raise(), id='leading whitespace'),
         pytest.param('unix:///run/prefect.sock/api', does_not_raise(), id='unix socket path'),
         pytest.param('unix://%2Frun%2Fprefect.sock/api', does_not_raise(), id='percent-encoded unix socket'),
+        pytest.param('unix:/run/prefect.sock/api', does_not_raise(), id='unix socket path without authority'),
+        pytest.param(
+            'unix:/run/prefect/api',
+            pytest.raises(ConfigurationError, match='prefect_url'),
+            id='unix path without socket file',
+        ),
         pytest.param('http:///api', does_not_raise(), id='no host'),
     ],
 )
