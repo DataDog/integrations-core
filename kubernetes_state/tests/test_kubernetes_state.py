@@ -2,11 +2,11 @@
 # All rights reserved
 # Licensed under Simplified BSD License (see LICENSE)
 import os
+from collections.abc import Callable
+from typing import Any
 
-import mock
 import pytest
 
-from datadog_checks.base.utils.common import ensure_unicode
 from datadog_checks.kubernetes_state import KubernetesState
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -216,25 +216,6 @@ ZERO_METRICS = [
 ]
 
 
-class MockResponse:
-    """
-    MockResponse is used to simulate the object requests.Response commonly
-    returned by requests.get
-    """
-
-    def __init__(self, content, content_type):
-        self.content = content
-        self.headers = {'Content-Type': content_type}
-        self.encoding = 'utf-8'
-
-    def iter_lines(self, **_):
-        for elt in self.content.split(b"\n"):
-            yield ensure_unicode(elt)
-
-    def close(self):
-        pass
-
-
 def mock_from_file(fname):
     with open(os.path.join(HERE, 'fixtures', fname), 'rb') as f:
         return f.read()
@@ -250,27 +231,30 @@ def instance():
     }
 
 
-def _check(instance, mock_file="prometheus.txt"):
-    check = KubernetesState(CHECK_NAME, {}, [instance])
-    check.poll = mock.MagicMock(return_value=MockResponse(mock_from_file(mock_file), 'text/plain'))
-    return check
+def serve_payload(fake_http_response: Callable[..., Any], instance: dict[str, Any], payload: bytes) -> None:
+    fake_http_response(instance['kube_state_url'], payload, headers={'Content-Type': 'text/plain'})
+
+
+def _check(fake_http_response, instance, mock_file="prometheus.txt"):
+    serve_payload(fake_http_response, instance, mock_from_file(mock_file))
+    return KubernetesState(CHECK_NAME, {}, [instance])
 
 
 @pytest.fixture
-def check(instance):
-    return _check(instance)
+def check(fake_http_response, instance):
+    return _check(fake_http_response, instance)
 
 
 @pytest.fixture
-def check_with_join_kube_labels(instance):
+def check_with_join_kube_labels(fake_http_response, instance):
     instance['join_kube_labels'] = True
-    return _check(instance)
+    return _check(fake_http_response, instance)
 
 
 @pytest.fixture
-def check_with_join_standard_tag_labels(instance):
+def check_with_join_standard_tag_labels(fake_http_response, instance):
     instance['join_standard_tags'] = True
-    return _check(instance=instance, mock_file="ksm-standard-tags-gke.txt")
+    return _check(fake_http_response, instance=instance, mock_file="ksm-standard-tags-gke.txt")
 
 
 def assert_not_all_zeroes(aggregator, metric_name):
@@ -744,10 +728,10 @@ def test_extract_timestamp(check):
     assert result is None
 
 
-def test_job_counts(aggregator, instance):
+def test_job_counts(fake_http_response, aggregator, instance):
     check = KubernetesState(CHECK_NAME, {}, [instance])
     payload = mock_from_file("prometheus.txt")
-    check.poll = mock.MagicMock(return_value=MockResponse(payload, 'text/plain'))
+    serve_payload(fake_http_response, instance, payload)
 
     for _ in range(2):
         check.check(instance)
@@ -845,7 +829,7 @@ def test_job_counts(aggregator, instance):
         b'kube_job_status_succeeded{job_name="test",namespace="default"} 0',
     )
 
-    check.poll = mock.MagicMock(return_value=MockResponse(payload, 'text/plain'))
+    serve_payload(fake_http_response, instance, payload)
     check.check(instance)
     aggregator.assert_metric(
         NAMESPACE + '.job.failed',
@@ -883,7 +867,7 @@ def test_job_counts(aggregator, instance):
         b'kube_job_status_succeeded{job_name="test",namespace="default"} 1',
     )
 
-    check.poll = mock.MagicMock(return_value=MockResponse(payload, 'text/plain'))
+    serve_payload(fake_http_response, instance, payload)
     check.check(instance)
     # Test if we now have two as the value for the same job
     aggregator.assert_metric(
@@ -898,7 +882,7 @@ def test_job_counts(aggregator, instance):
         b'kube_job_status_succeeded{job="hello-1509998600",namespace="default"} 1',
     )
 
-    check.poll = mock.MagicMock(return_value=MockResponse(payload, 'text/plain'))
+    serve_payload(fake_http_response, instance, payload)
     check.check(instance)
     aggregator.assert_metric(
         NAMESPACE + '.job.succeeded',
@@ -914,10 +898,10 @@ def test_job_counts(aggregator, instance):
     )
 
 
-def test_keep_ksm_labels_desactivated(aggregator, instance):
+def test_keep_ksm_labels_desactivated(fake_http_response, aggregator, instance):
     instance['keep_ksm_labels'] = False
     check = KubernetesState(CHECK_NAME, {}, [instance])
-    check.poll = mock.MagicMock(return_value=MockResponse(mock_from_file("prometheus.txt"), 'text/plain'))
+    serve_payload(fake_http_response, instance, mock_from_file("prometheus.txt"))
     check.check(instance)
     for _ in range(2):
         check.check(instance)
@@ -926,9 +910,9 @@ def test_keep_ksm_labels_desactivated(aggregator, instance):
     )
 
 
-def test_experimental_labels(aggregator, instance):
+def test_experimental_labels(fake_http_response, aggregator, instance):
     check = KubernetesState(CHECK_NAME, {}, [instance])
-    check.poll = mock.MagicMock(return_value=MockResponse(mock_from_file("prometheus.txt"), 'text/plain'))
+    serve_payload(fake_http_response, instance, mock_from_file("prometheus.txt"))
     for _ in range(2):
         check.check(instance)
 
@@ -936,7 +920,7 @@ def test_experimental_labels(aggregator, instance):
 
     instance['experimental_metrics'] = True
     check = KubernetesState(CHECK_NAME, {}, [instance])
-    check.poll = mock.MagicMock(return_value=MockResponse(mock_from_file("prometheus.txt"), 'text/plain'))
+    serve_payload(fake_http_response, instance, mock_from_file("prometheus.txt"))
     for _ in range(2):
         check.check(instance)
 
@@ -954,12 +938,12 @@ def test_experimental_labels(aggregator, instance):
     )
 
 
-def test_telemetry(aggregator, instance):
+def test_telemetry(fake_http_response, aggregator, instance):
     instance['telemetry'] = True
     instance['experimental_metrics'] = True
 
     check = KubernetesState(CHECK_NAME, {}, [instance])
-    check.poll = mock.MagicMock(return_value=MockResponse(mock_from_file("prometheus.txt"), 'text/plain'))
+    serve_payload(fake_http_response, instance, mock_from_file("prometheus.txt"))
 
     endpoint = instance['kube_state_url']
     scraper_config = check.config_map[endpoint]

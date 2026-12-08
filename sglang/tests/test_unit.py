@@ -1,6 +1,8 @@
 # (C) Datadog, Inc. 2026-present
 # All rights reserved
 # Licensed under a 3-clause BSD style license (see LICENSE)
+from pathlib import Path
+from textwrap import dedent
 from unittest import mock
 
 import pytest
@@ -8,20 +10,17 @@ import pytest
 from datadog_checks.base.constants import ServiceCheck
 from datadog_checks.base.errors import SkipInstanceError
 from datadog_checks.base.stubs import datadog_agent
-from datadog_checks.dev.http import MockResponse
 from datadog_checks.dev.utils import get_metadata_metrics
 from datadog_checks.sglang import SglangCheck
 
 from .common import HISTOGRAMS, METRICS, get_fixture_path
 
 
-def test_check_collects_metrics_with_percentiles_enabled(dd_run_check, aggregator, instance):
+def test_check_collects_metrics_with_percentiles_enabled(dd_run_check, aggregator, fake_http_response, instance):
+    fake_http_response(instance['openmetrics_endpoint'], Path(get_fixture_path('sglang_metrics.txt')).read_bytes())
     check = SglangCheck('sglang', {}, [instance])
 
-    with mock.patch(
-        'requests.Session.get', return_value=MockResponse(file_path=get_fixture_path('sglang_metrics.txt'))
-    ):
-        dd_run_check(check)
+    dd_run_check(check)
 
     for metric in METRICS:
         aggregator.assert_metric(metric)
@@ -59,23 +58,27 @@ def test_check_collects_metrics_with_percentiles_enabled(dd_run_check, aggregato
     aggregator.assert_service_check('sglang.openmetrics.health', ServiceCheck.OK)
 
 
-def test_startup_and_weight_update_metrics_keep_distinct_meanings(dd_run_check, aggregator, instance):
-    check = SglangCheck('sglang', {}, [instance])
-    response = MockResponse(
-        content='''
-        # TYPE sglang:engine_startup_time gauge
-        sglang:engine_startup_time 9.2
-        # TYPE sglang:engine_load_weights_time gauge
-        sglang:engine_load_weights_time 6.1
-        # TYPE sglang:startup_time_seconds gauge
-        sglang:startup_time_seconds{phase="load_weight"} 6.3
-        # TYPE sglang:weight_load_duration_seconds gauge
-        sglang:weight_load_duration_seconds{source="disk"} 1.4
-        '''
+def test_startup_and_weight_update_metrics_keep_distinct_meanings(
+    dd_run_check, aggregator, fake_http_response, instance
+):
+    fake_http_response(
+        instance['openmetrics_endpoint'],
+        dedent(
+            '''\
+            # TYPE sglang:engine_startup_time gauge
+            sglang:engine_startup_time 9.2
+            # TYPE sglang:engine_load_weights_time gauge
+            sglang:engine_load_weights_time 6.1
+            # TYPE sglang:startup_time_seconds gauge
+            sglang:startup_time_seconds{phase="load_weight"} 6.3
+            # TYPE sglang:weight_load_duration_seconds gauge
+            sglang:weight_load_duration_seconds{source="disk"} 1.4
+            '''
+        ),
     )
+    check = SglangCheck('sglang', {}, [instance])
 
-    with mock.patch('requests.Session.get', return_value=response):
-        dd_run_check(check)
+    dd_run_check(check)
 
     for metric in (
         'sglang.startup.seconds',
@@ -92,12 +95,12 @@ def test_startup_and_weight_update_metrics_keep_distinct_meanings(dd_run_check, 
 
 
 def test_emits_critical_openmetrics_service_check_when_service_is_down(
-    dd_run_check, aggregator, instance, mock_http_response
+    dd_run_check, aggregator, instance, fake_http_response
 ):
-    mock_http_response(status_code=404)
+    fake_http_response(instance['openmetrics_endpoint'], status_code=404)
     check = SglangCheck('sglang', {}, [instance])
 
-    with pytest.raises(Exception, match='requests.exceptions.HTTPError'):
+    with pytest.raises(Exception, match='HTTPClientStatusError'):
         dd_run_check(check)
 
     aggregator.assert_all_metrics_covered()

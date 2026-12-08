@@ -678,12 +678,12 @@ def test_backend_transaction_age(aggregator, integration_check, pg_instance):
 def test_wrong_version(integration_check, pg_instance):
     check = integration_check(pg_instance)
     # Enforce the wrong version
-    check._version_utils.get_raw_version = mock.MagicMock(return_value="9.6.0")
+    check._version_utils.get_version_info = mock.MagicMock(return_value=(90600, "9.6.0"))
 
     check.run()
     assert_state_clean(check)
     # Reset the mock to a good version
-    check._version_utils.get_raw_version = mock.MagicMock(return_value="13.0.0")
+    check._version_utils.get_version_info = mock.MagicMock(return_value=(130000, "13.0.0"))
 
     check.run()
     assert_state_set(check)

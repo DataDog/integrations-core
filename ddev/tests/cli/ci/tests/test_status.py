@@ -12,6 +12,7 @@ import pytest
 import yaml
 
 from ddev.cli.ci.tests.status import (
+    TEARDOWN_JOB_TIMEOUT_MINUTES,
     TEST_JOB_TIMEOUT_MINUTES,
     Status,
     batch_status,
@@ -42,11 +43,18 @@ def _ran_for(conclusion: WorkflowJobConclusion, minutes: int, *, runner_name: st
     )
 
 
-@pytest.mark.parametrize("job_id", ["test", "test_fork"])
-def test_the_workflows_test_jobs_use_the_timeout_constant(job_id: str):
-    """The constant classifies timeout stops, so the workflow's own limit must not drift from it."""
+@pytest.mark.parametrize(
+    ("job_id", "timeout_minutes"),
+    [
+        ("test", TEST_JOB_TIMEOUT_MINUTES),
+        ("test_fork", TEST_JOB_TIMEOUT_MINUTES),
+        ("teardown", TEARDOWN_JOB_TIMEOUT_MINUTES),
+    ],
+)
+def test_the_workflow_jobs_use_the_timeout_constants(job_id: str, timeout_minutes: int):
+    """The constants classify timeout stops, so the workflow's own limits must not drift from them."""
     workflow = yaml.safe_load(TEST_BATCH_WORKFLOW.read_text(encoding="utf-8"))
-    assert workflow["jobs"][job_id]["timeout-minutes"] == TEST_JOB_TIMEOUT_MINUTES
+    assert workflow["jobs"][job_id]["timeout-minutes"] == timeout_minutes
 
 
 @pytest.mark.parametrize(
@@ -191,6 +199,9 @@ class BatchStatusScenario:
     setup: str = "success"
     second_test: str | None = "success"
     teardown: str = "failure"
+    teardown_minutes: int = 1
+    teardown_runner: str | None = RUNNER_NAME
+    run_conclusion: str = "failure"
     run_attempt: int | None = 2
     second_test_attempt: int | None = None
     second_test_status: WorkflowJobStatus = WorkflowJobStatus.COMPLETED
@@ -202,6 +213,33 @@ class BatchStatusScenario:
     ("scenario", "expected"),
     [
         pytest.param(BatchStatusScenario(), Status.SUCCESS, id="teardown-only"),
+        pytest.param(
+            BatchStatusScenario(run_conclusion="cancelled", teardown="cancelled", teardown_minutes=5),
+            Status.SUCCESS,
+            id="teardown-timed-out",
+        ),
+        pytest.param(
+            BatchStatusScenario(run_conclusion="cancelled", teardown="cancelled", teardown_minutes=4),
+            Status.CANCELLED,
+            id="teardown-cancelled-before-timeout",
+        ),
+        pytest.param(
+            BatchStatusScenario(
+                run_conclusion="cancelled", teardown="cancelled", teardown_minutes=5, teardown_runner=None
+            ),
+            Status.CANCELLED,
+            id="teardown-cancelled-while-queued",
+        ),
+        pytest.param(
+            BatchStatusScenario(run_conclusion="failure", teardown="cancelled", teardown_minutes=5),
+            Status.FAILURE,
+            id="run-failed-teardown-timed-out",
+        ),
+        pytest.param(
+            BatchStatusScenario(run_conclusion="cancelled", teardown="failure"),
+            Status.CANCELLED,
+            id="run-cancelled-teardown-failed",
+        ),
         pytest.param(BatchStatusScenario(second_test="failure", teardown="success"), Status.FAILURE, id="test-failed"),
         pytest.param(BatchStatusScenario(second_test="failure"), Status.FAILURE, id="test-and-teardown-failed"),
         pytest.param(
@@ -240,7 +278,6 @@ def test_final_batch_status(scenario: BatchStatusScenario, expected: Status):
         LINUX_TEST_JOB: "skipped" if scenario.setup == "failure" else "success",
         WINDOWS_TEST_JOB: scenario.second_test,
         "matrix.name": "skipped",
-        "teardown": scenario.teardown,
     }
     jobs = [
         make_workflow_job(
@@ -255,12 +292,23 @@ def test_final_batch_status(scenario: BatchStatusScenario, expected: Status):
         for index, (name, conclusion) in enumerate(observations.items(), start=1)
         if conclusion is not None
     ]
+    jobs.append(
+        make_workflow_job(
+            id=5,
+            name="teardown",
+            conclusion=WorkflowJobConclusion(scenario.teardown),
+            run_attempt=scenario.run_attempt,
+            runner_name=None if scenario.teardown == "skipped" else scenario.teardown_runner,
+            started_at="2026-01-01T10:00:00Z",
+            completed_at=f"2026-01-01T10:{scenario.teardown_minutes:02d}:00Z",
+        )
+    )
     jobs.extend(scenario.extra_jobs)
     handler = RecordingJsonHandler()
     logger = make_monitor("test-runner", handler=handler).logger
 
     status = final_batch_status(
-        "failure",
+        scenario.run_conclusion,
         jobs,
         batch_id="batch-01",
         run_attempt=scenario.run_attempt,
@@ -272,6 +320,7 @@ def test_final_batch_status(scenario: BatchStatusScenario, expected: Status):
     if expected is Status.SUCCESS:
         [warning] = handler.events
         assert warning["level"] == "warning"
-        assert warning["event"] == "Batch batch-01 (run 123) passed its tests, but teardown job 5 failed"
+        outcome = "timed out" if scenario.run_conclusion == "cancelled" else "failed"
+        assert warning["event"] == f"Batch batch-01 (run 123) passed its tests, but teardown job 5 {outcome}"
     else:
         assert not handler.events
