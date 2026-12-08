@@ -33,6 +33,7 @@ from datadog_checks.base.utils.genresources import GenericResourceEvent
 from datadog_checks.dev.utils import get_metadata_metrics
 
 DOMAIN_DN = 'DC=corp,DC=example,DC=com'
+DOMAIN_TAG = 'domain:corp.example.com'
 DOMAIN_SID = 'S-1-5-21-1377283216-344919071-3415362939'
 CONFIG_DN = f'CN=Configuration,{DOMAIN_DN}'
 NETBIOS_NAME = 'ACME'
@@ -609,7 +610,7 @@ def test_non_pdc_domain_controller_sends_nothing(aggregator, dd_run_check, fake_
 
     assert directory.searches == []
     assert decode_resources(aggregator) == []
-    aggregator.assert_metric('active_directory.directory.is_pdc_emulator', 0, tags=['team:x'])
+    aggregator.assert_metric('active_directory.directory.is_pdc_emulator', 0, tags=['team:x', DOMAIN_TAG])
     aggregator.assert_metric('active_directory.directory.records', count=0)
 
 
@@ -657,7 +658,7 @@ def test_pdc_sends_all_users_and_computers(aggregator, dd_run_check, fake_direct
     assert jdoe['privilege']['is_privileged'] is False
     assert boss['privilege'] == {'is_privileged': True, 'privileged_groups': ['Domain Admins'], 'admin_count': False}
 
-    tags = instance.get('tags', [])
+    tags = instance.get('tags', []) + [DOMAIN_TAG]
     aggregator.assert_metric('active_directory.directory.is_pdc_emulator', 1, tags=tags)
     aggregator.assert_metric('active_directory.directory.records', 2, tags=tags + ['record_type:active_directory_user'])
     aggregator.assert_metric(
@@ -799,8 +800,12 @@ def test_unreadable_entry_is_skipped_without_stopping_the_snapshot(
     dd_run_check(ActiveDirectoryDirectoryCheck('active_directory', {}, [{'collect_directory': True}]))
 
     assert sorted(r.key for r in decode_resources(aggregator)) == sorted([guid_str(2), guid_str(4)])
-    aggregator.assert_metric('active_directory.directory.records', 1, tags=['record_type:active_directory_user'])
-    aggregator.assert_metric('active_directory.directory.records', 1, tags=['record_type:active_directory_computer'])
+    aggregator.assert_metric(
+        'active_directory.directory.records', 1, tags=[DOMAIN_TAG, 'record_type:active_directory_user']
+    )
+    aggregator.assert_metric(
+        'active_directory.directory.records', 1, tags=[DOMAIN_TAG, 'record_type:active_directory_computer']
+    )
     assert f'Skipping active_directory_user {JDOE_DN}' in caplog.text
     assert f'Skipping active_directory_computer CN=WEB1,CN=Computers,{DOMAIN_DN}' in caplog.text
 

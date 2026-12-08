@@ -97,10 +97,9 @@ UAC_COMPUTED_LOCKOUT = 0x10
 # Well-known privileged groups, identified by SID because group names are localized.
 # Domain Admins, Schema Admins, Enterprise Admins (relative to the domain SID).
 PRIVILEGED_DOMAIN_RIDS = (512, 518, 519)
-# Administrators, Account Operators, Server Operators, Print Operators, Backup Operators.
-# Schema Admins and Enterprise Admins exist only in the forest root domain. A child domain finds their members
-# through the Global Catalog, which holds the membership of these universal groups for the whole forest.
+# Schema Admins and Enterprise Admins exist only in the forest root; child domains read them from the Global Catalog.
 FOREST_ROOT_RIDS = (518, 519)
+# Administrators, Account Operators, Server Operators, Print Operators, Backup Operators.
 PRIVILEGED_BUILTIN_SIDS = ('S-1-5-32-544', 'S-1-5-32-548', 'S-1-5-32-549', 'S-1-5-32-550', 'S-1-5-32-551')
 
 # LDAP_MATCHING_RULE_IN_CHAIN: the server resolves nested group membership.
@@ -454,7 +453,9 @@ class ActiveDirectoryDirectoryCheck(AgentCheck):
             # Every DC would skip collection, so this must not look like the normal non-PDC case.
             self.log.warning('Cannot read fSMORoleOwner on %s; directory collection is skipped', domain_dn)
         is_pdc = bool(pdc) and pdc.lower() == server.lower()
-        self.gauge('directory.is_pdc_emulator', int(is_pdc), tags=self._tags)
+        # Each domain has its own PDC emulator, so the tag separates the domains of a forest.
+        tags = self._tags + [f'domain:{domain_from_dn(domain_dn)}']
+        self.gauge('directory.is_pdc_emulator', int(is_pdc), tags=tags)
         if not is_pdc:
             self.log.debug('Skipping directory collection: this domain controller is not the PDC emulator')
             return
@@ -487,8 +488,8 @@ class ActiveDirectoryDirectoryCheck(AgentCheck):
         computers = directory.search(domain_dn, COMPUTER_FILTER, COMPUTER_ATTRIBUTES)
         sent_computers = sum(self._submit(COMPUTER_TYPE, entry, build_computer, now, expire_at) for entry in computers)
 
-        self.gauge('directory.records', sent_users, tags=self._tags + [f'record_type:{USER_TYPE}'])
-        self.gauge('directory.records', sent_computers, tags=self._tags + [f'record_type:{COMPUTER_TYPE}'])
+        self.gauge('directory.records', sent_users, tags=tags + [f'record_type:{USER_TYPE}'])
+        self.gauge('directory.records', sent_computers, tags=tags + [f'record_type:{COMPUTER_TYPE}'])
 
     def _privileged_groups(
         self, directory: Directory, domain_dn: str, domain_sid: str
@@ -558,10 +559,9 @@ class ActiveDirectoryDirectoryCheck(AgentCheck):
                 domain_dn, nested_groups_filter(group_dn), ['distinguishedName', 'objectSid'], global_catalog
             )
         )
-        # primaryGroupID names a group of the user's own domain, so a forest root group itself never matches it.
+        # primaryGroupID is a group of the user's own domain, never a forest root group.
         for group_with_rid in nested if global_catalog else [group, *nested]:
             if not (sid := _first(group_with_rid, 'objectSid')):
-                # Users whose primary group this is can't be matched, so they may be reported as unprivileged.
                 self.log.warning(
                     'Cannot read the SID of %s; its primary-group members are not marked privileged',
                     _first(group_with_rid, 'distinguishedName'),
@@ -590,7 +590,6 @@ class ActiveDirectoryDirectoryCheck(AgentCheck):
             self.log.warning('Skipping %s %s: %s', record_type, dn, e)
             self.log.debug('Failed to build %s %s', record_type, dn, exc_info=True)
             return False
-        # Records are built field by field from the attribute allow-lists above, never from raw entries.
         self.submit_generic_resource(
             type=record_type, key=record['id'], fields=record, include=INCLUDE_ALL, seen_at=seen_at, expire_at=expire_at
         )
