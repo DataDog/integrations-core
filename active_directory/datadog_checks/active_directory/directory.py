@@ -489,7 +489,6 @@ class ActiveDirectoryDirectoryCheck(AgentCheck):
 
         self.gauge('directory.records', sent_users, tags=self._tags + [f'record_type:{USER_TYPE}'])
         self.gauge('directory.records', sent_computers, tags=self._tags + [f'record_type:{COMPUTER_TYPE}'])
-        self.gauge('directory.crawl.duration', time.time() - now, tags=self._tags)
 
     def _privileged_groups(
         self, directory: Directory, domain_dn: str, domain_sid: str

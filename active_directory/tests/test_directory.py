@@ -663,7 +663,6 @@ def test_pdc_sends_all_users_and_computers(aggregator, dd_run_check, fake_direct
     aggregator.assert_metric(
         'active_directory.directory.records', 1, tags=tags + ['record_type:active_directory_computer']
     )
-    aggregator.assert_metric('active_directory.directory.crawl.duration', tags=tags)
     aggregator.assert_metrics_using_metadata(get_metadata_metrics())
     aggregator.assert_all_metrics_covered()
 
