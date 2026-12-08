@@ -45,6 +45,24 @@
                 "layout_type": "ordered",
                 "widgets": [
                     {
+                        "definition": {
+                            "type": "image",
+                            "url": "/static/images/logos/nginx-ingress-controller_large.svg",
+                            "url_dark_theme": "/static/images/logos/nginx-ingress-controller_reversed_large.svg",
+                            "sizing": "contain",
+                            "has_background": false,
+                            "has_border": false,
+                            "vertical_align": "center",
+                            "horizontal_align": "center"
+                        },
+                        "layout": {
+                            "x": 0,
+                            "y": 0,
+                            "width": 6,
+                            "height": 3
+                        }
+                    },
+                    {
                         "id": 6806324622707781,
                         "definition": {
                             "type": "note",
@@ -60,7 +78,7 @@
                         },
                         "layout": {
                             "x": 0,
-                            "y": 0,
+                            "y": 3,
                             "width": 3,
                             "height": 2
                         }
@@ -81,13 +99,12 @@
                         },
                         "layout": {
                             "x": 3,
-                            "y": 0,
+                            "y": 3,
                             "width": 3,
                             "height": 2
                         }
                     }
-                ],
-                "banner_img": "/static/images/logos/nginx-ingress-controller_large.svg"
+                ]
             },
             "layout": {
                 "x": 0,
