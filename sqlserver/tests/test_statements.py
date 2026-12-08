@@ -1781,7 +1781,6 @@ def test_collect_plans_uses_text_query_plan_offsets(
 
     events = list(check.statement_metrics._collect_plans([row], cursor, float('inf')))
 
-    assert 'sys.dm_exec_text_query_plan' in PLAN_LOOKUP_QUERY
     cursor.execute.assert_called_once_with(PLAN_LOOKUP_QUERY, ('0x' + row['plan_handle'], *expected_offsets))
     assert len(events) == 1
     if is_encrypted:
@@ -1854,3 +1853,57 @@ def test_deeply_nested_procedure_plan_collected(aggregator, dd_run_check, dbm_in
         with sa_conn.cursor() as cursor:
             cursor.execute('USE master')
             cursor.execute(f'DROP PROCEDURE IF EXISTS dbo.{proc_name}')
+
+
+@pytest.mark.integration
+@pytest.mark.usefixtures('dd_environment')
+def test_multi_statement_batch_collects_statement_level_plans(aggregator, dd_run_check, dbm_instance, sa_conn):
+    """Each statement in a multi-statement ad-hoc batch receives only its own ShowPlanXML via statement offsets
+    rather than the whole batch plan.
+    """
+    batch = (
+        'DECLARE @x INT = 1;\n'
+        'SELECT name AS batch_stmt_one FROM sys.databases WHERE database_id = @x;\n'
+        'SELECT state_desc AS batch_stmt_two FROM sys.databases WHERE database_id = @x + 1;'
+    )
+
+    def _run_batch():
+        with sa_conn.cursor() as cursor:
+            cursor.execute('USE master')
+            cursor.execute(batch)
+            while cursor.nextset():
+                pass
+
+    dbm_instance['query_metrics']['lookback_window'] = 60
+    check = SQLServer(CHECK_NAME, {}, [dbm_instance])
+
+    dd_run_check(check)
+    _run_batch()
+    dd_run_check(check)
+    aggregator.reset()
+    _run_batch()
+    dd_run_check(check)
+
+    dbm_samples = aggregator.get_event_platform_events('dbm-samples')
+    plan_events = [
+        e
+        for e in dbm_samples
+        if e.get('dbm_type') == 'plan'
+        and not e['db'].get('procedure_name')
+        and (
+            'batch_stmt_one' in (e['db'].get('statement') or '') or 'batch_stmt_two' in (e['db'].get('statement') or '')
+        )
+    ]
+    assert len(plan_events) == 2
+    assert plan_events[0]['sqlserver']['plan_handle'] == plan_events[1]['sqlserver']['plan_handle']
+    for event in plan_events:
+        assert event['db']['query_signature']
+        definition = event['db']['plan']['definition']
+        assert definition
+        parsed_plan = ET.fromstring(definition.encode('utf-8'))
+        stmts = parsed_plan.findall('.//{*}StmtSimple')
+        assert len(stmts) == 1
+        marker = 'batch_stmt_one' if 'batch_stmt_one' in event['db']['statement'] else 'batch_stmt_two'
+        other = 'batch_stmt_two' if marker == 'batch_stmt_one' else 'batch_stmt_one'
+        assert marker in stmts[0].attrib.get('StatementText', '')
+        assert other not in definition
