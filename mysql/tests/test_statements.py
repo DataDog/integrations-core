@@ -555,6 +555,133 @@ def test_statement_metrics_live_prepared_statement_instance_keeps_its_baseline(d
     assert len(statement_metrics._statement_rows[('personio', query_signature)]) == 2
 
 
+@pytest.mark.unit
+def test_statement_metrics_drops_torn_null_digest_rows(dbm_instance, datadog_agent):
+    # Regression test for #26288: during a concurrent TRUNCATE of events_statements_summary_by_digest,
+    # MySQL can emit torn rows with digest=None and non-null digest_text. Those rows must be dropped
+    # while keeping normal digest rows, the legitimate table-full overflow row (digest=None, digest_text=None),
+    # and prepared statement rows (_dd_statement_id!=None, digest=None).
+    mysql_check = MySql(common.CHECK_NAME, {}, [dbm_instance])
+    statement_metrics = mysql_check.statement_metrics
+
+    def make_row(digest, digest_text, count_star, timer_wait, statement_id=None, schema_name=None):
+        return {
+            '_dd_statement_id': statement_id,
+            'schema_name': schema_name,
+            'digest': digest,
+            'digest_text': digest_text,
+            'count_star': count_star,
+            'sum_timer_wait': timer_wait,
+            'last_seen': time.time(),
+        }
+
+    def obfuscate_sql(query, options=None):
+        return json.dumps({'query': query, 'metadata': {}})
+
+    rows_by_run = iter(
+        [
+            [
+                make_row('aaa', 'SELECT 1', 1, 10**9),
+                make_row(None, 'SELECT 1', 2, 2 * 10**9),  # torn digest row
+                make_row(None, None, 10, 10**9),  # table-full overflow row
+                make_row(None, 'SELECT 2', 5, 10**9, statement_id=1001),  # prepared statement
+            ],
+            [
+                make_row('bbb', 'TRUNCATE', 1, 10**9),
+                make_row(None, 'TRUNCATE', 1, 10**9),  # torn digest row
+                make_row(None, None, 12, 3 * 10**9),
+                make_row(None, 'SELECT 2', 7, 2 * 10**9, statement_id=1001),
+            ],
+            # Alternate updates across buckets (which flips TTLCache order); a second torn row for SELECT 1
+            # with higher counters would double-count if torn rows were not filtered out.
+            [
+                make_row('aaa', 'SELECT 1', 2, 2 * 10**9),
+                make_row(None, 'SELECT 1', 5, 5 * 10**9),  # second torn digest row
+                make_row(None, 'SELECT 2', 7, 2 * 10**9, statement_id=1001),
+            ],
+            [make_row('bbb', 'TRUNCATE', 2, 2 * 10**9), make_row(None, 'SELECT 2', 7, 2 * 10**9, statement_id=1001)],
+        ]
+    )
+
+    with (
+        mock.patch.object(datadog_agent, 'obfuscate_sql', passthrough=True) as mock_agent,
+        mock.patch.object(statement_metrics, '_get_statement_count'),
+        mock.patch.object(statement_metrics, '_query_summary_per_statement', side_effect=rows_by_run),
+    ):
+        mock_agent.side_effect = obfuscate_sql
+
+        assert statement_metrics._collect_per_statement_metrics([]) == []
+        run2 = statement_metrics._collect_per_statement_metrics([])
+        run3 = statement_metrics._collect_per_statement_metrics([])
+        run4 = statement_metrics._collect_per_statement_metrics([])
+
+    # Run 2 emits only the overflow row (+2) and prepared statement (+2), never the torn rows
+    run2_by_text = {r['digest_text']: r for r in run2}
+    assert set(run2_by_text) == {None, 'SELECT 2'}
+    assert run2_by_text[None]['count_star'] == 2
+    assert run2_by_text[None]['sum_timer_wait'] == 2 * 10**9
+    assert run2_by_text['SELECT 2']['count_star'] == 2
+    assert run2_by_text['SELECT 2']['sum_timer_wait'] == 10**9
+
+    # Runs 3 and 4 emit only the real query deltas with their real digests, no compounding
+    assert [(r['digest'], r['count_star'], r['sum_timer_wait']) for r in run3] == [('aaa', 1, 10**9)]
+    assert [(r['digest'], r['count_star'], r['sum_timer_wait']) for r in run4] == [('bbb', 1, 10**9)]
+    assert json.dumps(run4)
+
+
+@pytest.mark.unit
+def test_statement_metrics_same_digest_different_signature_does_not_collide(dbm_instance, datadog_agent):
+    # Regression test for #26288: if two digest rows share (schema_name, digest) but normalize to
+    # different query_signatures (e.g., a torn row with non-null digest and null digest_text), they sit in
+    # separate _statement_rows buckets and must have distinct state keys so they never collide or compound.
+    mysql_check = MySql(common.CHECK_NAME, {}, [dbm_instance])
+    statement_metrics = mysql_check.statement_metrics
+
+    def make_row(digest, digest_text, count_star, timer_wait):
+        return {
+            '_dd_statement_id': None,
+            'schema_name': None,
+            'digest': digest,
+            'digest_text': digest_text,
+            'count_star': count_star,
+            'sum_timer_wait': timer_wait,
+            'last_seen': time.time(),
+        }
+
+    def obfuscate_sql(query, options=None):
+        return json.dumps({'query': query, 'metadata': {}})
+
+    rows_by_run = iter(
+        [
+            [make_row('aaa', 'SELECT 1', 1, 10**9), make_row('aaa', None, 2, 2 * 10**9)],
+            [make_row('aaa', None, 2, 2 * 10**9)],
+            [make_row('aaa', 'SELECT 1', 2, 2 * 10**9)],
+            [make_row('aaa', None, 2, 2 * 10**9)],
+            [make_row('aaa', 'SELECT 1', 3, 3 * 10**9)],
+        ]
+    )
+
+    with (
+        mock.patch.object(datadog_agent, 'obfuscate_sql', passthrough=True) as mock_agent,
+        mock.patch.object(statement_metrics, '_get_statement_count'),
+        mock.patch.object(statement_metrics, '_query_summary_per_statement', side_effect=rows_by_run),
+    ):
+        mock_agent.side_effect = obfuscate_sql
+
+        assert statement_metrics._collect_per_statement_metrics([]) == []
+        assert statement_metrics._collect_per_statement_metrics([]) == []
+        run3 = statement_metrics._collect_per_statement_metrics([])
+        assert statement_metrics._collect_per_statement_metrics([]) == []
+        run5 = statement_metrics._collect_per_statement_metrics([])
+
+    assert [(r['digest'], r['digest_text'], r['count_star'], r['sum_timer_wait']) for r in run3] == [
+        ('aaa', 'SELECT 1', 1, 10**9)
+    ]
+    assert [(r['digest'], r['digest_text'], r['count_star'], r['sum_timer_wait']) for r in run5] == [
+        ('aaa', 'SELECT 1', 1, 10**9)
+    ]
+
+
 @pytest.mark.integration
 @pytest.mark.usefixtures('dd_environment')
 @pytest.mark.parametrize(

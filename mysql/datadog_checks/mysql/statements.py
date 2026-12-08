@@ -73,7 +73,8 @@ def _row_state_key(row):
         # `object_instance_begin` is a reusable address, so key on the signature too.
         return PREPARED_STATEMENT_SOURCE, row['schema_name'], row['_dd_statement_id'], row['query_signature']
 
-    return DIGEST_STATEMENT_SOURCE, row['schema_name'], row['digest']
+    # Include `query_signature` so rows in separate `_statement_rows` buckets never share a state key.
+    return DIGEST_STATEMENT_SOURCE, row['schema_name'], row['digest'], row['query_signature']
 
 
 def _strip_internal_columns(row):
@@ -359,10 +360,16 @@ class MySQLStatementMetrics(ManagedAuthConnectionMixin, DBMAsyncJob):
     def _filter_query_rows(self, rows):
         # type: (List[PyMysqlRow]) -> List[PyMysqlRow]
         """
-        Filter out rows that are EXPLAIN statements
+        Filter out EXPLAIN statements and torn digest-table rows (null `digest` with non-null `digest_text`)
+        that MySQL can return when a lockless scan of `events_statements_summary_by_digest` races with TRUNCATE.
         """
         return [
-            row for row in rows if row['digest_text'] is None or not row['digest_text'].lower().startswith('explain')
+            row
+            for row in rows
+            if (row['digest_text'] is None or not row['digest_text'].lower().startswith('explain'))
+            and not (
+                row.get('_dd_statement_id') is None and row.get('digest') is None and row['digest_text'] is not None
+            )
         ]
 
     def _normalize_queries(self, rows):
