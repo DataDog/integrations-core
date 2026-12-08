@@ -1,0 +1,1 @@
+Use pyspnego for NTLM authentication and stop authenticating with the configured NTLM credentials after cross-origin redirects.
