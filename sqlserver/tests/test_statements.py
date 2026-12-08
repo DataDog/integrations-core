@@ -1880,7 +1880,6 @@ def test_multi_statement_batch_collects_statement_level_plans(aggregator, dd_run
     dd_run_check(check)
     _run_batch()
     dd_run_check(check)
-    aggregator.reset()
     _run_batch()
     dd_run_check(check)
 
