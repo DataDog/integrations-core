@@ -3,22 +3,12 @@
 # Licensed under a 3-clause BSD style license (see LICENSE)
 import os
 
-import mock
 import pytest
 
 from datadog_checks.cert_manager import CertManagerCheck
-from datadog_checks.dev.http import MockResponse
+from datadog_checks.dev.fs import read_file_binary
 
 from .common import ACME_METRICS, CERT_METRICS, CONTROLLER_METRICS, MOCK_INSTANCE
-
-
-@pytest.fixture()
-def error_metrics():
-    with mock.patch(
-        'requests.Session.get',
-        return_value=mock.MagicMock(status_code=502, headers={'Content-Type': "text/plain"}),
-    ):
-        yield
 
 
 @pytest.mark.unit
@@ -28,14 +18,13 @@ def test_config():
 
 
 @pytest.mark.unit
-def test_check(aggregator, dd_run_check):
+def test_check(aggregator, dd_run_check, fake_http_response):
     check = CertManagerCheck('cert_manager', {}, [MOCK_INSTANCE])
-
-    def mock_requests_get(url, *args, **kwargs):
-        return MockResponse(file_path=os.path.join(os.path.dirname(__file__), 'fixtures', 'cert_manager.txt'))
-
-    with mock.patch('requests.Session.get', side_effect=mock_requests_get, autospec=True):
-        dd_run_check(check)
+    fake_http_response(
+        MOCK_INSTANCE['openmetrics_endpoint'],
+        read_file_binary(os.path.join(os.path.dirname(__file__), 'fixtures', 'cert_manager.txt')),
+    )
+    dd_run_check(check)
 
     expected_metrics = dict(CERT_METRICS)
     expected_metrics.update(CONTROLLER_METRICS)
@@ -55,13 +44,14 @@ def test_check(aggregator, dd_run_check):
 
 
 @pytest.mark.unit
-def test_openmetrics_error(aggregator, instance, error_metrics):
+def test_openmetrics_error(aggregator, dd_run_check, fake_http_response):
     check = CertManagerCheck('cert_manager', {}, [MOCK_INSTANCE])
-    with pytest.raises(Exception):
-        check.check(MOCK_INSTANCE)
-        aggregator.assert_service_check(
-            'cert_manager.openmetrics.health',
-            status=CertManagerCheck.CRITICAL,
-            tags=['endpoint:http://fake.tld/prometheus'],
-            count=1,
-        )
+    fake_http_response(MOCK_INSTANCE['openmetrics_endpoint'], status_code=502)
+    with pytest.raises(Exception, match='502'):
+        dd_run_check(check)
+    aggregator.assert_service_check(
+        'cert_manager.openmetrics.health',
+        status=CertManagerCheck.CRITICAL,
+        tags=['endpoint:http://fake.tld/prometheus'],
+        count=1,
+    )
