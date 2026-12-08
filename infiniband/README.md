@@ -29,7 +29,7 @@ This check is part of GPU Monitoring and only runs when GPU monitoring is enable
 
 When the Agent runs in a container with its own network namespace (for example, a Kubernetes pod without `hostNetwork`), its `/sys/class/infiniband` shows each RDMA device as a namespace copy that has the ports but no `counters` or `hw_counters` directories. Only port state and rate are collected from there. To collect the traffic and error counters, mount the host's whole `/sys` read-only at `/host/sys` in the Agent container, or run the Agent in the host network namespace (`hostNetwork: true`). Mounting only `/sys/class/infiniband` isn't enough: its device entries are symlinks into `/sys/devices`. When `infiniband_path` is not set, the check reads `/host/sys/class/infiniband` when its devices are readable there, and checks again on every run.
 
-For Docker, add `-v /sys:/host/sys:ro`. For the Datadog Helm chart, the following mounts the host's `/sys` in every container of the Agent pod, not only the Agent container: `agents.volumeMounts` applies pod-wide.
+For Docker, add `-v /sys:/host/sys:ro`. For the Datadog Helm chart, add the following to your values file. `agents.volumeMounts` applies to every container in the Agent pod, so the host's `/sys` is mounted in all of them, not only the Agent container.
 
 ```yaml
 agents:
