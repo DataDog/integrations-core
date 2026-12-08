@@ -11,7 +11,7 @@ import warnings
 import weakref
 from collections import ChainMap
 from collections.abc import Iterator, Mapping
-from contextlib import AbstractContextManager, ExitStack, contextmanager, nullcontext
+from contextlib import AbstractContextManager, ExitStack, closing, contextmanager, nullcontext
 from copy import deepcopy
 from functools import partial
 from hashlib import sha256
@@ -405,11 +405,13 @@ def fetch_intermediate_cert(
     if 'timeout' in request_options:
         options['timeout'] = cast('float | tuple[float, float] | None', request_options['timeout'])
 
+    def fetch(tls_verify: bool) -> bytes | None:
+        with closing(_aia_fetch_session(tls_config, tls_verify, logger)) as client:
+            return _fetch_aia_content(client, uri, options, logger, allow_redirects=allow_redirects)
+
     # Verified attempt first; only retry without verification on TLS failures.
     try:
-        return _fetch_aia_content(
-            _aia_fetch_session(tls_config, True, logger), uri, options, logger, allow_redirects=allow_redirects
-        )
+        return fetch(True)
     except HTTPClientSSLError as e:
         logger.debug('Error fetching intermediate certificate from `%s` (tls_verify=True): %s', uri, e)
     except Exception as e:
@@ -417,9 +419,7 @@ def fetch_intermediate_cert(
         return None
 
     try:
-        return _fetch_aia_content(
-            _aia_fetch_session(tls_config, False, logger), uri, options, logger, allow_redirects=allow_redirects
-        )
+        return fetch(False)
     except Exception as e:
         logger.error('Error fetching intermediate certificate from `%s` after TLS fallback: %s', uri, e)
         return None
