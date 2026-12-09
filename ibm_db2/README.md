@@ -291,8 +291,21 @@ GRANT EXECUTE ON FUNCTION SYSPROC.MON_GET_CONNECTION TO USER <DATADOG_USER>;
 GRANT EXECUTE ON FUNCTION SYSPROC.MON_GET_APPLICATION_HANDLE TO USER <DATADOG_USER>;
 ```
 
-Each collection reports up to 1,000 in-flight statements, oldest first. Statements longer
-than 16 KiB are truncated and marked `query_truncated: truncated`.
+Query activity also collects coordinator wait state, lock details, and blocker application
+handles. An idle blocker can include its most recent obfuscated statement if the package cache
+still has that statement. Grant these additional privileges to collect waits and blockers:
+
+```sql
+GRANT EXECUTE ON FUNCTION SYSPROC.MON_GET_AGENT TO USER <DATADOG_USER>;
+GRANT EXECUTE ON FUNCTION SYSPROC.MON_GET_APPL_LOCKWAIT TO USER <DATADOG_USER>;
+```
+
+Query activity continues with the available fields if either privilege is missing. The Agent
+logs a warning and retries the affected read every five minutes. Wait and blocker fields are
+available in the Agent payload during Preview. The DBM UI does not display these fields yet.
+
+Each collection reports up to 1,000 in-flight statements, oldest first, followed by idle
+blockers. Statements longer than 16 KiB are truncated and marked `query_truncated: truncated`.
 
 #### Disable automatic client reroute
 
