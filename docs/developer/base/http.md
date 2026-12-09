@@ -104,8 +104,8 @@ Explicit per-request authentication still overrides client configuration.
 
 ## Errors
 
-With `AGNOSTIC_HTTP_CLIENT` set, a failed request raises one of the backend-neutral types from the
-module `datadog_checks.base.utils.http_exceptions`. Catch these instead:
+With `AGNOSTIC_HTTP_CLIENT` set, HTTP operations raise backend-neutral errors from
+`datadog_checks.base.utils.http_exceptions`. Catch these instead of backend-specific errors:
 
 | Exception | Parent | Raised when |
 | --- | --- | --- |
@@ -119,6 +119,7 @@ module `datadog_checks.base.utils.http_exceptions`. Catch these instead:
 | `HTTPClientConnectTimeoutError` | `HTTPClientTimeoutError` | The timeout elapsed while establishing the connection. |
 | `HTTPClientReadTimeoutError` | `HTTPClientTimeoutError` | The timeout elapsed while waiting for response data. |
 | `HTTPClientStatusError` | `HTTPClientError` | An error status was raised through `raise_for_status()`. |
+| `HTTPClientPeerCertUnavailableError` | `HTTPClientError` | `get_peer_cert(raise_if_unavailable=True)` cannot query the response connection for a certificate. The request itself may have succeeded. |
 
 Unlike in `requests`, a timeout is never a connection error. Catch `HTTPClientRequestError` to handle both.
 

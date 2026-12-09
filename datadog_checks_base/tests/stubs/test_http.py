@@ -7,7 +7,11 @@ from datetime import timedelta
 import pytest
 
 from datadog_checks.base.stubs.http import FakeHTTPClient, FakeHTTPResponse, RecordedClient, RecordedRequest
-from datadog_checks.base.utils.http_exceptions import HTTPClientStatusError, HTTPClientTimeoutError
+from datadog_checks.base.utils.http_exceptions import (
+    HTTPClientPeerCertUnavailableError,
+    HTTPClientStatusError,
+    HTTPClientTimeoutError,
+)
 from datadog_checks.base.utils.tls import TlsConfig, create_ssl_context
 
 
@@ -35,8 +39,19 @@ def test_fake_response_returns_only_configured_results():
     assert list(response.iter_content(chunk_size=1, decode_unicode=True)) == [b'complete ', b'body']
     assert list(response.iter_lines(chunk_size=1, decode_unicode=True)) == ['first', 'second']
     assert list(response) == [b'complete ', b'body']
-    assert response.get_peer_cert(binary_form=True) == b'certificate'
+    assert response.get_peer_cert(binary_form=True, raise_if_unavailable=True) == b'certificate'
     assert response.headers['x-test'] == 'value'
+
+
+def test_fake_response_distinguishes_unavailable_lookup_from_no_peer_certificate():
+    unavailable = FakeHTTPResponse()
+
+    assert unavailable.get_peer_cert() is None
+    with pytest.raises(HTTPClientPeerCertUnavailableError) as exc_info:
+        unavailable.get_peer_cert(raise_if_unavailable=True)
+
+    assert exc_info.value.response is unavailable
+    assert FakeHTTPResponse(peer_cert=None).get_peer_cert(raise_if_unavailable=True) is None
 
 
 @pytest.mark.parametrize(
