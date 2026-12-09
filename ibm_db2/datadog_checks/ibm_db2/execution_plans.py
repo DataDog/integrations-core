@@ -3,23 +3,41 @@
 # Licensed under a 3-clause BSD style license (see LICENSE)
 from __future__ import annotations
 
+from binascii import unhexlify
 from collections import defaultdict
+from collections.abc import Iterable
 from datetime import datetime
+from operator import attrgetter
 from re import compile
+from threading import Event
+from time import monotonic, time
 from typing import TYPE_CHECKING, Any
 
 import ibm_db
+from cachetools import TTLCache
 
+from datadog_checks.base import to_native_string
 from datadog_checks.base.agent import datadog_agent
-from datadog_checks.base.utils.db.query_metrics import obfuscate_statement
+from datadog_checks.base.utils.db.query_metrics import ObfuscationResult, obfuscate_statement
+from datadog_checks.base.utils.db.utils import RateLimitingTTLCache, default_json_event_encoding
 from datadog_checks.base.utils.serialization import json
+from datadog_checks.base.utils.tracking import tracked_method
 
+from .connection import Db2Connection, Db2ConnectionError
 from .utils import OBFUSCATION_OPTIONS
 
 if TYPE_CHECKING:
-    from .connection import Db2Connection
+    from .config_models import InstanceConfig
+    from .ibm_db2 import IbmDb2Check
 
 MAX_PREDICATE_BYTES = 16 * 1024
+MAX_PLAN_EVENT_BYTES = 1_000_000
+PLAN_CACHE_SIZE = 10_000
+PLAN_INTERVAL = 900
+PLAN_ERROR_CACHE_SIZE = 5_000
+PLAN_ERROR_TTL = 86_400
+PLAN_SETUP_RETRY_INTERVAL = 300
+METRIC_PREFIX = 'dd.ibm_db2.statement_metrics'
 PLAN_ARGUMENT_TYPES = (
     'AGGMODE',
     'EARLYOUT',
@@ -53,6 +71,7 @@ PLAN_ARGUMENT_TYPES = (
 )
 
 EXPLAIN_PROCEDURE = 'SYSPROC.EXPLAIN_FROM_SECTION'
+EXPLAIN_CALL = compile(r'^CALL\s+SYSPROC\.EXPLAIN_FROM_SECTION\s*\(')
 EXPLAIN_KEY = (
     'EXPLAIN_REQUESTER = ? AND EXPLAIN_TIME = ? AND SOURCE_NAME = ? AND SOURCE_SCHEMA = ? AND SOURCE_VERSION = ?'
 )
@@ -89,6 +108,7 @@ EXPLAIN_READS = {
 }
 SQLCODE_PATTERN = compile(r'\bSQLCODE\s*=\s*(-?\d+)')
 SQLSTATE_PATTERN = compile(r'\bSQLSTATE\s*=\s*([0-9A-Z]{5})')
+SETUP_SQLCODES = {-204, -219, -440, -551, -1773}
 
 
 class PlanReadError(Exception):
@@ -102,6 +122,160 @@ class PlanReadError(Exception):
         self.sqlstate = state[1] if state else None
         self.object_name = object_name
         super().__init__(f'Db2 plan read failed at {object_name} (SQLCODE={self.sqlcode})')
+
+
+class ExecutionPlanCollector:
+    def __init__(self, check: IbmDb2Check, config: InstanceConfig):
+        self._check = check
+        self._config = config
+        self._connection = Db2Connection(
+            check, config, autocommit=False, query_timeout=config.query_metrics.query_timeout
+        )
+        self._seen_plans = RateLimitingTTLCache(maxsize=PLAN_CACHE_SIZE, ttl=PLAN_INTERVAL, timer=monotonic)
+        self._section_errors = TTLCache(maxsize=PLAN_ERROR_CACHE_SIZE, ttl=PLAN_ERROR_TTL, timer=monotonic)
+        self._retry_setup_at = 0.0
+        self._agent_obfuscates_plans = agent_supports_db2_plans()
+        check.log.debug('Agent plan obfuscator supports Db2: %s', self._agent_obfuscates_plans)
+
+    def collect(
+        self,
+        sections: Iterable[tuple[dict[str, Any], ObfuscationResult]],
+        deadline: float,
+        cancel_event: Event,
+    ) -> None:
+        if monotonic() < self._retry_setup_at:
+            return
+
+        attempted = set()
+        submitted = 0
+        for row, statement in sorted(sections, key=lambda candidate: candidate[0]['time'], reverse=True):
+            if cancel_event.is_set():
+                break
+            if monotonic() >= deadline:
+                self._check.count(f'{METRIC_PREFIX}.deadline_exceeded', 1, **self._check.debug_stats_kwargs())
+                break
+            if len(self._seen_plans) >= self._seen_plans.maxsize:
+                break
+            # The driver's callproc emits CALL without a leading SQL comment.
+            if EXPLAIN_CALL.match(statement.obfuscated_query.lstrip().upper()):
+                continue
+            planid = row['planid']
+            if planid is None:
+                self._count_error('plan-no-planid')
+                continue
+            signature = format(planid % 2**64, 'x')
+            pair = (statement.query_signature, signature)
+            section = (row['member'], row['executable_id'], row['insert_timestamp'])
+            if pair in attempted or pair in self._seen_plans or section in self._section_errors:
+                continue
+            attempted.add(pair)
+
+            definition = self._load_plan(row['executable_id'], row['member'])
+            if isinstance(definition, PlanReadError):
+                self._count_error(f'load-plan-{definition.sqlcode if definition.sqlcode is not None else "unknown"}')
+                if self._handle_read_error(definition):
+                    break
+                self._section_errors[section] = True
+                continue
+
+            if cancel_event.is_set():
+                break
+            if self._submit_plan(definition, row, statement, signature):
+                self._seen_plans.acquire(pair)
+                submitted += 1
+
+        self._check.count(f'{METRIC_PREFIX}.plans_submitted.count', submitted, **self._check.debug_stats_kwargs())
+        self._check.gauge(
+            f'{METRIC_PREFIX}.seen_plans_cache.len', len(self._seen_plans), **self._check.debug_stats_kwargs()
+        )
+
+    @tracked_method(agent_check_getter=attrgetter('_check'))
+    def _load_plan(self, executable_id: str, member: int) -> dict[str, Any] | PlanReadError:
+        try:
+            return read_section_plan(
+                self._connection,
+                unhexlify(executable_id),
+                member,
+                self._config.execution_plans.explain_schema,
+                self._config.query_metrics.query_timeout,
+            )
+        except PlanReadError as error:
+            return error
+        except Db2ConnectionError as error:
+            return PlanReadError('connection', error)
+        except Exception as error:
+            return PlanReadError(EXPLAIN_PROCEDURE, error)
+
+    def _handle_read_error(self, error: PlanReadError) -> bool:
+        """Return whether this failure should stop the current collection."""
+        if error.sqlcode in SETUP_SQLCODES:
+            self._retry_setup_at = monotonic() + PLAN_SETUP_RETRY_INTERVAL
+            if error.sqlcode == -1773:
+                self._check.log.warning(
+                    'Db2 execution plans are unavailable on a read-enabled HADR standby (SQLCODE=%s at %s). '
+                    'Retrying in 5 minutes.',
+                    error.sqlcode,
+                    error.object_name,
+                )
+            else:
+                self._check.log.warning(
+                    'Db2 execution plan setup failed (SQLCODE=%s at %s). Verify EXECUTE on %s and '
+                    'INSERT and SELECT on the explain tables in %s. Retrying in 5 minutes.',
+                    error.sqlcode,
+                    error.object_name,
+                    EXPLAIN_PROCEDURE,
+                    self._config.execution_plans.explain_schema or "the monitoring user's schema or SYSTOOLS",
+                )
+            return True
+        if error.object_name in ('connection', 'ROLLBACK') or (error.sqlstate and error.sqlstate.startswith('08')):
+            self._connection.close()
+            return True
+        return False
+
+    def _submit_plan(
+        self, definition: dict[str, Any], row: dict[str, Any], statement: ObfuscationResult, signature: str
+    ) -> bool:
+        try:
+            if self._agent_obfuscates_plans:
+                plan = to_native_string(json.dumps(definition, default=default_json_event_encoding))
+                definition = json.loads(datadog_agent.obfuscate_sql_exec_plan(plan))
+                if not isinstance(definition, dict):
+                    raise ValueError('Agent returned an invalid Db2 plan')
+            event = {
+                'host': self._check.reported_hostname,
+                'database_instance': self._check.database_identifier,
+                'ddagentversion': self._check.agent_version,
+                'ddsource': 'ibm_db2',
+                'ddtags': ','.join(self._check.tag_manager.get_tags(include_internal=False)),
+                'timestamp': time() * 1000,
+                'dbm_type': 'plan',
+                'cloud_metadata': self._check.cloud_metadata,
+                'ibm_db2_version': self._check.dbms_version,
+                'service': self._config.service,
+                'db': {
+                    'instance': self._config.db,
+                    'plan': {'definition': definition, 'signature': signature, 'collection_errors': None},
+                    'query_signature': statement.query_signature,
+                    'statement': statement.obfuscated_query,
+                    'metadata': {'tables': statement.tables, 'commands': statement.commands, 'comments': []},
+                },
+                'ibm_db2': {'member': row['member'], 'executable_id': row['executable_id'], 'planid': row['planid']},
+            }
+            payload = json.dumps(event, default=default_json_event_encoding)
+            if len(payload.encode('utf-8') if isinstance(payload, str) else payload) > MAX_PLAN_EVENT_BYTES:
+                self._count_error('plan-too-large')
+                return False
+            self._check.database_monitoring_query_sample(payload)
+        except Exception:
+            self._count_error('load-plan-unknown')
+            return False
+        return True
+
+    def _count_error(self, reason: str) -> None:
+        self._check.count(f'{METRIC_PREFIX}.error', 1, **self._check.debug_stats_kwargs(tags=[f'error:{reason}']))
+
+    def close(self) -> None:
+        self._connection.close()
 
 
 def read_section_plan(

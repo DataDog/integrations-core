@@ -9,7 +9,7 @@ from copy import deepcopy
 from datetime import datetime
 from itertools import batched
 from operator import attrgetter
-from time import time
+from time import monotonic, time
 from typing import TYPE_CHECKING
 
 import ibm_db
@@ -28,6 +28,7 @@ from datadog_checks.base.utils.serialization import json
 from datadog_checks.base.utils.tracking import tracked_method
 
 from .connection import Db2Connection, Db2ConnectionError
+from .execution_plans import ExecutionPlanCollector
 from .utils import OBFUSCATION_OPTIONS
 
 if TYPE_CHECKING:
@@ -46,7 +47,7 @@ NANOSECONDS_PER_MICROSECOND = 1_000
 
 STATEMENT_COUNTERS_QUERY = """
 /* DDIGNORE */
-SELECT MEMBER, EXECUTABLE_ID, INSERT_TIMESTAMP,
+SELECT MEMBER, EXECUTABLE_ID, INSERT_TIMESTAMP, PLANID,
        NUM_COORD_EXEC_WITH_METRICS AS "count", COORD_STMT_EXEC_TIME AS "time",
        TOTAL_CPU_TIME AS "cpu_time", ROWS_READ, ROWS_RETURNED, LOCK_WAIT_TIME, LOCK_WAITS
 FROM TABLE(SYSPROC.MON_GET_PKG_CACHE_STMT(NULL, NULL, NULL, -1))
@@ -88,6 +89,11 @@ class QueryMetricsCollector(DBMAsyncJob):
         # Each background job owns its connection.
         self._config = config
         self._connection = Db2Connection(check, config)
+        self._execution_plans = (
+            ExecutionPlanCollector(check, config)
+            if config.dbm and config.query_metrics.enabled and config.execution_plans.enabled
+            else None
+        )
         self._full_query_text_cache = TTLCache(maxsize=FULL_QUERY_TEXT_CACHE_SIZE, ttl=FULL_QUERY_TEXT_REFRESH_INTERVAL)
         self._obfuscation_lookup: ObfuscationLookup[StatementKey] = ObfuscationLookup(
             maxsize=TEXT_CACHE_SIZE, obfuscate_options=OBFUSCATION_OPTIONS
@@ -100,6 +106,7 @@ class QueryMetricsCollector(DBMAsyncJob):
 
     @tracked_method(agent_check_getter=attrgetter('_check'))
     def run_job(self) -> None:
+        deadline = monotonic() + self._config.query_metrics.collection_interval
         try:
             connection = self._connection.ensure_connected()
         except Db2ConnectionError as error:
@@ -176,6 +183,14 @@ class QueryMetricsCollector(DBMAsyncJob):
             }
             for batch in self._get_query_metrics_payloads(payload, list(rows_by_signature.values())):
                 self._check.database_monitoring_query_metrics(batch)
+
+        if self._execution_plans is not None:
+            sections = (
+                (row, statement)
+                for row in delta.derivative_rows
+                if (statement := resolved.results.get(statement_key(row))) is not None
+            )
+            self._execution_plans.collect(sections, deadline, self._cancel_event)
 
     def _emit_resolve_stats(self, stats: ResolveStats) -> None:
         for name in ('hits', 'misses', 'fetched', 'ignored', 'failed', 'dropped'):
@@ -262,3 +277,5 @@ class QueryMetricsCollector(DBMAsyncJob):
 
     def shutdown(self) -> None:
         self._connection.close()
+        if self._execution_plans is not None:
+            self._execution_plans.close()
