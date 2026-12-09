@@ -720,6 +720,15 @@ def test_obfuscate_clickhouse_plan_preserves_structural_fields():
         ("select * from t format JSONEachRow", "select * from t"),
         ("SELECT * FROM orders", "SELECT * FROM orders"),
         ("SELECT FORMAT FROM t", "SELECT FORMAT FROM t"),
+        (
+            "SELECT _partition_id, count() FROM t GROUP BY _partition_id"
+            " FORMAT JSONEachRow SETTINGS select_sequential_consistency = 1, final = 0",
+            "SELECT _partition_id, count() FROM t GROUP BY _partition_id"
+            " SETTINGS select_sequential_consistency = 1, final = 0",
+        ),
+        ("SELECT 1\nFORMAT JSON\nSETTINGS max_threads = 1\n", "SELECT 1\nSETTINGS max_threads = 1"),
+        ("SELECT 1 SETTINGS max_threads = 1 FORMAT JSON", "SELECT 1 SETTINGS max_threads = 1"),
+        ("SELECT format FROM t SETTINGS max_threads = 1", "SELECT format FROM t SETTINGS max_threads = 1"),
     ],
 )
 def test_strip_format_clause(explain_plans, query, expected):

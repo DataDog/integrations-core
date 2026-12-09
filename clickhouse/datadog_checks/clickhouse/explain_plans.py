@@ -70,7 +70,13 @@ def _normalize_clickhouse_plan(node: object) -> object:
     return node
 
 
-_FORMAT_SUFFIX_RE = re.compile(r'\s+FORMAT\s+\w+\s*$', re.IGNORECASE)
+# A query's FORMAT clause, at its end or followed only by a final SETTINGS clause
+# (`... FORMAT JSONEachRow SETTINGS max_threads = 1`). The SETTINGS clause is
+# captured so it can be kept; it must not contain another FORMAT keyword.
+_FORMAT_CLAUSE_RE = re.compile(
+    r'\s+FORMAT\s+\w+(?P<settings>\s+SETTINGS\s+(?:(?!\bFORMAT\b).)*?)?\s*$',
+    re.IGNORECASE | re.DOTALL,
+)
 
 _SECONDS_PER_HOUR = 60 * 60
 
@@ -113,8 +119,12 @@ class ClickhouseExplainPlans:
 
     @staticmethod
     def _strip_format_clause(query: str) -> str:
-        """Strip trailing FORMAT clause that clickhouse_connect appends to queries."""
-        return _FORMAT_SUFFIX_RE.sub('', query)
+        """Strip the query's FORMAT clause, keeping any SETTINGS clause after it.
+
+        clickhouse_connect appends its own FORMAT to the EXPLAIN, and a statement
+        that keeps its original FORMAT fails with SYNTAX_ERROR.
+        """
+        return _FORMAT_CLAUSE_RE.sub(lambda m: m.group('settings') or '', query)
 
     def _run_explain(self, statement: str) -> dict:
         """Execute EXPLAIN PLAN json = 1 and return the parsed plan as a dict."""
