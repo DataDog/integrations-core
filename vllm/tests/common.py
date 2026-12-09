@@ -25,6 +25,8 @@ MOCKED_INSTANCE_RAY = {
 }
 
 MOCKED_VERSION_ENDPOINT = f"http://{HOST}:{PORT}/version"
+# The check derives the version URL by replacing `/metrics` in the OpenMetrics endpoint.
+MOCKED_VERSION_ENDPOINT_RAY = f"http://{HOST}:{PORT}/version_prefix"
 
 COMPOSE_FILE = os.path.join(HERE, 'docker', 'docker-compose.yaml')
 
