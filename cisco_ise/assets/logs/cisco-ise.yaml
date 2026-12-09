@@ -29,6 +29,14 @@ facets:
     facetType: list
     groups:
       - Cisco ISE
+    name: Endpoint IP
+    path: cisco_ise.endpoint.ip
+    source: log
+    type: string
+  - description: ""
+    facetType: list
+    groups:
+      - Cisco ISE
     name: Failure Reason
     path: cisco_ise.attributes.FailureReason
     source: log
@@ -676,6 +684,27 @@ pipeline:
             supportRules: ""
             matchRules: >-
               detailed_info %{data}, DetailedInfo=%{data:cisco_ise.attributes.DetailedInfo}(?<!\\),%{data}
+    - type: pipeline
+      name: ISE endpoint IP
+      enabled: true
+      filter:
+        query: "@cisco_ise.segment.number:0 @cisco_ise.attributes.AdminIPAddress:*"
+      processors:
+        - type: date-remapper
+          name: Define timestamp
+          enabled: true
+          sources:
+            - timestamp
+        - type: attribute-remapper
+          name: Map the endpoint IP to cisco_ise.endpoint.ip
+          enabled: true
+          sources:
+            - cisco_ise.attributes.EndpointIPAddress
+          sourceType: attribute
+          target: cisco_ise.endpoint.ip
+          targetType: attribute
+          preserveSource: false
+          overrideOnConflict: false
     - type: pipeline
       name: ISE derived fields
       enabled: true

@@ -4316,6 +4316,7 @@ tests:
             OperationType: "APPLY_POLICY_BY_MAC:AA:BB:CC:10:82:01:LUIS_QUARANTINE"
           category: "Posture_and_Client_Provisioning_Audit"
           endpoint:
+            ip: "10.99.1.82"
             mac: "aa:bb:cc:10:82:01"
             mac_octets:
               o1: "aa"
