@@ -2677,8 +2677,8 @@
                                                 "limit": 10,
                                                 "should_exclude_missing": true,
                                                 "sort": {
-                                                    "aggregation": "count",
-                                                    "metric": "count",
+                                                    "aggregation": "cardinality",
+                                                    "metric": "@cisco_ise.endpoint.mac",
                                                     "order": "desc"
                                                 }
                                             },
@@ -2749,8 +2749,8 @@
                                                 "limit": 10,
                                                 "should_exclude_missing": true,
                                                 "sort": {
-                                                    "aggregation": "count",
-                                                    "metric": "count",
+                                                    "aggregation": "cardinality",
+                                                    "metric": "@cisco_ise.endpoint.mac",
                                                     "order": "desc"
                                                 }
                                             },
@@ -2821,8 +2821,8 @@
                                                 "limit": 10,
                                                 "should_exclude_missing": true,
                                                 "sort": {
-                                                    "aggregation": "count",
-                                                    "metric": "count",
+                                                    "aggregation": "cardinality",
+                                                    "metric": "@cisco_ise.endpoint.mac",
                                                     "order": "desc"
                                                 }
                                             },
@@ -2893,8 +2893,8 @@
                                                 "limit": 10,
                                                 "should_exclude_missing": true,
                                                 "sort": {
-                                                    "aggregation": "count",
-                                                    "metric": "count",
+                                                    "aggregation": "cardinality",
+                                                    "metric": "@cisco_ise.endpoint.mac",
                                                     "order": "desc"
                                                 }
                                             },
