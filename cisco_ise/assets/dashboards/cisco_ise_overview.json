@@ -1048,7 +1048,7 @@
                     },
                     {
                         "definition": {
-                            "description": "Users with the most failed network logins. `INVALID` = a user name ISE does not know; MAB failures show the endpoint MAC address.",
+                            "description": "Users with the most failed network logins. `INVALID` = a user name ISE does not know. MAB logins have no user name: see **Top failing endpoints**.",
                             "requests": [
                                 {
                                     "formulas": [

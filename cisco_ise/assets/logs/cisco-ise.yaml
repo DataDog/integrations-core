@@ -971,7 +971,7 @@ pipeline:
       name: ISE user
       enabled: true
       filter:
-        query: "@cisco_ise.segment.number:0 -@cisco_ise.attributes.UserName:#ACSACL#* -@cisco_ise.attributes.UserType:Host -@cisco_ise.attributes.UserName:SelfRegistration"
+        query: "@cisco_ise.segment.number:0 -@cisco_ise.attributes.UserName:#ACSACL#* -@cisco_ise.attributes.UserType:Host -@cisco_ise.attributes.UserName:SelfRegistration -(@cisco_ise.attributes.AuthenticationMethod:Lookup @cisco_ise.attributes.Protocol:Radius)"
       processors:
         - type: date-remapper
           name: Define timestamp
