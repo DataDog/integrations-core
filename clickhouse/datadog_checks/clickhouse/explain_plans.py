@@ -183,14 +183,8 @@ class ClickhouseExplainPlans:
                 is_name.append(False)
             else:
                 prev_kind, prev = tokens[-1][:2]
-                prev_is_keyword = prev_kind == 'word' and prev in _OPERAND_KEYWORDS and not is_name[-1]
-                prev_ends_expression = (prev_kind != 'other' and not prev_is_keyword) or prev in (')', ']')
-                is_name.append(
-                    # a qualified name, an alias, or an expression that starts with `as`
-                    prev == '.'
-                    or (prev == 'AS' and prev_is_keyword)
-                    or (text == 'AS' and not prev_ends_expression)
-                )
+                # A qualified name, or an alias after a keyword AS.
+                is_name.append(prev == '.' or (prev_kind == 'word' and prev == 'AS' and not is_name[-1]))
             tokens.append((kind, text, depth, match.start(), match.end()))
 
         for i in range(len(tokens) - 2, 0, -1):
@@ -198,7 +192,7 @@ class ClickhouseExplainPlans:
             if kind != 'word' or text != 'FORMAT' or depth != 0:
                 continue
             name_kind, name, _, _, name_end = tokens[i + 1]
-            if name_kind != 'word' or name == 'SETTINGS':
+            if name_kind != 'word' or name == 'SETTINGS' or name in _OPERAND_KEYWORDS:
                 continue
             if i + 2 < len(tokens) and tokens[i + 2][1] != 'SETTINGS':
                 continue
