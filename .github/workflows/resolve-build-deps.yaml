@@ -427,5 +427,5 @@ jobs:
           echo "No lockfile changes to commit."
         else
           git commit -m "Update dependency resolution"
-          git push "https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository }}.git" "HEAD:${{ github.ref_name }}"
+          git push "https://x-access-token:${GH_TOKEN}@github.com/${{ github.repository }}.git" "HEAD:${GITHUB_REF_NAME}"
         fi
