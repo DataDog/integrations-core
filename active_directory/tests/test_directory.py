@@ -108,7 +108,6 @@ class FakeDirectory:
         users=(),
         computers=(),
         groups=(),
-        nested=None,
         nested_groups=None,
         netbios=NETBIOS_NAME,
         root_dn=DOMAIN_DN,
@@ -130,7 +129,6 @@ class FakeDirectory:
         self.users = list(users)
         self.computers = list(computers)
         self.groups = list(groups)
-        self.nested = nested or {}
         self.searches = []
 
     def read_root_dse(self, attribute):
@@ -167,8 +165,6 @@ class FakeDirectory:
             return iter(self.groups)
         for group in self.groups:
             group_dn = group.get('distinguishedName', [None])[0]
-            if ldap_filter == nested_members_filter(group_dn):
-                return iter(self.nested.get(group_dn, []))
             if ldap_filter == nested_groups_filter(group_dn):
                 return iter(self.nested_groups.get(group_dn, []))
         raise AssertionError(f'unexpected search filter {ldap_filter}')
@@ -632,7 +628,7 @@ def test_non_pdc_domain_controller_sends_nothing(aggregator, dd_run_check, fake_
 def test_pdc_sends_all_users_and_computers(aggregator, dd_run_check, fake_directory, clock, instance, ttl):
     fake_directory(
         FakeDirectory(
-            users=[user_entry(1, JDOE_DN, manager=[BOSS_DN]), user_entry(2, BOSS_DN)],
+            users=[user_entry(1, JDOE_DN, manager=[BOSS_DN]), user_entry(2, BOSS_DN, memberOf=[DOMAIN_ADMINS_DN])],
             computers=[computer_entry(3, 'WEB1')],
             groups=[
                 {
@@ -641,7 +637,6 @@ def test_pdc_sends_all_users_and_computers(aggregator, dd_run_check, fake_direct
                     'objectSid': [sid_to_bytes(f'{DOMAIN_SID}-512')],
                 }
             ],
-            nested={DOMAIN_ADMINS_DN: [{'objectGUID': [guid(2)]}]},
         )
     )
     check = ActiveDirectoryDirectoryCheck('active_directory', {}, [{'collect_directory': True, **instance}])
@@ -679,7 +674,7 @@ def test_pdc_sends_all_users_and_computers(aggregator, dd_run_check, fake_direct
 def test_unreadable_privileged_group_entries_do_not_stop_the_crawl(
     aggregator, dd_run_check, fake_directory, clock, caplog
 ):
-    # A member or nested group the Agent account can't fully read must not stop the snapshot, which would then expire.
+    # A nested group the Agent account can't fully read must not stop the snapshot, which would then expire.
     domain_admins = {
         'distinguishedName': [DOMAIN_ADMINS_DN],
         'sAMAccountName': ['Domain Admins'],
@@ -688,9 +683,8 @@ def test_unreadable_privileged_group_entries_do_not_stop_the_crawl(
     nested_without_sid = {'distinguishedName': [f'CN=Tier0,OU=Groups,{DOMAIN_DN}']}
     fake_directory(
         FakeDirectory(
-            users=[user_entry(1, JDOE_DN), user_entry(2, BOSS_DN)],
+            users=[user_entry(1, JDOE_DN), user_entry(2, BOSS_DN, memberOf=[DOMAIN_ADMINS_DN])],
             groups=[domain_admins],
-            nested={DOMAIN_ADMINS_DN: [{}, {'objectGUID': [guid(2)]}]},
             nested_groups={DOMAIN_ADMINS_DN: [nested_without_sid]},
         )
     )
@@ -719,12 +713,8 @@ def test_unreadable_privileged_group_is_skipped(aggregator, dd_run_check, fake_d
     del unreadable[missing]
     fake_directory(
         FakeDirectory(
-            users=[user_entry(2, BOSS_DN)],
+            users=[user_entry(2, BOSS_DN, memberOf=[DOMAIN_ADMINS_DN, f'CN=Administrators,CN=Builtin,{DOMAIN_DN}'])],
             groups=[domain_admins, unreadable],
-            nested={
-                DOMAIN_ADMINS_DN: [{'objectGUID': [guid(2)]}],
-                f'CN=Administrators,CN=Builtin,{DOMAIN_DN}': [{'objectGUID': [guid(2)]}],
-            },
         )
     )
     dd_run_check(ActiveDirectoryDirectoryCheck('active_directory', {}, [{'collect_directory': True}]))
@@ -732,6 +722,35 @@ def test_unreadable_privileged_group_is_skipped(aggregator, dd_run_check, fake_d
     records = {r.key: json.loads(r.fields_json) for r in decode_resources(aggregator)}
     assert records[guid_str(2)]['privilege']['privileged_groups'] == ['Domain Admins']
     assert 'Cannot read privileged group' in caplog.text
+
+
+def test_nested_membership_is_read_from_member_of(aggregator, dd_run_check, fake_directory, clock):
+    # memberOf lists only direct groups, so a user in a group nested in Domain Admins must still count as privileged.
+    tier0_dn = f'CN=Tier0,OU=Groups,{DOMAIN_DN}'
+    domain_admins = {
+        'distinguishedName': [DOMAIN_ADMINS_DN],
+        'sAMAccountName': ['Domain Admins'],
+        'objectSid': [sid_to_bytes(f'{DOMAIN_SID}-512')],
+    }
+    tier0 = {'distinguishedName': [tier0_dn], 'objectSid': [sid_to_bytes(f'{DOMAIN_SID}-1500')]}
+    directory = fake_directory(
+        FakeDirectory(
+            users=[
+                # DNs compare case-insensitively in AD.
+                user_entry(1, JDOE_DN, memberOf=[tier0_dn.upper()]),
+                user_entry(2, BOSS_DN, memberOf=[f'CN=Staff,OU=Groups,{DOMAIN_DN}']),
+            ],
+            groups=[domain_admins],
+            nested_groups={DOMAIN_ADMINS_DN: [tier0]},
+        )
+    )
+    dd_run_check(ActiveDirectoryDirectoryCheck('active_directory', {}, [{'collect_directory': True}]))
+
+    records = {r.key: json.loads(r.fields_json) for r in decode_resources(aggregator)}
+    assert records[guid_str(1)]['privilege']['privileged_groups'] == ['Domain Admins']
+    assert records[guid_str(2)]['privilege']['is_privileged'] is False
+    # Per-group in-chain user searches across the domain load the PDC emulator on every crawl; memberOf replaces them.
+    assert not [f for f in directory.searches if f.startswith(f'(&{USER_FILTER}(memberOf:')]
 
 
 def test_child_domain_users_are_privileged_through_forest_root_groups(aggregator, dd_run_check, fake_directory, clock):
