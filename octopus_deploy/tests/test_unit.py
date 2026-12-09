@@ -11,6 +11,7 @@ import pytest
 
 from datadog_checks.base import ConfigurationError
 from datadog_checks.base.stubs.http import FakeHTTPResponse
+from datadog_checks.base.utils.http_exceptions import HTTPClientInvalidURLError
 from datadog_checks.dev.utils import get_metadata_metrics
 from datadog_checks.octopus_deploy import OctopusDeployCheck
 
@@ -2974,3 +2975,27 @@ def test_octopus_endpoint_validation(url, expectation, instance, fake_http):
         check.run_check_initializations()
 
     assert fake_http.requests == []
+
+
+def test_rejected_endpoint_fails_run_without_metrics(dd_run_check, aggregator, instance, fake_http):
+    # A URL the HTTP client can never send must fail the run, not report the API as unreachable.
+    check = OctopusDeployCheck('octopus_deploy', {}, [{**instance, 'octopus_endpoint': 'octopus.local'}])
+
+    with pytest.raises(Exception, match='octopus_endpoint'):
+        dd_run_check(check)
+
+    assert aggregator.metric_names == []
+    assert fake_http.requests == []
+
+
+def test_endpoint_without_host_reports_api_down(dd_run_check, aggregator, instance, fake_http):
+    # Validation must let any other URL reach the HTTP client, whose errors the check reports as the API being down.
+    endpoint = 'http:///api'
+    fake_http.register_response('GET', f'{endpoint}/api/spaces', HTTPClientInvalidURLError('No host supplied'))
+    check = OctopusDeployCheck('octopus_deploy', {}, [{**instance, 'octopus_endpoint': endpoint}])
+
+    with pytest.raises(Exception, match='Could not connect to octopus API'):
+        dd_run_check(check)
+
+    assert [request.url for request in fake_http.requests] == [f'{endpoint}/api/spaces']
+    aggregator.assert_metric('octopus_deploy.api.can_connect', 0)

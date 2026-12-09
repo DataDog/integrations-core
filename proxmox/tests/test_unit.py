@@ -11,6 +11,7 @@ import mock
 import pytest
 
 from datadog_checks.base import ConfigurationError
+from datadog_checks.base.utils.http_exceptions import HTTPClientInvalidURLError
 from datadog_checks.dev.utils import get_metadata_metrics
 from datadog_checks.proxmox import ProxmoxCheck
 
@@ -1630,3 +1631,27 @@ def test_proxmox_server_validation(url, expectation, instance, fake_http):
         check.run_check_initializations()
 
     assert fake_http.requests == []
+
+
+def test_rejected_server_fails_run_without_metrics(dd_run_check, aggregator, instance, fake_http):
+    # A URL the HTTP client can never send must fail the run, not report the API as down.
+    check = ProxmoxCheck('proxmox', {}, [{**instance, 'proxmox_server': 'proxmox.local/api2/json'}])
+
+    with pytest.raises(Exception, match='proxmox_server'):
+        dd_run_check(check)
+
+    assert aggregator.metric_names == []
+    assert fake_http.requests == []
+
+
+def test_server_without_host_reports_api_down(dd_run_check, aggregator, instance, fake_http):
+    # Validation must let any other URL reach the HTTP client, whose errors the check reports as the API being down.
+    server = 'http:///api2/json'
+    fake_http.register_response('GET', f'{server}/version', HTTPClientInvalidURLError('No host supplied'))
+    check = ProxmoxCheck('proxmox', {}, [{**instance, 'proxmox_server': server}])
+
+    with pytest.raises(Exception, match='No host supplied'):
+        dd_run_check(check)
+
+    assert [request.url for request in fake_http.requests] == [f'{server}/version']
+    aggregator.assert_metric('proxmox.api.up', 0, tags=[f'proxmox_server:{server}', 'proxmox_status:down', 'testing'])
