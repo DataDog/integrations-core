@@ -118,28 +118,41 @@ class TestSQLCommenter:
                 "-- header comment\nSELECT 1 /* foo='bar' */;",
                 id='earlier-line-comment-only',
             ),
+            pytest.param(
+                "SELECT 'a\nb -- c';",
+                "SELECT 'a\nb -- c' /* foo='bar' */;",
+                id='dashes-inside-multiline-string-literal',
+            ),
         ],
     )
     def test_add_sql_comment_append_handles_line_comments(self, sql, expected):
         assert add_sql_comment(sql, False, foo='bar') == expected
 
     @pytest.mark.parametrize(
-        'prepand,expected',
+        'sql,prepand,expected',
         [
             pytest.param(
+                '\n/* DDIGNORE */\nSELECT 1',
                 True,
                 f"{DDIGNORE_COMMENT} {AGENT_SERVICE_COMMENT} SELECT 1",
                 id='prepend-keeps-ddignore-first',
             ),
             pytest.param(
+                '\n/* DDIGNORE */\nSELECT 1',
                 False,
                 f"{DDIGNORE_COMMENT} SELECT 1 {AGENT_SERVICE_COMMENT}",
                 id='append-keeps-ddignore-first',
             ),
+            pytest.param(
+                '/* DDIGNORE */',
+                False,
+                f"{DDIGNORE_COMMENT} {AGENT_SERVICE_COMMENT}",
+                id='append-ddignore-only',
+            ),
         ],
     )
-    def test_add_sql_comment_preserves_leading_ddignore(self, prepand, expected):
-        assert add_sql_comment('\n/* DDIGNORE */\nSELECT 1', prepand, service='datadog-agent') == expected
+    def test_add_sql_comment_preserves_leading_ddignore(self, sql, prepand, expected):
+        assert add_sql_comment(sql, prepand, service='datadog-agent') == expected
 
 
 class TestCommenterCursorMixin:

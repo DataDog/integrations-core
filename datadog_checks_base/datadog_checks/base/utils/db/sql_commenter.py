@@ -16,18 +16,21 @@ def _compile_sql_comment(attributes: Mapping[str, Any]) -> str:
     return f'/* {comment} */' if comment else ''
 
 
-def _has_line_comment(line: str) -> bool:
+def _ends_with_line_comment(sql: str) -> bool:
+    last_nl = sql.rfind('\n')
+    if '--' not in sql[last_nl + 1 :]:
+        return False
     in_single_quote = False
     i = 0
-    length = len(line)
+    length = len(sql)
     while i < length:
-        ch = line[i]
+        ch = sql[i]
         if ch == "'":
-            if in_single_quote and i + 1 < length and line[i + 1] == "'":
+            if in_single_quote and i + 1 < length and sql[i + 1] == "'":
                 i += 2
                 continue
             in_single_quote = not in_single_quote
-        elif not in_single_quote and ch == '-' and i + 1 < length and line[i + 1] == '-':
+        elif i > last_nl and not in_single_quote and ch == '-' and i + 1 < length and sql[i + 1] == '-':
             return True
         i += 1
     return False
@@ -51,16 +54,16 @@ def _apply_sql_comment(
     body = stripped[len(DDIGNORE_COMMENT) :].lstrip() if has_ddignore else stripped
 
     if comment:
-        if prepend:
-            body = f'{comment} {body}' if body else comment
+        if not body:
+            body = comment
+        elif prepend:
+            body = f'{comment} {body}'
+        elif _ends_with_line_comment(body):
+            body = f'{body}\n{comment}'
+        elif body.endswith(';'):
+            body = f'{body[:-1]} {comment};'
         else:
-            last_line = body.rsplit('\n', 1)[-1]
-            if '--' in last_line and _has_line_comment(last_line):
-                body = f'{body}\n{comment}'
-            elif body.endswith(';'):
-                body = f'{body[:-1]} {comment};'
-            else:
-                body = f'{body} {comment}'
+            body = f'{body} {comment}'
 
     if ignore_query_metric or has_ddignore:
         return f'{DDIGNORE_COMMENT} {body}' if body else DDIGNORE_COMMENT
