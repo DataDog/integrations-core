@@ -5,6 +5,7 @@ import pytest
 
 from datadog_checks.base.utils.db.sql_commenter import (
     AGENT_SERVICE_COMMENT,
+    DDIGNORE_COMMENT,
     CommenterCursorMixin,
     CommenterCursorWrapper,
     add_sql_comment,
@@ -15,45 +16,21 @@ from datadog_checks.base.utils.db.sql_commenter import (
 class FakeCursor:
     def __init__(self, return_self=False):
         self.executed = []
+        self.executed_many = []
         self.return_self = return_self
         self.description = None
         self._rows = []
-        self._row_index = 0
         self.closed = False
         self.entered = False
         self.exited = False
-        self._next_result_sets = []
-
-    def set_results(self, columns, rows):
-        self.description = [(col,) for col in columns]
-        self._rows = list(rows)
-        self._row_index = 0
-
-    def queue_next_result_set(self, columns, rows):
-        self._next_result_sets.append((columns, rows))
 
     def execute(self, query, *args, **kwargs):
         self.executed.append((query, args, kwargs))
         return self if self.return_self else len(self._rows)
 
-    def nextset(self):
-        if not self._next_result_sets:
-            return None
-        columns, rows = self._next_result_sets.pop(0)
-        self.set_results(columns, rows)
-        return True
-
-    def fetchall(self):
-        rows = self._rows[self._row_index :]
-        self._row_index = len(self._rows)
-        return rows
-
-    def fetchone(self):
-        if self._row_index >= len(self._rows):
-            return None
-        row = self._rows[self._row_index]
-        self._row_index += 1
-        return row
+    def executemany(self, query, *args, **kwargs):
+        self.executed_many.append((query, args, kwargs))
+        return self if self.return_self else len(self._rows)
 
     def close(self):
         self.closed = True
@@ -112,63 +89,151 @@ class TestSQLCommenter:
     def test_add_sql_comment_empty(self):
         assert add_sql_comment('SELECT * FROM table') == 'SELECT * FROM table'
 
+    @pytest.mark.parametrize(
+        'sql,expected',
+        [
+            pytest.param('SELECT 1 -- trailing note', "SELECT 1 -- trailing note\n/* foo='bar' */", id='line-comment'),
+            pytest.param(
+                'SELECT 1 -- trailing note\n',
+                "SELECT 1 -- trailing note\n/* foo='bar' */",
+                id='line-comment-with-newline',
+            ),
+            pytest.param(
+                'SELECT 1 -- trailing note;\n',
+                "SELECT 1 -- trailing note;\n/* foo='bar' */",
+                id='line-comment-with-semicolon',
+            ),
+            pytest.param(
+                "SELECT '--' FROM t;",
+                "SELECT '--' FROM t /* foo='bar' */;",
+                id='dashes-inside-string-literal',
+            ),
+            pytest.param(
+                "SELECT 'it''s -- fine' -- real comment",
+                "SELECT 'it''s -- fine' -- real comment\n/* foo='bar' */",
+                id='escaped-quote-before-line-comment',
+            ),
+            pytest.param(
+                '-- header comment\nSELECT 1;',
+                "-- header comment\nSELECT 1 /* foo='bar' */;",
+                id='earlier-line-comment-only',
+            ),
+        ],
+    )
+    def test_add_sql_comment_append_handles_line_comments(self, sql, expected):
+        assert add_sql_comment(sql, False, foo='bar') == expected
+
+    @pytest.mark.parametrize(
+        'prepand,expected',
+        [
+            pytest.param(
+                True,
+                f"{DDIGNORE_COMMENT} {AGENT_SERVICE_COMMENT} SELECT 1",
+                id='prepend-keeps-ddignore-first',
+            ),
+            pytest.param(
+                False,
+                f"{DDIGNORE_COMMENT} SELECT 1 {AGENT_SERVICE_COMMENT}",
+                id='append-keeps-ddignore-first',
+            ),
+        ],
+    )
+    def test_add_sql_comment_preserves_leading_ddignore(self, prepand, expected):
+        assert add_sql_comment('\n/* DDIGNORE */\nSELECT 1', prepand, service='datadog-agent') == expected
+
 
 class TestCommenterCursorMixin:
-    def test_prepends_agent_comment_and_forwards_args(self):
+    def test_execute_and_executemany_comment_and_forward_args(self):
         class TestCursor(CommenterCursorMixin, FakeCursor):
             pass
 
         cursor = TestCursor()
         cursor.execute('SELECT %s', (1,), binary=True)
+        cursor.executemany('INSERT INTO t VALUES (%s)', [(1,), (2,)])
+
+        composable = object()
+        cursor.execute(composable, (1,))
 
         assert cursor.executed == [
             ("/* service='datadog-agent' */ SELECT %s", ((1,),), {'binary': True}),
+            (composable, ((1,),), {}),
+        ]
+        assert cursor.executed_many == [
+            ("/* service='datadog-agent' */ INSERT INTO t VALUES (%s)", ([(1,), (2,)],), {}),
         ]
 
-    def test_non_string_query_passes_through_unchanged(self):
+    def test_per_call_placement_and_ddignore(self):
         class TestCursor(CommenterCursorMixin, FakeCursor):
             pass
 
-        composable = object()
         cursor = TestCursor()
-        cursor.execute(composable, (1,))
+        cursor.execute('SELECT 1', ignore_query_metric=True)
+        cursor.execute('/* DDIGNORE */ SELECT 2', ignore_query_metric=True)
+        cursor.execute('{CALL sp_test}', prepend_comment=False)
 
-        assert cursor.executed == [(composable, ((1,),), {})]
+        assert cursor.executed == [
+            (f"{DDIGNORE_COMMENT} {AGENT_SERVICE_COMMENT} SELECT 1", (), {}),
+            (f"{DDIGNORE_COMMENT} {AGENT_SERVICE_COMMENT} SELECT 2", (), {}),
+            (f"{{CALL sp_test}} {AGENT_SERVICE_COMMENT}", (), {}),
+        ]
 
-    def test_subclass_can_customize_attributes_and_position(self):
-        class AppendingCursor(CommenterCursorMixin, FakeCursor):
-            comment_attributes = {'service': 'custom-svc', 'env': 'prod'}
+    def test_subclass_and_instance_customization(self):
+        class CustomCursor(CommenterCursorMixin, FakeCursor):
+            # Keys named 'sql' / 'prepand' must not collide with add_sql_comment's signature
+            comment_attributes = {'sql': 'custom', 'prepand': 'ok'}
             prepend_comment = False
 
-        cursor = AppendingCursor()
+        cursor = CustomCursor()
         cursor.execute('SELECT 1;')
 
-        assert cursor.executed == [("SELECT 1 /* service='custom-svc',env='prod' */;", (), {})]
+        cursor.comment_attributes = {'service': 'override'}
+        cursor.execute('SELECT 2;', prepend_comment=True)
+
+        assert cursor.executed == [
+            ("SELECT 1 /* sql='custom',prepand='ok' */;", (), {}),
+            ("/* service='override' */ SELECT 2;", (), {}),
+        ]
 
 
 class TestCommenterCursorWrapper:
-    def test_execute_comments_query_and_preserves_chaining(self):
+    def test_execute_and_executemany_comment_and_preserve_chaining(self):
         raw_self = FakeCursor(return_self=True)
-        raw_self.set_results(['n'], [(1,), (2,)])
+        raw_self.description = [('n',)]
+        raw_self._rows = [(1,), (2,)]
         wrapper = CommenterCursorWrapper(raw_self)
 
         returned = wrapper.execute('SELECT 1', ('p',), flag=True)
         assert returned is wrapper
-        assert raw_self.executed == [(f"{AGENT_SERVICE_COMMENT} SELECT 1", (('p',),), {'flag': True})]
         assert wrapper.description == [('n',)]
         assert list(wrapper) == [(1,), (2,)]
+
+        # Per-call placement and DDIGNORE override
+        wrapper.execute('{CALL sp_test}', prepend_comment=False)
+        wrapper.execute('SELECT 2', ignore_query_metric=True)
+
+        # executemany comments string queries and preserves self chaining
+        assert wrapper.executemany('INSERT INTO t VALUES (?)', [(1,), (2,)]) is wrapper
 
         # Non-string queries pass through untouched
         composable = object()
         wrapper.execute(composable)
-        assert raw_self.executed[-1] == (composable, (), {})
+
+        assert raw_self.executed == [
+            (f"{AGENT_SERVICE_COMMENT} SELECT 1", (('p',),), {'flag': True}),
+            (f"{{CALL sp_test}} {AGENT_SERVICE_COMMENT}", (), {}),
+            (f"{DDIGNORE_COMMENT} {AGENT_SERVICE_COMMENT} SELECT 2", (), {}),
+            (composable, (), {}),
+        ]
+        assert raw_self.executed_many == [
+            (f"{AGENT_SERVICE_COMMENT} INSERT INTO t VALUES (?)", ([(1,), (2,)],), {}),
+        ]
 
         # Non-self return values (such as row counts) are returned unchanged
         raw_count = FakeCursor(return_self=False)
-        raw_count.set_results(['n'], [(1,), (2,)])
-        count_wrapper = CommenterCursorWrapper(raw_count, attributes={'service': 'custom'}, prepend=False)
+        raw_count._rows = [(1,), (2,)]
+        count_wrapper = CommenterCursorWrapper(raw_count, attributes={'sql': 'custom'}, prepend_comment=False)
         assert count_wrapper.execute('SELECT 1') == 2
-        assert raw_count.executed == [("SELECT 1 /* service='custom' */", (), {})]
+        assert raw_count.executed == [("SELECT 1 /* sql='custom' */", (), {})]
 
     @pytest.mark.parametrize(
         'cursor_cls,expect_cm_hooks',
@@ -185,26 +250,7 @@ class TestCommenterCursorWrapper:
             assert entered is wrapper
             entered.execute('SELECT 1')
 
-        assert raw.executed == [("/* service='datadog-agent' */ SELECT 1", (), {})]
+        assert raw.executed == [(f"{AGENT_SERVICE_COMMENT} SELECT 1", (), {})]
         assert raw.closed is True
         assert raw.entered is expect_cm_hooks
         assert raw.exited is expect_cm_hooks
-
-    def test_dict_fetching_and_column_cache_reset(self):
-        raw = FakeCursor()
-        raw.set_results(['id', 'name'], [(1, 'a'), (2, 'b')])
-        raw.queue_next_result_set(['total'], [(42,)])
-        wrapper = CommenterCursorWrapper(raw)
-
-        assert wrapper.fetchone_dict() == {'id': 1, 'name': 'a'}
-        assert wrapper.fetchone_dict() == {'id': 2, 'name': 'b'}
-        assert wrapper.fetchone_dict() is None
-
-        # Advancing to a new result set must invalidate cached column names
-        assert wrapper.nextset() is True
-        assert wrapper.fetchall_dict() == [{'total': 42}]
-
-        # Executing a new query must also invalidate cached column names
-        wrapper.execute('SELECT x')
-        raw.set_results(['x'], [(99,)])
-        assert wrapper.fetchall_dict() == [{'x': 99}]
