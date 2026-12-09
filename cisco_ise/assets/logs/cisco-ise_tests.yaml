@@ -1279,7 +1279,6 @@ tests:
             StepData=5: "Internal Users"
             TotalAuthenLatency: 2714131845
             Type: "Authentication"
-            User: "luis_test"
             UserType: "User"
           category: "Passed_Authentications"
           message_code: "5201"
@@ -1373,7 +1372,6 @@ tests:
             StepData=5: "Internal Users"
             TotalAuthenLatency: 2714138770
             Type: "Authentication"
-            User: "luis_test"
             UserType: "User"
           category: "Failed_Attempts"
           message_code: "5401"
@@ -1536,7 +1534,6 @@ tests:
             StepData=5: "Internal Users"
             TotalAuthenLatency: 2714136518
             Type: "Authorization"
-            User: "luis_test"
             UserType: "User"
           category: "Failed_Attempts"
           message_code: "5402"
@@ -1706,7 +1703,6 @@ tests:
             StepData=5: "Internal Users"
             TotalAuthenLatency: 2714136518
             Type: "Authorization"
-            User: "luis_test"
             UserType: "User"
           category: "Failed_Attempts"
           message_code: "5402"
@@ -3447,10 +3443,7 @@ tests:
           attributes:
             AuditSessionId: "luisx111201"
             ConfigVersionId: 438
-            EPMacAddress: "AA:BB:CC:11:12:01"
             FailureReason: "22056 Subject not found in the applicable identity store(s)"
-            IpAddress: "192.168.254.11"
-            MacAddress: "AA:BB:CC:11:12:01"
             PortalName: "Self-Registered Guest Portal (default)"
             ResponseTime: 134
             Step: 5418
@@ -3513,7 +3506,6 @@ tests:
             GuestType: "Daily (default)"
             GuestUserName: "luistest"
             GuestValidDays: 1
-            MacAddress: "AA:BB:CC:11:12:01"
             PortalName: "Self-Registered Guest Portal (default)"
             PsnHostName: "ise-1.lab.devnetsandbox.local"
             SponsorUser: "SelfRegistration"
@@ -3562,14 +3554,11 @@ tests:
             AuthenticationMethod: "PAP_ASCII"
             Companyname: "TestCompany"
             ConfigVersionId: 439
-            EPMacAddress: "AA:BB:CC:11:12:01"
             EmailAddress: "luis@test.com"
             Firstname: "Luis"
             GuestUserName: "luistest"
             IdentityGroup: "GuestType_Daily (default)"
-            IpAddress: "192.168.254.11"
             Lastname: "Test"
-            MacAddress: "AA:BB:CC:11:12:01"
             PhoneNumber: "+6881111"
             PortalName: "Self-Registered Guest Portal (default)"
             PsnHostName: "ise-1.lab.devnetsandbox.local"
@@ -4291,7 +4280,6 @@ tests:
           attributes:
             AuditSessionID: "luisx108201"
             ConfigVersionId: 436
-            EndpointIPAddress: "10.99.1.82"
             EndpointUserName: "luis_test"
             OperationID: "ise-1.lab.devnetsandbox.local:1"
             OperationStatus: "FAILURE"
