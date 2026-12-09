@@ -1,1 +1,1 @@
-Add `DD_QUERY_ATTRIBUTES`, `AGENT_SERVICE_COMMENT`, `CommenterCursorMixin`, and `CommenterCursorWrapper` to `datadog_checks.base.utils.db.sql_commenter`, and return an empty string from `generate_sql_comment` when all values are empty or `None`.
+Add cursor mixin, wrapper, and shared constants to `sql_commenter`.
