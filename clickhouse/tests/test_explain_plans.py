@@ -736,6 +736,13 @@ def test_obfuscate_clickhouse_plan_preserves_structural_fields():
             "SELECT * FROM t WHERE label = 'a FORMAT JSON SETTINGS b'",
         ),
         ("SELECT 1 -- note\nFORMAT JSON", "SELECT 1"),
+        ("SELECT 1 AS from FORMAT JSON", "SELECT 1 AS from"),
+        ("SELECT * FROM t ORDER BY t.from FORMAT JSON", "SELECT * FROM t ORDER BY t.from"),
+        ("SELECT 1 // note (\nFORMAT JSON", "SELECT 1"),
+        ("SELECT 1 /* a /* b */ ( */ FORMAT JSON", "SELECT 1"),
+        ("SELECT 1 /* a /* b */ FORMAT JSON", "SELECT 1 /* a /* b */ FORMAT JSON"),
+        ("SELECT 1 AS price$usd$ FORMAT JSON", "SELECT 1 AS price$usd$"),
+        ("SELECT $$a FORMAT JSON$$", "SELECT $$a FORMAT JSON$$"),
         (
             "SELECT 1 FORMAT JSON SETTINGS" + " " * 10_000 + "log_comment = 'FORMAT'",
             "SELECT 1 SETTINGS" + " " * 10_000 + "log_comment = 'FORMAT'",
