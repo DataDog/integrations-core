@@ -294,6 +294,38 @@ GRANT EXECUTE ON FUNCTION SYSPROC.MON_GET_APPLICATION_HANDLE TO USER <DATADOG_US
 Each collection reports up to 1,000 in-flight statements, oldest first. Statements longer
 than 16 KiB are truncated and marked `query_truncated: truncated`.
 
+#### Enable execution plan collection
+
+Execution plan collection is opt-in during Preview. It requires DBM and query metrics.
+The Agent samples the plans Db2 used for statements in the package cache and reports
+the optimizer's estimated rows and costs. The plans aren't shown in the DBM UI during
+this milestone.
+
+```yaml
+dbm: true
+execution_plans:
+  enabled: true
+  explain_schema: DATADOG
+```
+
+As a DBA, create the explain tables in each monitored database and grant the monitoring
+user permission to explain cached sections and read the resulting rows:
+
+```sql
+CALL SYSPROC.SYSINSTALLOBJECTS('EXPLAIN', 'C', CAST(NULL AS VARCHAR(128)), 'DATADOG');
+GRANT EXECUTE ON PROCEDURE SYSPROC.EXPLAIN_FROM_SECTION TO USER <DATADOG_USER>;
+-- Repeat for each table created by SYSINSTALLOBJECTS in DATADOG:
+GRANT INSERT, SELECT ON TABLE DATADOG.<EXPLAIN_TABLE> TO USER <DATADOG_USER>;
+```
+
+Keep the existing query metrics permissions. Plan collection needs no privileges on
+application tables. If you omit `explain_schema`, Db2 looks in the monitoring user's
+schema and then in `SYSTOOLS`. The Agent rolls back each explain request after reading it.
+
+Plans are collected from primary databases. On a read-enabled HADR standby, or when the
+explain tables or permissions are missing, the Agent logs a warning and retries in five
+minutes. Query metrics continue in the meantime.
+
 #### Disable automatic client reroute
 
 A direct address alone does not prevent the IBM driver from using an alternate server.

@@ -201,6 +201,21 @@ instances:
         #
         # collection_interval: 10
 
+    ## Configure opt-in DBM execution plan collection from the package cache.
+    #
+    # execution_plans:
+
+        ## @param enabled - boolean - optional - default: false
+        ## Collect cached execution plans. Disabled by default. Requires `dbm: true` and query metrics.
+        #
+        # enabled: false
+
+        ## @param explain_schema - string - optional - default: DATADOG
+        ## Schema containing the Db2 explain tables. If unset, Db2 searches the monitoring user's schema
+        ## followed by SYSTOOLS. Use the exact catalog spelling, including case.
+        #
+        # explain_schema: DATADOG
+
     ## @param only_custom_queries - boolean - optional - default: false
     ## Set this parameter to `true` if you want to skip the integration's default metrics collection.
     ## Only metrics specified in `custom_queries` will be collected.

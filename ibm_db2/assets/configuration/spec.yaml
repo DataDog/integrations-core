@@ -268,6 +268,26 @@ files:
               default: 10
               example: 10
 
+      - name: execution_plans
+        description: Configure opt-in DBM execution plan collection from the package cache.
+        fleet_configurable: true
+        options:
+          - name: enabled
+            description: |
+              Collect cached execution plans. Disabled by default. Requires `dbm: true` and query metrics.
+            fleet_configurable: true
+            value:
+              type: boolean
+              example: false
+          - name: explain_schema
+            description: |
+              Schema containing the Db2 explain tables. If unset, Db2 searches the monitoring user's schema
+              followed by SYSTOOLS. Use the exact catalog spelling, including case.
+            fleet_configurable: true
+            value:
+              type: string
+              example: DATADOG
+
       - template: instances/db
         overrides:
           custom_queries.description: |
