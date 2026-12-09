@@ -1,9 +1,11 @@
 # (C) Datadog, Inc. 2026-present
 # All rights reserved
 # Licensed under a 3-clause BSD style license (see LICENSE)
+import subprocess
 from binascii import hexlify
 from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
+from secrets import token_hex
 from typing import Any
 from uuid import uuid4
 
@@ -48,7 +50,7 @@ def locked_table(instance: dict) -> Iterator[tuple[str, Any, int, Callable[[], A
     try:
         _execute(admin, f'CREATE TABLE {table} (ID INTEGER NOT NULL PRIMARY KEY, VALUE VARCHAR(100))')
         created = True
-        _execute(admin, f"INSERT INTO {table} VALUES (1, 'seed')")
+        _execute(admin, f"INSERT INTO {table} VALUES (1, 'seed'), (2, 'seed')")
         holder = _application_handle(admin)
         ibm_db.autocommit(admin, ibm_db.SQL_AUTOCOMMIT_OFF)
         _execute(admin, f"UPDATE {table} SET VALUE='held' WHERE ID=1")
@@ -145,7 +147,8 @@ def test_wait_readers(instance: dict, locked_table: tuple[str, Any, int, Callabl
                     idle = reader.read_idle_blockers(observer, {holder, handle})
                     assert [row['application_handle'] for row in idle] == [holder]
                     assert idle[0]['workload_occurrence_state'] == 'UOWWAIT'
-                    assert idle[0]['stmt_text'].startswith(f'UPDATE {table} ')
+                    resolves_to_update = (idle[0].get('stmt_text') or '').startswith(f'UPDATE {table} ')
+                    assert resolves_to_update
 
                 WaitFor(assert_wait, attempts=40, wait=0.25)()
             finally:
@@ -155,6 +158,146 @@ def test_wait_readers(instance: dict, locked_table: tuple[str, Any, int, Callabl
         ibm_db.close(observer)
 
 
+@pytest.fixture
+def collect_activity(aggregator: AggregatorStub, monkeypatch: pytest.MonkeyPatch) -> Iterator[Callable]:
+    # These integration tests exercise real monitoring reads. The packaged-Agent test exercises native obfuscation.
+    monkeypatch.setattr(
+        'datadog_checks.base.utils.db.query_metrics.obfuscation.obfuscate_sql_with_metadata',
+        lambda *_: {'query': 'UPDATE DBM_ACTIVITY SET VALUE = ? WHERE ID = ?', 'metadata': {}},
+    )
+    jobs = {}
+
+    def collect(instance: dict) -> list[dict]:
+        key = instance['username']
+        if key not in jobs:
+            config = {**instance, 'dbm': True, 'query_activity': {'enabled': True}, 'query_metrics': {'enabled': False}}
+            jobs[key] = IbmDb2Check('ibm_db2', {}, [config])._query_samples
+        aggregator.reset()
+        jobs[key].run_job()
+        events = aggregator.get_event_platform_events('dbm-activity')
+        assert len(events) == 1
+        return events[0]['ibm_db2_activity']
+
+    try:
+        yield collect
+    finally:
+        for job in jobs.values():
+            job.shutdown()
+
+
+def test_query_activity_blocking_chain(
+    instance: dict,
+    locked_table: tuple[str, Any, int, Callable[[], Any]],
+    collect_activity: Callable[[dict], list[dict]],
+):
+    """Keep the middle session in-flight while the root holder appears once as an idle row."""
+    table, admin, root_handle, connect = locked_table
+    middle, tail = connect(), connect()
+    try:
+        middle_handle, tail_handle = _application_handle(middle), _application_handle(tail)
+        ibm_db.autocommit(middle, ibm_db.SQL_AUTOCOMMIT_OFF)
+        _execute(middle, f"UPDATE {table} SET VALUE='middle' WHERE ID=2")
+        with ThreadPoolExecutor(max_workers=2) as workers:
+            blocked_middle = workers.submit(_execute, middle, f"UPDATE {table} SET VALUE='waiting' WHERE ID=1")
+            blocked_tail = workers.submit(_execute, tail, f"UPDATE {table} SET VALUE='waiting' WHERE ID=2")
+            try:
+
+                def assert_chain() -> None:
+                    rows = collect_activity(instance)
+                    (root,) = [row for row in rows if row['application_handle'] == root_handle]
+                    (middle_row,) = [row for row in rows if row['application_handle'] == middle_handle]
+                    (tail_row,) = [row for row in rows if row['application_handle'] == tail_handle]
+                    assert root['workload_occurrence_state'] == 'UOWWAIT'
+                    assert 'activity_id' not in root
+                    assert 'blocking_application_handles' not in root
+                    assert middle_row['blocking_application_handles'] == [root_handle]
+                    assert tail_row['blocking_application_handles'] == [middle_handle]
+                    assert rows.index(root) > max(rows.index(middle_row), rows.index(tail_row))
+
+                WaitFor(assert_chain, attempts=40, wait=0.25)()
+            finally:
+                ibm_db.rollback(admin)
+                try:
+                    blocked_middle.result(timeout=30)
+                finally:
+                    ibm_db.rollback(middle)
+            blocked_tail.result(timeout=30)
+    finally:
+        ibm_db.close(middle)
+        ibm_db.close(tail)
+
+
+def test_query_activity_restricted_user(
+    instance: dict,
+    locked_table: tuple[str, Any, int, Callable[[], Any]],
+    collect_activity: Callable[[dict], list[dict]],
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """Existing grants still collect activity, and newly added grants take effect on the next retry."""
+    from datadog_checks.ibm_db2 import activity
+
+    table, admin, holder, connect = locked_table
+    user = f'ddwait{uuid4().hex[:10]}'
+    password = token_hex(20)
+    restricted = {**instance, 'username': user, 'password': password}
+    owner, waiter = connect(), connect()
+    now = 1000
+    monkeypatch.setattr(activity, 'monotonic', lambda: now)
+    try:
+        subprocess.run(['docker', 'exec', 'ibm_db2', 'useradd', '-M', user], check=True, capture_output=True)
+    except BaseException:
+        ibm_db.close(owner)
+        ibm_db.close(waiter)
+        raise
+    try:
+        subprocess.run(
+            ['docker', 'exec', '-i', 'ibm_db2', 'chpasswd'],
+            input=f'{user}:{password}\n',
+            text=True,
+            check=True,
+            capture_output=True,
+        )
+        _execute(owner, f'GRANT CONNECT ON DATABASE TO USER {user}')
+        for routine in ('MON_GET_ACTIVITY', 'MON_GET_CONNECTION', 'MON_GET_APPLICATION_HANDLE'):
+            _execute(owner, f'GRANT EXECUTE ON FUNCTION SYSPROC.{routine} TO USER {user}')
+        waiter_handle = _application_handle(waiter)
+        query = f"UPDATE {table} SET VALUE='waiting' WHERE ID=1"
+        with ThreadPoolExecutor(max_workers=1) as workers:
+            pending = workers.submit(_execute, waiter, query)
+            try:
+
+                def sample_waiter() -> tuple[dict, list[dict]]:
+                    rows = collect_activity(restricted)
+                    matching = [row for row in rows if row['application_handle'] == waiter_handle]
+                    assert len(matching) == 1
+                    return matching[0], rows
+
+                def assert_waiter_active() -> None:
+                    sample_waiter()
+
+                WaitFor(assert_waiter_active, attempts=40, wait=0.25)()
+                row, rows = sample_waiter()
+                assert not {'event_object', 'lock_name', 'blocking_application_handles'} & row.keys()
+                assert not any(row['application_handle'] == holder for row in rows)
+                for routine in ('MON_GET_AGENT', 'MON_GET_APPL_LOCKWAIT'):
+                    _execute(owner, f'GRANT EXECUTE ON FUNCTION SYSPROC.{routine} TO USER {user}')
+                now += activity.OPTIONAL_READ_RETRY_SECONDS
+                row, rows = sample_waiter()
+                assert row['event_type'] == 'ACQUIRE'
+                assert row['event_object'] == 'LOCK'
+                assert row['blocking_application_handles'] == [holder]
+                (idle,) = [row for row in rows if row['application_handle'] == holder]
+                assert idle['workload_occurrence_state'] == 'UOWWAIT'
+                assert 'statement' not in idle
+            finally:
+                ibm_db.rollback(admin)
+            pending.result(timeout=30)
+    finally:
+        ibm_db.close(owner)
+        ibm_db.close(waiter)
+        subprocess.run(['docker', 'exec', 'ibm_db2', 'userdel', user], check=True, capture_output=True)
+
+
 @pytest.mark.e2e
 def test_query_activity_e2e(
     dd_agent_check: Callable[..., AggregatorStub],
@@ -162,9 +305,10 @@ def test_query_activity_e2e(
     locked_table: tuple[str, Any, int, Callable[[], Any]],
 ):
     """The packaged Agent samples a locked query with real obfuscation, comments, timing, and executable identity."""
-    table, admin, _, connect = locked_table
+    table, admin, holder, connect = locked_table
     query = f"/* ACTIVITY_E2E */ UPDATE {table} SET VALUE='literal' WHERE ID=1"
     observer = connect()
+    reader = ActivityWaitReader(IbmDb2Check('ibm_db2', {}, [instance]))
     expected = {}
     try:
         with ThreadPoolExecutor(max_workers=1) as workers:
@@ -175,6 +319,8 @@ def test_query_activity_e2e(
                     rows, _ = read_activity(observer)
                     matching = [row for row in rows if row['stmt_text'] == query]
                     assert len(matching) == 1
+                    waits = reader.read_lock_waits(observer)
+                    assert any(wait['req_application_handle'] == matching[0]['application_handle'] for wait in waits)
                     expected.update(matching[0])
 
                 WaitFor(assert_active, attempts=40, wait=0.25)()
@@ -190,8 +336,26 @@ def test_query_activity_e2e(
                 assert row['executable_id'] == hexlify(expected['executable_id']).decode('ascii')
                 assert row['dd_comments'] == ['/* ACTIVITY_E2E */']
                 assert row['query_truncated'] == 'not_truncated'
+                assert row['event_type'] == 'ACQUIRE'
+                assert row['event_object'] == 'LOCK'
+                assert row['event_object_name'] == row['lock_name']
+                assert row['lock_object_type'] == 'ROW'
+                assert row['lock_mode_requested']
+                assert row['lock_wait_elapsed_ns'] > 0
+                assert row['blocking_application_handles'] == [holder]
+                (idle,) = [row for row in events[0]['ibm_db2_activity'] if row['application_handle'] == holder]
+                assert idle['workload_occurrence_state'] == 'UOWWAIT'
+                assert idle['statement'] == f'UPDATE {table} SET VALUE = ? WHERE ID = ?'
+                assert 'activity_id' not in idle
             finally:
                 ibm_db.rollback(admin)
             future.result(timeout=30)
+        aggregator.reset()
+        dd_agent_check(instance, env_vars={'DBM_THREADED_JOB_RUN_SYNC': 'true'})
+        events = aggregator.get_event_platform_events('dbm-activity')
+        assert len(events) == 1
+        for row in events[0]['ibm_db2_activity']:
+            assert row['application_handle'] != holder
+            assert row.get('query_signature') != signature
     finally:
         ibm_db.close(observer)

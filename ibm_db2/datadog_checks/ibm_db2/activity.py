@@ -278,6 +278,9 @@ def _wait_fields(
     holders = set()
     for wait in lock_waits:
         name = wait.get('lock_name')
+        wait_start = wait.get('lock_wait_start_time')
+        if isinstance(wait_start, datetime) and wait_start < row['local_start_time']:
+            continue
         if not name or (
             agent is not None and (agent.get('event_object') != 'LOCK' or name != agent.get('event_object_name'))
         ):

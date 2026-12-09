@@ -8,7 +8,7 @@ from unittest.mock import Mock
 import pytest
 
 from datadog_checks.base.stubs.aggregator import AggregatorStub
-from datadog_checks.ibm_db2 import activity
+from datadog_checks.ibm_db2 import IbmDb2Check, activity, query_samples
 from datadog_checks.ibm_db2.activity import IDENTITY_COLUMNS, normalize_activity, normalize_idle_blocker
 
 pytestmark = pytest.mark.unit
@@ -45,6 +45,12 @@ def obfuscator(monkeypatch: pytest.MonkeyPatch):
             'metadata': {'tables': ['SYSCAT.TABLES'], 'commands': ['SELECT'], 'comments': ['COMMENT_SECRET']},
         },
     )
+
+
+@pytest.fixture
+def empty_wait_reads(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setattr(activity.ActivityWaitReader, 'read_agent_events', lambda *_: [])
+    monkeypatch.setattr(activity.ActivityWaitReader, 'read_lock_waits', lambda *_: [])
 
 
 def test_activity_observation(activity_row: dict):
@@ -288,6 +294,7 @@ def test_activity_reader_failure_releases_statement(monkeypatch: pytest.MonkeyPa
 
 
 @pytest.mark.parametrize('dbm, enabled', [(False, False), (False, True), (True, False), (True, True)])
+@pytest.mark.usefixtures('empty_wait_reads')
 def test_query_activity_registration(
     instance: dict,
     aggregator: AggregatorStub,
@@ -297,8 +304,6 @@ def test_query_activity_registration(
     enabled: bool,
 ):
     """Only explicit DBM sampling submits activity with configured tags in the common envelope."""
-    from datadog_checks.ibm_db2 import IbmDb2Check, query_samples
-
     monkeypatch.setenv('DBM_THREADED_JOB_RUN_SYNC', 'true')
     instance.update(
         dbm=dbm,
@@ -340,6 +345,7 @@ def test_query_activity_registration(
 
 @pytest.mark.parametrize('serializer_name', ['stdlib', 'meteorjson'])
 @pytest.mark.parametrize('multibyte', [False, True])
+@pytest.mark.usefixtures('empty_wait_reads')
 def test_query_activity_payload_cap(
     instance: dict,
     aggregator: AggregatorStub,
@@ -349,8 +355,6 @@ def test_query_activity_payload_cap(
     multibyte: bool,
 ):
     """Cap serialized bytes, including multibyte context, while retaining the oldest-first prefix."""
-    from datadog_checks.ibm_db2 import IbmDb2Check, query_samples
-
     serializer = json if serializer_name == 'stdlib' else pytest.importorskip('meteorjson')
     monkeypatch.setattr(query_samples, 'json', serializer)
     if multibyte:
@@ -379,12 +383,139 @@ def test_query_activity_payload_cap(
     aggregator.assert_metric('dd.ibm_db2.query_activity.payload_limit', value=1)
 
 
+@pytest.fixture
+def activity_job(
+    instance: dict, monkeypatch: pytest.MonkeyPatch, activity_row: dict
+) -> query_samples.QuerySamplesCollector:
+    instance.update(dbm=True, query_activity={'enabled': True})
+    collector = IbmDb2Check('ibm_db2', {}, [instance])._query_samples
+    monkeypatch.setattr(collector._connection, 'ensure_connected', Mock())
+    monkeypatch.setattr(query_samples, 'read_activity', lambda _: ([activity_row], {'row_limit': 0}))
+    return collector
+
+
+@pytest.fixture
+def lock_wait(activity_row: dict) -> dict:
+    return {
+        'req_member': activity_row['member'],
+        'req_application_handle': activity_row['application_handle'],
+        'req_executable_id': activity_row['executable_id'],
+        'hld_member': activity_row['member'],
+        'hld_application_handle': 52,
+        'lock_name': 'LOCK_A',
+        'lock_wait_start_time': activity_row['local_start_time'],
+    }
+
+
+def test_query_activity_waits_only_attach_to_sampled_executions(
+    activity_job: query_samples.QuerySamplesCollector,
+    activity_row: dict,
+    lock_wait: dict,
+    aggregator: AggregatorStub,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """Discard waits for another statement or an earlier execution of the same cached statement."""
+    monkeypatch.setattr(activity_job._wait_reader, 'read_agent_events', Mock(return_value=[]))
+    monkeypatch.setattr(
+        activity_job._wait_reader,
+        'read_lock_waits',
+        Mock(
+            return_value=[
+                {**lock_wait, 'req_executable_id': b'other'},
+                {**lock_wait, 'lock_wait_start_time': activity_row['local_start_time'] - timedelta(seconds=1)},
+            ]
+        ),
+    )
+    activity_job.run_job()
+    payload = aggregator.get_event_platform_events('dbm-activity')[0]['ibm_db2_activity']
+    assert len(payload) == 1
+    assert 'lock_name' not in payload[0]
+    assert 'blocking_application_handles' not in payload[0]
+
+
+def test_query_activity_drops_idle_blocker_before_activity(
+    activity_job: query_samples.QuerySamplesCollector,
+    activity_row: dict,
+    lock_wait: dict,
+    aggregator: AggregatorStub,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    """Preserve in-flight rows and same-snapshot references when idle rows exceed the byte limit."""
+    active = [activity_row, {**activity_row, 'application_handle': 53}]
+    monkeypatch.setattr(query_samples, 'read_activity', lambda _: (active, {'row_limit': 0}))
+    monkeypatch.setattr(activity_job._wait_reader, 'read_agent_events', Mock(return_value=[]))
+    monkeypatch.setattr(activity_job._wait_reader, 'read_lock_waits', Mock(return_value=[lock_wait]))
+    idle = {**activity_row, 'application_handle': 52, 'workload_occurrence_state': 'UOWWAIT'}
+    monkeypatch.setattr(activity_job._wait_reader, 'read_idle_blockers', Mock(return_value=[idle]))
+    activity_job.run_job()
+    event = aggregator.get_event_platform_events('dbm-activity')[0]
+    assert [row['application_handle'] for row in event['ibm_db2_activity']] == [41, 53, 52]
+    assert event['ibm_db2_activity'][0]['blocking_application_handles'] == [52]
+    event['ibm_db2_activity'].pop()
+    monkeypatch.setattr(query_samples, 'ACTIVITY_PAYLOAD_MAX_BYTES', query_samples._json_size(event) + 32)
+    aggregator.reset()
+    activity_job.run_job()
+    rows = aggregator.get_event_platform_events('dbm-activity')[0]['ibm_db2_activity']
+    assert [row['application_handle'] for row in rows] == [41, 53]
+    assert rows[0]['blocking_application_handles'] == []
+    aggregator.assert_metric('dd.ibm_db2.query_activity.payload_limit', value=1)
+
+
+@pytest.mark.parametrize('sqlcode', [-551, -440, -206])
+@pytest.mark.parametrize(
+    'source, routine',
+    [
+        ('agent_events', 'MON_GET_AGENT'),
+        ('lock_waits', 'MON_GET_APPL_LOCKWAIT'),
+        ('idle_blockers', 'MON_GET_CONNECTION'),
+    ],
+)
+def test_query_activity_optional_read_backoff(
+    activity_job: query_samples.QuerySamplesCollector,
+    activity_row: dict,
+    lock_wait: dict,
+    aggregator: AggregatorStub,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    source: str,
+    routine: str,
+    sqlcode: int,
+):
+    """An unavailable routine retries after five minutes while independent reads and activity keep running."""
+    agent = {**activity_row, 'event_object': 'LOCK', 'event_object_name': lock_wait['lock_name']}
+    available = {activity.AGENT_EVENTS_QUERY: [agent], activity.LOCK_WAITS_QUERY: [lock_wait]}
+
+    def prepare(_conn: object, query: str, _options: dict) -> object:
+        if f'SYSPROC.{routine}(' in query:
+            raise RuntimeError(f'SQLCODE={sqlcode} PRIVATE_DRIVER_MESSAGE')
+        return iter(available.get(query, []))
+
+    monkeypatch.setattr(activity.ibm_db, 'prepare', prepare)
+    monkeypatch.setattr(activity.ibm_db, 'execute', Mock())
+    monkeypatch.setattr(activity.ibm_db, 'fetch_assoc', lambda cursor: next(cursor, False))
+    monkeypatch.setattr(activity.ibm_db, 'free_stmt', Mock())
+    for now in (1000, 1299, 1300):
+        monkeypatch.setattr(activity, 'monotonic', lambda now=now: now)
+        activity_job.run_job()
+    assert caplog.text.count(f'{routine} failed with SQLCODE={sqlcode}') == 2
+    assert 'PRIVATE_DRIVER_MESSAGE' not in caplog.text
+    aggregator.assert_metric_has_tags(
+        'dd.ibm_db2.query_activity.error', [f'source:{source}', f'sqlcode:{sqlcode}'], count=2
+    )
+    events = aggregator.get_event_platform_events('dbm-activity')
+    assert len(events) == 3
+    for event in events:
+        (row,) = event['ibm_db2_activity']
+        assert row['application_handle'] == 41
+        assert ('event_object' in row) == (source != 'agent_events')
+        assert ('lock_name' in row) == (source != 'lock_waits')
+    assert not aggregator.get_event_platform_events('dbm-health')
+
+
 def test_query_activity_failed_read_is_not_idle(
     instance: dict, aggregator: AggregatorStub, monkeypatch: pytest.MonkeyPatch
 ):
     """A failed read produces no snapshot, while a subsequent successful idle read emits an empty observation."""
-    from datadog_checks.ibm_db2 import IbmDb2Check, query_samples
-
     instance.update(dbm=True, query_activity={'enabled': True})
     check = IbmDb2Check('ibm_db2', {}, [instance])
     collector = check._query_samples
@@ -403,7 +534,6 @@ def test_query_activity_error_health(
     instance: dict, aggregator: AggregatorStub, monkeypatch: pytest.MonkeyPatch, connection_error: bool
 ):
     """Connection and read failures report sanitized feature health without fabricating an idle snapshot."""
-    from datadog_checks.ibm_db2 import IbmDb2Check, query_samples
     from datadog_checks.ibm_db2.connection import Db2ConnectionError
 
     monkeypatch.delenv('DBM_THREADED_JOB_RUN_SYNC', raising=False)
