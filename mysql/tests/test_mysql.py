@@ -1130,14 +1130,14 @@ def _connect_and_query_ssl(ssl_config=None):
     check = MySql(common.CHECK_NAME, {}, [instance])
     try:
         with check._connect() as conn, closing(conn.cursor()) as cursor:
-            cursor.execute("SHOW VARIABLES LIKE 'have_ssl'")
-            have_ssl_row = cursor.fetchone()
-            have_ssl = have_ssl_row[1].upper() if have_ssl_row else 'NO'
+            # Check the wire-protocol CLIENT.SSL capability rather than `have_ssl`
+            # (which was removed in MySQL 8.4).
+            server_supports_ssl = bool(conn.server_capabilities & pymysql.constants.CLIENT.SSL)
 
             cursor.execute("SHOW SESSION STATUS LIKE 'Ssl_cipher'")
             cipher_row = cursor.fetchone()
             ssl_cipher = cipher_row[1] if cipher_row else ''
-        return have_ssl == 'YES', ssl_cipher
+        return server_supports_ssl, ssl_cipher
     finally:
         check.cancel()
 
