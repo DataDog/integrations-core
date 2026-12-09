@@ -4,13 +4,13 @@
 
 - Repository: `https://charts.crossplane.io/stable`
 - Chart: `crossplane`
-- Version: `2.4.3` (the `version` value in the Hatch matrix, exported as `CROSSPLANE_VERSION`)
+- Version: `2.5.0` (the `crossplane_version` value in the Hatch matrix, exported as `CROSSPLANE_VERSION`)
 - Release name: `crossplane`
 - Namespace: `crossplane-system` (created by the install)
 - Values: `metrics.enabled=true`. The chart exposes no metrics port without it.
 
 Install it with `helm upgrade --install crossplane crossplane --repo https://charts.crossplane.io/stable
---version 2.4.3 --namespace crossplane-system --create-namespace --set metrics.enabled=true --wait`, then wait for the
+--version 2.5.0 --namespace crossplane-system --create-namespace --set metrics.enabled=true --wait`, then wait for the
 `crossplane` and `crossplane-rbac-manager` deployments to roll out.
 
 ## Manifests, in order

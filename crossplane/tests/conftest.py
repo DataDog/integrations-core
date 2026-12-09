@@ -4,7 +4,8 @@
 from __future__ import annotations
 
 import os
-from typing import Iterator
+import time
+from typing import Any, Iterator
 
 import pytest
 
@@ -27,7 +28,7 @@ KIND_DIR = os.path.join(HERE, 'kind')
 
 NAMESPACE = 'crossplane-system'
 # See tests/kind/README.md: the chart version flows from the Hatch matrix via CROSSPLANE_VERSION.
-CROSSPLANE_VERSION = os.environ.get('CROSSPLANE_VERSION', '2.4.3')
+CROSSPLANE_VERSION = os.environ.get('CROSSPLANE_VERSION', '2.5.0')
 
 
 def _kubectl(*args: str) -> None:
@@ -75,6 +76,38 @@ def _wait_for_family(service_proxy_path: str, family: str) -> None:
     result = run_command(['kubectl', 'get', '--raw', service_proxy_path], capture='out', check=True)
     if family not in result.stdout:
         raise AssertionError(f'{family} is not yet served at {service_proxy_path}')
+
+
+def _wait_for_reconcile_delay() -> None:
+    # Upjet records `upjet_resource_reconcile_delay_seconds` on the Observe after one that found no diff.
+    # Touching the bucket queues that Observe instead of waiting for the poll interval.
+    _kubectl(
+        'annotate', 'bucket.s3.aws.upbound.io', 'crossplane-e2e-valid', f'e2e/poke={time.time_ns()}', '--overwrite'
+    )
+    _wait_for_family(UPJET_SERVICE_PROXY, 'upjet_resource_reconcile_delay_seconds_bucket{')
+
+
+def _delete(kind: str, name: str, namespace: str | None = None) -> None:
+    args = ['delete', kind, name, '--wait=true', '--timeout=300s']
+    if namespace:
+        args.extend(['-n', namespace])
+    _kubectl(*args)
+
+
+def _wait_for_families(service_proxy_path: str, *families: str) -> None:
+    for family in families:
+        WaitFor(_wait_for_family, attempts=120, wait=2, args=(service_proxy_path, family))()
+
+
+def delete_lab_resources() -> None:
+    """Delete both XRs and then the XRD, so the deletion and controller-stop families get recorded."""
+    # The XRD can't be deleted while XRs of its kind exist.
+    _delete('xnopapp', 'app-2', namespace='default')
+    _wait_for_families(PROVIDER_SERVICE_PROXY, 'crossplane_managed_resource_deletion_seconds_bucket{')
+
+    _delete('xnopapp', 'app-1', namespace='default')
+    _delete('compositeresourcedefinition.apiextensions.crossplane.io', 'xnopapps.example.crossplane.io')
+    _wait_for_families(CORE_SERVICE_PROXY, 'engine_controllers_stopped_total{')
 
 
 def setup_crossplane() -> None:
@@ -125,6 +158,7 @@ def setup_crossplane() -> None:
     _wait_rollout('localstack', 'localstack')
     WaitFor(_apply_aws_provider_config, attempts=60, wait=5)()
     WaitFor(_wait_bucket_ready, attempts=60, wait=5)()
+    WaitFor(_wait_for_reconcile_delay, attempts=60, wait=5)()
 
     # Prove, from the host, that every Service selects its workload on the metrics port and
     # actually serves the family the check is expected to scrape.
@@ -139,9 +173,11 @@ def setup_crossplane() -> None:
         args=(UPJET_SERVICE_PROXY, 'upjet_resource_external_api_calls_total'),
     )()
 
+    delete_lab_resources()
+
 
 @pytest.fixture(scope='session')
-def dd_environment() -> Iterator:
+def dd_environment() -> Iterator[tuple[dict[str, Any], dict[str, Any]]]:
     with kind_run(conditions=[setup_crossplane]) as kubeconfig:
         instances = [
             {'openmetrics_endpoint': CORE_ENDPOINT, **FULL_METRICS_INSTANCE_OPTIONS},

@@ -5,22 +5,33 @@
 from __future__ import annotations
 
 from collections import ChainMap
-from functools import partial
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from datadog_checks.base import OpenMetricsBaseCheckV2, is_affirmative
+from datadog_checks.base import OpenMetricsBaseCheckV2
+from datadog_checks.base.checks.openmetrics.v2.metrics import DEFAULT_GO_METRICS
 from datadog_checks.base.checks.openmetrics.v2.metrics_mapping import MetricsMapping
 from datadog_checks.base.checks.openmetrics.v2.scraper import OpenMetricsScraper
 
+from .config_models import ConfigMixin
+
 if TYPE_CHECKING:
-    from collections.abc import Mapping
+    from collections.abc import Iterator, Mapping
+
+    from prometheus_client.metrics_core import Metric
 
     from datadog_checks.base.types import InstanceType
 
 WORKQUEUE_METRIC_PREFIX = 'workqueue_'
-UPJET_METRIC_PREFIX = 'upjet_'
-GO_INFO_METRIC = 'go_info'
+MANAGED_RESOURCE_METRIC_PREFIX = 'crossplane_managed_resource_'
+GVK_KIND_SEPARATOR = ', Kind='
+# (metric family prefix, label, new name): generic labels whose meaning depends on the family.
+FAMILY_LABEL_RENAMES = (
+    ('engine_watches_', 'type', 'watch_type'),
+    ('upjet_terraform_running_processes', 'type', 'process_type'),
+    ('upjet_', 'version', 'resource_version'),
+    ('go_info', 'version', 'go_version'),
+)
 # `function_package` splits series on every function upgrade; `grpc_target` duplicates the function name.
 DEFAULT_EXCLUDE_LABELS = ['function_package', 'grpc_target']
 
@@ -35,32 +46,43 @@ def normalize_workqueue_labels(labels: dict[str, str]) -> None:
         labels['controller'] = labels.pop('name')
 
 
-def rename_version_label(labels: dict[str, str], new_name: str) -> None:
-    """Rename the reserved `version` label to what it means in this family."""
-    if 'version' in labels:
-        labels[new_name] = labels.pop('version')
+def split_gvk_label(labels: dict[str, str]) -> None:
+    """Split `gvk` (Kubernetes' `<group>/<version>, Kind=<Kind>`) into `api_version` and `kind`."""
+    gvk = labels.get('gvk')
+    if gvk is None:
+        return
+    api_version, sep, kind = gvk.partition(GVK_KIND_SEPARATOR)
+    if not sep:
+        # Unexpected format: keep the original tag rather than lose it.
+        return
+    del labels['gvk']
+    labels['api_version'] = api_version
+    labels['kind'] = kind
+
+
+def rename_family_labels(metric_name: str, labels: dict[str, str]) -> None:
+    for prefix, label, new_name in FAMILY_LABEL_RENAMES:
+        if metric_name.startswith(prefix) and label in labels:
+            labels[new_name] = labels.pop(label)
 
 
 class CrossplaneScraper(OpenMetricsScraper):
     """Applies per-family label fixes that a scraper-wide `rename_labels`/`exclude_labels` can't express."""
 
-    def yield_metrics(self, runtime_data):
+    def yield_metrics(self, runtime_data: dict) -> Iterator[Metric]:
         for metric in super().yield_metrics(runtime_data):
-            if metric.name.startswith(WORKQUEUE_METRIC_PREFIX):
-                normalize = normalize_workqueue_labels
-            elif metric.name.startswith(UPJET_METRIC_PREFIX):
-                normalize = partial(rename_version_label, new_name='resource_version')
-            elif metric.name == GO_INFO_METRIC:
-                normalize = partial(rename_version_label, new_name='go_version')
-            else:
-                normalize = None
-            if normalize:
-                for sample in metric.samples:
-                    normalize(sample.labels)
+            is_workqueue = metric.name.startswith(WORKQUEUE_METRIC_PREFIX)
+            is_managed_resource = metric.name.startswith(MANAGED_RESOURCE_METRIC_PREFIX)
+            for sample in metric.samples:
+                if is_workqueue:
+                    normalize_workqueue_labels(sample.labels)
+                elif is_managed_resource:
+                    split_gvk_label(sample.labels)
+                rename_family_labels(metric.name, sample.labels)
             yield metric
 
 
-class CrossplaneCheck(OpenMetricsBaseCheckV2):
+class CrossplaneCheck(OpenMetricsBaseCheckV2, ConfigMixin):
     """
     Scrapes the Prometheus/OpenMetrics endpoint exposed by Crossplane core or by a provider pod.
 
@@ -70,6 +92,7 @@ class CrossplaneCheck(OpenMetricsBaseCheckV2):
     """
 
     __NAMESPACE__ = 'crossplane'
+    AGNOSTIC_HTTP_CLIENT = True
     DEFAULT_METRIC_LIMIT = 0
 
     METRICS_MAP = (
@@ -80,12 +103,12 @@ class CrossplaneCheck(OpenMetricsBaseCheckV2):
 
     def get_default_config(self) -> dict:
         return {
+            'metrics': [DEFAULT_GO_METRICS],
             # Reserved Datadog tag keys and overly generic label names are renamed so they keep their
             # meaning and do not collide with the Agent's own tags.
             'rename_labels': {
                 'host': 'apiserver_host',  # Kubernetes API server host called by the client, not the Agent host
                 'service': 'cloud_service',  # the cloud service an Upjet provider calls, not a Datadog `service`
-                'type': 'watch_type',  # the kind of object a controller watch was started for
             },
         }
 
@@ -96,12 +119,19 @@ class CrossplaneCheck(OpenMetricsBaseCheckV2):
         config = super().get_config_with_defaults(config)
 
         exclude_metrics = list(config.get('exclude_metrics') or [])
-        if not is_affirmative(config.get('collect_go_runtime_metrics', False)):
+        if not self.config.collect_go_runtime_metrics:
             exclude_metrics.append('^go_')
-        if not is_affirmative(config.get('collect_process_metrics', False)):
+        if not self.config.collect_process_metrics:
             exclude_metrics.append('^process_')
-        if not is_affirmative(config.get('collect_kubernetes_client_metrics', True)):
-            exclude_metrics.extend(['^rest_client_', '^controller_runtime_webhook_', '^certwatcher_'])
+        if not self.config.collect_kubernetes_client_metrics:
+            exclude_metrics.extend(
+                [
+                    '^rest_client_',
+                    '^controller_runtime_webhook_',
+                    '^controller_runtime_conversion_webhook_',
+                    '^certwatcher_',
+                ]
+            )
 
         exclude_labels = list(dict.fromkeys([*DEFAULT_EXCLUDE_LABELS, *(config.get('exclude_labels') or [])]))
 

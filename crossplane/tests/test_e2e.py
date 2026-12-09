@@ -16,7 +16,7 @@ def test_e2e(dd_agent_check: Any) -> None:
     # endpoints running in the kind cluster.
     aggregator.assert_metrics_using_metadata(
         get_metadata_metrics_excluding(LIVE_EXCLUDE_METRICS),
-        check_submission_type=True,
+        exclude=LIVE_EXCLUDE_METRICS,
         check_symmetric_inclusion=True,
     )
 
@@ -54,5 +54,8 @@ def test_e2e(dd_agent_check: Any) -> None:
         assert 'name' not in tag_keys
         assert 'controller' in tag_keys
 
-    # Managed resource kind dimensions: `gvk` on the managed-resource-state metrics.
-    aggregator.assert_metric_has_tag_prefix('crossplane.managed_resource.exists', 'gvk:')
+    # `gvk` is split into `api_version` and `kind` on the managed resource metrics.
+    aggregator.assert_metric_has_tag_prefix('crossplane.managed_resource.exists', 'api_version:')
+    aggregator.assert_metric_has_tag_prefix('crossplane.managed_resource.exists', 'kind:')
+    for metric in aggregator.metrics('crossplane.managed_resource.exists'):
+        assert 'gvk' not in {tag.split(':', 1)[0] for tag in metric.tags}

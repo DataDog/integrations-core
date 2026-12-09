@@ -1,10 +1,13 @@
 # (C) Datadog, Inc. 2026-present
 # All rights reserved
 # Licensed under a 3-clause BSD style license (see LICENSE)
-from typing import Callable
+from typing import Any, Callable
+
+import pytest
 
 from datadog_checks.base.stubs.aggregator import AggregatorStub
 from datadog_checks.crossplane import CrossplaneCheck
+from datadog_checks.crossplane.check import split_gvk_label
 
 from .common import (
     CORE_FIXTURE,
@@ -18,25 +21,46 @@ from .common import (
     get_metadata_metrics_excluding,
 )
 
+TERRAFORM_PAYLOAD = """# HELP upjet_terraform_running_processes Running Terraform processes.
+# TYPE upjet_terraform_running_processes gauge
+upjet_terraform_running_processes{type="cli"} 2
+upjet_terraform_running_processes{type="provider"} 1
+"""
 
-def _run(dd_run_check, mock_http_response, url, fixture_path, options=None):
-    mock_http_response(file_path=fixture_path)
+
+def read_fixture(path: str) -> bytes:
+    with open(path, 'rb') as f:
+        return f.read()
+
+
+def _run(
+    dd_run_check: Callable[..., None],
+    fake_http_response: Callable[..., Any],
+    url: str,
+    content: bytes | str,
+    options: dict[str, Any] | None = None,
+) -> CrossplaneCheck:
+    fake_http_response(url, content)
     instance = {'openmetrics_endpoint': url, **(options or {})}
     check = CrossplaneCheck('crossplane', {}, [instance])
     dd_run_check(check)
     return check
 
 
+def tag_keys(tags: list[str]) -> set[str]:
+    return {tag.split(':', 1)[0] for tag in tags}
+
+
 def test_metadata_union(
     dd_run_check: Callable[..., None],
     aggregator: AggregatorStub,
-    mock_http_response: Callable[..., None],
-) -> None:
+    fake_http_response: Callable[..., Any],
+):
     # Enable the (off-by-default) Go/process runtime metrics on every endpoint so the metadata
     # cross-check below observes the full documented metric set in a single pass per endpoint.
-    _run(dd_run_check, mock_http_response, CORE_URL, CORE_FIXTURE, FULL_METRICS_INSTANCE_OPTIONS)
-    _run(dd_run_check, mock_http_response, PROVIDER_URL, PROVIDER_FIXTURE, FULL_METRICS_INSTANCE_OPTIONS)
-    _run(dd_run_check, mock_http_response, UPJET_URL, UPJET_FIXTURE, FULL_METRICS_INSTANCE_OPTIONS)
+    _run(dd_run_check, fake_http_response, CORE_URL, read_fixture(CORE_FIXTURE), FULL_METRICS_INSTANCE_OPTIONS)
+    _run(dd_run_check, fake_http_response, PROVIDER_URL, read_fixture(PROVIDER_FIXTURE), FULL_METRICS_INSTANCE_OPTIONS)
+    _run(dd_run_check, fake_http_response, UPJET_URL, read_fixture(UPJET_FIXTURE), FULL_METRICS_INSTANCE_OPTIONS)
 
     # The backbone assertion: every metric emitted is declared in metadata.csv with the right
     # submission type, and every metric in metadata.csv (other than the doc-only families absent
@@ -51,23 +75,23 @@ def test_metadata_union(
 def test_go_and_process_runtime_metrics_off_by_default(
     dd_run_check: Callable[..., None],
     aggregator: AggregatorStub,
-    mock_http_response: Callable[..., None],
-) -> None:
+    fake_http_response: Callable[..., Any],
+):
     # Product requirement: Go and process runtime metrics are off by default.
-    _run(dd_run_check, mock_http_response, CORE_URL, CORE_FIXTURE)
+    _run(dd_run_check, fake_http_response, CORE_URL, read_fixture(CORE_FIXTURE))
 
     assert aggregator.metrics('crossplane.go.goroutines') == []
     assert aggregator.metrics('crossplane.go.memstats.alloc_bytes') == []
     assert aggregator.metrics('crossplane.process.max_fds') == []
-    assert aggregator.metrics('crossplane.process.cpu_seconds.count') == []
+    assert aggregator.metrics('crossplane.process.cpu.seconds.count') == []
 
     # They can be turned on.
     aggregator.reset()
     _run(
         dd_run_check,
-        mock_http_response,
+        fake_http_response,
         CORE_URL,
-        CORE_FIXTURE,
+        read_fixture(CORE_FIXTURE),
         {'collect_go_runtime_metrics': True, 'collect_process_metrics': True},
     )
     assert aggregator.metrics('crossplane.go.goroutines') != []
@@ -77,134 +101,55 @@ def test_go_and_process_runtime_metrics_off_by_default(
 def test_kubernetes_client_metrics_on_by_default_and_can_be_disabled(
     dd_run_check: Callable[..., None],
     aggregator: AggregatorStub,
-    mock_http_response: Callable[..., None],
-) -> None:
+    fake_http_response: Callable[..., Any],
+):
     # Product requirement: the Kubernetes API client, webhook, and certwatcher metrics are on by
     # default, and the user can turn them off.
-    _run(dd_run_check, mock_http_response, CORE_URL, CORE_FIXTURE)
+    _run(dd_run_check, fake_http_response, CORE_URL, read_fixture(CORE_FIXTURE))
     assert aggregator.metrics('crossplane.rest_client.requests.count') != []
     assert aggregator.metrics('crossplane.certwatcher.read_certificate.count') != []
 
     aggregator.reset()
-    _run(dd_run_check, mock_http_response, CORE_URL, CORE_FIXTURE, {'collect_kubernetes_client_metrics': False})
+    _run(
+        dd_run_check,
+        fake_http_response,
+        CORE_URL,
+        read_fixture(CORE_FIXTURE),
+        {'collect_kubernetes_client_metrics': False},
+    )
     assert aggregator.metrics('crossplane.rest_client.requests.count') == []
     assert aggregator.metrics('crossplane.certwatcher.read_certificate.count') == []
     assert aggregator.metrics('crossplane.controller_runtime.webhook.panics.count') == []
+    assert aggregator.metrics('crossplane.controller_runtime.conversion_webhook_panics.count') == []
 
 
-def test_workqueue_name_label_dropped_when_redundant_with_controller(
+def test_workqueue_controller_value_on_upjet(
     dd_run_check: Callable[..., None],
     aggregator: AggregatorStub,
-    mock_http_response: Callable[..., None],
-) -> None:
-    # Product requirement: the workqueue `name` label always carries the same value as
-    # `controller` on core/provider, and must not be collected as a separate dimension.
-    _run(dd_run_check, mock_http_response, CORE_URL, CORE_FIXTURE)
+    fake_http_response: Callable[..., Any],
+):
+    _run(dd_run_check, fake_http_response, UPJET_URL, read_fixture(UPJET_FIXTURE))
 
-    metrics = aggregator.metrics('crossplane.workqueue.adds.count')
-    assert metrics
-    for metric in metrics:
-        tag_keys = {tag.split(':', 1)[0] for tag in metric.tags}
-        assert 'name' not in tag_keys
-        assert 'controller' in tag_keys
-
-
-def test_workqueue_name_promoted_to_controller_on_upjet(
-    dd_run_check: Callable[..., None],
-    aggregator: AggregatorStub,
-    mock_http_response: Callable[..., None],
-) -> None:
-    # On the Upjet endpoint, workqueue metrics only carry `name`, which is the controller's
-    # identity and the only grouping dimension those metrics have, so it must be promoted to
-    # `controller` instead of being dropped.
-    _run(dd_run_check, mock_http_response, UPJET_URL, UPJET_FIXTURE)
-
-    metrics = aggregator.metrics('crossplane.workqueue.adds.count')
-    assert metrics
-    for metric in metrics:
-        tag_keys = {tag.split(':', 1)[0] for tag in metric.tags}
-        assert 'name' not in tag_keys
-        assert 'controller' in tag_keys
     aggregator.assert_metric_has_tag(
         'crossplane.workqueue.adds.count', 'controller:managed/s3.aws.upbound.io/v1beta1, kind=bucket'
     )
 
 
-def test_reserved_and_generic_labels_are_renamed(
-    dd_run_check: Callable[..., None],
-    aggregator: AggregatorStub,
-    mock_http_response: Callable[..., None],
-) -> None:
-    # Reserved Datadog tag keys and overly generic label names are renamed so they keep their
-    # meaning and do not collide with the Agent's own tags: `host` is the Kubernetes API server
-    # host the client calls (not the Agent host), and `type` is the kind of object a controller
-    # watch was started for.
-    _run(dd_run_check, mock_http_response, CORE_URL, CORE_FIXTURE)
-
-    aggregator.assert_metric_has_tag_prefix('crossplane.rest_client.requests.count', 'apiserver_host:')
-    for metric in aggregator.metrics('crossplane.rest_client.requests.count'):
-        tag_keys = {tag.split(':', 1)[0] for tag in metric.tags}
-        assert 'host' not in tag_keys
-
-    aggregator.assert_metric_has_tag_prefix('crossplane.engine.watches.started.count', 'watch_type:')
-    for metric in aggregator.metrics('crossplane.engine.watches.started.count'):
-        tag_keys = {tag.split(':', 1)[0] for tag in metric.tags}
-        assert 'type' not in tag_keys
-
-
-def test_cloud_service_and_resource_version_labels_are_renamed(
-    dd_run_check: Callable[..., None],
-    aggregator: AggregatorStub,
-    mock_http_response: Callable[..., None],
-) -> None:
-    # `service` means the cloud service an Upjet provider calls, and `version` means the managed
-    # resource's API version, neither of which is a Datadog `service`/`version`, so both are
-    # renamed instead of being collected under their generic names.
-    _run(dd_run_check, mock_http_response, UPJET_URL, UPJET_FIXTURE)
-
-    aggregator.assert_metric_has_tag_prefix('crossplane.upjet_resource.external_api_calls.count', 'cloud_service:')
-    for metric in aggregator.metrics('crossplane.upjet_resource.external_api_calls.count'):
-        tag_keys = {tag.split(':', 1)[0] for tag in metric.tags}
-        assert 'service' not in tag_keys
-
-    aggregator.assert_metric_has_tag_prefix('crossplane.upjet_resource.ttr.count', 'resource_version:')
-    for metric in aggregator.metrics('crossplane.upjet_resource.ttr.count'):
-        tag_keys = {tag.split(':', 1)[0] for tag in metric.tags}
-        assert 'version' not in tag_keys
-
-
-def test_function_package_and_grpc_target_dropped(
-    dd_run_check: Callable[..., None],
-    aggregator: AggregatorStub,
-    mock_http_response: Callable[..., None],
-) -> None:
-    # `function_package` includes the image tag (splits series on every function upgrade) and
-    # `grpc_target` duplicates the function name: neither adds anything over the function name and
-    # both must be dropped.
-    _run(dd_run_check, mock_http_response, CORE_URL, CORE_FIXTURE)
-
-    metrics = aggregator.metrics('crossplane.function.run_function.request.count')
-    assert metrics
-    for metric in metrics:
-        tag_keys = {tag.split(':', 1)[0] for tag in metric.tags}
-        assert 'function_package' not in tag_keys
-        assert 'grpc_target' not in tag_keys
-        assert 'function_name' in tag_keys
-
-
 def test_managed_resource_kind_dimensions(
     dd_run_check: Callable[..., None],
     aggregator: AggregatorStub,
-    mock_http_response: Callable[..., None],
-) -> None:
-    # The managed resource metrics carry the resource's API group and kind combined in one `gvk`
-    # value, while the Upjet metrics carry separate `group`, `version` (renamed `resource_version`)
-    # and `kind` labels: both shapes must flow through untouched/renamed, not be collapsed further.
-    _run(dd_run_check, mock_http_response, PROVIDER_URL, PROVIDER_FIXTURE)
-    aggregator.assert_metric_has_tag_prefix('crossplane.managed_resource.exists', 'gvk:')
+    fake_http_response: Callable[..., Any],
+):
+    # Managed resource metrics get `api_version` and `kind` split out of `gvk`; Upjet metrics carry
+    # separate `group`, `version` (renamed `resource_version`) and `kind` labels.
+    _run(dd_run_check, fake_http_response, PROVIDER_URL, read_fixture(PROVIDER_FIXTURE))
+    aggregator.assert_metric_has_tag('crossplane.managed_resource.exists', 'api_version:nop.crossplane.io/v1alpha1')
+    aggregator.assert_metric_has_tag('crossplane.managed_resource.exists', 'kind:NopResource')
+    for metric in aggregator.metrics('crossplane.managed_resource.exists'):
+        assert 'gvk' not in tag_keys(metric.tags)
 
     aggregator.reset()
-    _run(dd_run_check, mock_http_response, UPJET_URL, UPJET_FIXTURE)
+    _run(dd_run_check, fake_http_response, UPJET_URL, read_fixture(UPJET_FIXTURE))
     aggregator.assert_metric_has_tag_prefix('crossplane.upjet_resource.reconcile_delay_seconds.count', 'group:')
     aggregator.assert_metric_has_tag_prefix('crossplane.upjet_resource.reconcile_delay_seconds.count', 'kind:')
     aggregator.assert_metric_has_tag_prefix(
@@ -215,50 +160,158 @@ def test_managed_resource_kind_dimensions(
 def test_native_dynamic_go_memstats_alloc_bytes(
     dd_run_check: Callable[..., None],
     aggregator: AggregatorStub,
-    mock_http_response: Callable[..., None],
-) -> None:
-    # `go_memstats_alloc_bytes` is exposed as both a gauge and a `_total` counter; each sample must
-    # be submitted under its own type.
-    _run(dd_run_check, mock_http_response, CORE_URL, CORE_FIXTURE, {'collect_go_runtime_metrics': True})
+    fake_http_response: Callable[..., Any],
+):
+    # `go_memstats_alloc_bytes` is exposed as both a gauge and a `_total` counter.
+    _run(dd_run_check, fake_http_response, CORE_URL, read_fixture(CORE_FIXTURE), {'collect_go_runtime_metrics': True})
 
-    # Both the gauge and the counter samples must be present; the metadata cross-check in
-    # test_metadata_union verifies their submission types match metadata.csv.
-    assert aggregator.metrics('crossplane.go.memstats.alloc_bytes') != []
-    assert aggregator.metrics('crossplane.go.memstats.alloc_bytes.count') != []
-
-
-def test_go_info_version_label_renamed_to_go_version(
-    dd_run_check: Callable[..., None],
-    aggregator: AggregatorStub,
-    mock_http_response: Callable[..., None],
-) -> None:
-    _run(dd_run_check, mock_http_response, UPJET_URL, UPJET_FIXTURE, {'collect_go_runtime_metrics': True})
-
-    aggregator.assert_metric_has_tag_prefix('crossplane.go.info', 'go_version:go')
-    for metric in aggregator.metrics('crossplane.go.info'):
-        assert not any(tag.startswith('resource_version:') for tag in metric.tags)
-
-
-def test_instance_exclude_labels_keep_check_defaults(
-    dd_run_check: Callable[..., None],
-    aggregator: AggregatorStub,
-    mock_http_response: Callable[..., None],
-) -> None:
-    _run(dd_run_check, mock_http_response, CORE_URL, CORE_FIXTURE, {'exclude_labels': ['function_name']})
-
-    metrics = aggregator.metrics('crossplane.function.run_function.request.count')
-    assert metrics
-    for metric in metrics:
-        tag_keys = {tag.split(':', 1)[0] for tag in metric.tags}
-        assert not tag_keys & {'function_package', 'grpc_target', 'function_name'}
+    aggregator.assert_metric('crossplane.go.memstats.alloc_bytes', metric_type=aggregator.GAUGE)
+    aggregator.assert_metric('crossplane.go.memstats.alloc_bytes.count', metric_type=aggregator.MONOTONIC_COUNT)
 
 
 def test_empty_exclude_metrics_option(
     dd_run_check: Callable[..., None],
     aggregator: AggregatorStub,
-    mock_http_response: Callable[..., None],
-) -> None:
-    _run(dd_run_check, mock_http_response, CORE_URL, CORE_FIXTURE, {'exclude_metrics': None})
+    fake_http_response: Callable[..., Any],
+):
+    _run(dd_run_check, fake_http_response, CORE_URL, read_fixture(CORE_FIXTURE), {'exclude_metrics': None})
 
     assert aggregator.metrics('crossplane.workqueue.depth') != []
     assert aggregator.metrics('crossplane.go.goroutines') == []
+
+
+@pytest.mark.parametrize(
+    'url, fixture, options, metric, old_key, new_key',
+    [
+        pytest.param(
+            CORE_URL, CORE_FIXTURE, {}, 'crossplane.rest_client.requests.count', 'host', 'apiserver_host', id='host'
+        ),
+        pytest.param(
+            CORE_URL, CORE_FIXTURE, {}, 'crossplane.engine.watches.started.count', 'type', 'watch_type', id='watch type'
+        ),
+        pytest.param(
+            UPJET_URL,
+            UPJET_FIXTURE,
+            {},
+            'crossplane.upjet_resource.external_api_calls.count',
+            'service',
+            'cloud_service',
+            id='cloud service',
+        ),
+        pytest.param(
+            UPJET_URL,
+            UPJET_FIXTURE,
+            {},
+            'crossplane.upjet_resource.ttr.count',
+            'version',
+            'resource_version',
+            id='resource version',
+        ),
+        pytest.param(
+            UPJET_URL,
+            UPJET_FIXTURE,
+            {'collect_go_runtime_metrics': True},
+            'crossplane.go.info',
+            'version',
+            'go_version',
+            id='go version',
+        ),
+        pytest.param(
+            CORE_URL,
+            CORE_FIXTURE,
+            {},
+            'crossplane.workqueue.adds.count',
+            'name',
+            'controller',
+            id='core workqueue name',
+        ),
+        pytest.param(
+            UPJET_URL,
+            UPJET_FIXTURE,
+            {},
+            'crossplane.workqueue.adds.count',
+            'name',
+            'controller',
+            id='upjet workqueue name',
+        ),
+    ],
+)
+def test_label_renamed(
+    dd_run_check: Callable[..., None],
+    aggregator: AggregatorStub,
+    fake_http_response: Callable[..., Any],
+    url: str,
+    fixture: str,
+    options: dict[str, Any],
+    metric: str,
+    old_key: str,
+    new_key: str,
+):
+    _run(dd_run_check, fake_http_response, url, read_fixture(fixture), options)
+
+    metrics = aggregator.metrics(metric)
+    assert metrics
+    for submitted in metrics:
+        keys = tag_keys(submitted.tags)
+        assert old_key not in keys
+        assert new_key in keys
+
+
+def test_terraform_process_type_label(
+    dd_run_check: Callable[..., None],
+    aggregator: AggregatorStub,
+    fake_http_response: Callable[..., Any],
+):
+    _run(dd_run_check, fake_http_response, UPJET_URL, TERRAFORM_PAYLOAD)
+
+    aggregator.assert_metric_has_tag('crossplane.upjet_terraform.running_processes', 'process_type:cli')
+    aggregator.assert_metric_has_tag('crossplane.upjet_terraform.running_processes', 'process_type:provider')
+    for metric in aggregator.metrics('crossplane.upjet_terraform.running_processes'):
+        assert not tag_keys(metric.tags) & {'type', 'watch_type'}
+
+
+@pytest.mark.parametrize(
+    'exclude_labels, dropped',
+    [
+        pytest.param(None, {'function_package', 'grpc_target'}, id='defaults'),
+        pytest.param(
+            ['function_name'], {'function_package', 'grpc_target', 'function_name'}, id='merged with instance'
+        ),
+    ],
+)
+def test_excluded_labels(
+    dd_run_check: Callable[..., None],
+    aggregator: AggregatorStub,
+    fake_http_response: Callable[..., Any],
+    exclude_labels: list[str] | None,
+    dropped: set[str],
+):
+    options = {'exclude_labels': exclude_labels} if exclude_labels else {}
+    _run(dd_run_check, fake_http_response, CORE_URL, read_fixture(CORE_FIXTURE), options)
+
+    metrics = aggregator.metrics('crossplane.function.run_function.request.count')
+    assert metrics
+    for metric in metrics:
+        assert not tag_keys(metric.tags) & dropped
+
+
+@pytest.mark.parametrize(
+    'gvk, expected',
+    [
+        pytest.param(
+            's3.aws.upbound.io/v1beta1, Kind=Bucket',
+            {'api_version': 's3.aws.upbound.io/v1beta1', 'kind': 'Bucket'},
+            id='upjet bucket',
+        ),
+        pytest.param(
+            'nop.crossplane.io/v1alpha1, Kind=NopResource',
+            {'api_version': 'nop.crossplane.io/v1alpha1', 'kind': 'NopResource'},
+            id='nop resource',
+        ),
+        pytest.param('unexpected', {'gvk': 'unexpected'}, id='unexpected format kept'),
+    ],
+)
+def test_split_gvk_label(gvk: str, expected: dict[str, str]):
+    labels = {'gvk': gvk}
+    split_gvk_label(labels)
+    assert labels == expected

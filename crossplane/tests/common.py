@@ -41,16 +41,7 @@ FULL_METRICS_INSTANCE_OPTIONS = {
     'collect_process_metrics': True,
 }
 
-# Officially documented metric families (per the build handoff, sourced from
-# https://docs.crossplane.io/latest/guides/metrics/ and the Upjet `pkg/metrics` package) that are
-# declared in metadata.csv but are absent from every captured endpoint fixture: the circuit
-# breaker, controller/watch stop counters, the function response cache, managed resource
-# deletion/drift histograms, and the Upjet resource-deletion and Terraform CLI families. None of
-# these ever appear in the captured exposition snapshots, so they must be excluded from the unit
-# metadata cross-check. They are also excluded live: the kind lab's short-lived run does not
-# trigger a circuit breaker transition, a controller/watch stop, deletions/drift, or enable the
-# function response cache or expose Terraform CLI internals, so they remain genuinely unobserved
-# there too.
+# Documented families that no captured fixture exposes, so the unit metadata check can't observe them.
 DOC_ONLY_EXCLUDE_METRICS = [
     'crossplane.circuit_breaker.opens.count',
     'crossplane.circuit_breaker.closes.count',
@@ -85,16 +76,19 @@ DOC_ONLY_EXCLUDE_METRICS = [
     'crossplane.upjet_terraform.running_processes',
 ]
 
-# Upjet's reconcile delay histogram is not emitted on the kind lab.
-LIVE_EXCLUDE_METRICS = [
-    *DOC_ONLY_EXCLUDE_METRICS,
-    'crossplane.upjet_resource.reconcile_delay_seconds.bucket',
-    'crossplane.upjet_resource.reconcile_delay_seconds.count',
-    'crossplane.upjet_resource.reconcile_delay_seconds.sum',
+
+# Families the kind lab produces by deleting both XRs and the XRD at the end of setup. Upjet's
+# `deletion_seconds` and `engine.watches.stopped` stay excluded: the lab doesn't trigger them.
+LAB_DELETION_METRICS = [
+    'crossplane.engine.controllers.stopped.count',
+    'crossplane.managed_resource.deletion_seconds.bucket',
+    'crossplane.managed_resource.deletion_seconds.count',
+    'crossplane.managed_resource.deletion_seconds.sum',
 ]
+LIVE_EXCLUDE_METRICS = [name for name in DOC_ONLY_EXCLUDE_METRICS if name not in LAB_DELETION_METRICS]
 
 
-def get_metadata_metrics_excluding(excluded_names):
+def get_metadata_metrics_excluding(excluded_names: list[str]) -> dict[str, dict[str, str]]:
     """`get_metadata_metrics()`, minus the given metric names.
 
     `AggregatorStub.assert_metrics_using_metadata`'s `exclude` argument only skips metrics that
