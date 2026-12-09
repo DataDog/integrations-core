@@ -97,15 +97,7 @@ def instance_idle_connection_timeout():
 
 
 def instance_ignore_databases():
-    return [
-        'template0',
-        'template1',
-        'rdsadmin',
-        'azure_maintenance',
-        'cloudsqladmin',
-        'alloydbadmin',
-        'alloydbmetadata',
-    ]
+    return ['rdsadmin', 'azure_maintenance', 'cloudsqladmin', 'alloydbadmin', 'alloydbmetadata']
 
 
 def instance_ignore_schemas_owned_by():

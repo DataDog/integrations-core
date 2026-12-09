@@ -338,6 +338,31 @@ def test_get_databases_autodiscovery_uses_parameterized_queries(pg_instance, int
 
 
 @pytest.mark.unit
+def test_get_databases_filters_templates_via_datistemplate(pg_instance, integration_check):
+    """Schema discovery filters template databases by catalog flag rather than name prefix."""
+    pg_instance['collect_schemas'] = {'enabled': True, 'exclude_databases': []}
+    check = integration_check(pg_instance)
+    collector = PostgresSchemaCollector(check)
+
+    execute_calls = []
+    mock_cursor = mock.MagicMock()
+    mock_cursor.execute.side_effect = lambda q, p=None: execute_calls.append((q, p))
+    mock_cursor.fetchall.return_value = []
+
+    mock_conn = mock.MagicMock()
+    mock_conn.cursor.return_value.__enter__.return_value = mock_cursor
+    mock_main_db = mock.MagicMock()
+    mock_main_db.__enter__.return_value = mock_conn
+
+    with mock.patch.object(check, '_get_main_db', return_value=mock_main_db):
+        collector._get_databases()
+
+    assert len(execute_calls) == 1
+    query, _ = execute_calls[0]
+    assert 'NOT db.datistemplate' in query
+
+
+@pytest.mark.unit
 def test_run_explain_uses_parameterized_statement(pg_instance, integration_check):
     """Statements passed to the explain function must be bound as parameters, not interpolated into SQL."""
     pg_instance['dbm'] = True
@@ -656,3 +681,109 @@ def test_stat_subscription_stats_query_matches_server_version(pg_instance, versi
     queries = {query.name: query.query for query in check.dynamic_queries[0].queries}
 
     assert sync_error_column in queries['stat_subscription_stats_metrics']
+
+
+@pytest.mark.parametrize(
+    'dbstrict, ignore_databases, expect_not_template',
+    [
+        pytest.param(False, [], True, id='non-dbstrict-empty-ignore'),
+        pytest.param(False, ['rdsadmin'], True, id='non-dbstrict-with-ignore'),
+        pytest.param(True, [], False, id='dbstrict-omits-template-filter'),
+    ],
+)
+def test_dynamic_pg_stat_database_queries_filter_templates(
+    pg_instance, dbstrict, ignore_databases, expect_not_template
+):
+    """Direct `pg_database` deadlock/conflict queries exclude template databases unless `dbstrict` is set."""
+    pg_instance['dbstrict'] = dbstrict
+    pg_instance['ignore_databases'] = ignore_databases
+    check = PostgreSql('postgres', {}, [pg_instance])
+    check.version = PostgresVersion(16, 0, 0)
+    check.is_aurora = False
+
+    queries = {query.name: query.query for query in check.dynamic_queries[0].queries}
+    for name in ('pg_stat_database', 'pg_stat_database_conflicts'):
+        assert 'FROM pg_catalog.pg_database' in queries[name]
+        assert ('NOT datistemplate' in queries[name]) is expect_not_template
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    'dbstrict, ignore_databases, expect_not_template',
+    [
+        pytest.param(False, [], True, id='non-dbstrict-empty-ignore'),
+        pytest.param(False, ['rdsadmin'], True, id='non-dbstrict-with-ignore'),
+        pytest.param(True, [], False, id='dbstrict-skips-template-filter'),
+    ],
+)
+def test_instance_metrics_filters_templates_via_datistemplate(
+    pg_instance, dbstrict, ignore_databases, expect_not_template, integration_check
+):
+    """Instance metrics exclude template databases via `datistemplate` unless `dbstrict` is set."""
+    from datadog_checks.postgres.config import build_config
+    from datadog_checks.postgres.metrics_cache import PostgresMetricsCache
+    from datadog_checks.postgres.version_utils import V10
+
+    pg_instance['dbstrict'] = dbstrict
+    pg_instance['ignore_databases'] = ignore_databases
+    check = integration_check(pg_instance)
+    config, _ = build_config(check=check)
+    cache = PostgresMetricsCache(config)
+
+    query = cache.get_instance_metrics(V10)['query']
+    assert ('AND NOT pd.datistemplate' in query) is expect_not_template
+    if dbstrict:
+        assert f"AND psd.datname in('{config.dbname}')" in query
+    for db in ignore_databases:
+        assert f"psd.datname not ilike '{db}'" in query
+
+
+def test_statement_samples_template_oids_filter_and_cache(pg_instance):
+    """Template OIDs are cached across 1s activity polls, rendered as `oid[]`, and skipped under `dbstrict`."""
+    from psycopg.adapt import Transformer
+
+    from datadog_checks.postgres.statement_samples import TEMPLATE_OIDS_CACHE_TTL, PostgresStatementSamples
+
+    pg_instance['ignore_databases'] = ['rdsadmin']
+    check = PostgreSql('postgres', {}, [pg_instance])
+    samples = PostgresStatementSamples(check, check._config)
+
+    cursor = mock.MagicMock()
+    cursor.fetchall.side_effect = [[(1,), (4,)], [(1,), (4,), (16400,)]]
+    conn = mock.MagicMock()
+    conn.cursor.return_value.__enter__.return_value = cursor
+    check._get_main_db = mock.MagicMock()
+    check._get_main_db.return_value.__enter__.return_value = conn
+
+    with mock.patch('datadog_checks.postgres.statement_samples.time.monotonic', side_effect=[100.0, 105.0, 800.0]):
+        filters_1, params_1 = samples._get_extra_filters_and_params()
+        filters_2, params_2 = samples._get_extra_filters_and_params()
+        filters_3, params_3 = samples._get_extra_filters_and_params()
+
+    assert 'AND datid != ALL(%s)' in filters_1
+    assert filters_1 == filters_2 == filters_3
+    # First two calls share the cached OIDs; third refreshes after TTL.
+    assert cursor.execute.call_count == 2
+    assert params_1 == params_2
+    assert Transformer().as_literal(params_1[0]) == b"'{1,4}'::oid[]"
+    assert Transformer().as_literal(params_3[0]) == b"'{1,4,16400}'::oid[]"
+    assert params_1[1:] == ('rdsadmin',)
+
+    # Transient lookup failure keeps the last known OIDs.
+    cursor.execute.side_effect = psycopg.OperationalError('connection dropped')
+    with mock.patch(
+        'datadog_checks.postgres.statement_samples.time.monotonic',
+        return_value=800.0 + TEMPLATE_OIDS_CACHE_TTL + 1,
+    ):
+        _, params_after_err = samples._get_extra_filters_and_params()
+    assert Transformer().as_literal(params_after_err[0]) == b"'{1,4,16400}'::oid[]"
+
+    # dbstrict bypasses template OID lookup entirely.
+    pg_instance['dbstrict'] = True
+    strict_check = PostgreSql('postgres', {}, [pg_instance])
+    strict_check._get_main_db = mock.MagicMock()
+    strict_samples = PostgresStatementSamples(strict_check, strict_check._config)
+    strict_filters, strict_params = strict_samples._get_extra_filters_and_params()
+    assert strict_filters == ' AND datname = %s'
+    assert strict_params == (strict_check._config.dbname,)
+    strict_check._get_main_db.assert_not_called()

@@ -413,11 +413,13 @@ class PostgresStatementMetrics(DBMAsyncJob):
             if self._config.dbstrict:
                 filters = "AND pg_database.datname = %s"
                 params = (self._config.dbname,)
-            elif self._config.ignore_databases:
-                filters = " AND " + " AND ".join(
-                    "pg_database.datname NOT ILIKE %s" for _ in self._config.ignore_databases
-                )
-                params = params + tuple(self._config.ignore_databases)
+            else:
+                filters = "AND pg_database.datistemplate IS NOT TRUE"
+                if self._config.ignore_databases:
+                    filters += " AND " + " AND ".join(
+                        "pg_database.datname NOT ILIKE %s" for _ in self._config.ignore_databases
+                    )
+                    params = params + tuple(self._config.ignore_databases)
             rows, _ = self._execute_query(
                 statements_query(
                     cols=', '.join(query_columns),

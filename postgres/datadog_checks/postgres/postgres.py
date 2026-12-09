@@ -378,22 +378,17 @@ class PostgreSql(DatabaseCheck):
         per_database_queries = []  # queries that need to be run per database, used for autodiscovery
         if self.version >= V9_2:
             q_pg_stat_database = copy.deepcopy(QUERY_PG_STAT_DATABASE)
-            if len(self._config.ignore_databases) > 0:
-                q_pg_stat_database["query"] += " WHERE " + " AND ".join(
-                    "datname not ilike '{}'".format(db) for db in self._config.ignore_databases
-                )
             q_pg_stat_database_conflicts = copy.deepcopy(QUERY_PG_STAT_DATABASE_CONFLICTS)
+            conditions = []
+            if not self._config.dbstrict:
+                conditions.append("NOT datistemplate")
             if len(self._config.ignore_databases) > 0:
-                q_pg_stat_database_conflicts["query"] += " WHERE " + " AND ".join(
-                    "datname not ilike '{}'".format(db) for db in self._config.ignore_databases
-                )
-
-            if self._config.dbstrict and len(self._config.ignore_databases) == 0:
-                q_pg_stat_database["query"] += " WHERE datname in('{}')".format(self._config.dbname)
-                q_pg_stat_database_conflicts["query"] += " WHERE datname in('{}')".format(self._config.dbname)
-            elif self._config.dbstrict and len(self._config.ignore_databases) > 0:
-                q_pg_stat_database["query"] += " AND datname in('{}')".format(self._config.dbname)
-                q_pg_stat_database_conflicts["query"] += " AND datname in('{}')".format(self._config.dbname)
+                conditions.extend("datname not ilike '{}'".format(db) for db in self._config.ignore_databases)
+            if self._config.dbstrict:
+                conditions.append("datname in('{}')".format(self._config.dbname))
+            where_clause = " WHERE " + " AND ".join(conditions)
+            q_pg_stat_database["query"] += where_clause
+            q_pg_stat_database_conflicts["query"] += where_clause
 
             queries.extend(
                 [

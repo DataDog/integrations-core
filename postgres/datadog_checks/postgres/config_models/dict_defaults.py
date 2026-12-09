@@ -7,12 +7,10 @@
 
 from . import instance
 
-# Default databases to exclude from schema collection and autodiscovery.
-# These are system databases or cloud provider admin databases that are not accessible to users.
-# This list should match the default value for `ignore_databases` in spec.yaml.
+# Default databases to exclude from schema collection, role collection, and autodiscovery.
+# These are cloud provider admin databases that are not accessible to users.
+# Template databases (template0, template1, and custom templates) are filtered via `datistemplate = false` in SQL.
 DEFAULT_EXCLUDED_DATABASES = [
-    "template0",
-    "template1",
     "rdsadmin",
     "azure_maintenance",
     "cloudsqladmin",

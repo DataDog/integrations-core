@@ -461,8 +461,8 @@ QUERY_PG_STAT_DATABASE = {
     'query': """
         SELECT
             datname,
-            deadlocks
-        FROM pg_stat_database
+            pg_stat_get_db_deadlocks(oid) AS deadlocks
+        FROM pg_catalog.pg_database
     """.strip(),
     'columns': [
         {'name': 'db', 'type': 'tag'},
@@ -475,12 +475,12 @@ QUERY_PG_STAT_DATABASE_CONFLICTS = {
     'query': """
         SELECT
             datname,
-            confl_tablespace,
-            confl_lock,
-            confl_snapshot,
-            confl_bufferpin,
-            confl_deadlock
-        FROM pg_stat_database_conflicts
+            pg_stat_get_db_conflict_tablespace(oid) AS confl_tablespace,
+            pg_stat_get_db_conflict_lock(oid) AS confl_lock,
+            pg_stat_get_db_conflict_snapshot(oid) AS confl_snapshot,
+            pg_stat_get_db_conflict_bufferpin(oid) AS confl_bufferpin,
+            pg_stat_get_db_conflict_startup_deadlock(oid) AS confl_deadlock
+        FROM pg_catalog.pg_database
     """.strip(),
     'columns': [
         {'name': 'db', 'type': 'tag'},
@@ -843,11 +843,10 @@ WITH max_con AS (
     WHERE name = 'max_connections'
 )
 SELECT datname,
-    numbackends,
-    SUM(numbackends)/MAX(setting)
-    FROM pg_stat_database, max_con
-WHERE datname IS NOT NULL {ignore_database_filter}
-GROUP BY datname, numbackends
+    pg_stat_get_db_numbackends(oid) AS numbackends,
+    pg_stat_get_db_numbackends(oid) / max_con.setting
+FROM pg_catalog.pg_database, max_con
+WHERE NOT datistemplate {ignore_database_filter}
 """,
     'name': 'connections_by_database',
 }

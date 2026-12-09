@@ -242,8 +242,10 @@ files:
       fleet_configurable: true
       description: |
         A list of databases to ignore. No metrics or statement samples will be collected for these databases.
-        Each value can be a plain string or a Postgres pattern. If you want to ignore the postgres database,
-        set collect_default_database to false in addition to adding it to this array.
+        Each value can be a plain string or a Postgres pattern. PostgreSQL template databases (`datistemplate = true`,
+        such as `template0` and `template1`) are excluded automatically unless `dbstrict` targets one explicitly.
+        If you want to ignore the postgres database, set collect_default_database to false in addition to adding
+        it to this array.
         This setting does not apply to schema collection, column statistics, or autodiscovery; instead use
         the specific include/exclude settings nested under those configurations.
         For more information on how patterns work, see https://www.postgresql.org/docs/12/functions-matching.html
@@ -252,16 +254,12 @@ files:
         items:
           type: string
         example:
-          - 'template0'
-          - 'template1'
           - rdsadmin
           - azure_maintenance
           - cloudsqladmin
           - alloydbadmin
           - alloydbmetadata
         default:
-          - 'template0'
-          - 'template1'
           - rdsadmin
           - azure_maintenance
           - cloudsqladmin
@@ -568,8 +566,6 @@ files:
               - "cloudsqladmin"
               - "rdsadmin"
             display_default:
-              - "template0"
-              - "template1"
               - "rdsadmin"
               - "azure_maintenance"
               - "cloudsqladmin"
@@ -1047,8 +1043,6 @@ files:
             example:
               - "privatedb.*"
             default:
-              - "template0"
-              - "template1"
               - "rdsadmin"
               - "azure_maintenance"
               - "cloudsqladmin"
@@ -1154,8 +1148,6 @@ files:
             example:
               - "privatedb.*"
             default:
-              - "template0"
-              - "template1"
               - "rdsadmin"
               - "azure_maintenance"
               - "cloudsqladmin"
