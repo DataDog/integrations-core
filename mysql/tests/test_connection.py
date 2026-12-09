@@ -105,3 +105,28 @@ def test_connection_with_charset(instance_basic):
         'read_timeout': None,
         'charset': 'utf8mb4',
     }
+
+
+@pytest.mark.parametrize(
+    'ssl_option, expected_ssl, expected_ssl_disabled',
+    [
+        pytest.param({'disabled': True}, None, True, id='disabled_only'),
+        pytest.param({'disabled': False}, None, None, id='disabled_false_only'),
+        pytest.param({'ca': '/ca.pem', 'disabled': True}, None, True, id='disabled_overrides_ca'),
+        pytest.param({'ca': '/ca.pem', 'disabled': False}, {'ca': '/ca.pem'}, None, id='ca_with_disabled_false'),
+        pytest.param(
+            {'ca': '/ca.pem', 'check_hostname': False}, {'ca': '/ca.pem', 'check_hostname': False}, None, id='ca_only'
+        ),
+    ],
+)
+def test_connection_with_ssl_options(ssl_option, expected_ssl, expected_ssl_disabled):
+    instance = {'host': 'localhost', 'user': 'ddog', 'pass': 'pwd', 'ssl': ssl_option}
+    check = MySql(common.CHECK_NAME, {}, [instance])
+
+    connection_args = check.build_connection_args().as_kwargs()
+
+    assert connection_args['ssl'] == expected_ssl
+    if expected_ssl_disabled is None:
+        assert 'ssl_disabled' not in connection_args
+    else:
+        assert connection_args['ssl_disabled'] is expected_ssl_disabled

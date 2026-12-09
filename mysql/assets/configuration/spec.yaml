@@ -303,6 +303,7 @@ files:
             display_priority: 0
             description: |
               Use this section to configure a TLS connection between the Agent and MySQL.
+              By default, TLS is used when supported by the server without certificate verification.
 
               The following fields are supported:
 
@@ -310,6 +311,7 @@ files:
               cert: Path to a cert file.
               ca: Path to a CA bundle file.
               check_hostname: Set to false to ignore the strict relationship between the certificate and the hostname.
+              disabled: Set to true to explicitly disable TLS even if the server supports it.
             value:
               type: object
               properties:
@@ -324,11 +326,14 @@ files:
                   formats: ["path"]
                 - name: check_hostname
                   type: boolean
+                - name: disabled
+                  type: boolean
               example:
                 key: <KEY_FILE_PATH>
                 cert: <CERT_FILE_PATH>
                 ca: <CA_PATH_FILE>
                 check_hostname: true
+                disabled: false
             fleet_configurable: false
           - name: additional_status
             display_priority: 0

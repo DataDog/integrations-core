@@ -531,6 +531,10 @@ class MySql(DatabaseCheck):
         )
 
     def build_connection_args(self):
+        ssl_config = dict(self._config.ssl) if self._config.ssl else None
+        ssl_disabled = False
+        if ssl_config and 'disabled' in ssl_config:
+            ssl_disabled = is_affirmative(ssl_config.pop('disabled'))
         return MySQLConnectionArgs(
             host=self._config.host,
             port=self._config.port,
@@ -538,7 +542,8 @@ class MySql(DatabaseCheck):
             password=self._config.password,
             unix_socket=self._config.mysql_sock,
             defaults_file=self._config.defaults_file,
-            ssl=dict(self._config.ssl) if self._config.ssl else None,
+            ssl=ssl_config or None,
+            ssl_disabled=ssl_disabled,
             connect_timeout=self._config.connect_timeout,
             read_timeout=self._config.read_timeout,
             charset=self._config.charset,
@@ -570,7 +575,11 @@ class MySql(DatabaseCheck):
             self.service_check(
                 self.SERVICE_CHECK_NAME, AgentCheck.CRITICAL, tags=service_check_tags, hostname=self.reported_hostname
             )
-            if e.args[0] == 1045 and not self._config.ssl:
+            if (
+                e.args
+                and e.args[0] == 1045
+                and (not self._config.ssl or is_affirmative(self._config.ssl.get('disabled')))
+            ):
                 self.log.warning(
                     "Access denied error (1045) with no SSL configuration. If your MySQL instance requires SSL "
                     "connections, configure the 'ssl' option in the check configuration "

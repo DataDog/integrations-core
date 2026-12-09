@@ -282,6 +282,7 @@ class Ssl(BaseModel):
     ca: Optional[str] = None
     cert: Optional[str] = None
     check_hostname: Optional[bool] = None
+    disabled: Optional[bool] = None
     key: Optional[str] = None
 
 

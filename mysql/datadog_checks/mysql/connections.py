@@ -118,6 +118,7 @@ class MySQLConnectionArgs:
     defaults_file: str = ''
     # PyMySQL accepts a private key passphrase under `ssl['password']`.
     ssl: dict[str, Any] | None = field(default=None, repr=False)
+    ssl_disabled: bool = False
     connect_timeout: int = 10
     read_timeout: int | None = None
     charset: str | None = None
@@ -125,11 +126,13 @@ class MySQLConnectionArgs:
 
     def as_kwargs(self) -> dict[str, Any]:
         kwargs: dict[str, Any] = {
-            'ssl': dict(self.ssl) if self.ssl else None,
+            'ssl': None if self.ssl_disabled else (dict(self.ssl) if self.ssl else None),
             'connect_timeout': self.connect_timeout,
             'read_timeout': self.read_timeout,
             'autocommit': True,
         }
+        if self.ssl_disabled:
+            kwargs['ssl_disabled'] = True
         if self.charset:
             kwargs['charset'] = self.charset
 
@@ -280,7 +283,7 @@ class MySQLConnectionManager:
 
     def _is_alive(self, conn: pymysql.connections.Connection) -> bool:
         try:
-            conn.ping(reconnect=False)
+            conn.ping()
             return True
         except Exception:
             return False

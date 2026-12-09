@@ -165,13 +165,13 @@ def test_manager_reuses_live_connection_and_throttles_ping(mock_connect):
         # Within ping_interval: reused without calling ping()
         with manager.get_connection('statement-samples') as second:
             pass
-        # Past ping_interval: pinged once with reconnect=False and still reused
+        # Past ping_interval: pinged once and still reused
         with manager.get_connection('statement-samples') as third:
             pass
 
     assert first is second is third is conn
     assert mock_connect.call_count == 1
-    conn.ping.assert_called_once_with(reconnect=False)
+    conn.ping.assert_called_once_with()
 
 
 @patch('datadog_checks.mysql.connections.pymysql.connect')
@@ -576,16 +576,21 @@ def test_connect_emits_ok_and_closes_ephemeral_connection(mock_connect, aggregat
 
 
 @pytest.mark.parametrize(
-    'error_code, message, expect_ssl_warning',
+    'error_code, message, ssl_config, expect_ssl_warning',
     [
-        pytest.param(1045, "Access denied for user", True, id='access_denied_without_ssl'),
-        pytest.param(2003, "Can't connect to MySQL server", False, id='connection_refused'),
+        pytest.param(1045, "Access denied for user", None, True, id='access_denied_without_ssl'),
+        pytest.param(1045, "Access denied for user", {'disabled': True}, True, id='access_denied_with_ssl_disabled'),
+        pytest.param(1045, "Access denied for user", {'ca': '/ca.pem'}, False, id='access_denied_with_ssl_configured'),
+        pytest.param(2003, "Can't connect to MySQL server", None, False, id='connection_refused'),
     ],
 )
 @patch('datadog_checks.mysql.connections.pymysql.connect')
-def test_connect_critical_service_check(mock_connect, aggregator, error_code, message, expect_ssl_warning):
+def test_connect_critical_service_check(mock_connect, aggregator, error_code, message, ssl_config, expect_ssl_warning):
     mock_connect.side_effect = pymysql.err.OperationalError(error_code, message)
-    check = MySql(common.CHECK_NAME, {}, [_basic_instance()])
+    instance = _basic_instance()
+    if ssl_config is not None:
+        instance['ssl'] = ssl_config
+    check = MySql(common.CHECK_NAME, {}, [instance])
     check._resolved_hostname = 'stubbed.hostname'
     check.log = Mock()
 

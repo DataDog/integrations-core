@@ -841,7 +841,7 @@ class MySQLStatementSamples(MySQLAsyncJob):
         Run the explain by calling the stored procedure if available.
         """
         try:
-            self._cursor_run(cursor, 'CALL {}(%s)'.format(self._explain_procedure), statement, obfuscated_statement)
+            self._cursor_run(cursor, 'CALL {}(%s)'.format(self._explain_procedure), (statement,), obfuscated_statement)
             return cursor.fetchone()[0]
         except pymysql.err.DatabaseError as e:
             if e.args[0] in PYMYSQL_MISSING_EXPLAIN_STATEMENT_PROC_ERRORS:
@@ -870,7 +870,10 @@ class MySQLStatementSamples(MySQLAsyncJob):
         """
         try:
             self._cursor_run(
-                cursor, 'CALL {}(%s)'.format(self._fully_qualified_explain_procedure), statement, obfuscated_statement
+                cursor,
+                'CALL {}(%s)'.format(self._fully_qualified_explain_procedure),
+                (statement,),
+                obfuscated_statement,
             )
             return cursor.fetchone()[0]
         except pymysql.err.DatabaseError as e:

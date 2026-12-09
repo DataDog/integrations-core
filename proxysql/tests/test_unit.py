@@ -125,6 +125,24 @@ def test_tls_config_ok(dd_run_check, instance_basic_tls):
             assert check._connection is not None
 
 
+@pytest.mark.unit
+def test_tls_verify_false_uses_preferred_mode(dd_run_check, instance_basic):
+    with mock.patch('datadog_checks.proxysql.proxysql.pymysql') as pymysql:
+        check = get_check(instance_basic)
+        check._query_manager.executor = mock.MagicMock()
+
+        mock_db = mock.MagicMock()
+        pymysql.connect.return_value = mock_db
+
+        dd_run_check(check)
+
+        assert check.tls_verify is False
+        connect_kwargs = pymysql.connect.call_args.kwargs
+        assert connect_kwargs['ssl'] is None
+        assert connect_kwargs['password'] == instance_basic['password']
+        assert 'passwd' not in connect_kwargs
+
+
 @pytest.mark.parametrize(
     'extra_config, expected_http_kwargs',
     [
