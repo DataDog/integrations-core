@@ -1807,6 +1807,36 @@ tests:
       tags:
         - "source:LOGS_SOURCE"
       timestamp: 1793712456437
+  # Constructed (TEST ONLY, no real sample of this form yet): real 52000 of 2026-11-03, cut after ConfigChangeData (the fields after it removed), so that the value is the last field.
+  - sample: "<181>Nov  3 13:27:36 ise-1 CISE_Administrative_and_Operational_Audit 0000000141 1 0 2026-11-03 13:27:36.437 +00:00 0000001600 52000 NOTICE Configuration-Changes: Added configuration, ConfigVersionId=124, AdminInterface=CLI, ConfigChangeData=object created: Value=Docker ise-prometheus-container MemUsagePerLimitPercentage limit is exceeded( Limit: 1.56% \\, Actual: 9.31% ),"
+    result:
+      custom:
+        cisco_ise:
+          attributes:
+            AdminInterface: "CLI"
+            ConfigChangeData: "object created: Value=Docker ise-prometheus-container MemUsagePerLimitPercentage limit is exceeded( Limit: 1.56% \\, Actual: 9.31% )"
+            ConfigVersionId: 124
+          category: "Administrative_and_Operational_Audit"
+          message_code: "52000"
+          message_id: "0000000141"
+          message_text: "Added configuration"
+          node: "ise-1"
+          segment:
+            number: 0
+            total: 1
+          sequence: "0000001600"
+          severity: "NOTICE"
+        evt:
+          name: "Configuration-Changes"
+        syslog:
+          priority: 181
+          severity: "notice"
+        timestamp: 1793712456437
+      message: "2026-11-03 13:27:36.437 +00:00 0000001600 52000 NOTICE Configuration-Changes: Added configuration, ConfigVersionId=124, AdminInterface=CLI, ConfigChangeData=object created: Value=Docker ise-prometheus-container MemUsagePerLimitPercentage limit is exceeded( Limit: 1.56% \\, Actual: 9.31% ),"
+      status: "notice"
+      tags:
+        - "source:LOGS_SOURCE"
+      timestamp: 1793712456437
   - sample: "<181>Nov  3 11:57:33 ise-1 CISE_Passed_Authentications 0000000001 3 1  IdentityGroup=User Identity Groups:Employee, Step=11001, Step=11017, Step=15049, Step=15008, Step=15041, Step=15048, Step=22072, Step=15013, Step=24210, Step=24212, Step=22037, Step=24715, Step=15036, Step=24209, Step=24217, Step=15048, Step=15048, Step=15048, Step=15016, Step=22081, Step=22080, Step=11002, SelectedAuthenticationIdentityStores=Internal Users, SelectedAuthenticationIdentityStores=All_AD_Join_Points, SelectedAuthenticationIdentityStores=Guest Users, AuthenticationStatus=AuthenticationPassed, NetworkDeviceGroups=IPSEC#Is IPSEC Device#No, NetworkDeviceGroups=Location#All Locations#Spain#Madrid, NetworkDeviceGroups=Device Type#All Device Types#RadiusSimulator, IdentityPolicyMatchedRule=Default, AuthorizationPolicyMatchedRule=Basic_Authenticated_Access, cisco-av-pair=AuthenticationIdentityStore=Internal Users, cisco-av-pair=FQSubjectName=9273fe30-8c01-11e6-996c-525400b48521#luis_test,"
     result:
       custom:

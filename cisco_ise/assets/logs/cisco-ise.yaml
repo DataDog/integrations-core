@@ -664,9 +664,8 @@ pipeline:
             - '2026-11-03 13:27:36.437 +00:00 0000001600 52000 NOTICE Configuration-Changes: Added configuration, ConfigVersionId=124, AdminInterface=CLI, ConfigChangeData=object created: Value=Docker ise-prometheus-container MemUsagePerLimitPercentage limit is exceeded( Limit: 1.56% \, Actual: 9.31% ), ObjectType=DockerMetrics, ObjectName=DockerMetrics, Component=System Configuration, ObjectInternalID=unknown,'
           grok:
             supportRules: ""
-            matchRules: cisco_ise_config_change %{data},
-              ConfigChangeData=%{data:cisco_ise.attributes.ConfigChangeData},
-              %{regex("[A-Za-z-]+")}=%{data}
+            matchRules: >-
+              cisco_ise_config_change %{data}, ConfigChangeData=%{data:cisco_ise.attributes.ConfigChangeData}(?<!\\),%{data}
         - type: grok-parser
           name: Extract DetailedInfo
           enabled: true
@@ -676,7 +675,7 @@ pipeline:
           grok:
             supportRules: ""
             matchRules: >-
-              detailed_info %{data}, DetailedInfo=%{data:cisco_ise.attributes.DetailedInfo}(, %{regex("[A-Za-z][A-Za-z0-9 ._-]*")}=%{data}|,)
+              detailed_info %{data}, DetailedInfo=%{data:cisco_ise.attributes.DetailedInfo}(?<!\\),%{data}
     - type: pipeline
       name: ISE derived fields
       enabled: true
@@ -885,7 +884,7 @@ pipeline:
           grok:
             supportRules: ""
             matchRules: >-
-              endpoint_oui %{data}, EndpointOUI=%{data:cisco_ise.attributes.EndpointOUI}, %{regex("[A-Za-z-]+")}=%{data}
+              endpoint_oui %{data}, EndpointOUI=%{data:cisco_ise.attributes.EndpointOUI}(?<!\\),%{data}
         - type: grok-parser
           name: Extract EndpointProperty
           enabled: true
@@ -895,7 +894,7 @@ pipeline:
           grok:
             supportRules: ""
             matchRules: >-
-              endpoint_property %{data}, EndpointProperty=%{data:cisco_ise.endpoint.properties}, %{regex("[A-Za-z-]+")}=%{data}
+              endpoint_property %{data}, EndpointProperty=%{data:cisco_ise.endpoint.properties}(?<!\\),%{data}
         - type: grok-parser
           name: Extract EndpointUserAgent
           enabled: true
@@ -905,7 +904,7 @@ pipeline:
           grok:
             supportRules: ""
             matchRules: >-
-              endpoint_user_agent %{data}, EndpointUserAgent=%{data:cisco_ise.attributes.EndpointUserAgent}(, %{regex("[A-Za-z][A-Za-z0-9 ._-]*")}=%{data}|,)
+              endpoint_user_agent %{data}, EndpointUserAgent=%{data:cisco_ise.attributes.EndpointUserAgent}(?<!\\),%{data}
     - type: pipeline
       name: ISE certificates
       enabled: true
@@ -926,7 +925,7 @@ pipeline:
           grok:
             supportRules: ""
             matchRules: >-
-              subject %{data}, Subject=%{data:cisco_ise.attributes.Subject}(, %{regex("[A-Za-z][A-Za-z0-9 ._-]*")}=%{data}|,)
+              subject %{data}, Subject=%{data:cisco_ise.attributes.Subject}(?<!\\),%{data}
         - type: grok-parser
           name: Extract Issuer
           enabled: true
@@ -936,7 +935,7 @@ pipeline:
           grok:
             supportRules: ""
             matchRules: >-
-              issuer %{data}, Issuer=%{data:cisco_ise.attributes.Issuer}(, %{regex("[A-Za-z][A-Za-z0-9 ._-]*")}=%{data}|,)
+              issuer %{data}, Issuer=%{data:cisco_ise.attributes.Issuer}(?<!\\),%{data}
         - type: grok-parser
           name: Extract PeerName
           enabled: true
@@ -946,7 +945,7 @@ pipeline:
           grok:
             supportRules: ""
             matchRules: >-
-              peer_name %{data}, PeerName=%{data:cisco_ise.attributes.PeerName}(, %{regex("[A-Za-z][A-Za-z0-9 ._-]*")}=%{data}|,)
+              peer_name %{data}, PeerName=%{data:cisco_ise.attributes.PeerName}(?<!\\),%{data}
         - type: grok-parser
           name: Extract Subject - Common Name
           enabled: true
@@ -956,7 +955,7 @@ pipeline:
           grok:
             supportRules: ""
             matchRules: >-
-              subject_common_name %{data}, Subject - Common Name=%{data:cisco_ise.attributes.SubjectCommonName}(, %{regex("[A-Za-z][A-Za-z0-9 ._-]*")}=%{data}|,)
+              subject_common_name %{data}, Subject - Common Name=%{data:cisco_ise.attributes.SubjectCommonName}(?<!\\),%{data}
         - type: grok-parser
           name: Extract Issuer - Common Name
           enabled: true
@@ -966,7 +965,7 @@ pipeline:
           grok:
             supportRules: ""
             matchRules: >-
-              issuer_common_name %{data}, Issuer - Common Name=%{data:cisco_ise.attributes.IssuerCommonName}(, %{regex("[A-Za-z][A-Za-z0-9 ._-]*")}=%{data}|,)
+              issuer_common_name %{data}, Issuer - Common Name=%{data:cisco_ise.attributes.IssuerCommonName}(?<!\\),%{data}
     - type: pipeline
       name: ISE user
       enabled: true
