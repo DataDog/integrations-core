@@ -3,28 +3,21 @@
 # Licensed under a 3-clause BSD style license (see LICENSE)
 import os
 
-import mock
 import pytest
 
 from datadog_checks.base import AgentCheck
 from datadog_checks.crio import CrioCheck
+from datadog_checks.dev.fs import read_file_binary
 
 CHECK_NAME = 'crio'
 NAMESPACE = 'crio'
+URL = 'http://localhost:10249/metrics'
 
 
 @pytest.fixture()
-def mock_data():
+def mock_data(fake_http_response):
     f_name = os.path.join(os.path.dirname(__file__), 'fixtures', 'metrics.txt')
-    with open(f_name, 'r') as f:
-        text_data = f.read()
-    with mock.patch(
-        'requests.Session.get',
-        return_value=mock.MagicMock(
-            status_code=200, iter_lines=lambda **kwargs: text_data.split("\n"), headers={'Content-Type': "text/plain"}
-        ),
-    ):
-        yield
+    fake_http_response(URL, read_file_binary(f_name), headers={'Content-Type': 'text/plain'})
 
 
 def test_crio(aggregator, mock_data, instance):

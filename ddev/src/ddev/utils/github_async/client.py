@@ -334,6 +334,11 @@ class AsyncGitHubClient:
             transport=transport,
         )
 
+    @property
+    def safe_retry_policy(self) -> RetryPolicy:
+        """The configured policy for replayable requests, before per-request overrides."""
+        return self._retry_policies.safe
+
     def with_rate_limit(self, rate_limiter: InstrumentedAsyncLimiter) -> Self:
         """Borrow this client's connection pool and configuration with a different limiter.
 
