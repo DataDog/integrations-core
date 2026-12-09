@@ -1,0 +1,1 @@
+With `use_cert_from_response` enabled, report unknown certificate status when the response has no peer certificate instead of checking a separate connection.
