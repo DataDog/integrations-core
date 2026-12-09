@@ -86,7 +86,7 @@ _SQL_TOKEN_RE = re.compile(
         | \$(?P<tag>\w*)\$.*?\$(?P=tag)\$
       )
     | (?P<unterminated>['"`]|\$\w*\$)
-    | (?P<number>0[xX][0-9A-Fa-f][0-9A-Fa-f_]*\.[0-9A-Fa-f_]*|\d[\d_]*\.(?:\d\w*)?|\d\w*)
+    | (?P<number>0[xX][0-9A-Fa-f](?:_?[0-9A-Fa-f])*\.[0-9A-Fa-f_]*|\d[\d_]*\.(?:\d\w*)?|\d\w*)
     | (?P<word>[^\W\d][\w$]*|\w+)
     | (?P<other>.)
     """,
