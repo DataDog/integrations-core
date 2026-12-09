@@ -9,7 +9,7 @@ import pytest
 
 from datadog_checks.base.stubs.aggregator import AggregatorStub
 from datadog_checks.ibm_db2 import activity
-from datadog_checks.ibm_db2.activity import IDENTITY_COLUMNS, normalize_activity
+from datadog_checks.ibm_db2.activity import IDENTITY_COLUMNS, normalize_activity, normalize_idle_blocker
 
 pytestmark = pytest.mark.unit
 
@@ -131,6 +131,89 @@ def test_obfuscation_failure(activity_row: dict, monkeypatch: pytest.MonkeyPatch
 
     monkeypatch.setattr('datadog_checks.base.utils.db.query_metrics.obfuscation.obfuscate_sql_with_metadata', fail)
     assert normalize_activity(activity_row, 'orders') is None
+
+
+@pytest.mark.parametrize(
+    'holders, expected',
+    [([(0, 52), (0, 51), (0, 52), (1, 53)], [51, 52]), ([(0, 0), (0, None)], [])],
+)
+def test_normalize_lock_wait(activity_row: dict, holders: list[tuple[int, int | None]], expected: list[int]):
+    """A lock wait records the requested lock and every identifiable local holder once."""
+    now = activity_row['observed_timestamp']
+    start = now - timedelta(seconds=2)
+    agent = {
+        'event_state': 'IDLE',
+        'event_type': 'ACQUIRE',
+        'event_object': 'LOCK',
+        'event_object_name': 'LOCK_A',
+        'event_object_details': 'FREE_TEXT',
+        'agent_state_last_update_time': start,
+        'observed_timestamp': now,
+    }
+    waits = [
+        {
+            'lock_name': 'LOCK_A',
+            'lock_object_type': 'ROW',
+            'lock_mode_requested': 'U',
+            'lock_wait_start_time': start,
+            'observed_timestamp': now,
+            'hld_member': member,
+            'hld_application_handle': holder,
+        }
+        for member, holder in holders
+    ]
+    waits.append({**waits[0], 'lock_name': 'LOCK_B', 'hld_application_handle': 54})
+    result = normalize_activity(activity_row, 'orders', agent, waits)
+    assert result is not None
+    assert result['event_state'] == 'IDLE'
+    assert result['event_type'] == 'ACQUIRE'
+    assert result['event_object'] == 'LOCK'
+    assert result['event_object_name'] == result['lock_name'] == 'LOCK_A'
+    assert result['event_elapsed_ns'] == result['lock_wait_elapsed_ns'] == 2_000_000_000
+    assert result['lock_object_type'] == 'ROW'
+    assert result['lock_mode_requested'] == 'U'
+    assert result['blocking_application_handles'] == expected
+    assert 'FREE_TEXT' not in json.dumps(result)
+
+
+def test_normalize_agent_event(activity_row: dict):
+    """A processing agent drops stale lock data, undocumented names, and negative elapsed values."""
+    agent = {
+        'event_type': 'PROCESS',
+        'event_object': 'REQUEST',
+        'event_object_name': 'LOCK_A',
+        'agent_state_last_update_time': activity_row['observed_timestamp'],
+        'observed_timestamp': activity_row['local_start_time'],
+    }
+    result = normalize_activity(activity_row, 'orders', agent, [{'lock_name': 'LOCK_A'}])
+    assert result is not None
+    assert result['event_type'] == 'PROCESS'
+    assert not {'event_object_name', 'event_elapsed_ns', 'lock_name', 'blocking_application_handles'} & result.keys()
+
+
+@pytest.mark.parametrize('has_text', [True, False])
+def test_normalize_idle_blocker(activity_row: dict, has_text: bool):
+    """An idle holder keeps its identity and context even after its statement leaves the cache."""
+    row = {
+        **activity_row,
+        'stmt_text': activity_row['stmt_text'] if has_text else None,
+        'workload_occurrence_state': ' UOWWAIT ',
+        'last_request_type': 'EXECUTE',
+        'uow_start_time': activity_row['local_start_time'],
+    }
+    result = normalize_idle_blocker(row, 'orders')
+    assert result is not None
+    assert result['application_handle'] == activity_row['application_handle']
+    assert result['session_auth_id'] == 'DB2APP'
+    assert result['workload_occurrence_state'] == 'UOWWAIT'
+    assert result['last_request_type'] == 'EXECUTE'
+    assert result['uow_start_time'] == '2026-11-17T23:59:59.987654'
+    assert not {'uow_id', 'activity_id', 'activity_state', 'local_start_time', 'elapsed_ns'} & result.keys()
+    if has_text:
+        assert result['statement'] == 'SELECT TABNAME FROM SYSCAT.TABLES WHERE TABSCHEMA = ?'
+        assert 'LITERAL_SECRET' not in json.dumps(result)
+    else:
+        assert not {'statement', 'query_signature', 'dd_tables', 'dd_commands', 'dd_comments'} & result.keys()
 
 
 @pytest.mark.parametrize('count, expected_limit', [(1, 0), (3, 1)])
