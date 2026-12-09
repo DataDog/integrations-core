@@ -14,7 +14,7 @@ import struct
 import time
 import uuid
 from collections import defaultdict
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Iterable, Iterator
 from datetime import datetime, timezone
 from typing import Protocol
 
@@ -95,8 +95,8 @@ UAC_PARTIAL_SECRETS_ACCOUNT = 0x4000000  # read-only domain controller
 UAC_COMPUTED_LOCKOUT = 0x10
 
 # Well-known privileged groups, identified by SID because group names are localized.
-# Domain Admins, Schema Admins, Enterprise Admins (relative to the domain SID).
-PRIVILEGED_DOMAIN_RIDS = (512, 518, 519)
+# Domain Admins, Schema Admins, Enterprise Admins, Key Admins, Enterprise Key Admins (relative to the domain SID).
+PRIVILEGED_DOMAIN_RIDS = (512, 518, 519, 526, 527)
 # Schema Admins and Enterprise Admins exist only in the forest root; child domains read them from the Global Catalog.
 FOREST_ROOT_RIDS = (518, 519)
 # Administrators, Account Operators, Server Operators, Print Operators, Backup Operators.
@@ -232,10 +232,12 @@ def build_user_record(
     guid_by_dn: dict[str, str],
     privileged_groups: dict[str, set[str]],
     domain_netbios_name: str | None = None,
+    privileged_by_primary_rid: dict[int, set[str]] | None = None,
 ) -> dict:
     dn = _first(entry, 'distinguishedName')
     user_id = guid_to_str(_first(entry, 'objectGUID'))
-    groups = sorted(privileged_groups.get(user_id, ()))
+    primary_groups = (privileged_by_primary_rid or {}).get(_first(entry, 'primaryGroupID'), set())
+    groups = sorted(privileged_groups.get(user_id, set()) | primary_groups)
     manager = _first(entry, 'manager')
     uac = _first(entry, 'userAccountControl')
     object_classes = {value.lower() for value in entry.get('objectClass', [])}
@@ -348,9 +350,9 @@ class AdsiDirectory:
         from win32com.adsi import adsicon
 
         path = base_dn.replace('/', '\\/')  # `/` separates the server from the DN in an ADsPath
-        # The local domain controller may not be a Global Catalog; naming the domain lets ADSI locate one.
-        server = f'GC://{domain_from_dn(base_dn)}' if global_catalog else f'LDAP://{self._server}'
-        searcher = adsi.ADsGetObject(f'{server}/{path}', adsi.IID_IDirectorySearch)
+        # The local domain controller may not be a Global Catalog; serverless binding locates one in this forest.
+        adspath = f'GC://{path}' if global_catalog else f'LDAP://{self._server}/{path}'
+        searcher = adsi.ADsGetObject(adspath, adsi.IID_IDirectorySearch)
         searcher.SetSearchPreference(
             [
                 (adsicon.ADS_SEARCHPREF_SEARCH_SCOPE, (scope,)),
@@ -422,14 +424,23 @@ class ActiveDirectoryDirectoryCheck(AgentCheck):
             )
         self._tags = list(self.instance.get('tags') or [])
         self._last_crawl: int | None = None
+        self._last_error: str | None = None
+        self._crawl_warnings: list[str] = []
         self._directory: Directory | None = None
 
     def check(self, _: dict) -> None:
         now = int(time.time())
         if self._min_gap and self._last_crawl is not None and now - self._last_crawl < self._min_gap:
+            # `agent status` shows only the last run, so the last crawl's problems are reported until the next one.
+            for message in self._crawl_warnings:
+                self.warning(message)
+            if self._last_error:
+                raise Exception(f'Last directory crawl failed: {self._last_error}')
             return
         # Set before crawling so a failing crawl is retried next interval, not on every run.
         self._last_crawl = now
+        self._last_error = None
+        self._crawl_warnings = []
 
         if self._directory is None:
             self._directory = AdsiDirectory()
@@ -441,6 +452,9 @@ class ActiveDirectoryDirectoryCheck(AgentCheck):
         pythoncom.CoInitialize()
         try:
             self._crawl(self._directory, now)
+        except Exception as e:
+            self._last_error = str(e)
+            raise
         finally:
             pythoncom.CoUninitialize()
 
@@ -451,7 +465,7 @@ class ActiveDirectoryDirectoryCheck(AgentCheck):
         pdc = _first(domain, 'fSMORoleOwner')
         if not pdc:
             # Every DC would skip collection, so this must not look like the normal non-PDC case.
-            self.log.warning('Cannot read fSMORoleOwner on %s; directory collection is skipped', domain_dn)
+            self._crawl_warning(f'Cannot read fSMORoleOwner on {domain_dn}; directory collection is skipped')
         is_pdc = bool(pdc) and pdc.lower() == server.lower()
         # Each domain has its own PDC emulator, so the tag separates the domains of a forest.
         tags = self._tags + [f'domain:{domain_from_dn(domain_dn)}']
@@ -470,24 +484,21 @@ class ActiveDirectoryDirectoryCheck(AgentCheck):
 
         # A light first pass maps every user DN to its GUID, so managers resolve without holding full entries.
         guid_by_dn = {}
-        for entry in directory.search(domain_dn, USER_FILTER, ['distinguishedName', 'objectGUID', 'primaryGroupID']):
+        for entry in directory.search(domain_dn, USER_FILTER, ['distinguishedName', 'objectGUID']):
             dn, object_guid = _first(entry, 'distinguishedName'), _first(entry, 'objectGUID')
-            if not dn or not object_guid:
-                continue  # Logged and skipped when its record is built below.
-            user_id = guid_to_str(object_guid)
-            guid_by_dn[dn.lower()] = user_id
-            privileged_groups[user_id] |= privileged_by_primary_rid.get(_first(entry, 'primaryGroupID'), set())
+            if dn and object_guid:  # Otherwise skipped when its record is built below.
+                guid_by_dn[dn.lower()] = guid_to_str(object_guid)
 
         def build_user(entry: Entry) -> dict:
-            return build_user_record(entry, guid_by_dn, privileged_groups, netbios_name)
+            return build_user_record(entry, guid_by_dn, privileged_groups, netbios_name, privileged_by_primary_rid)
 
         def build_computer(entry: Entry) -> dict:
             return build_computer_record(entry, netbios_name)
 
         users = directory.search(domain_dn, USER_FILTER, USER_ATTRIBUTES)
-        sent_users = sum(self._submit(USER_TYPE, entry, build_user, now, expire_at) for entry in users)
+        sent_users = self._submit_all(USER_TYPE, users, build_user, now, expire_at)
         computers = directory.search(domain_dn, COMPUTER_FILTER, COMPUTER_ATTRIBUTES)
-        sent_computers = sum(self._submit(COMPUTER_TYPE, entry, build_computer, now, expire_at) for entry in computers)
+        sent_computers = self._submit_all(COMPUTER_TYPE, computers, build_computer, now, expire_at)
 
         self.gauge('directory.records', sent_users, tags=tags + [f'record_type:{USER_TYPE}'])
         self.gauge('directory.records', sent_computers, tags=tags + [f'record_type:{COMPUTER_TYPE}'])
@@ -530,10 +541,9 @@ class ActiveDirectoryDirectoryCheck(AgentCheck):
                         global_catalog=True,
                     )
             except Exception as e:
-                self.log.warning(
+                self._crawl_warning(
                     'Cannot read the forest root privileged groups from the Global Catalog; members of Schema Admins '
-                    'and Enterprise Admins are not marked privileged: %s',
-                    e,
+                    f'and Enterprise Admins are not marked privileged: {e}'
                 )
                 self.log.debug('Global Catalog lookup failed', exc_info=True)
         return privileged_groups, privileged_by_primary_rid
@@ -579,23 +589,39 @@ class ActiveDirectoryDirectoryCheck(AgentCheck):
                 continue
             privileged_by_primary_rid[int(rid)].add(group_name)
 
-    def _submit(
-        self, record_type: str, entry: Entry, build: Callable[[Entry], dict], seen_at: int, expire_at: int
-    ) -> bool:
-        """Build and send one record, returning whether it was sent.
+    def _crawl_warning(self, message: str) -> None:
+        self._crawl_warnings.append(message)
+        self.warning(message)
 
-        An entry the Agent account can't fully read, for example because an ACL hides an attribute, is logged
-        and skipped so it doesn't stop the rest of the snapshot.
+    def _submit_all(
+        self, record_type: str, entries: Iterable[Entry], build: Callable[[Entry], dict], seen_at: int, expire_at: int
+    ) -> int:
+        """Build and send each record, returning how many were submitted.
+
+        An entry the Agent account can't fully read, for example because an ACL hides an attribute, is skipped so it
+        doesn't stop the rest of the snapshot. ACLs persist between crawls, so skips are summarized in one warning.
         """
-        try:
-            record = build(entry)
-        # The errors a missing or malformed attribute raises in the converters; anything else is a bug and fails.
-        except (TypeError, ValueError, KeyError, IndexError, struct.error) as e:
-            dn = _first(entry, 'distinguishedName')
-            self.log.warning('Skipping %s %s: %s', record_type, dn, e)
-            self.log.debug('Failed to build %s %s', record_type, dn, exc_info=True)
-            return False
-        self.submit_generic_resource(
-            type=record_type, key=record['id'], fields=record, include=INCLUDE_ALL, seen_at=seen_at, expire_at=expire_at
-        )
-        return True
+        sent = skipped = 0
+        for entry in entries:
+            try:
+                record = build(entry)
+            # The errors a missing or malformed attribute raises in the converters; anything else is a bug and fails.
+            except (TypeError, ValueError, KeyError, IndexError, struct.error) as e:
+                self.log.debug('Skipping %s %s: %s', record_type, _first(entry, 'distinguishedName'), e, exc_info=True)
+                skipped += 1
+                continue
+            self.submit_generic_resource(
+                type=record_type,
+                key=record['id'],
+                fields=record,
+                include=INCLUDE_ALL,
+                seen_at=seen_at,
+                expire_at=expire_at,
+            )
+            sent += 1
+        if skipped:
+            self._crawl_warning(
+                f'Skipped {skipped} {record_type} records the Agent account cannot fully read; '
+                'enable debug logging to list them'
+            )
+        return sent

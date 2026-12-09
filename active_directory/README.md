@@ -30,6 +30,8 @@ If installing the Datadog Agent on a domain environment, see [the installation r
 
 Directory collection sends Active Directory user and computer records to Datadog. Security detections use these records for identity context, such as privileged group membership, account state, and service accounts. Directory collection is disabled by default.
 
+**Note**: Use version 5.0.0 or later of this check (Agent 7.88 or later) for directory collection. Earlier versions ignore `collect_directory` and collect performance metrics for the instance instead.
+
 1. On every domain controller, add an instance with `collect_directory: true` to the `active_directory.d/conf.yaml` file, alongside the instance that collects performance metrics. Only the domain controller that holds the primary domain controller (PDC) emulator role reads the directory, so each domain is collected once.
 
    Example configuration:
@@ -38,19 +40,25 @@ Directory collection sends Active Directory user and computer records to Datadog
    instances:
      - {}
      - collect_directory: true
+       min_collection_interval: 3600
    ```
 
-2. [Restart the Agent][5].
+   The check reads the whole directory once per `min_collection_interval`, in seconds. The minimum is 1800.
 
-**Note**: The check reads the directory every hour by default. To change the interval, set `min_collection_interval` on the directory instance.
+2. On every domain controller, set `genresources.input_chan_size` in the [Agent's main configuration file][12] to a value greater than the total number of users and computers in the directory. With the default of 100, the Agent drops records from larger directories and logs `event platform forwarder pipeline channel is full for eventType=genresources`.
 
-**Note**: If fewer records reach Datadog than your directory contains, increase `genresources.input_chan_size` in the [Agent's main configuration file][12] to a value greater than the total number of users and computers in the directory.
+   ```yaml
+   genresources:
+     input_chan_size: 10000
+   ```
+
+3. [Restart the Agent][5].
 
 Directory collection has the following access requirements:
 
 - **No credentials**: The check uses the Agent's own Windows account, so you don't need to configure a username or password.
 - **Read access**: The Agent account needs read access to user, computer, and group objects. On a domain controller, the Agent runs as a domain account, which has this access by default. Administrative rights are not required. For details, see [the installation requirements for the Agent][2].
-- **Hidden attributes**: If an access control list (ACL) hides an attribute that the check needs, the check skips the record and logs a warning. The check never reads secrets such as password hashes.
+- **Hidden attributes**: If an access control list (ACL) hides an attribute that the check needs, the check skips the record. Each crawl logs one warning with the number of skipped records, and debug logging lists them. The check never reads secrets such as password hashes.
 
 #### Service checks
 Datadog recommends enabling the [Windows Services][10] integration to also monitor the state of the Active Directory services.

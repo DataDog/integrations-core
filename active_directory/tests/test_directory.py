@@ -2,6 +2,8 @@
 # All rights reserved
 # Licensed under a 3-clause BSD style license (see LICENSE)
 import json
+import logging
+import re
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -57,10 +59,6 @@ ROOT_SID = 'S-1-5-21-111-222-333'
 ENTERPRISE_ADMINS_DN = f'CN=Enterprise Admins,CN=Users,{ROOT_DN}'
 ADMINISTRATORS_DN = f'CN=Administrators,CN=Builtin,{DOMAIN_DN}'
 UTC = timezone.utc
-
-
-def escape_filter_value_bytes(value):
-    return ''.join(f'\\{b:02x}' for b in value)
 
 
 def guid(n):
@@ -336,7 +334,7 @@ def test_adsi_search_reads_every_value_range(mocker):
 
 
 def test_adsi_global_catalog_search_binds_to_the_global_catalog(mocker):
-    # Forest-root group membership is only complete in the Global Catalog, which is reached through `GC://`.
+    # Serverless `GC://` finds a Global Catalog in the Agent's forest; naming a child domain can fail to locate one.
     paths = []
     searcher = FakeSearcher([{'objectSid': [b'sid']}])
     mocker.patch('win32api.GetComputerNameEx', return_value='dc1.corp.example.com')
@@ -345,7 +343,7 @@ def test_adsi_global_catalog_search_binds_to_the_global_catalog(mocker):
     entry = AdsiDirectory().read_object(ROOT_DN, ['objectSid'], global_catalog=True)
 
     assert entry == {'objectSid': [b'sid']}
-    assert paths == [f'GC://example.com/{ROOT_DN}']
+    assert paths == [f'GC://{ROOT_DN}']
 
 
 def test_column_values_normalizes_adsi_buffers():
@@ -497,6 +495,13 @@ def test_build_user_record_privilege(admin_count, groups, expected):
     extra = {'adminCount': admin_count} if admin_count is not None else {}
     record = build_user_record(user_entry(1, JDOE_DN, **extra), {}, {guid_str(1): groups})
     assert record['privilege'] == expected
+
+
+def test_build_user_record_merges_primary_group_privilege():
+    # AD keeps the primary group out of memberOf, so a Domain Admins primary group must still count as privileged.
+    entry = user_entry(1, JDOE_DN, primaryGroupID=[512])
+    record = build_user_record(entry, {}, {guid_str(1): {'Backup Operators'}}, None, {512: {'Domain Admins'}})
+    assert record['privilege']['privileged_groups'] == ['Backup Operators', 'Domain Admins']
 
 
 @pytest.mark.parametrize(
@@ -780,13 +785,36 @@ def test_unreachable_global_catalog_does_not_stop_the_crawl(aggregator, dd_run_c
     assert 'Cannot read the forest root privileged groups from the Global Catalog' in caplog.text
 
 
-def test_forest_root_group_filter_matches_schema_and_enterprise_admins():
-    # These two groups exist only in the forest root, under the root domain's SID.
-    assert forest_root_group_filter(ROOT_SID) == (
-        '(&(objectCategory=group)(|'
-        f'(objectSid={escape_filter_value_bytes(sid_to_bytes(f"{ROOT_SID}-518"))})'
-        f'(objectSid={escape_filter_value_bytes(sid_to_bytes(f"{ROOT_SID}-519"))})))'
-    )
+def filter_sids(ldap_filter):
+    escaped = re.findall(r'\(objectSid=((?:\\[0-9a-f]{2})+)\)', ldap_filter)
+    return {sid_to_str(bytes.fromhex(value.replace('\\', ''))) for value in escaped}
+
+
+@pytest.mark.parametrize(
+    'ldap_filter, sids',
+    [
+        pytest.param(
+            privileged_group_filter(DOMAIN_SID),
+            {
+                f'{DOMAIN_SID}-512',
+                f'{DOMAIN_SID}-518',
+                f'{DOMAIN_SID}-519',
+                f'{DOMAIN_SID}-526',
+                f'{DOMAIN_SID}-527',
+                'S-1-5-32-544',
+                'S-1-5-32-548',
+                'S-1-5-32-549',
+                'S-1-5-32-550',
+                'S-1-5-32-551',
+            },
+            id='domain',
+        ),
+        pytest.param(forest_root_group_filter(ROOT_SID), {f'{ROOT_SID}-518', f'{ROOT_SID}-519'}, id='forest_root'),
+    ],
+)
+def test_privileged_group_filters_match_well_known_sids(ldap_filter, sids):
+    # The fake directory answers whatever filter the code builds, so only this pins which groups count as privileged.
+    assert filter_sids(ldap_filter) == sids
 
 
 def test_primary_group_counts_as_privileged_membership(aggregator, dd_run_check, fake_directory, clock):
@@ -847,6 +875,7 @@ def test_unreadable_entry_is_skipped_without_stopping_the_snapshot(
     aggregator, dd_run_check, fake_directory, clock, caplog
 ):
     # An attribute hidden by an ACL must cost one record, not the rest of the snapshot, which would then expire.
+    caplog.set_level(logging.DEBUG)
     unreadable = user_entry(1, JDOE_DN)
     del unreadable['userAccountControl']
     fake_directory(
@@ -864,8 +893,17 @@ def test_unreadable_entry_is_skipped_without_stopping_the_snapshot(
     aggregator.assert_metric(
         'active_directory.directory.records', 1, tags=[DOMAIN_TAG, 'record_type:active_directory_computer']
     )
-    assert f'Skipping active_directory_user {JDOE_DN}' in caplog.text
-    assert f'Skipping active_directory_computer CN=WEB1,CN=Computers,{DOMAIN_DN}' in caplog.text
+    # ACLs persist between crawls, so a warning per hidden object would flood agent.log every crawl.
+    warnings = [r.getMessage() for r in caplog.records if r.levelno == logging.WARNING]
+    assert [w for w in warnings if w.startswith('Skipped')] == [
+        'Skipped 1 active_directory_user records the Agent account cannot fully read; '
+        'enable debug logging to list them',
+        'Skipped 1 active_directory_computer records the Agent account cannot fully read; '
+        'enable debug logging to list them',
+    ]
+    debug = [r.getMessage() for r in caplog.records if r.levelno == logging.DEBUG]
+    assert any(m.startswith(f'Skipping active_directory_user {JDOE_DN}') for m in debug)
+    assert any(m.startswith(f'Skipping active_directory_computer CN=WEB1,CN=Computers,{DOMAIN_DN}') for m in debug)
 
 
 def test_unreadable_pdc_role_owner_is_reported(aggregator, dd_run_check, fake_directory, clock, caplog):
@@ -955,14 +993,37 @@ def test_failed_crawl_is_retried_next_interval(dd_run_check, fake_directory, clo
 
     with pytest.raises(Exception, match='LDAP unavailable'):
         dd_run_check(check)
+    # Runs between crawls must keep reporting the failure, or `agent status` shows a failing crawl as healthy.
     clock.return_value += 15
-    dd_run_check(check)
+    with pytest.raises(Exception, match='Last directory crawl failed: LDAP unavailable'):
+        dd_run_check(check)
     assert search.call_count == 1
 
     clock.return_value += 3600
     with pytest.raises(Exception, match='LDAP unavailable'):
         dd_run_check(check)
     assert search.call_count == 2
+
+    search.side_effect = None
+    search.return_value = iter([])
+    clock.return_value += 3600
+    dd_run_check(check)
+    clock.return_value += 15
+    dd_run_check(check)
+
+
+def test_crawl_warnings_are_reported_until_the_next_crawl(dd_run_check, fake_directory, clock):
+    # `agent status` only shows the last run's warnings, and most runs fall between crawls.
+    fake_directory(FakeDirectory(root_dn=ROOT_DN, users=[user_entry(1, JDOE_DN)], gc_error=RuntimeError('no GC')))
+    check = ActiveDirectoryDirectoryCheck('active_directory', {}, [{'collect_directory': True}])
+
+    dd_run_check(check)
+    first = check.get_warnings()
+    clock.return_value += 15
+    dd_run_check(check)
+
+    assert any('Cannot read the forest root privileged groups' in w for w in first)
+    assert check.get_warnings() == first
 
 
 def test_pdc_role_moving_moves_collection(aggregator, dd_run_check, fake_directory, clock):
