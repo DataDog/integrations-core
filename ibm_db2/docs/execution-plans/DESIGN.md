@@ -1,7 +1,7 @@
 # IBM Db2 execution plans: DESIGN
 
-**Status:** proposed. Nothing described here is implemented. Two local obfuscator checks are
-complete; every other check in [Agent verification](#agent-verification) is planned.
+**Status:** the four implementation slices are committed on `jmp/db2-execution-plans`.
+[Agent verification](#agent-verification) records the checks and evidence.
 **Spec:** [SPEC.md](SPEC.md). Decision IDs (`DB2P-n`) refer to it.
 
 ## Summary
@@ -79,9 +79,10 @@ milestone is verified at the Agent, on the wire, and on the `databasequery` trac
 
 ## Agent verification
 
-The implementation does not exist, so it has not been verified. Two design assumptions were
-checked locally (below). The rest of this section lists planned checks, the claim each
-establishes, and where to run it.
+Workspace evidence is under `/home/bits/db2-execution-plans-20261209T035407Z/` on
+`workspace-db2-query-metrics`. Paths below are relative to that directory unless specified.
+The tracked integration started at `045a9fd5e9`. Runtime checks use integrations-core
+`e13be4f7e2` unless otherwise noted.
 
 ### Completed: predicate obfuscation with go-sqllexer (local, synthetic)
 
@@ -127,7 +128,7 @@ establishes, and where to run it.
 
 ### Environment
 
-- **Host:** the paused workspace `db2-query-metrics` (`aws:m5d.4xlarge`, x86_64, `us-east-1`).
+- **Host:** the workspace `db2-query-metrics` (`aws:m5d.4xlarge`, x86_64, `us-east-1`).
   The Db2 handoffs place the tested Agent images, the demo lab, and the November 19 query
   activity staging run (`/home/bits/db2-activity-staging-20261119T192430Z/`) there.
   `db2-query-samples` (same instance type, created November 17) is the fallback.
@@ -148,83 +149,137 @@ establishes, and where to run it.
 - Query activity was verified on staging (`/home/bits/db2-activity-staging-20261119T192430Z/RESULTS.txt`
   on `db2-query-metrics`, reported in `~/Desktop/DB2/Db2-Query-Activity-Hijinx-Handoff.md`).
 
-### Planned checks
+### Completed assumption spikes
 
-Unit tests, in a new `tests/test_execution_plans.py`, with explain rows captured from real Db2:
+The scratch runs used ibm_db 3.2.6 and isolated containers with Db2 11.1.4.4,
+11.5.5.1, and 12.1.5.0 at the workspace base `045a9fd5e9`. They did not run an Agent.
 
-- `build_plan_definition` reproduces the operator graph, costs, estimated rows, objects, and
-  allowlisted arguments (`DB2P-8`).
-- A canary literal in a predicate, in a trailing reoptimization comment (`/* 'canary' */`), and
-  in a non-allowlisted argument does not appear anywhere in the encoded event (`DB2P-9`).
-- A predicate that the obfuscator rejects, or that is longer than 16 KiB, has no
-  `predicate_text` key.
-- The probe reports "supported" only when a fake `obfuscate_sql_exec_plan` keeps
-  `operator_type` and obfuscates `predicate_text`. The real stub, which returns its input,
-  reports "unsupported". The definition is passed to the Agent only when supported (`DB2P-18`).
-- The rate limiter sends a (query signature, plan signature) pair once per 15 minutes. A failed
-  explain does not consume the pair's slot (`DB2P-6`).
-- Collection stops at the deadline, most elapsed time first (`DB2P-7`).
-- SQLCODE classification: `-219`, `-551`, and the standby code start the setup backoff, and
-  `-20501` and other errors add the section to the error cache (`DB2P-12`, `DB2P-13`).
-- Plans over 1 MB are dropped and counted (`DB2P-14`).
-- The envelope matches the [plan event contract](#plan-event-contract).
+- `callproc` returned the requester, timestamp as a Python `datetime`, source name, source
+  schema, source version, and resolved explain schema on all three versions. The returned key
+  selected the inserted rows. Each schema had 17 tables from `SYSINSTALLOBJECTS`, all empty
+  after rollback. See `spike-111.log`, `spike-115.log`, and `spike-121.log`.
+- The seven reader tables and their column types were checked with `DESCRIBE TABLE`.
+  See `describe-111.log`, `describe-115.log`, and `describe-121.log`.
+- The two literal variants had plan ID `1614689597520409310` on each version. After
+  `CREATE INDEX`, `RUNSTATS`, and a cache flush, the section changed from
+  `RETURN → TBSCAN` to `RETURN → FETCH → IXSCAN` and the plan ID changed to
+  `5956107504806508540`. See the three spike logs.
+- The restricted user could explain a fresh section with `CONNECT`, `EXECUTE` on the
+  procedure, and `INSERT, SELECT` on the explain tables. Application-table `SELECT` failed
+  with SQLCODE `-551`. The first restricted attempt used the section ID captured before the
+  grants and returned `-20501`. Executing the query again after granting permissions resolved
+  it without extra grants. See `spike-*.log` and `permission-*.log`.
+- The read-enabled HADR 12.1.5.0 standby returned SQLCODE `-1773` on an
+  otherwise valid section. See `hadr-spike.log`. Both supported HADR versions were
+  also checked through the final integration suite.
+- Absent explain tables returned SQLCODE `-219` across the matrix. The final
+  reader probe confirmed SQLCODE `-551` without procedure authorization, working fallback to
+  `SYSTOOLS`, autocommit off, and a CLI query timeout of 10 seconds on each version.
+  See `latency-*.log` and `reader-evidence-*.log`.
+- A 12.1.5.0 process exited with an open explain transaction. Db2 rolled it back, leaving all
+  17 tables empty and preserving the explained section ID, plan ID, and execution counter.
+  The cataloged DSN path also connected with autocommit off and the configured timeout.
+  See `disconnect-check.log` and `cataloged-dsn.log`.
 
-Integration tests, in a new `tests/test_execution_plans_integration.py`, through
-`ddev --no-interactive test ibm_db2` on the workspace for each version:
+Call and rollback times in milliseconds, measured across 50 attempts for each statement shape.
+The p95 uses the nearest rank. The samples exclude the seven reads, serialization, and submission.
+See `latency-111.log`, `latency-115.log`, and `latency-121.log`.
 
-- The fixture creates explain tables in schema `DATADOG` with `SYSINSTALLOBJECTS`. It grants a
-  restricted monitoring user only the privileges in `DB2P-11`; that user has no `SELECT` on
-  application tables.
-- An indexed point lookup produces an `IXSCAN` → `FETCH` → `RETURN` plan. A query without a
-  usable index produces a `TBSCAN`. A two-table join produces a join operator (`DB2P-2`, `DB2P-8`).
-- After a check run, `SELECT COUNT(*)` on every explain table returns 0 (`DB2P-10`).
-- Two statements that differ only in literal values, and get the same access plan, share a
-  `PLANID`. After `CREATE INDEX`, `RUNSTATS`, and `FLUSH PACKAGE CACHE DYNAMIC`, the statement
-  gets a new section and a new `PLANID` (`DB2P-5`, assumption in SPEC).
-- `FLUSH PACKAGE CACHE DYNAMIC` between the metrics read and the explain gives SQL20501 and no
-  event (`DB2P-2`).
-- Without explain tables, query metrics are still submitted, the check logs one warning, and no
-  plan is attempted again for 5 minutes (`DB2P-12`).
-- Without `EXECUTE` on `EXPLAIN_FROM_SECTION`, the same holds (`DB2P-12`).
-- On the HADR fixture (`tests/docker/docker-compose-hadr.yaml`), the standby logs the warning
-  and produces no plans (`DB2P-13`). HADR environments collect only `tests/test_hadr.py`
-  (`tests/conftest.py`), so this test belongs there.
+| Db2 version | Point lookup p50 | Point lookup p95 | Three-table join p50 | Three-table join p95 |
+| --- | ---: | ---: | ---: | ---: |
+| 11.1.4.4 | 12.835 | 14.291 | 13.827 | 15.517 |
+| 11.5.5.1 | 12.344 | 13.606 | 13.805 | 16.493 |
+| 12.1.5.0 | 12.235 | 13.134 | 15.068 | 17.553 |
 
-Ground truth, independent of the Agent, on the workspace:
+Full reader times in milliseconds on `e13be4f7e2` include the procedure, seven reads, rollback,
+and building the definition with the Python stub. There were 50 attempts per statement shape.
+See `reader-evidence-*.log`.
 
-- As the instance owner, explain the same executable ID into a scratch schema, commit, and run
-  `db2exfmt`. Compare operator IDs, types, cumulative total costs, and estimated rows with the
-  event. This checks the definition against IBM's own formatter.
+| Db2 version | Point lookup p50 | Point lookup p95 | Three-table join p50 | Three-table join p95 |
+| --- | ---: | ---: | ---: | ---: |
+| 11.1.4.4 | 16.817 | 18.814 | 18.247 | 20.621 |
+| 11.5.5.1 | 16.314 | 18.011 | 18.434 | 20.962 |
+| 12.1.5.0 | 16.409 | 17.477 | 20.422 | 23.375 |
 
-Wire and track, reusing the November 2 capture tooling (`~/Desktop/DB2/DB2-Capture-20261102/tooling/`):
+### Completed unit and integration suites
 
-- Run the Agent built from the branch with every endpoint pointed at `recorder.py`. Run the
-  orders inventory workload (`DataDog/dbm` `local-dev/db2`, `make up/db2-app V=11.5`) for one hour.
-  Confirm that `/api/v2/databasequery` receives `dbm_type: "plan"` events, and that their
-  `db.query_signature` values match `ibm_db2_rows` in `/api/v2/dbmmetrics`. With query activity
-  on, confirm that `ibm_db2.planid` in plan events matches `planid` in activity rows (`DB2P-5`,
-  `DB2P-17`).
-- The `local-dev/db2` Agent connects as the instance owner, which has `DBADM`. Run one capture
-  as that user, so that predicate text carries reoptimization values. Run one as the restricted
-  user from the integration fixture. Scan every recorded request body for the workload's canary
-  literals; the scan must pass for both (`DB2P-9`).
-- Record `dd.ibm_db2.operation.time` for the plan load, plans per hour, and the metrics job's run
-  time with plans on and off (`DB2P-7`).
-- Optionally, send to staging (`datad0g.com`) from an org with `dbm_include_beta_dbms_ibm_db2`.
-  Today's backend stores Db2 plan events with no change (see
-  [Backend and UI today](#backend-and-ui-today)). Read them back from the `databasequery`
-  track with `source:ibm_db2 @dbm_type:plan`, and check `@db.plan.signature` and
-  `@db.query_signature`.
-- When an Agent build with the Db2 obfuscator keys exists, repeat one wire capture with it and
-  compare the plan events with the first capture. They must differ only in timestamps and
-  workload-dependent values (`DB2P-18`).
+The local unit run passed 123 tests at `15942a2df8`. Formatting, lint, and generated
+configuration and model validation passed through `ddev`. See `local-final-unit.log`
+and `local-final-format.log`.
+
+| Test environment | Result | Workspace evidence |
+| --- | --- | --- |
+| 11.1 | 141 passed, 6 skipped | `final-matrix-11.1.log` |
+| 11.5.5.1 | 141 passed, 6 skipped | `final-matrix-11.5.5.1.log` |
+| 12.1.5.0 | 141 passed, 6 skipped | `final-matrix-12.1.5.0.log` |
+| 11.5.5.1 HADR | 2 passed | `matrix-11.5.5.1-hadr.log` |
+| 12.1.5.0 HADR | 2 passed | `matrix-12.1.5.0-hadr.log` |
+
+The regular suites were rerun at `15942a2df8` after adding the captured fixture.
+The HADR suites ran at `e13be4f7e2`; the fixture change only affects the regular suites.
+
+- Unit cases exercise the operator graph and output fields, the argument allowlist, omitted
+  predicate text, Agent obfuscation with and without Db2 support, rate limiting, the deadline,
+  setup retries, the event envelope, and the encoded size limit. The index lookup fixture
+  contains the Db2 11.5.5.1 explain rows in `explain-rows-11.5.5.1.json`, with synthetic
+  predicate and disallowed argument text added in the test.
+- Integration cases exercise cached table scans, index scans, joins, `PLANID` changes,
+  rollback on success and after a failed read, section eviction, collecting through the
+  restricted account, and keeping metrics available when setup fails.
+- The HADR case exercises the live standby through the check. It verifies one standby warning,
+  continued query metrics, and zero plan events.
+
+### Recorder and formatter verification
+
+The recorder used the November 2 tooling on an internal Docker network with local intake.
+The orders inventory workload ran from DataDog/dbm `70d4b87a` via
+`make up/db2-app V=11.5` in an isolated Compose project. It used Db2 11.5.6.0.
+The Agent binary was `65e49d988` (7.86.0-devel) with the integrations-core `e13be4f7e2`
+Db2 package overlaid. See `wire-image.txt`, `wire-network.txt`, and `workload-start.log`.
+
+The independent `db2exfmt` comparison passed for the literal and REOPT ONCE sections.
+The instance owner committed the same executable IDs to two scratch schemas for formatting.
+The formatted operator IDs, operator types, cumulative costs, and estimated rows matched the
+captured plan events for both monitoring users within the formatter's output precision.
+See `db2exfmt-comparison.json`.
+
+Separate five-minute timing runs used the same Agent and workload with query activity
+disabled. The table shows individual Agent timing samples in milliseconds, with p95
+calculated by nearest rank. Those recorders scanned 233 nonempty bodies and found zero
+canary hits or decode errors. See `timing-owner-ms.txt`, `timing-disabled-ms.txt`, and
+`timing-recorder-scan.json`.
+
+| Operation | Samples | p50 | p95 |
+| --- | ---: | ---: | ---: |
+| Query metrics job with plans off | 32 | 6.256 | 21.768 |
+| Query metrics job with plans on | 31 | 6.400 | 87.691 |
+| Plan load with plans on | 15 | 13.981 | 60.761 |
+
+The 60-minute capture ran from 04:07:30 to 05:07:30 UTC on December 9, 2026.
+Both monitoring users' raw Db2 predicates contained the REOPT parameter canary.
+The recorder scanned the synthetic inventory SKUs, a dedicated literal, and the REOPT
+parameter value in every request body, including warm-up and shutdown traffic.
+The saved facts contain counters and plan identities. See `wire-final.json`,
+`wire-final-checks.json`, and `wire-canary-reopt.log`.
+
+| Monitoring mode | Plans in hour | Plans matching metrics | Plans whose section was sampled in activity | Requests scanned | Nonempty bodies scanned | Canary or SKU hits |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Instance owner | 80 | 80 | 23 | 2,028 | 2,025 | 0 |
+| Restricted | 80 | 80 | 23 | 2,032 | 2,029 | 0 |
+| Plans disabled | 0 | 0 | 0 | 2,016 | 2,013 | 0 |
+
+All overlapping activity samples agreed with the plan event's native plan ID. Every plan
+signature matched the lowercase hex form of the native plan ID. The final checks recorded zero duplicate or
+missing recorder sequence numbers, decode errors, and plan pairs repeated within 15 minutes.
+The disabled Agent continued to send metrics and activity.
+
 
 ### Not verified by this plan
 
 - pureScale, DPF, and Db2 for z/OS or i (out of scope, `DB2P-15`).
 - Plan quality on very large customer workloads. The workspace workload is small.
 
-## Current system
+## Baseline before execution plan collection
 
 **The check.** `IbmDb2Check` (`ibm_db2.py`) extends `DatabaseCheck`. With `dbm: true` it registers
 two `DBMAsyncJob`s through `register_async_job`. Each job owns its own `Db2Connection`:
@@ -325,8 +380,9 @@ single-member database `ORDERS`.
    `CALL SYSPROC.EXPLAIN_FROM_SECTION(x'0100…0298', 'M', NULL, 0, 'DATADOG', ?, ?, ?, ?, ?)`
    returns `explain_requester = DATADOG`, an `explain_time`, `source_name = SYSSH200`,
    `source_schema = NULLID`, and `source_version = ''`.
-5. **Read.** Seven `SELECT`s filter each explain table by those five values and
-   `EXPLAIN_LEVEL = 'S'`. They return:
+5. **Read.** Seven `SELECT`s use the five-part key. The statement and its dependent reads use
+   `EXPLAIN_LEVEL = 'S'`, and the dependent reads also match the statement and section numbers.
+   The reads return:
    - Operators: `RETURN(1)`, `FETCH(2)`, `IXSCAN(3)`.
    - Streams: `IXSCAN ← index APP.INVENTORY_ITEMS_SKU_IX`, `FETCH ← IXSCAN`,
      `FETCH ← table APP.INVENTORY_ITEMS`, `RETURN ← FETCH`.
@@ -406,8 +462,10 @@ Field rules:
 
 - `ddtags` is a comma-joined string from `tag_manager.get_tags(include_internal=False)`, as in FQT.
 - `cloud_metadata` is `check.cloud_metadata` (`{}` for Db2 today), as SQL Server sends it.
-- `db.statement`, `db.query_signature`, and `db.metadata` are the `ObfuscationResult` that query
-  metrics resolved for the section. The collector never reads `EXPLAIN_STATEMENT.STATEMENT_TEXT`.
+- `db.statement`, `db.query_signature`, and the tables and commands in `db.metadata` come from
+  the same `ObfuscationResult` as query metrics. Plan events set `comments` to an empty list
+  because extracted comments can carry literal values. The reader avoids
+  `EXPLAIN_STATEMENT.STATEMENT_TEXT`.
 - `db.plan.signature` is `format(PLANID % 2**64, 'x')`, the same lowercase hex style as query
   signatures. Rows whose `PLANID` is null are skipped and counted.
 - `db.plan.collection_errors` is `null`, as in SQL Server events without errors. Failed explains
@@ -445,8 +503,9 @@ choice (`collect_statement_metrics_and_plans`).
   deadline off (`enforce_collection_interval_deadline`); Db2 has no such option.
 - Candidates are ordered by elapsed time in the interval, so a deadline cut skips the cheapest
   statements.
-- The job checks its cancel event (`self._cancel_event.is_set()`) before each explain, so a
-  cancelled check stops promptly.
+- The collector checks the deadline and cancel event before each explain. An explain already
+  in flight can finish under the driver timeout. If cancellation arrives during that read,
+  the collector rolls back without submitting the result.
 - The job's `features` list is unchanged, because this milestone adds no health events.
 
 ### A separate connection with autocommit off (`DB2P-10`)
@@ -459,8 +518,10 @@ then `ROLLBACK` in a `finally` block.
   an open unit of work when its connection drops, so a crash leaves nothing behind either.
 - A separate connection keeps the metrics connection in autocommit mode. Switching modes on a
   shared connection would leave it in the wrong mode after an exception.
-- `Db2Connection` gains an `autocommit` constructor argument. The default stays `True`.
-- Every statement sets `SQL_ATTR_QUERY_TIMEOUT` to `query_metrics.query_timeout`.
+- The plan connection sets `SQL_ATTR_AUTOCOMMIT` off when it connects.
+- The plan connection uses `query_metrics.query_timeout` as its CLI `QueryTimeout`, including
+  for the driver-managed `callproc` statement. It sets `SQL_ATTR_QUERY_TIMEOUT` explicitly
+  on each select.
 
 ### Plan definition format (`DB2P-8`)
 
@@ -482,8 +543,8 @@ mirrors Db2's explain model, as Oracle's mirrors `v$sql_plan`.
 
 Db2 documents `PLANID` as the query plan ID monitor element, a hash that identifies an access
 plan, and activity rows already carry it. SQL Server and Oracle also use the server's plan hash.
-The element's reference page could not be fetched for this design, so the integration tests
-verify its semantics. Hashing our own normalized JSON (`compute_exec_plan_signature`) would
+The spike and integration tests verify its semantics on the three supported versions.
+See the [IBM monitoring element reference](https://www.ibm.com/docs/en/db2/12.1.x?topic=reference-p). Hashing our own normalized JSON (`compute_exec_plan_signature`) would
 change every signature whenever the definition changes.
 
 ### One plan per (query signature, plan signature) pair (`DB2P-6`)
@@ -501,11 +562,11 @@ The collector classifies the SQLCODE in the `ibm_db` exception message:
 
 | SQLCODE | Meaning | Action |
 | --- | --- | --- |
-| `-219` | Explain tables not found in `explain_schema` | Setup backoff. |
-| `-551` | Missing `EXECUTE` on the routine or `INSERT` on the explain tables | Setup backoff. |
-| `-1773` (to confirm) | Read-enabled HADR standby | Setup backoff, with the standby message. |
+| `-219`, `-204` | Missing explain tables at call or read time | Setup backoff. |
+| `-440`, `-551` | Missing routine authorization or required explain table privileges | Setup backoff. |
+| `-1773` | Read-enabled HADR standby | Setup backoff, with the standby message. |
 | `-20501` | Section left the package cache | Error cache. No event. |
-| connection errors | Connection lost | Close the plan connection. Reconnect at the next collection. |
+| Connection errors (SQLSTATE class `08`) or failed rollback | Plan connection cannot be reused | Close the plan connection. Reconnect at the next collection. |
 | anything else | Unexpected | Error cache. |
 
 - **Setup backoff:** no explain for 300 seconds, and one log warning per backoff window. This
@@ -514,8 +575,11 @@ The collector classifies the SQLCODE in the `ibm_db` exception message:
 - **Error cache:** a `TTLCache(maxsize=5_000, ttl=86_400)` keyed by
   `(member, executable_id, insert_timestamp)`, with Postgres's `explain_errors_cache` defaults.
   A recompiled section has a new key, so it is tried again.
-- Every failure is counted as `dd.ibm_db2.statement_metrics.error` with
-  `error:load-plan-<sqlcode>`, following SQL Server's `error:load-plan-<type>`.
+- Each read failure counts `dd.ibm_db2.statement_metrics.error` with
+  `error:load-plan-<sqlcode>`. Failures without a SQLCODE, including encoding or submission
+  errors, use `error:load-plan-unknown`. The warning includes the affected routine or table
+  and the configured schema. Driver diagnostics can contain SQL values and are excluded from
+  plan error logs.
 
 ### Obfuscation, and the non-blocking Agent update (`DB2P-9`, `DB2P-18`)
 
@@ -524,10 +588,10 @@ the running Agent supports Db2.
 
 **Check-side obfuscation, on every Agent:**
 
-- **Predicates:** `obfuscate_statement(text, OBFUSCATION_OPTIONS)`, the options query metrics
-  use. Only `obfuscated_query` is used, so a reoptimization comment cannot surface through
-  metadata. SQL reads at most 16 KiB of `PREDICATE_TEXT`, the check's limit for activity text. A
-  longer, empty, or unobfuscatable predicate keeps its other fields and has no `predicate_text`.
+- **Predicates:** `obfuscate_statement(text, OBFUSCATION_OPTIONS)` uses the query metrics
+  lexer settings. The definition uses only `obfuscated_query`. SQL returns text only when
+  `OCTET_LENGTH(PREDICATE_TEXT)` is at most 16 KiB. Python checks the UTF-8 length again.
+  A longer, empty, or unobfuscatable predicate keeps its other fields and has no `predicate_text`.
 - **Arguments:** SQL selects only `ARGUMENT_VALUE` (never `LONG_ARGUMENT_VALUE`), and only for
   allowlisted `ARGUMENT_TYPE`s. Python filters the allowlist again. The proposed allowlist is
   `AGGMODE`, `EARLYOUT`, `JN INPUT`, `OUTERJN`, `SCANDIR`, `PREFETCH`, `MAXPAGES`, `ROWLOCK`,
@@ -548,10 +612,9 @@ the running Agent supports Db2.
   is a string that is neither `"?"` nor contains `dd-probe`. Any exception means "unsupported".
   The result is cached for the collector's lifetime, because the Agent's obfuscator settings do
   not change at runtime. The collector logs the result at debug level.
-- **Pass.** When supported, the collector replaces the definition with
-  `obfuscate_sql_exec_plan(json.dumps(definition))` (`normalize=False`, as Postgres and MySQL
-  use for the sent definition). The normalized form is not needed, because the signature comes
-  from `PLANID`.
+- **Pass.** When supported, the collector runs `obfuscate_sql_exec_plan` with
+  `normalize=False` and decodes the result back to a JSON object. The signature comes from
+  `PLANID`. A failed Agent pass drops the event and leaves the rate limiter slot available.
 - **Why a probe, not an Agent version check.** The probe also detects Agents whose customer
   settings replace the default key lists. On those Agents the pass would turn every Db2 value
   into `"?"`, so the check skips it and sends its own obfuscation.
@@ -590,7 +653,7 @@ block name and `enabled` match Oracle's configuration:
 | Option | Type | Default | Purpose |
 | --- | --- | --- | --- |
 | `enabled` | boolean | `false` | `DB2P-1` |
-| `explain_schema` | string | unset | `DB2P-11`. Passed as `explain_schema`; unset passes `NULL`. |
+| `explain_schema` | string | unset | `DB2P-11`. Unset passes an empty string, which triggers the same lookup as `NULL` and gives the driver an output buffer. |
 
 - Generate `config_models` and `conf.yaml.example` with `ddev validate config -s ibm_db2` and
   `ddev validate models -s ibm_db2`. Do not edit them by hand.
@@ -617,7 +680,7 @@ prefix, sent with `debug_stats_kwargs()`. They are internal and not in `metadata
 | --- | --- | --- | --- | --- |
 | Plans enabled | Config | `build_config`: `dbm`, `query_metrics.enabled`, `execution_plans.enabled` | Collector created or not | Plans on with metrics off: one warning, no collector |
 | Agent support | Probe plan | Collector: `obfuscate_sql_exec_plan` result | Agent pass on or off | Exception: off |
-| Eligible section | Changed rows | Collector: resolved, not `DDIGNORE`, `PLANID` not null, not in the error cache | Candidates | Skipped; no `PLANID` is counted |
+| Eligible section | Changed rows | Query metrics filters `DDIGNORE`; the collector skips its unmarked procedure call, null `PLANID`, and cached section errors | Candidates | Skipped; missing `PLANID` is counted |
 | Pair already sent | `(query_signature, plan_signature)` | `RateLimitingTTLCache` membership | Skip or explain | n/a |
 | Deadline | Clock | Collector loop | Stop early | `deadline_exceeded` counted |
 | Section explain | Executable ID, member | `EXPLAIN_FROM_SECTION` | Explain rows and key | SQLCODE table above |
@@ -648,8 +711,9 @@ explain at a time, until the deadline. In steady state, a workload with 500 dist
 **Tradeoff:** there is no per-collection count cap, to match SQL Server. After a restart or a
 package cache flush, the connection explains back to back for up to the whole interval in each
 collection until every active pair is covered.
-**Uncertainty:** the explain latency is not measured yet. If the wire run shows a harmful burst,
-add a per-collection cap.
+**Measured load:** the isolated call and rollback samples are in
+[Agent verification](#completed-assumption-spikes). The wire check measures the full plan load
+and the query metrics job cadence.
 
 ### Reliability
 
@@ -658,9 +722,9 @@ add a per-collection cap.
 - A section evicted between the metrics read and the explain gives SQL20501. The collector caches
   the key and continues.
 - The plan connection fails independently. Metrics continue.
-- `EXPLAIN_FROM_SECTION` OUT parameters through `ibm_db.callproc` are unverified for the
-  `TIMESTAMP` output. If `callproc` cannot return it, prepare `CALL` with `ibm_db.bind_param` and
-  `SQL_PARAM_OUTPUT`.
+- `ibm_db.callproc` returns `EXPLAIN_TIME` as a `datetime` with a timestamp starter value
+  in the OUT parameter position. The reader binds the returned timestamp to locate precisely
+  that explain request.
 
 ### Public contract
 
@@ -676,7 +740,7 @@ whether an explain will fail, so the first failure starts the backoff (`DB2P-13`
 recommends one check instance per server, so a standby instance logs one warning every 5 minutes
 and nothing else.
 
-## Proposed changes
+## Delivered changes
 
 | File | Change |
 | --- | --- |
@@ -716,9 +780,10 @@ change.
 
 - **Separate, non-blocking:** the Agent plan obfuscator keys (above) and the go-sqllexer fixes.
   Plans are correct without them; with them, the Agent pass turns on by itself.
-- **Unverified assumptions:** `PLANID` semantics, rollback behavior, `callproc` OUT parameters,
-  the standby SQLCODE, explain latency, and go-sqllexer on real predicate text. The planned
-  checks cover each one.
+- **Public pipeline validation:** the handoff restricts this milestone to a local recorder.
+  Staging readback and the wire repeat with an Agent containing Db2 plan keys remain deferred.
+- **Review question:** should these implementation documents be added to the developer site?
+  Its navigation and source directory are outside `ibm_db2/`.
 - **Later milestones:** backend processing of Db2 plans (keeping the `ibm_db2` block, linking
   activity samples to plans), the UI plan view (`dbTypeSupportsExplainPlans`, a Db2 parser), MCP
   support, DBM health events, actual row counts through `EXPLAIN_FROM_ACTIVITY`, standby plans,
