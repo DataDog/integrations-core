@@ -180,6 +180,31 @@ def test_schema_collection_max_columns(aggregator, instance, dd_run_check, schem
     assert [column['name'] for column in table['columns']] == ['ID', 'NAME']
 
 
+@pytest.mark.parametrize('exclude_parent', [False, True], ids=['capped-target', 'excluded-target'])
+def test_schema_collection_foreign_key_target(
+    aggregator: AggregatorStub,
+    instance: dict,
+    dd_run_check: Callable,
+    schema_objects: SchemaNames,
+    exclude_parent: bool,
+):
+    """Keep references to eligible tables even when the cap omits them from the snapshot."""
+    schemas = collect_schemas(
+        aggregator,
+        instance,
+        dd_run_check,
+        {
+            'include_schemas': [schema_objects.app],
+            'max_tables': 1,
+            'exclude_tables': ['PARENT'] if exclude_parent else [],
+        },
+    )
+    [child] = [table for schema in schemas for table in schema['tables']]
+    assert child['name'] == 'CHILD'
+    expected = [] if exclude_parent else ['PARENT']
+    assert [key['referenced_table'] for key in child['foreign_keys']] == expected
+
+
 @pytest.mark.parametrize('include_tables, expected_table', [([], 'CHILD'), (['PARENT'], 'PARENT')])
 def test_schema_collection_table_budget(
     aggregator: AggregatorStub,

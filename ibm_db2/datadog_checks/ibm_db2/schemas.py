@@ -129,7 +129,13 @@ SELECT schema_tables.schema_name, schema_tables.schema_owner,
                       KEY 'update_rule' VALUE CASE r.UPDATERULE WHEN 'A' THEN 'NO ACTION' WHEN 'R' THEN 'RESTRICT' END
                   ) END
            FROM SYSIBM.SYSDUMMY1
-           LEFT JOIN SYSCAT.REFERENCES r
+           LEFT JOIN (
+               SELECT fk.*
+               FROM SYSCAT.REFERENCES fk
+               INNER JOIN eligible_tables target_table
+                       ON target_table.TABSCHEMA = fk.REFTABSCHEMA
+                      AND target_table.TABNAME = fk.REFTABNAME
+           ) r
                   ON r.TABSCHEMA = schema_tables.schema_name AND r.TABNAME = schema_tables.table_name
            ORDER BY r.CONSTNAME
        ) FORMAT JSON RETURNING CLOB(100M)) AS foreign_keys,
@@ -145,6 +151,7 @@ SELECT schema_tables.schema_name, schema_tables.schema_owner,
         WHERE p.TABSCHEMA = schema_tables.schema_name AND p.TABNAME = schema_tables.table_name) AS num_partitions
 FROM schema_tables
 ORDER BY schema_tables.schema_name, schema_tables.table_name
+WITH UR
 """
 
 TABLE_TYPES = {'T': 'TABLE', 'N': 'NICKNAME'}
