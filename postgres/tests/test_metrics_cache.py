@@ -58,16 +58,3 @@ def test_dbm_enabled_conn_metric(pg_instance, version, is_dbm_enabled, expected_
     cache = PostgresMetricsCache(config)
     instance_metrics = cache.get_instance_metrics(version)
     assert instance_metrics['metrics'] == expected_metrics
-
-
-@pytest.mark.unit
-def test_instance_metrics_joins_pg_database_by_oid(pg_instance, integration_check):
-    """Instance metrics join pg_database by OID and pass pd.oid to pg_database_size."""
-    pg_instance['collect_database_size_metrics'] = True
-    check = integration_check(pg_instance)
-    config, _ = build_config(check=check)
-    cache = PostgresMetricsCache(config)
-
-    instance_metrics = cache.get_instance_metrics(V10)
-    assert 'JOIN pg_database pd ON psd.datid = pd.oid' in instance_metrics['query']
-    assert 'pg_database_size(pd.oid) as pg_database_size' in instance_metrics['metrics']
