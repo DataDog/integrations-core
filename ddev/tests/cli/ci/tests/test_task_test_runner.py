@@ -22,6 +22,7 @@ from pydantic import ValidationError
 from ddev.cli.ci.dispatch_run import ResolvedRun
 from ddev.cli.ci.tests import messages, task_test_runner
 from ddev.cli.ci.tests.dispatcher_attributes import run_fields
+from ddev.cli.ci.tests.dispatcher_config import GitHubRetryConfig, RetryLimitsConfig
 from ddev.cli.ci.tests.messages import BatchFinished, BatchJob, TestBatch
 from ddev.cli.ci.tests.progress import ExecutionState
 from ddev.cli.ci.tests.status import Status
@@ -327,6 +328,27 @@ def failed_by_operation(sink: RecordingSink) -> dict[str, float]:
     for record in sink.records_named('operations.failed'):
         totals[record.tags['dispatcher.operation']] = totals.get(record.tags['dispatcher.operation'], 0) + record.value
     return totals
+
+
+@pytest.mark.parametrize(("method", "attempts"), [("list_workflow_jobs", 5), ("get_workflow_run", 8)])
+async def test_404_reads_use_configured_safe_retry_limits(tmp_path: Path, method: str, attempts: int):
+    safe = RetryLimitsConfig(
+        attempts=5, timeout_seconds=45.0, wait_initial_seconds=0.2, wait_max_seconds=4.0, wait_jitter_seconds=0.1
+    )
+    client = FakeAsyncGitHubClient(safe_retry_policy=GitHubRetryConfig(safe=safe).to_policies().safe)
+    runner = make_runner(client, tmp_path)
+
+    await runner.process_message(make_batch())
+
+    calls = client.calls_to(method)
+    assert calls
+    for call in calls:
+        policy = call.kwargs["retry"]
+        assert policy.attempts == attempts
+        assert policy.timeout == safe.timeout_seconds
+        assert policy.wait_initial == safe.wait_initial_seconds
+        assert policy.wait_max == safe.wait_max_seconds
+        assert policy.wait_jitter == safe.wait_jitter_seconds
 
 
 async def test_a_jobs_listing_not_yet_visible_after_dispatch_is_retried(
@@ -1603,6 +1625,32 @@ async def test_process_message_reports_completed_workflow_status(
 
     [finished] = finished_messages(runner)
     assert finished.status is expected
+
+
+async def test_batch_passes_when_only_teardown_fails(tmp_path: Path):
+    batch = make_batch("batch-01")
+    fake = FakeAsyncGitHubClient()
+    fake.mock_response("get_workflow_run", make_workflow_run(status="in_progress", run_attempt=1), once=True)
+    fake.mock_response("get_workflow_run", make_workflow_run(conclusion="failure", run_attempt=2))
+    mock_artifacts(fake, [])
+    teardown = make_workflow_job(id=3, name="teardown", conclusion=WorkflowJobConclusion.FAILURE, run_attempt=2)
+    mock_jobs(
+        fake,
+        [
+            make_workflow_job(id=1, name="setup", run_attempt=2),
+            make_workflow_job(id=2, name=batch.job_list[0].name, run_attempt=2),
+            teardown,
+        ],
+    )
+    handler = RecordingJsonHandler()
+    runner = make_runner(fake, tmp_path, handler=handler)
+
+    await runner.process_message(batch)
+
+    [finished] = finished_messages(runner)
+    assert finished.status is Status.SUCCESS
+    [warning] = [event for event in handler.events if event["level"] == "warning"]
+    assert (warning["batch_id"], warning["run_id"], warning["job_id"]) == (batch.batch_id, teardown.run_id, teardown.id)
 
 
 @pytest.mark.asyncio

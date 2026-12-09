@@ -94,25 +94,31 @@ class Deadlocks(DBMAsyncJob):
         if process_list is None:
             raise Exception("process-list element not found. The deadlock XML is in an unexpected format.")
         query_signatures = []
+        seen_spids = set()
         for process in process_list.findall('process'):
+            skip_signature = False
             spid = process.get('spid')
             if spid is not None:
                 try:
                     spid = int(spid)
                 except ValueError:
                     self._log.error("spid not an integer. Skipping query signature computation.")
-                    continue
-                if spid in query_signatures:
-                    continue
+                    skip_signature = True
+                else:
+                    # Parallel queries report several processes with the same spid.
+                    skip_signature = spid in seen_spids
+                    seen_spids.add(spid)
             else:
                 self._log.error("spid not found in process element. Skipping query signature computation.")
+                skip_signature = True
 
             # Setting `signature` for the first function on the stack
             signature = None
             for frame in process.findall('.//frame'):
                 if frame.text is not None and frame.text != "unknown":
+                    is_unknown = frame.text.strip() == "unknown"
                     frame.text = self.obfuscate_no_except_wrapper(frame.text)
-                    if signature is not None and frame.text != OBFUSCATION_ERROR:
+                    if signature is None and not is_unknown and frame.text != OBFUSCATION_ERROR:
                         signature = compute_sql_signature(frame.text)
 
             for inputbuf in process.findall('.//inputbuf'):
@@ -121,7 +127,8 @@ class Deadlocks(DBMAsyncJob):
                     if signature is None and inputbuf.text != OBFUSCATION_ERROR:
                         signature = compute_sql_signature(inputbuf.text)
 
-            query_signatures.append({"spid": spid, "signature": signature})
+            if not skip_signature:
+                query_signatures.append({"spid": spid, "signature": signature})
 
         return query_signatures
 
@@ -163,7 +170,8 @@ class Deadlocks(DBMAsyncJob):
                         return
         raise NoXESessionError(NO_XE_SESSION_ERROR)
 
-    def _query_deadlocks(self):
+    def _query_deadlocks(self) -> list[dict] | None:
+        """The deadlocks since the last collection, or None when no XE session to read them from was found."""
         raise_if_cancelled(self._cancel_event)
 
         if self._xe_session_name is None:
@@ -176,7 +184,7 @@ class Deadlocks(DBMAsyncJob):
                 self._set_xe_session_name()
             except NoXESessionError as e:
                 self._log.error(str(e))
-                return
+                return None
             self._log.info(
                 f'Using XE session [{self._xe_session_name}], target [{self._xe_session_target}] to collect deadlocks'
             )
@@ -216,6 +224,9 @@ class Deadlocks(DBMAsyncJob):
 
     def _create_deadlock_rows(self):
         db_rows = self._query_deadlocks()
+        if db_rows is None:
+            # Nothing was read, so the timestamp stays and the next read gets the deadlocks since it.
+            return []
         deadlock_events = []
         total_number_of_characters = 0
         for i, row in enumerate(db_rows):

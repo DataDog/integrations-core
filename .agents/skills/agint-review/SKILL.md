@@ -1,6 +1,6 @@
 ---
 name: agint-review
-description: "Review a Datadog Agent integrations PR (integrations-core, integrations-extras, marketplace, integrations-internal) with specialized agents: the repo's AGENTS.md conventions on every PR, plus integration, security, ddev or GitHub Actions reviewers depending on what it touches. Use when the user wants a code review of a Datadog Agent integrations PR."
+description: "Review a Datadog Agent integrations PR (integrations-core, integrations-extras, marketplace, integrations-internal) with specialized agents: the repo's AGENTS.md conventions on every PR, plus integration, security, ddev, GitHub Actions or log pipeline reviewers depending on what it touches. Use when the user wants a code review of a Datadog Agent integrations PR."
 argument-hint: "<PR-URL> [aspect1 aspect2 ...] [--round N]"
 disable-model-invocation: true
 allowed-tools: Glob, Read, Write(.agint-review/*), WebSearch, mcp__atlassian__getJiraIssue
@@ -50,15 +50,17 @@ The setup script in [Step 1](#step-1-setup) picks the agents for this PR and wri
 | `datadog_checks_downloader` | `conventions`, `security` |
 | `ddev/`, `.ddev/` | `conventions`, `ddev` |
 | `.github/workflows/`, `.github/actions/` or `.github/chainguard/` | `conventions`, `github-actions` |
+| `<integration>/assets/logs/` | `conventions`, `logs` |
 | Anything else (`.builders/`, `docs/`, root files) | `conventions` |
 
 - **Scout** (`scout`) — runs first, alone. Reads the PR end-to-end and produces a shared context block (intent, surface area, blast radius, whether each integration is new, product context, description-vs-diff consistency, pre-existing issues). Reviewers consume this so they don't re-derive the same context.
 - **Reviewers** — each reviews only the files it matched:
   - `conventions` — every PR. Reviews only against the repository's `AGENTS.md` files as they are on the target branch, even when the PR edits one (setup passes the ones on the changed paths) and cites file and section for each finding. Nothing else in the review restates `AGENTS.md`.
-  - `integrations` — integration folders, `datadog_checks_base`, `datadog_checks_dev`: check implementation, metrics, config spec, customer impact and compatibility, persistent cache, tests. Reads extra references under `references/integrations/` by what the PR touches.
-  - `security` — the same files, plus `datadog_checks_downloader` (it ships with the Agent and verifies integration wheels): untrusted product data, credentials, TLS, commands, parsing, files and queries.
+  - `integrations` — integration folders, `datadog_checks_base`, `datadog_checks_dev`: check implementation, metrics, config spec, customer impact and compatibility, persistent cache, tests, dashboards, and recommended monitors. Reads extra references under `references/integrations/` by what the PR touches. It doesn't review `assets/logs/`.
+  - `security` — the same files, plus `datadog_checks_downloader` (it ships with the Agent and verifies integration wheels), minus `assets/logs/`: untrusted product data, credentials, TLS, commands, parsing, files and queries.
   - `ddev` — `ddev/` and the repo config in `.ddev/`: imports, output, commands, validations, CLI compatibility, repo config, tests (references under `references/ddev/`).
   - `github-actions` — workflows, local actions and octo-sts trust policies. On integrations-core, setup also downloads the workflow files of other repos that call its workflows `@master`.
+  - `logs` — log pipelines and their tests under `assets/logs/`, against the Logs Backend review guide read live from Confluence (with a bundled fallback in `references/logs/`), plus the log source in the integration's config and README.
 - **Challenger** (`challenger`) — runs after reviewers. Checks every finding against the tenets, the output contract and any `AGENTS.md` section it cites, and issues `keep`/`demote`/`drop`/`merge`/`contest` verdicts. `contest` means the challenger couldn't decide; you arbitrate it during synthesis.
 
 Every reviewer and the challenger get `references/tenets.md` (how to review), `references/common-agent-instructions.md` (the output contract) and `references/comment-style.md` (wording and comment types) in their instruction paths. Files no specialist matches are reviewed by `conventions` only; setup lists them in `context.json.conventions_only_files`. When the target branch has no `AGENTS.md` at all (integrations-extras, marketplace and integrations-internal have none today), setup skips `conventions` and records it in `context.json.skipped_agents`. The `metadata.csv` metric-type rule then goes to `integrations` instead (setup adds `references/integrations/metric-types.md` to its instructions); the other `AGENTS.md` rules don't apply on a repo that has none.
@@ -69,7 +71,7 @@ Aspect keywords map to agents and let the user run a subset:
 
 | Keyword | Behavior |
 |---------|----------|
-| `conventions`, `integrations`, `security`, `ddev`, `github-actions` | Run only the named reviewers (when they match the PR's files) |
+| `conventions`, `integrations`, `security`, `ddev`, `github-actions`, `logs` | Run only the named reviewers (when they match the PR's files) |
 | `post` | Post the latest round's saved `review.json` (or the round set by `--round N`) without reviewing again, e.g. after a failed post. Runs only setup and Step 7. |
 | `all` (default) | Run everything |
 
@@ -205,7 +207,7 @@ Apply challenger verdicts, then merge findings into a single cohesive review. Do
 8. **Apply the per-file budget.** No file may carry more than **5 comments** in the final review. The rolling-comment merge is **only** triggered when a file exceeds 5 — it is not a default tactic for tidying up. If a file is at or under the cap, leave each finding at its actual anchor (line number, kind, severity) so the author sees one comment per concern. Pre-emptively merging unrelated low-severity findings into a single "anchored here for compactness" rolling comment costs the author signal — they have to mentally split it back into its parts and chase each line. When a file *is* over the cap, merge the lowest-severity ones first ("Several minor style notes at lines 47, 62, 89: …") until you're at the cap, and prefer merging findings that are genuinely the same kind of concern (style, naming, type-shape) rather than a grab-bag.
 9. **Write the comments.** Follow the rules in `paths.comment_style` — first person, why before what, specific lines, concrete fixes, no repetition. Start each finding with its type label exactly as written there, followed by a colon and a space (`**Request**: …`; never `**Request:**` or `**Request (blocking)**`). The posting script refuses any other form, because the event and the Slack marker are counted from these labels (`**Request**`, `**Suggestion**`, `**Question**`, `**Nit**`, `**Follow-up**`).
 
-Format per `paths.output_format` and produce both the markdown review and the JSON `comments` array. A clean review (no comments) is valid: `comments` is `[]`.
+Format per `paths.output_format` and produce both the markdown review and the JSON `comments` array. Every comment is posted as a review thread, so give each finding outside the diff (file not changed, or line far from a changed one) an `anchor` on its most related changed line, as `paths.output_format` › Anchoring off-diff findings describes. A clean review (no comments) is valid: `comments` is `[]`.
 
 ### Step 6: Save
 
@@ -225,10 +227,10 @@ Run exactly the `paths.post_script` path from `context.json`, never a script of 
 
     python3 <paths.post_script> <review_dir>/review.json
 
-The script picks the event itself: `REQUEST_CHANGES` when any comment is a **Request**, `COMMENT` otherwise, and always `COMMENT` on your own PR, where GitHub doesn't allow requesting changes. It never approves. A review with no comments is still posted, with "No comments" in the body (or, when `review.json` has `uncovered_files`, a line saying no reviewer covers the PR's files, followed by them). The body is fixed (greeting, count line, comments that couldn't go inline, legend, marker); don't add to it. A commit is posted once per account: if you already posted a review of this commit with the skill, the script prints its URL and exits 0 without posting. Pass `--repost` only when the user asks to post the same commit again. If the script is missing, tell the user and stop — do not post directly via `gh api`.
+The script picks the event itself: `REQUEST_CHANGES` when any comment is a **Request**, `COMMENT` otherwise, and always `COMMENT` on your own PR, where GitHub doesn't allow requesting changes. It never approves. A review with no comments is still posted, with "No comments" in the body (or, when `review.json` has `uncovered_files`, a line saying no reviewer covers the PR's files, followed by them). Every comment goes in a review thread: at its line, as a file-level thread, or at its `anchor` with a line naming the real target. The body is fixed (greeting, count line, any comments GitHub refused as threads, legend, marker); don't add to it. A commit is posted once per account: if you already posted a review of this commit with the skill, the script prints its URL and exits 0 without posting. Pass `--repost` only when the user asks to post the same commit again. If the script is missing, tell the user and stop — do not post directly via `gh api`.
 
 - **Exit 0:** show the review URL. The review is done.
-- **Non-zero exit:** show the error and stop. The script prints the command that posts the saved `review.json` again without reviewing again (`python3 <paths.post_script> <review_dir>/review.json`, or `/agint-review <PR> post` on Claude Code and `/skill:agint-review <PR> post` on pi); pass it on to the user. If it lists bad comment labels, fix exactly those labels in `review.json` and run the same command again. If the error says the PR head changed, tell the user to run a full review again instead.
+- **Non-zero exit:** show the error and stop. The script prints the command that posts the saved `review.json` again without reviewing again (`python3 <paths.post_script> <review_dir>/review.json`, or `/agint-review <PR> post` on Claude Code and `/skill:agint-review <PR> post` on pi); pass it on to the user. If it lists bad comment labels or locations, fix exactly those fields in `review.json` and run the same command again. If it says a pending review is left on the PR, tell the user to submit or discard it on GitHub before posting again. If the error says the PR head changed, tell the user to run a full review again instead.
 
 The review ends here.
 

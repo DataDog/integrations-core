@@ -11,7 +11,7 @@ import re
 import time
 from collections import namedtuple
 from concurrent.futures.thread import ThreadPoolExecutor
-from copy import copy
+from copy import copy, deepcopy
 from unittest.mock import ANY
 
 import mock
@@ -19,7 +19,8 @@ import pytest
 from lxml import etree as ET
 
 from datadog_checks.base.utils.common import to_native_string
-from datadog_checks.base.utils.db.utils import DBMAsyncJob
+from datadog_checks.base.utils.db.sql import compute_sql_signature
+from datadog_checks.base.utils.db.utils import DBMAsyncJob, default_json_event_encoding
 from datadog_checks.base.utils.serialization import json
 from datadog_checks.sqlserver import SQLServer
 from datadog_checks.sqlserver.const import (
@@ -30,8 +31,13 @@ from datadog_checks.sqlserver.const import (
     ENGINE_EDITION_STANDARD,
     STATIC_INFO_ENGINE_EDITION,
     STATIC_INFO_SERVERNAME,
+    STATIC_INFO_VERSION,
 )
-from datadog_checks.sqlserver.statements import SQL_SERVER_QUERY_METRICS_COLUMNS, obfuscate_xml_plan
+from datadog_checks.sqlserver.statements import (
+    PLAN_LOOKUP_QUERY,
+    SQL_SERVER_QUERY_METRICS_COLUMNS,
+    obfuscate_xml_plan,
+)
 
 from .common import CHECK_NAME, OPERATION_TIME_METRIC_NAME
 from .utils import CLOSE_TO_ZERO_INTERVAL
@@ -1590,6 +1596,106 @@ def test_plan_lookup_failure_during_cancellation_propagates(dbm_instance):
         list(check.statement_metrics._collect_plans([_plan_row('cancelled')], mock.Mock(), float('inf')))
 
 
+PLAN_EVENT_TIMESTAMP = 1_800_000_000.0
+PAYLOAD_RAW_PLAN = '<ShowPlanXML><QueryPlan CompileTime="1"/></ShowPlanXML>'
+
+
+def _expected_plan_event(check, row, definition, collection_errors, is_plan_encrypted) -> dict:
+    """A plan event of `_collect_plans`, with its fields in the order they're serialized."""
+    return {
+        "host": check.reported_hostname,
+        "database_instance": check.database_identifier,
+        "ddagentversion": check.agent_version,
+        "ddsource": "sqlserver",
+        "ddtags": ",".join(check.tag_manager.get_tags() + ["db:master"]),
+        "timestamp": PLAN_EVENT_TIMESTAMP * 1000,
+        "dbm_type": "plan",
+        "cloud_metadata": check.cloud_metadata,
+        "sqlserver_version": check.static_info_cache.get(STATIC_INFO_VERSION, ""),
+        "sqlserver_engine_edition": check.static_info_cache.get(STATIC_INFO_ENGINE_EDITION, ""),
+        "service": check._config.service,
+        "db": {
+            "instance": "master",
+            "plan": {
+                "definition": definition,
+                "signature": row['query_plan_hash'],
+                "collection_errors": collection_errors,
+            },
+            "query_signature": None if row['is_proc'] else row['query_signature'],
+            "procedure_signature": row['procedure_signature'],
+            "procedure_name": row['procedure_name'],
+            "statement": row['procedure_text'] if row['is_proc'] else row['text'],
+            "metadata": {"tables": row['dd_tables'], "commands": row['dd_commands'], "comments": row['dd_comments']},
+        },
+        "sqlserver": {
+            "is_plan_encrypted": is_plan_encrypted,
+            "is_statement_encrypted": row['is_encrypted'],
+            "query_hash": row['query_hash'],
+            "query_plan_hash": row['query_plan_hash'],
+            "plan_handle": row['plan_handle'],
+            "execution_count": row.get('execution_count'),
+            "total_elapsed_time": row.get('total_elapsed_time'),
+        },
+    }
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize('collect_raw_query_statement', [False, True], ids=['plan', 'raw_copy'])
+@pytest.mark.parametrize('case', ['statement', 'procedure', 'obfuscation_error', 'encrypted'])
+def test_collect_plans_payload(aggregator, dbm_instance, case, collect_raw_query_statement):
+    """The serialized plan events, and their raw copies, have the fields and order the backend reads."""
+    if collect_raw_query_statement:
+        dbm_instance['collect_raw_query_statement'] = {'enabled': True}
+    check = SQLServer(CHECK_NAME, {}, [dbm_instance])
+    check.static_info_cache[STATIC_INFO_VERSION] = 'Microsoft SQL Server 2022'
+    check.static_info_cache[STATIC_INFO_ENGINE_EDITION] = ENGINE_EDITION_ENTERPRISE
+    row = _plan_row('payload', plan_handle='proc-plan-handle' if case == 'procedure' else None)
+    row.update(execution_count=3, total_elapsed_time=42)
+    if case == 'procedure':
+        row.update(procedure_text='CREATE PROCEDURE p AS SELECT 1', procedure_signature='proc-sig', procedure_name='p')
+    if case == 'encrypted':
+        row['is_encrypted'] = True
+    raw_plan, is_plan_encrypted = (None, True) if case == 'encrypted' else (PAYLOAD_RAW_PLAN, False)
+    definition = obfuscate_xml_plan(raw_plan, check._config.obfuscator_options) if raw_plan else None
+    collection_errors = None
+    obfuscate_patch = mock.patch('datadog_checks.sqlserver.statements.obfuscate_xml_plan', wraps=obfuscate_xml_plan)
+    if case == 'obfuscation_error':
+        definition = None
+        collection_errors = [{'code': 'obfuscate_xml_plan_error', 'message': 'bad plan'}]
+        obfuscate_patch = mock.patch(
+            'datadog_checks.sqlserver.statements.obfuscate_xml_plan', side_effect=ValueError('bad plan')
+        )
+    if case == 'encrypted':
+        collection_errors = [{'code': 'plan_encrypted', 'message': 'cannot collect encrypted plan'}]
+
+    with (
+        mock.patch.object(check.statement_metrics, '_load_plan', return_value=(raw_plan, is_plan_encrypted)),
+        mock.patch('datadog_checks.sqlserver.statements.time.time', return_value=PLAN_EVENT_TIMESTAMP),
+        obfuscate_patch,
+    ):
+        events = list(check.statement_metrics._collect_plans([row], mock.Mock(), float('inf')))
+
+    plan_event = _expected_plan_event(check, row, definition, collection_errors, is_plan_encrypted)
+    expected = [plan_event]
+    if collect_raw_query_statement:
+        raw_plan_event = deepcopy(plan_event)
+        raw_plan_event['dbm_type'] = 'rqp'
+        raw_plan_event['db']['plan']['definition'] = raw_plan
+        if raw_plan:
+            plan_event['db']['plan']['raw_signature'] = compute_sql_signature(raw_plan)
+            raw_plan_event['db']['plan']['raw_signature'] = compute_sql_signature(raw_plan)
+        expected = [raw_plan_event, plan_event]
+    assert [json.dumps(event, default=default_json_event_encoding) for event in events] == [
+        json.dumps(event, default=default_json_event_encoding) for event in expected
+    ]
+    if case == 'obfuscation_error':
+        aggregator.assert_metric(
+            'dd.sqlserver.statements.error',
+            value=1,
+            tags=check.debug_tags() + ["error:obfuscate-xml-plan-<class 'ValueError'>"],
+        )
+
+
 def _query_stats_row(
     query_plan_hash: str, procedure_name: str | None, execution_count: int, total_physical_reads: int
 ) -> dict[str, object]:
@@ -1640,3 +1746,163 @@ def test_query_metrics_do_not_report_lifetime_counters_of_returning_row(instance
         [(a[1], 10, 100)],
         [(a[1], 10, 100)],
     ]
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    'is_proc, is_encrypted, start_offset, end_offset, expected_offsets',
+    [
+        pytest.param(False, False, 40, 136, (40, 136), id='statement'),
+        pytest.param(False, False, None, None, (0, -1), id='statement-missing-offsets'),
+        pytest.param(True, False, 40, 136, (0, -1), id='procedure'),
+        pytest.param(False, True, 40, 136, (0, -1), id='encrypted'),
+    ],
+)
+def test_collect_plans_uses_text_query_plan_offsets(
+    dbm_instance, is_proc, is_encrypted, start_offset, end_offset, expected_offsets
+):
+    """Cached plan lookups use sys.dm_exec_text_query_plan with statement offsets for non-procedures and (0, -1) for
+    procedures and encrypted statements so deeply nested plans (>128 XML levels) are not dropped as NULL.
+    """
+    check = SQLServer(CHECK_NAME, {}, [dbm_instance])
+    row = _plan_row('offsets', plan_handle='proc-handle' if is_proc else None)
+    row['is_encrypted'] = is_encrypted
+    if start_offset is not None:
+        row['statement_start_offset'] = start_offset
+    if end_offset is not None:
+        row['statement_end_offset'] = end_offset
+    if is_proc:
+        row.update(
+            procedure_text='CREATE PROCEDURE dbo.p AS SELECT 1', procedure_signature='psig', procedure_name='dbo.p'
+        )
+
+    cursor = mock.Mock()
+    cursor.fetchone.return_value = (None, True) if is_encrypted else (PAYLOAD_RAW_PLAN, False)
+
+    events = list(check.statement_metrics._collect_plans([row], cursor, float('inf')))
+
+    cursor.execute.assert_called_once_with(PLAN_LOOKUP_QUERY, ('0x' + row['plan_handle'], *expected_offsets))
+    assert len(events) == 1
+    if is_encrypted:
+        assert events[0]['db']['plan']['definition'] is None
+        assert events[0]['sqlserver']['is_plan_encrypted'] is True
+    else:
+        assert events[0]['db']['plan']['definition'] is not None
+
+
+@pytest.mark.integration
+@pytest.mark.usefixtures('dd_environment')
+def test_deeply_nested_procedure_plan_collected(aggregator, dd_run_check, dbm_instance, bob_conn, sa_conn):
+    """A stored procedure whose compiled XML plan exceeds 128 nested levels returns NULL from sys.dm_exec_query_plan,
+    so plan collection must still capture its whole-procedure plan via sys.dm_exec_text_query_plan.
+    """
+    proc_name = 'deeplyNestedPlanProc'
+    branches = [
+        f"{'IF' if i == 0 else 'ELSE IF'} @p = {i} SELECT v FROM (VALUES (1), (2)) AS t(v) WHERE v = @p"
+        for i in range(45)
+    ]
+    branches.append('ELSE SELECT 0')
+    create_sql = (
+        f'CREATE OR ALTER PROCEDURE dbo.{proc_name} @p INT AS BEGIN SET NOCOUNT ON;\n' + '\n'.join(branches) + '\nEND'
+    )
+
+    with sa_conn.cursor() as cursor:
+        cursor.execute('USE master')
+        cursor.execute(create_sql)
+        cursor.execute(f'GRANT EXECUTE ON dbo.{proc_name} TO bob')
+
+    try:
+        dbm_instance['query_metrics']['lookback_window'] = 60
+        check = SQLServer(CHECK_NAME, {}, [dbm_instance])
+
+        dd_run_check(check)
+        bob_conn.execute_with_retries(f'EXEC dbo.{proc_name} @p = 1', (), database='master')
+        dd_run_check(check)
+        aggregator.reset()
+        bob_conn.execute_with_retries(f'EXEC dbo.{proc_name} @p = 1', (), database='master')
+        dd_run_check(check)
+
+        # Verify the fixture actually exceeds SQL Server's 128-level XML limit on sys.dm_exec_query_plan.
+        with sa_conn.cursor() as cursor:
+            cursor.execute(
+                """
+                SELECT TOP 1 CAST(qp.query_plan AS NVARCHAR(MAX))
+                FROM sys.dm_exec_procedure_stats eps
+                CROSS APPLY sys.dm_exec_query_plan(eps.plan_handle) qp
+                WHERE OBJECT_NAME(eps.object_id, eps.database_id) = ?
+                """,
+                (proc_name,),
+            )
+            row = cursor.fetchone()
+            assert row is not None and row[0] is None, 'expected sys.dm_exec_query_plan to return NULL for >128 levels'
+
+        dbm_samples = aggregator.get_event_platform_events('dbm-samples')
+        plan_events = [
+            e
+            for e in dbm_samples
+            if e.get('dbm_type') == 'plan' and e['db'].get('procedure_name') == f'dbo.{proc_name.lower()}'
+        ]
+        assert len(plan_events) == 1
+        definition = plan_events[0]['db']['plan']['definition']
+        assert definition, 'expected whole-procedure plan definition to be collected'
+        parsed_plan = ET.fromstring(definition.encode('utf-8'))
+        assert parsed_plan.tag.endswith('ShowPlanXML')
+        assert plan_events[0]['db']['query_signature'] is None
+        assert plan_events[0]['db']['procedure_signature']
+    finally:
+        with sa_conn.cursor() as cursor:
+            cursor.execute('USE master')
+            cursor.execute(f'DROP PROCEDURE IF EXISTS dbo.{proc_name}')
+
+
+@pytest.mark.integration
+@pytest.mark.usefixtures('dd_environment')
+def test_multi_statement_batch_collects_statement_level_plans(aggregator, dd_run_check, dbm_instance, sa_conn):
+    """Each statement in a multi-statement ad-hoc batch receives only its own ShowPlanXML via statement offsets
+    rather than the whole batch plan.
+    """
+    batch = (
+        'DECLARE @x INT = 1;\n'
+        'SELECT name AS batch_stmt_one FROM sys.databases WHERE database_id = @x;\n'
+        'SELECT state_desc AS batch_stmt_two FROM sys.databases WHERE database_id = @x + 1;'
+    )
+
+    def _run_batch():
+        with sa_conn.cursor() as cursor:
+            cursor.execute('USE master')
+            cursor.execute(batch)
+            while cursor.nextset():
+                pass
+
+    dbm_instance['query_metrics']['lookback_window'] = 60
+    check = SQLServer(CHECK_NAME, {}, [dbm_instance])
+
+    dd_run_check(check)
+    _run_batch()
+    dd_run_check(check)
+    _run_batch()
+    dd_run_check(check)
+
+    dbm_samples = aggregator.get_event_platform_events('dbm-samples')
+    plan_events = [
+        e
+        for e in dbm_samples
+        if e.get('dbm_type') == 'plan'
+        and not e['db'].get('procedure_name')
+        and (
+            'batch_stmt_one' in (e['db'].get('statement') or '') or 'batch_stmt_two' in (e['db'].get('statement') or '')
+        )
+    ]
+    assert len(plan_events) == 2
+    assert plan_events[0]['sqlserver']['plan_handle'] == plan_events[1]['sqlserver']['plan_handle']
+    for event in plan_events:
+        assert event['db']['query_signature']
+        definition = event['db']['plan']['definition']
+        assert definition
+        parsed_plan = ET.fromstring(definition.encode('utf-8'))
+        stmts = parsed_plan.findall('.//{*}StmtSimple')
+        assert len(stmts) == 1
+        marker = 'batch_stmt_one' if 'batch_stmt_one' in event['db']['statement'] else 'batch_stmt_two'
+        other = 'batch_stmt_two' if marker == 'batch_stmt_one' else 'batch_stmt_one'
+        assert marker in stmts[0].attrib.get('StatementText', '')
+        assert other not in definition

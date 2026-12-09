@@ -35,6 +35,7 @@ dependencies = [
     "defusedxml==0.7.1",
     "hatch>=1.13.0",
     "httpx",
+    "httpx2",
     "jsonpointer",
     "pluggy",
     "rich>=12.5.1",
@@ -50,6 +51,15 @@ dependencies = [
     "datadog",
 ]
 dynamic = ["version"]
+
+[project.optional-dependencies]
+ai = [
+    "prometheus-client",
+    "python-frontmatter",
+    "pyperclip>=1.11.0",
+    "textual>=8.2.0",
+    "textual-autocomplete>=4.0.0",
+]
 
 [project.urls]
 Source = "https://github.com/DataDog/integrations-core"
@@ -79,7 +89,7 @@ include = ["src"]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/ddev"]
-artifacts = ["src/ddev/cli/create/templates"]
+artifacts = ["src/ddev/cli/create/templates", "src/ddev/ai/flows", "src/ddev/ai/model_catalog.yaml"]
 
 [tool.hatch.build.targets.binary]
 python-version = "3.13"

@@ -5,16 +5,19 @@
 
 from __future__ import annotations
 
+from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
 import yaml
 
 from ddev.cli.ci.tests.status import (
+    TEARDOWN_JOB_TIMEOUT_MINUTES,
     TEST_JOB_TIMEOUT_MINUTES,
     Status,
     batch_status,
     conclusion_to_status,
+    final_batch_status,
     has_run,
     has_started_running,
     is_queued,
@@ -24,6 +27,7 @@ from ddev.cli.ci.tests.status import (
 from ddev.utils.github_async.models import WorkflowJob, WorkflowJobConclusion, WorkflowJobStatus
 from tests.cli.ci.tests.helpers import RUNNER_NAME
 from tests.helpers.github_async import make_workflow_job
+from tests.helpers.monitoring import RecordingJsonHandler, make_monitor
 
 REPO_ROOT = Path(__file__).parents[5]
 TEST_BATCH_WORKFLOW = REPO_ROOT / ".github" / "workflows" / "test-batch.yml"
@@ -39,11 +43,18 @@ def _ran_for(conclusion: WorkflowJobConclusion, minutes: int, *, runner_name: st
     )
 
 
-@pytest.mark.parametrize("job_id", ["test", "test_fork"])
-def test_the_workflows_test_jobs_use_the_timeout_constant(job_id: str):
-    """The constant classifies timeout stops, so the workflow's own limit must not drift from it."""
+@pytest.mark.parametrize(
+    ("job_id", "timeout_minutes"),
+    [
+        ("test", TEST_JOB_TIMEOUT_MINUTES),
+        ("test_fork", TEST_JOB_TIMEOUT_MINUTES),
+        ("teardown", TEARDOWN_JOB_TIMEOUT_MINUTES),
+    ],
+)
+def test_the_workflow_jobs_use_the_timeout_constants(job_id: str, timeout_minutes: int):
+    """The constants classify timeout stops, so the workflow's own limits must not drift from them."""
     workflow = yaml.safe_load(TEST_BATCH_WORKFLOW.read_text(encoding="utf-8"))
-    assert workflow["jobs"][job_id]["timeout-minutes"] == TEST_JOB_TIMEOUT_MINUTES
+    assert workflow["jobs"][job_id]["timeout-minutes"] == timeout_minutes
 
 
 @pytest.mark.parametrize(
@@ -177,3 +188,139 @@ def test_batch_status(conclusion: str, timeout_stop: bool, expected: Status):
     """Only a detected timeout reclassifies a cancelled run; every other conclusion stands."""
     jobs = [_ran_for(WorkflowJobConclusion.CANCELLED, TEST_JOB_TIMEOUT_MINUTES)] if timeout_stop else []
     assert batch_status(conclusion, jobs) is expected
+
+
+LINUX_TEST_JOB = "ddev on Linux (default)"
+WINDOWS_TEST_JOB = "ddev on Windows (default)"
+
+
+@dataclass(frozen=True)
+class BatchStatusScenario:
+    setup: str = "success"
+    second_test: str | None = "success"
+    teardown: str = "failure"
+    teardown_minutes: int = 1
+    teardown_runner: str | None = RUNNER_NAME
+    run_conclusion: str = "failure"
+    run_attempt: int | None = 2
+    second_test_attempt: int | None = None
+    second_test_status: WorkflowJobStatus = WorkflowJobStatus.COMPLETED
+    extra_jobs: tuple[WorkflowJob, ...] = ()
+    test_job_names: frozenset[str] = frozenset({LINUX_TEST_JOB, WINDOWS_TEST_JOB})
+
+
+@pytest.mark.parametrize(
+    ("scenario", "expected"),
+    [
+        pytest.param(BatchStatusScenario(), Status.SUCCESS, id="teardown-only"),
+        pytest.param(
+            BatchStatusScenario(run_conclusion="cancelled", teardown="cancelled", teardown_minutes=5),
+            Status.SUCCESS,
+            id="teardown-timed-out",
+        ),
+        pytest.param(
+            BatchStatusScenario(run_conclusion="cancelled", teardown="cancelled", teardown_minutes=4),
+            Status.CANCELLED,
+            id="teardown-cancelled-before-timeout",
+        ),
+        pytest.param(
+            BatchStatusScenario(
+                run_conclusion="cancelled", teardown="cancelled", teardown_minutes=5, teardown_runner=None
+            ),
+            Status.CANCELLED,
+            id="teardown-cancelled-while-queued",
+        ),
+        pytest.param(
+            BatchStatusScenario(run_conclusion="failure", teardown="cancelled", teardown_minutes=5),
+            Status.FAILURE,
+            id="run-failed-teardown-timed-out",
+        ),
+        pytest.param(
+            BatchStatusScenario(run_conclusion="cancelled", teardown="failure"),
+            Status.CANCELLED,
+            id="run-cancelled-teardown-failed",
+        ),
+        pytest.param(BatchStatusScenario(second_test="failure", teardown="success"), Status.FAILURE, id="test-failed"),
+        pytest.param(BatchStatusScenario(second_test="failure"), Status.FAILURE, id="test-and-teardown-failed"),
+        pytest.param(
+            BatchStatusScenario(setup="failure", second_test="skipped", teardown="skipped"),
+            Status.FAILURE,
+            id="setup-failed",
+        ),
+        pytest.param(BatchStatusScenario(setup="cancelled"), Status.FAILURE, id="setup-cancelled"),
+        pytest.param(BatchStatusScenario(second_test="skipped"), Status.FAILURE, id="planned-test-skipped"),
+        pytest.param(BatchStatusScenario(second_test=None), Status.FAILURE, id="planned-test-missing"),
+        pytest.param(
+            BatchStatusScenario(second_test_attempt=1), Status.FAILURE, id="planned-test-from-earlier-attempt"
+        ),
+        pytest.param(BatchStatusScenario(run_attempt=None), Status.FAILURE, id="missing-run-attempt"),
+        # A success conclusion on a job still in progress is not final evidence.
+        pytest.param(
+            BatchStatusScenario(second_test_status=WorkflowJobStatus.IN_PROGRESS),
+            Status.FAILURE,
+            id="test-not-completed",
+        ),
+        pytest.param(
+            BatchStatusScenario(
+                extra_jobs=(
+                    make_workflow_job(id=6, name="extra-test", conclusion=WorkflowJobConclusion.FAILURE, run_attempt=2),
+                )
+            ),
+            Status.FAILURE,
+            id="unplanned-test-failed",
+        ),
+        pytest.param(BatchStatusScenario(test_job_names=frozenset()), Status.FAILURE, id="empty-test-plan"),
+    ],
+)
+def test_final_batch_status(scenario: BatchStatusScenario, expected: Status):
+    observations = {
+        "setup": scenario.setup,
+        LINUX_TEST_JOB: "skipped" if scenario.setup == "failure" else "success",
+        WINDOWS_TEST_JOB: scenario.second_test,
+        "matrix.name": "skipped",
+    }
+    jobs = [
+        make_workflow_job(
+            id=index,
+            name=name,
+            conclusion=WorkflowJobConclusion(conclusion),
+            run_attempt=(scenario.second_test_attempt or scenario.run_attempt)
+            if name == WINDOWS_TEST_JOB
+            else scenario.run_attempt,
+            status=scenario.second_test_status if name == WINDOWS_TEST_JOB else WorkflowJobStatus.COMPLETED,
+        )
+        for index, (name, conclusion) in enumerate(observations.items(), start=1)
+        if conclusion is not None
+    ]
+    jobs.append(
+        make_workflow_job(
+            id=5,
+            name="teardown",
+            conclusion=WorkflowJobConclusion(scenario.teardown),
+            run_attempt=scenario.run_attempt,
+            runner_name=None if scenario.teardown == "skipped" else scenario.teardown_runner,
+            started_at="2026-01-01T10:00:00Z",
+            completed_at=f"2026-01-01T10:{scenario.teardown_minutes:02d}:00Z",
+        )
+    )
+    jobs.extend(scenario.extra_jobs)
+    handler = RecordingJsonHandler()
+    logger = make_monitor("test-runner", handler=handler).logger
+
+    status = final_batch_status(
+        scenario.run_conclusion,
+        jobs,
+        batch_id="batch-01",
+        run_attempt=scenario.run_attempt,
+        test_job_names=scenario.test_job_names,
+        logger=logger,
+    )
+
+    assert status is expected
+    if expected is Status.SUCCESS:
+        [warning] = handler.events
+        assert warning["level"] == "warning"
+        outcome = "timed out" if scenario.run_conclusion == "cancelled" else "failed"
+        assert warning["event"] == f"Batch batch-01 (run 123) passed its tests, but teardown job 5 {outcome}"
+    else:
+        assert not handler.events
