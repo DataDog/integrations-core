@@ -796,6 +796,139 @@ tests:
       tags:
         - "source:LOGS_SOURCE"
       timestamp: 1793712220472
+  # Constructed (TEST ONLY, no real sample of this form yet): real 5200 of 2026-11-03, non-ASCII values: Location (and its NetworkDeviceGroups entry) France#Lyon#Bâtiment Est, user josé.núñez (was luis_test), NetworkDeviceName LYO-Bâtiment-Est-SW01.
+  - sample: "<181>Nov  3 13:23:40 ise-1 CISE_Passed_Authentications 0000000128 1 0 2026-11-03 13:23:40.472 +00:00 0000001415 5200 NOTICE Passed-Authentication: Authentication succeeded, ConfigVersionId=124, Device IP Address=192.168.254.11, DestinationIPAddress=10.10.20.77, DestinationPort=1812, UserName=josé.núñez, Protocol=Radius, NetworkDeviceName=LYO-Bâtiment-Est-SW01, User-Name=josé.núñez, NAS-IP-Address=10.0.0.1, NAS-Port=50161, Framed-IP-Address=10.99.0.61, Framed-IP-Netmask=255.255.255.0, Calling-Station-ID=AA:BB:CC:04:60:01, NAS-Port-Type=Ethernet, NAS-Port-Id=GigabitEthernet1/0/61, cisco-av-pair=audit-session-id=luise6001, OriginalUserName=josé.núñez, NetworkDeviceProfileName=Cisco, NetworkDeviceProfileId=b0699505-3150-4215-a80e-6753d45bf56c, IsThirdPartyDeviceFlow=false, AcsSessionID=ise-1/583071475/50, AuthenticationIdentityStore=Internal Users, AuthenticationMethod=PAP_ASCII, SelectedAccessService=Default Network Access, SelectedAuthorizationProfiles=PermitAccess, RequestLatency=15, IdentityGroup=User Identity Groups:Employee, Step=11001, Step=11017, Step=15049, Step=15008, Step=15041, Step=15048, Step=22072, Step=15013, Step=24210, Step=24212, Step=22037, Step=24715, Step=15036, Step=24209, Step=24217, Step=15048, Step=15048, Step=15048, Step=15016, Step=22081, Step=22080, Step=11002, SelectedAuthenticationIdentityStores=Internal Users, SelectedAuthenticationIdentityStores=All_AD_Join_Points, SelectedAuthenticationIdentityStores=Guest Users, AuthenticationStatus=AuthenticationPassed, NetworkDeviceGroups=IPSEC#Is IPSEC Device#No, NetworkDeviceGroups=Location#All Locations#France#Lyon#Bâtiment Est, NetworkDeviceGroups=Device Type#All Device Types#RadiusSimulator, IdentityPolicyMatchedRule=Default, AuthorizationPolicyMatchedRule=Basic_Authenticated_Access, cisco-av-pair=AuthenticationIdentityStore=Internal Users, cisco-av-pair=FQSubjectName=9273fe30-8c01-11e6-996c-525400b48521#josé.núñez, cisco-av-pair=UniqueSubjectID=237198dd9352df10277534c78aacf3ef916b3dc4, UserType=User, CPMSessionID=luise6001, EndPointMACAddress=AA-BB-CC-04-60-01, PostureAssessmentStatus=NotApplicable, ISEPolicySetName=Default, IdentitySelectionMatchedRule=Default, StepData=5= Normalised Radius.RadiusFlowType (4 times), StepData=6=All_User_ID_Stores, StepData=7=Internal Users, StepData=15= Radius.NAS-Port-Type, StepData=16= EndPoints.LogicalProfile, StepData=17= Network Access.AuthenticationStatus, TotalAuthenLatency=15, ClientLatency=0, allowEasyWiredSession=false, DTLSSupport=Unknown, Network Device Profile=Cisco, Location=Location#All Locations#France#Lyon#Bâtiment Est, Device Type=Device Type#All Device Types#RadiusSimulator, IPSEC=IPSEC#Is IPSEC Device#No, Name=User Identity Groups:Employee, EnableFlag=Enabled, Response={Class=CACS:luise6001:ise-1/583071475/50; LicenseTypes=1; },"
+    result:
+      custom:
+        cisco_ise:
+          attributes:
+            AcsSessionID: "ise-1/583071475/50"
+            AuthenticationIdentityStore: "Internal Users"
+            AuthenticationMethod: "PAP_ASCII"
+            AuthenticationStatus: "AuthenticationPassed"
+            AuthorizationPolicyMatchedRule: "Basic_Authenticated_Access"
+            CPMSessionID: "luise6001"
+            Calling-Station-ID: "AA:BB:CC:04:60:01"
+            ClientLatency: 0
+            ConfigVersionId: 124
+            DTLSSupport: "Unknown"
+            DestinationIPAddress: "10.10.20.77"
+            DestinationPort: 1812
+            DeviceIPAddress: "192.168.254.11"
+            EnableFlag: "Enabled"
+            EndPointMACAddress: "AA-BB-CC-04-60-01"
+            Framed-IP-Address: "10.99.0.61"
+            Framed-IP-Netmask: "255.255.255.0"
+            IPSEC: "IPSEC#Is IPSEC Device#No"
+            ISEPolicySetName: "Default"
+            IdentityGroup: "User Identity Groups:Employee"
+            IdentityPolicyMatchedRule: "Default"
+            IdentitySelectionMatchedRule: "Default"
+            IsThirdPartyDeviceFlow: false
+            Location: "Location#All Locations#France#Lyon#Bâtiment Est"
+            NAS-IP-Address: "10.0.0.1"
+            NAS-Port: 50161
+            NAS-Port-Id: "GigabitEthernet1/0/61"
+            NAS-Port-Type: "Ethernet"
+            Name: "User Identity Groups:Employee"
+            NetworkDeviceGroups:
+              - "IPSEC#Is IPSEC Device#No"
+              - "Location#All Locations#France#Lyon#Bâtiment Est"
+              - "Device Type#All Device Types#RadiusSimulator"
+            NetworkDeviceName: "LYO-Bâtiment-Est-SW01"
+            NetworkDeviceProfileId: "b0699505-3150-4215-a80e-6753d45bf56c"
+            NetworkDeviceProfileName: "Cisco"
+            OriginalUserName: "josé.núñez"
+            PostureAssessmentStatus: "NotApplicable"
+            Protocol: "Radius"
+            RequestLatency: 15
+            SelectedAccessService: "Default Network Access"
+            SelectedAuthenticationIdentityStores:
+              - "Internal Users"
+              - "All_AD_Join_Points"
+              - "Guest Users"
+            SelectedAuthorizationProfiles: "PermitAccess"
+            Step:
+              - 11001
+              - 11017
+              - 15049
+              - 15008
+              - 15041
+              - 15048
+              - 22072
+              - 15013
+              - 24210
+              - 24212
+              - 22037
+              - 24715
+              - 15036
+              - 24209
+              - 24217
+              - 15048
+              - 15048
+              - 15048
+              - 15016
+              - 22081
+              - 22080
+              - 11002
+            StepData=15: "Radius.NAS-Port-Type"
+            StepData=16: "EndPoints.LogicalProfile"
+            StepData=17: "Network Access.AuthenticationStatus"
+            StepData=5: "Normalised Radius.RadiusFlowType (4 times)"
+            StepData=6: "All_User_ID_Stores"
+            StepData=7: "Internal Users"
+            TotalAuthenLatency: 15
+            User-Name: "josé.núñez"
+            UserName: "josé.núñez"
+            UserType: "User"
+            allowEasyWiredSession: false
+            cisco-av-pair=AuthenticationIdentityStore: "Internal Users"
+            cisco-av-pair=FQSubjectName: "9273fe30-8c01-11e6-996c-525400b48521#josé.núñez"
+            cisco-av-pair=UniqueSubjectID: "237198dd9352df10277534c78aacf3ef916b3dc4"
+            cisco-av-pair=audit-session-id: "luise6001"
+          category: "Passed_Authentications"
+          endpoint:
+            mac: "aa:bb:cc:04:60:01"
+            mac_octets:
+              o1: "aa"
+              o2: "bb"
+              o3: "cc"
+              o4: "04"
+              o5: "60"
+              o6: "01"
+            mac_raw: "AA:BB:CC:04:60:01"
+          message_code: "5200"
+          message_id: "0000000128"
+          message_text: "Authentication succeeded"
+          node: "ise-1"
+          response:
+            Class: "CACS:luise6001:ise-1/583071475/50"
+            LicenseTypes: 1
+          segment:
+            number: 0
+            total: 1
+          sequence: "0000001415"
+          severity: "NOTICE"
+          site:
+            level1: "France"
+            level2: "Lyon"
+            level3: "Bâtiment Est"
+        evt:
+          name: "Passed-Authentication"
+        network:
+          client:
+            ip: "10.99.0.61"
+        syslog:
+          priority: 181
+          severity: "notice"
+        timestamp: 1793712220472
+        usr:
+          name: "josé.núñez"
+      message: "2026-11-03 13:23:40.472 +00:00 0000001415 5200 NOTICE Passed-Authentication: Authentication succeeded, ConfigVersionId=124, Device IP Address=192.168.254.11, DestinationIPAddress=10.10.20.77, DestinationPort=1812, UserName=josé.núñez, Protocol=Radius, NetworkDeviceName=LYO-Bâtiment-Est-SW01, User-Name=josé.núñez, NAS-IP-Address=10.0.0.1, NAS-Port=50161, Framed-IP-Address=10.99.0.61, Framed-IP-Netmask=255.255.255.0, Calling-Station-ID=AA:BB:CC:04:60:01, NAS-Port-Type=Ethernet, NAS-Port-Id=GigabitEthernet1/0/61, cisco-av-pair=audit-session-id=luise6001, OriginalUserName=josé.núñez, NetworkDeviceProfileName=Cisco, NetworkDeviceProfileId=b0699505-3150-4215-a80e-6753d45bf56c, IsThirdPartyDeviceFlow=false, AcsSessionID=ise-1/583071475/50, AuthenticationIdentityStore=Internal Users, AuthenticationMethod=PAP_ASCII, SelectedAccessService=Default Network Access, SelectedAuthorizationProfiles=PermitAccess, RequestLatency=15, IdentityGroup=User Identity Groups:Employee, Step=11001, Step=11017, Step=15049, Step=15008, Step=15041, Step=15048, Step=22072, Step=15013, Step=24210, Step=24212, Step=22037, Step=24715, Step=15036, Step=24209, Step=24217, Step=15048, Step=15048, Step=15048, Step=15016, Step=22081, Step=22080, Step=11002, SelectedAuthenticationIdentityStores=Internal Users, SelectedAuthenticationIdentityStores=All_AD_Join_Points, SelectedAuthenticationIdentityStores=Guest Users, AuthenticationStatus=AuthenticationPassed, NetworkDeviceGroups=IPSEC#Is IPSEC Device#No, NetworkDeviceGroups=Location#All Locations#France#Lyon#Bâtiment Est, NetworkDeviceGroups=Device Type#All Device Types#RadiusSimulator, IdentityPolicyMatchedRule=Default, AuthorizationPolicyMatchedRule=Basic_Authenticated_Access, cisco-av-pair=AuthenticationIdentityStore=Internal Users, cisco-av-pair=FQSubjectName=9273fe30-8c01-11e6-996c-525400b48521#josé.núñez, cisco-av-pair=UniqueSubjectID=237198dd9352df10277534c78aacf3ef916b3dc4, UserType=User, CPMSessionID=luise6001, EndPointMACAddress=AA-BB-CC-04-60-01, PostureAssessmentStatus=NotApplicable, ISEPolicySetName=Default, IdentitySelectionMatchedRule=Default, StepData=5= Normalised Radius.RadiusFlowType (4 times), StepData=6=All_User_ID_Stores, StepData=7=Internal Users, StepData=15= Radius.NAS-Port-Type, StepData=16= EndPoints.LogicalProfile, StepData=17= Network Access.AuthenticationStatus, TotalAuthenLatency=15, ClientLatency=0, allowEasyWiredSession=false, DTLSSupport=Unknown, Network Device Profile=Cisco, Location=Location#All Locations#France#Lyon#Bâtiment Est, Device Type=Device Type#All Device Types#RadiusSimulator, IPSEC=IPSEC#Is IPSEC Device#No, Name=User Identity Groups:Employee, EnableFlag=Enabled, Response={Class=CACS:luise6001:ise-1/583071475/50; LicenseTypes=1; },"
+      status: "notice"
+      tags:
+        - "source:LOGS_SOURCE"
+      timestamp: 1793712220472
   - sample: "<181>Nov  3 13:24:04 ise-1 CISE_Failed_Attempts 0000000131 1 0 2026-11-03 13:24:04.327 +00:00 0000001467 5400 NOTICE Failed-Attempt: Authentication failed, ConfigVersionId=124, Device IP Address=192.168.254.11, Device Port=55433, DestinationIPAddress=10.10.20.77, DestinationPort=1812, RadiusPacketType=AccessRequest, UserName=INVALID, Protocol=Radius, NetworkDeviceName=luis_mac_radius_sim, User-Name=INVALID, NAS-IP-Address=10.0.0.1, Calling-Station-ID=AA:BB:CC:04:20:01, cisco-av-pair=audit-session-id=luise2001, OriginalUserName=INVALID, NetworkDeviceProfileName=Cisco, NetworkDeviceProfileId=b0699505-3150-4215-a80e-6753d45bf56c, IsThirdPartyDeviceFlow=false, AcsSessionID=ise-1/583071475/53, AuthenticationMethod=PAP_ASCII, SelectedAccessService=Default Network Access, RequestLatency=10, FailureReason=22056 Subject not found in the applicable identity store(s), Step=11001, Step=11017, Step=15049, Step=15008, Step=15041, Step=15048, Step=22072, Step=15013, Step=24210, Step=24216, Step=15013, Step=24430, Step=24325, Step=24313, Step=24366, Step=24322, Step=24352, Step=24412, Step=15013, Step=24631, Step=24633, Step=22016, Step=22056, Step=22058, Step=22061, Step=11003, SelectedAuthenticationIdentityStores=Internal Users, SelectedAuthenticationIdentityStores=All_AD_Join_Points, SelectedAuthenticationIdentityStores=Guest Users, NetworkDeviceGroups=IPSEC#Is IPSEC Device#No, NetworkDeviceGroups=Location#All Locations#Spain#Madrid, NetworkDeviceGroups=Device Type#All Device Types#RadiusSimulator, IdentityPolicyMatchedRule=Default, CPMSessionID=luise2001, EndPointMACAddress=AA-BB-CC-04-20-01, ISEPolicySetName=Default, IdentitySelectionMatchedRule=Default, StepData=5= Normalised Radius.RadiusFlowType (4 times), StepData=6=All_User_ID_Stores, StepData=7=Internal Users, StepData=10=All_AD_Join_Points, StepData=11=All_AD_Join_Points, StepData=12=INVALID, StepData=13=lab.devnetsandbox.local, StepData=14=lab.devnetsandbox.local, StepData=16=ERROR_NO_SUCH_USER, StepData=17=All_AD_Join_Points, StepData=18=Guest Users, TotalAuthenLatency=10, ClientLatency=0, IsMachineIdentity=false, DTLSSupport=Unknown, Network Device Profile=Cisco, Location=Location#All Locations#Spain#Madrid, Device Type=Device Type#All Device Types#RadiusSimulator, IPSEC=IPSEC#Is IPSEC Device#No, Response={RadiusPacketType=AccessReject; AuthenticationResult=UnknownUser; },"
     result:
       custom:
@@ -2373,6 +2506,183 @@ tests:
         usr:
           name: "luis_tls_01"
       message: "2026-11-10 16:42:55.383 +00:00 0000000753 5200 NOTICE Passed-Authentication: Authentication succeeded, ConfigVersionId=99, Device IP Address=192.168.254.11, DestinationIPAddress=10.10.20.77, DestinationPort=1812, UserName=luis_tls_01, Protocol=Radius, NetworkDeviceName=luis_mac_radius_sim, User-Name=luis_tls_01, NAS-IP-Address=127.0.0.1, Service-Type=Framed, Framed-MTU=1400, State=64CPMSessionID=0a0a144d_5qzz13pnJzh_H9UBrWjPYoajEk9ZwYhN5YZl7M7y7o\\;28SessionID=ise-1/583701566/11\\;, Called-Station-ID=00-11-22-AA-00-01:luis-corp, Calling-Station-ID=AA-BB-CC-10-32-01, NAS-Identifier=luis-eap-nad, NAS-Port-Type=Wireless - IEEE 802.11, Connect-Info=CONNECT 11Mbps 802.11b, NetworkDeviceProfileName=Cisco, NetworkDeviceProfileId=b0699505-3150-4215-a80e-6753d45bf56c, IsThirdPartyDeviceFlow=false, RadiusFlowType=Wireless802_1x, SSID=00-11-22-AA-00-01:luis-corp, AcsSessionID=ise-1/583701566/11, AuthenticationMethod=x509_PKI, SelectedAccessService=Default Network Access, SelectedAuthorizationProfiles=PermitAccess, RequestLatency=61, Step=11001, Step=11017, Step=11117, Step=15049, Step=15008, Step=11507, Step=12500, Step=11006, Step=11001, Step=11018, Step=12502, Step=12800, Step=12805, Step=12806, Step=12807, Step=12808, Step=12809, Step=12810, Step=12505, Step=11006, Step=11001, Step=11018, Step=12504, Step=12505, Step=11006, Step=11001, Step=11018, Step=12504, Step=12505, Step=11006, Step=11001, Step=11018, Step=12504, Step=12810, Step=12571, Step=12811, Step=12812, Step=12813, Step=12803, Step=12804, Step=12801, Step=12802, Step=12816, Step=12509, Step=12832, Step=12505, Step=11006, Step=11001, Step=11018, Step=12504, Step=61025, Step=15041, Step=15048, Step=22072, Step=22070, Step=22037, Step=12506, Step=24715, Step=15036, Step=24209, Step=24217, Step=15048, Step=15048, Step=15048, Step=15048, Step=15048, Step=15016, Step=22081, Step=22080, Step=11503, Step=11002, SelectedAuthenticationIdentityStores=Preloaded_Certificate_Profile, AuthenticationStatus=AuthenticationPassed, NetworkDeviceGroups=IPSEC#Is IPSEC Device#No, NetworkDeviceGroups=Location#All Locations#Spain#Madrid, NetworkDeviceGroups=Device Type#All Device Types#RadiusSimulator, IdentityPolicyMatchedRule=Dot1X, AuthorizationPolicyMatchedRule=Basic_Authenticated_Access, EapAuthentication=EAP-TLS, Serial Number=4E E8 FD D7 81 2B 3F DA 9C 23 75 A4 2D E1 A7 1D 1F 0A 68 0D, Subject - Common Name=luis_tls_01, Subject Alternative Name=luis_tls_01@example.invalid, Subject - Organization=Datadog ISE sandbox test, CPMSessionID=0a0a144d_5qzz13pnJzh_H9UBrWjPYoajEk9ZwYhN5YZl7M7y7o, EndPointMACAddress=AA-BB-CC-10-32-01, PostureAssessmentStatus=NotApplicable, ISEPolicySetName=Default, IdentitySelectionMatchedRule=Dot1X, StepData=34=certificate for luis_tls_01, StepData=52= Normalised Radius.RadiusFlowType, StepData=53=All_User_ID_Stores, StepData=61= Radius.NAS-Port-Type, StepData=62= Network Access.UserName, StepData=63= IdentityGroup.Name (2 times), StepData=64= EndPoints.LogicalProfile, StepData=65= Network Access.AuthenticationStatus, TotalAuthenLatency=857, ClientLatency=796, allowEasyWiredSession=false, TLSCipher=ECDHE-RSA-AES256-GCM-SHA384, TLSVersion=TLSv1.2, DTLSSupport=Unknown, Subject=CN=luis_tls_01\\,O=Datadog ISE sandbox test, Subject Alternative Name - EMail=luis_tls_01@example.invalid, Issuer=CN=Luis ISE test CA\\,O=Datadog ISE sandbox test, Issuer - Common Name=Luis ISE test CA, Issuer - Organization=Datadog ISE sandbox test, Key Usage=0, Key Usage=2, Extended Key Usage - Name=130, Extended Key Usage - OID=1.3.6.1.5.5.7.3.2, Days to Expiry=364, Issuer - Fingerprint SHA-256=aeaeadc986aaaad592fa21e903c999f433b7de78769edf33517b6e7dff2227bc, Network Device Profile=Cisco, Location=Location#All Locations#Spain#Madrid, Device Type=Device Type#All Device Types#RadiusSimulator, IPSEC=IPSEC#Is IPSEC Device#No, Response={Class=CACS:0a0a144d_5qzz13pnJzh_H9UBrWjPYoajEk9ZwYhN5YZl7M7y7o:ise-1/583701566/11; MS-MPPE-Send-Key=****; MS-MPPE-Recv-Key=****; LicenseTypes=1; },"
+      status: "notice"
+      tags:
+        - "source:LOGS_SOURCE"
+      timestamp: 1794328975383
+  # Constructed (TEST ONLY, no real sample of this form yet): real 5200 of 2026-11-10, non-ASCII values: SSID Café-Guest (was luis-corp), Location (and its NetworkDeviceGroups entry) Brazil#São Paulo, user jürgen.groß (was luis_tls_01).
+  - sample: "<181>Nov 10 16:42:55 ise-1 CISE_Passed_Authentications 0000000034 1 0 2026-11-10 16:42:55.383 +00:00 0000000753 5200 NOTICE Passed-Authentication: Authentication succeeded, ConfigVersionId=99, Device IP Address=192.168.254.11, DestinationIPAddress=10.10.20.77, DestinationPort=1812, UserName=jürgen.groß, Protocol=Radius, NetworkDeviceName=luis_mac_radius_sim, User-Name=jürgen.groß, NAS-IP-Address=127.0.0.1, Service-Type=Framed, Framed-MTU=1400, State=64CPMSessionID=0a0a144d_5qzz13pnJzh_H9UBrWjPYoajEk9ZwYhN5YZl7M7y7o\\;28SessionID=ise-1/583701566/11\\;, Called-Station-ID=00-11-22-AA-00-01:Café-Guest, Calling-Station-ID=AA-BB-CC-10-32-01, NAS-Identifier=luis-eap-nad, NAS-Port-Type=Wireless - IEEE 802.11, Connect-Info=CONNECT 11Mbps 802.11b, NetworkDeviceProfileName=Cisco, NetworkDeviceProfileId=b0699505-3150-4215-a80e-6753d45bf56c, IsThirdPartyDeviceFlow=false, RadiusFlowType=Wireless802_1x, SSID=00-11-22-AA-00-01:Café-Guest, AcsSessionID=ise-1/583701566/11, AuthenticationMethod=x509_PKI, SelectedAccessService=Default Network Access, SelectedAuthorizationProfiles=PermitAccess, RequestLatency=61, Step=11001, Step=11017, Step=11117, Step=15049, Step=15008, Step=11507, Step=12500, Step=11006, Step=11001, Step=11018, Step=12502, Step=12800, Step=12805, Step=12806, Step=12807, Step=12808, Step=12809, Step=12810, Step=12505, Step=11006, Step=11001, Step=11018, Step=12504, Step=12505, Step=11006, Step=11001, Step=11018, Step=12504, Step=12505, Step=11006, Step=11001, Step=11018, Step=12504, Step=12810, Step=12571, Step=12811, Step=12812, Step=12813, Step=12803, Step=12804, Step=12801, Step=12802, Step=12816, Step=12509, Step=12832, Step=12505, Step=11006, Step=11001, Step=11018, Step=12504, Step=61025, Step=15041, Step=15048, Step=22072, Step=22070, Step=22037, Step=12506, Step=24715, Step=15036, Step=24209, Step=24217, Step=15048, Step=15048, Step=15048, Step=15048, Step=15048, Step=15016, Step=22081, Step=22080, Step=11503, Step=11002, SelectedAuthenticationIdentityStores=Preloaded_Certificate_Profile, AuthenticationStatus=AuthenticationPassed, NetworkDeviceGroups=IPSEC#Is IPSEC Device#No, NetworkDeviceGroups=Location#All Locations#Brazil#São Paulo, NetworkDeviceGroups=Device Type#All Device Types#RadiusSimulator, IdentityPolicyMatchedRule=Dot1X, AuthorizationPolicyMatchedRule=Basic_Authenticated_Access, EapAuthentication=EAP-TLS, Serial Number=4E E8 FD D7 81 2B 3F DA 9C 23 75 A4 2D E1 A7 1D 1F 0A 68 0D, Subject - Common Name=jürgen.groß, Subject Alternative Name=jürgen.groß@example.invalid, Subject - Organization=Datadog ISE sandbox test, CPMSessionID=0a0a144d_5qzz13pnJzh_H9UBrWjPYoajEk9ZwYhN5YZl7M7y7o, EndPointMACAddress=AA-BB-CC-10-32-01, PostureAssessmentStatus=NotApplicable, ISEPolicySetName=Default, IdentitySelectionMatchedRule=Dot1X, StepData=34=certificate for jürgen.groß, StepData=52= Normalised Radius.RadiusFlowType, StepData=53=All_User_ID_Stores, StepData=61= Radius.NAS-Port-Type, StepData=62= Network Access.UserName, StepData=63= IdentityGroup.Name (2 times), StepData=64= EndPoints.LogicalProfile, StepData=65= Network Access.AuthenticationStatus, TotalAuthenLatency=857, ClientLatency=796, allowEasyWiredSession=false, TLSCipher=ECDHE-RSA-AES256-GCM-SHA384, TLSVersion=TLSv1.2, DTLSSupport=Unknown, Subject=CN=jürgen.groß\\,O=Datadog ISE sandbox test, Subject Alternative Name - EMail=jürgen.groß@example.invalid, Issuer=CN=Luis ISE test CA\\,O=Datadog ISE sandbox test, Issuer - Common Name=Luis ISE test CA, Issuer - Organization=Datadog ISE sandbox test, Key Usage=0, Key Usage=2, Extended Key Usage - Name=130, Extended Key Usage - OID=1.3.6.1.5.5.7.3.2, Days to Expiry=364, Issuer - Fingerprint SHA-256=aeaeadc986aaaad592fa21e903c999f433b7de78769edf33517b6e7dff2227bc, Network Device Profile=Cisco, Location=Location#All Locations#Brazil#São Paulo, Device Type=Device Type#All Device Types#RadiusSimulator, IPSEC=IPSEC#Is IPSEC Device#No, Response={Class=CACS:0a0a144d_5qzz13pnJzh_H9UBrWjPYoajEk9ZwYhN5YZl7M7y7o:ise-1/583701566/11; MS-MPPE-Send-Key=****; MS-MPPE-Recv-Key=****; LicenseTypes=1; },"
+    result:
+      custom:
+        cisco_ise:
+          attributes:
+            AcsSessionID: "ise-1/583701566/11"
+            AuthenticationMethod: "x509_PKI"
+            AuthenticationStatus: "AuthenticationPassed"
+            AuthorizationPolicyMatchedRule: "Basic_Authenticated_Access"
+            CPMSessionID: "0a0a144d_5qzz13pnJzh_H9UBrWjPYoajEk9ZwYhN5YZl7M7y7o"
+            Called-Station-ID: "00-11-22-AA-00-01:Café-Guest"
+            Calling-Station-ID: "AA-BB-CC-10-32-01"
+            ClientLatency: 796
+            ConfigVersionId: 99
+            Connect-Info: "CONNECT 11Mbps 802.11b"
+            DTLSSupport: "Unknown"
+            DestinationIPAddress: "10.10.20.77"
+            DestinationPort: 1812
+            DeviceIPAddress: "192.168.254.11"
+            EapAuthentication: "EAP-TLS"
+            EndPointMACAddress: "AA-BB-CC-10-32-01"
+            Framed-MTU: 1400
+            IPSEC: "IPSEC#Is IPSEC Device#No"
+            ISEPolicySetName: "Default"
+            IdentityPolicyMatchedRule: "Dot1X"
+            IdentitySelectionMatchedRule: "Dot1X"
+            IsThirdPartyDeviceFlow: false
+            Location: "Location#All Locations#Brazil#São Paulo"
+            NAS-IP-Address: "127.0.0.1"
+            NAS-Identifier: "luis-eap-nad"
+            NAS-Port-Type: "Wireless - IEEE 802.11"
+            NetworkDeviceGroups:
+              - "IPSEC#Is IPSEC Device#No"
+              - "Location#All Locations#Brazil#São Paulo"
+              - "Device Type#All Device Types#RadiusSimulator"
+            NetworkDeviceName: "luis_mac_radius_sim"
+            NetworkDeviceProfileId: "b0699505-3150-4215-a80e-6753d45bf56c"
+            NetworkDeviceProfileName: "Cisco"
+            O:
+              - "Datadog ISE sandbox test"
+              - "Datadog ISE sandbox test"
+            PostureAssessmentStatus: "NotApplicable"
+            Protocol: "Radius"
+            RadiusFlowType: "Wireless802_1x"
+            RequestLatency: 61
+            SSID: "00-11-22-AA-00-01:Café-Guest"
+            SelectedAccessService: "Default Network Access"
+            SelectedAuthenticationIdentityStores: "Preloaded_Certificate_Profile"
+            SelectedAuthorizationProfiles: "PermitAccess"
+            Service-Type: "Framed"
+            Step:
+              - 11001
+              - 11017
+              - 11117
+              - 15049
+              - 15008
+              - 11507
+              - 12500
+              - 11006
+              - 11001
+              - 11018
+              - 12502
+              - 12800
+              - 12805
+              - 12806
+              - 12807
+              - 12808
+              - 12809
+              - 12810
+              - 12505
+              - 11006
+              - 11001
+              - 11018
+              - 12504
+              - 12505
+              - 11006
+              - 11001
+              - 11018
+              - 12504
+              - 12505
+              - 11006
+              - 11001
+              - 11018
+              - 12504
+              - 12810
+              - 12571
+              - 12811
+              - 12812
+              - 12813
+              - 12803
+              - 12804
+              - 12801
+              - 12802
+              - 12816
+              - 12509
+              - 12832
+              - 12505
+              - 11006
+              - 11001
+              - 11018
+              - 12504
+              - 61025
+              - 15041
+              - 15048
+              - 22072
+              - 22070
+              - 22037
+              - 12506
+              - 24715
+              - 15036
+              - 24209
+              - 24217
+              - 15048
+              - 15048
+              - 15048
+              - 15048
+              - 15048
+              - 15016
+              - 22081
+              - 22080
+              - 11503
+              - 11002
+            StepData=34: "certificate for jürgen.groß"
+            StepData=52: "Normalised Radius.RadiusFlowType"
+            StepData=53: "All_User_ID_Stores"
+            StepData=61: "Radius.NAS-Port-Type"
+            StepData=62: "Network Access.UserName"
+            StepData=63: "IdentityGroup.Name (2 times)"
+            StepData=64: "EndPoints.LogicalProfile"
+            StepData=65: "Network Access.AuthenticationStatus"
+            TLSCipher: "ECDHE-RSA-AES256-GCM-SHA384"
+            TLSVersion: "TLSv1.2"
+            TotalAuthenLatency: 857
+            User-Name: "jürgen.groß"
+            UserName: "jürgen.groß"
+            allowEasyWiredSession: false
+          category: "Passed_Authentications"
+          endpoint:
+            mac: "aa:bb:cc:10:32:01"
+            mac_octets:
+              o1: "aa"
+              o2: "bb"
+              o3: "cc"
+              o4: "10"
+              o5: "32"
+              o6: "01"
+            mac_raw: "AA-BB-CC-10-32-01"
+          message_code: "5200"
+          message_id: "0000000034"
+          message_text: "Authentication succeeded"
+          node: "ise-1"
+          response:
+            Class: "CACS:0a0a144d_5qzz13pnJzh_H9UBrWjPYoajEk9ZwYhN5YZl7M7y7o:ise-1/583701566/11"
+            LicenseTypes: 1
+          segment:
+            number: 0
+            total: 1
+          sequence: "0000000753"
+          severity: "NOTICE"
+          site:
+            level1: "Brazil"
+            level2: "São Paulo"
+          ssid: "Café-Guest"
+        evt:
+          name: "Passed-Authentication"
+        syslog:
+          priority: 181
+          severity: "notice"
+        timestamp: 1794328975383
+        usr:
+          name: "jürgen.groß"
+      message: "2026-11-10 16:42:55.383 +00:00 0000000753 5200 NOTICE Passed-Authentication: Authentication succeeded, ConfigVersionId=99, Device IP Address=192.168.254.11, DestinationIPAddress=10.10.20.77, DestinationPort=1812, UserName=jürgen.groß, Protocol=Radius, NetworkDeviceName=luis_mac_radius_sim, User-Name=jürgen.groß, NAS-IP-Address=127.0.0.1, Service-Type=Framed, Framed-MTU=1400, State=64CPMSessionID=0a0a144d_5qzz13pnJzh_H9UBrWjPYoajEk9ZwYhN5YZl7M7y7o\\;28SessionID=ise-1/583701566/11\\;, Called-Station-ID=00-11-22-AA-00-01:Café-Guest, Calling-Station-ID=AA-BB-CC-10-32-01, NAS-Identifier=luis-eap-nad, NAS-Port-Type=Wireless - IEEE 802.11, Connect-Info=CONNECT 11Mbps 802.11b, NetworkDeviceProfileName=Cisco, NetworkDeviceProfileId=b0699505-3150-4215-a80e-6753d45bf56c, IsThirdPartyDeviceFlow=false, RadiusFlowType=Wireless802_1x, SSID=00-11-22-AA-00-01:Café-Guest, AcsSessionID=ise-1/583701566/11, AuthenticationMethod=x509_PKI, SelectedAccessService=Default Network Access, SelectedAuthorizationProfiles=PermitAccess, RequestLatency=61, Step=11001, Step=11017, Step=11117, Step=15049, Step=15008, Step=11507, Step=12500, Step=11006, Step=11001, Step=11018, Step=12502, Step=12800, Step=12805, Step=12806, Step=12807, Step=12808, Step=12809, Step=12810, Step=12505, Step=11006, Step=11001, Step=11018, Step=12504, Step=12505, Step=11006, Step=11001, Step=11018, Step=12504, Step=12505, Step=11006, Step=11001, Step=11018, Step=12504, Step=12810, Step=12571, Step=12811, Step=12812, Step=12813, Step=12803, Step=12804, Step=12801, Step=12802, Step=12816, Step=12509, Step=12832, Step=12505, Step=11006, Step=11001, Step=11018, Step=12504, Step=61025, Step=15041, Step=15048, Step=22072, Step=22070, Step=22037, Step=12506, Step=24715, Step=15036, Step=24209, Step=24217, Step=15048, Step=15048, Step=15048, Step=15048, Step=15048, Step=15016, Step=22081, Step=22080, Step=11503, Step=11002, SelectedAuthenticationIdentityStores=Preloaded_Certificate_Profile, AuthenticationStatus=AuthenticationPassed, NetworkDeviceGroups=IPSEC#Is IPSEC Device#No, NetworkDeviceGroups=Location#All Locations#Brazil#São Paulo, NetworkDeviceGroups=Device Type#All Device Types#RadiusSimulator, IdentityPolicyMatchedRule=Dot1X, AuthorizationPolicyMatchedRule=Basic_Authenticated_Access, EapAuthentication=EAP-TLS, Serial Number=4E E8 FD D7 81 2B 3F DA 9C 23 75 A4 2D E1 A7 1D 1F 0A 68 0D, Subject - Common Name=jürgen.groß, Subject Alternative Name=jürgen.groß@example.invalid, Subject - Organization=Datadog ISE sandbox test, CPMSessionID=0a0a144d_5qzz13pnJzh_H9UBrWjPYoajEk9ZwYhN5YZl7M7y7o, EndPointMACAddress=AA-BB-CC-10-32-01, PostureAssessmentStatus=NotApplicable, ISEPolicySetName=Default, IdentitySelectionMatchedRule=Dot1X, StepData=34=certificate for jürgen.groß, StepData=52= Normalised Radius.RadiusFlowType, StepData=53=All_User_ID_Stores, StepData=61= Radius.NAS-Port-Type, StepData=62= Network Access.UserName, StepData=63= IdentityGroup.Name (2 times), StepData=64= EndPoints.LogicalProfile, StepData=65= Network Access.AuthenticationStatus, TotalAuthenLatency=857, ClientLatency=796, allowEasyWiredSession=false, TLSCipher=ECDHE-RSA-AES256-GCM-SHA384, TLSVersion=TLSv1.2, DTLSSupport=Unknown, Subject=CN=jürgen.groß\\,O=Datadog ISE sandbox test, Subject Alternative Name - EMail=jürgen.groß@example.invalid, Issuer=CN=Luis ISE test CA\\,O=Datadog ISE sandbox test, Issuer - Common Name=Luis ISE test CA, Issuer - Organization=Datadog ISE sandbox test, Key Usage=0, Key Usage=2, Extended Key Usage - Name=130, Extended Key Usage - OID=1.3.6.1.5.5.7.3.2, Days to Expiry=364, Issuer - Fingerprint SHA-256=aeaeadc986aaaad592fa21e903c999f433b7de78769edf33517b6e7dff2227bc, Network Device Profile=Cisco, Location=Location#All Locations#Brazil#São Paulo, Device Type=Device Type#All Device Types#RadiusSimulator, IPSEC=IPSEC#Is IPSEC Device#No, Response={Class=CACS:0a0a144d_5qzz13pnJzh_H9UBrWjPYoajEk9ZwYhN5YZl7M7y7o:ise-1/583701566/11; MS-MPPE-Send-Key=****; MS-MPPE-Recv-Key=****; LicenseTypes=1; },"
       status: "notice"
       tags:
         - "source:LOGS_SOURCE"
