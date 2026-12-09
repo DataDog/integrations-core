@@ -3,14 +3,18 @@
 # Licensed under a 3-clause BSD style license (see LICENSE)
 
 import socket
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
 
 import mock
 import pytest
 import requests
 
 from datadog_checks.base import AgentCheck
+from datadog_checks.base.stubs.aggregator import AggregatorStub
 from datadog_checks.http_check import HTTPCheck, http_check
+
+from .common import FAKE_CERT
 
 
 def test__init__():
@@ -106,6 +110,68 @@ def _make_check(**extra):
     instance = {'name': 'http_outcome_tag', 'url': URL, 'timeout': 1}
     instance.update(extra)
     return HTTPCheck('http_check', {'ca_certs': 'foo'}, [instance]), instance
+
+
+@pytest.mark.parametrize(
+    'connection',
+    [
+        pytest.param(None, id='no-connection'),
+        pytest.param(SimpleNamespace(sock=object()), id='plain-http-socket'),
+        pytest.param(
+            SimpleNamespace(sock=SimpleNamespace(getpeercert=mock.Mock(return_value=None))), id='no-peer-cert'
+        ),
+    ],
+)
+def test_missing_response_certificate_reports_unknown(aggregator: AggregatorStub, connection: SimpleNamespace | None):
+    check, instance = _make_check(url='https://example.test/', use_cert_from_response=True)
+    response = _mock_response(200)
+    response.raw = SimpleNamespace(connection=connection)
+
+    with (
+        mock.patch('requests.Session.get', return_value=response),
+        mock.patch.object(check, '_fetch_cert', return_value=FAKE_CERT) as probe,
+    ):
+        check.check(instance)
+
+    probe.assert_not_called()
+    aggregator.assert_service_check(HTTPCheck.SC_STATUS, status=AgentCheck.OK, count=1)
+    aggregator.assert_service_check(HTTPCheck.SC_SSL_CERT, status=AgentCheck.UNKNOWN, count=1)
+    aggregator.assert_metric('http.ssl.days_left', count=0)
+    aggregator.assert_metric('http.ssl.seconds_left', count=0)
+
+
+def test_expiration_uses_certificate_from_response(aggregator: AggregatorStub):
+    check, instance = _make_check(url='https://example.test/', use_cert_from_response=True)
+    response = _mock_response(200)
+    sock = SimpleNamespace(getpeercert=mock.Mock(return_value=FAKE_CERT))
+    response.raw = SimpleNamespace(connection=SimpleNamespace(sock=sock))
+
+    with (
+        mock.patch('requests.Session.get', return_value=response),
+        mock.patch.object(check, '_fetch_cert', return_value=None),
+        mock.patch.object(http_check, 'datetime') as clock,
+    ):
+        clock.now.return_value = datetime(2016, 8, 3, 20, 48, 30, tzinfo=timezone.utc)
+        check.check(instance)
+
+    aggregator.assert_service_check(HTTPCheck.SC_SSL_CERT, status=AgentCheck.CRITICAL, count=1)
+    aggregator.assert_metric('http.ssl.days_left', value=-1, count=1)
+    aggregator.assert_metric('http.ssl.seconds_left', value=-86400, count=1)
+
+
+def test_expiration_uses_probe_when_no_response(aggregator: AggregatorStub):
+    check, instance = _make_check(url='https://example.test/', use_cert_from_response=True)
+
+    with (
+        mock.patch('requests.Session.get', side_effect=requests.exceptions.ConnectionError('refused')),
+        mock.patch.object(check, '_fetch_cert', return_value=FAKE_CERT),
+    ):
+        check.check(instance)
+
+    aggregator.assert_service_check(HTTPCheck.SC_STATUS, status=AgentCheck.CRITICAL, count=1)
+    aggregator.assert_service_check(HTTPCheck.SC_SSL_CERT, status=AgentCheck.CRITICAL, count=1)
+    aggregator.assert_metric('http.ssl.days_left', count=1)
+    aggregator.assert_metric('http.ssl.seconds_left', count=1)
 
 
 def test_http_outcome_tag_absent_by_default(aggregator):

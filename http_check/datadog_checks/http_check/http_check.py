@@ -186,7 +186,10 @@ class HTTPCheck(AgentCheck):
             if r is not None:
                 http_outcome = str(r.status_code)
             if use_cert_from_response:
-                peer_cert = r.raw.connection.sock.getpeercert(binary_form=True)
+                connection = getattr(r.raw, 'connection', None)
+                getpeercert = getattr(getattr(connection, 'sock', None), 'getpeercert', None)
+                if getpeercert is not None:
+                    peer_cert = getpeercert(binary_form=True)
 
             # Only add the URL tag if it's not already present
             if not any(filter(re.compile("^url:").match, tags_list)):
@@ -268,16 +271,24 @@ class HTTPCheck(AgentCheck):
             self.gauge("network.http.cant_connect", cant_status, tags=tags_list)
 
         if ssl_expire and parsed_uri.scheme == "https":
-            if peer_cert is None:
-                status, days_left, seconds_left, msg = self.check_cert_expiration(instance, timeout, instance_ca_certs)
-            else:
+            if peer_cert:
                 status, days_left, seconds_left, msg = self._inspect_cert(peer_cert, instance)
+            elif use_cert_from_response and r is not None:
+                status, days_left, seconds_left, msg = (
+                    AgentCheck.UNKNOWN,
+                    None,
+                    None,
+                    'No peer certificate in response.',
+                )
+            else:
+                status, days_left, seconds_left, msg = self.check_cert_expiration(instance, timeout, instance_ca_certs)
 
-            tags_list = list(tags)
-            tags_list.append("url:{}".format(addr))
-            tags_list.append("instance:{}".format(instance_name))
-            self.gauge("http.ssl.days_left", days_left, tags=tags_list)
-            self.gauge("http.ssl.seconds_left", seconds_left, tags=tags_list)
+            if days_left is not None and seconds_left is not None:
+                tags_list = list(tags)
+                tags_list.append("url:{}".format(addr))
+                tags_list.append("instance:{}".format(instance_name))
+                self.gauge("http.ssl.days_left", days_left, tags=tags_list)
+                self.gauge("http.ssl.seconds_left", seconds_left, tags=tags_list)
 
             service_checks.append((self.SC_SSL_CERT, status, msg))
 
