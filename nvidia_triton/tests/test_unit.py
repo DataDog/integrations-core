@@ -188,6 +188,8 @@ def test_model_role_tags(dd_run_check, aggregator, instance, fake_http_response,
         pytest.param('POST', '/v2/repository/index', FakeHTTPResponse(status_code=403), id='restricted index'),
         pytest.param('GET', '/v2/models/ensemble/config', FakeHTTPResponse(status_code=400), id='restricted config'),
         pytest.param('POST', '/v2/repository/index', HTTPClientConnectionError('refused'), id='connection error'),
+        pytest.param('POST', '/v2/repository/index', FakeHTTPResponse(json_result={'error': 'nope'}), id='bad index'),
+        pytest.param('GET', '/v2/models/ensemble/config', FakeHTTPResponse(json_result=[]), id='bad config'),
     ],
 )
 def test_model_topology_unavailable(
@@ -205,6 +207,27 @@ def test_model_topology_unavailable(
     assert all(roles == set() for roles in common.get_model_roles(aggregator).values())
     for metric in METRICS_MOCK:
         aggregator.assert_metric(name=metric)
+
+
+def test_model_roles_kept_on_topology_failure(
+    dd_run_check, aggregator, instance, fake_http, fake_http_response, mocker
+):
+    monotonic = mocker.patch('datadog_checks.nvidia_triton.check.time.monotonic', return_value=1000.0)
+    register_topology(fake_http_response, ENSEMBLE_CONFIGS)
+    check = NvidiaTritonCheck('nvidia_triton', {}, [instance])
+    dd_run_check(check)
+    roles = dict(check.model_roles)
+
+    # The model was unloaded between the index and config requests.
+    fake_http.register_response('GET', f'{API_URL}/v2/models/tensorrt_llm/config', FakeHTTPResponse(status_code=400))
+    monotonic.return_value += MODEL_CONFIG_CACHE_TTL
+    aggregator.reset()
+    dd_run_check(check)
+
+    assert check.model_roles == roles
+    assert common.get_model_roles(aggregator) == {
+        model: {f'triton_model_role:{role}'} for model, role in common.ENSEMBLE_MODEL_ROLES.items()
+    }
 
 
 def test_model_configs_fetched_on_new_version(dd_run_check, aggregator, instance, fake_http, fake_http_response):

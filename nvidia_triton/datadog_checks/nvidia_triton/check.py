@@ -163,16 +163,16 @@ class NvidiaTritonCheck(OpenMetricsBaseCheckV2):
                     response.raise_for_status()
                     cached = (version, response.json(), now)
                 model_configs[name] = cached
-        except (HTTPClientError, ValueError) as e:
+            internal = get_internal_models({name: config for name, (_, config, _) in model_configs.items()})
+        except (HTTPClientError, ValueError, TypeError, KeyError, AttributeError) as e:
+            # Keep the last known roles: a partial topology could tag an ensemble's steps as entry.
             self.log.debug(
                 'Could not retrieve the model topology, retrying in %s seconds: %s', MODEL_TOPOLOGY_RETRY_INTERVAL, e
             )
-            self.model_roles = {}
             self._model_topology_retry_at = time.monotonic() + MODEL_TOPOLOGY_RETRY_INTERVAL
             return
 
         self._model_configs = model_configs
-        internal = get_internal_models({name: config for name, (_, config, _) in model_configs.items()})
         self.model_roles = {name: 'internal' if name in internal else 'entry' for name in model_configs}
 
     def check(self, instance):

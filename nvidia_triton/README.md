@@ -82,7 +82,7 @@ With [ensembles][17] or [Business Logic Scripting (BLS)][18], one client request
 - `triton_model_role:internal`: the model is a step of an ensemble, or a model called by a TensorRT-LLM `tensorrt_llm_bls` model, such as `preprocessing`, `tensorrt_llm`, and `postprocessing`.
 - `triton_model_role:entry`: any other loaded model, such as the ensemble or BLS model itself, or a model served directly.
 
-The integration reads the topology from the Triton HTTP API on `server_port`, through the `POST /v2/repository/index` and `GET /v2/models/<MODEL_NAME>/config` endpoints. Model configurations are only fetched again when a model's loaded version changes. To disable the tag, set `collect_model_topology` to `false`.
+The integration reads the topology from the Triton HTTP API on `server_port`, through the `POST /v2/repository/index` and `GET /v2/models/<MODEL_NAME>/config` endpoints. Model configurations are fetched again when a model's loaded version changes, or every 10 minutes, since Triton can reload a configuration without changing the model version. If a request fails or returns an unexpected response, the integration keeps the last known roles and retries after 10 minutes. Until the topology is first retrieved, metrics have no `triton_model_role` tag. To disable the tag, set `collect_model_topology` to `false`.
 
 If the server restricts these endpoints with `--http-restricted-api=model-repository,model-config:<KEY>=<VALUE>`, set the required header with the `headers` option:
 
