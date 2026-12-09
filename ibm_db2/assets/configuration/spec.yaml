@@ -91,6 +91,8 @@ files:
           Requires Db2 11.1.4.4 or later and a UTF-8 database (code page 1208).
           Unsupported databases skip schema collection; other monitoring continues.
           Null settings use the documented defaults; null filter lists are empty.
+          For restrictive databases, see Database permissions in the IBM Db2 integration
+          documentation for the required catalog SELECT privileges.
         options:
           - name: enabled
             fleet_configurable: true

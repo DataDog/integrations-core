@@ -241,6 +241,24 @@ not already have an authority that grants access, run this in each monitored dat
 GRANT EXECUTE ON FUNCTION SYSPROC.MON_GET_PKG_CACHE_STMT TO USER <DATADOG_USER>;
 ```
 
+Schema collection requires `SELECT` on the catalog objects below. If the monitoring user
+lacks these privileges, for example on a database created with `RESTRICTIVE`, connect to
+each monitored database with `ACCESSCTRL` or `SECADM` authority and grant access to these
+objects:
+
+```sql
+GRANT SELECT ON TABLE SYSCAT.COLUMNS TO USER <DATADOG_USER>;
+GRANT SELECT ON TABLE SYSCAT.DATAPARTITIONEXPRESSION TO USER <DATADOG_USER>;
+GRANT SELECT ON TABLE SYSCAT.DATAPARTITIONS TO USER <DATADOG_USER>;
+GRANT SELECT ON TABLE SYSCAT.INDEXCOLUSE TO USER <DATADOG_USER>;
+GRANT SELECT ON TABLE SYSCAT.INDEXES TO USER <DATADOG_USER>;
+GRANT SELECT ON TABLE SYSCAT.KEYCOLUSE TO USER <DATADOG_USER>;
+GRANT SELECT ON TABLE SYSCAT.REFERENCES TO USER <DATADOG_USER>;
+GRANT SELECT ON TABLE SYSCAT.SCHEMATA TO USER <DATADOG_USER>;
+GRANT SELECT ON TABLE SYSCAT.TABLES TO USER <DATADOG_USER>;
+GRANT SELECT ON TABLE SYSIBM.SYSDUMMY1 TO USER <DATADOG_USER>;
+```
+
 #### Enable query activity collection
 
 Query activity collection is opt-in during Preview. It observes in-flight statements independently of package-cache counters that query metrics use and uses the same normalized query signatures.

@@ -24,6 +24,7 @@ SYSTEM_SCHEMAS_FILTER = "s.SCHEMANAME NOT LIKE 'SYS%' AND s.SCHEMANAME NOT IN ('
 
 # One row per table (or per schema without tables), with its columns, indexes, foreign keys and
 # partition key aggregated into JSON arrays so rows can be streamed from the cursor one at a time.
+# Determine which schemas have no matching tables before applying the table limit.
 #
 # Every JSON_ARRAY fullselect starts from `SYSIBM.SYSDUMMY1 LEFT JOIN` so that it always returns at
 # least one row: Db2 11.5 fails with SQL0901N ("Unexpected aggregation mode") when the fullselect is
@@ -36,12 +37,16 @@ WITH schemas AS (
     FROM SYSCAT.SCHEMATA s
     WHERE {system_schemas_filter}{schema_filters}
 ),
-tables AS (
+eligible_tables AS (
     SELECT t.TABSCHEMA, t.TABNAME, t.OWNER, t.TYPE, t.CARD
     FROM SYSCAT.TABLES t
     INNER JOIN schemas ON schemas.schema_name = t.TABSCHEMA
     WHERE t.TYPE IN ('T', 'N'){table_filters}
-    ORDER BY t.TABSCHEMA, t.TABNAME
+),
+tables AS (
+    SELECT TABSCHEMA, TABNAME, OWNER, TYPE, CARD
+    FROM eligible_tables
+    ORDER BY TABSCHEMA, TABNAME
     FETCH FIRST {max_tables} ROWS ONLY
 ),
 schema_tables AS (
@@ -50,6 +55,10 @@ schema_tables AS (
            tables.TYPE AS table_type, tables.CARD AS row_count
     FROM schemas
     LEFT JOIN tables ON tables.TABSCHEMA = schemas.schema_name
+    WHERE tables.TABNAME IS NOT NULL
+       OR NOT EXISTS (
+           SELECT 1 FROM eligible_tables e WHERE e.TABSCHEMA = schemas.schema_name
+       )
 )
 SELECT schema_tables.schema_name, schema_tables.schema_owner,
        schema_tables.table_name, schema_tables.table_owner, schema_tables.table_type, schema_tables.row_count,

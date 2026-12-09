@@ -2,7 +2,10 @@
 # All rights reserved
 # Licensed under a 3-clause BSD style license (see LICENSE)
 
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import ExitStack
+from typing import Any, NamedTuple
+from uuid import uuid4
 
 import ibm_db
 import pytest
@@ -16,33 +19,57 @@ from .common import DB2_VERSION
 pytestmark = [pytest.mark.integration, pytest.mark.usefixtures('schema_objects')]
 
 
+class SchemaNames(NamedTuple):
+    app: str
+    empty: str
+    filtered: str
+    truncated: str
+
+
+def _execute(connection: Any, statement: str) -> None:
+    ibm_db.free_stmt(ibm_db.exec_immediate(connection, statement))
+
+
 @pytest.fixture(scope='module')
-def schema_objects(dd_environment) -> None:
-    config, _ = dd_environment
+def schema_objects(dd_environment, db2_config: dict) -> Iterator[SchemaNames]:
+    # Request dd_environment for setup when needed, then use the shared configuration for either mode.
+    config = db2_config
     target, username, password = get_connection_data(
         config['db'], config['username'], config['password'], config['host'], config['port'], 'none', None, None
     )
-    events_table = 'CREATE TABLE TEST_SCHEMA.EVENTS (ID INT NOT NULL, TS DATE NOT NULL)'
+    suffix = uuid4().hex[:8].upper()
+    schemas = SchemaNames(f'TEST_{suffix}', f'EMPTY_{suffix}', f'FILTERED_{suffix}', f'Z_TRUNCATED_{suffix}')
+    outside = f'A_OUTSIDE_{suffix}'
+    events_definition = '(ID INT NOT NULL, TS DATE NOT NULL)'
     if DB2_VERSION != '11.1':
-        events_table += " PARTITION BY RANGE (TS) (STARTING '2026-01-01' ENDING '2026-12-31' EVERY 6 MONTHS)"
+        events_definition += " PARTITION BY RANGE (TS) (STARTING '2026-01-01' ENDING '2026-12-31' EVERY 6 MONTHS)"
 
-    statements = (
-        "CREATE TABLE TEST_SCHEMA.PARENT (ID INT NOT NULL PRIMARY KEY, NAME VARCHAR(50) NOT NULL DEFAULT 'x', "
-        "PRICE DECIMAL(10,2))",
-        'CREATE TABLE TEST_SCHEMA.CHILD (ID INT NOT NULL PRIMARY KEY, PARENT_ID INT, '
-        'CONSTRAINT FK_PARENT FOREIGN KEY (PARENT_ID) REFERENCES TEST_SCHEMA.PARENT (ID) ON DELETE CASCADE)',
-        'CREATE INDEX TEST_SCHEMA.IDX_CHILD_PARENT ON TEST_SCHEMA.CHILD (PARENT_ID DESC)',
-        events_table,
-        'CREATE SCHEMA EMPTY_SCHEMA',
-        'CREATE TABLE FILTERED_SCHEMA.HIDDEN (ID INT)',
-        'CREATE TABLE A_OUTSIDE.PARENT (ID INT)',
+    tables = (
+        (
+            f'{schemas.app}.PARENT',
+            "(ID INT NOT NULL PRIMARY KEY, NAME VARCHAR(50) NOT NULL DEFAULT 'x', PRICE DECIMAL(10,2))",
+        ),
+        (
+            f'{schemas.app}.CHILD',
+            '(ID INT NOT NULL PRIMARY KEY, PARENT_ID INT, '
+            f'CONSTRAINT FK_PARENT FOREIGN KEY (PARENT_ID) REFERENCES {schemas.app}.PARENT (ID) ON DELETE CASCADE)',
+        ),
+        (f'{schemas.app}.EVENTS', events_definition),
+        (f'{schemas.filtered}.HIDDEN', '(ID INT)'),
+        (f'{outside}.PARENT', '(ID INT)'),
+        (f'{schemas.truncated}.PARENT', '(ID INT)'),
     )
-    conn = ibm_db.connect(target, username, password)
-    try:
-        for statement in statements:
-            ibm_db.free_stmt(ibm_db.exec_immediate(conn, statement))
-    finally:
-        ibm_db.close(conn)
+    with ExitStack() as cleanup:
+        conn = ibm_db.connect(target, username, password)
+        cleanup.callback(ibm_db.close, conn)
+        for schema in (*schemas, outside):
+            _execute(conn, f'CREATE SCHEMA {schema}')
+            cleanup.callback(_execute, conn, f'DROP SCHEMA {schema} RESTRICT')
+        for table, definition in tables:
+            _execute(conn, f'CREATE TABLE {table} {definition}')
+            cleanup.callback(_execute, conn, f'DROP TABLE {table}')
+        _execute(conn, f'CREATE INDEX {schemas.app}.IDX_CHILD_PARENT ON {schemas.app}.CHILD (PARENT_ID DESC)')
+        yield schemas
 
 
 def collect_schemas(aggregator, instance, dd_run_check, collect_schemas_config):
@@ -62,18 +89,21 @@ def collect_schemas(aggregator, instance, dd_run_check, collect_schemas_config):
     return schemas
 
 
-def test_schema_collection_payload(aggregator, instance, dd_run_check):
-    schemas = collect_schemas(aggregator, instance, dd_run_check, {'include_schemas': ['TEST_SCHEMA', 'EMPTY_SCHEMA']})
+def test_schema_collection_payload(aggregator, instance, dd_run_check, schema_objects):
+    schemas = collect_schemas(
+        aggregator, instance, dd_run_check, {'include_schemas': [schema_objects.app, schema_objects.empty]}
+    )
 
-    assert {'name': 'EMPTY_SCHEMA', 'owner': 'DB2INST1', 'tables': []} in schemas
+    owner = instance['username'].upper()
+    assert {'name': schema_objects.empty, 'owner': owner, 'tables': []} in schemas
     tables = {
-        table['name']: table for schema in schemas if schema['name'] == 'TEST_SCHEMA' for table in schema['tables']
+        table['name']: table for schema in schemas if schema['name'] == schema_objects.app for table in schema['tables']
     }
     assert set(tables) == {'PARENT', 'CHILD', 'EVENTS'}
 
     parent = tables['PARENT']
     assert parent['type'] == 'TABLE'
-    assert parent['owner'] == 'DB2INST1'
+    assert parent['owner'] == owner
     assert parent['columns'] == [
         {'name': 'ID', 'data_type': 'INTEGER', 'length': 4, 'scale': 0, 'is_nullable': False, 'default': None},
         {'name': 'NAME', 'data_type': 'VARCHAR', 'length': 50, 'scale': 0, 'is_nullable': False, 'default': "'x'"},
@@ -85,7 +115,7 @@ def test_schema_collection_payload(aggregator, instance, dd_run_check):
 
     child_indexes = {index['name']: index for index in tables['CHILD']['indexes']}
     assert child_indexes['IDX_CHILD_PARENT'] == {
-        'schema': 'TEST_SCHEMA',
+        'schema': schema_objects.app,
         'name': 'IDX_CHILD_PARENT',
         'is_unique': False,
         'is_primary': False,
@@ -96,7 +126,7 @@ def test_schema_collection_payload(aggregator, instance, dd_run_check):
         {
             'name': 'FK_PARENT',
             'columns': ['PARENT_ID'],
-            'referenced_schema': 'TEST_SCHEMA',
+            'referenced_schema': schema_objects.app,
             'referenced_table': 'PARENT',
             'referenced_columns': ['ID'],
             'delete_rule': 'CASCADE',
@@ -108,12 +138,12 @@ def test_schema_collection_payload(aggregator, instance, dd_run_check):
 
 
 @pytest.mark.skipif(DB2_VERSION == '11.1', reason='The TASKANA Db2 image lacks a table partitioning license')
-def test_schema_collection_partitions(aggregator, instance, dd_run_check):
+def test_schema_collection_partitions(aggregator, instance, dd_run_check, schema_objects):
     schemas = collect_schemas(
         aggregator,
         instance,
         dd_run_check,
-        {'include_schemas': ['TEST_SCHEMA'], 'include_tables': ['EVENTS']},
+        {'include_schemas': [schema_objects.app], 'include_tables': ['EVENTS']},
     )
 
     [events] = [table for schema in schemas for table in schema['tables']]
@@ -129,19 +159,21 @@ def test_schema_collection_partitions(aggregator, instance, dd_run_check):
         pytest.param({'max_tables': 1}, {'CHILD'}, id='max_tables'),
     ],
 )
-def test_schema_collection_filters(aggregator, instance, dd_run_check, collect_schemas_config, expected_tables):
-    collect_schemas_config = {'include_schemas': ['TEST_SCHEMA'], **collect_schemas_config}
+def test_schema_collection_filters(
+    aggregator, instance, dd_run_check, schema_objects, collect_schemas_config, expected_tables
+):
+    collect_schemas_config = {'include_schemas': [schema_objects.app], **collect_schemas_config}
     schemas = collect_schemas(aggregator, instance, dd_run_check, collect_schemas_config)
 
     assert {table['name'] for schema in schemas for table in schema['tables']} == expected_tables
 
 
-def test_schema_collection_max_columns(aggregator, instance, dd_run_check):
+def test_schema_collection_max_columns(aggregator, instance, dd_run_check, schema_objects):
     schemas = collect_schemas(
         aggregator,
         instance,
         dd_run_check,
-        {'include_schemas': ['TEST_SCHEMA'], 'include_tables': ['PARENT'], 'max_columns': 2},
+        {'include_schemas': [schema_objects.app], 'include_tables': ['PARENT'], 'max_columns': 2},
     )
 
     [table] = [table for schema in schemas for table in schema['tables']]
@@ -153,24 +185,28 @@ def test_schema_collection_table_budget(
     aggregator: AggregatorStub,
     instance: dict,
     dd_run_check: Callable,
+    schema_objects: SchemaNames,
     include_tables: list[str],
     expected_table: str,
 ):
-    """Empty and filtered schemas must not displace qualifying tables from a limited snapshot."""
+    """The table limit leaves room for empty schemas without making truncated schemas look empty."""
     schemas = collect_schemas(
         aggregator,
         instance,
         dd_run_check,
         {
-            'include_schemas': ['EMPTY_SCHEMA', 'FILTERED_SCHEMA', 'TEST_SCHEMA'],
+            'include_schemas': list(schema_objects),
             'exclude_tables': ['HIDDEN'],
             'include_tables': include_tables,
             'max_tables': 1,
         },
     )
-    assert {schema['name'] for schema in schemas if not schema['tables']} == {'EMPTY_SCHEMA', 'FILTERED_SCHEMA'}
+    assert {schema['name'] for schema in schemas if not schema['tables']} == {
+        schema_objects.empty,
+        schema_objects.filtered,
+    }
     assert [(schema['name'], table['name']) for schema in schemas for table in schema['tables']] == [
-        ('TEST_SCHEMA', expected_table)
+        (schema_objects.app, expected_table)
     ]
 
 
