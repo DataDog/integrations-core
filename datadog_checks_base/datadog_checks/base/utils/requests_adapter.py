@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import json
 import ssl
-from collections.abc import Iterator, Mapping
+from collections.abc import Generator, Iterator, Mapping
 from contextlib import contextmanager
 from datetime import timedelta
 from functools import cache
@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING, Any, cast
 
 import requests
 from requests import exceptions as requests_exceptions
+from requests.adapters import HTTPAdapter
 from urllib3.exceptions import ReadTimeoutError as Urllib3ReadTimeoutError
 
 if TYPE_CHECKING:
@@ -62,7 +63,7 @@ def _backend_compat_type[T: BaseException](agnostic: type[T], *backend: type[Bas
     compat.__module__ = agnostic.__module__
     compat.__qualname__ = agnostic.__qualname__
     compat.__doc__ = agnostic.__doc__
-    return compat
+    return cast('type[T]', compat)
 
 
 # Requests must be first so its initializer populates request, response, and simplejson fields.
@@ -96,8 +97,7 @@ def _translated_http_error[T: HTTPClientError](
     if response is None and backend_response is not None:
         response = RequestsResponseAdapter(backend_response)
 
-    # Exception classes are hashable; mypy applies the instances' hashability to the cached generic.
-    error_type = _backend_compat_type(agnostic, type(exc))  # type: ignore[arg-type]
+    error_type = _backend_compat_type(agnostic, type(exc))
     return error_type(
         str(exc) or type(exc).__name__,
         request=_translate_requests_request(getattr(exc, 'request', None)),
@@ -143,7 +143,7 @@ def _translate_requests_exception(
 
 
 @contextmanager
-def translate_http_errors() -> Iterator[None]:
+def translate_http_errors() -> Generator[None]:
     """Re-raise requests exceptions as their backend-neutral equivalents."""
     try:
         yield
@@ -273,7 +273,7 @@ class RequestsResponseAdapter:
         return str(self._response)
 
 
-class SSLContextAdapter(requests.adapters.HTTPAdapter):
+class SSLContextAdapter(HTTPAdapter):
     """Use an integration-managed SSL context for requests connections."""
 
     def __init__(self, ssl_context: ssl.SSLContext, **kwargs: Any) -> None:
@@ -300,9 +300,7 @@ class SSLContextAdapter(requests.adapters.HTTPAdapter):
         return host_params, pool_kwargs
 
 
-def create_https_adapter(
-    tls_config: Mapping[str, Any], *, use_host_header: bool = False
-) -> requests.adapters.HTTPAdapter:
+def create_https_adapter(tls_config: Mapping[str, Any], *, use_host_header: bool = False) -> HTTPAdapter:
     """Create a requests adapter for the supplied TLS behavior."""
     context = create_ssl_context(tls_config)
     if use_host_header:

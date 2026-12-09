@@ -7,7 +7,7 @@ import logging
 import typing
 from abc import ABC, abstractmethod
 from types import get_original_bases
-from typing import Any
+from typing import Any, cast
 
 from anthropic.types import ToolParam
 from pydantic import BaseModel, ConfigDict, ValidationError
@@ -122,7 +122,7 @@ class BaseTool[TInput: BaseToolInput](ABC):
         """Coerce raw dict to the typed Input class and delegate to __call__."""
         try:
             input_cls = _get_input_type(type(self))
-            validated: TInput = input_cls.model_validate(raw)  # type: ignore[assignment]
+            validated = cast(TInput, input_cls.model_validate(raw))
         except ValidationError as e:
             return ToolResult(success=False, error=format_validation_error(e))
         except (TypeError, ValueError) as e:

@@ -7,7 +7,7 @@ from __future__ import annotations
 import json
 from collections.abc import Sequence
 from dataclasses import dataclass
-from typing import TYPE_CHECKING, Any, Final, overload
+from typing import TYPE_CHECKING, Any, Final, cast, overload
 
 import anthropic
 from anthropic.types import MessageParam
@@ -35,10 +35,12 @@ from ddev.ai.tools.registry import ToolRegistry
 if TYPE_CHECKING:
     from anthropic.types import (
         CacheControlEphemeralParam,
+        ContentBlockParam,
         Message,
         TextBlockParam,
         ToolParam,
         ToolResultBlockParam,
+        ToolUnionParam,
     )
 
     from ddev.ai.tools.core.types import ToolResult
@@ -47,10 +49,10 @@ DEFAULT_MAX_TOKENS: Final[int] = 8192  # max tokens per response
 MAX_CONTINUATIONS: Final[int] = 10
 
 # Pinned to the ZDR-eligible versions; the _20260209 variants are not ZDR-eligible by default.
-WEB_SEARCH_VERSION: Final[str] = "web_search_20250305"
-WEB_FETCH_VERSION: Final[str] = "web_fetch_20250910"
+WEB_SEARCH_VERSION: Final = "web_search_20250305"
+WEB_FETCH_VERSION: Final = "web_fetch_20250910"
 
-NATIVE_TOOL_DEFINITIONS: Final[dict[str, ToolParam]] = {
+NATIVE_TOOL_DEFINITIONS: Final[dict[str, ToolUnionParam]] = {
     # max_uses stays below MAX_CONTINUATIONS so a turn is always left to receive the final response.
     "web_search": {"type": WEB_SEARCH_VERSION, "name": "web_search", "max_uses": MAX_CONTINUATIONS - 1},
     "web_fetch": {
@@ -156,7 +158,8 @@ class AnthropicAgent(BaseAgent[MessageParam]):
             # A final response can contain server results whose calls were in earlier pause_turn
             # responses, or citations tied to that research. Summarize those together and replay
             # only the local calls that will receive tool results after compaction.
-            last = history_to_summarize[-1]["content"]
+            # `_without_thinking` serialized every block to a dict.
+            last = cast('str | list[ContentBlockParam]', history_to_summarize[-1]["content"])
             if not isinstance(last, list) or not any(b["type"] == "tool_use" for b in last):
                 return await self._compact_history(preserve_pending=False)
             pending_message = {"role": "assistant", "content": [b for b in last if b["type"] == "tool_use"]}
@@ -228,7 +231,7 @@ class AnthropicAgent(BaseAgent[MessageParam]):
             raise AgentError(f"Unknown stop_reason: {raw!r}") from None
         return mapping[raw]
 
-    def _native_tool_defs(self, allowed_tools: list[str] | None) -> list[ToolParam]:
+    def _native_tool_defs(self, allowed_tools: list[str] | None) -> list[ToolUnionParam]:
         names = self._filter_by_allowed(self._tools.native_tool_names, allowed_tools)
         return [NATIVE_TOOL_DEFINITIONS[name] for name in names]
 
@@ -299,7 +302,7 @@ class AnthropicAgent(BaseAgent[MessageParam]):
         *,
         request_messages: list[MessageParam],
         system_param: list[TextBlockParam],
-        tool_defs: list[ToolParam],
+        tool_defs: list[ToolUnionParam],
     ) -> CompletionResult:
         """Call messages.create, transparently continuing across pause_turn.
 
@@ -310,7 +313,7 @@ class AnthropicAgent(BaseAgent[MessageParam]):
         all_responses: list[Message] = []
         messages = request_messages
         headers = messages_headers(self._client, self._model)
-        request_kwargs = {"extra_headers": headers} if headers else {}
+        request_kwargs: dict[str, Any] = {"extra_headers": headers} if headers else {}
         for _ in range(MAX_CONTINUATIONS):
             # Streaming avoids the SDK's non-streaming timeout guard on large max_tokens values;
             # get_final_message() accumulates the stream into the same Message shape create() returned.
@@ -319,7 +322,7 @@ class AnthropicAgent(BaseAgent[MessageParam]):
                 max_tokens=self._max_tokens,
                 system=system_param,
                 messages=messages,
-                tools=tool_defs if tool_defs else anthropic.NOT_GIVEN,
+                tools=tool_defs if tool_defs else anthropic.omit,
                 **request_kwargs,
             ) as stream:
                 response = await stream.get_final_message()
@@ -389,13 +392,14 @@ class AnthropicAgent(BaseAgent[MessageParam]):
         return [*content[:-1], {**content[-1], "cache_control": SLIDING_CACHE_CONTROL}]
 
     @staticmethod
-    def _with_tools_cache_breakpoint(tool_defs: list[ToolParam]) -> list[ToolParam]:
+    def _with_tools_cache_breakpoint(tool_defs: list[ToolUnionParam]) -> list[ToolUnionParam]:
         """Return a tool list with a static cache breakpoint on the last tool."""
         if not tool_defs:
             return tool_defs
-        return [*tool_defs[:-1], {**tool_defs[-1], "cache_control": STATIC_CACHE_CONTROL}]
+        last = cast('ToolUnionParam', {**tool_defs[-1], "cache_control": STATIC_CACHE_CONTROL})
+        return [*tool_defs[:-1], last]
 
-    def _assemble_tool_defs(self, allowed_tools: list[str] | None) -> list[ToolParam]:
+    def _assemble_tool_defs(self, allowed_tools: list[str] | None) -> list[ToolUnionParam]:
         """Combine client and native tool defs, with the static cache breakpoint on the last."""
         tool_defs = self._get_tool_definitions(allowed_tools) + self._native_tool_defs(allowed_tools)
         return self._with_tools_cache_breakpoint(tool_defs)
@@ -405,7 +409,7 @@ class AnthropicAgent(BaseAgent[MessageParam]):
         *,
         messages: list[MessageParam],
         system_param: list[TextBlockParam],
-        tool_defs: list[ToolParam],
+        tool_defs: list[ToolUnionParam],
     ) -> CompletionResult:
         """Drive the continuation loop, mapping Anthropic SDK errors to agent errors."""
         try:

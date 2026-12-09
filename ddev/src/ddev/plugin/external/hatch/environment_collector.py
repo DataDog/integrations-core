@@ -3,9 +3,15 @@ import re
 import shlex
 import sys
 from functools import cached_property
+from pathlib import Path
 from typing import Any
 
 from hatch.env.collectors.plugin.interface import EnvironmentCollectorInterface
+
+RUFF_REQUIREMENT = 'ruff==0.11.10'
+# Pinned because ty minor releases may add new diagnostics.
+TY_REQUIREMENT = 'ty==1.1.0'
+TY_CONFIG = Path(__file__).with_name('ty.toml')
 
 
 def shell_quote(token: str) -> str:
@@ -69,6 +75,23 @@ class DatadogChecksEnvironmentCollector(EnvironmentCollectorInterface):
         if self.config.get(name, False):
             return on_true
         return on_false
+
+    @cached_property
+    def uses_mypy(self):
+        """Packages that set any `mypy-*` option keep mypy; every other package is checked with ty."""
+        return any(option.startswith('mypy-') for option in self.config)
+
+    @cached_property
+    def ty_args(self):
+        return self.config.get('ty-args', [])
+
+    @cached_property
+    def ty_files(self):
+        return self.config.get('ty-files', ['.'])
+
+    @cached_property
+    def ty_deps(self):
+        return self.config.get('ty-deps', [])
 
     @cached_property
     def mypy_args(self):
@@ -225,8 +248,7 @@ class DatadogChecksEnvironmentCollector(EnvironmentCollectorInterface):
 
         settings_dir = self.ruff_settings_dir()
 
-        lint_env = {
-            'detached': True,
+        lint_env: dict[str, Any] = {
             'installer': 'uv',
             'python': PYTHON_VERSION,
             'scripts': {
@@ -248,18 +270,31 @@ class DatadogChecksEnvironmentCollector(EnvironmentCollectorInterface):
                 ],
                 'all': ['style'],
             },
-            # We pin deps in order to make CI more stable/reliable.
-            'dependencies': [
-                'ruff==0.11.10',
-                # Follows the Agent's pin so mypy's pydantic plugin matches runtime. The fallback only
-                # applies outside the core repo, where `agent_requirements.in` does not exist.
-                self.agent_requirement('pydantic') or 'pydantic==2.13.4',
-                # uv-managed venvs do not seed pip, but mypy's --install-types
-                # shells out to `python -m pip install` for missing type stubs.
-                'pip',
-            ],
         }
         config = {'lint': lint_env}
+
+        if self.check_types and not self.uses_mypy:
+            # Not detached, so the env inherits `default` and installs the package with the dependencies its tests
+            # run with: ty resolves imports against their real types. `extra-dependencies` keeps the inherited ones.
+            lint_env['extra-dependencies'] = [RUFF_REQUIREMENT, TY_REQUIREMENT, *self.ty_deps]
+            ty_args = ' '.join([*self.ty_args, *self.ty_files])
+            lint_env['scripts']['typing'] = [
+                f'ty check --config-file {shell_quote(str(TY_CONFIG))} --python-version {PYTHON_VERSION} {ty_args}'
+            ]
+            lint_env['scripts']['all'].append('typing')
+            return config
+
+        lint_env['detached'] = True
+        # We pin deps in order to make CI more stable/reliable.
+        lint_env['dependencies'] = [
+            RUFF_REQUIREMENT,
+            # Follows the Agent's pin so mypy's pydantic plugin matches runtime. The fallback only
+            # applies outside the core repo, where `agent_requirements.in` does not exist.
+            self.agent_requirement('pydantic') or 'pydantic==2.13.4',
+            # uv-managed venvs do not seed pip, but mypy's --install-types
+            # shells out to `python -m pip install` for missing type stubs.
+            'pip',
+        ]
 
         if self.check_types:
             mypy_config = shell_quote(f'--config-file={self.root.parent / "pyproject.toml"}')

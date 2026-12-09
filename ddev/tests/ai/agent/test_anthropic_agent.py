@@ -273,13 +273,13 @@ async def test_allowed_tools_none_passes_all(fake_tool: FakeToolFactory) -> None
 
 
 @pytest.mark.parametrize("allowed_tools", [[], ["nonexistent_tool"]])
-async def test_allowed_tools_passes_not_given(allowed_tools: list[str]) -> None:
+async def test_allowed_tools_omits_tools(allowed_tools: list[str]) -> None:
     resp = make_response("end_turn", [make_text_block("ok")])
     agent, create_mock = make_agent(mock_response=resp)
 
     await agent.send("Hi", allowed_tools=allowed_tools)
 
-    assert create_mock.call_args.kwargs["tools"] is anthropic.NOT_GIVEN
+    assert create_mock.call_args.kwargs["tools"] is anthropic.omit
 
 
 # ---------------------------------------------------------------------------

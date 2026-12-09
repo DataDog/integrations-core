@@ -8,19 +8,21 @@ from collections.abc import Sequence
 from functools import cached_property
 from textwrap import indent as indent_text
 from time import monotonic, sleep
-from typing import TYPE_CHECKING, Callable
+from typing import TYPE_CHECKING, Any, Callable
 
 import click
 from rich.console import Console
 from rich.errors import StyleSyntaxError
 from rich.markup import escape
-from rich.style import Style
+from rich.style import Style, StyleType
 from rich.text import Text
 
 from ddev.config.constants import VerbosityLevels
 
 if TYPE_CHECKING:
     from rich.status import Status
+
+    from ddev.utils.platform import Platform
 
 
 class BorrowedStatus:
@@ -31,8 +33,8 @@ class BorrowedStatus:
         *,
         tty: bool,
         verbosity: int,
-        waiting_style: Style,
-        success_style: Style,
+        waiting_style: StyleType,
+        success_style: StyleType,
         initializer: Callable,
         finalizer: Callable,
     ):
@@ -130,6 +132,9 @@ class BorrowedStatus:
 
 
 class Terminal:
+    # Set by the subclass, which knows the platform it runs on.
+    platform: Platform
+
     def __init__(self, verbosity: int, enable_color: bool, interactive: bool):
         self.verbosity = verbosity
         self.interactive = interactive
@@ -154,7 +159,7 @@ class Terminal:
         self._style_spinner = 'simpleDotsScrolling'
 
     @cached_property
-    def kv_separator(self) -> Style:
+    def kv_separator(self) -> Text:
         return self.style_warning('->')
 
     def style_success(self, text: str) -> Text:
@@ -305,7 +310,7 @@ class Terminal:
         if column_options is None:
             column_options = {}
 
-        table_options = {}
+        table_options: dict[str, Any] = {}
         if force_ascii:
             from rich.box import ASCII_DOUBLE_HEAD
 
@@ -365,7 +370,8 @@ class Terminal:
             text = indent_text(text, indent)
 
         if link:
-            style = style.update_link(self.platform.format_file_uri(link))
+            base_style = Style.parse(style) if isinstance(style, str) else style or Style()
+            style = base_style.update_link(self.platform.format_file_uri(link))
 
         self.output(text, stderr=stderr, style=style, **kwargs)
 

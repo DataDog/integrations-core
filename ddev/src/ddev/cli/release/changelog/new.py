@@ -16,7 +16,7 @@ if TYPE_CHECKING:
 @click.argument('targets', nargs=-1, required=False)
 @click.option('--message', '-m', help='The changelog text')
 @click.pass_obj
-def new(app: Application, entry_type: str | None, targets: tuple[str], message: str | None):
+def new(app: Application, entry_type: str | None, targets: tuple[str, ...], message: str | None):
     """
     This creates new changelog entries in Markdown format.
 

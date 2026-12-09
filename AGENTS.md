@@ -35,9 +35,9 @@ Some directories have their own `AGENTS.md`/`CLAUDE.md` with narrower, directory
 
 Add type hints to new functions and methods. Use modern syntax: prefer `str | None` over `Optional[str]`, and `list[str]` over `List[str]`.
 
-Type simple generators as `Iterator[T]`. Use `Generator[YieldType, SendType, ReturnType]` when sent or returned values are part of their behavior.
+Type simple generators as `Iterator[T]`. Use `Generator[YieldType, SendType, ReturnType]` when sent or returned values are part of their behavior. Generators decorated with `@contextmanager` return `Generator[T]` (`AsyncGenerator[T]` for `@asynccontextmanager`), because typeshed deprecates `Iterator[T]` there and ty reports it.
 
-Omit `-> None` on test functions — the return type of a test carries no information. A method that returns `None` in a `Protocol` or an abstract base class must still annotate it, because `mypy` treats an unannotated method as returning `Any`. Elsewhere either form is fine. Existing code is not being retrofitted, so expect to see both.
+Omit `-> None` on test functions — the return type of a test carries no information. A method that returns `None` in a `Protocol` or an abstract base class must still annotate it, because type checkers do not infer the return type of an unannotated method. Elsewhere either form is fine. Existing code is not being retrofitted, so expect to see both.
 
 #### Refactoring Existing Code
 
@@ -224,7 +224,7 @@ What to do instead:
 
 ### Linting and Formatting
 
-Always run linting and formatting through `ddev`; never invoke `ruff`, `black`, or `mypy` directly. CI runs them inside `ddev`'s pinned hatch lint environment, and a different locally installed version can report different results — passing locally while failing CI, or the other way around.
+Always run linting and formatting through `ddev`; never invoke `ruff`, `black`, `ty`, or `mypy` directly. CI runs them inside `ddev`'s pinned hatch lint environment, and a different locally installed version can report different results — passing locally while failing CI, or the other way around.
 
 - Check for issues without changing anything: `ddev test --lint <INTEGRATION>` (or `-s`).
 - Fix issues automatically: `ddev test -fs <INTEGRATION>`. For example, for the pgbouncer integration, run `ddev test -fs pgbouncer`.

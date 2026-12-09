@@ -1,0 +1,18 @@
+# ty settings for the `typing` script of packages with `check-types = true`. ddev ships them so that every
+# repository using the datadog-checks environment collector type checks the same way.
+
+[analysis]
+# Modules the Agent embeds in its Python runtime. Checks import them in a `try` block and fall back to
+# `datadog_checks.base.stubs` when they are missing.
+allowed-unresolved-imports = ["_util", "aggregator", "containers", "datadog_agent", "kubeutil", "tagger"]
+
+[src]
+# Generated from `assets/configuration/spec.yaml`, and templates that are not valid Python until rendered.
+exclude = ["**/config_models/**", "**/ddev/cli/create/templates/**", "**/datadog_checks/dev/tooling/templates/**"]
+
+[[overrides]]
+# These run inside the test containers, which install their own dependencies.
+include = ["tests/docker/**"]
+
+[overrides.analysis]
+allowed-unresolved-imports = ["**"]

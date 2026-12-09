@@ -5,9 +5,9 @@
 import logging
 from datetime import datetime
 from typing import Any
+from unittest.mock import call, patch
 
 import pytest
-from mock import call, patch
 
 from datadog_checks.base.stubs.aggregator import AggregatorStub
 from datadog_checks.dev.utils import get_metadata_metrics

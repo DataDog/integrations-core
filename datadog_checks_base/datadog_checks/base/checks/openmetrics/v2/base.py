@@ -79,7 +79,7 @@ class OpenMetricsBaseCheckV2(AgentCheck):
 
         self.check_initializations.append(self.configure_scrapers)
 
-    def check(self, _):
+    def check(self, _, /):
         """
         Perform an openmetrics-based check.
 

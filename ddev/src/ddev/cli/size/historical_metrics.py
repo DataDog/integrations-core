@@ -5,7 +5,8 @@ from pathlib import Path
 
 from rich.console import Console
 from rich.progress import Progress, SpinnerColumn, TextColumn
-from utils.common_funcs import GitRepo
+
+from ddev.cli.size.utils.common_funcs import GitRepo
 
 console = Console()
 
@@ -21,7 +22,7 @@ def upload_historical_metrics(date_from_str: str, org: str) -> None:
         raise ValueError(f"Date ({date_from}) must be after 2024-09-18")
     try:
         console.print(f"[green]Processing repository: {repo_path}")
-        with GitRepo(repo_path) as gitRepo:
+        with GitRepo(str(repo_path)) as gitRepo:
             commits = gitRepo._run(f"git log --pretty=format:%H --since='{date_from}'")
             console.print(f"Found {len(commits)} commits to process")
             with Progress(

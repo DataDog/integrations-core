@@ -1,6 +1,6 @@
 [env.collectors.datadog-checks]
 check-types = true
-mypy-files = [
+ty-files = [
   "datadog_checks/ibm_spectrum_lsf",
   "tests/",
 ]

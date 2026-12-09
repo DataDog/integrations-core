@@ -1,0 +1,1 @@
+Make `AgentCheck.check` and `OpenMetricsBaseCheckV2.check` take the instance as a positional-only argument, and annotate the `AgentCheck` attributes so type checkers see their types.

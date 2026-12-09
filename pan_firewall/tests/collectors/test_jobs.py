@@ -10,7 +10,7 @@ from datadog_checks.pan_firewall.xml_utils import parse_response
 
 from ..common import FW_A_IP, STUBS, SYNTHETIC
 from ..fake_panos import FAILURES, NO_CAPTURE
-from ..helpers import can_connect_by_ip, new_check, register_stubs, stub_runs
+from ..helpers import can_connect_by_ip, find, new_check, register_stubs, stub_runs
 
 # The poller tests run with the stub collectors they register.
 pytestmark = [pytest.mark.unit, pytest.mark.stub_collectors]
@@ -36,7 +36,7 @@ def test_busy_job_types(status, busy):
     # The lab's real entries, one of each job type; Downld and IoT never pause collection.
     root = parse_response((SYNTHETIC / 'jobs_all.xml').read_bytes())
     for job in root.iter('job'):
-        job.find('status').text = status
+        find(job, 'status').text = status
 
     expected = [('WildFire', '2167'), ('Antivirus', '2140'), ('Content', '2018'), ('Commit', '7'), ('AutoCom', '2')]
     assert parse_busy_jobs(root) == (expected if busy else [])

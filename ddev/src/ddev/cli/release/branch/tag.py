@@ -6,7 +6,7 @@ import json
 import logging
 import re
 import shlex
-from collections.abc import Iterator
+from collections.abc import Generator
 from contextlib import contextmanager
 from typing import TYPE_CHECKING
 
@@ -434,7 +434,7 @@ class _AgentBumpPrError(Exception):
 
 
 @contextmanager
-def _bump_pr_recovery(context: str, recovery: str = '') -> Iterator[None]:
+def _bump_pr_recovery(context: str, recovery: str = '') -> Generator[None]:
     """Run one datadog-agent API step, converting its failures to recovery instructions.
 
     `GitHubAuthenticationError` propagates untouched so the central handler aborts with the

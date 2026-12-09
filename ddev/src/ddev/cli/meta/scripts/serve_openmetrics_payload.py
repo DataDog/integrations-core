@@ -4,7 +4,7 @@
 from __future__ import annotations
 
 import os
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 import click
 import yaml
@@ -56,7 +56,7 @@ def serve_openmetrics_payload(
     try:
         intg = app.repo.integrations.get(integration)
     except OSError:
-        app.abort(f'Unknown target: {intg}')
+        app.abort(f'Unknown target: {integration}')
 
     env_data = EnvDataStorage(app.data_dir).get(intg.name, ENVIRONMENT_NAME)
 
@@ -69,17 +69,11 @@ def serve_openmetrics_payload(
         for instance in check_config['instances']:
             instance['openmetrics_endpoint'] = ENDPOINT
     else:
-        check_config = {
-            "init_config": {},
-            'instances': [
-                {
-                    "openmetrics_endpoint": ENDPOINT,
-                }
-            ],
-        }
-
+        default_instance: dict[str, Any] = {"openmetrics_endpoint": ENDPOINT}
         if integration == 'openmetrics':
-            check_config['instances'][0]['metrics'] = [".*"]
+            default_instance['metrics'] = [".*"]
+
+        check_config = {"init_config": {}, 'instances': [default_instance]}
 
     metadata = {
         "docker_volumes": [

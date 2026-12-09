@@ -1,0 +1,1 @@
+Fix the abort messages of `ddev meta scripts generate-metrics` and `serve-openmetrics-payload` for unknown integrations, and the HTTP error handling of `ddev meta scripts upgrade-python`.

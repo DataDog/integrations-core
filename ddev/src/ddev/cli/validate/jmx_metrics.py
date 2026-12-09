@@ -77,6 +77,7 @@ def _validate_jmx_metrics(
     integration: Integration, saved_errors: dict[tuple[str, str | None], list[str]], verbose: bool
 ):
     import yaml
+    from yaml.resolver import BaseResolver
 
     check_name = integration.name
     jmx_metrics_file = str(integration.jmx_metrics_file)
@@ -89,7 +90,7 @@ def _validate_jmx_metrics(
     try:
         # Load yaml config with custom constructor. The default loader overwrites duplicate keys:
         # https://github.com/yaml/pyyaml/issues/165
-        yaml.add_constructor(yaml.resolver.BaseResolver.DEFAULT_MAPPING_TAG, _no_duplicates_constructor)
+        yaml.add_constructor(BaseResolver.DEFAULT_MAPPING_TAG, _no_duplicates_constructor)
         yaml.load(contents, Loader=yaml.FullLoader).get('jmx_metrics')
     except Exception as errors:
         saved_errors[(check_name, jmx_metrics_file)].append("The config contains the following duplicates entries:")

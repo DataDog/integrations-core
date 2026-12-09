@@ -323,10 +323,11 @@ class IntegrationRegistry:
         return integration
 
     def __finalize_selection(self, selection: Iterable[str]) -> set[str] | None:
-        if not selection or 'changed' in selection:
+        selected = (selection,) if isinstance(selection, str) else tuple(selection)
+        if not selected or 'changed' in selected:
             return self.__get_changed_root_entries() or None
 
-        return set() if 'all' in selection else set(selection)
+        return set() if 'all' in selected else set(selected)
 
     def __get_changed_root_entries(self) -> set[str]:
         return {path.split('/', 1)[0] for path in self.changed_paths}
