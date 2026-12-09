@@ -1,1 +1,1 @@
-Add an opt-in `collect_directory` mode that sends Active Directory users and computers to Datadog as generic resources.
+Bump minimum version of base check to 37.40.0.
