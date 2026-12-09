@@ -53,7 +53,7 @@
     {
       "key": "kong_ai_gateway_id",
       "label": "AI Gateway ID",
-      "help": "Use the UUID of the selected AI Gateway in Konnect, with one gateway per account.",
+      "help": "Use the control plane UUID represented by the selected gateway's Cost Management event source, with one gateway per account.",
       "editable": true,
       "required": true,
       "text": {}
