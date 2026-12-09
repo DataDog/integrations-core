@@ -740,6 +740,7 @@ def test_obfuscate_clickhouse_plan_preserves_structural_fields():
         ("SELECT as FROM format f SETTINGS max_threads = 1", "SELECT as FROM format f SETTINGS max_threads = 1"),
         ("SELECT 1.from FORMAT JSON", "SELECT 1.from FORMAT JSON"),
         ("SELECT * FROM t AS 1x ORDER BY 1x.format DESC", "SELECT * FROM t AS 1x ORDER BY 1x.format DESC"),
+        ("SELECT 0x1. FORMAT JSON", "SELECT 0x1."),
         ("SELECT offset AS format FROM settings", "SELECT offset AS format FROM settings"),
         (
             "SELECT x AS format FROM settings SETTINGS max_threads = 1",
