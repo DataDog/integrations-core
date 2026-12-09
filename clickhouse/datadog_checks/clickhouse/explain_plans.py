@@ -86,7 +86,7 @@ _SQL_TOKEN_RE = re.compile(
         | \$(?P<tag>\w*)\$.*?\$(?P=tag)\$
       )
     | (?P<unterminated>['"`]|\$\w*\$)
-    | (?P<number>\d\w*(?:\.\w*)?)
+    | (?P<number>\d\w*(?:\.\d\w*|\.)?)
     | (?P<word>[^\W\d][\w$]*|\w+)
     | (?P<other>.)
     """,
@@ -156,8 +156,6 @@ class ClickhouseExplainPlans:
         # (kind, upper-cased text, parenthesis depth, start, end) of each token
         # that is not whitespace or a comment.
         tokens: list[tuple[str | None, str, int, int, int]] = []
-        # Whether each token is a name (an identifier spelled like a keyword) rather than a keyword.
-        is_name: list[bool] = []
         depth = 0
         pos = 0
         while pos < len(query):
@@ -178,14 +176,7 @@ class ClickhouseExplainPlans:
                 depth += 1
             elif text in (')', ']'):
                 depth -= 1
-            text = text.upper()
-            if kind != 'word' or not tokens:
-                is_name.append(False)
-            else:
-                prev_kind, prev = tokens[-1][:2]
-                # A qualified name, or an alias after a keyword AS.
-                is_name.append(prev == '.' or (prev_kind == 'word' and prev == 'AS' and not is_name[-1]))
-            tokens.append((kind, text, depth, match.start(), match.end()))
+            tokens.append((kind, text.upper(), depth, match.start(), match.end()))
 
         for i in range(len(tokens) - 2, 0, -1):
             kind, text, depth, _, _ = tokens[i]
@@ -197,7 +188,10 @@ class ClickhouseExplainPlans:
             if i + 2 < len(tokens) and tokens[i + 2][1] != 'SETTINGS':
                 continue
             prev_kind, prev, _, _, prev_end = tokens[i - 1]
-            if prev_kind == 'word' and prev in _OPERAND_KEYWORDS and not is_name[i - 1]:
+            # A keyword after `.` is a column name (`t.from`). Elsewhere, a keyword-named alias
+            # cannot be told from the keyword, so the query is left unchanged.
+            prev_is_column = i >= 2 and tokens[i - 2][1] == '.'
+            if prev_kind == 'word' and prev in _OPERAND_KEYWORDS and not prev_is_column:
                 continue
             if prev_kind == 'other' and prev not in (')', ']'):
                 continue
