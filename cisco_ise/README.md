@@ -78,11 +78,12 @@ The Cisco ISE integration collects ISE's syslog messages and parses them with th
 - Authorization result, from `Response={...}`: the VLAN (`cisco_ise.authorization.vlan`), the downloadable ACL (`cisco_ise.authorization.dacl`), and the Security Group Tag as ISE logs it, in hexadecimal (`cisco_ise.authorization.sgt`, for example `0004-00`).
 - The SSID of wireless logins (`cisco_ise.ssid`), taken from ISE's `SSID` field when it has the form `<access point MAC>:<SSID>`.
 - Profiler messages (`80002`): the endpoint vendor (`cisco_ise.attributes.EndpointOUI`) and ISE's list of endpoint properties as one string (`cisco_ise.endpoint.properties`).
+- Certificates of EAP-TLS logins: the certificate's `Subject` and `Issuer`, and their common names, which ISE logs as `Subject - Common Name` and `Issuer - Common Name`, in `cisco_ise.attributes.SubjectCommonName` and `cisco_ise.attributes.IssuerCommonName`.
 - Standard attributes: `usr.name`, `network.client.ip` (the endpoint or administrator IP; for guest and My Devices portal messages, the IP of the browser as ISE saw it), and `evt.name` (ISE's message class, for example `Passed-Authentication` or `Failed-Attempt`).
 
 ISE logs unknown users as `INVALID`, so failed logins by non-existing users are grouped under `@usr.name:INVALID`. For downloadable ACL requests (`5232`), ISE puts the ACL name (`#ACSACL#-...`) in `UserName`; it is not mapped to `usr.name`.
 
-ISE escapes commas inside some values with a backslash, and the backslash stays in the attribute: for example `cisco_ise.attributes.EndpointOUI` is `Cisco Systems\, Inc`. Search these values with a wildcard, such as `@cisco_ise.attributes.EndpointOUI:Cisco*`.
+ISE escapes commas inside some values with a backslash. The pipeline keeps these values, with the backslash, for the fields it extracts separately: `EndpointOUI`, `EndpointUserAgent`, `DetailedInfo`, `Subject`, `Issuer`, `PeerName`, `ConfigChangeData`, and the endpoint properties. For example, `cisco_ise.attributes.EndpointOUI` is `Cisco Systems\, Inc`; search such values with a wildcard, such as `@cisco_ise.attributes.EndpointOUI:Cisco*`. Other values with an escaped comma are not parsed, and the text after the comma can appear as an extra attribute, such as `cisco_ise.attributes.O` from a certificate subject. The full text is always in the log message.
 
 The integration includes the **Cisco ISE Overview** dashboard, built on these logs. Its widgets query standard indexes: logs stored only in Flex Logs don't appear in it.
 

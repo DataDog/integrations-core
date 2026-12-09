@@ -2361,6 +2361,8 @@ tests:
             IdentityPolicyMatchedRule: "Dot1X"
             IdentitySelectionMatchedRule: "Dot1X"
             IsThirdPartyDeviceFlow: false
+            Issuer: "CN=Luis ISE test CA\\,O=Datadog ISE sandbox test"
+            IssuerCommonName: "Luis ISE test CA"
             Location: "Location#All Locations#Spain#Madrid"
             NAS-IP-Address: "127.0.0.1"
             NAS-Identifier: "luis-eap-nad"
@@ -2464,6 +2466,8 @@ tests:
             StepData=63: "IdentityGroup.Name (2 times)"
             StepData=64: "EndPoints.LogicalProfile"
             StepData=65: "Network Access.AuthenticationStatus"
+            Subject: "CN=luis_tls_01\\,O=Datadog ISE sandbox test"
+            SubjectCommonName: "luis_tls_01"
             TLSCipher: "ECDHE-RSA-AES256-GCM-SHA384"
             TLSVersion: "TLSv1.2"
             TotalAuthenLatency: 857
@@ -2538,6 +2542,8 @@ tests:
             IdentityPolicyMatchedRule: "Dot1X"
             IdentitySelectionMatchedRule: "Dot1X"
             IsThirdPartyDeviceFlow: false
+            Issuer: "CN=Luis ISE test CA\\,O=Datadog ISE sandbox test"
+            IssuerCommonName: "Luis ISE test CA"
             Location: "Location#All Locations#Brazil#São Paulo"
             NAS-IP-Address: "127.0.0.1"
             NAS-Identifier: "luis-eap-nad"
@@ -2641,6 +2647,8 @@ tests:
             StepData=63: "IdentityGroup.Name (2 times)"
             StepData=64: "EndPoints.LogicalProfile"
             StepData=65: "Network Access.AuthenticationStatus"
+            Subject: "CN=jürgen.groß\\,O=Datadog ISE sandbox test"
+            SubjectCommonName: "jürgen.groß"
             TLSCipher: "ECDHE-RSA-AES256-GCM-SHA384"
             TLSVersion: "TLSv1.2"
             TotalAuthenLatency: 857
@@ -2835,6 +2843,7 @@ tests:
             ConfigVersionId: 99
             DTLSSupport: "Unknown"
             DestinationIPAddress: "10.10.20.77"
+            DetailedInfo: "Invalid username or password specified\\, Retry is  allowed"
             DeviceIPAddress: "192.168.254.11"
             EapAuthentication: "EAP-MSCHAPv2"
             EapTunnel: "PEAP"
@@ -3005,6 +3014,8 @@ tests:
             O: "Datadog ISE sandbox test"
             PeerAddress: "AA-BB-CC-10-31-01"
             PeerAuthenticated: true
+            PeerName: "CN=luis_tls_01\\,O=Datadog ISE sandbox test"
+            SubjectCommonName: "luis_tls_01"
             UniqueConnectionIdentifier: "e7002803-42e6-4d8d-b034-de938fff9681"
             UserName: "USERNAME"
           category: "Administrative_and_Operational_Audit"
@@ -3694,6 +3705,7 @@ tests:
             EndpointOUI: "UNKNOWN"
             EndpointPolicy: "OS_X_Catalina-Workstation"
             EndpointSourceEvent: "GUEST Portal"
+            EndpointUserAgent: "Mozilla/5.0 (Macintosh\\; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML\\, like Gecko) Chrome/157.0.0.0 Safari/537.36"
             Location: "Location#All Locations#Spain#Madrid"
             OperatingSystem: "OS X"
             ProfilerServer: "ise-1.lab.devnetsandbox.local"
