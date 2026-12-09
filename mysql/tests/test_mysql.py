@@ -3,8 +3,10 @@
 # Licensed under a 3-clause BSD style license (see LICENSE)
 import copy
 import logging
+from contextlib import closing
 
 import mock
+import pymysql
 import pytest
 from packaging.version import parse as parse_version
 
@@ -1112,3 +1114,53 @@ def test_wait_event_summary_metrics_with_dbm(aggregator, dd_run_check, instance_
     else:
         for metric in wait_event_metrics:
             aggregator.assert_metric(metric, count=0)
+
+
+def _connect_and_query_ssl(ssl_config=None):
+    instance = {
+        'host': common.HOST,
+        'username': common.USER,
+        'password': common.PASS,
+        'port': common.PORT,
+        'disable_generic_tags': True,
+    }
+    if ssl_config is not None:
+        instance['ssl'] = ssl_config
+
+    check = MySql(common.CHECK_NAME, {}, [instance])
+    try:
+        with check._connect() as conn, closing(conn.cursor()) as cursor:
+            cursor.execute("SHOW VARIABLES LIKE 'have_ssl'")
+            have_ssl_row = cursor.fetchone()
+            have_ssl = have_ssl_row[1].upper() if have_ssl_row else 'NO'
+
+            cursor.execute("SHOW SESSION STATUS LIKE 'Ssl_cipher'")
+            cipher_row = cursor.fetchone()
+            ssl_cipher = cipher_row[1] if cipher_row else ''
+        return have_ssl == 'YES', ssl_cipher
+    finally:
+        check.cancel()
+
+
+@pytest.mark.integration
+@pytest.mark.usefixtures('dd_environment')
+def test_ssl_connection_modes(aggregator):
+    # 1. Default (PREFERRED): negotiates TLS when supported, falls back to plaintext otherwise.
+    server_supports_ssl, default_cipher = _connect_and_query_ssl()
+    if server_supports_ssl:
+        assert default_cipher != ''
+    else:
+        assert default_cipher == ''
+
+    # 2. Explicit opt-out (`ssl.disabled: true`): forces plaintext even when the server supports TLS.
+    _, disabled_cipher = _connect_and_query_ssl({'disabled': True})
+    assert disabled_cipher == ''
+
+    # 3. Explicit `ssl` dict (REQUIRED): negotiates TLS when supported, fails closed (2026) otherwise.
+    if server_supports_ssl:
+        _, required_cipher = _connect_and_query_ssl({'check_hostname': False})
+        assert required_cipher != ''
+    else:
+        with pytest.raises(pymysql.err.OperationalError) as exc_info:
+            _connect_and_query_ssl({'check_hostname': False})
+        assert exc_info.value.args[0] == pymysql.constants.CR.CR_SSL_CONNECTION_ERROR

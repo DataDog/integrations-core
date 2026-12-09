@@ -1,1 +1,0 @@
-Upgrade `pymysql` to 1.2.4 (enabling TLS by default when supported by the server) and add `ssl.disabled` to explicitly opt out of TLS.
