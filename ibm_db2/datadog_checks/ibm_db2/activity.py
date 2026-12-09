@@ -4,13 +4,21 @@
 from binascii import hexlify
 from collections.abc import Sequence
 from datetime import datetime, timedelta
-from typing import Any
+from operator import attrgetter
+from re import search
+from time import monotonic
+from typing import TYPE_CHECKING, Any
 
 import ibm_db
 
 from datadog_checks.base.utils.db.query_metrics import obfuscate_statement
+from datadog_checks.base.utils.tracking import tracked_method
 
+from .connection import Db2ConnectionError
 from .utils import OBFUSCATION_OPTIONS
+
+if TYPE_CHECKING:
+    from .ibm_db2 import IbmDb2Check
 
 IDENTITY_COLUMNS = ('member', 'application_handle', 'appl_id', 'uow_id', 'activity_id')
 CONTEXT_COLUMNS = (
@@ -30,6 +38,9 @@ CONTEXT_MAX_CHARS = 512
 ACTIVITY_MAX_ROWS = 1_000
 ACTIVITY_MAX_TEXT_BYTES = 16_384
 ACTIVITY_QUERY_TIMEOUT = 5
+LOCK_WAIT_MAX_ROWS = 1_000
+OPTIONAL_READ_RETRY_SECONDS = 300
+OPTIONAL_READ_SQLCODES = frozenset({'-551', '-440', '-206'})
 
 ACTIVITY_QUERY = f"""/* DDIGNORE */
 SELECT A.MEMBER, A.APPLICATION_HANDLE, A.APPL_ID, A.UOW_ID, A.ACTIVITY_ID,
@@ -47,6 +58,53 @@ WHERE A.APPLICATION_HANDLE <> SYSPROC.MON_GET_APPLICATION_HANDLE()
 ORDER BY A.LOCAL_START_TIME, A.MEMBER, A.APPLICATION_HANDLE, A.UOW_ID, A.ACTIVITY_ID
 FETCH FIRST {ACTIVITY_MAX_ROWS + 1} ROWS ONLY
 """
+
+AGENT_EVENTS_QUERY = """/* DDIGNORE */
+SELECT MEMBER, APPLICATION_HANDLE, UOW_ID, ACTIVITY_ID, EVENT_STATE, EVENT_TYPE, EVENT_OBJECT,
+       EVENT_OBJECT_NAME, AGENT_STATE_LAST_UPDATE_TIME, CURRENT TIMESTAMP AS OBSERVED_TIMESTAMP
+FROM TABLE(SYSPROC.MON_GET_AGENT(NULL, NULL, NULL, -1)) AS A
+WHERE AGENT_TYPE = 'COORDINATOR' AND ACTIVITY_ID > 0
+  AND APPLICATION_HANDLE <> SYSPROC.MON_GET_APPLICATION_HANDLE()
+"""
+
+LOCK_WAITS_QUERY = f"""/* DDIGNORE */
+SELECT REQ_MEMBER, REQ_APPLICATION_HANDLE, REQ_EXECUTABLE_ID, HLD_MEMBER, HLD_APPLICATION_HANDLE,
+       LOCK_NAME, LOCK_OBJECT_TYPE, LOCK_MODE_REQUESTED, LOCK_WAIT_START_TIME,
+       CURRENT TIMESTAMP AS OBSERVED_TIMESTAMP
+FROM TABLE(SYSPROC.MON_GET_APPL_LOCKWAIT(NULL, -1)) AS W
+FETCH FIRST {LOCK_WAIT_MAX_ROWS + 1} ROWS ONLY
+"""
+
+IDLE_CONNECTIONS_QUERY = """/* DDIGNORE */
+WITH REQUESTED(APPLICATION_HANDLE) AS (VALUES {keys})
+SELECT C.MEMBER, C.APPLICATION_HANDLE, C.APPLICATION_ID AS APPL_ID, C.SESSION_AUTH_ID,
+       C.APPLICATION_NAME, C.CLIENT_APPLNAME, C.CLIENT_HOSTNAME, C.CLIENT_WRKSTNNAME,
+       C.CONNECTION_START_TIME, C.WORKLOAD_OCCURRENCE_STATE, C.UOW_START_TIME,
+       C.LAST_REQUEST_TYPE, C.LAST_EXECUTABLE_ID
+FROM REQUESTED AS R,
+     TABLE(SYSPROC.MON_GET_CONNECTION(R.APPLICATION_HANDLE, -1, 0)) AS C
+WHERE NOT EXISTS (
+    SELECT 1 FROM TABLE(SYSPROC.MON_GET_ACTIVITY(C.APPLICATION_HANDLE, C.MEMBER)) AS A
+)
+"""
+
+IDLE_STATEMENTS_QUERY = f"""/* DDIGNORE */
+WITH REQUESTED(MEMBER, EXECUTABLE_ID) AS (VALUES {{keys}})
+SELECT S.MEMBER, S.EXECUTABLE_ID, OCTET_LENGTH(S.STMT_TEXT) AS STMT_TEXT_BYTES,
+       CAST(SUBSTRING(S.STMT_TEXT, 1, LEAST(OCTET_LENGTH(S.STMT_TEXT), {ACTIVITY_MAX_TEXT_BYTES}), OCTETS)
+            AS VARCHAR({ACTIVITY_MAX_TEXT_BYTES} OCTETS)) AS STMT_TEXT
+FROM REQUESTED AS R,
+     TABLE(SYSPROC.MON_GET_PKG_CACHE_STMT(NULL, R.EXECUTABLE_ID, NULL, R.MEMBER)) AS S
+"""
+
+
+def _limit_statement_text(row: dict[str, Any]) -> None:
+    if row['stmt_text']:
+        text = row['stmt_text'].encode('utf-8')
+        if len(text) > ACTIVITY_MAX_TEXT_BYTES:
+            # Preserve evidence of truncation in either the database code page or UTF-8.
+            row['stmt_text_bytes'] = max(row['stmt_text_bytes'], len(text))
+            row['stmt_text'] = text[:ACTIVITY_MAX_TEXT_BYTES].decode('utf-8', errors='ignore')
 
 
 def read_activity(connection: Any) -> tuple[list[dict[str, Any]], dict[str, int]]:
@@ -67,16 +125,103 @@ def read_activity(connection: Any) -> tuple[list[dict[str, Any]], dict[str, int]
             if index == ACTIVITY_MAX_ROWS:
                 stats['row_limit'] = 1
                 break
-            if row['stmt_text']:
-                text = row['stmt_text'].encode('utf-8')
-                if len(text) > ACTIVITY_MAX_TEXT_BYTES:
-                    # Preserve evidence of truncation in either the database code page or UTF-8.
-                    row['stmt_text_bytes'] = max(row['stmt_text_bytes'], len(text))
-                    row['stmt_text'] = text[:ACTIVITY_MAX_TEXT_BYTES].decode('utf-8', errors='ignore')
+            _limit_statement_text(row)
             rows.append(row)
     finally:
         ibm_db.free_stmt(cursor)
     return rows, stats
+
+
+class ActivityWaitReader:
+    """Read optional data with a separate retry window for each monitoring routine."""
+
+    def __init__(self, check: 'IbmDb2Check') -> None:
+        self._check = check
+        self._retry_after: dict[str, float] = {}
+
+    def _read(
+        self, connection: Any, source: str, routine: str, query: str, params: tuple[Any, ...] = ()
+    ) -> list[dict[str, Any]]:
+        if monotonic() < self._retry_after.get(routine, 0):
+            return []
+        try:
+            cursor = ibm_db.prepare(connection, query, {ibm_db.SQL_ATTR_QUERY_TIMEOUT: ACTIVITY_QUERY_TIMEOUT})
+            try:
+                if params:
+                    ibm_db.execute(cursor, params)
+                else:
+                    ibm_db.execute(cursor)
+                rows = []
+                while (row := ibm_db.fetch_assoc(cursor)) is not False:
+                    rows.append(row)
+                return rows
+            finally:
+                ibm_db.free_stmt(cursor)
+        except Db2ConnectionError:
+            raise
+        except Exception as error:
+            # The driver raises plain Exception and can include connection or SQL details in its message.
+            message = str(error)
+            code = match[1] if (match := search(r'\bSQLCODE[=:]\s*(-?\d+)\b', message)) else 'unknown'
+            state = match[1] if (match := search(r'\bSQLSTATE[=:]\s*([A-Z0-9]{5})\b', message)) else 'unknown'
+            if state.startswith('08'):
+                raise Db2ConnectionError(f'{routine} failed with SQLSTATE={state} SQLCODE={code}') from None
+            self._check.count(
+                'dd.ibm_db2.query_activity.error',
+                1,
+                **self._check.debug_stats_kwargs([f'source:{source}', f'sqlcode:{code}']),
+            )
+            if code in OPTIONAL_READ_SQLCODES:
+                self._retry_after[routine] = monotonic() + OPTIONAL_READ_RETRY_SECONDS
+                self._check.log.warning(
+                    'Db2 query activity: %s failed with SQLCODE=%s; retrying in 5 minutes', routine, code
+                )
+            else:
+                self._check.log.warning(
+                    'Db2 query activity: %s failed with SQLCODE=%s SQLSTATE=%s', routine, code, state
+                )
+            return []
+
+    @tracked_method(agent_check_getter=attrgetter('_check'), track_result_length=True)
+    def read_agent_events(self, connection: Any) -> list[dict[str, Any]]:
+        return self._read(connection, 'agent_events', 'MON_GET_AGENT', AGENT_EVENTS_QUERY)
+
+    @tracked_method(agent_check_getter=attrgetter('_check'), track_result_length=True)
+    def read_lock_waits(self, connection: Any) -> list[dict[str, Any]]:
+        """Return one extra row so the collector can detect the lock-wait cap."""
+        return self._read(connection, 'lock_waits', 'MON_GET_APPL_LOCKWAIT', LOCK_WAITS_QUERY)
+
+    @tracked_method(agent_check_getter=attrgetter('_check'), track_result_length=True)
+    def read_idle_blockers(self, connection: Any, handles: set[int]) -> list[dict[str, Any]]:
+        if not handles:
+            return []
+        connections = self._read(
+            connection,
+            'idle_blockers',
+            'MON_GET_CONNECTION',
+            IDLE_CONNECTIONS_QUERY.format(keys=', '.join(['(CAST(? AS BIGINT))'] * len(handles))),
+            tuple(sorted(handles)),
+        )
+        keys = sorted({(row['member'], row['last_executable_id']) for row in connections if row['last_executable_id']})
+        if keys:
+            statements = self._read(
+                connection,
+                'idle_blockers',
+                'MON_GET_PKG_CACHE_STMT',
+                IDLE_STATEMENTS_QUERY.format(
+                    keys=', '.join(['(CAST(? AS INTEGER), CAST(? AS VARCHAR(32) FOR BIT DATA))'] * len(keys))
+                ),
+                tuple(value for key in keys for value in key),
+            )
+            for row in statements:
+                _limit_statement_text(row)
+            by_key = {(row['member'], row['executable_id']): row for row in statements}
+            for row in connections:
+                cached = by_key.get((row['member'], row['last_executable_id']))
+                if cached is not None:
+                    row['stmt_text'] = cached['stmt_text']
+                    row['stmt_text_bytes'] = cached['stmt_text_bytes']
+        return connections
 
 
 def _elapsed_ns(start: Any, observed: Any) -> int | None:
