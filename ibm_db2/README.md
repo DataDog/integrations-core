@@ -259,6 +259,16 @@ GRANT SELECT ON TABLE SYSCAT.TABLES TO USER <DATADOG_USER>;
 GRANT SELECT ON TABLE SYSIBM.SYSDUMMY1 TO USER <DATADOG_USER>;
 ```
 
+On a `RESTRICTIVE` database, also grant the monitoring user `USAGE` on the applicable
+workload and `EXECUTE` on the Db2 CLI packages used by its driver. For example, for the
+default workload and the `NULLID.SYSSH200` package, run the following grants. See IBM's
+[workload privileges][21] and [CLI packages][22] documentation.
+
+```sql
+GRANT USAGE ON WORKLOAD SYSDEFAULTUSERWORKLOAD TO USER <DATADOG_USER>;
+GRANT EXECUTE ON PACKAGE NULLID.SYSSH200 TO USER <DATADOG_USER>;
+```
+
 #### Enable query activity collection
 
 Query activity collection is opt-in during Preview. It observes in-flight statements independently of package-cache counters that query metrics use and uses the same normalized query signatures.
@@ -453,3 +463,5 @@ Additional helpful documentation, links, and articles:
 [19]: https://www.ibm.com/docs/en/db2/12.1.x?topic=file-data-server-driver-configuration-location
 
 [20]: https://www.ibm.com/docs/en/db2/11.5.x?topic=json-sql-access-documents
+[21]: https://www.ibm.com/docs/en/db2/11.5.x?topic=privileges-usage-privilege-workloads
+[22]: https://www.ibm.com/support/pages/75-ways-demystify-db2-9-tech-tip-db2-cli-packages-demystified
