@@ -49,10 +49,20 @@ def get_connection_data(
 
 
 class Db2Connection:
-    def __init__(self, check: IbmDb2Check, config: InstanceConfig, on_reconnect: Callable[[], None] | None = None):
+    def __init__(
+        self,
+        check: IbmDb2Check,
+        config: InstanceConfig,
+        on_reconnect: Callable[[], None] | None = None,
+        *,
+        autocommit: bool = True,
+        query_timeout: int | None = None,
+    ):
         self._check = check
         self._config = config
         self._on_reconnect = on_reconnect
+        self._autocommit = autocommit
+        self._query_timeout = query_timeout
         self.conn = None
 
     def connect(self) -> None:
@@ -70,12 +80,22 @@ class Db2Connection:
 
         # Get column names in lower case
         connection_options = {ibm_db.ATTR_CASE: ibm_db.CASE_LOWER}
+        if not self._autocommit:
+            connection_options[ibm_db.SQL_ATTR_AUTOCOMMIT] = ibm_db.SQL_AUTOCOMMIT_OFF
+        if self._query_timeout is not None:
+            # callproc prepares and executes internally. Set its timeout before it allocates the statement.
+            target = (
+                f'{target.rstrip(";")};QueryTimeout={self._query_timeout};'
+                if self._config.host
+                else (f'dsn={target};uid={username};pwd={password};QueryTimeout={self._query_timeout};')
+            )
+            username = password = ''
 
         try:
             self._check.log.debug("Attempting to connect to Db2 with `%s`...", scrub_connection_string(target))
             self.conn = ibm_db.connect(target, username, password, connection_options)
         except Exception as e:
-            if self._config.host:
+            if self._config.host or self._query_timeout is not None:
                 self._check.log.error('Unable to connect with `%s`: %s', scrub_connection_string(target), e)
             else:  # no cov
                 self._check.log.error('Unable to connect to database `%s` as user `%s`: %s', target, username, e)

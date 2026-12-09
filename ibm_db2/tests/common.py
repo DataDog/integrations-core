@@ -14,6 +14,7 @@ DB = 'datadog'
 USERNAME = 'db2inst1'
 PASSWORD = 'db2inst1-pwd'
 DB2_VERSION = os.getenv('DB2_VERSION')
+DB2_CONTAINER_NAME = os.getenv('DB2_CONTAINER_NAME', 'ibm_db2')
 
 CONFIG = {
     'db': DB,

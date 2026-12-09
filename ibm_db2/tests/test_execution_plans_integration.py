@@ -1,0 +1,135 @@
+# (C) Datadog, Inc. 2026-present
+# All rights reserved
+# Licensed under a 3-clause BSD style license (see LICENSE)
+from collections.abc import Iterator
+from contextlib import contextmanager
+
+import ibm_db
+import pytest
+
+from datadog_checks.ibm_db2 import IbmDb2Check, execution_plans
+from datadog_checks.ibm_db2.connection import Db2Connection
+
+pytestmark = [pytest.mark.integration, pytest.mark.usefixtures('dd_environment')]
+SCHEMA = 'DATADOG'
+TABLE = 'DBM_PLAN_ITEMS'
+
+
+@contextmanager
+def _cursor(conn: Db2Connection, sql: str, *params: object) -> Iterator:
+    stmt = ibm_db.prepare(conn.ensure_connected(), sql)
+    try:
+        ibm_db.execute(stmt, params)
+        yield stmt
+    finally:
+        ibm_db.free_stmt(stmt)
+
+
+def _execute(conn: Db2Connection, sql: str, *params: object) -> None:
+    with _cursor(conn, sql, *params):
+        pass
+
+
+def _rows(conn: Db2Connection, sql: str, *params: object) -> list[tuple]:
+    with _cursor(conn, sql, *params) as stmt:
+        result = []
+        while (row := ibm_db.fetch_tuple(stmt)) is not False:
+            result.append(row)
+        return result
+
+
+def _cached_section(conn: Db2Connection, sql: str) -> tuple[bytes, int, int]:
+    _rows(conn, sql)
+    stmt = """
+        SELECT EXECUTABLE_ID, MEMBER, PLANID
+        FROM TABLE(SYSPROC.MON_GET_PKG_CACHE_STMT(NULL, NULL, NULL, -1))
+        WHERE CAST(STMT_TEXT AS VARCHAR(2048)) = ?
+        FETCH FIRST ROW ONLY
+    """
+    (section,) = _rows(conn, stmt, sql)
+    return section
+
+
+def _assert_empty_explain_tables(conn: Db2Connection) -> None:
+    for (table,) in _rows(conn, 'SELECT TABNAME FROM SYSCAT.TABLES WHERE TABSCHEMA = ?', SCHEMA):
+        assert _rows(conn, f'SELECT COUNT(*) FROM {SCHEMA}.{table}') == [(0,)], table
+
+
+@pytest.fixture
+def plan_db(instance: dict) -> Iterator[tuple[Db2Connection, Db2Connection]]:
+    check = IbmDb2Check('ibm_db2', {}, [instance])
+    owner = Db2Connection(check, check._config)
+    plan = Db2Connection(check, check._config, autocommit=False, query_timeout=10)
+    try:
+        _execute(owner, f"CALL SYSPROC.SYSINSTALLOBJECTS('EXPLAIN', 'C', CAST(NULL AS VARCHAR(128)), '{SCHEMA}')")
+        try:
+            _execute(owner, f'CREATE TABLE {TABLE} (ID INTEGER NOT NULL, PAYLOAD VARCHAR(100))')
+            try:
+                _execute(
+                    owner,
+                    f'INSERT INTO {TABLE} SELECT ROW_NUMBER() OVER(), REPEAT(CHR(65), 100) '
+                    'FROM SYSCAT.COLUMNS A, (VALUES (1), (2), (3), (4)) B(N)',
+                )
+                _runstats(owner)
+                yield owner, plan
+            finally:
+                _execute(owner, f'DROP TABLE {TABLE}')
+        finally:
+            plan.close()
+            _execute(owner, f"CALL SYSPROC.SYSINSTALLOBJECTS('EXPLAIN', 'D', CAST(NULL AS VARCHAR(128)), '{SCHEMA}')")
+    finally:
+        owner.close()
+
+
+def _runstats(conn: Db2Connection) -> None:
+    _execute(
+        conn, f"CALL SYSPROC.ADMIN_CMD('RUNSTATS ON TABLE DB2INST1.{TABLE} WITH DISTRIBUTION AND DETAILED INDEXES ALL')"
+    )
+
+
+def _operator_types(plan: dict) -> list[str]:
+    return [operator['operator_type'].strip() for operator in plan['operators']]
+
+
+def test_read_section_plan_uses_cached_plan_and_rolls_back(plan_db: tuple[Db2Connection, Db2Connection]):
+    owner, plan_conn = plan_db
+    query = f'SELECT PAYLOAD FROM {TABLE} WHERE ID = 7'
+    section, member, planid = _cached_section(owner, query)
+    _, _, literal_planid = _cached_section(owner, f'SELECT PAYLOAD FROM {TABLE} WHERE ID = 8')
+    assert planid is not None and planid == literal_planid
+
+    plan = execution_plans.read_section_plan(plan_conn, section, member, SCHEMA, 10)
+    assert _operator_types(plan) == ['RETURN', 'TBSCAN']
+    assert plan['explain_level'] == 'S'
+    assert plan['total_cost'] > 0
+    _assert_empty_explain_tables(owner)
+
+    _execute(owner, f'CREATE INDEX DBM_PLAN_ITEMS_IDX ON {TABLE} (ID)')
+    _runstats(owner)
+    _execute(owner, 'FLUSH PACKAGE CACHE DYNAMIC')
+    indexed_section, member, indexed_planid = _cached_section(owner, query)
+    assert indexed_section != section
+    assert indexed_planid is not None and indexed_planid != planid
+    indexed_plan = execution_plans.read_section_plan(plan_conn, indexed_section, member, SCHEMA, 10)
+    assert _operator_types(indexed_plan) == ['RETURN', 'FETCH', 'IXSCAN']
+    assert {'DBM_PLAN_ITEMS', 'DBM_PLAN_ITEMS_IDX'} <= {obj['object_name'] for obj in indexed_plan['objects']}
+
+    join = f'SELECT A.PAYLOAD FROM {TABLE} A JOIN {TABLE} B ON A.ID = B.ID'
+    section, member, _ = _cached_section(owner, join)
+    join_plan = execution_plans.read_section_plan(plan_conn, section, member, SCHEMA, 10)
+    assert any(typ.endswith('JOIN') for typ in _operator_types(join_plan))
+    _assert_empty_explain_tables(owner)
+
+
+def test_failed_explain_read_rolls_back(plan_db: tuple[Db2Connection, Db2Connection], monkeypatch: pytest.MonkeyPatch):
+    owner, plan_conn = plan_db
+    section, member, _ = _cached_section(owner, f'SELECT PAYLOAD FROM {TABLE} WHERE ID = 7')
+
+    def fail_read(*args: object, **kwargs: object) -> None:
+        assert _rows(plan_conn, f'SELECT COUNT(*) FROM {SCHEMA}.EXPLAIN_INSTANCE') == [(1,)]
+        raise RuntimeError('explain table read failed')
+
+    monkeypatch.setattr(execution_plans, '_read_explain_rows', fail_read)
+    with pytest.raises(RuntimeError, match='explain table read failed'):
+        execution_plans.read_section_plan(plan_conn, section, member, SCHEMA, 10)
+    _assert_empty_explain_tables(owner)
