@@ -50,6 +50,16 @@
         "should_map_legacy_fields": true
       },
       "additional_config_fields": []
+    },
+    {
+      "dataflow_id": "openai-project-agent-console-costs",
+      "toggle": {
+        "default": false,
+        "label": "Enable project cost data for Agent Console",
+        "help": "Collect OpenAI project costs for Agent Console without enabling Cloud Cost Management.",
+        "editable": true
+      },
+      "additional_config_fields": []
     }
   ]
 }
