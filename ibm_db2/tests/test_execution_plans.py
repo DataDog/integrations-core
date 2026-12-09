@@ -2,6 +2,7 @@
 # All rights reserved
 # Licensed under a 3-clause BSD style license (see LICENSE)
 from datetime import datetime, timedelta
+from pathlib import Path
 from threading import Event
 from unittest.mock import Mock
 
@@ -17,71 +18,47 @@ pytestmark = pytest.mark.unit
 
 @pytest.fixture
 def explain_rows() -> dict:
-    return {
-        'instance': {'queryopt': 5, 'isolation': 'CS'},
-        'statement': {'explain_level': 'S', 'total_cost': 13.62},
-        'operators': [
-            {'operator_id': 1, 'operator_type': 'RETURN', 'total_cost': 13.62, 'first_row_cost': 13.62},
-            {'operator_id': 2, 'operator_type': 'IXSCAN', 'total_cost': 13.61, 'first_row_cost': 6.81},
-        ],
-        'streams': [
-            {'source_type': 'O', 'source_id': 2, 'target_type': 'O', 'target_id': 1, 'stream_count': 1.0},
-            {
-                'source_type': 'D',
-                'source_id': -1,
-                'target_type': 'O',
-                'target_id': 2,
-                'object_schema': 'APP',
-                'object_name': 'ITEMS_IDX',
-                'stream_count': 10000.0,
-            },
-        ],
-        'arguments': [
-            {'operator_id': 2, 'argument_type': 'SCANDIR ', 'argument_value': 'FORWARD'},
-            {'operator_id': 2, 'argument_type': 'RMTQTXT', 'argument_value': 'synthetic-canary'},
-        ],
-        'predicates': [
-            {
-                'operator_id': 2,
-                'how_applied': 'START',
-                'relop_type': 'EQ',
-                'filter_factor': 0.0001,
-                'predicate_text': "(Q1.SKU = 'synthetic-canary') /* 'synthetic-canary' */",
-            },
-        ],
-        'objects': [
-            {
-                'object_schema': 'APP',
-                'object_name': 'ITEMS_IDX',
-                'object_type': 'IX',
-                'row_count': 10000,
-                'statistics_time': None,
-            },
-        ],
-    }
+    # Captured on Db2 11.5.5.1. Use synthetic text to exercise redaction without storing the predicate Db2 returned.
+    rows = json.loads((Path(__file__).parent / 'fixtures' / 'explain_index_lookup.json').read_bytes())
+    rows['predicates'][0]['predicate_text'] = "(Q1.ID = 'synthetic-canary') /* 'synthetic-canary' */"
+    rows['arguments'].append({'operator_id': 3, 'argument_type': 'RMTQTXT', 'argument_value': 'synthetic-canary'})
+    for obj in rows['objects']:
+        obj['statistics_time'] = datetime.fromisoformat(obj['statistics_time'])
+    return rows
 
 
 def test_plan_definition_preserves_graph_without_raw_explain_text(explain_rows: dict, monkeypatch: pytest.MonkeyPatch):
-    obfuscated = ObfuscationResult('( Q1.SKU = ? )', 'unused', [], [], ['synthetic-canary'])
+    obfuscated = ObfuscationResult('( Q1.ID = ? )', 'unused', [], [], ['synthetic-canary'])
     obfuscate = Mock(return_value=obfuscated)
     monkeypatch.setattr(execution_plans, 'obfuscate_statement', obfuscate)
 
     plan = execution_plans.build_plan_definition(**explain_rows)
 
-    root, index = plan['operators']
-    assert (plan['explain_level'], plan['queryopt'], plan['isolation'], plan['total_cost']) == ('S', 5, 'CS', 13.62)
+    root, fetch, index = plan['operators']
+    assert (plan['explain_level'], plan['queryopt'], plan['isolation']) == ('S', 5, 'CS')
+    assert plan['total_cost'] == pytest.approx(13.5388574600)
+    assert [op['operator_type'].strip() for op in plan['operators']] == ['RETURN', 'FETCH', 'IXSCAN']
     assert root['inputs'] == [{'source_type': 'O', 'source_id': 2, 'stream_count': 1.0}]
-    assert root['stream_count'] == index['stream_count'] == 1.0
-    assert (index['total_cost'], index['first_row_cost']) == (13.61, 6.81)
+    assert fetch['inputs'] == [
+        {'source_type': 'O', 'source_id': 3, 'stream_count': 1.0},
+        {'source_type': 'D', 'object_schema': 'DB2INST1', 'object_name': 'DB2PLAN_SPIKE', 'stream_count': 26404.0},
+    ]
+    assert root['stream_count'] == fetch['stream_count'] == index['stream_count'] == 1.0
+    assert (index['total_cost'], index['first_row_cost']) == pytest.approx((6.7724576, 6.7722950))
     assert index['inputs'] == [
-        {'source_type': 'D', 'object_schema': 'APP', 'object_name': 'ITEMS_IDX', 'stream_count': 10000.0}
+        {'source_type': 'D', 'object_schema': 'DB2INST1', 'object_name': 'DDPLANSPIKE_IDX', 'stream_count': 26404.0}
     ]
-    assert index['arguments'] == [{'argument_type': 'SCANDIR', 'argument_value': 'FORWARD'}]
-    assert index['predicates'] == [
-        {'how_applied': 'START', 'relop_type': 'EQ', 'filter_factor': 0.0001, 'predicate_text': '( Q1.SKU = ? )'}
-    ]
+    args = {arg['argument_type']: arg['argument_value'] for arg in index['arguments']}
+    assert args['SCANDIR'] == 'FORWARD'
+    assert 'RMTQTXT' not in args
+    start, stop = index['predicates']
+    assert (start['how_applied'].strip(), start['relop_type']) == ('START', 'EQ')
+    assert start['filter_factor'] == pytest.approx(3.787305104197003e-05)
+    assert start['predicate_text'] == '( Q1.ID = ? )'
+    assert stop['how_applied'].strip() == 'STOP'
+    assert 'predicate_text' not in stop
     assert plan['objects'] == explain_rows['objects']
-    assert 'synthetic-canary' not in str(json.dumps(plan))
+    assert 'synthetic-canary' not in str(json.dumps(plan, default=str))
     obfuscate.assert_called_once_with(
         explain_rows['predicates'][0]['predicate_text'], execution_plans.OBFUSCATION_OPTIONS
     )
@@ -96,7 +73,11 @@ def test_unusable_predicate_keeps_only_safe_fields(explain_rows: dict, monkeypat
 
     plan = execution_plans.build_plan_definition(**explain_rows)
 
-    assert plan['operators'][1]['predicates'] == [{'how_applied': 'START', 'relop_type': 'EQ', 'filter_factor': 0.0001}]
+    start, stop = plan['operators'][2]['predicates']
+    assert start['how_applied'].strip() == 'START'
+    assert start['relop_type'] == 'EQ'
+    assert start['filter_factor'] == pytest.approx(3.787305104197003e-05)
+    assert 'predicate_text' not in start and 'predicate_text' not in stop
     assert obfuscate.call_count == int(not oversize)
 
 
