@@ -773,6 +773,9 @@ def test_paginate_events_allows_same_host_absolute_next_page():
             pytest.raises(ConfigurationError, match='prefect_url'),
             id='unix path without socket file',
         ),
+        # The check strips trailing slashes, so these would request `unix:/version`, which no adapter handles.
+        pytest.param('unix://', pytest.raises(ConfigurationError, match='prefect_url'), id='bare unix scheme'),
+        pytest.param('unix:///', pytest.raises(ConfigurationError, match='prefect_url'), id='bare unix root'),
         pytest.param('http:///api', does_not_raise(), id='no host'),
     ],
 )
