@@ -434,7 +434,7 @@ COMMON_METRICS = {
     '2^31 - age(datfrozenxid) as wraparound': ('before_xid_wraparound', AgentCheck.gauge),
 }
 
-DATABASE_SIZE_METRICS = {'pg_database_size(psd.datname) as pg_database_size': ('database_size', AgentCheck.gauge)}
+DATABASE_SIZE_METRICS = {'pg_database_size(pd.oid) as pg_database_size': ('database_size', AgentCheck.gauge)}
 
 NEWER_92_METRICS = {
     'deadlocks': ('deadlocks', AgentCheck.rate),
