@@ -85,10 +85,7 @@ class RegisteredResponse:
 
 
 class FakeHTTPResponse:
-    """Backend-neutral response whose outcomes are configured directly by tests.
-
-    Omit `peer_cert` to simulate an unavailable lookup, or pass `None` to simulate a peer that supplied no certificate.
-    """
+    """Backend-neutral response whose outcomes are configured directly by tests."""
 
     def __init__(
         self,
