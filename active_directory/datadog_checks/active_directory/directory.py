@@ -587,31 +587,49 @@ class ActiveDirectoryDirectoryCheck(AgentCheck):
             )
         )
         if global_catalog:
-            # This domain's DC doesn't hold forest root group memberships, so users' memberOf can miss them.
+            # Universal group memberships are complete in every Global Catalog, and this domain's DC may not hold
+            # them, so users reaching the root group through universal groups are found here.
             members = directory.search(domain_dn, nested_members_filter(group_dn), ['objectGUID'], global_catalog)
             for member in members:
                 # A member without a readable GUID has no record either, so skipping it loses nothing.
                 if object_guid := _first(member, 'objectGUID'):
                     privileged_groups[guid_to_str(object_guid)].add(group_name)
-        else:
-            # memberOf lists only direct groups, so the group and every group nested in it map to it.
-            for privileged_group in [group, *nested]:
-                if dn := _first(privileged_group, 'distinguishedName'):
-                    privileged_by_group_dn[dn.lower()].add(group_name)
-        # primaryGroupID is a group of the user's own domain, never a forest root group.
-        for group_with_rid in nested if global_catalog else [group, *nested]:
-            if not (sid := _first(group_with_rid, 'objectSid')):
-                self.log.warning(
-                    'Cannot read the SID of %s; its primary-group members are not marked privileged',
-                    _first(group_with_rid, 'distinguishedName'),
+            # A Global Catalog outside this domain holds no members of its global groups, so this domain's groups
+            # nested in the root group are expanded on the local DC and matched against users' memberOf.
+            local_groups = []
+            for nested_group in nested:
+                if not (sid := _first(nested_group, 'objectSid')):
+                    self._warn_unreadable_sid(nested_group)
+                    continue
+                # The Global Catalog also returns groups of the domains below this one; they mean nothing here.
+                if sid_to_str(sid).rsplit('-', 1)[0] != domain_sid:
+                    continue
+                local_groups.append(nested_group)
+                local_groups.extend(
+                    directory.search(
+                        domain_dn,
+                        nested_groups_filter(_first(nested_group, 'distinguishedName')),
+                        ['distinguishedName', 'objectSid'],
+                    )
                 )
+        else:
+            local_groups = [group, *nested]
+        # memberOf lists only direct groups, so the group and every group nested in it map to it.
+        for local_group in local_groups:
+            if dn := _first(local_group, 'distinguishedName'):
+                privileged_by_group_dn[dn.lower()].add(group_name)
+        # primaryGroupID holds only a RID of the user's own domain, so only this domain's groups map by RID.
+        for local_group in local_groups:
+            if not (sid := _first(local_group, 'objectSid')):
+                self._warn_unreadable_sid(local_group)
                 continue
-            group_domain_sid, rid = sid_to_str(sid).rsplit('-', 1)
-            # The Global Catalog also returns groups of the domains below this one. Their RIDs would match
-            # unrelated groups here, since primaryGroupID holds only the RID.
-            if global_catalog and group_domain_sid != domain_sid:
-                continue
-            privileged_by_primary_rid[int(rid)].add(group_name)
+            privileged_by_primary_rid[int(sid_to_str(sid).rsplit('-', 1)[1])].add(group_name)
+
+    def _warn_unreadable_sid(self, group: Entry) -> None:
+        self.log.warning(
+            'Cannot read the SID of %s; its primary-group members are not marked privileged',
+            _first(group, 'distinguishedName'),
+        )
 
     def _crawl_warning(self, message: str) -> None:
         self._crawl_warnings.append(message)

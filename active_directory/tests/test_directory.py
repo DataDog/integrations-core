@@ -167,6 +167,9 @@ class FakeDirectory:
             group_dn = group.get('distinguishedName', [None])[0]
             if ldap_filter == nested_groups_filter(group_dn):
                 return iter(self.nested_groups.get(group_dn, []))
+        for group_dn, nested_groups in self.nested_groups.items():
+            if ldap_filter == nested_groups_filter(group_dn):
+                return iter(nested_groups)
         raise AssertionError(f'unexpected search filter {ldap_filter}')
 
     def _search_global_catalog(self, base_dn, ldap_filter):
@@ -781,6 +784,7 @@ def test_child_domain_users_are_privileged_through_forest_root_groups(aggregator
             root_groups=[enterprise_admins],
             gc_nested={ENTERPRISE_ADMINS_DN: [{'objectGUID': [guid(2)]}]},
             gc_nested_groups={ENTERPRISE_ADMINS_DN: [tier0, grandchild_group]},
+            nested_groups={f'CN=Tier0,OU=Groups,{DOMAIN_DN}': []},
         )
     )
     dd_run_check(ActiveDirectoryDirectoryCheck('active_directory', {}, [{'collect_directory': True}]))
@@ -793,6 +797,42 @@ def test_child_domain_users_are_privileged_through_forest_root_groups(aggregator
     # Same RID as the other domain's privileged group, but a different group: not privileged.
     assert records[guid_str(4)]['is_privileged'] is False
     assert directory.gc_searches[0] == forest_root_group_filter(ROOT_SID)
+
+
+def test_child_global_groups_in_forest_root_groups_are_expanded_locally(
+    aggregator, dd_run_check, fake_directory, clock
+):
+    # A Global Catalog outside this domain holds no members of its global groups, so the in-chain member search there
+    # misses users who reach Enterprise Admins through one; this domain's own DC has them in memberOf.
+    enterprise_admins = {
+        'distinguishedName': [ENTERPRISE_ADMINS_DN],
+        'sAMAccountName': ['Enterprise Admins'],
+        'objectSid': [sid_to_bytes(f'{ROOT_SID}-519')],
+    }
+    tier0_dn, ops_dn = f'CN=Tier0,OU=Groups,{DOMAIN_DN}', f'CN=Ops,OU=Groups,{DOMAIN_DN}'
+    tier0 = {'distinguishedName': [tier0_dn], 'objectSid': [sid_to_bytes(f'{DOMAIN_SID}-1105')]}
+    ops = {'distinguishedName': [ops_dn], 'objectSid': [sid_to_bytes(f'{DOMAIN_SID}-1107')]}
+    fake_directory(
+        FakeDirectory(
+            root_dn=ROOT_DN,
+            users=[
+                user_entry(1, JDOE_DN, memberOf=[tier0_dn]),
+                user_entry(2, BOSS_DN, memberOf=[ops_dn]),
+                user_entry(3, f'CN=ops,{DOMAIN_DN}', primaryGroupID=[1107]),
+            ],
+            root_groups=[enterprise_admins],
+            gc_nested={ENTERPRISE_ADMINS_DN: []},
+            gc_nested_groups={ENTERPRISE_ADMINS_DN: [tier0]},
+            # Ops is nested in Tier0, which the Global Catalog can't see; only this domain's DC can.
+            nested_groups={tier0_dn: [ops]},
+        )
+    )
+    dd_run_check(ActiveDirectoryDirectoryCheck('active_directory', {}, [{'collect_directory': True}]))
+
+    records = {r.key: json.loads(r.fields_json)['privilege'] for r in decode_resources(aggregator)}
+    assert records[guid_str(1)]['privileged_groups'] == ['Enterprise Admins']
+    assert records[guid_str(2)]['privileged_groups'] == ['Enterprise Admins']
+    assert records[guid_str(3)]['privileged_groups'] == ['Enterprise Admins']
 
 
 def test_unreachable_global_catalog_does_not_stop_the_crawl(aggregator, dd_run_check, fake_directory, clock, caplog):
