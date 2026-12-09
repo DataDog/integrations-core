@@ -88,6 +88,12 @@ Some options can be set globally in `init_config` (with `instances` taking prece
 For complete documentation of every option, see the associated configuration templates for the
 [instances][config-spec-template-instances-http] and [init_config][config-spec-template-init-config-http] sections.
 
+## NTLM authentication
+
+To authenticate with NTLM, set `auth_type: ntlm`, `ntlm_domain` to `DOMAIN\username`, and `password` in the check's
+instance configuration. Use the client's usual request methods, such as `self.http.get()`. The client handles the NTLM
+handshake. The check does not need to pass an `auth` object or install `requests-ntlm`.
+
 ## Disabling authentication
 
 Call `self.http.disable_auth()` to suppress the client's configured `auth` (such as Basic credentials) and automatic `.netrc`
