@@ -127,7 +127,7 @@ def check_secure_field_paths(
     secure_paths,
     security_config: SecurityConfig | None,
 ) -> None:
-    """Validate nested secure fields addressed by dotted paths (e.g. ``ssl.ca``)."""
+    """Validate nested secure fields addressed by dotted paths (e.g. `ssl.ca`)."""
     for path in secure_paths:
         for value in _resolve_field_path(config, path.split('.')):
             if value is not None:
