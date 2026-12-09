@@ -86,6 +86,7 @@ _SQL_TOKEN_RE = re.compile(
         | \$(?P<tag>\w*)\$.*?\$(?P=tag)\$
       )
     | (?P<unterminated>['"`]|\$\w*\$)
+    | (?P<number>\d\w*(?:\.\w*)?)
     | (?P<word>[^\W\d][\w$]*|\w+)
     | (?P<other>.)
     """,
@@ -155,8 +156,7 @@ class ClickhouseExplainPlans:
         # (kind, upper-cased text, parenthesis depth, start, end) of each token
         # that is not whitespace or a comment.
         tokens: list[tuple[str | None, str, int, int, int]] = []
-        # Whether each word token is a name rather than a keyword: it follows `.` or an
-        # AS that is itself a keyword.
+        # Whether each token is a name (an identifier spelled like a keyword) rather than a keyword.
         is_name: list[bool] = []
         depth = 0
         pos = 0
@@ -178,10 +178,20 @@ class ClickhouseExplainPlans:
                 depth += 1
             elif text in (')', ']'):
                 depth -= 1
-            after_dot = bool(tokens) and tokens[-1][1] == '.'
-            after_keyword_as = bool(tokens) and tokens[-1][:2] == ('word', 'AS') and not is_name[-1]
-            is_name.append(kind == 'word' and (after_dot or after_keyword_as))
-            tokens.append((kind, text.upper(), depth, match.start(), match.end()))
+            text = text.upper()
+            if kind != 'word' or not tokens:
+                is_name.append(False)
+            else:
+                prev_kind, prev = tokens[-1][:2]
+                prev_is_keyword = prev_kind == 'word' and prev in _OPERAND_KEYWORDS and not is_name[-1]
+                prev_ends_expression = (prev_kind != 'other' and not prev_is_keyword) or prev in (')', ']')
+                is_name.append(
+                    # a qualified name, an alias, or an expression that starts with `as`
+                    prev == '.'
+                    or (prev == 'AS' and prev_is_keyword)
+                    or (text == 'AS' and not prev_ends_expression)
+                )
+            tokens.append((kind, text, depth, match.start(), match.end()))
 
         for i in range(len(tokens) - 2, 0, -1):
             kind, text, depth, _, _ = tokens[i]
