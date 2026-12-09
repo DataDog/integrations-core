@@ -1,0 +1,1 @@
+Read Active Directory privileged group membership from `memberOf` instead of a search per group.
