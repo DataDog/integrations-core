@@ -70,12 +70,33 @@ def _normalize_clickhouse_plan(node: object) -> object:
     return node
 
 
-# A query's FORMAT clause, at its end or followed only by a final SETTINGS clause
-# (`... FORMAT JSONEachRow SETTINGS max_threads = 1`). The SETTINGS clause is
-# captured so it can be kept; it must not contain another FORMAT keyword.
-_FORMAT_CLAUSE_RE = re.compile(
-    r'\s+FORMAT\s+\w+(?P<settings>\s+SETTINGS\s+(?:(?!\bFORMAT\b).)*?)?\s*$',
-    re.IGNORECASE | re.DOTALL,
+# Tokens of a ClickHouse statement. String literals, quoted identifiers, heredocs and
+# comments are single tokens, so text inside them is never read as SQL. Each
+# alternative is linear: the repeated groups have disjoint first characters.
+_SQL_TOKEN_RE = re.compile(
+    r"""
+      (?P<space>\s+)
+    | (?P<comment>--[^\n]*|\#[^\n]*|/\*.*?\*/)
+    | (?P<quoted>
+          '(?:[^'\\]|\\.|'')*'
+        | "(?:[^"\\]|\\.|"")*"
+        | `(?:[^`\\]|\\.|``)*`
+        | \$(?P<tag>\w*)\$.*?\$(?P=tag)\$
+      )
+    | (?P<unterminated>/\*|['"`]|\$\w*\$)
+    | (?P<word>\w+)
+    | (?P<other>.)
+    """,
+    re.VERBOSE | re.DOTALL,
+)
+
+# Keywords after which FORMAT is an operand (a table, column or alias named `format`),
+# not the start of the output clause.
+_OPERAND_KEYWORDS = frozenset(
+    (
+        'AND AS BETWEEN BY CASE DISTINCT ELSE FROM HAVING ILIKE IN INTERVAL IS JOIN LIKE LIMIT NOT OFFSET ON OR'
+        ' PREWHERE SELECT THEN USING WHEN WHERE WITH'
+    ).split()
 )
 
 _SECONDS_PER_HOUR = 60 * 60
@@ -122,9 +143,46 @@ class ClickhouseExplainPlans:
         """Strip the query's FORMAT clause, keeping any SETTINGS clause after it.
 
         clickhouse_connect appends its own FORMAT to the EXPLAIN, and a statement
-        that keeps its original FORMAT fails with SYNTAX_ERROR.
+        that keeps its original FORMAT fails with SYNTAX_ERROR. The clause is a
+        top-level `FORMAT <name>` at the end of the query or followed only by
+        `SETTINGS ...`. The query is returned unchanged when it has no such clause
+        or does not tokenize.
         """
-        return _FORMAT_CLAUSE_RE.sub(lambda m: m.group('settings') or '', query)
+        # (kind, upper-cased text, parenthesis depth, start, end) of each token
+        # that is not whitespace or a comment.
+        tokens: list[tuple[str | None, str, int, int, int]] = []
+        depth = 0
+        for match in _SQL_TOKEN_RE.finditer(query):
+            kind = match.lastgroup
+            if kind in ('space', 'comment'):
+                continue
+            if kind == 'unterminated':
+                return query
+            text = match.group()
+            if text in ('(', '['):
+                depth += 1
+            elif text in (')', ']'):
+                depth -= 1
+            tokens.append((kind, text.upper(), depth, match.start(), match.end()))
+
+        for i in range(len(tokens) - 2, 0, -1):
+            kind, text, depth, _, _ = tokens[i]
+            if kind != 'word' or text != 'FORMAT' or depth != 0:
+                continue
+            name_kind, name, _, _, name_end = tokens[i + 1]
+            if name_kind != 'word' or name == 'SETTINGS':
+                continue
+            if i + 2 < len(tokens) and tokens[i + 2][1] != 'SETTINGS':
+                continue
+            prev_kind, prev, _, _, prev_end = tokens[i - 1]
+            if prev_kind == 'word' and prev in _OPERAND_KEYWORDS:
+                continue
+            if prev_kind == 'other' and prev not in (')', ']'):
+                continue
+            # Cut from the end of the token before FORMAT, and drop trailing comments, so
+            # no comment can swallow the FORMAT that clickhouse_connect appends.
+            return query[:prev_end] + query[name_end : tokens[-1][4]]
+        return query
 
     def _run_explain(self, statement: str) -> dict:
         """Execute EXPLAIN PLAN json = 1 and return the parsed plan as a dict."""

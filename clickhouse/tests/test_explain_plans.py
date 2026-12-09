@@ -729,6 +729,17 @@ def test_obfuscate_clickhouse_plan_preserves_structural_fields():
         ("SELECT 1\nFORMAT JSON\nSETTINGS max_threads = 1\n", "SELECT 1\nSETTINGS max_threads = 1"),
         ("SELECT 1 SETTINGS max_threads = 1 FORMAT JSON", "SELECT 1 SETTINGS max_threads = 1"),
         ("SELECT format FROM t SETTINGS max_threads = 1", "SELECT format FROM t SETTINGS max_threads = 1"),
+        ("SELECT * FROM format f SETTINGS max_threads = 1", "SELECT * FROM format f SETTINGS max_threads = 1"),
+        ("SELECT * FROM t ORDER BY format DESC", "SELECT * FROM t ORDER BY format DESC"),
+        (
+            "SELECT * FROM t WHERE label = 'a FORMAT JSON SETTINGS b'",
+            "SELECT * FROM t WHERE label = 'a FORMAT JSON SETTINGS b'",
+        ),
+        ("SELECT 1 -- note\nFORMAT JSON", "SELECT 1"),
+        (
+            "SELECT 1 FORMAT JSON SETTINGS" + " " * 10_000 + "log_comment = 'FORMAT'",
+            "SELECT 1 SETTINGS" + " " * 10_000 + "log_comment = 'FORMAT'",
+        ),
     ],
 )
 def test_strip_format_clause(explain_plans, query, expected):
