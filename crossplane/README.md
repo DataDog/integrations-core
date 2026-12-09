@@ -91,6 +91,16 @@ spec:
     name: datadog
 ```
 
+Every provider exposes the same metric names, so tag each provider pod's metrics with its name to tell providers apart. Crossplane labels provider pods with `pkg.crossplane.io/provider`. Map that label to the `crossplane_provider` tag, for example in the Datadog Helm chart:
+
+```yaml
+datadog:
+  podLabelsAsTags:
+    pkg.crossplane.io/provider: crossplane_provider
+```
+
+With the Datadog Operator, set the same mapping in `spec.global.podLabelsAsTags`. Otherwise, set `DD_KUBERNETES_POD_LABELS_AS_TAGS='{"pkg.crossplane.io/provider":"crossplane_provider"}'` on the Agent.
+
 #### Options
 
 See the [sample crossplane.d/conf.yaml][4] for all available configuration options. By default, the check excludes the Go runtime (`collect_go_runtime_metrics`) and process (`collect_process_metrics`) metrics because of their high series count, while Kubernetes API client, webhook, and certificate watcher metrics (`collect_kubernetes_client_metrics`) are collected by default.

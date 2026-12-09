@@ -18,10 +18,6 @@ spec:
         properties:
           spec:
             type: object
-            properties:
-              readyAfter:
-                type: string
-                default: "5s"
 ---
 apiVersion: apiextensions.crossplane.io/v1
 kind: Composition

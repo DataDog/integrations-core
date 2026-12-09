@@ -100,12 +100,11 @@ def _wait_for_families(service_proxy_path: str, *families: str) -> None:
 
 
 def delete_lab_resources() -> None:
-    """Delete both XRs and then the XRD, so the deletion and controller-stop families get recorded."""
+    """Delete the XR and then the XRD, so the deletion and controller-stop families get recorded."""
     # The XRD can't be deleted while XRs of its kind exist.
-    _delete('xnopapp', 'app-2', namespace='default')
+    _delete('xnopapp', 'app-1', namespace='default')
     _wait_for_families(PROVIDER_SERVICE_PROXY, 'crossplane_managed_resource_deletion_seconds_bucket{')
 
-    _delete('xnopapp', 'app-1', namespace='default')
     _delete('compositeresourcedefinition.apiextensions.crossplane.io', 'xnopapps.example.crossplane.io')
     _wait_for_families(CORE_SERVICE_PROXY, 'engine_controllers_stopped_total{')
 
@@ -131,8 +130,6 @@ def setup_crossplane() -> None:
         ],
         check=True,
     )
-    _wait_rollout('crossplane', NAMESPACE)
-    _wait_rollout('crossplane-rbac-manager', NAMESPACE)
 
     _apply('packages.yaml', 'provider-aws.yaml', 'localstack.yaml')
     _wait_condition('provider.pkg.crossplane.io', 'provider-nop', 'Healthy')
@@ -153,7 +150,6 @@ def setup_crossplane() -> None:
 
     _apply('xr.yaml')
     _wait_condition('xnopapp', 'app-1', 'Ready', namespace='default')
-    _wait_condition('xnopapp', 'app-2', 'Ready', namespace='default')
 
     _wait_rollout('localstack', 'localstack')
     WaitFor(_apply_aws_provider_config, attempts=60, wait=5)()
