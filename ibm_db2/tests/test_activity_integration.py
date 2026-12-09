@@ -329,9 +329,14 @@ def test_query_activity_e2e(
                 events = aggregator.get_event_platform_events('dbm-activity')
                 assert len(events) == 1
                 signature = compute_sql_signature(f'UPDATE {table} SET VALUE = ? WHERE ID = ?')
-                matching = [row for row in events[0]['ibm_db2_activity'] if row['query_signature'] == signature]
+                matching = [
+                    row
+                    for row in events[0]['ibm_db2_activity']
+                    if row['application_handle'] == expected['application_handle']
+                ]
                 assert len(matching) == 1
                 row = matching[0]
+                assert row['query_signature'] == signature
                 assert row['elapsed_ns'] > 0
                 assert row['executable_id'] == hexlify(expected['executable_id']).decode('ascii')
                 assert row['dd_comments'] == ['/* ACTIVITY_E2E */']
