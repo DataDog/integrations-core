@@ -884,12 +884,16 @@ def test_job_shutdown_closes_connection(job_attr):
     check = MySql(common.CHECK_NAME, {}, instances=[instance])
     job = getattr(check, job_attr)
     conn = mock.MagicMock()
-    job._db = conn
+    conn.open = True
+    check._connection_manager._create = mock.MagicMock(return_value=conn)
+    with job._get_connection():
+        pass
+    assert check._connection_manager.has_connection(job._job_name)
 
     job.shutdown()
 
     conn.close.assert_called_once()
-    assert job._db is None
+    assert not check._connection_manager.has_connection(job._job_name)
 
 
 @pytest.mark.parametrize(
@@ -906,13 +910,13 @@ def test_job_aborts_query_when_cancelled(job_attr, invoke):
     check = MySql(common.CHECK_NAME, {}, instances=[{'server': 'localhost', 'user': 'datadog', 'dbm': True}])
     job = getattr(check, job_attr)
     job.cancel()
-    job._get_db_connection = mock.MagicMock()
+    job._get_connection = mock.MagicMock()
     cursor = mock.MagicMock()
 
     with pytest.raises(Exception, match='cancelled'):
         invoke(job, cursor)
 
-    job._get_db_connection.assert_not_called()
+    job._get_connection.assert_not_called()
     cursor.execute.assert_not_called()
 
 

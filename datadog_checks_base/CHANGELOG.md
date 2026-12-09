@@ -2,6 +2,12 @@
 
 <!-- towncrier release notes start -->
 
+## 38.12.0 / 2026-12-07
+
+***Security***:
+
+* Refuse to follow redirects from network URLs to Unix socket URLs. ([#26237](https://github.com/DataDog/integrations-core/pull/26237))
+
 ## 38.11.1 / 2026-12-07
 
 ***Security***:

@@ -540,7 +540,7 @@ def test_activity_raw_statement_events(aggregator, dbm_instance, datadog_agent, 
 
     with (
         mock.patch.object(datadog_agent, 'obfuscate_sql', side_effect=obfuscate_sql_literals),
-        mock.patch.object(check.query_activity, '_get_db_connection'),
+        mock.patch.object(check.query_activity, '_get_connection'),
         mock.patch.object(check.query_activity, '_get_activity', side_effect=lambda cursor: deepcopy(rows)),
     ):
         # the second collection finds the same statements within the rate limiting window
@@ -628,7 +628,7 @@ def test_activity_raw_statement_cache_full(aggregator, dbm_instance, datadog_age
 
     with (
         mock.patch.object(datadog_agent, 'obfuscate_sql', side_effect=obfuscate_sql_literals),
-        mock.patch.object(check.query_activity, '_get_db_connection'),
+        mock.patch.object(check.query_activity, '_get_connection'),
         mock.patch.object(check.query_activity, '_get_activity', side_effect=lambda cursor: deepcopy(rows)),
     ):
         first_collection = collect_activity()
