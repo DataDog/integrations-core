@@ -12,7 +12,6 @@ from typing import Dict, Optional, Tuple  # noqa: F401
 import psycopg
 from cachetools import TTLCache
 from psycopg.rows import dict_row
-from psycopg.types.numeric import Oid
 
 from datadog_checks.postgres.config_models import InstanceConfig
 
@@ -141,8 +140,6 @@ PG_ACTIVE_CONNECTIONS_QUERY = re.sub(
 ).strip()
 
 EXPLAIN_VALIDATION_QUERY = "SELECT * FROM pg_stat_activity"
-TEMPLATE_DATABASES_QUERY = "SELECT oid FROM pg_catalog.pg_database WHERE datistemplate ORDER BY oid"
-TEMPLATE_OIDS_CACHE_TTL = 600
 
 
 class StatementTruncationState(Enum):
@@ -239,8 +236,6 @@ class PostgresStatementSamples(DBMAsyncJob):
         # Keep track of last time we sent an activity event
         self._time_since_last_activity_event = 0
         self._pg_stat_activity_cols = None
-        self._template_oids: tuple[int, ...] = ()
-        self._template_oids_fetched_at: float | None = None
 
     def shutdown(self) -> None:
         self._check = None
@@ -447,24 +442,6 @@ class PostgresStatementSamples(DBMAsyncJob):
         normalized_row['statement'] = obfuscated_query
         return normalized_row
 
-    def _get_template_oids(self) -> tuple[int, ...]:
-        """Return cached OIDs of template databases, refreshing every TEMPLATE_OIDS_CACHE_TTL seconds."""
-        now = time.monotonic()
-        if (
-            self._template_oids_fetched_at is not None
-            and (now - self._template_oids_fetched_at) < TEMPLATE_OIDS_CACHE_TTL
-        ):
-            return self._template_oids
-        try:
-            with self._check._get_main_db() as conn:
-                with conn.cursor() as cursor:
-                    cursor.execute(TEMPLATE_DATABASES_QUERY)
-                    self._template_oids = tuple(int(row[0]) for row in cursor.fetchall())
-                    self._template_oids_fetched_at = now
-        except Exception as e:
-            self._log.debug("Unable to fetch template database OIDs: %s", e)
-        return self._template_oids
-
     def _get_extra_filters_and_params(self, filter_stale_idle_conn=False):
         extra_filters = ""
         params = ()
@@ -472,11 +449,7 @@ class PostgresStatementSamples(DBMAsyncJob):
             extra_filters = " AND datname = %s"
             params = params + (self._config.dbname,)
         else:
-            template_oids = self._get_template_oids()
-            if template_oids:
-                # Wrap as psycopg Oid so ClientCursor always emits `::oid[]` regardless of OID size.
-                extra_filters += " AND datid != ALL(%s)"
-                params = params + ([Oid(oid) for oid in template_oids],)
+            extra_filters += " AND datid != ALL(ARRAY(SELECT oid FROM pg_catalog.pg_database WHERE datistemplate))"
             if len(self._config.ignore_databases) > 0:
                 extra_filters += " AND " + " AND ".join("datname NOT ILIKE %s" for _ in self._config.ignore_databases)
                 params = params + tuple(self._config.ignore_databases)

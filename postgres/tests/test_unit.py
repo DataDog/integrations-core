@@ -738,52 +738,30 @@ def test_instance_metrics_filters_templates_via_datistemplate(
         assert f"psd.datname not ilike '{db}'" in query
 
 
-def test_statement_samples_template_oids_filter_and_cache(pg_instance):
-    """Template OIDs are cached across 1s activity polls, rendered as `oid[]`, and skipped under `dbstrict`."""
-    from psycopg.adapt import Transformer
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    'dbstrict, ignore_databases, expect_template_filter',
+    [
+        pytest.param(False, [], True, id='non-dbstrict-empty-ignore'),
+        pytest.param(False, ['rdsadmin'], True, id='non-dbstrict-with-ignore'),
+        pytest.param(True, [], False, id='dbstrict-omits-template-filter'),
+    ],
+)
+def test_statement_samples_filters_template_databases(pg_instance, dbstrict, ignore_databases, expect_template_filter):
+    """Statement samples and active connections filter template databases via `datistemplate` unless `dbstrict`."""
+    from datadog_checks.postgres.statement_samples import PostgresStatementSamples
 
-    from datadog_checks.postgres.statement_samples import TEMPLATE_OIDS_CACHE_TTL, PostgresStatementSamples
-
-    pg_instance['ignore_databases'] = ['rdsadmin']
+    pg_instance['dbstrict'] = dbstrict
+    pg_instance['ignore_databases'] = ignore_databases
     check = PostgreSql('postgres', {}, [pg_instance])
     samples = PostgresStatementSamples(check, check._config)
 
-    cursor = mock.MagicMock()
-    cursor.fetchall.side_effect = [[(1,), (4,)], [(1,), (4,), (16400,)]]
-    conn = mock.MagicMock()
-    conn.cursor.return_value.__enter__.return_value = cursor
-    check._get_main_db = mock.MagicMock()
-    check._get_main_db.return_value.__enter__.return_value = conn
-
-    with mock.patch('datadog_checks.postgres.statement_samples.time.monotonic', side_effect=[100.0, 105.0, 800.0]):
-        filters_1, params_1 = samples._get_extra_filters_and_params()
-        filters_2, params_2 = samples._get_extra_filters_and_params()
-        filters_3, params_3 = samples._get_extra_filters_and_params()
-
-    assert 'AND datid != ALL(%s)' in filters_1
-    assert filters_1 == filters_2 == filters_3
-    # First two calls share the cached OIDs; third refreshes after TTL.
-    assert cursor.execute.call_count == 2
-    assert params_1 == params_2
-    assert Transformer().as_literal(params_1[0]) == b"'{1,4}'::oid[]"
-    assert Transformer().as_literal(params_3[0]) == b"'{1,4,16400}'::oid[]"
-    assert params_1[1:] == ('rdsadmin',)
-
-    # Transient lookup failure keeps the last known OIDs.
-    cursor.execute.side_effect = psycopg.OperationalError('connection dropped')
-    with mock.patch(
-        'datadog_checks.postgres.statement_samples.time.monotonic',
-        return_value=800.0 + TEMPLATE_OIDS_CACHE_TTL + 1,
-    ):
-        _, params_after_err = samples._get_extra_filters_and_params()
-    assert Transformer().as_literal(params_after_err[0]) == b"'{1,4,16400}'::oid[]"
-
-    # dbstrict bypasses template OID lookup entirely.
-    pg_instance['dbstrict'] = True
-    strict_check = PostgreSql('postgres', {}, [pg_instance])
-    strict_check._get_main_db = mock.MagicMock()
-    strict_samples = PostgresStatementSamples(strict_check, strict_check._config)
-    strict_filters, strict_params = strict_samples._get_extra_filters_and_params()
-    assert strict_filters == ' AND datname = %s'
-    assert strict_params == (strict_check._config.dbname,)
-    strict_check._get_main_db.assert_not_called()
+    filters, params = samples._get_extra_filters_and_params()
+    assert ('AND datid != ALL(ARRAY(SELECT oid FROM pg_catalog.pg_database WHERE datistemplate))' in filters) is (
+        expect_template_filter
+    )
+    if dbstrict:
+        assert filters == ' AND datname = %s'
+        assert params == (check._config.dbname,)
+    else:
+        assert params == tuple(ignore_databases)
