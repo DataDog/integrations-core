@@ -18,7 +18,7 @@ def untrusted_security_config(**kwargs):
 
 
 def patch_security_config(mocker, security_config):
-    mocker.patch.object(PHPFPMCheck, 'security_config', new_callable=mock.PropertyMock, return_value=security_config)
+    mocker.patch.object(PHPFPMCheck, 'security_config', new_callable=mocker.PropertyMock, return_value=security_config)
 
 
 def test_unix_socket_url_blocked_from_untrusted_provider(mocker):
