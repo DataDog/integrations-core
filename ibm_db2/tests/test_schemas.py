@@ -2,11 +2,42 @@
 # All rights reserved
 # Licensed under a 3-clause BSD style license (see LICENSE)
 
+import ibm_db
 import pytest
 
 from datadog_checks.ibm_db2 import IbmDb2Check
+from datadog_checks.ibm_db2.connection import get_connection_data
 
-pytestmark = [pytest.mark.integration, pytest.mark.usefixtures('dd_environment')]
+from .common import DB2_VERSION
+
+pytestmark = [pytest.mark.integration, pytest.mark.usefixtures('schema_objects')]
+
+
+@pytest.fixture(scope='module')
+def schema_objects(dd_environment) -> None:
+    config, _ = dd_environment
+    target, username, password = get_connection_data(
+        config['db'], config['username'], config['password'], config['host'], config['port'], 'none', None, None
+    )
+    events_table = 'CREATE TABLE TEST_SCHEMA.EVENTS (ID INT NOT NULL, TS DATE NOT NULL)'
+    if DB2_VERSION != '11.1':
+        events_table += " PARTITION BY RANGE (TS) (STARTING '2026-01-01' ENDING '2026-12-31' EVERY 6 MONTHS)"
+
+    statements = (
+        "CREATE TABLE TEST_SCHEMA.PARENT (ID INT NOT NULL PRIMARY KEY, NAME VARCHAR(50) NOT NULL DEFAULT 'x', "
+        "PRICE DECIMAL(10,2))",
+        'CREATE TABLE TEST_SCHEMA.CHILD (ID INT NOT NULL PRIMARY KEY, PARENT_ID INT, '
+        'CONSTRAINT FK_PARENT FOREIGN KEY (PARENT_ID) REFERENCES TEST_SCHEMA.PARENT (ID) ON DELETE CASCADE)',
+        'CREATE INDEX TEST_SCHEMA.IDX_CHILD_PARENT ON TEST_SCHEMA.CHILD (PARENT_ID DESC)',
+        events_table,
+        'CREATE SCHEMA EMPTY_SCHEMA',
+    )
+    conn = ibm_db.connect(target, username, password)
+    try:
+        for statement in statements:
+            ibm_db.free_stmt(ibm_db.exec_immediate(conn, statement))
+    finally:
+        ibm_db.close(conn)
 
 
 def collect_schemas(aggregator, instance, dd_run_check, collect_schemas_config):
@@ -68,9 +99,21 @@ def test_schema_collection_payload(aggregator, instance, dd_run_check):
         }
     ]
 
-    assert tables['EVENTS']['partition_key'] == ['TS']
-    assert tables['EVENTS']['num_partitions'] == 2
     assert 'partition_key' not in parent
+
+
+@pytest.mark.skipif(DB2_VERSION == '11.1', reason='The TASKANA Db2 image lacks a table partitioning license')
+def test_schema_collection_partitions(aggregator, instance, dd_run_check):
+    schemas = collect_schemas(
+        aggregator,
+        instance,
+        dd_run_check,
+        {'include_schemas': ['TEST_SCHEMA'], 'include_tables': ['EVENTS']},
+    )
+
+    [events] = [table for schema in schemas for table in schema['tables']]
+    assert events['partition_key'] == ['TS']
+    assert events['num_partitions'] == 2
 
 
 @pytest.mark.parametrize(

@@ -14,17 +14,6 @@ from datadog_checks.ibm_db2.connection import get_connection_data
 
 from .common import COMPOSE_FILE, CONFIG, DB2_VERSION, E2E_METADATA
 
-SCHEMA_OBJECTS = (
-    "CREATE TABLE TEST_SCHEMA.PARENT (ID INT NOT NULL PRIMARY KEY, NAME VARCHAR(50) NOT NULL DEFAULT 'x', "
-    "PRICE DECIMAL(10,2))",
-    "CREATE TABLE TEST_SCHEMA.CHILD (ID INT NOT NULL PRIMARY KEY, PARENT_ID INT, "
-    "CONSTRAINT FK_PARENT FOREIGN KEY (PARENT_ID) REFERENCES TEST_SCHEMA.PARENT (ID) ON DELETE CASCADE)",
-    "CREATE INDEX TEST_SCHEMA.IDX_CHILD_PARENT ON TEST_SCHEMA.CHILD (PARENT_ID DESC)",
-    "CREATE TABLE TEST_SCHEMA.EVENTS (ID INT NOT NULL, TS DATE NOT NULL) "
-    "PARTITION BY RANGE (TS) (STARTING '2026-01-01' ENDING '2026-12-31' EVERY 6 MONTHS)",
-    "CREATE SCHEMA EMPTY_SCHEMA",
-)
-
 
 def pytest_ignore_collect(collection_path: Path) -> bool | None:
     # Takeover changes roles; HADR environments collect only that test, even with CI's own -k filter.
@@ -39,18 +28,8 @@ def pytest_ignore_collect(collection_path: Path) -> bool | None:
 
 class DbManager(object):
     def __init__(self, config):
-        self.target, self.username, self.password = get_connection_data(
-            config['db'],
-            config['username'],
-            config['password'],
-            config['host'],
-            config['port'],
-            'none',
-            None,
-            None,
-        )
+        self.config = config
         self.db_name = config['db']
-        self.conn = None
 
     def initialize(self):
         run_command(
@@ -83,34 +62,41 @@ class DbManager(object):
         run_command('docker exec ibm_db2 su - db2inst1 -c "db2 -c activate db datadog"', check=True)
         run_command('docker exec ibm_db2 su - db2inst1 -c "db2 -c unquiesce instance db2inst1"', check=True)
 
-    def connect(self):
-        ibm_db.close(ibm_db.connect(self.target, self.username, self.password))
+    def discover_port(self) -> None:
+        result = run_command(
+            ['docker', 'compose', '-f', COMPOSE_FILE, 'port', 'ibm_db2', '50000'], capture='out', check=True
+        )
+        self.config['port'] = result.stdout.splitlines()[0].rsplit(':', 1)[1]
 
-    def create_schema_objects(self):
-        conn = ibm_db.connect(self.target, self.username, self.password)
-        try:
-            for statement in SCHEMA_OBJECTS:
-                ibm_db.exec_immediate(conn, statement)
-        finally:
-            ibm_db.close(conn)
+    def connect(self):
+        config = self.config
+        target, username, password = get_connection_data(
+            config['db'], config['username'], config['password'], config['host'], config['port'], 'none', None, None
+        )
+        ibm_db.close(ibm_db.connect(target, username, password))
 
 
 @pytest.fixture(scope='session')
-def dd_environment():
-    db = DbManager(CONFIG)
+def dd_environment(dd_get_state, dd_save_state):
+    config = deepcopy(CONFIG)
+    config['port'] = dd_get_state('db2_port', config['port'])
+    db = DbManager(config)
 
     # TASKANA ships the instance and logs readiness after db2start; official images create it.
     ready_message = 'Database db2diag log following' if DB2_VERSION == '11.1' else r'\(\*\) Setup has completed\.'
     conditions = [
         CheckDockerLogs(COMPOSE_FILE, ready_message, attempts=60, wait=10),
+        db.discover_port,
         db.initialize,
         WaitFor(db.connect),
-        db.create_schema_objects,
     ]
     with docker_run(COMPOSE_FILE, conditions=conditions, attempts=2):
-        yield CONFIG, E2E_METADATA
+        dd_save_state('db2_port', config['port'])
+        yield config, E2E_METADATA
 
 
 @pytest.fixture
-def instance():
-    return deepcopy(CONFIG)
+def instance(dd_get_state):
+    config = deepcopy(CONFIG)
+    config['port'] = dd_get_state('db2_port', config['port'])
+    return config
