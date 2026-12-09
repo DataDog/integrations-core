@@ -155,6 +155,9 @@ class ClickhouseExplainPlans:
         # (kind, upper-cased text, parenthesis depth, start, end) of each token
         # that is not whitespace or a comment.
         tokens: list[tuple[str | None, str, int, int, int]] = []
+        # Whether each word token is a name rather than a keyword: it follows `.` or an
+        # AS that is itself a keyword.
+        is_name: list[bool] = []
         depth = 0
         pos = 0
         while pos < len(query):
@@ -175,6 +178,9 @@ class ClickhouseExplainPlans:
                 depth += 1
             elif text in (')', ']'):
                 depth -= 1
+            after_dot = bool(tokens) and tokens[-1][1] == '.'
+            after_keyword_as = bool(tokens) and tokens[-1][:2] == ('word', 'AS') and not is_name[-1]
+            is_name.append(kind == 'word' and (after_dot or after_keyword_as))
             tokens.append((kind, text.upper(), depth, match.start(), match.end()))
 
         for i in range(len(tokens) - 2, 0, -1):
@@ -187,9 +193,7 @@ class ClickhouseExplainPlans:
             if i + 2 < len(tokens) and tokens[i + 2][1] != 'SETTINGS':
                 continue
             prev_kind, prev, _, _, prev_end = tokens[i - 1]
-            # A keyword after AS or `.` is an alias or column name, not a clause keyword.
-            prev_is_name = i >= 2 and tokens[i - 2][1] in ('AS', '.')
-            if prev_kind == 'word' and prev in _OPERAND_KEYWORDS and not prev_is_name:
+            if prev_kind == 'word' and prev in _OPERAND_KEYWORDS and not is_name[i - 1]:
                 continue
             if prev_kind == 'other' and prev not in (')', ']'):
                 continue
