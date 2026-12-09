@@ -25,14 +25,30 @@ def _ends_with_line_comment(sql: str) -> bool:
     length = len(sql)
     while i < length:
         ch = sql[i]
-        if ch == "'":
-            if in_single_quote and i + 1 < length and sql[i + 1] == "'":
-                i += 2
-                continue
-            in_single_quote = not in_single_quote
-        elif i > last_nl and not in_single_quote and ch == '-' and i + 1 < length and sql[i + 1] == '-':
-            return True
-        i += 1
+        if in_single_quote:
+            if ch == "'":
+                if i + 1 < length and sql[i + 1] == "'":
+                    i += 2
+                    continue
+                in_single_quote = False
+            i += 1
+        elif ch == "'":
+            in_single_quote = True
+            i += 1
+        elif ch == '-' and i + 1 < length and sql[i + 1] == '-':
+            if i > last_nl:
+                return True
+            nl = sql.find('\n', i + 2)
+            if nl == -1:
+                return True
+            i = nl + 1
+        elif ch == '/' and i + 1 < length and sql[i + 1] == '*':
+            end = sql.find('*/', i + 2)
+            if end == -1:
+                return False
+            i = end + 2
+        else:
+            i += 1
     return False
 
 

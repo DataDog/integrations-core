@@ -123,6 +123,21 @@ class TestSQLCommenter:
                 "SELECT 'a\nb -- c' /* foo='bar' */;",
                 id='dashes-inside-multiline-string-literal',
             ),
+            pytest.param(
+                "-- don't modify this query\nSELECT 1 -- trailing note",
+                "-- don't modify this query\nSELECT 1 -- trailing note\n/* foo='bar' */",
+                id='apostrophe-in-earlier-line-comment',
+            ),
+            pytest.param(
+                "/* agent's query */\nSELECT 1 -- trailing note",
+                "/* agent's query */\nSELECT 1 -- trailing note\n/* foo='bar' */",
+                id='apostrophe-in-earlier-block-comment',
+            ),
+            pytest.param(
+                'SELECT 1 /* -- not a line comment */;',
+                "SELECT 1 /* -- not a line comment */ /* foo='bar' */;",
+                id='dashes-inside-block-comment',
+            ),
         ],
     )
     def test_add_sql_comment_append_handles_line_comments(self, sql, expected):
