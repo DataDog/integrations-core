@@ -9,6 +9,7 @@ import importlib
 import logging
 import os
 import re
+import sys
 from collections import deque
 from collections.abc import Iterable
 from os.path import basename
@@ -795,8 +796,6 @@ class AgentCheck(object):
                     # inside object-typed options. The model emits them as dotted paths on the
                     # model's own module (not the config_models package), which is already
                     # imported, so they are resolved against the raw config here.
-                    import sys
-
                     model_module = sys.modules.get(model.__module__)
                     secure_paths = getattr(model_module, 'SECURE_FIELD_PATHS', None)
                     if secure_paths:
