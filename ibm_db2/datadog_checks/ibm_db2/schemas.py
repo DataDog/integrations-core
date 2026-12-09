@@ -60,8 +60,9 @@ schema_tables AS (
            SELECT 1 FROM eligible_tables e WHERE e.TABSCHEMA = schemas.schema_name
        )
 )
-SELECT schema_tables.schema_name, schema_tables.schema_owner,
-       schema_tables.table_name, schema_tables.table_owner, schema_tables.table_type, schema_tables.row_count,
+SELECT RTRIM(schema_tables.schema_name) AS schema_name, schema_tables.schema_owner,
+       RTRIM(schema_tables.table_name) AS table_name, schema_tables.table_owner,
+       schema_tables.table_type, schema_tables.row_count,
        JSON_ARRAY((
            SELECT CASE WHEN c.COLNAME IS NOT NULL THEN JSON_OBJECT(
                       KEY 'name' VALUE c.COLNAME,
@@ -113,7 +114,7 @@ SELECT schema_tables.schema_name, schema_tables.schema_owner,
                           ORDER BY k.COLSEQ
                       )) FORMAT JSON,
                       KEY 'referenced_schema' VALUE RTRIM(r.REFTABSCHEMA),
-                      KEY 'referenced_table' VALUE r.REFTABNAME,
+                      KEY 'referenced_table' VALUE RTRIM(r.REFTABNAME),
                       KEY 'referenced_columns' VALUE JSON_ARRAY((
                           SELECT k.COLNAME
                           FROM SYSIBM.SYSDUMMY1
@@ -182,11 +183,14 @@ class Db2SchemaCollectorConfig(SchemaCollectorConfig):
 
 
 def build_schema_tables_query(config: Db2SchemaCollectorConfig) -> tuple[str, list[str]]:
-    schema_filters = regex_exclude_clauses('s.SCHEMANAME', config.exclude_schemas) + regex_include_clause(
-        's.SCHEMANAME', config.include_schemas
+    # Trim catalog padding so anchored filters match the same identifiers we emit.
+    schema_name = 'RTRIM(s.SCHEMANAME)'
+    table_name = 'RTRIM(t.TABNAME)'
+    schema_filters = regex_exclude_clauses(schema_name, config.exclude_schemas) + regex_include_clause(
+        schema_name, config.include_schemas
     )
-    table_filters = regex_exclude_clauses('t.TABNAME', config.exclude_tables) + regex_include_clause(
-        't.TABNAME', config.include_tables
+    table_filters = regex_exclude_clauses(table_name, config.exclude_tables) + regex_include_clause(
+        table_name, config.include_tables
     )
     query = SCHEMA_TABLES_QUERY.format(
         system_schemas_filter=SYSTEM_SCHEMAS_FILTER,

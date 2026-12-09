@@ -24,6 +24,7 @@ class SchemaNames(NamedTuple):
     empty: str
     filtered: str
     truncated: str
+    short: str
 
 
 def _execute(connection: Any, statement: str) -> None:
@@ -38,7 +39,13 @@ def schema_objects(dd_environment, db2_config: dict) -> Iterator[SchemaNames]:
         config['db'], config['username'], config['password'], config['host'], config['port'], 'none', None, None
     )
     suffix = uuid4().hex[:8].upper()
-    schemas = SchemaNames(f'TEST_{suffix}', f'EMPTY_{suffix}', f'FILTERED_{suffix}', f'Z_TRUNCATED_{suffix}')
+    schemas = SchemaNames(
+        app=f'TEST_{suffix}',
+        empty=f'EMPTY_{suffix}',
+        filtered=f'FILTERED_{suffix}',
+        truncated=f'Z_TRUNCATED_{suffix}',
+        short=f'S{suffix[:5]}',
+    )
     outside = f'A_OUTSIDE_{suffix}'
     events_definition = '(ID INT NOT NULL, TS DATE NOT NULL)'
     if DB2_VERSION != '11.1':
@@ -58,6 +65,7 @@ def schema_objects(dd_environment, db2_config: dict) -> Iterator[SchemaNames]:
         (f'{schemas.filtered}.HIDDEN', '(ID INT)'),
         (f'{outside}.PARENT', '(ID INT)'),
         (f'{schemas.truncated}.PARENT', '(ID INT)'),
+        (f'{schemas.short}.T', '(ID INT)'),
     )
     with ExitStack() as cleanup:
         conn = ibm_db.connect(target, username, password)
@@ -168,6 +176,34 @@ def test_schema_collection_filters(
     assert {table['name'] for schema in schemas for table in schema['tables']} == expected_tables
 
 
+def test_schema_collection_exact_include(
+    aggregator: AggregatorStub, instance: dict, dd_run_check: Callable, schema_objects: SchemaNames
+):
+    schemas = collect_schemas(
+        aggregator,
+        instance,
+        dd_run_check,
+        {'include_schemas': [f'^{schema_objects.short}$'], 'include_tables': ['^T$']},
+    )
+
+    [schema] = schemas
+    assert schema['name'] == schema_objects.short
+    assert [table['name'] for table in schema['tables']] == ['T']
+
+
+def test_schema_collection_exact_exclude(
+    aggregator: AggregatorStub, instance: dict, dd_run_check: Callable, schema_objects: SchemaNames
+):
+    schemas = collect_schemas(
+        aggregator,
+        instance,
+        dd_run_check,
+        {'include_schemas': [f'^{schema_objects.short}'], 'exclude_schemas': [f'^{schema_objects.short}$']},
+    )
+
+    assert schemas == []
+
+
 def test_schema_collection_max_columns(aggregator, instance, dd_run_check, schema_objects):
     schemas = collect_schemas(
         aggregator,
@@ -220,7 +256,12 @@ def test_schema_collection_table_budget(
         instance,
         dd_run_check,
         {
-            'include_schemas': list(schema_objects),
+            'include_schemas': [
+                schema_objects.app,
+                schema_objects.empty,
+                schema_objects.filtered,
+                schema_objects.truncated,
+            ],
             'exclude_tables': ['HIDDEN'],
             'include_tables': include_tables,
             'max_tables': 1,
