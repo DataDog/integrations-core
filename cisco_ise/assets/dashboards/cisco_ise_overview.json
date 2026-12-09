@@ -3436,7 +3436,7 @@
                     },
                     {
                         "definition": {
-                            "description": "TACACS+ commands that change access or the device: `configure`, `username`, `enable`, `write`, `copy`, `reload`, `aaa`, `crypto`, `snmp-server`. Secrets are masked by the Datadog Agent. Clone the dashboard to change the list.",
+                            "description": "TACACS+ commands that change access or the device: `configure`, `username`, `enable`, `write`, `copy`, `reload`, `aaa`, `crypto`, `snmp-server`. Secrets in these commands are masked only if the Agent keeps the `mask_sequences` rules of the sample configuration; see [Sensitive data](https://docs.datadoghq.com/integrations/cisco_ise/#sensitive-data). Clone the dashboard to change the list.",
                             "has_search_bar": "auto",
                             "requests": [
                                 {

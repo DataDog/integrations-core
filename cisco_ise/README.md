@@ -47,9 +47,21 @@ The Cisco ISE integration is included in the [Datadog Agent][8] package. No addi
       - type: udp # or tcp
         port: <PORT>
         source: cisco-ise
+        log_processing_rules:
+        - type: mask_sequences
+          name: ise_tacacs_cmd_secret
+          pattern: (CmdAV=[^\]=]*?\b(?i:secret|password|key|key-string|community|pre-shared-key|auth|priv)
+            )(?:.*?(\s+(?i:<cr>)\s*\])|(?:[^\]C<]|<(?i:[^\]c]|c[^\]r]|cr[^\]>]|cr>[^\]\s])|C(?:[^\]m]|m(?:[^\]d]|d(?:[^\]A]|A(?:[^\]r]|r(?:[^\]g]|g(?:[^\]A]|A(?:[^\]V]|V[^\]=]))))))))[^\]]*?(\s*\])|[^\]]+$)
+          replace_placeholder: ${1}********${2}${3}
+        - type: mask_sequences
+          name: ise_tacacs_cmdarg_secret
+          pattern: ((?:CmdAV|CmdArgAV)=(?:[\w-]*-)?(?i:secret|password|key|key-string|community|pre-shared-key|auth|priv)
+            )(?:(?:CmdArgAV=[^ ]* )+?(CmdArgAV=(?i:<cr>))|(?:CmdArgAV=(?i:[^ <][^ ]*|<|<[^
+            c][^ ]*|<c|<c[^ r][^ ]*|<cr|<cr[^ >][^ ]*|<cr>[^ ]+) )+?(\])|[^\]]+$)
+          replace_placeholder: ${1}CmdArgAV=******** ${2}${3}
     ```
 
-    Keep the two `log_processing_rules` that follow in the sample: they mask secrets typed in TACACS+ commands (see [Sensitive data](#sensitive-data)). Do not change the `source` value, as it is integral to the pipeline's operation.
+    The two `log_processing_rules` mask secrets typed in TACACS+ commands (see [Sensitive data](#sensitive-data)): keep them. Do not change the `source` value, as it is integral to the pipeline's operation.
 
 3. [Restart the Agent][3].
 
@@ -91,8 +103,8 @@ The integration includes the **Cisco ISE Overview** dashboard, built on these lo
 
 ISE has no single success or failure field, so the pipeline keeps the values ISE sends and doesn't classify them. To find failures, use the message class or the Logging Category; they differ:
 
-- `@evt.name:Failed-Attempt`: the individual failed authentications and authorizations (for example `5400`, `5401`, `5402`, `5411`). Use it to count failed logins.
-- `@cisco_ise.category:Failed_Attempts`: everything in ISE's *Failed Attempts* category, which also includes summaries of repeated failures (`5434`, `5449`), failed CoA requests (`5417`), and failed guest logins (`5418`).
+- Message class, `@evt.name:Failed-Attempt`: the individual failed authentications and authorizations (for example `5400`, `5401`, `5402`, `5411`). It includes TACACS+: to count failed network logins, add `-@cisco_ise.attributes.Protocol:Tacacs`; failed TACACS+ admin logins on network devices are `@cisco_ise.message_code:5401`, and denied TACACS+ commands `@cisco_ise.message_code:5402`.
+- Logging Category, `@cisco_ise.category:Failed_Attempts`: everything in ISE's *Failed Attempts* category, which also includes summaries of repeated failures (`5434`, `5449`), failed CoA requests (`5417`), and failed guest logins (`5418`).
 
 The message code (`@cisco_ise.message_code`) selects one message type. Common codes:
 
