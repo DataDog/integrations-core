@@ -718,7 +718,7 @@ pipeline:
 
               site_1 %{_site_level1}
         - type: attribute-remapper
-          name: Copy the endpoint MAC to cisco_ise.endpoint.mac_raw
+          name: Map the endpoint MAC to cisco_ise.endpoint.mac_raw
           enabled: true
           sources:
             - cisco_ise.attributes.Calling-Station-ID
@@ -729,7 +729,7 @@ pipeline:
           sourceType: attribute
           target: cisco_ise.endpoint.mac_raw
           targetType: attribute
-          preserveSource: true
+          preserveSource: false
           overrideOnConflict: false
         - type: grok-parser
           name: Parse MAC
@@ -799,7 +799,7 @@ pipeline:
           sourceType: attribute
           target: network.client.ip
           targetType: attribute
-          preserveSource: true
+          preserveSource: false
           overrideOnConflict: false
         - type: attribute-remapper
           name: Map message class to evt.name
@@ -971,7 +971,7 @@ pipeline:
       name: ISE user
       enabled: true
       filter:
-        query: "@cisco_ise.segment.number:0 -@cisco_ise.attributes.UserName:#ACSACL#*"
+        query: "@cisco_ise.segment.number:0 -@cisco_ise.attributes.UserName:#ACSACL#* -@cisco_ise.attributes.UserType:Host -@cisco_ise.attributes.UserName:SelfRegistration"
       processors:
         - type: date-remapper
           name: Define timestamp
@@ -988,5 +988,5 @@ pipeline:
           sourceType: attribute
           target: usr.name
           targetType: attribute
-          preserveSource: true
+          preserveSource: false
           overrideOnConflict: false

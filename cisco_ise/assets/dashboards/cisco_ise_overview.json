@@ -3561,7 +3561,7 @@
                                             ],
                                             "name": "query1",
                                             "search": {
-                                                "query": "source:cisco-ise @evt.name:Configuration-Changes -@cisco_ise.attributes.ObjectType:DockerMetrics -@cisco_ise.attributes.AdminName:internal-sys-user -@cisco_ise.message_code:(61025 OR 61026 OR 60188) $ise_node $user $client_ip"
+                                                "query": "source:cisco-ise @evt.name:Configuration-Changes -@cisco_ise.attributes.ObjectType:DockerMetrics -@usr.name:internal-sys-user -@cisco_ise.message_code:(61025 OR 61026 OR 60188) $ise_node $user $client_ip"
                                             },
                                             "storage": "hot"
                                         }
@@ -3627,7 +3627,7 @@
                                     "query": {
                                         "data_source": "logs_stream",
                                         "indexes": [],
-                                        "query_string": "source:cisco-ise @evt.name:Configuration-Changes -@cisco_ise.attributes.ObjectType:DockerMetrics -@cisco_ise.attributes.AdminName:internal-sys-user -@cisco_ise.message_code:(61025 OR 61026 OR 60188) $ise_node $user $client_ip",
+                                        "query_string": "source:cisco-ise @evt.name:Configuration-Changes -@cisco_ise.attributes.ObjectType:DockerMetrics -@usr.name:internal-sys-user -@cisco_ise.message_code:(61025 OR 61026 OR 60188) $ise_node $user $client_ip",
                                         "storage": "hot"
                                     },
                                     "response_format": "event_list"
