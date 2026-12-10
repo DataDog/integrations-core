@@ -727,7 +727,7 @@
                                                 }
                                             ],
                                             "search": {
-                                                "query": "source:mysql -@duration:* @db.statement:(DROP* OR Drop* OR drop* OR TRUNCATE* OR Truncate* OR truncate* OR DELETE* OR Delete* OR delete* OR WITH*DELETE* OR With*Delete* OR with*delete*) $host $db_user $client_ip $operation"
+                                                "query": "source:mysql -@duration:* (@db.statement:(DROP* OR Drop* OR drop* OR TRUNCATE* OR Truncate* OR truncate* OR DELETE* OR Delete* OR delete*) OR (@db.statement:(WITH* OR With* OR with*) @db.statement:(*\\)\\ DELETE\\ * OR *\\)\\ Delete\\ * OR *\\)\\ delete\\ *))) $host $db_user $client_ip $operation"
                                             },
                                             "storage": "hot"
                                         },
@@ -751,7 +751,7 @@
                                                 }
                                             ],
                                             "search": {
-                                                "query": "source:mysql @duration:* @db.statement:(DROP* OR Drop* OR drop* OR TRUNCATE* OR Truncate* OR truncate* OR DELETE* OR Delete* OR delete* OR WITH*DELETE* OR With*Delete* OR with*delete*) $host $db_user $client_ip $operation"
+                                                "query": "source:mysql @duration:* (@db.statement:(DROP* OR Drop* OR drop* OR TRUNCATE* OR Truncate* OR truncate* OR DELETE* OR Delete* OR delete*) OR (@db.statement:(WITH* OR With* OR with*) @db.statement:(*\\)\\ DELETE\\ * OR *\\)\\ Delete\\ * OR *\\)\\ delete\\ *))) $host $db_user $client_ip $operation"
                                             },
                                             "storage": "hot"
                                         }
