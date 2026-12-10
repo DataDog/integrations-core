@@ -55,7 +55,7 @@ async def test_created_process_emits_scoped_notices_on_run_pipe(tmp_path):
         cleared.append(notice.scope)
 
     events.subscribe(ContextCleared, record)
-    factory = ReActProcessFactory(runtime_builder, events, repository_root=tmp_path)
+    factory = ReActProcessFactory(runtime_builder, events, policy=FileAccessPolicy(tmp_path, "my_integration"))
 
     scope = AgentScope(owner_id="p1.sub.001-x", role=AgentRole.SUBAGENT, phase_id="p1")
     config = make_agent_config(tools=["read_file"])
@@ -123,3 +123,39 @@ async def test_task_prompts_include_path_context_from_a_repository_subdirectory(
         assert f"Repository root this flow writes to: `{tmp_path.resolve()}`" in prompt
         assert "Relative paths passed to tools resolve against the process working directory." in prompt
         assert prompt.endswith(task)
+
+
+async def test_task_prompts_show_the_integration_folder_as_it_is_at_the_start_of_each_task(
+    tmp_path: Path, mocker: MockerFixture
+):
+    scope = AgentScope(owner_id="p1", role=AgentRole.PHASE, phase_id="p1")
+    agent = _StubAgent(scope.owner_id)
+    provider = mocker.Mock()
+    provider.supported_models.return_value = []
+    provider.build_agent.return_value = agent
+    providers = AgentProviderRegistry()
+    providers.register("test", provider)
+    config = make_agent_config(provider="test", tools=[])
+    resources = RunResources(
+        providers, FileAccessPolicy(tmp_path, "my_integration"), {"agent": config}, RunEvents(), run_root=tmp_path
+    )
+    response = AgentResponse(
+        stop_reason=StopReason.END_TURN,
+        text="Done",
+        tool_calls=[],
+        usage=TokenUsage(input_tokens=1, output_tokens=1, cache_read_input_tokens=0, cache_creation_input_tokens=0),
+    )
+    send = mocker.patch.object(agent, "send", return_value=response)
+    process = resources.process_factory.create(scope=scope, agent_config=config, system_prompt="Be helpful.")
+    integration_root = tmp_path / "my_integration"
+
+    await process.start("First task.")
+    (integration_root / "datadog_checks").mkdir(parents=True)
+    (integration_root / "datadog_checks" / "check.py").write_text("")
+    await process.start("Second task.")
+
+    first, second = (call.args[0] for call in send.await_args_list)
+    assert f"The integration folder `{integration_root}` does not exist yet." in first
+    assert f"The integration folder `{integration_root}` already contains these files:" in second
+    assert "check.py" in second
+    assert "`replace_if_existing`" in second

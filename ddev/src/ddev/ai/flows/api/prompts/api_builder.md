@@ -41,7 +41,7 @@ require stopping the flow.
 
 Before creating or editing any file, require the design handoff to state READY. If it states BLOCKED
 or has no readiness status, call `stop_flow` with the unresolved requirements and the required
-correction. Only then run `ddev_create` with the display name. It creates the integration directory, or
+correction. Only then run `ddev_create`, which takes no input. It creates the integration directory, or
 reports that it already exists. When it exists, inspect and preserve prior work, reconcile missing
 files, and adapt the implementation to the design.
 
