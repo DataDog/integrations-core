@@ -1606,7 +1606,7 @@
                     {
                         "id": 5342134344663769,
                         "definition": {
-                            "title": "Collection and database drops",
+                            "title": "Distinct collections and databases dropped",
                             "title_size": "16",
                             "title_align": "left",
                             "type": "query_value",
@@ -1621,18 +1621,35 @@
                                                 "*"
                                             ],
                                             "compute": {
-                                                "aggregation": "count"
+                                                "aggregation": "cardinality",
+                                                "metric": "@attr.namespace"
                                             },
                                             "group_by": [],
                                             "search": {
-                                                "query": "source:mongodb @id:(20332 OR 518070 OR 20336) $host $user $db $driver"
+                                                "query": "source:mongodb @id:(20332 OR 518070) $host $user $db $driver"
+                                            },
+                                            "storage": "hot"
+                                        },
+                                        {
+                                            "data_source": "logs",
+                                            "name": "query2",
+                                            "indexes": [
+                                                "*"
+                                            ],
+                                            "compute": {
+                                                "aggregation": "cardinality",
+                                                "metric": "@attr.db"
+                                            },
+                                            "group_by": [],
+                                            "search": {
+                                                "query": "source:mongodb @id:20336 $host $user $db $driver"
                                             },
                                             "storage": "hot"
                                         }
                                     ],
                                     "formulas": [
                                         {
-                                            "formula": "default_zero(query1)"
+                                            "formula": "default_zero(query1) + default_zero(query2)"
                                         }
                                     ],
                                     "conditional_formats": [
@@ -1660,7 +1677,7 @@
                     {
                         "id": 1736647240023856,
                         "definition": {
-                            "title": "Collections dropped",
+                            "title": "Dropped collections (drop log records)",
                             "title_size": "16",
                             "title_align": "left",
                             "type": "toplist",
