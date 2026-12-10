@@ -1,0 +1,1 @@
+Add an Azure token helper for VM managed identity, AKS workload identity, and Azure Arc system-assigned identity.
