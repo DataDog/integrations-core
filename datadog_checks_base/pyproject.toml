@@ -66,6 +66,8 @@ http = [
     "requests-oauthlib==2.0.0",
 ]
 json = [
+    "meteorjson==3.13.0",
+    # Unused by the base package. Kept installed for custom checks that import orjson directly.
     "orjson==3.13.0",
 ]
 kube = [

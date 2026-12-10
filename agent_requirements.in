@@ -24,6 +24,7 @@ lazy-loader==0.6
 ldap3==2.9.1
 lxml==6.1.0
 lz4==4.4.5
+meteorjson==3.13.0
 mmh3==5.3.1
 oauthlib==4.0.1
 openstacksdk==4.18.0
