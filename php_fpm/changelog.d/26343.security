@@ -1,1 +1,1 @@
-Expand the set of configuration fields protected behind integration security settings to nested and non-string file paths.
+Validate the socket path of `unix://` status and ping URLs against integration security settings.
