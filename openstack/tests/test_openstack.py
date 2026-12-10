@@ -9,6 +9,8 @@ import mock
 import pytest
 
 from datadog_checks.base import AgentCheck
+from datadog_checks.base.stubs.http import FakeHTTPClient, FakeHTTPResponse
+from datadog_checks.base.utils.http_exceptions import HTTPClientConnectionError, HTTPClientTimeoutError
 from datadog_checks.openstack.openstack import (
     IncompleteAuthScope,
     IncompleteConfig,
@@ -28,19 +30,9 @@ init_config = common.MOCK_CONFIG['init_config']
 openstack_check = OpenStackCheck('openstack', init_config, instances=[instance])
 
 
-class MockHTTPResponse(object):
-    def __init__(self, response_dict, headers):
-        self.response_dict = response_dict
-        self.headers = headers
-
-    def json(self):
-        return self.response_dict
-
-
-MOCK_HTTP_RESPONSE = MockHTTPResponse(
-    response_dict=common.EXAMPLE_AUTH_RESPONSE, headers={"X-Subject-Token": "fake_token"}
-)
-MOCK_HTTP_PROJECTS_RESPONSE = MockHTTPResponse(response_dict=common.EXAMPLE_PROJECTS_RESPONSE, headers={})
+KEYSTONE_URL = 'https://keystone.example.test'
+KEYSTONE_TOKENS_URL = f'{KEYSTONE_URL}/v3/auth/tokens'
+KEYSTONE_PROJECTS_URL = f'{KEYSTONE_URL}/v3/auth/projects'
 
 
 def _test_bad_auth_scope(scope):
@@ -80,67 +72,75 @@ def test_get_user_identity():
         assert parsed_user == {'methods': ['password'], 'password': user}
 
 
-def test_from_config():
-    init_config = {'keystone_server_url': 'http://10.0.2.15:5000', 'nova_api_version': 'v2'}
-    bad_instance_config = {}
-
-    good_instance_config = {
+def test_from_config(fake_http, fake_http_response):
+    init_config = {'keystone_server_url': KEYSTONE_URL, 'nova_api_version': 'v2'}
+    instance_config = {
         'user': common.GOOD_USERS[0]['user'],
         'auth_scope': common.GOOD_AUTH_SCOPES[0]['auth_scope'],
+        'append_tenant_id': True,
     }
 
     with pytest.raises(IncompleteConfig):
-        OpenStackProjectScope.from_config(init_config, bad_instance_config)
+        OpenStackProjectScope.from_config(init_config, {}, fake_http)
 
-    with mock.patch(
-        'datadog_checks.openstack.openstack.OpenStackProjectScope.request_auth_token', return_value=MOCK_HTTP_RESPONSE
-    ):
-        append_config = good_instance_config.copy()
-        append_config['append_tenant_id'] = True
-        scope = OpenStackProjectScope.from_config(init_config, append_config)
-        assert isinstance(scope, OpenStackProjectScope)
+    fake_http_response(
+        KEYSTONE_TOKENS_URL,
+        method='POST',
+        json_data=common.EXAMPLE_AUTH_RESPONSE,
+        headers={'X-Subject-Token': 'project-token'},
+    )
+    scope = OpenStackProjectScope.from_config(init_config, instance_config, fake_http)
 
-        assert scope.auth_token == 'fake_token'
-        assert scope.tenant_id == 'test_project_id'
+    assert scope.auth_token == 'project-token'
+    assert scope.tenant_id == 'test_project_id'
+    assert scope.service_catalog.nova_endpoint == 'http://10.0.2.15:8773/test_project_id'
 
-        # Test that append flag worked
-        assert scope.service_catalog.nova_endpoint == 'http://10.0.2.15:8773/test_project_id'
+
+@pytest.mark.parametrize(
+    'http_config, auth_verify, api_verify, use_proxy',
+    [
+        pytest.param({}, False, True, True, id='defaults'),
+        pytest.param({'ssl_verify': True}, True, True, True, id='verify-both'),
+        pytest.param({'ssl_verify': False, 'use_agent_proxy': False}, False, False, False, id='disable-tls-and-proxy'),
+    ],
+)
+def test_http_client_configuration(datadog_agent, monkeypatch, http_config, auth_verify, api_verify, use_proxy):
+    agent_proxy = {'https': 'http://proxy.example.test:8080'}
+    monkeypatch.setitem(datadog_agent._config, 'proxy', agent_proxy)
+    check = OpenStackCheck('openstack', {'keystone_server_url': KEYSTONE_URL, **http_config}, [instance])
+
+    for client, verify in ((check._auth_http, auth_verify), (check._api_http, api_verify)):
+        assert client.tls_config['tls_verify'] is verify
+        assert client.options['proxies'] == (agent_proxy if use_proxy else None)
 
 
 def test_unscoped_from_config():
-    init_config = {'keystone_server_url': 'http://10.0.2.15:5000', 'nova_api_version': 'v2'}
+    init_config = {'keystone_server_url': KEYSTONE_URL, 'nova_api_version': 'v2'}
+    good_instance_config = common.GOOD_USERS[0]
 
-    good_instance_config = {
-        'user': common.GOOD_USERS[0]['user'],
-        'auth_scope': common.GOOD_UNSCOPED_AUTH_SCOPES[0]['auth_scope'],
-    }
+    auth_http = FakeHTTPClient()
+    auth_http.register_response(
+        'POST', KEYSTONE_TOKENS_URL, FakeHTTPResponse(headers={'X-Subject-Token': 'unscoped-token'})
+    )
+    api_http = FakeHTTPClient()
+    api_http.register_response(
+        'GET',
+        KEYSTONE_PROJECTS_URL,
+        FakeHTTPResponse(json_result=common.EXAMPLE_PROJECTS_RESPONSE),
+        match_options={'headers': {'X-Auth-Token': 'unscoped-token'}},
+    )
+    api_http.register_response(
+        'POST',
+        KEYSTONE_TOKENS_URL,
+        FakeHTTPResponse(json_result=common.EXAMPLE_AUTH_RESPONSE, headers={'X-Subject-Token': 'project-token'}),
+    )
 
-    mock_http_response = copy.deepcopy(common.EXAMPLE_AUTH_RESPONSE)
-    mock_http_response['token'].pop('catalog')
-    mock_http_response['token'].pop('project')
-    mock_response = MockHTTPResponse(response_dict=mock_http_response, headers={'X-Subject-Token': 'fake_token'})
-    with mock.patch(
-        'datadog_checks.openstack.openstack.OpenStackUnscoped.request_auth_token', return_value=mock_response
-    ):
-        with mock.patch(
-            'datadog_checks.openstack.openstack.OpenStackUnscoped.request_project_list',
-            return_value=MOCK_HTTP_PROJECTS_RESPONSE,
-        ):
-            with mock.patch(
-                'datadog_checks.openstack.openstack.OpenStackUnscoped.get_token_for_project',
-                return_value=MOCK_HTTP_RESPONSE,
-            ):
-                append_config = good_instance_config.copy()
-                append_config['append_tenant_id'] = True
-                scope = OpenStackUnscoped.from_config(init_config, append_config)
-                assert isinstance(scope, OpenStackUnscoped)
+    scope = OpenStackUnscoped.from_config(init_config, good_instance_config, auth_http, api_http)
 
-                assert scope.auth_token == 'fake_token'
-                assert len(scope.project_scope_map) == 1
-                for project_scope in scope.project_scope_map.values():
-                    assert isinstance(project_scope, OpenStackProjectScope)
-                    assert project_scope.auth_token == 'fake_token'
-                    assert project_scope.tenant_id == '263fd9'
+    assert scope.auth_token == 'unscoped-token'
+    [project_scope] = scope.project_scope_map.values()
+    assert project_scope.auth_token == 'project-token'
+    assert project_scope.tenant_id == '263fd9'
 
 
 def test_get_nova_endpoint():
@@ -165,34 +165,58 @@ def test_from_auth_response():
     assert catalog.nova_endpoint == 'http://10.0.2.15:8774/v2.1/0850707581fe4d738221a72db0182876'
 
 
-def test_ensure_auth_scope(aggregator):
-    instance = common.MOCK_CONFIG['instances'][0]
-    instance['tags'] = ['optional:tag1']
+def test_catalog_fallback_uses_configured_client(fake_http, fake_http_response):
+    fake_http_response(
+        f'{KEYSTONE_URL}/v3/auth/catalog',
+        json_data={'catalog': common.EXAMPLE_AUTH_RESPONSE['token']['catalog']},
+        match_options={'headers': {'X-Auth-Token': 'unscoped-token'}},
+    )
+
+    catalog = KeystoneCatalog.from_auth_response(
+        {}, 'v2.1', keystone_server_url=KEYSTONE_URL, auth_token='unscoped-token', http=fake_http
+    )
+
+    assert catalog.neutron_endpoint == 'http://10.0.2.15:9292'
+    [request] = fake_http.requests
+    assert request.options.keys().isdisjoint({'verify', 'proxies'})
+
+
+def test_ensure_auth_scope(aggregator, fake_http, fake_http_response):
+    check = OpenStackCheck('openstack', {'keystone_server_url': KEYSTONE_URL}, [instance])
+    fake_http_response(
+        KEYSTONE_TOKENS_URL,
+        method='POST',
+        json_data=common.EXAMPLE_AUTH_RESPONSE,
+        headers={'X-Subject-Token': 'project-token'},
+    )
+    scope = check.ensure_auth_scope(instance)
+
+    assert scope.auth_token == 'project-token'
+    assert check.get_scope_for_instance(instance) == scope
+    aggregator.assert_service_check(
+        OpenStackCheck.IDENTITY_API_SC, status=AgentCheck.OK, tags=['optional:tag1', f'server:{KEYSTONE_URL}']
+    )
+
+    headers = {'X-Auth-Token': 'project-token'}
+    fake_http_response(scope.service_catalog.nova_endpoint, match_options={'headers': headers})
+    fake_http.register_response(
+        'GET',
+        scope.service_catalog.neutron_endpoint,
+        HTTPClientTimeoutError('timed out'),
+        match_options={'headers': headers},
+    )
+    check._send_api_service_checks(scope, ['optional:tag1'])
+
+    aggregator.assert_service_check(OpenStackCheck.COMPUTE_API_SC, status=AgentCheck.OK)
+    aggregator.assert_service_check(OpenStackCheck.NETWORK_API_SC, status=AgentCheck.CRITICAL)
+
+    check._current_scope = scope
+    url = f'{scope.service_catalog.nova_endpoint}/os-hypervisors'
+    fake_http_response(url, status_code=401, json_data={'error': 'token expired'})
+    check._make_request_with_auth_fallback(url, headers)
 
     with pytest.raises(KeyError):
-        openstack_check.get_scope_for_instance(instance)
-
-    with mock.patch(
-        'datadog_checks.openstack.openstack.OpenStackProjectScope.request_auth_token', return_value=MOCK_HTTP_RESPONSE
-    ):
-        scope = openstack_check.ensure_auth_scope(instance)
-
-        assert openstack_check.get_scope_for_instance(instance) == scope
-        openstack_check._send_api_service_checks(scope, ['optional:tag1'])
-        aggregator.assert_service_check(
-            OpenStackCheck.IDENTITY_API_SC, status=AgentCheck.OK, tags=['optional:tag1', 'server:http://10.0.2.15:5000']
-        )
-
-        # URLs are nonexistant, so return CRITICAL
-        aggregator.assert_service_check(OpenStackCheck.COMPUTE_API_SC, status=AgentCheck.CRITICAL)
-        aggregator.assert_service_check(OpenStackCheck.NETWORK_API_SC, status=AgentCheck.CRITICAL)
-
-        openstack_check._current_scope = scope
-
-    openstack_check.delete_current_scope()
-
-    with pytest.raises(KeyError):
-        openstack_check.get_scope_for_instance(instance)
+        check.get_scope_for_instance(instance)
 
 
 def test_parse_uptime_string():
@@ -341,12 +365,15 @@ def test_cache_between_runs(self, *args):
         ),
     ],
 )
-def test_config(dd_run_check, init_config, instances, exception, caplog):
+def test_config(dd_run_check, init_config, instances, exception, caplog, fake_http):
     check = OpenStackCheck("test", init_config, instances)
 
     if exception is not None:
         with pytest.raises(Exception, match=exception):
             dd_run_check(check)
     else:
+        fake_http.register_response(
+            'POST', f'{init_config["keystone_server_url"]}/v3/auth/tokens', HTTPClientConnectionError('unreachable')
+        )
         dd_run_check(check)
         assert "The agent could not contact the specified identity server" in caplog.text
