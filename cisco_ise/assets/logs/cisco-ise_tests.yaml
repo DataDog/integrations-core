@@ -4756,6 +4756,43 @@ tests:
         - "source:LOGS_SOURCE"
       timestamp: 1793370177913
   # ISE local-store line (no syslog header): header added (PRI, time, node, category, id 0000000000); body verbatim.
+  # Constructed (TEST ONLY, no real sample of this form yet): real 51001 of 2026-10-30, turned into a 51100 (message class with spaces: "User change password").
+  - sample: "<181>Oct 30 14:22:57 ise-1 CISE_Administrative_and_Operational_Audit 0000000000 1 0 2026-10-30 14:22:57.913 +00:00 0000000927 51100 NOTICE User change password: Password changed successfully, ConfigVersionId=123, AdminInterface=GUI, AdminIPAddress=192.168.254.11, AdminSession=AdminGUI_Session, AdminName=admin, OperationMessageText=Password changed successfully,"
+    result:
+      custom:
+        cisco_ise:
+          attributes:
+            AdminInterface: "GUI"
+            AdminSession: "AdminGUI_Session"
+            ConfigVersionId: 123
+            OperationMessageText: "Password changed successfully"
+          category: "Administrative_and_Operational_Audit"
+          message_code: "51100"
+          message_id: "0000000000"
+          message_text: "Password changed successfully"
+          node: "ise-1"
+          segment:
+            number: 0
+            total: 1
+          sequence: "0000000927"
+          severity: "NOTICE"
+        evt:
+          name: "User change password"
+        network:
+          client:
+            ip: "192.168.254.11"
+        syslog:
+          priority: 181
+          severity: "notice"
+        timestamp: 1793370177913
+        usr:
+          name: "admin"
+      message: "2026-10-30 14:22:57.913 +00:00 0000000927 51100 NOTICE User change password: Password changed successfully, ConfigVersionId=123, AdminInterface=GUI, AdminIPAddress=192.168.254.11, AdminSession=AdminGUI_Session, AdminName=admin, OperationMessageText=Password changed successfully,"
+      status: "notice"
+      tags:
+        - "source:LOGS_SOURCE"
+      timestamp: 1793370177913
+  # ISE local-store line (no syslog header): header added (PRI, time, node, category, id 0000000000); body verbatim.
   - sample: "<181>Oct 30 14:22:21 ise-1 CISE_Administrative_and_Operational_Audit 0000000000 1 0 2026-10-30 14:22:21.354 +00:00 0000000926 51021 NOTICE Administrator-Login: Administrator authentication failed. Wrong password., ConfigVersionId=123, AdminInterface=GUI, AdminIPAddress=192.168.254.11, AdminName=admin,"
     result:
       custom:
