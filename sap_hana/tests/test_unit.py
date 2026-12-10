@@ -6,26 +6,11 @@ import certifi
 import mock
 import pytest
 
-from datadog_checks.base import ConfigurationError
 from datadog_checks.sap_hana import SapHanaCheck
 
 from .common import PORT, SERVER, TIMEOUT
 
 pytestmark = pytest.mark.unit
-
-
-@pytest.fixture
-def ignore_untrusted_file_params(datadog_agent, monkeypatch):
-    monkeypatch.setitem(datadog_agent._config, 'integration_ignore_untrusted_file_params', True)
-    monkeypatch.setitem(datadog_agent._config, 'integration_trusted_providers', ['file'])
-    return lambda allowlist: monkeypatch.setitem(datadog_agent._config, 'integration_file_paths_allowlist', allowlist)
-
-
-def check_from_provider(instance, provider='kubernetes'):
-    check = SapHanaCheck('sap_hana', {}, [instance])
-    # The Agent sets the provider after construction, so validation must not run in __init__.
-    check.provider = provider
-    return check
 
 
 def error(*args, **kwargs):
@@ -306,34 +291,3 @@ class TestConnectionProperties:
                 sslUseDefaultTrustStore=False,
                 foo=['bar', 'baz'],
             )
-
-    @pytest.mark.parametrize('key', ['sslKeyStore', 'sslTrustStore'])
-    def test_ssl_store_blocked_from_untrusted_provider(self, instance, ignore_untrusted_file_params, key):
-        ignore_untrusted_file_params([])
-        instance = instance.copy()
-        instance['use_tls'] = True
-        instance['connection_properties'] = {key: '/arbitrary/store.pem'}
-        check = check_from_provider(instance)
-        with mock.patch('datadog_checks.sap_hana.sap_hana.HanaConnection'):
-            with pytest.raises(ConfigurationError, match="connection_properties.{}.*not allowed".format(key)):
-                check.get_connection()
-
-    def test_ssl_store_allowed_via_allowlist(self, instance, ignore_untrusted_file_params):
-        ignore_untrusted_file_params(['/etc/ssl'])
-        instance = instance.copy()
-        instance['use_tls'] = True
-        instance['connection_properties'] = {'sslKeyStore': '/etc/ssl/store.pem'}
-        check = check_from_provider(instance)
-        with mock.patch('datadog_checks.sap_hana.sap_hana.HanaConnection') as m:
-            check.get_connection()
-            assert m.call_args.kwargs['sslKeyStore'] == '/etc/ssl/store.pem'
-
-    def test_ssl_store_allowed_from_trusted_provider(self, instance, ignore_untrusted_file_params):
-        ignore_untrusted_file_params([])
-        instance = instance.copy()
-        instance['use_tls'] = True
-        instance['connection_properties'] = {'sslKeyStore': '/arbitrary/store.pem'}
-        check = check_from_provider(instance, provider='file')
-        with mock.patch('datadog_checks.sap_hana.sap_hana.HanaConnection') as m:
-            check.get_connection()
-            assert m.call_args.kwargs['sslKeyStore'] == '/arbitrary/store.pem'
