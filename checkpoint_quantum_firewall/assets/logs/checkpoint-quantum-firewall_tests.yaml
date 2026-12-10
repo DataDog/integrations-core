@@ -187,7 +187,6 @@ tests:
           name: "Cleanup rule"
           uid: "a0bc0def-da96-4c9d-a654-37c4125fb5c9"
         metadata:
-          correlation_uid: "{0xab66c4d0,0x8d99f544,0x8d99f545,0x8d99f546}"
           log_version: "5"
           product:
             feature:
@@ -198,6 +197,7 @@ tests:
            - "host"
            - "security_control"
           sequence: 1
+          uid: "{0xab66c4d0,0x8d99f544,0x8d99f545,0x8d99f546}"
           version: "1.5.0"
         policy:
           name: "Standard"
@@ -726,8 +726,6 @@ tests:
         disposition: "Allowed"
         disposition_id: 1
         dst_endpoint:
-          intermediate_ips:
-           - "185.64.148.0"
           ip: "185.64.148.0"
           port: 443
           svc_name: "https"
@@ -1154,7 +1152,6 @@ tests:
           name: "Cleanup rule"
           uid: "46523c2a-ld45-6q65-8cc5-q165ks7w45sh"
         metadata:
-          correlation_uid: "0xe4530a02,0x7e3167a6,0xd0ad64f6,0x45aa62d1"
           log_version: "5"
           product:
             feature:
@@ -1165,6 +1162,7 @@ tests:
            - "host"
            - "security_control"
           sequence: 2
+          uid: "0xe4530a02,0x7e3167a6,0xd0ad64f6,0x45aa62d1"
           version: "1.5.0"
         policy:
           name: "Standard"
@@ -1475,7 +1473,6 @@ tests:
           name: "rule-01"
           uid: "123e4567-e89b-12d3-a456-555555555555"
         metadata:
-          correlation_uid: "{0x00000000,0x0,0x0,0x0}-01"
           log_version: "5"
           product:
             feature:
@@ -1486,6 +1483,7 @@ tests:
            - "host"
            - "security_control"
           sequence: 30
+          uid: "{0x00000000,0x0,0x0,0x0}-01"
           version: "1.5.0"
         policy:
           name: "policy-01"
@@ -1731,7 +1729,6 @@ tests:
           name: "rule-03"
           uid: "123e4567-e89b-12d3-a456-666666666666"
         metadata:
-          correlation_uid: "{0x00000000,0x0,0x0,0x0}-02"
           log_version: "5"
           product:
             feature:
@@ -1742,6 +1739,7 @@ tests:
            - "host"
            - "security_control"
           sequence: 26
+          uid: "{0x00000000,0x0,0x0,0x0}-02"
           version: "1.5.0"
         policy:
           name: "policy-01"
@@ -1983,7 +1981,6 @@ tests:
           name: "rule-02"
           uid: "123e4567-e89b-12d3-a456-888888888888"
         metadata:
-          correlation_uid: "{0x00000000,0x0,0x0,0x0}-03"
           log_version: "5"
           product:
             feature:
@@ -1994,6 +1991,7 @@ tests:
            - "host"
            - "security_control"
           sequence: 30
+          uid: "{0x00000000,0x0,0x0,0x0}-03"
           version: "1.5.0"
         policy:
           name: "policy-01"
@@ -2241,7 +2239,6 @@ tests:
           name: "rule-02"
           uid: "123e4567-e89b-12d3-a456-888888888888"
         metadata:
-          correlation_uid: "{0x00000000,0x0,0x0,0x0}-04"
           log_version: "5"
           product:
             feature:
@@ -2252,6 +2249,7 @@ tests:
            - "host"
            - "security_control"
           sequence: 11
+          uid: "{0x00000000,0x0,0x0,0x0}-04"
           version: "1.5.0"
         policy:
           name: "policy-01"
@@ -2439,7 +2437,6 @@ tests:
           name: "rule-04"
           uid: "123e4567-e89b-12d3-a456-999999999999"
         metadata:
-          correlation_uid: "{0x00000000,0x0,0x0,0x0}-05"
           log_version: "5"
           product:
             feature:
@@ -2450,6 +2447,7 @@ tests:
            - "host"
            - "security_control"
           sequence: 13
+          uid: "{0x00000000,0x0,0x0,0x0}-05"
           version: "1.5.0"
         policy:
           name: "policy-01"
@@ -2587,7 +2585,6 @@ tests:
         duration: 0
         end_time: 1791235035000
         metadata:
-          correlation_uid: "{0x00000000,0x0,0x0,0x0}-09"
           log_version: "5"
           product:
             feature:
@@ -2598,6 +2595,7 @@ tests:
            - "host"
            - "security_control"
           sequence: 7
+          uid: "{0x00000000,0x0,0x0,0x0}-09"
           version: "1.5.0"
         policy:
           name: "policy-01"
@@ -2786,7 +2784,6 @@ tests:
           name: "rule-01"
           uid: "123e4567-e89b-12d3-a456-444444444444"
         metadata:
-          correlation_uid: "{0x00000000,0x0,0x0,0x0}-01"
           log_version: "5"
           product:
             feature:
@@ -2797,6 +2794,7 @@ tests:
            - "host"
            - "security_control"
           sequence: 36
+          uid: "{0x00000000,0x0,0x0,0x0}-01"
           version: "1.5.0"
         policy:
           name: "policy-01"
@@ -2983,7 +2981,6 @@ tests:
           port: 443
         message: "Not allowed SSL version"
         metadata:
-          correlation_uid: "{0x00000000,0x0,0x0,0x0}-03"
           log_version: "5"
           product:
             feature:
@@ -2994,6 +2991,7 @@ tests:
            - "host"
            - "security_control"
           sequence: 60
+          uid: "{0x00000000,0x0,0x0,0x0}-03"
           version: "1.5.0"
         policy:
           name: "policy-01"
@@ -3187,7 +3185,6 @@ tests:
           name: "rule-04"
           uid: "123e4567-e89b-12d3-a456-888888888888"
         metadata:
-          correlation_uid: "{0x00000000,0x0,0x0,0x0}-05"
           log_version: "5"
           product:
             feature:
@@ -3198,6 +3195,7 @@ tests:
            - "host"
            - "security_control"
           sequence: 16
+          uid: "{0x00000000,0x0,0x0,0x0}-05"
           version: "1.5.0"
         policy:
           name: "policy-01"
@@ -3480,7 +3478,6 @@ tests:
           name: "rule-06"
           uid: "123e4567-e89b-12d3-a456-123456789010"
         metadata:
-          correlation_uid: "{0x00000000,0x0,0x0,0x0}-07"
           log_version: "5"
           product:
             feature:
@@ -3491,6 +3488,7 @@ tests:
            - "host"
            - "security_control"
           sequence: 25
+          uid: "{0x00000000,0x0,0x0,0x0}-07"
           version: "1.5.0"
         policy:
           name: "policy-01"
@@ -3775,7 +3773,6 @@ tests:
           name: "rule-07"
           uid: "123e4567-e89b-12d3-a456-123456789011"
         metadata:
-          correlation_uid: "{0x00000000,0x0,0x0,0x0}-08"
           log_version: "5"
           product:
             feature:
@@ -3786,6 +3783,7 @@ tests:
            - "host"
            - "security_control"
           sequence: 34
+          uid: "{0x00000000,0x0,0x0,0x0}-08"
           version: "1.5.0"
         policy:
           name: "policy-01"
@@ -4004,7 +4002,6 @@ tests:
         duration: 0
         end_time: 1791299549000
         metadata:
-          correlation_uid: "{0x00000000,0x0,0x0,0x0}-12"
           log_version: "5"
           product:
             feature:
@@ -4015,6 +4012,7 @@ tests:
            - "host"
            - "security_control"
           sequence: 16
+          uid: "{0x00000000,0x0,0x0,0x0}-12"
           version: "1.5.0"
         policy:
           name: "policy-01"
@@ -4219,7 +4217,6 @@ tests:
           name: "rule-01"
           uid: "123e4567-e89b-12d3-a456-555555555555"
         metadata:
-          correlation_uid: "{0x00000000,0x0,0x0,0x0}-13"
           log_version: "5"
           product:
             feature:
@@ -4230,6 +4227,7 @@ tests:
            - "host"
            - "security_control"
           sequence: 31
+          uid: "{0x00000000,0x0,0x0,0x0}-13"
           version: "1.5.0"
         policy:
           name: "policy-01"
@@ -4469,7 +4467,6 @@ tests:
         firewall_rule:
           name: "rule-02"
         metadata:
-          correlation_uid: "{0x00000000,0x0,0x0,0x0}-02"
           log_version: "5"
           product:
             feature:
@@ -4480,6 +4477,7 @@ tests:
            - "host"
            - "security_control"
           sequence: 28
+          uid: "{0x00000000,0x0,0x0,0x0}-02"
           version: "1.5.0"
         policy:
           name: "policy-01"
@@ -4743,7 +4741,6 @@ tests:
           name: "rule-06"
           uid: "123e4567-e89b-12d3-a456-123456789010"
         metadata:
-          correlation_uid: "{0x00000000,0x0,0x0,0x0}-14"
           log_version: "5"
           product:
             feature:
@@ -4754,6 +4751,7 @@ tests:
            - "host"
            - "security_control"
           sequence: 26
+          uid: "{0x00000000,0x0,0x0,0x0}-14"
           version: "1.5.0"
         policy:
           name: "policy-01"
@@ -5038,7 +5036,6 @@ tests:
           name: "rule-07"
           uid: "123e4567-e89b-12d3-a456-123456789011"
         metadata:
-          correlation_uid: "{0x00000000,0x0,0x0,0x0}-15"
           log_version: "5"
           product:
             feature:
@@ -5049,6 +5046,7 @@ tests:
            - "host"
            - "security_control"
           sequence: 35
+          uid: "{0x00000000,0x0,0x0,0x0}-15"
           version: "1.5.0"
         policy:
           name: "policy-01"
@@ -5248,7 +5246,6 @@ tests:
         duration: 0
         end_time: 1791235035000
         metadata:
-          correlation_uid: "{0x00000000,0x0,0x0,0x0}-16"
           log_version: "5"
           product:
             feature:
@@ -5259,6 +5256,7 @@ tests:
            - "host"
            - "security_control"
           sequence: 8
+          uid: "{0x00000000,0x0,0x0,0x0}-16"
           version: "1.5.0"
         policy:
           name: "policy-01"
@@ -5449,7 +5447,6 @@ tests:
           name: "rule-01"
           uid: "123e4567-e89b-12d3-a456-444444444444"
         metadata:
-          correlation_uid: "{0x00000000,0x0,0x0,0x0}-17"
           log_version: "5"
           product:
             feature:
@@ -5460,6 +5457,7 @@ tests:
            - "host"
            - "security_control"
           sequence: 37
+          uid: "{0x00000000,0x0,0x0,0x0}-17"
           version: "1.5.0"
         policy:
           name: "policy-01"
@@ -5739,7 +5737,6 @@ tests:
           name: "rule-06"
           uid: "123e4567-e89b-12d3-a456-123456789010"
         metadata:
-          correlation_uid: "{0x00000000,0x0,0x0,0x0}-18"
           log_version: "5"
           product:
             feature:
@@ -5750,6 +5747,7 @@ tests:
            - "host"
            - "security_control"
           sequence: 27
+          uid: "{0x00000000,0x0,0x0,0x0}-18"
           version: "1.5.0"
         policy:
           name: "policy-01"
@@ -5983,3 +5981,793 @@ tests:
     tags:
      - "source:LOGS_SOURCE"
     timestamp: 1791299549000
+ -
+  # Synthetic: inbound destination NAT with a translated port
+  sample: |-
+    {
+      "nat_addtnl_rulenum" : 0,
+      "xlatesrc" : "0.0.0.0",
+      "dst" : "203.0.113.40",
+      "nat_rule_uid" : "123e4567-e89b-12d3-a456-111111111111",
+      "xlatesport" : 0,
+      "origin" : "10.10.99.12",
+      "flags" : 411908,
+      "rule_action_" : {
+        "_" : {
+          "_match_table" : [ "Accept", "Accept" ]
+        }
+      },
+      "parent_rule_" : {
+        "_" : {
+          "_match_table" : [ 0, 0 ]
+        }
+      },
+      "h_version" : 5,
+      "loguid" : "{0x00000000,0x0,0x0,0x0}-20",
+      "ifname" : "eth1",
+      "nat_rulenum" : 115,
+      "rule_name_" : {
+        "_" : {
+          "_match_table" : [ "rule-01", "rule-02" ]
+        }
+      },
+      "service_id" : "https",
+      "action" : "Accept",
+      "layer_name_" : {
+        "_" : {
+          "_match_table" : [ "layer-01", "layer-02" ]
+        }
+      },
+      "__policy_id_tag" : "product=VPN-1 & FireWall-1[db_tag={123E4567-E89B-12D3-A456-222222222222};mgmt=mgmt-01;date=1790273200;policy_name=policy-01]",
+      "layer_uuid_" : {
+        "_" : {
+          "_match_table" : [ "123e4567-e89b-12d3-a456-333333333333", "123e4567-e89b-12d3-a456-444444444444" ]
+        }
+      },
+      "dst_uo_name" : "Microsoft Defender For Endpoint Public - Global Services",
+      "s_port" : 39442,
+      "xlatedst" : "10.10.99.50",
+      "product" : "VPN-1 & FireWall-1",
+      "sequencenum" : 32,
+      "inzone" : "External",
+      "src" : "203.0.113.30",
+      "ifdir" : "inbound",
+      "originsicname" : "CN=gw-01,O=mgmt-02.example.com",
+      "outzone" : "Internal",
+      "dst_uo_icon" : "@app/cp_azure_azure",
+      "match_id_" : {
+        "_" : {
+          "_match_table" : [ 113, 33554431 ]
+        }
+      },
+      "service" : 443,
+      "proto" : 6,
+      "xlatedport" : 8443,
+      "logid" : 0,
+      "time" : 1791235035,
+      "rule_uid_" : {
+        "_" : {
+          "_match_table" : [ "123e4567-e89b-12d3-a456-555555555555" ]
+        }
+      }
+    }
+  result:
+    custom:
+      __policy_id_tag: "product=VPN-1 & FireWall-1[db_tag={123E4567-E89B-12D3-A456-222222222222};mgmt=mgmt-01;date=1790273200;policy_name=policy-01]"
+      action: "Accept"
+      dst: "203.0.113.40"
+      dst_uo_icon: "@app/cp_azure_azure"
+      dst_uo_name: "Microsoft Defender For Endpoint Public - Global Services"
+      flags: 411908
+      h_version: 5
+      ifdir: "inbound"
+      ifname: "eth1"
+      inzone: "External"
+      layer_name_:
+        _:
+          _match_table:
+           - "layer-01"
+           - "layer-02"
+      layer_uuid_:
+        _:
+          _match_table:
+           - "123e4567-e89b-12d3-a456-333333333333"
+           - "123e4567-e89b-12d3-a456-444444444444"
+      logid: 0
+      loguid: "{0x00000000,0x0,0x0,0x0}-20"
+      match_id_:
+        _:
+          _match_table:
+           - 113
+           - 33554431
+      nat_addtnl_rulenum: 0
+      nat_rule_uid: "123e4567-e89b-12d3-a456-111111111111"
+      nat_rulenum: 115
+      ocsf:
+        action: "Allowed"
+        action_id: 1
+        activity_id: 6
+        activity_name: "Traffic"
+        category_name: "Network Activity"
+        category_uid: 4
+        class_name: "Network Activity"
+        class_uid: 4001
+        connection_info:
+          direction: "Inbound"
+          direction_id: 1
+          protocol_name: "tcp"
+          protocol_num: 6
+          uid: "{0x00000000,0x0,0x0,0x0}-20"
+        device:
+          interface_name: "eth1"
+          ip: "10.10.99.12"
+          name: "gw-01"
+          type: "Firewall"
+          type_id: 9
+          vendor_name: "Check Point"
+        disposition: "Allowed"
+        disposition_id: 1
+        dst_endpoint:
+          intermediate_ips:
+           - "203.0.113.40"
+          ip: "10.10.99.50"
+          port: 8443
+          svc_name: "https"
+          zone: "Internal"
+        firewall_rule:
+          name: "rule-01"
+          uid: "123e4567-e89b-12d3-a456-555555555555"
+        metadata:
+          log_version: "5"
+          product:
+            feature:
+              name: "VPN-1 & FireWall-1"
+            name: "Quantum Firewall"
+            vendor_name: "Check Point"
+          profiles:
+           - "host"
+           - "security_control"
+          sequence: 32
+          uid: "{0x00000000,0x0,0x0,0x0}-20"
+          version: "1.5.0"
+        policy:
+          name: "policy-01"
+        severity: "Informational"
+        severity_id: 1
+        src_endpoint:
+          ip: "203.0.113.30"
+          port: 39442
+          zone: "External"
+        time: 1791235035000
+      origin: "10.10.99.12"
+      originsicname: "CN=gw-01,O=mgmt-02.example.com"
+      outzone: "Internal"
+      parent_rule_:
+        _:
+          _match_table:
+           - 0
+           - 0
+      product: "VPN-1 & FireWall-1"
+      proto: 6
+      rule_action_:
+        _:
+          _match_table:
+           - "Accept"
+           - "Accept"
+      rule_name_:
+        _:
+          _match_table:
+           - "rule-01"
+           - "rule-02"
+      rule_uid_:
+        _:
+          _match_table:
+           - "123e4567-e89b-12d3-a456-555555555555"
+      s_port: 39442
+      sequencenum: 32
+      service: 443
+      service_id: "https"
+      src: "203.0.113.30"
+      time: 1791235035
+      xlatedport: 8443
+      xlatedst: "10.10.99.50"
+      xlatesport: 0
+      xlatesrc: "0.0.0.0"
+    message: |-
+      {
+        "nat_addtnl_rulenum" : 0,
+        "xlatesrc" : "0.0.0.0",
+        "dst" : "203.0.113.40",
+        "nat_rule_uid" : "123e4567-e89b-12d3-a456-111111111111",
+        "xlatesport" : 0,
+        "origin" : "10.10.99.12",
+        "flags" : 411908,
+        "rule_action_" : {
+          "_" : {
+            "_match_table" : [ "Accept", "Accept" ]
+          }
+        },
+        "parent_rule_" : {
+          "_" : {
+            "_match_table" : [ 0, 0 ]
+          }
+        },
+        "h_version" : 5,
+        "loguid" : "{0x00000000,0x0,0x0,0x0}-20",
+        "ifname" : "eth1",
+        "nat_rulenum" : 115,
+        "rule_name_" : {
+          "_" : {
+            "_match_table" : [ "rule-01", "rule-02" ]
+          }
+        },
+        "service_id" : "https",
+        "action" : "Accept",
+        "layer_name_" : {
+          "_" : {
+            "_match_table" : [ "layer-01", "layer-02" ]
+          }
+        },
+        "__policy_id_tag" : "product=VPN-1 & FireWall-1[db_tag={123E4567-E89B-12D3-A456-222222222222};mgmt=mgmt-01;date=1790273200;policy_name=policy-01]",
+        "layer_uuid_" : {
+          "_" : {
+            "_match_table" : [ "123e4567-e89b-12d3-a456-333333333333", "123e4567-e89b-12d3-a456-444444444444" ]
+          }
+        },
+        "dst_uo_name" : "Microsoft Defender For Endpoint Public - Global Services",
+        "s_port" : 39442,
+        "xlatedst" : "10.10.99.50",
+        "product" : "VPN-1 & FireWall-1",
+        "sequencenum" : 32,
+        "inzone" : "External",
+        "src" : "203.0.113.30",
+        "ifdir" : "inbound",
+        "originsicname" : "CN=gw-01,O=mgmt-02.example.com",
+        "outzone" : "Internal",
+        "dst_uo_icon" : "@app/cp_azure_azure",
+        "match_id_" : {
+          "_" : {
+            "_match_table" : [ 113, 33554431 ]
+          }
+        },
+        "service" : 443,
+        "proto" : 6,
+        "xlatedport" : 8443,
+        "logid" : 0,
+        "time" : 1791235035,
+        "rule_uid_" : {
+          "_" : {
+            "_match_table" : [ "123e4567-e89b-12d3-a456-555555555555" ]
+          }
+        }
+      }
+    service: "VPN-1 & FireWall-1"
+    tags:
+     - "source:LOGS_SOURCE"
+    timestamp: 1791235035
+ -
+  # Synthetic: destination NAT without a translated port
+  sample: |-
+    {
+      "nat_addtnl_rulenum" : 0,
+      "xlatesrc" : "0.0.0.0",
+      "dst" : "203.0.113.40",
+      "nat_rule_uid" : "123e4567-e89b-12d3-a456-111111111111",
+      "xlatesport" : 0,
+      "origin" : "10.10.99.12",
+      "flags" : 411908,
+      "rule_action_" : {
+        "_" : {
+          "_match_table" : [ "Accept", "Accept" ]
+        }
+      },
+      "parent_rule_" : {
+        "_" : {
+          "_match_table" : [ 0, 0 ]
+        }
+      },
+      "h_version" : 5,
+      "loguid" : "{0x00000000,0x0,0x0,0x0}-21",
+      "ifname" : "eth1",
+      "nat_rulenum" : 115,
+      "rule_name_" : {
+        "_" : {
+          "_match_table" : [ "rule-01", "rule-02" ]
+        }
+      },
+      "service_id" : "https",
+      "action" : "Accept",
+      "layer_name_" : {
+        "_" : {
+          "_match_table" : [ "layer-01", "layer-02" ]
+        }
+      },
+      "__policy_id_tag" : "product=VPN-1 & FireWall-1[db_tag={123E4567-E89B-12D3-A456-222222222222};mgmt=mgmt-01;date=1790273200;policy_name=policy-01]",
+      "layer_uuid_" : {
+        "_" : {
+          "_match_table" : [ "123e4567-e89b-12d3-a456-333333333333", "123e4567-e89b-12d3-a456-444444444444" ]
+        }
+      },
+      "dst_uo_name" : "Microsoft Defender For Endpoint Public - Global Services",
+      "s_port" : 39442,
+      "xlatedst" : "10.10.99.50",
+      "product" : "VPN-1 & FireWall-1",
+      "sequencenum" : 33,
+      "inzone" : "External",
+      "src" : "203.0.113.30",
+      "ifdir" : "inbound",
+      "originsicname" : "CN=gw-01,O=mgmt-02.example.com",
+      "outzone" : "Internal",
+      "dst_uo_icon" : "@app/cp_azure_azure",
+      "match_id_" : {
+        "_" : {
+          "_match_table" : [ 113, 33554431 ]
+        }
+      },
+      "service" : 443,
+      "proto" : 6,
+      "xlatedport" : 0,
+      "logid" : 0,
+      "time" : 1791235035,
+      "rule_uid_" : {
+        "_" : {
+          "_match_table" : [ "123e4567-e89b-12d3-a456-555555555555" ]
+        }
+      }
+    }
+  result:
+    custom:
+      __policy_id_tag: "product=VPN-1 & FireWall-1[db_tag={123E4567-E89B-12D3-A456-222222222222};mgmt=mgmt-01;date=1790273200;policy_name=policy-01]"
+      action: "Accept"
+      dst: "203.0.113.40"
+      dst_uo_icon: "@app/cp_azure_azure"
+      dst_uo_name: "Microsoft Defender For Endpoint Public - Global Services"
+      flags: 411908
+      h_version: 5
+      ifdir: "inbound"
+      ifname: "eth1"
+      inzone: "External"
+      layer_name_:
+        _:
+          _match_table:
+           - "layer-01"
+           - "layer-02"
+      layer_uuid_:
+        _:
+          _match_table:
+           - "123e4567-e89b-12d3-a456-333333333333"
+           - "123e4567-e89b-12d3-a456-444444444444"
+      logid: 0
+      loguid: "{0x00000000,0x0,0x0,0x0}-21"
+      match_id_:
+        _:
+          _match_table:
+           - 113
+           - 33554431
+      nat_addtnl_rulenum: 0
+      nat_rule_uid: "123e4567-e89b-12d3-a456-111111111111"
+      nat_rulenum: 115
+      ocsf:
+        action: "Allowed"
+        action_id: 1
+        activity_id: 6
+        activity_name: "Traffic"
+        category_name: "Network Activity"
+        category_uid: 4
+        class_name: "Network Activity"
+        class_uid: 4001
+        connection_info:
+          direction: "Inbound"
+          direction_id: 1
+          protocol_name: "tcp"
+          protocol_num: 6
+          uid: "{0x00000000,0x0,0x0,0x0}-21"
+        device:
+          interface_name: "eth1"
+          ip: "10.10.99.12"
+          name: "gw-01"
+          type: "Firewall"
+          type_id: 9
+          vendor_name: "Check Point"
+        disposition: "Allowed"
+        disposition_id: 1
+        dst_endpoint:
+          intermediate_ips:
+           - "203.0.113.40"
+          ip: "10.10.99.50"
+          port: 443
+          svc_name: "https"
+          zone: "Internal"
+        firewall_rule:
+          name: "rule-01"
+          uid: "123e4567-e89b-12d3-a456-555555555555"
+        metadata:
+          log_version: "5"
+          product:
+            feature:
+              name: "VPN-1 & FireWall-1"
+            name: "Quantum Firewall"
+            vendor_name: "Check Point"
+          profiles:
+           - "host"
+           - "security_control"
+          sequence: 33
+          uid: "{0x00000000,0x0,0x0,0x0}-21"
+          version: "1.5.0"
+        policy:
+          name: "policy-01"
+        severity: "Informational"
+        severity_id: 1
+        src_endpoint:
+          ip: "203.0.113.30"
+          port: 39442
+          zone: "External"
+        time: 1791235035000
+      origin: "10.10.99.12"
+      originsicname: "CN=gw-01,O=mgmt-02.example.com"
+      outzone: "Internal"
+      parent_rule_:
+        _:
+          _match_table:
+           - 0
+           - 0
+      product: "VPN-1 & FireWall-1"
+      proto: 6
+      rule_action_:
+        _:
+          _match_table:
+           - "Accept"
+           - "Accept"
+      rule_name_:
+        _:
+          _match_table:
+           - "rule-01"
+           - "rule-02"
+      rule_uid_:
+        _:
+          _match_table:
+           - "123e4567-e89b-12d3-a456-555555555555"
+      s_port: 39442
+      sequencenum: 33
+      service: 443
+      service_id: "https"
+      src: "203.0.113.30"
+      time: 1791235035
+      xlatedport: 0
+      xlatedst: "10.10.99.50"
+      xlatesport: 0
+      xlatesrc: "0.0.0.0"
+    message: |-
+      {
+        "nat_addtnl_rulenum" : 0,
+        "xlatesrc" : "0.0.0.0",
+        "dst" : "203.0.113.40",
+        "nat_rule_uid" : "123e4567-e89b-12d3-a456-111111111111",
+        "xlatesport" : 0,
+        "origin" : "10.10.99.12",
+        "flags" : 411908,
+        "rule_action_" : {
+          "_" : {
+            "_match_table" : [ "Accept", "Accept" ]
+          }
+        },
+        "parent_rule_" : {
+          "_" : {
+            "_match_table" : [ 0, 0 ]
+          }
+        },
+        "h_version" : 5,
+        "loguid" : "{0x00000000,0x0,0x0,0x0}-21",
+        "ifname" : "eth1",
+        "nat_rulenum" : 115,
+        "rule_name_" : {
+          "_" : {
+            "_match_table" : [ "rule-01", "rule-02" ]
+          }
+        },
+        "service_id" : "https",
+        "action" : "Accept",
+        "layer_name_" : {
+          "_" : {
+            "_match_table" : [ "layer-01", "layer-02" ]
+          }
+        },
+        "__policy_id_tag" : "product=VPN-1 & FireWall-1[db_tag={123E4567-E89B-12D3-A456-222222222222};mgmt=mgmt-01;date=1790273200;policy_name=policy-01]",
+        "layer_uuid_" : {
+          "_" : {
+            "_match_table" : [ "123e4567-e89b-12d3-a456-333333333333", "123e4567-e89b-12d3-a456-444444444444" ]
+          }
+        },
+        "dst_uo_name" : "Microsoft Defender For Endpoint Public - Global Services",
+        "s_port" : 39442,
+        "xlatedst" : "10.10.99.50",
+        "product" : "VPN-1 & FireWall-1",
+        "sequencenum" : 33,
+        "inzone" : "External",
+        "src" : "203.0.113.30",
+        "ifdir" : "inbound",
+        "originsicname" : "CN=gw-01,O=mgmt-02.example.com",
+        "outzone" : "Internal",
+        "dst_uo_icon" : "@app/cp_azure_azure",
+        "match_id_" : {
+          "_" : {
+            "_match_table" : [ 113, 33554431 ]
+          }
+        },
+        "service" : 443,
+        "proto" : 6,
+        "xlatedport" : 0,
+        "logid" : 0,
+        "time" : 1791235035,
+        "rule_uid_" : {
+          "_" : {
+            "_match_table" : [ "123e4567-e89b-12d3-a456-555555555555" ]
+          }
+        }
+      }
+    service: "VPN-1 & FireWall-1"
+    tags:
+     - "source:LOGS_SOURCE"
+    timestamp: 1791235035
+ -
+  # Synthetic: port-only destination NAT
+  sample: |-
+    {
+      "nat_addtnl_rulenum" : 0,
+      "xlatesrc" : "0.0.0.0",
+      "dst" : "10.10.99.51",
+      "nat_rule_uid" : "123e4567-e89b-12d3-a456-111111111111",
+      "xlatesport" : 0,
+      "origin" : "10.10.99.12",
+      "flags" : 411908,
+      "rule_action_" : {
+        "_" : {
+          "_match_table" : [ "Accept", "Accept" ]
+        }
+      },
+      "parent_rule_" : {
+        "_" : {
+          "_match_table" : [ 0, 0 ]
+        }
+      },
+      "h_version" : 5,
+      "loguid" : "{0x00000000,0x0,0x0,0x0}-22",
+      "ifname" : "eth1",
+      "nat_rulenum" : 115,
+      "rule_name_" : {
+        "_" : {
+          "_match_table" : [ "rule-01", "rule-02" ]
+        }
+      },
+      "service_id" : "https",
+      "action" : "Accept",
+      "layer_name_" : {
+        "_" : {
+          "_match_table" : [ "layer-01", "layer-02" ]
+        }
+      },
+      "__policy_id_tag" : "product=VPN-1 & FireWall-1[db_tag={123E4567-E89B-12D3-A456-222222222222};mgmt=mgmt-01;date=1790273200;policy_name=policy-01]",
+      "layer_uuid_" : {
+        "_" : {
+          "_match_table" : [ "123e4567-e89b-12d3-a456-333333333333", "123e4567-e89b-12d3-a456-444444444444" ]
+        }
+      },
+      "dst_uo_name" : "Microsoft Defender For Endpoint Public - Global Services",
+      "s_port" : 39442,
+      "xlatedst" : "0.0.0.0",
+      "product" : "VPN-1 & FireWall-1",
+      "sequencenum" : 34,
+      "inzone" : "External",
+      "src" : "203.0.113.30",
+      "ifdir" : "inbound",
+      "originsicname" : "CN=gw-01,O=mgmt-02.example.com",
+      "outzone" : "Internal",
+      "dst_uo_icon" : "@app/cp_azure_azure",
+      "match_id_" : {
+        "_" : {
+          "_match_table" : [ 113, 33554431 ]
+        }
+      },
+      "service" : 443,
+      "proto" : 6,
+      "xlatedport" : 8443,
+      "logid" : 0,
+      "time" : 1791235035,
+      "rule_uid_" : {
+        "_" : {
+          "_match_table" : [ "123e4567-e89b-12d3-a456-555555555555" ]
+        }
+      }
+    }
+  result:
+    custom:
+      __policy_id_tag: "product=VPN-1 & FireWall-1[db_tag={123E4567-E89B-12D3-A456-222222222222};mgmt=mgmt-01;date=1790273200;policy_name=policy-01]"
+      action: "Accept"
+      dst: "10.10.99.51"
+      dst_uo_icon: "@app/cp_azure_azure"
+      dst_uo_name: "Microsoft Defender For Endpoint Public - Global Services"
+      flags: 411908
+      h_version: 5
+      ifdir: "inbound"
+      ifname: "eth1"
+      inzone: "External"
+      layer_name_:
+        _:
+          _match_table:
+           - "layer-01"
+           - "layer-02"
+      layer_uuid_:
+        _:
+          _match_table:
+           - "123e4567-e89b-12d3-a456-333333333333"
+           - "123e4567-e89b-12d3-a456-444444444444"
+      logid: 0
+      loguid: "{0x00000000,0x0,0x0,0x0}-22"
+      match_id_:
+        _:
+          _match_table:
+           - 113
+           - 33554431
+      nat_addtnl_rulenum: 0
+      nat_rule_uid: "123e4567-e89b-12d3-a456-111111111111"
+      nat_rulenum: 115
+      ocsf:
+        action: "Allowed"
+        action_id: 1
+        activity_id: 6
+        activity_name: "Traffic"
+        category_name: "Network Activity"
+        category_uid: 4
+        class_name: "Network Activity"
+        class_uid: 4001
+        connection_info:
+          direction: "Inbound"
+          direction_id: 1
+          protocol_name: "tcp"
+          protocol_num: 6
+          uid: "{0x00000000,0x0,0x0,0x0}-22"
+        device:
+          interface_name: "eth1"
+          ip: "10.10.99.12"
+          name: "gw-01"
+          type: "Firewall"
+          type_id: 9
+          vendor_name: "Check Point"
+        disposition: "Allowed"
+        disposition_id: 1
+        dst_endpoint:
+          ip: "10.10.99.51"
+          port: 8443
+          svc_name: "https"
+          zone: "Internal"
+        firewall_rule:
+          name: "rule-01"
+          uid: "123e4567-e89b-12d3-a456-555555555555"
+        metadata:
+          log_version: "5"
+          product:
+            feature:
+              name: "VPN-1 & FireWall-1"
+            name: "Quantum Firewall"
+            vendor_name: "Check Point"
+          profiles:
+           - "host"
+           - "security_control"
+          sequence: 34
+          uid: "{0x00000000,0x0,0x0,0x0}-22"
+          version: "1.5.0"
+        policy:
+          name: "policy-01"
+        severity: "Informational"
+        severity_id: 1
+        src_endpoint:
+          ip: "203.0.113.30"
+          port: 39442
+          zone: "External"
+        time: 1791235035000
+      origin: "10.10.99.12"
+      originsicname: "CN=gw-01,O=mgmt-02.example.com"
+      outzone: "Internal"
+      parent_rule_:
+        _:
+          _match_table:
+           - 0
+           - 0
+      product: "VPN-1 & FireWall-1"
+      proto: 6
+      rule_action_:
+        _:
+          _match_table:
+           - "Accept"
+           - "Accept"
+      rule_name_:
+        _:
+          _match_table:
+           - "rule-01"
+           - "rule-02"
+      rule_uid_:
+        _:
+          _match_table:
+           - "123e4567-e89b-12d3-a456-555555555555"
+      s_port: 39442
+      sequencenum: 34
+      service: 443
+      service_id: "https"
+      src: "203.0.113.30"
+      time: 1791235035
+      xlatedport: 8443
+      xlatedst: "0.0.0.0"
+      xlatesport: 0
+      xlatesrc: "0.0.0.0"
+    message: |-
+      {
+        "nat_addtnl_rulenum" : 0,
+        "xlatesrc" : "0.0.0.0",
+        "dst" : "10.10.99.51",
+        "nat_rule_uid" : "123e4567-e89b-12d3-a456-111111111111",
+        "xlatesport" : 0,
+        "origin" : "10.10.99.12",
+        "flags" : 411908,
+        "rule_action_" : {
+          "_" : {
+            "_match_table" : [ "Accept", "Accept" ]
+          }
+        },
+        "parent_rule_" : {
+          "_" : {
+            "_match_table" : [ 0, 0 ]
+          }
+        },
+        "h_version" : 5,
+        "loguid" : "{0x00000000,0x0,0x0,0x0}-22",
+        "ifname" : "eth1",
+        "nat_rulenum" : 115,
+        "rule_name_" : {
+          "_" : {
+            "_match_table" : [ "rule-01", "rule-02" ]
+          }
+        },
+        "service_id" : "https",
+        "action" : "Accept",
+        "layer_name_" : {
+          "_" : {
+            "_match_table" : [ "layer-01", "layer-02" ]
+          }
+        },
+        "__policy_id_tag" : "product=VPN-1 & FireWall-1[db_tag={123E4567-E89B-12D3-A456-222222222222};mgmt=mgmt-01;date=1790273200;policy_name=policy-01]",
+        "layer_uuid_" : {
+          "_" : {
+            "_match_table" : [ "123e4567-e89b-12d3-a456-333333333333", "123e4567-e89b-12d3-a456-444444444444" ]
+          }
+        },
+        "dst_uo_name" : "Microsoft Defender For Endpoint Public - Global Services",
+        "s_port" : 39442,
+        "xlatedst" : "0.0.0.0",
+        "product" : "VPN-1 & FireWall-1",
+        "sequencenum" : 34,
+        "inzone" : "External",
+        "src" : "203.0.113.30",
+        "ifdir" : "inbound",
+        "originsicname" : "CN=gw-01,O=mgmt-02.example.com",
+        "outzone" : "Internal",
+        "dst_uo_icon" : "@app/cp_azure_azure",
+        "match_id_" : {
+          "_" : {
+            "_match_table" : [ 113, 33554431 ]
+          }
+        },
+        "service" : 443,
+        "proto" : 6,
+        "xlatedport" : 8443,
+        "logid" : 0,
+        "time" : 1791235035,
+        "rule_uid_" : {
+          "_" : {
+            "_match_table" : [ "123e4567-e89b-12d3-a456-555555555555" ]
+          }
+        }
+      }
+    service: "VPN-1 & FireWall-1"
+    tags:
+     - "source:LOGS_SOURCE"
+    timestamp: 1791235035

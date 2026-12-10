@@ -269,11 +269,6 @@ facets:
     source: log
   - groups:
       - OCSF
-    name: Metadata Correlation UID
-    path: ocsf.metadata.correlation_uid
-    source: log
-  - groups:
-      - OCSF
     name: Metadata Product Feature Name
     path: ocsf.metadata.product.feature.name
     source: log
@@ -298,6 +293,11 @@ facets:
     path: ocsf.metadata.sequence
     source: log
     type: integer
+  - groups:
+      - OCSF
+    name: Metadata Event UID
+    path: ocsf.metadata.uid
+    source: log
   - groups:
       - OCSF
     name: Policy Name
@@ -751,17 +751,10 @@ pipeline:
           expression: ocsf.time_seconds * 1000
           target: ocsf.time
           isReplaceMissing: false
-        # Remapping onto an attribute that is already set drops the helper without changing the target.
-        - type: attribute-remapper
-          name: Remove `ocsf.time_seconds`
+        - type: exclude-attribute
+          name: Remove intermediate `ocsf.time_seconds`
           enabled: true
-          sources:
-            - ocsf.time_seconds
-          sourceType: attribute
-          target: ocsf.time
-          targetType: attribute
-          preserveSource: false
-          overrideOnConflict: false
+          attributeToExclude: ocsf.time_seconds
         - type: grok-parser
           name: Parse `originsicname` to `ocsf.device.name`
           enabled: true
@@ -795,20 +788,40 @@ pipeline:
           grok:
             supportRules: ""
             matchRules: |-
-              not_translated 0\.0\.0\.0
+              not_translated (0\.0\.0\.0|::)
               translated %{ip:ocsf.src_endpoint.nat_ip}
-        - type: grok-parser
-          name: Parse `xlatedst` to `ocsf.dst_endpoint.nat_ip`
+        # Traffic goes `src` -> `xlatesrc` -> `dst` -> `xlatedst`. With destination NAT, `xlatedst` is the host the
+        # traffic reached and `dst` the address the client targeted, so `dst` becomes an intermediate address. A
+        # non-zero `xlatedport` is the destination port, also when only the port is translated. `0.0.0.0`, `::` or
+        # the same address as `dst` means the address is not translated.
+        - type: string-builder-processor
+          name: Add `ocsf.tmp_dst_nat` from `dst`, `xlatedst`, `xlatedport`
           enabled: true
-          source: xlatedst
+          template: "%{dst}|%{xlatedst}|%{xlatedport}"
+          target: ocsf.tmp_dst_nat
+          replaceMissing: true
+        - type: grok-parser
+          name: Parse `ocsf.tmp_dst_nat` to `ocsf.dst_endpoint.ip`, `nat_ip`, `port`
+          enabled: true
+          source: ocsf.tmp_dst_nat
           samples:
-            - 203.0.113.1
-            - 0.0.0.0
+            - 203.0.113.20|10.10.99.50|8443
+            - 203.0.113.20|10.10.99.50|0
+            - 203.0.113.2|0.0.0.0|0
+            - 203.0.113.2|203.0.113.2|0
+            - 203.0.113.2||
+            - 203.0.113.2|0.0.0.0|8443
+            - "|10.10.99.50|8443"
           grok:
             supportRules: ""
             matchRules: |-
-              not_translated 0\.0\.0\.0
-              translated %{ip:ocsf.dst_endpoint.nat_ip}
+              translated %{regex("[^|]+"):ocsf.dst_endpoint.nat_ip}\|(?!0\.0\.0\.0\|)(?!::\|)(?!\1\|)%{ip:ocsf.dst_endpoint.ip}\|(?:(?=[1-9])%{integer:ocsf.dst_endpoint.port})?.*
+              translated_without_dst \|(?!0\.0\.0\.0\|)(?!::\|)%{ip:ocsf.dst_endpoint.ip}\|(?:(?=[1-9])%{integer:ocsf.dst_endpoint.port})?.*
+              port_only [^|]*\|[^|]*\|(?=[1-9])%{integer:ocsf.dst_endpoint.port}.*
+        - type: exclude-attribute
+          name: Remove intermediate `ocsf.tmp_dst_nat`
+          enabled: true
+          attributeToExclude: ocsf.tmp_dst_nat
         - type: array-processor
           name: Move `ocsf.src_endpoint.nat_ip` into `ocsf.src_endpoint.intermediate_ips`
           enabled: true
@@ -917,10 +930,10 @@ pipeline:
               preserveSource: true
               overrideOnConflict: true
             - type: schema-remapper
-              name: Map `loguid` to `ocsf.metadata.correlation_uid`
+              name: Map `loguid` to `ocsf.metadata.uid`
               sources:
                 - loguid
-              target: ocsf.metadata.correlation_uid
+              target: ocsf.metadata.uid
               preserveSource: true
               overrideOnConflict: true
             # `h_version` (`version` on older gateways) is the Log Exporter format version, not the product version.
@@ -988,15 +1001,17 @@ pipeline:
               preserveSource: true
               overrideOnConflict: true
             - type: schema-remapper
-              name: Map `dst` to `ocsf.dst_endpoint.ip`
+              name: Map `ocsf.dst_endpoint.ip`, `dst` to `ocsf.dst_endpoint.ip`
               sources:
+                - ocsf.dst_endpoint.ip
                 - dst
               target: ocsf.dst_endpoint.ip
               preserveSource: true
               overrideOnConflict: true
             - type: schema-remapper
-              name: Map `service` to `ocsf.dst_endpoint.port`
+              name: Map `ocsf.dst_endpoint.port`, `service` to `ocsf.dst_endpoint.port`
               sources:
+                - ocsf.dst_endpoint.port
                 - service
               target: ocsf.dst_endpoint.port
               targetFormat: integer
