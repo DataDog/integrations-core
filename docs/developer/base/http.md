@@ -124,8 +124,8 @@ default.
 
 ## Errors
 
-With `AGNOSTIC_HTTP_CLIENT` set, HTTP operations raise backend-neutral errors from
-`datadog_checks.base.utils.http_exceptions`. Catch these instead of backend-specific errors:
+With `AGNOSTIC_HTTP_CLIENT` set, HTTP operations raise backend-neutral errors.
+Import them from `datadog_checks.base.utils.http_exceptions` and catch them instead of backend-specific errors:
 
 | Exception | Parent | Raised when |
 | --- | --- | --- |
@@ -188,6 +188,9 @@ and `HTTPResponse` from `datadog_checks.base.utils.http_protocol`.
 ::: datadog_checks.base.utils.http_protocol.HTTPResponse
     options:
       heading_level: 3
+
+With Requests, use `stream=True` and call `get_peer_cert()` before reading the response body. Reading the body can
+release the connection.
 
 ::: datadog_checks.base.utils.http_protocol.HTTPHeaders
     options:

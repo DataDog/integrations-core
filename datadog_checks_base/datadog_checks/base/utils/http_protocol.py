@@ -95,12 +95,12 @@ class HTTPResponse(Protocol):
     def raise_for_status(self) -> None: ...
     def close(self) -> None: ...
     def get_peer_cert(self, binary_form: bool = False, *, raise_if_unavailable: bool = False) -> bytes | dict | None:
-        """Return the response's peer certificate, or `None` if the peer did not provide one.
+        """Return the peer certificate, or `None` if the lookup finds none.
 
-        If the response connection exposes no certificate lookup (for example, on plain HTTP or after the connection
-        has been released), return `None` by default or raise `HTTPClientPeerCertUnavailableError` when
-        `raise_if_unavailable=True`. Errors raised by the lookup itself propagate unchanged.
-        Reading a certificate does not verify it.
+        Call before reading the response body or closing the response.
+        If the connection has no certificate lookup, return `None` by default or
+        raise `HTTPClientPeerCertUnavailableError` when `raise_if_unavailable=True`.
+        Errors from the lookup itself propagate. Reading the certificate does not verify it.
         """
         ...
 
