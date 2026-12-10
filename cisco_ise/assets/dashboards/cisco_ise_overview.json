@@ -2161,7 +2161,7 @@
                     },
                     {
                         "definition": {
-                            "description": "Which user and endpoint MAC address had each IP address, from RADIUS accounting (start, interim update, stop).",
+                            "description": "Which user and endpoint MAC address had each IP address, from RADIUS accounting (start, interim update, stop). For MAB endpoints, the user can be the endpoint's MAC address.",
                             "has_search_bar": "auto",
                             "requests": [
                                 {

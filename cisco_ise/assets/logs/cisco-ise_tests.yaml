@@ -1977,6 +1977,129 @@ tests:
       tags:
         - "source:LOGS_SOURCE"
       timestamp: 1794328953861
+  # Constructed (TEST ONLY, no real sample of this form yet): real wired MAB 5200 of 2026-11-10 without its UserType=Host pair (RADIUS Lookup alone keeps the MAC out of usr.name).
+  - sample: "<181>Nov 10 16:42:33 ise-1 CISE_Passed_Authentications 0000000025 1 0 2026-11-10 16:42:33.861 +00:00 0000000290 5200 NOTICE Passed-Authentication: Authentication succeeded, ConfigVersionId=99, Device IP Address=192.168.254.11, DestinationIPAddress=10.10.20.77, DestinationPort=1812, UserName=00-1B-54-10-13-01, Protocol=Radius, NetworkDeviceName=luis_mac_radius_sim, User-Name=001b54101301, Service-Type=Call Check, Called-Station-ID=00-11-22-BB-00-01, Calling-Station-ID=00-1B-54-10-13-01, NAS-Identifier=luis-eap-nad, NAS-Port-Type=Ethernet, NAS-Port-Id=GigabitEthernet1/0/13, cisco-av-pair=service-type=Call Check, cisco-av-pair=method=mab, cisco-av-pair=audit-session-id=luisx101301, OriginalUserName=001b54101301, NetworkDeviceProfileName=Cisco, NetworkDeviceProfileId=b0699505-3150-4215-a80e-6753d45bf56c, IsThirdPartyDeviceFlow=false, RadiusFlowType=WiredMAB, SSID=00-11-22-BB-00-01, AcsSessionID=ise-1/583701566/5, AuthenticationIdentityStore=Internal Endpoints, AuthenticationMethod=Lookup, SelectedAccessService=Default Network Access, SelectedAuthorizationProfiles=Cisco_IP_Phones, UseCase=Host Lookup, RequestLatency=21, IdentityGroup=Endpoint Identity Groups:Profiled:Cisco-IP-Phone, Step=11001, Step=11017, Step=11027, Step=15049, Step=15008, Step=15041, Step=15048, Step=15013, Step=24209, Step=24211, Step=22037, Step=15036, Step=15048, Step=15016, Step=11022, Step=24209, Step=24211, Step=11002, SelectedAuthenticationIdentityStores=Internal Endpoints, AuthenticationStatus=AuthenticationPassed, NetworkDeviceGroups=IPSEC#Is IPSEC Device#No, NetworkDeviceGroups=Location#All Locations#Spain#Madrid, NetworkDeviceGroups=Device Type#All Device Types#RadiusSimulator, IdentityPolicyMatchedRule=MAB, AuthorizationPolicyMatchedRule=Profiled Cisco IP Phones, cisco-av-pair=AuthenticationIdentityStore=Internal Endpoints, CPMSessionID=luisx101301, EndPointMACAddress=00-1B-54-10-13-01, PostureAssessmentStatus=NotApplicable, EndPointMatchedProfile=Cisco-Device, DeviceRegistrationStatus=notRegistered, ISEPolicySetName=Default, IdentitySelectionMatchedRule=MAB, StepData=6= Normalised Radius.RadiusFlowType, StepData=7=Internal Endpoints, StepData=12= Radius.NAS-Port-Type, TotalAuthenLatency=21, ClientLatency=0, allowEasyWiredSession=false, DTLSSupport=Unknown, HostIdentityGroup=Endpoint Identity Groups:Profiled:Cisco-IP-Phone, Network Device Profile=Cisco, Location=Location#All Locations#Spain#Madrid, Device Type=Device Type#All Device Types#RadiusSimulator, IPSEC=IPSEC#Is IPSEC Device#No, Name=Endpoint Identity Groups:Profiled:Cisco-IP-Phone, Response={UserName=00:1B:54:10:13:01; User-Name=00-1B-54-10-13-01; Class=CACS:luisx101301:ise-1/583701566/5; cisco-av-pair=device-traffic-class=voice; cisco-av-pair=ACS:CiscoSecure-Defined-ACL=#ACSACL#-IP-PERMIT_ALL_IPV4_TRAFFIC-57f6b0d3; cisco-av-pair=profile-name=Cisco-Device; LicenseTypes=515; },"
+    result:
+      custom:
+        cisco_ise:
+          attributes:
+            AcsSessionID: "ise-1/583701566/5"
+            AuthenticationIdentityStore: "Internal Endpoints"
+            AuthenticationMethod: "Lookup"
+            AuthenticationStatus: "AuthenticationPassed"
+            AuthorizationPolicyMatchedRule: "Profiled Cisco IP Phones"
+            CPMSessionID: "luisx101301"
+            Called-Station-ID: "00-11-22-BB-00-01"
+            ClientLatency: 0
+            ConfigVersionId: 99
+            DTLSSupport: "Unknown"
+            DestinationIPAddress: "10.10.20.77"
+            DestinationPort: 1812
+            DeviceIPAddress: "192.168.254.11"
+            DeviceRegistrationStatus: "notRegistered"
+            EndPointMACAddress: "00-1B-54-10-13-01"
+            EndPointMatchedProfile: "Cisco-Device"
+            HostIdentityGroup: "Endpoint Identity Groups:Profiled:Cisco-IP-Phone"
+            IPSEC: "IPSEC#Is IPSEC Device#No"
+            ISEPolicySetName: "Default"
+            IdentityGroup: "Endpoint Identity Groups:Profiled:Cisco-IP-Phone"
+            IdentityPolicyMatchedRule: "MAB"
+            IdentitySelectionMatchedRule: "MAB"
+            IsThirdPartyDeviceFlow: false
+            Location: "Location#All Locations#Spain#Madrid"
+            NAS-Identifier: "luis-eap-nad"
+            NAS-Port-Id: "GigabitEthernet1/0/13"
+            NAS-Port-Type: "Ethernet"
+            Name: "Endpoint Identity Groups:Profiled:Cisco-IP-Phone"
+            NetworkDeviceGroups:
+              - "IPSEC#Is IPSEC Device#No"
+              - "Location#All Locations#Spain#Madrid"
+              - "Device Type#All Device Types#RadiusSimulator"
+            NetworkDeviceName: "luis_mac_radius_sim"
+            NetworkDeviceProfileId: "b0699505-3150-4215-a80e-6753d45bf56c"
+            NetworkDeviceProfileName: "Cisco"
+            OriginalUserName: "001b54101301"
+            PostureAssessmentStatus: "NotApplicable"
+            Protocol: "Radius"
+            RadiusFlowType: "WiredMAB"
+            RequestLatency: 21
+            SSID: "00-11-22-BB-00-01"
+            SelectedAccessService: "Default Network Access"
+            SelectedAuthenticationIdentityStores: "Internal Endpoints"
+            SelectedAuthorizationProfiles: "Cisco_IP_Phones"
+            Service-Type: "Call Check"
+            Step:
+              - 11001
+              - 11017
+              - 11027
+              - 15049
+              - 15008
+              - 15041
+              - 15048
+              - 15013
+              - 24209
+              - 24211
+              - 22037
+              - 15036
+              - 15048
+              - 15016
+              - 11022
+              - 24209
+              - 24211
+              - 11002
+            StepData=12: "Radius.NAS-Port-Type"
+            StepData=6: "Normalised Radius.RadiusFlowType"
+            StepData=7: "Internal Endpoints"
+            TotalAuthenLatency: 21
+            UseCase: "Host Lookup"
+            User-Name: "001b54101301"
+            UserName: "00-1B-54-10-13-01"
+            allowEasyWiredSession: false
+            cisco-av-pair=AuthenticationIdentityStore: "Internal Endpoints"
+            cisco-av-pair=audit-session-id: "luisx101301"
+            cisco-av-pair=method: "mab"
+            cisco-av-pair=service-type: "Call Check"
+          authorization:
+            dacl: "#ACSACL#-IP-PERMIT_ALL_IPV4_TRAFFIC-57f6b0d3"
+          category: "Passed_Authentications"
+          endpoint:
+            mac: "00:1b:54:10:13:01"
+            mac_octets:
+              o1: "00"
+              o2: "1b"
+              o3: "54"
+              o4: "10"
+              o5: "13"
+              o6: "01"
+            mac_raw: "00-1B-54-10-13-01"
+          message_code: "5200"
+          message_id: "0000000025"
+          message_text: "Authentication succeeded"
+          node: "ise-1"
+          response:
+            Class: "CACS:luisx101301:ise-1/583701566/5"
+            LicenseTypes: 515
+            User-Name: "00-1B-54-10-13-01"
+            UserName: "00:1B:54:10:13:01"
+          segment:
+            number: 0
+            total: 1
+          sequence: "0000000290"
+          severity: "NOTICE"
+          site:
+            level1: "Spain"
+            level2: "Madrid"
+        evt:
+          name: "Passed-Authentication"
+        syslog:
+          priority: 181
+          severity: "notice"
+        timestamp: 1794328953861
+      message: "2026-11-10 16:42:33.861 +00:00 0000000290 5200 NOTICE Passed-Authentication: Authentication succeeded, ConfigVersionId=99, Device IP Address=192.168.254.11, DestinationIPAddress=10.10.20.77, DestinationPort=1812, UserName=00-1B-54-10-13-01, Protocol=Radius, NetworkDeviceName=luis_mac_radius_sim, User-Name=001b54101301, Service-Type=Call Check, Called-Station-ID=00-11-22-BB-00-01, Calling-Station-ID=00-1B-54-10-13-01, NAS-Identifier=luis-eap-nad, NAS-Port-Type=Ethernet, NAS-Port-Id=GigabitEthernet1/0/13, cisco-av-pair=service-type=Call Check, cisco-av-pair=method=mab, cisco-av-pair=audit-session-id=luisx101301, OriginalUserName=001b54101301, NetworkDeviceProfileName=Cisco, NetworkDeviceProfileId=b0699505-3150-4215-a80e-6753d45bf56c, IsThirdPartyDeviceFlow=false, RadiusFlowType=WiredMAB, SSID=00-11-22-BB-00-01, AcsSessionID=ise-1/583701566/5, AuthenticationIdentityStore=Internal Endpoints, AuthenticationMethod=Lookup, SelectedAccessService=Default Network Access, SelectedAuthorizationProfiles=Cisco_IP_Phones, UseCase=Host Lookup, RequestLatency=21, IdentityGroup=Endpoint Identity Groups:Profiled:Cisco-IP-Phone, Step=11001, Step=11017, Step=11027, Step=15049, Step=15008, Step=15041, Step=15048, Step=15013, Step=24209, Step=24211, Step=22037, Step=15036, Step=15048, Step=15016, Step=11022, Step=24209, Step=24211, Step=11002, SelectedAuthenticationIdentityStores=Internal Endpoints, AuthenticationStatus=AuthenticationPassed, NetworkDeviceGroups=IPSEC#Is IPSEC Device#No, NetworkDeviceGroups=Location#All Locations#Spain#Madrid, NetworkDeviceGroups=Device Type#All Device Types#RadiusSimulator, IdentityPolicyMatchedRule=MAB, AuthorizationPolicyMatchedRule=Profiled Cisco IP Phones, cisco-av-pair=AuthenticationIdentityStore=Internal Endpoints, CPMSessionID=luisx101301, EndPointMACAddress=00-1B-54-10-13-01, PostureAssessmentStatus=NotApplicable, EndPointMatchedProfile=Cisco-Device, DeviceRegistrationStatus=notRegistered, ISEPolicySetName=Default, IdentitySelectionMatchedRule=MAB, StepData=6= Normalised Radius.RadiusFlowType, StepData=7=Internal Endpoints, StepData=12= Radius.NAS-Port-Type, TotalAuthenLatency=21, ClientLatency=0, allowEasyWiredSession=false, DTLSSupport=Unknown, HostIdentityGroup=Endpoint Identity Groups:Profiled:Cisco-IP-Phone, Network Device Profile=Cisco, Location=Location#All Locations#Spain#Madrid, Device Type=Device Type#All Device Types#RadiusSimulator, IPSEC=IPSEC#Is IPSEC Device#No, Name=Endpoint Identity Groups:Profiled:Cisco-IP-Phone, Response={UserName=00:1B:54:10:13:01; User-Name=00-1B-54-10-13-01; Class=CACS:luisx101301:ise-1/583701566/5; cisco-av-pair=device-traffic-class=voice; cisco-av-pair=ACS:CiscoSecure-Defined-ACL=#ACSACL#-IP-PERMIT_ALL_IPV4_TRAFFIC-57f6b0d3; cisco-av-pair=profile-name=Cisco-Device; LicenseTypes=515; },"
+      status: "notice"
+      tags:
+        - "source:LOGS_SOURCE"
+      timestamp: 1794328953861
   - sample: "<181>Nov 10 16:42:34 ise-1 CISE_Passed_Authentications 0000000026 1 0 2026-11-10 16:42:34.161 +00:00 0000000308 5200 NOTICE Passed-Authentication: Authentication succeeded, ConfigVersionId=99, Device IP Address=192.168.254.11, DestinationIPAddress=10.10.20.77, DestinationPort=1812, UserName=AA-BB-CC-10-14-01, Protocol=Radius, NetworkDeviceName=luis_mac_radius_sim, User-Name=aabbcc101401, Service-Type=Call Check, Called-Station-ID=00-11-22-AA-00-01:luis-corp, Calling-Station-ID=AA-BB-CC-10-14-01, NAS-Identifier=luis-eap-nad, NAS-Port-Type=Wireless - IEEE 802.11, cisco-av-pair=service-type=Call Check, cisco-av-pair=method=mab, cisco-av-pair=audit-session-id=luisx101401, OriginalUserName=aabbcc101401, NetworkDeviceProfileName=Cisco, NetworkDeviceProfileId=b0699505-3150-4215-a80e-6753d45bf56c, IsThirdPartyDeviceFlow=false, RadiusFlowType=WirelessMAB, SSID=00-11-22-AA-00-01:luis-corp, AcsSessionID=ise-1/583701566/6, AuthenticationIdentityStore=Internal Endpoints, AuthenticationMethod=Lookup, SelectedAccessService=Default Network Access, SelectedAuthorizationProfiles=Block_Wireless_Access, UseCase=Host Lookup, RequestLatency=13, IdentityGroup=Endpoint Identity Groups:Blocked List, Step=11001, Step=11017, Step=11027, Step=15049, Step=15008, Step=15041, Step=15048, Step=15013, Step=24209, Step=24211, Step=22037, Step=15036, Step=15048, Step=15016, Step=24209, Step=24211, Step=11002, SelectedAuthenticationIdentityStores=Internal Endpoints, AuthenticationStatus=AuthenticationPassed, NetworkDeviceGroups=IPSEC#Is IPSEC Device#No, NetworkDeviceGroups=Location#All Locations#Spain#Madrid, NetworkDeviceGroups=Device Type#All Device Types#RadiusSimulator, IdentityPolicyMatchedRule=MAB, AuthorizationPolicyMatchedRule=Wireless Block List Default, cisco-av-pair=AuthenticationIdentityStore=Internal Endpoints, UserType=Host, CPMSessionID=luisx101401, EndPointMACAddress=AA-BB-CC-10-14-01, PostureAssessmentStatus=NotApplicable, EndPointMatchedProfile=Unknown, DeviceRegistrationStatus=notRegistered, ISEPolicySetName=Default, IdentitySelectionMatchedRule=MAB, StepData=6= Normalised Radius.RadiusFlowType, StepData=7=Internal Endpoints, StepData=12= Radius.NAS-Port-Type, TotalAuthenLatency=13, ClientLatency=0, allowEasyWiredSession=false, DTLSSupport=Unknown, HostIdentityGroup=Endpoint Identity Groups:Blocked List, Network Device Profile=Cisco, Location=Location#All Locations#Spain#Madrid, Device Type=Device Type#All Device Types#RadiusSimulator, IPSEC=IPSEC#Is IPSEC Device#No, Name=Endpoint Identity Groups:Blocked List, Response={UserName=AA:BB:CC:10:14:01; User-Name=AA-BB-CC-10-14-01; Class=CACS:luisx101401:ise-1/583701566/6; cisco-av-pair=url-redirect=https://ise-1.lab.devnetsandbox.local:8444/blockedportal/gateway?portal=23be8780-da68-447e-aec3-e159cfb2a288&token=0bab5a1baf89051f558370119785c1b9; cisco-av-pair=url-redirect-acl=BLACKHOLE; cisco-av-pair=profile-name=Unknown; LicenseTypes=1; },"
     result:
       custom:
