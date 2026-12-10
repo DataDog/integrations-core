@@ -1606,7 +1606,7 @@
                     {
                         "id": 5342134344663769,
                         "definition": {
-                            "title": "Distinct collections and databases dropped",
+                            "title": "Distinct collection namespaces and database names in drop logs",
                             "title_size": "16",
                             "title_align": "left",
                             "type": "query_value",
