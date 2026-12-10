@@ -93,10 +93,11 @@ _SQL_TOKEN_RE = re.compile(
     re.VERBOSE | re.DOTALL,
 )
 
+_BLOCK_COMMENT_DELIMITER_RE = re.compile(r'/\*|\*/')
+_HAS_FORMAT_RE = re.compile(r'\bFORMAT\b', re.IGNORECASE)
+
 # Keywords after which FORMAT is an operand (a table, column or alias named `format`),
 # not the start of the output clause.
-_BLOCK_COMMENT_DELIMITER_RE = re.compile(r'/\*|\*/')
-
 _OPERAND_KEYWORDS = frozenset(
     (
         'AND AS BETWEEN BY CASE DISTINCT ELSE FROM HAVING ILIKE IN INTERVAL IS JOIN LIKE LIMIT NOT OFFSET ON OR'
@@ -150,12 +151,14 @@ class ClickhouseExplainPlans:
         clickhouse_connect appends its own FORMAT to the EXPLAIN, and a statement
         that keeps its original FORMAT fails with SYNTAX_ERROR. The clause is a
         top-level `FORMAT <name>` at the end of the query or followed only by
-        `SETTINGS ...`. The query is returned unchanged when it has no such clause
-        or does not tokenize.
+        `SETTINGS ...`, with an optional trailing `;`. The query is returned unchanged
+        when it has no such clause or does not tokenize.
         """
-        # (kind, upper-cased text, parenthesis depth, start, end) of each token
-        # that is not whitespace or a comment.
-        tokens: list[tuple[str | None, str, int, int, int]] = []
+        if not _HAS_FORMAT_RE.search(query):
+            return query
+        # (kind, text, parenthesis depth, end) of each token that is not whitespace or a comment.
+        # Text is kept only for words (upper-cased) and punctuation.
+        tokens: list[tuple[str | None, str, int, int]] = []
         depth = 0
         pos = 0
         while pos < len(query):
@@ -171,23 +174,32 @@ class ClickhouseExplainPlans:
                 continue
             if kind == 'unterminated':
                 return query
-            text = match.group()
-            if text in ('(', '['):
-                depth += 1
-            elif text in (')', ']'):
-                depth -= 1
-            tokens.append((kind, text.upper(), depth, match.start(), match.end()))
+            if kind == 'word':
+                text = match.group().upper()
+            elif kind == 'other':
+                text = match.group()
+                if text in ('(', '['):
+                    depth += 1
+                elif text in (')', ']'):
+                    depth -= 1
+            else:
+                text = ''
+            tokens.append((kind, text, depth, pos))
+
+        # clickhouse_connect strips a trailing `;` itself.
+        while tokens and tokens[-1][1] == ';':
+            tokens.pop()
 
         for i in range(len(tokens) - 2, 0, -1):
-            kind, text, depth, _, _ = tokens[i]
+            kind, text, depth, _ = tokens[i]
             if kind != 'word' or text != 'FORMAT' or depth != 0:
                 continue
-            name_kind, name, _, _, name_end = tokens[i + 1]
+            name_kind, name, _, name_end = tokens[i + 1]
             if name_kind != 'word' or name == 'SETTINGS' or name in _OPERAND_KEYWORDS:
                 continue
             if i + 2 < len(tokens) and tokens[i + 2][1] != 'SETTINGS':
                 continue
-            prev_kind, prev, _, _, prev_end = tokens[i - 1]
+            prev_kind, prev, _, prev_end = tokens[i - 1]
             # A keyword after `.` is a column name (`t.from`). Elsewhere, a keyword-named alias
             # cannot be told from the keyword, so the query is left unchanged.
             prev_is_column = i >= 2 and tokens[i - 2][1] == '.'
@@ -197,7 +209,7 @@ class ClickhouseExplainPlans:
                 continue
             # Cut from the end of the token before FORMAT, and drop trailing comments, so
             # no comment can swallow the FORMAT that clickhouse_connect appends.
-            return query[:prev_end] + query[name_end : tokens[-1][4]]
+            return query[:prev_end] + query[name_end : tokens[-1][3]]
         return query
 
     @staticmethod
