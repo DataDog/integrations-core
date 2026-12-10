@@ -1,7 +1,7 @@
 {
     "author_name": "Datadog",
     "title": "Prisma Cloud Compute Edition - Security Overview",
-    "description": "Prisma Cloud Compute Edition (Twistlock) container image vulnerability and compliance scan results: critical and high CVEs by image and package, fixable findings, compliance violations, and Cloud SIEM signals. [Integration documentation](https://docs.datadoghq.com/integrations/twistlock/)",
+    "description": "Prisma Cloud Compute Edition (formerly Twistlock) container image vulnerability and compliance scan results: critical and high CVEs by image and package, fixable findings, compliance violations, and Cloud SIEM signals. [Integration documentation](https://docs.datadoghq.com/integrations/twistlock/)",
     "layout_type": "ordered",
     "template_variables": [
         {
@@ -42,7 +42,7 @@
                         "id": 6806324622707781,
                         "definition": {
                             "type": "note",
-                            "content": "Use this dashboard to monitor Prisma Cloud Compute Edition (formerly Twistlock) scan results: which container images carry critical and high vulnerabilities, which packages and CVEs cause them, which have a fix available, and which images violate compliance checks.\n\nScan results are collected from the Prisma Cloud Compute Console with `source:twistlock`, one log per vulnerability or compliance finding.\n\nFor further reading, see:\n\n- [Prisma Cloud Compute Edition Integration](https://docs.datadoghq.com/integrations/twistlock/)\n\n- [Prisma Cloud Compute syslog and stdout output](https://docs.prismacloud.io/en/compute-edition/32/admin-guide/audit/logging)\n\n- [Datadog Cloud SIEM](https://docs.datadoghq.com/security/cloud_siem/)",
+                            "content": "Use this dashboard to monitor Prisma Cloud Compute Edition (formerly Twistlock) scan results: which container images carry critical and high vulnerabilities, which packages and CVEs cause them, which have a fix available, and which images violate compliance checks.\n\nScan results are collected from the Prisma Cloud Compute Console with `source:twistlock`, one log per vulnerability or compliance finding.\n\nFor further reading, see:\n\n- [Prisma Cloud Compute Edition Integration](https://docs.datadoghq.com/integrations/twistlock/)\n\n- [Prisma Cloud Compute syslog and stdout output](https://docs.prismacloud.io/admin-guide/audit/logging)\n\n- [Datadog Cloud SIEM](https://docs.datadoghq.com/security/cloud_siem/)",
                             "background_color": "transparent",
                             "font_size": "14",
                             "text_align": "left",
@@ -55,8 +55,8 @@
                         "layout": {
                             "x": 0,
                             "y": 0,
-                            "width": 6,
-                            "height": 6
+                            "width": 12,
+                            "height": 5
                         }
                     }
                 ],
@@ -65,8 +65,8 @@
             "layout": {
                 "x": 0,
                 "y": 0,
-                "width": 6,
-                "height": 9
+                "width": 12,
+                "height": 8
             }
         },
         {
@@ -251,486 +251,486 @@
                             "width": 3,
                             "height": 4
                         }
+                    },
+                    {
+                        "id": 1736647240023856,
+                        "definition": {
+                            "title": "Critical vulnerabilities",
+                            "title_size": "16",
+                            "title_align": "left",
+                            "type": "query_value",
+                            "requests": [
+                                {
+                                    "response_format": "scalar",
+                                    "queries": [
+                                        {
+                                            "data_source": "logs",
+                                            "name": "query1",
+                                            "indexes": [
+                                                "*"
+                                            ],
+                                            "compute": {
+                                                "aggregation": "count"
+                                            },
+                                            "group_by": [],
+                                            "search": {
+                                                "query": "source:twistlock @vulnerability.log_type:vulnerability @vulnerability.severity:critical $image $package $cve $severity"
+                                            },
+                                            "storage": "hot"
+                                        }
+                                    ],
+                                    "formulas": [
+                                        {
+                                            "formula": "default_zero(query1)"
+                                        }
+                                    ],
+                                    "conditional_formats": [
+                                        {
+                                            "comparator": ">",
+                                            "value": 0,
+                                            "palette": "black_on_light_red"
+                                        }
+                                    ]
+                                }
+                            ],
+                            "autoscale": true,
+                            "precision": 0,
+                            "timeseries_background": {
+                                "type": "bars"
+                            }
+                        },
+                        "layout": {
+                            "x": 6,
+                            "y": 0,
+                            "width": 3,
+                            "height": 4
+                        }
+                    },
+                    {
+                        "id": 7443757409087164,
+                        "definition": {
+                            "title": "High vulnerabilities",
+                            "title_size": "16",
+                            "title_align": "left",
+                            "type": "query_value",
+                            "requests": [
+                                {
+                                    "response_format": "scalar",
+                                    "queries": [
+                                        {
+                                            "data_source": "logs",
+                                            "name": "query1",
+                                            "indexes": [
+                                                "*"
+                                            ],
+                                            "compute": {
+                                                "aggregation": "count"
+                                            },
+                                            "group_by": [],
+                                            "search": {
+                                                "query": "source:twistlock @vulnerability.log_type:vulnerability @vulnerability.severity:high $image $package $cve $severity"
+                                            },
+                                            "storage": "hot"
+                                        }
+                                    ],
+                                    "formulas": [
+                                        {
+                                            "formula": "default_zero(query1)"
+                                        }
+                                    ],
+                                    "conditional_formats": [
+                                        {
+                                            "comparator": ">",
+                                            "value": 0,
+                                            "palette": "black_on_light_red"
+                                        }
+                                    ]
+                                }
+                            ],
+                            "autoscale": true,
+                            "precision": 0,
+                            "timeseries_background": {
+                                "type": "bars"
+                            }
+                        },
+                        "layout": {
+                            "x": 9,
+                            "y": 0,
+                            "width": 3,
+                            "height": 4
+                        }
+                    },
+                    {
+                        "id": 9493563053372004,
+                        "definition": {
+                            "title": "Critical & high compliance violations",
+                            "title_size": "16",
+                            "title_align": "left",
+                            "type": "query_value",
+                            "requests": [
+                                {
+                                    "response_format": "scalar",
+                                    "queries": [
+                                        {
+                                            "data_source": "logs",
+                                            "name": "query1",
+                                            "indexes": [
+                                                "*"
+                                            ],
+                                            "compute": {
+                                                "aggregation": "count"
+                                            },
+                                            "group_by": [],
+                                            "search": {
+                                                "query": "source:twistlock @vulnerability.log_type:compliance @vulnerability.severity:(critical OR high) $image $package $cve $severity"
+                                            },
+                                            "storage": "hot"
+                                        }
+                                    ],
+                                    "formulas": [
+                                        {
+                                            "formula": "default_zero(query1)"
+                                        }
+                                    ],
+                                    "conditional_formats": [
+                                        {
+                                            "comparator": ">",
+                                            "value": 0,
+                                            "palette": "black_on_light_red"
+                                        }
+                                    ]
+                                }
+                            ],
+                            "autoscale": true,
+                            "precision": 0,
+                            "timeseries_background": {
+                                "type": "bars"
+                            }
+                        },
+                        "layout": {
+                            "x": 6,
+                            "y": 4,
+                            "width": 3,
+                            "height": 4
+                        }
+                    },
+                    {
+                        "id": 4489935553975915,
+                        "definition": {
+                            "title": "Critical & high vulnerabilities with a fix",
+                            "title_size": "16",
+                            "title_align": "left",
+                            "type": "query_value",
+                            "requests": [
+                                {
+                                    "response_format": "scalar",
+                                    "queries": [
+                                        {
+                                            "data_source": "logs",
+                                            "name": "query1",
+                                            "indexes": [
+                                                "*"
+                                            ],
+                                            "compute": {
+                                                "aggregation": "count"
+                                            },
+                                            "group_by": [],
+                                            "search": {
+                                                "query": "source:twistlock @vulnerability.log_type:vulnerability @vulnerability.severity:(critical OR high) @vulnerability.status:fixed* $image $package $cve $severity"
+                                            },
+                                            "storage": "hot"
+                                        }
+                                    ],
+                                    "formulas": [
+                                        {
+                                            "formula": "default_zero(query1)"
+                                        }
+                                    ],
+                                    "conditional_formats": [
+                                        {
+                                            "comparator": ">",
+                                            "value": 0,
+                                            "palette": "black_on_light_yellow"
+                                        }
+                                    ]
+                                }
+                            ],
+                            "autoscale": true,
+                            "precision": 0,
+                            "timeseries_background": {
+                                "type": "bars"
+                            }
+                        },
+                        "layout": {
+                            "x": 9,
+                            "y": 4,
+                            "width": 3,
+                            "height": 4
+                        }
+                    },
+                    {
+                        "id": 3164296952740684,
+                        "definition": {
+                            "title": "Distinct CVEs",
+                            "title_size": "16",
+                            "title_align": "left",
+                            "type": "query_value",
+                            "requests": [
+                                {
+                                    "response_format": "scalar",
+                                    "queries": [
+                                        {
+                                            "data_source": "logs",
+                                            "name": "query1",
+                                            "indexes": [
+                                                "*"
+                                            ],
+                                            "storage": "hot",
+                                            "compute": {
+                                                "aggregation": "cardinality",
+                                                "metric": "@vulnerability.cve"
+                                            },
+                                            "group_by": [],
+                                            "search": {
+                                                "query": "source:twistlock @vulnerability.log_type:vulnerability $image $package $cve $severity"
+                                            }
+                                        }
+                                    ],
+                                    "formulas": [
+                                        {
+                                            "formula": "default_zero(query1)"
+                                        }
+                                    ],
+                                    "conditional_formats": [
+                                        {
+                                            "comparator": ">",
+                                            "value": 0,
+                                            "palette": "black_on_light_yellow"
+                                        }
+                                    ]
+                                }
+                            ],
+                            "autoscale": true,
+                            "precision": 0,
+                            "timeseries_background": {
+                                "type": "bars"
+                            }
+                        },
+                        "layout": {
+                            "x": 0,
+                            "y": 8,
+                            "width": 3,
+                            "height": 4
+                        }
+                    },
+                    {
+                        "id": 9950254329705344,
+                        "definition": {
+                            "title": "Vulnerability and compliance findings",
+                            "title_size": "16",
+                            "title_align": "left",
+                            "type": "timeseries",
+                            "show_legend": true,
+                            "legend_layout": "auto",
+                            "legend_columns": [
+                                "sum"
+                            ],
+                            "requests": [
+                                {
+                                    "response_format": "timeseries",
+                                    "queries": [
+                                        {
+                                            "data_source": "logs",
+                                            "name": "query1",
+                                            "indexes": [
+                                                "*"
+                                            ],
+                                            "storage": "hot",
+                                            "compute": {
+                                                "aggregation": "count"
+                                            },
+                                            "group_by": [],
+                                            "search": {
+                                                "query": "source:twistlock @vulnerability.log_type:vulnerability $image $package $cve $severity"
+                                            }
+                                        },
+                                        {
+                                            "data_source": "logs",
+                                            "name": "query2",
+                                            "indexes": [
+                                                "*"
+                                            ],
+                                            "storage": "hot",
+                                            "compute": {
+                                                "aggregation": "count"
+                                            },
+                                            "group_by": [],
+                                            "search": {
+                                                "query": "source:twistlock @vulnerability.log_type:compliance $image $package $cve $severity"
+                                            }
+                                        }
+                                    ],
+                                    "formulas": [
+                                        {
+                                            "formula": "query1",
+                                            "alias": "Vulnerabilities"
+                                        },
+                                        {
+                                            "formula": "query2",
+                                            "alias": "Compliance violations"
+                                        }
+                                    ],
+                                    "display_type": "bars",
+                                    "style": {
+                                        "palette": "dog_classic",
+                                        "line_type": "solid",
+                                        "line_width": "normal"
+                                    }
+                                }
+                            ]
+                        },
+                        "layout": {
+                            "x": 3,
+                            "y": 8,
+                            "width": 9,
+                            "height": 4
+                        }
+                    },
+                    {
+                        "id": 2632031312207462,
+                        "definition": {
+                            "title": "Top critical & high CVEs",
+                            "title_size": "16",
+                            "title_align": "left",
+                            "type": "toplist",
+                            "requests": [
+                                {
+                                    "response_format": "scalar",
+                                    "queries": [
+                                        {
+                                            "data_source": "logs",
+                                            "name": "query1",
+                                            "indexes": [
+                                                "*"
+                                            ],
+                                            "compute": {
+                                                "aggregation": "count"
+                                            },
+                                            "group_by": [
+                                                {
+                                                    "facet": "@vulnerability.cve",
+                                                    "limit": 10,
+                                                    "sort": {
+                                                        "order": "desc",
+                                                        "aggregation": "count"
+                                                    }
+                                                }
+                                            ],
+                                            "search": {
+                                                "query": "source:twistlock @vulnerability.log_type:vulnerability @vulnerability.severity:(critical OR high) $image $package $cve $severity"
+                                            },
+                                            "storage": "hot"
+                                        }
+                                    ],
+                                    "formulas": [
+                                        {
+                                            "formula": "query1",
+                                            "limit": {
+                                                "count": 10,
+                                                "order": "desc"
+                                            }
+                                        }
+                                    ]
+                                }
+                            ],
+                            "style": {
+                                "display": {
+                                    "type": "stacked",
+                                    "legend": "automatic"
+                                },
+                                "palette": "datadog16"
+                            }
+                        },
+                        "layout": {
+                            "x": 0,
+                            "y": 12,
+                            "width": 6,
+                            "height": 4
+                        }
+                    },
+                    {
+                        "id": 2950860425032865,
+                        "definition": {
+                            "title": "Vulnerabilities by severity and image",
+                            "title_size": "16",
+                            "title_align": "left",
+                            "type": "sunburst",
+                            "legend": {
+                                "type": "automatic"
+                            },
+                            "requests": [
+                                {
+                                    "response_format": "scalar",
+                                    "queries": [
+                                        {
+                                            "data_source": "logs",
+                                            "name": "query1",
+                                            "indexes": [
+                                                "*"
+                                            ],
+                                            "storage": "hot",
+                                            "compute": {
+                                                "aggregation": "count"
+                                            },
+                                            "group_by": [
+                                                {
+                                                    "facet": "@vulnerability.severity",
+                                                    "limit": 5,
+                                                    "sort": {
+                                                        "order": "desc",
+                                                        "aggregation": "count"
+                                                    }
+                                                },
+                                                {
+                                                    "facet": "@vulnerability.image_name",
+                                                    "limit": 10,
+                                                    "sort": {
+                                                        "order": "desc",
+                                                        "aggregation": "count"
+                                                    }
+                                                }
+                                            ],
+                                            "search": {
+                                                "query": "source:twistlock @vulnerability.log_type:vulnerability $image $package $cve $severity"
+                                            }
+                                        }
+                                    ],
+                                    "formulas": [
+                                        {
+                                            "formula": "query1"
+                                        }
+                                    ],
+                                    "style": {
+                                        "palette": "datadog16"
+                                    }
+                                }
+                            ]
+                        },
+                        "layout": {
+                            "x": 6,
+                            "y": 12,
+                            "width": 6,
+                            "height": 4
+                        }
                     }
                 ],
                 "background_color": "vivid_blue"
             },
             "layout": {
-                "x": 6,
-                "y": 0,
-                "width": 6,
-                "height": 9
-            }
-        },
-        {
-            "id": 1736647240023856,
-            "definition": {
-                "title": "Critical vulnerabilities",
-                "title_size": "16",
-                "title_align": "left",
-                "type": "query_value",
-                "requests": [
-                    {
-                        "response_format": "scalar",
-                        "queries": [
-                            {
-                                "data_source": "logs",
-                                "name": "query1",
-                                "indexes": [
-                                    "*"
-                                ],
-                                "compute": {
-                                    "aggregation": "count"
-                                },
-                                "group_by": [],
-                                "search": {
-                                    "query": "source:twistlock @vulnerability.log_type:vulnerability @vulnerability.severity:critical $image $package $cve $severity"
-                                },
-                                "storage": "hot"
-                            }
-                        ],
-                        "formulas": [
-                            {
-                                "formula": "default_zero(query1)"
-                            }
-                        ],
-                        "conditional_formats": [
-                            {
-                                "comparator": ">",
-                                "value": 0,
-                                "palette": "black_on_light_red"
-                            }
-                        ]
-                    }
-                ],
-                "autoscale": true,
-                "precision": 0,
-                "timeseries_background": {
-                    "type": "bars"
-                }
-            },
-            "layout": {
                 "x": 0,
-                "y": 9,
-                "width": 3,
-                "height": 4
-            }
-        },
-        {
-            "id": 7443757409087164,
-            "definition": {
-                "title": "High vulnerabilities",
-                "title_size": "16",
-                "title_align": "left",
-                "type": "query_value",
-                "requests": [
-                    {
-                        "response_format": "scalar",
-                        "queries": [
-                            {
-                                "data_source": "logs",
-                                "name": "query1",
-                                "indexes": [
-                                    "*"
-                                ],
-                                "compute": {
-                                    "aggregation": "count"
-                                },
-                                "group_by": [],
-                                "search": {
-                                    "query": "source:twistlock @vulnerability.log_type:vulnerability @vulnerability.severity:high $image $package $cve $severity"
-                                },
-                                "storage": "hot"
-                            }
-                        ],
-                        "formulas": [
-                            {
-                                "formula": "default_zero(query1)"
-                            }
-                        ],
-                        "conditional_formats": [
-                            {
-                                "comparator": ">",
-                                "value": 0,
-                                "palette": "black_on_light_red"
-                            }
-                        ]
-                    }
-                ],
-                "autoscale": true,
-                "precision": 0,
-                "timeseries_background": {
-                    "type": "bars"
-                }
-            },
-            "layout": {
-                "x": 3,
-                "y": 9,
-                "width": 3,
-                "height": 4
-            }
-        },
-        {
-            "id": 9493563053372004,
-            "definition": {
-                "title": "Critical & high compliance violations",
-                "title_size": "16",
-                "title_align": "left",
-                "type": "query_value",
-                "requests": [
-                    {
-                        "response_format": "scalar",
-                        "queries": [
-                            {
-                                "data_source": "logs",
-                                "name": "query1",
-                                "indexes": [
-                                    "*"
-                                ],
-                                "compute": {
-                                    "aggregation": "count"
-                                },
-                                "group_by": [],
-                                "search": {
-                                    "query": "source:twistlock @vulnerability.log_type:compliance @vulnerability.severity:(critical OR high) $image $package $cve $severity"
-                                },
-                                "storage": "hot"
-                            }
-                        ],
-                        "formulas": [
-                            {
-                                "formula": "default_zero(query1)"
-                            }
-                        ],
-                        "conditional_formats": [
-                            {
-                                "comparator": ">",
-                                "value": 0,
-                                "palette": "black_on_light_red"
-                            }
-                        ]
-                    }
-                ],
-                "autoscale": true,
-                "precision": 0,
-                "timeseries_background": {
-                    "type": "bars"
-                }
-            },
-            "layout": {
-                "x": 6,
-                "y": 9,
-                "width": 3,
-                "height": 4
-            }
-        },
-        {
-            "id": 4489935553975915,
-            "definition": {
-                "title": "Critical & high vulnerabilities with a fix",
-                "title_size": "16",
-                "title_align": "left",
-                "type": "query_value",
-                "requests": [
-                    {
-                        "response_format": "scalar",
-                        "queries": [
-                            {
-                                "data_source": "logs",
-                                "name": "query1",
-                                "indexes": [
-                                    "*"
-                                ],
-                                "compute": {
-                                    "aggregation": "count"
-                                },
-                                "group_by": [],
-                                "search": {
-                                    "query": "source:twistlock @vulnerability.log_type:vulnerability @vulnerability.severity:(critical OR high) @vulnerability.status:fixed* $image $package $cve $severity"
-                                },
-                                "storage": "hot"
-                            }
-                        ],
-                        "formulas": [
-                            {
-                                "formula": "default_zero(query1)"
-                            }
-                        ],
-                        "conditional_formats": [
-                            {
-                                "comparator": ">",
-                                "value": 0,
-                                "palette": "black_on_light_yellow"
-                            }
-                        ]
-                    }
-                ],
-                "autoscale": true,
-                "precision": 0,
-                "timeseries_background": {
-                    "type": "bars"
-                }
-            },
-            "layout": {
-                "x": 9,
-                "y": 9,
-                "width": 3,
-                "height": 4
-            }
-        },
-        {
-            "id": 3164296952740684,
-            "definition": {
-                "title": "Distinct CVEs",
-                "title_size": "16",
-                "title_align": "left",
-                "type": "query_value",
-                "requests": [
-                    {
-                        "response_format": "scalar",
-                        "queries": [
-                            {
-                                "data_source": "logs",
-                                "name": "query1",
-                                "indexes": [
-                                    "*"
-                                ],
-                                "storage": "hot",
-                                "compute": {
-                                    "aggregation": "cardinality",
-                                    "metric": "@vulnerability.cve"
-                                },
-                                "group_by": [],
-                                "search": {
-                                    "query": "source:twistlock @vulnerability.log_type:vulnerability $image $package $cve $severity"
-                                }
-                            }
-                        ],
-                        "formulas": [
-                            {
-                                "formula": "default_zero(query1)"
-                            }
-                        ],
-                        "conditional_formats": [
-                            {
-                                "comparator": ">",
-                                "value": 0,
-                                "palette": "black_on_light_yellow"
-                            }
-                        ]
-                    }
-                ],
-                "autoscale": true,
-                "precision": 0,
-                "timeseries_background": {
-                    "type": "bars"
-                }
-            },
-            "layout": {
-                "x": 0,
-                "y": 13,
-                "width": 3,
-                "height": 4
-            }
-        },
-        {
-            "id": 9950254329705344,
-            "definition": {
-                "title": "Vulnerability and compliance findings",
-                "title_size": "16",
-                "title_align": "left",
-                "type": "timeseries",
-                "show_legend": true,
-                "legend_layout": "auto",
-                "legend_columns": [
-                    "sum"
-                ],
-                "requests": [
-                    {
-                        "response_format": "timeseries",
-                        "queries": [
-                            {
-                                "data_source": "logs",
-                                "name": "query1",
-                                "indexes": [
-                                    "*"
-                                ],
-                                "storage": "hot",
-                                "compute": {
-                                    "aggregation": "count"
-                                },
-                                "group_by": [],
-                                "search": {
-                                    "query": "source:twistlock @vulnerability.log_type:vulnerability $image $package $cve $severity"
-                                }
-                            },
-                            {
-                                "data_source": "logs",
-                                "name": "query2",
-                                "indexes": [
-                                    "*"
-                                ],
-                                "storage": "hot",
-                                "compute": {
-                                    "aggregation": "count"
-                                },
-                                "group_by": [],
-                                "search": {
-                                    "query": "source:twistlock @vulnerability.log_type:compliance $image $package $cve $severity"
-                                }
-                            }
-                        ],
-                        "formulas": [
-                            {
-                                "formula": "query1",
-                                "alias": "Vulnerabilities"
-                            },
-                            {
-                                "formula": "query2",
-                                "alias": "Compliance violations"
-                            }
-                        ],
-                        "display_type": "bars",
-                        "style": {
-                            "palette": "dog_classic",
-                            "line_type": "solid",
-                            "line_width": "normal"
-                        }
-                    }
-                ]
-            },
-            "layout": {
-                "x": 3,
-                "y": 13,
-                "width": 9,
-                "height": 4
-            }
-        },
-        {
-            "id": 2632031312207462,
-            "definition": {
-                "title": "Top critical & high CVEs",
-                "title_size": "16",
-                "title_align": "left",
-                "type": "toplist",
-                "requests": [
-                    {
-                        "response_format": "scalar",
-                        "queries": [
-                            {
-                                "data_source": "logs",
-                                "name": "query1",
-                                "indexes": [
-                                    "*"
-                                ],
-                                "compute": {
-                                    "aggregation": "count"
-                                },
-                                "group_by": [
-                                    {
-                                        "facet": "@vulnerability.cve",
-                                        "limit": 10,
-                                        "sort": {
-                                            "order": "desc",
-                                            "aggregation": "count"
-                                        }
-                                    }
-                                ],
-                                "search": {
-                                    "query": "source:twistlock @vulnerability.log_type:vulnerability @vulnerability.severity:(critical OR high) $image $package $cve $severity"
-                                },
-                                "storage": "hot"
-                            }
-                        ],
-                        "formulas": [
-                            {
-                                "formula": "query1",
-                                "limit": {
-                                    "count": 10,
-                                    "order": "desc"
-                                }
-                            }
-                        ]
-                    }
-                ],
-                "style": {
-                    "display": {
-                        "type": "stacked",
-                        "legend": "automatic"
-                    },
-                    "palette": "datadog16"
-                }
-            },
-            "layout": {
-                "x": 0,
-                "y": 17,
-                "width": 6,
-                "height": 4
-            }
-        },
-        {
-            "id": 2950860425032865,
-            "definition": {
-                "title": "Vulnerabilities by severity and image",
-                "title_size": "16",
-                "title_align": "left",
-                "type": "sunburst",
-                "legend": {
-                    "type": "automatic"
-                },
-                "requests": [
-                    {
-                        "response_format": "scalar",
-                        "queries": [
-                            {
-                                "data_source": "logs",
-                                "name": "query1",
-                                "indexes": [
-                                    "*"
-                                ],
-                                "storage": "hot",
-                                "compute": {
-                                    "aggregation": "count"
-                                },
-                                "group_by": [
-                                    {
-                                        "facet": "@vulnerability.severity",
-                                        "limit": 5,
-                                        "sort": {
-                                            "order": "desc",
-                                            "aggregation": "count"
-                                        }
-                                    },
-                                    {
-                                        "facet": "@vulnerability.image_name",
-                                        "limit": 10,
-                                        "sort": {
-                                            "order": "desc",
-                                            "aggregation": "count"
-                                        }
-                                    }
-                                ],
-                                "search": {
-                                    "query": "source:twistlock @vulnerability.log_type:vulnerability $image $package $cve $severity"
-                                }
-                            }
-                        ],
-                        "formulas": [
-                            {
-                                "formula": "query1"
-                            }
-                        ],
-                        "style": {
-                            "palette": "datadog16"
-                        }
-                    }
-                ]
-            },
-            "layout": {
-                "x": 6,
-                "y": 17,
-                "width": 6,
-                "height": 4
+                "y": 8,
+                "width": 12,
+                "height": 17
             }
         },
         {
@@ -753,7 +753,7 @@
                             "tick_pos": "50%",
                             "tick_edge": "left",
                             "has_padding": true,
-                            "content": "Datadog Cloud SIEM analyzes and correlates Prisma Cloud Compute Edition logs to detect threats to your environment in real time. If you don't see signals, make sure you've enabled and configured [Datadog Cloud SIEM](/security/siem)."
+                            "content": "Datadog Cloud SIEM analyzes and correlates Prisma Cloud Compute Edition logs to detect threats to your environment in real time. If you don't see signals, enable and configure [Datadog Cloud SIEM](/security/siem)."
                         },
                         "layout": {
                             "x": 0,
@@ -879,7 +879,7 @@
                     {
                         "id": 9564280524536154,
                         "definition": {
-                            "title": "Security Signals",
+                            "title": "Security signals",
                             "type": "toplist",
                             "style": {},
                             "requests": [
@@ -945,7 +945,7 @@
                     {
                         "id": 7304957667461354,
                         "definition": {
-                            "title": "Security Signals by Reporting Container",
+                            "title": "Security signals by reporting container",
                             "type": "toplist",
                             "style": {},
                             "requests": [
@@ -1184,7 +1184,7 @@
             },
             "layout": {
                 "x": 0,
-                "y": 21,
+                "y": 25,
                 "width": 12,
                 "height": 6
             }
@@ -1452,7 +1452,7 @@
             },
             "layout": {
                 "x": 0,
-                "y": 27,
+                "y": 31,
                 "width": 12,
                 "height": 9
             }
@@ -1709,7 +1709,7 @@
             },
             "layout": {
                 "x": 0,
-                "y": 36,
+                "y": 40,
                 "width": 12,
                 "height": 8
             }
