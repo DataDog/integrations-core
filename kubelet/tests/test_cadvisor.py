@@ -45,6 +45,16 @@ def test_detect_cadvisor_port_zero(fake_http):
     fake_http.assert_requests([])
 
 
+def test_legacy_cadvisor_does_not_inherit_agent_proxy(monkeypatch, datadog_agent):
+    proxy = {'http': 'http://agent-proxy.invalid:3128'}
+    monkeypatch.setitem(datadog_agent._config, 'proxy', proxy)
+    check = KubeletCheck('kubelet', {}, [{}])
+
+    assert check.http.options['proxies'] == proxy
+    assert check._cadvisor_http.options['proxies'] is None
+    assert check._cadvisor_http.trust_env
+
+
 def test_kubelet_check_cadvisor(monkeypatch, aggregator, tagger, fake_http):
     instance = {'tags': ['instance:tag'], 'cadvisor_port': 4194, 'headers': {'Authorization': 'Bearer kubelet-token'}}
     init_config = {'headers': {'Authorization': 'Bearer init-token'}}
@@ -62,7 +72,7 @@ def test_kubelet_check_cadvisor(monkeypatch, aggregator, tagger, fake_http):
     check = KubeletCheck('kubelet', init_config, [instance])
     legacy_client = fake_http.created_clients[0]
     assert not legacy_client.instance
-    assert not legacy_client.init_config
+    assert legacy_client.init_config == {'use_agent_proxy': False}
     monkeypatch.setattr(
         check, 'retrieve_pod_list', mock.Mock(return_value=json.loads(mock_from_file('pods_list_1.2.json')))
     )

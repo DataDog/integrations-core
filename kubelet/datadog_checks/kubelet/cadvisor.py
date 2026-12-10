@@ -33,8 +33,8 @@ class CadvisorScraper(object):
 
         # The scraper needs its own logger
         self.log = logging.getLogger(__name__)
-        # The legacy endpoint is plain HTTP on a separate port; never inherit kubelet credentials.
-        self._cadvisor_http = self.create_http_client(instance={}, init_config={})
+        # Keep kubelet credentials separate and preserve the legacy endpoint's environment-only proxy behavior.
+        self._cadvisor_http = self.create_http_client(instance={}, init_config={'use_agent_proxy': False})
 
     def detect_cadvisor(self, kubelet_url: str, cadvisor_port: int) -> str:
         """
