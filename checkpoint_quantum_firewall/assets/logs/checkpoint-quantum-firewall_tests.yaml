@@ -188,6 +188,7 @@ tests:
           uid: "a0bc0def-da96-4c9d-a654-37c4125fb5c9"
         metadata:
           correlation_uid: "{0xab66c4d0,0x8d99f544,0x8d99f545,0x8d99f546}"
+          log_version: "5"
           product:
             feature:
               name: "URL Filtering"
@@ -736,6 +737,7 @@ tests:
         firewall_rule:
           uid: "46523c2a-ld45-6q65-8cc5-q165ks7w45sh"
         metadata:
+          log_version: "5"
           product:
             feature:
               name: "Firewall"
@@ -1153,6 +1155,7 @@ tests:
           uid: "46523c2a-ld45-6q65-8cc5-q165ks7w45sh"
         metadata:
           correlation_uid: "0xe4530a02,0x7e3167a6,0xd0ad64f6,0x45aa62d1"
+          log_version: "5"
           product:
             feature:
               name: "Application Control"
@@ -1473,6 +1476,7 @@ tests:
           uid: "123e4567-e89b-12d3-a456-555555555555"
         metadata:
           correlation_uid: "{0x00000000,0x0,0x0,0x0}-01"
+          log_version: "5"
           product:
             feature:
               name: "VPN-1 & FireWall-1"
@@ -1728,6 +1732,7 @@ tests:
           uid: "123e4567-e89b-12d3-a456-666666666666"
         metadata:
           correlation_uid: "{0x00000000,0x0,0x0,0x0}-02"
+          log_version: "5"
           product:
             feature:
               name: "VPN-1 & FireWall-1"
@@ -1979,6 +1984,7 @@ tests:
           uid: "123e4567-e89b-12d3-a456-888888888888"
         metadata:
           correlation_uid: "{0x00000000,0x0,0x0,0x0}-03"
+          log_version: "5"
           product:
             feature:
               name: "VPN-1 & FireWall-1"
@@ -2236,6 +2242,7 @@ tests:
           uid: "123e4567-e89b-12d3-a456-888888888888"
         metadata:
           correlation_uid: "{0x00000000,0x0,0x0,0x0}-04"
+          log_version: "5"
           product:
             feature:
               name: "VPN-1 & FireWall-1"
@@ -2433,6 +2440,7 @@ tests:
           uid: "123e4567-e89b-12d3-a456-999999999999"
         metadata:
           correlation_uid: "{0x00000000,0x0,0x0,0x0}-05"
+          log_version: "5"
           product:
             feature:
               name: "VPN-1 & FireWall-1"
@@ -2450,6 +2458,7 @@ tests:
         src_endpoint:
           ip: "10.10.101.27"
           port: 49834
+        status_detail: "Encrypted session"
         time: 1791234963000
       origin: "10.10.99.12"
       originsicname: "CN=gw-01,O=mgmt-02.example.com"
@@ -2579,6 +2588,7 @@ tests:
         end_time: 1791235035000
         metadata:
           correlation_uid: "{0x00000000,0x0,0x0,0x0}-09"
+          log_version: "5"
           product:
             feature:
               name: "HTTPS Inspection"
@@ -2777,6 +2787,7 @@ tests:
           uid: "123e4567-e89b-12d3-a456-444444444444"
         metadata:
           correlation_uid: "{0x00000000,0x0,0x0,0x0}-01"
+          log_version: "5"
           product:
             feature:
               name: "Firewall"
@@ -2973,6 +2984,7 @@ tests:
         message: "Not allowed SSL version"
         metadata:
           correlation_uid: "{0x00000000,0x0,0x0,0x0}-03"
+          log_version: "5"
           product:
             feature:
               name: "Firewall"
@@ -3176,6 +3188,7 @@ tests:
           uid: "123e4567-e89b-12d3-a456-888888888888"
         metadata:
           correlation_uid: "{0x00000000,0x0,0x0,0x0}-05"
+          log_version: "5"
           product:
             feature:
               name: "Firewall"
@@ -3304,6 +3317,8 @@ tests:
   sample: |-
     {
       "creation_time" : 1791299477,
+      "dst" : "203.0.113.7",
+      "appi_name" : "WhatsApp Messenger",
       "origin" : "10.10.0.2",
       "flags" : 6307840,
       "last_hit_time" : 1791299477,
@@ -3350,6 +3365,7 @@ tests:
       "conn_direction" : "Outgoing",
       "lastupdatetime" : 1791299537,
       "sequencenum" : 25,
+      "src" : "10.10.0.5",
       "ifdir" : "inbound",
       "update_count" : 2,
       "originsicname" : "CN=gw-01,O=mgmt-02.example.com",
@@ -3359,6 +3375,7 @@ tests:
           "_match_table" : [ 254 ]
         }
       },
+      "service" : 443,
       "connection_count" : 3,
       "app_risk" : 2,
       "proto" : 6,
@@ -3371,11 +3388,7 @@ tests:
         "_" : {
           "_match_table" : [ "123e4567-e89b-12d3-a456-123456789010" ]
         }
-      },
-      "src" : "10.10.0.5",
-      "dst" : "203.0.113.7",
-      "service" : 443,
-      "appi_name" : "WhatsApp Messenger"
+      }
     }
   result:
     custom:
@@ -3468,6 +3481,7 @@ tests:
           uid: "123e4567-e89b-12d3-a456-123456789010"
         metadata:
           correlation_uid: "{0x00000000,0x0,0x0,0x0}-07"
+          log_version: "5"
           product:
             feature:
               name: "Application Control"
@@ -3515,6 +3529,8 @@ tests:
     message: |-
       {
         "creation_time" : 1791299477,
+        "dst" : "203.0.113.7",
+        "appi_name" : "WhatsApp Messenger",
         "origin" : "10.10.0.2",
         "flags" : 6307840,
         "last_hit_time" : 1791299477,
@@ -3561,6 +3577,7 @@ tests:
         "conn_direction" : "Outgoing",
         "lastupdatetime" : 1791299537,
         "sequencenum" : 25,
+        "src" : "10.10.0.5",
         "ifdir" : "inbound",
         "update_count" : 2,
         "originsicname" : "CN=gw-01,O=mgmt-02.example.com",
@@ -3570,6 +3587,7 @@ tests:
             "_match_table" : [ 254 ]
           }
         },
+        "service" : 443,
         "connection_count" : 3,
         "app_risk" : 2,
         "proto" : 6,
@@ -3582,11 +3600,7 @@ tests:
           "_" : {
             "_match_table" : [ "123e4567-e89b-12d3-a456-123456789010" ]
           }
-        },
-        "src" : "10.10.0.5",
-        "dst" : "203.0.113.7",
-        "service" : 443,
-        "appi_name" : "WhatsApp Messenger"
+        }
       }
     service: "Application Control"
     tags:
@@ -3597,6 +3611,8 @@ tests:
   sample: |-
     {
       "creation_time" : 1791299454,
+      "dst" : "203.0.113.8",
+      "appi_name" : "host-01.example.com",
       "origin" : "10.10.0.2",
       "flags" : 6438912,
       "last_hit_time" : 1791299454,
@@ -3643,6 +3659,7 @@ tests:
       "conn_direction" : "Outgoing",
       "sequencenum" : 34,
       "inzone" : "Internal",
+      "src" : "172.16.200.8",
       "ifdir" : "inbound",
       "update_count" : 1,
       "originsicname" : "CN=gw-01,O=mgmt-02.example.com",
@@ -3653,6 +3670,7 @@ tests:
           "_match_table" : [ 253 ]
         }
       },
+      "service" : 443,
       "connection_count" : 1,
       "app_risk" : 0,
       "proto" : 6,
@@ -3665,11 +3683,7 @@ tests:
         "_" : {
           "_match_table" : [ "123e4567-e89b-12d3-a456-123456789011" ]
         }
-      },
-      "src" : "172.16.200.8",
-      "dst" : "203.0.113.8",
-      "service" : 443,
-      "appi_name" : "host-01.example.com"
+      }
     }
   result:
     custom:
@@ -3762,6 +3776,7 @@ tests:
           uid: "123e4567-e89b-12d3-a456-123456789011"
         metadata:
           correlation_uid: "{0x00000000,0x0,0x0,0x0}-08"
+          log_version: "5"
           product:
             feature:
               name: "URL Filtering"
@@ -3813,6 +3828,8 @@ tests:
     message: |-
       {
         "creation_time" : 1791299454,
+        "dst" : "203.0.113.8",
+        "appi_name" : "host-01.example.com",
         "origin" : "10.10.0.2",
         "flags" : 6438912,
         "last_hit_time" : 1791299454,
@@ -3859,6 +3876,7 @@ tests:
         "conn_direction" : "Outgoing",
         "sequencenum" : 34,
         "inzone" : "Internal",
+        "src" : "172.16.200.8",
         "ifdir" : "inbound",
         "update_count" : 1,
         "originsicname" : "CN=gw-01,O=mgmt-02.example.com",
@@ -3869,6 +3887,7 @@ tests:
             "_match_table" : [ 253 ]
           }
         },
+        "service" : 443,
         "connection_count" : 1,
         "app_risk" : 0,
         "proto" : 6,
@@ -3881,11 +3900,7 @@ tests:
           "_" : {
             "_match_table" : [ "123e4567-e89b-12d3-a456-123456789011" ]
           }
-        },
-        "src" : "172.16.200.8",
-        "dst" : "203.0.113.8",
-        "service" : 443,
-        "appi_name" : "host-01.example.com"
+        }
       }
     service: "URL Filtering"
     tags:
@@ -3927,11 +3942,11 @@ tests:
       "start_time" : 1791299544,
       "__p_dport" : 0,
       "service" : 135,
+      "bytes" : 2594,
       "proto" : 6,
       "logid" : 6,
       "time" : 1791299549000,
-      "__nsons" : 0,
-      "bytes" : 2594
+      "__nsons" : 0
     }
   result:
     custom:
@@ -3990,6 +4005,7 @@ tests:
         end_time: 1791299549000
         metadata:
           correlation_uid: "{0x00000000,0x0,0x0,0x0}-12"
+          log_version: "5"
           product:
             feature:
               name: "Log Update"
@@ -4066,11 +4082,11 @@ tests:
         "start_time" : 1791299544,
         "__p_dport" : 0,
         "service" : 135,
+        "bytes" : 2594,
         "proto" : 6,
         "logid" : 6,
         "time" : 1791299549000,
-        "__nsons" : 0,
-        "bytes" : 2594
+        "__nsons" : 0
       }
     service: "Log Update"
     tags:
@@ -4080,6 +4096,7 @@ tests:
   # Synthetic: External to Local zone with Accounting byte counters
   sample: |-
     {
+      "received_bytes" : 5400,
       "dst" : "203.0.113.20",
       "origin" : "10.10.99.12",
       "flags" : 411908,
@@ -4093,6 +4110,7 @@ tests:
           "_match_table" : [ 0, 0 ]
         }
       },
+      "sent_bytes" : 1200,
       "h_version" : 5,
       "loguid" : "{0x00000000,0x0,0x0,0x0}-13",
       "ifname" : "eth1",
@@ -4137,9 +4155,7 @@ tests:
         "_" : {
           "_match_table" : [ "123e4567-e89b-12d3-a456-555555555555" ]
         }
-      },
-      "sent_bytes" : 1200,
-      "received_bytes" : 5400
+      }
     }
   result:
     custom:
@@ -4204,6 +4220,7 @@ tests:
           uid: "123e4567-e89b-12d3-a456-555555555555"
         metadata:
           correlation_uid: "{0x00000000,0x0,0x0,0x0}-13"
+          log_version: "5"
           product:
             feature:
               name: "VPN-1 & FireWall-1"
@@ -4260,6 +4277,7 @@ tests:
       time: 1791235035
     message: |-
       {
+        "received_bytes" : 5400,
         "dst" : "203.0.113.20",
         "origin" : "10.10.99.12",
         "flags" : 411908,
@@ -4273,6 +4291,7 @@ tests:
             "_match_table" : [ 0, 0 ]
           }
         },
+        "sent_bytes" : 1200,
         "h_version" : 5,
         "loguid" : "{0x00000000,0x0,0x0,0x0}-13",
         "ifname" : "eth1",
@@ -4317,9 +4336,7 @@ tests:
           "_" : {
             "_match_table" : [ "123e4567-e89b-12d3-a456-555555555555" ]
           }
-        },
-        "sent_bytes" : 1200,
-        "received_bytes" : 5400
+        }
       }
     service: "VPN-1 & FireWall-1"
     tags:
@@ -4452,6 +4469,7 @@ tests:
           name: "rule-02"
         metadata:
           correlation_uid: "{0x00000000,0x0,0x0,0x0}-02"
+          log_version: "5"
           product:
             feature:
               name: "Firewall"
@@ -4561,6 +4579,8 @@ tests:
   sample: |-
     {
       "creation_time" : 1791299477,
+      "dst" : "203.0.113.7",
+      "appi_name" : "WhatsApp Messenger",
       "origin" : "10.10.0.2",
       "flags" : 6307840,
       "last_hit_time" : 1791299477,
@@ -4607,6 +4627,7 @@ tests:
       "conn_direction" : "Outgoing",
       "lastupdatetime" : 1791299537,
       "sequencenum" : 26,
+      "src" : "10.10.0.5",
       "ifdir" : "inbound",
       "update_count" : 2,
       "originsicname" : "CN=gw-01,O=mgmt-02.example.com",
@@ -4616,6 +4637,7 @@ tests:
           "_match_table" : [ 254 ]
         }
       },
+      "service" : 443,
       "connection_count" : 3,
       "app_risk" : 2,
       "proto" : 6,
@@ -4628,11 +4650,7 @@ tests:
         "_" : {
           "_match_table" : [ "123e4567-e89b-12d3-a456-123456789010" ]
         }
-      },
-      "src" : "10.10.0.5",
-      "dst" : "203.0.113.7",
-      "service" : 443,
-      "appi_name" : "WhatsApp Messenger"
+      }
     }
   result:
     custom:
@@ -4725,6 +4743,7 @@ tests:
           uid: "123e4567-e89b-12d3-a456-123456789010"
         metadata:
           correlation_uid: "{0x00000000,0x0,0x0,0x0}-14"
+          log_version: "5"
           product:
             feature:
               name: "Application Control"
@@ -4772,6 +4791,8 @@ tests:
     message: |-
       {
         "creation_time" : 1791299477,
+        "dst" : "203.0.113.7",
+        "appi_name" : "WhatsApp Messenger",
         "origin" : "10.10.0.2",
         "flags" : 6307840,
         "last_hit_time" : 1791299477,
@@ -4818,6 +4839,7 @@ tests:
         "conn_direction" : "Outgoing",
         "lastupdatetime" : 1791299537,
         "sequencenum" : 26,
+        "src" : "10.10.0.5",
         "ifdir" : "inbound",
         "update_count" : 2,
         "originsicname" : "CN=gw-01,O=mgmt-02.example.com",
@@ -4827,6 +4849,7 @@ tests:
             "_match_table" : [ 254 ]
           }
         },
+        "service" : 443,
         "connection_count" : 3,
         "app_risk" : 2,
         "proto" : 6,
@@ -4839,11 +4862,7 @@ tests:
           "_" : {
             "_match_table" : [ "123e4567-e89b-12d3-a456-123456789010" ]
           }
-        },
-        "src" : "10.10.0.5",
-        "dst" : "203.0.113.7",
-        "service" : 443,
-        "appi_name" : "WhatsApp Messenger"
+        }
       }
     service: "Application Control"
     tags:
@@ -4854,6 +4873,8 @@ tests:
   sample: |-
     {
       "creation_time" : 1791299454,
+      "dst" : "203.0.113.8",
+      "appi_name" : "host-01.example.com",
       "origin" : "10.10.0.2",
       "flags" : 6438912,
       "last_hit_time" : 1791299454,
@@ -4900,6 +4921,7 @@ tests:
       "conn_direction" : "Outgoing",
       "sequencenum" : 35,
       "inzone" : "Internal",
+      "src" : "172.16.200.8",
       "ifdir" : "inbound",
       "update_count" : 1,
       "originsicname" : "CN=gw-01,O=mgmt-02.example.com",
@@ -4910,6 +4932,7 @@ tests:
           "_match_table" : [ 253 ]
         }
       },
+      "service" : 443,
       "connection_count" : 1,
       "app_risk" : 0,
       "proto" : 6,
@@ -4922,11 +4945,7 @@ tests:
         "_" : {
           "_match_table" : [ "123e4567-e89b-12d3-a456-123456789011" ]
         }
-      },
-      "src" : "172.16.200.8",
-      "dst" : "203.0.113.8",
-      "service" : 443,
-      "appi_name" : "host-01.example.com"
+      }
     }
   result:
     custom:
@@ -5019,6 +5038,7 @@ tests:
           uid: "123e4567-e89b-12d3-a456-123456789011"
         metadata:
           correlation_uid: "{0x00000000,0x0,0x0,0x0}-15"
+          log_version: "5"
           product:
             feature:
               name: "URL Filtering"
@@ -5070,6 +5090,8 @@ tests:
     message: |-
       {
         "creation_time" : 1791299454,
+        "dst" : "203.0.113.8",
+        "appi_name" : "host-01.example.com",
         "origin" : "10.10.0.2",
         "flags" : 6438912,
         "last_hit_time" : 1791299454,
@@ -5116,6 +5138,7 @@ tests:
         "conn_direction" : "Outgoing",
         "sequencenum" : 35,
         "inzone" : "Internal",
+        "src" : "172.16.200.8",
         "ifdir" : "inbound",
         "update_count" : 1,
         "originsicname" : "CN=gw-01,O=mgmt-02.example.com",
@@ -5126,6 +5149,7 @@ tests:
             "_match_table" : [ 253 ]
           }
         },
+        "service" : 443,
         "connection_count" : 1,
         "app_risk" : 0,
         "proto" : 6,
@@ -5138,11 +5162,7 @@ tests:
           "_" : {
             "_match_table" : [ "123e4567-e89b-12d3-a456-123456789011" ]
           }
-        },
-        "src" : "172.16.200.8",
-        "dst" : "203.0.113.8",
-        "service" : 443,
-        "appi_name" : "host-01.example.com"
+        }
       }
     service: "URL Filtering"
     tags:
@@ -5228,6 +5248,7 @@ tests:
         end_time: 1791235035000
         metadata:
           correlation_uid: "{0x00000000,0x0,0x0,0x0}-16"
+          log_version: "5"
           product:
             feature:
               name: "HTTPS Inspection"
@@ -5287,3 +5308,263 @@ tests:
     tags:
      - "source:LOGS_SOURCE"
     timestamp: 1791235035
+ -
+  # Synthetic: Firewall Accept enriched by Identity Awareness
+  sample: |-
+    {
+      "nat_addtnl_rulenum" : 0,
+      "dst" : "203.0.113.1",
+      "nat_rule_uid" : "123e4567-e89b-12d3-a456-111111111111",
+      "origin" : "10.10.0.2",
+      "src_user_name" : "User 01 (user01)",
+      "flags" : 411908,
+      "rule_action_" : {
+        "_" : {
+          "_match_table" : [ "Accept" ]
+        }
+      },
+      "parent_rule_" : {
+        "_" : {
+          "_match_table" : [ 0 ]
+        }
+      },
+      "h_version" : 5,
+      "loguid" : "{0x00000000,0x0,0x0,0x0}-17",
+      "ifname" : "bond1",
+      "nat_rulenum" : 60,
+      "rule_name_" : {
+        "_" : {
+          "_match_table" : [ "rule-01" ]
+        }
+      },
+      "service_id" : "domain-udp",
+      "action" : "Accept",
+      "layer_name_" : {
+        "_" : {
+          "_match_table" : [ "layer-01" ]
+        }
+      },
+      "__policy_id_tag" : "product=VPN-1 & FireWall-1[db_tag={123E4567-E89B-12D3-A456-222222222222};mgmt=mgmt-01;date=1791087716;policy_name=policy-01]",
+      "layer_uuid_" : {
+        "_" : {
+          "_match_table" : [ "123e4567-e89b-12d3-a456-333333333333" ]
+        }
+      },
+      "member_id" : "1_3",
+      "s_port" : 52101,
+      "product" : "Firewall",
+      "sequencenum" : 37,
+      "inzone" : "Internal",
+      "src" : "172.16.200.2",
+      "ifdir" : "inbound",
+      "originsicname" : "CN=gw-01,O=mgmt-02.example.com",
+      "outzone" : "External",
+      "match_id_" : {
+        "_" : {
+          "_match_table" : [ 207 ]
+        }
+      },
+      "service" : 53,
+      "proto" : 17,
+      "logid" : 0,
+      "time" : 1791299541000,
+      "rule_uid_" : {
+        "_" : {
+          "_match_table" : [ "123e4567-e89b-12d3-a456-444444444444" ]
+        }
+      }
+    }
+  result:
+    custom:
+      __policy_id_tag: "product=VPN-1 & FireWall-1[db_tag={123E4567-E89B-12D3-A456-222222222222};mgmt=mgmt-01;date=1791087716;policy_name=policy-01]"
+      action: "Accept"
+      dst: "203.0.113.1"
+      dst_ip_port: "203.0.113.1:53"
+      flags: 411908
+      h_version: 5
+      ifdir: "inbound"
+      ifname: "bond1"
+      inzone: "Internal"
+      layer_name_:
+        _:
+          _match_table:
+           - "layer-01"
+      layer_uuid_:
+        _:
+          _match_table:
+           - "123e4567-e89b-12d3-a456-333333333333"
+      logid: 0
+      loguid: "{0x00000000,0x0,0x0,0x0}-17"
+      match_id_:
+        _:
+          _match_table:
+           - 207
+      member_id: "1_3"
+      nat_addtnl_rulenum: 0
+      nat_rule_uid: "123e4567-e89b-12d3-a456-111111111111"
+      nat_rulenum: 60
+      network:
+        client:
+          geoip: {}
+          ip: "172.16.200.2"
+          port: 52101
+        destination:
+          geoip: {}
+          ip: "203.0.113.1"
+          port: 53
+      ocsf:
+        action: "Allowed"
+        action_id: 1
+        activity_id: 6
+        activity_name: "Traffic"
+        actor:
+          user:
+            name: "User 01 (user01)"
+        category_name: "Network Activity"
+        category_uid: 4
+        class_name: "Network Activity"
+        class_uid: 4001
+        connection_info:
+          direction: "Outbound"
+          direction_id: 2
+          protocol_name: "udp"
+          protocol_num: 17
+          uid: "{0x00000000,0x0,0x0,0x0}-17"
+        device:
+          interface_name: "bond1"
+          ip: "10.10.0.2"
+          name: "gw-01"
+          type: "Firewall"
+          type_id: 9
+          vendor_name: "Check Point"
+        disposition: "Allowed"
+        disposition_id: 1
+        dst_endpoint:
+          ip: "203.0.113.1"
+          port: 53
+          svc_name: "domain-udp"
+          zone: "External"
+        firewall_rule:
+          name: "rule-01"
+          uid: "123e4567-e89b-12d3-a456-444444444444"
+        metadata:
+          correlation_uid: "{0x00000000,0x0,0x0,0x0}-17"
+          log_version: "5"
+          product:
+            feature:
+              name: "Firewall"
+            name: "Quantum Firewall"
+            vendor_name: "Check Point"
+          profiles:
+           - "host"
+           - "security_control"
+          sequence: 37
+          version: "1.5.0"
+        policy:
+          name: "policy-01"
+        severity: "Informational"
+        severity_id: 1
+        src_endpoint:
+          ip: "172.16.200.2"
+          owner:
+            name: "User 01 (user01)"
+          port: 52101
+          zone: "Internal"
+        time: 1791299541000
+      origin: "10.10.0.2"
+      originsicname: "CN=gw-01,O=mgmt-02.example.com"
+      outzone: "External"
+      parent_rule_:
+        _:
+          _match_table:
+           - 0
+      product: "Firewall"
+      proto: 17
+      rule_action_:
+        _:
+          _match_table:
+           - "Accept"
+      rule_name_:
+        _:
+          _match_table:
+           - "rule-01"
+      rule_uid_:
+        _:
+          _match_table:
+           - "123e4567-e89b-12d3-a456-444444444444"
+      s_port: 52101
+      sequencenum: 37
+      service: 53
+      service_id: "domain-udp"
+      src: "172.16.200.2"
+      src_ip_port: "172.16.200.2:52101"
+      src_user_name: "User 01 (user01)"
+      time: 1791299541000
+    message: |-
+      {
+        "nat_addtnl_rulenum" : 0,
+        "dst" : "203.0.113.1",
+        "nat_rule_uid" : "123e4567-e89b-12d3-a456-111111111111",
+        "origin" : "10.10.0.2",
+        "src_user_name" : "User 01 (user01)",
+        "flags" : 411908,
+        "rule_action_" : {
+          "_" : {
+            "_match_table" : [ "Accept" ]
+          }
+        },
+        "parent_rule_" : {
+          "_" : {
+            "_match_table" : [ 0 ]
+          }
+        },
+        "h_version" : 5,
+        "loguid" : "{0x00000000,0x0,0x0,0x0}-17",
+        "ifname" : "bond1",
+        "nat_rulenum" : 60,
+        "rule_name_" : {
+          "_" : {
+            "_match_table" : [ "rule-01" ]
+          }
+        },
+        "service_id" : "domain-udp",
+        "action" : "Accept",
+        "layer_name_" : {
+          "_" : {
+            "_match_table" : [ "layer-01" ]
+          }
+        },
+        "__policy_id_tag" : "product=VPN-1 & FireWall-1[db_tag={123E4567-E89B-12D3-A456-222222222222};mgmt=mgmt-01;date=1791087716;policy_name=policy-01]",
+        "layer_uuid_" : {
+          "_" : {
+            "_match_table" : [ "123e4567-e89b-12d3-a456-333333333333" ]
+          }
+        },
+        "member_id" : "1_3",
+        "s_port" : 52101,
+        "product" : "Firewall",
+        "sequencenum" : 37,
+        "inzone" : "Internal",
+        "src" : "172.16.200.2",
+        "ifdir" : "inbound",
+        "originsicname" : "CN=gw-01,O=mgmt-02.example.com",
+        "outzone" : "External",
+        "match_id_" : {
+          "_" : {
+            "_match_table" : [ 207 ]
+          }
+        },
+        "service" : 53,
+        "proto" : 17,
+        "logid" : 0,
+        "time" : 1791299541000,
+        "rule_uid_" : {
+          "_" : {
+            "_match_table" : [ "123e4567-e89b-12d3-a456-444444444444" ]
+          }
+        }
+      }
+    service: "Firewall"
+    tags:
+     - "source:LOGS_SOURCE"
+    timestamp: 1791299541000

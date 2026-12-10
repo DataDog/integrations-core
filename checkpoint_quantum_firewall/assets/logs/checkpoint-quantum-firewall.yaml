@@ -172,6 +172,11 @@ facets:
       name: byte
   - groups:
       - OCSF
+    name: Name
+    path: ocsf.actor.user.name
+    source: log
+  - groups:
+      - OCSF
     name: Application Name
     path: ocsf.app_name
     source: log
@@ -271,6 +276,11 @@ facets:
       - OCSF
     name: Metadata Product Feature Name
     path: ocsf.metadata.product.feature.name
+    source: log
+  - groups:
+      - OCSF
+    name: Metadata Log Version
+    path: ocsf.metadata.log_version
     source: log
   - groups:
       - OCSF
@@ -905,6 +915,16 @@ pipeline:
               target: ocsf.metadata.correlation_uid
               preserveSource: true
               overrideOnConflict: true
+            # `h_version` (`version` on older gateways) is the Log Exporter format version, not the product version.
+            - type: schema-remapper
+              name: Map `h_version`, `version` to `ocsf.metadata.log_version`
+              sources:
+                - h_version
+                - version
+              target: ocsf.metadata.log_version
+              targetFormat: string
+              preserveSource: true
+              overrideOnConflict: true
             - type: schema-remapper
               name: Map `sequencenum` to `ocsf.metadata.sequence`
               sources:
@@ -941,6 +961,15 @@ pipeline:
                 - src_user_name
                 - user
               target: ocsf.src_endpoint.owner.name
+              preserveSource: true
+              overrideOnConflict: true
+            # Identity Awareness names the user behind the source address, who initiated the connection.
+            - type: schema-remapper
+              name: Map `src_user_name`, `user` to `ocsf.actor.user.name`
+              sources:
+                - src_user_name
+                - user
+              target: ocsf.actor.user.name
               preserveSource: true
               overrideOnConflict: true
             - type: schema-remapper
@@ -1077,10 +1106,11 @@ pipeline:
               preserveSource: true
               overrideOnConflict: true
             - type: schema-remapper
-              name: Map `action_reason`, `bypass_reason` to `ocsf.status_detail`
+              name: Map `action_reason`, `bypass_reason`, `information` to `ocsf.status_detail`
               sources:
                 - action_reason
                 - bypass_reason
+                - information
               target: ocsf.status_detail
               preserveSource: true
               overrideOnConflict: true
