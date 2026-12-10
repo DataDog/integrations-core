@@ -606,7 +606,7 @@ tests:
       "server_outbound_bytes" : 3445,
       "parent_rule" : [ 0, 0 ],
       "__p_dport" : 0,
-      "bytes" : 1264,
+      "bytes" : 10466,
       "service" : "443",
       "xlatedport" : 0,
       "hll_key" : 1652457895635214780,
@@ -624,7 +624,7 @@ tests:
       checkpoint:
         quantum:
           firewall:
-            bytes: 1264
+            bytes: 10466
             client_inbound_bytes: 3445
             client_inbound_packets: 26
             client_outbound_bytes: 7021
@@ -759,7 +759,7 @@ tests:
         start_time: 1702013062000
         time: 1702013332000
         traffic:
-          bytes: 1264
+          bytes: 10466
           bytes_in: 7021
           bytes_out: 3445
           packets: 86
@@ -851,7 +851,7 @@ tests:
         "server_outbound_bytes" : 3445,
         "parent_rule" : [ 0, 0 ],
         "__p_dport" : 0,
-        "bytes" : 1264,
+        "bytes" : 10466,
         "service" : "443",
         "xlatedport" : 0,
         "hll_key" : 1652457895635214780,
