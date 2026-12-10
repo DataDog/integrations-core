@@ -86,7 +86,7 @@ kind: Provider
 metadata:
   name: provider-aws-s3
 spec:
-  package: xpkg.upbound.io/upbound/provider-aws-s3:v1.23.2
+  package: xpkg.crossplane.io/crossplane-contrib/provider-aws-s3:v2.10.0
   runtimeConfigRef:
     name: datadog
 ```

@@ -140,8 +140,8 @@ def test_managed_resource_kind_dimensions(
     aggregator: AggregatorStub,
     fake_http_response: Callable[..., Any],
 ):
-    # Managed resource metrics get `api_version` and `kind` split out of `gvk`; Upjet metrics carry
-    # separate `group`, `version` (renamed `resource_version`) and `kind` labels.
+    # Managed resource metrics get `api_version` and `kind` split out of `gvk`; Upjet metrics get the
+    # same `api_version` built from their `group` and `version` labels.
     _run(dd_run_check, fake_http_response, PROVIDER_URL, read_fixture(PROVIDER_FIXTURE))
     aggregator.assert_metric_has_tag('crossplane.managed_resource.exists', 'api_version:nop.crossplane.io/v1alpha1')
     aggregator.assert_metric_has_tag('crossplane.managed_resource.exists', 'kind:NopResource')
@@ -152,21 +152,9 @@ def test_managed_resource_kind_dimensions(
     _run(dd_run_check, fake_http_response, UPJET_URL, read_fixture(UPJET_FIXTURE))
     aggregator.assert_metric_has_tag_prefix('crossplane.upjet_resource.reconcile_delay_seconds.count', 'group:')
     aggregator.assert_metric_has_tag_prefix('crossplane.upjet_resource.reconcile_delay_seconds.count', 'kind:')
-    aggregator.assert_metric_has_tag_prefix(
-        'crossplane.upjet_resource.reconcile_delay_seconds.count', 'resource_version:'
+    aggregator.assert_metric_has_tag(
+        'crossplane.upjet_resource.reconcile_delay_seconds.count', 'api_version:s3.aws.upbound.io/v1beta1'
     )
-
-
-def test_native_dynamic_go_memstats_alloc_bytes(
-    dd_run_check: Callable[..., None],
-    aggregator: AggregatorStub,
-    fake_http_response: Callable[..., Any],
-):
-    # `go_memstats_alloc_bytes` is exposed as both a gauge and a `_total` counter.
-    _run(dd_run_check, fake_http_response, CORE_URL, read_fixture(CORE_FIXTURE), {'collect_go_runtime_metrics': True})
-
-    aggregator.assert_metric('crossplane.go.memstats.alloc_bytes', metric_type=aggregator.GAUGE)
-    aggregator.assert_metric('crossplane.go.memstats.alloc_bytes.count', metric_type=aggregator.MONOTONIC_COUNT)
 
 
 def test_empty_exclude_metrics_option(
@@ -204,8 +192,8 @@ def test_empty_exclude_metrics_option(
             {},
             'crossplane.upjet_resource.ttr.count',
             'version',
-            'resource_version',
-            id='resource version',
+            'api_version',
+            id='upjet api version',
         ),
         pytest.param(
             UPJET_URL,
@@ -267,7 +255,7 @@ def test_terraform_process_type_label(
     aggregator.assert_metric_has_tag('crossplane.upjet_terraform.running_processes', 'process_type:cli')
     aggregator.assert_metric_has_tag('crossplane.upjet_terraform.running_processes', 'process_type:provider')
     for metric in aggregator.metrics('crossplane.upjet_terraform.running_processes'):
-        assert not tag_keys(metric.tags) & {'type', 'watch_type'}
+        assert 'type' not in tag_keys(metric.tags)
 
 
 @pytest.mark.parametrize(

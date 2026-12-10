@@ -24,12 +24,12 @@ if TYPE_CHECKING:
 
 WORKQUEUE_METRIC_PREFIX = 'workqueue_'
 MANAGED_RESOURCE_METRIC_PREFIX = 'crossplane_managed_resource_'
+UPJET_METRIC_PREFIX = 'upjet_'
 GVK_KIND_SEPARATOR = ', Kind='
 # (metric family prefix, label, new name): generic labels whose meaning depends on the family.
 FAMILY_LABEL_RENAMES = (
     ('engine_watches_', 'type', 'watch_type'),
     ('upjet_terraform_running_processes', 'type', 'process_type'),
-    ('upjet_', 'version', 'resource_version'),
     ('go_info', 'version', 'go_version'),
 )
 # `function_package` splits series on every function upgrade; `grpc_target` duplicates the function name.
@@ -60,6 +60,15 @@ def split_gvk_label(labels: dict[str, str]) -> None:
     labels['kind'] = kind
 
 
+def build_upjet_api_version(labels: dict[str, str]) -> None:
+    """Replace Upjet's `version` with `api_version` (`<group>/<version>`), matching the split `gvk`."""
+    version = labels.pop('version', None)
+    if version is None:
+        return
+    group = labels.get('group')
+    labels['api_version'] = f'{group}/{version}' if group else version
+
+
 def rename_family_labels(metric_name: str, labels: dict[str, str]) -> None:
     for prefix, label, new_name in FAMILY_LABEL_RENAMES:
         if metric_name.startswith(prefix) and label in labels:
@@ -73,11 +82,14 @@ class CrossplaneScraper(OpenMetricsScraper):
         for metric in super().yield_metrics(runtime_data):
             is_workqueue = metric.name.startswith(WORKQUEUE_METRIC_PREFIX)
             is_managed_resource = metric.name.startswith(MANAGED_RESOURCE_METRIC_PREFIX)
+            is_upjet = metric.name.startswith(UPJET_METRIC_PREFIX)
             for sample in metric.samples:
                 if is_workqueue:
                     normalize_workqueue_labels(sample.labels)
                 elif is_managed_resource:
                     split_gvk_label(sample.labels)
+                elif is_upjet:
+                    build_upjet_api_version(sample.labels)
                 rename_family_labels(metric.name, sample.labels)
             yield metric
 

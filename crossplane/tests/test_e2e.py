@@ -9,7 +9,7 @@ from .common import LIVE_EXCLUDE_METRICS, get_metadata_metrics_excluding
 
 
 @pytest.mark.e2e
-def test_e2e(dd_agent_check: Any) -> None:
+def test_e2e(dd_agent_check: Any):
     aggregator = dd_agent_check(check_rate=True)
 
     # The backbone assertion against the real Crossplane core/provider-nop/provider-aws-s3
@@ -24,7 +24,7 @@ def test_e2e(dd_agent_check: Any) -> None:
     aggregator.assert_metric_has_tag_prefix('crossplane.rest_client.requests.count', 'apiserver_host:')
     aggregator.assert_metric_has_tag_prefix('crossplane.engine.watches.started.count', 'watch_type:')
     aggregator.assert_metric_has_tag_prefix('crossplane.upjet_resource.external_api_calls.count', 'cloud_service:')
-    aggregator.assert_metric_has_tag_prefix('crossplane.upjet_resource.ttr.count', 'resource_version:')
+    aggregator.assert_metric_has_tag_prefix('crossplane.upjet_resource.ttr.count', 'api_version:')
     for metric_name in (
         'crossplane.rest_client.requests.count',
         'crossplane.engine.watches.started.count',
@@ -37,8 +37,6 @@ def test_e2e(dd_agent_check: Any) -> None:
 
     # `go_info`'s `version` is the Go version, not a managed resource's API version.
     aggregator.assert_metric_has_tag_prefix('crossplane.go.info', 'go_version:go')
-    for metric in aggregator.metrics('crossplane.go.info'):
-        assert not any(tag.startswith('resource_version:') for tag in metric.tags)
 
     # `function_package` and `grpc_target` add nothing over the function name and must be dropped.
     for metric in aggregator.metrics('crossplane.function.run_function.request.count'):

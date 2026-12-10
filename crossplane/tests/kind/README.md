@@ -1,7 +1,7 @@
 # Crossplane kind lab
 
-`setup_crossplane` in `tests/conftest.py` builds the lab and is the source of truth for the steps. It installs the
-`crossplane` Helm chart (the `crossplane_version` value in the Hatch matrix, exported as `CROSSPLANE_VERSION`) with
+The lab is built by `setup_crossplane` in `tests/conftest.py`, which is the source of truth for the steps. It installs
+the Crossplane Helm chart (the `crossplane_version` value in the Hatch matrix, exported as `CROSSPLANE_VERSION`) with
 `metrics.enabled=true`, then applies the manifests in this directory.
 
 ## Endpoints
