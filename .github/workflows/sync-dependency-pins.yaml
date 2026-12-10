@@ -6,10 +6,17 @@ name: Sync Dependency Pins
 # changed, and pushes both to the ADMS branch.
 #
 # The same ADMS push also starts resolve-build-deps.yaml; GitHub has no way to
-# order two workflows triggered by one push. Our sync push starts a new
-# resolve-build-deps run, whose concurrency group cancels the earlier one long
-# before it reaches the build. Check pyproject.toml files are not resolution
-# inputs, so the sync commit does not change what gets resolved.
+# order two workflows triggered by one push. That run starts building about 1.5
+# minutes after the push, so our sync push usually lands once its builds have
+# started, and its concurrency group cancels them. Its publish step starts 30+
+# minutes in, so it never commits lockfiles for the pre-sync commit. Check
+# pyproject.toml files are not resolution inputs, so the sync commit does not
+# change what gets resolved.
+#
+# The work is split in two jobs. `sync` runs the branch's ddev and the packages
+# it installs, so it gets no `id-token` and cannot mint a write token. It hands
+# its changes to `push` as a patch. `push` runs no branch code: it accepts only
+# check pin and changelog fragment files from the patch, then mints the token.
 on:
   push:
     branches:
@@ -25,6 +32,7 @@ defaults:
 
 env:
   PYTHON_VERSION: "3.13"
+  PATCH_ARTIFACT: sync-dependency-pins-patch
   SYNC_COMMIT_MESSAGE: Sync check dependency pins and changelog
   FRAGMENTS_COMMIT_MESSAGE: Add changelog fragments for synced dependency pins
 
@@ -35,7 +43,8 @@ jobs:
     permissions:
       contents: read
       pull-requests: read  # Find the ADMS PR number for changelog fragment names
-      id-token: write  # Required for OIDC token federation with dd-octo-sts
+    outputs:
+      changed: ${{ steps.patch.outputs.changed }}
     steps:
     - name: Checkout code
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -100,32 +109,96 @@ jobs:
           fi
         done
 
-    # Created only after the branch's own ddev code has run, so that code never
-    # has access to a write token.
-    - name: Create token
-      uses: DataDog/dd-octo-sts-action@96a25462dbcb10ebf0bfd6e2ccc917d2ab235b9a # v1.0.4
-      id: token-generator
+    # Intent-to-add makes new fragment files show up in `git diff`. Unlike
+    # `git add`, `git diff` does not fail when a pathspec matches no files.
+    # Only `<PR>.<type>` names are added, so a stray file from a fragment step
+    # that failed halfway is left out instead of failing the push job's checks.
+    - name: Export changes as a patch
+      id: patch
+      run: |
+        git ls-files -z --others --exclude-standard -- '*/changelog.d/*' \
+          | { grep -zE '/changelog\.d/[0-9]+\.[a-z]+$' || true; } \
+          | xargs -0 -r git add --intent-to-add --
+        git diff --binary --no-renames HEAD -- '*/pyproject.toml' '*/changelog.d/*' > "$RUNNER_TEMP/sync.patch"
+        if [ -s "$RUNNER_TEMP/sync.patch" ]; then
+          echo "changed=true" >> "$GITHUB_OUTPUT"
+        else
+          echo "No pin or changelog changes to commit."
+          echo "changed=false" >> "$GITHUB_OUTPUT"
+        fi
+
+    - name: Upload patch
+      if: steps.patch.outputs.changed == 'true'
+      uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
       with:
-        scope: DataDog/integrations-core
-        policy: self.sync-dependency-pins.push
+        name: ${{ env.PATCH_ARTIFACT }}
+        path: ${{ runner.temp }}/sync.patch
+        retention-days: 1
+        if-no-files-found: error
+
+  push:
+    name: Push synced pins
+    needs: sync
+    if: needs.sync.outputs.changed == 'true'
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: read
+      id-token: write  # Required for OIDC token federation with dd-octo-sts
+    steps:
+    - name: Checkout code
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      with:
+        persist-credentials: false
+
+    - name: Download patch
+      uses: actions/download-artifact@70fc10c6e5e1ce46ad2ea6f2b72d43f7d47b13c3 # v8.0.0
+      with:
+        name: ${{ env.PATCH_ARTIFACT }}
+        path: ${{ runner.temp }}
+
+    # The patch comes from a job that ran branch code, so only edits to existing
+    # check pyproject.toml files and new plain-file changelog fragments are
+    # accepted. A check folder is one with a `datadog_checks` package, which
+    # rules out `ddev/` and `.github/`. Binary changes show as `-` in --numstat
+    # and fail the line check.
+    - name: Check and apply patch
+      run: |
+        patch="$RUNNER_TEMP/sync.patch"
+        if git apply --numstat "$patch" | grep -vE $'^[0-9]+\t[0-9]+\t[A-Za-z0-9_.-]+/(pyproject\\.toml|changelog\\.d/[0-9]+\\.[a-z]+)$'; then
+          echo "::error::Patch touches files other than check pins and changelog fragments."
+          exit 1
+        fi
+        if git apply --summary "$patch" | grep -v ' create mode 100644 '; then
+          echo "::error::Patch deletes files or changes file modes."
+          exit 1
+        fi
+        git apply --numstat "$patch" | cut -f3 | while read -r path; do
+          if [ "$(git cat-file -t "HEAD:${path%%/*}/datadog_checks" 2>/dev/null)" != tree ]; then
+            echo "::error::$path is not in a check folder."
+            exit 1
+          fi
+          case "$path" in
+            */pyproject.toml) exists=yes; message="$path does not exist yet; only existing check pins can change." ;;
+            *) exists=no; message="$path already exists; only new changelog fragments can be added." ;;
+          esac
+          if git cat-file -e "HEAD:$path" 2>/dev/null; then found=yes; else found=no; fi
+          if [ "$found" != "$exists" ]; then
+            echo "::error::$message"
+            exit 1
+          fi
+        done
+        git apply --index "$patch"
 
     # Pushing to the exact ref fails if the branch moved since this run started;
     # the run for the newer commit does the sync instead. The loop guard refuses
     # to change pins on top of our own sync commit, in case `ddev dep sync` stops
     # being idempotent, and allows at most one fragments-only follow-up, for when
     # the PR did not exist yet on the first run.
-    - name: Commit synced pins to branch
-      env:
-        TOKEN: ${{ steps.token-generator.outputs.token }}
+    - name: Check loop guard
+      id: guard
       run: |
-        git config user.name "dd-agent-integrations-bot[bot]"
-        git config user.email "dd-agent-integrations-bot[bot]@users.noreply.github.com"
-        git add '*/pyproject.toml' '*/changelog.d/*'
         last_subject=$(git log -1 --format=%s)
-        if git diff --cached --quiet; then
-          echo "No pin or changelog changes to commit."
-          exit 0
-        elif git diff --cached --quiet -- '*/pyproject.toml'; then
+        if git diff --cached --quiet -- '*/pyproject.toml'; then
           message=$FRAGMENTS_COMMIT_MESSAGE
           if [ "$last_subject" = "$FRAGMENTS_COMMIT_MESSAGE" ]; then
             echo "::warning::Changelog fragments changed again right after a fragments commit; not pushing."
@@ -138,5 +211,23 @@ jobs:
             exit 0
           fi
         fi
-        git commit -m "$message"
+        echo "message=$message" >> "$GITHUB_OUTPUT"
+
+    - name: Create token
+      if: steps.guard.outputs.message != ''
+      uses: DataDog/dd-octo-sts-action@96a25462dbcb10ebf0bfd6e2ccc917d2ab235b9a # v1.0.4
+      id: token-generator
+      with:
+        scope: DataDog/integrations-core
+        policy: self.sync-dependency-pins.push
+
+    - name: Commit synced pins to branch
+      if: steps.guard.outputs.message != ''
+      env:
+        TOKEN: ${{ steps.token-generator.outputs.token }}
+        MESSAGE: ${{ steps.guard.outputs.message }}
+      run: |
+        git config user.name "dd-agent-integrations-bot[bot]"
+        git config user.email "dd-agent-integrations-bot[bot]@users.noreply.github.com"
+        git commit -m "$MESSAGE"
         git push "https://x-access-token:${TOKEN}@github.com/${GITHUB_REPOSITORY}.git" "HEAD:${GITHUB_REF}"
