@@ -1,0 +1,1 @@
+Require datadog-checks-base 38.11.0 or later for the Python kubelet check's backend-neutral HTTP client.
