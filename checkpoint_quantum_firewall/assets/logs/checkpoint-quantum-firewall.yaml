@@ -700,7 +700,8 @@ pipeline:
       ocsf:
         isOcsf: true
       filter:
-        query: '@product:("VPN-1 & FireWall-1" OR Firewall OR "HTTPS Inspection" OR "Application Control" OR "URL Filtering" OR "Log Update")'
+        # Network Activity needs an endpoint, and some `Log Update` logs carry only changed counters.
+        query: '@product:("VPN-1 & FireWall-1" OR Firewall OR "HTTPS Inspection" OR "Application Control" OR "URL Filtering" OR "Log Update") (@src:* OR @dst:*)'
       processors:
         - type: string-builder-processor
           name: Add product name
@@ -860,6 +861,13 @@ pipeline:
           enabled: true
           expression: lastupdatetime * 1000
           target: ocsf.end_time
+          isReplaceMissing: false
+        # `bytes` is the vendor's total. Accounting logs without it get the sum of their two counters.
+        - type: arithmetic-processor
+          name: Calculate `ocsf.traffic.bytes` from `sent_bytes`, `received_bytes`
+          enabled: true
+          expression: sent_bytes + received_bytes
+          target: ocsf.traffic.bytes
           isReplaceMissing: false
         - name: Lookup for `proto` to `ocsf.connection_info.protocol_name`
           enabled: true
@@ -1149,9 +1157,10 @@ pipeline:
             # Accounting logs carry `sent_bytes`/`received_bytes`, and `Log Update` logs carry the per-side
             # counters. Client inbound is what the client sent, and client outbound is what it received.
             - type: schema-remapper
-              name: Map `checkpoint.quantum.firewall.bytes` to `ocsf.traffic.bytes`
+              name: Map `checkpoint.quantum.firewall.bytes`, `ocsf.traffic.bytes` to `ocsf.traffic.bytes`
               sources:
                 - checkpoint.quantum.firewall.bytes
+                - ocsf.traffic.bytes
               target: ocsf.traffic.bytes
               targetFormat: integer
               preserveSource: true
@@ -1251,21 +1260,21 @@ pipeline:
               targets:
                 name: ocsf.severity
                 id: ocsf.severity_id
-            # Check Point zones are `Internal`, `External` and `Local` (the gateway itself). Logs without zones fall
-            # back to `conn_direction`. `ifdir` is the interface direction, not the connection direction.
+            # Check Point zones are `Internal`, `External` and `Local` (the gateway itself). Logs missing either zone
+            # fall back to `conn_direction`. `ifdir` is the interface direction, not the connection direction.
             - type: schema-category-mapper
               name: ocsf.connection_info.direction_id
               categories:
                 - filter:
-                    query: '(@inzone:External @outzone:(Internal OR Local)) OR (-@inzone:* -@outzone:* @conn_direction:Incoming)'
+                    query: '(@inzone:External @outzone:(Internal OR Local)) OR ((-@inzone:* OR -@outzone:*) @conn_direction:Incoming)'
                   name: Inbound
                   id: 1
                 - filter:
-                    query: '(@inzone:(Internal OR Local) @outzone:External) OR (-@inzone:* -@outzone:* @conn_direction:Outgoing)'
+                    query: '(@inzone:(Internal OR Local) @outzone:External) OR ((-@inzone:* OR -@outzone:*) @conn_direction:Outgoing)'
                   name: Outbound
                   id: 2
                 - filter:
-                    query: '(@inzone:Internal @outzone:(Internal OR Local)) OR (@inzone:Local @outzone:Internal) OR (-@inzone:* -@outzone:* @conn_direction:Internal)'
+                    query: '(@inzone:Internal @outzone:(Internal OR Local)) OR (@inzone:Local @outzone:Internal) OR ((-@inzone:* OR -@outzone:*) @conn_direction:Internal)'
                   name: Lateral
                   id: 3
                 - filter:

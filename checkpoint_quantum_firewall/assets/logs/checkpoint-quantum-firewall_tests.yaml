@@ -4241,6 +4241,7 @@ tests:
           zone: "External"
         time: 1791235035000
         traffic:
+          bytes: 6600
           bytes_in: 5400
           bytes_out: 1200
       origin: "10.10.99.12"
@@ -5568,3 +5569,417 @@ tests:
     tags:
      - "source:LOGS_SOURCE"
     timestamp: 1791299541000
+ -
+  # Synthetic: Application Control with only `outzone`, falling back to `conn_direction`
+  sample: |-
+    {
+      "creation_time" : 1791299477,
+      "dst" : "203.0.113.7",
+      "appi_name" : "WhatsApp Messenger",
+      "origin" : "10.10.0.2",
+      "flags" : 6307840,
+      "last_hit_time" : 1791299477,
+      "app_sig_id" : "60342605:6",
+      "rule_action_" : {
+        "_" : {
+          "_match_table" : [ "Accept" ]
+        }
+      },
+      "parent_rule_" : {
+        "_" : {
+          "_match_table" : [ 0 ]
+        }
+      },
+      "h_version" : 5,
+      "duration" : 60,
+      "app_properties" : "Low Risk, Instant Messaging, Mobile Software",
+      "loguid" : "{0x00000000,0x0,0x0,0x0}-18",
+      "ifname" : "bond3",
+      "rule_name_" : {
+        "_" : {
+          "_match_table" : [ "rule-06" ]
+        }
+      },
+      "service_id" : "https",
+      "action" : "Accept",
+      "layer_name_" : {
+        "_" : {
+          "_match_table" : [ "layer-01" ]
+        }
+      },
+      "aggregated_log_count" : 3,
+      "__policy_id_tag" : "product=VPN-1 & FireWall-1[db_tag={123E4567-E89B-12D3-A456-222222222222};mgmt=mgmt-01;date=1791087716;policy_name=policy-01]",
+      "app_id" : 60342605,
+      "matched_category" : "Instant Messaging",
+      "layer_uuid_" : {
+        "_" : {
+          "_match_table" : [ "123e4567-e89b-12d3-a456-333333333333" ]
+        }
+      },
+      "member_id" : "1_2",
+      "https_inspection_action" : "Bypass",
+      "product" : "Application Control",
+      "conn_direction" : "Outgoing",
+      "lastupdatetime" : 1791299537,
+      "sequencenum" : 27,
+      "src" : "10.10.0.5",
+      "ifdir" : "inbound",
+      "update_count" : 2,
+      "originsicname" : "CN=gw-01,O=mgmt-02.example.com",
+      "outzone" : "External",
+      "browse_time" : 0,
+      "match_id_" : {
+        "_" : {
+          "_match_table" : [ 254 ]
+        }
+      },
+      "service" : 443,
+      "connection_count" : 3,
+      "app_risk" : 2,
+      "proto" : 6,
+      "logid" : 288,
+      "hll_key" : 13572468091234567001,
+      "time" : 1791299477000,
+      "app_category" : "Instant Messaging",
+      "app_desc" : "WhatsApp Messenger is a widely used cross-platform instant messaging app for smartphones that supports text, photo, voice, video messaging, and voice/video calls. It offers end-to-end encryption for privacy but has faced scrutiny over metadata collection and potential misuse for spam or misinformation.",
+      "rule_uid_" : {
+        "_" : {
+          "_match_table" : [ "123e4567-e89b-12d3-a456-123456789010" ]
+        }
+      }
+    }
+  result:
+    custom:
+      __policy_id_tag: "product=VPN-1 & FireWall-1[db_tag={123E4567-E89B-12D3-A456-222222222222};mgmt=mgmt-01;date=1791087716;policy_name=policy-01]"
+      action: "Accept"
+      aggregated_log_count: 3
+      app_category: "Instant Messaging"
+      app_desc: "WhatsApp Messenger is a widely used cross-platform instant messaging app for smartphones that supports text, photo, voice, video messaging, and voice/video calls. It offers end-to-end encryption for privacy but has faced scrutiny over metadata collection and potential misuse for spam or misinformation."
+      app_id: 60342605
+      app_properties: "Low Risk, Instant Messaging, Mobile Software"
+      app_risk: 2
+      app_sig_id: "60342605:6"
+      browse_time: 0
+      checkpoint:
+        quantum:
+          firewall:
+            app_risk_str: "Low"
+            appi_name: "WhatsApp Messenger"
+      conn_direction: "Outgoing"
+      connection_count: 3
+      creation_time: 1791299477
+      dst: "203.0.113.7"
+      duration: 60
+      flags: 6307840
+      h_version: 5
+      hll_key: 13572468091234567001
+      https_inspection_action: "Bypass"
+      ifdir: "inbound"
+      ifname: "bond3"
+      last_hit_time: 1791299477
+      lastupdatetime: 1791299537
+      layer_name_:
+        _:
+          _match_table:
+           - "layer-01"
+      layer_uuid_:
+        _:
+          _match_table:
+           - "123e4567-e89b-12d3-a456-333333333333"
+      logid: 288
+      loguid: "{0x00000000,0x0,0x0,0x0}-18"
+      match_id_:
+        _:
+          _match_table:
+           - 254
+      matched_category: "Instant Messaging"
+      member_id: "1_2"
+      network:
+        client:
+          geoip: {}
+          ip: "10.10.0.5"
+        destination:
+          geoip: {}
+          ip: "203.0.113.7"
+          port: 443
+      ocsf:
+        action: "Allowed"
+        action_id: 1
+        activity_id: 6
+        activity_name: "Traffic"
+        app_name: "WhatsApp Messenger"
+        category_name: "Network Activity"
+        category_uid: 4
+        class_name: "Network Activity"
+        class_uid: 4001
+        connection_info:
+          direction: "Outbound"
+          direction_id: 2
+          protocol_name: "tcp"
+          protocol_num: 6
+          uid: "{0x00000000,0x0,0x0,0x0}-18"
+        count: 3
+        device:
+          interface_name: "bond3"
+          ip: "10.10.0.2"
+          name: "gw-01"
+          type: "Firewall"
+          type_id: 9
+          vendor_name: "Check Point"
+        disposition: "Allowed"
+        disposition_id: 1
+        dst_endpoint:
+          ip: "203.0.113.7"
+          port: 443
+          svc_name: "https"
+          zone: "External"
+        duration: 60000
+        end_time: 1791299537000
+        firewall_rule:
+          name: "rule-06"
+          uid: "123e4567-e89b-12d3-a456-123456789010"
+        metadata:
+          correlation_uid: "{0x00000000,0x0,0x0,0x0}-18"
+          log_version: "5"
+          product:
+            feature:
+              name: "Application Control"
+            name: "Quantum Firewall"
+            vendor_name: "Check Point"
+          profiles:
+           - "host"
+           - "security_control"
+          sequence: 27
+          version: "1.5.0"
+        policy:
+          name: "policy-01"
+        severity: "Informational"
+        severity_id: 1
+        src_endpoint:
+          ip: "10.10.0.5"
+        start_time: 1791299477000
+        time: 1791299477000
+      origin: "10.10.0.2"
+      originsicname: "CN=gw-01,O=mgmt-02.example.com"
+      outzone: "External"
+      parent_rule_:
+        _:
+          _match_table:
+           - 0
+      product: "Application Control"
+      proto: 6
+      rule_action_:
+        _:
+          _match_table:
+           - "Accept"
+      rule_name_:
+        _:
+          _match_table:
+           - "rule-06"
+      rule_uid_:
+        _:
+          _match_table:
+           - "123e4567-e89b-12d3-a456-123456789010"
+      sequencenum: 27
+      service: 443
+      service_id: "https"
+      src: "10.10.0.5"
+      time: 1791299477000
+      update_count: 2
+    message: |-
+      {
+        "creation_time" : 1791299477,
+        "dst" : "203.0.113.7",
+        "appi_name" : "WhatsApp Messenger",
+        "origin" : "10.10.0.2",
+        "flags" : 6307840,
+        "last_hit_time" : 1791299477,
+        "app_sig_id" : "60342605:6",
+        "rule_action_" : {
+          "_" : {
+            "_match_table" : [ "Accept" ]
+          }
+        },
+        "parent_rule_" : {
+          "_" : {
+            "_match_table" : [ 0 ]
+          }
+        },
+        "h_version" : 5,
+        "duration" : 60,
+        "app_properties" : "Low Risk, Instant Messaging, Mobile Software",
+        "loguid" : "{0x00000000,0x0,0x0,0x0}-18",
+        "ifname" : "bond3",
+        "rule_name_" : {
+          "_" : {
+            "_match_table" : [ "rule-06" ]
+          }
+        },
+        "service_id" : "https",
+        "action" : "Accept",
+        "layer_name_" : {
+          "_" : {
+            "_match_table" : [ "layer-01" ]
+          }
+        },
+        "aggregated_log_count" : 3,
+        "__policy_id_tag" : "product=VPN-1 & FireWall-1[db_tag={123E4567-E89B-12D3-A456-222222222222};mgmt=mgmt-01;date=1791087716;policy_name=policy-01]",
+        "app_id" : 60342605,
+        "matched_category" : "Instant Messaging",
+        "layer_uuid_" : {
+          "_" : {
+            "_match_table" : [ "123e4567-e89b-12d3-a456-333333333333" ]
+          }
+        },
+        "member_id" : "1_2",
+        "https_inspection_action" : "Bypass",
+        "product" : "Application Control",
+        "conn_direction" : "Outgoing",
+        "lastupdatetime" : 1791299537,
+        "sequencenum" : 27,
+        "src" : "10.10.0.5",
+        "ifdir" : "inbound",
+        "update_count" : 2,
+        "originsicname" : "CN=gw-01,O=mgmt-02.example.com",
+        "outzone" : "External",
+        "browse_time" : 0,
+        "match_id_" : {
+          "_" : {
+            "_match_table" : [ 254 ]
+          }
+        },
+        "service" : 443,
+        "connection_count" : 3,
+        "app_risk" : 2,
+        "proto" : 6,
+        "logid" : 288,
+        "hll_key" : 13572468091234567001,
+        "time" : 1791299477000,
+        "app_category" : "Instant Messaging",
+        "app_desc" : "WhatsApp Messenger is a widely used cross-platform instant messaging app for smartphones that supports text, photo, voice, video messaging, and voice/video calls. It offers end-to-end encryption for privacy but has faced scrutiny over metadata collection and potential misuse for spam or misinformation.",
+        "rule_uid_" : {
+          "_" : {
+            "_match_table" : [ "123e4567-e89b-12d3-a456-123456789010" ]
+          }
+        }
+      }
+    service: "Application Control"
+    tags:
+     - "source:LOGS_SOURCE"
+    timestamp: 1791299477000
+ -
+  # Synthetic: Log Update without endpoints, not normalized
+  sample: |-
+    {
+      "origin" : "10.10.0.2",
+      "segment_time" : 1791299544,
+      "flags" : 278544,
+      "packets" : 15,
+      "server_inbound_bytes" : 1064,
+      "h_version" : 5,
+      "client_inbound_bytes" : 1998,
+      "elapsed" : 0,
+      "client_inbound_packets" : 9,
+      "client_outbound_bytes" : 596,
+      "__pos" : 7,
+      "client_outbound_packets" : 6,
+      "loguid" : "{0x00000000,0x0,0x0,0x0}-19",
+      "ifname" : "bond1",
+      "context_num" : 4294967295,
+      "action" : "Accept",
+      "__policy_id_tag" : "product=VPN-1 & FireWall-1[db_tag={123E4567-E89B-12D3-A456-222222222222};mgmt=mgmt-01;date=1791087716;policy_name=policy-01]",
+      "member_id" : "1_2",
+      "product" : "Log Update",
+      "lastupdatetime" : 1791299549,
+      "sequencenum" : 17,
+      "ifdir" : "inbound",
+      "originsicname" : "CN=gw-01,O=mgmt-02.example.com",
+      "server_outbound_packets" : 9,
+      "server_outbound_bytes" : 1998,
+      "server_inbound_packets" : 6,
+      "start_time" : 1791299544,
+      "__p_dport" : 0,
+      "bytes" : 2594,
+      "proto" : 6,
+      "logid" : 6,
+      "time" : 1791299549000,
+      "__nsons" : 0
+    }
+  result:
+    custom:
+      __nsons: 0
+      __p_dport: 0
+      __policy_id_tag: "product=VPN-1 & FireWall-1[db_tag={123E4567-E89B-12D3-A456-222222222222};mgmt=mgmt-01;date=1791087716;policy_name=policy-01]"
+      __pos: 7
+      action: "Accept"
+      checkpoint:
+        quantum:
+          firewall:
+            bytes: 2594
+      client_inbound_bytes: 1998
+      client_inbound_packets: 9
+      client_outbound_bytes: 596
+      client_outbound_packets: 6
+      context_num: 4294967295
+      elapsed: 0
+      flags: 278544
+      h_version: 5
+      ifdir: "inbound"
+      ifname: "bond1"
+      lastupdatetime: 1791299549
+      logid: 6
+      loguid: "{0x00000000,0x0,0x0,0x0}-19"
+      member_id: "1_2"
+      origin: "10.10.0.2"
+      originsicname: "CN=gw-01,O=mgmt-02.example.com"
+      packets: 15
+      product: "Log Update"
+      proto: 6
+      segment_time: 1791299544
+      sequencenum: 17
+      server_inbound_bytes: 1064
+      server_inbound_packets: 6
+      server_outbound_bytes: 1998
+      server_outbound_packets: 9
+      start_time: 1791299544
+      time: 1791299549000
+    message: |-
+      {
+        "origin" : "10.10.0.2",
+        "segment_time" : 1791299544,
+        "flags" : 278544,
+        "packets" : 15,
+        "server_inbound_bytes" : 1064,
+        "h_version" : 5,
+        "client_inbound_bytes" : 1998,
+        "elapsed" : 0,
+        "client_inbound_packets" : 9,
+        "client_outbound_bytes" : 596,
+        "__pos" : 7,
+        "client_outbound_packets" : 6,
+        "loguid" : "{0x00000000,0x0,0x0,0x0}-19",
+        "ifname" : "bond1",
+        "context_num" : 4294967295,
+        "action" : "Accept",
+        "__policy_id_tag" : "product=VPN-1 & FireWall-1[db_tag={123E4567-E89B-12D3-A456-222222222222};mgmt=mgmt-01;date=1791087716;policy_name=policy-01]",
+        "member_id" : "1_2",
+        "product" : "Log Update",
+        "lastupdatetime" : 1791299549,
+        "sequencenum" : 17,
+        "ifdir" : "inbound",
+        "originsicname" : "CN=gw-01,O=mgmt-02.example.com",
+        "server_outbound_packets" : 9,
+        "server_outbound_bytes" : 1998,
+        "server_inbound_packets" : 6,
+        "start_time" : 1791299544,
+        "__p_dport" : 0,
+        "bytes" : 2594,
+        "proto" : 6,
+        "logid" : 6,
+        "time" : 1791299549000,
+        "__nsons" : 0
+      }
+    service: "Log Update"
+    tags:
+     - "source:LOGS_SOURCE"
+    timestamp: 1791299549000
