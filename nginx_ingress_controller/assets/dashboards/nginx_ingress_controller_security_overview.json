@@ -414,9 +414,31 @@
                                             "search": {
                                                 "query": "source:nginx-ingress-controller @http.status_code:[500 TO 599] $client_ip $status_code $method $path $browser"
                                             }
+                                        },
+                                        {
+                                            "data_source": "logs",
+                                            "name": "query5",
+                                            "indexes": [
+                                                "*"
+                                            ],
+                                            "storage": "hot",
+                                            "compute": {
+                                                "aggregation": "count"
+                                            },
+                                            "group_by": [],
+                                            "search": {
+                                                "query": "source:nginx-ingress-controller @http.status_code:[100 TO 199] $client_ip $status_code $method $path $browser"
+                                            }
                                         }
                                     ],
                                     "formulas": [
+                                        {
+                                            "formula": "query5",
+                                            "alias": "1xx",
+                                            "style": {
+                                                "palette": "grey"
+                                            }
+                                        },
                                         {
                                             "formula": "query1",
                                             "alias": "2xx",
@@ -546,7 +568,7 @@
                             "custom_links": [
                                 {
                                     "label": "View related Security Signals",
-                                    "link": "/security/signals?query=source%3Anginx-ingress-controller%20status%3Acritical"
+                                    "link": "/security/signals?query=source%3Anginx-ingress-controller%20{{$client_ip}}%20status%3Acritical"
                                 }
                             ]
                         },
@@ -603,7 +625,7 @@
                             "custom_links": [
                                 {
                                     "label": "View related Security Signals",
-                                    "link": "/security/signals?query=source%3Anginx-ingress-controller%20status%3Ahigh"
+                                    "link": "/security/signals?query=source%3Anginx-ingress-controller%20{{$client_ip}}%20status%3Ahigh"
                                 }
                             ]
                         },
@@ -669,7 +691,7 @@
                             "custom_links": [
                                 {
                                     "label": "View related Security Signals",
-                                    "link": "/security/signals?query=source%3Anginx-ingress-controller%20%40workflow.rule.name%3A{{@workflow.rule.name.value}}"
+                                    "link": "/security/signals?query=source%3Anginx-ingress-controller%20{{$client_ip}}%20%40workflow.rule.name%3A%22{{@workflow.rule.name.value}}%22"
                                 }
                             ]
                         },
@@ -735,7 +757,7 @@
                             "custom_links": [
                                 {
                                     "label": "View related Security Signals",
-                                    "link": "/security/signals?query=source%3Anginx-ingress-controller%20%40network.client.ip%3A{{@network.client.ip.value}}"
+                                    "link": "/security/signals?query=source%3Anginx-ingress-controller%20%40network.client.ip%3A%22{{@network.client.ip.value}}%22"
                                 }
                             ]
                         },
@@ -792,7 +814,7 @@
                             "custom_links": [
                                 {
                                     "label": "View related Security Signals",
-                                    "link": "/security/signals?query=source%3Anginx-ingress-controller%20status%3Amedium"
+                                    "link": "/security/signals?query=source%3Anginx-ingress-controller%20{{$client_ip}}%20status%3Amedium"
                                 }
                             ]
                         },
@@ -849,7 +871,7 @@
                             "custom_links": [
                                 {
                                     "label": "View related Security Signals",
-                                    "link": "/security/signals?query=source%3Anginx-ingress-controller%20status%3Alow"
+                                    "link": "/security/signals?query=source%3Anginx-ingress-controller%20{{$client_ip}}%20status%3Alow"
                                 }
                             ]
                         },
@@ -906,7 +928,7 @@
                             "custom_links": [
                                 {
                                     "label": "View related Security Signals",
-                                    "link": "/security/signals?query=source%3Anginx-ingress-controller%20status%3Ainfo"
+                                    "link": "/security/signals?query=source%3Anginx-ingress-controller%20{{$client_ip}}%20status%3Ainfo"
                                 }
                             ]
                         },
@@ -992,7 +1014,7 @@
                             "custom_links": [
                                 {
                                     "label": "View related logs",
-                                    "link": "/logs?query=source%3Anginx-ingress-controller%20@network.client.ip%3A%22{{@network.client.ip.value}}%22"
+                                    "link": "/logs?query=source%3Anginx-ingress-controller%20@http.status_code%3A%5B400%20TO%20599%5D%20@network.client.ip%3A%22{{@network.client.ip.value}}%22%20{{$client_ip}}%20{{$status_code}}%20{{$method}}%20{{$path}}%20{{$browser}}"
                                 }
                             ]
                         },
@@ -1015,7 +1037,7 @@
                                     "response_format": "event_list",
                                     "query": {
                                         "data_source": "logs_stream",
-                                        "query_string": "source:nginx-ingress-controller ((@http.useragent:(*burp* OR *burpcollaborator.net* OR *qualys* OR *nexpose* OR *OpenVAS* OR *Nikto* OR *Meterpreter* OR *IceWeasel* OR *DirB* OR *Comodo* OR *Tripwire* OR *Retina* OR *MBSA* OR *ImmuniWeb* OR *Netsparker* OR *Acunetix* OR *Intruder* OR *nmap* OR *Nmap* OR *CVE* OR *base64* OR *eval* OR *javascript* OR *alert* OR *sqlmap* OR *nuclei* OR *Nuclei* OR *zgrab* OR *masscan* OR *gobuster* OR *WPScan* OR *wpscan* OR *Nessus* OR *ffuf* OR *wfuzz*)) OR (@http.url_details.path:(*\\/.env* OR *\\/.git\\/* OR *\\/.aws\\/* OR *\\/.ssh\\/* OR *\\/.htaccess* OR *\\/.DS_Store* OR *\\/wp-login.php* OR *\\/wp-admin* OR *\\/xmlrpc.php* OR *phpmyadmin* OR *phpMyAdmin* OR *\\/actuator* OR *\\/server-status* OR *\\/cgi-bin\\/*)) OR (@http.url:(*..\\/* OR *%2e%2e* OR *%2E%2E* OR *etc\\/passwd* OR *union*select* OR *UNION*SELECT* OR *<script* OR *%3Cscript* OR *%3cscript* OR *jndi\\:* OR *jndi%3A* OR *cmd.exe* OR *\\/bin\\/sh*)) OR (@http.method:* -@http.method:(GET OR POST OR HEAD OR PUT OR DELETE OR PATCH OR OPTIONS))) $client_ip $status_code $method $path $browser",
+                                        "query_string": "source:nginx-ingress-controller @http.status_code:* ((@http.useragent:(*burp* OR *burpcollaborator.net* OR *qualys* OR *nexpose* OR *OpenVAS* OR *Nikto* OR *Meterpreter* OR *IceWeasel* OR *DirB* OR *Comodo* OR *Tripwire* OR *Retina* OR *MBSA* OR *ImmuniWeb* OR *Netsparker* OR *Acunetix* OR *Intruder* OR *nmap* OR *Nmap* OR *CVE* OR *base64* OR *eval* OR *javascript* OR *alert* OR *sqlmap* OR *nuclei* OR *Nuclei* OR *zgrab* OR *masscan* OR *gobuster* OR *WPScan* OR *wpscan* OR *Nessus* OR *ffuf* OR *wfuzz*)) OR (@http.url_details.path:(*\\/.env* OR *\\/.git\\/* OR *\\/.aws\\/* OR *\\/.ssh\\/* OR *\\/.htaccess* OR *\\/.DS_Store* OR *\\/wp-login.php* OR *\\/wp-admin* OR *\\/xmlrpc.php* OR *phpmyadmin* OR *phpMyAdmin* OR *\\/actuator* OR *\\/server-status* OR *\\/cgi-bin\\/*)) OR (@http.url:(*..\\/* OR *%2e%2e* OR *%2E%2E* OR *etc\\/passwd* OR *union*select* OR *UNION*SELECT* OR *<script* OR *%3Cscript* OR *%3cscript* OR *jndi\\:* OR *jndi%3A* OR *cmd.exe* OR *\\/bin\\/sh*)) OR (@http.method:* -@http.method:(GET OR POST OR HEAD OR PUT OR DELETE OR PATCH OR OPTIONS))) $client_ip $status_code $method $path $browser",
                                         "indexes": [],
                                         "storage": "hot",
                                         "sort": {
@@ -1104,7 +1126,7 @@
                                             },
                                             "group_by": [],
                                             "search": {
-                                                "query": "source:nginx-ingress-controller @http.useragent:(*burp* OR *burpcollaborator.net* OR *qualys* OR *nexpose* OR *OpenVAS* OR *Nikto* OR *Meterpreter* OR *IceWeasel* OR *DirB* OR *Comodo* OR *Tripwire* OR *Retina* OR *MBSA* OR *ImmuniWeb* OR *Netsparker* OR *Acunetix* OR *Intruder* OR *nmap* OR *Nmap* OR *CVE* OR *base64* OR *eval* OR *javascript* OR *alert* OR *sqlmap* OR *nuclei* OR *Nuclei* OR *zgrab* OR *masscan* OR *gobuster* OR *WPScan* OR *wpscan* OR *Nessus* OR *ffuf* OR *wfuzz*) $client_ip $status_code $method $path $browser"
+                                                "query": "source:nginx-ingress-controller @http.status_code:* @http.useragent:(*burp* OR *burpcollaborator.net* OR *qualys* OR *nexpose* OR *OpenVAS* OR *Nikto* OR *Meterpreter* OR *IceWeasel* OR *DirB* OR *Comodo* OR *Tripwire* OR *Retina* OR *MBSA* OR *ImmuniWeb* OR *Netsparker* OR *Acunetix* OR *Intruder* OR *nmap* OR *Nmap* OR *CVE* OR *base64* OR *eval* OR *javascript* OR *alert* OR *sqlmap* OR *nuclei* OR *Nuclei* OR *zgrab* OR *masscan* OR *gobuster* OR *WPScan* OR *wpscan* OR *Nessus* OR *ffuf* OR *wfuzz*) $client_ip $status_code $method $path $browser"
                                             }
                                         }
                                     ],
@@ -1158,7 +1180,7 @@
                                             },
                                             "group_by": [],
                                             "search": {
-                                                "query": "source:nginx-ingress-controller @http.url_details.path:(*\\/.env* OR *\\/.git\\/* OR *\\/.aws\\/* OR *\\/.ssh\\/* OR *\\/.htaccess* OR *\\/.DS_Store* OR *\\/wp-login.php* OR *\\/wp-admin* OR *\\/xmlrpc.php* OR *phpmyadmin* OR *phpMyAdmin* OR *\\/actuator* OR *\\/server-status* OR *\\/cgi-bin\\/*) $client_ip $status_code $method $path $browser"
+                                                "query": "source:nginx-ingress-controller @http.status_code:* @http.url_details.path:(*\\/.env* OR *\\/.git\\/* OR *\\/.aws\\/* OR *\\/.ssh\\/* OR *\\/.htaccess* OR *\\/.DS_Store* OR *\\/wp-login.php* OR *\\/wp-admin* OR *\\/xmlrpc.php* OR *phpmyadmin* OR *phpMyAdmin* OR *\\/actuator* OR *\\/server-status* OR *\\/cgi-bin\\/*) $client_ip $status_code $method $path $browser"
                                             }
                                         }
                                     ],
@@ -1212,7 +1234,7 @@
                                             },
                                             "group_by": [],
                                             "search": {
-                                                "query": "source:nginx-ingress-controller @http.url:(*..\\/* OR *%2e%2e* OR *%2E%2E* OR *etc\\/passwd* OR *union*select* OR *UNION*SELECT* OR *<script* OR *%3Cscript* OR *%3cscript* OR *jndi\\:* OR *jndi%3A* OR *cmd.exe* OR *\\/bin\\/sh*) $client_ip $status_code $method $path $browser"
+                                                "query": "source:nginx-ingress-controller @http.status_code:* @http.url:(*..\\/* OR *%2e%2e* OR *%2E%2E* OR *etc\\/passwd* OR *union*select* OR *UNION*SELECT* OR *<script* OR *%3Cscript* OR *%3cscript* OR *jndi\\:* OR *jndi%3A* OR *cmd.exe* OR *\\/bin\\/sh*) $client_ip $status_code $method $path $browser"
                                             }
                                         }
                                     ],
@@ -1266,7 +1288,7 @@
                                             },
                                             "group_by": [],
                                             "search": {
-                                                "query": "source:nginx-ingress-controller (@http.method:* -@http.method:(GET OR POST OR HEAD OR PUT OR DELETE OR PATCH OR OPTIONS)) $client_ip $status_code $method $path $browser"
+                                                "query": "source:nginx-ingress-controller @http.status_code:* (@http.method:* -@http.method:(GET OR POST OR HEAD OR PUT OR DELETE OR PATCH OR OPTIONS)) $client_ip $status_code $method $path $browser"
                                             }
                                         }
                                     ],
@@ -1326,7 +1348,7 @@
                                             },
                                             "group_by": [],
                                             "search": {
-                                                "query": "source:nginx-ingress-controller @http.useragent:(*burp* OR *burpcollaborator.net* OR *qualys* OR *nexpose* OR *OpenVAS* OR *Nikto* OR *Meterpreter* OR *IceWeasel* OR *DirB* OR *Comodo* OR *Tripwire* OR *Retina* OR *MBSA* OR *ImmuniWeb* OR *Netsparker* OR *Acunetix* OR *Intruder* OR *nmap* OR *Nmap* OR *CVE* OR *base64* OR *eval* OR *javascript* OR *alert* OR *sqlmap* OR *nuclei* OR *Nuclei* OR *zgrab* OR *masscan* OR *gobuster* OR *WPScan* OR *wpscan* OR *Nessus* OR *ffuf* OR *wfuzz*) $client_ip $status_code $method $path $browser"
+                                                "query": "source:nginx-ingress-controller @http.status_code:* @http.useragent:(*burp* OR *burpcollaborator.net* OR *qualys* OR *nexpose* OR *OpenVAS* OR *Nikto* OR *Meterpreter* OR *IceWeasel* OR *DirB* OR *Comodo* OR *Tripwire* OR *Retina* OR *MBSA* OR *ImmuniWeb* OR *Netsparker* OR *Acunetix* OR *Intruder* OR *nmap* OR *Nmap* OR *CVE* OR *base64* OR *eval* OR *javascript* OR *alert* OR *sqlmap* OR *nuclei* OR *Nuclei* OR *zgrab* OR *masscan* OR *gobuster* OR *WPScan* OR *wpscan* OR *Nessus* OR *ffuf* OR *wfuzz*) $client_ip $status_code $method $path $browser"
                                             }
                                         },
                                         {
@@ -1341,7 +1363,7 @@
                                             },
                                             "group_by": [],
                                             "search": {
-                                                "query": "source:nginx-ingress-controller @http.url_details.path:(*\\/.env* OR *\\/.git\\/* OR *\\/.aws\\/* OR *\\/.ssh\\/* OR *\\/.htaccess* OR *\\/.DS_Store* OR *\\/wp-login.php* OR *\\/wp-admin* OR *\\/xmlrpc.php* OR *phpmyadmin* OR *phpMyAdmin* OR *\\/actuator* OR *\\/server-status* OR *\\/cgi-bin\\/*) $client_ip $status_code $method $path $browser"
+                                                "query": "source:nginx-ingress-controller @http.status_code:* @http.url_details.path:(*\\/.env* OR *\\/.git\\/* OR *\\/.aws\\/* OR *\\/.ssh\\/* OR *\\/.htaccess* OR *\\/.DS_Store* OR *\\/wp-login.php* OR *\\/wp-admin* OR *\\/xmlrpc.php* OR *phpmyadmin* OR *phpMyAdmin* OR *\\/actuator* OR *\\/server-status* OR *\\/cgi-bin\\/*) $client_ip $status_code $method $path $browser"
                                             }
                                         },
                                         {
@@ -1356,7 +1378,7 @@
                                             },
                                             "group_by": [],
                                             "search": {
-                                                "query": "source:nginx-ingress-controller @http.url:(*..\\/* OR *%2e%2e* OR *%2E%2E* OR *etc\\/passwd* OR *union*select* OR *UNION*SELECT* OR *<script* OR *%3Cscript* OR *%3cscript* OR *jndi\\:* OR *jndi%3A* OR *cmd.exe* OR *\\/bin\\/sh*) $client_ip $status_code $method $path $browser"
+                                                "query": "source:nginx-ingress-controller @http.status_code:* @http.url:(*..\\/* OR *%2e%2e* OR *%2E%2E* OR *etc\\/passwd* OR *union*select* OR *UNION*SELECT* OR *<script* OR *%3Cscript* OR *%3cscript* OR *jndi\\:* OR *jndi%3A* OR *cmd.exe* OR *\\/bin\\/sh*) $client_ip $status_code $method $path $browser"
                                             }
                                         },
                                         {
@@ -1371,7 +1393,7 @@
                                             },
                                             "group_by": [],
                                             "search": {
-                                                "query": "source:nginx-ingress-controller (@http.method:* -@http.method:(GET OR POST OR HEAD OR PUT OR DELETE OR PATCH OR OPTIONS)) $client_ip $status_code $method $path $browser"
+                                                "query": "source:nginx-ingress-controller @http.status_code:* (@http.method:* -@http.method:(GET OR POST OR HEAD OR PUT OR DELETE OR PATCH OR OPTIONS)) $client_ip $status_code $method $path $browser"
                                             }
                                         }
                                     ],
@@ -1411,7 +1433,7 @@
                     {
                         "id": 3383183749477915,
                         "definition": {
-                            "title": "Client IPs with the largest rise in 4xx vs. the previous week",
+                            "title": "4xx change vs. previous week for top client IPs by 4xx count",
                             "title_size": "16",
                             "title_align": "left",
                             "type": "change",
@@ -1543,7 +1565,7 @@
                             "custom_links": [
                                 {
                                     "label": "View related logs",
-                                    "link": "/logs?query=source%3Anginx-ingress-controller%20@http.url_details.path%3A%22{{@http.url_details.path.value}}%22"
+                                    "link": "/logs?query=source%3Anginx-ingress-controller%20@http.status_code%3A404%20@http.url_details.path%3A%22{{@http.url_details.path.value}}%22%20{{$client_ip}}%20{{$status_code}}%20{{$method}}%20{{$path}}%20{{$browser}}"
                                 }
                             ]
                         },
@@ -1611,7 +1633,7 @@
                             "custom_links": [
                                 {
                                     "label": "View related logs",
-                                    "link": "/logs?query=source%3Anginx-ingress-controller%20@http.useragent_details.browser.family%3A%22{{@http.useragent_details.browser.family.value}}%22"
+                                    "link": "/logs?query=source%3Anginx-ingress-controller%20@http.status_code%3A*%20@http.useragent_details.browser.family%3A%22{{@http.useragent_details.browser.family.value}}%22%20{{$client_ip}}%20{{$status_code}}%20{{$method}}%20{{$path}}%20{{$browser}}"
                                 }
                             ]
                         },
