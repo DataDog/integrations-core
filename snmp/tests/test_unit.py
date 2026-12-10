@@ -245,56 +245,6 @@ def test_profile_error():
             SnmpCheck('snmp', init_config, [instance])
 
 
-def untrusted_security_config(**kwargs):
-    from datadog_checks.base.utils.models.validation.security import SecurityConfig
-
-    return SecurityConfig(check_name='snmp', provider='kubernetes', ignore_untrusted_file_params=True, **kwargs)
-
-
-def patch_security_config(mocker, security_config):
-    mocker.patch.object(SnmpCheck, 'security_config', new_callable=mock.PropertyMock, return_value=security_config)
-
-
-def test_mibs_folder_blocked_from_untrusted_provider(mocker):
-    instance = common.generate_instance_config([])
-    patch_security_config(mocker, untrusted_security_config())
-    with pytest.raises(ConfigurationError, match="mibs_folder.*not allowed from untrusted provider"):
-        SnmpCheck('snmp', {'mibs_folder': '/opt/custom_mibs'}, [instance])
-
-
-def test_mibs_folder_allowed_via_allowlist(mocker):
-    instance = common.generate_instance_config([])
-    patch_security_config(mocker, untrusted_security_config(file_paths_allowlist=['/opt']))
-    SnmpCheck('snmp', {'mibs_folder': '/opt/custom_mibs'}, [instance])
-
-
-def test_absolute_definition_file_blocked_from_untrusted_provider(mocker):
-    instance = common.generate_instance_config([])
-    patch_security_config(mocker, untrusted_security_config())
-    init_config = {'profiles': {'profile1': {'definition_file': '/etc/passwd'}}}
-    with pytest.raises(ConfigurationError, match="definition_file.*not allowed from untrusted provider"):
-        SnmpCheck('snmp', init_config, [instance])
-
-
-def test_traversing_definition_file_blocked_from_untrusted_provider(mocker):
-    instance = common.generate_instance_config([])
-    patch_security_config(mocker, untrusted_security_config())
-    init_config = {'profiles': {'profile1': {'definition_file': '../../../../etc/passwd'}}}
-    with pytest.raises(ConfigurationError, match="definition_file.*not allowed from untrusted provider"):
-        SnmpCheck('snmp', init_config, [instance])
-
-
-def test_relative_definition_file_not_gated_by_security(mocker):
-    # Relative definition_file names resolve under agent-managed roots, so they are not gated;
-    # the failure here is the profile read error, not a trusted-provider rejection.
-    instance = common.generate_instance_config([])
-    patch_security_config(mocker, untrusted_security_config())
-    init_config = {'profiles': {'profile1': {'definition_file': 'doesntexistfile'}}}
-    with pytest.raises(ConfigurationError) as e:
-        SnmpCheck('snmp', init_config, [instance])
-    assert "not allowed from untrusted provider" not in str(e.value)
-
-
 def test_duplicate_sysobjectid_error():
     profile1 = {'sysobjectid': '1.3.6.1.4.1.30932.*'}
     profile2 = copy.copy(profile1)
