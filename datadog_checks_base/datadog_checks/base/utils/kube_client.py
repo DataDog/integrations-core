@@ -22,11 +22,11 @@ from tempfile import NamedTemporaryFile, TemporaryDirectory
 from types import SimpleNamespace
 from typing import Any, Self
 from urllib.parse import quote, urlsplit
-from urllib.request import getproxies_environment
+from urllib.request import getproxies_environment, proxy_bypass_environment
 
 import yaml
 
-from .http import create_http_client
+from .http import create_http_client, should_bypass_proxy
 from .http_exceptions import HTTPClientError, HTTPClientStatusError
 from .http_protocol import HTTPClient
 
@@ -101,17 +101,26 @@ def _named_entries(configs: list[tuple[dict, Path | None]], section: str) -> dic
     return entries
 
 
-def _new_http(instance: dict, *, env_proxy: bool = False) -> HTTPClient:
-    # Read only proxies from the environment; do not use .netrc or override the kubeconfig CA.
-    environment = getproxies_environment() if env_proxy else {}
-    proxy = {key: environment[key] for key in ('http', 'https', 'all') if key in environment}
-    if proxy and environment.get('no'):
-        proxy['no_proxy'] = environment['no'].replace(' ', '').lower()
-    http = create_http_client(
-        {'proxy': proxy, 'allow_redirects': False, **instance}, {'use_agent_proxy': False}, agnostic=True
-    )
+def _new_http(instance: dict) -> HTTPClient:
+    http = create_http_client({'allow_redirects': False, **instance}, {'use_agent_proxy': False}, agnostic=True)
+    # Only the explicit per-request proxies below may come from the environment.
     http.trust_env = False
     return http
+
+
+def _environment_proxies(url: str) -> dict[str, str]:
+    environment = getproxies_environment()
+    proxies = {key: environment[key] for key in ('http', 'https', 'all') if key in environment}
+    if proxies and (excluded := environment.get('no')):
+        exclusions = [entry.strip().lower() for entry in excluded.split(',') if entry.strip()]
+        parsed = urlsplit(url)
+        authority = parsed.netloc
+        if parsed.port is None:
+            authority += ':443' if parsed.scheme == 'https' else ':80'
+        # The stdlib handles host:port matching; the base helper also handles CIDR exclusions.
+        if proxy_bypass_environment(authority, {'no': ','.join(exclusions)}) or should_bypass_proxy(url, exclusions):
+            return {}
+    return proxies
 
 
 def _command(args: list[str], *, cwd: Path | None = None, env: dict[str, str] | None = None) -> Any:
@@ -325,7 +334,7 @@ class KubernetesClient:
                     tls['tls_private_key'] = self._tls_file(self._user, 'client-key', self._user_base)
             except (OSError, TypeError, ValueError):
                 raise KubernetesConfigError('Cannot load Kubernetes client TLS credentials') from None
-        return _new_http(tls, env_proxy=True)
+        return _new_http(tls)
 
     def list(
         self,
@@ -380,7 +389,9 @@ class KubernetesClient:
         headers = {'Accept': 'application/json'}
         if credential.authorization is not None:
             headers['Authorization'] = credential.authorization
-        with self._http.get(url, headers=headers, params=params, timeout=self._timeout) as response:
+        with self._http.get(
+            url, headers=headers, params=params, timeout=self._timeout, proxies=_environment_proxies(url)
+        ) as response:
             if not 200 <= response.status_code < 300:
                 if response.status_code == 401 and credential is self._exec_cached:
                     self._exec_cached = None
@@ -532,10 +543,11 @@ class _LegacyAuth:
                 tls['tls_ca_cert'] = str(path)
             elif ca := self._config.get('idp-certificate-authority'):
                 tls['tls_ca_cert'] = str(_file(self._base, ca))
-            http = _new_http(tls, env_proxy=True)
+            http = _new_http(tls)
+            discovery_url = issuer.rstrip('/') + '/.well-known/openid-configuration'
             try:
                 with http.get(
-                    issuer.rstrip('/') + '/.well-known/openid-configuration', timeout=CREDENTIAL_TIMEOUT
+                    discovery_url, timeout=CREDENTIAL_TIMEOUT, proxies=_environment_proxies(discovery_url)
                 ) as response:
                     response.raise_for_status()
                     if response.status_code != 200:
@@ -660,7 +672,9 @@ def _oidc_credential(token: str | None) -> _Credential | None:
 
 
 def _token_response(http: HTTPClient, url: str, data: dict, headers: dict) -> dict:
-    with http.post(url, data=data, headers=headers, timeout=CREDENTIAL_TIMEOUT) as response:
+    with http.post(
+        url, data=data, headers=headers, timeout=CREDENTIAL_TIMEOUT, proxies=_environment_proxies(url)
+    ) as response:
         if response.status_code != 200:
             raise KubernetesConfigError(f'Credential endpoint returned HTTP {response.status_code}')
         return response.json()
@@ -683,7 +697,7 @@ def _google_credentials() -> tuple[str, datetime | None]:
         try:
             _validate_server_url(url, allow_query=True)
             send = {'GET': http.get, 'POST': http.post, 'PUT': http.put}[method.upper()]
-            with send(url, data=body, headers=headers, timeout=timeout) as response:
+            with send(url, data=body, headers=headers, timeout=timeout, proxies=_environment_proxies(url)) as response:
                 return SimpleNamespace(status=response.status_code, data=response.content, headers=response.headers)
         except HTTPClientError:
             raise transport_error('Google credential endpoint is unreachable') from None

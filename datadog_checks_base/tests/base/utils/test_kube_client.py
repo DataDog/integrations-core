@@ -331,8 +331,10 @@ def jwt(expiry):
     return f'e30.{payload}.signature'
 
 
-def test_oidc_refresh_discovers_endpoint_and_keeps_rotated_refresh_token(http):
-    endpoint = OIDC_ISSUER + '/token/'
+def test_oidc_refresh_discovers_endpoint_and_keeps_rotated_refresh_token(http, monkeypatch):
+    endpoint = 'https://tokens.example.test/token/'
+    monkeypatch.setenv('https_proxy', 'http://proxy.example.test:8080')
+    monkeypatch.setenv('no_proxy', 'issuer.example.test:443')
     http.register_response(
         'GET',
         OIDC_ISSUER + '/.well-known/openid-configuration',
@@ -353,7 +355,10 @@ def test_oidc_refresh_discovers_endpoint_and_keeps_rotated_refresh_token(http):
     with KubernetesClient(kubeconfig=kubeconfig({'auth-provider': {'name': 'oidc', 'config': config}})) as client:
         for _ in range(3):
             client.list('pods')
+    discoveries = [r for r in http.requests if r.url.startswith(OIDC_ISSUER)]
+    assert [r.options['proxies'] for r in discoveries] == [{}, {}]
     posts = [r for r in http.requests if r.method == 'POST']
+    assert all(r.options['proxies']['https'] == 'http://proxy.example.test:8080' for r in posts)
     assert [r.options['data']['refresh_token'] for r in posts] == ['old', 'rotated']
     assert [r.options['headers']['Authorization'] for r in posts] == ['Basic dTpw'] * 2
     api = [r for r in http.requests if r.url.startswith(SERVER)]
@@ -473,6 +478,8 @@ def test_oidc_refresh_writes_selected_user_for_next_client(http, tmp_path, monke
 def test_azure_refreshes_on_expiry(http, monkeypatch):
     now = datetime(2026, 1, 1, tzinfo=timezone.utc).timestamp()
     monkeypatch.setattr('time.time', lambda: now)
+    monkeypatch.setenv('https_proxy', 'http://proxy.example.test:8080')
+    monkeypatch.setenv('no_proxy', 'cluster.example.test')
     token_url = 'https://login.microsoftonline.com/test-tenant/oauth2/token'
     http.register_response(
         'POST', token_url, FakeHTTPResponse(json_result={'access_token': 'new', 'expires_on': str(int(now) + 3600)})
@@ -492,6 +499,7 @@ def test_azure_refreshes_on_expiry(http, monkeypatch):
         client.list('pods')
         client.list('pods')
     first, post, second, third = http.requests
+    assert post.options['proxies']['https'] == 'http://proxy.example.test:8080'
     assert post.options['data'] == {
         'grant_type': 'refresh_token',
         'refresh_token': 'refresh',
@@ -525,7 +533,12 @@ def test_gcp_optional_application_default_credentials_use_base_http(http, monkey
     metadata_url = (
         'http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/?recursive=true'
     )
+    token_url = 'https://accounts.example.test/token'
+    monkeypatch.setenv('https_proxy', 'http://proxy.example.test:8080')
+    monkeypatch.setenv('http_proxy', 'http://proxy.example.test:8080')
+    monkeypatch.setenv('no_proxy', 'metadata.google.internal')
     http.register_response('GET', metadata_url, FakeHTTPResponse(content=b'{"email":"example"}'))
+    http.register_response('POST', token_url, FakeHTTPResponse(content=b'{"access_token":"adc-token"}'))
     http.register_response('GET', SERVER + '/api/v1/pods', FakeHTTPResponse(json_result={'items': []}))
 
     class Credentials:
@@ -533,7 +546,7 @@ def test_gcp_optional_application_default_credentials_use_base_http(http, monkey
             response = request(metadata_url, headers={'Metadata-Flavor': 'Google'})
             assert response.status == 200
             assert json.loads(response.data) == {'email': 'example'}
-            self.token = 'adc-token'
+            self.token = json.loads(request(token_url, method='POST', body=b'synthetic').data)['access_token']
             self.expiry = datetime(2099, 1, 1, tzinfo=timezone.utc)
 
     modules = {
@@ -545,8 +558,10 @@ def test_gcp_optional_application_default_credentials_use_base_http(http, monkey
     with KubernetesClient(kubeconfig=config) as client:
         client.list('pods')
         client.list('pods')
-    metadata, first, second = http.requests
+    metadata, token, first, second = http.requests
     assert metadata.options['headers']['Metadata-Flavor'] == 'Google'
+    assert metadata.options['proxies'] == {}
+    assert token.options['proxies']['https'] == 'http://proxy.example.test:8080'
     assert [r.options['headers']['Authorization'] for r in (first, second)] == ['Bearer adc-token'] * 2
 
 
@@ -591,7 +606,15 @@ def test_environment_proxy_routes_kubernetes_and_oidc_without_netrc(monkeypatch,
             assert requests_seen == [(api + '/api/v1/pods', None), ('issuer.example.test:443', None)]
 
             # Use the same server as the direct API to distinguish absolute-form proxied requests from origin form.
-            monkeypatch.setenv('no_proxy', '127.0.0.1')
+            monkeypatch.setenv('no_proxy', f'127.0.0.1:{proxy.server_port}')
+            with KubernetesClient(kubeconfig=kubeconfig(server=proxy_url)) as client:
+                assert client.list('pods') == {'items': []}
+            assert requests_seen[-1] == ('/api/v1/pods', None)
+            other_port = 'http://127.0.0.1:1'
+            with KubernetesClient(kubeconfig=kubeconfig(server=other_port)) as client:
+                assert client.list('pods') == {'items': []}
+            assert requests_seen[-1] == (other_port + '/api/v1/pods', None)
+            monkeypatch.setenv('no_proxy', '127.0.0.0/8')
             with KubernetesClient(kubeconfig=kubeconfig(server=proxy_url)) as client:
                 assert client.list('pods') == {'items': []}
             assert requests_seen[-1] == ('/api/v1/pods', None)
