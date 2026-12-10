@@ -949,6 +949,8 @@ class PostgreSql(DatabaseCheck):
             escaped_databases = ["'{}'".format(db.replace("'", "''")) for db in self._config.ignore_databases]
             conditions.append("datname NOT IN ({})".format(", ".join(escaped_databases)))
         where_clause = f"WHERE {' AND '.join(conditions)}"
+        # Preserve literal braces through the metric query formatter.
+        where_clause = where_clause.replace("{", "{{").replace("}", "}}")
         connection_metrics_by_db["query"] = connection_metrics_by_db["query"].format(where_clause=where_clause)
         return connection_metrics_by_db
 
