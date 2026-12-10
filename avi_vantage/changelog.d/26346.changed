@@ -1,0 +1,1 @@
+Require `datadog-checks-base` 38.13.0 or later to manage login cookies through the backend-neutral HTTP client.

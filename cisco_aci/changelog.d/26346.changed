@@ -1,0 +1,1 @@
+Require `datadog-checks-base` 38.13.0 or later and close HTTP sessions through the backend-neutral client.
