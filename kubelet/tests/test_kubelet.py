@@ -14,7 +14,7 @@ from datadog_checks.base.checks.kubelet_base.base import KubeletCredentials
 from datadog_checks.base.errors import SkipInstanceError
 from datadog_checks.base.stubs.http import FakeHTTPResponse, RecordedRequest
 from datadog_checks.base.utils.date import parse_rfc3339
-from datadog_checks.base.utils.http_exceptions import HTTPClientConnectTimeoutError
+from datadog_checks.base.utils.http_exceptions import HTTPClientConnectTimeoutError, HTTPClientStatusError
 from datadog_checks.kubelet import KubeletCheck, PodListUtils
 
 # Skip the whole tests module on Windows
@@ -1065,6 +1065,14 @@ def test_report_node_metrics_kubernetes1_18(monkeypatch, aggregator):
 
     aggregator.assert_metric('kubernetes.cpu.capacity', count=0)
     aggregator.assert_metric('kubernetes.memory.capacity', count=0)
+
+
+def test_report_node_metrics_propagates_server_error(monkeypatch):
+    check = KubeletCheck('kubelet', {}, [{}])
+    monkeypatch.setattr(check, '_retrieve_node_spec', lambda: FakeHTTPResponse(status_code=500))
+
+    with pytest.raises(HTTPClientStatusError):
+        check._report_node_metrics(['foo:bar'])
 
 
 def test_add_labels_to_tags(monkeypatch, aggregator):

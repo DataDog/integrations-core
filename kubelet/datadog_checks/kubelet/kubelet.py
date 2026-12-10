@@ -441,7 +441,7 @@ class KubeletCheck(
         try:
             node_resp.raise_for_status()
         except HTTPClientStatusError:
-            # Newer kubelets may not expose /spec.
+            # Kubernetes disabled /spec by default in 1.18 and removed it in 1.21.
             if node_resp.status_code == 404:
                 return
             raise
