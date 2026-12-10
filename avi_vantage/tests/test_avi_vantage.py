@@ -82,11 +82,13 @@ def test_check_with_multiple_tenant(mock_client, get_expected_metrics, aggregato
 
 
 @pytest.fixture
-def session_check(mock_client, fake_http_response, unit_instance):
+def session_check(mock_client, fake_http, fake_http_response, unit_instance):
     fake_http_response(LOGOUT_URL, method='POST')
     check = AviVantageCheck('avi_vantage', {}, [unit_instance])
-    # The fake records `persist_connections` without applying it, and the check needs it to keep the login cookie.
-    check.http.persist_connections = True
+    http = check.http
+    # The fake records the persistence setting but doesn't apply it to the client.
+    assert fake_http.created_clients[-1].instance.get('persist_connections') is True
+    http.persist_connections = True
     return check
 
 

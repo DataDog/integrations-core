@@ -2,6 +2,7 @@
 # All rights reserved
 # Licensed under a 3-clause BSD style license (see LICENSE)
 import json
+from collections.abc import Callable
 from unittest.mock import MagicMock
 
 import pytest
@@ -389,33 +390,56 @@ ORCHESTRATOR_LOGIN_URL = 'https://10.0.0.1/gms/rest/authentication/login'
 APPLIANCES_URL = 'https://10.0.0.1/gms/rest/appliance'
 
 
+def test_appliance_factory_uses_a_separate_persistent_client(check, fake_http_response):
+    fake_http_response(APPLIANCE_LOGIN_URL, method='POST', cookies={'edgeosCsrfToken': 'appliance-token'})
+    check.http.set_header('X-Auth-Token', 'orchestrator-key')
+
+    client = check._create_appliance_client('10.0.0.1', 'admin', 'pass')
+
+    assert client._http.get_header('X-Auth-Token') is None
+    assert client._http.get_header('X-XSRF-TOKEN') == 'appliance-token'
+    assert check._create_appliance_client('10.0.0.1', 'admin', 'pass') is client
+
+
 @pytest.mark.parametrize(
-    'cookie, header',
+    'client_factory, login_url, cookie, header',
     [
-        pytest.param('edgeosCsrfToken', 'X-XSRF-TOKEN', id='csrf-token'),
-        pytest.param('vxoaSessionID', 'vxoaSessionID', id='session-id-fallback'),
+        pytest.param(
+            lambda http: ApplianceClient(http, '10.0.0.1', MagicMock()),
+            APPLIANCE_LOGIN_URL,
+            'edgeosCsrfToken',
+            'X-XSRF-TOKEN',
+            id='appliance-csrf-token',
+        ),
+        pytest.param(
+            lambda http: ApplianceClient(http, '10.0.0.1', MagicMock()),
+            APPLIANCE_LOGIN_URL,
+            'vxoaSessionID',
+            'vxoaSessionID',
+            id='appliance-session-id-fallback',
+        ),
+        pytest.param(
+            lambda http: OrchestratorClient(http, '10.0.0.1'),
+            ORCHESTRATOR_LOGIN_URL,
+            'orchCsrfToken',
+            'X-XSRF-TOKEN',
+            id='orchestrator-csrf-token',
+        ),
     ],
 )
-def test_login_appliance_sets_auth_header(cookie: str, header: str):
+def test_login_sets_auth_header_from_cookie(
+    client_factory: Callable[[FakeHTTPClient], ApplianceClient | OrchestratorClient],
+    login_url: str,
+    cookie: str,
+    header: str,
+):
     http = FakeHTTPClient()
     http.persist_connections = True
-    http.register_response('POST', APPLIANCE_LOGIN_URL, FakeHTTPResponse(cookies={cookie: 'appliance-token'}))
+    http.register_response('POST', login_url, FakeHTTPResponse(cookies={cookie: 'login-token'}))
 
-    client = ApplianceClient(http, '10.0.0.1', MagicMock())
-    client.login('admin', 'pass')
+    client_factory(http).login('admin', 'pass')
 
-    assert http.get_header(header) == 'appliance-token'
-
-
-def test_login_orchestrator_csrf_token():
-    http = FakeHTTPClient()
-    http.persist_connections = True
-    http.register_response('POST', ORCHESTRATOR_LOGIN_URL, FakeHTTPResponse(cookies={'orchCsrfToken': 'orchtoken'}))
-
-    client = OrchestratorClient(http, '10.0.0.1')
-    client.login('admin', 'pass')
-
-    assert http.get_header('X-XSRF-TOKEN') == 'orchtoken'
+    assert http.get_header(header) == 'login-token'
 
 
 @pytest.mark.parametrize(
