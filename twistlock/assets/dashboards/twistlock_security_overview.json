@@ -117,7 +117,7 @@
                                                 }
                                             ],
                                             "search": {
-                                                "query": "source:twistlock $image $package $cve $severity"
+                                                "query": "source:twistlock @vulnerability.log_type:(vulnerability OR compliance) $image $package $cve $severity"
                                             },
                                             "storage": "hot"
                                         }
@@ -165,7 +165,7 @@
                                             },
                                             "group_by": [],
                                             "search": {
-                                                "query": "source:twistlock $image $package $cve $severity"
+                                                "query": "source:twistlock @vulnerability.log_type:(vulnerability OR compliance) $image $package $cve $severity"
                                             },
                                             "storage": "hot"
                                         }
@@ -221,7 +221,7 @@
                                             },
                                             "group_by": [],
                                             "search": {
-                                                "query": "source:twistlock $image $package $cve $severity"
+                                                "query": "source:twistlock @vulnerability.log_type:(vulnerability OR compliance) $image $package $cve $severity"
                                             }
                                         }
                                     ],
@@ -945,7 +945,7 @@
                     {
                         "id": 7304957667461354,
                         "definition": {
-                            "title": "Security Signals by Container",
+                            "title": "Security Signals by Reporting Container",
                             "type": "toplist",
                             "style": {},
                             "requests": [
@@ -1589,7 +1589,7 @@
                     {
                         "id": 9981140578089226,
                         "definition": {
-                            "title": "Images with the most compliance violations",
+                            "title": "Images with the most critical & high compliance violations",
                             "title_size": "16",
                             "title_align": "left",
                             "type": "toplist",
