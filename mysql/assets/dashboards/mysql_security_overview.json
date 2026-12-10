@@ -211,7 +211,7 @@
                                     "response_format": "event_list",
                                     "query": {
                                         "data_source": "logs_stream",
-                                        "query_string": "source:mysql @db.statement:(GRANT* OR grant* OR REVOKE* OR revoke* OR CREATE\\ USER* OR create\\ user* OR ALTER\\ USER* OR alter\\ user* OR DROP\\ USER* OR drop\\ user* OR SET\\ PASSWORD* OR set\\ password* OR RENAME\\ USER* OR rename\\ user*) $host $db_user $client_ip $operation",
+                                        "query_string": "source:mysql @db.statement:(GRANT* OR Grant* OR grant* OR REVOKE* OR Revoke* OR revoke* OR CREATE\\ USER* OR Create\\ User* OR Create\\ user* OR create\\ user* OR ALTER\\ USER* OR Alter\\ User* OR Alter\\ user* OR alter\\ user* OR DROP\\ USER* OR Drop\\ User* OR Drop\\ user* OR drop\\ user* OR SET\\ PASSWORD* OR Set\\ Password* OR Set\\ password* OR set\\ password* OR RENAME\\ USER* OR Rename\\ User* OR Rename\\ user* OR rename\\ user*) $host $db_user $client_ip $operation",
                                         "indexes": [],
                                         "storage": "hot"
                                     },
@@ -727,7 +727,7 @@
                                                 }
                                             ],
                                             "search": {
-                                                "query": "source:mysql @db.statement:(DROP* OR drop* OR TRUNCATE* OR truncate* OR DELETE* OR delete*) $host $db_user $client_ip $operation"
+                                                "query": "source:mysql @db.statement:(DROP* OR Drop* OR drop* OR TRUNCATE* OR Truncate* OR truncate* OR DELETE* OR Delete* OR delete*) $host $db_user $client_ip $operation"
                                             },
                                             "storage": "hot"
                                         }
