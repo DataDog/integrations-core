@@ -63,6 +63,16 @@
     {
       "dataflow_id": "kong-ai-gateway-api-query",
       "additional_config_fields": []
+    },
+    {
+      "dataflow_id": "kong-ai-gateway-cloud-cost-data",
+      "toggle": {
+        "default": false,
+        "label": "Collect cost data to view in Cloud Cost Management",
+        "help": "You must be subscribed to Cloud Cost Management to use this data.",
+        "editable": true
+      },
+      "additional_config_fields": []
     }
   ]
 }
