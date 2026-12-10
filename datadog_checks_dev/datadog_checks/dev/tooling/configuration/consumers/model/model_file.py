@@ -27,10 +27,6 @@ def build_model_file(
     if model_info.require_trusted_providers:
         _add_secure_fields_constant(model_file_lines, model_info.require_trusted_providers)
 
-    # Add constant for nested secure fields addressed by dotted paths
-    if model_info.require_trusted_provider_paths:
-        _add_secure_field_paths_constant(model_file_lines, model_info.require_trusted_provider_paths)
-
     if model_id in model_info.deprecation_data:
         model_file_lines += _define_deprecation_functions(model_id, section_name)
 
@@ -158,18 +154,6 @@ def _add_secure_fields_constant(model_file_lines, require_trusted_providers):
         model_file_lines[class_line_index:class_line_index] = [
             '',
             f'SECURE_FIELD_NAMES = frozenset([{fields_str}])',
-            '',
-        ]
-
-
-def _add_secure_field_paths_constant(model_file_lines, require_trusted_provider_paths):
-    """Add SECURE_FIELD_PATHS constant before the first class definition."""
-    class_line_index = next((i for i, line in enumerate(model_file_lines) if line.startswith('class ')), None)
-    if class_line_index is not None:
-        paths_str = ', '.join(f'{path!r}' for path in sorted(require_trusted_provider_paths))
-        model_file_lines[class_line_index:class_line_index] = [
-            '',
-            f'SECURE_FIELD_PATHS = frozenset([{paths_str}])',
             '',
         ]
 

@@ -23,9 +23,6 @@ from . import defaults, deprecations, validators
 SECURE_FIELD_NAMES = frozenset(['defaults_file', 'sock'])
 
 
-SECURE_FIELD_PATHS = frozenset(['ssl.ca', 'ssl.cert', 'ssl.key'])
-
-
 class ManagedAuthentication(BaseModel):
     model_config = ConfigDict(
         arbitrary_types_allowed=True,

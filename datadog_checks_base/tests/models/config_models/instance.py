@@ -23,9 +23,6 @@ from . import defaults, deprecations, validators
 SECURE_FIELD_NAMES = frozenset(['auth_token', 'tls_cert'])
 
 
-SECURE_FIELD_PATHS = frozenset(['obj.secret_path'])
-
-
 class AuthToken(BaseModel):
     model_config = ConfigDict(
         arbitrary_types_allowed=True,
@@ -42,7 +39,6 @@ class Obj(BaseModel):
     )
     bar: Optional[tuple[str, ...]] = None
     foo: bool
-    secret_path: Optional[str] = None
 
 
 class InstanceConfig(BaseModel):

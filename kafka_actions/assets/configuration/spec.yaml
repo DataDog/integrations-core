@@ -180,7 +180,6 @@ files:
         value:
           type: string
           example: /path/to/oauth_ca_cert.pem
-          require_trusted_provider: true
         fleet_configurable: false
 
     - template: instances/tls
@@ -758,7 +757,6 @@ files:
         value:
           type: string
           example: /path/to/oauth_ca_cert.pem
-          require_trusted_provider: true
         fleet_configurable: false
 
     - template: instances/default

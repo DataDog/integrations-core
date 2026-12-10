@@ -288,7 +288,6 @@ files:
           value:
             type: string
             example: /path/to/oauth_ca_cert.pem
-            require_trusted_provider: true
           fleet_configurable: false
       - template: instances/tls
       - name: tls_crlfile
@@ -477,7 +476,6 @@ files:
           value:
             type: string
             example: /path/to/oauth_ca_cert.pem
-            require_trusted_provider: true
           fleet_configurable: false
       - name: kafka_connect_url
         description: |
@@ -603,5 +601,4 @@ files:
           value:
             type: string
             example: /path/to/oauth_ca_cert.pem
-            require_trusted_provider: true
           fleet_configurable: false
