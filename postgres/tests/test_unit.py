@@ -712,31 +712,49 @@ def test_dynamic_pg_stat_database_queries_filter_templates(
 
 @pytest.mark.unit
 @pytest.mark.parametrize(
-    'dbstrict, ignore_databases, expected_where',
+    'dbstrict, dbname, ignore_databases, expected_where',
     [
-        pytest.param(False, [], 'WHERE NOT datistemplate', id='non-dbstrict-empty-ignore'),
+        pytest.param(False, 'postgres', [], 'WHERE NOT datistemplate', id='non-dbstrict-empty-ignore'),
         pytest.param(
             False,
+            'postgres',
             ['rdsadmin', "o'db"],
             "WHERE NOT datistemplate AND datname NOT IN ('rdsadmin', 'o''db')",
             id='non-dbstrict-with-ignore',
         ),
-        pytest.param(True, [], '', id='dbstrict-empty-ignore'),
-        pytest.param(True, ['rdsadmin'], "WHERE datname NOT IN ('rdsadmin')", id='dbstrict-with-ignore'),
+        pytest.param(
+            True,
+            'postgres',
+            [],
+            "WHERE (NOT datistemplate OR datname = 'postgres')",
+            id='dbstrict-non-template-dbname',
+        ),
+        pytest.param(
+            True,
+            'template1',
+            [],
+            "WHERE (NOT datistemplate OR datname = 'template1')",
+            id='dbstrict-template-dbname',
+        ),
+        pytest.param(
+            True,
+            "o'db",
+            ['rdsadmin'],
+            "WHERE (NOT datistemplate OR datname = 'o''db') AND datname NOT IN ('rdsadmin')",
+            id='dbstrict-with-ignore-and-quote',
+        ),
     ],
 )
-def test_connection_metrics_by_db_filters_templates(pg_instance, dbstrict, ignore_databases, expected_where):
-    """`CONNECTION_METRICS_BY_DB` filters `NOT datistemplate` unless `dbstrict` is enabled."""
+def test_connection_metrics_by_db_filters_templates(pg_instance, dbstrict, dbname, ignore_databases, expected_where):
+    """`CONNECTION_METRICS_BY_DB` filters templates and only exempts the targeted `dbname` under `dbstrict`."""
     pg_instance['dbstrict'] = dbstrict
+    pg_instance['dbname'] = dbname
     pg_instance['ignore_databases'] = ignore_databases
     check = PostgreSql('postgres', {}, [pg_instance])
 
     query = check._get_connection_metrics_by_db()['query']
     outer_where = query.split('FROM pg_catalog.pg_database', 1)[1]
-    if expected_where:
-        assert expected_where in outer_where
-    else:
-        assert 'WHERE' not in outer_where
+    assert expected_where in outer_where
 
 
 @pytest.mark.unit

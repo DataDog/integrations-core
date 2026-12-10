@@ -940,13 +940,15 @@ class PostgreSql(DatabaseCheck):
 
     def _get_connection_metrics_by_db(self):
         connection_metrics_by_db = copy.deepcopy(CONNECTION_METRICS_BY_DB)
-        conditions = []
-        if not self._config.dbstrict:
-            conditions.append("NOT datistemplate")
+        if self._config.dbstrict:
+            escaped_dbname = self._config.dbname.replace("'", "''")
+            conditions = [f"(NOT datistemplate OR datname = '{escaped_dbname}')"]
+        else:
+            conditions = ["NOT datistemplate"]
         if len(self._config.ignore_databases) > 0:
             escaped_databases = ["'{}'".format(db.replace("'", "''")) for db in self._config.ignore_databases]
             conditions.append("datname NOT IN ({})".format(", ".join(escaped_databases)))
-        where_clause = f"WHERE {' AND '.join(conditions)}" if conditions else ""
+        where_clause = f"WHERE {' AND '.join(conditions)}"
         connection_metrics_by_db["query"] = connection_metrics_by_db["query"].format(where_clause=where_clause)
         return connection_metrics_by_db
 
