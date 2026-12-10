@@ -174,7 +174,7 @@
                     {
                         "definition": {
                             "autoscale": true,
-                            "description": "Network logins ISE accepted (message class `Passed-Authentication`; dACL downloads, `5232`, excluded). Includes ISE's re-authorizations after a Change of Authorization (`5236`). Network logins = RADIUS (802.1X and MAC Authentication Bypass, wired and wireless), without TACACS+ admin logins.",
+                            "description": "Network logins ISE accepted (message class `Passed-Authentication`; dACL and TrustSec downloads, `5232` to `5234`, excluded). Includes ISE's re-authorizations after a Change of Authorization (`5236`). Network logins = RADIUS (802.1X and MAC Authentication Bypass, wired and wireless), without TACACS+ admin logins.",
                             "precision": 0,
                             "requests": [
                                 {
@@ -196,7 +196,7 @@
                                             ],
                                             "name": "query1",
                                             "search": {
-                                                "query": "source:cisco-ise @evt.name:Passed-Authentication -@cisco_ise.attributes.Protocol:Tacacs -@cisco_ise.message_code:5232 $ise_node $site_level1 $site_level2 $site_level3 $network_device $ssid $access_type $user $endpoint_mac $endpoint_profile $auth_method $posture"
+                                                "query": "source:cisco-ise @evt.name:Passed-Authentication -@cisco_ise.attributes.Protocol:Tacacs -@cisco_ise.message_code:(5232 OR 5233 OR 5234) $ise_node $site_level1 $site_level2 $site_level3 $network_device $ssid $access_type $user $endpoint_mac $endpoint_profile $auth_method $posture"
                                             },
                                             "storage": "hot"
                                         }
@@ -224,7 +224,7 @@
                     {
                         "definition": {
                             "autoscale": true,
-                            "description": "Network logins ISE rejected (message class `Failed-Attempt`). Network logins = RADIUS (802.1X and MAC Authentication Bypass, wired and wireless), without TACACS+ admin logins.",
+                            "description": "Network logins ISE rejected (message class `Failed-Attempt`; failed dACL and TrustSec downloads, `5419` to `5421`, excluded). Network logins = RADIUS (802.1X and MAC Authentication Bypass, wired and wireless), without TACACS+ admin logins.",
                             "precision": 0,
                             "requests": [
                                 {
@@ -253,7 +253,7 @@
                                             ],
                                             "name": "query1",
                                             "search": {
-                                                "query": "source:cisco-ise @evt.name:Failed-Attempt -@cisco_ise.attributes.Protocol:Tacacs $ise_node $site_level1 $site_level2 $site_level3 $network_device $ssid $access_type $user $endpoint_mac $endpoint_profile $auth_method"
+                                                "query": "source:cisco-ise @evt.name:Failed-Attempt -@cisco_ise.attributes.Protocol:Tacacs -@cisco_ise.message_code:(5419 OR 5420 OR 5421) $ise_node $site_level1 $site_level2 $site_level3 $network_device $ssid $access_type $user $endpoint_mac $endpoint_profile $auth_method"
                                             },
                                             "storage": "hot"
                                         }
@@ -321,7 +321,7 @@
                                             ],
                                             "name": "query1",
                                             "search": {
-                                                "query": "source:cisco-ise @evt.name:Failed-Attempt -@cisco_ise.attributes.Protocol:Tacacs $ise_node $site_level1 $site_level2 $site_level3 $network_device $ssid $user $endpoint_mac"
+                                                "query": "source:cisco-ise @evt.name:Failed-Attempt -@cisco_ise.attributes.Protocol:Tacacs -@cisco_ise.message_code:(5419 OR 5420 OR 5421) $ise_node $site_level1 $site_level2 $site_level3 $network_device $ssid $user $endpoint_mac"
                                             },
                                             "storage": "hot"
                                         },
@@ -336,7 +336,7 @@
                                             ],
                                             "name": "query2",
                                             "search": {
-                                                "query": "source:cisco-ise @evt.name:Passed-Authentication -@cisco_ise.attributes.Protocol:Tacacs -@cisco_ise.message_code:5232 $ise_node $site_level1 $site_level2 $site_level3 $network_device $ssid $user $endpoint_mac"
+                                                "query": "source:cisco-ise @evt.name:Passed-Authentication -@cisco_ise.attributes.Protocol:Tacacs -@cisco_ise.message_code:(5232 OR 5233 OR 5234) $ise_node $site_level1 $site_level2 $site_level3 $network_device $ssid $user $endpoint_mac"
                                             },
                                             "storage": "hot"
                                         }
@@ -387,7 +387,7 @@
                                             ],
                                             "name": "query1",
                                             "search": {
-                                                "query": "source:cisco-ise @evt.name:Passed-Authentication -@cisco_ise.attributes.Protocol:Tacacs -@cisco_ise.message_code:5232 -@cisco_ise.attributes.AuthenticationMethod:Lookup $ise_node $site_level1 $site_level2 $site_level3 $network_device $ssid $access_type $user $endpoint_mac $endpoint_profile $auth_method $posture"
+                                                "query": "source:cisco-ise @evt.name:Passed-Authentication -@cisco_ise.attributes.Protocol:Tacacs -@cisco_ise.message_code:(5232 OR 5233 OR 5234) -@cisco_ise.attributes.AuthenticationMethod:Lookup $ise_node $site_level1 $site_level2 $site_level3 $network_device $ssid $access_type $user $endpoint_mac $endpoint_profile $auth_method $posture"
                                             },
                                             "storage": "hot"
                                         }
@@ -438,7 +438,7 @@
                                             ],
                                             "name": "query1",
                                             "search": {
-                                                "query": "source:cisco-ise @evt.name:Passed-Authentication -@cisco_ise.attributes.Protocol:Tacacs -@cisco_ise.message_code:5232 $ise_node $site_level1 $site_level2 $site_level3 $network_device $ssid $access_type $user $endpoint_mac $endpoint_profile $auth_method $posture"
+                                                "query": "source:cisco-ise @evt.name:Passed-Authentication -@cisco_ise.attributes.Protocol:Tacacs -@cisco_ise.message_code:(5232 OR 5233 OR 5234) $ise_node $site_level1 $site_level2 $site_level3 $network_device $ssid $access_type $user $endpoint_mac $endpoint_profile $auth_method $posture"
                                             },
                                             "storage": "hot"
                                         }
@@ -588,7 +588,7 @@
                                             ],
                                             "name": "query1",
                                             "search": {
-                                                "query": "source:cisco-ise @evt.name:Passed-Authentication -@cisco_ise.attributes.Protocol:Tacacs -@cisco_ise.message_code:5232 $ise_node $site_level1 $site_level2 $site_level3 $network_device $ssid $access_type $user $endpoint_mac $endpoint_profile $auth_method $posture"
+                                                "query": "source:cisco-ise @evt.name:Passed-Authentication -@cisco_ise.attributes.Protocol:Tacacs -@cisco_ise.message_code:(5232 OR 5233 OR 5234) $ise_node $site_level1 $site_level2 $site_level3 $network_device $ssid $access_type $user $endpoint_mac $endpoint_profile $auth_method $posture"
                                             },
                                             "storage": "hot"
                                         }
@@ -621,7 +621,7 @@
                                             ],
                                             "name": "query2",
                                             "search": {
-                                                "query": "source:cisco-ise @evt.name:Failed-Attempt -@cisco_ise.attributes.Protocol:Tacacs $ise_node $site_level1 $site_level2 $site_level3 $network_device $ssid $access_type $user $endpoint_mac $endpoint_profile $auth_method"
+                                                "query": "source:cisco-ise @evt.name:Failed-Attempt -@cisco_ise.attributes.Protocol:Tacacs -@cisco_ise.message_code:(5419 OR 5420 OR 5421) $ise_node $site_level1 $site_level2 $site_level3 $network_device $ssid $access_type $user $endpoint_mac $endpoint_profile $auth_method"
                                             },
                                             "storage": "hot"
                                         }
@@ -683,7 +683,7 @@
                                             ],
                                             "name": "query1",
                                             "search": {
-                                                "query": "source:cisco-ise ((@evt.name:Passed-Authentication -@cisco_ise.attributes.Protocol:Tacacs -@cisco_ise.message_code:5232) OR (@evt.name:Failed-Attempt -@cisco_ise.attributes.Protocol:Tacacs)) $ise_node $site_level1 $site_level2 $site_level3 $network_device $ssid $access_type $user $endpoint_mac $endpoint_profile $auth_method $posture"
+                                                "query": "source:cisco-ise ((@evt.name:Passed-Authentication -@cisco_ise.attributes.Protocol:Tacacs -@cisco_ise.message_code:(5232 OR 5233 OR 5234)) OR (@evt.name:Failed-Attempt -@cisco_ise.attributes.Protocol:Tacacs -@cisco_ise.message_code:(5419 OR 5420 OR 5421))) $ise_node $site_level1 $site_level2 $site_level3 $network_device $ssid $access_type $user $endpoint_mac $endpoint_profile $auth_method $posture"
                                             },
                                             "storage": "hot"
                                         }
@@ -757,7 +757,7 @@
                                             ],
                                             "name": "query1",
                                             "search": {
-                                                "query": "source:cisco-ise ((@evt.name:Passed-Authentication -@cisco_ise.attributes.Protocol:Tacacs -@cisco_ise.message_code:5232) OR (@evt.name:Failed-Attempt -@cisco_ise.attributes.Protocol:Tacacs)) $ise_node $site_level1 $site_level2 $site_level3 $network_device $ssid $access_type $user $endpoint_mac $endpoint_profile $auth_method"
+                                                "query": "source:cisco-ise ((@evt.name:Passed-Authentication -@cisco_ise.attributes.Protocol:Tacacs -@cisco_ise.message_code:(5232 OR 5233 OR 5234)) OR (@evt.name:Failed-Attempt -@cisco_ise.attributes.Protocol:Tacacs -@cisco_ise.message_code:(5419 OR 5420 OR 5421))) $ise_node $site_level1 $site_level2 $site_level3 $network_device $ssid $access_type $user $endpoint_mac $endpoint_profile $auth_method"
                                             },
                                             "storage": "hot"
                                         }
@@ -797,7 +797,7 @@
                                             ],
                                             "name": "query2",
                                             "search": {
-                                                "query": "source:cisco-ise ((@evt.name:Passed-Authentication -@cisco_ise.attributes.Protocol:Tacacs -@cisco_ise.message_code:5232) OR (@evt.name:Failed-Attempt -@cisco_ise.attributes.Protocol:Tacacs)) $ise_node $site_level1 $site_level2 $site_level3 $network_device $ssid $access_type $user $endpoint_mac $endpoint_profile $auth_method"
+                                                "query": "source:cisco-ise ((@evt.name:Passed-Authentication -@cisco_ise.attributes.Protocol:Tacacs -@cisco_ise.message_code:(5232 OR 5233 OR 5234)) OR (@evt.name:Failed-Attempt -@cisco_ise.attributes.Protocol:Tacacs -@cisco_ise.message_code:(5419 OR 5420 OR 5421))) $ise_node $site_level1 $site_level2 $site_level3 $network_device $ssid $access_type $user $endpoint_mac $endpoint_profile $auth_method"
                                             },
                                             "storage": "hot"
                                         }
@@ -866,7 +866,7 @@
                                             ],
                                             "name": "query1",
                                             "search": {
-                                                "query": "source:cisco-ise ((@evt.name:Passed-Authentication -@cisco_ise.attributes.Protocol:Tacacs -@cisco_ise.message_code:5232) OR (@evt.name:Failed-Attempt -@cisco_ise.attributes.Protocol:Tacacs)) $ise_node $site_level1 $site_level2 $site_level3 $network_device $ssid $access_type $user $endpoint_mac $endpoint_profile $auth_method"
+                                                "query": "source:cisco-ise ((@evt.name:Passed-Authentication -@cisco_ise.attributes.Protocol:Tacacs -@cisco_ise.message_code:(5232 OR 5233 OR 5234)) OR (@evt.name:Failed-Attempt -@cisco_ise.attributes.Protocol:Tacacs -@cisco_ise.message_code:(5419 OR 5420 OR 5421))) $ise_node $site_level1 $site_level2 $site_level3 $network_device $ssid $access_type $user $endpoint_mac $endpoint_profile $auth_method"
                                             },
                                             "storage": "hot"
                                         }
@@ -937,7 +937,7 @@
                                             ],
                                             "name": "query1",
                                             "search": {
-                                                "query": "source:cisco-ise @evt.name:Failed-Attempt -@cisco_ise.attributes.Protocol:Tacacs $ise_node $site_level1 $site_level2 $site_level3 $network_device $ssid $access_type $user $endpoint_mac $endpoint_profile $auth_method"
+                                                "query": "source:cisco-ise @evt.name:Failed-Attempt -@cisco_ise.attributes.Protocol:Tacacs -@cisco_ise.message_code:(5419 OR 5420 OR 5421) $ise_node $site_level1 $site_level2 $site_level3 $network_device $ssid $access_type $user $endpoint_mac $endpoint_profile $auth_method"
                                             },
                                             "storage": "hot"
                                         }
@@ -1012,7 +1012,7 @@
                                             ],
                                             "name": "query1",
                                             "search": {
-                                                "query": "source:cisco-ise ((@evt.name:Passed-Authentication -@cisco_ise.attributes.Protocol:Tacacs -@cisco_ise.message_code:5232) OR (@evt.name:Failed-Attempt -@cisco_ise.attributes.Protocol:Tacacs)) $ise_node $site_level1 $site_level2 $site_level3 $network_device $ssid $access_type $user $endpoint_mac $endpoint_profile $auth_method $posture"
+                                                "query": "source:cisco-ise ((@evt.name:Passed-Authentication -@cisco_ise.attributes.Protocol:Tacacs -@cisco_ise.message_code:(5232 OR 5233 OR 5234)) OR (@evt.name:Failed-Attempt -@cisco_ise.attributes.Protocol:Tacacs -@cisco_ise.message_code:(5419 OR 5420 OR 5421))) $ise_node $site_level1 $site_level2 $site_level3 $network_device $ssid $access_type $user $endpoint_mac $endpoint_profile $auth_method $posture"
                                             },
                                             "storage": "hot"
                                         }
@@ -1080,7 +1080,7 @@
                                             ],
                                             "name": "query1",
                                             "search": {
-                                                "query": "source:cisco-ise @evt.name:Failed-Attempt -@cisco_ise.attributes.Protocol:Tacacs $ise_node $site_level1 $site_level2 $site_level3 $network_device $ssid $access_type $user $endpoint_mac $endpoint_profile $auth_method"
+                                                "query": "source:cisco-ise @evt.name:Failed-Attempt -@cisco_ise.attributes.Protocol:Tacacs -@cisco_ise.message_code:(5419 OR 5420 OR 5421) $ise_node $site_level1 $site_level2 $site_level3 $network_device $ssid $access_type $user $endpoint_mac $endpoint_profile $auth_method"
                                             },
                                             "storage": "hot"
                                         }
@@ -1152,7 +1152,7 @@
                                             ],
                                             "name": "query1",
                                             "search": {
-                                                "query": "source:cisco-ise @evt.name:Failed-Attempt -@cisco_ise.attributes.Protocol:Tacacs $ise_node $site_level1 $site_level2 $site_level3 $network_device $ssid $access_type $user $endpoint_mac $endpoint_profile $auth_method"
+                                                "query": "source:cisco-ise @evt.name:Failed-Attempt -@cisco_ise.attributes.Protocol:Tacacs -@cisco_ise.message_code:(5419 OR 5420 OR 5421) $ise_node $site_level1 $site_level2 $site_level3 $network_device $ssid $access_type $user $endpoint_mac $endpoint_profile $auth_method"
                                             },
                                             "storage": "hot"
                                         }
@@ -1356,7 +1356,7 @@
                                             ],
                                             "name": "query1",
                                             "search": {
-                                                "query": "source:cisco-ise @evt.name:Passed-Authentication -@cisco_ise.attributes.Protocol:Tacacs -@cisco_ise.message_code:5232 $ise_node $site_level1 $site_level2 $site_level3 $network_device $ssid $access_type $user $endpoint_mac $endpoint_profile $posture"
+                                                "query": "source:cisco-ise @evt.name:Passed-Authentication -@cisco_ise.attributes.Protocol:Tacacs -@cisco_ise.message_code:(5232 OR 5233 OR 5234) $ise_node $site_level1 $site_level2 $site_level3 $network_device $ssid $access_type $user $endpoint_mac $endpoint_profile $posture"
                                             },
                                             "storage": "hot"
                                         },
@@ -1383,7 +1383,7 @@
                                             ],
                                             "name": "query2",
                                             "search": {
-                                                "query": "source:cisco-ise @evt.name:Passed-Authentication -@cisco_ise.attributes.Protocol:Tacacs -@cisco_ise.message_code:5232 $ise_node $site_level1 $site_level2 $site_level3 $network_device $ssid $access_type $user $endpoint_mac $endpoint_profile $posture"
+                                                "query": "source:cisco-ise @evt.name:Passed-Authentication -@cisco_ise.attributes.Protocol:Tacacs -@cisco_ise.message_code:(5232 OR 5233 OR 5234) $ise_node $site_level1 $site_level2 $site_level3 $network_device $ssid $access_type $user $endpoint_mac $endpoint_profile $posture"
                                             },
                                             "storage": "hot"
                                         },
@@ -1409,7 +1409,7 @@
                                             ],
                                             "name": "query3",
                                             "search": {
-                                                "query": "source:cisco-ise @evt.name:Passed-Authentication -@cisco_ise.attributes.Protocol:Tacacs -@cisco_ise.message_code:5232 $ise_node $site_level1 $site_level2 $site_level3 $network_device $ssid $access_type $user $endpoint_mac $endpoint_profile $posture"
+                                                "query": "source:cisco-ise @evt.name:Passed-Authentication -@cisco_ise.attributes.Protocol:Tacacs -@cisco_ise.message_code:(5232 OR 5233 OR 5234) $ise_node $site_level1 $site_level2 $site_level3 $network_device $ssid $access_type $user $endpoint_mac $endpoint_profile $posture"
                                             },
                                             "storage": "hot"
                                         }
@@ -1474,7 +1474,7 @@
                                     "query": {
                                         "data_source": "logs_stream",
                                         "indexes": [],
-                                        "query_string": "source:cisco-ise @evt.name:Failed-Attempt -@cisco_ise.attributes.Protocol:Tacacs $ise_node $site_level1 $site_level2 $site_level3 $network_device $ssid $access_type $user $endpoint_mac $endpoint_profile $auth_method",
+                                        "query_string": "source:cisco-ise @evt.name:Failed-Attempt -@cisco_ise.attributes.Protocol:Tacacs -@cisco_ise.message_code:(5419 OR 5420 OR 5421) $ise_node $site_level1 $site_level2 $site_level3 $network_device $ssid $access_type $user $endpoint_mac $endpoint_profile $auth_method",
                                         "storage": "hot"
                                     },
                                     "response_format": "event_list"
@@ -1571,7 +1571,7 @@
                                             ],
                                             "name": "query1",
                                             "search": {
-                                                "query": "source:cisco-ise ((@evt.name:Passed-Authentication -@cisco_ise.attributes.Protocol:Tacacs -@cisco_ise.message_code:5232) OR (@evt.name:Failed-Attempt -@cisco_ise.attributes.Protocol:Tacacs)) $ise_node $site_level1 $site_level2 $site_level3 $network_device $ssid $access_type $user $endpoint_mac $endpoint_profile $auth_method $posture"
+                                                "query": "source:cisco-ise ((@evt.name:Passed-Authentication -@cisco_ise.attributes.Protocol:Tacacs -@cisco_ise.message_code:(5232 OR 5233 OR 5234)) OR (@evt.name:Failed-Attempt -@cisco_ise.attributes.Protocol:Tacacs -@cisco_ise.message_code:(5419 OR 5420 OR 5421))) $ise_node $site_level1 $site_level2 $site_level3 $network_device $ssid $access_type $user $endpoint_mac $endpoint_profile $auth_method $posture"
                                             },
                                             "storage": "hot"
                                         }
@@ -1651,7 +1651,7 @@
                                             ],
                                             "name": "query1",
                                             "search": {
-                                                "query": "source:cisco-ise @evt.name:Passed-Authentication -@cisco_ise.attributes.Protocol:Tacacs -@cisco_ise.message_code:5232 $ise_node $site_level1 $site_level2 $site_level3 $network_device $ssid $access_type $user $endpoint_mac $endpoint_profile $auth_method $posture"
+                                                "query": "source:cisco-ise @evt.name:Passed-Authentication -@cisco_ise.attributes.Protocol:Tacacs -@cisco_ise.message_code:(5232 OR 5233 OR 5234) $ise_node $site_level1 $site_level2 $site_level3 $network_device $ssid $access_type $user $endpoint_mac $endpoint_profile $auth_method $posture"
                                             },
                                             "storage": "hot"
                                         },
@@ -1678,7 +1678,7 @@
                                             ],
                                             "name": "query2",
                                             "search": {
-                                                "query": "source:cisco-ise @evt.name:Passed-Authentication -@cisco_ise.attributes.Protocol:Tacacs -@cisco_ise.message_code:5232 $ise_node $site_level1 $site_level2 $site_level3 $network_device $ssid $access_type $user $endpoint_mac $endpoint_profile $auth_method $posture"
+                                                "query": "source:cisco-ise @evt.name:Passed-Authentication -@cisco_ise.attributes.Protocol:Tacacs -@cisco_ise.message_code:(5232 OR 5233 OR 5234) $ise_node $site_level1 $site_level2 $site_level3 $network_device $ssid $access_type $user $endpoint_mac $endpoint_profile $auth_method $posture"
                                             },
                                             "storage": "hot"
                                         },
@@ -1705,7 +1705,7 @@
                                             ],
                                             "name": "query3",
                                             "search": {
-                                                "query": "source:cisco-ise @evt.name:Passed-Authentication -@cisco_ise.attributes.Protocol:Tacacs -@cisco_ise.message_code:5232 $ise_node $site_level1 $site_level2 $site_level3 $network_device $ssid $access_type $user $endpoint_mac $endpoint_profile $auth_method $posture"
+                                                "query": "source:cisco-ise @evt.name:Passed-Authentication -@cisco_ise.attributes.Protocol:Tacacs -@cisco_ise.message_code:(5232 OR 5233 OR 5234) $ise_node $site_level1 $site_level2 $site_level3 $network_device $ssid $access_type $user $endpoint_mac $endpoint_profile $auth_method $posture"
                                             },
                                             "storage": "hot"
                                         }
@@ -1800,7 +1800,7 @@
                                             ],
                                             "name": "query1",
                                             "search": {
-                                                "query": "source:cisco-ise @evt.name:Passed-Authentication -@cisco_ise.attributes.Protocol:Tacacs -@cisco_ise.message_code:5232 $ise_node $site_level1 $site_level2 $site_level3 $network_device $ssid $user $endpoint_mac"
+                                                "query": "source:cisco-ise @evt.name:Passed-Authentication -@cisco_ise.attributes.Protocol:Tacacs -@cisco_ise.message_code:(5232 OR 5233 OR 5234) $ise_node $site_level1 $site_level2 $site_level3 $network_device $ssid $user $endpoint_mac"
                                             },
                                             "storage": "hot"
                                         },
@@ -1826,7 +1826,7 @@
                                             ],
                                             "name": "query2",
                                             "search": {
-                                                "query": "source:cisco-ise @evt.name:Failed-Attempt -@cisco_ise.attributes.Protocol:Tacacs $ise_node $site_level1 $site_level2 $site_level3 $network_device $ssid $user $endpoint_mac"
+                                                "query": "source:cisco-ise @evt.name:Failed-Attempt -@cisco_ise.attributes.Protocol:Tacacs -@cisco_ise.message_code:(5419 OR 5420 OR 5421) $ise_node $site_level1 $site_level2 $site_level3 $network_device $ssid $user $endpoint_mac"
                                             },
                                             "storage": "hot"
                                         }
@@ -1891,7 +1891,7 @@
                                             ],
                                             "name": "query1",
                                             "search": {
-                                                "query": "source:cisco-ise @evt.name:Failed-Attempt -@cisco_ise.attributes.Protocol:Tacacs $ise_node $site_level1 $site_level2 $site_level3 $network_device $ssid $access_type $user $endpoint_mac $endpoint_profile $auth_method"
+                                                "query": "source:cisco-ise @evt.name:Failed-Attempt -@cisco_ise.attributes.Protocol:Tacacs -@cisco_ise.message_code:(5419 OR 5420 OR 5421) $ise_node $site_level1 $site_level2 $site_level3 $network_device $ssid $access_type $user $endpoint_mac $endpoint_profile $auth_method"
                                             },
                                             "storage": "hot"
                                         }
@@ -1963,7 +1963,7 @@
                                             ],
                                             "name": "query1",
                                             "search": {
-                                                "query": "source:cisco-ise ((@evt.name:Passed-Authentication -@cisco_ise.attributes.Protocol:Tacacs -@cisco_ise.message_code:5232) OR (@evt.name:Failed-Attempt -@cisco_ise.attributes.Protocol:Tacacs)) $ise_node $site_level1 $site_level2 $site_level3 $network_device $ssid $access_type $user $endpoint_mac $endpoint_profile $auth_method $posture"
+                                                "query": "source:cisco-ise ((@evt.name:Passed-Authentication -@cisco_ise.attributes.Protocol:Tacacs -@cisco_ise.message_code:(5232 OR 5233 OR 5234)) OR (@evt.name:Failed-Attempt -@cisco_ise.attributes.Protocol:Tacacs -@cisco_ise.message_code:(5419 OR 5420 OR 5421))) $ise_node $site_level1 $site_level2 $site_level3 $network_device $ssid $access_type $user $endpoint_mac $endpoint_profile $auth_method $posture"
                                             },
                                             "storage": "hot"
                                         }
@@ -2071,7 +2071,7 @@
                                             ],
                                             "name": "query1",
                                             "search": {
-                                                "query": "source:cisco-ise @evt.name:Passed-Authentication -@cisco_ise.attributes.Protocol:Tacacs -@cisco_ise.message_code:5232 $ise_node $site_level1 $site_level2 $site_level3 $network_device $ssid $access_type $user $endpoint_mac $endpoint_profile $auth_method $posture"
+                                                "query": "source:cisco-ise @evt.name:Passed-Authentication -@cisco_ise.attributes.Protocol:Tacacs -@cisco_ise.message_code:(5232 OR 5233 OR 5234) $ise_node $site_level1 $site_level2 $site_level3 $network_device $ssid $access_type $user $endpoint_mac $endpoint_profile $auth_method $posture"
                                             },
                                             "storage": "hot"
                                         },
@@ -2128,7 +2128,7 @@
                                             ],
                                             "name": "query2",
                                             "search": {
-                                                "query": "source:cisco-ise @evt.name:Passed-Authentication -@cisco_ise.attributes.Protocol:Tacacs -@cisco_ise.message_code:5232 $ise_node $site_level1 $site_level2 $site_level3 $network_device $ssid $access_type $user $endpoint_mac $endpoint_profile $auth_method $posture"
+                                                "query": "source:cisco-ise @evt.name:Passed-Authentication -@cisco_ise.attributes.Protocol:Tacacs -@cisco_ise.message_code:(5232 OR 5233 OR 5234) $ise_node $site_level1 $site_level2 $site_level3 $network_device $ssid $access_type $user $endpoint_mac $endpoint_profile $auth_method $posture"
                                             },
                                             "storage": "hot"
                                         }
@@ -2325,7 +2325,7 @@
                                             ],
                                             "name": "query1",
                                             "search": {
-                                                "query": "source:cisco-ise @evt.name:Passed-Authentication -@cisco_ise.attributes.Protocol:Tacacs -@cisco_ise.message_code:5232 $ise_node $site_level1 $site_level2 $site_level3 $network_device $ssid $access_type $user $endpoint_mac $endpoint_profile $auth_method $posture"
+                                                "query": "source:cisco-ise @evt.name:Passed-Authentication -@cisco_ise.attributes.Protocol:Tacacs -@cisco_ise.message_code:(5232 OR 5233 OR 5234) $ise_node $site_level1 $site_level2 $site_level3 $network_device $ssid $access_type $user $endpoint_mac $endpoint_profile $auth_method $posture"
                                             },
                                             "storage": "hot"
                                         }
@@ -2390,7 +2390,7 @@
                                             ],
                                             "name": "query1",
                                             "search": {
-                                                "query": "source:cisco-ise @evt.name:Passed-Authentication -@cisco_ise.attributes.Protocol:Tacacs -@cisco_ise.message_code:5232 -@cisco_ise.attributes.PostureAssessmentStatus:NotApplicable $ise_node $site_level1 $site_level2 $site_level3 $network_device $ssid $access_type $user $endpoint_mac $endpoint_profile $auth_method $posture"
+                                                "query": "source:cisco-ise @evt.name:Passed-Authentication -@cisco_ise.attributes.Protocol:Tacacs -@cisco_ise.message_code:(5232 OR 5233 OR 5234) -@cisco_ise.attributes.PostureAssessmentStatus:NotApplicable $ise_node $site_level1 $site_level2 $site_level3 $network_device $ssid $access_type $user $endpoint_mac $endpoint_profile $auth_method $posture"
                                             },
                                             "storage": "hot"
                                         }
@@ -2480,7 +2480,7 @@
                                             ],
                                             "name": "query1",
                                             "search": {
-                                                "query": "source:cisco-ise @evt.name:Passed-Authentication -@cisco_ise.attributes.Protocol:Tacacs -@cisco_ise.message_code:5232 @cisco_ise.attributes.PostureAssessmentStatus:(\"NonCompliant\" OR \"Noncompliant\" OR \"noncompliant\" OR \"nonCompliant\" OR \"NONCOMPLIANT\" OR \"Non-Compliant\" OR \"Non-compliant\" OR \"non-compliant\" OR \"non-Compliant\" OR \"NON-COMPLIANT\") $ise_node $site_level1 $site_level2 $site_level3 $network_device $ssid $access_type $user $endpoint_mac $endpoint_profile $auth_method $posture"
+                                                "query": "source:cisco-ise @evt.name:Passed-Authentication -@cisco_ise.attributes.Protocol:Tacacs -@cisco_ise.message_code:(5232 OR 5233 OR 5234) @cisco_ise.attributes.PostureAssessmentStatus:(\"NonCompliant\" OR \"Noncompliant\" OR \"noncompliant\" OR \"nonCompliant\" OR \"NONCOMPLIANT\" OR \"Non-Compliant\" OR \"Non-compliant\" OR \"non-compliant\" OR \"non-Compliant\" OR \"NON-COMPLIANT\") $ise_node $site_level1 $site_level2 $site_level3 $network_device $ssid $access_type $user $endpoint_mac $endpoint_profile $auth_method $posture"
                                             },
                                             "storage": "hot"
                                         }
@@ -2627,7 +2627,7 @@
                                             ],
                                             "name": "query1",
                                             "search": {
-                                                "query": "source:cisco-ise @evt.name:Passed-Authentication -@cisco_ise.attributes.Protocol:Tacacs -@cisco_ise.message_code:5232 @cisco_ise.attributes.EndPointMatchedProfile:Unknown $ise_node $site_level1 $site_level2 $site_level3 $network_device $ssid $access_type $user $endpoint_mac $endpoint_profile $auth_method $posture"
+                                                "query": "source:cisco-ise @evt.name:Passed-Authentication -@cisco_ise.attributes.Protocol:Tacacs -@cisco_ise.message_code:(5232 OR 5233 OR 5234) @cisco_ise.attributes.EndPointMatchedProfile:Unknown $ise_node $site_level1 $site_level2 $site_level3 $network_device $ssid $access_type $user $endpoint_mac $endpoint_profile $auth_method $posture"
                                             },
                                             "storage": "hot"
                                         }
@@ -2687,7 +2687,7 @@
                                             ],
                                             "name": "query1",
                                             "search": {
-                                                "query": "source:cisco-ise @evt.name:Passed-Authentication -@cisco_ise.attributes.Protocol:Tacacs -@cisco_ise.message_code:5232 $ise_node $site_level1 $site_level2 $site_level3 $network_device $ssid $access_type $user $endpoint_mac $endpoint_profile $auth_method $posture"
+                                                "query": "source:cisco-ise @evt.name:Passed-Authentication -@cisco_ise.attributes.Protocol:Tacacs -@cisco_ise.message_code:(5232 OR 5233 OR 5234) $ise_node $site_level1 $site_level2 $site_level3 $network_device $ssid $access_type $user $endpoint_mac $endpoint_profile $auth_method $posture"
                                             },
                                             "storage": "hot"
                                         }
@@ -2903,7 +2903,7 @@
                                             ],
                                             "name": "query1",
                                             "search": {
-                                                "query": "source:cisco-ise @evt.name:Passed-Authentication -@cisco_ise.attributes.Protocol:Tacacs -@cisco_ise.message_code:5232 $ise_node $site_level1 $site_level2 $site_level3 $network_device $ssid $access_type $user $endpoint_mac $endpoint_profile $auth_method $posture"
+                                                "query": "source:cisco-ise @evt.name:Passed-Authentication -@cisco_ise.attributes.Protocol:Tacacs -@cisco_ise.message_code:(5232 OR 5233 OR 5234) $ise_node $site_level1 $site_level2 $site_level3 $network_device $ssid $access_type $user $endpoint_mac $endpoint_profile $auth_method $posture"
                                             },
                                             "storage": "hot"
                                         }
@@ -2996,7 +2996,7 @@
                                             ],
                                             "name": "query1",
                                             "search": {
-                                                "query": "source:cisco-ise @evt.name:Passed-Authentication -@cisco_ise.attributes.Protocol:Tacacs -@cisco_ise.message_code:5232 @cisco_ise.attributes.EndPointMatchedProfile:Unknown $ise_node $site_level1 $site_level2 $site_level3 $network_device $ssid $access_type $user $endpoint_mac $endpoint_profile $auth_method $posture"
+                                                "query": "source:cisco-ise @evt.name:Passed-Authentication -@cisco_ise.attributes.Protocol:Tacacs -@cisco_ise.message_code:(5232 OR 5233 OR 5234) @cisco_ise.attributes.EndPointMatchedProfile:Unknown $ise_node $site_level1 $site_level2 $site_level3 $network_device $ssid $access_type $user $endpoint_mac $endpoint_profile $auth_method $posture"
                                             },
                                             "storage": "hot"
                                         }

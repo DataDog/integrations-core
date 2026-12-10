@@ -103,7 +103,7 @@ The integration includes the **Cisco ISE Overview** dashboard, built on these lo
 
 ISE has no single success or failure field, so the pipeline keeps the values ISE sends and doesn't classify them. To find failures, use the message class or the Logging Category; they differ:
 
-- Message class, `@evt.name:Failed-Attempt`: the individual failed authentications and authorizations (for example `5400`, `5401`, `5402`, `5411`). It includes TACACS+: to count failed network logins, add `-@cisco_ise.attributes.Protocol:Tacacs`; failed TACACS+ admin logins on network devices are `@cisco_ise.message_code:5401`, and denied TACACS+ commands `@cisco_ise.message_code:5402`.
+- Message class, `@evt.name:Failed-Attempt`: the individual failed authentications and authorizations (for example `5400`, `5401`, `5402`, `5411`). It includes TACACS+ and failed policy downloads: to count failed network logins, add `-@cisco_ise.attributes.Protocol:Tacacs -@cisco_ise.message_code:(5419 OR 5420 OR 5421)`, which leaves out failed dACL and TrustSec downloads; failed TACACS+ admin logins on network devices are `@cisco_ise.message_code:5401`, and denied TACACS+ commands `@cisco_ise.message_code:5402`.
 - Logging Category, `@cisco_ise.category:Failed_Attempts`: everything in ISE's *Failed Attempts* category, which also includes summaries of repeated failures (`5434`, `5449`), failed CoA requests (`5417`), and failed guest logins (`5418`).
 
 The message code (`@cisco_ise.message_code`) selects one message type. Common codes:
