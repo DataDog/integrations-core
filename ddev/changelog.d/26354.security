@@ -1,0 +1,1 @@
+Use stdlib `json` instead of `orjson` to avoid unpatched `orjson` vulnerabilities.
