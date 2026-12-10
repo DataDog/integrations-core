@@ -61,7 +61,7 @@
                         "id": 6100815577627202,
                         "definition": {
                             "type": "note",
-                            "content": "Use this dashboard to investigate your MongoDB `mongod` logs: failed authentication and authorization, unauthenticated raw clients, TLS certificate failures, crashes and the CVE-2026-118383 exploitation chain, and dropped collections.\n\nIt reads MongoDB 4.4+ structured logs collected with `source:mongodb`.\n\nFor further reading, see:\n\n- [MongoDB Integration Documentation](https://docs.datadoghq.com/integrations/mongodb/)\n- [MongoDB Log Messages](https://www.mongodb.com/docs/manual/reference/log-messages/)\n- [Datadog Cloud SIEM](https://docs.datadoghq.com/security/cloud_siem/)",
+                            "content": "Use this dashboard to investigate your MongoDB `mongod` logs: failed authentication and authorization, unauthenticated raw clients, TLS certificate failures, crashes and the CVE-2026-118383 exploitation chain, and dropped collections.\n\nIt reads MongoDB 4.4+ structured logs collected with `source:mongodb`.\n\nThe grouped widgets and the user, database and driver filters need log facets for `@attr.user`, `@attr.db`, `@attr.mechanism`, `@attr.doc.driver.name` and `@attr.namespace`. Create them in Logs > Facets if your org doesn't have them yet. On MongoDB 4.4 and 5.0, authentication events name the user and database in `attr.principalName` and `attr.authenticationDatabase`, so they count in the totals but not in the user and database breakdowns.\n\nFor further reading, see:\n\n- [MongoDB Integration Documentation](https://docs.datadoghq.com/integrations/mongodb/)\n- [MongoDB Log Messages](https://www.mongodb.com/docs/manual/reference/log-messages/)\n- [Datadog Cloud SIEM](https://docs.datadoghq.com/security/cloud_siem/)",
                             "background_color": "transparent",
                             "font_size": "14",
                             "text_align": "left",
@@ -657,7 +657,7 @@
                                             },
                                             "group_by": [],
                                             "search": {
-                                                "query": "source:mongodb @id:(5286307 OR 20249) $host $user $db $driver"
+                                                "query": "source:mongodb @id:(5286307 OR 20249) -@attr.result:337 $host $user $db $driver"
                                             },
                                             "storage": "hot"
                                         }
@@ -729,7 +729,7 @@
                                                 }
                                             ],
                                             "search": {
-                                                "query": "source:mongodb @id:(5286307 OR 20249) $host $user $db $driver"
+                                                "query": "source:mongodb @id:(5286307 OR 20249) -@attr.result:337 $host $user $db $driver"
                                             },
                                             "storage": "hot"
                                         }
@@ -897,7 +897,7 @@
                                                 }
                                             ],
                                             "search": {
-                                                "query": "source:mongodb @id:(5286307 OR 20249) $host $user $db $driver"
+                                                "query": "source:mongodb @id:(5286307 OR 20249) -@attr.result:337 $host $user $db $driver"
                                             },
                                             "storage": "hot"
                                         }
@@ -1002,7 +1002,7 @@
                                     "response_format": "event_list",
                                     "query": {
                                         "data_source": "logs_stream",
-                                        "query_string": "source:mongodb @id:(5286307 OR 20249) $host $user $db $driver",
+                                        "query_string": "source:mongodb @id:(5286307 OR 20249) -@attr.result:337 $host $user $db $driver",
                                         "indexes": [],
                                         "storage": "hot"
                                     },
@@ -1090,7 +1090,7 @@
                                             },
                                             "group_by": [],
                                             "search": {
-                                                "query": "source:mongodb @id:10483900 -@attr.doc.driver.name:* $host $user $db $driver"
+                                                "query": "source:mongodb @id:10483900 -@attr.doc.driver.name:* $host $user $db"
                                             },
                                             "storage": "hot"
                                         }
@@ -1554,7 +1554,7 @@
                                                 }
                                             ],
                                             "search": {
-                                                "query": "source:mongodb @id:(6384300 OR 4757800 OR 21359 OR 21363) $host $user $db $driver"
+                                                "query": "source:mongodb ((@id:(6384300 OR 4757800) AND @attr.message:*Segmentation*) OR @id:(21359 OR 21363)) $host $user $db $driver"
                                             },
                                             "storage": "hot"
                                         }
