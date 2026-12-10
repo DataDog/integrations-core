@@ -5,8 +5,9 @@ import json
 from unittest.mock import MagicMock
 
 import pytest
-import requests
 
+from datadog_checks.base.stubs.http import FakeHTTPClient, FakeHTTPResponse, RecordedRequest
+from datadog_checks.base.utils.http_exceptions import HTTPClientStatusError
 from datadog_checks.dev.utils import get_metadata_metrics
 from datadog_checks.hpe_aruba_edgeconnect import HpeArubaEdgeconnectCheck
 from datadog_checks.hpe_aruba_edgeconnect.client import ApplianceClient, OrchestratorClient
@@ -383,42 +384,38 @@ def test_qos_metrics_omit_overlay_tag_without_traffic_class_mapping(dd_run_check
         assert not any(tag.startswith('overlay_name:') for tag in metric.tags)
 
 
-def test_login_appliance_csrf_token():
-    http = MagicMock()
-    http.session.cookies = {'edgeosCsrfToken': 'mytoken'}
-    http.session.headers = {}
-    http.post.return_value = MagicMock(raise_for_status=MagicMock())
-    logger = MagicMock()
+APPLIANCE_LOGIN_URL = 'https://10.0.0.1/rest/json/login'
+ORCHESTRATOR_LOGIN_URL = 'https://10.0.0.1/gms/rest/authentication/login'
+APPLIANCES_URL = 'https://10.0.0.1/gms/rest/appliance'
 
-    client = ApplianceClient(http, '10.0.0.1', logger)
+
+@pytest.mark.parametrize(
+    'cookie, header',
+    [
+        pytest.param('edgeosCsrfToken', 'X-XSRF-TOKEN', id='csrf-token'),
+        pytest.param('vxoaSessionID', 'vxoaSessionID', id='session-id-fallback'),
+    ],
+)
+def test_login_appliance_sets_auth_header(cookie: str, header: str):
+    http = FakeHTTPClient()
+    http.persist_connections = True
+    http.register_response('POST', APPLIANCE_LOGIN_URL, FakeHTTPResponse(cookies={cookie: 'appliance-token'}))
+
+    client = ApplianceClient(http, '10.0.0.1', MagicMock())
     client.login('admin', 'pass')
 
-    assert http.session.headers.get('X-XSRF-TOKEN') == 'mytoken'
-
-
-def test_login_appliance_session_id_fallback():
-    http = MagicMock()
-    http.session.cookies = {'vxoaSessionID': 'sess123'}
-    http.session.headers = {}
-    http.post.return_value = MagicMock(raise_for_status=MagicMock())
-    logger = MagicMock()
-
-    client = ApplianceClient(http, '10.0.0.1', logger)
-    client.login('admin', 'pass')
-
-    assert http.session.headers.get('vxoaSessionID') == 'sess123'
+    assert http.get_header(header) == 'appliance-token'
 
 
 def test_login_orchestrator_csrf_token():
-    http = MagicMock()
-    http.session.cookies = {'orchCsrfToken': 'orchtoken'}
-    http.session.headers = {}
-    http.post.return_value = MagicMock(raise_for_status=MagicMock())
+    http = FakeHTTPClient()
+    http.persist_connections = True
+    http.register_response('POST', ORCHESTRATOR_LOGIN_URL, FakeHTTPResponse(cookies={'orchCsrfToken': 'orchtoken'}))
 
     client = OrchestratorClient(http, '10.0.0.1')
     client.login('admin', 'pass')
 
-    assert http.session.headers.get('X-XSRF-TOKEN') == 'orchtoken'
+    assert http.get_header('X-XSRF-TOKEN') == 'orchtoken'
 
 
 @pytest.mark.parametrize(
@@ -442,35 +439,28 @@ def test_login_orchestrator_csrf_token():
     ],
 )
 def test_login_orchestrator_sends_configured_login_type(login_type, expected_payload):
-    http = MagicMock()
-    http.session.cookies = {'orchCsrfToken': 'orchtoken'}
-    http.session.headers = {}
-    http.post.return_value = MagicMock(raise_for_status=MagicMock())
+    http = FakeHTTPClient()
+    http.register_response('POST', ORCHESTRATOR_LOGIN_URL, FakeHTTPResponse())
 
     client = OrchestratorClient(http, '10.0.0.1', login_type)
     client.login('admin', 'pass')
 
-    assert http.post.call_args.kwargs['json'] == expected_payload
+    http.assert_requests([RecordedRequest('POST', ORCHESTRATOR_LOGIN_URL, {'json': expected_payload})])
 
 
 def test_orchestrator_login_type_reused_on_reauthentication():
     """A 401 mid-collection re-logs in, which must keep using the configured backend."""
-    http = MagicMock()
-    http.session.cookies = {'orchCsrfToken': 'orchtoken'}
-    http.session.headers = {}
-    http.post.return_value = MagicMock(raise_for_status=MagicMock())
-    http.get.side_effect = [
-        MagicMock(status_code=401),
-        MagicMock(status_code=200, raise_for_status=MagicMock(), json=MagicMock(return_value=[])),
-    ]
+    http = FakeHTTPClient()
+    http.register_response('POST', ORCHESTRATOR_LOGIN_URL, FakeHTTPResponse())
+    http.register_response('GET', APPLIANCES_URL, FakeHTTPResponse(status_code=401), once=True)
+    http.register_response('GET', APPLIANCES_URL, FakeHTTPResponse(json_result=[]))
 
     client = OrchestratorClient(http, '10.0.0.1', 2)
     client.login('admin', 'pass')
     client.get_appliances()
 
-    assert http.post.call_count == 2
-    for call in http.post.call_args_list:
-        assert call.kwargs['json']['loginType'] == 2
+    login_requests = [request for request in http.requests if request.method == 'POST']
+    assert [request.options['json']['loginType'] for request in login_requests] == [2, 2]
 
 
 @pytest.mark.parametrize(
@@ -478,63 +468,57 @@ def test_orchestrator_login_type_reused_on_reauthentication():
     [
         pytest.param(
             lambda http: ApplianceClient(http, '10.0.0.1', MagicMock()),
-            'https://10.0.0.1/rest/json/login',
+            APPLIANCE_LOGIN_URL,
             id='appliance',
         ),
         pytest.param(
             lambda http: OrchestratorClient(http, '10.0.0.1'),
-            'https://10.0.0.1/gms/rest/authentication/login',
+            ORCHESTRATOR_LOGIN_URL,
             id='orchestrator',
         ),
     ],
 )
 def test_request_retries_once_on_401(client_factory, login_url):
-    http = MagicMock()
-    http.session.cookies = {}
-    http.session.headers = {}
-    http.post.return_value = MagicMock(raise_for_status=MagicMock())
-    http.get.side_effect = [
-        MagicMock(status_code=401, raise_for_status=MagicMock()),
-        MagicMock(status_code=200, raise_for_status=MagicMock()),
-    ]
+    request_url = 'https://10.0.0.1/some/path'
+    http = FakeHTTPClient()
+    http.register_response('POST', login_url, FakeHTTPResponse())
+    http.register_response('GET', request_url, FakeHTTPResponse(status_code=401), once=True)
+    http.register_response('GET', request_url, FakeHTTPResponse())
 
     client = client_factory(http)
     client.login('admin', 'pass')
     resp = client._request('get', '/some/path')
 
     assert resp.status_code == 200
-    assert http.get.call_count == 2
-    assert http.post.call_count == 2
-    assert http.post.call_args_list[0].args[0] == login_url
-    assert http.post.call_args_list[1].args[0] == login_url
+    assert [(request.method, request.url) for request in http.requests] == [
+        ('POST', login_url),
+        ('GET', request_url),
+        ('POST', login_url),
+        ('GET', request_url),
+    ]
 
 
 def test_orchestrator_api_key_authenticates_without_login():
-    http = MagicMock()
-    http.session.headers = {}
-    http.get.return_value = MagicMock(status_code=200, raise_for_status=MagicMock(), json=MagicMock(return_value=[]))
+    http = FakeHTTPClient()
+    http.register_response('GET', APPLIANCES_URL, FakeHTTPResponse(json_result=[]))
 
     client = OrchestratorClient(http, '10.0.0.1', api_key='secret-key')
     client.get_appliances()
 
-    assert http.session.headers['X-Auth-Token'] == 'secret-key'
-    http.post.assert_not_called()
+    assert http.get_header('X-Auth-Token') == 'secret-key'
+    http.assert_requests([RecordedRequest('GET', APPLIANCES_URL, {})])
 
 
 def test_orchestrator_api_key_rejection_is_not_retried():
     """A rejected key (expired, revoked, IP not allow-listed) cannot be fixed by re-sending it."""
-    http = MagicMock()
-    http.session.headers = {}
-    http.get.return_value = MagicMock(
-        status_code=401, raise_for_status=MagicMock(side_effect=requests.HTTPError('401 Unauthorized'))
-    )
+    http = FakeHTTPClient()
+    http.register_response('GET', APPLIANCES_URL, FakeHTTPResponse(status_code=401))
 
     client = OrchestratorClient(http, '10.0.0.1', api_key='expired-key')
-    with pytest.raises(requests.HTTPError, match='401'):
+    with pytest.raises(HTTPClientStatusError, match='401'):
         client.get_appliances()
 
-    assert http.get.call_count == 1
-    http.post.assert_not_called()
+    http.assert_requests([RecordedRequest('GET', APPLIANCES_URL, {})])
 
 
 # ---------------------------------------------------------------------------
@@ -803,7 +787,7 @@ def test_orchestrator_rejecting_appliance_list_reports_unreachable(dd_run_check,
     orch = _setup_mocks(mocker, check, APPLIANCE_PAYLOAD, tgz_bytes=TGZ_DATA)
     orch_cls = mocker.patch(f'{CHECK_MODULE}.OrchestratorClient', return_value=orch)
     mocker.patch.object(orch, 'login')
-    orch.get_appliances.side_effect = requests.HTTPError('401 Unauthorized')
+    orch.get_appliances.side_effect = HTTPClientStatusError('401 Unauthorized')
 
     with pytest.raises(Exception, match='401'):
         dd_run_check(check, extract_message=True)

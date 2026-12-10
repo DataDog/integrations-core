@@ -6,9 +6,18 @@ from copy import deepcopy
 import pytest
 
 from datadog_checks.avi_vantage import AviVantageCheck
+from datadog_checks.base.stubs.http import RecordedRequest
 from datadog_checks.dev.utils import get_metadata_metrics
 
-from .conftest import ADMIN_TENANT_METRICS_FOLDER, MULTIPLE_TENANTS_METRICS_FOLDER, NO_TENANT_METRICS_FOLDER
+from .conftest import (
+    ADMIN_TENANT_METRICS_FOLDER,
+    MULTIPLE_TENANTS_METRICS_FOLDER,
+    NO_TENANT_METRICS_FOLDER,
+    UNIT_CONTROLLER_URL,
+)
+
+LOGIN_URL = f'{UNIT_CONTROLLER_URL}/login'
+LOGOUT_URL = f'{UNIT_CONTROLLER_URL}/logout'
 
 
 @pytest.mark.unit
@@ -70,6 +79,45 @@ def test_check_with_multiple_tenant(mock_client, get_expected_metrics, aggregato
         aggregator.assert_metric(metric['name'], metric['value'], metric['tags'], metric_type=metric['type'])
     aggregator.assert_all_metrics_covered()
     aggregator.assert_metrics_using_metadata(get_metadata_metrics())
+
+
+@pytest.fixture
+def session_check(mock_client, fake_http_response, unit_instance):
+    fake_http_response(LOGOUT_URL, method='POST')
+    check = AviVantageCheck('avi_vantage', {}, [unit_instance])
+    # The fake records `persist_connections` without applying it, and the check needs it to keep the login cookie.
+    check.http.persist_connections = True
+    return check
+
+
+def _logout_requests(check: AviVantageCheck) -> list[RecordedRequest]:
+    return [request for request in check.http.requests if request.url == LOGOUT_URL]
+
+
+@pytest.mark.unit
+def test_logout_sends_csrf_token_from_login(session_check, fake_http_response, dd_run_check):
+    fake_http_response(LOGIN_URL, method='POST', json_data={'results': []}, cookies={'csrftoken': 'token'})
+
+    dd_run_check(session_check)
+
+    assert _logout_requests(session_check) == [
+        RecordedRequest(
+            method='POST',
+            url=LOGOUT_URL,
+            options={'extra_headers': {'X-CSRFToken': 'token', 'Referer': UNIT_CONTROLLER_URL}},
+        )
+    ]
+
+
+@pytest.mark.unit
+def test_login_drops_cookies_from_previous_run(session_check, fake_http_response, dd_run_check):
+    fake_http_response(LOGIN_URL, method='POST', json_data={'results': []}, cookies={'csrftoken': 'stale'}, once=True)
+    fake_http_response(LOGIN_URL, method='POST', json_data={'results': []})
+
+    dd_run_check(session_check)
+    dd_run_check(session_check)
+
+    assert len(_logout_requests(session_check)) == 1
 
 
 @pytest.mark.integration
