@@ -1,1 +1,1 @@
-Expand the set of configuration fields protected behind integration security settings to nested and non-string file paths.
+Validate `sslKeyStore` and `sslTrustStore` in `connection_properties` against integration security settings.

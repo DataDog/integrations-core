@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import os
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field
 
 from datadog_checks.base.errors import ConfigurationError
@@ -107,7 +108,7 @@ def check_default_bearer_token_path(path: str, security_config: SecurityConfig |
         raise ConfigurationError(str(e)) from None
 
 
-def _resolve_field_path(config: object, parts: list[str]):
+def _resolve_field_path(config: object, parts: list[str]) -> Iterator[object]:
     """Yield every value addressed by a dotted path, descending dicts and lists."""
     if not parts:
         yield config
@@ -124,7 +125,7 @@ def _resolve_field_path(config: object, parts: list[str]):
 
 def check_secure_field_paths(
     config: dict,
-    secure_paths,
+    secure_paths: Iterable[str],
     security_config: SecurityConfig | None,
 ) -> None:
     """Validate nested secure fields addressed by dotted paths (e.g. `ssl.ca`)."""
