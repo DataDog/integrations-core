@@ -70,7 +70,41 @@ def _normalize_clickhouse_plan(node: object) -> object:
     return node
 
 
-_FORMAT_SUFFIX_RE = re.compile(r'\s+FORMAT\s+\w+\s*$', re.IGNORECASE)
+# Tokens of a ClickHouse statement. String literals, quoted identifiers, heredocs and
+# comments are single tokens, so text inside them is never read as SQL. Each
+# alternative is linear: the repeated groups have disjoint first characters. Block
+# comments nest, so `block` only marks where one starts.
+_SQL_TOKEN_RE = re.compile(
+    r"""
+      (?P<space>\s+)
+    | (?P<comment>--[^\n]*|//[^\n]*|\#[^\n]*)
+    | (?P<block>/\*)
+    | (?P<quoted>
+          '(?:[^'\\]|\\.|'')*'
+        | "(?:[^"\\]|\\.|"")*"
+        | `(?:[^`\\]|\\.|``)*`
+        | \$(?P<tag>\w*)\$.*?\$(?P=tag)\$
+      )
+    | (?P<unterminated>['"`]|\$\w*\$)
+    | (?P<number>0[xX][0-9A-Fa-f](?:_?[0-9A-Fa-f])*\.[0-9A-Fa-f_]*|\d[\d_]*\.(?:\d\w*)?|\d\w*)
+    | (?P<word>[^\W\d][\w$]*|\w+)
+    | (?P<other>.)
+    """,
+    re.VERBOSE | re.DOTALL,
+)
+
+_BLOCK_COMMENT_DELIMITER_RE = re.compile(r'/\*|\*/')
+_HAS_FORMAT_RE = re.compile(r'\bFORMAT\b', re.IGNORECASE)
+_NOT_FORMAT_NAMES = frozenset(('SETTINGS', 'ASC', 'ASCENDING', 'DESC', 'DESCENDING'))
+
+# Keywords after which FORMAT is an operand (a table, column or alias named `format`),
+# not the start of the output clause.
+_OPERAND_KEYWORDS = frozenset(
+    (
+        'AND AS BETWEEN BY CASE DISTINCT ELSE FROM HAVING ILIKE IN INTERVAL IS JOIN LIKE LIMIT NOT OFFSET ON OR'
+        ' PREWHERE SELECT THEN USING WHEN WHERE WITH'
+    ).split()
+)
 
 _SECONDS_PER_HOUR = 60 * 60
 
@@ -113,8 +147,82 @@ class ClickhouseExplainPlans:
 
     @staticmethod
     def _strip_format_clause(query: str) -> str:
-        """Strip trailing FORMAT clause that clickhouse_connect appends to queries."""
-        return _FORMAT_SUFFIX_RE.sub('', query)
+        """Strip the query's FORMAT clause, keeping any SETTINGS clause after it.
+
+        clickhouse_connect appends its own FORMAT to the EXPLAIN, and a statement
+        that keeps its original FORMAT fails with SYNTAX_ERROR. The clause is a
+        top-level `FORMAT <name>` at the end of the query or followed only by
+        `SETTINGS ...`, with an optional trailing `;`. The query is returned unchanged
+        when it has no such clause or does not tokenize.
+        """
+        if not _HAS_FORMAT_RE.search(query):
+            return query
+        # (kind, text, parenthesis depth, end) of each token that is not whitespace or a comment.
+        # Text is kept only for words (upper-cased) and punctuation.
+        tokens: list[tuple[str | None, str, int, int]] = []
+        depth = 0
+        pos = 0
+        while pos < len(query):
+            match = _SQL_TOKEN_RE.match(query, pos)
+            pos = match.end()
+            kind = match.lastgroup
+            if kind == 'block':
+                pos = ClickhouseExplainPlans._block_comment_end(query, pos)
+                if pos < 0:
+                    return query
+                continue
+            if kind in ('space', 'comment'):
+                continue
+            if kind == 'unterminated':
+                return query
+            if kind == 'word':
+                text = match.group().upper()
+            elif kind == 'other':
+                text = match.group()
+                if text in ('(', '['):
+                    depth += 1
+                elif text in (')', ']'):
+                    depth -= 1
+            else:
+                text = ''
+            tokens.append((kind, text, depth, pos))
+
+        # clickhouse_connect strips a trailing `;` itself.
+        while tokens and tokens[-1][1] == ';':
+            tokens.pop()
+
+        for i in range(len(tokens) - 2, 0, -1):
+            kind, text, depth, _ = tokens[i]
+            if kind != 'word' or text != 'FORMAT' or depth != 0:
+                continue
+            name_kind, name, _, name_end = tokens[i + 1]
+            # A sort direction after `format` means `format` is a sort expression (`ORDER BY x REGEXP format DESC`).
+            if name_kind != 'word' or name in _NOT_FORMAT_NAMES or name in _OPERAND_KEYWORDS:
+                continue
+            if i + 2 < len(tokens) and tokens[i + 2][1] != 'SETTINGS':
+                continue
+            prev_kind, prev, _, prev_end = tokens[i - 1]
+            # A keyword after `.` is a column name (`t.from`). Elsewhere, a keyword-named alias
+            # cannot be told from the keyword, so the query is left unchanged.
+            prev_is_column = i >= 2 and tokens[i - 2][1] == '.'
+            if prev_kind == 'word' and prev in _OPERAND_KEYWORDS and not prev_is_column:
+                continue
+            if prev_kind == 'other' and prev not in (')', ']'):
+                continue
+            # Cut from the end of the token before FORMAT, and drop trailing comments, so
+            # no comment can swallow the FORMAT that clickhouse_connect appends.
+            return query[:prev_end] + query[name_end : tokens[-1][3]]
+        return query
+
+    @staticmethod
+    def _block_comment_end(query: str, pos: int) -> int:
+        """Return the end of the nested block comment opened just before pos, or -1 if it is unterminated."""
+        depth = 1
+        for match in _BLOCK_COMMENT_DELIMITER_RE.finditer(query, pos):
+            depth += 1 if match.group() == '/*' else -1
+            if depth == 0:
+                return match.end()
+        return -1
 
     def _run_explain(self, statement: str) -> dict:
         """Execute EXPLAIN PLAN json = 1 and return the parsed plan as a dict."""
