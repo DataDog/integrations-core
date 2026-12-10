@@ -1317,7 +1317,7 @@
         {
             "id": 2632031312207462,
             "definition": {
-                "title": "MongoDB Crashes & CVE-2026-118383",
+                "title": "MongoDB Crashes & Replication Exploit",
                 "show_title": true,
                 "type": "group",
                 "layout_type": "ordered",
