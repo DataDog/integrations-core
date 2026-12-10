@@ -1,0 +1,1 @@
+Use the backend-neutral HTTP client so the check no longer depends on `requests` internals.
