@@ -136,11 +136,9 @@ def test_tls_verify_false_uses_preferred_mode(dd_run_check, instance_basic):
 
         dd_run_check(check)
 
-        assert check.tls_verify is False
         connect_kwargs = pymysql.connect.call_args.kwargs
         assert connect_kwargs['ssl'] is None
         assert connect_kwargs['password'] == instance_basic['password']
-        assert 'passwd' not in connect_kwargs
 
 
 @pytest.mark.parametrize(

@@ -2,6 +2,7 @@
 # All rights reserved
 # Licensed under a 3-clause BSD style license (see LICENSE)
 
+import ssl
 import threading
 import time
 from unittest.mock import Mock, call, patch
@@ -171,7 +172,7 @@ def test_manager_reuses_live_connection_and_throttles_ping(mock_connect):
 
     assert first is second is third is conn
     assert mock_connect.call_count == 1
-    conn.ping.assert_called_once_with()
+    conn.ping.assert_called_once_with(reconnect=False)
 
 
 @patch('datadog_checks.mysql.connections.pymysql.connect')
@@ -576,20 +577,73 @@ def test_connect_emits_ok_and_closes_ephemeral_connection(mock_connect, aggregat
 
 
 @pytest.mark.parametrize(
-    'error_code, message, ssl_config, expect_ssl_warning',
+    'connection_args, expect_warning',
     [
-        pytest.param(1045, "Access denied for user", None, True, id='access_denied_without_ssl'),
-        pytest.param(1045, "Access denied for user", {'disabled': True}, True, id='access_denied_with_ssl_disabled'),
-        pytest.param(1045, "Access denied for user", {'ca': '/ca.pem'}, False, id='access_denied_with_ssl_configured'),
-        pytest.param(2003, "Can't connect to MySQL server", None, False, id='connection_refused'),
+        pytest.param(MySQLConnectionArgs(host='h', port=3306, user='u', password='p'), True, id='preferred_default'),
+        pytest.param(
+            MySQLConnectionArgs(host='h', port=3306, user='u', password='p', ssl={'ca': '/ca.pem'}),
+            False,
+            id='explicit_ssl_configured',
+        ),
+        pytest.param(
+            MySQLConnectionArgs(host='h', port=3306, user='u', password='p', ssl_disabled=True),
+            False,
+            id='ssl_disabled',
+        ),
     ],
 )
 @patch('datadog_checks.mysql.connections.pymysql.connect')
-def test_connect_critical_service_check(mock_connect, aggregator, error_code, message, ssl_config, expect_ssl_warning):
+def test_manager_logs_tls_handshake_hint_on_preferred_ssl_error(mock_connect, connection_args, expect_warning):
+    err = pymysql.err.OperationalError(2003, "Can't connect to MySQL server")
+    err.original_exception = ssl.SSLError('[SSL: WRONG_VERSION_NUMBER] wrong version number')
+    mock_connect.side_effect = err
+    check, manager = _make_manager(connection_args)
+
+    with pytest.raises(pymysql.err.OperationalError):
+        with manager.open_connection():
+            pass
+
+    warned = any('ssl.mode: disabled' in str(call_args.args[0]) for call_args in check.log.warning.call_args_list)
+    assert warned is expect_warning
+
+
+@pytest.mark.parametrize(
+    'error_code, message, extra_instance, expected_warning_substring',
+    [
+        pytest.param(1045, "Access denied for user", {}, 'no SSL configuration', id='access_denied_without_ssl'),
+        pytest.param(
+            1045,
+            "Access denied for user",
+            {'ssl': {'mode': 'disabled'}},
+            'with TLS disabled',
+            id='access_denied_with_ssl_disabled',
+        ),
+        pytest.param(
+            1045,
+            "Access denied for user",
+            {'sock': '/tmp/mysql.sock'},
+            'with TLS disabled',
+            id='access_denied_with_unix_socket_default',
+        ),
+        pytest.param(
+            1045, "Access denied for user", {'ssl': {'ca': '/ca.pem'}}, None, id='access_denied_with_ssl_configured'
+        ),
+        pytest.param(
+            1045,
+            "Access denied for user",
+            {'ssl': {'mode': 'required'}},
+            None,
+            id='access_denied_with_ssl_required',
+        ),
+        pytest.param(2003, "Can't connect to MySQL server", {}, None, id='connection_refused'),
+    ],
+)
+@patch('datadog_checks.mysql.connections.pymysql.connect')
+def test_connect_critical_service_check(
+    mock_connect, aggregator, error_code, message, extra_instance, expected_warning_substring
+):
     mock_connect.side_effect = pymysql.err.OperationalError(error_code, message)
-    instance = _basic_instance()
-    if ssl_config is not None:
-        instance['ssl'] = ssl_config
+    instance = {**_basic_instance(), **extra_instance}
     check = MySql(common.CHECK_NAME, {}, [instance])
     check._resolved_hostname = 'stubbed.hostname'
     check.log = Mock()
@@ -599,7 +653,8 @@ def test_connect_critical_service_check(mock_connect, aggregator, error_code, me
             pass
 
     aggregator.assert_service_check('mysql.can_connect', status=MySql.CRITICAL)
-    warned = any(
-        'Access denied error (1045)' in str(call_args.args[0]) for call_args in check.log.warning.call_args_list
-    )
-    assert warned is expect_ssl_warning
+    warnings = [str(call_args.args[0]) for call_args in check.log.warning.call_args_list]
+    if expected_warning_substring is None:
+        assert not any('Access denied error (1045)' in w for w in warnings)
+    else:
+        assert any(expected_warning_substring in w for w in warnings)

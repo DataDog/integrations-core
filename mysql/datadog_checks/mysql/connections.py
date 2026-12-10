@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import ssl
 import threading
 import time
 from abc import ABC, abstractmethod
@@ -283,7 +284,7 @@ class MySQLConnectionManager:
 
     def _is_alive(self, conn: pymysql.connections.Connection) -> bool:
         try:
-            conn.ping()
+            conn.ping(reconnect=False)
             return True
         except Exception:
             return False
@@ -297,6 +298,17 @@ class MySQLConnectionManager:
             # the credentials that signed it expire or are revoked first.
             if exc.args and exc.args[0] == ACCESS_DENIED_ERROR_CODE and self._args.token_provider is not None:
                 self._args.token_provider.invalidate()
+            if (
+                kwargs['ssl'] is None
+                and not kwargs.get('ssl_disabled')
+                and isinstance(getattr(exc, 'original_exception', None), ssl.SSLError)
+            ):
+                self._log.warning(
+                    "TLS handshake failed (%s). PyMySQL attempts TLS by default when the server advertises SSL "
+                    "support. If this server only supports legacy TLS (below TLS 1.2, e.g. MySQL 5.7 with yaSSL), "
+                    "set `ssl.mode: disabled` in your check configuration to connect without TLS.",
+                    exc.original_exception,
+                )
             raise
         try:
             self._apply_session_variables(db)

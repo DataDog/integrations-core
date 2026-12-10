@@ -1152,15 +1152,15 @@ def test_ssl_connection_modes(aggregator):
     else:
         assert default_cipher == ''
 
-    # 2. Explicit opt-out (`ssl.disabled: true`): forces plaintext even when the server supports TLS.
-    _, disabled_cipher = _connect_and_query_ssl({'disabled': True})
+    # 2. Explicit opt-out (`ssl.mode: disabled`): forces plaintext even when the server supports TLS.
+    _, disabled_cipher = _connect_and_query_ssl({'mode': 'disabled'})
     assert disabled_cipher == ''
 
-    # 3. Explicit `ssl` dict (REQUIRED): negotiates TLS when supported, fails closed (2026) otherwise.
+    # 3. Explicit `ssl.mode: required`: negotiates TLS when supported, fails closed (2026) otherwise.
     if server_supports_ssl:
-        _, required_cipher = _connect_and_query_ssl({'check_hostname': False})
+        _, required_cipher = _connect_and_query_ssl({'mode': 'required'})
         assert required_cipher != ''
     else:
         with pytest.raises(pymysql.err.OperationalError) as exc_info:
-            _connect_and_query_ssl({'check_hostname': False})
+            _connect_and_query_ssl({'mode': 'required'})
         assert exc_info.value.args[0] == pymysql.constants.CR.CR_SSL_CONNECTION_ERROR

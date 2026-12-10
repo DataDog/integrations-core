@@ -39,6 +39,14 @@ files:
               example: cacti
               type: string
             fleet_configurable: false
+          - name: mysql_use_tls
+            description: |
+              Whether to open the MySQL connection on a secure TLS socket. Use in conjunction with
+              `tls_verify` for verifying the validity of the server certificate.
+            fleet_configurable: true
+            value:
+              type: boolean
+              example: false
           - name: rrd_path
             fleet_configurable: true
             required: true
@@ -89,6 +97,7 @@ files:
               type: string
               require_trusted_provider: true
             fleet_configurable: false
+          - template: instances/tls
           - template: instances/default
       - template: logs
         example:

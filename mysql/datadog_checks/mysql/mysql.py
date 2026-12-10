@@ -153,7 +153,8 @@ class MySql(DatabaseCheck):
 
         # Single shared connection authority for the main check and all async jobs
         self._token_provider = self._build_token_provider()
-        self._connection_manager = MySQLConnectionManager(self, self.build_connection_args())
+        self._connection_args = self.build_connection_args()
+        self._connection_manager = MySQLConnectionManager(self, self._connection_args)
 
         self._do_config = DataObservability(
             **{
@@ -533,8 +534,31 @@ class MySql(DatabaseCheck):
     def build_connection_args(self):
         ssl_config = dict(self._config.ssl) if self._config.ssl else None
         ssl_disabled = False
-        if ssl_config and 'disabled' in ssl_config:
-            ssl_disabled = is_affirmative(ssl_config.pop('disabled'))
+
+        mode = ssl_config.pop('mode', None) if ssl_config is not None else None
+        if mode is not None:
+            mode = mode.lower()
+            if mode == 'disabled':
+                ssl_disabled = True
+                ssl_config = None
+            elif mode == 'preferred':
+                ssl_config = None
+            elif mode == 'required':
+                ssl_config.pop('ca', None)
+                ssl_config.pop('capath', None)
+                ssl_config['verify_mode'] = False
+                ssl_config['check_hostname'] = False
+            elif mode == 'verify_ca':
+                ssl_config['verify_mode'] = True
+                ssl_config['check_hostname'] = False
+            elif mode == 'verify_identity':
+                ssl_config['verify_mode'] = True
+                ssl_config['check_hostname'] = True
+        elif not ssl_config and self._config.mysql_sock and not self._config.defaults_file:
+            # Unix domain sockets are local; disable TLS by default so local servers with
+            # legacy TLS (e.g. MySQL 5.7 yaSSL) keep working unless TLS is explicitly requested.
+            ssl_disabled = True
+
         return MySQLConnectionArgs(
             host=self._config.host,
             port=self._config.port,
@@ -575,17 +599,21 @@ class MySql(DatabaseCheck):
             self.service_check(
                 self.SERVICE_CHECK_NAME, AgentCheck.CRITICAL, tags=service_check_tags, hostname=self.reported_hostname
             )
-            if (
-                e.args
-                and e.args[0] == 1045
-                and (not self._config.ssl or is_affirmative(self._config.ssl.get('disabled')))
-            ):
-                self.log.warning(
-                    "Access denied error (1045) with no SSL configuration. If your MySQL instance requires SSL "
-                    "connections, configure the 'ssl' option in the check configuration "
-                    "(e.g. 'ssl.check_hostname: false' for connections without certificate verification). "
-                    "See https://docs.datadoghq.com/database_monitoring/setup_mysql/ for more details."
-                )
+            if e.args and e.args[0] == 1045:
+                if self._connection_args.ssl_disabled:
+                    self.log.warning(
+                        "Access denied error (1045) with TLS disabled. If your MySQL instance requires SSL "
+                        "connections, set `ssl.mode` to `preferred`, `required`, `verify_ca`, or `verify_identity` "
+                        "in the check configuration. "
+                        "See https://docs.datadoghq.com/database_monitoring/setup_mysql/ for more details."
+                    )
+                elif not self._config.ssl:
+                    self.log.warning(
+                        "Access denied error (1045) with no SSL configuration. If your MySQL instance requires SSL "
+                        "connections, configure the `ssl` option in the check configuration "
+                        "(e.g. `ssl.mode: required` for connections without certificate verification). "
+                        "See https://docs.datadoghq.com/database_monitoring/setup_mysql/ for more details."
+                    )
             raise
         except Exception:
             self.service_check(

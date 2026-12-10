@@ -9,6 +9,7 @@ from datadog_checks.base.utils.aws import rds_parse_tags_from_endpoint
 from datadog_checks.base.utils.db.utils import get_agent_host_tags
 
 DEFAULT_MAX_CUSTOM_QUERIES = 20
+SSL_MODES = frozenset({'disabled', 'preferred', 'required', 'verify_ca', 'verify_identity'})
 
 
 class MySQLConfig(object):
@@ -42,7 +43,7 @@ class MySQLConfig(object):
         if self.replication_channel:
             self.tags.append("channel:{0}".format(self.replication_channel))
         self.queries = instance.get('queries', [])
-        self.ssl = instance.get('ssl', {})
+        self.ssl = instance.get('ssl') or {}
         self.additional_status = instance.get('additional_status', [])
         self.additional_variable = instance.get('additional_variable', [])
         self.connect_timeout = instance.get('connect_timeout', 10)
@@ -158,6 +159,39 @@ class MySQLConfig(object):
 
         if self.mysql_sock and self.host:
             self.log.warning("Both socket and host have been specified, socket will be used")
+
+        ssl_mode = self.ssl.get('mode')
+        if ssl_mode is not None:
+            if not isinstance(ssl_mode, str) or ssl_mode.lower() not in SSL_MODES:
+                raise ConfigurationError(
+                    "Invalid `ssl.mode` value {!r}. Must be one of: {}.".format(ssl_mode, ', '.join(sorted(SSL_MODES)))
+                )
+            normalized_mode = ssl_mode.lower()
+            check_hostname = self.ssl.get('check_hostname')
+            if check_hostname is not None:
+                check_hostname_enabled = is_affirmative(check_hostname)
+                if normalized_mode == 'verify_identity' and not check_hostname_enabled:
+                    raise ConfigurationError(
+                        "`ssl.mode: verify_identity` cannot be combined with `ssl.check_hostname: false`."
+                    )
+                if normalized_mode != 'verify_identity' and check_hostname_enabled:
+                    raise ConfigurationError(
+                        "`ssl.mode: {}` cannot be combined with `ssl.check_hostname: true`.".format(normalized_mode)
+                    )
+            if normalized_mode == 'verify_identity' and not (
+                self.ssl.get('ca') or self.ssl.get('capath') or self.defaults_file
+            ):
+                raise ConfigurationError(
+                    "`ssl.mode: verify_identity` requires `ssl.ca` (or `defaults_file`) to be configured."
+                )
+            if normalized_mode == 'preferred':
+                extra_keys = sorted(k for k in self.ssl if k != 'mode')
+                if extra_keys:
+                    self.log.warning(
+                        "Additional `ssl` options (%s) are ignored when `ssl.mode` is `preferred`. "
+                        "Use `required`, `verify_ca`, or `verify_identity` to apply explicit SSL options.",
+                        ', '.join(extra_keys),
+                    )
 
     @staticmethod
     def _should_propagate_agent_tags(instance, init_config) -> bool:

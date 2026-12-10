@@ -13,6 +13,7 @@ from types import MappingProxyType
 from typing import Any, Optional
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from typing_extensions import Literal
 
 from datadog_checks.base.utils.functions import identity
 from datadog_checks.base.utils.models import validation
@@ -282,8 +283,8 @@ class Ssl(BaseModel):
     ca: Optional[str] = None
     cert: Optional[str] = None
     check_hostname: Optional[bool] = None
-    disabled: Optional[bool] = None
     key: Optional[str] = None
+    mode: Optional[Literal['disabled', 'preferred', 'required', 'verify_ca', 'verify_identity']] = None
 
 
 class InstanceConfig(BaseModel):

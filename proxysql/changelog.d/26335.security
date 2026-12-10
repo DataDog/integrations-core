@@ -1,1 +1,0 @@
-Upgrade `pymysql` to 1.2.4 to address upstream security fixes and maintain TLS compatibility.

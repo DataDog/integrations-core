@@ -5,6 +5,7 @@ import copy
 
 import pytest
 
+from datadog_checks.base import ConfigurationError
 from datadog_checks.mysql import MySql
 
 from . import common
@@ -44,6 +45,7 @@ def test_connection_with_sock():
     assert connection_args == {
         'autocommit': True,
         'ssl': None,
+        'ssl_disabled': True,
         'connect_timeout': 10,
         'read_timeout': None,
         'unix_socket': '/foo/bar',
@@ -108,19 +110,78 @@ def test_connection_with_charset(instance_basic):
 
 
 @pytest.mark.parametrize(
-    'ssl_option, expected_ssl, expected_ssl_disabled',
+    'extra_instance, ssl_option, expected_ssl, expected_ssl_disabled',
     [
-        pytest.param({'disabled': True}, None, True, id='disabled_only'),
-        pytest.param({'disabled': False}, None, None, id='disabled_false_only'),
-        pytest.param({'ca': '/ca.pem', 'disabled': True}, None, True, id='disabled_overrides_ca'),
-        pytest.param({'ca': '/ca.pem', 'disabled': False}, {'ca': '/ca.pem'}, None, id='ca_with_disabled_false'),
+        pytest.param({}, {'mode': 'disabled'}, None, True, id='mode_disabled'),
+        pytest.param({}, {'mode': 'DISABLED', 'ca': '/ca.pem'}, None, True, id='mode_disabled_overrides_ca'),
+        pytest.param({}, {'mode': 'preferred'}, None, None, id='mode_preferred'),
         pytest.param(
-            {'ca': '/ca.pem', 'check_hostname': False}, {'ca': '/ca.pem', 'check_hostname': False}, None, id='ca_only'
+            {'sock': '/tmp/mysql.sock'},
+            {'mode': 'preferred'},
+            None,
+            None,
+            id='mode_preferred_overrides_sock_default',
+        ),
+        pytest.param(
+            {},
+            {'mode': 'required'},
+            {'verify_mode': False, 'check_hostname': False},
+            None,
+            id='mode_required',
+        ),
+        pytest.param(
+            {},
+            {'mode': 'required', 'ca': '/ca.pem', 'cert': '/c.pem', 'key': '/k.pem'},
+            {'cert': '/c.pem', 'key': '/k.pem', 'verify_mode': False, 'check_hostname': False},
+            None,
+            id='mode_required_keeps_client_cert_drops_ca',
+        ),
+        pytest.param(
+            {},
+            {'mode': 'verify_ca'},
+            {'verify_mode': True, 'check_hostname': False},
+            None,
+            id='mode_verify_ca_system_ca',
+        ),
+        pytest.param(
+            {},
+            {'mode': 'verify_ca', 'ca': '/ca.pem'},
+            {'ca': '/ca.pem', 'verify_mode': True, 'check_hostname': False},
+            None,
+            id='mode_verify_ca_explicit_ca',
+        ),
+        pytest.param(
+            {},
+            {'mode': 'verify_identity', 'ca': '/ca.pem'},
+            {'ca': '/ca.pem', 'verify_mode': True, 'check_hostname': True},
+            None,
+            id='mode_verify_identity_explicit_ca',
+        ),
+        pytest.param(
+            {'defaults_file': '/etc/my.cnf'},
+            {'mode': 'verify_identity'},
+            {'verify_mode': True, 'check_hostname': True},
+            None,
+            id='mode_verify_identity_defaults_file',
+        ),
+        pytest.param(
+            {},
+            {'ca': '/ca.pem', 'check_hostname': False},
+            {'ca': '/ca.pem', 'check_hostname': False},
+            None,
+            id='legacy_ca_without_mode',
+        ),
+        pytest.param(
+            {'sock': '/tmp/mysql.sock'},
+            {'ca': '/ca.pem'},
+            {'ca': '/ca.pem'},
+            None,
+            id='legacy_ca_overrides_sock_default',
         ),
     ],
 )
-def test_connection_with_ssl_options(ssl_option, expected_ssl, expected_ssl_disabled):
-    instance = {'host': 'localhost', 'user': 'ddog', 'pass': 'pwd', 'ssl': ssl_option}
+def test_connection_with_ssl_options(extra_instance, ssl_option, expected_ssl, expected_ssl_disabled):
+    instance = {'host': 'localhost', 'user': 'ddog', 'pass': 'pwd', 'ssl': ssl_option, **extra_instance}
     check = MySql(common.CHECK_NAME, {}, [instance])
 
     connection_args = check.build_connection_args().as_kwargs()
@@ -130,3 +191,36 @@ def test_connection_with_ssl_options(ssl_option, expected_ssl, expected_ssl_disa
         assert 'ssl_disabled' not in connection_args
     else:
         assert connection_args['ssl_disabled'] is expected_ssl_disabled
+
+
+@pytest.mark.parametrize(
+    'ssl_option, match',
+    [
+        pytest.param({'mode': 'invalid'}, 'Invalid `ssl.mode` value', id='unknown_mode'),
+        pytest.param({'mode': True}, 'Invalid `ssl.mode` value', id='non_string_mode'),
+        pytest.param(
+            {'mode': 'verify_identity'},
+            'requires `ssl.ca`',
+            id='verify_identity_without_ca',
+        ),
+        pytest.param(
+            {'mode': 'verify_identity', 'ca': '/ca.pem', 'check_hostname': False},
+            'cannot be combined with `ssl.check_hostname: false`',
+            id='verify_identity_with_check_hostname_false',
+        ),
+        pytest.param(
+            {'mode': 'verify_ca', 'check_hostname': True},
+            'cannot be combined with `ssl.check_hostname: true`',
+            id='verify_ca_with_check_hostname_true',
+        ),
+        pytest.param(
+            {'mode': 'required', 'check_hostname': True},
+            'cannot be combined with `ssl.check_hostname: true`',
+            id='required_with_check_hostname_true',
+        ),
+    ],
+)
+def test_connection_invalid_ssl_mode(ssl_option, match):
+    instance = {'host': 'localhost', 'user': 'ddog', 'pass': 'pwd', 'ssl': ssl_option}
+    with pytest.raises(ConfigurationError, match=match):
+        MySql(common.CHECK_NAME, {}, [instance])
