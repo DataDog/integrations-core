@@ -46,7 +46,7 @@ The instructions below show you how to configure the task using one of the follo
 <!-- xxx tab "Datadog CLI" xxx -->
 ##### Datadog CLI Task Definition
 
-Use the [Datadog CLI][76] from a shell with [AWS credentials][77] that allow `ecs:DescribeTaskDefinition`, `ecs:RegisterTaskDefinition`, and `ecs:TagResource`. 
+Use the [Datadog CLI][76] from a shell with [AWS credentials][77] that allow `ecs:DescribeTaskDefinition`, `ecs:RegisterTaskDefinition`, and `ecs:TagResource`.
 Store your [Datadog API Key][41] in an AWS Secrets Manager secret, and give the task execution role `secretsmanager:GetSecretValue` permission on that secret.
 
 Run the following command to add the Datadog Agent and install the Datadog SDK with Single Step Instrumentation (Preview):
@@ -63,18 +63,20 @@ npx -y @datadog/datadog-ci@latest ecs-fargate instrument \
 
 <!-- partial
 {{< site-region region="us,us3,us5,eu,ap1,gov,uk1" >}}
-Set `DD_SITE` to {{< region-param key="dd_site" code="true" >}} (defaults to `datadoghq.com`). Use flags such as `--service`, `--env`, and `--version` for unified service tagging, and `--log-collection` to send logs to Datadog. For all options, see the [Datadog CLI documentation][78].
+Set `DD_SITE` to {{< region-param key="dd_site" code="true" >}} (defaults to `datadoghq.com`). Use flags such as `--service`, `--env`, and `--version` for unified service tagging, and `--log-collection` to send logs to Datadog. `--log-collection` replaces each container's existing log configuration. For all options, see the [Datadog CLI documentation][78].  
+
+[78]: https://github.com/DataDog/datadog-ci/tree/master/packages/plugin-ecs-fargate#arguments  
 {{< /site-region >}}
 partial -->
 
-**Single Step Instrumentation (Preview)**: `--tracing inject` installs the Datadog SDK automatically, so you can skip the instrumentation step in Trace collection. See [Single Step Instrumentation compatibility][79] for supported runtimes. To avoid extra task startup time or manage the SDK yourself, omit `--tracing inject` and `--language`, then install the SDK manually in the [Trace collection](#trace-collection) section.
+**Single Step Instrumentation (Preview)**: `--tracing inject` installs the Datadog SDK automatically, so you can skip the instrumentation step in the Trace collection section. See [Single Step Instrumentation compatibility][79] for supported runtimes. To avoid extra task startup time or manage the SDK yourself, omit `--tracing inject` and `--language`, then install the SDK manually in the [Trace collection](#trace-collection) section.
 
-- The `--language` flag accepts `java`, `nodejs`, `csharp`, `python`, `ruby`, or `php`. Datadog recommends setting it when the application's language is known. Omitting `--language` enables multi-language auto-detection, which copies a larger tracer image. Only Omit it when one command instruments task definitions in different languages, or when the application language is not known.
+- The `--language` flag accepts `java`, `nodejs`, `csharp`, `python`, `ruby`, or `php`. Set it when you know the application's language. Without `--language`, the CLI detects the language and copies a larger tracer image. Omit it only when one command instruments task definitions in different languages, or when you don't know the application's language.  
 - If the task definition has more than one application container, add `--container-name <CONTAINER_NAME>` to select the container to instrument.
 
-Running tasks don't change until you deploy the new revision. To do so, run the `instrument` command with `--ecs-service <SERVICE_NAME>` and `--cluster <CLUSTER_NAME>`.
+The command registers a new task definition revision. Running tasks don't change until you deploy it. To deploy the revision to a service, add `--ecs-service <SERVICE_NAME>` to the `instrument` command. This will require you to also grant `ecs:DescribeServices` and `ecs:UpdateService` permissions to the AWS Credentials in use. If the service isn't in the `default` cluster, also add `--cluster <CLUSTER_NAME>`.
 
-To remove all Datadog instrumentation, run `npx -y @datadog/datadog-ci@latest ecs-fargate uninstrument` with the same `--task-definition` and `--region` flags.
+To remove all Datadog instrumentation, run `npx -y @datadog/datadog-ci@latest ecs-fargate uninstrument` with the same `--task-definition` and `--region` flags. This also registers a new revision, so add `--ecs-service` to deploy it.
 
 <!-- xxz tab xxx -->
 
@@ -225,8 +227,9 @@ fargateTaskDefinition.addContainer(<CONTAINER_ID>, <CONTAINER_DEFINITION_OPTIONS
 
 **Single Step Instrumentation (Preview)**: `apmInstrumentation` installs the Datadog SDK automatically, so you can skip the instrumentation step in the Trace collection section. See [Single Step Instrumentation compatibility][79] for supported runtimes. To avoid extra task startup time or manage the SDK yourself, omit (or remove) `apmInstrumentation` and run `cdk deploy`, then install the SDK manually in the [Trace collection](#trace-collection) section.
 
-- Single Step Instrumentation supports Linux tasks only. For Go applications, install `dd-trace-go` in your application image and remove `apmInstrumentation`.
+- Single Step Instrumentation supports Java, Node.js, .NET, Python, Ruby, and PHP applications on Linux tasks. For other setups, such as Go applications or Windows tasks, install the SDK manually in the [Trace collection](#trace-collection) section.
 - If the task definition has more than one application container, set `containerName` in `apmInstrumentation` to the container you want to instrument.
+- To enable Datadog log collection, set `logCollection.isEnabled` to `true`. `logCollection` replaces each container's existing log configuration.
 
 For more information on the `DatadogECSFargate` construct instrumentation and syntax, see the [Datadog ECS Fargate CDK documentation][67].
 
@@ -278,9 +281,9 @@ Lastly, include your other application containers within the `ContainerDefinitio
 **Single Step Instrumentation (Preview)**: `dd_apm_instrumentation` installs the Datadog SDK automatically, so you can skip the instrumentation step in Trace collection. See [Single Step Instrumentation compatibility][79] for supported runtimes. To avoid extra task startup time or manage the SDK yourself, omit (or remove) `dd_apm_instrumentation` and run `terraform apply`, then install the SDK manually in the [Trace collection](#trace-collection) section.
 
 - The Terraform module uses `js` for Node.js and `dotnet` for .NET, unlike the Datadog CLI, which uses `nodejs` and `csharp`.
-- Single Step Instrumentation supports Linux tasks only. For Go applications, install `dd-trace-go` in your application image and remove `dd_apm_instrumentation`.
+- Single Step Instrumentation supports Java, Node.js, .NET, Python, Ruby, and PHP applications on Linux tasks. For other setups, such as Go applications or Windows tasks, install the SDK manually in the [Trace collection](#trace-collection) section.
 - If the task definition has more than one application container, set `container_name` to the container you want to instrument.
-- To enable Datadog log collection, set `dd_log_collection.enabled = true`.
+- To enable Datadog log collection, set `dd_log_collection.enabled = true`. `dd_log_collection` replaces each container's existing log configuration.
 
 For more information on the Terraform module, see the [Datadog ECS Fargate Terraform documentation][74].
 
