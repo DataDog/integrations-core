@@ -630,7 +630,7 @@
                         "layout": {
                             "x": 0,
                             "y": 10,
-                            "width": 4,
+                            "width": 3,
                             "height": 3
                         }
                     },
@@ -690,19 +690,19 @@
                             }
                         },
                         "layout": {
-                            "x": 4,
+                            "x": 3,
                             "y": 10,
-                            "width": 4,
+                            "width": 3,
                             "height": 3
                         }
                     },
                     {
                         "id": 4625981237303137,
                         "definition": {
-                            "title": "Destructive statements by host and query log",
+                            "title": "Destructive statements by host (general log)",
                             "title_size": "16",
                             "title_align": "left",
-                            "type": "query_table",
+                            "type": "toplist",
                             "requests": [
                                 {
                                     "response_format": "scalar",
@@ -719,7 +719,7 @@
                                             "group_by": [
                                                 {
                                                     "facet": "host",
-                                                    "limit": 100,
+                                                    "limit": 10,
                                                     "sort": {
                                                         "order": "desc",
                                                         "aggregation": "count"
@@ -730,10 +730,48 @@
                                                 "query": "source:mysql -@duration:* (@db.statement:(DROP* OR Drop* OR drop* OR TRUNCATE* OR Truncate* OR truncate* OR DELETE* OR Delete* OR delete*) OR (@db.statement:(WITH* OR With* OR with*) @db.statement:(*\\)\\ DELETE\\ * OR *\\)\\ Delete\\ * OR *\\)\\ delete\\ *))) $host $db_user $client_ip $operation"
                                             },
                                             "storage": "hot"
-                                        },
+                                        }
+                                    ],
+                                    "formulas": [
+                                        {
+                                            "formula": "query1",
+                                            "limit": {
+                                                "count": 10,
+                                                "order": "desc"
+                                            }
+                                        }
+                                    ]
+                                }
+                            ],
+                            "style": {
+                                "display": {
+                                    "type": "stacked",
+                                    "legend": "automatic"
+                                },
+                                "palette": "datadog16"
+                            }
+                        },
+                        "layout": {
+                            "x": 6,
+                            "y": 10,
+                            "width": 3,
+                            "height": 3
+                        }
+                    },
+                    {
+                        "id": 7676295760874222,
+                        "definition": {
+                            "title": "Destructive statements by host (slow log)",
+                            "title_size": "16",
+                            "title_align": "left",
+                            "type": "toplist",
+                            "requests": [
+                                {
+                                    "response_format": "scalar",
+                                    "queries": [
                                         {
                                             "data_source": "logs",
-                                            "name": "query2",
+                                            "name": "query1",
                                             "indexes": [
                                                 "*"
                                             ],
@@ -743,7 +781,7 @@
                                             "group_by": [
                                                 {
                                                     "facet": "host",
-                                                    "limit": 100,
+                                                    "limit": 10,
                                                     "sort": {
                                                         "order": "desc",
                                                         "aggregation": "count"
@@ -759,24 +797,26 @@
                                     "formulas": [
                                         {
                                             "formula": "query1",
-                                            "alias": "General log",
                                             "limit": {
                                                 "count": 10,
                                                 "order": "desc"
                                             }
-                                        },
-                                        {
-                                            "formula": "query2",
-                                            "alias": "Slow log"
                                         }
                                     ]
                                 }
-                            ]
+                            ],
+                            "style": {
+                                "display": {
+                                    "type": "stacked",
+                                    "legend": "automatic"
+                                },
+                                "palette": "datadog16"
+                            }
                         },
                         "layout": {
-                            "x": 8,
+                            "x": 9,
                             "y": 10,
-                            "width": 4,
+                            "width": 3,
                             "height": 3
                         }
                     }
