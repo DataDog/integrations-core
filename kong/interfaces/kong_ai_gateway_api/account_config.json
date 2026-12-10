@@ -6,7 +6,7 @@
         "password_setting": {
           "key": "kong_api_token",
           "label": "Konnect API token",
-          "help": "Use a Konnect bearer token with access to the selected AI Gateway's analytics API, not an LLM provider key.",
+          "help": "Use a Konnect bearer token with permission to list AI Cost Management usage events. LLM provider keys cannot authenticate to Konnect.",
           "editable": true,
           "required": true,
           "password": {}

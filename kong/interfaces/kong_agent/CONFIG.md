@@ -20,17 +20,19 @@ The Kong check is included in the Datadog Agent package. Install the [Datadog Ag
      - openmetrics_endpoint: http://localhost:8001/metrics
    ```
 
-   Replace the endpoint with the address reachable from the Agent. The example assumes the Agent can reach Kong at `localhost:8001`; containerized or remote deployments need their own reachable address. Do not expose an administrative endpoint publicly just to enable collection.
+   For a self-managed gateway using the Admin API, replace `localhost:8001` with an address the Agent can reach. Keep the administrative endpoint private.
+
+   For Konnect, use the data plane's [Status API `/metrics` endpoint][2]. The default listener is `127.0.0.1:8007`; when the Agent is not on the same host, configure [`status_listen`][8] on a private address the Agent can reach. Set `openmetrics_endpoint` to that listener's `/metrics` URL.
 
 3. [Restart the Agent][3].
 
-For containerized deployments, use an [Autodiscovery configuration][4] with integration name `kong` and an instance such as:
+For containerized deployments, use an [Autodiscovery configuration][4] with integration name `kong`. The example below uses the Admin API. For Konnect, substitute the data plane's reachable Status API port, such as `8007` when using the default port.
 
 ```json
 {"openmetrics_endpoint": "http://%%host%%:8001/metrics"}
 ```
 
-The OpenMetrics implementation requires Python 3. Existing legacy status-API configurations remain separate from this setup. See the [sample configuration][5] for available options and legacy configuration.
+The OpenMetrics implementation requires Python 3. See the [sample configuration][5] for available options and legacy configuration.
 
 #### Optional log collection
 
@@ -70,9 +72,10 @@ Run the [Agent status command][7] and find `kong` under **Checks**. Confirm that
 To collect Konnect AI usage and estimated cost snapshots, use the separate **AI usage and costs** API interface. It does not require this Agent check.
 
 [1]: https://docs.datadoghq.com/agent/
-[2]: https://docs.konghq.com/hub/kong-inc/prometheus/
+[2]: https://developer.konghq.com/plugins/prometheus/#accessing-the-metrics
 [3]: https://docs.datadoghq.com/agent/guide/agent-commands/#start-stop-and-restart-the-agent
 [4]: https://docs.datadoghq.com/agent/kubernetes/integrations/
 [5]: https://github.com/DataDog/integrations-core/blob/master/kong/datadog_checks/kong/data/conf.yaml.example
 [6]: https://docs.datadoghq.com/agent/kubernetes/log/
 [7]: https://docs.datadoghq.com/agent/guide/agent-commands/#agent-status-and-information
+[8]: https://developer.konghq.com/gateway/configuration/#status-listen
