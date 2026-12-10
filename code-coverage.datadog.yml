@@ -242,6 +242,9 @@ services:
 - id: do_query_actions
   paths:
   - do_query_actions/datadog_checks/do_query_actions/
+- id: dogbase
+  paths:
+  - dogbase/datadog_checks/dogbase/
 - id: dotnetclr
   paths:
   - dotnetclr/datadog_checks/dotnetclr/

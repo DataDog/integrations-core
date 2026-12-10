@@ -1,0 +1,52 @@
+{
+  "manifest_version": "2.0.0",
+  "app_uuid": "8b149c2f-a087-44ce-9d0e-1f175ed8dab9",
+  "app_id": "dogbase",
+  "owner": "database-monitoring",
+  "display_on_public_website": false,
+  "tile": {
+    "overview": "README.md#Overview",
+    "configuration": "README.md#Setup",
+    "support": "README.md#Support",
+    "changelog": "CHANGELOG.md",
+    "description": "Monitor the health, queries, and performance of Dogbase analytical database deployments.",
+    "title": "Dogbase",
+    "media": [],
+    "classifier_tags": [
+      "Category::Data Stores",
+      "Category::Log Collection",
+      "Supported OS::Linux",
+      "Supported OS::Windows",
+      "Supported OS::macOS",
+      "Offering::Integration",
+      "Submitted Data Type::Metrics"
+    ]
+  },
+  "author": {
+    "support_email": "help@datadoghq.com",
+    "name": "Datadog",
+    "homepage": "https://www.datadoghq.com",
+    "sales_email": "info@datadoghq.com"
+  },
+  "assets": {
+    "integration": {
+      "source_type_name": "Dogbase",
+      "configuration": {
+        "spec": "assets/configuration/spec.yaml"
+      },
+      "events": {
+        "creates_events": false
+      },
+      "metrics": {
+        "prefix": "dogbase.",
+        "check": "dogbase.can_connect",
+        "metadata_path": "metadata.csv"
+      },
+      "source_type_id": 31433226,
+      "auto_install": true
+    },
+    "dashboards": {
+      "Dogbase Overview": "assets/dashboards/overview.json"
+    }
+  }
+}

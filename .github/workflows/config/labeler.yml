@@ -417,6 +417,10 @@ integration/docker_daemon:
 - changed-files:
   - any-glob-to-any-file:
     - docker_daemon/**/*
+integration/dogbase:
+- changed-files:
+  - any-glob-to-any-file:
+    - dogbase/**/*
 integration/dotnetclr:
 - changed-files:
   - any-glob-to-any-file:

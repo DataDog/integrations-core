@@ -1,0 +1,39 @@
+# Docker Compose test stack speaking the ClickHouse HTTP/HTTPS wire protocol for Dogbase integration tests.
+
+services:
+  clickhouse:
+    image: clickhouse/clickhouse-server:${CLICKHOUSE_VERSION:-26.3}
+    user: '101:101'
+    restart: on-failure
+    container_name: dogbase-clickhouse
+    hostname: clickhouse
+    networks:
+      - dogbase-network
+    volumes:
+      - ./volumes/clickhouse.xml:/etc/clickhouse-server/config.d/config.xml
+      - ./volumes/users.xml:/etc/clickhouse-server/users.d/users.xml
+      - ./volumes/docker-entrypoint-initdb.d:/docker-entrypoint-initdb.d
+      - ./tls_config.xml:/etc/clickhouse-server/config.d/tls.xml
+      - ./certs/server.crt:/etc/clickhouse-server/ssl/server.crt
+      - ./certs/server.key:/etc/clickhouse-server/ssl/server.key
+      - ./certs/dhparam.pem:/etc/clickhouse-server/dhparam.pem
+    ports:
+      - '8123:8123'
+      - '8134:8443'
+      - '9000:9000'
+    depends_on:
+      - clickhouse-keeper
+
+  clickhouse-keeper:
+    image: clickhouse/clickhouse-keeper:${KEEPER_VERSION:-25.8}
+    container_name: dogbase-keeper
+    hostname: clickhouse-keeper
+    networks:
+      - dogbase-network
+    volumes:
+      - ./volumes/keeper.xml:/etc/clickhouse-keeper/keeper_config.xml
+    ports:
+      - '9181:9181'
+
+networks:
+  dogbase-network: {}

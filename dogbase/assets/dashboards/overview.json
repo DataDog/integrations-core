@@ -1,0 +1,1057 @@
+{
+    "author_name": "Datadog",
+    "description": "## Dogbase Overview & Telemetry Validation\n\nMonitors connectivity, query throughput, latency, errors, compute/I/O efficiency, table storage, and Database Monitoring (DBM) telemetry health for Dogbase deployments.",
+    "layout_type": "ordered",
+    "template_variables": [
+        {
+            "available_values": [],
+            "default": "*",
+            "name": "host",
+            "prefix": "host"
+        },
+        {
+            "available_values": [],
+            "default": "*",
+            "name": "database_instance",
+            "prefix": "database_instance"
+        },
+        {
+            "available_values": [],
+            "default": "*",
+            "name": "hosting_type",
+            "prefix": "hosting_type"
+        }
+    ],
+    "title": "Dogbase Overview",
+    "widgets": [
+        {
+            "definition": {
+                "background_color": "blue",
+                "layout_type": "ordered",
+                "show_title": true,
+                "title": "Connectivity & Instance Health",
+                "type": "group",
+                "widgets": [
+                    {
+                        "definition": {
+                            "autoscale": false,
+                            "precision": 0,
+                            "requests": [
+                                {
+                                    "conditional_formats": [
+                                        {
+                                            "comparator": ">=",
+                                            "palette": "white_on_green",
+                                            "value": 1
+                                        },
+                                        {
+                                            "comparator": "<",
+                                            "palette": "white_on_red",
+                                            "value": 1
+                                        }
+                                    ],
+                                    "formulas": [
+                                        {
+                                            "formula": "query1"
+                                        }
+                                    ],
+                                    "queries": [
+                                        {
+                                            "aggregator": "min",
+                                            "data_source": "metrics",
+                                            "name": "query1",
+                                            "query": "min:dogbase.can_connect{$host,$database_instance,$hosting_type}"
+                                        }
+                                    ],
+                                    "response_format": "scalar"
+                                }
+                            ],
+                            "title": "Connectivity (can_connect)",
+                            "title_align": "left",
+                            "title_size": "16",
+                            "type": "query_value"
+                        },
+                        "layout": {
+                            "height": 2,
+                            "width": 2,
+                            "x": 0,
+                            "y": 0
+                        }
+                    },
+                    {
+                        "definition": {
+                            "autoscale": true,
+                            "precision": 0,
+                            "requests": [
+                                {
+                                    "formulas": [
+                                        {
+                                            "formula": "query1",
+                                            "number_format": {
+                                                "unit": {
+                                                    "type": "canonical_unit",
+                                                    "unit_name": "second"
+                                                }
+                                            }
+                                        }
+                                    ],
+                                    "queries": [
+                                        {
+                                            "aggregator": "max",
+                                            "data_source": "metrics",
+                                            "name": "query1",
+                                            "query": "max:dogbase.asynchronous_metrics.Uptime{$host,$database_instance,$hosting_type}"
+                                        }
+                                    ],
+                                    "response_format": "scalar"
+                                }
+                            ],
+                            "title": "Server Uptime",
+                            "title_align": "left",
+                            "title_size": "16",
+                            "type": "query_value"
+                        },
+                        "layout": {
+                            "height": 2,
+                            "width": 2,
+                            "x": 2,
+                            "y": 0
+                        }
+                    },
+                    {
+                        "definition": {
+                            "autoscale": true,
+                            "precision": 0,
+                            "requests": [
+                                {
+                                    "formulas": [
+                                        {
+                                            "formula": "query1"
+                                        }
+                                    ],
+                                    "queries": [
+                                        {
+                                            "aggregator": "avg",
+                                            "data_source": "metrics",
+                                            "name": "query1",
+                                            "query": "avg:dogbase.metrics.Query{$host,$database_instance,$hosting_type}"
+                                        }
+                                    ],
+                                    "response_format": "scalar"
+                                }
+                            ],
+                            "title": "Active Queries",
+                            "title_align": "left",
+                            "title_size": "16",
+                            "type": "query_value"
+                        },
+                        "layout": {
+                            "height": 2,
+                            "width": 2,
+                            "x": 4,
+                            "y": 0
+                        }
+                    },
+                    {
+                        "definition": {
+                            "autoscale": true,
+                            "precision": 0,
+                            "requests": [
+                                {
+                                    "formulas": [
+                                        {
+                                            "formula": "query1"
+                                        }
+                                    ],
+                                    "queries": [
+                                        {
+                                            "aggregator": "avg",
+                                            "data_source": "metrics",
+                                            "name": "query1",
+                                            "query": "avg:dogbase.metrics.HTTPConnection{$host,$database_instance,$hosting_type}"
+                                        }
+                                    ],
+                                    "response_format": "scalar"
+                                }
+                            ],
+                            "title": "HTTP Connections",
+                            "title_align": "left",
+                            "title_size": "16",
+                            "type": "query_value"
+                        },
+                        "layout": {
+                            "height": 2,
+                            "width": 2,
+                            "x": 6,
+                            "y": 0
+                        }
+                    },
+                    {
+                        "definition": {
+                            "autoscale": true,
+                            "precision": 0,
+                            "requests": [
+                                {
+                                    "formulas": [
+                                        {
+                                            "formula": "query1"
+                                        }
+                                    ],
+                                    "queries": [
+                                        {
+                                            "aggregator": "max",
+                                            "data_source": "metrics",
+                                            "name": "query1",
+                                            "query": "max:dogbase.asynchronous_metrics.NumberOfDatabases{$host,$database_instance,$hosting_type}"
+                                        }
+                                    ],
+                                    "response_format": "scalar"
+                                }
+                            ],
+                            "title": "Databases",
+                            "title_align": "left",
+                            "title_size": "16",
+                            "type": "query_value"
+                        },
+                        "layout": {
+                            "height": 2,
+                            "width": 2,
+                            "x": 8,
+                            "y": 0
+                        }
+                    },
+                    {
+                        "definition": {
+                            "autoscale": true,
+                            "precision": 0,
+                            "requests": [
+                                {
+                                    "formulas": [
+                                        {
+                                            "formula": "query1"
+                                        }
+                                    ],
+                                    "queries": [
+                                        {
+                                            "aggregator": "max",
+                                            "data_source": "metrics",
+                                            "name": "query1",
+                                            "query": "max:dogbase.asynchronous_metrics.NumberOfTables{$host,$database_instance,$hosting_type}"
+                                        }
+                                    ],
+                                    "response_format": "scalar"
+                                }
+                            ],
+                            "title": "Tables",
+                            "title_align": "left",
+                            "title_size": "16",
+                            "type": "query_value"
+                        },
+                        "layout": {
+                            "height": 2,
+                            "width": 2,
+                            "x": 10,
+                            "y": 0
+                        }
+                    }
+                ]
+            },
+            "layout": {
+                "height": 3,
+                "width": 12,
+                "x": 0,
+                "y": 0
+            }
+        },
+        {
+            "definition": {
+                "background_color": "vivid_blue",
+                "layout_type": "ordered",
+                "show_title": true,
+                "title": "Query Throughput, Latency & Errors",
+                "type": "group",
+                "widgets": [
+                    {
+                        "definition": {
+                            "requests": [
+                                {
+                                    "display_type": "line",
+                                    "formulas": [
+                                        {
+                                            "alias": "Total queries/s",
+                                            "formula": "total"
+                                        },
+                                        {
+                                            "alias": "SELECT queries/s",
+                                            "formula": "selects"
+                                        },
+                                        {
+                                            "alias": "INSERT queries/s",
+                                            "formula": "inserts"
+                                        },
+                                        {
+                                            "alias": "Failed queries/s",
+                                            "formula": "failed"
+                                        }
+                                    ],
+                                    "queries": [
+                                        {
+                                            "data_source": "metrics",
+                                            "name": "total",
+                                            "query": "sum:dogbase.events.Query.count{$host,$database_instance,$hosting_type}.as_rate()"
+                                        },
+                                        {
+                                            "data_source": "metrics",
+                                            "name": "selects",
+                                            "query": "sum:dogbase.events.SelectQuery.count{$host,$database_instance,$hosting_type}.as_rate()"
+                                        },
+                                        {
+                                            "data_source": "metrics",
+                                            "name": "inserts",
+                                            "query": "sum:dogbase.events.InsertQuery.count{$host,$database_instance,$hosting_type}.as_rate()"
+                                        },
+                                        {
+                                            "data_source": "metrics",
+                                            "name": "failed",
+                                            "query": "sum:dogbase.events.FailedQuery.count{$host,$database_instance,$hosting_type}.as_rate()"
+                                        }
+                                    ],
+                                    "response_format": "timeseries",
+                                    "style": {
+                                        "line_type": "solid",
+                                        "line_width": "normal",
+                                        "palette": "dog_classic"
+                                    }
+                                }
+                            ],
+                            "show_legend": true,
+                            "title": "Query Rate by Type",
+                            "title_align": "left",
+                            "title_size": "16",
+                            "type": "timeseries"
+                        },
+                        "layout": {
+                            "height": 3,
+                            "width": 6,
+                            "x": 0,
+                            "y": 0
+                        }
+                    },
+                    {
+                        "definition": {
+                            "requests": [
+                                {
+                                    "display_type": "line",
+                                    "formulas": [
+                                        {
+                                            "alias": "All queries",
+                                            "formula": "all_q"
+                                        },
+                                        {
+                                            "alias": "SELECT",
+                                            "formula": "select_q"
+                                        },
+                                        {
+                                            "alias": "INSERT",
+                                            "formula": "insert_q"
+                                        }
+                                    ],
+                                    "queries": [
+                                        {
+                                            "data_source": "metrics",
+                                            "name": "all_q",
+                                            "query": "avg:dogbase.events.QueryTimeMicroseconds{$host,$database_instance,$hosting_type}"
+                                        },
+                                        {
+                                            "data_source": "metrics",
+                                            "name": "select_q",
+                                            "query": "avg:dogbase.events.SelectQueryTimeMicroseconds{$host,$database_instance,$hosting_type}"
+                                        },
+                                        {
+                                            "data_source": "metrics",
+                                            "name": "insert_q",
+                                            "query": "avg:dogbase.events.InsertQueryTimeMicroseconds{$host,$database_instance,$hosting_type}"
+                                        }
+                                    ],
+                                    "response_format": "timeseries",
+                                    "style": {
+                                        "line_type": "solid",
+                                        "line_width": "normal",
+                                        "palette": "cool"
+                                    }
+                                }
+                            ],
+                            "show_legend": true,
+                            "title": "Query Time Utilization",
+                            "title_align": "left",
+                            "title_size": "16",
+                            "type": "timeseries"
+                        },
+                        "layout": {
+                            "height": 3,
+                            "width": 6,
+                            "x": 6,
+                            "y": 0
+                        }
+                    },
+                    {
+                        "definition": {
+                            "requests": [
+                                {
+                                    "display_type": "line",
+                                    "formulas": [
+                                        {
+                                            "alias": "Selected rows/s",
+                                            "formula": "sel_rows"
+                                        },
+                                        {
+                                            "alias": "Inserted rows/s",
+                                            "formula": "ins_rows"
+                                        }
+                                    ],
+                                    "queries": [
+                                        {
+                                            "data_source": "metrics",
+                                            "name": "sel_rows",
+                                            "query": "sum:dogbase.events.SelectedRows.count{$host,$database_instance,$hosting_type}.as_rate()"
+                                        },
+                                        {
+                                            "data_source": "metrics",
+                                            "name": "ins_rows",
+                                            "query": "sum:dogbase.events.InsertedRows.count{$host,$database_instance,$hosting_type}.as_rate()"
+                                        }
+                                    ],
+                                    "response_format": "timeseries",
+                                    "style": {
+                                        "line_type": "solid",
+                                        "line_width": "normal",
+                                        "palette": "dog_classic"
+                                    }
+                                }
+                            ],
+                            "show_legend": true,
+                            "title": "Rows Selected vs Inserted",
+                            "title_align": "left",
+                            "title_size": "16",
+                            "type": "timeseries"
+                        },
+                        "layout": {
+                            "height": 3,
+                            "width": 6,
+                            "x": 0,
+                            "y": 3
+                        }
+                    },
+                    {
+                        "definition": {
+                            "requests": [
+                                {
+                                    "display_type": "bars",
+                                    "formulas": [
+                                        {
+                                            "formula": "errs"
+                                        }
+                                    ],
+                                    "queries": [
+                                        {
+                                            "data_source": "metrics",
+                                            "name": "errs",
+                                            "query": "sum:dogbase.errors.raised{$host,$database_instance,$hosting_type} by {error_name}.as_count()"
+                                        }
+                                    ],
+                                    "response_format": "timeseries",
+                                    "style": {
+                                        "line_type": "solid",
+                                        "line_width": "normal",
+                                        "palette": "warm"
+                                    }
+                                }
+                            ],
+                            "show_legend": true,
+                            "title": "Errors Raised by Name",
+                            "title_align": "left",
+                            "title_size": "16",
+                            "type": "timeseries"
+                        },
+                        "layout": {
+                            "height": 3,
+                            "width": 6,
+                            "x": 6,
+                            "y": 3
+                        }
+                    }
+                ]
+            },
+            "layout": {
+                "height": 7,
+                "width": 12,
+                "x": 0,
+                "y": 3
+            }
+        },
+        {
+            "definition": {
+                "background_color": "green",
+                "layout_type": "ordered",
+                "show_title": true,
+                "title": "Compute, Memory & I/O Telemetry",
+                "type": "group",
+                "widgets": [
+                    {
+                        "definition": {
+                            "requests": [
+                                {
+                                    "display_type": "area",
+                                    "formulas": [
+                                        {
+                                            "alias": "Tracked memory",
+                                            "formula": "tracked",
+                                            "number_format": {
+                                                "unit": {
+                                                    "type": "canonical_unit",
+                                                    "unit_name": "byte"
+                                                }
+                                            }
+                                        },
+                                        {
+                                            "alias": "Resident memory",
+                                            "formula": "resident",
+                                            "number_format": {
+                                                "unit": {
+                                                    "type": "canonical_unit",
+                                                    "unit_name": "byte"
+                                                }
+                                            }
+                                        }
+                                    ],
+                                    "queries": [
+                                        {
+                                            "data_source": "metrics",
+                                            "name": "tracked",
+                                            "query": "avg:dogbase.metrics.MemoryTracking{$host,$database_instance,$hosting_type} by {database_instance}"
+                                        },
+                                        {
+                                            "data_source": "metrics",
+                                            "name": "resident",
+                                            "query": "avg:dogbase.asynchronous_metrics.MemoryResident{$host,$database_instance,$hosting_type} by {database_instance}"
+                                        }
+                                    ],
+                                    "response_format": "timeseries",
+                                    "style": {
+                                        "line_type": "solid",
+                                        "line_width": "normal",
+                                        "palette": "purple"
+                                    }
+                                }
+                            ],
+                            "show_legend": true,
+                            "title": "Memory Usage (Tracked & Resident)",
+                            "title_align": "left",
+                            "title_size": "16",
+                            "type": "timeseries"
+                        },
+                        "layout": {
+                            "height": 3,
+                            "width": 6,
+                            "x": 0,
+                            "y": 0
+                        }
+                    },
+                    {
+                        "definition": {
+                            "requests": [
+                                {
+                                    "display_type": "line",
+                                    "formulas": [
+                                        {
+                                            "alias": "User CPU",
+                                            "formula": "100 * user_cpu",
+                                            "number_format": {
+                                                "unit": {
+                                                    "type": "canonical_unit",
+                                                    "unit_name": "percent"
+                                                }
+                                            }
+                                        },
+                                        {
+                                            "alias": "System CPU",
+                                            "formula": "100 * sys_cpu",
+                                            "number_format": {
+                                                "unit": {
+                                                    "type": "canonical_unit",
+                                                    "unit_name": "percent"
+                                                }
+                                            }
+                                        }
+                                    ],
+                                    "queries": [
+                                        {
+                                            "data_source": "metrics",
+                                            "name": "user_cpu",
+                                            "query": "avg:dogbase.asynchronous_metrics.OSUserTimeNormalized{$host,$database_instance,$hosting_type}"
+                                        },
+                                        {
+                                            "data_source": "metrics",
+                                            "name": "sys_cpu",
+                                            "query": "avg:dogbase.asynchronous_metrics.OSSystemTimeNormalized{$host,$database_instance,$hosting_type}"
+                                        }
+                                    ],
+                                    "response_format": "timeseries",
+                                    "style": {
+                                        "line_type": "solid",
+                                        "line_width": "normal",
+                                        "palette": "dog_classic"
+                                    }
+                                }
+                            ],
+                            "show_legend": true,
+                            "title": "CPU Utilization (Normalized)",
+                            "title_align": "left",
+                            "title_size": "16",
+                            "type": "timeseries"
+                        },
+                        "layout": {
+                            "height": 3,
+                            "width": 6,
+                            "x": 6,
+                            "y": 0
+                        }
+                    },
+                    {
+                        "definition": {
+                            "requests": [
+                                {
+                                    "display_type": "line",
+                                    "formulas": [
+                                        {
+                                            "alias": "Read bytes/s",
+                                            "formula": "read_b"
+                                        },
+                                        {
+                                            "alias": "Write bytes/s",
+                                            "formula": "write_b"
+                                        }
+                                    ],
+                                    "queries": [
+                                        {
+                                            "data_source": "metrics",
+                                            "name": "read_b",
+                                            "query": "sum:dogbase.events.ReadBufferFromFileDescriptorReadBytes.count{$host,$database_instance,$hosting_type}.as_rate()"
+                                        },
+                                        {
+                                            "data_source": "metrics",
+                                            "name": "write_b",
+                                            "query": "sum:dogbase.events.WriteBufferFromFileDescriptorWriteBytes.count{$host,$database_instance,$hosting_type}.as_rate()"
+                                        }
+                                    ],
+                                    "response_format": "timeseries",
+                                    "style": {
+                                        "line_type": "solid",
+                                        "line_width": "normal",
+                                        "palette": "cool"
+                                    }
+                                }
+                            ],
+                            "show_legend": true,
+                            "title": "Disk I/O Throughput",
+                            "title_align": "left",
+                            "title_size": "16",
+                            "type": "timeseries"
+                        },
+                        "layout": {
+                            "height": 3,
+                            "width": 6,
+                            "x": 0,
+                            "y": 3
+                        }
+                    },
+                    {
+                        "definition": {
+                            "requests": [
+                                {
+                                    "display_type": "line",
+                                    "formulas": [
+                                        {
+                                            "alias": "Network send bytes/s",
+                                            "formula": "net_send"
+                                        },
+                                        {
+                                            "alias": "Network receive bytes/s",
+                                            "formula": "net_recv"
+                                        }
+                                    ],
+                                    "queries": [
+                                        {
+                                            "data_source": "metrics",
+                                            "name": "net_send",
+                                            "query": "sum:dogbase.events.NetworkSendBytes.count{$host,$database_instance,$hosting_type}.as_rate()"
+                                        },
+                                        {
+                                            "data_source": "metrics",
+                                            "name": "net_recv",
+                                            "query": "sum:dogbase.events.NetworkReceiveBytes.count{$host,$database_instance,$hosting_type}.as_rate()"
+                                        }
+                                    ],
+                                    "response_format": "timeseries",
+                                    "style": {
+                                        "line_type": "solid",
+                                        "line_width": "normal",
+                                        "palette": "dog_classic"
+                                    }
+                                }
+                            ],
+                            "show_legend": true,
+                            "title": "Network Throughput",
+                            "title_align": "left",
+                            "title_size": "16",
+                            "type": "timeseries"
+                        },
+                        "layout": {
+                            "height": 3,
+                            "width": 6,
+                            "x": 6,
+                            "y": 3
+                        }
+                    }
+                ]
+            },
+            "layout": {
+                "height": 7,
+                "width": 12,
+                "x": 0,
+                "y": 10
+            }
+        },
+        {
+            "definition": {
+                "background_color": "purple",
+                "layout_type": "ordered",
+                "show_title": true,
+                "title": "Tables, Storage & Compaction Health (DBM)",
+                "type": "group",
+                "widgets": [
+                    {
+                        "definition": {
+                            "requests": [
+                                {
+                                    "display_type": "line",
+                                    "formulas": [
+                                        {
+                                            "formula": "tbytes",
+                                            "number_format": {
+                                                "unit": {
+                                                    "type": "canonical_unit",
+                                                    "unit_name": "byte"
+                                                }
+                                            }
+                                        }
+                                    ],
+                                    "queries": [
+                                        {
+                                            "data_source": "metrics",
+                                            "name": "tbytes",
+                                            "query": "avg:dogbase.table.bytes{$host,$database_instance,$hosting_type} by {db,table}"
+                                        }
+                                    ],
+                                    "response_format": "timeseries",
+                                    "style": {
+                                        "line_type": "solid",
+                                        "line_width": "normal",
+                                        "palette": "dog_classic"
+                                    }
+                                }
+                            ],
+                            "show_legend": true,
+                            "title": "Table Storage Size by Database & Table",
+                            "title_align": "left",
+                            "title_size": "16",
+                            "type": "timeseries"
+                        },
+                        "layout": {
+                            "height": 3,
+                            "width": 6,
+                            "x": 0,
+                            "y": 0
+                        }
+                    },
+                    {
+                        "definition": {
+                            "requests": [
+                                {
+                                    "display_type": "line",
+                                    "formulas": [
+                                        {
+                                            "formula": "trows"
+                                        }
+                                    ],
+                                    "queries": [
+                                        {
+                                            "data_source": "metrics",
+                                            "name": "trows",
+                                            "query": "avg:dogbase.table.rows{$host,$database_instance,$hosting_type} by {db,table}"
+                                        }
+                                    ],
+                                    "response_format": "timeseries",
+                                    "style": {
+                                        "line_type": "solid",
+                                        "line_width": "normal",
+                                        "palette": "cool"
+                                    }
+                                }
+                            ],
+                            "show_legend": true,
+                            "title": "Table Row Counts by Database & Table",
+                            "title_align": "left",
+                            "title_size": "16",
+                            "type": "timeseries"
+                        },
+                        "layout": {
+                            "height": 3,
+                            "width": 6,
+                            "x": 6,
+                            "y": 0
+                        }
+                    },
+                    {
+                        "definition": {
+                            "requests": [
+                                {
+                                    "display_type": "line",
+                                    "formulas": [
+                                        {
+                                            "formula": "parts"
+                                        }
+                                    ],
+                                    "queries": [
+                                        {
+                                            "data_source": "metrics",
+                                            "name": "parts",
+                                            "query": "avg:dogbase.table.parts.active{$host,$database_instance,$hosting_type} by {database,table}"
+                                        }
+                                    ],
+                                    "response_format": "timeseries",
+                                    "style": {
+                                        "line_type": "solid",
+                                        "line_width": "normal",
+                                        "palette": "dog_classic"
+                                    }
+                                }
+                            ],
+                            "show_legend": true,
+                            "title": "Active Storage Parts by Table",
+                            "title_align": "left",
+                            "title_size": "16",
+                            "type": "timeseries"
+                        },
+                        "layout": {
+                            "height": 3,
+                            "width": 6,
+                            "x": 0,
+                            "y": 3
+                        }
+                    },
+                    {
+                        "definition": {
+                            "requests": [
+                                {
+                                    "display_type": "bars",
+                                    "formulas": [
+                                        {
+                                            "alias": "Active merges",
+                                            "formula": "active_m"
+                                        },
+                                        {
+                                            "alias": "Stalled merges",
+                                            "formula": "stalled_m"
+                                        }
+                                    ],
+                                    "queries": [
+                                        {
+                                            "data_source": "metrics",
+                                            "name": "active_m",
+                                            "query": "sum:dogbase.merges.active{$host,$database_instance,$hosting_type}"
+                                        },
+                                        {
+                                            "data_source": "metrics",
+                                            "name": "stalled_m",
+                                            "query": "sum:dogbase.merges.stalled{$host,$database_instance,$hosting_type}"
+                                        }
+                                    ],
+                                    "response_format": "timeseries",
+                                    "style": {
+                                        "line_type": "solid",
+                                        "line_width": "normal",
+                                        "palette": "warm"
+                                    }
+                                }
+                            ],
+                            "show_legend": true,
+                            "title": "Active & Stalled Background Merges",
+                            "title_align": "left",
+                            "title_size": "16",
+                            "type": "timeseries"
+                        },
+                        "layout": {
+                            "height": 3,
+                            "width": 6,
+                            "x": 6,
+                            "y": 3
+                        }
+                    }
+                ]
+            },
+            "layout": {
+                "height": 7,
+                "width": 12,
+                "x": 0,
+                "y": 17
+            }
+        },
+        {
+            "definition": {
+                "background_color": "gray",
+                "layout_type": "ordered",
+                "show_title": true,
+                "title": "Telemetry & DBM Ingestion Validation",
+                "type": "group",
+                "widgets": [
+                    {
+                        "definition": {
+                            "background_color": "white",
+                            "content": "**Validation Checklist:** Verify `dogbase.can_connect == 1` for every monitored instance, confirm query/compute metrics carry `database_instance` and `hosting_type` tags, and check DBM intake streams (`database_instance` metadata, `dbm-metrics`, `dbm-samples`, `dbm-activity`, `dbm-metadata`, and `dbm-health`).",
+                            "font_size": "14",
+                            "show_tick": false,
+                            "text_align": "left",
+                            "type": "note",
+                            "vertical_align": "center"
+                        },
+                        "layout": {
+                            "height": 2,
+                            "width": 12,
+                            "x": 0,
+                            "y": 0
+                        }
+                    },
+                    {
+                        "definition": {
+                            "requests": [
+                                {
+                                    "display_type": "line",
+                                    "formulas": [
+                                        {
+                                            "formula": "conn"
+                                        }
+                                    ],
+                                    "queries": [
+                                        {
+                                            "data_source": "metrics",
+                                            "name": "conn",
+                                            "query": "avg:dogbase.can_connect{$host,$database_instance,$hosting_type} by {database_instance}"
+                                        }
+                                    ],
+                                    "response_format": "timeseries",
+                                    "style": {
+                                        "line_type": "solid",
+                                        "line_width": "normal",
+                                        "palette": "green"
+                                    }
+                                }
+                            ],
+                            "show_legend": true,
+                            "title": "Connectivity Timeline by Database Instance",
+                            "title_align": "left",
+                            "title_size": "16",
+                            "type": "timeseries",
+                            "yaxis": {
+                                "include_zero": true,
+                                "max": "1.2",
+                                "min": "0"
+                            }
+                        },
+                        "layout": {
+                            "height": 3,
+                            "width": 6,
+                            "x": 0,
+                            "y": 2
+                        }
+                    },
+                    {
+                        "definition": {
+                            "requests": [
+                                {
+                                    "formulas": [
+                                        {
+                                            "alias": "Connected",
+                                            "formula": "conn"
+                                        },
+                                        {
+                                            "alias": "Active Queries",
+                                            "formula": "active_q"
+                                        },
+                                        {
+                                            "alias": "Queries",
+                                            "formula": "total_q"
+                                        },
+                                        {
+                                            "alias": "Tracked Memory",
+                                            "formula": "mem",
+                                            "number_format": {
+                                                "unit": {
+                                                    "type": "canonical_unit",
+                                                    "unit_name": "byte"
+                                                }
+                                            }
+                                        }
+                                    ],
+                                    "queries": [
+                                        {
+                                            "aggregator": "min",
+                                            "data_source": "metrics",
+                                            "name": "conn",
+                                            "query": "min:dogbase.can_connect{$host,$database_instance,$hosting_type} by {database_instance,hosting_type}"
+                                        },
+                                        {
+                                            "aggregator": "avg",
+                                            "data_source": "metrics",
+                                            "name": "active_q",
+                                            "query": "avg:dogbase.metrics.Query{$host,$database_instance,$hosting_type} by {database_instance,hosting_type}"
+                                        },
+                                        {
+                                            "aggregator": "sum",
+                                            "data_source": "metrics",
+                                            "name": "total_q",
+                                            "query": "sum:dogbase.events.Query.count{$host,$database_instance,$hosting_type} by {database_instance,hosting_type}.as_count()"
+                                        },
+                                        {
+                                            "aggregator": "avg",
+                                            "data_source": "metrics",
+                                            "name": "mem",
+                                            "query": "avg:dogbase.metrics.MemoryTracking{$host,$database_instance,$hosting_type} by {database_instance,hosting_type}"
+                                        }
+                                    ],
+                                    "response_format": "scalar"
+                                }
+                            ],
+                            "title": "Monitored Dogbase Instances Validation Table",
+                            "title_align": "left",
+                            "title_size": "16",
+                            "type": "query_table"
+                        },
+                        "layout": {
+                            "height": 3,
+                            "width": 6,
+                            "x": 6,
+                            "y": 2
+                        }
+                    }
+                ]
+            },
+            "layout": {
+                "height": 6,
+                "width": 12,
+                "x": 0,
+                "y": 24
+            }
+        }
+    ]
+}

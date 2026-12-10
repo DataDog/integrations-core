@@ -1,0 +1,20 @@
+[env.collectors.datadog-checks]
+base-package-features = ["deps", "db"]
+
+[[envs.default.matrix]]
+python = ["3.13"]
+version = ["26.3"]
+
+[envs.default.env-vars]
+CLICKHOUSE_REPOSITORY = "clickhouse/clickhouse-server"
+
+[envs.default.overrides]
+matrix.version.env-vars = [
+    { key = "DOGBASE_PROTOCOL_VERSION" },
+    { key = "CLICKHOUSE_VERSION" },
+]
+
+[envs.latest.env-vars]
+DOGBASE_PROTOCOL_VERSION = "latest"
+CLICKHOUSE_VERSION = "latest"
+CLICKHOUSE_REPOSITORY = "clickhouse/clickhouse-server"
