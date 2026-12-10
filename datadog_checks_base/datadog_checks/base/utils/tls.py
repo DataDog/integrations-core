@@ -52,6 +52,7 @@ class TlsConfig(BaseModel, frozen=True):
     tls_private_key: str | None = None
     tls_private_key_password: str | None = None
     tls_protocols_allowed: tuple[str, ...] = DEFAULT_PROTOCOL_VERSIONS
+    tls_server_name: str | None = None
     tls_validate_hostname: bool = True
     tls_verify: bool = True
 

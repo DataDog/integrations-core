@@ -319,8 +319,9 @@ class RequestsCookies:
 class SSLContextAdapter(requests.adapters.HTTPAdapter):
     """Use an integration-managed SSL context for requests connections."""
 
-    def __init__(self, ssl_context: ssl.SSLContext, **kwargs: Any) -> None:
+    def __init__(self, ssl_context: ssl.SSLContext, *, server_name: str | None = None) -> None:
         self.ssl_context = ssl_context
+        self.server_name = server_name
         super().__init__()
 
     def init_poolmanager(self, connections: int, maxsize: int, block: bool = False, **pool_kwargs: Any) -> None:
@@ -339,7 +340,10 @@ class SSLContextAdapter(requests.adapters.HTTPAdapter):
     ) -> tuple[_HostParams, _PoolKwargs]:
         """Include the managed SSL context in requests' connection-pool key."""
         host_params, _ = super().build_connection_pool_key_attributes(request, verify, cert)
-        pool_kwargs = cast('_PoolKwargs', {'ssl_context': self.ssl_context})
+        pool_options: dict[str, Any] = {'ssl_context': self.ssl_context}
+        if self.server_name:
+            pool_options['server_hostname'] = self.server_name
+        pool_kwargs = cast('_PoolKwargs', pool_options)
         return host_params, pool_kwargs
 
 
@@ -363,7 +367,7 @@ def create_https_adapter(
 
         return SSLContextHostHeaderAdapter(context)
 
-    return SSLContextAdapter(context)
+    return SSLContextAdapter(context, server_name=tls_config.get('tls_server_name'))
 
 
 if TYPE_CHECKING:

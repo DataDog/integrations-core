@@ -1,0 +1,625 @@
+# (C) Datadog, Inc. 2026-present
+# All rights reserved
+# Licensed under a 3-clause BSD style license (see LICENSE)
+from __future__ import annotations
+
+import base64
+import json
+import logging
+import os
+import shlex
+import stat
+import subprocess
+import time
+from collections.abc import Mapping
+from copy import deepcopy
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from importlib import import_module
+from pathlib import Path
+from tempfile import NamedTemporaryFile, TemporaryDirectory
+from types import SimpleNamespace
+from typing import Any, Self
+from urllib.parse import quote, urlsplit
+
+import yaml
+
+from .http import create_http_client
+from .http_exceptions import HTTPClientError, HTTPClientStatusError
+from .http_protocol import HTTPClient
+
+LOGGER = logging.getLogger(__name__)
+SERVICE_ACCOUNT_DIR = Path('/var/run/secrets/kubernetes.io/serviceaccount')
+EXEC_EXTENSION = 'client.authentication.k8s.io/exec'
+CREDENTIAL_TIMEOUT = 30
+EXPIRY_SKEW = 5 * 60
+
+
+class KubernetesConfigError(ValueError):
+    """Invalid Kubernetes configuration or unavailable credentials."""
+
+
+@dataclass(frozen=True, repr=False)
+class _Credential:
+    authorization: str | None = None
+    expires_at: float | None = None
+    certificate: tuple[str, str] | None = None
+
+    def expired(self, skew: int = 0) -> bool:
+        return self.expires_at is not None and time.time() + skew >= self.expires_at
+
+
+def _timestamp(value: str | datetime | None) -> float | None:
+    if value is None:
+        return None
+    date = datetime.fromisoformat(value) if isinstance(value, str) else value
+    return (date if date.tzinfo else date.replace(tzinfo=timezone.utc)).timestamp()
+
+
+def _bearer(token: str, expiry: float | None = None) -> _Credential:
+    if not token or any(not 33 <= ord(char) <= 126 for char in token):
+        raise KubernetesConfigError('Invalid Kubernetes bearer token')
+    return _Credential(f'Bearer {token}', expiry)
+
+
+def _basic(username: str, password: str) -> str:
+    return 'Basic ' + base64.b64encode(f'{username}:{password}'.encode('latin-1')).decode('ascii')
+
+
+def _server_url(value: str, *, https_only: bool = False, allow_query: bool = False) -> str:
+    url = urlsplit(value)
+    if (
+        not value.startswith(('https://',) if https_only else ('http://', 'https://'))
+        or url.port == 0
+        or not url.hostname
+        or url.username is not None
+        or (url.query and not allow_query)
+        or url.fragment
+        or any(char.isspace() for char in value)
+    ):
+        raise KubernetesConfigError('Invalid Kubernetes or identity provider server URL')
+    return value if url.query else value.rstrip('/')
+
+
+def _file(base: Path, name: str) -> Path:
+    return base / Path(name).expanduser()
+
+
+def _read_token(path: Path) -> str:
+    try:
+        return path.read_text(encoding='utf-8').strip()
+    except (OSError, ValueError):
+        raise KubernetesConfigError('Cannot read Kubernetes token file') from None
+
+
+def _named_entries(configs: list[tuple[dict, Path | None]], section: str) -> dict[str, tuple[dict, Path | None]]:
+    entries = {}
+    for config, source in configs:
+        for entry in config.get(section) or ():
+            entries.setdefault(entry['name'], (entry, source))
+    return entries
+
+
+def _new_http(instance: dict) -> HTTPClient:
+    http = create_http_client({'skip_proxy': True, 'allow_redirects': False, **instance}, {}, agnostic=True)
+    http.trust_env = False
+    return http
+
+
+def _command(args: list[str], *, cwd: Path | None = None, env: dict[str, str] | None = None) -> Any:
+    # Both argv and output may contain credentials. Never surface either in diagnostics.
+    result = subprocess.run(
+        args,
+        cwd=cwd,
+        env=env,
+        timeout=CREDENTIAL_TIMEOUT,
+        check=True,
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+    )
+    return json.loads(result.stdout)
+
+
+class KubernetesClient:
+    """Read Kubernetes resources as JSON using a trusted kubeconfig or a mounted service account.
+
+    A kubeconfig can run credential plugins and reference local files. Only use configurations supplied by a trusted
+    administrator. Reuse this client across requests to retain refreshed credentials. Close it to release its HTTP
+    connections and any temporary TLS files. Use one client per check, not concurrently across threads.
+    """
+
+    def __init__(
+        self,
+        *,
+        kubeconfig: Mapping[str, Any] | None = None,
+        kubeconfig_path: str | os.PathLike[str] | None = None,
+        timeout: float | None = 30,
+    ) -> None:
+        if kubeconfig is not None and kubeconfig_path is not None:
+            raise KubernetesConfigError('Specify inline kubeconfig or a kubeconfig path, not both')
+        self._timeout = timeout
+        self._files: TemporaryDirectory | None = None
+        self._exec_files: TemporaryDirectory | None = None
+        self._http: HTTPClient | None = None
+        self._closed = False
+        self._auth: _LegacyAuth | None = None
+        self._active_certificate: tuple[str, str] | None = None
+        self._exec_cached: _Credential | None = None
+        self._token_file: Path | None = None
+        self._exec: dict = {}
+        self._tls: dict = {}
+        self._user: dict = {}
+        self._cluster: dict = {}
+        self._user_base = self._cluster_base = Path.cwd()
+
+        try:
+            if kubeconfig or kubeconfig_path is not None:
+                self._configure(kubeconfig, kubeconfig_path)
+            else:
+                self._configure_in_cluster()
+        except (OSError, ValueError, TypeError, KeyError, AttributeError, yaml.YAMLError) as exc:
+            self.close()
+            if isinstance(exc, KubernetesConfigError):
+                raise
+            raise KubernetesConfigError('Cannot load Kubernetes kubeconfig or service account configuration') from None
+
+    def _configure(self, inline: Mapping[str, Any] | None, path: str | os.PathLike[str] | None) -> None:
+        configs = []
+        if path is None:
+            configs.append((deepcopy(dict(inline or {})), None))
+        else:
+            for filename in dict.fromkeys(os.fsdecode(path).split(os.pathsep)):
+                if not filename:
+                    continue
+                source = Path(filename).expanduser().absolute()
+                try:
+                    payload = yaml.safe_load(source.read_text(encoding='utf-8'))
+                except FileNotFoundError:
+                    continue
+                if not isinstance(payload, dict):
+                    raise KubernetesConfigError('Kubernetes kubeconfig file is empty or not a mapping')
+                configs.append((payload, source))
+        current = next(
+            (config['current-context'] for config, _ in reversed(configs) if 'current-context' in config), None
+        )
+        context = _named_entries(configs, 'contexts')[current][0]['context']
+        cluster, cluster_file = _named_entries(configs, 'clusters')[context['cluster']]
+        user, user_file = _named_entries(configs, 'users').get(context.get('user'), ({}, None))
+        self._cluster = cluster['cluster']
+        self._user = user.get('user') or {}
+        self._cluster_base = cluster_file.parent if cluster_file else Path.cwd()
+        self._user_base = user_file.parent if user_file else Path.cwd()
+        self._server = _server_url(self._cluster['server'])
+        self._exec = self._user.get('exec') or {}
+        provider = self._user.get('auth-provider') or {}
+        if provider.get('name') in ('azure', 'gcp', 'oidc'):
+            self._auth = _LegacyAuth(provider, self._user_base, user_file, context['user'])
+        if self._user.get('tokenFile') and not self._user.get('token'):
+            self._token_file = _file(self._user_base, self._user['tokenFile'])
+        if self._server.startswith('https://'):
+            verify = not self._cluster.get('insecure-skip-tls-verify', False)
+            self._tls = {
+                'tls_verify': verify,
+                'tls_server_name': self._cluster.get('tls-server-name'),
+                'tls_ca_cert': self._tls_file(self._cluster, 'certificate-authority', self._cluster_base)
+                if verify
+                else None,
+            }
+
+    def _configure_in_cluster(self) -> None:
+        host = os.environ['KUBERNETES_SERVICE_HOST']
+        port = os.environ['KUBERNETES_SERVICE_PORT']
+        if not host or any(c in host for c in '/\\?#@') or not port.isdecimal() or not 0 < int(port) <= 65535:
+            raise KubernetesConfigError('Invalid Kubernetes service host or port')
+        if ':' in host and not host.startswith('['):
+            host = f'[{host}]'
+        self._server = _server_url(f'https://{host}:{port}')
+        ca = SERVICE_ACCOUNT_DIR / 'ca.crt'
+        if not ca.is_file() or ca.stat().st_size == 0:
+            raise KubernetesConfigError('Kubernetes service account CA is missing or empty')
+        self._tls = {'tls_ca_cert': str(ca)}
+        self._token_file = SERVICE_ACCOUNT_DIR / 'token'
+
+    def _tls_file(self, config: Mapping[str, Any], key: str, base: Path) -> str | None:
+        if data := config.get(key + '-data'):
+            if self._files is None:
+                self._files = TemporaryDirectory(prefix='dd-kube-')
+            output = Path(self._files.name) / key
+            output.write_bytes(base64.b64decode(''.join(data.split()), validate=True))
+            return str(output)
+        if filename := config.get(key):
+            path = _file(base, filename)
+            if not path.is_file():
+                raise KubernetesConfigError('Kubernetes TLS file is missing')
+            return str(path)
+        return None
+
+    def _exec_credential(self) -> _Credential:
+        version = self._exec['apiVersion']
+        info: dict = {'kind': 'ExecCredential', 'apiVersion': version, 'spec': {'interactive': False}}
+        if self._exec.get('provideClusterInfo'):
+            cluster = self._cluster.copy()
+            for extension in cluster.get('extensions') or ():
+                if extension['name'] == EXEC_EXTENSION:
+                    cluster['config'] = extension['extension']
+                    break
+            info['spec']['cluster'] = cluster
+        env = os.environ.copy()
+        env.update({item['name']: item['value'] for item in (self._exec.get('env') or ())})
+        env['KUBERNETES_EXEC_INFO'] = json.dumps(info)
+        if self._exec.get('interactiveMode') == 'Always':
+            raise KubernetesConfigError('Kubernetes exec plugin requires interactive input')
+        result = _command([self._exec['command'], *(self._exec.get('args') or ())], cwd=self._cluster_base, env=env)
+        if result['apiVersion'] != version or result['kind'] != 'ExecCredential':
+            raise KubernetesConfigError('Unexpected Kubernetes exec credential type or version')
+        status = result['status']
+        expiry = _timestamp(status.get('expirationTimestamp'))
+        if token := status.get('token'):
+            return _bearer(token, expiry)
+        if status.get('clientCertificateData') and status.get('clientKeyData'):
+            return _Credential(
+                expires_at=expiry, certificate=(status['clientCertificateData'], status['clientKeyData'])
+            )
+        raise KubernetesConfigError('Kubernetes exec plugin returned no credentials')
+
+    def _authorization(self) -> _Credential:
+        if self._auth is not None:
+            if credential := self._auth.credential():
+                return credential
+        if token := self._user.get('token'):
+            return _bearer(token)
+        if self._token_file is not None:
+            return _bearer(_read_token(self._token_file))
+        if self._exec:
+            cached = self._exec_cached
+            if cached is not None and not cached.expired(EXPIRY_SKEW):
+                return cached
+            try:
+                self._exec_cached = self._exec_credential()
+                return self._exec_cached
+            except (OSError, ValueError, TypeError, KeyError, AttributeError, subprocess.SubprocessError):
+                if cached is not None:
+                    if not cached.expired():
+                        return cached
+                    raise KubernetesConfigError('Kubernetes exec credential refresh failed') from None
+                LOGGER.warning('Kubernetes exec credential plugin failed')
+        if self._user.get('username') is not None and self._user.get('password') is not None:
+            try:
+                return _Credential(_basic(self._user['username'], self._user['password']))
+            except ValueError:
+                raise KubernetesConfigError('Invalid Kubernetes basic credentials') from None
+        return _Credential()
+
+    def _connect(self, credential: _Credential) -> HTTPClient:
+        if self._http is not None:
+            self._http.close()
+        if self._exec_files is not None:
+            self._exec_files.cleanup()
+            self._exec_files = None
+        tls = self._tls.copy()
+        if self._server.startswith('https://'):
+            try:
+                if credential.certificate is not None:
+                    self._exec_files = TemporaryDirectory(prefix='dd-kube-exec-')
+                    base = Path(self._exec_files.name)
+                    for name, pem in zip(('tls_cert', 'tls_private_key'), credential.certificate, strict=True):
+                        path = base / name
+                        path.write_text(pem, encoding='utf-8')
+                        tls[name] = str(path)
+                else:
+                    tls['tls_cert'] = self._tls_file(self._user, 'client-certificate', self._user_base)
+                    tls['tls_private_key'] = self._tls_file(self._user, 'client-key', self._user_base)
+            except (OSError, TypeError, ValueError):
+                raise KubernetesConfigError('Cannot load Kubernetes client TLS credentials') from None
+        return _new_http(tls)
+
+    def list(
+        self,
+        resource: str,
+        *,
+        group: str | None = None,
+        version: str = 'v1',
+        namespace: str | None = None,
+        field_selector: str | None = None,
+    ) -> dict[str, Any]:
+        """List one collection, returning the API's JSON envelope, including metadata."""
+        params = {'fieldSelector': field_selector} if field_selector is not None else None
+        return self._get(resource, group, version, namespace, params=params)
+
+    def read(
+        self,
+        resource: str,
+        name: str,
+        *,
+        group: str | None = None,
+        version: str = 'v1',
+        namespace: str | None = None,
+    ) -> dict[str, Any]:
+        """Read one resource, returning the API's JSON object."""
+        return self._get(resource, group, version, namespace, name=name)
+
+    def _get(
+        self,
+        resource: str,
+        group: str | None,
+        version: str,
+        namespace: str | None,
+        *,
+        name: str | None = None,
+        params: dict[str, str] | None = None,
+    ) -> dict[str, Any]:
+        if self._closed:
+            raise RuntimeError('Kubernetes client is closed')
+        parts = ['api', version] if group is None else ['apis', group, version]
+        if namespace is not None:
+            parts.extend(('namespaces', namespace))
+        parts.append(resource)
+        if name is not None:
+            parts.append(name)
+        if any(part in ('', '.', '..') or '/' in part or '\\' in part for part in parts):
+            raise ValueError('Invalid Kubernetes resource path')
+        url = f'{self._server}/' + '/'.join(quote(part, safe='') for part in parts)
+        credential = self._authorization()
+        if self._http is None or self._active_certificate != credential.certificate:
+            self._http = self._connect(credential)
+            self._active_certificate = credential.certificate
+        headers = {'Accept': 'application/json'}
+        if credential.authorization is not None:
+            headers['Authorization'] = credential.authorization
+        with self._http.get(url, headers=headers, params=params, timeout=self._timeout) as response:
+            if not 200 <= response.status_code < 300:
+                raise HTTPClientStatusError(f'Kubernetes API returned HTTP {response.status_code}', response=response)
+            try:
+                result = response.json()
+            except ValueError:
+                raise ValueError('Kubernetes API did not return JSON') from None
+            if not isinstance(result, dict):
+                raise ValueError('Kubernetes API did not return a JSON object')
+            return result
+
+    def close(self) -> None:
+        """Close connections and remove temporary TLS files."""
+        self._closed = True
+        if self._http is not None:
+            self._http.close()
+        if self._exec_files is not None:
+            self._exec_files.cleanup()
+        if self._files is not None:
+            self._files.cleanup()
+
+    def __enter__(self) -> Self:
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        self.close()
+
+
+class _LegacyAuth:
+    def __init__(self, provider: dict, base: Path, source: Path | None, user: str) -> None:
+        self._name = provider['name']
+        self._config: dict = dict(provider.get('config') or {})
+        self._base = base
+        self._source = source
+        self._user = user
+        self._cached: _Credential | None = None
+
+    def credential(self) -> _Credential | None:
+        skew = 0 if self._name == 'azure' else EXPIRY_SKEW
+        if self._cached is not None and not self._cached.expired(skew):
+            return self._cached
+        try:
+            if self._name == 'gcp':
+                self._cached = self._gcp()
+            elif self._name == 'azure':
+                self._cached = self._azure()
+            else:
+                self._cached = self._oidc()
+        except (
+            AttributeError,
+            HTTPClientError,
+            ImportError,
+            KeyError,
+            OSError,
+            ValueError,
+            TypeError,
+            OverflowError,
+            subprocess.SubprocessError,
+            yaml.YAMLError,
+        ):
+            raise KubernetesConfigError(f'Cannot load Kubernetes {self._name} credentials') from None
+        return self._cached
+
+    def _gcp(self) -> _Credential:
+        token = self._config.get('access-token')
+        if token:
+            current = _bearer(token, _timestamp(self._config.get('expiry')))
+            if not current.expired(EXPIRY_SKEW):
+                return current
+        if cmd := self._config.get('cmd-path'):
+            if 'cmd-args' in self._config:
+                args = [cmd, *shlex.split(self._config['cmd-args'])]
+            else:
+                args = shlex.split(cmd)
+            result = _command(args)
+            token = self._gcp_field(result, 'token-key', 'access_token')
+            deadline = self._gcp_field(result, 'expiry-key', 'token_expiry')
+        else:
+            token, deadline = _google_credentials()
+        expiry = _timestamp(deadline)
+        credential = _bearer(token, expiry)
+        deadline = datetime.fromtimestamp(expiry, timezone.utc).isoformat() if expiry is not None else None
+        self._update({'access-token': token, 'expiry': deadline})
+        return credential
+
+    def _gcp_field(self, result: dict, config_key: str, fallback: str) -> str:
+        if path := self._config.get(config_key):
+            try:
+                value = result
+                for part in path.removeprefix('{').removesuffix('}').removeprefix('.').split('.'):
+                    value = value[part]
+                return value
+            except KeyError:
+                pass  # SDK versions also accept the gcloud credential object regardless of configured selectors.
+        return result['credential'][fallback]
+
+    def _azure(self) -> _Credential | None:
+        if not (token := self._config.get('access-token')):
+            return None
+        expires = _azure_expiry(self._config.get('expires-on'))
+        current = _bearer(token, expires)
+        if not current.expired():
+            return current
+        tenant = self._config['tenant-id']
+        if tenant in ('', '.', '..') or any(
+            c not in 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.-' for c in tenant
+        ):
+            raise KubernetesConfigError('Invalid Azure tenant ID')
+        url = f'https://login.microsoftonline.com/{tenant}/oauth2/token'
+        data = {
+            'grant_type': 'refresh_token',
+            'refresh_token': self._config['refresh-token'],
+            'client_id': self._config['client-id'],
+            'resource': self._config.get('apiserver-id', '00000002-0000-0000-c000-000000000000'),
+        }
+        http = _new_http({})
+        try:
+            result = _token_response(http, url, data, {})
+        finally:
+            http.close()
+        credential = _bearer(result['access_token'], _azure_expiry(result['expires_on']))
+        self._update({'access-token': result['access_token'], 'expires-on': str(result['expires_on'])})
+        return credential
+
+    def _oidc(self) -> _Credential | None:
+        current = _oidc_credential(self._config.get('id-token'))
+        if current is None or not current.expired(EXPIRY_SKEW):
+            return current
+        issuer = _server_url(self._config['idp-issuer-url'], https_only=True)
+        with TemporaryDirectory(prefix='dd-kube-oidc-') as folder:
+            tls = {}
+            if pem := self._config.get('idp-certificate-authority-data'):
+                path = Path(folder) / 'ca.crt'
+                path.write_bytes(base64.b64decode(''.join(pem.split()), validate=True))
+                tls['tls_ca_cert'] = str(path)
+            elif ca := self._config.get('idp-certificate-authority'):
+                tls['tls_ca_cert'] = str(_file(self._base, ca))
+            http = _new_http(tls)
+            try:
+                with http.get(issuer + '/.well-known/openid-configuration', timeout=CREDENTIAL_TIMEOUT) as response:
+                    response.raise_for_status()
+                    if response.status_code != 200:
+                        raise KubernetesConfigError('OIDC discovery did not return an endpoint')
+                    discovery = response.json()
+                endpoint = _server_url(discovery['token_endpoint'], https_only=True, allow_query=True)
+                if discovery.get('issuer', issuer) != self._config['idp-issuer-url']:
+                    raise KubernetesConfigError('OIDC discovery issuer does not match the configured issuer')
+                headers = {'Authorization': _basic(self._config['client-id'], self._config.get('client-secret') or '')}
+                data = {'grant_type': 'refresh_token', 'refresh_token': self._config['refresh-token']}
+                result = _token_response(http, endpoint, data, headers)
+            finally:
+                http.close()
+        credential = _oidc_credential(result['id_token'])
+        if credential is None:
+            raise KubernetesConfigError('OIDC refresh did not return an ID token')
+        updates = {'id-token': result['id_token']}
+        if result.get('refresh_token'):
+            updates['refresh-token'] = result['refresh_token']
+        self._update(updates)
+        return credential
+
+    def _update(self, updates: dict) -> None:
+        if self._source is not None:
+            self._write_config(updates)
+        self._config.update(updates)
+
+    def _write_config(self, updates: dict) -> None:
+        assert self._source is not None
+        path = self._source.resolve(strict=True)
+        # Respect the destination's write permissions even though the final replace is atomic.
+        with path.open('r+b') as original_file:
+            original = original_file.read()
+            mode = os.fstat(original_file.fileno()).st_mode
+        config = yaml.safe_load(original)
+        users = config['users']
+        index = next((i for i, entry in enumerate(users) if entry['name'] == self._user), None)
+        if index is None:
+            raise KubernetesConfigError('Kubeconfig user changed during refresh')
+        entry = users[index]
+        user = entry['user']
+        provider = user['auth-provider']
+        if provider['name'] != self._name or (provider.get('config') or {}) != self._config:
+            raise KubernetesConfigError('Kubeconfig auth changed during refresh')
+        # Do not mutate another user that shares the original fields through a YAML alias.
+        refreshed_user = {**user, 'auth-provider': {**provider, 'config': {**self._config, **updates}}}
+        users[index] = {**entry, 'user': refreshed_user}
+        pending = None
+        try:
+            with NamedTemporaryFile(mode='w', encoding='utf-8', dir=path.parent, delete=False) as output:
+                pending = Path(output.name)
+                yaml.safe_dump(config, output, sort_keys=False)
+            pending.chmod(stat.S_IMODE(mode))
+            if path.read_bytes() != original:
+                raise KubernetesConfigError('Kubeconfig changed during refresh')
+            pending.replace(path)
+        finally:
+            if pending is not None:
+                pending.unlink(missing_ok=True)
+
+
+def _azure_expiry(value: int | str | None) -> float | None:
+    if value is None:
+        return None
+    return float(value) if isinstance(value, int) or value.isdecimal() else _timestamp(value)
+
+
+def _oidc_credential(token: str | None) -> _Credential | None:
+    # Decode only for refresh scheduling; the API server, not this client, validates the token.
+    if not token or any(char in token for char in '=+/') or len(parts := token.split('.')) != 3:
+        return None
+    payload = parts[1]
+    expiry = json.loads(base64.urlsafe_b64decode(payload + '=' * (-len(payload) % 4))).get('exp')
+    return _bearer(token, float(expiry) if expiry is not None else None)
+
+
+def _token_response(http: HTTPClient, url: str, data: dict, headers: dict) -> dict:
+    with http.post(url, data=data, headers=headers, timeout=CREDENTIAL_TIMEOUT) as response:
+        if response.status_code != 200:
+            raise KubernetesConfigError(f'Credential endpoint returned HTTP {response.status_code}')
+        return response.json()
+
+
+def _google_credentials() -> tuple[str, datetime | None]:
+    # The SDK's Application Default Credentials branch also requires optional google-auth.
+    google_auth = import_module('google.auth')
+    transport_error = import_module('google.auth.exceptions').TransportError
+    http = _new_http({})
+
+    def request(
+        url: str,
+        method: str = 'GET',
+        body: bytes | None = None,
+        headers: dict | None = None,
+        timeout: float = CREDENTIAL_TIMEOUT,
+        **kwargs: Any,
+    ) -> Any:
+        try:
+            _server_url(url, allow_query=True)
+            send = {'GET': http.get, 'POST': http.post, 'PUT': http.put}[method.upper()]
+            with send(url, data=body, headers=headers, timeout=timeout) as response:
+                return SimpleNamespace(status=response.status_code, data=response.content, headers=response.headers)
+        except HTTPClientError:
+            raise transport_error('Google credential endpoint is unreachable') from None
+
+    try:
+        credentials, _ = google_auth.default(
+            scopes=['https://www.googleapis.com/auth/cloud-platform', 'https://www.googleapis.com/auth/userinfo.email'],
+            request=request,
+        )
+        credentials.refresh(request)
+        return credentials.token, credentials.expiry
+    except Exception:
+        # Authentication libraries may include signed requests or token responses in errors.
+        raise KubernetesConfigError('Google Application Default Credentials refresh failed') from None
+    finally:
+        http.close()

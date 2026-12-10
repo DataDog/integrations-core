@@ -433,6 +433,33 @@ class TestIgnoreTLSWarning:
             raise AssertionError('Expected DEBUG log with message `{}`'.format(expected_message))
 
 
+def test_tls_server_name_overrides_sni_and_verification_without_changing_host(tmp_path):
+    root, intermediate, leaf, leaf_key = build_chain('http://127.0.0.1:1/unused')
+    root_path = tmp_path / 'root.pem'
+    chain_path = tmp_path / 'chain.pem'
+    leaf_key_path = tmp_path / 'leaf.key'
+    write_cert(root_path, root)
+    chain_path.write_bytes(
+        leaf.public_bytes(serialization.Encoding.PEM) + intermediate.public_bytes(serialization.Encoding.PEM)
+    )
+    write_key(leaf_key_path, leaf_key)
+
+    server = ThreadingHTTPServer(('127.0.0.1', 0), RecordingHandler)
+    server.headers = []
+    server.body = b'ok'
+    handshakes = []
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.load_cert_chain(chain_path, leaf_key_path)
+    context.set_servername_callback(lambda socket, name, context: handshakes.append(name))
+    server.socket = context.wrap_socket(server.socket, server_side=True)
+    with run_server(server):
+        http = RequestsWrapper({'tls_ca_cert': str(root_path), 'tls_server_name': 'localhost', 'skip_proxy': True}, {})
+        http.trust_env = False
+        assert http.get(f'https://127.0.0.1:{server.server_port}').text == 'ok'
+    assert handshakes == ['localhost']
+    assert server.headers[0]['Host'] == f'127.0.0.1:{server.server_port}'
+
+
 class TestAIAChasing:
     @pytest.mark.skip(reason="expired certified, reactivate test when certified valid again")
     def test_incomplete_chain(self):
