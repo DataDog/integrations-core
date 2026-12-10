@@ -722,7 +722,7 @@
                     },
                     {
                         "definition": {
-                            "description": "95th percentile of ISE's total authentication latency (`TotalAuthenLatency`) and of the time spent waiting on the client and network device (`ClientLatency`), for RADIUS network logins. The difference is the time ISE itself spent.",
+                            "description": "95th percentile of ISE's total authentication latency (`TotalAuthenLatency`) and of the time spent waiting on the client and network device (`ClientLatency`), for RADIUS network logins.",
                             "legend_columns": [
                                 "avg",
                                 "max",
@@ -1229,7 +1229,7 @@
                                                 {
                                                     "facet": "@usr.name",
                                                     "limit": 3,
-                                                    "should_exclude_missing": true,
+                                                    "should_exclude_missing": false,
                                                     "sort": {
                                                         "aggregation": "count",
                                                         "metric": "count",
@@ -1265,7 +1265,7 @@
                                                 {
                                                     "facet": "@usr.name",
                                                     "limit": 3,
-                                                    "should_exclude_missing": true,
+                                                    "should_exclude_missing": false,
                                                     "sort": {
                                                         "aggregation": "count",
                                                         "metric": "count",
@@ -1738,7 +1738,7 @@
                     },
                     {
                         "definition": {
-                            "description": "Passed and failed network logins per network device (switch, wireless controller, VPN), most failures first. Failure % is yellow from 10% and red from 20%: clone the dashboard to change the thresholds.",
+                            "description": "Passed and failed network logins per network device (switch, wireless controller, VPN), most failures first. Ignores the access type, endpoint profile, authentication method and posture filters. Failure % is yellow from 10% and red from 20%: clone the dashboard to change the thresholds.",
                             "has_search_bar": "auto",
                             "requests": [
                                 {
@@ -1800,7 +1800,7 @@
                                             ],
                                             "name": "query1",
                                             "search": {
-                                                "query": "source:cisco-ise @evt.name:Passed-Authentication -@cisco_ise.attributes.Protocol:Tacacs -@cisco_ise.message_code:5232 $ise_node $site_level1 $site_level2 $site_level3 $network_device $ssid $access_type $user $endpoint_mac $endpoint_profile $auth_method $posture"
+                                                "query": "source:cisco-ise @evt.name:Passed-Authentication -@cisco_ise.attributes.Protocol:Tacacs -@cisco_ise.message_code:5232 $ise_node $site_level1 $site_level2 $site_level3 $network_device $ssid $user $endpoint_mac"
                                             },
                                             "storage": "hot"
                                         },
@@ -1826,7 +1826,7 @@
                                             ],
                                             "name": "query2",
                                             "search": {
-                                                "query": "source:cisco-ise @evt.name:Failed-Attempt -@cisco_ise.attributes.Protocol:Tacacs $ise_node $site_level1 $site_level2 $site_level3 $network_device $ssid $access_type $user $endpoint_mac $endpoint_profile $auth_method"
+                                                "query": "source:cisco-ise @evt.name:Failed-Attempt -@cisco_ise.attributes.Protocol:Tacacs $ise_node $site_level1 $site_level2 $site_level3 $network_device $ssid $user $endpoint_mac"
                                             },
                                             "storage": "hot"
                                         }
@@ -2973,7 +2973,7 @@
                                                 {
                                                     "facet": "@usr.name",
                                                     "limit": 10,
-                                                    "should_exclude_missing": true,
+                                                    "should_exclude_missing": false,
                                                     "sort": {
                                                         "aggregation": "count",
                                                         "metric": "count",
