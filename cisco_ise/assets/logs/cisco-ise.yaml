@@ -720,10 +720,13 @@ pipeline:
           samples:
             - Failed password for root from 81.2.69.143 port 36661 ssh2
             - Accepted password for admin from 192.168.254.11 port 52243 ssh2
+            - 'pam_tally2(sshd:auth): user cli_admin (1004) tally 4'
           grok:
             supportRules: ""
             matchRules: >-
               ssh_login (Accepted|Failed) %{notSpace} for(| invalid user) %{notSpace:cisco_ise.attributes.AdminName} from %{ip:cisco_ise.attributes.AdminIPAddress} port %{data}
+
+              ssh_lockout pam_tally2\(%{data}\): user %{notSpace:cisco_ise.attributes.AdminName} \(%{integer}\) tally %{integer}%{data}
     - type: pipeline
       name: ISE derived fields
       enabled: true
