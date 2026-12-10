@@ -273,8 +273,12 @@ files:
             description: |
               Path to an alternative configuration mechanism file.
               If providing this then there is no need to specify host, port, user, pass or socket.
-              Note: PyMySQL ignores `ssl-mode=DISABLED` and `skip-ssl` in `defaults_file`. To control
-              TLS mode when using `defaults_file`, configure `ssl.mode` in this check configuration.
+              Note: PyMySQL reads `socket` and `ssl-*` options (`ssl-ca`, `ssl-capath`, `ssl-cert`,
+              `ssl-key`, `ssl-password`, `ssl-cipher`) directly from `defaults_file`, and ignores
+              `ssl-mode=DISABLED` and `skip-ssl`. Any `ssl-*` options in `defaults_file` still apply
+              unless `ssl.mode: disabled` is set in this check configuration, and Unix sockets
+              configured via `defaults_file` do not automatically disable TLS (set `ssl.mode: disabled`
+              if connecting to a legacy TLS server).
             value:
               type: string
               require_trusted_provider: true
@@ -318,7 +322,7 @@ files:
                 - `required`: Require TLS without certificate or hostname verification.
                 - `verify_ca`: Require TLS and verify the server certificate against `ca` (or system CAs).
                 - `verify_identity`: Require TLS and verify both the server certificate and hostname
-                  (requires `ca` or `defaults_file`).
+                  (requires `ca`).
               key: Path to a key file.
               cert: Path to a cert file.
               ca: Path to a CA bundle file.
@@ -346,7 +350,7 @@ files:
                 - name: check_hostname
                   type: boolean
               example:
-                mode: preferred
+                mode: verify_identity
                 key: <KEY_FILE_PATH>
                 cert: <CERT_FILE_PATH>
                 ca: <CA_PATH_FILE>

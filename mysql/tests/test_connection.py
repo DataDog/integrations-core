@@ -159,10 +159,10 @@ def test_connection_with_charset(instance_basic):
         ),
         pytest.param(
             {'defaults_file': '/etc/my.cnf'},
-            {'mode': 'verify_identity'},
-            {'verify_mode': True, 'check_hostname': True},
+            {'mode': 'verify_identity', 'ca': '/ca.pem'},
+            {'ca': '/ca.pem', 'verify_mode': True, 'check_hostname': True},
             None,
-            id='mode_verify_identity_defaults_file',
+            id='mode_verify_identity_defaults_file_with_ca',
         ),
         pytest.param(
             {},
@@ -194,33 +194,43 @@ def test_connection_with_ssl_options(extra_instance, ssl_option, expected_ssl, e
 
 
 @pytest.mark.parametrize(
-    'ssl_option, match',
+    'extra_instance, ssl_option, match',
     [
-        pytest.param({'mode': 'invalid'}, 'Invalid `ssl.mode` value', id='unknown_mode'),
-        pytest.param({'mode': True}, 'Invalid `ssl.mode` value', id='non_string_mode'),
+        pytest.param({}, {'mode': 'invalid'}, 'Invalid `ssl.mode` value', id='unknown_mode'),
+        pytest.param({}, {'mode': True}, 'Invalid `ssl.mode` value', id='non_string_mode'),
         pytest.param(
+            {},
             {'mode': 'verify_identity'},
             'requires `ssl.ca`',
             id='verify_identity_without_ca',
         ),
         pytest.param(
+            {'defaults_file': '/etc/my.cnf'},
+            {'mode': 'verify_identity'},
+            'requires `ssl.ca`',
+            id='verify_identity_defaults_file_without_ca',
+        ),
+        pytest.param(
+            {},
             {'mode': 'verify_identity', 'ca': '/ca.pem', 'check_hostname': False},
             'cannot be combined with `ssl.check_hostname: false`',
             id='verify_identity_with_check_hostname_false',
         ),
         pytest.param(
+            {},
             {'mode': 'verify_ca', 'check_hostname': True},
             'cannot be combined with `ssl.check_hostname: true`',
             id='verify_ca_with_check_hostname_true',
         ),
         pytest.param(
+            {},
             {'mode': 'required', 'check_hostname': True},
             'cannot be combined with `ssl.check_hostname: true`',
             id='required_with_check_hostname_true',
         ),
     ],
 )
-def test_connection_invalid_ssl_mode(ssl_option, match):
-    instance = {'host': 'localhost', 'user': 'ddog', 'pass': 'pwd', 'ssl': ssl_option}
+def test_connection_invalid_ssl_mode(extra_instance, ssl_option, match):
+    instance = {'host': 'localhost', 'user': 'ddog', 'pass': 'pwd', 'ssl': ssl_option, **extra_instance}
     with pytest.raises(ConfigurationError, match=match):
         MySql(common.CHECK_NAME, {}, [instance])

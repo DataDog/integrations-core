@@ -178,12 +178,8 @@ class MySQLConfig(object):
                     raise ConfigurationError(
                         "`ssl.mode: {}` cannot be combined with `ssl.check_hostname: true`.".format(normalized_mode)
                     )
-            if normalized_mode == 'verify_identity' and not (
-                self.ssl.get('ca') or self.ssl.get('capath') or self.defaults_file
-            ):
-                raise ConfigurationError(
-                    "`ssl.mode: verify_identity` requires `ssl.ca` (or `defaults_file`) to be configured."
-                )
+            if normalized_mode == 'verify_identity' and not (self.ssl.get('ca') or self.ssl.get('capath')):
+                raise ConfigurationError("`ssl.mode: verify_identity` requires `ssl.ca` to be configured.")
             if normalized_mode == 'preferred':
                 extra_keys = sorted(k for k in self.ssl if k != 'mode')
                 if extra_keys:
