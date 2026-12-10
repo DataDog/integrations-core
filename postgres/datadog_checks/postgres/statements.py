@@ -32,7 +32,7 @@ from .version_utils import V9_4, V14
 STATEMENTS_QUERY = """
 SELECT {cols}
   FROM {pg_stat_statements_view} as pg_stat_statements
-  LEFT JOIN pg_roles
+  LEFT JOIN (SELECT oid, rolname FROM pg_roles OFFSET 0) AS pg_roles
          ON pg_stat_statements.userid = pg_roles.oid
   LEFT JOIN pg_database
          ON pg_stat_statements.dbid = pg_database.oid

@@ -469,6 +469,7 @@ class TestPostgresStatementMetricsV2:
         ):
             v2._load_lightweight_snapshot()
 
+        assert 'LEFT JOIN (SELECT oid, rolname FROM pg_roles OFFSET 0) AS pg_roles' in captured['query']
         assert ('AND pg_database.datistemplate IS NOT TRUE' in captured['query']) is expect_template_filter
         if dbstrict:
             assert captured['params'] == (config.dbname,)

@@ -792,6 +792,7 @@ def test_statement_metrics_v1_filters_template_databases(
 
     assert len(executed) == 1
     query, params = executed[0]
+    assert 'LEFT JOIN (SELECT oid, rolname FROM pg_roles OFFSET 0) AS pg_roles' in query
     assert ('AND pg_database.datistemplate IS NOT TRUE' in query) is expect_template_filter
     if dbstrict:
         assert 'AND pg_database.datname = %s' in query
