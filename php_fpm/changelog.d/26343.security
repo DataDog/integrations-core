@@ -1,1 +1,0 @@
-Validate the socket path of `unix://` status and ping URLs against integration security settings.

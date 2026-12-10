@@ -9,7 +9,6 @@ from io import StringIO
 from urllib.parse import urlparse
 
 from datadog_checks.base import AgentCheck, is_affirmative
-from datadog_checks.base.utils.models.validation.security import check_field_trusted_provider
 from datadog_checks.base.utils.time import get_precise_time
 
 # Flup package does not exist anymore so what's needed is vendored
@@ -88,11 +87,6 @@ class PHPFPMCheck(AgentCheck):
 
         if status_url is None and ping_url is None:
             raise BadConfigError("No status_url or ping_url specified for this instance")
-
-        if status_url is not None:
-            self._check_trusted_socket_url('status_url', status_url)
-        if ping_url is not None:
-            self._check_trusted_socket_url('ping_url', ping_url)
 
         socket.setdefaulttimeout(sock_timeout)
         pool = None
@@ -186,18 +180,6 @@ class PHPFPMCheck(AgentCheck):
             self.service_check(self.SERVICE_CHECK_NAME, AgentCheck.CRITICAL, tags=sc_tags, message=str(e))
         else:
             self.service_check(self.SERVICE_CHECK_NAME, AgentCheck.OK, tags=sc_tags)
-
-    def _check_trusted_socket_url(self, field_name, url):
-        # Only unix:// URLs carry a filesystem socket path; http(s) endpoints are network
-        # locations the file-path allowlist does not apply to, so they are left untouched.
-        parsed_url = urlparse(url)
-        if parsed_url.scheme != 'unix':
-            return
-        sock_file = parsed_url.path.partition('.sock')[0] + '.sock'
-        try:
-            check_field_trusted_provider(field_name, sock_file, self.security_config)
-        except ValueError as e:
-            raise BadConfigError(str(e)) from None
 
     @classmethod
     def request_fastcgi(cls, url, query=''):
