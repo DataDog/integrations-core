@@ -1,1 +1,0 @@
-Generate `SECURE_FIELD_PATHS` in config models for nested options marked with `require_trusted_provider`.

@@ -9,7 +9,6 @@ import importlib
 import logging
 import os
 import re
-import sys
 from collections import deque
 from collections.abc import Iterable
 from os.path import basename
@@ -792,14 +791,6 @@ class AgentCheck(object):
                         value = config.get(field_name)
                         if value is not None:
                             validation.security.check_field_trusted_provider(field_name, value, security_config)
-                    # Nested secure fields declared via require_trusted_provider on options
-                    # inside object-typed options. The model emits them as dotted paths on the
-                    # model's own module (not the config_models package), which is already
-                    # imported, so they are resolved against the raw config here.
-                    model_module = sys.modules.get(model.__module__)
-                    secure_paths = getattr(model_module, 'SECURE_FIELD_PATHS', None)
-                    if secure_paths:
-                        validation.security.check_secure_field_paths(config, secure_paths, security_config)
                 except ValueError as e:
                     raise ConfigurationError(str(e)) from None
                 return config_model

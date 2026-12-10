@@ -188,31 +188,6 @@ def test_fallback_legacy_remapper_alias_blocked_from_untrusted_provider(dd_run_c
         dd_run_check(check)
 
 
-def test_nested_secure_field_path_blocked_from_untrusted_provider(dd_run_check):
-    """Nested secure fields declared in SECURE_FIELD_PATHS are blocked end-to-end from untrusted providers."""
-    instance = {'obj': {'foo': True, 'secret_path': '/etc/ssl/nested.pem'}}
-    security_config = SecurityConfig(check_name='test', provider='kubernetes', ignore_untrusted_file_params=True)
-    check = Check('test', {}, [instance], security_config=security_config)
-    check.check_id = 'test:123'
-
-    with pytest.raises(Exception, match="(?s)ConfigurationError.*obj.secret_path.*not allowed from untrusted provider"):
-        dd_run_check(check)
-
-
-def test_nested_secure_field_path_allowed_via_allowlist(dd_run_check):
-    """Nested secure fields whose path is in the allowlist are allowed end-to-end."""
-    instance = {'obj': {'foo': True, 'secret_path': '/etc/ssl/nested.pem'}}
-    security_config = SecurityConfig(
-        check_name='test', provider='kubernetes', ignore_untrusted_file_params=True, file_paths_allowlist=['/etc/ssl']
-    )
-    check = Check('test', {}, [instance], security_config=security_config)
-    check.check_id = 'test:123'
-
-    dd_run_check(check)
-
-    assert check.config.obj.secret_path == '/etc/ssl/nested.pem'
-
-
 def test_secure_field_allowed_via_allowlist(dd_run_check):
     """Secure fields with paths in the allowlist are allowed."""
     instance = {'tls_cert': '/etc/ssl/cert.pem'}

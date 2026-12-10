@@ -15,8 +15,6 @@ class ModelInfo:
         self.validator_data = []
         self.deprecation_data = defaultdict(dict)
         self.require_trusted_providers: list[str] = []
-        # Dotted paths (e.g. `ssl.ca`) for secure fields nested inside object-typed options
-        self.require_trusted_provider_paths: list[str] = []
 
     def update(self, section_model):
         """
@@ -27,7 +25,6 @@ class ModelInfo:
         self.validator_data.extend(section_model.validator_data)
         self.deprecation_data.update(section_model.deprecation_data)
         self.require_trusted_providers.extend(section_model.require_trusted_providers)
-        self.require_trusted_provider_paths.extend(section_model.require_trusted_provider_paths)
 
     def add_type_validators(self, type_data: dict, option_name: str, normalized_option_name: str) -> list[str]:
         """
