@@ -42,7 +42,7 @@
                         "id": 6806324622707781,
                         "definition": {
                             "type": "note",
-                            "content": "Use this dashboard to monitor PostgreSQL server logs for security: connections from threat-intel flagged IPs, failed authentication, permission denials, who runs which statements on which database, and role, privilege and destructive schema changes.\n\nEnable `log_connections`, and `log_statement` or [pgAudit](https://github.com/pgaudit/pgaudit), to fill every section. See the [PostgreSQL integration](https://docs.datadoghq.com/integrations/postgres/), [PostgreSQL error reporting and logging](https://www.postgresql.org/docs/current/runtime-config-logging.html) and [Datadog Cloud SIEM](https://docs.datadoghq.com/security/cloud_siem/).",
+                            "content": "Use this dashboard to monitor PostgreSQL server logs for security: connections from threat-intel flagged IPs, failed authentication, permission denials, who runs which statements on which database, and role, privilege and destructive schema changes.\n\nEnable `log_connections` and either `log_statement` or [pgAudit](https://github.com/pgaudit/pgaudit) to collect the activity shown here. For self-managed PostgreSQL text logs, use the recommended `log_line_prefix` from the integration setup so the pipeline can extract the user, database, and client IP. See the [PostgreSQL integration](https://docs.datadoghq.com/integrations/postgres/), [PostgreSQL error reporting and logging](https://www.postgresql.org/docs/current/runtime-config-logging.html) and [Datadog Cloud SIEM](https://docs.datadoghq.com/security/cloud_siem/).",
                             "background_color": "transparent",
                             "font_size": "14",
                             "text_align": "left",
@@ -165,7 +165,7 @@
                         "id": 7465376787809728,
                         "definition": {
                             "type": "note",
-                            "content": "Connections and authentication failures, logged when `log_connections` is on. The default Cloud SIEM rule flags connections from malicious IPs; the flagged-IP list below covers every PostgreSQL event, not only logins.",
+                            "content": "Connections and authentication failures, logged when `log_connections` is on. The default Cloud SIEM rule flags connections from malicious IPs; the threat-intel list below shows the client IP of any PostgreSQL log that matched threat intel, even when the match was another IP in the log.",
                             "background_color": "white",
                             "font_size": "14",
                             "text_align": "left",
@@ -194,7 +194,7 @@
                                     "response_format": "event_list",
                                     "query": {
                                         "data_source": "logs_stream",
-                                        "query_string": "source:postgresql ((\"authentication failed\" OR \"no pg_hba.conf entry\" OR \"password does not match\") OR (\"permission denied\" OR \"must be superuser\" OR \"must be owner\")) $host $database $user $client_ip",
+                                        "query_string": "source:postgresql ((@postgres.state_code:(28P01 OR 28000) OR ((@postgres.error_severity:(ERROR OR FATAL) OR -@postgres.error_severity:*) (\"authentication failed\" OR \"no pg_hba.conf entry\" OR \"password does not match\" OR \"is not permitted to log in\"))) OR (@postgres.state_code:42501 OR ((@postgres.error_severity:(ERROR OR FATAL) OR -@postgres.error_severity:*) (\"permission denied\" OR \"must be superuser\" OR \"must be owner\")))) $host $database $user $client_ip",
                                         "indexes": [],
                                         "storage": "hot",
                                         "sort": {
@@ -273,7 +273,7 @@
                                                 }
                                             ],
                                             "search": {
-                                                "query": "source:postgresql (\"authentication failed\" OR \"no pg_hba.conf entry\" OR \"password does not match\") $host $database $user $client_ip"
+                                                "query": "source:postgresql (@postgres.state_code:(28P01 OR 28000) OR ((@postgres.error_severity:(ERROR OR FATAL) OR -@postgres.error_severity:*) (\"authentication failed\" OR \"no pg_hba.conf entry\" OR \"password does not match\" OR \"is not permitted to log in\"))) $host $database $user $client_ip"
                                             },
                                             "storage": "hot"
                                         }
@@ -335,7 +335,7 @@
                                                 }
                                             ],
                                             "search": {
-                                                "query": "source:postgresql (\"authentication failed\" OR \"no pg_hba.conf entry\" OR \"password does not match\") $host $database $user $client_ip"
+                                                "query": "source:postgresql (@postgres.state_code:(28P01 OR 28000) OR ((@postgres.error_severity:(ERROR OR FATAL) OR -@postgres.error_severity:*) (\"authentication failed\" OR \"no pg_hba.conf entry\" OR \"password does not match\" OR \"is not permitted to log in\"))) $host $database $user $client_ip"
                                             },
                                             "storage": "hot"
                                         }
@@ -369,7 +369,7 @@
                     {
                         "id": 6041021068351281,
                         "definition": {
-                            "title": "Threat-intel flagged client IPs",
+                            "title": "Client IPs on logs matching threat intel",
                             "title_size": "16",
                             "title_align": "left",
                             "type": "toplist",
@@ -613,7 +613,7 @@
                                                 }
                                             ],
                                             "search": {
-                                                "query": "source:postgresql (\"statement:\" OR \"AUDIT: SESSION\" OR \"AUDIT: OBJECT\" OR @db.operation:*) $host $database $user $client_ip"
+                                                "query": "source:postgresql (\"statement:\" OR \"AUDIT: SESSION\" OR \"AUDIT: OBJECT\" OR @db.operation:* OR (@postgres.error_severity:LOG \"execute\")) $host $database $user $client_ip"
                                             },
                                             "storage": "hot"
                                         }
@@ -754,7 +754,7 @@
                                                 }
                                             ],
                                             "search": {
-                                                "query": "source:postgresql (\"permission denied\" OR \"must be superuser\" OR \"must be owner\") $host $database $user $client_ip"
+                                                "query": "source:postgresql (@postgres.state_code:42501 OR ((@postgres.error_severity:(ERROR OR FATAL) OR -@postgres.error_severity:*) (\"permission denied\" OR \"must be superuser\" OR \"must be owner\"))) $host $database $user $client_ip"
                                             },
                                             "storage": "hot"
                                         }
@@ -841,7 +841,7 @@
                                                 }
                                             ],
                                             "search": {
-                                                "query": "source:postgresql (\"statement:\" OR \"AUDIT: SESSION\" OR \"AUDIT: OBJECT\" OR @db.operation:*) $host $database $user $client_ip"
+                                                "query": "source:postgresql (\"statement:\" OR \"AUDIT: SESSION\" OR \"AUDIT: OBJECT\" OR @db.operation:* OR (@postgres.error_severity:LOG \"execute\")) $host $database $user $client_ip"
                                             },
                                             "storage": "hot"
                                         }
@@ -903,7 +903,7 @@
                                                 }
                                             ],
                                             "search": {
-                                                "query": "source:postgresql (\"statement:\" OR \"AUDIT: SESSION\" OR \"AUDIT: OBJECT\" OR @db.operation:*) $host $database $user $client_ip"
+                                                "query": "source:postgresql (\"statement:\" OR \"AUDIT: SESSION\" OR \"AUDIT: OBJECT\" OR @db.operation:* OR (@postgres.error_severity:LOG \"execute\")) $host $database $user $client_ip"
                                             },
                                             "storage": "hot"
                                         }
@@ -965,7 +965,7 @@
                                                 }
                                             ],
                                             "search": {
-                                                "query": "source:postgresql status:(emergency OR alert OR critical OR error) $host $database $user $client_ip"
+                                                "query": "source:postgresql (status:(emergency OR alert OR critical OR error) OR @postgres.error_severity:(ERROR OR FATAL OR PANIC)) $host $database $user $client_ip"
                                             },
                                             "storage": "hot"
                                         }
@@ -1038,7 +1038,7 @@
                     {
                         "id": 2572770736202083,
                         "definition": {
-                            "title": "Role & privilege changes",
+                            "title": "Role & privilege change attempts",
                             "title_size": "16",
                             "title_align": "left",
                             "type": "query_value",
@@ -1111,7 +1111,7 @@
                                             },
                                             "group_by": [],
                                             "search": {
-                                                "query": "source:postgresql (\"DROP TABLE\" OR \"DROP DATABASE\" OR \"DROP SCHEMA\" OR \"TRUNCATE\") $host $database $user $client_ip"
+                                                "query": "source:postgresql (\"statement: DROP TABLE\" OR \"statement: DROP DATABASE\" OR \"statement: DROP SCHEMA\" OR \"statement: TRUNCATE\" OR \"DDL,DROP TABLE\" OR \"DDL,DROP DATABASE\" OR \"DDL,DROP SCHEMA\" OR \"WRITE,TRUNCATE\") $host $database $user $client_ip"
                                             },
                                             "storage": "hot"
                                         }
@@ -1165,7 +1165,7 @@
                                             },
                                             "group_by": [],
                                             "search": {
-                                                "query": "source:postgresql ((\"COPY\" \"PROGRAM\") OR \"pg_read_file\" OR \"pg_read_binary_file\" OR \"pg_ls_dir\" OR \"lo_import\" OR \"lo_export\") $host $database $user $client_ip"
+                                                "query": "source:postgresql ((\"statement:\" OR \"AUDIT: SESSION\" OR \"AUDIT: OBJECT\" OR (@postgres.error_severity:LOG \"execute\")) ((\"COPY\" \"PROGRAM\") OR \"pg_read_file\" OR \"pg_read_binary_file\" OR \"pg_ls_dir\" OR \"lo_import\" OR \"lo_export\")) $host $database $user $client_ip"
                                             },
                                             "storage": "hot"
                                         }
@@ -1200,7 +1200,7 @@
                     {
                         "id": 2385235210738916,
                         "definition": {
-                            "title": "Privilege and schema changes by user",
+                            "title": "Privilege and schema change attempts by user",
                             "title_size": "16",
                             "title_align": "left",
                             "type": "timeseries",
@@ -1237,7 +1237,7 @@
                                                 }
                                             ],
                                             "search": {
-                                                "query": "source:postgresql ((\"ROLE,GRANT\" OR \"ROLE,REVOKE\" OR \"ROLE,CREATE ROLE\" OR \"ROLE,ALTER ROLE\" OR \"ROLE,DROP ROLE\" OR \"statement: GRANT\" OR \"statement: REVOKE\" OR \"statement: CREATE ROLE\" OR \"statement: ALTER ROLE\" OR \"statement: DROP ROLE\" OR \"statement: CREATE USER\" OR \"statement: ALTER USER\" OR \"statement: DROP USER\" OR @db.operation:(GRANT OR REVOKE)) OR (\"DROP TABLE\" OR \"DROP DATABASE\" OR \"DROP SCHEMA\" OR \"TRUNCATE\")) $host $database $user $client_ip"
+                                                "query": "source:postgresql ((\"ROLE,GRANT\" OR \"ROLE,REVOKE\" OR \"ROLE,CREATE ROLE\" OR \"ROLE,ALTER ROLE\" OR \"ROLE,DROP ROLE\" OR \"statement: GRANT\" OR \"statement: REVOKE\" OR \"statement: CREATE ROLE\" OR \"statement: ALTER ROLE\" OR \"statement: DROP ROLE\" OR \"statement: CREATE USER\" OR \"statement: ALTER USER\" OR \"statement: DROP USER\" OR @db.operation:(GRANT OR REVOKE)) OR (\"statement: DROP TABLE\" OR \"statement: DROP DATABASE\" OR \"statement: DROP SCHEMA\" OR \"statement: TRUNCATE\" OR \"DDL,DROP TABLE\" OR \"DDL,DROP DATABASE\" OR \"DDL,DROP SCHEMA\" OR \"WRITE,TRUNCATE\")) $host $database $user $client_ip"
                                             },
                                             "storage": "hot"
                                         }
@@ -1266,7 +1266,7 @@
                     {
                         "id": 2462058192728209,
                         "definition": {
-                            "title": "Who changed roles and privileges",
+                            "title": "Who attempted role and privilege changes",
                             "title_size": "16",
                             "title_align": "left",
                             "type": "query_table",
@@ -1369,7 +1369,7 @@
                                                 }
                                             ],
                                             "search": {
-                                                "query": "source:postgresql (\"DROP TABLE\" OR \"DROP DATABASE\" OR \"DROP SCHEMA\" OR \"TRUNCATE\") $host $database $user $client_ip"
+                                                "query": "source:postgresql (\"statement: DROP TABLE\" OR \"statement: DROP DATABASE\" OR \"statement: DROP SCHEMA\" OR \"statement: TRUNCATE\" OR \"DDL,DROP TABLE\" OR \"DDL,DROP DATABASE\" OR \"DDL,DROP SCHEMA\" OR \"WRITE,TRUNCATE\") $host $database $user $client_ip"
                                             },
                                             "storage": "hot"
                                         }
