@@ -719,7 +719,7 @@
                                             "group_by": [
                                                 {
                                                     "facet": "host",
-                                                    "limit": 10,
+                                                    "limit": 100,
                                                     "sort": {
                                                         "order": "desc",
                                                         "aggregation": "count"
@@ -743,7 +743,7 @@
                                             "group_by": [
                                                 {
                                                     "facet": "host",
-                                                    "limit": 10,
+                                                    "limit": 100,
                                                     "sort": {
                                                         "order": "desc",
                                                         "aggregation": "count"
@@ -831,7 +831,7 @@
                                     "response_format": "event_list",
                                     "query": {
                                         "data_source": "logs_stream",
-                                        "query_string": "source:mysql ((\"Access denied for user\" (-@db.operation:* OR @db.operation:Connect)) OR (-@db.operation:* (\"Aborted connection\" OR (\"ready for connections\" OR \"Shutdown complete\" OR \"Received SHUTDOWN\") OR (\"empty password\" OR \"Insecure configuration\" OR \"self signed\" OR \"deprecated TLS\"))) $host $db_user $client_ip $operation",
+                                        "query_string": "source:mysql ((\"Access denied for user\" (-@db.operation:* OR @db.operation:Connect)) OR (-@db.operation:* (\"Aborted connection\" OR (\"ready for connections\" OR \"Shutdown complete\" OR \"Received SHUTDOWN\") OR (\"empty password\" OR \"Insecure configuration\" OR \"self signed\" OR \"deprecated TLS\")))) $host $db_user $client_ip $operation",
                                         "indexes": [],
                                         "storage": "hot"
                                     },
