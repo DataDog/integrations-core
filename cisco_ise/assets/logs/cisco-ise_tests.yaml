@@ -18,7 +18,6 @@ tests:
             DestinationPort: 1812
             DeviceIPAddress: "192.168.254.11"
             EnableFlag: "Enabled"
-            EndPointMACAddress: "AA-BB-CC-04-60-01"
             Framed-IP-Netmask: "255.255.255.0"
             IPSEC: "IPSEC#Is IPSEC Device#No"
             ISEPolicySetName: "Default"
@@ -147,7 +146,6 @@ tests:
             DestinationPort: 1812
             DeviceIPAddress: "192.168.254.11"
             EnableFlag: "Enabled"
-            EndPointMACAddress: "AA-BB-CC-04-60-01"
             Framed-IP-Netmask: "255.255.255.0"
             IPSEC: "IPSEC#Is IPSEC Device#No"
             ISEPolicySetName: "Default"
@@ -275,7 +273,6 @@ tests:
             DestinationPort: 1812
             DeviceIPAddress: "192.168.254.11"
             EnableFlag: "Enabled"
-            EndPointMACAddress: "AA-BB-CC-04-60-01"
             Framed-IP-Netmask: "255.255.255.0"
             IPSEC: "IPSEC#Is IPSEC Device#No"
             ISEPolicySetName: "Default"
@@ -405,7 +402,6 @@ tests:
             DestinationPort: 1812
             DeviceIPAddress: "192.168.254.11"
             EnableFlag: "Enabled"
-            EndPointMACAddress: "AA-BB-CC-04-60-01"
             Framed-IP-Netmask: "255.255.255.0"
             IPSEC: "IPSEC#Is IPSEC Device#No"
             ISEPolicySetName: "Default"
@@ -536,7 +532,6 @@ tests:
             DestinationPort: 1812
             DeviceIPAddress: "192.168.254.11"
             EnableFlag: "Enabled"
-            EndPointMACAddress: "AA-BB-CC-04-60-01"
             Framed-IP-Netmask: "255.255.255.0"
             IPSEC: "IPSEC#Is IPSEC Device#No"
             ISEPolicySetName: "Default"
@@ -668,7 +663,6 @@ tests:
             DestinationPort: 1812
             DeviceIPAddress: "192.168.254.11"
             EnableFlag: "Enabled"
-            EndPointMACAddress: "AA-BB-CC-04-60-01"
             Framed-IP-Netmask: "255.255.255.0"
             IPSEC: "IPSEC#Is IPSEC Device#No"
             ISEPolicySetName: "Default"
@@ -797,7 +791,6 @@ tests:
             DestinationPort: 1812
             DeviceIPAddress: "192.168.254.11"
             EnableFlag: "Enabled"
-            EndPointMACAddress: "AA-BB-CC-04-60-01"
             Framed-IP-Netmask: "255.255.255.0"
             IPSEC: "IPSEC#Is IPSEC Device#No"
             ISEPolicySetName: "Default"
@@ -927,7 +920,6 @@ tests:
             DestinationPort: 1812
             DeviceIPAddress: "192.168.254.11"
             EnableFlag: "Enabled"
-            EndPointMACAddress: "AA-BB-CC-04-60-01"
             Framed-IP-Netmask: "255.255.255.0"
             IPSEC: "IPSEC#Is IPSEC Device#No"
             ISEPolicySetName: "Default"
@@ -1049,7 +1041,6 @@ tests:
             DestinationIPAddress: "10.10.20.77"
             DestinationPort: 1812
             DeviceIPAddress: "192.168.254.11"
-            EndPointMACAddress: "AA-BB-CC-04-20-01"
             FailureReason: "22056 Subject not found in the applicable identity store(s)"
             IPSEC: "IPSEC#Is IPSEC Device#No"
             ISEPolicySetName: "Default"
@@ -1170,7 +1161,6 @@ tests:
             DestinationPort: 1812
             DeviceIPAddress: "192.168.254.11"
             EnableFlag: "Enabled"
-            EndPointMACAddress: "AA-BB-CC-04-30-01"
             FailureReason: "22040 Wrong password or invalid shared secret"
             IPSEC: "IPSEC#Is IPSEC Device#No"
             ISEPolicySetName: "Default"
@@ -2143,7 +2133,6 @@ tests:
             DestinationPort: 1812
             DeviceIPAddress: "192.168.254.11"
             DeviceRegistrationStatus: "notRegistered"
-            EndPointMACAddress: "00-1B-54-10-13-01"
             EndPointMatchedProfile: "Cisco-Device"
             HostIdentityGroup: "Endpoint Identity Groups:Profiled:Cisco-IP-Phone"
             IPSEC: "IPSEC#Is IPSEC Device#No"
@@ -2267,7 +2256,6 @@ tests:
             DestinationPort: 1812
             DeviceIPAddress: "192.168.254.11"
             DeviceRegistrationStatus: "notRegistered"
-            EndPointMACAddress: "00-1B-54-10-13-01"
             EndPointMatchedProfile: "Cisco-Device"
             HostIdentityGroup: "Endpoint Identity Groups:Profiled:Cisco-IP-Phone"
             IPSEC: "IPSEC#Is IPSEC Device#No"
@@ -2389,7 +2377,6 @@ tests:
             DestinationPort: 1812
             DeviceIPAddress: "192.168.254.11"
             DeviceRegistrationStatus: "notRegistered"
-            EndPointMACAddress: "AA-BB-CC-10-14-01"
             EndPointMatchedProfile: "Unknown"
             HostIdentityGroup: "Endpoint Identity Groups:Blocked List"
             IPSEC: "IPSEC#Is IPSEC Device#No"
@@ -2512,7 +2499,6 @@ tests:
             EapAuthentication: "EAP-MSCHAPv2"
             EapTunnel: "PEAP"
             EnableFlag: "Enabled"
-            EndPointMACAddress: "AA-BB-CC-10-21-01"
             Framed-MTU: 1400
             IPSEC: "IPSEC#Is IPSEC Device#No"
             ISEPolicySetName: "Default"
@@ -2722,7 +2708,6 @@ tests:
             DestinationPort: 1812
             DeviceIPAddress: "192.168.254.11"
             EapAuthentication: "EAP-TLS"
-            EndPointMACAddress: "AA-BB-CC-10-32-01"
             Framed-MTU: 1400
             IPSEC: "IPSEC#Is IPSEC Device#No"
             ISEPolicySetName: "Default"
@@ -2901,7 +2886,6 @@ tests:
             DestinationPort: 1812
             DeviceIPAddress: "192.168.254.11"
             EapAuthentication: "EAP-TLS"
-            EndPointMACAddress: "AA-BB-CC-10-32-01"
             Framed-MTU: 1400
             IPSEC: "IPSEC#Is IPSEC Device#No"
             ISEPolicySetName: "Default"
@@ -3076,7 +3060,6 @@ tests:
             DestinationPort: 1812
             DeviceIPAddress: "192.168.254.11"
             EapAuthentication: "EAP-TLS"
-            EndPointMACAddress: "AA-BB-CC-10-33-01"
             FailureReason: "12514 EAP-TLS failed SSL/TLS handshake because of an unknown CA in the client certificates chain"
             Framed-MTU: 1400
             IPSEC: "IPSEC#Is IPSEC Device#No"
@@ -3210,7 +3193,6 @@ tests:
             EapAuthentication: "EAP-MSCHAPv2"
             EapTunnel: "PEAP"
             EnableFlag: "Enabled"
-            EndPointMACAddress: "AA-BB-CC-10-23-01"
             FailureReason: "22063 Wrong password"
             IPSEC: "IPSEC#Is IPSEC Device#No"
             ISEPolicySetName: "Default"
@@ -3419,7 +3401,6 @@ tests:
             DestinationPort: 1812
             DeviceIPAddress: "192.168.254.11"
             EnableFlag: "Enabled"
-            EndPointMACAddress: "AA-BB-CC-10-51-01"
             EndPointMatchedProfile: "Unknown"
             HostIdentityGroup: "Endpoint Identity Groups:Unknown"
             IPSEC: "IPSEC#Is IPSEC Device#No"
@@ -3554,7 +3535,6 @@ tests:
             DestinationPort: 1812
             DeviceIPAddress: "192.168.254.11"
             EnableFlag: "Enabled"
-            EndPointMACAddress: "AA-BB-CC-10-51-01"
             EndPointMatchedProfile: "Unknown"
             HostIdentityGroup: "Endpoint Identity Groups:Unknown"
             IPSEC: "IPSEC#Is IPSEC Device#No"
@@ -4210,7 +4190,6 @@ tests:
             DestinationIPAddress: "10.10.20.77"
             DestinationPort: 1812
             DeviceIPAddress: "192.168.254.11"
-            EndPointMACAddress: "AA-BB-CC-11-12-01"
             EndPointMatchedProfile: "OS_X_Catalina-Workstation"
             HostIdentityGroup: "Endpoint Identity Groups:GuestEndpoints"
             IPSEC: "IPSEC#Is IPSEC Device#No"
@@ -4368,7 +4347,6 @@ tests:
             EapAuthentication: "EAP-MSCHAPv2"
             EapTunnel: "PEAP"
             EnableFlag: "Enabled"
-            EndPointMACAddress: "AA-BB-CC-10-21-01"
             EndPointMatchedProfile: "Unknown"
             Framed-MTU: 1400
             HostIdentityGroup: "Endpoint Identity Groups:Unknown"
@@ -4592,7 +4570,6 @@ tests:
             DestinationPort: 1812
             DeviceIPAddress: "192.168.254.11"
             EnableFlag: "Enabled"
-            EndPointMACAddress: "AA-BB-CC-10-82-01"
             EndPointMatchedProfile: "Unknown"
             FailureReason: "15039 Rejected per authorization profile"
             HostIdentityGroup: "Endpoint Identity Groups:Unknown"

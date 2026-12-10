@@ -771,6 +771,7 @@ pipeline:
             - cisco_ise.attributes.Calling-Station-ID
             - cisco_ise.attributes.EndpointMacAddress
             - cisco_ise.attributes.EndpointMACAddress
+            - cisco_ise.attributes.EndPointMACAddress
             - cisco_ise.attributes.EPMacAddress
             - cisco_ise.attributes.MacAddress
           sourceType: attribute
