@@ -8,6 +8,7 @@ import mock
 import pytest
 
 from datadog_checks.base.stubs.http import FakeHTTPResponse
+from datadog_checks.base.utils.http_exceptions import HTTPClientPeerCertUnavailableError
 from datadog_checks.base.utils.http_protocol import HTTPResponse
 from datadog_checks.base.utils.requests_adapter import RequestsResponseAdapter
 
@@ -143,12 +144,24 @@ def test_iter_lines_contract(
 
 
 class TestPeerCert:
-    def test_returns_cert_from_connection_socket(self):
+    @pytest.mark.parametrize('cert', [b'der-bytes', None])
+    def test_strict_lookup_returns_the_socket_result(self, cert: bytes | None):
         response = mock.Mock()
-        response.raw.connection.sock.getpeercert.return_value = b'der-bytes'
+        response.raw.connection.sock.getpeercert.return_value = cert
         adapter = RequestsResponseAdapter(response, 1024)
-        assert adapter.get_peer_cert(binary_form=True) == b'der-bytes'
+        assert adapter.get_peer_cert(binary_form=True, raise_if_unavailable=True) == cert
         response.raw.connection.sock.getpeercert.assert_called_once_with(binary_form=True)
+
+    def test_strict_lookup_propagates_socket_error(self):
+        error = ValueError('handshake not done yet')
+        response = mock.Mock()
+        response.raw.connection.sock.getpeercert.side_effect = error
+        adapter = RequestsResponseAdapter(response, 1024)
+
+        with pytest.raises(ValueError) as exc_info:
+            adapter.get_peer_cert(raise_if_unavailable=True)
+
+        assert exc_info.value is error
 
     def test_returns_decoded_cert_with_default_binary_form(self):
         response = mock.Mock()
@@ -157,17 +170,17 @@ class TestPeerCert:
         assert adapter.get_peer_cert() == {'subject': ()}
         response.raw.connection.sock.getpeercert.assert_called_once_with(binary_form=False)
 
-    def test_returns_none_when_socket_absent(self):
+    @pytest.mark.parametrize('sock', [pytest.param(None, id='no-socket'), pytest.param(object(), id='non-tls')])
+    def test_unavailable_tls_socket(self, sock: object | None):
         response = mock.Mock()
-        response.raw.connection.sock = None
+        response.raw.connection.sock = sock
         adapter = RequestsResponseAdapter(response, 1024)
-        assert adapter.get_peer_cert() is None
 
-    def test_returns_none_for_non_tls_socket(self):
-        response = mock.Mock()
-        response.raw.connection.sock = object()
-        adapter = RequestsResponseAdapter(response, 1024)
         assert adapter.get_peer_cert() is None
+        with pytest.raises(HTTPClientPeerCertUnavailableError) as exc_info:
+            adapter.get_peer_cert(raise_if_unavailable=True)
+
+        assert exc_info.value.response is adapter
 
 
 class TestHistory:
