@@ -996,6 +996,27 @@ pipeline:
             matchRules: >-
               issuer_common_name %{data}, Issuer - Common Name=%{data:cisco_ise.attributes.IssuerCommonName}(?<!\\),%{data}
     - type: pipeline
+      name: ISE user name
+      enabled: true
+      filter:
+        query: "@cisco_ise.segment.number:0 -@cisco_ise.attributes.UserName:*"
+      processors:
+        - type: date-remapper
+          name: Define timestamp
+          enabled: true
+          sources:
+            - timestamp
+        - type: grok-parser
+          name: Extract UserName
+          enabled: true
+          source: message
+          samples:
+            - '2026-11-03 13:23:40.472 +00:00 0000001415 5200 NOTICE Passed-Authentication: Authentication succeeded, ConfigVersionId=124, Device IP Address=192.168.254.11, DestinationIPAddress=10.10.20.77, DestinationPort=1812, UserName=ACME\jdoe, Protocol=Radius, NetworkDeviceName=luis_mac_radius_sim, User-Name=ACME\jdoe, NAS-IP-Address=10.0.0.1, NAS-Port=50161, Framed-IP-Address=10.99.0.61, Framed-IP-Netmask=255.255.255.0, Calling-Station-ID=AA:BB:CC:04:60:01, NAS-Port-Type=Ethernet, NAS-Port-Id=GigabitEthernet1/0/61, cisco-av-pair=audit-session-id=luise6001, OriginalUserName=ACME\jdoe, NetworkDeviceProfileName=Cisco, NetworkDeviceProfileId=b0699505-3150-4215-a80e-6753d45bf56c, IsThirdPartyDeviceFlow=false, AcsSessionID=ise-1/583071475/50, AuthenticationIdentityStore=Internal Users, AuthenticationMethod=PAP_ASCII, SelectedAccessService=Default Network Access, SelectedAuthorizationProfiles=PermitAccess, RequestLatency=15, IdentityGroup=User Identity Groups:Employee, Step=11001, Step=11017, Step=15049, Step=15008, Step=15041, Step=15048, Step=22072, Step=15013, Step=24210, Step=24212, Step=22037, Step=24715, Step=15036, Step=24209, Step=24217, Step=15048, Step=15048, Step=15048, Step=15016, Step=22081, Step=22080, Step=11002, SelectedAuthenticationIdentityStores=Internal Users, SelectedAuthenticationIdentityStores=All_AD_Join_Points, SelectedAuthenticationIdentityStores=Guest Users, AuthenticationStatus=AuthenticationPassed, NetworkDeviceGroups=IPSEC#Is IPSEC Device#No, NetworkDeviceGroups=Location#All Locations#Spain#Madrid, NetworkDeviceGroups=Device Type#All Device Types#RadiusSimulator, IdentityPolicyMatchedRule=Default, AuthorizationPolicyMatchedRule=Basic_Authenticated_Access, cisco-av-pair=AuthenticationIdentityStore=Internal Users, cisco-av-pair=FQSubjectName=9273fe30-8c01-11e6-996c-525400b48521#luis_test, cisco-av-pair=UniqueSubjectID=237198dd9352df10277534c78aacf3ef916b3dc4, UserType=User, CPMSessionID=luise6001, EndPointMACAddress=AA-BB-CC-04-60-01, PostureAssessmentStatus=NotApplicable, ISEPolicySetName=Default, IdentitySelectionMatchedRule=Default, StepData=5= Normalised Radius.RadiusFlowType (4 times), StepData=6=All_User_ID_Stores, StepData=7=Internal Users, StepData=15= Radius.NAS-Port-Type, StepData=16= EndPoints.LogicalProfile, StepData=17= Network Access.AuthenticationStatus, TotalAuthenLatency=15, ClientLatency=0, allowEasyWiredSession=false, DTLSSupport=Unknown, Network Device Profile=Cisco, Location=Location#All Locations#Spain#Madrid, Device Type=Device Type#All Device Types#RadiusSimulator, IPSEC=IPSEC#Is IPSEC Device#No, Name=User Identity Groups:Employee, EnableFlag=Enabled, Response={Class=CACS:luise6001:ise-1/583071475/50; LicenseTypes=1; },'
+          grok:
+            supportRules: ""
+            matchRules: >-
+              user_name %{data}, UserName=%{data:cisco_ise.attributes.UserName}(?<!\\),%{data}
+    - type: pipeline
       name: ISE user
       enabled: true
       filter:
