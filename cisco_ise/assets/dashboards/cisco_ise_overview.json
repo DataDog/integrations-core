@@ -3203,7 +3203,7 @@
                                             ],
                                             "name": "query1",
                                             "search": {
-                                                "query": "source:cisco-ise @cisco_ise.message_code:(51001 OR 60080 OR 60115 OR 60184 OR 60205) $ise_node $user $client_ip"
+                                                "query": "source:cisco-ise @cisco_ise.message_code:(51001 OR 60115 OR 60184 OR 60205) $ise_node $user $client_ip"
                                             },
                                             "storage": "hot"
                                         },

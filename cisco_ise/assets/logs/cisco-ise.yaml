@@ -703,6 +703,28 @@ pipeline:
           preserveSource: false
           overrideOnConflict: false
     - type: pipeline
+      name: ISE SSH login
+      enabled: true
+      filter:
+        query: "@cisco_ise.segment.number:0 @cisco_ise.message_code:(60080 OR 60081 OR 60082)"
+      processors:
+        - type: date-remapper
+          name: Define timestamp
+          enabled: true
+          sources:
+            - timestamp
+        - type: grok-parser
+          name: Parse SSH login user and IP
+          enabled: true
+          source: cisco_ise.attributes.OperationMessageText
+          samples:
+            - Failed password for root from 81.2.69.143 port 36661 ssh2
+            - Accepted password for admin from 192.168.254.11 port 52243 ssh2
+          grok:
+            supportRules: ""
+            matchRules: >-
+              ssh_login (Accepted|Failed) %{notSpace} for(| invalid user) %{notSpace:cisco_ise.attributes.AdminName} from %{ip:cisco_ise.attributes.AdminIPAddress} port %{data}
+    - type: pipeline
       name: ISE derived fields
       enabled: true
       filter:

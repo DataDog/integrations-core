@@ -1866,6 +1866,77 @@ tests:
       tags:
         - "source:LOGS_SOURCE"
       timestamp: 1793715498950
+  - sample: "<181>Nov  3 14:18:37 ise-1 CISE_Administrative_and_Operational_Audit 0000000232 1 0 2026-11-03 14:18:37.838 +00:00 0000001898 60080 NOTICE Administrator-Login: A SSH CLI user has successfully logged in, ConfigVersionId=138, AdminInterface=CLI, OperationMessageText=Accepted password for admin from 192.168.254.11 port 52243 ssh2, AcsInstance=ise-1,"
+    result:
+      custom:
+        cisco_ise:
+          attributes:
+            AcsInstance: "ise-1"
+            AdminInterface: "CLI"
+            ConfigVersionId: 138
+            OperationMessageText: "Accepted password for admin from 192.168.254.11 port 52243 ssh2"
+          category: "Administrative_and_Operational_Audit"
+          message_code: "60080"
+          message_id: "0000000232"
+          message_text: "A SSH CLI user has successfully logged in"
+          node: "ise-1"
+          segment:
+            number: 0
+            total: 1
+          sequence: "0000001898"
+          severity: "NOTICE"
+        evt:
+          name: "Administrator-Login"
+        network:
+          client:
+            ip: "192.168.254.11"
+        syslog:
+          priority: 181
+          severity: "notice"
+        timestamp: 1793715517838
+        usr:
+          name: "admin"
+      message: "2026-11-03 14:18:37.838 +00:00 0000001898 60080 NOTICE Administrator-Login: A SSH CLI user has successfully logged in, ConfigVersionId=138, AdminInterface=CLI, OperationMessageText=Accepted password for admin from 192.168.254.11 port 52243 ssh2, AcsInstance=ise-1,"
+      status: "notice"
+      tags:
+        - "source:LOGS_SOURCE"
+      timestamp: 1793715517838
+  # Constructed (TEST ONLY, no real sample of this form yet): real 60080 of 2026-11-03, turned into a failed SSH login 60081 ("Failed password for root").
+  - sample: "<181>Nov  3 14:18:37 ise-1 CISE_Administrative_and_Operational_Audit 0000000232 1 0 2026-11-03 14:18:37.838 +00:00 0000001898 60081 NOTICE Administrator-Login: A SSH CLI user has attempted unsuccessfully to login, ConfigVersionId=138, AdminInterface=CLI, OperationMessageText=Failed password for root from 192.168.254.11 port 52243 ssh2, AcsInstance=ise-1,"
+    result:
+      custom:
+        cisco_ise:
+          attributes:
+            AcsInstance: "ise-1"
+            AdminInterface: "CLI"
+            ConfigVersionId: 138
+            OperationMessageText: "Failed password for root from 192.168.254.11 port 52243 ssh2"
+          category: "Administrative_and_Operational_Audit"
+          message_code: "60081"
+          message_id: "0000000232"
+          message_text: "A SSH CLI user has attempted unsuccessfully to login"
+          node: "ise-1"
+          segment:
+            number: 0
+            total: 1
+          sequence: "0000001898"
+          severity: "NOTICE"
+        evt:
+          name: "Administrator-Login"
+        network:
+          client:
+            ip: "192.168.254.11"
+        syslog:
+          priority: 181
+          severity: "notice"
+        timestamp: 1793715517838
+        usr:
+          name: "root"
+      message: "2026-11-03 14:18:37.838 +00:00 0000001898 60081 NOTICE Administrator-Login: A SSH CLI user has attempted unsuccessfully to login, ConfigVersionId=138, AdminInterface=CLI, OperationMessageText=Failed password for root from 192.168.254.11 port 52243 ssh2, AcsInstance=ise-1,"
+      status: "notice"
+      tags:
+        - "source:LOGS_SOURCE"
+      timestamp: 1793715517838
   - sample: "<181>Nov  3 14:18:38 ise-1 CISE_Administrative_and_Operational_Audit 0000000233 1 0 2026-11-03 14:18:38.339 +00:00 0000001899 60115 NOTICE Administrator-Login: A CLI user has logged in from SSH, ConfigVersionId=138, AdminInterface=CLI, AdminIPAddress=192.168.254.11, AdminName=admin, OperationMessageText=User 'admin' logged in to CLI SSH session from SSH client IP: 192.168.254.11, AcsInstance=ise-1,"
     result:
       custom:
