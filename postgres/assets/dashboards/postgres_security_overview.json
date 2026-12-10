@@ -194,7 +194,7 @@
                                     "response_format": "event_list",
                                     "query": {
                                         "data_source": "logs_stream",
-                                        "query_string": "source:postgresql ((@postgres.state_code:(28P01 OR 28000) OR ((@postgres.error_severity:(ERROR OR FATAL) OR -@postgres.error_severity:*) (\"authentication failed\" OR \"no pg_hba.conf entry\" OR \"password does not match\" OR \"is not permitted to log in\")) OR (\"FATAL\" \"role\" \"does not exist\")) OR (@postgres.state_code:42501 OR ((@postgres.error_severity:(ERROR OR FATAL) OR -@postgres.error_severity:*) (\"permission denied\" OR \"must be superuser\" OR \"must be owner\")))) $host $database $user $client_ip",
+                                        "query_string": "source:postgresql ((@postgres.state_code:(28P01 OR 28000) OR ((@postgres.error_severity:(ERROR OR FATAL) OR -@postgres.error_severity:*) (\"authentication failed\" OR \"no pg_hba.conf entry\" OR \"password does not match\" OR \"is not permitted to log in\")) OR (\"role\" \"does not exist\" (@postgres.error_severity:FATAL OR (-@postgres.error_severity:* \"FATAL\")))) OR (@postgres.state_code:42501 OR ((@postgres.error_severity:(ERROR OR FATAL) OR -@postgres.error_severity:*) (\"permission denied\" OR \"must be superuser\" OR \"must be owner\")))) $host $database $user $client_ip",
                                         "indexes": [],
                                         "storage": "hot",
                                         "sort": {
@@ -273,7 +273,7 @@
                                                 }
                                             ],
                                             "search": {
-                                                "query": "source:postgresql (@postgres.state_code:(28P01 OR 28000) OR ((@postgres.error_severity:(ERROR OR FATAL) OR -@postgres.error_severity:*) (\"authentication failed\" OR \"no pg_hba.conf entry\" OR \"password does not match\" OR \"is not permitted to log in\")) OR (\"FATAL\" \"role\" \"does not exist\")) $host $database $user $client_ip"
+                                                "query": "source:postgresql (@postgres.state_code:(28P01 OR 28000) OR ((@postgres.error_severity:(ERROR OR FATAL) OR -@postgres.error_severity:*) (\"authentication failed\" OR \"no pg_hba.conf entry\" OR \"password does not match\" OR \"is not permitted to log in\")) OR (\"role\" \"does not exist\" (@postgres.error_severity:FATAL OR (-@postgres.error_severity:* \"FATAL\")))) $host $database $user $client_ip"
                                             },
                                             "storage": "hot"
                                         }
@@ -335,7 +335,7 @@
                                                 }
                                             ],
                                             "search": {
-                                                "query": "source:postgresql (@postgres.state_code:(28P01 OR 28000) OR ((@postgres.error_severity:(ERROR OR FATAL) OR -@postgres.error_severity:*) (\"authentication failed\" OR \"no pg_hba.conf entry\" OR \"password does not match\" OR \"is not permitted to log in\")) OR (\"FATAL\" \"role\" \"does not exist\")) $host $database $user $client_ip"
+                                                "query": "source:postgresql (@postgres.state_code:(28P01 OR 28000) OR ((@postgres.error_severity:(ERROR OR FATAL) OR -@postgres.error_severity:*) (\"authentication failed\" OR \"no pg_hba.conf entry\" OR \"password does not match\" OR \"is not permitted to log in\")) OR (\"role\" \"does not exist\" (@postgres.error_severity:FATAL OR (-@postgres.error_severity:* \"FATAL\")))) $host $database $user $client_ip"
                                             },
                                             "storage": "hot"
                                         }
@@ -613,7 +613,7 @@
                                                 }
                                             ],
                                             "search": {
-                                                "query": "source:postgresql (\"statement:\" OR \"AUDIT: SESSION\" OR \"AUDIT: OBJECT\" OR @db.operation:* OR (@postgres.error_severity:LOG @postgres.message:(execute\\ * OR duration\\:*\\ execute\\ *))) $host $database $user $client_ip"
+                                                "query": "source:postgresql (\"statement:\" OR \"AUDIT: SESSION\" OR \"AUDIT: OBJECT\" OR @db.operation:* OR (@postgres.error_severity:LOG @postgres.message:(execute\\ * OR duration\\:*\\ ms\\ \\ execute\\ *) -@postgres.message:duration\\:*\\ ms\\ \\ plan\\:*)) $host $database $user $client_ip"
                                             },
                                             "storage": "hot"
                                         }
@@ -841,7 +841,7 @@
                                                 }
                                             ],
                                             "search": {
-                                                "query": "source:postgresql (\"statement:\" OR \"AUDIT: SESSION\" OR \"AUDIT: OBJECT\" OR @db.operation:* OR (@postgres.error_severity:LOG @postgres.message:(execute\\ * OR duration\\:*\\ execute\\ *))) $host $database $user $client_ip"
+                                                "query": "source:postgresql (\"statement:\" OR \"AUDIT: SESSION\" OR \"AUDIT: OBJECT\" OR @db.operation:* OR (@postgres.error_severity:LOG @postgres.message:(execute\\ * OR duration\\:*\\ ms\\ \\ execute\\ *) -@postgres.message:duration\\:*\\ ms\\ \\ plan\\:*)) $host $database $user $client_ip"
                                             },
                                             "storage": "hot"
                                         }
@@ -903,7 +903,7 @@
                                                 }
                                             ],
                                             "search": {
-                                                "query": "source:postgresql (\"statement:\" OR \"AUDIT: SESSION\" OR \"AUDIT: OBJECT\" OR @db.operation:* OR (@postgres.error_severity:LOG @postgres.message:(execute\\ * OR duration\\:*\\ execute\\ *))) $host $database $user $client_ip"
+                                                "query": "source:postgresql (\"statement:\" OR \"AUDIT: SESSION\" OR \"AUDIT: OBJECT\" OR @db.operation:* OR (@postgres.error_severity:LOG @postgres.message:(execute\\ * OR duration\\:*\\ ms\\ \\ execute\\ *) -@postgres.message:duration\\:*\\ ms\\ \\ plan\\:*)) $host $database $user $client_ip"
                                             },
                                             "storage": "hot"
                                         }
@@ -1111,7 +1111,7 @@
                                             },
                                             "group_by": [],
                                             "search": {
-                                                "query": "source:postgresql (\"statement: DROP TABLE\" OR \"statement: DROP DATABASE\" OR \"statement: DROP SCHEMA\" OR \"statement: TRUNCATE\" OR \"DDL,DROP TABLE\" OR \"DDL,DROP DATABASE\" OR \"DDL,DROP SCHEMA\" OR \"WRITE,TRUNCATE\" OR ((@postgres.error_severity:LOG @postgres.message:(execute\\ * OR duration\\:*\\ execute\\ *)) (\"DROP TABLE\" OR \"DROP DATABASE\" OR \"DROP SCHEMA\" OR \"TRUNCATE\"))) $host $database $user $client_ip"
+                                                "query": "source:postgresql (\"statement: DROP TABLE\" OR \"statement: DROP DATABASE\" OR \"statement: DROP SCHEMA\" OR \"statement: TRUNCATE\" OR \"DDL,DROP TABLE\" OR \"DDL,DROP DATABASE\" OR \"DDL,DROP SCHEMA\" OR \"WRITE,TRUNCATE\" OR ((@postgres.error_severity:LOG @postgres.message:(execute\\ * OR duration\\:*\\ ms\\ \\ execute\\ *) -@postgres.message:duration\\:*\\ ms\\ \\ plan\\:*) (\"DROP TABLE\" OR \"DROP DATABASE\" OR \"DROP SCHEMA\" OR \"TRUNCATE\"))) $host $database $user $client_ip"
                                             },
                                             "storage": "hot"
                                         }
@@ -1165,7 +1165,7 @@
                                             },
                                             "group_by": [],
                                             "search": {
-                                                "query": "source:postgresql ((\"statement:\" OR \"AUDIT: SESSION\" OR \"AUDIT: OBJECT\" OR (@postgres.error_severity:LOG @postgres.message:(execute\\ * OR duration\\:*\\ execute\\ *))) ((\"COPY\" \"PROGRAM\") OR \"pg_read_file\" OR \"pg_read_binary_file\" OR \"pg_ls_dir\" OR \"lo_import\" OR \"lo_export\")) $host $database $user $client_ip"
+                                                "query": "source:postgresql ((\"statement:\" OR \"AUDIT: SESSION\" OR \"AUDIT: OBJECT\" OR (@postgres.error_severity:LOG @postgres.message:(execute\\ * OR duration\\:*\\ ms\\ \\ execute\\ *) -@postgres.message:duration\\:*\\ ms\\ \\ plan\\:*)) ((\"COPY\" \"PROGRAM\") OR \"pg_read_file\" OR \"pg_read_binary_file\" OR \"pg_ls_dir\" OR \"lo_import\" OR \"lo_export\")) $host $database $user $client_ip"
                                             },
                                             "storage": "hot"
                                         }
@@ -1237,7 +1237,7 @@
                                                 }
                                             ],
                                             "search": {
-                                                "query": "source:postgresql ((\"ROLE,GRANT\" OR \"ROLE,REVOKE\" OR \"ROLE,CREATE ROLE\" OR \"ROLE,ALTER ROLE\" OR \"ROLE,DROP ROLE\" OR \"statement: GRANT\" OR \"statement: REVOKE\" OR \"statement: CREATE ROLE\" OR \"statement: ALTER ROLE\" OR \"statement: DROP ROLE\" OR \"statement: CREATE USER\" OR \"statement: ALTER USER\" OR \"statement: DROP USER\" OR @db.operation:(GRANT OR REVOKE)) OR (\"statement: DROP TABLE\" OR \"statement: DROP DATABASE\" OR \"statement: DROP SCHEMA\" OR \"statement: TRUNCATE\" OR \"DDL,DROP TABLE\" OR \"DDL,DROP DATABASE\" OR \"DDL,DROP SCHEMA\" OR \"WRITE,TRUNCATE\" OR ((@postgres.error_severity:LOG @postgres.message:(execute\\ * OR duration\\:*\\ execute\\ *)) (\"DROP TABLE\" OR \"DROP DATABASE\" OR \"DROP SCHEMA\" OR \"TRUNCATE\")))) $host $database $user $client_ip"
+                                                "query": "source:postgresql ((\"ROLE,GRANT\" OR \"ROLE,REVOKE\" OR \"ROLE,CREATE ROLE\" OR \"ROLE,ALTER ROLE\" OR \"ROLE,DROP ROLE\" OR \"statement: GRANT\" OR \"statement: REVOKE\" OR \"statement: CREATE ROLE\" OR \"statement: ALTER ROLE\" OR \"statement: DROP ROLE\" OR \"statement: CREATE USER\" OR \"statement: ALTER USER\" OR \"statement: DROP USER\" OR @db.operation:(GRANT OR REVOKE)) OR (\"statement: DROP TABLE\" OR \"statement: DROP DATABASE\" OR \"statement: DROP SCHEMA\" OR \"statement: TRUNCATE\" OR \"DDL,DROP TABLE\" OR \"DDL,DROP DATABASE\" OR \"DDL,DROP SCHEMA\" OR \"WRITE,TRUNCATE\" OR ((@postgres.error_severity:LOG @postgres.message:(execute\\ * OR duration\\:*\\ ms\\ \\ execute\\ *) -@postgres.message:duration\\:*\\ ms\\ \\ plan\\:*) (\"DROP TABLE\" OR \"DROP DATABASE\" OR \"DROP SCHEMA\" OR \"TRUNCATE\")))) $host $database $user $client_ip"
                                             },
                                             "storage": "hot"
                                         }
@@ -1369,7 +1369,7 @@
                                                 }
                                             ],
                                             "search": {
-                                                "query": "source:postgresql (\"statement: DROP TABLE\" OR \"statement: DROP DATABASE\" OR \"statement: DROP SCHEMA\" OR \"statement: TRUNCATE\" OR \"DDL,DROP TABLE\" OR \"DDL,DROP DATABASE\" OR \"DDL,DROP SCHEMA\" OR \"WRITE,TRUNCATE\" OR ((@postgres.error_severity:LOG @postgres.message:(execute\\ * OR duration\\:*\\ execute\\ *)) (\"DROP TABLE\" OR \"DROP DATABASE\" OR \"DROP SCHEMA\" OR \"TRUNCATE\"))) $host $database $user $client_ip"
+                                                "query": "source:postgresql (\"statement: DROP TABLE\" OR \"statement: DROP DATABASE\" OR \"statement: DROP SCHEMA\" OR \"statement: TRUNCATE\" OR \"DDL,DROP TABLE\" OR \"DDL,DROP DATABASE\" OR \"DDL,DROP SCHEMA\" OR \"WRITE,TRUNCATE\" OR ((@postgres.error_severity:LOG @postgres.message:(execute\\ * OR duration\\:*\\ ms\\ \\ execute\\ *) -@postgres.message:duration\\:*\\ ms\\ \\ plan\\:*) (\"DROP TABLE\" OR \"DROP DATABASE\" OR \"DROP SCHEMA\" OR \"TRUNCATE\"))) $host $database $user $client_ip"
                                             },
                                             "storage": "hot"
                                         }
