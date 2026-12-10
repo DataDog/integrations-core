@@ -11,38 +11,41 @@ class FooException(Exception):
     pass
 
 
-def untrusted_security_config(**kwargs):
-    from datadog_checks.base.utils.models.validation.security import SecurityConfig
-
-    return SecurityConfig(check_name='php_fpm', provider='kubernetes', ignore_untrusted_file_params=True, **kwargs)
-
-
-def patch_security_config(mocker, security_config):
-    mocker.patch.object(PHPFPMCheck, 'security_config', new_callable=mocker.PropertyMock, return_value=security_config)
+@pytest.fixture
+def ignore_untrusted_file_params(datadog_agent, monkeypatch):
+    monkeypatch.setitem(datadog_agent._config, 'integration_ignore_untrusted_file_params', True)
+    monkeypatch.setitem(datadog_agent._config, 'integration_trusted_providers', ['file'])
+    return lambda allowlist: monkeypatch.setitem(datadog_agent._config, 'integration_file_paths_allowlist', allowlist)
 
 
-def test_unix_socket_url_blocked_from_untrusted_provider(mocker):
-    instance = {'status_url': 'unix:///var/run/php-fpm.sock/status'}
+def run_from_provider(instance, provider='kubernetes'):
     check = PHPFPMCheck('php_fpm', {}, [instance])
-    patch_security_config(mocker, untrusted_security_config())
+    # The Agent sets the provider after construction, so validation must not run in __init__.
+    check.provider = provider
+    check.check(instance)
+
+
+def test_unix_socket_url_blocked_from_untrusted_provider(ignore_untrusted_file_params):
+    ignore_untrusted_file_params([])
     with pytest.raises(BadConfigError, match="status_url.*not allowed from untrusted provider"):
-        check.check(instance)
+        run_from_provider({'status_url': 'unix:///var/run/php-fpm.sock/status'})
 
 
-def test_unix_socket_url_allowed_via_allowlist(mocker):
-    instance = {'status_url': 'unix:///var/run/php-fpm.sock/status'}
-    check = PHPFPMCheck('php_fpm', {}, [instance])
-    patch_security_config(mocker, untrusted_security_config(file_paths_allowlist=['/var/run']))
-    # The socket path is allowlisted, so gating passes; the connection failure is swallowed.
-    check.check(instance)
+def test_unix_socket_url_allowed_via_allowlist(ignore_untrusted_file_params):
+    ignore_untrusted_file_params(['/var/run'])
+    # The socket path is allowlisted, so validation passes; the connection failure is swallowed.
+    run_from_provider({'status_url': 'unix:///var/run/php-fpm.sock/status'})
 
 
-def test_http_url_not_gated(mocker):
-    instance = {'status_url': 'http://foo:9001/status'}
-    check = PHPFPMCheck('php_fpm', {}, [instance])
-    patch_security_config(mocker, untrusted_security_config())
-    # http(s) URLs are network endpoints, not file paths, so they are never gated.
-    check.check(instance)
+def test_unix_socket_url_allowed_from_trusted_provider(ignore_untrusted_file_params):
+    ignore_untrusted_file_params([])
+    run_from_provider({'status_url': 'unix:///var/run/php-fpm.sock/status'}, provider='file')
+
+
+def test_http_url_not_gated(ignore_untrusted_file_params):
+    ignore_untrusted_file_params([])
+    # http(s) URLs are network endpoints, not file paths, so they are never validated.
+    run_from_provider({'status_url': 'http://foo:9001/status'})
 
 
 def test_bad_config(check):
