@@ -95,6 +95,7 @@ _SQL_TOKEN_RE = re.compile(
 
 _BLOCK_COMMENT_DELIMITER_RE = re.compile(r'/\*|\*/')
 _HAS_FORMAT_RE = re.compile(r'\bFORMAT\b', re.IGNORECASE)
+_NOT_FORMAT_NAMES = frozenset(('SETTINGS', 'ASC', 'ASCENDING', 'DESC', 'DESCENDING'))
 
 # Keywords after which FORMAT is an operand (a table, column or alias named `format`),
 # not the start of the output clause.
@@ -195,7 +196,8 @@ class ClickhouseExplainPlans:
             if kind != 'word' or text != 'FORMAT' or depth != 0:
                 continue
             name_kind, name, _, name_end = tokens[i + 1]
-            if name_kind != 'word' or name == 'SETTINGS' or name in _OPERAND_KEYWORDS:
+            # A sort direction after `format` means `format` is a sort expression (`ORDER BY x REGEXP format DESC`).
+            if name_kind != 'word' or name in _NOT_FORMAT_NAMES or name in _OPERAND_KEYWORDS:
                 continue
             if i + 2 < len(tokens) and tokens[i + 2][1] != 'SETTINGS':
                 continue
