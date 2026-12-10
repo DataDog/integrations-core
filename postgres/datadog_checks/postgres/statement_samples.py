@@ -453,10 +453,14 @@ class PostgresStatementSamples(DBMAsyncJob):
         else:
             cols = available_activity_columns if available_activity_columns is not None else self._pg_stat_activity_cols
             if cols is None or 'datid' in cols:
-                extra_filters += " AND datid != ALL(ARRAY(SELECT oid FROM pg_catalog.pg_database WHERE datistemplate))"
+                extra_filters += (
+                    " AND (datid IS NULL OR datid != ALL(ARRAY(SELECT oid FROM pg_catalog.pg_database"
+                    " WHERE datistemplate)))"
+                )
             else:
                 extra_filters += (
-                    " AND datname != ALL(ARRAY(SELECT datname FROM pg_catalog.pg_database WHERE datistemplate))"
+                    " AND (datname IS NULL OR datname != ALL(ARRAY(SELECT datname FROM pg_catalog.pg_database"
+                    " WHERE datistemplate)))"
                 )
             if len(self._config.ignore_databases) > 0:
                 extra_filters += " AND " + " AND ".join("datname NOT ILIKE %s" for _ in self._config.ignore_databases)

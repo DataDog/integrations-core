@@ -841,12 +841,18 @@ WITH max_con AS (
     SELECT setting::float
     FROM pg_settings
     WHERE name = 'max_connections'
+),
+db_connections AS (
+    SELECT datname,
+        pg_stat_get_db_numbackends(oid) AS numbackends
+    FROM pg_catalog.pg_database
+    {where_clause}
+    OFFSET 0
 )
 SELECT datname,
-    pg_stat_get_db_numbackends(oid) AS numbackends,
-    pg_stat_get_db_numbackends(oid) / max_con.setting
-FROM pg_catalog.pg_database, max_con
-{where_clause}
+    numbackends,
+    numbackends / max_con.setting
+FROM db_connections, max_con
 """,
     'name': 'connections_by_database',
 }

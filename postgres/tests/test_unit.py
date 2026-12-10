@@ -753,6 +753,7 @@ def test_connection_metrics_by_db_filters_templates(pg_instance, dbstrict, dbnam
     check = PostgreSql('postgres', {}, [pg_instance])
 
     query = check._get_connection_metrics_by_db()['query']
+    assert query.count('pg_stat_get_db_numbackends') == 1
     outer_where = query.split('FROM pg_catalog.pg_database', 1)[1]
     assert expected_where in outer_where
 
@@ -849,9 +850,10 @@ def test_statement_samples_filters_template_databases(pg_instance, dbstrict, ign
     samples = PostgresStatementSamples(check, check._config)
 
     filters, params = samples._get_extra_filters_and_params()
-    assert ('AND datid != ALL(ARRAY(SELECT oid FROM pg_catalog.pg_database WHERE datistemplate))' in filters) is (
-        expect_template_filter
-    )
+    assert (
+        'AND (datid IS NULL OR datid != ALL(ARRAY(SELECT oid FROM pg_catalog.pg_database WHERE datistemplate)))'
+        in filters
+    ) is expect_template_filter
     if dbstrict:
         assert filters == ' AND datname = %s'
         assert params == (check._config.dbname,)
@@ -865,12 +867,13 @@ def test_statement_samples_filters_template_databases(pg_instance, dbstrict, ign
     [
         pytest.param(
             ['datid', 'datname', 'pid'],
-            'AND datid != ALL(ARRAY(SELECT oid FROM pg_catalog.pg_database WHERE datistemplate))',
+            'AND (datid IS NULL OR datid != ALL(ARRAY(SELECT oid FROM pg_catalog.pg_database WHERE datistemplate)))',
             id='with-datid',
         ),
         pytest.param(
             ['datname', 'pid'],
-            'AND datname != ALL(ARRAY(SELECT datname FROM pg_catalog.pg_database WHERE datistemplate))',
+            'AND (datname IS NULL OR datname != ALL(ARRAY(SELECT datname FROM pg_catalog.pg_database'
+            ' WHERE datistemplate)))',
             id='without-datid-falls-back-to-datname',
         ),
     ],
