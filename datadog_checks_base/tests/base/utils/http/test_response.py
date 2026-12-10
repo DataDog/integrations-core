@@ -152,6 +152,17 @@ class TestPeerCert:
         assert adapter.get_peer_cert(binary_form=True, raise_if_unavailable=True) == cert
         response.raw.connection.sock.getpeercert.assert_called_once_with(binary_form=True)
 
+    def test_strict_lookup_propagates_socket_error(self):
+        error = ValueError('handshake not done yet')
+        response = mock.Mock()
+        response.raw.connection.sock.getpeercert.side_effect = error
+        adapter = RequestsResponseAdapter(response, 1024)
+
+        with pytest.raises(ValueError) as exc_info:
+            adapter.get_peer_cert(raise_if_unavailable=True)
+
+        assert exc_info.value is error
+
     def test_returns_decoded_cert_with_default_binary_form(self):
         response = mock.Mock()
         response.raw.connection.sock.getpeercert.return_value = {'subject': ()}

@@ -82,12 +82,6 @@ one client's TLS settings doesn't affect other clients or the caller's mapping.
 Calling `fake_http.create_client()` creates a fresh client with defaults, not a copy of the parent's TLS settings.
 Changing the parent fixture's `tls_config` does not configure the clients the check creates.
 
-### Testing peer certificate lookups
-
-Use `fake_http_response()` without `peer_cert` to simulate a connection that cannot be queried for a certificate.
-Use `fake_http_response(peer_cert=None)` to simulate a lookup that completes but finds no certificate.
-This distinction matters when the check calls `get_peer_cert(raise_if_unavailable=True)`.
-
 ## Options
 
 Some options can be set globally in `init_config` (with `instances` taking precedence).
@@ -125,7 +119,7 @@ With `AGNOSTIC_HTTP_CLIENT` set, HTTP operations raise backend-neutral errors fr
 | `HTTPClientConnectTimeoutError` | `HTTPClientTimeoutError` | The timeout elapsed while establishing the connection. |
 | `HTTPClientReadTimeoutError` | `HTTPClientTimeoutError` | The timeout elapsed while waiting for response data. |
 | `HTTPClientStatusError` | `HTTPClientError` | An error status was raised through `raise_for_status()`. |
-| `HTTPClientPeerCertUnavailableError` | `HTTPClientError` | `get_peer_cert(raise_if_unavailable=True)` cannot query the response connection for a certificate. The request itself may have succeeded. |
+| `HTTPClientPeerCertUnavailableError` | `HTTPClientError` | `get_peer_cert(raise_if_unavailable=True)` was called on a response whose connection exposes no certificate lookup. Errors from the lookup itself propagate unchanged. |
 
 Unlike in `requests`, a timeout is never a connection error. Catch `HTTPClientRequestError` to handle both.
 

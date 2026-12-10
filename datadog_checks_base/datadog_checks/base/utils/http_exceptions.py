@@ -52,7 +52,7 @@ class HTTPClientStatusError(HTTPClientError):
 
 
 class HTTPClientPeerCertUnavailableError(HTTPClientError):
-    """The response's peer certificate cannot be queried from its connection."""
+    """The response connection does not expose a peer certificate lookup."""
 
 
 class HTTPClientTimeoutError(HTTPClientRequestError):

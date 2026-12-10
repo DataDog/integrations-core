@@ -97,8 +97,10 @@ class HTTPResponse(Protocol):
     def get_peer_cert(self, binary_form: bool = False, *, raise_if_unavailable: bool = False) -> bytes | dict | None:
         """Return the response's peer certificate, or `None` if the peer did not provide one.
 
-        If the certificate cannot be queried (for example, on plain HTTP or a released connection), return `None`
-        by default or raise `HTTPClientPeerCertUnavailableError` when `raise_if_unavailable` is set.
+        If the response connection exposes no certificate lookup (for example, on plain HTTP or after the connection
+        has been released), return `None` by default or raise `HTTPClientPeerCertUnavailableError` when
+        `raise_if_unavailable=True`. Errors raised by the lookup itself propagate unchanged.
+        Reading a certificate does not verify it.
         """
         ...
 
