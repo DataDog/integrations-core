@@ -208,8 +208,12 @@ def nested_members_filter(group_dn: str) -> str:
     return f'(&{USER_FILTER}(memberOf:{IN_CHAIN_RULE}:={escape_filter_value(group_dn)}))'
 
 
-def nested_groups_filter(group_dn: str) -> str:
-    return f'(&(objectCategory=group)(memberOf:{IN_CHAIN_RULE}:={escape_filter_value(group_dn)}))'
+def nested_groups_filter(*group_dns: str) -> str:
+    """Match groups nested at any depth in any of `group_dns`."""
+    clauses = ''.join(f'(memberOf:{IN_CHAIN_RULE}:={escape_filter_value(dn)})' for dn in group_dns)
+    if len(group_dns) > 1:
+        clauses = f'(|{clauses})'
+    return f'(&(objectCategory=group){clauses})'
 
 
 def crossref_filter(domain_dn: str) -> str:
@@ -602,16 +606,17 @@ class ActiveDirectoryDirectoryCheck(AgentCheck):
                     self._warn_unreadable_sid(nested_group)
                     continue
                 # The Global Catalog also returns groups of the domains below this one; they mean nothing here.
-                if sid_to_str(sid).rsplit('-', 1)[0] != domain_sid:
-                    continue
-                local_groups.append(nested_group)
-                local_groups.extend(
-                    directory.search(
-                        domain_dn,
-                        nested_groups_filter(_first(nested_group, 'distinguishedName')),
-                        ['distinguishedName', 'objectSid'],
-                    )
-                )
+                if sid_to_str(sid).rsplit('-', 1)[0] == domain_sid:
+                    local_groups.append(nested_group)
+            # One search for all of them: the Global Catalog already returns every depth, so searches per group
+            # would repeat the deeper groups. A group without a readable DN still counts for its RID.
+            if expand := list(dict.fromkeys(dn for g in local_groups if (dn := _first(g, 'distinguishedName')))):
+                found = set(expand)
+                for local_group in directory.search(
+                    domain_dn, nested_groups_filter(*expand), ['distinguishedName', 'objectSid']
+                ):
+                    if _first(local_group, 'distinguishedName') not in found:
+                        local_groups.append(local_group)
         else:
             local_groups = [group, *nested]
         # memberOf lists only direct groups, so the group and every group nested in it map to it.

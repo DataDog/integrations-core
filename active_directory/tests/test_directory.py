@@ -167,8 +167,9 @@ class FakeDirectory:
             group_dn = group.get('distinguishedName', [None])[0]
             if ldap_filter == nested_groups_filter(group_dn):
                 return iter(self.nested_groups.get(group_dn, []))
-        for group_dn, nested_groups in self.nested_groups.items():
-            if ldap_filter == nested_groups_filter(group_dn):
+        for group_dns, nested_groups in self.nested_groups.items():
+            # A tuple key stands for one search over several groups.
+            if ldap_filter == nested_groups_filter(*(group_dns if isinstance(group_dns, tuple) else (group_dns,))):
                 return iter(nested_groups)
         raise AssertionError(f'unexpected search filter {ldap_filter}')
 
@@ -833,6 +834,70 @@ def test_child_global_groups_in_forest_root_groups_are_expanded_locally(
     assert records[guid_str(1)]['privileged_groups'] == ['Enterprise Admins']
     assert records[guid_str(2)]['privileged_groups'] == ['Enterprise Admins']
     assert records[guid_str(3)]['privileged_groups'] == ['Enterprise Admins']
+
+
+def test_local_expansion_is_one_search_per_forest_root_group(aggregator, dd_run_check, fake_directory, clock):
+    # The Global Catalog returns every group nested at any depth; a local search per group would repeat the deeper
+    # ones and multiply the load on the PDC emulator.
+    enterprise_admins = {
+        'distinguishedName': [ENTERPRISE_ADMINS_DN],
+        'sAMAccountName': ['Enterprise Admins'],
+        'objectSid': [sid_to_bytes(f'{ROOT_SID}-519')],
+    }
+    tier0_dn, ops_dn, deep_dn = (f'CN={name},OU=Groups,{DOMAIN_DN}' for name in ('Tier0', 'Ops', 'Deep'))
+    tier0 = {'distinguishedName': [tier0_dn], 'objectSid': [sid_to_bytes(f'{DOMAIN_SID}-1105')]}
+    ops = {'distinguishedName': [ops_dn], 'objectSid': [sid_to_bytes(f'{DOMAIN_SID}-1107')]}
+    deep = {'distinguishedName': [deep_dn], 'objectSid': [sid_to_bytes(f'{DOMAIN_SID}-1108')]}
+    directory = fake_directory(
+        FakeDirectory(
+            root_dn=ROOT_DN,
+            users=[user_entry(1, JDOE_DN, memberOf=[deep_dn]), user_entry(2, BOSS_DN, memberOf=[ops_dn])],
+            root_groups=[enterprise_admins],
+            gc_nested={ENTERPRISE_ADMINS_DN: []},
+            gc_nested_groups={ENTERPRISE_ADMINS_DN: [tier0, ops]},
+            # Ops is also returned by the local search, since it is nested in Tier0.
+            nested_groups={(tier0_dn, ops_dn): [ops, deep]},
+        )
+    )
+    dd_run_check(ActiveDirectoryDirectoryCheck('active_directory', {}, [{'collect_directory': True}]))
+
+    records = {r.key: json.loads(r.fields_json)['privilege'] for r in decode_resources(aggregator)}
+    assert records[guid_str(1)]['privileged_groups'] == ['Enterprise Admins']
+    assert records[guid_str(2)]['privileged_groups'] == ['Enterprise Admins']
+    assert directory.searches.count(nested_groups_filter(tier0_dn, ops_dn)) == 1
+
+
+def test_nested_group_without_dn_keeps_its_rid_and_the_other_root_groups(
+    aggregator, dd_run_check, fake_directory, clock
+):
+    # A group whose DN is unreadable can't be expanded, but its RID still matches primary groups, and it must not stop
+    # the other forest root groups from being read.
+    enterprise_admins = {
+        'distinguishedName': [ENTERPRISE_ADMINS_DN],
+        'sAMAccountName': ['Enterprise Admins'],
+        'objectSid': [sid_to_bytes(f'{ROOT_SID}-519')],
+    }
+    schema_admins_dn = f'CN=Schema Admins,CN=Users,{ROOT_DN}'
+    schema_admins = {
+        'distinguishedName': [schema_admins_dn],
+        'sAMAccountName': ['Schema Admins'],
+        'objectSid': [sid_to_bytes(f'{ROOT_SID}-518')],
+    }
+    without_dn = {'objectSid': [sid_to_bytes(f'{DOMAIN_SID}-1105')]}
+    fake_directory(
+        FakeDirectory(
+            root_dn=ROOT_DN,
+            users=[user_entry(1, JDOE_DN, primaryGroupID=[1105]), user_entry(2, BOSS_DN)],
+            root_groups=[enterprise_admins, schema_admins],
+            gc_nested={ENTERPRISE_ADMINS_DN: [], schema_admins_dn: [{'objectGUID': [guid(2)]}]},
+            gc_nested_groups={ENTERPRISE_ADMINS_DN: [without_dn], schema_admins_dn: []},
+        )
+    )
+    dd_run_check(ActiveDirectoryDirectoryCheck('active_directory', {}, [{'collect_directory': True}]))
+
+    records = {r.key: json.loads(r.fields_json)['privilege'] for r in decode_resources(aggregator)}
+    assert records[guid_str(1)]['privileged_groups'] == ['Enterprise Admins']
+    assert records[guid_str(2)]['privileged_groups'] == ['Schema Admins']
 
 
 def test_unreachable_global_catalog_does_not_stop_the_crawl(aggregator, dd_run_check, fake_directory, clock, caplog):
