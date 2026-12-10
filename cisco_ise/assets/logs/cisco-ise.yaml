@@ -409,11 +409,8 @@ pipeline:
           AcsInstance=ise-1, "
       grok:
         supportRules: ""
-        matchRules: cisco_ise_message <%{integer:syslog.priority}>(%{date("MMM  d
-          HH:mm:ss")}|%{date("MMM d HH:mm:ss")}) %{notSpace:syslog.hostname}
-          CISE_%{notSpace:cisco_ise.category} %{notSpace:cisco_ise.message_id}
-          %{integer:cisco_ise.segment.total} %{integer:cisco_ise.segment.number}
-          %{data:message}
+        matchRules: >-
+          cisco_ise_message <%{integer:syslog.priority}>(%{date("MMM  d HH:mm:ss")}|%{date("MMM d HH:mm:ss")})(| [+-][0-9][0-9]:[0-9][0-9]| [+-][0-9][0-9][0-9][0-9]) %{notSpace:syslog.hostname} CISE_%{notSpace:cisco_ise.category} %{notSpace:cisco_ise.message_id} %{integer:cisco_ise.segment.total} %{integer:cisco_ise.segment.number} %{data:message}
     - type: message-remapper
       name: Define message
       enabled: true
