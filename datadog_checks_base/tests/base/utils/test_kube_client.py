@@ -3,6 +3,7 @@
 # Licensed under a 3-clause BSD style license (see LICENSE)
 
 import base64
+import errno
 import json
 import logging
 import os
@@ -10,7 +11,9 @@ import shlex
 import subprocess
 import sys
 from datetime import datetime, timezone
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from threading import Thread
 from types import SimpleNamespace
 
 import pytest
@@ -215,6 +218,59 @@ print(json.dumps({'apiVersion': info['apiVersion'], 'kind': 'ExecCredential', 's
     assert 'config' not in config['clusters'][0]['cluster']
 
 
+def test_unauthorized_exec_token_is_refreshed_on_next_request(http, monkeypatch):
+    version = 'client.authentication.k8s.io/v1'
+    tokens = iter(['rejected', 'renewed'])
+
+    def run(args, **kwargs):
+        result = {'kind': 'ExecCredential', 'apiVersion': version, 'status': {'token': next(tokens)}}
+        return subprocess.CompletedProcess(args, 0, json.dumps(result))
+
+    monkeypatch.setattr(subprocess, 'run', run)
+    url = SERVER + '/api/v1/pods'
+    http.register_response('GET', url, FakeHTTPResponse(status_code=401), once=True)
+    http.register_response('GET', url, FakeHTTPResponse(json_result={'items': []}))
+    config = kubeconfig({'exec': {'command': 'fake', 'apiVersion': version}})
+    with KubernetesClient(kubeconfig=config) as client:
+        with pytest.raises(HTTPClientStatusError) as exc:
+            client.list('pods')
+        assert exc.value.response.status_code == 401
+        assert len(http.requests) == 1
+        assert client.list('pods') == {'items': []}
+    assert [request.options['headers']['Authorization'] for request in http.requests] == [
+        'Bearer rejected',
+        'Bearer renewed',
+    ]
+
+
+def test_exec_plugin_receives_file_backed_cluster_ca_data(http, tmp_path, monkeypatch):
+    version = 'client.authentication.k8s.io/v1'
+    cluster_dir = tmp_path / 'cluster'
+    cluster_dir.mkdir()
+    (cluster_dir / 'ca.pem').write_bytes(b'test-ca')
+    config = kubeconfig(**{'certificate-authority': 'ca.pem'})
+    config['users'] = []
+    cluster_config = cluster_dir / 'config.yaml'
+    cluster_config.write_text(yaml.safe_dump(config))
+    user_config = tmp_path / 'users.yaml'
+    exec_config = {'command': 'fake', 'apiVersion': version, 'provideClusterInfo': True}
+    user_config.write_text(yaml.safe_dump({'users': [{'name': 'account', 'user': {'exec': exec_config}}]}))
+    received = []
+
+    def run(args, *, env, **kwargs):
+        received.append(json.loads(env['KUBERNETES_EXEC_INFO'])['spec']['cluster'])
+        result = {'kind': 'ExecCredential', 'apiVersion': version, 'status': {'token': 'from-plugin'}}
+        return subprocess.CompletedProcess(args, 0, json.dumps(result))
+
+    monkeypatch.setattr(subprocess, 'run', run)
+    http.register_response('GET', SERVER + '/api/v1/pods', FakeHTTPResponse(json_result={'items': []}))
+    with KubernetesClient(kubeconfig_path=f'{cluster_config}{os.pathsep}{user_config}') as client:
+        client.list('pods')
+    (cluster,) = received
+    assert cluster['certificate-authority'] == 'ca.pem'
+    assert base64.b64decode(cluster['certificate-authority-data']) == b'test-ca'
+
+
 def test_exec_failure_does_not_log_command_or_output(http, caplog):
     config = kubeconfig(
         {
@@ -276,7 +332,7 @@ def jwt(expiry):
 
 
 def test_oidc_refresh_discovers_endpoint_and_keeps_rotated_refresh_token(http):
-    endpoint = OIDC_ISSUER + '/token'
+    endpoint = OIDC_ISSUER + '/token/'
     http.register_response(
         'GET',
         OIDC_ISSUER + '/.well-known/openid-configuration',
@@ -328,7 +384,8 @@ def test_oidc_untrusted_discovery_stops_before_token_exchange(http):
     assert http.created_clients[0].instance.get('tls_verify', True)
 
 
-def test_oidc_refresh_writes_selected_user_for_next_client(http, tmp_path):
+@pytest.mark.parametrize('mode', ['restart', 'shared', 'bind-mount', 'failed-write', 'concurrent-write'])
+def test_oidc_refresh_writes_selected_user_for_next_client(http, tmp_path, monkeypatch, caplog, mode):
     endpoint = OIDC_ISSUER + '/token'
     http.register_response(
         'GET',
@@ -366,17 +423,49 @@ def test_oidc_refresh_writes_selected_user_for_next_client(http, tmp_path):
         )
     )
     path = f'{config_file}{os.pathsep}{users_file}'
-    for _ in range(2):
-        with KubernetesClient(kubeconfig_path=path) as client:
-            client.list('pods')
-    assert [r.options['data']['refresh_token'] for r in http.requests if r.method == 'POST'] == ['old', 'rotated']
+    expected = {**provider, 'refresh-token': 'rotated', 'id-token': jwt(4070908800)}
+    if mode in ('bind-mount', 'failed-write', 'concurrent-write'):
+
+        def fail_replace(source, destination):
+            if mode == 'concurrent-write':
+                competing_config = yaml.safe_load(destination.read_bytes())
+                competing_config['users'][0]['user']['auth-provider']['config'] = expected
+                destination.write_text(yaml.safe_dump(competing_config), encoding='utf-8')
+            failure = errno.EACCES if mode == 'failed-write' else errno.EBUSY
+            raise OSError(failure, 'test-only error detail')
+
+        monkeypatch.setattr(Path, 'replace', fail_replace)
+    with KubernetesClient(kubeconfig_path=path) as first_client:
+        if mode == 'shared':
+            with KubernetesClient(kubeconfig_path=path) as second_client:
+                first_client.list('pods')
+                second_client.list('pods')
+        elif mode == 'failed-write':
+            first_client.list('pods')
+            first_client.list('pods')
+        elif mode == 'concurrent-write':
+            with pytest.raises(KubernetesConfigError, match='oidc credentials'):
+                first_client.list('pods')
+            first_client.list('pods')
+        else:
+            first_client.list('pods')
+            with KubernetesClient(kubeconfig_path=path) as second_client:
+                second_client.list('pods')
+    assert [r.options['data']['refresh_token'] for r in http.requests if r.method == 'POST'] == (
+        ['old'] if mode == 'concurrent-write' else ['old', 'rotated']
+    )
     assert yaml.safe_load(config_file.read_text()) == config
     first, second = yaml.safe_load(users_file.read_text())['users']
-    assert first['user']['auth-provider']['config'] == {
-        **provider,
-        'refresh-token': 'rotated',
-        'id-token': jwt(4070908800),
-    }
+    if mode == 'failed-write':
+        assert 'Could not persist refreshed Kubernetes oidc credentials' in caplog.text
+        assert 'test-only error detail' not in caplog.text
+        assert first['user']['auth-provider']['config'] == provider
+        assert [r.options['headers']['Authorization'] for r in http.requests if r.url.startswith(SERVER)] == [
+            f'Bearer {jwt(1)}',
+            f'Bearer {jwt(4070908800)}',
+        ]
+        return
+    assert first['user']['auth-provider']['config'] == expected
     assert first['user']['token'] == 'fallback'
     assert second == {'name': 'unrelated', 'user': {'token': 'another-token'}}
 
@@ -459,6 +548,56 @@ def test_gcp_optional_application_default_credentials_use_base_http(http, monkey
     metadata, first, second = http.requests
     assert metadata.options['headers']['Metadata-Flavor'] == 'Google'
     assert [r.options['headers']['Authorization'] for r in (first, second)] == ['Bearer adc-token'] * 2
+
+
+def test_environment_proxy_routes_kubernetes_and_oidc_without_netrc(monkeypatch, tmp_path):
+    requests_seen = []
+
+    class ProxyProbe(BaseHTTPRequestHandler):
+        def do_GET(self):
+            requests_seen.append((self.path, self.headers.get('Authorization')))
+            body = b'{"items": []}'
+            self.send_response(200)
+            self.send_header('Content-Length', str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        def do_CONNECT(self):
+            requests_seen.append((self.path, self.headers.get('Authorization')))
+            self.send_error(502)
+
+        def log_message(self, *args):
+            pass
+
+    with ThreadingHTTPServer(('127.0.0.1', 0), ProxyProbe) as proxy:
+        thread = Thread(target=proxy.serve_forever, daemon=True)
+        thread.start()
+        try:
+            proxy_url = f'http://127.0.0.1:{proxy.server_port}'
+            monkeypatch.setenv('http_proxy', proxy_url)
+            monkeypatch.setenv('https_proxy', proxy_url)
+            monkeypatch.setenv('no_proxy', '')
+            netrc = tmp_path / 'netrc'
+            netrc.write_text('machine cluster.example.test login netrc-user password netrc-secret\n')
+            netrc.chmod(0o600)
+            monkeypatch.setenv('NETRC', str(netrc))
+            api = 'http://cluster.example.test'
+            with KubernetesClient(kubeconfig=kubeconfig(server=api)) as client:
+                assert client.list('pods') == {'items': []}
+            provider = {'id-token': jwt(0), 'idp-issuer-url': OIDC_ISSUER, 'client-id': 'id', 'refresh-token': 'secret'}
+            config = kubeconfig({'auth-provider': {'name': 'oidc', 'config': provider}})
+            with KubernetesClient(kubeconfig=config) as client, pytest.raises(KubernetesConfigError):
+                client.list('pods')
+            assert requests_seen == [(api + '/api/v1/pods', None), ('issuer.example.test:443', None)]
+
+            # Use the same server as the direct API to distinguish absolute-form proxied requests from origin form.
+            monkeypatch.setenv('no_proxy', '127.0.0.1')
+            with KubernetesClient(kubeconfig=kubeconfig(server=proxy_url)) as client:
+                assert client.list('pods') == {'items': []}
+            assert requests_seen[-1] == ('/api/v1/pods', None)
+        finally:
+            proxy.shutdown()
+            thread.join()
 
 
 def test_invalid_kubeconfig_does_not_echo_secret(tmp_path):

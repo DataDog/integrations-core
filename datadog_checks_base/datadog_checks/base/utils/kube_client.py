@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import base64
+import errno
 import json
 import logging
 import os
@@ -21,6 +22,7 @@ from tempfile import NamedTemporaryFile, TemporaryDirectory
 from types import SimpleNamespace
 from typing import Any, Self
 from urllib.parse import quote, urlsplit
+from urllib.request import getproxies_environment
 
 import yaml
 
@@ -66,7 +68,7 @@ def _basic(username: str, password: str) -> str:
     return 'Basic ' + base64.b64encode(f'{username}:{password}'.encode('latin-1')).decode('ascii')
 
 
-def _server_url(value: str, *, https_only: bool = False, allow_query: bool = False) -> str:
+def _validate_server_url(value: str, *, https_only: bool = False, allow_query: bool = False) -> None:
     url = urlsplit(value)
     if (
         not value.startswith(('https://',) if https_only else ('http://', 'https://'))
@@ -78,7 +80,6 @@ def _server_url(value: str, *, https_only: bool = False, allow_query: bool = Fal
         or any(char.isspace() for char in value)
     ):
         raise KubernetesConfigError('Invalid Kubernetes or identity provider server URL')
-    return value if url.query else value.rstrip('/')
 
 
 def _file(base: Path, name: str) -> Path:
@@ -100,8 +101,15 @@ def _named_entries(configs: list[tuple[dict, Path | None]], section: str) -> dic
     return entries
 
 
-def _new_http(instance: dict) -> HTTPClient:
-    http = create_http_client({'skip_proxy': True, 'allow_redirects': False, **instance}, {}, agnostic=True)
+def _new_http(instance: dict, *, env_proxy: bool = False) -> HTTPClient:
+    # Read only proxies from the environment; do not use .netrc or override the kubeconfig CA.
+    environment = getproxies_environment() if env_proxy else {}
+    proxy = {key: environment[key] for key in ('http', 'https', 'all') if key in environment}
+    if proxy and environment.get('no'):
+        proxy['no_proxy'] = environment['no'].replace(' ', '').lower()
+    http = create_http_client(
+        {'proxy': proxy, 'allow_redirects': False, **instance}, {'use_agent_proxy': False}, agnostic=True
+    )
     http.trust_env = False
     return http
 
@@ -190,7 +198,8 @@ class KubernetesClient:
         self._user = user.get('user') or {}
         self._cluster_base = cluster_file.parent if cluster_file else Path.cwd()
         self._user_base = user_file.parent if user_file else Path.cwd()
-        self._server = _server_url(self._cluster['server'])
+        self._server = self._cluster['server'].rstrip('/')
+        _validate_server_url(self._server)
         self._exec = self._user.get('exec') or {}
         provider = self._user.get('auth-provider') or {}
         if provider.get('name') in ('azure', 'gcp', 'oidc'):
@@ -214,7 +223,8 @@ class KubernetesClient:
             raise KubernetesConfigError('Invalid Kubernetes service host or port')
         if ':' in host and not host.startswith('['):
             host = f'[{host}]'
-        self._server = _server_url(f'https://{host}:{port}')
+        self._server = f'https://{host}:{port}'
+        _validate_server_url(self._server)
         ca = SERVICE_ACCOUNT_DIR / 'ca.crt'
         if not ca.is_file() or ca.stat().st_size == 0:
             raise KubernetesConfigError('Kubernetes service account CA is missing or empty')
@@ -240,6 +250,9 @@ class KubernetesClient:
         info: dict = {'kind': 'ExecCredential', 'apiVersion': version, 'spec': {'interactive': False}}
         if self._exec.get('provideClusterInfo'):
             cluster = self._cluster.copy()
+            if not cluster.get('certificate-authority-data') and (ca_file := cluster.get('certificate-authority')):
+                ca = _file(self._cluster_base, ca_file).read_bytes()
+                cluster['certificate-authority-data'] = base64.b64encode(ca).decode('ascii')
             for extension in cluster.get('extensions') or ():
                 if extension['name'] == EXEC_EXTENSION:
                     cluster['config'] = extension['extension']
@@ -312,7 +325,7 @@ class KubernetesClient:
                     tls['tls_private_key'] = self._tls_file(self._user, 'client-key', self._user_base)
             except (OSError, TypeError, ValueError):
                 raise KubernetesConfigError('Cannot load Kubernetes client TLS credentials') from None
-        return _new_http(tls)
+        return _new_http(tls, env_proxy=True)
 
     def list(
         self,
@@ -369,6 +382,8 @@ class KubernetesClient:
             headers['Authorization'] = credential.authorization
         with self._http.get(url, headers=headers, params=params, timeout=self._timeout) as response:
             if not 200 <= response.status_code < 300:
+                if response.status_code == 401 and credential is self._exec_cached:
+                    self._exec_cached = None
                 raise HTTPClientStatusError(f'Kubernetes API returned HTTP {response.status_code}', response=response)
             try:
                 result = response.json()
@@ -396,9 +411,16 @@ class KubernetesClient:
 
 
 class _LegacyAuth:
+    _CREDENTIAL_FIELDS = {
+        'gcp': {'access-token', 'expiry'},
+        'azure': {'access-token', 'expires-on', 'refresh-token'},
+        'oidc': {'id-token', 'refresh-token'},
+    }
+
     def __init__(self, provider: dict, base: Path, source: Path | None, user: str) -> None:
         self._name = provider['name']
         self._config: dict = dict(provider.get('config') or {})
+        self._disk_config = self._config
         self._base = base
         self._source = source
         self._user = user
@@ -409,6 +431,8 @@ class _LegacyAuth:
         if self._cached is not None and not self._cached.expired(skew):
             return self._cached
         try:
+            if self._source is not None:
+                self._reload_credentials(self._source.read_bytes())
             if self._name == 'gcp':
                 self._cached = self._gcp()
             elif self._name == 'azure':
@@ -436,6 +460,7 @@ class _LegacyAuth:
             current = _bearer(token, _timestamp(self._config.get('expiry')))
             if not current.expired(EXPIRY_SKEW):
                 return current
+        self._check_writable()
         if cmd := self._config.get('cmd-path'):
             if 'cmd-args' in self._config:
                 args = [cmd, *shlex.split(self._config['cmd-args'])]
@@ -482,6 +507,7 @@ class _LegacyAuth:
             'client_id': self._config['client-id'],
             'resource': self._config.get('apiserver-id', '00000002-0000-0000-c000-000000000000'),
         }
+        self._check_writable()
         http = _new_http({})
         try:
             result = _token_response(http, url, data, {})
@@ -495,7 +521,9 @@ class _LegacyAuth:
         current = _oidc_credential(self._config.get('id-token'))
         if current is None or not current.expired(EXPIRY_SKEW):
             return current
-        issuer = _server_url(self._config['idp-issuer-url'], https_only=True)
+        issuer = self._config['idp-issuer-url']
+        _validate_server_url(issuer, https_only=True)
+        self._check_writable()
         with TemporaryDirectory(prefix='dd-kube-oidc-') as folder:
             tls = {}
             if pem := self._config.get('idp-certificate-authority-data'):
@@ -504,15 +532,18 @@ class _LegacyAuth:
                 tls['tls_ca_cert'] = str(path)
             elif ca := self._config.get('idp-certificate-authority'):
                 tls['tls_ca_cert'] = str(_file(self._base, ca))
-            http = _new_http(tls)
+            http = _new_http(tls, env_proxy=True)
             try:
-                with http.get(issuer + '/.well-known/openid-configuration', timeout=CREDENTIAL_TIMEOUT) as response:
+                with http.get(
+                    issuer.rstrip('/') + '/.well-known/openid-configuration', timeout=CREDENTIAL_TIMEOUT
+                ) as response:
                     response.raise_for_status()
                     if response.status_code != 200:
                         raise KubernetesConfigError('OIDC discovery did not return an endpoint')
                     discovery = response.json()
-                endpoint = _server_url(discovery['token_endpoint'], https_only=True, allow_query=True)
-                if discovery.get('issuer', issuer) != self._config['idp-issuer-url']:
+                endpoint = discovery['token_endpoint']
+                _validate_server_url(endpoint, https_only=True, allow_query=True)
+                if discovery.get('issuer', issuer) != issuer:
                     raise KubernetesConfigError('OIDC discovery issuer does not match the configured issuer')
                 headers = {'Authorization': _basic(self._config['client-id'], self._config.get('client-secret') or '')}
                 data = {'grant_type': 'refresh_token', 'refresh_token': self._config['refresh-token']}
@@ -528,40 +559,86 @@ class _LegacyAuth:
         self._update(updates)
         return credential
 
-    def _update(self, updates: dict) -> None:
+    def _check_writable(self) -> None:
         if self._source is not None:
-            self._write_config(updates)
-        self._config.update(updates)
+            # Find permission errors before an exchange that can invalidate the old refresh token.
+            with self._source.open('r+b'):
+                pass
 
-    def _write_config(self, updates: dict) -> None:
-        assert self._source is not None
-        path = self._source.resolve(strict=True)
-        # Respect the destination's write permissions even though the final replace is atomic.
-        with path.open('r+b') as original_file:
-            original = original_file.read()
-            mode = os.fstat(original_file.fileno()).st_mode
-        config = yaml.safe_load(original)
+    def _update(self, updates: dict) -> None:
+        refreshed = {**self._config, **updates}
+        if self._source is not None:
+            try:
+                self._write_config(refreshed)
+            except OSError:
+                LOGGER.warning('Could not persist refreshed Kubernetes %s credentials', self._name)
+            else:
+                self._disk_config = refreshed
+        self._config = refreshed
+
+    def _reload_credentials(self, contents: bytes) -> None:
+        _, _, latest = self._file_credentials(yaml.safe_load(contents))
+        if latest != self._disk_config:
+            self._disk_config = self._config = latest
+
+    def _file_credentials(self, config: dict) -> tuple[list[dict], int, dict]:
         users = config['users']
         index = next((i for i, entry in enumerate(users) if entry['name'] == self._user), None)
         if index is None:
             raise KubernetesConfigError('Kubeconfig user changed during refresh')
+        provider = users[index]['user']['auth-provider']
+        latest = provider.get('config') or {}
+        fields = self._CREDENTIAL_FIELDS[self._name]
+        settings = {key: value for key, value in self._config.items() if key not in fields}
+        latest_settings = {key: value for key, value in latest.items() if key not in fields}
+        if provider['name'] != self._name or latest_settings != settings:
+            raise KubernetesConfigError('Kubeconfig provider settings changed; recreate the client')
+        return users, index, latest
+
+    def _write_config(self, refreshed: dict) -> None:
+        assert self._source is not None
+        path = self._source.resolve(strict=True)
+        with path.open('r+b') as original_file:
+            original = original_file.read()
+            original_stat = os.fstat(original_file.fileno())
+        config = yaml.safe_load(original)
+        users, index, latest = self._file_credentials(config)
+        if latest != self._disk_config:
+            self._disk_config = self._config = latest
+            raise KubernetesConfigError('Kubeconfig credentials changed during refresh')
         entry = users[index]
         user = entry['user']
         provider = user['auth-provider']
-        if provider['name'] != self._name or (provider.get('config') or {}) != self._config:
-            raise KubernetesConfigError('Kubeconfig auth changed during refresh')
         # Do not mutate another user that shares the original fields through a YAML alias.
-        refreshed_user = {**user, 'auth-provider': {**provider, 'config': {**self._config, **updates}}}
+        refreshed_user = {**user, 'auth-provider': {**provider, 'config': refreshed}}
         users[index] = {**entry, 'user': refreshed_user}
+        payload = yaml.safe_dump(config, sort_keys=False).encode('utf-8')
         pending = None
         try:
-            with NamedTemporaryFile(mode='w', encoding='utf-8', dir=path.parent, delete=False) as output:
+            with NamedTemporaryFile(dir=path.parent, delete=False) as output:
                 pending = Path(output.name)
-                yaml.safe_dump(config, output, sort_keys=False)
-            pending.chmod(stat.S_IMODE(mode))
-            if path.read_bytes() != original:
+                output.write(payload)
+            pending.chmod(stat.S_IMODE(original_stat.st_mode))
+            current = path.read_bytes()
+            if current != original or not os.path.samestat(original_stat, path.stat()):
+                self._reload_credentials(current)
                 raise KubernetesConfigError('Kubeconfig changed during refresh')
-            pending.replace(path)
+            try:
+                pending.replace(path)
+            except OSError as exc:
+                if exc.errno != errno.EBUSY:
+                    raise
+                # A writable single-file mount can reject rename over its mount point.
+                with path.open('r+b') as destination:
+                    same_file = os.path.samestat(original_stat, os.fstat(destination.fileno())) and os.path.samestat(
+                        original_stat, path.stat()
+                    )
+                    if not same_file or destination.read() != original:
+                        self._reload_credentials(path.read_bytes())
+                        raise KubernetesConfigError('Kubeconfig changed during refresh') from None
+                    destination.seek(0)
+                    destination.write(payload)
+                    destination.truncate()
         finally:
             if pending is not None:
                 pending.unlink(missing_ok=True)
@@ -604,7 +681,7 @@ def _google_credentials() -> tuple[str, datetime | None]:
         **kwargs: Any,
     ) -> Any:
         try:
-            _server_url(url, allow_query=True)
+            _validate_server_url(url, allow_query=True)
             send = {'GET': http.get, 'POST': http.post, 'PUT': http.put}[method.upper()]
             with send(url, data=body, headers=headers, timeout=timeout) as response:
                 return SimpleNamespace(status=response.status_code, data=response.content, headers=response.headers)
