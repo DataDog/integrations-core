@@ -568,7 +568,7 @@
                             "custom_links": [
                                 {
                                     "label": "View related Security Signals",
-                                    "link": "/security/signals?query=source%3Anginx-ingress-controller%20{{$client_ip}}%20status%3Acritical&from_ts={{timestamp_start}}&to_ts={{timestamp_end}}&live=false"
+                                    "link": "/security/signals?query=source%3Anginx-ingress-controller%20{{$client_ip}}%20status%3Acritical&start={{timestamp_start}}&end={{timestamp_end}}&paused=true"
                                 }
                             ]
                         },
@@ -625,7 +625,7 @@
                             "custom_links": [
                                 {
                                     "label": "View related Security Signals",
-                                    "link": "/security/signals?query=source%3Anginx-ingress-controller%20{{$client_ip}}%20status%3Ahigh&from_ts={{timestamp_start}}&to_ts={{timestamp_end}}&live=false"
+                                    "link": "/security/signals?query=source%3Anginx-ingress-controller%20{{$client_ip}}%20status%3Ahigh&start={{timestamp_start}}&end={{timestamp_end}}&paused=true"
                                 }
                             ]
                         },
@@ -691,7 +691,7 @@
                             "custom_links": [
                                 {
                                     "label": "View related Security Signals",
-                                    "link": "/security/signals?query=source%3Anginx-ingress-controller%20{{$client_ip}}%20%40workflow.rule.name%3A%22{{@workflow.rule.name.value}}%22&from_ts={{timestamp_start}}&to_ts={{timestamp_end}}&live=false"
+                                    "link": "/security/signals?query=source%3Anginx-ingress-controller%20{{$client_ip}}%20%40workflow.rule.name%3A%22{{@workflow.rule.name.value}}%22&start={{timestamp_start}}&end={{timestamp_end}}&paused=true"
                                 }
                             ]
                         },
@@ -757,7 +757,7 @@
                             "custom_links": [
                                 {
                                     "label": "View related Security Signals",
-                                    "link": "/security/signals?query=source%3Anginx-ingress-controller%20%40network.client.ip%3A%22{{@network.client.ip.value}}%22&from_ts={{timestamp_start}}&to_ts={{timestamp_end}}&live=false"
+                                    "link": "/security/signals?query=source%3Anginx-ingress-controller%20%40network.client.ip%3A%22{{@network.client.ip.value}}%22&start={{timestamp_start}}&end={{timestamp_end}}&paused=true"
                                 }
                             ]
                         },
@@ -814,7 +814,7 @@
                             "custom_links": [
                                 {
                                     "label": "View related Security Signals",
-                                    "link": "/security/signals?query=source%3Anginx-ingress-controller%20{{$client_ip}}%20status%3Amedium&from_ts={{timestamp_start}}&to_ts={{timestamp_end}}&live=false"
+                                    "link": "/security/signals?query=source%3Anginx-ingress-controller%20{{$client_ip}}%20status%3Amedium&start={{timestamp_start}}&end={{timestamp_end}}&paused=true"
                                 }
                             ]
                         },
@@ -871,7 +871,7 @@
                             "custom_links": [
                                 {
                                     "label": "View related Security Signals",
-                                    "link": "/security/signals?query=source%3Anginx-ingress-controller%20{{$client_ip}}%20status%3Alow&from_ts={{timestamp_start}}&to_ts={{timestamp_end}}&live=false"
+                                    "link": "/security/signals?query=source%3Anginx-ingress-controller%20{{$client_ip}}%20status%3Alow&start={{timestamp_start}}&end={{timestamp_end}}&paused=true"
                                 }
                             ]
                         },
@@ -928,7 +928,7 @@
                             "custom_links": [
                                 {
                                     "label": "View related Security Signals",
-                                    "link": "/security/signals?query=source%3Anginx-ingress-controller%20{{$client_ip}}%20status%3Ainfo&from_ts={{timestamp_start}}&to_ts={{timestamp_end}}&live=false"
+                                    "link": "/security/signals?query=source%3Anginx-ingress-controller%20{{$client_ip}}%20status%3Ainfo&start={{timestamp_start}}&end={{timestamp_end}}&paused=true"
                                 }
                             ]
                         },
