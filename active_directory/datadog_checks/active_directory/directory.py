@@ -208,8 +208,12 @@ def nested_members_filter(group_dn: str) -> str:
     return f'(&{USER_FILTER}(memberOf:{IN_CHAIN_RULE}:={escape_filter_value(group_dn)}))'
 
 
-def nested_groups_filter(group_dn: str) -> str:
-    return f'(&(objectCategory=group)(memberOf:{IN_CHAIN_RULE}:={escape_filter_value(group_dn)}))'
+def nested_groups_filter(*group_dns: str) -> str:
+    """Match groups nested at any depth in any of `group_dns`."""
+    clauses = ''.join(f'(memberOf:{IN_CHAIN_RULE}:={escape_filter_value(dn)})' for dn in group_dns)
+    if len(group_dns) > 1:
+        clauses = f'(|{clauses})'
+    return f'(&(objectCategory=group){clauses})'
 
 
 def crossref_filter(domain_dn: str) -> str:
@@ -233,11 +237,14 @@ def build_user_record(
     privileged_groups: dict[str, set[str]],
     domain_netbios_name: str | None = None,
     privileged_by_primary_rid: dict[int, set[str]] | None = None,
+    privileged_by_group_dn: dict[str, set[str]] | None = None,
 ) -> dict:
     dn = _first(entry, 'distinguishedName')
     user_id = guid_to_str(_first(entry, 'objectGUID'))
     primary_groups = (privileged_by_primary_rid or {}).get(_first(entry, 'primaryGroupID'), set())
-    groups = sorted(privileged_groups.get(user_id, set()) | primary_groups)
+    by_dn = privileged_by_group_dn or {}
+    member_of_groups = set().union(*(by_dn.get(group.lower(), ()) for group in entry.get('memberOf', [])))
+    groups = sorted(privileged_groups.get(user_id, set()) | primary_groups | member_of_groups)
     manager = _first(entry, 'manager')
     uac = _first(entry, 'userAccountControl')
     object_classes = {value.lower() for value in entry.get('objectClass', [])}
@@ -480,7 +487,9 @@ class ActiveDirectoryDirectoryCheck(AgentCheck):
         crossref = next(directory.search(f'CN=Partitions,{config_dn}', crossref_filter(domain_dn), ['nETBIOSName']), {})
         netbios_name = _first(crossref, 'nETBIOSName')
 
-        privileged_groups, privileged_by_primary_rid = self._privileged_groups(directory, domain_dn, domain_sid)
+        privileged_groups, privileged_by_primary_rid, privileged_by_group_dn = self._privileged_groups(
+            directory, domain_dn, domain_sid
+        )
 
         # A light first pass maps every user DN to its GUID, so managers resolve without holding full entries.
         guid_by_dn = {}
@@ -490,7 +499,9 @@ class ActiveDirectoryDirectoryCheck(AgentCheck):
                 guid_by_dn[dn.lower()] = guid_to_str(object_guid)
 
         def build_user(entry: Entry) -> dict:
-            return build_user_record(entry, guid_by_dn, privileged_groups, netbios_name, privileged_by_primary_rid)
+            return build_user_record(
+                entry, guid_by_dn, privileged_groups, netbios_name, privileged_by_primary_rid, privileged_by_group_dn
+            )
 
         def build_computer(entry: Entry) -> dict:
             return build_computer_record(entry, netbios_name)
@@ -505,18 +516,26 @@ class ActiveDirectoryDirectoryCheck(AgentCheck):
 
     def _privileged_groups(
         self, directory: Directory, domain_dn: str, domain_sid: str
-    ) -> tuple[defaultdict[str, set[str]], defaultdict[int, set[str]]]:
-        """Return the privileged groups of each user GUID, and of each primary group RID.
+    ) -> tuple[defaultdict[str, set[str]], defaultdict[int, set[str]], defaultdict[str, set[str]]]:
+        """Return the privileged groups of each user GUID, of each primary group RID, and of each group DN.
 
-        Primary group memberships are absent from memberOf, so the RID of each privileged group, and of every
-        group nested in it, maps to the privileged group; users are then matched on primaryGroupID.
+        This domain's privileged groups, and every group nested in them, are mapped by DN and matched against users'
+        memberOf. Primary group memberships are absent from memberOf, so the same groups also map by RID and users are
+        matched on primaryGroupID. Forest root groups are resolved to user GUIDs through the Global Catalog.
         """
         privileged_groups = defaultdict(set)
         privileged_by_primary_rid = defaultdict(set)
+        privileged_by_group_dn = defaultdict(set)
         attributes = ['distinguishedName', 'sAMAccountName', 'objectSid']
         for group in directory.search(domain_dn, privileged_group_filter(domain_sid), attributes):
             self._add_group_members(
-                directory, domain_dn, domain_sid, group, privileged_groups, privileged_by_primary_rid
+                directory,
+                domain_dn,
+                domain_sid,
+                group,
+                privileged_groups,
+                privileged_by_primary_rid,
+                privileged_by_group_dn,
             )
 
         root_dn = directory.read_root_dse('rootDomainNamingContext')
@@ -538,6 +557,7 @@ class ActiveDirectoryDirectoryCheck(AgentCheck):
                         group,
                         privileged_groups,
                         privileged_by_primary_rid,
+                        privileged_by_group_dn,
                         global_catalog=True,
                     )
             except Exception as e:
@@ -546,7 +566,7 @@ class ActiveDirectoryDirectoryCheck(AgentCheck):
                     f'and Enterprise Admins are not marked privileged: {e}'
                 )
                 self.log.debug('Global Catalog lookup failed', exc_info=True)
-        return privileged_groups, privileged_by_primary_rid
+        return privileged_groups, privileged_by_primary_rid, privileged_by_group_dn
 
     def _add_group_members(
         self,
@@ -556,38 +576,65 @@ class ActiveDirectoryDirectoryCheck(AgentCheck):
         group: Entry,
         privileged_groups: defaultdict[str, set[str]],
         privileged_by_primary_rid: defaultdict[int, set[str]],
+        privileged_by_group_dn: defaultdict[str, set[str]],
         global_catalog: bool = False,
     ) -> None:
-        """Record this domain's users in a privileged group, directly or through nested groups."""
+        """Record how this domain's users reach a privileged group, directly or through nested groups."""
         group_dn = _first(group, 'distinguishedName')
         group_name = _first(group, 'sAMAccountName')
         if not group_dn or not group_name:
             self.log.warning('Cannot read privileged group %s; its members are not marked privileged', group_dn)
             return
-        members = directory.search(domain_dn, nested_members_filter(group_dn), ['objectGUID'], global_catalog)
-        for member in members:
-            # A member without a readable GUID has no record either, so skipping it loses nothing.
-            if object_guid := _first(member, 'objectGUID'):
-                privileged_groups[guid_to_str(object_guid)].add(group_name)
         nested = list(
             directory.search(
                 domain_dn, nested_groups_filter(group_dn), ['distinguishedName', 'objectSid'], global_catalog
             )
         )
-        # primaryGroupID is a group of the user's own domain, never a forest root group.
-        for group_with_rid in nested if global_catalog else [group, *nested]:
-            if not (sid := _first(group_with_rid, 'objectSid')):
-                self.log.warning(
-                    'Cannot read the SID of %s; its primary-group members are not marked privileged',
-                    _first(group_with_rid, 'distinguishedName'),
-                )
+        if global_catalog:
+            # Universal group memberships are complete in every Global Catalog, and this domain's DC may not hold
+            # them, so users reaching the root group through universal groups are found here.
+            members = directory.search(domain_dn, nested_members_filter(group_dn), ['objectGUID'], global_catalog)
+            for member in members:
+                # A member without a readable GUID has no record either, so skipping it loses nothing.
+                if object_guid := _first(member, 'objectGUID'):
+                    privileged_groups[guid_to_str(object_guid)].add(group_name)
+            # A Global Catalog outside this domain holds no members of its global groups, so this domain's groups
+            # nested in the root group are expanded on the local DC and matched against users' memberOf.
+            local_groups = []
+            for nested_group in nested:
+                if not (sid := _first(nested_group, 'objectSid')):
+                    self._warn_unreadable_sid(nested_group)
+                    continue
+                # The Global Catalog also returns groups of the domains below this one; they mean nothing here.
+                if sid_to_str(sid).rsplit('-', 1)[0] == domain_sid:
+                    local_groups.append(nested_group)
+            # One search for all of them: the Global Catalog already returns every depth, so searches per group
+            # would repeat the deeper groups. A group without a readable DN still counts for its RID.
+            if expand := list(dict.fromkeys(dn for g in local_groups if (dn := _first(g, 'distinguishedName')))):
+                found = set(expand)
+                for local_group in directory.search(
+                    domain_dn, nested_groups_filter(*expand), ['distinguishedName', 'objectSid']
+                ):
+                    if _first(local_group, 'distinguishedName') not in found:
+                        local_groups.append(local_group)
+        else:
+            local_groups = [group, *nested]
+        # memberOf lists only direct groups, so the group and every group nested in it map to it.
+        for local_group in local_groups:
+            if dn := _first(local_group, 'distinguishedName'):
+                privileged_by_group_dn[dn.lower()].add(group_name)
+        # primaryGroupID holds only a RID of the user's own domain, so only this domain's groups map by RID.
+        for local_group in local_groups:
+            if not (sid := _first(local_group, 'objectSid')):
+                self._warn_unreadable_sid(local_group)
                 continue
-            group_domain_sid, rid = sid_to_str(sid).rsplit('-', 1)
-            # The Global Catalog also returns groups of the domains below this one. Their RIDs would match
-            # unrelated groups here, since primaryGroupID holds only the RID.
-            if global_catalog and group_domain_sid != domain_sid:
-                continue
-            privileged_by_primary_rid[int(rid)].add(group_name)
+            privileged_by_primary_rid[int(sid_to_str(sid).rsplit('-', 1)[1])].add(group_name)
+
+    def _warn_unreadable_sid(self, group: Entry) -> None:
+        self.log.warning(
+            'Cannot read the SID of %s; its primary-group members are not marked privileged',
+            _first(group, 'distinguishedName'),
+        )
 
     def _crawl_warning(self, message: str) -> None:
         self._crawl_warnings.append(message)
