@@ -1,0 +1,1 @@
+Migrate legacy OpenStack to the shared HTTP client and require datadog-checks-base 38.11.0 or later; the check now honors the Agent's no_proxy list and can use HTTP_PROXY when the Agent has no proxy configured.
