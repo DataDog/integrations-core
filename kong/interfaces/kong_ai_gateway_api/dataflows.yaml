@@ -1,0 +1,10 @@
+provides:
+  - id: kong-ai-gateway-api-query
+    always_on: true
+    data_type: resources
+    direction: inbound
+  - id: kong-ai-gateway-cloud-cost-data
+    always_on: false
+    granular: true
+    data_type: cloud_cost
+    direction: inbound
