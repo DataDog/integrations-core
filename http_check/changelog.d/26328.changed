@@ -1,1 +1,1 @@
-Bump minimum version of base check to 38.11.0.
+Require datadog-checks-base 38.13.0 for strict peer certificate lookup.
