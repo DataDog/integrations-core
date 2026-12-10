@@ -31,7 +31,7 @@ def test_existing_folder_lists_its_files_without_noise(tmp_path: Path):
 
     context = integration_folder_context(root)
 
-    assert "my_integration/\n  datadog_checks/\n    my_integration/\n      check.py\n  manifest.json\n" in context
+    assert "my_integration/\n  manifest.json\n  datadog_checks/\n    my_integration/\n      check.py\n" in context
     assert "__pycache__" not in context
     assert ".venv" not in context
     assert "`create_file` and `replace_if_existing`" in context

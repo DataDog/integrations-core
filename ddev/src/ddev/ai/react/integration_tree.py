@@ -16,36 +16,20 @@ COLLAPSE_ABOVE_FILES = 20
 MAX_TREE_LINES = 120
 
 
-def _entries(directory: Path) -> tuple[list[Path], list[Path]]:
-    """Return the (subdirectories, files) of `directory`, sorted, without the excluded folders."""
-    dirs: list[Path] = []
-    files: list[Path] = []
-    with os.scandir(directory) as scan:
-        for entry in scan:
-            if entry.is_dir(follow_symlinks=False):
-                if entry.name not in EXCLUDED_DIRS:
-                    dirs.append(Path(entry.path))
-            else:
-                files.append(Path(entry.path))
-    return sorted(dirs), sorted(files)
-
-
-def _count_files(directory: Path) -> int:
-    dirs, files = _entries(directory)
-    return len(files) + sum(_count_files(subdirectory) for subdirectory in dirs)
-
-
-def _tree_lines(directory: Path, depth: int) -> list[str]:
-    indent = "  " * depth
-    dirs, files = _entries(directory)
+def _tree_lines(root: Path) -> list[str]:
     lines: list[str] = []
-    for subdirectory in dirs:
-        if len(_entries(subdirectory)[1]) > COLLAPSE_ABOVE_FILES:
-            lines.append(f"{indent}{subdirectory.name}/ ({_count_files(subdirectory)} files)")
-        else:
-            lines.append(f"{indent}{subdirectory.name}/")
-            lines.extend(_tree_lines(subdirectory, depth + 1))
-    lines.extend(f"{indent}{file.name}" for file in files)
+    for current, dirs, files in os.walk(root):
+        dirs[:] = sorted(name for name in dirs if name not in EXCLUDED_DIRS)
+        directory = Path(current)
+        depth = len(directory.relative_to(root).parts)
+        if depth:
+            if len(files) > COLLAPSE_ABOVE_FILES:
+                total = sum(len(names) for _, _, names in os.walk(directory))
+                lines.append(f"{'  ' * depth}{directory.name}/ ({total} files)")
+                dirs.clear()
+                continue
+            lines.append(f"{'  ' * depth}{directory.name}/")
+        lines.extend(f"{'  ' * (depth + 1)}{name}" for name in sorted(files))
     return lines
 
 
@@ -54,7 +38,7 @@ def integration_folder_context(integration_root: Path) -> str:
     if not integration_root.is_dir():
         return f"## Integration folder\n\nThe integration folder `{integration_root}` does not exist yet."
 
-    lines = _tree_lines(integration_root, 1)
+    lines = _tree_lines(integration_root)
     if len(lines) > MAX_TREE_LINES:
         lines = [*lines[:MAX_TREE_LINES], f"... ({len(lines) - MAX_TREE_LINES} more lines not shown)"]
     tree = "\n".join([f"{integration_root.name}/", *lines])
