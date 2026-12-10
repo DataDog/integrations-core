@@ -846,7 +846,7 @@ SELECT datname,
     pg_stat_get_db_numbackends(oid) AS numbackends,
     pg_stat_get_db_numbackends(oid) / max_con.setting
 FROM pg_catalog.pg_database, max_con
-WHERE NOT datistemplate {ignore_database_filter}
+{where_clause}
 """,
     'name': 'connections_by_database',
 }

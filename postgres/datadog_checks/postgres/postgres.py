@@ -938,6 +938,18 @@ class PostgreSql(DatabaseCheck):
     def _emit_running_metric(self):
         self.gauge("running", 1, tags=self.tags_without_db, hostname=self.reported_hostname)
 
+    def _get_connection_metrics_by_db(self):
+        connection_metrics_by_db = copy.deepcopy(CONNECTION_METRICS_BY_DB)
+        conditions = []
+        if not self._config.dbstrict:
+            conditions.append("NOT datistemplate")
+        if len(self._config.ignore_databases) > 0:
+            escaped_databases = ["'{}'".format(db.replace("'", "''")) for db in self._config.ignore_databases]
+            conditions.append("datname NOT IN ({})".format(", ".join(escaped_databases)))
+        where_clause = f"WHERE {' AND '.join(conditions)}" if conditions else ""
+        connection_metrics_by_db["query"] = connection_metrics_by_db["query"].format(where_clause=where_clause)
+        return connection_metrics_by_db
+
     def _collect_stats(self, instance_tags):
         """Query pg_stat_* for various metrics
         If relations is not an empty list, gather per-relation metrics
@@ -950,14 +962,7 @@ class PostgreSql(DatabaseCheck):
 
         metric_scope = [CONNECTION_METRICS]
 
-        connection_metrics_by_db = copy.deepcopy(CONNECTION_METRICS_BY_DB)
-        databases_to_ignore = ""
-        if len(self._config.ignore_databases) > 0:
-            escaped_databases = ["'{}'".format(db.replace("'", "''")) for db in self._config.ignore_databases]
-            databases_to_ignore = "AND datname NOT IN ({})".format(", ".join(escaped_databases))
-        connection_metrics_by_db["query"] = connection_metrics_by_db["query"].format(
-            ignore_database_filter=databases_to_ignore
-        )
+        connection_metrics_by_db = self._get_connection_metrics_by_db()
         metric_scope.append(connection_metrics_by_db)
         self.log.debug("Connection Metrics by DB query [%s]", connection_metrics_by_db["query"])
 

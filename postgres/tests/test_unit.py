@@ -689,6 +689,7 @@ def test_stat_subscription_stats_query_matches_server_version(pg_instance, versi
         pytest.param(False, [], True, id='non-dbstrict-empty-ignore'),
         pytest.param(False, ['rdsadmin'], True, id='non-dbstrict-with-ignore'),
         pytest.param(True, [], False, id='dbstrict-omits-template-filter'),
+        pytest.param(True, ['rdsadmin'], False, id='dbstrict-with-ignore'),
     ],
 )
 def test_dynamic_pg_stat_database_queries_filter_templates(
@@ -705,6 +706,79 @@ def test_dynamic_pg_stat_database_queries_filter_templates(
     for name in ('pg_stat_database', 'pg_stat_database_conflicts'):
         assert 'FROM pg_catalog.pg_database' in queries[name]
         assert ('NOT datistemplate' in queries[name]) is expect_not_template
+        for db in ignore_databases:
+            assert f"datname not ilike '{db}'" in queries[name]
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    'dbstrict, ignore_databases, expected_where',
+    [
+        pytest.param(False, [], 'WHERE NOT datistemplate', id='non-dbstrict-empty-ignore'),
+        pytest.param(
+            False,
+            ['rdsadmin', "o'db"],
+            "WHERE NOT datistemplate AND datname NOT IN ('rdsadmin', 'o''db')",
+            id='non-dbstrict-with-ignore',
+        ),
+        pytest.param(True, [], '', id='dbstrict-empty-ignore'),
+        pytest.param(True, ['rdsadmin'], "WHERE datname NOT IN ('rdsadmin')", id='dbstrict-with-ignore'),
+    ],
+)
+def test_connection_metrics_by_db_filters_templates(pg_instance, dbstrict, ignore_databases, expected_where):
+    """`CONNECTION_METRICS_BY_DB` filters `NOT datistemplate` unless `dbstrict` is enabled."""
+    pg_instance['dbstrict'] = dbstrict
+    pg_instance['ignore_databases'] = ignore_databases
+    check = PostgreSql('postgres', {}, [pg_instance])
+
+    query = check._get_connection_metrics_by_db()['query']
+    outer_where = query.split('FROM pg_catalog.pg_database', 1)[1]
+    if expected_where:
+        assert expected_where in outer_where
+    else:
+        assert 'WHERE' not in outer_where
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    'dbstrict, ignore_databases, expect_template_filter',
+    [
+        pytest.param(False, [], True, id='non-dbstrict-empty-ignore'),
+        pytest.param(False, ['rdsadmin'], True, id='non-dbstrict-with-ignore'),
+        pytest.param(True, [], False, id='dbstrict-omits-template-filter'),
+    ],
+)
+def test_statement_metrics_v1_filters_template_databases(
+    pg_instance, dbstrict, ignore_databases, expect_template_filter
+):
+    """`PostgresStatementMetrics._load_pg_stat_statements` filters `datistemplate` unless `dbstrict` is set."""
+    from datadog_checks.postgres.statements import PG_STAT_STATEMENTS_REQUIRED_COLUMNS, PostgresStatementMetrics
+
+    pg_instance['dbstrict'] = dbstrict
+    pg_instance['ignore_databases'] = ignore_databases
+    check = PostgreSql('postgres', {}, [pg_instance])
+    check.pg_settings = {}
+    metrics = PostgresStatementMetrics(check, check._config)
+
+    executed = []
+    with (
+        mock.patch.object(metrics, '_get_pg_stat_statements_columns', return_value=PG_STAT_STATEMENTS_REQUIRED_COLUMNS),
+        mock.patch.object(
+            metrics,
+            '_execute_query',
+            side_effect=lambda query, params=(), **_kwargs: executed.append((query, params)) or ([], None),
+        ),
+    ):
+        metrics._load_pg_stat_statements()
+
+    assert len(executed) == 1
+    query, params = executed[0]
+    assert ('AND pg_database.datistemplate IS NOT TRUE' in query) is expect_template_filter
+    if dbstrict:
+        assert 'AND pg_database.datname = %s' in query
+        assert params == (check._config.dbname,)
+    else:
+        assert params == tuple(ignore_databases)
 
 
 @pytest.mark.unit
@@ -765,3 +839,35 @@ def test_statement_samples_filters_template_databases(pg_instance, dbstrict, ign
         assert params == (check._config.dbname,)
     else:
         assert params == tuple(ignore_databases)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    'activity_cols, expected_predicate',
+    [
+        pytest.param(
+            ['datid', 'datname', 'pid'],
+            'AND datid != ALL(ARRAY(SELECT oid FROM pg_catalog.pg_database WHERE datistemplate))',
+            id='with-datid',
+        ),
+        pytest.param(
+            ['datname', 'pid'],
+            'AND datname != ALL(ARRAY(SELECT datname FROM pg_catalog.pg_database WHERE datistemplate))',
+            id='without-datid-falls-back-to-datname',
+        ),
+    ],
+)
+def test_statement_samples_template_filter_respects_available_columns(pg_instance, activity_cols, expected_predicate):
+    """Custom `pg_stat_activity_view` views lacking `datid` fall back to filtering by `datname`."""
+    from datadog_checks.postgres.statement_samples import PostgresStatementSamples
+
+    pg_instance['dbstrict'] = False
+    pg_instance['ignore_databases'] = []
+    check = PostgreSql('postgres', {}, [pg_instance])
+    samples = PostgresStatementSamples(check, check._config)
+    samples._pg_stat_activity_cols = activity_cols
+
+    filters, _ = samples._get_extra_filters_and_params()
+    assert expected_predicate in filters
+    if 'datid' not in activity_cols:
+        assert 'datid' not in filters
