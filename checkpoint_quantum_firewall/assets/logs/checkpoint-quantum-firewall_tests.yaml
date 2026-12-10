@@ -187,6 +187,7 @@ tests:
           name: "Cleanup rule"
           uid: "a0bc0def-da96-4c9d-a654-37c4125fb5c9"
         metadata:
+          correlation_uid: "{0xab66c4d0,0x8d99f544,0x8d99f545,0x8d99f546}"
           log_version: "5"
           product:
             feature:
@@ -197,7 +198,6 @@ tests:
            - "host"
            - "security_control"
           sequence: 1
-          uid: "{0xab66c4d0,0x8d99f544,0x8d99f545,0x8d99f546}"
           version: "1.5.0"
         policy:
           name: "Standard"
@@ -1152,6 +1152,7 @@ tests:
           name: "Cleanup rule"
           uid: "46523c2a-ld45-6q65-8cc5-q165ks7w45sh"
         metadata:
+          correlation_uid: "0xe4530a02,0x7e3167a6,0xd0ad64f6,0x45aa62d1"
           log_version: "5"
           product:
             feature:
@@ -1162,7 +1163,6 @@ tests:
            - "host"
            - "security_control"
           sequence: 2
-          uid: "0xe4530a02,0x7e3167a6,0xd0ad64f6,0x45aa62d1"
           version: "1.5.0"
         policy:
           name: "Standard"
@@ -1473,6 +1473,7 @@ tests:
           name: "rule-01"
           uid: "123e4567-e89b-12d3-a456-555555555555"
         metadata:
+          correlation_uid: "{0x00000000,0x0,0x0,0x0}-01"
           log_version: "5"
           product:
             feature:
@@ -1483,7 +1484,6 @@ tests:
            - "host"
            - "security_control"
           sequence: 30
-          uid: "{0x00000000,0x0,0x0,0x0}-01"
           version: "1.5.0"
         policy:
           name: "policy-01"
@@ -1729,6 +1729,7 @@ tests:
           name: "rule-03"
           uid: "123e4567-e89b-12d3-a456-666666666666"
         metadata:
+          correlation_uid: "{0x00000000,0x0,0x0,0x0}-02"
           log_version: "5"
           product:
             feature:
@@ -1739,7 +1740,6 @@ tests:
            - "host"
            - "security_control"
           sequence: 26
-          uid: "{0x00000000,0x0,0x0,0x0}-02"
           version: "1.5.0"
         policy:
           name: "policy-01"
@@ -1981,6 +1981,7 @@ tests:
           name: "rule-02"
           uid: "123e4567-e89b-12d3-a456-888888888888"
         metadata:
+          correlation_uid: "{0x00000000,0x0,0x0,0x0}-03"
           log_version: "5"
           product:
             feature:
@@ -1991,7 +1992,6 @@ tests:
            - "host"
            - "security_control"
           sequence: 30
-          uid: "{0x00000000,0x0,0x0,0x0}-03"
           version: "1.5.0"
         policy:
           name: "policy-01"
@@ -2239,6 +2239,7 @@ tests:
           name: "rule-02"
           uid: "123e4567-e89b-12d3-a456-888888888888"
         metadata:
+          correlation_uid: "{0x00000000,0x0,0x0,0x0}-04"
           log_version: "5"
           product:
             feature:
@@ -2249,7 +2250,6 @@ tests:
            - "host"
            - "security_control"
           sequence: 11
-          uid: "{0x00000000,0x0,0x0,0x0}-04"
           version: "1.5.0"
         policy:
           name: "policy-01"
@@ -2437,6 +2437,7 @@ tests:
           name: "rule-04"
           uid: "123e4567-e89b-12d3-a456-999999999999"
         metadata:
+          correlation_uid: "{0x00000000,0x0,0x0,0x0}-05"
           log_version: "5"
           product:
             feature:
@@ -2447,7 +2448,6 @@ tests:
            - "host"
            - "security_control"
           sequence: 13
-          uid: "{0x00000000,0x0,0x0,0x0}-05"
           version: "1.5.0"
         policy:
           name: "policy-01"
@@ -2585,6 +2585,7 @@ tests:
         duration: 0
         end_time: 1791235035000
         metadata:
+          correlation_uid: "{0x00000000,0x0,0x0,0x0}-09"
           log_version: "5"
           product:
             feature:
@@ -2595,7 +2596,6 @@ tests:
            - "host"
            - "security_control"
           sequence: 7
-          uid: "{0x00000000,0x0,0x0,0x0}-09"
           version: "1.5.0"
         policy:
           name: "policy-01"
@@ -2784,6 +2784,7 @@ tests:
           name: "rule-01"
           uid: "123e4567-e89b-12d3-a456-444444444444"
         metadata:
+          correlation_uid: "{0x00000000,0x0,0x0,0x0}-01"
           log_version: "5"
           product:
             feature:
@@ -2794,7 +2795,6 @@ tests:
            - "host"
            - "security_control"
           sequence: 36
-          uid: "{0x00000000,0x0,0x0,0x0}-01"
           version: "1.5.0"
         policy:
           name: "policy-01"
@@ -2981,6 +2981,7 @@ tests:
           port: 443
         message: "Not allowed SSL version"
         metadata:
+          correlation_uid: "{0x00000000,0x0,0x0,0x0}-03"
           log_version: "5"
           product:
             feature:
@@ -2991,7 +2992,6 @@ tests:
            - "host"
            - "security_control"
           sequence: 60
-          uid: "{0x00000000,0x0,0x0,0x0}-03"
           version: "1.5.0"
         policy:
           name: "policy-01"
@@ -3185,6 +3185,7 @@ tests:
           name: "rule-04"
           uid: "123e4567-e89b-12d3-a456-888888888888"
         metadata:
+          correlation_uid: "{0x00000000,0x0,0x0,0x0}-05"
           log_version: "5"
           product:
             feature:
@@ -3195,7 +3196,6 @@ tests:
            - "host"
            - "security_control"
           sequence: 16
-          uid: "{0x00000000,0x0,0x0,0x0}-05"
           version: "1.5.0"
         policy:
           name: "policy-01"
@@ -3478,6 +3478,7 @@ tests:
           name: "rule-06"
           uid: "123e4567-e89b-12d3-a456-123456789010"
         metadata:
+          correlation_uid: "{0x00000000,0x0,0x0,0x0}-07"
           log_version: "5"
           product:
             feature:
@@ -3488,7 +3489,6 @@ tests:
            - "host"
            - "security_control"
           sequence: 25
-          uid: "{0x00000000,0x0,0x0,0x0}-07"
           version: "1.5.0"
         policy:
           name: "policy-01"
@@ -3773,6 +3773,7 @@ tests:
           name: "rule-07"
           uid: "123e4567-e89b-12d3-a456-123456789011"
         metadata:
+          correlation_uid: "{0x00000000,0x0,0x0,0x0}-08"
           log_version: "5"
           product:
             feature:
@@ -3783,7 +3784,6 @@ tests:
            - "host"
            - "security_control"
           sequence: 34
-          uid: "{0x00000000,0x0,0x0,0x0}-08"
           version: "1.5.0"
         policy:
           name: "policy-01"
@@ -4002,6 +4002,7 @@ tests:
         duration: 0
         end_time: 1791299549000
         metadata:
+          correlation_uid: "{0x00000000,0x0,0x0,0x0}-12"
           log_version: "5"
           product:
             feature:
@@ -4012,7 +4013,6 @@ tests:
            - "host"
            - "security_control"
           sequence: 16
-          uid: "{0x00000000,0x0,0x0,0x0}-12"
           version: "1.5.0"
         policy:
           name: "policy-01"
@@ -4217,6 +4217,7 @@ tests:
           name: "rule-01"
           uid: "123e4567-e89b-12d3-a456-555555555555"
         metadata:
+          correlation_uid: "{0x00000000,0x0,0x0,0x0}-13"
           log_version: "5"
           product:
             feature:
@@ -4227,7 +4228,6 @@ tests:
            - "host"
            - "security_control"
           sequence: 31
-          uid: "{0x00000000,0x0,0x0,0x0}-13"
           version: "1.5.0"
         policy:
           name: "policy-01"
@@ -4467,6 +4467,7 @@ tests:
         firewall_rule:
           name: "rule-02"
         metadata:
+          correlation_uid: "{0x00000000,0x0,0x0,0x0}-02"
           log_version: "5"
           product:
             feature:
@@ -4477,7 +4478,6 @@ tests:
            - "host"
            - "security_control"
           sequence: 28
-          uid: "{0x00000000,0x0,0x0,0x0}-02"
           version: "1.5.0"
         policy:
           name: "policy-01"
@@ -4741,6 +4741,7 @@ tests:
           name: "rule-06"
           uid: "123e4567-e89b-12d3-a456-123456789010"
         metadata:
+          correlation_uid: "{0x00000000,0x0,0x0,0x0}-14"
           log_version: "5"
           product:
             feature:
@@ -4751,7 +4752,6 @@ tests:
            - "host"
            - "security_control"
           sequence: 26
-          uid: "{0x00000000,0x0,0x0,0x0}-14"
           version: "1.5.0"
         policy:
           name: "policy-01"
@@ -5036,6 +5036,7 @@ tests:
           name: "rule-07"
           uid: "123e4567-e89b-12d3-a456-123456789011"
         metadata:
+          correlation_uid: "{0x00000000,0x0,0x0,0x0}-15"
           log_version: "5"
           product:
             feature:
@@ -5046,7 +5047,6 @@ tests:
            - "host"
            - "security_control"
           sequence: 35
-          uid: "{0x00000000,0x0,0x0,0x0}-15"
           version: "1.5.0"
         policy:
           name: "policy-01"
@@ -5246,6 +5246,7 @@ tests:
         duration: 0
         end_time: 1791235035000
         metadata:
+          correlation_uid: "{0x00000000,0x0,0x0,0x0}-16"
           log_version: "5"
           product:
             feature:
@@ -5256,7 +5257,6 @@ tests:
            - "host"
            - "security_control"
           sequence: 8
-          uid: "{0x00000000,0x0,0x0,0x0}-16"
           version: "1.5.0"
         policy:
           name: "policy-01"
@@ -5447,6 +5447,7 @@ tests:
           name: "rule-01"
           uid: "123e4567-e89b-12d3-a456-444444444444"
         metadata:
+          correlation_uid: "{0x00000000,0x0,0x0,0x0}-17"
           log_version: "5"
           product:
             feature:
@@ -5457,7 +5458,6 @@ tests:
            - "host"
            - "security_control"
           sequence: 37
-          uid: "{0x00000000,0x0,0x0,0x0}-17"
           version: "1.5.0"
         policy:
           name: "policy-01"
@@ -5737,6 +5737,7 @@ tests:
           name: "rule-06"
           uid: "123e4567-e89b-12d3-a456-123456789010"
         metadata:
+          correlation_uid: "{0x00000000,0x0,0x0,0x0}-18"
           log_version: "5"
           product:
             feature:
@@ -5747,7 +5748,6 @@ tests:
            - "host"
            - "security_control"
           sequence: 27
-          uid: "{0x00000000,0x0,0x0,0x0}-18"
           version: "1.5.0"
         policy:
           name: "policy-01"
@@ -6118,6 +6118,7 @@ tests:
           name: "rule-01"
           uid: "123e4567-e89b-12d3-a456-555555555555"
         metadata:
+          correlation_uid: "{0x00000000,0x0,0x0,0x0}-20"
           log_version: "5"
           product:
             feature:
@@ -6128,7 +6129,6 @@ tests:
            - "host"
            - "security_control"
           sequence: 32
-          uid: "{0x00000000,0x0,0x0,0x0}-20"
           version: "1.5.0"
         policy:
           name: "policy-01"
@@ -6382,6 +6382,7 @@ tests:
           name: "rule-01"
           uid: "123e4567-e89b-12d3-a456-555555555555"
         metadata:
+          correlation_uid: "{0x00000000,0x0,0x0,0x0}-21"
           log_version: "5"
           product:
             feature:
@@ -6392,7 +6393,6 @@ tests:
            - "host"
            - "security_control"
           sequence: 33
-          uid: "{0x00000000,0x0,0x0,0x0}-21"
           version: "1.5.0"
         policy:
           name: "policy-01"
@@ -6644,6 +6644,7 @@ tests:
           name: "rule-01"
           uid: "123e4567-e89b-12d3-a456-555555555555"
         metadata:
+          correlation_uid: "{0x00000000,0x0,0x0,0x0}-22"
           log_version: "5"
           product:
             feature:
@@ -6654,7 +6655,6 @@ tests:
            - "host"
            - "security_control"
           sequence: 34
-          uid: "{0x00000000,0x0,0x0,0x0}-22"
           version: "1.5.0"
         policy:
           name: "policy-01"

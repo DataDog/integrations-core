@@ -269,6 +269,11 @@ facets:
     source: log
   - groups:
       - OCSF
+    name: Metadata Correlation UID
+    path: ocsf.metadata.correlation_uid
+    source: log
+  - groups:
+      - OCSF
     name: Metadata Product Feature Name
     path: ocsf.metadata.product.feature.name
     source: log
@@ -293,11 +298,6 @@ facets:
     path: ocsf.metadata.sequence
     source: log
     type: integer
-  - groups:
-      - OCSF
-    name: Metadata Event UID
-    path: ocsf.metadata.uid
-    source: log
   - groups:
       - OCSF
     name: Policy Name
@@ -929,11 +929,12 @@ pipeline:
               target: ocsf.metadata.product.feature.name
               preserveSource: true
               overrideOnConflict: true
+            # Check Point reuses `loguid` across a connection's `Log Update` records, so it is not unique per event.
             - type: schema-remapper
-              name: Map `loguid` to `ocsf.metadata.uid`
+              name: Map `loguid` to `ocsf.metadata.correlation_uid`
               sources:
                 - loguid
-              target: ocsf.metadata.uid
+              target: ocsf.metadata.correlation_uid
               preserveSource: true
               overrideOnConflict: true
             # `h_version` (`version` on older gateways) is the Log Exporter format version, not the product version.
