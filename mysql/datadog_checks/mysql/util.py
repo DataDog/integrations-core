@@ -4,16 +4,11 @@
 
 import logging
 import re
-import time
-from contextlib import closing
 from enum import Enum
 
-import pymysql
-
 from datadog_checks.base.utils.common import to_native_string
-from datadog_checks.base.utils.db.utils import obfuscate_sql_with_metadata
+from datadog_checks.base.utils.db.utils import DBMAsyncJob, obfuscate_sql_with_metadata
 from datadog_checks.base.utils.serialization import json
-from datadog_checks.mysql.cursor import CommenterCursor
 
 # First version exposing the `explain_json_format_version` system variable
 EXPLAIN_JSON_FORMAT_VERSION_MIN_VERSION = (8, 3, 0)
@@ -156,71 +151,24 @@ def supports_explain_json_format_version(version):
     return version.version_compatible(EXPLAIN_JSON_FORMAT_VERSION_MIN_VERSION)
 
 
-def connect_with_session_variables(mysql_version=None, **connect_args):
-    db = pymysql.connect(**connect_args)
-    with closing(db.cursor(CommenterCursor)) as cursor:
-        # PyMYSQL only sets autocommit if it receives a different value from the server
-        # see https://github.com/PyMySQL/PyMySQL/blob/bbd049f40db9c696574ce6f31669880042c56d79/pymysql/connections.py#L443-L447
-        # but there are cases where the server will not send a correct value for autocommit, so we
-        # set it explicitly to ensure it's set correctly
-        cursor.execute("SET AUTOCOMMIT=1")
-        # Lower the lock wait timeout to avoid deadlocks on metadata locks. By default this is a year.
-        # https://dev.mysql.com/doc/refman/8.4/en/server-system-variables.html#sysvar_lock_wait_timeout
-        cursor.execute("SET LOCK_WAIT_TIMEOUT=5")
-        # MySQL 9.5 made version 2 the default JSON format for EXPLAIN, which restructures the plan
-        # around access paths (`query_plan`/`inputs`) instead of `query_block`. Pin the format so
-        # collected execution plans keep the same shape across server versions. Servers without the
-        # variable only ever produce the version 1 format, so there is nothing to pin there.
-        # https://dev.mysql.com/doc/refman/9.7/en/explain.html
-        if supports_explain_json_format_version(mysql_version):
-            cursor.execute("SET SESSION explain_json_format_version=1")
-    return db
-
-
 def get_list_chunks(lst, n):
     """Yield successive n-sized chunks from lst."""
     for i in range(0, len(lst), n):
         yield lst[i : i + n]
 
 
-class ManagedAuthConnectionMixin:
-    """
-    Mixin for async jobs that need to reconnect periodically for managed auth (e.g., AWS RDS IAM).
+class MySQLAsyncJob(DBMAsyncJob):
+    """Shared connection and cancellation helpers for MySQL DBM async jobs."""
 
-    Subclasses must initialize:
-        self._check (the check instance, used to read the detected server version)
-        self._connection_args_provider (callable)
-        self._uses_managed_auth (bool)
-        self._db_created_at (float, timestamp)
-        self._db (connection or None)
-        self._cancel_event (event.Event, used to abort queries if the Agent has unscheduled this check)
-
-    Subclasses must implement:
-        _close_db_conn() - closes self._db
-    """
-
-    MANAGED_AUTH_RECONNECT_INTERVAL = 900  # 15 mins
-
-    def _should_reconnect_for_managed_auth(self):
-        """Check if connection should be recreated to refresh managed auth credentials."""
-        if not self._uses_managed_auth or not self._db:
-            return False
-        return (time.time() - self._db_created_at) >= self.MANAGED_AUTH_RECONNECT_INTERVAL
-
-    def _raise_if_cancelled(self):
+    def _raise_if_cancelled(self) -> None:
         """Abort before a query if the Agent has unscheduled this check."""
         if self._cancel_event.is_set():
             raise Exception("Job loop cancelled. Aborting query.")
 
-    def _get_db_connection(self):
-        """Get or create database connection, reconnecting periodically for managed auth."""
-        if self._should_reconnect_for_managed_auth():
-            self._close_db_conn()
+    def _get_connection(self):
+        """Return a context manager yielding this job's persistent connection."""
+        return self._check._connection_manager.get_connection(self._job_name)
 
-        if not self._db:
-            conn_args = self._connection_args_provider()
-            self._db = connect_with_session_variables(mysql_version=self._check.version, **conn_args)
-            if self._uses_managed_auth:
-                self._db_created_at = time.time()
-
-        return self._db
+    def _close_db_conn(self) -> None:
+        if self._check is not None and self._check._connection_manager is not None:
+            self._check._connection_manager.close(self._job_name)

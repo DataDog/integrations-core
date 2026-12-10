@@ -3,12 +3,14 @@
 # Licensed under a 3-clause BSD style license (see LICENSE)
 import json
 import logging
+from collections.abc import Callable
 from copy import deepcopy
 
 import mock
 import pytest
 
 from datadog_checks.base import ConfigurationError, is_affirmative
+from datadog_checks.base.stubs.aggregator import AggregatorStub
 from datadog_checks.base.utils.http_exceptions import HTTPClientStatusError
 from datadog_checks.elastic import ESCheck
 from datadog_checks.elastic.elastic import AuthenticationError, get_value_from_path
@@ -268,6 +270,35 @@ def test_v8_process_stats_data(aggregator, instance, dd_run_check, mock_es_endpo
     aggregator.assert_metric("elasticsearch.breakers.inflight_requests.overhead", metric_type=aggregator.GAUGE)
     aggregator.assert_metric(
         "elasticsearch.breakers.inflight_requests.estimated_size_in_bytes", metric_type=aggregator.GAUGE
+    )
+
+
+@pytest.mark.parametrize('operation, kibibytes', [('read', 353256), ('write', 41152)])
+def test_fs_disk_io_sizes_in_bytes(
+    aggregator: AggregatorStub,
+    instance: dict,
+    dd_run_check: Callable,
+    mock_es_endpoints: Callable,
+    operation: str,
+    kibibytes: int,
+):
+    # AGENT-17509: convert the new metrics to bytes while preserving legacy KiB values.
+    mock_es_endpoints()
+    check = ESCheck('elastic', {}, instances=[instance])
+
+    dd_run_check(check)
+
+    aggregator.assert_metric(
+        f'elasticsearch.fs.total.disk_{operation}_bytes',
+        value=kibibytes * 1024,
+        metric_type=aggregator.GAUGE,
+        count=1,
+    )
+    aggregator.assert_metric(
+        f'elasticsearch.fs.total.disk_{operation}_size_in_bytes',
+        value=kibibytes,
+        metric_type=aggregator.GAUGE,
+        count=1,
     )
 
 

@@ -206,8 +206,8 @@ select
 """
 
 PLAN_LOOKUP_QUERY = """\
-select cast(query_plan as nvarchar(max)) as query_plan, encrypted as is_encrypted
-from sys.dm_exec_query_plan(CONVERT(varbinary(max), ?, 1))
+select query_plan, encrypted as is_encrypted
+from sys.dm_exec_text_query_plan(CONVERT(varbinary(max), ?, 1), ?, ?)
 """
 
 
@@ -726,10 +726,16 @@ class SqlserverStatementMetrics(DBMAsyncJob):
         self.collect_statement_metrics_and_plans()
 
     @tracked_method(agent_check_getter=agent_check_getter)
-    def _load_plan(self, plan_handle, cursor):
-        self.log.debug("collecting plan. plan_handle=%s", plan_handle)
-        self.log.debug("Running query [%s] %s", PLAN_LOOKUP_QUERY, (plan_handle,))
-        cursor.execute(PLAN_LOOKUP_QUERY, ("0x" + plan_handle,))
+    def _load_plan(self, plan_handle, cursor, statement_start_offset=0, statement_end_offset=-1):
+        self.log.debug(
+            "collecting plan. plan_handle=%s statement_start_offset=%s statement_end_offset=%s",
+            plan_handle,
+            statement_start_offset,
+            statement_end_offset,
+        )
+        params = ("0x" + plan_handle, statement_start_offset, statement_end_offset)
+        self.log.debug("Running query [%s] %s", PLAN_LOOKUP_QUERY, params)
+        cursor.execute(PLAN_LOOKUP_QUERY, params)
         result = cursor.fetchone()
         if not result:
             self.log.debug("failed to loan plan, it must have just been expired out of the plan cache")
@@ -753,6 +759,12 @@ class SqlserverStatementMetrics(DBMAsyncJob):
             # we use the plan handle
             if row['is_proc'] or row['is_encrypted']:
                 plan_key = row['plan_handle']
+                statement_start_offset, statement_end_offset = 0, -1
+            else:
+                statement_start_offset = (
+                    0 if row.get('statement_start_offset') is None else row['statement_start_offset']
+                )
+                statement_end_offset = -1 if row.get('statement_end_offset') is None else row['statement_end_offset']
             # Skip duplicates in this pass without suppressing failed keys in later passes.
             if (
                 plan_key in attempted_plan_keys
@@ -763,7 +775,9 @@ class SqlserverStatementMetrics(DBMAsyncJob):
             attempted_plan_keys.add(plan_key)
             raise_if_cancelled(self._cancel_event)
             try:
-                raw_plan, is_plan_encrypted = self._load_plan(row['plan_handle'], cursor)
+                raw_plan, is_plan_encrypted = self._load_plan(
+                    row['plan_handle'], cursor, statement_start_offset, statement_end_offset
+                )
             except Exception as e:
                 # A connection closed during cancellation may surface as a database error.
                 raise_if_cancelled(self._cancel_event)

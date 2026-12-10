@@ -17,17 +17,13 @@ CHECK_NAME = 'kube_scheduler'
 
 
 @pytest.fixture()
-def mock_metrics():
+def mock_metrics(fake_http_response):
     f_name = os.path.join(HERE, 'fixtures', 'metrics_1.29.0.txt')
     with open(f_name, 'r') as f:
         text_data = f.read()
-    with mock.patch(
-        'requests.Session.get',
-        return_value=mock.MagicMock(
-            status_code=200, iter_lines=lambda **kwargs: text_data.split("\n"), headers={'Content-Type': "text/plain"}
-        ),
-    ):
-        yield
+    fake_http_response('http://localhost:10251/metrics', text_data, headers={'Content-Type': 'text/plain'})
+    fake_http_response('http://localhost:10251/metrics/slis', status_code=404)
+    fake_http_response('http://localhost:10251/healthz')
 
 
 @pytest.fixture()
