@@ -699,10 +699,10 @@
                     {
                         "id": 4625981237303137,
                         "definition": {
-                            "title": "Destructive statements by host",
+                            "title": "Destructive statements by host and query log",
                             "title_size": "16",
                             "title_align": "left",
-                            "type": "toplist",
+                            "type": "query_table",
                             "requests": [
                                 {
                                     "response_format": "scalar",
@@ -727,7 +727,31 @@
                                                 }
                                             ],
                                             "search": {
-                                                "query": "source:mysql @db.statement:(DROP* OR Drop* OR drop* OR TRUNCATE* OR Truncate* OR truncate* OR DELETE* OR Delete* OR delete*) $host $db_user $client_ip $operation"
+                                                "query": "source:mysql -@duration:* @db.statement:(DROP* OR Drop* OR drop* OR TRUNCATE* OR Truncate* OR truncate* OR DELETE* OR Delete* OR delete*) $host $db_user $client_ip $operation"
+                                            },
+                                            "storage": "hot"
+                                        },
+                                        {
+                                            "data_source": "logs",
+                                            "name": "query2",
+                                            "indexes": [
+                                                "*"
+                                            ],
+                                            "compute": {
+                                                "aggregation": "count"
+                                            },
+                                            "group_by": [
+                                                {
+                                                    "facet": "host",
+                                                    "limit": 10,
+                                                    "sort": {
+                                                        "order": "desc",
+                                                        "aggregation": "count"
+                                                    }
+                                                }
+                                            ],
+                                            "search": {
+                                                "query": "source:mysql @duration:* @db.statement:(DROP* OR Drop* OR drop* OR TRUNCATE* OR Truncate* OR truncate* OR DELETE* OR Delete* OR delete*) $host $db_user $client_ip $operation"
                                             },
                                             "storage": "hot"
                                         }
@@ -735,21 +759,19 @@
                                     "formulas": [
                                         {
                                             "formula": "query1",
+                                            "alias": "General log",
                                             "limit": {
                                                 "count": 10,
                                                 "order": "desc"
                                             }
+                                        },
+                                        {
+                                            "formula": "query2",
+                                            "alias": "Slow log"
                                         }
                                     ]
                                 }
-                            ],
-                            "style": {
-                                "display": {
-                                    "type": "stacked",
-                                    "legend": "automatic"
-                                },
-                                "palette": "red"
-                            }
+                            ]
                         },
                         "layout": {
                             "x": 8,
@@ -780,7 +802,7 @@
                         "id": 2265398439906149,
                         "definition": {
                             "type": "note",
-                            "content": "Security events from the MySQL **error log**: failed logins (*Access denied*), aborted connections, server starts and shutdowns, and insecure configuration such as an empty root password, self-signed certificates or deprecated TLS versions.",
+                            "content": "Security events from the MySQL **error log**: failed logins (*Access denied*), aborted connections, server starts and shutdowns, and insecure configuration such as an empty root password, self-signed certificates or deprecated TLS versions. Error-log records carry no database user, client IP or operation, so filter these widgets by host only. With MySQL 8.4's default error-log filter, set `log_error_verbosity=3` to log failed logins and aborted connections.",
                             "background_color": "blue",
                             "font_size": "14",
                             "text_align": "left",
@@ -809,7 +831,7 @@
                                     "response_format": "event_list",
                                     "query": {
                                         "data_source": "logs_stream",
-                                        "query_string": "source:mysql (\"Access denied for user\" OR \"Aborted connection\" OR (\"ready for connections\" OR \"Shutdown complete\" OR \"Received SHUTDOWN\") OR (\"empty password\" OR \"Insecure configuration\" OR \"self signed\" OR \"deprecated TLS\")) $host $db_user $client_ip $operation",
+                                        "query_string": "source:mysql ((\"Access denied for user\" (-@db.operation:* OR @db.operation:Connect)) OR (-@db.operation:* (\"Aborted connection\" OR (\"ready for connections\" OR \"Shutdown complete\" OR \"Received SHUTDOWN\") OR (\"empty password\" OR \"Insecure configuration\" OR \"self signed\" OR \"deprecated TLS\"))) $host $db_user $client_ip $operation",
                                         "indexes": [],
                                         "storage": "hot"
                                     },
@@ -872,7 +894,7 @@
                                                 }
                                             ],
                                             "search": {
-                                                "query": "source:mysql \"Access denied for user\" $host $db_user $client_ip $operation"
+                                                "query": "source:mysql \"Access denied for user\" (-@db.operation:* OR @db.operation:Connect) $host $db_user $client_ip $operation"
                                             },
                                             "storage": "hot"
                                         }
@@ -934,7 +956,7 @@
                                                 }
                                             ],
                                             "search": {
-                                                "query": "source:mysql \"Aborted connection\" $host $db_user $client_ip $operation"
+                                                "query": "source:mysql -@db.operation:* \"Aborted connection\" $host $db_user $client_ip $operation"
                                             },
                                             "storage": "hot"
                                         }
@@ -996,7 +1018,7 @@
                                                 }
                                             ],
                                             "search": {
-                                                "query": "source:mysql (\"ready for connections\" OR \"Shutdown complete\" OR \"Received SHUTDOWN\") $host $db_user $client_ip $operation"
+                                                "query": "source:mysql -@db.operation:* ((\"ready for connections\" -\"X Plugin ready for connections\") OR \"Shutdown complete\") $host $db_user $client_ip $operation"
                                             },
                                             "storage": "hot"
                                         }
@@ -1123,7 +1145,7 @@
                                                 }
                                             ],
                                             "search": {
-                                                "query": "source:mysql (\"empty password\" OR \"Insecure configuration\" OR \"self signed\" OR \"deprecated TLS\") $host $db_user $client_ip $operation"
+                                                "query": "source:mysql -@db.operation:* (\"empty password\" OR \"Insecure configuration\" OR \"self signed\" OR \"deprecated TLS\") $host $db_user $client_ip $operation"
                                             },
                                             "storage": "hot"
                                         }
@@ -1239,7 +1261,7 @@
                             "custom_links": [
                                 {
                                     "label": "View related Security Signals",
-                                    "link": "/security/signals?query=source%3Amysql%20status%3Acritical"
+                                    "link": "/security/signals?query=source%3Amysql%20{{$host}}%20status%3Acritical"
                                 }
                             ]
                         },
@@ -1296,7 +1318,7 @@
                             "custom_links": [
                                 {
                                     "label": "View related Security Signals",
-                                    "link": "/security/signals?query=source%3Amysql%20status%3Ahigh"
+                                    "link": "/security/signals?query=source%3Amysql%20{{$host}}%20status%3Ahigh"
                                 }
                             ]
                         },
@@ -1362,7 +1384,7 @@
                             "custom_links": [
                                 {
                                     "label": "View related Security Signals",
-                                    "link": "/security/signals?query=source%3Amysql%20%40workflow.rule.name%3A{{@workflow.rule.name.value}}"
+                                    "link": "/security/signals?query=source%3Amysql%20{{$host}}%20%40workflow.rule.name%3A%22{{@workflow.rule.name.value}}%22"
                                 }
                             ]
                         },
@@ -1428,7 +1450,7 @@
                             "custom_links": [
                                 {
                                     "label": "View related Security Signals",
-                                    "link": "/security/signals?query=source%3Amysql%20host%3A{{host.value}}"
+                                    "link": "/security/signals?query=source%3Amysql%20host%3A%22{{host.value}}%22"
                                 }
                             ]
                         },
@@ -1485,7 +1507,7 @@
                             "custom_links": [
                                 {
                                     "label": "View related Security Signals",
-                                    "link": "/security/signals?query=source%3Amysql%20status%3Amedium"
+                                    "link": "/security/signals?query=source%3Amysql%20{{$host}}%20status%3Amedium"
                                 }
                             ]
                         },
@@ -1542,7 +1564,7 @@
                             "custom_links": [
                                 {
                                     "label": "View related Security Signals",
-                                    "link": "/security/signals?query=source%3Amysql%20status%3Alow"
+                                    "link": "/security/signals?query=source%3Amysql%20{{$host}}%20status%3Alow"
                                 }
                             ]
                         },
@@ -1599,7 +1621,7 @@
                             "custom_links": [
                                 {
                                     "label": "View related Security Signals",
-                                    "link": "/security/signals?query=source%3Amysql%20status%3Ainfo"
+                                    "link": "/security/signals?query=source%3Amysql%20{{$host}}%20status%3Ainfo"
                                 }
                             ]
                         },
