@@ -10,10 +10,11 @@ import os
 import shlex
 import subprocess
 import sys
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from threading import Thread
+from threading import Event, Thread
 from types import SimpleNamespace
 
 import pytest
@@ -218,6 +219,37 @@ print(json.dumps({'apiVersion': info['apiVersion'], 'kind': 'ExecCredential', 's
     assert 'config' not in config['clusters'][0]['cluster']
 
 
+def test_exec_credential_is_reused_until_actual_expiry(http, monkeypatch):
+    now = datetime(2026, 1, 1, tzinfo=timezone.utc).timestamp()
+    monkeypatch.setattr('time.time', lambda: now)
+    version = 'client.authentication.k8s.io/v1'
+    credentials = iter([('short', '2026-01-01T00:02:00Z'), ('renewed', '2099-01-01T00:00:00Z')])
+
+    def run(args, **kwargs):
+        token, expires = next(credentials)
+        result = {
+            'kind': 'ExecCredential',
+            'apiVersion': version,
+            'status': {'token': token, 'expirationTimestamp': expires},
+        }
+        return subprocess.CompletedProcess(args, 0, json.dumps(result))
+
+    monkeypatch.setattr(subprocess, 'run', run)
+    http.register_response('GET', SERVER + '/api/v1/pods', FakeHTTPResponse(json_result={'items': []}))
+    config = kubeconfig({'exec': {'command': 'fake', 'apiVersion': version}})
+    with KubernetesClient(kubeconfig=config) as client:
+        client.list('pods')
+        now += 60
+        client.list('pods')
+        now += 61
+        client.list('pods')
+    assert [r.options['headers']['Authorization'] for r in http.requests] == [
+        'Bearer short',
+        'Bearer short',
+        'Bearer renewed',
+    ]
+
+
 def test_unauthorized_exec_token_is_refreshed_on_next_request(http, monkeypatch):
     version = 'client.authentication.k8s.io/v1'
     tokens = iter(['rejected', 'renewed'])
@@ -338,7 +370,7 @@ def test_oidc_refresh_discovers_endpoint_and_keeps_rotated_refresh_token(http, m
     http.register_response(
         'GET',
         OIDC_ISSUER + '/.well-known/openid-configuration',
-        FakeHTTPResponse(json_result={'token_endpoint': endpoint}),
+        FakeHTTPResponse(json_result={'token_endpoint': endpoint, 'issuer': OIDC_ISSUER}),
     )
     http.register_response(
         'POST', endpoint, FakeHTTPResponse(json_result={'id_token': jwt(1), 'refresh_token': 'rotated'}), once=True
@@ -370,6 +402,18 @@ def test_oidc_refresh_discovers_endpoint_and_keeps_rotated_refresh_token(http, m
     assert config['refresh-token'] == 'old'
 
 
+@pytest.mark.parametrize('discovered_issuer', [{}, {'issuer': 'https://different.example.test'}])
+def test_oidc_rejects_missing_or_mismatched_discovery_issuer(http, discovered_issuer):
+    discovery = {'token_endpoint': 'https://tokens.example.test/token', **discovered_issuer}
+    url = OIDC_ISSUER + '/.well-known/openid-configuration'
+    http.register_response('GET', url, FakeHTTPResponse(json_result=discovery))
+    provider = {'id-token': jwt(0), 'idp-issuer-url': OIDC_ISSUER, 'client-id': 'id', 'refresh-token': 'synthetic'}
+    config = kubeconfig({'auth-provider': {'name': 'oidc', 'config': provider}})
+    with KubernetesClient(kubeconfig=config) as client, pytest.raises(KubernetesConfigError, match='oidc credentials'):
+        client.list('pods')
+    assert [request.url for request in http.requests] == [url]
+
+
 def test_oidc_untrusted_discovery_stops_before_token_exchange(http):
     discovery_url = OIDC_ISSUER + '/.well-known/openid-configuration'
     http.register_response('GET', discovery_url, HTTPClientSSLError('untrusted issuer'))
@@ -389,17 +433,27 @@ def test_oidc_untrusted_discovery_stops_before_token_exchange(http):
     assert http.created_clients[0].instance.get('tls_verify', True)
 
 
-@pytest.mark.parametrize('mode', ['restart', 'shared', 'bind-mount', 'failed-write', 'concurrent-write'])
+@pytest.mark.parametrize(
+    'mode',
+    [
+        'restart',
+        'shared',
+        'failed-write',
+        'concurrent-write',
+        pytest.param(
+            'replaced-file', marks=pytest.mark.skipif(os.name == 'nt', reason='Windows denies replacing open files')
+        ),
+    ],
+)
 def test_oidc_refresh_writes_selected_user_for_next_client(http, tmp_path, monkeypatch, caplog, mode):
     endpoint = OIDC_ISSUER + '/token'
     http.register_response(
         'GET',
         OIDC_ISSUER + '/.well-known/openid-configuration',
-        FakeHTTPResponse(json_result={'token_endpoint': endpoint}),
+        FakeHTTPResponse(json_result={'token_endpoint': endpoint, 'issuer': OIDC_ISSUER}),
     )
-    http.register_response(
-        'POST', endpoint, FakeHTTPResponse(json_result={'id_token': jwt(1), 'refresh_token': 'rotated'}), once=True
-    )
+    first_response = FakeHTTPResponse(json_result={'id_token': jwt(1), 'refresh_token': 'rotated'})
+    http.register_response('POST', endpoint, first_response, once=True)
     http.register_response('POST', endpoint, FakeHTTPResponse(json_result={'id_token': jwt(4070908800)}), once=True)
     http.register_response('GET', SERVER + '/api/v1/pods', FakeHTTPResponse(json_result={'items': []}))
     provider = {
@@ -428,18 +482,31 @@ def test_oidc_refresh_writes_selected_user_for_next_client(http, tmp_path, monke
         )
     )
     path = f'{config_file}{os.pathsep}{users_file}'
+    users_file.chmod(0o640)
+    initial_stat = users_file.stat()
     expected = {**provider, 'refresh-token': 'rotated', 'id-token': jwt(4070908800)}
-    if mode in ('bind-mount', 'failed-write', 'concurrent-write'):
+    conflict = mode in ('concurrent-write', 'replaced-file')
+    if conflict:
+        original_json = first_response.json
 
-        def fail_replace(source, destination):
-            if mode == 'concurrent-write':
-                competing_config = yaml.safe_load(destination.read_bytes())
-                competing_config['users'][0]['user']['auth-provider']['config'] = expected
-                destination.write_text(yaml.safe_dump(competing_config), encoding='utf-8')
-            failure = errno.EACCES if mode == 'failed-write' else errno.EBUSY
-            raise OSError(failure, 'test-only error detail')
+        def competing_write():
+            competing_config = yaml.safe_load(users_file.read_bytes())
+            competing_config['users'][0]['user']['auth-provider']['config'] = expected
+            if mode == 'replaced-file':
+                replacement = tmp_path / 'replacement.yaml'
+                replacement.write_text(yaml.safe_dump(competing_config), encoding='utf-8')
+                replacement.replace(users_file)
+            else:
+                users_file.write_text(yaml.safe_dump(competing_config), encoding='utf-8')
+            return original_json()
 
-        monkeypatch.setattr(Path, 'replace', fail_replace)
+        monkeypatch.setattr(first_response, 'json', competing_write)
+    elif mode == 'failed-write':
+
+        def write_fails(*args):
+            raise OSError(errno.EACCES, 'test-only error detail')
+
+        monkeypatch.setattr(kube_client._LegacyAuth, '_write_config', write_fails)
     with KubernetesClient(kubeconfig_path=path) as first_client:
         if mode == 'shared':
             with KubernetesClient(kubeconfig_path=path) as second_client:
@@ -448,7 +515,7 @@ def test_oidc_refresh_writes_selected_user_for_next_client(http, tmp_path, monke
         elif mode == 'failed-write':
             first_client.list('pods')
             first_client.list('pods')
-        elif mode == 'concurrent-write':
+        elif conflict:
             with pytest.raises(KubernetesConfigError, match='oidc credentials'):
                 first_client.list('pods')
             first_client.list('pods')
@@ -457,7 +524,7 @@ def test_oidc_refresh_writes_selected_user_for_next_client(http, tmp_path, monke
             with KubernetesClient(kubeconfig_path=path) as second_client:
                 second_client.list('pods')
     assert [r.options['data']['refresh_token'] for r in http.requests if r.method == 'POST'] == (
-        ['old'] if mode == 'concurrent-write' else ['old', 'rotated']
+        ['old'] if conflict else ['old', 'rotated']
     )
     assert yaml.safe_load(config_file.read_text()) == config
     first, second = yaml.safe_load(users_file.read_text())['users']
@@ -471,8 +538,80 @@ def test_oidc_refresh_writes_selected_user_for_next_client(http, tmp_path, monke
         ]
         return
     assert first['user']['auth-provider']['config'] == expected
+    if mode != 'replaced-file':
+        assert os.path.samestat(initial_stat, users_file.stat())
+        assert users_file.stat().st_mode == initial_stat.st_mode
     assert first['user']['token'] == 'fallback'
     assert second == {'name': 'unrelated', 'user': {'token': 'another-token'}}
+
+
+def test_overlapping_refreshes_preserve_both_users(http, tmp_path):
+    first_refresh = Event()
+    finish_first = Event()
+    second_started = Event()
+    second_refresh = Event()
+    first_url, second_url = OIDC_ISSUER + '/first', OIDC_ISSUER + '/second'
+    shared_config = tmp_path / 'users.yaml'
+    users = []
+    client_paths = []
+    for index, issuer in enumerate((first_url, second_url)):
+        user = f'user-{index}'
+        provider = {'id-token': jwt(0), 'refresh-token': 'old', 'idp-issuer-url': issuer, 'client-id': user}
+        users.append({'name': user, 'user': {'auth-provider': {'name': 'oidc', 'config': provider}}})
+        config = kubeconfig()
+        del config['users']
+        config['contexts'][-1]['context']['user'] = user
+        path = tmp_path / f'{user}.yaml'
+        path.write_text(yaml.safe_dump(config))
+        client_paths.append(f'{path}{os.pathsep}{shared_config}')
+        http.register_response(
+            'GET',
+            issuer + '/.well-known/openid-configuration',
+            FakeHTTPResponse(
+                json_result={'issuer': issuer, 'token_endpoint': issuer + '/exchange'},
+            ),
+        )
+    shared_config.write_text(yaml.safe_dump({'users': users}))
+
+    class TokenExchange(FakeHTTPResponse):
+        def __init__(self, index):
+            super().__init__(json_result={'id_token': jwt(4070908800), 'refresh_token': f'rotated-{index}'})
+            self.index = index
+
+        def json(self):
+            if self.index == 0:
+                first_refresh.set()
+                assert finish_first.wait(5), 'test did not release first refresh'
+            else:
+                second_refresh.set()
+            return super().json()
+
+    http.register_response('POST', first_url + '/exchange', TokenExchange(0))
+    http.register_response('POST', second_url + '/exchange', TokenExchange(1))
+    http.register_response('GET', SERVER + '/api/v1/pods', FakeHTTPResponse(json_result={'items': []}))
+
+    def collect(client, *, started=None):
+        if started is not None:
+            started.set()
+        return client.list('pods')
+
+    with (
+        KubernetesClient(kubeconfig_path=client_paths[0]) as first_client,
+        KubernetesClient(kubeconfig_path=client_paths[1]) as second_client,
+        ThreadPoolExecutor(max_workers=2) as pool,
+    ):
+        first = pool.submit(collect, first_client)
+        try:
+            assert first_refresh.wait(5)
+            second = pool.submit(collect, second_client, started=second_started)
+            assert second_started.wait(5)
+            exchanges_overlapped = second_refresh.wait(0.3)
+        finally:
+            finish_first.set()
+        assert first.result(timeout=5) == second.result(timeout=5) == {'items': []}
+    assert not exchanges_overlapped
+    saved = yaml.safe_load(shared_config.read_text())['users']
+    assert [entry['user']['auth-provider']['config']['refresh-token'] for entry in saved] == ['rotated-0', 'rotated-1']
 
 
 def test_azure_refreshes_on_expiry(http, monkeypatch):
@@ -527,6 +666,42 @@ def test_gcp_command_refresh_honors_token_and_expiry_keys(http):
     with KubernetesClient(kubeconfig=kubeconfig({'auth-provider': {'name': 'gcp', 'config': config}})) as client:
         client.list('pods')
     assert http.requests[0].options['headers']['Authorization'] == 'Bearer refreshed'
+
+
+def test_gcp_refresh_works_with_a_read_only_kubeconfig(http, monkeypatch, tmp_path, caplog):
+    path = tmp_path / 'config.yaml'
+    config = {'access-token': 'expired', 'expiry': '2000-01-01T00:00:00Z', 'cmd-path': 'synthetic-gcp'}
+    original = yaml.safe_dump(kubeconfig({'auth-provider': {'name': 'gcp', 'config': config}})).encode()
+    path.write_bytes(original)
+    real_open = Path.open
+
+    def open_config(self, mode='r', *args, **kwargs):
+        if self.resolve() == path.resolve() and ('+' in mode or 'w' in mode):
+            raise OSError(errno.EROFS, 'test-only details')
+        return real_open(self, mode, *args, **kwargs)
+
+    monkeypatch.setattr(Path, 'open', open_config)
+    monkeypatch.setattr(
+        subprocess,
+        'run',
+        lambda args, **kwargs: subprocess.CompletedProcess(
+            args,
+            0,
+            json.dumps(
+                {
+                    'credential': {'access_token': 'refreshed-secret', 'token_expiry': '2099-01-01T00:00:00Z'},
+                }
+            ),
+        ),
+    )
+    http.register_response('GET', SERVER + '/api/v1/pods', FakeHTTPResponse(json_result={'items': []}))
+    with KubernetesClient(kubeconfig_path=path) as client:
+        assert client.list('pods') == {'items': []}
+    assert http.requests[0].options['headers']['Authorization'] == 'Bearer refreshed-secret'
+    assert path.read_bytes() == original
+    assert 'Could not persist refreshed Kubernetes gcp credentials' in caplog.text
+    assert 'refreshed-secret' not in caplog.text
+    assert 'test-only details' not in caplog.text
 
 
 def test_gcp_optional_application_default_credentials_use_base_http(http, monkeypatch):

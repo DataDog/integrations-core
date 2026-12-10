@@ -9,18 +9,18 @@ import json
 import logging
 import os
 import shlex
-import stat
 import subprocess
 import time
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
+from contextlib import contextmanager, nullcontext
 from copy import deepcopy
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from importlib import import_module
 from pathlib import Path
-from tempfile import NamedTemporaryFile, TemporaryDirectory
+from tempfile import TemporaryDirectory
 from types import SimpleNamespace
-from typing import Any, Self
+from typing import Any, BinaryIO, Self
 from urllib.parse import quote, urlsplit
 from urllib.request import getproxies_environment, proxy_bypass_environment
 
@@ -191,7 +191,8 @@ class KubernetesClient:
                     continue
                 source = Path(filename).expanduser().absolute()
                 try:
-                    payload = yaml.safe_load(source.read_text(encoding='utf-8'))
+                    with _open_kubeconfig(source) as stream:
+                        payload = yaml.safe_load(stream.read())
                 except FileNotFoundError:
                     continue
                 if not isinstance(payload, dict):
@@ -295,15 +296,13 @@ class KubernetesClient:
             return _bearer(_read_token(self._token_file))
         if self._exec:
             cached = self._exec_cached
-            if cached is not None and not cached.expired(EXPIRY_SKEW):
+            if cached is not None and not cached.expired():
                 return cached
             try:
                 self._exec_cached = self._exec_credential()
                 return self._exec_cached
             except (OSError, ValueError, TypeError, KeyError, AttributeError, subprocess.SubprocessError):
                 if cached is not None:
-                    if not cached.expired():
-                        return cached
                     raise KubernetesConfigError('Kubernetes exec credential refresh failed') from None
                 LOGGER.warning('Kubernetes exec credential plugin failed')
         if self._user.get('username') is not None and self._user.get('password') is not None:
@@ -421,6 +420,59 @@ class KubernetesClient:
         self.close()
 
 
+@contextmanager
+def _open_kubeconfig(path: Path) -> Iterator[BinaryIO]:
+    try:
+        stream = path.open('r+b', buffering=0)
+    except OSError as exc:
+        if not isinstance(exc, PermissionError) and exc.errno != errno.EROFS:
+            raise
+        with path.open('rb') as stream:
+            yield stream
+        return
+
+    with stream:
+        fd = stream.fileno()
+        if os.name == 'nt':
+            import msvcrt
+
+            # Lock a byte beyond the file contents; Windows byte-range locks also affect ordinary reads.
+            lock_offset = 1 << 31
+            stream.seek(lock_offset)
+
+            def lock() -> None:
+                msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+
+            def unlock() -> None:
+                stream.seek(lock_offset)
+                msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
+        else:
+            import fcntl
+
+            def lock() -> None:
+                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+
+            def unlock() -> None:
+                fcntl.flock(fd, fcntl.LOCK_UN)
+
+        deadline = time.monotonic() + CREDENTIAL_TIMEOUT
+        while True:
+            try:
+                lock()
+                break
+            except OSError as exc:
+                if exc.errno not in {errno.EACCES, errno.EAGAIN, errno.EWOULDBLOCK, errno.EDEADLK}:
+                    raise
+                if time.monotonic() >= deadline:
+                    raise KubernetesConfigError('Timed out waiting to refresh the Kubernetes kubeconfig') from None
+                time.sleep(0.05)
+        try:
+            stream.seek(0)
+            yield stream
+        finally:
+            unlock()
+
+
 class _LegacyAuth:
     _CREDENTIAL_FIELDS = {
         'gcp': {'access-token', 'expiry'},
@@ -442,14 +494,24 @@ class _LegacyAuth:
         if self._cached is not None and not self._cached.expired(skew):
             return self._cached
         try:
-            if self._source is not None:
-                self._reload_credentials(self._source.read_bytes())
-            if self._name == 'gcp':
-                self._cached = self._gcp()
-            elif self._name == 'azure':
-                self._cached = self._azure()
-            else:
-                self._cached = self._oidc()
+            source = _open_kubeconfig(self._source) if self._source is not None else nullcontext(None)
+            with source as stream:
+                original = stream.read() if stream is not None else b''
+                if stream is not None:
+                    assert self._source is not None
+                    if not os.path.samestat(os.fstat(stream.fileno()), self._source.stat()):
+                        raise KubernetesConfigError('Kubeconfig file was replaced before refresh')
+                    self._reload_credentials(original)
+                can_write = stream is None or stream.writable()
+                if self._name == 'gcp':
+                    credential, updates = self._gcp()
+                elif self._name == 'azure':
+                    credential, updates = self._azure(can_write=can_write)
+                else:
+                    credential, updates = self._oidc(can_write=can_write)
+                if updates:
+                    self._update(updates, stream, original)
+                self._cached = credential
         except (
             AttributeError,
             HTTPClientError,
@@ -465,13 +527,12 @@ class _LegacyAuth:
             raise KubernetesConfigError(f'Cannot load Kubernetes {self._name} credentials') from None
         return self._cached
 
-    def _gcp(self) -> _Credential:
+    def _gcp(self) -> tuple[_Credential, dict]:
         token = self._config.get('access-token')
         if token:
             current = _bearer(token, _timestamp(self._config.get('expiry')))
             if not current.expired(EXPIRY_SKEW):
-                return current
-        self._check_writable()
+                return current, {}
         if cmd := self._config.get('cmd-path'):
             if 'cmd-args' in self._config:
                 args = [cmd, *shlex.split(self._config['cmd-args'])]
@@ -485,8 +546,7 @@ class _LegacyAuth:
         expiry = _timestamp(deadline)
         credential = _bearer(token, expiry)
         deadline = datetime.fromtimestamp(expiry, timezone.utc).isoformat() if expiry is not None else None
-        self._update({'access-token': token, 'expiry': deadline})
-        return credential
+        return credential, {'access-token': token, 'expiry': deadline}
 
     def _gcp_field(self, result: dict, config_key: str, fallback: str) -> str:
         if path := self._config.get(config_key):
@@ -499,13 +559,15 @@ class _LegacyAuth:
                 pass  # SDK versions also accept the gcloud credential object regardless of configured selectors.
         return result['credential'][fallback]
 
-    def _azure(self) -> _Credential | None:
+    def _azure(self, *, can_write: bool) -> tuple[_Credential | None, dict]:
         if not (token := self._config.get('access-token')):
-            return None
+            return None, {}
         expires = _azure_expiry(self._config.get('expires-on'))
         current = _bearer(token, expires)
         if not current.expired():
-            return current
+            return current, {}
+        if not can_write:
+            raise KubernetesConfigError('Kubernetes kubeconfig cannot store refreshed Azure credentials')
         tenant = self._config['tenant-id']
         if tenant in ('', '.', '..') or any(
             c not in 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.-' for c in tenant
@@ -518,23 +580,22 @@ class _LegacyAuth:
             'client_id': self._config['client-id'],
             'resource': self._config.get('apiserver-id', '00000002-0000-0000-c000-000000000000'),
         }
-        self._check_writable()
         http = _new_http({})
         try:
             result = _token_response(http, url, data, {})
         finally:
             http.close()
         credential = _bearer(result['access_token'], _azure_expiry(result['expires_on']))
-        self._update({'access-token': result['access_token'], 'expires-on': str(result['expires_on'])})
-        return credential
+        return credential, {'access-token': result['access_token'], 'expires-on': str(result['expires_on'])}
 
-    def _oidc(self) -> _Credential | None:
+    def _oidc(self, *, can_write: bool) -> tuple[_Credential | None, dict]:
         current = _oidc_credential(self._config.get('id-token'))
         if current is None or not current.expired(EXPIRY_SKEW):
-            return current
+            return current, {}
+        if not can_write:
+            raise KubernetesConfigError('Kubernetes kubeconfig cannot store refreshed OIDC credentials')
         issuer = self._config['idp-issuer-url']
         _validate_server_url(issuer, https_only=True)
-        self._check_writable()
         with TemporaryDirectory(prefix='dd-kube-oidc-') as folder:
             tls = {}
             if pem := self._config.get('idp-certificate-authority-data'):
@@ -553,10 +614,10 @@ class _LegacyAuth:
                     if response.status_code != 200:
                         raise KubernetesConfigError('OIDC discovery did not return an endpoint')
                     discovery = response.json()
+                if discovery.get('issuer') != issuer:
+                    raise KubernetesConfigError('OIDC discovery issuer does not match the configured issuer')
                 endpoint = discovery['token_endpoint']
                 _validate_server_url(endpoint, https_only=True, allow_query=True)
-                if discovery.get('issuer', issuer) != issuer:
-                    raise KubernetesConfigError('OIDC discovery issuer does not match the configured issuer')
                 headers = {'Authorization': _basic(self._config['client-id'], self._config.get('client-secret') or '')}
                 data = {'grant_type': 'refresh_token', 'refresh_token': self._config['refresh-token']}
                 result = _token_response(http, endpoint, data, headers)
@@ -568,20 +629,13 @@ class _LegacyAuth:
         updates = {'id-token': result['id_token']}
         if result.get('refresh_token'):
             updates['refresh-token'] = result['refresh_token']
-        self._update(updates)
-        return credential
+        return credential, updates
 
-    def _check_writable(self) -> None:
-        if self._source is not None:
-            # Find permission errors before an exchange that can invalidate the old refresh token.
-            with self._source.open('r+b'):
-                pass
-
-    def _update(self, updates: dict) -> None:
+    def _update(self, updates: dict, stream: BinaryIO | None, original: bytes) -> None:
         refreshed = {**self._config, **updates}
-        if self._source is not None:
+        if stream is not None:
             try:
-                self._write_config(refreshed)
+                self._write_config(stream, original, refreshed)
             except OSError:
                 LOGGER.warning('Could not persist refreshed Kubernetes %s credentials', self._name)
             else:
@@ -607,17 +661,10 @@ class _LegacyAuth:
             raise KubernetesConfigError('Kubeconfig provider settings changed; recreate the client')
         return users, index, latest
 
-    def _write_config(self, refreshed: dict) -> None:
+    def _write_config(self, stream: BinaryIO, original: bytes, refreshed: dict) -> None:
         assert self._source is not None
-        path = self._source.resolve(strict=True)
-        with path.open('r+b') as original_file:
-            original = original_file.read()
-            original_stat = os.fstat(original_file.fileno())
         config = yaml.safe_load(original)
-        users, index, latest = self._file_credentials(config)
-        if latest != self._disk_config:
-            self._disk_config = self._config = latest
-            raise KubernetesConfigError('Kubeconfig credentials changed during refresh')
+        users, index, _ = self._file_credentials(config)
         entry = users[index]
         user = entry['user']
         provider = user['auth-provider']
@@ -625,35 +672,17 @@ class _LegacyAuth:
         refreshed_user = {**user, 'auth-provider': {**provider, 'config': refreshed}}
         users[index] = {**entry, 'user': refreshed_user}
         payload = yaml.safe_dump(config, sort_keys=False).encode('utf-8')
-        pending = None
-        try:
-            with NamedTemporaryFile(dir=path.parent, delete=False) as output:
-                pending = Path(output.name)
-                output.write(payload)
-            pending.chmod(stat.S_IMODE(original_stat.st_mode))
-            current = path.read_bytes()
-            if current != original or not os.path.samestat(original_stat, path.stat()):
-                self._reload_credentials(current)
-                raise KubernetesConfigError('Kubeconfig changed during refresh')
-            try:
-                pending.replace(path)
-            except OSError as exc:
-                if exc.errno != errno.EBUSY:
-                    raise
-                # A writable single-file mount can reject rename over its mount point.
-                with path.open('r+b') as destination:
-                    same_file = os.path.samestat(original_stat, os.fstat(destination.fileno())) and os.path.samestat(
-                        original_stat, path.stat()
-                    )
-                    if not same_file or destination.read() != original:
-                        self._reload_credentials(path.read_bytes())
-                        raise KubernetesConfigError('Kubeconfig changed during refresh') from None
-                    destination.seek(0)
-                    destination.write(payload)
-                    destination.truncate()
-        finally:
-            if pending is not None:
-                pending.unlink(missing_ok=True)
+        stream.seek(0)
+        current = stream.read()
+        # The lock coordinates helper instances, not unrelated editors that ignore it.
+        same_file = os.path.samestat(os.fstat(stream.fileno()), self._source.stat())
+        if current != original or not same_file:
+            self._reload_credentials(current if same_file else self._source.read_bytes())
+            raise KubernetesConfigError('Kubeconfig changed during refresh')
+        stream.seek(0)
+        if stream.write(payload) != len(payload):
+            raise OSError('Incomplete write of Kubernetes kubeconfig')
+        stream.truncate()
 
 
 def _azure_expiry(value: int | str | None) -> float | None:
