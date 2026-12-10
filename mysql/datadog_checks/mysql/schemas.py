@@ -316,7 +316,7 @@ class MySqlSchemaCollector(SchemaCollector):
         return STRATEGY_CHUNKED
 
     def _get_databases(self) -> list[dict]:
-        with self._metadata.get_db_connection().cursor(CommenterDictCursor) as cursor:
+        with self._metadata.get_connection() as conn, conn.cursor(CommenterDictCursor) as cursor:
             self._execute(cursor, SQL_DATABASES.format(hint=self._query_hint()))
             databases = [dict(row) for row in cursor.fetchall()]
         self._database_count = len(databases)
@@ -325,14 +325,15 @@ class MySqlSchemaCollector(SchemaCollector):
     @contextlib.contextmanager
     def _get_cursor(self, database_name: str):
         if self._strategy == STRATEGY_CHUNKED:
-            yield _ChunkedTableCursor(self._iter_chunked_tables(database_name))
+            with contextlib.closing(self._iter_chunked_tables(database_name)) as rows:
+                yield _ChunkedTableCursor(rows)
             return
 
         query = get_schema_json_query(self._check.version, hint=self._query_hint())
         params = [database_name] * 5
         # SSCursor streams rows one at a time, keeping integration memory to roughly one table's
         # worth of already-aggregated metadata plus the payload chunk buffer.
-        with self._metadata.get_db_connection().cursor(CommenterSSDictCursor) as cursor:
+        with self._metadata.get_connection() as conn, conn.cursor(CommenterSSDictCursor) as cursor:
             self._execute(cursor, query, params)
             yield cursor
 
@@ -398,41 +399,41 @@ class MySqlSchemaCollector(SchemaCollector):
         `_build_table` normalizes identically to the single-query strategy.
         """
         hint = self._query_hint()
-        conn = self._metadata.get_db_connection()
-        with conn.cursor(CommenterDictCursor) as cursor:
-            self._execute(cursor, SQL_TABLES.format(hint=hint), database_name)
-            tables = [dict(row) for row in cursor.fetchall()]
+        with self._metadata.get_connection() as conn:
+            with conn.cursor(CommenterDictCursor) as cursor:
+                self._execute(cursor, SQL_TABLES.format(hint=hint), database_name)
+                tables = [dict(row) for row in cursor.fetchall()]
 
-        for tables_chunk in get_list_chunks(tables, TABLES_CHUNK_SIZE):
-            table_names = [str(table["name"]) for table in tables_chunk]
-            placeholders = ",".join(["%s"] * len(table_names))
-            params = [database_name] + table_names
+            for tables_chunk in get_list_chunks(tables, TABLES_CHUNK_SIZE):
+                table_names = [str(table["name"]) for table in tables_chunk]
+                placeholders = ",".join(["%s"] * len(table_names))
+                params = [database_name] + table_names
 
-            columns_by_table = self._fetch_grouped(
-                conn, SQL_COLUMNS.format(hint=hint, placeholders=placeholders), params
-            )
-            indexes_by_table = self._fetch_grouped(
-                conn, get_indexes_query(self._check.version, self._check.is_mariadb, placeholders, hint), params
-            )
-            foreign_keys_by_table = self._fetch_grouped(
-                conn, SQL_FOREIGN_KEYS.format(hint=hint, placeholders=placeholders), params
-            )
-            partitions_by_table = self._fetch_grouped(
-                conn, SQL_PARTITION.format(hint=hint, placeholders=placeholders), params
-            )
+                columns_by_table = self._fetch_grouped(
+                    conn, SQL_COLUMNS.format(hint=hint, placeholders=placeholders), params
+                )
+                indexes_by_table = self._fetch_grouped(
+                    conn, get_indexes_query(self._check.version, self._check.is_mariadb, placeholders, hint), params
+                )
+                foreign_keys_by_table = self._fetch_grouped(
+                    conn, SQL_FOREIGN_KEYS.format(hint=hint, placeholders=placeholders), params
+                )
+                partitions_by_table = self._fetch_grouped(
+                    conn, SQL_PARTITION.format(hint=hint, placeholders=placeholders), params
+                )
 
-            for table in tables_chunk:
-                name = table["name"]
-                yield {
-                    "name": name,
-                    "engine": table.get("engine"),
-                    "row_format": table.get("row_format"),
-                    "create_time": table.get("create_time"),
-                    "_columns": columns_by_table.get(name, []),
-                    "_indexes": indexes_by_table.get(name, []),
-                    "_foreign_keys": foreign_keys_by_table.get(name, []),
-                    "_partitions": partitions_by_table.get(name, []),
-                }
+                for table in tables_chunk:
+                    name = table["name"]
+                    yield {
+                        "name": name,
+                        "engine": table.get("engine"),
+                        "row_format": table.get("row_format"),
+                        "create_time": table.get("create_time"),
+                        "_columns": columns_by_table.get(name, []),
+                        "_indexes": indexes_by_table.get(name, []),
+                        "_foreign_keys": foreign_keys_by_table.get(name, []),
+                        "_partitions": partitions_by_table.get(name, []),
+                    }
 
     def _fetch_grouped(self, conn, query: str, params: list) -> dict[Any, list[dict]]:
         """Run a detail query on `conn` and group its rows by table_name.

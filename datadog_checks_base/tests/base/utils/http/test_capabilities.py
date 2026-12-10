@@ -8,6 +8,7 @@ import mock
 import pytest
 import requests
 
+from datadog_checks.base.stubs.http import FakeHTTPClient
 from datadog_checks.base.utils.http import RequestsWrapper, UnixSocketRedirectError
 
 from . import common
@@ -221,23 +222,48 @@ def _mount_transport(session: requests.Session, transport: common.RequestsTransp
 
 
 class TestCookies:
-    def test_get_cookie_missing_returns_default(self):
-        http = RequestsWrapper({}, {})
-        assert http.get_cookie('missing') is None
-        assert http.get_cookie('missing', 'fallback') == 'fallback'
+    @pytest.fixture(
+        params=[pytest.param(lambda: RequestsWrapper({}, {}), id='requests'), pytest.param(FakeHTTPClient, id='fake')]
+    )
+    def http(self, request: pytest.FixtureRequest) -> RequestsWrapper | FakeHTTPClient:
+        return request.param()
 
-    def test_get_cookie_returns_value(self):
+    def test_deprecated_get_cookie_keeps_returning_the_default_on_conflict(self, http):
+        # `cookies.get` raises on ambiguity; `get_cookie` must keep its 38.11.0 behavior so it is not a breaking change.
+        http.cookies.set('csrftoken', 'abc123', domain='example.com')
+        http.cookies.set('dup', 'a', domain='a.example.com')
+        http.cookies.set('dup', 'b', domain='b.example.com')
+
+        assert http.get_cookie('csrftoken') == 'abc123'
+        assert http.get_cookie('missing', 'fallback') == 'fallback'
+        assert http.get_cookie('dup', 'fallback') == 'fallback'
+
+    def test_cookies_read_the_session_jar(self):
         http = RequestsWrapper({}, {})
         http.session.cookies.set('csrftoken', 'abc123')
-        value = http.get_cookie('csrftoken')
-        assert value == 'abc123'
-        assert isinstance(value, str)
 
-    def test_get_cookie_conflict_returns_default(self):
-        http = RequestsWrapper({}, {})
-        http.session.cookies.set('dup', 'a', domain='a.example.com')
-        http.session.cookies.set('dup', 'b', domain='b.example.com')
-        assert http.get_cookie('dup', 'fallback') == 'fallback'
+        assert http.cookies.get('csrftoken') == 'abc123'
+
+    def test_persisted_cookies_reach_requests_until_cleared(self):
+        transport = common.RequestsTransport()
+        for _ in range(3):
+            transport.respond()
+        http = common.create_requests_client(transport)
+
+        http.cookies.set('session', 'abc', domain='example.com')
+        http.get('http://example.com/')
+        http.get('http://api.example.com/')
+        http.cookies.clear()
+        http.get('http://example.com/')
+
+        assert [request.headers.get('Cookie') for request in transport.requests] == ['session=abc', 'session=abc', None]
+
+    def test_close_discards_persisted_cookies(self, http):
+        http.cookies.set('session', 'abc', domain='example.com')
+
+        http.close()
+
+        assert http.cookies.get('session') is None
 
     def test_per_request_cookies_reach_the_request(self):
         http = RequestsWrapper({}, {})

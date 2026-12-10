@@ -108,6 +108,41 @@ class HTTPResponse(Protocol):
     def __iter__(self) -> Iterator[bytes | str]: ...
 
 
+class HTTPCookies(Protocol):
+    """Cookies the client persists and sends with matching persistent requests.
+
+    A cookie is identified by its name, domain, and path. Names and paths match exactly; domains match
+    case-insensitively. A cookie received with `Domain=example.com` is stored with the domain `.example.com`, so
+    pass that spelling to select it.
+    """
+
+    def get(
+        self, name: str, default: str | None = None, *, domain: str | None = None, path: str | None = None
+    ) -> str | None:
+        """Return the value of the one matching cookie, or default if none match.
+
+        Omit `domain` or `path` to match any value. Raise `HTTPCookieConflictError` if more than one cookie matches.
+        """
+        ...
+
+    def set(self, name: str, value: str, *, domain: str = '', path: str = '/') -> None:
+        """Set the value of the cookie with this name, domain, and path, creating it if needed.
+
+        Updating an unexpired cookie keeps its other attributes. A new cookie is not restricted to HTTPS.
+        A domain makes it reach that host and its subdomains. An empty domain makes it reach every host, including
+        redirect targets, so pass `domain` for credentials.
+        """
+        ...
+
+    def delete(self, name: str, *, domain: str | None = None, path: str | None = None) -> None:
+        """Delete every cookie with this name that matches `domain` and `path`, as in `get`."""
+        ...
+
+    def clear(self) -> None:
+        """Delete every persisted cookie."""
+        ...
+
+
 class HTTPRequestOptions(TypedDict, total=False):
     params: Mapping[str, Any] | None
     """Query parameters appended to the request URL."""
@@ -213,10 +248,20 @@ class HTTPClient(Protocol):
         """
         ...
 
-    def close(self) -> None: ...
+    def close(self) -> None:
+        """Close connections and discard persisted cookies."""
+        ...
+
+    @property
+    def cookies(self) -> HTTPCookies:
+        """Persisted cookies, which only persistent requests send. See `persist` in `HTTPRequestOptions`."""
+        ...
 
     def get_cookie(self, name: str, default: str | None = None) -> str | None:
-        """Return default for missing or ambiguous persisted cookies."""
+        """Deprecated: use `cookies.get`, which reports ambiguous matches.
+
+        Return the persisted cookie, or default if it is missing or several cookies match.
+        """
         ...
 
     def should_bypass_proxy(self, url: str) -> bool: ...
