@@ -23,7 +23,6 @@ import lazy_loader
 import requests
 from binary import KIBIBYTE
 from requests import auth as requests_auth
-from requests import cookies as requests_cookies
 from requests.exceptions import SSLError
 from urllib3.exceptions import InsecureRequestWarning
 from wrapt import ObjectProxy
@@ -38,7 +37,12 @@ from .common import ensure_bytes, ensure_unicode
 from .headers import get_default_headers, update_headers
 from .headers import get_header as get_header_value
 from .headers import set_header as set_header_value
-from .http_exceptions import HTTPClientLineTooLongError, HTTPClientRequestError, HTTPClientSSLError
+from .http_exceptions import (
+    HTTPClientLineTooLongError,
+    HTTPClientRequestError,
+    HTTPClientSSLError,
+    HTTPCookieConflictError,
+)
 from .http_protocol import HTTPClient, HTTPRequestOptions, HTTPResponse
 from .time import get_timestamp
 from .tls import SUPPORTED_PROTOCOL_VERSIONS, TlsConfig, create_ssl_context
@@ -752,7 +756,7 @@ class RequestsWrapper(object):
             self._session.trust_env = value
 
     def close(self) -> None:
-        """Close connections; the next request rebuilds a default session."""
+        """Close connections and discard cookies; the next request rebuilds a default session."""
         if self._session is not None:
             self._session.close()
             self._session = None
@@ -761,11 +765,16 @@ class RequestsWrapper(object):
         for adapter in self._https_adapters.values():
             adapter.close()
 
+    @property
+    def cookies(self) -> requests_adapter.RequestsCookies:
+        # Built per access: storing it would create a reference cycle through the lambda, delaying `__del__`.
+        return requests_adapter.RequestsCookies(lambda: self.session.cookies)
+
     def get_cookie(self, name: str, default: str | None = None) -> str | None:
-        """Return a persistent cookie, or default if it is missing or ambiguous."""
+        """Deprecated: use `cookies.get`, which reports ambiguous matches."""
         try:
-            return self.session.cookies.get(name, default)
-        except requests_cookies.CookieConflictError:
+            return self.cookies.get(name, default)
+        except HTTPCookieConflictError:
             return default
 
     def should_bypass_proxy(self, url: str) -> bool:
