@@ -316,11 +316,31 @@ def test_fake_client_raises_registered_exception():
     assert exc_info.value is error
 
 
-def test_fake_client_reads_configured_cookies_and_falls_back_for_missing_names():
+def test_fake_client_reads_configured_cookies():
     client = FakeHTTPClient(cookies={'session': 'abc'})
 
-    assert client.get_cookie('session') == 'abc'
-    assert client.get_cookie('missing', 'fallback') == 'fallback'
+    assert client.cookies.get('session') == 'abc'
+
+
+@pytest.mark.parametrize(
+    ('persist_connections', 'request_options', 'expected'),
+    [
+        pytest.param(True, {}, 'fresh', id='client-persists'),
+        pytest.param(False, {'persist': True}, 'fresh', id='request-persists'),
+        pytest.param(True, {'persist': False}, None, id='request-opts-out'),
+    ],
+)
+def test_fake_client_keeps_response_cookies_only_from_persistent_requests(
+    persist_connections: bool, request_options: dict, expected: str | None
+):
+    client = FakeHTTPClient()
+    client.persist_connections = persist_connections
+    url = 'https://controller.example/login'
+    client.register_response('POST', url, FakeHTTPResponse(cookies={'csrftoken': 'fresh'}))
+
+    client.post(url, **request_options)
+
+    assert client.cookies.get('csrftoken', domain='controller.example') == expected
 
 
 @pytest.mark.parametrize(

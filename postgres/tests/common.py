@@ -31,7 +31,6 @@ from datadog_checks.postgres.util import (
     SUBSCRIPTION_STATE_METRICS,
     WAL_FILE_METRICS,
 )
-from datadog_checks.postgres.version_utils import VersionUtils
 
 HOST = get_docker_hostname()
 PORT = '5432'
@@ -378,8 +377,8 @@ def check_wait_event_metrics(aggregator, expected_tags, count=1):
         aggregator.assert_metric(metric_name, count=count, tags=expected_tags)
 
 
-def check_replication_delay(aggregator, metrics_cache, expected_tags, count=1):
-    replication_metrics = metrics_cache.get_replication_metrics(VersionUtils.parse_version(POSTGRES_VERSION), False)
+def check_replication_delay(aggregator, metrics_cache, version, expected_tags, count=1):
+    replication_metrics = metrics_cache.get_replication_metrics(version, False)
     for metric_name in _iterate_metric_name(replication_metrics):
         aggregator.assert_metric(metric_name, count=count, tags=expected_tags)
 

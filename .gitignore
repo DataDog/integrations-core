@@ -130,6 +130,9 @@ benchmark_*.svg
 ## Local overrides for ddev
 .ddev.toml
 
+## Togo run artifacts (ddev meta ai)
+.ddev/togo-executions/
+
 ## Size metrics
 size-uncompressed.txt
 size-compressed.txt
@@ -149,11 +152,13 @@ treemap*.png
 .claude/skills/*
 !.claude/skills/onboard-evalya/
 !.claude/skills/agint-review
+!.claude/skills/togo-prd
 !.claude/agents/
 .claude/agents/*
 !.claude/agents/agint-review-*.md
 .agents/skills/*
 !.agents/skills/agint-review/
+!.agents/skills/togo-prd/
 
 # Claude Code PR review artifacts
 .agint-review/

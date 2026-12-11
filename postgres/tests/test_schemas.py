@@ -11,9 +11,9 @@ import pytest
 
 from datadog_checks.postgres import PostgreSql
 from datadog_checks.postgres.schemas import PostgresSchemaCollector
-from datadog_checks.postgres.version_utils import VersionUtils
+from datadog_checks.postgres.version_utils import V11
 
-from .common import HOST, POSTGRES_VERSION
+from .common import HOST
 
 IntegrationCheck = Callable[..., PostgreSql]
 
@@ -114,7 +114,7 @@ def test_databases_dbstrict_with_autodiscovery(dbm_instance: dict[str, Any], int
 
 def test_get_cursor(dbm_instance: dict[str, Any], integration_check: IntegrationCheck):
     check = integration_check(dbm_instance)
-    check.version = POSTGRES_VERSION
+    check.load_version()
     collector = PostgresSchemaCollector(check)
 
     with collector._get_cursor('datadog_test') as cursor:
@@ -129,7 +129,7 @@ def test_get_cursor(dbm_instance: dict[str, Any], integration_check: Integration
 def test_schemas_filters(dbm_instance: dict[str, Any], integration_check: IntegrationCheck):
     dbm_instance['collect_schemas']['exclude_schemas'] = ['public', 'rdsadmin_test']
     check = integration_check(dbm_instance)
-    check.version = POSTGRES_VERSION
+    check.load_version()
     collector = PostgresSchemaCollector(check)
 
     with collector._get_cursor('datadog_test') as cursor:
@@ -144,7 +144,7 @@ def test_schemas_filters(dbm_instance: dict[str, Any], integration_check: Integr
 def test_schemas_include_filter(dbm_instance: dict[str, Any], integration_check: IntegrationCheck):
     dbm_instance['collect_schemas']['include_schemas'] = ['^datadog$']
     check = integration_check(dbm_instance)
-    check.version = POSTGRES_VERSION
+    check.load_version()
     collector = PostgresSchemaCollector(check)
 
     with collector._get_cursor('datadog_test') as cursor:
@@ -160,7 +160,7 @@ def test_schemas_include_and_exclude_filter(dbm_instance: dict[str, Any], integr
     dbm_instance['collect_schemas']['exclude_schemas'] = ['^hstore$']
     dbm_instance['collect_schemas']['include_schemas'] = ['^datadog$', '^public2$']
     check = integration_check(dbm_instance)
-    check.version = POSTGRES_VERSION
+    check.load_version()
     collector = PostgresSchemaCollector(check)
 
     with collector._get_cursor('datadog_test') as cursor:
@@ -174,7 +174,7 @@ def test_schemas_include_and_exclude_filter(dbm_instance: dict[str, Any], integr
 
 def test_tables(dbm_instance: dict[str, Any], integration_check: IntegrationCheck):
     check = integration_check(dbm_instance)
-    check.version = POSTGRES_VERSION
+    check.load_version()
     collector = PostgresSchemaCollector(check)
 
     with collector._get_cursor('datadog_test') as cursor:
@@ -205,7 +205,7 @@ def test_tables(dbm_instance: dict[str, Any], integration_check: IntegrationChec
         'cities',
         'sample_foreign_d73a8c',
     }
-    if float(POSTGRES_VERSION) >= 11:
+    if check.version >= V11:
         expected_tables.update({'test_part', 'test_part_no_children', 'test_part_no_activity'})
 
     assert set(tables) == expected_tables
@@ -214,7 +214,7 @@ def test_tables(dbm_instance: dict[str, Any], integration_check: IntegrationChec
 def test_tables_include_filter(dbm_instance: dict[str, Any], integration_check: IntegrationCheck):
     dbm_instance['collect_schemas']['include_tables'] = ['^persons$']
     check = integration_check(dbm_instance)
-    check.version = POSTGRES_VERSION
+    check.load_version()
     collector = PostgresSchemaCollector(check)
 
     with collector._get_cursor('datadog_test') as cursor:
@@ -228,7 +228,7 @@ def test_tables_include_and_exclude_filter(dbm_instance: dict[str, Any], integra
     dbm_instance['collect_schemas']['include_tables'] = ['^persons']
     dbm_instance['collect_schemas']['exclude_tables'] = ['^personsdup[1-9]$']
     check = integration_check(dbm_instance)
-    check.version = POSTGRES_VERSION
+    check.load_version()
     collector = PostgresSchemaCollector(check)
 
     with collector._get_cursor('datadog_test') as cursor:
@@ -297,7 +297,7 @@ def test_table_without_columns(
 ):
     dbm_instance['collect_schemas']['include_tables'] = [f'^{table_without_columns}$']
     check = integration_check(dbm_instance)
-    check.version = POSTGRES_VERSION
+    check.load_version()
     collector = PostgresSchemaCollector(check)
 
     assert _collect_table(collector, table_without_columns)['columns'] == []
@@ -307,7 +307,7 @@ def test_columns_truncated_to_max_columns(dbm_instance: dict[str, Any], integrat
     dbm_instance['collect_schemas']['include_tables'] = ['^persons$']
     dbm_instance['collect_schemas']['max_columns'] = 2
     check = integration_check(dbm_instance)
-    check.version = POSTGRES_VERSION
+    check.load_version()
     collector = PostgresSchemaCollector(check)
 
     columns = _collect_table(collector, 'persons')['columns']
@@ -321,7 +321,7 @@ def test_table_with_multiple_indexes_and_foreign_keys(
 ):
     dbm_instance['collect_schemas']['include_tables'] = [f'^{table_with_indexes_and_foreign_keys}$']
     check = integration_check(dbm_instance)
-    check.version = POSTGRES_VERSION
+    check.load_version()
     collector = PostgresSchemaCollector(check)
 
     table = _collect_table(collector, table_with_indexes_and_foreign_keys)
@@ -333,7 +333,7 @@ def test_table_with_multiple_indexes_and_foreign_keys(
 
 # def test_columns(dbm_instance: dict[str, Any], integration_check: IntegrationCheck):
 #     check = integration_check(dbm_instance)
-#     check.version = POSTGRES_VERSION
+#     check.load_version()
 #     collector = PostgresSchemaCollector(check)
 
 #     with collector._get_cursor('datadog_test') as cursor:
@@ -352,7 +352,7 @@ def test_table_with_multiple_indexes_and_foreign_keys(
 
 # def test_indexes(dbm_instance: dict[str, Any], integration_check: IntegrationCheck):
 #     check = integration_check(dbm_instance)
-#     check.version = POSTGRES_VERSION
+#     check.load_version()
 #     collector = PostgresSchemaCollector(check)
 
 #     with collector._get_cursor('datadog_test') as cursor:
@@ -371,7 +371,7 @@ def test_table_with_multiple_indexes_and_foreign_keys(
 
 def test_collect_schemas(dbm_instance: dict[str, Any], integration_check: IntegrationCheck):
     check = integration_check(dbm_instance)
-    check.version = VersionUtils().parse_version(POSTGRES_VERSION)
+    check.load_version()
     collector = PostgresSchemaCollector(check)
 
     collector.collect_schemas()

@@ -12,12 +12,12 @@ import mock
 import psycopg
 import pytest
 from pytest import fail
-from semver import VersionInfo
 
 from datadog_checks.postgres import PostgreSql, util
 from datadog_checks.postgres.schemas import PostgresSchemaCollector, _strip_indentation
 from datadog_checks.postgres.statements import PostgresStatementMetrics
 from datadog_checks.postgres.statements_v2 import PostgresStatementMetricsV2
+from datadog_checks.postgres.version_utils import PostgresVersion
 
 pytestmark = pytest.mark.unit
 
@@ -29,7 +29,7 @@ def test_get_instance_metrics_lt_92(integration_check, pg_instance):
     pg_instance['collect_database_size_metrics'] = False
     check = integration_check(pg_instance)
 
-    res = check.metrics_cache.get_instance_metrics(VersionInfo(9, 1, 0))
+    res = check.metrics_cache.get_instance_metrics(PostgresVersion(9, 1, 0))
     assert res['metrics'] == dict(util.COMMON_METRICS, **util.DBM_MIGRATED_METRICS)
 
 
@@ -40,7 +40,7 @@ def test_get_instance_metrics_92(integration_check, pg_instance):
     pg_instance['collect_database_size_metrics'] = False
     check = integration_check(pg_instance)
 
-    res = check.metrics_cache.get_instance_metrics(VersionInfo(9, 2, 0))
+    res = check.metrics_cache.get_instance_metrics(PostgresVersion(9, 2, 0))
     c_metrics = dict(util.COMMON_METRICS, **util.DBM_MIGRATED_METRICS)
     assert res['metrics'] == dict(c_metrics, **util.NEWER_92_METRICS)
 
@@ -52,7 +52,7 @@ def test_get_instance_metrics_state(integration_check, pg_instance):
     pg_instance['collect_database_size_metrics'] = False
     check = integration_check(pg_instance)
 
-    res = check.metrics_cache.get_instance_metrics(VersionInfo(9, 2, 0))
+    res = check.metrics_cache.get_instance_metrics(PostgresVersion(9, 2, 0))
     c_metrics = dict(util.COMMON_METRICS, **util.DBM_MIGRATED_METRICS)
     assert res['metrics'] == dict(c_metrics, **util.NEWER_92_METRICS)
 
@@ -72,7 +72,7 @@ def test_get_instance_metrics_database_size_metrics(integration_check, pg_instan
     expected.update(util.DBM_MIGRATED_METRICS)
     expected.update(util.NEWER_92_METRICS)
     expected.update(util.DATABASE_SIZE_METRICS)
-    res = check.metrics_cache.get_instance_metrics(VersionInfo(9, 2, 0))
+    res = check.metrics_cache.get_instance_metrics(PostgresVersion(9, 2, 0))
     assert res['metrics'] == expected
 
 
@@ -85,7 +85,7 @@ def test_get_instance_with_default(pg_instance, collect_default_database, integr
     if not collect_default_database:
         pg_instance['ignore_databases'] = ['postgres']
     check = integration_check(pg_instance)
-    check.version = VersionInfo(9, 2, 0)
+    check.version = PostgresVersion(9, 2, 0)
     res = check.metrics_cache.get_instance_metrics(check.version)
     dbfilter = " AND psd.datname not ilike 'postgres'"
     if collect_default_database:
@@ -95,24 +95,29 @@ def test_get_instance_with_default(pg_instance, collect_default_database, integr
 
 
 @pytest.mark.parametrize(
-    'test_case, params',
+    'version_num, raw_version, params',
     [
-        ('9.6.2', {'version.major': '9', 'version.minor': '6', 'version.patch': '2'}),
-        ('10.0', {'version.major': '10', 'version.minor': '0', 'version.patch': '0'}),
+        (90602, '9.6.2', {'version.major': '9', 'version.minor': '6', 'version.patch': '2'}),
+        (100000, '10.0', {'version.major': '10', 'version.minor': '0', 'version.patch': '0'}),
+        (110000, '11beta3', {'version.major': '11', 'version.minor': '0', 'version.patch': '0'}),
+        (110022, '11.22-rds.20241121', {'version.major': '11', 'version.minor': '22', 'version.patch': '0'}),
         (
-            '11nightly3',
-            {'version.major': '11', 'version.minor': '0', 'version.patch': '0', 'version.release': 'nightly.3'},
+            160002,
+            '16.2 (Debian 16.2-1.pgdg120+2)',
+            {'version.major': '16', 'version.minor': '2', 'version.patch': '0'},
         ),
     ],
 )
-def test_version_metadata(check, test_case, params):
+def test_version_metadata(check, version_num, raw_version, params):
     check.check_id = 'test:123'
+    check._version_utils.get_version_info = mock.MagicMock(return_value=(version_num, raw_version))
+    check.db = mock.MagicMock()
     with mock.patch('datadog_checks.base.stubs.datadog_agent.set_check_metadata') as m:
-        check.set_metadata('version', test_case)
+        check.load_version()
         for name, value in params.items():
             m.assert_any_call('test:123', name, value)
         m.assert_any_call('test:123', 'version.scheme', 'semver')
-        m.assert_any_call('test:123', 'version.raw', test_case)
+        m.assert_any_call('test:123', 'version.raw', raw_version)
 
 
 @pytest.mark.parametrize(
@@ -368,7 +373,7 @@ def test_ignore_schemas_owned_by_uses_parameterized_queries(
     pg_instance['collect_schemas'] = {'enabled': True}
     pg_instance['ignore_schemas_owned_by'] = owners
     check = integration_check(pg_instance)
-    check.version = '14.0'
+    check.version = PostgresVersion(14, 0, 0)
     collector = PostgresSchemaCollector(check)
 
     execute_calls = []
@@ -394,6 +399,31 @@ def test_ignore_schemas_owned_by_uses_parameterized_queries(
 
     assert params == owners
     assert query.count('%s') == len(params)
+
+
+@pytest.mark.unit
+def test_get_databases_filters_templates_via_datistemplate(pg_instance, integration_check):
+    """Schema discovery filters template databases by catalog flag rather than name prefix."""
+    pg_instance['collect_schemas'] = {'enabled': True, 'exclude_databases': []}
+    check = integration_check(pg_instance)
+    collector = PostgresSchemaCollector(check)
+
+    execute_calls = []
+    mock_cursor = mock.MagicMock()
+    mock_cursor.execute.side_effect = lambda q, p=None: execute_calls.append((q, p))
+    mock_cursor.fetchall.return_value = []
+
+    mock_conn = mock.MagicMock()
+    mock_conn.cursor.return_value.__enter__.return_value = mock_cursor
+    mock_main_db = mock.MagicMock()
+    mock_main_db.__enter__.return_value = mock_conn
+
+    with mock.patch.object(check, '_get_main_db', return_value=mock_main_db):
+        collector._get_databases()
+
+    assert len(execute_calls) == 1
+    query, _ = execute_calls[0]
+    assert 'NOT db.datistemplate' in query
 
 
 @pytest.mark.unit
@@ -566,7 +596,7 @@ def test_initialize_statement_metrics_replaces_registered_job(pg_instance):
     check = PostgreSql('postgres', {}, [pg_instance])
     assert isinstance(check._async_job_registry['query-metrics'], PostgresStatementMetrics)
 
-    check.version = VersionInfo(14, 0, 0)
+    check.version = PostgresVersion(14, 0, 0)
     check._initialize_statement_metrics()
 
     assert isinstance(check.statement_metrics, PostgresStatementMetricsV2)
@@ -579,7 +609,7 @@ def test_initialize_statement_metrics_noop_without_dbm(pg_instance):
     pg_instance['dbm'] = False
 
     check = PostgreSql('postgres', {}, [pg_instance])
-    check.version = VersionInfo(14, 0, 0)
+    check.version = PostgresVersion(14, 0, 0)
     check._initialize_statement_metrics()
 
     assert check.statement_metrics is None
@@ -611,7 +641,7 @@ def _autodiscovery_check(pg_instance, databases):
     """Build a check whose per-database connections record each `(dbname, query)` in `check.executed`."""
     pg_instance['reported_hostname'] = 'stubbed-host'
     check = PostgreSql('postgres', {}, [pg_instance])
-    check.version = VersionInfo(14, 0, 0)
+    check.version = PostgresVersion(14, 0, 0)
     check.db = mock.MagicMock()
     check.db.return_value.__enter__.return_value.cursor.return_value.__enter__.return_value.fetchall.return_value = []
     check.autodiscovery = mock.MagicMock()
@@ -701,9 +731,9 @@ def test_autodiscovery_group_failure_does_not_skip_later_groups(pg_instance):
 @pytest.mark.parametrize(
     'version, sync_error_column',
     [
-        pytest.param(VersionInfo(15, 0, 0), 'sync_error_count', id='pg15'),
-        pytest.param(VersionInfo(18, 9, 0), 'sync_error_count', id='pg18'),
-        pytest.param(VersionInfo(19, 0, 0), 'sync_table_error_count', id='pg19'),
+        pytest.param(PostgresVersion(15, 0, 0), 'sync_error_count', id='pg15'),
+        pytest.param(PostgresVersion(18, 9, 0), 'sync_error_count', id='pg18'),
+        pytest.param(PostgresVersion(19, 0, 0), 'sync_table_error_count', id='pg19'),
     ],
 )
 def test_stat_subscription_stats_query_matches_server_version(pg_instance, version, sync_error_column):
@@ -715,3 +745,215 @@ def test_stat_subscription_stats_query_matches_server_version(pg_instance, versi
     queries = {query.name: query.query for query in check.dynamic_queries[0].queries}
 
     assert sync_error_column in queries['stat_subscription_stats_metrics']
+
+
+@pytest.mark.parametrize(
+    'dbstrict, ignore_databases, expect_not_template',
+    [
+        pytest.param(False, [], True, id='non-dbstrict-empty-ignore'),
+        pytest.param(False, ['rdsadmin'], True, id='non-dbstrict-with-ignore'),
+        pytest.param(True, [], False, id='dbstrict-omits-template-filter'),
+        pytest.param(True, ['rdsadmin'], False, id='dbstrict-with-ignore'),
+    ],
+)
+def test_dynamic_pg_stat_database_queries_filter_templates(
+    pg_instance, dbstrict, ignore_databases, expect_not_template
+):
+    """Direct `pg_database` deadlock/conflict queries exclude template databases unless `dbstrict` is set."""
+    pg_instance['dbstrict'] = dbstrict
+    pg_instance['ignore_databases'] = ignore_databases
+    check = PostgreSql('postgres', {}, [pg_instance])
+    check.version = PostgresVersion(16, 0, 0)
+    check.is_aurora = False
+
+    queries = {query.name: query.query for query in check.dynamic_queries[0].queries}
+    for name in ('pg_stat_database', 'pg_stat_database_conflicts'):
+        assert 'FROM pg_catalog.pg_database' in queries[name]
+        assert ('NOT datistemplate' in queries[name]) is expect_not_template
+        for db in ignore_databases:
+            assert f"datname not ilike '{db}'" in queries[name]
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    'dbstrict, dbname, ignore_databases, expected_where',
+    [
+        pytest.param(False, 'postgres', [], 'WHERE NOT datistemplate', id='non-dbstrict-empty-ignore'),
+        pytest.param(
+            False,
+            'postgres',
+            ['rdsadmin', "o'db"],
+            "WHERE NOT datistemplate AND datname NOT IN ('rdsadmin', 'o''db')",
+            id='non-dbstrict-with-ignore',
+        ),
+        pytest.param(
+            True,
+            'postgres',
+            [],
+            "WHERE (NOT datistemplate OR datname = 'postgres')",
+            id='dbstrict-non-template-dbname',
+        ),
+        pytest.param(
+            True,
+            'template1',
+            [],
+            "WHERE (NOT datistemplate OR datname = 'template1')",
+            id='dbstrict-template-dbname',
+        ),
+        pytest.param(
+            True,
+            "o'db",
+            ['rdsadmin'],
+            "WHERE (NOT datistemplate OR datname = 'o''db') AND datname NOT IN ('rdsadmin')",
+            id='dbstrict-with-ignore-and-quote',
+        ),
+    ],
+)
+def test_connection_metrics_by_db_filters_templates(pg_instance, dbstrict, dbname, ignore_databases, expected_where):
+    """`CONNECTION_METRICS_BY_DB` filters templates and only exempts the targeted `dbname` under `dbstrict`."""
+    pg_instance['dbstrict'] = dbstrict
+    pg_instance['dbname'] = dbname
+    pg_instance['ignore_databases'] = ignore_databases
+    check = PostgreSql('postgres', {}, [pg_instance])
+
+    query = check._get_connection_metrics_by_db()['query']
+    assert query.count('pg_stat_get_db_numbackends') == 1
+    outer_where = query.split('FROM pg_catalog.pg_database', 1)[1]
+    assert expected_where in outer_where
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    'dbstrict, ignore_databases, expect_template_filter',
+    [
+        pytest.param(False, [], True, id='non-dbstrict-empty-ignore'),
+        pytest.param(False, ['rdsadmin'], True, id='non-dbstrict-with-ignore'),
+        pytest.param(True, [], False, id='dbstrict-omits-template-filter'),
+    ],
+)
+def test_statement_metrics_v1_filters_template_databases(
+    pg_instance, dbstrict, ignore_databases, expect_template_filter
+):
+    """`PostgresStatementMetrics._load_pg_stat_statements` filters `datistemplate` unless `dbstrict` is set."""
+    from datadog_checks.postgres.statements import PG_STAT_STATEMENTS_REQUIRED_COLUMNS, PostgresStatementMetrics
+
+    pg_instance['dbstrict'] = dbstrict
+    pg_instance['ignore_databases'] = ignore_databases
+    check = PostgreSql('postgres', {}, [pg_instance])
+    check.pg_settings = {}
+    metrics = PostgresStatementMetrics(check, check._config)
+
+    executed = []
+    with (
+        mock.patch.object(metrics, '_get_pg_stat_statements_columns', return_value=PG_STAT_STATEMENTS_REQUIRED_COLUMNS),
+        mock.patch.object(
+            metrics,
+            '_execute_query',
+            side_effect=lambda query, params=(), **_kwargs: executed.append((query, params)) or ([], None),
+        ),
+    ):
+        metrics._load_pg_stat_statements()
+
+    assert len(executed) == 1
+    query, params = executed[0]
+    assert 'LEFT JOIN (SELECT oid, rolname FROM pg_roles OFFSET 0) AS pg_roles' in query
+    assert ('AND pg_database.datistemplate IS NOT TRUE' in query) is expect_template_filter
+    if dbstrict:
+        assert 'AND pg_database.datname = %s' in query
+        assert params == (check._config.dbname,)
+    else:
+        assert params == tuple(ignore_databases)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    'dbstrict, ignore_databases, expect_not_template',
+    [
+        pytest.param(False, [], True, id='non-dbstrict-empty-ignore'),
+        pytest.param(False, ['rdsadmin'], True, id='non-dbstrict-with-ignore'),
+        pytest.param(True, [], False, id='dbstrict-skips-template-filter'),
+    ],
+)
+def test_instance_metrics_filters_templates_via_datistemplate(
+    pg_instance, dbstrict, ignore_databases, expect_not_template, integration_check
+):
+    """Instance metrics exclude template databases via `datistemplate` unless `dbstrict` is set."""
+    from datadog_checks.postgres.config import build_config
+    from datadog_checks.postgres.metrics_cache import PostgresMetricsCache
+    from datadog_checks.postgres.version_utils import V10
+
+    pg_instance['dbstrict'] = dbstrict
+    pg_instance['ignore_databases'] = ignore_databases
+    check = integration_check(pg_instance)
+    config, _ = build_config(check=check)
+    cache = PostgresMetricsCache(config)
+
+    query = cache.get_instance_metrics(V10)['query']
+    assert ('AND NOT pd.datistemplate' in query) is expect_not_template
+    if dbstrict:
+        assert f"AND psd.datname in('{config.dbname}')" in query
+    for db in ignore_databases:
+        assert f"psd.datname not ilike '{db}'" in query
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    'dbstrict, ignore_databases, expect_template_filter',
+    [
+        pytest.param(False, [], True, id='non-dbstrict-empty-ignore'),
+        pytest.param(False, ['rdsadmin'], True, id='non-dbstrict-with-ignore'),
+        pytest.param(True, [], False, id='dbstrict-omits-template-filter'),
+    ],
+)
+def test_statement_samples_filters_template_databases(pg_instance, dbstrict, ignore_databases, expect_template_filter):
+    """Statement samples and active connections filter template databases via `datistemplate` unless `dbstrict`."""
+    from datadog_checks.postgres.statement_samples import PostgresStatementSamples
+
+    pg_instance['dbstrict'] = dbstrict
+    pg_instance['ignore_databases'] = ignore_databases
+    check = PostgreSql('postgres', {}, [pg_instance])
+    samples = PostgresStatementSamples(check, check._config)
+
+    filters, params = samples._get_extra_filters_and_params()
+    assert (
+        'AND (datid IS NULL OR datid != ALL(ARRAY(SELECT oid FROM pg_catalog.pg_database WHERE datistemplate)))'
+        in filters
+    ) is expect_template_filter
+    if dbstrict:
+        assert filters == ' AND datname = %s'
+        assert params == (check._config.dbname,)
+    else:
+        assert params == tuple(ignore_databases)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    'activity_cols, expected_predicate',
+    [
+        pytest.param(
+            ['datid', 'datname', 'pid'],
+            'AND (datid IS NULL OR datid != ALL(ARRAY(SELECT oid FROM pg_catalog.pg_database WHERE datistemplate)))',
+            id='with-datid',
+        ),
+        pytest.param(
+            ['datname', 'pid'],
+            'AND (datname IS NULL OR datname != ALL(ARRAY(SELECT datname FROM pg_catalog.pg_database'
+            ' WHERE datistemplate)))',
+            id='without-datid-falls-back-to-datname',
+        ),
+    ],
+)
+def test_statement_samples_template_filter_respects_available_columns(pg_instance, activity_cols, expected_predicate):
+    """Custom `pg_stat_activity_view` views lacking `datid` fall back to filtering by `datname`."""
+    from datadog_checks.postgres.statement_samples import PostgresStatementSamples
+
+    pg_instance['dbstrict'] = False
+    pg_instance['ignore_databases'] = []
+    check = PostgreSql('postgres', {}, [pg_instance])
+    samples = PostgresStatementSamples(check, check._config)
+    samples._pg_stat_activity_cols = activity_cols
+
+    filters, _ = samples._get_extra_filters_and_params()
+    assert expected_predicate in filters
+    if 'datid' not in activity_cols:
+        assert 'datid' not in filters

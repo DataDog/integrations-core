@@ -1,0 +1,89 @@
+- type: phase
+  config:
+    name: inspect_endpoint
+    description: >-
+      Fetch and validate every OpenMetrics endpoint, then save metric catalogs and exposition snapshots for downstream phases.
+    class: InspectEndpointPhase
+    variables:
+      - name: endpoints
+
+- type: phase
+  config:
+    name: rename_metrics
+    description: >-
+      Ensure the integration package exists, map every discovered metric to a Datadog name, and generate the combined metric metadata.
+    class: AgenticPhase
+    agent: metrics_renamer
+    variables:
+      - name: integration
+    context_compact_threshold_pct: 75
+    tasks:
+      - name: rename
+        prompt_ref: phase1_rename
+        goal_ref: phase1_rename_goal
+        max_goal_attempts: 3
+      - name: metadata
+        prompt_ref: phase1_metadata
+        clear_context_before: true
+        goal_ref: phase1_metadata_goal
+        max_goal_attempts: 3
+    checkpoint:
+      memory_prompt_ref: phase1_memory
+
+- type: phase
+  config:
+    name: build_integration
+    description: >-
+      Ensure the test environment is in place, copy every captured fixture, then implement the OpenMetrics check, its configuration specification, and service check metadata.
+    class: AgenticPhase
+    agent: integration_coder
+    variables:
+      - name: integration
+      - name: lab_path
+      - name: prd
+    context_compact_threshold_pct: 75
+    tasks:
+      - name: materialize_assets
+        prompt_ref: phase2_materialize
+        goal_ref: phase2_materialize_goal
+        max_goal_attempts: 2
+      - name: write_code
+        prompt_ref: phase2_code
+        clear_context_before: true
+        goal_ref: phase2_code_goal
+        max_goal_attempts: 3
+    checkpoint:
+      memory_prompt_ref: phase2_memory
+
+- type: phase
+  config:
+    name: write_tests
+    description: >-
+      Build and run the test suite (unit, end-to-end, and for Docker Compose, integration) for the completed integration.
+    class: AgenticPhase
+    agent: integration_tester
+    variables:
+      - name: integration
+      - name: prd
+    context_compact_threshold_pct: 75
+    tasks:
+      - name: write_tests
+        prompt_ref: phase3_tests
+        goal_ref: phase3_tests_goal
+        max_goal_attempts: 3
+    checkpoint:
+      memory_prompt_ref: phase3_memory
+
+- type: phase
+  config:
+    name: write_readme
+    description: >-
+      Turn the scaffolded README into accurate customer-facing documentation for the completed integration.
+    class: AgenticPhase
+    agent: readme_writer
+    variables:
+      - name: integration
+    context_compact_threshold_pct: 75
+    tasks:
+      - name: write_readme
+        prompt_ref: phase4_readme

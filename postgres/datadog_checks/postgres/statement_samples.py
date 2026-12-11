@@ -279,11 +279,13 @@ class PostgresStatementSamples(DBMAsyncJob):
     @tracked_method(agent_check_getter=agent_check_getter, track_result_length=True)
     def _get_new_pg_stat_activity(self, available_activity_columns, activity_columns_mapping, collect_activity):
         start_time = time.time()
-        extra_filters, params = self._get_extra_filters_and_params(filter_stale_idle_conn=True)
+        extra_filters, params = self._get_extra_filters_and_params(
+            filter_stale_idle_conn=True, available_activity_columns=available_activity_columns
+        )
         cur_time_func = ""
         blocking_func = ""
         backend_type_predicate = ""
-        if self._check.version.compare(V10) >= 0:
+        if self._check.version >= V10:
             backend_type_predicate = "backend_type != 'client backend' OR"
         # minimum version for pg_blocking_pids function is v9.6
         # only call pg_blocking_pids as often as we collect activity snapshots
@@ -442,15 +444,27 @@ class PostgresStatementSamples(DBMAsyncJob):
         normalized_row['statement'] = obfuscated_query
         return normalized_row
 
-    def _get_extra_filters_and_params(self, filter_stale_idle_conn=False):
+    def _get_extra_filters_and_params(self, filter_stale_idle_conn=False, available_activity_columns=None):
         extra_filters = ""
         params = ()
         if self._config.dbstrict:
             extra_filters = " AND datname = %s"
             params = params + (self._config.dbname,)
-        elif len(self._config.ignore_databases) > 0:
-            extra_filters = " AND " + " AND ".join("datname NOT ILIKE %s" for _ in self._config.ignore_databases)
-            params = params + tuple(self._config.ignore_databases)
+        else:
+            cols = available_activity_columns if available_activity_columns is not None else self._pg_stat_activity_cols
+            if cols is None or 'datid' in cols:
+                extra_filters += (
+                    " AND (datid IS NULL OR datid != ALL(ARRAY(SELECT oid FROM pg_catalog.pg_database"
+                    " WHERE datistemplate)))"
+                )
+            else:
+                extra_filters += (
+                    " AND (datname IS NULL OR datname != ALL(ARRAY(SELECT datname FROM pg_catalog.pg_database"
+                    " WHERE datistemplate)))"
+                )
+            if len(self._config.ignore_databases) > 0:
+                extra_filters += " AND " + " AND ".join("datname NOT ILIKE %s" for _ in self._config.ignore_databases)
+                params = params + tuple(self._config.ignore_databases)
         if filter_stale_idle_conn and self._activity_last_query_start:
             # do not re-read old idle connections
             extra_filters = extra_filters + " AND NOT (query_start < %s AND state = 'idle')"

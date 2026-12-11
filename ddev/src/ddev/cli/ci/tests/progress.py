@@ -23,6 +23,7 @@ if TYPE_CHECKING:
     from collections.abc import Iterator
 
     from ddev.cli.ci.tests.messages import BatchJob
+    from ddev.cli.ci.tests.status import TeardownOverride
     from ddev.utils.github_async.models.workflow import WorkflowJobConclusion
     from ddev.utils.junit import JUnitReport, JUnitTestCase
 
@@ -118,8 +119,8 @@ class JobProgress:
 class BatchProgress:
     """One logical batch, from planning through its terminal outcome.
 
-    ``status`` is the workflow's own, not a roll-up of ``jobs_progress``: a workflow can fail in a
-    step no tracked job covers. It becomes known before artifact collection starts.
+    ``status`` follows the workflow, not a roll-up of ``jobs_progress``. The final status may
+    override a teardown failure after artifact collection.
     """
 
     batch_id: str
@@ -133,6 +134,7 @@ class BatchProgress:
     retrying_jobs: tuple[BatchJob, ...]
     jobs_progress: tuple[JobProgress, ...]
     error: ProgressError | None = None
+    teardown_override: TeardownOverride | None = None
 
     def reconciled(self) -> BatchProgress:
         """Return a snapshot whose batch state agrees with observed jobs.

@@ -10,3 +10,7 @@ def ms_to_second(ms):
 
 def byte_to_mebibyte(byte):
     return byte / (1024 * 1024)
+
+
+def kibibyte_to_byte(kib: int) -> int:
+    return kib * 1024

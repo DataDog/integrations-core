@@ -14,7 +14,7 @@ if TYPE_CHECKING:
 
 from datadog_checks.base.utils.db.schemas import SchemaCollector, SchemaCollectorConfig
 from datadog_checks.postgres.filters import regex_exclude_clauses, regex_include_clause
-from datadog_checks.postgres.version_utils import V10, V11, VersionUtils
+from datadog_checks.postgres.version_utils import V10, V11
 
 
 class DatabaseInfo(TypedDict):
@@ -166,7 +166,7 @@ SELECT db.oid::text                  AS id,
 FROM   pg_catalog.pg_database db
        JOIN pg_roles a
          ON datdba = a.oid
-        WHERE datname NOT LIKE 'template%%'
+WHERE  NOT db.datistemplate
 """
 
 
@@ -264,7 +264,7 @@ class PostgresSchemaCollector(SchemaCollector):
         return query, params
 
     def _get_tables_query(self):
-        if VersionUtils.parse_version(str(self._check.version)) < V10:
+        if self._check.version < V10:
             query = PG_TABLES_QUERY_V9
         else:
             query = PG_TABLES_QUERY_V10_PLUS
@@ -284,7 +284,7 @@ class PostgresSchemaCollector(SchemaCollector):
         columns_query = COLUMNS_QUERY
         indexes_query = PG_INDEXES_QUERY
         constraints_query = PG_CONSTRAINTS_QUERY
-        is_at_least_11 = VersionUtils.parse_version(str(self._check.version)) >= V11
+        is_at_least_11 = self._check.version >= V11
         partitions_ctes = (
             f"""
             ,

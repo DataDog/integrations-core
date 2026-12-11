@@ -52,7 +52,8 @@
       "auto_install": true
     },
     "dashboards": {
-      "Twistlock": "assets/dashboards/overview.json"
+      "Twistlock": "assets/dashboards/overview.json",
+      "Prisma Cloud Compute Edition - Security Overview": "assets/dashboards/twistlock_security_overview.json"
     }
   }
 }
