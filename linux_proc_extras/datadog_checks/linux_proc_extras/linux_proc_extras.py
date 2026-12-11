@@ -38,6 +38,7 @@ class MoreUnixCheck(AgentCheck):
         self.get_stat_info()
         self.get_entropy_info()
         self.get_fips_info()
+        self.get_hung_task_info()
         self.get_process_states()
         if self.instance.get('include_interrupt_metrics', False):
             self.get_interrupts_info()
@@ -50,6 +51,7 @@ class MoreUnixCheck(AgentCheck):
             "stat_info": "stat",
             "entropy_info": "sys/kernel/random/entropy_avail",
             "fips_info": "sys/crypto/fips_enabled",
+            "hung_task_info": "sys/kernel/hung_task_detect_count",
             "interrupts_info": "interrupts",
         }
 
@@ -98,6 +100,24 @@ class MoreUnixCheck(AgentCheck):
             return
 
         self.gauge('system.crypto.fips_enabled', float(fips_enabled), tags=self.tags)
+
+    def get_hung_task_info(self) -> None:
+        hung_task_path = self.proc_path_map['hung_task_info']
+        try:
+            with open(hung_task_path, 'r') as hung_task_info:
+                hung_task_count = int(hung_task_info.readline())
+        except FileNotFoundError:
+            self.log.debug(
+                "%s does not exist, the kernel is older than 6.13 or was built without CONFIG_DETECT_HUNG_TASK",
+                hung_task_path,
+            )
+            return
+        except (OSError, ValueError) as e:
+            self.log.warning("Could not read the hung task count from %s: %s", hung_task_path, e)
+            return
+
+        # Since Linux 7.1 writing 0 resets the counter; monotonic_count ignores that decrease.
+        self.monotonic_count('system.linux.hung_task_detect_count', hung_task_count, tags=self.tags)
 
     def get_process_states(self):
         state_counts = defaultdict(int)
