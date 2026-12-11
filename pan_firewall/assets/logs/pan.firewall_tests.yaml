@@ -69,6 +69,7 @@ tests:
             uid: "012001018742"
             vendor_name: "Palo Alto Networks"
           profiles:
+           - "host"
            - "security_control"
           sequence: 977161987
           version: "1.5.0"
@@ -140,6 +141,9 @@ tests:
       ocsf:
         activity_id: 99
         activity_name: "AUTHENTICATION"
+        actor:
+          user:
+            name: "Jaydeep"
         category_uid: 0
         class_name: "Base Event"
         class_uid: 0
@@ -149,6 +153,8 @@ tests:
             name: "Palo Alto Networks Firewall"
             uid: "001801010877"
             vendor_name: "Palo Alto Networks"
+          profiles:
+           - "host"
           sequence: 486021038
           version: "1.5.0"
         severity: "Unknown"
@@ -238,6 +244,8 @@ tests:
             type_id: 1
           src_endpoint:
             ip: "172.16.28.190"
+            owner:
+              name: "jdoe"
             port: 51022
             zone: "L3_Orca"
         finding_info:
@@ -356,6 +364,8 @@ tests:
             zone: "L3_Untrust"
           src_endpoint:
             ip: "172.16.28.191"
+            owner:
+              name: "asmith"
             port: 51099
             zone: "L3_Orca"
           url:
@@ -474,6 +484,8 @@ tests:
             zone: "L3_Untrust"
           src_endpoint:
             ip: "172.16.28.192"
+            owner:
+              name: "bchen"
             port: 53001
             zone: "L3_Orca"
         finding_info:
@@ -558,6 +570,8 @@ tests:
             name: "Palo Alto Networks Firewall"
             uid: "916201026426"
             vendor_name: "Palo Alto Networks"
+          profiles:
+           - "host"
           sequence: 7489817491394537152
           version: "1.5.0"
         severity: "Informational"
@@ -598,6 +612,9 @@ tests:
       ocsf:
         activity_id: 99
         activity_name: "CONFIG"
+        actor:
+          user:
+            name: "Id-4"
         category_uid: 0
         class_name: "Base Event"
         class_uid: 0
@@ -607,6 +624,8 @@ tests:
             name: "Palo Alto Networks Firewall"
             uid: "677910583345"
             vendor_name: "Palo Alto Networks"
+          profiles:
+           - "host"
           sequence: 259645837095713
           version: "1.5.0"
         severity: "Unknown"
@@ -692,6 +711,7 @@ tests:
             uid: "677910583345"
             vendor_name: "Palo Alto Networks"
           profiles:
+           - "host"
            - "security_control"
           sequence: 254601692706818
           version: "1.5.0"
@@ -1052,6 +1072,9 @@ tests:
         action_id: 1
         activity_id: 2
         activity_name: "Close"
+        actor:
+          user:
+            name: "CORP\\jdoe"
         category_name: "Network Activity"
         category_uid: 4
         class_name: "Network Activity"
@@ -1076,6 +1099,7 @@ tests:
             uid: "016201026426"
             vendor_name: "Palo Alto Networks"
           profiles:
+           - "host"
            - "security_control"
           sequence: 7699920671375145866
           version: "1.5.0"
@@ -1083,6 +1107,8 @@ tests:
         severity_id: 1
         src_endpoint:
           ip: "10.60.2.100"
+          owner:
+            name: "CORP\\jdoe"
           port: 51022
         time: 1794997275000
         traffic:
@@ -1153,6 +1179,8 @@ tests:
             name: "Palo Alto Networks Firewall"
             uid: "016201026426"
             vendor_name: "Palo Alto Networks"
+          profiles:
+           - "host"
           sequence: 7699920671375145866
           version: "1.5.0"
         severity: "Unknown"
@@ -1211,6 +1239,8 @@ tests:
             name: "Palo Alto Networks Firewall"
             uid: "016201026426"
             vendor_name: "Palo Alto Networks"
+          profiles:
+           - "host"
           sequence: 7699920671375145866
           version: "1.5.0"
         severity: "Unknown"
@@ -1281,6 +1311,8 @@ tests:
             name: "Palo Alto Networks Firewall"
             uid: "016201026426"
             vendor_name: "Palo Alto Networks"
+          profiles:
+           - "host"
           sequence: 7699920671375145866
           version: "1.5.0"
         severity: "Informational"
@@ -1366,6 +1398,8 @@ tests:
             name: "Palo Alto Networks Firewall"
             uid: "016201026426"
             vendor_name: "Palo Alto Networks"
+          profiles:
+           - "host"
           sequence: 7699920671375145866
           version: "1.5.0"
         severity: "Low"
@@ -1429,6 +1463,8 @@ tests:
             name: "Palo Alto Networks Firewall"
             uid: "016201026426"
             vendor_name: "Palo Alto Networks"
+          profiles:
+           - "host"
           version: "1.5.0"
         severity: "High"
         severity_id: 4
@@ -1495,6 +1531,8 @@ tests:
             name: "Palo Alto Networks Firewall"
             uid: "016201026426"
             vendor_name: "Palo Alto Networks"
+          profiles:
+           - "host"
           version: "1.5.0"
         severity: "Informational"
         severity_id: 1
@@ -1600,6 +1638,8 @@ tests:
             type_id: 1
           src_endpoint:
             ip: "10.60.2.100"
+            owner:
+              name: "CORP\\jdoe"
             port: 51022
             zone: "trust"
         finding_info:
@@ -1759,6 +1799,8 @@ tests:
             zone: "untrust"
           src_endpoint:
             ip: "10.60.2.100"
+            owner:
+              name: "CORP\\jdoe"
             port: 51022
             zone: "trust"
           url:
@@ -1858,6 +1900,9 @@ tests:
       ocsf:
         activity_id: 99
         activity_name: "GLOBALPROTECT"
+        actor:
+          user:
+            name: "CORP\\jdoe"
         category_uid: 0
         class_name: "Base Event"
         class_uid: 0
@@ -1867,6 +1912,8 @@ tests:
             name: "Palo Alto Networks Firewall"
             uid: "016201026426"
             vendor_name: "Palo Alto Networks"
+          profiles:
+           - "host"
           sequence: 7699920671375145866
           version: "1.5.0"
         severity: "Unknown"
@@ -1924,6 +1971,9 @@ tests:
       ocsf:
         activity_id: 99
         activity_name: "AUTHENTICATION"
+        actor:
+          user:
+            name: "CORP\\jdoe"
         category_uid: 0
         class_name: "Base Event"
         class_uid: 0
@@ -1933,6 +1983,8 @@ tests:
             name: "Palo Alto Networks Firewall"
             uid: "016201026426"
             vendor_name: "Palo Alto Networks"
+          profiles:
+           - "host"
           sequence: 7699920671375145866
           version: "1.5.0"
         severity: "Unknown"
@@ -1977,6 +2029,9 @@ tests:
       ocsf:
         activity_id: 99
         activity_name: "CONFIG"
+        actor:
+          user:
+            name: "admin"
         category_uid: 0
         class_name: "Base Event"
         class_uid: 0
@@ -1986,6 +2041,8 @@ tests:
             name: "Palo Alto Networks Firewall"
             uid: "016201026426"
             vendor_name: "Palo Alto Networks"
+          profiles:
+           - "host"
           sequence: 7699920671375145866
           version: "1.5.0"
         severity: "Unknown"
@@ -2029,6 +2086,8 @@ tests:
             name: "Palo Alto Networks Firewall"
             uid: "016201026426"
             vendor_name: "Palo Alto Networks"
+          profiles:
+           - "host"
           sequence: 7699920671375145866
           version: "1.5.0"
         severity: "Informational"
@@ -2119,6 +2178,8 @@ tests:
             zone: "untrust"
           src_endpoint:
             ip: "10.60.2.100"
+            owner:
+              name: "CORP\\jdoe"
             port: 51022
             zone: "trust"
         finding_info:
@@ -2214,6 +2275,9 @@ tests:
       ocsf:
         activity_id: 99
         activity_name: "GLOBALPROTECT"
+        actor:
+          user:
+            name: "CORP\\jdoe"
         category_uid: 0
         class_name: "Base Event"
         class_uid: 0
@@ -2223,6 +2287,8 @@ tests:
             name: "Palo Alto Networks Firewall"
             uid: "016201026426"
             vendor_name: "Palo Alto Networks"
+          profiles:
+           - "host"
           sequence: 7699920671375145866
           version: "1.5.0"
         severity: "Unknown"
@@ -2278,6 +2344,9 @@ tests:
       ocsf:
         activity_id: 99
         activity_name: "AUTHENTICATION"
+        actor:
+          user:
+            name: "CORP\\jdoe"
         category_uid: 0
         class_name: "Base Event"
         class_uid: 0
@@ -2287,6 +2356,8 @@ tests:
             name: "Palo Alto Networks Firewall"
             uid: "016201026426"
             vendor_name: "Palo Alto Networks"
+          profiles:
+           - "host"
           sequence: 7699920671375145866
           version: "1.5.0"
         severity: "Unknown"
@@ -2387,6 +2458,8 @@ tests:
             zone: "untrust"
           src_endpoint:
             ip: "2001:db8::10"
+            owner:
+              name: "CORP\\jdoe"
             port: 51022
             zone: "trust"
           url:
@@ -2609,6 +2682,8 @@ tests:
             name: "Palo Alto Networks Firewall"
             uid: "007900000000002"
             vendor_name: "Palo Alto Networks"
+          profiles:
+           - "host"
           sequence: 7701028248951498075
           version: "1.5.0"
         severity: "Informational"
@@ -2647,6 +2722,9 @@ tests:
       ocsf:
         activity_id: 99
         activity_name: "CONFIG"
+        actor:
+          user:
+            name: "admin"
         category_uid: 0
         class_name: "Base Event"
         class_uid: 0
@@ -2656,6 +2734,8 @@ tests:
             name: "Palo Alto Networks Firewall"
             uid: "007900000000002"
             vendor_name: "Palo Alto Networks"
+          profiles:
+           - "host"
           sequence: 7701021535917572103
           version: "1.5.0"
         severity: "Unknown"
@@ -2850,6 +2930,9 @@ tests:
         action_id: 1
         activity_id: 2
         activity_name: "Close"
+        actor:
+          user:
+            name: "CORP\\jdoe"
         category_name: "Network Activity"
         category_uid: 4
         class_name: "Network Activity"
@@ -2874,6 +2957,7 @@ tests:
             uid: "016201026426"
             vendor_name: "Palo Alto Networks"
           profiles:
+           - "host"
            - "security_control"
           sequence: 7699920671375145866
           version: "1.5.0"
@@ -2881,6 +2965,8 @@ tests:
         severity_id: 1
         src_endpoint:
           ip: "10.60.2.100"
+          owner:
+            name: "CORP\\jdoe"
           port: 51022
         time: 1794997275000
         traffic:
@@ -2998,6 +3084,8 @@ tests:
             type_id: 1
           src_endpoint:
             ip: "10.60.2.100"
+            owner:
+              name: "CORP\\jdoe"
             port: 51022
             zone: "trust"
         finding_info:
@@ -3144,6 +3232,8 @@ tests:
             type_id: 1
           src_endpoint:
             ip: "10.60.2.100"
+            owner:
+              name: "CORP\\josé"
             port: 51022
             zone: "trust"
         finding_info:
@@ -3236,6 +3326,8 @@ tests:
             name: "Palo Alto Networks Firewall"
             uid: "016201026426"
             vendor_name: "Palo Alto Networks"
+          profiles:
+           - "host"
           sequence: 7699920671375145866
           version: "1.5.0"
         severity: "High"
@@ -3253,6 +3345,251 @@ tests:
       vsys: "vsys1"
     message: "<14>Nov 18 10:21:17 fw-a timestamp=2026/11/18 10:21:15, serial=016201026426, type=CORRELATION, subtype=compromised-host,\tvsys=vsys1,\tevt.name=beacon-detection,\tobject=,\tmodule=correlation,\tseverity=high,\topaque=Host 10.60.2.100 visited known malware URL (19 times).,\tseqno=7699920671375145866, actionflags=0x0, vsys_name=,\tdevice_name=fw-a"
     status: "warn"
+    tags:
+     - "source:LOGS_SOURCE"
+    timestamp: 1
+ -
+  sample: "<14>Nov 18 10:30:02 fw-a timestamp=2026/11/18 10:30:02, serial=016201026426, type=TRAFFIC, subtype=end, time_generated=2026/11/18 10:30:02, network.client.ip=10.60.2.100, network.destination.ip=10.60.5.20, natsrc=, natdst=, rule=trust-to-servers, srcuser=CORP\\jdoe, dstuser=jsmith@example.com,\tapp=ms-rdp,\tvsys=vsys1,\tsource_zone=trust,\tdestination_zone=servers,\tinbound_if=ethernet1/2,\toutbound_if=ethernet1/3,\tlogset=ndm-panorama,\tsessionid=957901,\trepeatcnt=1,\tnetwork.client.port=51544,\tnetwork.destination.port=3389, natsport=0\tnatdport=0,\tflags=0x400000,\tproto=tcp,\t evt.name=allow,\tbytes=40960,\tnetwork.bytes_read=20480,\tnetwork.bytes_written=20480, start=2026/11/18 10:20:01, elapsed=600, category=any,\tseqno=7699920671375145901,\tactionflags=0x0,\tdstloc=10.0.0.0-10.255.255.255,\tpkts_sent=60, pkts_received=58, session_end_reason=tcp-fin,\tdevice_name=fw-a,\taction_source=from-policy,\ttunnel=N/A,\tchunks=0\tchunks_sent=0\tchunks_received=0"
+  result:
+    custom:
+      action_source: "from-policy"
+      actionflags: "0x0"
+      app: "ms-rdp"
+      bytes: 40960
+      category: "any"
+      chunks: 0
+      chunks_received: 0
+      chunks_sent: 0
+      destination_zone: "servers"
+      device_hostname: "fw-a"
+      device_name: "fw-a"
+      dstloc: "10.0.0.0-10.255.255.255"
+      dstuser: "jsmith@example.com"
+      elapsed: 600
+      evt:
+        name: "allow"
+      flags: "0x400000"
+      inbound_if: "ethernet1/2"
+      logset: "ndm-panorama"
+      natdport: 0
+      natsport: 0
+      network:
+        bytes_read: 20480
+        bytes_written: 20480
+        client:
+          geoip: {}
+          ip: "10.60.2.100"
+          port: 51544
+        destination:
+          ip: "10.60.5.20"
+          port: 3389
+      ocsf:
+        action: "Allowed"
+        action_id: 1
+        activity_id: 2
+        activity_name: "Close"
+        actor:
+          user:
+            name: "CORP\\jdoe"
+        category_name: "Network Activity"
+        category_uid: 4
+        class_name: "Network Activity"
+        class_uid: 4001
+        connection_info:
+          direction: "Unknown"
+          direction_id: 0
+          protocol_name: "tcp"
+          session:
+            uid: "957901"
+        disposition: "Allowed"
+        disposition_id: 1
+        dst_endpoint:
+          ip: "10.60.5.20"
+          owner:
+            name: "jsmith@example.com"
+          port: 3389
+        firewall_rule:
+          name: "trust-to-servers"
+        metadata:
+          event_code: "TRAFFIC"
+          product:
+            name: "Palo Alto Networks Firewall"
+            uid: "016201026426"
+            vendor_name: "Palo Alto Networks"
+          profiles:
+           - "host"
+           - "security_control"
+          sequence: 7699920671375145901
+          version: "1.5.0"
+        severity: "Informational"
+        severity_id: 1
+        src_endpoint:
+          ip: "10.60.2.100"
+          owner:
+            name: "CORP\\jdoe"
+          port: 51544
+        time: 1794997802000
+        traffic:
+          bytes: 40960
+          bytes_in: 20480
+          bytes_out: 20480
+          chunks: 0
+          chunks_in: 0
+          chunks_out: 0
+          packets: 118.0
+          packets_in: 58
+          packets_out: 60
+      outbound_if: "ethernet1/3"
+      pan:
+        firewall:
+          app: "ms-rdp"
+          session_end_reason: "tcp-fin"
+      pan_event_time: 1794997802000
+      pkts_received: 58
+      pkts_sent: 60
+      proto: "tcp"
+      repeatcnt: 1
+      rule: "trust-to-servers"
+      seqno: 7699920671375145901
+      serial: "016201026426"
+      session_end_reason: "tcp-fin"
+      sessionid: 957901
+      source_zone: "trust"
+      srcuser: "CORP\\jdoe"
+      start: "2026/11/18 10:20:01"
+      subtype: "end"
+      time_generated: "2026/11/18 10:30:02"
+      timestamp: "2026/11/18 10:30:02"
+      tunnel: "N/A"
+      type: "TRAFFIC"
+      vsys: "vsys1"
+    message: "<14>Nov 18 10:30:02 fw-a timestamp=2026/11/18 10:30:02, serial=016201026426, type=TRAFFIC, subtype=end, time_generated=2026/11/18 10:30:02, network.client.ip=10.60.2.100, network.destination.ip=10.60.5.20, natsrc=, natdst=, rule=trust-to-servers, srcuser=CORP\\jdoe, dstuser=jsmith@example.com,	app=ms-rdp,	vsys=vsys1,	source_zone=trust,	destination_zone=servers,	inbound_if=ethernet1/2,	outbound_if=ethernet1/3,	logset=ndm-panorama,	sessionid=957901,	repeatcnt=1,	network.client.port=51544,	network.destination.port=3389, natsport=0	natdport=0,	flags=0x400000,	proto=tcp,	 evt.name=allow,	bytes=40960,	network.bytes_read=20480,	network.bytes_written=20480, start=2026/11/18 10:20:01, elapsed=600, category=any,	seqno=7699920671375145901,	actionflags=0x0,	dstloc=10.0.0.0-10.255.255.255,	pkts_sent=60, pkts_received=58, session_end_reason=tcp-fin,	device_name=fw-a,	action_source=from-policy,	tunnel=N/A,	chunks=0	chunks_sent=0	chunks_received=0"
+    tags:
+     - "source:LOGS_SOURCE"
+    timestamp: 1
+ -
+  sample: "<14>Nov 18 10:31:44 fw-a timestamp=2026/11/18 10:31:44, serial=016201026426, type=THREAT, subtype=vulnerability, time_generated=2026/11/18 10:31:44, network.client.ip=10.60.2.100, network.destination.ip=10.60.5.20, natsrc=, natdst=, rule=trust-to-servers, usr.id=CORP\\jdoe, dstuser=CORP\\asmith,\tapp=ms-ds-smb-base,\tvsys=vsys1,\tsource_zone=trust,\tdestination_zone=servers,\tinbound_if=ethernet1/2,\toutbound_if=ethernet1/3,\tlogset=ndm-panorama,\tsessionid=957912,\trepeatcnt=1,\tnetwork.client.port=51602,\tnetwork.destination.port=445,\tproto=tcp,\t evt.name=reset-both,\tmisc=,\tthreatid=Microsoft Windows SMB Remote Code Execution Vulnerability(33148),\tcategory=any,\tseverity=critical,\tdirection=client-to-server,\tseqno=7699920671375145902,\tactionflags=0x0,\tdevice_name=fw-a,\ttunnel=N/A,\tthr_category=code-execution"
+  result:
+    custom:
+      actionflags: "0x0"
+      app: "ms-ds-smb-base"
+      category: "any"
+      destination_zone: "servers"
+      device_hostname: "fw-a"
+      device_name: "fw-a"
+      direction: "client-to-server"
+      dstuser: "CORP\\asmith"
+      evt:
+        name: "reset-both"
+      inbound_if: "ethernet1/2"
+      logset: "ndm-panorama"
+      network:
+        client:
+          geoip: {}
+          ip: "10.60.2.100"
+          port: 51602
+        destination:
+          ip: "10.60.5.20"
+          port: 445
+      ocsf:
+        action: "Denied"
+        action_id: 2
+        activity_id: 1
+        activity_name: "Create"
+        category_name: "Findings"
+        category_uid: 2
+        class_name: "Detection Finding"
+        class_uid: 2004
+        confidence: "Unknown"
+        confidence_id: 0
+        disposition: "Reset"
+        disposition_id: 21
+        evidences:
+         -
+          actor:
+            app_name: "ms-ds-smb-base"
+            session:
+              uid: "957912"
+            user:
+              name: "CORP\\jdoe"
+          connection_info:
+            direction: "Unknown"
+            direction_id: 0
+            protocol_name: "tcp"
+          device:
+            name: "fw-a"
+            type: "Firewall"
+            type_id: 9
+          dst_endpoint:
+            ip: "10.60.5.20"
+            owner:
+              name: "CORP\\asmith"
+            port: 445
+            zone: "servers"
+          src_endpoint:
+            ip: "10.60.2.100"
+            owner:
+              name: "CORP\\jdoe"
+            port: 51602
+            zone: "trust"
+        finding_info:
+          analytic:
+            category: "vulnerability"
+            name: "trust-to-servers"
+            type: "Rule"
+            type_id: 1
+          product:
+            name: "Palo Alto Networks Firewall"
+            vendor_name: "Palo Alto Networks"
+          title: "Microsoft Windows SMB Remote Code Execution Vulnerability(33148)"
+          uid: "016201026426-7699920671375145902"
+        firewall_rule:
+          name: "trust-to-servers"
+        is_alert: true
+        metadata:
+          event_code: "THREAT"
+          product:
+            name: "Palo Alto Networks Firewall"
+            uid: "016201026426"
+            vendor_name: "Palo Alto Networks"
+          profiles:
+           - "security_control"
+          sequence: 7699920671375145902
+          version: "1.5.0"
+        severity: "Critical"
+        severity_id: 5
+        status: "New"
+        status_detail: "reset-both"
+        status_id: 1
+        time: 1794997904000
+      outbound_if: "ethernet1/3"
+      pan:
+        firewall:
+          app: "ms-ds-smb-base"
+          thr_category: "code-execution"
+          threatid: "Microsoft Windows SMB Remote Code Execution Vulnerability(33148)"
+      pan_event_time: 1794997904000
+      pan_status: "critical"
+      proto: "tcp"
+      repeatcnt: 1
+      rule: "trust-to-servers"
+      seqno: 7699920671375145902
+      serial: "016201026426"
+      sessionid: 957912
+      severity: "critical"
+      source_zone: "trust"
+      subtype: "vulnerability"
+      thr_category: "code-execution"
+      threatid: "Microsoft Windows SMB Remote Code Execution Vulnerability(33148)"
+      time_generated: "2026/11/18 10:31:44"
+      timestamp: "2026/11/18 10:31:44"
+      tunnel: "N/A"
+      type: "THREAT"
+      usr:
+        id: "CORP\\jdoe"
+      vsys: "vsys1"
+    message: "<14>Nov 18 10:31:44 fw-a timestamp=2026/11/18 10:31:44, serial=016201026426, type=THREAT, subtype=vulnerability, time_generated=2026/11/18 10:31:44, network.client.ip=10.60.2.100, network.destination.ip=10.60.5.20, natsrc=, natdst=, rule=trust-to-servers, usr.id=CORP\\jdoe, dstuser=CORP\\asmith,	app=ms-ds-smb-base,	vsys=vsys1,	source_zone=trust,	destination_zone=servers,	inbound_if=ethernet1/2,	outbound_if=ethernet1/3,	logset=ndm-panorama,	sessionid=957912,	repeatcnt=1,	network.client.port=51602,	network.destination.port=445,	proto=tcp,	 evt.name=reset-both,	misc=,	threatid=Microsoft Windows SMB Remote Code Execution Vulnerability(33148),	category=any,	severity=critical,	direction=client-to-server,	seqno=7699920671375145902,	actionflags=0x0,	device_name=fw-a,	tunnel=N/A,	thr_category=code-execution"
+    status: "critical"
     tags:
      - "source:LOGS_SOURCE"
     timestamp: 1
