@@ -15,6 +15,7 @@ from ddev.cli.ci.tests.status import (
     TEARDOWN_JOB_TIMEOUT_MINUTES,
     TEST_JOB_TIMEOUT_MINUTES,
     Status,
+    batch_commit_status_context,
     batch_status,
     conclusion_to_status,
     final_batch_status,
@@ -55,6 +56,24 @@ def test_the_workflow_jobs_use_the_timeout_constants(job_id: str, timeout_minute
     """The constants classify timeout stops, so the workflow's own limits must not drift from them."""
     workflow = yaml.safe_load(TEST_BATCH_WORKFLOW.read_text(encoding="utf-8"))
     assert workflow["jobs"][job_id]["timeout-minutes"] == timeout_minutes
+
+
+@pytest.mark.parametrize(
+    ("job_id", "step_name"),
+    [("setup", "Mark the batch pending"), ("teardown", "Settle the batch's result")],
+)
+def test_batch_commit_status_context_matches_workflow(job_id: str, step_name: str):
+    workflow = yaml.safe_load(TEST_BATCH_WORKFLOW.read_text(encoding="utf-8"))
+    step = next(step for step in workflow["jobs"][job_id]["steps"] if step.get("name") == step_name)
+    pr_format = batch_commit_status_context("{0}", pr_number=1, context="{unused}")
+    other_format = batch_commit_status_context("{1}", pr_number=None, context="{0}")
+    expected = (
+        "${{ inputs.pr_number != '' && "
+        f"format('{pr_format}', inputs.batch_id) || format('{other_format}', inputs.context, inputs.batch_id)"
+        " }}"
+    )
+
+    assert " ".join(step["env"]["STATUS_CONTEXT"].split()) == expected
 
 
 @pytest.mark.parametrize(
@@ -307,7 +326,7 @@ def test_final_batch_status(scenario: BatchStatusScenario, expected: Status):
     handler = RecordingJsonHandler()
     logger = make_monitor("test-runner", handler=handler).logger
 
-    status = final_batch_status(
+    status, _ = final_batch_status(
         scenario.run_conclusion,
         jobs,
         batch_id="batch-01",
@@ -322,5 +341,6 @@ def test_final_batch_status(scenario: BatchStatusScenario, expected: Status):
         assert warning["level"] == "warning"
         outcome = "timed out" if scenario.run_conclusion == "cancelled" else "failed"
         assert warning["event"] == f"Batch batch-01 (run 123) passed its tests, but teardown job 5 {outcome}"
+        assert (warning["batch_id"], warning["run_id"], warning["job_id"]) == ("batch-01", 123, 5)
     else:
         assert not handler.events

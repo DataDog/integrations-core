@@ -182,6 +182,20 @@ Database Monitoring (`dbm: true`) collects query execution counts, elapsed time,
 rows read and returned, lock waits, and obfuscated SQL from each database's package cache.
 Configure each database you want to monitor separately.
 
+#### Schema collection
+
+With `dbm: true`, schema collection is enabled by default. It requires **Db2 11.1.4.4
+or later** and a **UTF-8 database (code page 1208)** for the built-in
+[SQL/JSON functions][20]. On unsupported databases, the Agent logs the detected version
+and code page once and skips schema collection. Metrics and other DBM features continue.
+After upgrading Db2 or configuring a UTF-8 database, restart the Agent to retry.
+Set `collect_schemas.enabled: false` to disable schema collection explicitly.
+
+Schema collection intervals must be finite and positive; fractional seconds are supported.
+Table limits, column limits, and query timeouts must be positive integers. Null schema
+settings use their documented defaults, and null filter lists are treated as empty lists.
+See the [sample configuration][5] for these options.
+
 #### Connect to a fixed server
 
 Configure exactly one check instance for each database on each monitored server. The Agent
@@ -225,6 +239,34 @@ not already have an authority that grants access, run this in each monitored dat
 
 ```sql
 GRANT EXECUTE ON FUNCTION SYSPROC.MON_GET_PKG_CACHE_STMT TO USER <DATADOG_USER>;
+```
+
+Schema collection requires `SELECT` on the catalog objects below. If the monitoring user
+lacks these privileges, for example on a database created with `RESTRICTIVE`, connect to
+each monitored database with `ACCESSCTRL` or `SECADM` authority and grant access to these
+objects:
+
+```sql
+GRANT SELECT ON TABLE SYSCAT.COLUMNS TO USER <DATADOG_USER>;
+GRANT SELECT ON TABLE SYSCAT.DATAPARTITIONEXPRESSION TO USER <DATADOG_USER>;
+GRANT SELECT ON TABLE SYSCAT.DATAPARTITIONS TO USER <DATADOG_USER>;
+GRANT SELECT ON TABLE SYSCAT.INDEXCOLUSE TO USER <DATADOG_USER>;
+GRANT SELECT ON TABLE SYSCAT.INDEXES TO USER <DATADOG_USER>;
+GRANT SELECT ON TABLE SYSCAT.KEYCOLUSE TO USER <DATADOG_USER>;
+GRANT SELECT ON TABLE SYSCAT.REFERENCES TO USER <DATADOG_USER>;
+GRANT SELECT ON TABLE SYSCAT.SCHEMATA TO USER <DATADOG_USER>;
+GRANT SELECT ON TABLE SYSCAT.TABLES TO USER <DATADOG_USER>;
+GRANT SELECT ON TABLE SYSIBM.SYSDUMMY1 TO USER <DATADOG_USER>;
+```
+
+On a `RESTRICTIVE` database, also grant the monitoring user `USAGE` on the applicable
+workload and `EXECUTE` on the Db2 CLI packages used by its driver. For example, for the
+default workload and the `NULLID.SYSSH200` package, run the following grants. See IBM's
+[workload privileges][21] and [CLI packages][22] documentation.
+
+```sql
+GRANT USAGE ON WORKLOAD SYSDEFAULTUSERWORKLOAD TO USER <DATADOG_USER>;
+GRANT EXECUTE ON PACKAGE NULLID.SYSSH200 TO USER <DATADOG_USER>;
 ```
 
 #### Enable query activity collection
@@ -419,3 +461,7 @@ Additional helpful documentation, links, and articles:
 
 [18]: https://www.ibm.com/docs/en/db2/12.1.x?topic=njcshacd-configuration-db2-automatic-client-reroute-support-applications-other-than-java
 [19]: https://www.ibm.com/docs/en/db2/12.1.x?topic=file-data-server-driver-configuration-location
+
+[20]: https://www.ibm.com/docs/en/db2/11.5.x?topic=json-sql-access-documents
+[21]: https://www.ibm.com/docs/en/db2/11.5.x?topic=privileges-usage-privilege-workloads
+[22]: https://www.ibm.com/support/pages/75-ways-demystify-db2-9-tech-tip-db2-cli-packages-demystified

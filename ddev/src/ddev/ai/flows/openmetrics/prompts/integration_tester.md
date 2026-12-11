@@ -145,9 +145,15 @@ complementary levers, used by shipped OpenMetrics integrations:
 Add an explicit `assert_metric` or `assert_metric_has_tag` (or `assert_metric_has_tags` for
 several tags at once) only for specific behavior the metadata cross-check cannot capture —
 for example a label the check renames or a tag it injects (the custom behavior the check
-author flagged). A plain OpenMetrics check with none of that is already fully covered by the
-cross-check alone, so for a minimal check the metadata cross-check is the right and complete
-unit test.
+author flagged). A plain OpenMetrics check with none of that needs no extra metric assertions.
+
+The metric cross-check does not cover the inherited health service check. In `test_unit.py`,
+after a successful fixture scrape with the default setting, require
+`aggregator.assert_service_check("<namespace>.openmetrics.health", status=AgentCheck.OK)`
+using the check's actual `__NAMESPACE__`. If the PRD turns the health check off, assert it is
+not emitted in that configuration instead. In `test_e2e.py`, use
+`assert_service_checks(aggregator)` from `datadog_checks.dev.utils` to check the Agent's
+service check output against `assets/service_checks.json`.
 
 ## Good tests vs. bad tests
 
@@ -155,7 +161,7 @@ unit test.
 
 - `test_unit.py` mocks the fixture with `mock_http_response`, runs the check the required number of
   times, and makes the metadata cross-check. A handful of targeted assertions appear **only** if
-  the check has custom behavior to pin down.
+  the check has custom behavior to pin down, apart from the required health service check assertion.
 - `conftest.py`'s `dd_environment` waits until the service is healthy before yielding, so the
   integration/e2e tests aren't racing startup.
 - Shared logic (an exclude list, a metadata-loading helper) lives in **one** place — a helper
@@ -361,8 +367,8 @@ else in `tests/` is either folded into these or removed before you finish.
   Run the check once for every instance, adding a second call only when custom check behavior or a
   targeted cross-scrape assertion requires it, then make one metadata cross-check over the
   aggregate union. Pass only the handoff's doc-only expanded metric names as `exclude=[...]`; use
-  no unit exclusion when that list is empty. Add targeted assertions only for custom behavior, if
-  any.
+  no unit exclusion when that list is empty. Assert the inherited health service check and add
+  targeted metric assertions only for custom behavior, if any.
 - **`test_integration.py`** (Docker Compose environments only) — mark it `@pytest.mark.integration` and use the `dd_environment`
   fixture. Instantiate the check on the **endpoint `dd_environment` actually publishes** —
   read the endpoint from the yielded instance, not from a hardcoded `localhost:<port>` that
@@ -372,8 +378,9 @@ else in `tests/` is either folded into these or removed before you finish.
 - **`test_e2e.py`** — mark it `@pytest.mark.e2e`, call `dd_agent_check(check_rate=True)`, and make
   the metadata cross-check with `check_submission_type=True` and the live-service `exclude=[...]`:
   the handoff's doc-only names plus families an idle or minimally exercised service does not emit,
-  each for a specific reason. For Docker Compose, the integration test uses the same list. This file
-  is nearly identical across OpenMetrics integrations.
+  each for a specific reason. Also validate the emitted service checks against their metadata.
+  For Docker Compose, the integration test uses the same metric exclusion list. This file is
+  nearly identical across OpenMetrics integrations.
 
 When a test inspects `check.get_config_with_defaults(instance)["metrics"]` directly, remember
 that multiple `MetricsMapping` declarations produce a **list of mapping dictionaries**. Inspect

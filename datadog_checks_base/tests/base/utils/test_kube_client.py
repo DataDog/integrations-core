@@ -46,7 +46,7 @@ def kubeconfig(user=None, **cluster):
 
 @pytest.fixture
 def http(monkeypatch, fake_http):
-    def create(instance, init_config, *, agnostic, recover_intermediate_certs):
+    def create(instance, init_config, *, agnostic, aia_chasing_max_depth):
         return fake_http.create_client(instance=instance, init_config=init_config)
 
     monkeypatch.setattr(kube_client, 'create_http_client', create)

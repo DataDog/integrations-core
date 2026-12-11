@@ -151,14 +151,14 @@ class PullRequest(PullRequestSimple):
     required: the schema declares it as a required integer, and a caller listing a pull request's
     files needs it to tell a complete list from a silently truncated one. Validation failing is
     the point, since the alternative is reading a missing count as an empty diff and testing
-    nothing.
+    nothing. `mergeable` is null while GitHub is computing the merge.
 
     Field reference (the `pull-request` schema):
     https://docs.github.com/en/rest/pulls/pulls#get-a-pull-request
     """
 
     changed_files: int
+    mergeable: bool | None
 
-    # Also full-only, but left optional: `port-commit` reads it as a boolean and the schema's other
-    # additions (`additions`, `deletions`, `commits`, `mergeable`, ...) are not modelled at all.
+    # Kept optional because `port-commit` only checks its truthiness.
     merged: bool | None = None

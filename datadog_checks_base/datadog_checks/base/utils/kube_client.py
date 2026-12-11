@@ -114,7 +114,7 @@ def _new_http(instance: dict) -> HTTPClient:
         {'allow_redirects': False, **instance},
         {'use_agent_proxy': False},
         agnostic=True,
-        recover_intermediate_certs=False,
+        aia_chasing_max_depth=0,
     )
     # Only the explicit per-request proxies below may come from the environment.
     http.trust_env = False
