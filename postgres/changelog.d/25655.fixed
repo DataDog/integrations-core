@@ -1,0 +1,1 @@
+Pre-aggregate columns, indexes, and foreign keys per table in Postgres schema collection to eliminate Cartesian row multiplication and reduce temp-file spills.
