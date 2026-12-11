@@ -113,7 +113,7 @@ emit, and never describe features (logs, events, APM) it does not ship.
   ```
 
   Keep or restore the numbered reference at the bottom of the README and verify that it points
-  to this integration's `assets/service_checks.json`, as in n8n and KrakenD.
+  to this integration's `assets/service_checks.json`.
 - **Metrics.** Always the "See [metadata.csv][N] for a list of metrics" line — never an inline
   metric table.
 - **Further Reading** (optional). A short list of official documentation links is a nice touch
