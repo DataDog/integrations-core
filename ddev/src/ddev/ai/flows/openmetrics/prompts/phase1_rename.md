@@ -24,10 +24,7 @@ official documentation. Beyond the catalog families and any metric you confirm i
 
 ## Step 1 — Ensure the integration package exists
 
-The integration package may or may not exist yet.
-
-**If it is absent,** create the integration with the scaffolding tool. It takes no input.
-This creates the `<integration_name>/` directory with its manifest and boilerplate files.
+If the integration package doesn't exist yet, create it with `ddev_create`.
 
 **If it is already there,** do not run the scaffolding tool over it and do not create a second
 package. Adopt the existing directory instead.

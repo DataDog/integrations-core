@@ -11,8 +11,7 @@ ${inspect_endpoint_memory}
 
 ## What must be true
 
-`<integration_name>` is the integration's directory name. The worker summary lists
-the exact file paths; use them.
+The worker summary lists the exact file paths; use them.
 
 1. Read every rename mapping: `metrics.yaml` for a single endpoint, or every
    `metrics/<endpoint_name>.yaml` for multiple endpoints. Collect the deduplicated union of
