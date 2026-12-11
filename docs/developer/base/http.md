@@ -102,6 +102,40 @@ This applies to existing and newly created sessions, including requests with `au
 environment settings, such as proxies. It does not suppress `auth_token` handling or an `Authorization` entry in `headers`.
 Explicit per-request authentication still overrides client configuration.
 
+## Reading Kubernetes resources
+
+Use `KubernetesClient` from `datadog_checks.base.utils.kube_client` to list or read resources without the Kubernetes SDK.
+Use the mounted Kubernetes service account by default, or pass a trusted `kubeconfig` dictionary or `kubeconfig_path`.
+Keep one client per check to cache credentials; use it as a context manager for short-lived reads, or call `close()` when
+finished.
+
+```python
+from datadog_checks.base.utils.kube_client import KubernetesClient
+
+with KubernetesClient() as kube:
+    pods = kube.list('pods', namespace='default', field_selector='status.phase=Running')['items']
+    lease = kube.read('leases', 'leader', group='coordination.k8s.io', namespace='default')
+```
+
+The client returns the API's JSON objects without converting them to SDK models. Omitting `namespace` lists across all
+namespaces or targets a cluster-scoped resource. Pass `group` for an API under `/apis` and `version` if it is not `v1`.
+HTTP failures use the backend-neutral exceptions below; for a status error, read `error.response.status_code`.
+
+Only load kubeconfigs from trusted administrators: they can run credential plugins and reference local files. The client
+tries a recognized legacy auth provider (`gcp`, `azure`, or `oidc`), a bearer token or token file, an exec plugin, then
+basic authentication. Client certificates also work with these methods. File-based kubeconfigs store refreshed legacy
+provider credentials in the selected user's file without replacing the file or its permissions. Clients using this helper
+coordinate write-back with an advisory lock; external editors may not honor it. If a write fails, the client attempts to
+restore the original bytes, but an in-place update is not crash-atomic. Inline configuration is not written back.
+
+For legacy GCP authentication, Application Default Credentials require `google-auth` in the check's Python environment.
+A still-usable access token or a configured `cmd-path` does not require `google-auth`.
+
+For OIDC discovery and token exchange, the issuer must be trusted by the system or by the configured
+`idp-certificate-authority` or `idp-certificate-authority-data`. The discovery document must name the configured issuer.
+A private issuer previously relying on unverified discovery needs its CA configured. This trust is independent of the
+Kubernetes API server's TLS settings.
+
 ## Managing cookies
 
 The client persists cookies that responses to persistent requests set, and sends them with later persistent requests.

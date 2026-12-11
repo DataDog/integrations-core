@@ -1062,6 +1062,8 @@ class RequestsWrapper(object):
         We leave it to callers to mount any HTTPS adapters if necessary.
         """
         session = requests.Session()
+        if self.tls_config['tls_verify_proxy']:
+            session.mount('http://', requests_adapter.HTTPSProxyTLSAdapter())
         if self.options['auth'] is suppress_default_auth:
             _suppress_netrc_auth(session)
         # Enable Unix Domain Socket (UDS) support.
