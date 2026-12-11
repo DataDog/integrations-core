@@ -16,6 +16,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from threading import Event, Thread
 from types import SimpleNamespace
+from unittest.mock import MagicMock
 
 import pytest
 import yaml
@@ -364,6 +365,9 @@ def jwt(expiry):
 
 
 def test_oidc_refresh_discovers_endpoint_and_keeps_rotated_refresh_token(http, monkeypatch):
+    now = int(datetime(2026, 1, 1, tzinfo=timezone.utc).timestamp())
+    initial_token, short_token = jwt(now + 30), jwt(now + 270)
+    monkeypatch.setattr('time.time', lambda: now)
     endpoint = 'https://tokens.example.test/token/'
     monkeypatch.setenv('https_proxy', 'http://proxy.example.test:8080')
     monkeypatch.setenv('no_proxy', 'issuer.example.test:443')
@@ -373,20 +377,24 @@ def test_oidc_refresh_discovers_endpoint_and_keeps_rotated_refresh_token(http, m
         FakeHTTPResponse(json_result={'token_endpoint': endpoint, 'issuer': OIDC_ISSUER}),
     )
     http.register_response(
-        'POST', endpoint, FakeHTTPResponse(json_result={'id_token': jwt(1), 'refresh_token': 'rotated'}), once=True
+        'POST', endpoint, FakeHTTPResponse(json_result={'id_token': short_token, 'refresh_token': 'rotated'}), once=True
     )
     http.register_response('POST', endpoint, FakeHTTPResponse(json_result={'id_token': jwt(4070908800)}), once=True)
     http.register_response('GET', SERVER + '/api/v1/pods', FakeHTTPResponse(json_result={'items': []}))
     config = {
-        'id-token': jwt(0),
+        'id-token': initial_token,
         'refresh-token': 'old',
         'idp-issuer-url': OIDC_ISSUER,
         'client-id': 'u',
         'client-secret': 'p',
     }
     with KubernetesClient(kubeconfig=kubeconfig({'auth-provider': {'name': 'oidc', 'config': config}})) as client:
-        for _ in range(3):
-            client.list('pods')
+        client.list('pods')
+        now += 30
+        client.list('pods')
+        client.list('pods')
+        now += 240
+        client.list('pods')
     discoveries = [r for r in http.requests if r.url.startswith(OIDC_ISSUER)]
     assert [r.options['proxies'] for r in discoveries] == [{}, {}]
     posts = [r for r in http.requests if r.method == 'POST']
@@ -395,8 +403,9 @@ def test_oidc_refresh_discovers_endpoint_and_keeps_rotated_refresh_token(http, m
     assert [r.options['headers']['Authorization'] for r in posts] == ['Basic dTpw'] * 2
     api = [r for r in http.requests if r.url.startswith(SERVER)]
     assert [r.options['headers']['Authorization'] for r in api] == [
-        f'Bearer {jwt(1)}',
-        f'Bearer {jwt(4070908800)}',
+        f'Bearer {initial_token}',
+        f'Bearer {short_token}',
+        f'Bearer {short_token}',
         f'Bearer {jwt(4070908800)}',
     ]
     assert config['refresh-token'] == 'old'
@@ -543,6 +552,61 @@ def test_oidc_refresh_writes_selected_user_for_next_client(http, tmp_path, monke
         assert users_file.stat().st_mode == initial_stat.st_mode
     assert first['user']['token'] == 'fallback'
     assert second == {'name': 'unrelated', 'user': {'token': 'another-token'}}
+
+
+@pytest.mark.parametrize('can_restore', [True, False])
+def test_kubeconfig_short_write_recovery(http, tmp_path, monkeypatch, caplog, can_restore):
+    endpoint = OIDC_ISSUER + '/token'
+    discovery = {'issuer': OIDC_ISSUER, 'token_endpoint': endpoint}
+    http.register_response(
+        'GET', OIDC_ISSUER + '/.well-known/openid-configuration', FakeHTTPResponse(json_result=discovery)
+    )
+    rotated_token = jwt(4070908800) + 'more-data-than-the-original-token'
+    http.register_response('POST', endpoint, FakeHTTPResponse(json_result={'id_token': rotated_token}), once=True)
+    http.register_response('GET', SERVER + '/api/v1/pods', FakeHTTPResponse(json_result={'items': []}))
+    provider = {'id-token': jwt(0), 'refresh-token': 'original', 'idp-issuer-url': OIDC_ISSUER, 'client-id': 'id'}
+    path = tmp_path / 'config.yaml'
+    original = yaml.safe_dump(kubeconfig({'auth-provider': {'name': 'oidc', 'config': provider}})).encode()
+    path.write_bytes(original)
+    real_open = Path.open
+    attempted = False
+    damaged = b''
+
+    def open_config(self, mode='r', *args, **kwargs):
+        stream = real_open(self, mode, *args, **kwargs)
+        if self != path or mode != 'r+b':
+            return stream
+        wrapper = MagicMock(wraps=stream)
+        wrapper.__exit__.side_effect = stream.__exit__
+
+        def write(payload):
+            nonlocal attempted, damaged
+            if not attempted:
+                attempted = True
+                count = stream.write(payload[:-1])
+                damaged = path.read_bytes()
+                return count
+            if not can_restore:
+                raise OSError(errno.EIO, 'test-only rollback details')
+            return stream.write(payload)
+
+        wrapper.write.side_effect = write
+        return wrapper
+
+    monkeypatch.setattr(Path, 'open', open_config)
+    with KubernetesClient(kubeconfig_path=path) as client:
+        assert client.list('pods') == {'items': []}
+        assert client.list('pods') == {'items': []}
+    assert len(damaged) > len(original)
+    assert [r.options['headers']['Authorization'] for r in http.requests if r.url.startswith(SERVER)] == [
+        f'Bearer {rotated_token}',
+        f'Bearer {rotated_token}',
+    ]
+    assert 'Could not persist refreshed Kubernetes oidc credentials' in caplog.text
+    assert ('Could not restore Kubernetes kubeconfig after failed write' in caplog.text) is not can_restore
+    assert 'test-only rollback details' not in caplog.text
+    assert rotated_token not in caplog.text
+    assert path.read_bytes() == (original if can_restore else damaged)
 
 
 def test_overlapping_refreshes_preserve_both_users(http, tmp_path):

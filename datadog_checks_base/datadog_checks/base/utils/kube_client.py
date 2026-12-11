@@ -490,7 +490,7 @@ class _LegacyAuth:
         self._cached: _Credential | None = None
 
     def credential(self) -> _Credential | None:
-        skew = 0 if self._name == 'azure' else EXPIRY_SKEW
+        skew = EXPIRY_SKEW if self._name == 'gcp' else 0
         if self._cached is not None and not self._cached.expired(skew):
             return self._cached
         try:
@@ -590,7 +590,7 @@ class _LegacyAuth:
 
     def _oidc(self, *, can_write: bool) -> tuple[_Credential | None, dict]:
         current = _oidc_credential(self._config.get('id-token'))
-        if current is None or not current.expired(EXPIRY_SKEW):
+        if current is None or not current.expired():
             return current, {}
         if not can_write:
             raise KubernetesConfigError('Kubernetes kubeconfig cannot store refreshed OIDC credentials')
@@ -680,9 +680,28 @@ class _LegacyAuth:
             self._reload_credentials(current if same_file else self._source.read_bytes())
             raise KubernetesConfigError('Kubeconfig changed during refresh')
         stream.seek(0)
-        if stream.write(payload) != len(payload):
-            raise OSError('Incomplete write of Kubernetes kubeconfig')
-        stream.truncate()
+        try:
+            if stream.write(payload) != len(payload):
+                raise OSError('Incomplete write of Kubernetes kubeconfig')
+            stream.truncate()
+        except OSError:
+            # The same-inode update preserves ACLs, but a failed write may have changed a prefix of the file.
+            try:
+                stream.seek(0)
+                remaining = memoryview(original)
+                for _ in range(8):
+                    if not remaining:
+                        break
+                    count = stream.write(remaining)
+                    if not count:
+                        break
+                    remaining = remaining[count:]
+                if remaining:
+                    raise OSError('Incomplete restoration of Kubernetes kubeconfig')
+                stream.truncate()
+            except OSError:
+                LOGGER.warning('Could not restore Kubernetes kubeconfig after failed write')
+            raise
 
 
 def _azure_expiry(value: int | str | None) -> float | None:

@@ -125,7 +125,8 @@ Only load kubeconfigs from trusted administrators: they can run credential plugi
 tries a recognized legacy auth provider (`gcp`, `azure`, or `oidc`), a bearer token or token file, an exec plugin, then
 basic authentication. Client certificates also work with these methods. File-based kubeconfigs store refreshed legacy
 provider credentials in the selected user's file without replacing the file or its permissions. Clients using this helper
-coordinate write-back with an advisory lock; external editors may not honor it. Inline configuration is not written back.
+coordinate write-back with an advisory lock; external editors may not honor it. If a write fails, the client attempts to
+restore the original bytes, but an in-place update is not crash-atomic. Inline configuration is not written back.
 For OIDC discovery and token exchange, the issuer must be trusted by the system or by the configured
 `idp-certificate-authority` or `idp-certificate-authority-data`. The discovery document must name the configured issuer.
 A private issuer previously relying on unverified discovery needs its CA configured. This trust is independent of the
