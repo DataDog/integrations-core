@@ -18,8 +18,9 @@ from pathlib import Path
 
 import requests
 from requests.adapters import HTTPAdapter
-from tuf.ngclient import RequestsFetcher, Updater
+from tuf.ngclient import Updater
 from tuf.ngclient.config import UpdaterConfig
+from tuf.ngclient.requests_fetcher import RequestsFetcher
 from urllib3.util.retry import Retry
 
 from .exceptions import (
@@ -92,6 +93,8 @@ class TUFPointerDownloader:
             target_dir=str(target_dir),
             config=UpdaterConfig(prefix_targets_with_hash=True),
             fetcher=RetryingRequestsFetcher(),
+            # Use the root.json that _bootstrap_metadata_dir copied from the packaged data into metadata_dir.
+            bootstrap=None,
         )
 
     @staticmethod
