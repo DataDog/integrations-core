@@ -1,0 +1,1 @@
+Add the hung task count, read from `/proc/sys/kernel/hung_task_detect_count`, as `system.linux.hung_task_detect_count`.
