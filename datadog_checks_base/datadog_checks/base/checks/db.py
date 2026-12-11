@@ -56,6 +56,10 @@ class DatabaseCheck(AgentCheck):
         self._async_job_registry[job.job_name] = job
         return job
 
+    def get_async_job(self, job_name: str) -> "DBMAsyncJob | None":
+        """Return the registered async job with `job_name`, or `None` if not registered."""
+        return self._async_job_registry.get(job_name)
+
     def run_async_jobs(self, tags: List[str]) -> None:
         """
         Run each registered job's loop, forwarding ``tags`` to every job.
@@ -82,14 +86,18 @@ class DatabaseCheck(AgentCheck):
 
     def shutdown_async_jobs(self) -> None:
         """
-        Wait for every registered job's loop to finish (:meth:`~DBMAsyncJob.wait_for_completion`)
-        and run its teardown (:meth:`~DBMAsyncJob.shutdown`).
+        Wait for every registered job's loop to finish (`DBMAsyncJob.wait_for_completion`)
+        and run its teardown (`DBMAsyncJob.shutdown`), then clear each job's back-reference to
+        this check so reference cycles are broken even if a subclass forgets to clear `_check`.
 
-        Must not run concurrently with ``check()``.
+        Must not run concurrently with `check()`.
         """
         for job in self._async_job_registry.values():
-            job.wait_for_completion()
-            job.shutdown()
+            try:
+                job.wait_for_completion()
+                job.shutdown()
+            finally:
+                job._check = None
 
     @property
     def is_cancelled(self) -> bool:

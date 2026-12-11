@@ -192,6 +192,17 @@ def test_register_async_job_requires_job_name(registry_check):
         registry_check.register_async_job(RegistryTestJob(registry_check, job_name=None))
 
 
+def test_get_async_job(registry_check):
+    assert registry_check.get_async_job("query-metrics") is None
+
+    first = registry_check.register_async_job(RegistryTestJob(registry_check, job_name="query-metrics"))
+    assert registry_check.get_async_job("query-metrics") is first
+
+    second = registry_check.register_async_job(RegistryTestJob(registry_check, job_name="query-metrics"))
+    assert registry_check.get_async_job("query-metrics") is second
+    assert registry_check.get_async_job("missing") is None
+
+
 @pytest.mark.parametrize("enabled", [True, False], ids=["enabled", "disabled"])
 def test_run_async_jobs_starts_only_enabled_jobs(registry_check, enabled):
     job = registry_check.register_async_job(RegistryTestJob(registry_check, enabled=enabled))
@@ -224,9 +235,24 @@ def test_shutdown_async_jobs_tears_down_and_calls_shutdown(registry_check, start
 
     registry_check.shutdown_async_jobs()
 
-    # The future is cleared and shutdown runs once, whether or not a loop was started.
+    # The future is cleared, shutdown runs once, and the back-reference to the check is broken.
     assert job._job_loop_future is None
     assert job.shutdown_calls == 1
+    assert job._check is None
+
+
+def test_shutdown_async_jobs_clears_check_reference_on_shutdown_error():
+    class FailingShutdownJob(RegistryTestJob):
+        def shutdown(self) -> None:
+            raise RuntimeError("boom")
+
+    check = FakeDatabaseCheck("test", {}, [{}])
+    job = check.register_async_job(FailingShutdownJob(check))
+
+    with pytest.raises(RuntimeError, match="boom"):
+        check.shutdown_async_jobs()
+
+    assert job._check is None
 
 
 def test_run_without_cancel_leaves_check_usable():
@@ -332,7 +358,9 @@ def test_check_is_reclaimed_after_cancel():
     clear it in _finalize(), or in the relevant shutdown() method.
     """
     check = LifecycleCheck("test", {}, [{}])
-    check.register_async_job(RegistryTestJob(check))
+    # Store the job on an instance attribute like real integrations do, creating a check <-> job
+    # reference cycle that shutdown_async_jobs() must break by clearing job._check.
+    check.job = check.register_async_job(RegistryTestJob(check))
     check.run_async_jobs([])
     ref = weakref.ref(check)
 
