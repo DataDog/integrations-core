@@ -81,9 +81,10 @@
         "statuses": [
             "ok",
             "warning",
-            "critical"
+            "critical",
+            "unknown"
         ],
         "name": "Certificate chain algorithms",
-        "description": "Returns `CRITICAL` if a certificate in the chain is signed with SHA-1 or MD5 or has an RSA key under 2048 bits, returns `WARNING` if a CA certificate in the chain has an ECDSA P-256 key, which browsers reject starting 2027-03-15, otherwise returns `OK`."
+        "description": "Returns `CRITICAL` if a certificate in the chain is signed with SHA-1 or MD5 or has an RSA key under 2048 bits, returns `WARNING` if a CA certificate in the chain has an ECDSA P-256 key, which browsers reject starting 2027-03-15, otherwise returns `OK`. Returns `UNKNOWN` if the chain cannot be assessed, for example when certificate validation fails."
     }
 ]

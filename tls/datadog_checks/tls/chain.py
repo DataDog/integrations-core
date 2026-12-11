@@ -76,22 +76,26 @@ def dedupe_der_chain(*chains: list[bytes]) -> list[bytes]:
 
 
 def describe_chain(certs: list[x509.Certificate]) -> list[CertificateAlgorithms]:
-    """Describe each certificate. The first certificate is the leaf."""
+    """Describe each certificate. The first certificate is the leaf unless it is self-signed."""
     return [describe_certificate(cert, index == 0) for index, cert in enumerate(certs)]
 
 
-def describe_certificate(cert: x509.Certificate, is_leaf: bool) -> CertificateAlgorithms:
+def describe_certificate(cert: x509.Certificate, is_first: bool) -> CertificateAlgorithms:
     self_issued = cert.subject == cert.issuer
-    if is_leaf:
-        position = LEAF
-    elif self_issued:
+    # A self-signed first certificate is its own trust anchor, so it is judged as a root. This keeps
+    # the verdict for a lone root the same as for that root at the end of a bundle.
+    if self_issued and (not is_first or _is_self_signed(cert)):
         position = ROOT
+    elif is_first:
+        position = LEAF
     else:
         position = INTERMEDIATE
 
     key_type, key_size, curve = _describe_public_key(cert)
 
     oid = cert.signature_algorithm_oid
+    # cryptography names unregistered OIDs 'Unknown OID'.
+    signature_algorithm = oid._name if oid._name != 'Unknown OID' else oid.dotted_string
     try:
         hash_algorithm = cert.signature_hash_algorithm
         signature_hash = hash_algorithm.name if hash_algorithm else None
@@ -104,11 +108,19 @@ def describe_certificate(cert: x509.Certificate, is_leaf: bool) -> CertificateAl
         key_type=key_type,
         key_size=key_size,
         curve=curve,
-        signature_algorithm=getattr(oid, '_name', None) or oid.dotted_string,
+        signature_algorithm=signature_algorithm,
         signature_oid=oid.dotted_string,
         signature_hash=signature_hash,
         self_issued=self_issued,
     )
+
+
+def _is_self_signed(cert: x509.Certificate) -> bool:
+    try:
+        cert.verify_directly_issued_by(cert)
+    except Exception:
+        return False
+    return True
 
 
 def _describe_public_key(cert: x509.Certificate) -> tuple[str, int | None, str | None]:

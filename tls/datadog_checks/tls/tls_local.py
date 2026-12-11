@@ -63,13 +63,16 @@ class TLSLocalCheck(object):
         self.agent_check.check_age(cert)
         if cert is not None:
             self.agent_check.check_chain_algorithms(self._get_local_chain(cert, data))
+        else:
+            self.agent_check.report_chain_algorithms_unknown()
 
     def _get_local_chain(self, cert: Certificate, data: bytes) -> list[Certificate]:
         """Return every certificate of a PEM bundle, leaf first, falling back to the leaf alone."""
         if b'-----BEGIN CERTIFICATE-----' not in data:
             return [cert]
         try:
-            return load_pem_x509_certificates(data) or [cert]
+            # Bundles sometimes repeat a certificate; report each problem once, as the remote path does.
+            return list(dict.fromkeys(load_pem_x509_certificates(data))) or [cert]
         except Exception as e:
             self.log.debug('Error while parsing the certificate chain, using only the first certificate: %s', e)
             return [cert]

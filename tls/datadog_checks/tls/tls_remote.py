@@ -160,6 +160,9 @@ class TLSRemoteCheck(object):
         self.agent_check.check_age(cert)
         if cert is not None:
             self.agent_check.check_chain_algorithms(self._load_chain(chain_der) or [cert])
+        elif sock is not None:
+            # The connection worked but the handshake or parsing failed, so `tls.cert_validation` is CRITICAL.
+            self.agent_check.report_chain_algorithms_unknown()
 
     def _get_cert_and_protocol_version(self, sock):
         cert = None

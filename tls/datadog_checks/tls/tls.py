@@ -189,7 +189,9 @@ class TLSCheck(AgentCheck):
         try:
             described = describe_chain(chain)
         except Exception as e:
-            self.log.warning('Could not read the algorithms of the certificate chain: %s', e)
+            message = 'Could not read the algorithms of the certificate chain: {}'.format(e)
+            self.log.warning(message)
+            self.service_check(SERVICE_CHECK_CHAIN_ALGORITHMS, self.UNKNOWN, tags=self._tags, message=message)
             return
         for cert in described:
             self.log.debug('Certificate chain algorithms: %s', cert.describe())
@@ -202,6 +204,18 @@ class TLSCheck(AgentCheck):
         else:
             message = None
         self.service_check(SERVICE_CHECK_CHAIN_ALGORITHMS, assessment.status, tags=self._tags, message=message)
+
+    def report_chain_algorithms_unknown(self) -> None:
+        """Report that the chain could not be assessed because the certificate was not retrieved or validated."""
+        if not self._check_chain_algorithms:
+            return
+        self.service_check(
+            SERVICE_CHECK_CHAIN_ALGORITHMS,
+            self.UNKNOWN,
+            tags=self._tags,
+            message='Could not assess the certificate chain: the certificate was not retrieved or validated, '
+            'see `{}`'.format(SERVICE_CHECK_VALIDATION),
+        )
 
     def check_age(self, cert):
         if cert is None:

@@ -4,13 +4,14 @@
 import socket
 import ssl
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import suppress
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 import pytest
 from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
-from cryptography.hazmat.primitives.asymmetric import ec, padding, rsa
+from cryptography.hazmat.primitives.asymmetric import ec, rsa
 from cryptography.x509.oid import NameOID
 from pytest_mock import MockerFixture
 
@@ -38,19 +39,23 @@ def make_key(key_type: str) -> PrivateKey:
     return rsa.generate_private_key(public_exponent=65537, key_size=int(key_type.removeprefix('rsa')))
 
 
-SHA256_WITH_RSA_OID = bytes.fromhex('06092a864886f70d01010b')
-SHA1_WITH_RSA_OID = bytes.fromhex('06092a864886f70d010105')
+# DER-encoded OIDs of RSA signature algorithms, all the same length.
+RSA_SIGNATURE_OIDS = {
+    'sha256': bytes.fromhex('06092a864886f70d01010b'),
+    'sha1': bytes.fromhex('06092a864886f70d010105'),
+    'md5': bytes.fromhex('06092a864886f70d010104'),
+    'md4': bytes.fromhex('06092a864886f70d010103'),
+    'md2': bytes.fromhex('06092a864886f70d010102'),
+}
 
 
-def resign_with_sha1(cert: x509.Certificate, issuer_key: rsa.RSAPrivateKey) -> x509.Certificate:
-    """Re-sign an RSA-signed certificate with SHA-1, which cryptography refuses to do.
+def relabel_signature(cert: x509.Certificate, algorithm: str) -> x509.Certificate:
+    """Relabel an RSA SHA-256 signature as a weak algorithm, which cryptography refuses to sign with.
 
-    Both OIDs and both signatures have the same length, so they can be replaced in place.
+    The signature bytes stay SHA-256, so it no longer verifies; the assessment only reads the algorithm.
     """
-    der = cert.public_bytes(serialization.Encoding.DER).replace(SHA256_WITH_RSA_OID, SHA1_WITH_RSA_OID)
-    tbs = x509.load_der_x509_certificate(der).tbs_certificate_bytes
-    signature = issuer_key.sign(tbs, padding.PKCS1v15(), hashes.SHA1())
-    return x509.load_der_x509_certificate(der[: -len(signature)] + signature)
+    der = cert.public_bytes(serialization.Encoding.DER)
+    return x509.load_der_x509_certificate(der.replace(RSA_SIGNATURE_OIDS['sha256'], RSA_SIGNATURE_OIDS[algorithm]))
 
 
 def make_certificate(
@@ -59,7 +64,7 @@ def make_certificate(
     issuer: Credentials | None = None,
     *,
     ca: bool = True,
-    sha1: bool = False,
+    signature: str = 'sha256',
 ) -> Credentials:
     key = make_key(key_type)
     subject = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, name)])
@@ -77,7 +82,7 @@ def make_certificate(
         .add_extension(x509.SubjectAlternativeName([x509.DNSName(name)]), critical=False)
         .sign(issuer_key, hashes.SHA256())
     )
-    return (resign_with_sha1(cert, issuer_key) if sha1 else cert), key
+    return (cert if signature == 'sha256' else relabel_signature(cert, signature)), key
 
 
 def make_chain(
@@ -85,12 +90,12 @@ def make_chain(
     intermediate_key: str = 'rsa2048',
     leaf_key: str = 'rsa2048',
     *,
-    root_sha1: bool = False,
-    intermediate_sha1: bool = False,
+    root_signature: str = 'sha256',
+    intermediate_signature: str = 'sha256',
 ) -> list[Credentials]:
-    """Return leaf, intermediate, and root credentials, each signed with SHA-256 unless set to SHA-1."""
-    root = make_certificate('Test Root', root_key, sha1=root_sha1)
-    intermediate = make_certificate('Test Intermediate', intermediate_key, root, sha1=intermediate_sha1)
+    """Return leaf, intermediate, and root credentials. Each signature names the algorithm that signed it."""
+    root = make_certificate('Test Root', root_key, signature=root_signature)
+    intermediate = make_certificate('Test Intermediate', intermediate_key, root, signature=intermediate_signature)
     leaf = make_certificate('localhost', leaf_key, intermediate, ca=False)
     return [leaf, intermediate, root]
 
@@ -114,12 +119,27 @@ def make_chain(
             id='p256-root',
         ),
         pytest.param(
-            make_chain(intermediate_sha1=True),
-            TLSCheck.CRITICAL,
-            'intermediate CN=Test Intermediate is signed with sha1WithRSAEncryption',
-            id='sha1-intermediate-signature',
+            [make_certificate('Test Root', 'p256')],
+            TLSCheck.WARNING,
+            'root CN=Test Root has an ECDSA P-256 key, which browsers may reject after 2027-03-15',
+            id='lone-self-signed-p256-root',
         ),
-        pytest.param(make_chain(root_sha1=True), TLSCheck.OK, None, id='root-self-signature-is-not-judged'),
+        *[
+            pytest.param(
+                make_chain(intermediate_signature=algorithm),
+                TLSCheck.CRITICAL,
+                f'intermediate CN=Test Intermediate is signed with {name}',
+                id=f'{algorithm}-intermediate-signature',
+            )
+            for algorithm, name in [
+                ('sha1', 'sha1WithRSAEncryption'),
+                ('md5', 'md5WithRSAEncryption'),
+                # cryptography has no name for these, so the dotted OID is shown.
+                ('md4', '1.2.840.113549.1.1.3'),
+                ('md2', '1.2.840.113549.1.1.2'),
+            ]
+        ],
+        pytest.param(make_chain(root_signature='sha1'), TLSCheck.OK, None, id='root-self-signature-is-not-judged'),
         pytest.param(
             make_chain(intermediate_key='rsa1024'),
             TLSCheck.CRITICAL,
@@ -161,8 +181,9 @@ def write_bundle(path: Path, certificates: list[x509.Certificate]) -> str:
 )
 def test_local_bundle(tmp_path: Path, aggregator: AggregatorStub, enabled: bool, expected_count: int):
     # Every certificate of a local PEM bundle is assessed, not only the leaf the other service checks use.
+    # A repeated certificate is reported once.
     leaf, intermediate, _ = make_chain(intermediate_key='p256')
-    path = write_bundle(tmp_path / 'bundle.pem', [leaf[0], intermediate[0]])
+    path = write_bundle(tmp_path / 'bundle.pem', [leaf[0], intermediate[0], intermediate[0]])
     check = TLSCheck(
         'tls', {}, [{'local_cert_path': path, 'tls_validate_hostname': False, 'check_chain_algorithms': enabled}]
     )
@@ -172,13 +193,29 @@ def test_local_bundle(tmp_path: Path, aggregator: AggregatorStub, enabled: bool,
     aggregator.assert_service_check(
         SERVICE_CHECK_CHAIN_ALGORITHMS, status=TLSCheck.WARNING, tags=check._tags, count=expected_count
     )
+    assert all(sc.message.count('P-256') == 1 for sc in aggregator.service_checks(SERVICE_CHECK_CHAIN_ALGORITHMS))
+
+
+def test_local_unreadable_chain(tmp_path: Path, mocker: MockerFixture, aggregator: AggregatorStub):
+    # A chain that cannot be read reports UNKNOWN rather than no data, which looks like the option is off.
+    leaf, _, _ = make_chain()
+    path = write_bundle(tmp_path / 'bundle.pem', [leaf[0]])
+    mocker.patch('datadog_checks.tls.tls.describe_chain', side_effect=ValueError('malformed certificate'))
+    check = TLSCheck('tls', {}, [{'local_cert_path': path, 'tls_validate_hostname': False}])
+
+    check.check(None)
+
+    aggregator.assert_service_check(
+        SERVICE_CHECK_CHAIN_ALGORITHMS, status=TLSCheck.UNKNOWN, message='malformed certificate', count=1
+    )
 
 
 def serve_and_check(check: TLSCheck, server_context: ssl.SSLContext, mocker: MockerFixture) -> None:
     """Run a check against a real TLS server."""
 
     def accept(server_socket: socket.socket) -> None:
-        with server_context.wrap_socket(server_socket, server_side=True):
+        # The client may reject the handshake; the server side does not need to succeed.
+        with suppress(ssl.SSLError, OSError), server_context.wrap_socket(server_socket, server_side=True):
             pass
 
     client_socket, server_socket = socket.socketpair()
@@ -192,19 +229,28 @@ def serve_and_check(check: TLSCheck, server_context: ssl.SSLContext, mocker: Moc
 
 
 @pytest.mark.parametrize(
-    'tls_verify, expected_status',
+    'tls_verify, trusted, expected_status',
     [
         # The P-256 root is only known from the trust store, through the verified chain.
-        pytest.param(True, TLSCheck.WARNING, id='verified'),
+        pytest.param(True, True, TLSCheck.WARNING, id='verified'),
         # With verification disabled, only the chain the server sent is assessed.
-        pytest.param(False, TLSCheck.OK, id='unverified'),
+        pytest.param(False, True, TLSCheck.OK, id='unverified'),
+        # A failed validation reports UNKNOWN rather than no data.
+        pytest.param(True, False, TLSCheck.UNKNOWN, id='validation-failed'),
     ],
 )
 def test_remote_chain(
-    tmp_path: Path, mocker: MockerFixture, aggregator: AggregatorStub, tls_verify: bool, expected_status: int
+    tmp_path: Path,
+    mocker: MockerFixture,
+    aggregator: AggregatorStub,
+    tls_verify: bool,
+    trusted: bool,
+    expected_status: int,
 ):
     leaf, intermediate, root = make_chain(root_key='p256')
-    root_path = write_bundle(tmp_path / 'root.pem', [root[0]])
+    # An unrelated root makes validation fail.
+    trusted_root = root if trusted else make_certificate('Other Root', 'rsa2048')
+    root_path = write_bundle(tmp_path / 'root.pem', [trusted_root[0]])
     chain_path = write_bundle(tmp_path / 'chain.pem', [leaf[0], intermediate[0]])
     key_path = tmp_path / 'leaf.key'
     key_path.write_bytes(
