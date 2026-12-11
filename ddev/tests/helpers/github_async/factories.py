@@ -23,7 +23,9 @@ from ddev.utils.github_async.models import (
     CheckRun,
     CheckRunConclusion,
     CheckRunStatus,
+    CombinedCommitStatus,
     CommitInfo,
+    CommitStatus,
     ContentType,
     FileCommit,
     FileContent,
@@ -213,6 +215,32 @@ def make_check_run(
     return CheckRun(id=id, name=name, status=status, conclusion=conclusion, html_url=html_url, head_sha=head_sha)
 
 
+def make_commit_status(
+    *,
+    id: int = 1,
+    state: str = 'success',
+    context: str = 'ci',
+    description: str | None = None,
+    target_url: str | None = None,
+) -> CommitStatus:
+    return CommitStatus(id=id, state=state, context=context, description=description, target_url=target_url)
+
+
+def make_combined_commit_status(
+    statuses: Sequence[CommitStatus] = (),
+    *,
+    state: str = 'pending',
+    sha: str = 'a' * 40,
+    total_count: int | None = None,
+) -> CombinedCommitStatus:
+    return CombinedCommitStatus(
+        state=state,
+        sha=sha,
+        total_count=total_count if total_count is not None else len(statuses),
+        statuses=list(statuses),
+    )
+
+
 def make_pull_request_repo(*, full_name: str = 'DataDog/integrations-core') -> PullRequestRepo:
     return PullRequestRepo(full_name=full_name)
 
@@ -325,6 +353,7 @@ def make_pull_request(
     head: PullRequestRef | None = None,
     base: PullRequestRef | None = None,
     changed_files: int = 1,
+    mergeable: bool | None = None,
     merged: bool | None = None,
 ) -> PullRequest:
     simple = make_pull_request_simple(
@@ -352,7 +381,7 @@ def make_pull_request(
         head=head,
         base=base,
     )
-    return PullRequest(**dict(simple), changed_files=changed_files, merged=merged)
+    return PullRequest(**dict(simple), changed_files=changed_files, mergeable=mergeable, merged=merged)
 
 
 def make_workflow_dispatch_result(

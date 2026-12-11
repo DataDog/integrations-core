@@ -480,9 +480,15 @@ jobs:
             no-op)
               state=success
               description="Nothing to test"
-              if [[ "$NO_OP_REASON" == 'no open pull request matches the requested revision' ]]; then
-                description="Not tested: superseded by a newer commit"
-              fi
+              case "$NO_OP_REASON" in
+                'no open pull request matches the requested revision')
+                  description="Not tested: superseded by a newer commit"
+                  ;;
+                'the pull request has merge conflicts')
+                  state=failure
+                  description="Not tested: merge conflict"
+                  ;;
+              esac
               ;;
             cancelled)
               state=failure
