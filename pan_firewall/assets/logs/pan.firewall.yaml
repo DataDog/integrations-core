@@ -319,6 +319,11 @@ facets:
     type: integer
   - groups:
       - OCSF
+    name: Source Endpoint Owner Name
+    path: ocsf.src_endpoint.owner.name
+    source: log
+  - groups:
+      - OCSF
     name: Destination IP Address
     path: ocsf.dst_endpoint.ip
     source: log
@@ -329,6 +334,11 @@ facets:
     path: ocsf.dst_endpoint.port
     source: log
     type: integer
+  - groups:
+      - OCSF
+    name: Destination Endpoint Owner Name
+    path: ocsf.dst_endpoint.owner.name
+    source: log
   - groups:
       - OCSF
     name: Connection Info Direction
@@ -476,6 +486,11 @@ facets:
       - OCSF
     name: Firewall Rule Unique ID
     path: ocsf.firewall_rule.uid
+    source: log
+  - groups:
+      - OCSF
+    name: Name
+    path: ocsf.actor.user.name
     source: log
 pipeline:
   type: pipeline
@@ -862,13 +877,36 @@ pipeline:
           targetType: attribute
           preserveSource: true
           overrideOnConflict: true
+        # PAN-OS User-ID names the user behind the source address, who initiated the session.
         - type: attribute-remapper
-          name: Map `usr.id` to `ocsf.evidence.actor.user.name`
+          name: Map `usr.id`, `srcuser` to `ocsf.evidence.actor.user.name`
           enabled: true
           sources:
             - usr.id
+            - srcuser
           sourceType: attribute
           target: ocsf.evidence.actor.user.name
+          targetType: attribute
+          preserveSource: true
+          overrideOnConflict: true
+        - type: attribute-remapper
+          name: Map `usr.id`, `srcuser` to `ocsf.evidence.src_endpoint.owner.name`
+          enabled: true
+          sources:
+            - usr.id
+            - srcuser
+          sourceType: attribute
+          target: ocsf.evidence.src_endpoint.owner.name
+          targetType: attribute
+          preserveSource: true
+          overrideOnConflict: true
+        - type: attribute-remapper
+          name: Map `dstuser` to `ocsf.evidence.dst_endpoint.owner.name`
+          enabled: true
+          sources:
+            - dstuser
+          sourceType: attribute
+          target: ocsf.evidence.dst_endpoint.owner.name
           targetType: attribute
           preserveSource: true
           overrideOnConflict: true
@@ -1374,6 +1412,23 @@ pipeline:
               preserveSource: true
               overrideOnConflict: true
             - type: schema-remapper
+              name: Map `usr.id`, `srcuser` to `ocsf.src_endpoint.owner.name`
+              sources:
+                - usr.id
+                - srcuser
+              target: ocsf.src_endpoint.owner.name
+              preserveSource: true
+              overrideOnConflict: true
+            # PAN-OS User-ID names the user behind the source address, who initiated the connection.
+            - type: schema-remapper
+              name: Map `usr.id`, `srcuser` to `ocsf.actor.user.name`
+              sources:
+                - usr.id
+                - srcuser
+              target: ocsf.actor.user.name
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
               name: Map `network.destination.ip` to `ocsf.dst_endpoint.ip`
               sources:
                 - network.destination.ip
@@ -1385,6 +1440,13 @@ pipeline:
               sources:
                 - network.destination.port
               target: ocsf.dst_endpoint.port
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `dstuser` to `ocsf.dst_endpoint.owner.name`
+              sources:
+                - dstuser
+              target: ocsf.dst_endpoint.owner.name
               preserveSource: true
               overrideOnConflict: true
             - type: schema-remapper
@@ -1598,7 +1660,28 @@ pipeline:
             classUid: 4001
             extensions: []
             profiles:
+              - host
               - security_control
+    - type: pipeline
+      name: Actor user extraction for Base Event
+      enabled: true
+      ocsf:
+        isOcsf: true
+      filter:
+        query: "@type:(CONFIG OR AUTH OR AUTHENTICATION OR GLOBALPROTECT)"
+      processors:
+        # `usr.id` is the admin who made the change (CONFIG), the user who authenticated (AUTHENTICATION) or the user who connected (GLOBALPROTECT).
+        - type: attribute-remapper
+          name: Map `usr.id`, `srcuser` to `ocsf.actor.user.name`
+          enabled: true
+          sources:
+            - usr.id
+            - srcuser
+          sourceType: attribute
+          target: ocsf.actor.user.name
+          targetType: attribute
+          preserveSource: true
+          overrideOnConflict: true
     - type: pipeline
       name: OCSF sub pipeline for class Base Event [0]
       enabled: true
@@ -1651,6 +1734,13 @@ pipeline:
               sources:
                 - ocsf.metadata.event_code
               target: ocsf.metadata.event_code
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `ocsf.actor.user.name` to `ocsf.actor.user.name`
+              sources:
+                - ocsf.actor.user.name
+              target: ocsf.actor.user.name
               preserveSource: true
               overrideOnConflict: true
             - type: schema-category-mapper
@@ -1717,5 +1807,6 @@ pipeline:
             className: Base Event
             classUid: 0
             extensions: []
-            profiles: []
+            profiles:
+              - host
 
