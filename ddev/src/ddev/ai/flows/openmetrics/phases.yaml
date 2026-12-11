@@ -87,5 +87,3 @@
     tasks:
       - name: write_readme
         prompt_ref: phase4_readme
-        goal_ref: phase4_readme_goal
-        max_goal_attempts: 3
