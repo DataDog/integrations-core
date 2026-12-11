@@ -25,7 +25,7 @@ def instance_enable_legacy_tags_normalization():
 
 
 def instance_infiniband_path():
-    return '/sys/class/infiniband'
+    return None
 
 
 def instance_min_collection_interval():

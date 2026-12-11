@@ -11,13 +11,18 @@ files:
         options:
           - name: infiniband_path
             description: |
-              The path to the infiniband directory.
+              The path to the infiniband directory. When unset, the check reads /host/sys/class/infiniband
+              if its devices are readable there (the host's whole /sys mounted at /host/sys), and
+              /sys/class/infiniband otherwise. It makes this choice again on every run.
+              A containerized Agent's own /sys/class/infiniband has the ports but not their counters.
+              Setting this option turns off that automatic choice.
             fleet_configurable: true
             value:
               example: "/sys/class/infiniband"
               type: string
               require_trusted_provider: true
-              display_default: "/sys/class/infiniband"
+              default: null
+              display_default: "/host/sys/class/infiniband if mounted, else /sys/class/infiniband"
           - name: exclude_devices
             description: |
               A list of devices to exclude from the check. Devices are located in the infiniband directory. 

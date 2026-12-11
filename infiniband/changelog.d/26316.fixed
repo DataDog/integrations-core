@@ -1,0 +1,1 @@
+Read counters from `/host/sys/class/infiniband` when the host's sysfs is mounted and `infiniband_path` is not set, so a containerized Agent collects the port counters and `hw_counters`.
