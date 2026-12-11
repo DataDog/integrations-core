@@ -309,6 +309,54 @@ def test_exec_plugin_receives_file_backed_cluster_ca_data(http, tmp_path, monkey
     assert base64.b64decode(cluster['certificate-authority-data']) == b'test-ca'
 
 
+@pytest.mark.parametrize(
+    'command, relative_parts',
+    [
+        ('./bin/plugin.exe', ('bin', 'plugin.exe')),
+        (r'bin\plugin.exe', ('bin', 'plugin.exe')),
+        ('./plugin.exe', ('plugin.exe',)),
+        ('plugin.exe', None),
+        (r'C:\bin\plugin.exe', None),
+        (r'C:bin\plugin.exe', None),
+        (r'\bin\plugin.exe', None),
+    ],
+)
+def test_windows_exec_resolves_only_explicit_relative_paths_against_cluster_file(
+    http,
+    tmp_path,
+    monkeypatch,
+    command,
+    relative_parts,
+):
+    monkeypatch.setattr(kube_client, 'sys', SimpleNamespace(platform='win32'))
+    cluster_dir = tmp_path / 'cluster'
+    cluster_dir.mkdir()
+    monkeypatch.chdir(tmp_path)
+    cluster_file = cluster_dir / 'cluster.yaml'
+    config = kubeconfig()
+    del config['users']
+    cluster_file.write_text(yaml.safe_dump(config))
+    user_file = tmp_path / 'users.yaml'
+    version = 'client.authentication.k8s.io/v1'
+    plugin_args = ['--option', 'literal argument']
+    user = {'exec': {'apiVersion': version, 'command': command, 'args': plugin_args}}
+    user_file.write_text(yaml.safe_dump({'users': [{'name': 'account', 'user': user}]}))
+    commands = []
+
+    def run(args, *, cwd, **kwargs):
+        commands.append((args, cwd, kwargs.get('shell', False)))
+        payload = {'kind': 'ExecCredential', 'apiVersion': version, 'status': {'token': 'plugin-token'}}
+        return subprocess.CompletedProcess(args, 0, json.dumps(payload))
+
+    monkeypatch.setattr(subprocess, 'run', run)
+    http.register_response('GET', SERVER + '/api/v1/pods', FakeHTTPResponse(json_result={'items': []}))
+    with KubernetesClient(kubeconfig_path=f'{cluster_file}{os.pathsep}{user_file}') as client:
+        client.list('pods')
+    expected = command if relative_parts is None else str(cluster_dir.joinpath(*relative_parts))
+    assert commands == [([expected, *plugin_args], cluster_dir, False)]
+    assert http.requests[0].options['headers']['Authorization'] == 'Bearer plugin-token'
+
+
 def test_exec_failure_does_not_log_command_or_output(http, caplog):
     config = kubeconfig(
         {

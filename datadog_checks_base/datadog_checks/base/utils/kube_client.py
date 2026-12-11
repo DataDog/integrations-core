@@ -17,7 +17,7 @@ from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from importlib import import_module
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from typing import Any, BinaryIO, Self
@@ -310,7 +310,13 @@ class KubernetesClient:
         env['KUBERNETES_EXEC_INFO'] = json.dumps(info)
         if self._exec.get('interactiveMode') == 'Always':
             raise KubernetesConfigError('Kubernetes exec plugin requires interactive input')
-        result = _command([self._exec['command'], *(self._exec.get('args') or ())], cwd=self._cluster_base, env=env)
+        command = self._exec['command']
+        if sys.platform == 'win32' and ('/' in command or '\\' in command):
+            path = PureWindowsPath(command)
+            if not path.anchor:
+                # Windows does not resolve the executable against subprocess cwd when shell is disabled.
+                command = str(self._cluster_base.joinpath(*path.parts))
+        result = _command([command, *(self._exec.get('args') or ())], cwd=self._cluster_base, env=env)
         if result['apiVersion'] != version or result['kind'] != 'ExecCredential':
             raise KubernetesConfigError('Unexpected Kubernetes exec credential type or version')
         status = result['status']
