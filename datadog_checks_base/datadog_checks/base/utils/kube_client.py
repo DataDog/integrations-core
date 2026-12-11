@@ -21,7 +21,7 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 from typing import Any, BinaryIO, Self
-from urllib.parse import quote, urlsplit
+from urllib.parse import quote, quote_plus, urlsplit
 from urllib.request import getproxies_environment, proxy_bypass_environment
 
 import yaml
@@ -618,7 +618,10 @@ class _LegacyAuth:
                     raise KubernetesConfigError('OIDC discovery issuer does not match the configured issuer')
                 endpoint = discovery['token_endpoint']
                 _validate_server_url(endpoint, https_only=True, allow_query=True)
-                headers = {'Authorization': _basic(self._config['client-id'], self._config.get('client-secret') or '')}
+                # OAuth 2.0 §2.3.1 form-encodes each component before applying HTTP Basic.
+                client_id = quote_plus(self._config['client-id'])
+                client_secret = quote_plus(self._config.get('client-secret') or '')
+                headers = {'Authorization': _basic(client_id, client_secret)}
                 data = {'grant_type': 'refresh_token', 'refresh_token': self._config['refresh-token']}
                 result = _token_response(http, endpoint, data, headers)
             finally:

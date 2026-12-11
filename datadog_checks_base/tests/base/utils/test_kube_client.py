@@ -385,8 +385,8 @@ def test_oidc_refresh_discovers_endpoint_and_keeps_rotated_refresh_token(http, m
         'id-token': initial_token,
         'refresh-token': 'old',
         'idp-issuer-url': OIDC_ISSUER,
-        'client-id': 'u',
-        'client-secret': 'p',
+        'client-id': 'u+:% q',
+        'client-secret': 'p+%2F:é',
     }
     with KubernetesClient(kubeconfig=kubeconfig({'auth-provider': {'name': 'oidc', 'config': config}})) as client:
         client.list('pods')
@@ -400,7 +400,9 @@ def test_oidc_refresh_discovers_endpoint_and_keeps_rotated_refresh_token(http, m
     posts = [r for r in http.requests if r.method == 'POST']
     assert all(r.options['proxies']['https'] == 'http://proxy.example.test:8080' for r in posts)
     assert [r.options['data']['refresh_token'] for r in posts] == ['old', 'rotated']
-    assert [r.options['headers']['Authorization'] for r in posts] == ['Basic dTpw'] * 2
+    assert [base64.b64decode(r.options['headers']['Authorization'].removeprefix('Basic ')) for r in posts] == [
+        b'u%2B%3A%25+q:p%2B%252F%3A%C3%A9'
+    ] * 2
     api = [r for r in http.requests if r.url.startswith(SERVER)]
     assert [r.options['headers']['Authorization'] for r in api] == [
         f'Bearer {initial_token}',
