@@ -234,3 +234,48 @@ def test_connection_invalid_ssl_mode(extra_instance, ssl_option, match):
     instance = {'host': 'localhost', 'user': 'ddog', 'pass': 'pwd', 'ssl': ssl_option, **extra_instance}
     with pytest.raises(ConfigurationError, match=match):
         MySql(common.CHECK_NAME, {}, [instance])
+
+
+@pytest.mark.parametrize(
+    'cnf_content, ssl_option, expected_ssl_disabled',
+    [
+        pytest.param(
+            '[client]\nuser=ddog\nsocket=/var/run/mysqld/mysqld.sock\n',
+            None,
+            True,
+            id='socket_only_defaults_to_plaintext',
+        ),
+        pytest.param(
+            '[client]\nuser=ddog\nsocket=/var/run/mysqld/mysqld.sock\nssl-ca=/etc/mysql/ca.pem\n',
+            None,
+            None,
+            id='socket_with_ssl_ca_keeps_tls',
+        ),
+        pytest.param(
+            '[client]\nuser=ddog\nhost=127.0.0.1\n',
+            None,
+            None,
+            id='tcp_only_keeps_preferred',
+        ),
+        pytest.param(
+            '[client]\nuser=ddog\nsocket=/var/run/mysqld/mysqld.sock\n',
+            {'mode': 'preferred'},
+            None,
+            id='explicit_ssl_mode_overrides_socket_default',
+        ),
+    ],
+)
+def test_connection_defaults_file_socket_tls_default(tmp_path, cnf_content, ssl_option, expected_ssl_disabled):
+    cnf = tmp_path / 'my.cnf'
+    cnf.write_text(cnf_content)
+    instance = {'defaults_file': str(cnf)}
+    if ssl_option is not None:
+        instance['ssl'] = ssl_option
+
+    check = MySql(common.CHECK_NAME, {}, [instance])
+    connection_args = check.build_connection_args().as_kwargs()
+
+    if expected_ssl_disabled is None:
+        assert 'ssl_disabled' not in connection_args
+    else:
+        assert connection_args['ssl_disabled'] is expected_ssl_disabled

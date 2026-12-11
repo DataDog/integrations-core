@@ -4,7 +4,9 @@
 # Licensed under Simplified BSD License (see LICENSE)
 from __future__ import division
 
+import configparser
 import copy
+import os
 import time
 import traceback
 from collections import defaultdict
@@ -12,6 +14,7 @@ from contextlib import closing, contextmanager
 from typing import Any, Dict, List, Optional  # noqa: F401
 
 import pymysql
+import pymysql.optionfile
 from cachetools import TTLCache
 
 from datadog_checks.base import AgentCheck, DatabaseCheck, is_affirmative
@@ -101,6 +104,30 @@ try:
     import datadog_agent  # type: ignore
 except ImportError:
     from datadog_checks.base.stubs import datadog_agent
+
+
+DEFAULT_FILE_SSL_KEYS = ('ca', 'capath', 'cert', 'key', 'password', 'cipher')
+
+
+def _defaults_file_selects_plain_socket(path: str) -> bool:
+    """Return whether `path` configures a `[client] socket` with no `ssl-*` options."""
+    parser = pymysql.optionfile.Parser()
+    try:
+        parser.read(os.path.expanduser(path))
+    except (OSError, configparser.Error):
+        return False
+    try:
+        if not parser.get('client', 'socket'):
+            return False
+    except (configparser.NoSectionError, configparser.NoOptionError):
+        return False
+    for key in DEFAULT_FILE_SSL_KEYS:
+        try:
+            if parser.get('client', f'ssl-{key}'):
+                return False
+        except (configparser.NoSectionError, configparser.NoOptionError):
+            continue
+    return True
 
 
 class MySql(DatabaseCheck):
@@ -554,7 +581,10 @@ class MySql(DatabaseCheck):
             elif mode == 'verify_identity':
                 ssl_config['verify_mode'] = True
                 ssl_config['check_hostname'] = True
-        elif not ssl_config and self._config.mysql_sock and not self._config.defaults_file:
+        elif not ssl_config and (
+            (self._config.mysql_sock and not self._config.defaults_file)
+            or (self._config.defaults_file and _defaults_file_selects_plain_socket(self._config.defaults_file))
+        ):
             # Unix domain sockets are local; disable TLS by default so local servers with
             # legacy TLS (e.g. MySQL 5.7 yaSSL) keep working unless TLS is explicitly requested.
             ssl_disabled = True

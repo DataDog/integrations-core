@@ -132,12 +132,10 @@ instances:
     ## @param defaults_file - string - optional
     ## Path to an alternative configuration mechanism file.
     ## If providing this then there is no need to specify host, port, user, pass or socket.
-    ## Note: PyMySQL reads `socket` and `ssl-*` options (`ssl-ca`, `ssl-capath`, `ssl-cert`,
-    ## `ssl-key`, `ssl-password`, `ssl-cipher`) directly from `defaults_file`, and ignores
+    ## Note: PyMySQL reads `ssl-*` options (`ssl-ca`, `ssl-capath`, `ssl-cert`, `ssl-key`,
+    ## `ssl-password`, `ssl-cipher`) directly from `defaults_file`, and ignores
     ## `ssl-mode=DISABLED` and `skip-ssl`. Any `ssl-*` options in `defaults_file` still apply
-    ## unless `ssl.mode: disabled` is set in this check configuration, and Unix sockets
-    ## configured via `defaults_file` do not automatically disable TLS (set `ssl.mode: disabled`
-    ## if connecting to a legacy TLS server).
+    ## unless `ssl.mode: disabled` is set in this check configuration.
     #
     # defaults_file: <DEFAULTS_FILE>
 
