@@ -575,7 +575,7 @@ def test_oidc_refresh_writes_selected_user_for_next_client(http, tmp_path, monke
         def write_fails(*args):
             raise OSError(errno.EACCES, 'test-only error detail')
 
-        monkeypatch.setattr(kube_client._LegacyAuth, '_write_config', write_fails)
+        monkeypatch.setattr(kube_client.LegacyAuth, '_write_config', write_fails)
     with KubernetesClient(kubeconfig_path=path) as first_client:
         if mode == 'shared':
             with KubernetesClient(kubeconfig_path=path) as second_client:

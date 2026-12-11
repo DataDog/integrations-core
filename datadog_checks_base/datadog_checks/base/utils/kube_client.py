@@ -42,7 +42,7 @@ class KubernetesConfigError(ValueError):
 
 
 @dataclass(frozen=True, repr=False)
-class _Credential:
+class Credential:
     authorization: str | None = None
     expires_at: float | None = None
     certificate: tuple[str, str] | None = None
@@ -58,10 +58,10 @@ def _timestamp(value: str | datetime | None) -> float | None:
     return (date if date.tzinfo else date.replace(tzinfo=timezone.utc)).timestamp()
 
 
-def _bearer(token: str, expiry: float | None = None) -> _Credential:
+def _bearer(token: str, expiry: float | None = None) -> Credential:
     if not token or any(not 33 <= ord(char) <= 126 for char in token):
         raise KubernetesConfigError('Invalid Kubernetes bearer token')
-    return _Credential(f'Bearer {token}', expiry)
+    return Credential(f'Bearer {token}', expiry)
 
 
 def _basic(username: str, password: str) -> str:
@@ -197,11 +197,11 @@ class KubernetesClient:
         self._exec_files: TemporaryDirectory | None = None
         self._http: HTTPClient | None = None
         self._closed = False
-        self._auth: _LegacyAuth | None = None
+        self._auth: LegacyAuth | None = None
         self._active_certificate: tuple[str, str] | None = None
         self._client_cert_files: tuple[Path, ...] = ()
         self._active_cert_file_versions: tuple[tuple[int, ...], ...] = ()
-        self._exec_cached: _Credential | None = None
+        self._exec_cached: Credential | None = None
         self._token_file: Path | None = None
         self._exec: dict = {}
         self._tls: dict = {}
@@ -252,7 +252,7 @@ class KubernetesClient:
         self._exec = self._user.get('exec') or {}
         provider = self._user.get('auth-provider') or {}
         if provider.get('name') in ('azure', 'gcp', 'oidc'):
-            self._auth = _LegacyAuth(provider, self._user_base, user_file, context['user'])
+            self._auth = LegacyAuth(provider, self._user_base, user_file, context['user'])
         if self._user.get('tokenFile') and not self._user.get('token'):
             self._token_file = _file(self._user_base, self._user['tokenFile'])
         if self._server.startswith('https://'):
@@ -299,7 +299,7 @@ class KubernetesClient:
             return str(path)
         return None
 
-    def _exec_credential(self) -> _Credential:
+    def _exec_credential(self) -> Credential:
         version = self._exec['apiVersion']
         info: dict = {'kind': 'ExecCredential', 'apiVersion': version, 'spec': {'interactive': False}}
         if self._exec.get('provideClusterInfo'):
@@ -331,12 +331,10 @@ class KubernetesClient:
         if token := status.get('token'):
             return _bearer(token, expiry)
         if status.get('clientCertificateData') and status.get('clientKeyData'):
-            return _Credential(
-                expires_at=expiry, certificate=(status['clientCertificateData'], status['clientKeyData'])
-            )
+            return Credential(expires_at=expiry, certificate=(status['clientCertificateData'], status['clientKeyData']))
         raise KubernetesConfigError('Kubernetes exec plugin returned no credentials')
 
-    def _authorization(self) -> _Credential:
+    def _authorization(self) -> Credential:
         if self._auth is not None:
             if credential := self._auth.credential():
                 return credential
@@ -357,10 +355,10 @@ class KubernetesClient:
                 LOGGER.warning('Kubernetes exec credential plugin failed')
         if self._user.get('username') is not None and self._user.get('password') is not None:
             try:
-                return _Credential(_basic(self._user['username'], self._user['password']))
+                return Credential(_basic(self._user['username'], self._user['password']))
             except ValueError:
                 raise KubernetesConfigError('Invalid Kubernetes basic credentials') from None
-        return _Credential()
+        return Credential()
 
     def _cert_file_versions(self) -> tuple[tuple[int, ...], ...]:
         versions = []
@@ -374,7 +372,7 @@ class KubernetesClient:
             raise KubernetesConfigError('Cannot read Kubernetes client TLS credentials') from None
         return tuple(versions)
 
-    def _connect(self, credential: _Credential) -> HTTPClient:
+    def _connect(self, credential: Credential) -> HTTPClient:
         if self._http is not None:
             self._http.close()
         if self._exec_files is not None:
@@ -541,7 +539,7 @@ def _open_kubeconfig(path: Path) -> Iterator[BinaryIO]:
             unlock()
 
 
-class _LegacyAuth:
+class LegacyAuth:
     _CREDENTIAL_FIELDS = {
         'gcp': {'access-token', 'expiry'},
         'azure': {'access-token', 'expires-on', 'refresh-token'},
@@ -555,9 +553,9 @@ class _LegacyAuth:
         self._base = base
         self._source = source
         self._user = user
-        self._cached: _Credential | None = None
+        self._cached: Credential | None = None
 
-    def credential(self) -> _Credential | None:
+    def credential(self) -> Credential | None:
         skew = EXPIRY_SKEW if self._name == 'gcp' else 0
         if self._cached is not None and not self._cached.expired(skew):
             return self._cached
@@ -595,7 +593,7 @@ class _LegacyAuth:
             raise KubernetesConfigError(f'Cannot load Kubernetes {self._name} credentials') from None
         return self._cached
 
-    def _gcp(self) -> tuple[_Credential, dict]:
+    def _gcp(self) -> tuple[Credential, dict]:
         token = self._config.get('access-token')
         if token:
             current = _bearer(token, _timestamp(self._config.get('expiry')))
@@ -627,7 +625,7 @@ class _LegacyAuth:
                 pass  # SDK versions also accept the gcloud credential object regardless of configured selectors.
         return result['credential'][fallback]
 
-    def _azure(self) -> tuple[_Credential | None, dict]:
+    def _azure(self) -> tuple[Credential | None, dict]:
         if not (token := self._config.get('access-token')):
             return None, {}
         expires = _azure_expiry(self._config.get('expires-on'))
@@ -654,7 +652,7 @@ class _LegacyAuth:
         credential = _bearer(result['access_token'], _azure_expiry(result['expires_on']))
         return credential, {'access-token': result['access_token'], 'expires-on': str(result['expires_on'])}
 
-    def _oidc(self, *, can_write: bool) -> tuple[_Credential | None, dict]:
+    def _oidc(self, *, can_write: bool) -> tuple[Credential | None, dict]:
         current = _oidc_credential(self._config.get('id-token'))
         if current is None or not current.expired():
             return current, {}
@@ -793,7 +791,7 @@ def _azure_expiry(value: int | str | None) -> float | None:
     return float(value) if isinstance(value, int) or value.isdecimal() else _timestamp(value)
 
 
-def _oidc_credential(token: str | None) -> _Credential | None:
+def _oidc_credential(token: str | None) -> Credential | None:
     # Decode only for refresh scheduling; the API server, not this client, validates the token.
     if not token or any(char in token for char in '=+/') or len(parts := token.split('.')) != 3:
         return None
