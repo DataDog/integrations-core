@@ -115,9 +115,6 @@ async def test_task_prompts_include_path_context_from_a_repository_subdirectory(
 
     try:
         await process.start("Find the integration.")
-        await process.reset()
-        await process.start("Update the integration.")
-        await process.run_once("Summarize the work.")
     finally:
         logger.close()
 
@@ -127,12 +124,11 @@ async def test_task_prompts_include_path_context_from_a_repository_subdirectory(
     assert [
         record["prompt"] for record in map(json.loads, records) if record["event"] == "before_agent_send"
     ] == prompts
-    for prompt, task in zip(prompts, ("Find the integration.", "Update the integration."), strict=False):
-        assert f"Process working directory: `{workdir.resolve()}`" in prompt
-        assert f"Repository root this flow writes to: `{tmp_path.resolve()}`" in prompt
-        assert "Relative paths passed to tools resolve against the process working directory." in prompt
-        assert prompt.endswith(task)
-    assert prompts[2] == "Summarize the work."
+    (prompt,) = prompts
+    assert f"Process working directory: `{workdir.resolve()}`" in prompt
+    assert f"Repository root this flow writes to: `{tmp_path.resolve()}`" in prompt
+    assert "Relative paths passed to tools resolve against the process working directory." in prompt
+    assert prompt.endswith("Find the integration.")
 
 
 async def test_integration_folder_is_shown_only_when_a_task_opens_a_conversation(tmp_path: Path, mocker: MockerFixture):

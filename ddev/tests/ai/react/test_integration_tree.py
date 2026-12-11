@@ -36,9 +36,14 @@ def test_existing_folder_lists_its_files_without_noise(tmp_path: Path):
     assert ".venv" not in context
 
 
-def test_folders_with_many_files_collapse_into_one_line(tmp_path: Path):
+def test_folders_with_many_files_collapse_into_one_line_counting_only_shown_files(tmp_path: Path):
     root = tmp_path / "my_integration"
-    _touch(root, *(f"tests/fixtures/{i}.txt" for i in range(COLLAPSE_ABOVE_FILES + 3)), "tests/test_check.py")
+    _touch(
+        root,
+        *(f"tests/fixtures/{i}.txt" for i in range(COLLAPSE_ABOVE_FILES + 3)),
+        "tests/fixtures/__pycache__/cached.pyc",
+        "tests/test_check.py",
+    )
 
     context = integration_folder_context(root)
 

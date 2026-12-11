@@ -16,6 +16,14 @@ COLLAPSE_ABOVE_FILES = 20
 MAX_TREE_LINES = 120
 
 
+def _count_files(directory: Path) -> int:
+    total = 0
+    for _, dirs, files in os.walk(directory):
+        dirs[:] = [name for name in dirs if name not in EXCLUDED_DIRS]
+        total += len(files)
+    return total
+
+
 def _tree_lines(root: Path) -> list[str]:
     lines: list[str] = []
     for current, dirs, files in os.walk(root):
@@ -24,8 +32,7 @@ def _tree_lines(root: Path) -> list[str]:
         depth = len(directory.relative_to(root).parts)
         if depth:
             if len(files) > COLLAPSE_ABOVE_FILES:
-                total = sum(len(names) for _, _, names in os.walk(directory))
-                lines.append(f"{'  ' * depth}{directory.name}/ ({total} files)")
+                lines.append(f"{'  ' * depth}{directory.name}/ ({_count_files(directory)} files)")
                 dirs.clear()
                 continue
             lines.append(f"{'  ' * depth}{directory.name}/")
