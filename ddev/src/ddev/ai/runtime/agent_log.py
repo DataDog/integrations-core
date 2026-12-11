@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import json
+from dataclasses import asdict
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, TextIO
@@ -15,6 +16,7 @@ from ddev.ai.react import notices
 if TYPE_CHECKING:
     from ddev.ai.agent.scope import AgentScope
     from ddev.ai.run_events import RunEvents
+    from ddev.ai.runtime.manifest import RunManifest
 
 
 class AgentLogger:
@@ -26,8 +28,12 @@ class AgentLogger:
     once via ``close()`` at the end of the run.
     """
 
-    def __init__(self, root: Path) -> None:
+    def __init__(
+        self, root: Path, *, manifest: RunManifest | None = None, phase_agents: dict[str, str] | None = None
+    ) -> None:
         self._root = root
+        self._manifest = manifest
+        self._phase_agents = phase_agents or {}
         self._files: dict[AgentScope, TextIO] = {}
         self._closed = False
 
@@ -66,7 +72,14 @@ class AgentLogger:
         events.subscribe(notices.AgentErrored, self._on_agent_error)
 
     async def _on_agent_start(self, notice: notices.AgentStarted) -> None:
-        self._emit(notice.scope, {"event": "start", "system_prompt": notice.system_prompt, "tools": notice.tools})
+        record: dict[str, Any] = {"event": "start", "system_prompt": notice.system_prompt, "tools": notice.tools}
+        if self._manifest is not None and (name := self._phase_agents.get(notice.scope.phase_id)) is not None:
+            record.update(
+                model_selection=self._manifest.agents[name].model_dump(mode="json"),
+                route=asdict(self._manifest.route),
+                catalog_revision=self._manifest.catalog_revision,
+            )
+        self._emit(notice.scope, record)
 
     async def _on_before_agent_send(self, notice: notices.AgentBeforeSend) -> None:
         self._emit(
@@ -83,6 +96,7 @@ class AgentLogger:
                 "text": response.text,
                 "tool_calls": [{"id": tc.id, "name": tc.name, "input": tc.input} for tc in response.tool_calls],
                 "stop_reason": str(response.stop_reason),
+                "model_responses": [asdict(identity) for identity in response.model_responses],
                 "tokens": {
                     "input": response.usage.input_tokens,
                     "output": response.usage.output_tokens,
@@ -130,7 +144,10 @@ class AgentLogger:
         self._emit(notice.scope, {"event": "before_compact"})
 
     async def _on_after_compact(self, notice: notices.AfterCompact) -> None:
-        self._emit(notice.scope, {"event": "after_compact"})
+        record: dict[str, Any] = {"event": "after_compact"}
+        if notice.model_responses:
+            record["model_responses"] = [asdict(identity) for identity in notice.model_responses]
+        self._emit(notice.scope, record)
 
     async def _on_context_cleared(self, notice: notices.ContextCleared) -> None:
         self._emit(notice.scope, {"event": "context_cleared"})

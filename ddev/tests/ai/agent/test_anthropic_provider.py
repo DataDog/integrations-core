@@ -146,7 +146,7 @@ def test_build_agent_uses_default_model_when_unset(monkeypatch: pytest.MonkeyPat
 
     kwargs = agent_factory.call_args.kwargs
     assert kwargs["model"].canonical == "fixture-model"
-    assert "max_tokens" not in kwargs
+    assert kwargs["max_tokens"] == anthropic_provider.DEFAULT_MAX_TOKENS
 
 
 def test_build_agent_passes_binding_headers(monkeypatch: pytest.MonkeyPatch, tmp_path: Path):

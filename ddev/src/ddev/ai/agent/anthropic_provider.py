@@ -12,7 +12,7 @@ from ddev.ai.agent.anthropic_agent import DEFAULT_MAX_TOKENS, NATIVE_TOOL_DEFINI
 from ddev.ai.agent.anthropic_client import check_messages_access, messages_client
 from ddev.ai.agent.base import BaseAgent
 from ddev.ai.config.models import AgentConfig
-from ddev.ai.model_catalog import ANTHROPIC, ModelResolver, ResolvedModel, Route
+from ddev.ai.model_catalog import ANTHROPIC, ANTHROPIC_MESSAGES, ModelResolver, ResolvedModel, Route
 from ddev.ai.tools.registry import NATIVE_TOOL_NAMES, ToolRegistry
 
 if TYPE_CHECKING:
@@ -50,7 +50,7 @@ class AnthropicProvider:
         return self._connection
 
     async def check_access(self, agent_config: AgentConfig) -> ModelAccessCheck:
-        model = self.resolve_model(agent_config.model)
+        model = agent_config.resolved_model or self.resolve_model(agent_config.model)
         return await check_messages_access(self.client, model)
 
     async def close(self) -> None:
@@ -69,9 +69,22 @@ class AnthropicProvider:
         """Resolve a model name to its binding on the captured route."""
         return self._resolver.resolve(model, route=self._run_connection().route, provider=ANTHROPIC)
 
+    def prepare_config(self, agent_config: AgentConfig, model: ResolvedModel | None = None) -> AgentConfig:
+        resolved = self.resolve_model(agent_config.model) if model is None else model
+        if resolved.binding.protocol != ANTHROPIC_MESSAGES or resolved.route != self._run_connection().route:
+            raise ValueError("The model binding is not supported on this connection.")
+        config = agent_config.bind_model(resolved, max_tokens=self._max_tokens(agent_config))
+        self.validate_config(config)
+        return config
+
+    def _max_tokens(self, agent_config: AgentConfig) -> int:
+        return DEFAULT_MAX_TOKENS if agent_config.max_tokens is None else agent_config.max_tokens
+
     def validate_config(self, agent_config: AgentConfig, *, route: Route | None = None) -> None:
         """Validate model limits and, when known, the binding selected for execution."""
-        if self._connection is not None:
+        if (resolved := agent_config.resolved_model) is not None:
+            canonical, spec = resolved.canonical, resolved.model
+        elif self._connection is not None:
             resolved = self.resolve_model(agent_config.model)
             canonical, spec = resolved.canonical, resolved.model
         elif route is not None:
@@ -84,7 +97,7 @@ class AnthropicProvider:
         unsupported = set(agent_config.tools).intersection(NATIVE_TOOL_NAMES) - NATIVE_TOOL_DEFINITIONS.keys()
         if unsupported:
             raise ValueError(f"Unsupported native tools for model {canonical!r}: {', '.join(sorted(unsupported))}")
-        requested = DEFAULT_MAX_TOKENS if agent_config.max_tokens is None else agent_config.max_tokens
+        requested = self._max_tokens(agent_config)
         if spec.max_output_tokens is not None and requested > spec.max_output_tokens:
             raise ValueError(
                 f"max_tokens {requested} exceeds the {spec.max_output_tokens}-token output limit of model {canonical!r}"
@@ -98,15 +111,12 @@ class AnthropicProvider:
         system_prompt: str,
         owner_id: str,
     ) -> BaseAgent[Any]:
-        resolved = self.resolve_model(agent_config.model)
-        kwargs: dict[str, Any] = {}
-        if agent_config.max_tokens is not None:
-            kwargs["max_tokens"] = agent_config.max_tokens
+        resolved = agent_config.resolved_model or self.resolve_model(agent_config.model)
         return AnthropicAgent(
             client=self.client,
             tools=tools,
             system_prompt=system_prompt,
             name=owner_id,
             model=resolved,
-            **kwargs,
+            max_tokens=self._max_tokens(agent_config),
         )

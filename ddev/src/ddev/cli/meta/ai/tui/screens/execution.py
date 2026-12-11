@@ -13,6 +13,7 @@ from typing import TYPE_CHECKING
 
 from textual import events, work
 from textual.binding import Binding
+from textual.containers import VerticalScroll
 from textual.css.query import NoMatches
 from textual.widget import Widget
 from textual.widgets import Static
@@ -21,6 +22,7 @@ from textual.worker import Worker
 from ddev.ai.config.models import ResolvedFlow, RuntimeVariables
 from ddev.ai.phases.notices import AfterGoalCheck, BeforeGoalCheck, PhaseErrored, PhaseFinished, PhaseStarted
 from ddev.ai.react.notices import (
+    AfterCompact,
     AgentBeforeSend,
     AgentErrored,
     AgentFinished,
@@ -34,9 +36,11 @@ from ddev.ai.react.process import TOOL_RESULTS_SENTINEL
 from ddev.ai.run_events import RunEvents
 from ddev.ai.runtime.errors import CredentialRefreshError
 from ddev.ai.runtime.gateway_auth import LOGIN_INTERRUPTED_NOTE
+from ddev.ai.runtime.manifest import LegacyResumeCancelled, LegacyResumeConfirmationRequired, SavedSelectionError
 from ddev.ai.runtime.notices import (
     GatewayLoginInterrupted,
     GatewayLoginPending,
+    ModelsSelected,
     RouteSelected,
     RunErrored,
     RunTimedOut,
@@ -48,6 +52,7 @@ from ddev.cli.meta.ai.rendering import (
     render_agent_tools_line,
     render_compact_notice,
     render_context_cleared_notice,
+    render_model_selection,
     render_phase_error_line,
     render_prompt_panel,
     render_response_header,
@@ -70,8 +75,8 @@ from ddev.cli.meta.ai.tui.widgets.pipeline_graph import PhaseSelected, PipelineG
 
 if TYPE_CHECKING:
     from ddev.ai.agent.types import ToolCall
+    from ddev.ai.runtime.manifest import RunRoute
     from ddev.ai.runtime.orchestrator import PhaseOrchestrator
-    from ddev.ai.runtime.preflight import RunRoute
 
 
 OrchestratorBuilder = Callable[[RunEvents], OrchestratorLike]
@@ -127,12 +132,16 @@ class ExecutionScreen(TogoScreen):
         self._output_write_count: int = 0
 
     def compose_body(self) -> Iterator[Widget]:
-        error = Static("", id="execution-error")
+        error = Static("", id="execution-error", markup=False)
         error.display = False
         yield error
         route = Static("", id="execution-route", markup=False)
         route.display = False
         yield route
+        models = VerticalScroll(id="execution-model-scroll")
+        models.display = False
+        with models:
+            yield Static("", id="execution-models", markup=False)
         pipeline = PipelineGraph(self.flow, self._phase_statuses, id="pipeline")
         pipeline.border_title = "Pipeline"
         yield pipeline
@@ -237,6 +246,8 @@ class ExecutionScreen(TogoScreen):
         if not run_root.resolve().is_relative_to(write_root.resolve()):
             raise ValueError(f"Refusing to use AI run directory outside repository: {run_root}")
         run_dir = run_root / flow_slug(self.flow)
+        if self.resume and not run_dir.resolve().is_relative_to(run_root.resolve()):
+            raise ValueError(f"Refusing to resume from outside the AI run directory: {run_dir}")
 
         def prepare_run_directory() -> None:
             if not run_root.resolve().is_relative_to(write_root.resolve()):
@@ -397,6 +408,9 @@ class ExecutionScreen(TogoScreen):
                 self._login_interrupted = True
             case RouteSelected(route):
                 self._show_route(route)
+            case ModelsSelected(manifest):
+                self.query_one("#execution-models", Static).update(render_model_selection(manifest))
+                self.query_one("#execution-model-scroll").display = bool(manifest.agents)
             case RunTimedOut(error):
                 self.togo_app.execution_status = ExecutionStatus.FAILED
                 detail = f"{error}\n\n{LOGIN_INTERRUPTED_NOTE}" if self._login_interrupted else str(error)
@@ -411,6 +425,9 @@ class ExecutionScreen(TogoScreen):
                 self._on_tool_called(notice)
             case BeforeCompact() as notice:
                 self._on_before_compact(notice)
+            case AfterCompact(scope, model_responses):
+                for identity in model_responses:
+                    self._write_output(identity.describe(), phase_id=scope.phase_id)
             case ContextCleared() as notice:
                 self._on_context_cleared(notice)
             case AgentFinished() as notice:
@@ -457,7 +474,13 @@ class ExecutionScreen(TogoScreen):
             self._show_error_banner("Run failed.")
 
     def on_execution_failed(self, msg: ExecutionFailed) -> None:
+        if isinstance(msg.error, LegacyResumeCancelled):
+            self.app.pop_screen()
+            return
         self.togo_app.execution_status = ExecutionStatus.FAILED
+        if isinstance(msg.error, (SavedSelectionError, LegacyResumeConfirmationRequired)):
+            self._show_error_banner(str(msg.error))
+            return
         if isinstance(msg.error, CredentialRefreshError):
             if msg.error.login_cancelled:
                 self._show_error_banner(str(msg.error))
@@ -494,6 +517,8 @@ class ExecutionScreen(TogoScreen):
         key = self._activity_key(notice.scope.owner_id, notice.scope.role.value, notice.iteration)
         self._stop_activity(phase_id, key)
         self._write_output(render_response_header(notice.scope), phase_id=phase_id)
+        for identity in notice.response.model_responses:
+            self._write_output(identity.describe(), phase_id=phase_id)
         if notice.response.text.strip():
             self._write_output(render_response_text(notice.response.text), phase_id=phase_id)
         for tool_call in notice.response.tool_calls:

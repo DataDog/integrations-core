@@ -19,6 +19,7 @@ from ddev.ai.agent.exceptions import AgentAPIError, AgentConnectionError, AgentE
 from ddev.ai.agent.types import (
     AgentResponse,
     ContextUsage,
+    ModelResponseIdentity,
     StopReason,
     TokenUsage,
     ToolCall,
@@ -75,6 +76,7 @@ class CompletionResult:
     final_response: Message
     paused_turns: list[MessageParam]
     all_responses: list[Message]
+    identities: tuple[ModelResponseIdentity, ...]
 
 
 @dataclass(frozen=True)
@@ -308,6 +310,7 @@ class AnthropicAgent(BaseAgent[MessageParam]):
         """
         paused_turns: list[MessageParam] = []
         all_responses: list[Message] = []
+        identities: list[ModelResponseIdentity] = []
         messages = request_messages
         headers = messages_headers(self._client, self._model)
         request_kwargs = {"extra_headers": headers} if headers else {}
@@ -323,9 +326,11 @@ class AnthropicAgent(BaseAgent[MessageParam]):
                 **request_kwargs,
             ) as stream:
                 response = await stream.get_final_message()
+                if (identity := ModelResponseIdentity.capture(stream.request_id, response.model)) is not None:
+                    identities.append(identity)
             all_responses.append(response)
             if response.stop_reason != "pause_turn":
-                return CompletionResult(final_response=response, paused_turns=paused_turns, all_responses=all_responses)
+                return CompletionResult(response, paused_turns, all_responses, tuple(identities))
             paused_turn: MessageParam = {"role": "assistant", "content": response.content}
             paused_turns.append(paused_turn)
             messages = [*messages, paused_turn]
@@ -529,6 +534,7 @@ class AnthropicAgent(BaseAgent[MessageParam]):
             text=parsed.text,
             tool_calls=parsed.tool_calls,
             usage=self._build_usage(completion),
+            model_responses=completion.identities,
             web_activity=WebActivity(
                 searches=self._extract_web_searches(completion.all_responses),
                 fetches=self._extract_web_fetches(completion.all_responses),

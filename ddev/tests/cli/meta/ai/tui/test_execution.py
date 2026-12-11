@@ -1757,15 +1757,25 @@ async def test_gateway_login_recovery_renders_instructions_and_actions(cause, re
         assert app.screen is screen
 
 
-async def test_route_notice_shows_the_route_banner():
+async def test_startup_selection_is_scrollable_without_hiding_the_pipeline():
+    from textual.containers import VerticalScroll
     from textual.widgets import Static
 
-    from ddev.ai.model_catalog import Route
-    from ddev.ai.runtime.notices import RouteSelected
-    from ddev.ai.runtime.preflight import RunRoute
+    from ddev.ai.model_catalog import ModelResolver, Route
+    from ddev.ai.runtime.manifest import ModelSelection, RunManifest, RunRoute
+    from ddev.ai.runtime.notices import ModelsSelected, RouteSelected
     from ddev.cli.meta.ai.tui.screens.execution import ExecutionScreen
 
     route = RunRoute(Route.AI_GATEWAY, Route.DIRECT, "dd-auth was not found on PATH.")
+    resolver = ModelResolver()
+    model = resolver.resolve("haiku", route=route.effective)
+    selection = ModelSelection.capture(model, requested="haiku", max_tokens=2048, effort=None)
+    manifest = RunManifest(
+        version=1,
+        route=route,
+        catalog_revision=resolver.revision,
+        agents=dict.fromkeys(("research", "design", "implement", "review"), selection),
+    )
 
     class RouteRun:
         failed_phase = None
@@ -1775,10 +1785,11 @@ async def test_route_notice_shows_the_route_banner():
 
         async def run_async(self) -> None:
             await self.events.notify(RouteSelected(route))
+            await self.events.notify(ModelsSelected(manifest))
 
     flow = _make_flow()
     app = _app(flow)
-    async with app.run_test() as pilot, asyncio.timeout(3):
+    async with app.run_test(size=(80, 24)) as pilot, asyncio.timeout(3):
         screen = ExecutionScreen(flow, orchestrator_builder=RouteRun)
         await app.push_screen(screen)
         await pilot.pause()
@@ -1786,6 +1797,17 @@ async def test_route_notice_shows_the_route_banner():
         banner = screen.query_one("#execution-route", Static)
         assert banner.display
         assert "dd-auth was not found on PATH" in str(banner.render())
+        summary = screen.query_one("#execution-model-scroll", VerticalScroll)
+        models = summary.query_one(Static)
+        assert summary.display
+        assert selection.wire_model in str(models.render())
+        assert "output budget 2,048" in str(models.render())
+        assert screen.query_one("#pipeline").content_region.height > 0
+
+        assert models.region.bottom > summary.content_region.bottom
+        summary.scroll_end(animate=False)
+        await pilot.pause()
+        assert models.region.bottom <= summary.content_region.bottom
 
 
 async def test_gateway_login_prompt_closes_on_outer_cancellation():
@@ -2192,6 +2214,7 @@ async def test_default_builder_forwards_runtime_variables(tmp_path: Path) -> Non
 
 async def test_fresh_real_run_clears_only_computed_flow_directory(tmp_path: Path):
     """A fresh run removes stale state for its flow without touching sibling runs."""
+    from ddev.ai.runtime.manifest import MANIFEST_NAME
     from ddev.cli.meta.ai.tui.runs import ai_runs_dir, flow_slug
     from ddev.cli.meta.ai.tui.screens.execution import ExecutionScreen
 
@@ -2215,14 +2238,18 @@ async def test_fresh_real_run_clears_only_computed_flow_directory(tmp_path: Path
         await pilot.pause()
 
     assert run_dir.is_dir()
-    assert list(run_dir.iterdir()) == []
+    assert list(run_dir.iterdir()) == [run_dir / MANIFEST_NAME]
     assert (sibling / "keep.txt").read_text() == "keep"
 
 
-async def test_resume_real_run_preserves_existing_flow_directory(tmp_path: Path):
-    """Resume never clears checkpoint, memory, or agent-log state."""
+@pytest.mark.parametrize("confirm", [True, False], ids=["resume", "cancel"])
+async def test_legacy_run_confirmation_controls_resume(tmp_path: Path, confirm: bool):
+    from textual.widgets import Button, Static
+
+    from ddev.ai.runtime.manifest import MANIFEST_NAME
     from ddev.cli.meta.ai.tui.runs import ai_runs_dir, flow_slug
     from ddev.cli.meta.ai.tui.screens.execution import ExecutionScreen
+    from ddev.cli.meta.ai.tui.screens.legacy_resume_modal import LegacyResumeModal
 
     flow = _make_flow(phases=[])
     flow.agents.clear()
@@ -2235,9 +2262,21 @@ async def test_resume_real_run_preserves_existing_flow_directory(tmp_path: Path)
     app = _app_with_repo(flow, fake_ddev_app)
     async with app.run_test() as pilot:
         await pilot.pause()
-        await app.push_screen(ExecutionScreen(flow, resume=True, runtime_variables={"integration": "test"}))
+        origin = app.screen
+        execution = ExecutionScreen(flow, resume=True, runtime_variables={"integration": "test"})
+        await app.push_screen(execution)
         await pilot.pause()
+        assert isinstance(app.screen, LegacyResumeModal)
+        assert "no recorded model selection" in str(app.screen.query_one(Static).render())
+        assert not (run_dir / MANIFEST_NAME).exists()
+        if confirm:
+            app.screen.query_one("#legacy-resume", Button).press()
+        else:
+            await pilot.press("escape")
+        await pilot.pause()
+        assert app.screen is (execution if confirm else origin)
 
+    assert (run_dir / MANIFEST_NAME).is_file() is confirm
     assert stale.read_text() == "keep"
 
 

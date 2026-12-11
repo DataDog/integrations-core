@@ -4,7 +4,6 @@
 
 import asyncio
 from collections.abc import Awaitable, Callable, Mapping
-from dataclasses import dataclass
 from functools import partial
 
 from ddev.ai.agent.exceptions import AgentConnectionError, ModelAccessError
@@ -22,29 +21,11 @@ from ddev.ai.runtime.gateway_auth import (
     GatewayAuthError,
     GatewayTokenProducer,
 )
+from ddev.ai.runtime.manifest import RunManifest, RunRoute
 from ddev.ai.runtime.notices import RouteSelected
 from ddev.ai.runtime.tokens import TokenProducer
 from ddev.ai.tools.registry import ToolRegistry
 from ddev.config.model import ConfigurationError
-
-
-@dataclass(frozen=True)
-class RunRoute:
-    """Record the route requested in config and the route fixed at startup for the whole run.
-
-    The routes differ only on fallback; the reason is shown in the run log and TUI.
-    """
-
-    requested: Route
-    effective: Route
-    fallback_reason: str | None = None
-
-    def describe(self) -> str:
-        """Summarize the route choice without including credentials."""
-        description = f"Requested route: {self.requested}; effective route: {self.effective}."
-        if self.fallback_reason:
-            return f"{description} {self.fallback_reason} AI Gateway access was not checked."
-        return description
 
 
 class RunPreflight:
@@ -54,19 +35,29 @@ class RunPreflight:
         self._configured_registry = registry
         self._events = events
         self.registry: AgentProviderRegistry | None = None
+        self.agents: dict[str, AgentConfig] = {}
         self._tokens: TokenProducer | None = None
         self._connection: RouteConnection | None = None
         self._gateway_tokens: GatewayTokenProducer | None = None
         self._gateway_connection: GatewayConnection | None = None
 
-    async def prepare(self, agents: Mapping[str, AgentConfig], report_route: Callable[[RunRoute], None]) -> RunRoute:
-        """Choose the startup route and validate all selected agents before probing."""
-        requested = self._configured_registry.requested_route
-        gateway_tokens = GatewayTokenProducer(self._events) if requested is Route.AI_GATEWAY else None
+    async def prepare(
+        self,
+        agents: Mapping[str, AgentConfig],
+        report_route: Callable[[RunRoute], None],
+        *,
+        saved: RunManifest | None = None,
+    ) -> RunRoute:
+        """Fix the run-wide route and bind every agent before probing."""
+        requested = self._configured_registry.requested_route if saved is None else saved.route.requested
+        effective = requested if saved is None else saved.route.effective
+        gateway_tokens = GatewayTokenProducer(self._events) if effective is Route.AI_GATEWAY else None
         reason = None
         if gateway_tokens is not None and not gateway_tokens.available:
-            gateway_tokens = None
             reason = "dd-auth was not found on PATH."
+            if saved is not None:
+                raise GatewayAuthError(f"The saved route is AI Gateway. {reason} {DD_AUTH_INSTALL_HELP}")
+            gateway_tokens = None
 
         direct_tokens = None
         connection: RouteConnection
@@ -81,12 +72,21 @@ class RunPreflight:
         self._connection = connection
         registry = self.registry = self._configured_registry.for_run(connection)
         try:
+            if saved is not None and agents.keys() != saved.agents.keys():
+                raise ValueError("The flow's agent definitions do not match those recorded in the run.")
             for name, config in agents.items():
+                model = None
+                selection = saved.agents[name] if saved is not None else None
+                if selection is not None:
+                    config = config.model_copy(update=selection.config_fields())
                 try:
                     ToolRegistry.validate_names(config.tools)
-                    registry.validate_config(config)
+                    if selection is not None:
+                        model = selection.restore(connection.route, registry.model_resolver)
+                    bound = registry.prepare_config(config, model)
                     if direct_tokens is not None and not direct_tokens.has_key(config.provider):
                         raise ValueError(f"No direct credential is configured for {config.provider}.")
+                    self.agents[name] = bound
                 except ValueError as error:
                     raise ValueError(f"Agent {name!r} ({config.model!r}, {connection.route}): {error}") from None
         except (ConfigurationError, ValueError) as error:
@@ -97,7 +97,7 @@ class RunPreflight:
                 ) from None
             raise
 
-        route = RunRoute(requested, connection.route, reason)
+        route = RunRoute(requested, connection.route, reason) if saved is None else saved.route
         report_route(route)
         await self._events.notify(RouteSelected(route))
         return route

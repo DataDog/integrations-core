@@ -12,17 +12,21 @@ from pathlib import Path
 from typing import Final
 
 from ddev.ai.agent.build import AgentRuntimeFactory, AgentRuntimeFactoryProtocol
+from ddev.ai.agent.exceptions import AgentError
 from ddev.ai.agent.provider import ModelAccessCheck
 from ddev.ai.agent.registry import AgentProviderRegistry
 from ddev.ai.config.models import AgentConfig
+from ddev.ai.errors import RunAbortError
 from ddev.ai.model_catalog import Route
 from ddev.ai.phases.resources import ResourceUnavailableError
 from ddev.ai.react.factory import ReActProcessFactory
 from ddev.ai.run_events import RunEvents
-from ddev.ai.runtime.preflight import RunPreflight, RunRoute
+from ddev.ai.runtime.manifest import ModelSelection, RunManifest, RunRoute, SavedSelectionError
+from ddev.ai.runtime.preflight import RunPreflight
 from ddev.ai.tools.fs.file_access_policy import FileAccessPolicy
 from ddev.ai.tools.fs.file_registry import FileRegistry
 from ddev.ai.tools.http.response_store import ResponseStore
+from ddev.config.model import ConfigurationError
 
 HTTP_RESPONSES_DIR_NAME: Final = "http_responses"
 
@@ -55,15 +59,70 @@ class RunResources:
         return self._events
 
     async def prepare(
-        self, report_route: Callable[[RunRoute], None], *, initial_agent: AgentConfig | None
-    ) -> ModelAccessCheck | None:
-        """Validate every model, then probe the first scheduled Gateway model."""
-        route = await self._preflight.prepare(self._agents, report_route)
-        check = None
-        if route.effective is Route.AI_GATEWAY and initial_agent is not None:
-            check = await self._preflight.check_access(initial_agent)
+        self,
+        report_route: Callable[[RunRoute], None],
+        *,
+        initial_agent: str | None,
+        saved: RunManifest | None = None,
+        resume: bool = False,
+    ) -> tuple[RunManifest, list[ModelAccessCheck]]:
+        """Bind agents once, probing all distinct bindings on resume or the first Gateway model on launch."""
+        checks: list[ModelAccessCheck] = []
+        try:
+            route = await self._preflight.prepare(self._agents, report_route, saved=saved)
+            manifest = saved if saved is not None else self._manifest(route)
+            names = [initial_agent] if initial_agent is not None else []
+            if resume:
+                names.extend(name for name in manifest.agents if name != initial_agent)
+            elif route.effective is Route.DIRECT:
+                names.clear()
+            checked: set[tuple[str, str, str, str, tuple[str, ...]]] = set()
+            for name in names:
+                selection = manifest.agents[name]
+                key = (
+                    selection.provider,
+                    selection.protocol,
+                    selection.canonical_model,
+                    selection.wire_model,
+                    selection.header_names,
+                )
+                if key in checked:
+                    continue
+                try:
+                    checks.append(await self._preflight.check_access(self._preflight.agents[name]))
+                except (AgentError, RunAbortError) as error:
+                    if saved is not None:
+                        raise SavedSelectionError(
+                            f"{name} ({selection.wire_model}, {route.effective}): {error}"
+                        ) from None
+                    raise
+                checked.add(key)
+        except SavedSelectionError:
+            raise
+        except (AgentError, RunAbortError, ValueError, ConfigurationError) as error:
+            if saved is not None:
+                raise SavedSelectionError(str(error)) from None
+            raise
         self._preflight.finish_startup()
-        return check
+        return manifest, checks
+
+    def _manifest(self, route: RunRoute) -> RunManifest:
+        selections: dict[str, ModelSelection] = {}
+        for name, config in self._preflight.agents.items():
+            if config.resolved_model is None or config.max_tokens is None:
+                raise ValueError(f"Agent {name!r} has no prepared model selection.")
+            selections[name] = ModelSelection.capture(
+                config.resolved_model,
+                requested=config.model,
+                max_tokens=config.max_tokens,
+                effort=config.reasoning_effort,
+            )
+        return RunManifest(
+            version=1,
+            route=route,
+            catalog_revision=self._configured_registry.model_resolver.revision,
+            agents=selections,
+        )
 
     async def close(self) -> None:
         await self._preflight.close()
@@ -76,7 +135,8 @@ class RunResources:
     def agent_config(self, name: str) -> AgentConfig:
         """Resolve a flow agent definition by name; typed error if absent."""
         try:
-            return self._agents[name]
+            agents = self._preflight.agents if self._preflight.registry is not None else self._agents
+            return agents[name]
         except KeyError as e:
             raise ResourceUnavailableError(f"No agent definition named {name!r}. Known: {sorted(self._agents)}") from e
 

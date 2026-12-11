@@ -9,6 +9,7 @@ import httpx2
 
 from ddev.ai.agent.exceptions import AgentConnectionError, AgentError, ModelAccessError
 from ddev.ai.agent.provider import ModelAccessCheck
+from ddev.ai.agent.types import ModelResponseIdentity
 from ddev.ai.errors import RunAbortError
 from ddev.ai.model_catalog import ANTHROPIC, ANTHROPIC_MESSAGES, ResolvedModel, Route
 from ddev.ai.runtime.connections import DirectAuthScheme, RouteConnection
@@ -76,4 +77,9 @@ async def check_messages_access(client: anthropic.AsyncAnthropic, model: Resolve
             namespace, _, model_id = gateway_binding.model.partition("/")
             if namespace == ANTHROPIC:
                 accepted_models.add(model_id)
-    return ModelAccessCheck(response.status_code, requested_model, message.model in accepted_models)
+    return ModelAccessCheck(
+        response.status_code,
+        requested_model,
+        message.model in accepted_models,
+        ModelResponseIdentity.capture(response.headers.get("request-id"), message.model),
+    )

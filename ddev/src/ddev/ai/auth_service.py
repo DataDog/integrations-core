@@ -12,7 +12,8 @@ from ddev.ai.config.models import AgentConfig
 from ddev.ai.errors import RunAbortError
 from ddev.ai.model_catalog import Route
 from ddev.ai.run_events import RunEvents
-from ddev.ai.runtime.preflight import RunPreflight, RunRoute
+from ddev.ai.runtime.manifest import RunRoute
+from ddev.ai.runtime.preflight import RunPreflight
 from ddev.config.model import ConfigurationError
 
 
@@ -80,10 +81,13 @@ class AuthService:
             seen: dict[tuple[str, str], ModelAccessCheck | int] = {}
             for name, config in agents.items():
                 try:
-                    canonical, _ = self._registry.model_resolver.model_spec(config.model, provider=config.provider)
+                    bound = preflight.agents[name]
+                    if bound.resolved_model is None:
+                        raise ValueError("The agent's model was not bound.")
+                    canonical = bound.resolved_model.canonical
                     key = config.provider, canonical
                     if key not in seen:
-                        seen[key] = await _probe_binding(preflight, config, route=route.effective)
+                        seen[key] = await _probe_binding(preflight, bound, route=route.effective)
                     outcome = seen[key]
                     if isinstance(outcome, int):
                         failures.append(AgentAccessFailure(name, canonical, outcome))

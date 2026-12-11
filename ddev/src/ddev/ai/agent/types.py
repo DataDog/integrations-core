@@ -4,6 +4,9 @@
 
 """Wire types for the agent layer: enums, dataclasses, and response shapes."""
 
+from __future__ import annotations
+
+import re
 from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Any
@@ -108,6 +111,30 @@ class TokenUsage:
 
 
 @dataclass(frozen=True)
+class ModelResponseIdentity:
+    request_id: str | None
+    routed_model: str | None
+
+    @classmethod
+    def capture(cls, request_id: str | None, routed_model: str | None) -> ModelResponseIdentity | None:
+        request_id = _safe_identifier(request_id)
+        routed_model = _safe_identifier(routed_model)
+        return cls(request_id, routed_model) if request_id or routed_model else None
+
+    def describe(self) -> str:
+        fields = []
+        if self.routed_model:
+            fields.append(f"Routed model: {self.routed_model}")
+        if self.request_id:
+            fields.append(f"Request ID: {self.request_id}")
+        return " · ".join(fields)
+
+
+def _safe_identifier(value: str | None) -> str | None:
+    return value if value and re.fullmatch(r"[A-Za-z0-9_./:-]{1,200}", value) else None
+
+
+@dataclass(frozen=True)
 class AgentResponse:
     """The complete response from a single agent.send() call.
     Adds useful metadata to the response of the agent."""
@@ -117,3 +144,4 @@ class AgentResponse:
     tool_calls: list[ToolCall]
     usage: TokenUsage
     web_activity: WebActivity = field(default_factory=WebActivity)
+    model_responses: tuple[ModelResponseIdentity, ...] = ()
