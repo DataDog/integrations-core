@@ -4,6 +4,8 @@
 
 from __future__ import annotations
 
+import hashlib
+import json
 from collections.abc import Mapping
 from dataclasses import dataclass
 from decimal import Decimal
@@ -191,6 +193,11 @@ class ModelResolver:
             raise ValueError(f"Invalid model catalog {resolved_path}:\n{str(error).strip()}") from error
         self._models = catalog.models
         self._aliases = MappingProxyType({alias.lower(): target for alias, target in catalog.aliases.items()})
+        metadata = catalog.model_dump(mode="json")
+        for spec in metadata["models"].values():
+            for binding in spec["bindings"].values():
+                binding["headers"] = sorted(name.lower() for name in binding["headers"])
+        self.revision = hashlib.sha256(json.dumps(metadata, sort_keys=True).encode()).hexdigest()
 
     @property
     def models(self) -> Mapping[str, ModelConfig]:

@@ -12,12 +12,17 @@ from pathlib import Path
 from ddev.ai.config.errors import ConfigError
 from ddev.ai.config.models import ResolvedFlow
 from ddev.ai.constants import TOGO_EXECUTIONS_DIR
-from ddev.ai.runtime.checkpoints import CheckpointManager, resolve_resume_state
+from ddev.ai.runtime.checkpoints import CheckpointManager, CheckpointReadError, resolve_resume_state
+from ddev.ai.runtime.manifest import MANIFEST_NAME, RunManifest, SavedSelectionError
 
 
 def flow_slug(flow: ResolvedFlow) -> str:
     """Return a readable, collision-resistant filesystem slug for a flow."""
-    name = flow.name or "unnamed"
+    return flow_name_slug(flow.name)
+
+
+def flow_name_slug(name: str) -> str:
+    name = name or "unnamed"
     readable = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-") or "unnamed"
     digest = hashlib.sha256(name.encode("utf-8")).hexdigest()[:8]
     return f"{readable}-{digest}"
@@ -28,34 +33,32 @@ def ai_runs_dir(repo_root: str | Path) -> Path:
     return Path(repo_root) / ".ddev" / TOGO_EXECUTIONS_DIR
 
 
+def read_run_manifest(runs_dir: Path, flow_name: str) -> RunManifest | None:
+    run_dir = runs_dir / flow_name_slug(flow_name)
+    if not run_dir.resolve().is_relative_to(runs_dir.resolve()):
+        raise SavedSelectionError("The flow directory is outside the shared run directory.")
+    return RunManifest.read(run_dir)
+
+
 def has_resumable_run(flow: ResolvedFlow, runs_dir: Path) -> bool:
     """Return True if an incomplete run exists for *flow*.
 
-    A run is resumable when ``checkpoints.yaml`` exists inside the flow's run
-    directory, is non-empty, and ``resolve_resume_state`` (the same logic the
-    orchestrator uses to resume) finds at least one scheduled phase that
-    hasn't reached a dependency-closed success.
+    A run with a manifest can be resumed before its first checkpoint. Legacy runs
+    need a non-empty checkpoint. In both cases, at least one phase must be incomplete.
 
     Args:
         flow: The flow to check.
         runs_dir: Base directory that contains per-flow run sub-directories.
     """
-    checkpoints_path = runs_dir / flow_slug(flow) / "checkpoints.yaml"
-    if not checkpoints_path.exists():
+    run_dir = runs_dir / flow_slug(flow)
+    if not run_dir.resolve().is_relative_to(runs_dir.resolve()):
         return False
-
-    manager = CheckpointManager(checkpoints_path)
+    manager = CheckpointManager(run_dir / "checkpoints.yaml")
     try:
-        checkpoints = manager.read()
-    except Exception:
-        return False
-
-    if not checkpoints:
-        return False
-
-    try:
+        if not (run_dir / MANIFEST_NAME).exists() and not manager.read():
+            return False
         completed, _frontier = resolve_resume_state(flow, manager)
-    except ConfigError:
+    except (ConfigError, CheckpointReadError, AttributeError, UnicodeError):
         return False
 
     scheduled = {entry.phase for entry in flow.flow}

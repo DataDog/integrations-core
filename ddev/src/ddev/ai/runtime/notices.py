@@ -12,7 +12,7 @@ from ddev.ai.run_events import Notice, Question
 from ddev.ai.runtime.errors import RefreshFailureCause
 
 if TYPE_CHECKING:
-    from ddev.ai.runtime.preflight import RunRoute
+    from ddev.ai.runtime.manifest import RunManifest, RunRoute
 
 
 @dataclass(frozen=True)
@@ -20,6 +20,20 @@ class RouteSelected(Notice):
     """The run fixed its model route at startup."""
 
     route: RunRoute
+
+
+@dataclass(frozen=True)
+class ModelsSelected(Notice):
+    manifest: RunManifest
+
+
+class LegacyResumeAction(StrEnum):
+    RESUME = auto()
+    CANCEL = auto()
+
+
+class ConfirmLegacyResume(Question[LegacyResumeAction]):
+    """Ask before resolving models for a run without a saved selection."""
 
 
 @dataclass(frozen=True)

@@ -13,7 +13,7 @@ from ddev.ai.agent.anthropic_provider import AnthropicProvider
 from ddev.ai.agent.base import BaseAgent
 from ddev.ai.agent.provider import AgentProvider, ModelAccessCheck
 from ddev.ai.config.models import AgentConfig
-from ddev.ai.model_catalog import ANTHROPIC, ModelResolver, Route
+from ddev.ai.model_catalog import ANTHROPIC, ModelResolver, ResolvedModel, Route
 from ddev.ai.runtime.connections import RouteConnection
 from ddev.ai.runtime.tokens import DirectTokenProducer
 from ddev.ai.tools.registry import ToolRegistry
@@ -59,6 +59,9 @@ class AgentProviderRegistry:
         for name, provider in self._providers.items():
             registry.register(name, provider.for_run(connection))
         return registry
+
+    def prepare_config(self, config: AgentConfig, model: ResolvedModel | None = None) -> AgentConfig:
+        return self._get_provider(config.provider).prepare_config(config, model)
 
     async def check_access(self, config: AgentConfig) -> ModelAccessCheck:
         return await self._get_provider(config.provider).check_access(config)

@@ -14,6 +14,9 @@ from textual.widget import Widget
 from textual.widgets import Button, Static
 
 from ddev.ai.config.models import AgentConfig, ResolvedFlow
+from ddev.ai.runtime.manifest import SavedSelectionError
+from ddev.cli.meta.ai.rendering import render_model_selection
+from ddev.cli.meta.ai.tui.runs import ai_runs_dir, has_resumable_run, read_run_manifest
 from ddev.cli.meta.ai.tui.screens.base import TogoScreen
 from ddev.cli.meta.ai.tui.screens.launch_modal import LaunchInputValues
 from ddev.cli.meta.ai.tui.screens.phase_config import PhaseConfigScreen
@@ -34,10 +37,13 @@ class FlowScreen(TogoScreen):
         self,
         flow: ResolvedFlow,
         runs_dir: Path | None = None,
+        *,
+        launch_available: bool = True,
     ) -> None:
         super().__init__()
         self.flow = flow
         self._runs_dir = runs_dir
+        self._launch_available = launch_available
         self._togo_title = flow.name or "Flow"
 
     def compose_body(self) -> Iterator[Widget]:
@@ -54,7 +60,7 @@ class FlowScreen(TogoScreen):
 
         with Horizontal(id="actions"):
             yield Button("Back", id="back")
-            yield Button("Launch ▶", id="launch-btn", variant="primary")
+            yield Button("Launch ▶", id="launch-btn", variant="primary", disabled=not self._launch_available)
             resume_btn = Button("Resume", id="resume", variant="warning")
             resume_btn.display = False
             yield resume_btn
@@ -65,12 +71,20 @@ class FlowScreen(TogoScreen):
         with overview:
             if self.flow.description:
                 yield Static(self.flow.description, id="flow-description", classes="desc")
+            if not self._launch_available:
+                yield Static("Fix the current flow configuration before launching a new run.", markup=False)
 
             if self.flow.agents:
                 yield Static("AGENTS", classes="eyebrow")
                 with Vertical(id="flow-agents"):
                     for name, config in self.flow.agents.items():
                         yield from self._compose_agent_summary(name, config)
+
+            selection = Vertical(id="saved-model-section")
+            selection.display = False
+            with selection:
+                yield Static("LAST RUN MODEL SELECTION", classes="eyebrow")
+                yield Static("", id="saved-model-selection", markup=False)
 
             if self.flow.inputs:
                 yield Static("INPUTS", classes="eyebrow")
@@ -86,15 +100,24 @@ class FlowScreen(TogoScreen):
             if config.tools:
                 yield Static(" · ".join(config.tools), classes="flow-agent-tools")
 
-    def on_mount(self) -> None:
-        from ddev.cli.meta.ai.tui.runs import ai_runs_dir, has_resumable_run
+    @property
+    def runs_dir(self) -> Path:
+        return self._runs_dir or ai_runs_dir(self.togo_app.ddev_app.repo.path)
 
-        runs_dir = self._runs_dir or ai_runs_dir(self.togo_app.ddev_app.repo.path)
-        if has_resumable_run(self.flow, runs_dir):
-            try:
-                self.query_one("#resume").display = True
-            except Exception:
-                pass
+    def _saved_selection_text(self) -> str | None:
+        try:
+            manifest = read_run_manifest(self.runs_dir, self.flow.name)
+        except SavedSelectionError as error:
+            return str(error)
+        if manifest is None:
+            return None
+        return f"{manifest.route.describe()}\n{render_model_selection(manifest)}"
+
+    def on_screen_resume(self) -> None:
+        selection = self._saved_selection_text()
+        self.query_one("#saved-model-section").display = selection is not None
+        self.query_one("#saved-model-selection", Static).update(selection or "")
+        self.query_one("#resume").display = has_resumable_run(self.flow, self.runs_dir)
 
     def on_phase_selected(self, event: PhaseSelected) -> None:
         self.app.push_screen(PhaseConfigScreen(self.flow, event.phase_id))
@@ -109,6 +132,8 @@ class FlowScreen(TogoScreen):
                 self._do_resume()
 
     def action_launch(self) -> None:
+        if not self._launch_available:
+            return
         from ddev.cli.meta.ai.tui.screens.execution import ExecutionScreen
         from ddev.cli.meta.ai.tui.screens.launch_modal import LaunchModal
 

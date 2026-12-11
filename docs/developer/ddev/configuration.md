@@ -79,6 +79,16 @@ The supported fields are:
 - [dd_url][datadog-config-dd-url]
 - [log_url][datadog-config-log-url]
 
+## Togo runs
+
+Togo records each flow's last model selection beside its checkpoints in `manifest.json`. The flow screen shows the
+saved selection. Resume uses the recorded route, model IDs and limits even if the current alias or catalog maps to
+something else. If the original selection is unavailable, restore access and retry, or choose **Launch** to start over
+with current settings. Older runs ask for confirmation before resuming with current settings.
+
+The manifest records catalog header names, not header values or credentials. Resume uses current values for those
+headers. A recorded wire model ID that points to a rolling upstream alias does not pin the underlying model weights.
+
 ## GitHub
 
 To avoid GitHub's public API rate limits, you need to set `github.user`/`github.token` in your config file or

@@ -264,6 +264,10 @@ Collapsible {
     margin: 0 0 1 0;
 }
 
+#saved-model-section {
+    height: auto;
+}
+
 .flow-agent-row {
     height: auto;
     margin: 0 0 1 0;
@@ -487,6 +491,12 @@ MarkdownH3 {
 
 #execution-route {
     height: auto;
+    margin: 0 0 1 0;
+}
+
+#execution-model-scroll {
+    height: auto;
+    max-height: 33%;
     margin: 0 0 1 0;
 }
 

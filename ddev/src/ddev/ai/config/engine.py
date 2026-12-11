@@ -11,7 +11,7 @@ from typing import TYPE_CHECKING, Any
 from ddev.ai.config.classify import classify
 from ddev.ai.config.errors import ConfigError, ErrorKind, FlowError
 from ddev.ai.config.loading.discovery import discover
-from ddev.ai.config.loading.files import FileError
+from ddev.ai.config.loading.files import FileError, MarkdownFile
 from ddev.ai.config.models import ConfigStatus, FlowResult
 from ddev.ai.config.registry import ResourceKind, ResourceRegistry
 from ddev.ai.config.resolving.resolver import FlowResolver
@@ -21,6 +21,7 @@ if TYPE_CHECKING:
     from ddev.ai.config.models import ResolvedFlow
     from ddev.ai.config.registry import Entry, ResourceConflict
     from ddev.ai.phases.registry import PhaseRegistryProtocol
+    from ddev.ai.runtime.manifest import RunManifest
 
 
 class ConfigurationEngine:
@@ -47,6 +48,9 @@ class ConfigurationEngine:
         resolved_dirs = [core_dir, *self._resolve_user_dirs(user_dirs)]
 
         entries: list[Entry[Any]] = []
+        self._provider_registry = provider_registry
+        self._phase_registry = phase_registry
+        self._agent_files: dict[Path, MarkdownFile] = {}
         self._file_errors: dict[Path, str] = {}
         for loaded in discover(resolved_dirs):
             if isinstance(loaded, FileError):
@@ -54,9 +58,12 @@ class ConfigurationEngine:
                 continue
             output = classify(loaded, provider_registry=provider_registry)
             entries.extend(output.entries)
+            if isinstance(loaded, MarkdownFile) and any(e.kind == ResourceKind.AGENT for e in output.entries):
+                self._agent_files[loaded.path] = loaded
             for file_error in output.file_errors:
                 self._record_file_error(file_error.path, file_error.message)
 
+        self._entries = entries
         self._registry = ResourceRegistry(entries)
         resolver = FlowResolver(self._registry, phase_registry)
         self._flow_results = {name: resolver.resolve(name) for name in self._registry.flow_names}
@@ -110,6 +117,22 @@ class ConfigurationEngine:
         if result.resolved is None:
             raise ConfigError(f"Flow {name!r} passed validation but produced no resolved flow (engine bug)")
         return result.resolved
+
+    def resolve_for_resume(self, name: str, manifest: RunManifest) -> ResolvedFlow | None:
+        """Apply saved model fields if current model validation prevents opening a flow."""
+        entries: list[Entry[Any]] = []
+        for entry in self._entries:
+            if entry.kind == ResourceKind.AGENT and (selection := manifest.agents.get(entry.name)) is not None:
+                output = classify(
+                    self._agent_files[entry.source_file],
+                    provider_registry=self._provider_registry,
+                    saved_model_fields=selection.config_fields(),
+                )
+                entries.extend(output.entries)
+            else:
+                entries.append(entry)
+        resolver = FlowResolver(ResourceRegistry(entries), self._phase_registry)
+        return resolver.resolve(name).resolved
 
     @property
     def flows(self) -> dict[str, FlowResult]:

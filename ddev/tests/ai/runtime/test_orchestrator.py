@@ -2,14 +2,17 @@
 # All rights reserved
 # Licensed under a 3-clause BSD style license (see LICENSE)
 
+from __future__ import annotations
+
 import logging
 from pathlib import Path
-from typing import Any
-from unittest.mock import AsyncMock, MagicMock
+from typing import TYPE_CHECKING, Any
+from unittest.mock import AsyncMock
 
 import pytest
 
-from ddev.ai.agent.anthropic_provider import DEFAULT_MODEL
+from ddev.ai.agent.anthropic_provider import AnthropicProvider
+from ddev.ai.agent.provider import ModelAccessCheck
 from ddev.ai.agent.registry import AgentProviderRegistry
 from ddev.ai.config.engine import ConfigurationEngine
 from ddev.ai.config.errors import ConfigError
@@ -19,13 +22,25 @@ from ddev.ai.phases.messages import PhaseFailedMessage, PhaseTrigger
 from ddev.ai.phases.registry import PhaseRegistry
 from ddev.ai.run_events import RunEvents
 from ddev.ai.runtime.checkpoints import CheckpointManager, CheckpointStatus
-from ddev.ai.runtime.notices import RunErrored
+from ddev.ai.runtime.notices import ConfirmLegacyResume, LegacyResumeAction, RunErrored
 from ddev.ai.runtime.orchestrator import PhaseOrchestrator
 from ddev.ai.runtime.tokens import DirectTokenProducer
 from ddev.ai.tools.fs.file_access_policy import FileAccessPolicy
 from ddev.event_bus.exceptions import FatalProcessingError, HookName, OrchestratorHookError
 
 from .helpers import make_checkpoint
+
+if TYPE_CHECKING:
+    from ddev.ai.config.models import AgentConfig
+    from ddev.ai.runtime.connections import RouteConnection
+
+
+class SchedulerTestProvider(AnthropicProvider):
+    def for_run(self, connection: RouteConnection) -> SchedulerTestProvider:
+        return SchedulerTestProvider(connection=connection)
+
+    async def check_access(self, agent_config: AgentConfig) -> ModelAccessCheck:
+        return ModelAccessCheck(200, agent_config.model, True)
 
 
 def write(p: Path, text: str) -> None:
@@ -41,12 +56,7 @@ def file_access_policy(tmp_path) -> FileAccessPolicy:
 @pytest.fixture
 def provider_registry() -> AgentProviderRegistry:
     registry = AgentProviderRegistry(make_direct_tokens=lambda: DirectTokenProducer({"anthropic": lambda: "test"}))
-    provider = MagicMock()
-    provider.default_model.return_value = DEFAULT_MODEL
-    provider.supported_models.return_value = frozenset({DEFAULT_MODEL})
-    provider.for_run.return_value = provider
-    provider.close = AsyncMock()
-    registry.register("anthropic", provider)
+    registry.register("anthropic", SchedulerTestProvider())
     return registry
 
 
@@ -93,6 +103,8 @@ def make_orchestrator(file_access_policy, provider_registry, tmp_path):
             provider_registry=provider_registry,
         )
         resolved = engine.get_flow(flow_name)
+        events = RunEvents()
+        events.respond(ConfirmLegacyResume.answered_by(AsyncMock(return_value=LegacyResumeAction.RESUME)))
         kwargs: dict[str, Any] = {
             "resolved_flow": resolved,
             "phase_registry": registry,
@@ -100,7 +112,7 @@ def make_orchestrator(file_access_policy, provider_registry, tmp_path):
             "runtime_variables": {},
             "provider_registry": provider_registry,
             "file_access_policy": file_access_policy,
-            "events": RunEvents(),
+            "events": events,
             **overrides,
         }
         return PhaseOrchestrator(**kwargs), registry, engine

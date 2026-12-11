@@ -90,7 +90,8 @@ class ReActProcess:
         else:
             compact_response = await self._agent.compact_preserving_last_turn()
 
-        await self._events.notify(notices.AfterCompact(self._scope))
+        identities = compact_response.model_responses if compact_response is not None else ()
+        await self._events.notify(notices.AfterCompact(self._scope, identities))
         if compact_response is None:
             return 0, 0
         return compact_response.usage.total_input_tokens, compact_response.usage.output_tokens

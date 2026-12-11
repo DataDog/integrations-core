@@ -16,7 +16,7 @@ from ddev.ai.config.models import NAME_PATTERN, AgentConfig, FlowEnvelope, Phase
 from ddev.ai.config.registry import BrokenEntry, ResourceKind, ValidEntry
 
 if TYPE_CHECKING:
-    from collections.abc import Callable
+    from collections.abc import Callable, Mapping
 
     from ddev.ai.agent.registry import AgentProviderRegistry
     from ddev.ai.config.loading.files import LoadedFile
@@ -56,10 +56,16 @@ def meta_without(meta: dict[str, Any], *keys: str) -> dict[str, Any]:
     return {k: v for k, v in meta.items() if k not in keys}
 
 
-def _build_agent(loaded: MarkdownFile, provider_registry: AgentProviderRegistry) -> AgentConfig:
+def _build_agent(
+    loaded: MarkdownFile,
+    provider_registry: AgentProviderRegistry,
+    saved_model_fields: Mapping[str, Any] | None,
+) -> AgentConfig:
     data = meta_without(loaded.meta, "type", "name")
     data["system_prompt"] = loaded.body
-    return AgentConfig.model_validate(data, context={"provider_registry": provider_registry})
+    return AgentConfig.model_validate(
+        data, context={"provider_registry": provider_registry, "saved_model_fields": saved_model_fields}
+    )
 
 
 def _build_body(loaded: MarkdownFile) -> str:
@@ -78,6 +84,7 @@ def classify(
     loaded: LoadedFile,
     *,
     provider_registry: AgentProviderRegistry,
+    saved_model_fields: Mapping[str, Any] | None = None,
 ) -> ClassifyOutput:
     """Turn one loaded file into zero or more identity-carrying entries.
 
@@ -86,13 +93,14 @@ def classify(
     and cross-references nothing.
     """
     if isinstance(loaded, MarkdownFile):
-        return _classify_markdown(loaded, provider_registry)
+        return _classify_markdown(loaded, provider_registry, saved_model_fields)
     return _classify_yaml(loaded)
 
 
 def _classify_markdown(
     loaded: MarkdownFile,
     provider_registry: AgentProviderRegistry,
+    saved_model_fields: Mapping[str, Any] | None,
 ) -> ClassifyOutput:
     type_ = loaded.meta.get("type")
     if type_ is None:
@@ -118,7 +126,7 @@ def _classify_markdown(
         message = f"Markdown resource of type {type_!r} has invalid name {name!r}"
         return ClassifyOutput(file_errors=[FileError(loaded.path, message)])
 
-    entry = _build_markdown_entry(spec.kind, name, loaded, provider_registry)
+    entry = _build_markdown_entry(spec.kind, name, loaded, provider_registry, saved_model_fields)
     return ClassifyOutput(entries=[entry])
 
 
@@ -127,10 +135,13 @@ def _build_markdown_entry(
     name: str,
     loaded: MarkdownFile,
     provider_registry: AgentProviderRegistry,
+    saved_model_fields: Mapping[str, Any] | None,
 ) -> Entry[Any]:
     try:
         config = (
-            _build_agent(loaded, provider_registry) if kind is ResourceKind.AGENT else MARKDOWN_BUILDERS[kind](loaded)
+            _build_agent(loaded, provider_registry, saved_model_fields)
+            if kind is ResourceKind.AGENT
+            else MARKDOWN_BUILDERS[kind](loaded)
         )
     except ValidationError as e:
         return BrokenEntry(kind=kind, name=name, source_file=loaded.path, error=str(e))

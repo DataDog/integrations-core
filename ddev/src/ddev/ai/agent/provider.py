@@ -11,7 +11,8 @@ from ddev.ai.config.models import AgentConfig
 from ddev.ai.tools.registry import ToolRegistry
 
 if TYPE_CHECKING:
-    from ddev.ai.model_catalog import Route
+    from ddev.ai.agent.types import ModelResponseIdentity
+    from ddev.ai.model_catalog import ResolvedModel, Route
     from ddev.ai.runtime.connections import RouteConnection
 
 
@@ -21,6 +22,7 @@ class ModelAccessCheck(NamedTuple):
     status: int
     requested_model: str
     model_confirmed: bool
+    identity: ModelResponseIdentity | None = None
 
 
 class AgentProvider(Protocol):
@@ -38,6 +40,10 @@ class AgentProvider(Protocol):
 
     def for_run(self, connection: RouteConnection) -> AgentProvider:
         """Bind the adapter to a run without changing the configuration registry."""
+        ...
+
+    def prepare_config(self, agent_config: AgentConfig, model: ResolvedModel | None = None) -> AgentConfig:
+        """Bind execution to a resolved model and its effective options."""
         ...
 
     async def check_access(self, agent_config: AgentConfig) -> ModelAccessCheck:

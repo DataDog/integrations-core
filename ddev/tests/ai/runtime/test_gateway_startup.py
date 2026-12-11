@@ -21,7 +21,7 @@ from ddev.ai.agent.provider import AgentProvider, ModelAccessCheck
 from ddev.ai.agent.registry import AgentProviderRegistry, build_agent_provider_registry
 from ddev.ai.agent.scope import AgentRole
 from ddev.ai.config.models import AgentConfig, FlowEntry, PhaseConfig, ResolvedFlow, TaskConfig
-from ddev.ai.model_catalog import Route
+from ddev.ai.model_catalog import BindingConfig, ModelConfig, ResolvedModel, Route
 from ddev.ai.phases.agentic_phase import AgenticPhase
 from ddev.ai.phases.registry import PhaseRegistry
 from ddev.ai.react.notices import AgentStarted
@@ -31,9 +31,17 @@ from ddev.ai.runtime.checkpoints import CheckpointManager, CheckpointStatus
 from ddev.ai.runtime.connections import DirectConnection, GatewayConnection
 from ddev.ai.runtime.errors import CredentialRefreshError, RefreshFailureCause
 from ddev.ai.runtime.gateway_auth import LOGIN_HELP, GatewayAuthError, GatewayTokenProducer, gateway_refresh_error
+from ddev.ai.runtime.manifest import (
+    MANIFEST_NAME,
+    LegacyResumeCancelled,
+    LegacyResumeConfirmationRequired,
+    SavedSelectionError,
+)
 from ddev.ai.runtime.notices import (
+    ConfirmLegacyResume,
     GatewayLoginFailed,
     GatewayLoginInterrupted,
+    LegacyResumeAction,
     LoginAction,
     RouteSelected,
     RunTimedOut,
@@ -110,7 +118,9 @@ async def test_missing_dd_auth_uses_direct_only_when_all_selected_models_can_run
     routes = []
     try:
         if missing is None:
-            assert await resources.prepare(routes.append, initial_agent=agents["default"]) is None
+            manifest, checks = await resources.prepare(routes.append, initial_agent="default")
+            assert manifest.route.effective is Route.DIRECT
+            assert not checks
             (route,) = routes
             assert [notice.route for notice in notices] == [route]
             assert route.requested is Route.AI_GATEWAY
@@ -120,7 +130,7 @@ async def test_missing_dd_auth_uses_direct_only_when_all_selected_models_can_run
         else:
             reason = "no 'direct' binding" if missing == "binding" else "No direct credential"
             with pytest.raises(GatewayAuthError, match=rf"Direct fallback unavailable: .*{reason}"):
-                await resources.prepare(routes.append, initial_agent=agents["default"])
+                await resources.prepare(routes.append, initial_agent="default")
             assert not routes
             assert not notices
         acquire_pat.assert_not_awaited()
@@ -140,6 +150,11 @@ async def test_gateway_startup_probes_the_adapter_for_the_initial_agent(tmp_path
         configured.for_run.return_value = bound
         registry.register(name, configured)
         agents[name] = _agent(registry, name)
+        route = Route.AI_GATEWAY
+        binding = BindingConfig(protocol="messages", model=f"{name}/binding")
+        model = ModelConfig(provider=name, context_window=100_000, bindings={route: binding})
+        selection = ResolvedModel(canonical=name, route=route, model=model, binding=binding)
+        bound.prepare_config.return_value = agents[name].bind_model(selection, max_tokens=4096)
         bound_adapters[name] = bound
     expected = ModelAccessCheck(200, "provider-b/binding", True)
 
@@ -151,9 +166,10 @@ async def test_gateway_startup_probes_the_adapter_for_the_initial_agent(tmp_path
     resources = RunResources(registry, FileAccessPolicy(tmp_path, "demo"), agents, RunEvents(), run_root=tmp_path)
 
     try:
-        assert await resources.prepare(lambda _: None, initial_agent=agents["provider-b"]) == expected
+        _, checks = await resources.prepare(lambda _: None, initial_agent="provider-b")
+        assert checks == [expected]
         bound_adapters["provider-a"].check_access.assert_not_awaited()
-        bound_adapters["provider-b"].check_access.assert_awaited_once_with(agents["provider-b"])
+        bound_adapters["provider-b"].check_access.assert_awaited_once()
     finally:
         await resources.close()
 
@@ -390,7 +406,9 @@ async def test_gateway_streams_research_and_local_tools_with_binding_headers(tmp
         assert "x-api-key" not in request.headers
         body = json.loads(request.content)
         bodies.append((body, request.headers["anthropic-beta"]))
-        return next(replies)
+        reply = next(replies)
+        reply.headers["request-id"] = f"req_{len(bodies)}"
+        return reply
 
     transport = TrackingTransport(handle)
     orchestrator = _orchestrator(tmp_path, transport, monkeypatch, has_direct_key=False, flow=flow, catalog=catalog)
@@ -425,7 +443,16 @@ async def test_gateway_streams_research_and_local_tools_with_binding_headers(tmp
     assert plain["messages"][-1]["content"][0]["text"].endswith("\n\nCheck")
     agent_log = (tmp_path / "phase" / "write.jsonl").read_text(encoding="utf-8")
     records = [json.loads(line) for line in agent_log.splitlines()]
+    start = next(record for record in records if record["event"] == "start")
+    assert start["model_selection"]["wire_model"] == "anthropic/wide"
+    assert start["route"]["effective"] == "ai-gateway"
+    compacted = next(record for record in records if record["event"] == "after_compact")
+    assert compacted["model_responses"] == [{"request_id": "req_5", "routed_model": "wide"}]
     research = next(record for record in records if record["event"] == "agent_response")
+    assert research["model_responses"] == [
+        {"request_id": "req_2", "routed_model": "wide"},
+        {"request_id": "req_3", "routed_model": "wide"},
+    ]
     assert research["web_searches"] == [{"query": "demo metrics", "result_count": 1, "error": None}]
     assert research["web_fetches"] == [{"url": url, "retrieved_at": fetched["retrieved_at"], "error": None}]
     assert research["web_citations"] == [{"url": url, "title": "Metrics", "cited_text": "Requests"}]
@@ -637,11 +664,11 @@ async def test_startup_probe_reacquires_outside_probe_before_retry(tmp_path, mon
     events.respond(GatewayLoginFailed.answered_by(respond))
     resources = RunResources(registry, FileAccessPolicy(tmp_path, "demo"), {"agent": agent}, events, run_root=tmp_path)
     try:
-        check = await resources.prepare(lambda _: None, initial_agent=agent)
+        _, (check,) = await resources.prepare(lambda _: None, initial_agent="agent")
     finally:
         await resources.close()
 
-    assert check is not None and check.status == 200
+    assert check.status == 200
     assert tokens_sent == ["Bearer ddpat_old", "Bearer ddpat_new"]
     assert [call.kwargs["rejected_pat"] for call in acquire.await_args_list] == [None, "ddpat_old", "ddpat_old"]
     respond.assert_awaited_once()
@@ -696,12 +723,184 @@ async def test_gateway_probes_first_pending_agent_in_dependency_order(tmp_path, 
             return httpx2.Response(403)
         return httpx2.Response(200, json=_message(model))
 
-    orchestrator = _orchestrator(tmp_path, TrackingTransport(handle), monkeypatch, flow=flow, resume=resume)
+    events = RunEvents()
+    if resume:
+        events.respond(ConfirmLegacyResume.answered_by(AsyncMock(return_value=LegacyResumeAction.RESUME)))
+    orchestrator = _orchestrator(
+        tmp_path, TrackingTransport(handle), monkeypatch, flow=flow, resume=resume, events=events
+    )
     with pytest.raises(FatalProcessingError, match=r"denied access \(HTTP 403\)"):
         await orchestrator.run_async()
 
     assert requested_models == [f"anthropic/{denied_model}"]
     assert checkpoint.read_text() == previous_state
+    assert not (tmp_path / MANIFEST_NAME).exists()
+
+
+@pytest.mark.parametrize("outcome", ["available", "denied", "missing-header", "renamed"])
+async def test_resume_uses_saved_binding_after_catalog_and_route_changes(tmp_path, monkeypatch, caplog, outcome):
+    caplog.set_level("INFO")
+    catalog = tmp_path / "catalog.yaml"
+    saved_model = {
+        "provider": "anthropic",
+        "context_window": 1_000_000,
+        "max_input_tokens": 999_000,
+        "max_output_tokens": 10_000,
+        "bindings": {
+            "direct": {
+                "protocol": "anthropic-messages",
+                "model": "saved-wire",
+                "headers": {"Anthropic-Beta": "initial-flag-a", "anthropic-beta": "initial-flag-b"},
+            },
+        },
+    }
+    models = {"wide": saved_model}
+    catalog.write_text(yaml.safe_dump({"models": models, "aliases": {"selected": "wide"}}))
+
+    def make_flow(max_tokens: int) -> ResolvedFlow:
+        registry = _gateway_registry(catalog=catalog)
+        return ResolvedFlow(
+            name="demo",
+            agents={
+                "writer": AgentConfig.model_validate(
+                    {"model": "selected", "max_tokens": max_tokens}, context={"provider_registry": registry}
+                )
+            },
+            flow=[FlowEntry(phase="run")],
+            phases={"run": PhaseConfig(name="run", agent="writer", tasks=[TaskConfig(name="task", prompt="Run")])},
+            variables={},
+        )
+
+    def launch(request: httpx2.Request) -> httpx2.Response:
+        flags = {flag.strip() for flag in request.headers["anthropic-beta"].split(",")}
+        assert {"initial-flag-a", "initial-flag-b"} <= flags
+        return _stream_message(_message("saved-wire"))
+
+    orchestrator = _orchestrator(
+        tmp_path, TrackingTransport(launch), monkeypatch, has_dd_auth=False, flow=make_flow(2048), catalog=catalog
+    )
+    await orchestrator.run_async()
+    path = tmp_path / MANIFEST_NAME
+    previous_manifest = path.read_bytes()
+    manifest = json.loads(previous_manifest)
+    route = manifest["route"]
+    assert route == {
+        "requested": "ai-gateway",
+        "effective": "direct",
+        "fallback_reason": "dd-auth was not found on PATH.",
+    }
+    assert manifest["agents"]["writer"] == {
+        "requested_model": "selected",
+        "canonical_model": "wide",
+        "provider": "anthropic",
+        "protocol": "anthropic-messages",
+        "wire_model": "saved-wire",
+        "context_window": 1_000_000,
+        "max_input_tokens": 999_000,
+        "max_output_tokens": 10_000,
+        "max_tokens": 2048,
+        "reasoning_effort": None,
+        "pricing": None,
+        "header_names": ["anthropic-beta"],
+    }
+    assert "Model selection: writer: selected → wide · saved-wire" in caplog.text
+    assert b"direct-secret" not in previous_manifest
+    assert b"initial-flag-" not in previous_manifest
+
+    checkpoint = tmp_path / "checkpoints.yaml"
+    checkpoint.unlink()
+    models["replacement"] = {
+        "provider": "anthropic",
+        "context_window": 200_000,
+        "bindings": {"direct": {"protocol": "anthropic-messages", "model": "replacement-wire"}},
+    }
+    saved_model["bindings"]["direct"]["headers"] = {"X-New": "not-in-original-selection"}
+    if outcome != "missing-header":
+        saved_model["bindings"]["direct"]["headers"].update(
+            {"Anthropic-Beta": "current-flag-a", "anthropic-beta": "current-flag-b"}
+        )
+    if outcome == "renamed":
+        models["wide-renamed"] = models.pop("wide")
+    catalog.write_text(yaml.safe_dump({"models": models, "aliases": {"selected": "replacement"}}))
+    requests = []
+
+    def resume(request: httpx2.Request) -> httpx2.Response:
+        assert request.url.host == "api.anthropic.com"
+        flags = {flag.strip() for flag in request.headers["anthropic-beta"].split(",")}
+        assert {"current-flag-a", "current-flag-b"} <= flags
+        assert not {"initial-flag-a", "initial-flag-b"} & flags
+        assert "x-new" not in request.headers
+        body = json.loads(request.content)
+        requests.append((body["model"], body["max_tokens"]))
+        if outcome == "denied":
+            return httpx2.Response(403)
+        message = _message("saved-wire")
+        return _stream_message(message) if body.get("stream") else httpx2.Response(200, json=message)
+
+    orchestrator = _orchestrator(
+        tmp_path, TrackingTransport(resume), monkeypatch, flow=make_flow(4096), catalog=catalog, resume=True
+    )
+    if outcome == "available":
+        await orchestrator.run_async()
+        assert requests[0] == ("saved-wire", 1)
+        assert requests[1:] and set(requests[1:]) == {("saved-wire", 2048)}
+    else:
+        cause = {
+            "denied": "HTTP 403",
+            "missing-header": "missing catalog headers: anthropic-beta",
+            "renamed": "The saved model 'wide' is missing from the catalog",
+        }[outcome]
+        with pytest.raises(SavedSelectionError, match=cause) as caught:
+            await orchestrator.run_async()
+        if outcome == "renamed":
+            assert "Restore that catalog entry" in str(caught.value)
+        assert "Restore access to the saved selection" in str(caught.value)
+        assert "choose Launch" in str(caught.value)
+        assert requests == ([("saved-wire", 1)] if outcome == "denied" else [])
+        assert not checkpoint.exists()
+    assert path.read_bytes() == previous_manifest
+
+
+@pytest.mark.parametrize("action", [None, LegacyResumeAction.CANCEL, LegacyResumeAction.RESUME])
+async def test_legacy_resume_requires_confirmation_before_startup(tmp_path, monkeypatch, action):
+    checkpoint = tmp_path / "checkpoints.yaml"
+    CheckpointManager(checkpoint).write_phase_checkpoint("previous", make_success_checkpoint())
+    original = checkpoint.read_bytes()
+    files = set(tmp_path.iterdir())
+    events = RunEvents()
+    prompted = False
+
+    async def answer(_: ConfirmLegacyResume) -> LegacyResumeAction:
+        nonlocal prompted
+        prompted = True
+        assert checkpoint.read_bytes() == original
+        assert not (tmp_path / MANIFEST_NAME).exists()
+        assert action is not None
+        return action
+
+    if action is not None:
+        events.respond(ConfirmLegacyResume.answered_by(answer))
+
+    def handle(request: httpx2.Request) -> httpx2.Response:
+        assert prompted
+        body = json.loads(request.content)
+        if body.get("stream"):
+            assert (tmp_path / MANIFEST_NAME).is_file()
+            return _stream_message(_message(body["model"]))
+        assert not (tmp_path / MANIFEST_NAME).exists()
+        return httpx2.Response(200, json=_message(body["model"]))
+
+    orchestrator = _orchestrator(tmp_path, TrackingTransport(handle), monkeypatch, resume=True, events=events)
+    if action is LegacyResumeAction.RESUME:
+        await orchestrator.run_async()
+        manifest = json.loads((tmp_path / MANIFEST_NAME).read_bytes())
+        assert manifest["agents"]["writer"]["requested_model"] == "haiku"
+    else:
+        error = LegacyResumeCancelled if action is not None else LegacyResumeConfirmationRequired
+        with pytest.raises(error):
+            await orchestrator.run_async()
+        assert set(tmp_path.iterdir()) == files
+        assert checkpoint.read_bytes() == original
 
 
 @pytest.mark.parametrize("cancel_at", ["acquisition", "probe", "refresh"])

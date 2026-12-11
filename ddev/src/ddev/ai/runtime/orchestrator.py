@@ -12,12 +12,19 @@ from ddev.ai.config.models import ResolvedFlow, RuntimeVariables
 from ddev.ai.phases.base import FlowContext
 from ddev.ai.phases.messages import PhaseFailedMessage, PhaseTrigger
 from ddev.ai.phases.registry import PhaseRegistry
-from ddev.ai.run_events import RunEvents
+from ddev.ai.run_events import Answered, RunEvents
 from ddev.ai.runtime.agent_log import AgentLogger
 from ddev.ai.runtime.checkpoints import CheckpointManager, resolve_resume_state
 from ddev.ai.runtime.errors import CredentialRefreshError
-from ddev.ai.runtime.notices import RunErrored, RunTimedOut
-from ddev.ai.runtime.preflight import RunRoute
+from ddev.ai.runtime.manifest import (
+    LEGACY_RESUME_WARNING,
+    LegacyResumeCancelled,
+    LegacyResumeConfirmationRequired,
+    RunManifest,
+    RunRoute,
+    SavedSelectionError,
+)
+from ddev.ai.runtime.notices import ConfirmLegacyResume, LegacyResumeAction, ModelsSelected, RunErrored, RunTimedOut
 from ddev.ai.runtime.resources import RunResources
 from ddev.ai.tools.fs.file_access_policy import FileAccessPolicy
 from ddev.event_bus.exceptions import FatalProcessingError, OrchestratorHookError
@@ -98,16 +105,28 @@ class PhaseOrchestrator(EventBusOrchestrator):
         completed, frontier = (
             resolve_resume_state(self._resolved_flow, checkpoint_manager) if self._resume else (set(), set())
         )
+        saved = RunManifest.read(checkpoint_manager.root) if self._resume else None
+        if self._resume and saved is None:
+            self._logger.warning("%s", LEGACY_RESUME_WARNING)
+            match await self._events.ask(ConfirmLegacyResume(), timeout=300):
+                case Answered(LegacyResumeAction.RESUME):
+                    pass
+                case Answered(LegacyResumeAction.CANCEL):
+                    raise LegacyResumeCancelled("Resume cancelled. No run files were changed.")
+                case _:
+                    raise LegacyResumeConfirmationRequired(
+                        f"{LEGACY_RESUME_WARNING} Open Togo in an interactive terminal to confirm Resume, "
+                        "or choose Launch to start a new run."
+                    )
+
         initial_agent = next(
             (
-                self._resolved_flow.agents[agent]
+                agent
                 for entry in self._resolved_flow.flow
                 if entry.phase not in completed and (agent := self._resolved_flow.phases[entry.phase].agent) is not None
             ),
             None,
         )
-        self._agent_logger = AgentLogger(checkpoint_manager.root)
-        self._agent_logger.subscribe(self._events)
         self._resources = RunResources(
             provider_registry=self._provider_registry,
             file_access_policy=self._file_access_policy,
@@ -116,20 +135,32 @@ class PhaseOrchestrator(EventBusOrchestrator):
             run_root=checkpoint_manager.root,
         )
         try:
-            check = await self._resources.prepare(self._announce_route, initial_agent=initial_agent)
+            manifest, checks = await self._resources.prepare(
+                self._announce_route, initial_agent=initial_agent, saved=saved, resume=self._resume
+            )
         except asyncio.CancelledError as error:
             for note in getattr(error, "__notes__", ()):
                 self._logger.info("%s", note)
             raise
-        if check is not None:
+        for check in checks:
             self._logger.info(
-                "AI Gateway startup check: HTTP %s for %s (response model matched: %s)",
+                "Model startup check: HTTP %s for %s (response model matched: %s)%s",
                 check.status,
                 check.requested_model,
                 check.model_confirmed,
+                f". {check.identity.describe()}" if check.identity is not None else "",
             )
         if self._prepare_run_directory is not None:
             self._prepare_run_directory()
+        if saved is None:
+            manifest.write(checkpoint_manager.root)
+        self._logger.info("Model catalog revision: %s", manifest.catalog_revision)
+        for name, selection in manifest.agents.items():
+            self._logger.info("Model selection: %s", selection.describe(name))
+        await self._events.notify(ModelsSelected(manifest))
+        phase_agents = {phase_id: phase.agent for phase_id, phase in self._resolved_flow.phases.items() if phase.agent}
+        self._agent_logger = AgentLogger(checkpoint_manager.root, manifest=manifest, phase_agents=phase_agents)
+        self._agent_logger.subscribe(self._events)
 
         dependency_map: dict[str, list[str]] = {entry.phase: entry.dependencies for entry in self._resolved_flow.flow}
         if self._resume:
@@ -174,9 +205,11 @@ class PhaseOrchestrator(EventBusOrchestrator):
 
     async def on_error(self, error: OrchestratorHookError) -> None:
         """Stop the run after an unexpected orchestrator failure."""
-        if isinstance(error.original_exception, CredentialRefreshError):
-            # Record the original error so run_async() raises it after cleanup.
-            # The TUI needs its type to show login recovery instead of a generic failure.
+        if isinstance(
+            error.original_exception,
+            (CredentialRefreshError, LegacyResumeCancelled, LegacyResumeConfirmationRequired, SavedSelectionError),
+        ):
+            # Preserve typed startup errors for the TUI after cleanup.
             self.request_shutdown(ShutdownRequest.failed(error.original_exception))
             return
         raise FatalProcessingError(str(error)) from error.original_exception

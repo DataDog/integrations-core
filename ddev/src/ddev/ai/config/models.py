@@ -12,13 +12,23 @@ from os import PathLike
 from pathlib import Path
 from typing import TYPE_CHECKING, Annotated, Any, Literal, Mapping, assert_never, cast
 
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field, ValidationInfo, field_validator, model_validator
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    ConfigDict,
+    Field,
+    PrivateAttr,
+    ValidationInfo,
+    field_validator,
+    model_validator,
+)
 
 from ddev.ai.tools.registry import ToolRegistry
 
 if TYPE_CHECKING:
     from ddev.ai.agent.registry import AgentProviderRegistry
     from ddev.ai.config.errors import FlowError
+    from ddev.ai.model_catalog import ResolvedModel
 
 NAME_PATTERN = r"^[A-Za-z0-9._-]{1,64}$"
 # Variable names are interpolated via ``string.Template``, so they must be legal
@@ -380,6 +390,16 @@ class AgentConfig(BaseModel):
     tools: list[str] = Field(default_factory=list)
     variables: list[VariableDeclaration] = Field(default_factory=list)
     system_prompt: str = ""
+    _resolved_model: ResolvedModel | None = PrivateAttr(default=None)
+
+    @property
+    def resolved_model(self) -> ResolvedModel | None:
+        return self._resolved_model
+
+    def bind_model(self, model: ResolvedModel, *, max_tokens: int) -> AgentConfig:
+        config = self.model_copy(update={"max_tokens": max_tokens})
+        config._resolved_model = model
+        return config
 
     @field_validator("tools", mode="after")
     @classmethod
@@ -393,6 +413,8 @@ class AgentConfig(BaseModel):
         """Derive whichever of `provider`/`model` was omitted, before the fields are validated."""
         if not isinstance(data, dict):
             return data
+        if info.context is not None and (saved := info.context.get("saved_model_fields")) is not None:
+            return {**data, **saved}
         registry = _provider_registry_from(info)
         provider = data.get("provider")
         model = data.get("model")
@@ -407,7 +429,8 @@ class AgentConfig(BaseModel):
     @model_validator(mode="after")
     def validate_against_provider(self, info: ValidationInfo) -> AgentConfig:
         """Let the resolved provider apply its own rules to the finished config."""
-        _provider_registry_from(info).validate_config(self)
+        if info.context is None or info.context.get("saved_model_fields") is None:
+            _provider_registry_from(info).validate_config(self)
         return self
 
 

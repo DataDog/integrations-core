@@ -75,6 +75,7 @@ def make_response(
     usage: SimpleNamespace | None = None,
 ) -> SimpleNamespace:
     return SimpleNamespace(
+        model="claude-sonnet-5",
         stop_reason=stop_reason,
         content=content,
         usage=usage or make_usage(),
@@ -111,7 +112,9 @@ def _stream_cm(response: SimpleNamespace | BaseException) -> MagicMock | BaseExc
     if isinstance(response, BaseException):
         return response
     stream = MagicMock()
-    stream.__aenter__ = AsyncMock(return_value=SimpleNamespace(get_final_message=AsyncMock(return_value=response)))
+    stream.__aenter__ = AsyncMock(
+        return_value=SimpleNamespace(request_id=None, get_final_message=AsyncMock(return_value=response))
+    )
     stream.__aexit__ = AsyncMock(return_value=False)
     return stream
 

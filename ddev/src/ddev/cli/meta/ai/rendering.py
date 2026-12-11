@@ -37,6 +37,7 @@ if TYPE_CHECKING:
     from ddev.ai.agent.scope import AgentScope
     from ddev.ai.agent.types import ToolCall, WebFetchCall, WebSearchCall
     from ddev.ai.react.types import ReActResult
+    from ddev.ai.runtime.manifest import RunManifest
     from ddev.ai.tools.core.types import ToolResult
 
 # Input field values longer than this are summarized as ``<N chars>`` instead of dumped.
@@ -58,6 +59,10 @@ ROLE_STYLES: dict[AgentRole, dict[str, str]] = {
         "prompt_border": ROLE_GOAL_REVIEWER,
     },
 }
+
+
+def render_model_selection(manifest: RunManifest) -> str:
+    return "\n".join(selection.describe(name) for name, selection in manifest.agents.items())
 
 
 def _ellipsize_cell(value: str, width: int) -> str:

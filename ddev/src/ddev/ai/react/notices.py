@@ -11,7 +11,7 @@ from ddev.ai.run_events import Notice
 
 if TYPE_CHECKING:
     from ddev.ai.agent.scope import AgentScope
-    from ddev.ai.agent.types import AgentResponse, ToolCall
+    from ddev.ai.agent.types import AgentResponse, ModelResponseIdentity, ToolCall
     from ddev.ai.react.types import ReActResult
     from ddev.ai.tools.core.types import ToolResult
 
@@ -59,6 +59,7 @@ class BeforeCompact(Notice):
 @dataclass(frozen=True)
 class AfterCompact(Notice):
     scope: AgentScope
+    model_responses: tuple[ModelResponseIdentity, ...] = ()
 
 
 @dataclass(frozen=True)
