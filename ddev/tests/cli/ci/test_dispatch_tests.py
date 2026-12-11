@@ -83,6 +83,7 @@ def pull_request(
     base_sha: str = BASE_SHA,
     head_repo: str | None = 'DataDog/integrations-core',
     merge_commit_sha: str | None = MERGE_SHA,
+    mergeable: bool | None = None,
 ) -> PullRequest:
     return make_pull_request(
         number=number,
@@ -94,6 +95,7 @@ def pull_request(
         ),
         base=make_pull_request_ref(ref=base_branch, sha=base_sha, repo=None),
         merge_commit_sha=merge_commit_sha,
+        mergeable=mergeable,
     )
 
 
@@ -349,7 +351,6 @@ def test_a_pull_request_that_is_no_longer_open_dispatches_nothing(ddev, github, 
 
 
 def test_a_pull_request_without_a_merge_commit_is_retried_until_github_publishes_one(ddev, github, planned, mocker):
-    """The SHA reads null only while GitHub computes the merge, so the run waits for it."""
     mocker.patch('ddev.cli.ci.dispatch_run.MERGE_COMMIT_REFRESH_SECONDS', 0.0)
     github.mock_response('get_pull_request', pull_request(merge_commit_sha=None), once=True)
     github.mock_response('get_pull_request', pull_request())
@@ -359,17 +360,6 @@ def test_a_pull_request_without_a_merge_commit_is_retried_until_github_publishes
     assert result.exit_code == 0, result.output
     assert MERGE_SHA in result.output
     assert len(github.calls_to('get_pull_request')) == 2
-
-
-def test_a_pull_request_whose_merge_commit_never_arrives_is_refused(ddev, fake_async_github, planned, mocker):
-    mocker.patch('ddev.cli.ci.dispatch_run.MERGE_COMMIT_REFRESH_SECONDS', 0.0)
-    fake_async_github.mock_response('get_pull_request', pull_request(merge_commit_sha=None))
-
-    result = ddev('ci', 'dispatch-tests', '--pr', str(PR_NUMBER), '--dry-run')
-
-    assert result.exit_code == 1
-    assert 'reports no merge commit' in result.output
-    planned.assert_not_called()
 
 
 def test_a_pull_request_that_moves_while_its_merge_commit_is_awaited_is_refused(
@@ -1144,6 +1134,7 @@ def test_dispatcher_execution_outcome_reaches_actions_output(
     [
         ('superseded', (), 'no-op', 'no open pull request matches the requested revision'),
         ('superseded', ('--resolve-only',), 'no-op', 'no open pull request matches the requested revision'),
+        ('merge-conflict', ('--resolve-only',), 'no-op', 'the pull request has merge conflicts'),
         ('empty-plan', (), 'no-op', 'the plan covers no target'),
         ('planning-error', (), 'planning-failed', ''),
         ('resolution-error', (), 'failed', ''),
@@ -1168,6 +1159,8 @@ def test_predispatch_outcome_reaches_actions_output(
     monkeypatch.setenv('GITHUB_OUTPUT', str(output))
     if scenario == 'superseded':
         github.mock_response('get_pull_request', pull_request(head_sha='a-newer-sha'))
+    elif scenario == 'merge-conflict':
+        github.mock_response('get_pull_request', pull_request(merge_commit_sha=None, mergeable=False))
     elif scenario == 'empty-plan':
         planned.return_value = []
     elif scenario == 'planning-error':
