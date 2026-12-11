@@ -69,7 +69,7 @@ Set `DD_SITE` to {{< region-param key="dd_site" code="true" >}} (defaults to `da
 {{< /site-region >}}
 partial -->
 
-**Single Step Instrumentation (Preview)**: `--tracing inject` installs the Datadog SDK automatically, so you can skip the instrumentation step in the Trace collection section. See [Single Step Instrumentation compatibility][79] for supported runtimes. To avoid extra task startup time or manage the SDK yourself, omit `--tracing inject` and `--language`, then install the SDK manually in the [Trace collection](#trace-collection) section.
+**Single Step Instrumentation (Preview)**: `--tracing inject` installs the Datadog SDK automatically, so you can skip the instrumentation step in the Trace collection section. This adds a short-lived `datadog-tracer` sidecar that requires root user permissions. See [Single Step Instrumentation compatibility][79] for supported runtimes. To avoid the root container, extra task startup time, or to manage the SDK yourself, omit `--tracing inject` and `--language`, then install the SDK manually in the [Trace collection](#trace-collection) section.
 
 - The `--language` flag accepts `java`, `nodejs`, `csharp`, `python`, `ruby`, or `php`. Set it when you know the application's language. Without `--language`, the CLI detects the language and copies a larger tracer image. Omit it only when one command instruments task definitions in different languages, or when you don't know the application's language.  
 - If the task definition has more than one application container, add `--container-name <CONTAINER_NAME>` to select the container to instrument.
@@ -225,7 +225,7 @@ Lastly, include your other application containers by adding your [`ContainerDefi
 fargateTaskDefinition.addContainer(<CONTAINER_ID>, <CONTAINER_DEFINITION_OPTIONS>);
 ```
 
-**Single Step Instrumentation (Preview)**: `apmInstrumentation` installs the Datadog SDK automatically, so you can skip the instrumentation step in the Trace collection section. See [Single Step Instrumentation compatibility][79] for supported runtimes. To avoid extra task startup time or manage the SDK yourself, omit (or remove) `apmInstrumentation` and run `cdk deploy`, then install the SDK manually in the [Trace collection](#trace-collection) section.
+**Single Step Instrumentation (Preview)**: `apmInstrumentation` installs the Datadog SDK automatically, so you can skip the instrumentation step in the Trace collection section. This adds a short-lived `datadog-tracer` sidecar that requires root user permissions. See [Single Step Instrumentation compatibility][79] for supported runtimes. To avoid the root container, extra task startup time, or to manage the SDK yourself, omit (or remove) `apmInstrumentation` and run `cdk deploy`, then install the SDK manually in the [Trace collection](#trace-collection) section.
 
 - Single Step Instrumentation supports Java, Node.js, .NET, Python, Ruby, and PHP applications on Linux tasks. For other setups, such as Go applications or Windows tasks, install the SDK manually in the [Trace collection](#trace-collection) section.
 - If the task definition has more than one application container, set `containerName` in `apmInstrumentation` to the container you want to instrument.
@@ -278,7 +278,7 @@ module "ecs_fargate_task" {
 
 Lastly, include your other application containers within the `ContainerDefinitions` and deploy through Terraform.
 
-**Single Step Instrumentation (Preview)**: `dd_apm_instrumentation` installs the Datadog SDK automatically, so you can skip the instrumentation step in Trace collection. See [Single Step Instrumentation compatibility][79] for supported runtimes. To avoid extra task startup time or manage the SDK yourself, omit (or remove) `dd_apm_instrumentation` and run `terraform apply`, then install the SDK manually in the [Trace collection](#trace-collection) section.
+**Single Step Instrumentation (Preview)**: `dd_apm_instrumentation` installs the Datadog SDK automatically, so you can skip the instrumentation step in the Trace collection section. This adds a short-lived `datadog-tracer` sidecar that requires root user permissions. See [Single Step Instrumentation compatibility][79] for supported runtimes. To avoid the root container, extra task startup time, or to manage the SDK yourself, omit (or remove) `dd_apm_instrumentation` and run `terraform apply`, then install the SDK manually in the [Trace collection](#trace-collection) section.
 
 - The Terraform module uses `js` for Node.js and `dotnet` for .NET, unlike the Datadog CLI, which uses `nodejs` and `csharp`.
 - Single Step Instrumentation supports Java, Node.js, .NET, Python, Ruby, and PHP applications on Linux tasks. For other setups, such as Go applications or Windows tasks, install the SDK manually in the [Trace collection](#trace-collection) section.
