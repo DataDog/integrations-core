@@ -103,6 +103,9 @@ VALIDATIONS: dict[str, ValidationConfig] = {
     "openmetrics": ValidationConfig(
         description="Validate OpenMetrics integrations disable the metric limit",
     ),
+    "os-wrapper": ValidationConfig(
+        description="Validate integrations use the OS wrapper for file and subprocess access",
+    ),
     "package": ValidationConfig(
         description="Validate Python package metadata, naming, and wheel contents",
     ),

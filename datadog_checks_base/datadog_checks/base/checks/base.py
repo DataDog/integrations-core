@@ -402,6 +402,7 @@ class AgentCheck(object):
         self.__formatted_tags = None
         self.__logs_enabled = None
         self.__security_config = None
+        self.__os = None
         self.__persistent_cache_key_prefix: str = ""
 
         if os.environ.get("GOFIPS", "0") == "1":
@@ -552,6 +553,26 @@ class AgentCheck(object):
             )
 
         return self.__security_config
+
+    @property
+    def os(self):
+        """Filesystem and subprocess interface for this check.
+
+        Behaves exactly like the stdlib calls it replaces. It does not validate
+        anything yet; routing access through it gives point-of-use validation a
+        single place to attach later.
+        """
+        if self.__os is None:
+            from datadog_checks.base.utils.os_wrapper import OSWrapper
+
+            self.__os = OSWrapper()
+
+        return self.__os
+
+    @os.setter
+    def os(self, value):
+        # Custom checks that predate this property may assign their own `self.os`.
+        self.__os = value
 
     @property
     def formatted_tags(self):

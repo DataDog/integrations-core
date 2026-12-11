@@ -1,0 +1,1 @@
+Add an OS wrapper, exposed as `AgentCheck.os`, as the single entry point for filesystem and subprocess access.
