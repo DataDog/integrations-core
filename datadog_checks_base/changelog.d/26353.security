@@ -1,1 +1,1 @@
-Use `meteorjson` instead of `orjson` to avoid unpatched `orjson` vulnerabilities. `orjson` stays installed for custom checks that import it.
+Use `meteorjson` instead of `orjson` to avoid unpatched `orjson` vulnerabilities.

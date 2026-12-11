@@ -67,8 +67,6 @@ http = [
 ]
 json = [
     "meteorjson==3.13.0",
-    # Unused by the base package. Kept installed for custom checks that import orjson directly.
-    "orjson==3.13.0",
 ]
 kube = [
     "kubernetes==35.0.0",
