@@ -218,6 +218,30 @@ def full_pull_request_payload(
     }
 
 
+def commit_status_payload(
+    *,
+    context: str = "default",
+    description: str | None = None,
+    target_url: str | None = None,
+) -> dict[str, Any]:
+    return {
+        "id": 1,
+        "state": "success",
+        "context": context,
+        "description": description,
+        "target_url": target_url,
+    }
+
+
+def combined_commit_status_payload(*statuses: dict[str, Any], total_count: int | None = None) -> dict[str, Any]:
+    return {
+        "state": "pending",
+        "sha": "abc",
+        "total_count": len(statuses) if total_count is None else total_count,
+        "statuses": list(statuses),
+    }
+
+
 def check_run_payload(
     id: int = 1,
     name: str = "ck",

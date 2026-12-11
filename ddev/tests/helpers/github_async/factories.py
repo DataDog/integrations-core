@@ -23,7 +23,9 @@ from ddev.utils.github_async.models import (
     CheckRun,
     CheckRunConclusion,
     CheckRunStatus,
+    CombinedCommitStatus,
     CommitInfo,
+    CommitStatus,
     ContentType,
     FileCommit,
     FileContent,
@@ -211,6 +213,32 @@ def make_check_run(
     if conclusion is UNSET:
         conclusion = CheckRunConclusion.SUCCESS if status is CheckRunStatus.COMPLETED else None
     return CheckRun(id=id, name=name, status=status, conclusion=conclusion, html_url=html_url, head_sha=head_sha)
+
+
+def make_commit_status(
+    *,
+    id: int = 1,
+    state: str = 'success',
+    context: str = 'ci',
+    description: str | None = None,
+    target_url: str | None = None,
+) -> CommitStatus:
+    return CommitStatus(id=id, state=state, context=context, description=description, target_url=target_url)
+
+
+def make_combined_commit_status(
+    statuses: Sequence[CommitStatus] = (),
+    *,
+    state: str = 'pending',
+    sha: str = 'a' * 40,
+    total_count: int | None = None,
+) -> CombinedCommitStatus:
+    return CombinedCommitStatus(
+        state=state,
+        sha=sha,
+        total_count=total_count if total_count is not None else len(statuses),
+        statuses=list(statuses),
+    )
 
 
 def make_pull_request_repo(*, full_name: str = 'DataDog/integrations-core') -> PullRequestRepo:
