@@ -8,8 +8,6 @@ You are building the Datadog integration for **${integration}**. Before any code
 tests are written, this task makes sure the ready-made inputs are in place. You only **copy** and
 **locate** files here — you do not author or modify their contents.
 
-The integration lives in the integration folder shown above.
-
 **Use the `copy_path` tool for every copy below.** Do not read a file and re-create it —
 these inputs are large, and copying them through your response is impossible and
 unnecessary. `copy_path` copies byte-for-byte on disk and creates missing parent

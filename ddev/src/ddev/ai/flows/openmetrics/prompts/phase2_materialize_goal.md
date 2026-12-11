@@ -6,8 +6,6 @@ Verify that **${integration}** has everything the later phases need on disk: a r
 environment (Docker Compose or kind) and one fixture per inspected endpoint. Check the files yourself with
 `list_files` and `read_file`; the worker summary alone is not evidence.
 
-The integration directory is the integration folder shown above.
-
 ## Where the endpoints and fixture names come from
 
 ${inspect_endpoint_memory}

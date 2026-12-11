@@ -58,7 +58,8 @@ class ReActProcess:
             events: The run's event pipe.
             compact_threshold_pct: Context usage percentage at which the loop auto-compacts.
                 None disables auto-compaction entirely.
-            task_context: Called at the start of each task to get the run-specific context to prepend to its prompt.
+            task_context: Called when a task starts a new conversation (empty history) to get the run-specific
+                context to prepend to its prompt.
         """
         self._agent = runtime.agent
         self._tool_registry = runtime.tool_registry
@@ -127,7 +128,9 @@ class ReActProcess:
         return results
 
     async def _send_task_prompt(self, prompt: str, allowed_tools: list[str] | None) -> AgentResponse:
-        task_context = self._task_context() if self._task_context else ""
+        # The context goes only into a prompt that opens a conversation: a retry or a later task keeps it
+        # in the history, and compaction keeps the first prompt.
+        task_context = self._task_context() if self._task_context and not self._agent.has_history else ""
         notice = notices.AgentBeforeSend(self._scope, prompt, 1, task_context=task_context)
         await self._events.notify(notice)
         return await self._agent.send(notice.model_prompt, allowed_tools)
