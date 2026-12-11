@@ -8,6 +8,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from ddev.ai.agent.registry import AgentProviderRegistry
+from ddev.ai.config.engine import ResumeConfiguration
 from ddev.ai.config.models import ResolvedFlow, RuntimeVariables
 from ddev.ai.phases.base import FlowContext
 from ddev.ai.phases.messages import PhaseFailedMessage, PhaseTrigger
@@ -17,7 +18,8 @@ from ddev.ai.runtime.agent_log import AgentLogger
 from ddev.ai.runtime.checkpoints import CheckpointManager, resolve_resume_state
 from ddev.ai.runtime.connections import RunRoute
 from ddev.ai.runtime.errors import CredentialRefreshError
-from ddev.ai.runtime.notices import RunErrored, RunTimedOut
+from ddev.ai.runtime.model_selection import LEGACY_RESUME_WARNING, SavedSelectionError
+from ddev.ai.runtime.notices import ModelSelectionWarning, ModelsSelected, RunErrored, RunTimedOut
 from ddev.ai.runtime.resources import RunResources
 from ddev.ai.tools.fs.file_access_policy import FileAccessPolicy
 from ddev.event_bus.exceptions import FatalProcessingError, OrchestratorHookError
@@ -37,7 +39,7 @@ class PhaseOrchestrator(EventBusOrchestrator):
         runtime_variables: RuntimeVariables,
         provider_registry: AgentProviderRegistry,
         file_access_policy: FileAccessPolicy,
-        resume: bool = False,
+        resume: ResumeConfiguration | None = None,
         grace_period: float = DEFAULT_GRACE_PERIOD,
         logger: logging.Logger | None = None,
         *,
@@ -68,11 +70,11 @@ class PhaseOrchestrator(EventBusOrchestrator):
             grace_period=grace_period,
             max_timeout=float(max_timeout) if max_timeout is not None else None,
         )
-        self._resolved_flow = resolved_flow
+        self._resolved_flow = resolved_flow if resume is None else resume.flow
         self._phase_registry = phase_registry
         self._checkpoint_path = checkpoint_path
         self._runtime_variables = runtime_variables
-        self._provider_registry = provider_registry
+        self._provider_registry = provider_registry if resume is None else resume.registry
         self._file_access_policy = file_access_policy
         self._events = events
         self._resume = resume
@@ -98,8 +100,14 @@ class PhaseOrchestrator(EventBusOrchestrator):
         completed, frontier = (
             resolve_resume_state(self._resolved_flow, checkpoint_manager) if self._resume else (set(), set())
         )
-        self._agent_logger = AgentLogger(checkpoint_manager.root)
-        self._agent_logger.subscribe(self._events)
+        saved = self._resume.selection if self._resume is not None else None
+        if self._resume is not None:
+            warnings = self._resume.warnings if saved is not None else (LEGACY_RESUME_WARNING,)
+            for warning in warnings:
+                self._logger.warning("%s", warning)
+            if saved is None:
+                await self._events.notify(ModelSelectionWarning(LEGACY_RESUME_WARNING))
+
         self._resources = RunResources(
             provider_registry=self._provider_registry,
             file_access_policy=self._file_access_policy,
@@ -117,7 +125,9 @@ class PhaseOrchestrator(EventBusOrchestrator):
             else self._resolved_flow.agents.keys()
         )
         try:
-            preflight = await self._resources.prepare(self._announce_route, pending_agents=pending_agents)
+            selection, preflight = await self._resources.prepare(
+                self._announce_route, pending_agents=pending_agents, saved=saved
+            )
         except asyncio.CancelledError as error:
             for note in getattr(error, "__notes__", ()):
                 self._logger.info("%s", note)
@@ -127,6 +137,16 @@ class PhaseOrchestrator(EventBusOrchestrator):
             log("%s", preflight.describe())
         if self._prepare_run_directory is not None:
             self._prepare_run_directory()
+        if selection is not saved:
+            selection.write(checkpoint_manager.root)
+        for name, model in selection.agents.items():
+            self._logger.info("Model selection: %s", model.describe(name))
+        if saved is not None and saved.agents:
+            saved_models = tuple(dict.fromkeys(model.canonical for model in saved.agents.values()))
+            await self._events.notify(ModelsSelected(saved_models))
+        phase_agents = {phase_id: phase.agent for phase_id, phase in self._resolved_flow.phases.items() if phase.agent}
+        self._agent_logger = AgentLogger(checkpoint_manager.root, selection=selection, phase_agents=phase_agents)
+        self._agent_logger.subscribe(self._events)
 
         dependency_map: dict[str, list[str]] = {entry.phase: entry.dependencies for entry in self._resolved_flow.flow}
         if self._resume:
@@ -171,9 +191,8 @@ class PhaseOrchestrator(EventBusOrchestrator):
 
     async def on_error(self, error: OrchestratorHookError) -> None:
         """Stop the run after an unexpected orchestrator failure."""
-        if isinstance(error.original_exception, CredentialRefreshError):
-            # Record the original error so run_async() raises it after cleanup.
-            # The TUI needs its type to show login recovery instead of a generic failure.
+        if isinstance(error.original_exception, (CredentialRefreshError, SavedSelectionError)):
+            # Preserve typed startup errors for the TUI after cleanup.
             self.request_shutdown(ShutdownRequest.failed(error.original_exception))
             return
         raise FatalProcessingError(str(error)) from error.original_exception

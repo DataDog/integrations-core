@@ -37,14 +37,18 @@ class RunPreflight:
         report_route: Callable[[RunRoute], None],
         *,
         pending_agents: Set[str],
-    ) -> GatewayPreflightFinished | None:
+        saved_route: RunRoute | None = None,
+    ) -> tuple[RunRoute, GatewayPreflightFinished | None]:
         """Choose a route and validate all selected agents before any phases start."""
-        requested = self._configured_registry.requested_route
-        gateway_tokens = GatewayTokenProducer(self._events) if requested is Route.AI_GATEWAY else None
+        requested = self._configured_registry.requested_route if saved_route is None else saved_route.requested
+        effective = requested if saved_route is None else saved_route.effective
+        gateway_tokens = GatewayTokenProducer(self._events) if effective is Route.AI_GATEWAY else None
         reason = None
         if gateway_tokens is not None and not gateway_tokens.available:
-            gateway_tokens = None
             reason = "dd-auth was not found on PATH."
+            if saved_route is not None:
+                raise GatewayAuthError(f"The saved route is AI Gateway. {reason} Install dd-auth to resume this run.")
+            gateway_tokens = None
 
         direct_tokens = None
         gateway_connection = None
@@ -56,7 +60,7 @@ class RunPreflight:
             self._tokens = gateway_tokens
             self._connection = gateway_connection = GatewayConnection(gateway_tokens)
         registry = self.registry = self._configured_registry.for_run(self._connection)
-        gateway_bindings = {}
+        gateway_bindings: dict[str, str] = {}
         try:
             for name, config in agents.items():
                 try:
@@ -79,11 +83,11 @@ class RunPreflight:
                 ) from None
             raise
 
-        route = RunRoute(requested, self._connection.route, reason)
+        route = saved_route or RunRoute(requested, self._connection.route, reason)
         report_route(route)
         await self._events.notify(RouteSelected(route))
         if gateway_connection is None or gateway_tokens is None or not gateway_bindings:
-            return None
+            return route, None
 
         await gateway_tokens.token_for("", startup=True)
         try:
@@ -98,10 +102,13 @@ class RunPreflight:
         else:
             missing = [f"{name!r} ({model})" for name, model in gateway_bindings.items() if model not in advertised]
             if missing:
-                raise GatewayAuthError(f"AI Gateway does not advertise the models selected for: {', '.join(missing)}.")
+                names = ', '.join(missing)
+                if saved_route is not None:
+                    raise GatewayAuthError(f"The saved models are no longer available on AI Gateway: {names}.")
+                raise GatewayAuthError(f"AI Gateway does not advertise the models selected for: {names}.")
             result = GatewayPreflightFinished()
         await self._events.notify(result)
-        return result
+        return route, result
 
     async def close(self) -> None:
         tokens, self._tokens = self._tokens, None

@@ -33,6 +33,18 @@ class GatewayPreflightFinished(Notice):
 
 
 @dataclass(frozen=True)
+class ModelsSelected(Notice):
+    """Resume successfully loaded the saved models."""
+
+    saved_models: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class ModelSelectionWarning(Notice):
+    text: str
+
+
+@dataclass(frozen=True)
 class GatewayLoginPending(Notice):
     pending: bool
 
