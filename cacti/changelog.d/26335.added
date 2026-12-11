@@ -1,0 +1,1 @@
+Add `mysql_use_tls` and TLS configuration options to support encrypted MySQL connections while preserving plaintext connections by default.

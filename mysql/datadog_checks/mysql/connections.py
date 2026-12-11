@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import ssl
 import threading
 import time
 from abc import ABC, abstractmethod
@@ -118,6 +119,7 @@ class MySQLConnectionArgs:
     defaults_file: str = ''
     # PyMySQL accepts a private key passphrase under `ssl['password']`.
     ssl: dict[str, Any] | None = field(default=None, repr=False)
+    ssl_disabled: bool = False
     connect_timeout: int = 10
     read_timeout: int | None = None
     charset: str | None = None
@@ -125,11 +127,13 @@ class MySQLConnectionArgs:
 
     def as_kwargs(self) -> dict[str, Any]:
         kwargs: dict[str, Any] = {
-            'ssl': dict(self.ssl) if self.ssl else None,
+            'ssl': None if self.ssl_disabled else (dict(self.ssl) if self.ssl else None),
             'connect_timeout': self.connect_timeout,
             'read_timeout': self.read_timeout,
             'autocommit': True,
         }
+        if self.ssl_disabled:
+            kwargs['ssl_disabled'] = True
         if self.charset:
             kwargs['charset'] = self.charset
 
@@ -294,6 +298,17 @@ class MySQLConnectionManager:
             # the credentials that signed it expire or are revoked first.
             if exc.args and exc.args[0] == ACCESS_DENIED_ERROR_CODE and self._args.token_provider is not None:
                 self._args.token_provider.invalidate()
+            if (
+                kwargs['ssl'] is None
+                and not kwargs.get('ssl_disabled')
+                and isinstance(getattr(exc, 'original_exception', None), ssl.SSLError)
+            ):
+                self._log.warning(
+                    "TLS handshake failed (%s). PyMySQL attempts TLS by default when the server advertises SSL "
+                    "support. If this server only supports legacy TLS (below TLS 1.2, e.g. MySQL 5.7 with yaSSL), "
+                    "set `ssl.mode: disabled` in your check configuration to connect without TLS.",
+                    exc.original_exception,
+                )
             raise
         try:
             self._apply_session_variables(db)

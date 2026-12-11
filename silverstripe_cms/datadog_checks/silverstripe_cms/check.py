@@ -5,7 +5,7 @@
 import re
 import time
 
-from datadog_checks.base import AgentCheck
+from datadog_checks.base import AgentCheck, is_affirmative
 from datadog_checks.base.errors import (
     ConfigurationError,
     ConfigValueError,
@@ -30,6 +30,7 @@ class SilverstripeCMSCheck(AgentCheck):
         self.database_port = self.instance.get("SILVERSTRIPE_DATABASE_PORT")
         self.database_username = self.instance.get("SILVERSTRIPE_DATABASE_USERNAME")
         self.database_password = self.instance.get("SILVERSTRIPE_DATABASE_PASSWORD")
+        self.database_use_tls = is_affirmative(self.instance.get("SILVERSTRIPE_DATABASE_USE_TLS", False))
         self.min_collection_interval = self.instance.get("min_collection_interval")
         self.custom_tags = self.instance.get("tags")
 
@@ -157,6 +158,9 @@ class SilverstripeCMSCheck(AgentCheck):
 
     def initialize_db_client(self) -> None:
         """Initializes Silverstripe CMS Database client."""
+        ssl_context = (
+            self.get_tls_context() if self.database_type == constants.MYSQL and self.database_use_tls else None
+        )
         self.db_client = DatabaseClient(
             self.database_type,
             self.database_name,
@@ -165,6 +169,8 @@ class SilverstripeCMSCheck(AgentCheck):
             self.database_username,
             self.database_password,
             self.log,
+            use_tls=self.database_use_tls,
+            ssl_context=ssl_context,
         )
 
     def metrics_collection_and_ingestion(self) -> None:

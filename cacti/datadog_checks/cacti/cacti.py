@@ -10,7 +10,7 @@ from fnmatch import fnmatch
 
 import pymysql
 
-from datadog_checks.base import AgentCheck, ConfigurationError
+from datadog_checks.base import AgentCheck, ConfigurationError, is_affirmative
 
 try:
     import rrdtool
@@ -73,12 +73,15 @@ class CactiCheck(AgentCheck):
         self.gauge('cacti.metrics.count', metric_count, tags=self._config.tags)
 
     def _get_connection(self):
+        ssl_context = self.get_tls_context() if self._config.use_tls else None
         return pymysql.connect(
             host=self._config.host,
             port=self._config.port,
             user=self._config.user,
             password=self._config.password,
             database=self._config.db,
+            ssl=ssl_context,
+            ssl_disabled=not self._config.use_tls,
         )
 
     def _get_whitelist_patterns(self, whitelist=None):
@@ -106,16 +109,18 @@ class CactiCheck(AgentCheck):
         password = self.instance.get('mysql_password', '') or ''
         db = self.instance.get('mysql_db', 'cacti')
         port = self.instance.get('mysql_port')
+        use_tls = is_affirmative(self.instance.get('mysql_use_tls', False))
         rrd_path = self.instance.get('rrd_path')
         whitelist = self.instance.get('rrd_whitelist')
         field_names = self.instance.get('field_names', ['ifName', 'dskDevice'])
         tags = self.instance.get('tags', [])
 
         Config = namedtuple(
-            'Config', ['host', 'user', 'password', 'db', 'port', 'rrd_path', 'whitelist', 'field_names', 'tags']
+            'Config',
+            ['host', 'user', 'password', 'db', 'port', 'use_tls', 'rrd_path', 'whitelist', 'field_names', 'tags'],
         )
 
-        return Config(host, user, password, db, port, rrd_path, whitelist, field_names, tags)
+        return Config(host, user, password, db, port, use_tls, rrd_path, whitelist, field_names, tags)
 
     @staticmethod
     def _get_rrd_info(rrd_path):

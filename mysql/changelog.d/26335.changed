@@ -1,0 +1,1 @@
+Upgrade `pymysql` to 1.2.4, enabling TLS by default on TCP connections when advertised by the server and requiring TLS whenever any `ssl` option is configured. Servers with incompatible legacy TLS (such as MySQL 5.7 yaSSL) must set `ssl.mode: disabled` to opt out; Unix socket connections remain plaintext by default.
