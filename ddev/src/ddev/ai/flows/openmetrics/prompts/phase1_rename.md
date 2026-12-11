@@ -24,12 +24,10 @@ official documentation. Beyond the catalog families and any metric you confirm i
 
 ## Step 1 — Ensure the integration package exists
 
-List the working tree and look for the package directory named by your standing
-integration-identity rule. It may or may not be there already.
+The integration folder shown above may or may not exist yet.
 
-**If it is absent,** create the integration with the scaffolding tool. It takes no input:
-it always scaffolds `${integration}`, exactly as given here. This creates the
-`<integration_name>/` directory with its manifest and boilerplate files.
+**If it is absent,** create the integration with the scaffolding tool. It takes no input.
+This creates the `<integration_name>/` directory with its manifest and boilerplate files.
 
 **If it is already there,** do not run the scaffolding tool over it and do not create a second
 package. Adopt the existing directory instead.

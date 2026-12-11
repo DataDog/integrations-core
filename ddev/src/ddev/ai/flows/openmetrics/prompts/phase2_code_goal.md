@@ -6,7 +6,7 @@ Verify that the **check** and the **configuration spec** for **${integration}** 
 correct and idiomatic for an OpenMetrics V2 integration. Read the files yourself to
 confirm; do not trust the summary alone.
 
-The integration directory is `${integration}` in snake_case. The intended **metric
+The integration directory is the integration folder shown above. The intended **metric
 prefix** is stated in the worker summary.
 
 ## Product requirements (mandatory)

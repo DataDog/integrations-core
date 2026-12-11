@@ -16,8 +16,8 @@ ${inspect_endpoint_memory}
 2. Read every rename mapping reported by the worker. A single endpoint uses
    `<integration_name>/datadog_checks/<integration_name>/metrics.yaml`; multiple endpoints
    use one `<integration_name>/datadog_checks/<integration_name>/metrics/<endpoint_name>.yaml`
-   per normalized endpoint, where `<integration_name>` is `${integration}` lowercased with
-   each run of non-alphanumeric characters replaced by `_`. The mapping-file count must equal
+   per normalized endpoint, where `<integration_name>` is the name of the integration folder
+   shown above. The mapping-file count must equal
    the endpoint count.
 3. For each endpoint, that mapping's YAML **keys** must match that endpoint's catalog names:
    - every catalog family appears as a key in the correct endpoint file (no source metric dropped), and

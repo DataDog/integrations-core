@@ -32,15 +32,8 @@ the exact artifact to produce, its paths, delegation strategy, format, and accep
 
 ## Integration identity
 
-Derive the integration name and metric prefix from the supplied display name with one rule:
-lowercase it and replace every run of non-alphanumeric characters with one underscore. The
-integration name and metric prefix are identical.
-
-Examples:
-
-- `MyIntegration` -> `myintegration`
-- `HPE Aruba Edge` -> `hpe_aruba_edge`
-- `Kuma` -> `kuma`
+Every task prompt starts with the integration folder. Its name is the integration name, and the
+metric prefix is identical to it.
 
 Use this identity consistently in package paths, emitted metric names, metadata, and summaries.
 
