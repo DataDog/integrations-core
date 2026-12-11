@@ -5,10 +5,10 @@ from collections import ChainMap
 from hashlib import sha256
 from os.path import expanduser
 from pathlib import Path
-from ssl import CERT_NONE, PROTOCOL_TLS_CLIENT, SSLContext
+from ssl import CERT_NONE, PROTOCOL_TLS_CLIENT, SSLContext, SSLSocket
 from struct import pack, unpack
 
-from cryptography.x509.base import load_der_x509_certificate
+from cryptography.x509.base import Certificate, load_der_x509_certificate
 from cryptography.x509.extensions import ExtensionNotFound
 from cryptography.x509.oid import AuthorityInformationAccessOID, ExtensionOID
 
@@ -17,6 +17,7 @@ from datadog_checks.base.log import get_check_logger
 from datadog_checks.base.utils.http import create_ssl_context
 from datadog_checks.base.utils.time import get_timestamp
 
+from .chain import dedupe_der_chain
 from .const import SERVICE_CHECK_CAN_CONNECT, SERVICE_CHECK_EXPIRATION, SERVICE_CHECK_VALIDATION
 
 try:
@@ -152,18 +153,21 @@ class TLSRemoteCheck(object):
             self.fetch_intermediate_certs()
 
         sock = self._get_connection()
-        cert, protocol_version = self._get_cert_and_protocol_version(sock)
+        cert, protocol_version, chain_der = self._get_cert_and_protocol_version(sock)
 
         self.agent_check.check_protocol_version(protocol_version)
         self.agent_check.validate_certificate(cert)
         self.agent_check.check_age(cert)
+        if cert is not None:
+            self.agent_check.check_chain_algorithms(self._load_chain(chain_der) or [cert])
 
     def _get_cert_and_protocol_version(self, sock):
         cert = None
         protocol_version = None
+        chain_der = []
         if sock is None:
             self.log.debug("Could not validate certificate because there is no connection")
-            return cert, protocol_version
+            return cert, protocol_version, chain_der
         # Get the cert & TLS version from the connection
         with sock:
             self.log.debug('Getting cert and TLS protocol version')
@@ -173,11 +177,12 @@ class TLSRemoteCheck(object):
                     protocol_version = secure_sock.version()
                     der_cert = secure_sock.getpeercert(binary_form=True)
                     self.log.debug('Received serialized peer certificate and TLS protocol version %s', protocol_version)
+                    chain_der = self._get_chain_der(secure_sock, context, der_cert)
             except ClientCertificateError as e:
                 self.agent_check.service_check(
                     SERVICE_CHECK_VALIDATION, self.agent_check.CRITICAL, tags=self.agent_check._tags, message=str(e)
                 )
-                return cert, protocol_version
+                return cert, protocol_version, chain_der
             except Exception as e:
                 # https://docs.python.org/3/library/ssl.html#ssl.SSLCertVerificationError
                 err_code = getattr(e, 'verify_code', None)
@@ -198,14 +203,14 @@ class TLSRemoteCheck(object):
                         message='Certificate has expired',
                     )
                 self.log.debug('Returning cert %s and protocol version %s', cert, protocol_version)
-                return cert, protocol_version
+                return cert, protocol_version, chain_der
 
         # Load https://cryptography.io/en/latest/x509/reference/#cryptography.x509.Certificate
         try:
             self.log.debug('Deserializing peer certificate')
             cert = load_der_x509_certificate(der_cert)
             self.log.debug('Deserialized peer certificate: %s', cert)
-            return cert, protocol_version
+            return cert, protocol_version, chain_der
         except Exception as e:
             self.log.debug('Error while deserializing peer certificate: %s', str(e))
             self.agent_check.service_check(
@@ -215,7 +220,30 @@ class TLSRemoteCheck(object):
                 message='Unable to parse the certificate: {}'.format(e),
             )
             self.log.debug('Returning cert %s and protocol version %s', cert, protocol_version)
-            return cert, protocol_version
+            return cert, protocol_version, chain_der
+
+    def _get_chain_der(self, secure_sock: SSLSocket, context: SSLContext, der_cert: bytes) -> list[bytes]:
+        """Return the chain the server sent, followed by any extra certificates of the verified chain.
+
+        The verified chain adds the trust store root, which servers usually do not send. With verification
+        disabled, OpenSSL returns the unverified chain as the verified one, so it is skipped.
+        """
+        if not self.agent_check._check_chain_algorithms:
+            return []
+        try:
+            sent = secure_sock.get_unverified_chain() or [der_cert]
+            verified = secure_sock.get_verified_chain() if context.verify_mode != CERT_NONE else None
+        except Exception as e:
+            self.log.debug('Could not get the certificate chain, using only the peer certificate: %s', e)
+            return [der_cert]
+        return dedupe_der_chain(sent, verified or [])
+
+    def _load_chain(self, chain_der: list[bytes]) -> list[Certificate]:
+        try:
+            return [load_der_x509_certificate(der) for der in chain_der]
+        except Exception as e:
+            self.log.debug('Error while deserializing the certificate chain: %s', e)
+            return []
 
     def _get_connection(self):
         try:

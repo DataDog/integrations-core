@@ -1,0 +1,159 @@
+# (C) Datadog, Inc. 2026-present
+# All rights reserved
+# Licensed under a 3-clause BSD style license (see LICENSE)
+"""Classify the public key and signature algorithms of a certificate chain.
+
+Browsers and operating systems reject public TLS chains that use some algorithms:
+
+- SHA-1 and MD5 signatures, and RSA keys under 2048 bits, are already rejected.
+- Starting 2027-03-15, Chrome, Edge, Firefox, and Apple platforms reject chains in which any CA
+  certificate has an ECDSA P-256 key. Leaf keys are exempt.
+  See https://groups.google.com/a/ccadb.org/g/public/c/E4M_IG6VT_o
+"""
+
+from dataclasses import dataclass
+from hashlib import sha256
+
+from cryptography import x509
+from cryptography.exceptions import UnsupportedAlgorithm
+from cryptography.hazmat.primitives.asymmetric import dsa, ec, ed448, ed25519, rsa
+
+from datadog_checks.base.constants import ServiceCheck
+
+LEAF = 'leaf'
+INTERMEDIATE = 'intermediate'
+ROOT = 'root'
+
+MIN_RSA_KEY_SIZE = 2048
+P256_CA_CUTOFF_DATE = '2027-03-15'
+
+WEAK_SIGNATURE_HASHES = {'md5', 'sha1'}
+# cryptography cannot name the hashes of these legacy algorithms, so match their OIDs directly.
+WEAK_SIGNATURE_OIDS = {
+    '1.2.840.113549.1.1.2',  # md2WithRSAEncryption
+    '1.2.840.113549.1.1.3',  # md4WithRSAEncryption
+}
+
+
+@dataclass(frozen=True)
+class CertificateAlgorithms:
+    position: str
+    subject: str
+    key_type: str
+    key_size: int | None
+    curve: str | None
+    signature_algorithm: str
+    signature_oid: str
+    signature_hash: str | None
+    self_issued: bool
+
+    def describe(self) -> str:
+        key = self.key_type
+        if self.curve:
+            key = f'{key} {self.curve}'
+        elif self.key_size:
+            key = f'{key} {self.key_size}'
+        return f'{self.position} {self.subject}: key {key}, signature {self.signature_algorithm}'
+
+
+@dataclass(frozen=True)
+class ChainAssessment:
+    status: int
+    problems: list[str]
+
+
+def dedupe_der_chain(*chains: list[bytes]) -> list[bytes]:
+    """Concatenate DER chains in order, dropping certificates already seen."""
+    seen = set()
+    result = []
+    for chain in chains:
+        for der in chain:
+            digest = sha256(der).digest()
+            if digest not in seen:
+                seen.add(digest)
+                result.append(der)
+    return result
+
+
+def describe_chain(certs: list[x509.Certificate]) -> list[CertificateAlgorithms]:
+    """Describe each certificate. The first certificate is the leaf."""
+    return [describe_certificate(cert, index == 0) for index, cert in enumerate(certs)]
+
+
+def describe_certificate(cert: x509.Certificate, is_leaf: bool) -> CertificateAlgorithms:
+    self_issued = cert.subject == cert.issuer
+    if is_leaf:
+        position = LEAF
+    elif self_issued:
+        position = ROOT
+    else:
+        position = INTERMEDIATE
+
+    key_type, key_size, curve = _describe_public_key(cert)
+
+    oid = cert.signature_algorithm_oid
+    try:
+        hash_algorithm = cert.signature_hash_algorithm
+        signature_hash = hash_algorithm.name if hash_algorithm else None
+    except UnsupportedAlgorithm:
+        signature_hash = None
+
+    return CertificateAlgorithms(
+        position=position,
+        subject=cert.subject.rfc4514_string(),
+        key_type=key_type,
+        key_size=key_size,
+        curve=curve,
+        signature_algorithm=getattr(oid, '_name', None) or oid.dotted_string,
+        signature_oid=oid.dotted_string,
+        signature_hash=signature_hash,
+        self_issued=self_issued,
+    )
+
+
+def _describe_public_key(cert: x509.Certificate) -> tuple[str, int | None, str | None]:
+    try:
+        key = cert.public_key()
+    except Exception:
+        return 'unknown', None, None
+
+    if isinstance(key, rsa.RSAPublicKey):
+        return 'rsa', key.key_size, None
+    if isinstance(key, ec.EllipticCurvePublicKey):
+        return 'ecdsa', key.key_size, key.curve.name
+    if isinstance(key, ed25519.Ed25519PublicKey):
+        return 'ed25519', None, None
+    if isinstance(key, ed448.Ed448PublicKey):
+        return 'ed448', None, None
+    if isinstance(key, dsa.DSAPublicKey):
+        return 'dsa', key.key_size, None
+    return 'unknown', None, None
+
+
+def assess_chain(described: list[CertificateAlgorithms]) -> ChainAssessment:
+    """Find algorithms that browsers reject or will reject.
+
+    A self-issued certificate's own signature is never judged: trust in a root comes from the trust
+    store, not from its self-signature.
+    """
+    status = ServiceCheck.OK
+    problems = []
+
+    for cert in described:
+        weak_signature = cert.signature_hash in WEAK_SIGNATURE_HASHES or cert.signature_oid in WEAK_SIGNATURE_OIDS
+        if weak_signature and not cert.self_issued:
+            status = max(status, ServiceCheck.CRITICAL)
+            problems.append(f'{cert.position} {cert.subject} is signed with {cert.signature_algorithm}')
+
+        if cert.key_type == 'rsa' and cert.key_size is not None and cert.key_size < MIN_RSA_KEY_SIZE:
+            status = max(status, ServiceCheck.CRITICAL)
+            problems.append(f'{cert.position} {cert.subject} has a {cert.key_size}-bit RSA key')
+
+        if cert.position != LEAF and cert.curve == 'secp256r1':
+            status = max(status, ServiceCheck.WARNING)
+            problems.append(
+                f'{cert.position} {cert.subject} has an ECDSA P-256 key, which browsers may reject '
+                f'after {P256_CA_CUTOFF_DATE}'
+            )
+
+    return ChainAssessment(status=status, problems=problems)

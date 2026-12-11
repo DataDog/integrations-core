@@ -7,12 +7,15 @@ from datetime import datetime, timezone
 from urllib.parse import urlparse
 
 import service_identity
+from cryptography.x509 import Certificate
 
 from datadog_checks.base import AgentCheck, is_affirmative
 
+from .chain import assess_chain, describe_chain
 from .const import (
     DEFAULT_EXPIRE_SECONDS_CRITICAL,
     DEFAULT_EXPIRE_SECONDS_WARNING,
+    SERVICE_CHECK_CHAIN_ALGORITHMS,
     SERVICE_CHECK_EXPIRATION,
     SERVICE_CHECK_VALIDATION,
     SERVICE_CHECK_VERSION,
@@ -92,6 +95,7 @@ class TLSCheck(AgentCheck):
         )
 
         self._send_cert_duration = self.instance.get('send_cert_duration', False)
+        self._check_chain_algorithms = is_affirmative(self.instance.get('check_chain_algorithms', True))
 
         # Global tags
         self._tags = self.instance.get('tags', [])
@@ -171,6 +175,33 @@ class TLSCheck(AgentCheck):
                 return
         self.log.debug('Certificate is valid')
         self.service_check(SERVICE_CHECK_VALIDATION, self.OK, tags=self._tags)
+
+    def check_chain_algorithms(self, chain: list[Certificate]) -> None:
+        """Report whether the chain uses key or signature algorithms that browsers reject.
+
+        The first certificate of `chain` is the leaf.
+        """
+        if not self._check_chain_algorithms or not chain:
+            return
+
+        # cryptography parses some fields lazily, so a malformed CA certificate surfaces here.
+        # This service check is on by default: never let it fail a run that already reported the others.
+        try:
+            described = describe_chain(chain)
+        except Exception as e:
+            self.log.warning('Could not read the algorithms of the certificate chain: %s', e)
+            return
+        for cert in described:
+            self.log.debug('Certificate chain algorithms: %s', cert.describe())
+
+        assessment = assess_chain(described)
+        if assessment.problems:
+            message = 'Certificate chain uses algorithms that browsers reject or will reject: {}'.format(
+                '; '.join(assessment.problems)
+            )
+        else:
+            message = None
+        self.service_check(SERVICE_CHECK_CHAIN_ALGORITHMS, assessment.status, tags=self._tags, message=message)
 
     def check_age(self, cert):
         if cert is None:
