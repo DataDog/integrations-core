@@ -1057,12 +1057,15 @@ def test_report_node_metrics(monkeypatch):
     check.gauge.assert_has_calls(calls, any_order=False)
 
 
-def test_report_node_metrics_kubernetes1_18(monkeypatch, aggregator):
+def test_report_node_metrics_kubernetes1_18(fake_http, aggregator):
     check = KubeletCheck('kubelet', {}, [{}])
-    monkeypatch.setattr(check, '_retrieve_node_spec', lambda: FakeHTTPResponse(status_code=404))
+    check.kubelet_credentials = KubeletCredentials({})
+    check.node_spec_url = 'http://localhost:10255/spec'
+    fake_http.register_response('GET', check.node_spec_url, FakeHTTPResponse(status_code=404), once=True)
 
     check._report_node_metrics(['foo:bar'])
 
+    fake_http.assert_all_responses_consumed()
     aggregator.assert_metric('kubernetes.cpu.capacity', count=0)
     aggregator.assert_metric('kubernetes.memory.capacity', count=0)
 
