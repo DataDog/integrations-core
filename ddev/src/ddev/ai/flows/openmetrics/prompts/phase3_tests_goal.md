@@ -45,6 +45,9 @@ passes only because it asserts nothing is **not** valid. Check that:
   list of them (or a hardcoded metric-name list) is a sign of a bloated test, not a better
   one. Explicit assertions are warranted only to pin custom behavior (a renamed label or
   an injected tag).
+- On a successful fixture scrape with the default configuration, `test_unit.py` explicitly
+  asserts `<namespace>.openmetrics.health` with status `AgentCheck.OK` using the exact
+  `__NAMESPACE__` from `check.py`. A metadata-only assertion cannot prove the check was emitted.
 - For a Docker Compose environment, `test_integration.py` is marked `@pytest.mark.integration`, uses the real environment,
   runs the check once unless prior-scrape state requires a second call, and makes the same metadata
   cross-check with the same live exclusion list as `test_e2e.py`. A kind environment has no
@@ -53,7 +56,8 @@ passes only because it asserts nothing is **not** valid. Check that:
   `dd_agent_check(check_rate=True)` so the Agent performs the two runs needed for rate coverage.
   Its live `exclude=[...]` holds only the handoff's doc-only names the environment does not expose
   and families that remain absent from the live service after reasonable traffic generation, each
-  specifically justified.
+  specifically justified. It also uses `assert_service_checks(aggregator)` to validate the
+  Agent's service check output against `assets/service_checks.json`.
 - `conftest.py`'s `dd_environment` waits for every configured metrics endpoint to be healthy
   before yielding all endpoint instances.
 - For a Docker Compose environment, `conftest.py` points at the integration's **actual** compose file. Locate it yourself by listing

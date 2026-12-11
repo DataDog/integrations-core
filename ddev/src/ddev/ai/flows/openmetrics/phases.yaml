@@ -34,7 +34,7 @@
   config:
     name: build_integration
     description: >-
-      Ensure the test environment is in place, copy every captured fixture, then implement the OpenMetrics check and its configuration specification.
+      Ensure the test environment is in place, copy every captured fixture, then implement the OpenMetrics check, its configuration specification, and service check metadata.
     class: AgenticPhase
     agent: integration_coder
     variables:
@@ -87,3 +87,5 @@
     tasks:
       - name: write_readme
         prompt_ref: phase4_readme
+        goal_ref: phase4_readme_goal
+        max_goal_attempts: 3

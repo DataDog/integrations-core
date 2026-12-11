@@ -46,6 +46,7 @@ Keep it tight and factual. Include:
     `request_id` tag".
 - The spec: confirm it is metrics-only and that `config_models/` and `conf.yaml.example`
   were regenerated from it; note the example `openmetrics_endpoint`.
+- The inherited health service check name and its metadata file and manifest reference.
 - **Product requirements applied:** for each team requirement you honored, what you changed and
   where (e.g. "dropped `krakend.foo` from its endpoint mapping and metadata.csv", "renamed label
   `ver`→`version`"), so the test author can pin that the requirement holds. If no requirements
