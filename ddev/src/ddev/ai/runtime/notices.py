@@ -12,7 +12,7 @@ from ddev.ai.run_events import Notice, Question
 from ddev.ai.runtime.errors import RefreshFailureCause
 
 if TYPE_CHECKING:
-    from ddev.ai.runtime.resources import RunRoute
+    from ddev.ai.runtime.preflight import RunRoute
 
 
 @dataclass(frozen=True)

@@ -1762,7 +1762,7 @@ async def test_route_notice_shows_the_route_banner():
 
     from ddev.ai.model_catalog import Route
     from ddev.ai.runtime.notices import RouteSelected
-    from ddev.ai.runtime.resources import RunRoute
+    from ddev.ai.runtime.preflight import RunRoute
     from ddev.cli.meta.ai.tui.screens.execution import ExecutionScreen
 
     route = RunRoute(Route.AI_GATEWAY, Route.DIRECT, "dd-auth was not found on PATH.")

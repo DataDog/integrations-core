@@ -104,14 +104,15 @@ def test_no_subcommand_suppresses_httpx_info_logs_while_togo_runs(ddev, mocker, 
         httpx_logger.setLevel(previous_level)
 
 
-def test_no_subcommand_no_api_key_opens_dashboard(ddev, mocker):
+@pytest.mark.parametrize('command', [('meta', 'ai'), ('meta', 'ai', 'togo')], ids=['legacy', 'togo'])
+def test_no_subcommand_no_api_key_opens_dashboard(ddev, mocker, command):
     """Browsing flows does not require provider credentials up front."""
     from ddev.cli.meta.ai.tui.app import TogoApp
 
     mocker.patch('ddev.ai.config.engine.ConfigurationEngine')
     run_mock = mocker.patch.object(TogoApp, 'run', return_value=None)
 
-    result = ddev('meta', 'ai', catch_exceptions=True)
+    result = ddev(*command, catch_exceptions=True)
 
     assert result.exit_code == 0, result.output
     run_mock.assert_called_once()

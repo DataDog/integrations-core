@@ -146,6 +146,12 @@ class ToolRegistry:
         return [*TOOL_MANIFEST, *NATIVE_TOOL_NAMES]
 
     @classmethod
+    def validate_names(cls, names: Sequence[str]) -> None:
+        unknown = set(names) - set(cls.available_tool_names())
+        if unknown:
+            raise ValueError(f"Unknown tool names: {sorted(unknown)}")
+
+    @classmethod
     def from_names(
         cls,
         tool_names: list[str],

@@ -106,6 +106,24 @@ async def test_messages_only_sends_the_routes_credential(monkeypatch, tmp_path, 
 
 
 @pytest.mark.parametrize(
+    ("response_model", "confirmed"),
+    [("claude-haiku-4-5-20251001", True), ("claude-haiku-4-5-20260101", False)],
+    ids=["catalog-snapshot", "unlisted-snapshot"],
+)
+async def test_direct_messages_probe_checks_response_against_catalog_binding(response_model: str, confirmed: bool):
+    transport = httpx2.MockTransport(lambda _: _message(response_model))
+    connection = DirectConnection(DirectTokenProducer({"anthropic": lambda: "direct-secret"}), transport=transport)
+    model = ModelResolver().resolve("haiku", route=Route.DIRECT)
+    try:
+        async with messages_client(connection) as client:
+            result = await check_messages_access(client, model)
+    finally:
+        await connection.aclose()
+
+    assert result.model_confirmed is confirmed
+
+
+@pytest.mark.parametrize(
     ("transport_error", "expected_type", "expected_message"),
     [
         (RunAbortError("run cannot continue"), RunAbortError, "run cannot continue"),

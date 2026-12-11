@@ -13,6 +13,7 @@ from dataclasses import dataclass
 
 # Give dd-auth its two-minute OAuth callback timeout plus time to start and shut down.
 TOKEN_TIMEOUT = 2 * 60 + 15
+DEFAULT_DOMAIN = "app.datadoghq.com"
 # Match the banner from dd-auth's OAuth flow exactly to stop the subprocess early.
 # If dd-auth rewords it, the subprocess runs until it exits or times out.
 NO_BROWSER_BANNER = b"Could not open browser automatically."
@@ -111,6 +112,8 @@ async def _run_dd_auth(executable: str, env: dict[str, str], on_progress: Progre
         process = await asyncio.create_subprocess_exec(
             executable,
             "--output",
+            "--domain",
+            DEFAULT_DOMAIN,
             *flags,
             stdin=asyncio.subprocess.DEVNULL,
             stdout=asyncio.subprocess.PIPE,

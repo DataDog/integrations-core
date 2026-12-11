@@ -192,6 +192,14 @@ class ModelResolver:
         self._models = catalog.models
         self._aliases = MappingProxyType({alias.lower(): target for alias, target in catalog.aliases.items()})
 
+    @property
+    def models(self) -> Mapping[str, ModelConfig]:
+        return self._models
+
+    @property
+    def aliases(self) -> Mapping[str, str]:
+        return self._aliases
+
     def names(self) -> frozenset[str]:
         """Every accepted name: aliases and canonical models."""
         return frozenset((*self._aliases, *self._models))

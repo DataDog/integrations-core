@@ -172,8 +172,8 @@ def _orchestrator(
     catalog: Path | None = None,
 ) -> PhaseOrchestrator:
     _stub_dd_auth(monkeypatch, available=has_dd_auth)
-    monkeypatch.setattr("ddev.ai.runtime.resources.GatewayConnection", partial(GatewayConnection, transport=transport))
-    monkeypatch.setattr("ddev.ai.runtime.resources.DirectConnection", partial(DirectConnection, transport=transport))
+    monkeypatch.setattr("ddev.ai.runtime.preflight.GatewayConnection", partial(GatewayConnection, transport=transport))
+    monkeypatch.setattr("ddev.ai.runtime.preflight.DirectConnection", partial(DirectConnection, transport=transport))
     registry = _gateway_registry("direct-secret" if has_direct_key else None, catalog)
     phases = PhaseRegistry()
     phases.register("AgenticPhase", AgenticPhase)
@@ -197,6 +197,53 @@ def _orchestrator(
         grace_period=0,
         resume=resume,
     )
+
+
+async def test_preflight_rejects_later_agent_without_gateway_binding_before_run_state_changes(tmp_path, monkeypatch):
+    catalog = tmp_path / "catalog.yaml"
+    catalog.write_text(
+        yaml.safe_dump(
+            {
+                "models": {
+                    "gateway": {
+                        "provider": "anthropic",
+                        "context_window": 100_000,
+                        "bindings": {
+                            "ai-gateway": {"protocol": "anthropic-messages", "model": "anthropic/gateway"},
+                        },
+                    },
+                    "direct": {
+                        "provider": "anthropic",
+                        "context_window": 100_000,
+                        "bindings": {
+                            "direct": {"protocol": "anthropic-messages", "model": "direct"},
+                        },
+                    },
+                }
+            }
+        )
+    )
+    registry = _gateway_registry(catalog=catalog)
+    flow = ResolvedFlow(
+        name="demo",
+        agents={"first": _agent(registry, "gateway"), "later": _agent(registry, "direct")},
+        flow=[FlowEntry(phase="first"), FlowEntry(phase="later", dependencies=["first"])],
+        phases={
+            name: PhaseConfig(name=name, agent=name, tasks=[TaskConfig(name="task", prompt="Run task")])
+            for name in ("first", "later")
+        },
+        variables={},
+    )
+    transport = TrackingTransport(Mock(side_effect=AssertionError("Preflight should fail before probing")))
+    orchestrator = _orchestrator(tmp_path, transport, monkeypatch, flow=flow, catalog=catalog)
+    checkpoint = tmp_path / "checkpoints.yaml"
+    checkpoint.write_text("existing run")
+
+    with pytest.raises(FatalProcessingError, match=r"Agent 'later'.*no 'ai-gateway' binding"):
+        await orchestrator.run_async()
+
+    assert checkpoint.read_text() == "existing run"
+    assert not (tmp_path / "phase").exists()
 
 
 def _message(model: str) -> dict:
@@ -468,7 +515,7 @@ async def test_subagent_gateway_denial_ends_run_and_keeps_completed_phase_checkp
     producer = Mock(spec=GatewayTokenProducer, available=True)
     producer.token_for.side_effect = token_for
     producer.token_for_probe.return_value = "ddpat_testing_secret"
-    monkeypatch.setattr("ddev.ai.runtime.resources.GatewayTokenProducer", lambda _events: producer)
+    monkeypatch.setattr("ddev.ai.runtime.preflight.GatewayTokenProducer", lambda _events: producer)
     message = _message("claude-haiku-4-5-20251001")
 
     def handle(request: httpx2.Request) -> httpx2.Response:
@@ -566,7 +613,7 @@ async def test_startup_probe_reacquires_outside_probe_before_retry(tmp_path, mon
         return httpx2.Response(401) if len(tokens_sent) == 1 else httpx2.Response(200, json=_message(model))
 
     transport = TrackingTransport(handle)
-    monkeypatch.setattr("ddev.ai.runtime.resources.GatewayConnection", partial(GatewayConnection, transport=transport))
+    monkeypatch.setattr("ddev.ai.runtime.preflight.GatewayConnection", partial(GatewayConnection, transport=transport))
     registry = _gateway_registry()
     agent = _agent(registry, "haiku")
     check_access = AgentProviderRegistry.check_access
