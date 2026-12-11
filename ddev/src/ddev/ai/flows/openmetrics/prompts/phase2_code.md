@@ -138,9 +138,9 @@ configuration example.
 3. **Service check metadata** — create `assets/service_checks.json` with exactly one entry,
    following `krakend/assets/service_checks.json` and `n8n/assets/service_checks.json`. Set its `check` to
    `<namespace>.openmetrics.health` using the exact `__NAMESPACE__` from `check.py`, even if it
-   differs from the directory name. Use statuses `ok` and `critical`: the inherited check reports
-   `OK` on a successful scrape and `CRITICAL` on failure. Fill the remaining metadata fields for
-   this integration, not the reference integration. Add only the service check reference to
+   differs from the directory name. Use statuses `ok` when the endpoint response passes HTTP
+   status checking and `critical` on a request or HTTP status error. Fill the remaining metadata
+   fields for this integration, not the reference integration. Add only the service check reference to
    `manifest.json`: set `assets.integration.service_checks.metadata_path` to
    `assets/service_checks.json`, preserving the other manifest entries.
 
