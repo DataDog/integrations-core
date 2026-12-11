@@ -24,6 +24,8 @@ PROTOCOL_TLS_CLIENT = getattr(ssl, 'PROTOCOL_TLS_CLIENT', ssl.PROTOCOL_TLS)
 
 
 class TLSCheck(AgentCheck):
+    AGNOSTIC_HTTP_CLIENT = True
+
     # This remapper is used to support legacy TLS integration config values
     TLS_CONFIG_REMAPPER = {
         'cert': {'name': 'tls_cert'},
