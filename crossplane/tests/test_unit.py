@@ -254,30 +254,6 @@ def test_terraform_process_type_label(
 
 
 @pytest.mark.parametrize(
-    'exclude_labels, dropped',
-    [
-        pytest.param(None, {'grpc_target'}, id='defaults'),
-        pytest.param(['function_name'], {'grpc_target', 'function_name'}, id='merged with instance'),
-    ],
-)
-def test_excluded_labels(
-    dd_run_check: Callable[..., None],
-    aggregator: AggregatorStub,
-    fake_http_response: Callable[..., Any],
-    exclude_labels: list[str] | None,
-    dropped: set[str],
-):
-    options = {'exclude_labels': exclude_labels} if exclude_labels else {}
-    _run(dd_run_check, fake_http_response, CORE_URL, read_fixture(CORE_FIXTURE), options)
-
-    metrics = aggregator.metrics('crossplane.function.run_function.request.count')
-    assert metrics
-    for metric in metrics:
-        assert not tag_keys(metric.tags) & dropped
-        assert 'function_package' in tag_keys(metric.tags)
-
-
-@pytest.mark.parametrize(
     'gvk, expected',
     [
         pytest.param(

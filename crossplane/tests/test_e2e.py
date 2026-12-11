@@ -34,12 +34,6 @@ def test_e2e(dd_agent_check: Any):
     # `go_info`'s `version` is the Go version, not a managed resource's API version.
     aggregator.assert_metric_has_tag_prefix('crossplane.go.info', 'go_version:go')
 
-    # `grpc_target` duplicates the function name, so it's dropped; `function_package` keeps versions apart.
-    for metric in aggregator.metrics('crossplane.function.run_function.request.count'):
-        tag_keys = {tag.split(':', 1)[0] for tag in metric.tags}
-        assert 'grpc_target' not in tag_keys
-        assert 'function_package' in tag_keys
-
     # The workqueue `name` label duplicates `controller` on core and provider-nop, so it's dropped.
     for metric in aggregator.metrics('crossplane.workqueue.depth'):
         tag_keys = {tag.split(':', 1)[0] for tag in metric.tags}

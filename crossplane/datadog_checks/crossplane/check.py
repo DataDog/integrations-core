@@ -32,9 +32,6 @@ FAMILY_LABEL_RENAMES = (
     ('upjet_terraform_running_processes', 'type', 'process_type'),
     ('go_info', 'version', 'go_version'),
 )
-# `grpc_target` duplicates the function name. `function_package` stays: it carries the package version, and
-# Crossplane keeps serving the old version's counters after an upgrade, so dropping it would merge two counters.
-DEFAULT_EXCLUDE_LABELS = ['grpc_target']
 
 
 def normalize_workqueue_labels(labels: dict[str, str]) -> None:
@@ -77,7 +74,7 @@ def rename_family_labels(metric_name: str, labels: dict[str, str]) -> None:
 
 
 class CrossplaneScraper(OpenMetricsScraper):
-    """Applies per-family label fixes that a scraper-wide `rename_labels`/`exclude_labels` can't express."""
+    """Applies per-family label fixes that a scraper-wide `rename_labels` can't express."""
 
     def yield_metrics(self, runtime_data: dict) -> Iterator[Metric]:
         for metric in super().yield_metrics(runtime_data):
@@ -146,6 +143,4 @@ class CrossplaneCheck(OpenMetricsBaseCheckV2, ConfigMixin):
                 ]
             )
 
-        exclude_labels = list(dict.fromkeys([*DEFAULT_EXCLUDE_LABELS, *(config.get('exclude_labels') or [])]))
-
-        return ChainMap({'exclude_metrics': exclude_metrics, 'exclude_labels': exclude_labels}, config)
+        return ChainMap({'exclude_metrics': exclude_metrics}, config)
