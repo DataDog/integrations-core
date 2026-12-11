@@ -90,7 +90,8 @@ files:
           System schemas (`SYS*`, `NULLID`, and `SQLJ`) are always excluded.
           Requires Db2 11.1.4.4 or later and a UTF-8 database (code page 1208).
           Unsupported databases skip schema collection; other monitoring continues.
-          Null settings use the documented defaults; null filter lists are empty.
+          If you leave a schema collection option blank, the Agent uses its default.
+          A blank filter option or an empty list applies no filter for that option.
           For restrictive databases, see Database permissions in the IBM Db2 integration
           documentation for the required catalog SELECT privileges.
         options:
@@ -118,6 +119,7 @@ files:
             value:
               type: integer
               exclusiveMinimum: 0
+              example: 60
               display_default: 60
           - name: max_columns
             fleet_configurable: true
@@ -142,6 +144,8 @@ files:
             description: |
               A list of regex patterns to include schemas.
               Any schema whose name matches any one of these patterns will be included.
+              Patterns are case-sensitive by default and can match anywhere in the name.
+              Use `^` and `$` to match a full name.
               If empty, all schemas matching other filters are included.
             value:
               type: array
@@ -154,6 +158,8 @@ files:
             description: |
               A list of regex patterns to exclude schemas.
               Any schema whose name matches any one of these patterns will be excluded.
+              Patterns are case-sensitive by default and can match anywhere in the name.
+              Use `^` and `$` to match a full name.
               If empty, all schemas matching other filters are included.
             value:
               type: array
@@ -166,6 +172,8 @@ files:
             description: |
               A list of regex patterns to include tables.
               Any table whose name matches any one of these patterns will be included.
+              Patterns are case-sensitive by default and can match anywhere in the name.
+              Use `^` and `$` to match a full name.
               If empty, all tables matching other filters are included.
             value:
               type: array
@@ -178,6 +186,8 @@ files:
             description: |
               A list of regex patterns to exclude tables.
               Any table whose name matches any one of these patterns will be excluded.
+              Patterns are case-sensitive by default and can match anywhere in the name.
+              Use `^` and `$` to match a full name.
               If empty, all tables matching other filters are included.
             value:
               type: array
