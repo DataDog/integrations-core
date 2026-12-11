@@ -18,6 +18,7 @@ __all__ = [
     'HTTPClientConnectionError',
     'HTTPClientInvalidURLError',
     'HTTPClientLineTooLongError',
+    'HTTPClientPeerCertUnavailableError',
     'HTTPClientSSLError',
     'HTTPCookieConflictError',
 ]
@@ -49,6 +50,10 @@ class HTTPClientStatusError(HTTPClientError):
 
     This is a sibling of HTTPClientRequestError. `response` may be None outside `raise_for_status`.
     """
+
+
+class HTTPClientPeerCertUnavailableError(HTTPClientError):
+    """The response connection does not expose a peer certificate lookup."""
 
 
 class HTTPClientTimeoutError(HTTPClientRequestError):

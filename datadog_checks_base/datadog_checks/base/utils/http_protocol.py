@@ -94,8 +94,14 @@ class HTTPResponse(Protocol):
     def json(self, **kwargs: Any) -> Any: ...
     def raise_for_status(self) -> None: ...
     def close(self) -> None: ...
-    def get_peer_cert(self, binary_form: bool = False) -> bytes | dict | None:
-        """Return None for plain HTTP or a released connection."""
+    def get_peer_cert(self, binary_form: bool = False, *, raise_if_unavailable: bool = False) -> bytes | dict | None:
+        """Return the peer certificate, or `None` if the lookup finds none.
+
+        Call before reading the response body or closing the response.
+        If the connection has no certificate lookup, return `None` by default or
+        raise `HTTPClientPeerCertUnavailableError` when `raise_if_unavailable=True`.
+        Errors from the lookup itself propagate. Reading the certificate does not verify it.
+        """
         ...
 
     def iter_content(self, chunk_size: int | None = None, decode_unicode: bool = False) -> Iterator[bytes | str]: ...
