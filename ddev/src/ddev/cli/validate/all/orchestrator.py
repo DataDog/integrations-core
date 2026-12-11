@@ -18,6 +18,7 @@ from ddev.cli.validate.all.github import (
     format_pr_comment,
     format_step_summary,
 )
+from ddev.cli.validate.pr_description import DRAFT_SKIP_NOTICE
 from ddev.event_bus.orchestrator import BaseMessage, EventBusOrchestrator, SyncProcessor
 from ddev.utils.github_actions import get_workflow_run_url, write_step_summary
 
@@ -33,6 +34,7 @@ class ValidationConfig:
     repo_wide: bool = False
     fix_flag: str | None = None
     failure_guidance: str | None = None
+    success_notice: str | None = None
 
 
 # This is a subset of the available validations. Some validations still live
@@ -109,6 +111,7 @@ VALIDATIONS: dict[str, ValidationConfig] = {
     "pr-description": ValidationConfig(
         description="Validate the pull request checklist and visible description length",
         repo_wide=True,
+        success_notice=DRAFT_SKIP_NOTICE,
         failure_guidance=(
             "**To fix:** Tick every item in `.github/PULL_REQUEST_TEMPLATE.md` and keep the description under "
             "3,000 visible characters."
