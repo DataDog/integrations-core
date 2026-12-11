@@ -65,15 +65,6 @@ must handle it via `rename_labels` / `exclude_labels` in `get_default_config`. F
 label is left unhandled — a reserved key passed through unrenamed is always a fail. Labels that
 need none of this are fine; do not demand cleanup that isn't warranted.
 
-## Service check metadata
-
-Read `assets/service_checks.json` and `manifest.json`. Compare the metadata shape with
-`krakend/assets/service_checks.json` and `n8n/assets/service_checks.json`. Require exactly one
-entry with statuses `ok` and `critical`. Its `check` must equal the `__NAMESPACE__` value you
-read from `check.py` followed by `.openmetrics.health`; do not infer the prefix from the directory
-name. The manifest must set `assets.integration.service_checks.metadata_path` to
-`assets/service_checks.json`.
-
 ## `spec.yaml`
 
 Read `assets/configuration/spec.yaml`. It must:
