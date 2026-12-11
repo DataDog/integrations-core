@@ -47,7 +47,7 @@ passes only because it asserts nothing is **not** valid. Check that:
   an injected tag).
 - On a successful fixture scrape with the default configuration, `test_unit.py` explicitly
   asserts `<namespace>.openmetrics.health` with status `AgentCheck.OK` using the exact
-  `__NAMESPACE__` from `check.py`. A metadata-only assertion cannot prove the check was emitted.
+  `__NAMESPACE__` from `check.py`. If the PRD turns it off, assert it is not emitted instead.
 - For a Docker Compose environment, `test_integration.py` is marked `@pytest.mark.integration`, uses the real environment,
   runs the check once unless prior-scrape state requires a second call, and makes the same metadata
   cross-check with the same live exclusion list as `test_e2e.py`. A kind environment has no

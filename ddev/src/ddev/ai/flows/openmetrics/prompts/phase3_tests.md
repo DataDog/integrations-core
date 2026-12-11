@@ -70,8 +70,7 @@ ${prd}
 - **`check.py`** — read it to confirm the custom behavior described above and get the exact
   `__NAMESPACE__` for the inherited health service check.
 - **`assets/service_checks.json`** — declares the inherited health service check for the E2E
-  metadata assertion. Apply the unit and E2E health service check assertions from your system
-  instructions in addition to the metric cross-checks.
+  metadata assertion.
 - The package `__init__` gives the check class name to import.
 - The build handoff identifies the complete endpoint set and fixture paths. Treat that complete
   set as authoritative.

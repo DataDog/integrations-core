@@ -150,10 +150,10 @@ author flagged). A plain OpenMetrics check with none of that needs no extra metr
 The metric cross-check does not cover the inherited health service check. In `test_unit.py`,
 after a successful fixture scrape with the default setting, require
 `aggregator.assert_service_check("<namespace>.openmetrics.health", status=AgentCheck.OK)`
-using the check's actual `__NAMESPACE__`. In `test_e2e.py`, use
-`assert_service_checks(aggregator)` from `datadog_checks.dev.utils`, to check the
-Agent's service check output against `assets/service_checks.json`. That helper checks emitted
-service checks against the metadata; it does not replace the unit assertion that one was emitted.
+using the check's actual `__NAMESPACE__`. If the PRD turns the health check off, assert it is
+not emitted in that configuration instead. In `test_e2e.py`, use
+`assert_service_checks(aggregator)` from `datadog_checks.dev.utils` to check the Agent's
+service check output against `assets/service_checks.json`.
 
 ## Good tests vs. bad tests
 

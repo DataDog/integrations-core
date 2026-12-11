@@ -14,9 +14,8 @@ inputs do not establish a config option, product default, or label behavior.
 ## Product requirements (mandatory)
 
 The team defined product requirements for this integration. They are **mandatory** and take
-precedence over the implementation rules below wherever they conflict, except for the inherited
-health service check contract. If a requirement conflicts with keeping the inherited default,
-report the conflict rather than overriding the setting. Common shapes and how to honor them:
+precedence over the implementation rules below wherever they conflict. Apply every one of them
+in this task — and only the changes they call for. Common shapes and how to honor them:
 
 - **Drop a metric** — remove it from every endpoint mapping where it occurs and from
   `metadata.csv` so the union stays in sync.
@@ -65,9 +64,8 @@ configuration example.
    `__NAMESPACE__` to the metric prefix from the handoff (exactly, no trailing dot), and set
    `DEFAULT_METRIC_LIMIT = 0`. Keep the inherited `<namespace>.openmetrics.health` service check
    as the only service check. Leave `enable_health_service_check` at its inherited default (`true`)
-   without overriding it in code or in the spec, so users can still disable it. Leave behind no
-   methods, examples, commented-out blocks, or imports that this check does not need, whatever put
-   them there.
+   unless the PRD requires otherwise. Leave behind no methods, examples, commented-out blocks, or
+   imports that this check does not need.
 
    Then wire the mappings according to their count:
 
@@ -126,7 +124,7 @@ configuration example.
 
    Do not add a `logs` block. Read or grep the shared templates before adding an option so you
    do not redeclare behavior they already supply. Keep the inherited `enable_health_service_check`
-   block with its `true` example in the generated `conf.yaml.example`.
+   block with its `true` example in `conf.yaml.example` unless the PRD requires otherwise.
 
    For **every** option you add to the spec yourself (a requirement-forced option, or one
    this integration needs beyond the templates), two rules are **mandatory**:
@@ -143,6 +141,7 @@ configuration example.
    fields for this integration, not the reference integration. Add only the service check reference to
    `manifest.json`: set `assets.integration.service_checks.metadata_path` to
    `assets/service_checks.json`, preserving the other manifest entries.
+   Run `ddev_validate` with `service-checks`; fix validation errors or a skipped check.
 
 4. **Regenerate** `config_models/` and `data/conf.yaml.example` by running both configuration
    validators in sync mode. Resolve validation failures in `spec.yaml` and repeat until both

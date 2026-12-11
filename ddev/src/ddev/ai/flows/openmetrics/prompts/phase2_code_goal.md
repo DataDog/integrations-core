@@ -2,9 +2,8 @@
 type: goal
 name: phase2_code_goal
 ---
-Verify that the **check**, **configuration spec**, and **service check metadata** for
-**${integration}** are correct and idiomatic for an OpenMetrics V2 integration. Read the files yourself to
-confirm; do not trust the summary alone.
+Verify that the **check** and **configuration spec** for **${integration}** are correct and
+idiomatic for OpenMetrics V2. Read the files yourself; do not trust the summary alone.
 
 The intended **metric prefix** is stated in the worker summary.
 
@@ -19,8 +18,7 @@ If the block below states there are no requirements (e.g. "nothing to require"),
 nothing extra to enforce here — do not invent requirements.
 
 Fail (`valid: false`) if any stated requirement is unmet, naming the specific requirement and the
-file/line where it is violated. If a requirement conflicts with keeping the inherited health
-service check at its base default, report the conflict instead of asking for an override.
+file/line where it is violated.
 
 Requirements, verbatim:
 
@@ -35,9 +33,8 @@ Read `<integration_name>/datadog_checks/<integration_name>/check.py`. It must:
 1. Subclass `OpenMetricsBaseCheckV2`.
 2. Set `__NAMESPACE__` to exactly the metric prefix (no trailing dot).
 3. Set `DEFAULT_METRIC_LIMIT = 0`.
-4. Keep the inherited `<namespace>.openmetrics.health` service check and add no other service
-   checks. Do not override `enable_health_service_check`; it must retain its inherited default
-   (`true`) and be configurable by the user.
+4. Add no integration-specific service checks. Keep the inherited
+   `enable_health_service_check` default (`true`) unless the PRD requires otherwise.
 5. Load the mapping files correctly for their count:
    - one endpoint uses conventional `metrics.yaml` with no `METRICS_MAP` or hand-built loader;
    - multiple endpoints declare every `metrics/<endpoint_name>.yaml` exactly once in an
@@ -78,8 +75,8 @@ Read `assets/configuration/spec.yaml`. It must:
 4. For **every** option the spec adds beyond the templates: it sets `fleet_configurable: true`,
    and it declares a `default:` under `value:` whenever the option has a sensible default. Fail
    if an added option is missing `fleet_configurable: true` or omits a default it should have.
-5. Leave `enable_health_service_check` to the shared OpenMetrics template. The regenerated
-   `conf.yaml.example` must retain its inherited block with `true`.
+5. Preserve the inherited `enable_health_service_check` block with `true` in
+   `conf.yaml.example` unless the PRD requires otherwise.
 
 Then confirm the generated files exist and are consistent with the spec:
 `<integration_name>/datadog_checks/<integration_name>/config_models/` and
@@ -93,6 +90,6 @@ Also confirm the effective mapping composition: the number of `MetricsMapping` d
 equals the number of endpoint mapping files and the union of their emitted names matches the
 single `metadata.csv` without missing or duplicated metadata rows.
 
-Pass (`valid: true`) only if the check, spec, and service check metadata meet every point above,
-every product requirement is honored, the generated config is present and consistent, and all
-endpoint mappings are linked. Otherwise fail with the specific file, line, and problem.
+Pass (`valid: true`) only if the check and spec meet every point above, every product
+requirement is honored, the generated config is consistent, and all endpoint mappings are linked.
+Otherwise fail with the specific file, line, and problem.
