@@ -150,7 +150,7 @@ class ReActProcess:
             Every exception is re-raised after notifying observers.
         """
         try:
-            tool_names = [d["name"] for d in self._tool_registry.definitions]
+            tool_names = [definition.name for definition in self._tool_registry.definitions()]
             await self._events.notify(notices.AgentStarted(self._scope, self._agent.system_prompt, tool_names))
 
             response = await self._send_task_prompt(prompt, allowed_tools)
