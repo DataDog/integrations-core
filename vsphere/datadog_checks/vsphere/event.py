@@ -87,6 +87,7 @@ class VSphereEvent(object):
         # Default event transformation
         self.payload["msg_title"] = "{0}".format(self.event_type)
         self.payload["msg_text"] = "@@@\n{0}\n@@@".format(self.raw_event.fullFormattedMessage)
+        self.payload['host'] = self.hostname
 
         return self.payload
 
