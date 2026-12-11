@@ -1,1 +1,1 @@
-Show the integration folder in every Togo task prompt and make the `ddev_create` tool scaffold only the run's integration.
+Show the integration folder in every Togo prompt that opens a conversation and make the `ddev_create` tool scaffold only the run's integration.
