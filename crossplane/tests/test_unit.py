@@ -256,10 +256,8 @@ def test_terraform_process_type_label(
 @pytest.mark.parametrize(
     'exclude_labels, dropped',
     [
-        pytest.param(None, {'function_package', 'grpc_target'}, id='defaults'),
-        pytest.param(
-            ['function_name'], {'function_package', 'grpc_target', 'function_name'}, id='merged with instance'
-        ),
+        pytest.param(None, {'grpc_target'}, id='defaults'),
+        pytest.param(['function_name'], {'grpc_target', 'function_name'}, id='merged with instance'),
     ],
 )
 def test_excluded_labels(
@@ -276,6 +274,7 @@ def test_excluded_labels(
     assert metrics
     for metric in metrics:
         assert not tag_keys(metric.tags) & dropped
+        assert 'function_package' in tag_keys(metric.tags)
 
 
 @pytest.mark.parametrize(

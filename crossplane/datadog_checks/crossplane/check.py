@@ -32,8 +32,9 @@ FAMILY_LABEL_RENAMES = (
     ('upjet_terraform_running_processes', 'type', 'process_type'),
     ('go_info', 'version', 'go_version'),
 )
-# `function_package` splits series on every function upgrade; `grpc_target` duplicates the function name.
-DEFAULT_EXCLUDE_LABELS = ['function_package', 'grpc_target']
+# `grpc_target` duplicates the function name. `function_package` stays: it carries the package version, and
+# Crossplane keeps serving the old version's counters after an upgrade, so dropping it would merge two counters.
+DEFAULT_EXCLUDE_LABELS = ['grpc_target']
 
 
 def normalize_workqueue_labels(labels: dict[str, str]) -> None:
