@@ -2,8 +2,10 @@
 # All rights reserved
 # Licensed under a 3-clause BSD style license (see LICENSE)
 import datetime
+import json
 import logging
 import ssl
+import subprocess
 from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -599,6 +601,115 @@ def test_kubernetes_uses_rotated_file_backed_client_certificate(tmp_path, monkey
             client.list('pods')
     assert client_identities == ['first', 'first', 'rotated']
     assert create_client.call_count == 3
+
+
+@pytest.mark.parametrize('in_cluster', [False, True], ids=['kubeconfig', 'service-account'])
+def test_kubernetes_reloads_rotated_api_ca(tmp_path, monkeypatch, mocker, in_cluster):
+    def make_server_context(label):
+        root, intermediate, leaf, leaf_key = build_chain('http://127.0.0.1:1/unused')
+        chain, key = tmp_path / f'{label}.pem', tmp_path / f'{label}.key'
+        chain.write_bytes(
+            leaf.public_bytes(serialization.Encoding.PEM) + intermediate.public_bytes(serialization.Encoding.PEM)
+        )
+        write_key(key, leaf_key)
+        context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        context.load_cert_chain(chain, key)
+        return root, context
+
+    initial_root, listener_context = make_server_context('initial')
+    rotated_root, rotated_context = make_server_context('rotated')
+    active_context = listener_context
+
+    def select_context(connection, name, initial_context):
+        connection.context = active_context
+
+    listener_context.set_servername_callback(select_context)
+    server = ThreadingHTTPServer(('127.0.0.1', 0), RecordingHandler)
+    server.headers = []
+    server.body = b'{"items": []}'
+    server.socket = listener_context.wrap_socket(server.socket, server_side=True)
+    ca_file = tmp_path / 'ca.crt'
+    write_cert(ca_file, initial_root)
+    monkeypatch.setenv('no_proxy', 'localhost,127.0.0.1')
+    if in_cluster:
+        monkeypatch.setenv('KUBERNETES_SERVICE_HOST', 'localhost')
+        monkeypatch.setenv('KUBERNETES_SERVICE_PORT', str(server.server_port))
+        monkeypatch.setattr(kube_client, 'SERVICE_ACCOUNT_DIR', tmp_path)
+        (tmp_path / 'token').write_text('synthetic-token')
+        options = {}
+    else:
+        config = {
+            'current-context': 'synthetic',
+            'contexts': [{'name': 'synthetic', 'context': {'cluster': 'api'}}],
+            'clusters': [
+                {
+                    'name': 'api',
+                    'cluster': {
+                        'server': f'https://127.0.0.1:{server.server_port}',
+                        'tls-server-name': 'localhost',
+                        'certificate-authority': str(ca_file),
+                    },
+                }
+            ],
+        }
+        options = {'kubeconfig': config}
+    create_client = mocker.spy(kube_client, 'create_http_client')
+    with run_server(server), KubernetesClient(**options) as client:
+        assert client.list('pods') == {'items': []}
+        assert client.list('pods') == {'items': []}
+        assert create_client.call_count == 1
+        pending = tmp_path / 'next-ca.crt'
+        write_cert(pending, rotated_root)
+        pending.replace(ca_file)
+        active_context = rotated_context
+        assert client.list('pods') == {'items': []}
+        assert create_client.call_count == 2
+        ca_file.unlink()
+        with pytest.raises(KubernetesConfigError, match='TLS'):
+            client.list('pods')
+    assert len(server.headers) == 3
+
+
+def test_kubernetes_exec_replaces_invalid_certificate_without_expiry(fake_http, mocker, caplog):
+    key = private_key()
+    name = cert_name('Synthetic exec client')
+    cert = cert_builder(name, name, key).sign(key, hashes.SHA256())
+    valid_pair = {
+        'clientCertificateData': cert.public_bytes(serialization.Encoding.PEM).decode(),
+        'clientKeyData': key.private_bytes(
+            serialization.Encoding.PEM,
+            serialization.PrivateFormat.PKCS8,
+            serialization.NoEncryption(),
+        ).decode(),
+    }
+    version = 'client.authentication.k8s.io/v1'
+    credentials = iter([{'clientCertificateData': 'malformed-fixture', 'clientKeyData': 'malformed-key'}, valid_pair])
+
+    def issue(args, **kwargs):
+        payload = {'kind': 'ExecCredential', 'apiVersion': version, 'status': next(credentials)}
+        return subprocess.CompletedProcess(args, 0, json.dumps(payload))
+
+    plugin = mocker.patch.object(subprocess, 'run', side_effect=issue)
+    transport = mocker.patch.object(kube_client, 'create_http_client', return_value=fake_http)
+    config = {
+        'current-context': 'synthetic',
+        'contexts': [{'name': 'synthetic', 'context': {'cluster': 'api', 'user': 'account'}}],
+        'clusters': [{'name': 'api', 'cluster': {'server': 'https://cluster.example.test'}}],
+        'users': [{'name': 'account', 'user': {'exec': {'apiVersion': version, 'command': 'test-plugin'}}}],
+    }
+    fake_http.register_response(
+        'GET', 'https://cluster.example.test/api/v1/pods', FakeHTTPResponse(json_result={'items': []})
+    )
+    with KubernetesClient(kubeconfig=config) as client:
+        with pytest.raises(KubernetesConfigError, match='Cannot load Kubernetes client TLS credentials') as error:
+            client.list('pods')
+        assert not fake_http.requests
+        transport.assert_not_called()
+        assert plugin.call_count == 1
+        assert 'malformed' not in str(error.value) + caplog.text
+        assert client.list('pods') == {'items': []}
+    assert plugin.call_count == 2
+    assert len(fake_http.requests) == 1
 
 
 class TestAIAChasing:

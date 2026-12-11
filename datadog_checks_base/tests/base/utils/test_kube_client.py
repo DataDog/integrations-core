@@ -377,7 +377,8 @@ def test_exec_failure_does_not_log_command_or_output(http, caplog):
     assert http.requests[0].options['headers']['Authorization'] == 'Basic dTpw'
 
 
-def test_exec_client_certificate_rotates(http, monkeypatch):
+def test_exec_client_certificate_rotates(http, monkeypatch, mocker):
+    mocker.patch('ssl.SSLContext.load_cert_chain')
     outputs = iter(
         [
             ('cert-1', 'key-1', '2000-01-01T00:00:00Z'),
@@ -476,6 +477,38 @@ def test_oidc_rejects_missing_or_mismatched_discovery_issuer(http, discovered_is
     with KubernetesClient(kubeconfig=config) as client, pytest.raises(KubernetesConfigError, match='oidc credentials'):
         client.list('pods')
     assert [request.url for request in http.requests] == [url]
+
+
+@pytest.mark.parametrize(
+    'client_auth', [{}, {'client-secret': None}, {'client-secret': ''}], ids=['omitted', 'unset', 'explicit-empty']
+)
+def test_oidc_refresh_authentication_with_optional_client_secret(http, client_auth):
+    endpoint = OIDC_ISSUER + '/token'
+    discovery = {'issuer': OIDC_ISSUER, 'token_endpoint': endpoint}
+    http.register_response(
+        'GET', OIDC_ISSUER + '/.well-known/openid-configuration', FakeHTTPResponse(json_result=discovery)
+    )
+    http.register_response('POST', endpoint, FakeHTTPResponse(json_result={'id_token': jwt(4070908800)}), once=True)
+    http.register_response('GET', SERVER + '/api/v1/pods', FakeHTTPResponse(json_result={'items': []}))
+    provider = {
+        'id-token': jwt(0),
+        'idp-issuer-url': OIDC_ISSUER,
+        'client-id': 'id+%',
+        'refresh-token': 'synthetic',
+        **client_auth,
+    }
+    config = kubeconfig({'auth-provider': {'name': 'oidc', 'config': provider}})
+    with KubernetesClient(kubeconfig=config) as client:
+        assert client.list('pods') == {'items': []}
+    _, exchange, _ = http.requests
+    form = {'grant_type': 'refresh_token', 'refresh_token': 'synthetic'}
+    if client_auth.get('client-secret') is None:
+        assert exchange.options['data'] == {**form, 'client_id': 'id+%'}
+        assert 'Authorization' not in exchange.options['headers']
+    else:
+        assert exchange.options['data'] == form
+        expected = base64.b64encode(b'id%2B%25:').decode('ascii')
+        assert exchange.options['headers']['Authorization'] == f'Basic {expected}'
 
 
 def test_oidc_untrusted_discovery_stops_before_token_exchange(http):

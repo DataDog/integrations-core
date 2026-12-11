@@ -9,6 +9,7 @@ import json
 import logging
 import os
 import shlex
+import ssl
 import subprocess
 import sys
 import time
@@ -200,7 +201,8 @@ class KubernetesClient:
         self._auth: LegacyAuth | None = None
         self._active_certificate: tuple[str, str] | None = None
         self._client_cert_files: tuple[Path, ...] = ()
-        self._active_cert_file_versions: tuple[tuple[int, ...], ...] = ()
+        self._ca_file: Path | None = None
+        self._active_tls_file_versions: tuple[tuple[int, ...], ...] = ()
         self._exec_cached: Credential | None = None
         self._token_file: Path | None = None
         self._exec: dict = {}
@@ -262,12 +264,13 @@ class KubernetesClient:
                 if self._user.get(key) and not self._user.get(key + '-data')
             )
             verify = not self._cluster.get('insecure-skip-tls-verify', False)
+            ca = self._tls_file(self._cluster, 'certificate-authority', self._cluster_base) if verify else None
+            if ca is not None and not self._cluster.get('certificate-authority-data'):
+                self._ca_file = Path(ca)
             self._tls = {
                 'tls_verify': verify,
                 'tls_server_name': self._cluster.get('tls-server-name'),
-                'tls_ca_cert': self._tls_file(self._cluster, 'certificate-authority', self._cluster_base)
-                if verify
-                else None,
+                'tls_ca_cert': ca,
             }
 
     def _configure_in_cluster(self) -> None:
@@ -282,6 +285,7 @@ class KubernetesClient:
         ca = SERVICE_ACCOUNT_DIR / 'ca.crt'
         if not ca.is_file() or ca.stat().st_size == 0:
             raise KubernetesConfigError('Kubernetes service account CA is missing or empty')
+        self._ca_file = ca
         self._tls = {'tls_ca_cert': str(ca)}
         self._token_file = SERVICE_ACCOUNT_DIR / 'token'
 
@@ -360,21 +364,25 @@ class KubernetesClient:
                 raise KubernetesConfigError('Invalid Kubernetes basic credentials') from None
         return Credential()
 
-    def _cert_file_versions(self) -> tuple[tuple[int, ...], ...]:
+    def _tls_file_versions(self, credential: Credential) -> tuple[tuple[int, ...], ...]:
+        paths = self._client_cert_files if credential.certificate is None else ()
+        if self._ca_file is not None:
+            paths += (self._ca_file,)
         versions = []
         try:
-            for path in self._client_cert_files:
+            for path in paths:
                 # Inspect the file behind any symlink and fail before sending if it is no longer readable.
                 with path.open('rb') as stream:
                     info = os.fstat(stream.fileno())
                 versions.append((info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns))
         except OSError:
-            raise KubernetesConfigError('Cannot read Kubernetes client TLS credentials') from None
+            raise KubernetesConfigError('Cannot read Kubernetes TLS file') from None
         return tuple(versions)
 
     def _connect(self, credential: Credential) -> HTTPClient:
         if self._http is not None:
             self._http.close()
+            self._http = None
         if self._exec_files is not None:
             self._exec_files.cleanup()
             self._exec_files = None
@@ -388,10 +396,21 @@ class KubernetesClient:
                         path = base / name
                         path.write_text(pem, encoding='utf-8')
                         tls[name] = str(path)
+                    # Validate before the next request can depend on a cached pair. An explicit password
+                    # prevents OpenSSL from prompting for an encrypted key in the Agent process.
+                    tls['tls_private_key_password'] = ''
+                    ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT).load_cert_chain(
+                        tls['tls_cert'], tls['tls_private_key'], password=tls['tls_private_key_password']
+                    )
                 else:
                     tls['tls_cert'] = self._tls_file(self._user, 'client-certificate', self._user_base)
                     tls['tls_private_key'] = self._tls_file(self._user, 'client-key', self._user_base)
             except (OSError, TypeError, ValueError):
+                if credential.certificate is not None and credential is self._exec_cached:
+                    self._exec_cached = None
+                    if self._exec_files is not None:
+                        self._exec_files.cleanup()
+                        self._exec_files = None
                 raise KubernetesConfigError('Cannot load Kubernetes client TLS credentials') from None
         return _new_http(tls)
 
@@ -442,15 +461,15 @@ class KubernetesClient:
             raise ValueError('Invalid Kubernetes resource path')
         url = f'{self._server}/' + '/'.join(quote(part, safe='') for part in parts)
         credential = self._authorization()
-        file_versions = self._cert_file_versions() if credential.certificate is None else ()
+        file_versions = self._tls_file_versions(credential)
         if (
             self._http is None
             or self._active_certificate != credential.certificate
-            or self._active_cert_file_versions != file_versions
+            or self._active_tls_file_versions != file_versions
         ):
             self._http = self._connect(credential)
             self._active_certificate = credential.certificate
-            self._active_cert_file_versions = file_versions
+            self._active_tls_file_versions = file_versions
         headers = {'Accept': 'application/json'}
         if credential.authorization is not None:
             headers['Authorization'] = credential.authorization
@@ -682,11 +701,15 @@ class LegacyAuth:
                     raise KubernetesConfigError('OIDC discovery issuer does not match the configured issuer')
                 endpoint = discovery['token_endpoint']
                 _validate_server_url(endpoint, https_only=True, allow_query=True)
-                # OAuth 2.0 §2.3.1 form-encodes each component before applying HTTP Basic.
-                client_id = quote_plus(self._config['client-id'])
-                client_secret = quote_plus(self._config.get('client-secret') or '')
-                headers = {'Authorization': _basic(client_id, client_secret)}
+                client_id = self._config['client-id']
+                client_secret = self._config.get('client-secret')
+                headers = {}
                 data = {'grant_type': 'refresh_token', 'refresh_token': self._config['refresh-token']}
+                if client_secret is None:
+                    data['client_id'] = client_id
+                else:
+                    # OAuth 2.0 §2.3.1 form-encodes each component before applying HTTP Basic.
+                    headers['Authorization'] = _basic(quote_plus(client_id), quote_plus(client_secret))
                 result = _token_response(http, endpoint, data, headers)
             finally:
                 http.close()
