@@ -33,6 +33,14 @@ class CommenterCursor(BaseCommenterCursor, psycopg.ClientCursor):
     pass
 
 
+class CommenterServerCursor(psycopg.ServerCursor):
+    """Server-side cursor that prepends the Datadog Agent SQL comment."""
+
+    def execute(self, query, params=None, *, binary=None, **kwargs):
+        query = add_sql_comment(query, prepand=True, **DD_QUERY_ATTRIBUTES)
+        return super().execute(query, params, binary=binary, **kwargs)
+
+
 class SQLASCIITextLoader(psycopg.adapt.Loader):
     """
     Custom loader for SQLASCII encoding.

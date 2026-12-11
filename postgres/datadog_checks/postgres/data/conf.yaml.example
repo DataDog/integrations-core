@@ -383,6 +383,14 @@ instances:
         #
         # collection_interval: 10
 
+        ## @param task_concurrency - integer - optional - default: 1
+        ## Maximum number of one-off Data Observability tasks the Agent runs against
+        ## this database at the same time. Each running task uses one more connection,
+        ## so account for this value in `max_connections` (or the role's connection
+        ## limit). Tasks past the limit wait until a running task finishes.
+        #
+        # task_concurrency: 1
+
     ## @param pg_stat_statements_view - string - optional - default: pg_stat_statements
     ## Set this value if you want to define a custom view or function to allow the datadog user to query the
     ## `pg_stat_statements` table, which is useful for restricting the permissions given to the datadog agent.
