@@ -3,7 +3,7 @@ type: goal
 name: phase3_tests_goal
 ---
 Verify that the test suite for **${integration}** is sound **and actually passes**
-end-to-end. The integration directory is `${integration}` in snake_case.
+end-to-end.
 
 ## 1 — Validate and run the end-to-end environment (the decisive check)
 

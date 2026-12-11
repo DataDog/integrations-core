@@ -1,0 +1,1 @@
+Strip a `FORMAT` clause that precedes a trailing `SETTINGS` clause before running `EXPLAIN`, so DBM can collect plans for those queries.

@@ -522,3 +522,26 @@ class TestStatementMetrics:
         # Plan timing columns should not be present in the result
         assert 'min_plan_time' not in result[0]
         assert 'max_plan_time' not in result[0]
+
+    def test_compute_derivative_rows_does_not_mutate_input_rows(self):
+        """
+        Regression test for #26288: merging duplicate keys must not mutate caller-owned row dicts in place.
+        When a caller passes cached dicts in alternating order across runs, in-place mutation causes
+        counters to compound exponentially instead of yielding zero delta.
+        """
+        sm = StatementMetrics()
+        metrics = ['count', 'time']
+
+        row_a = {'key': 'shared', 'count': 2, 'time': 200, 'query': 'SELECT 1'}
+        row_b = {'key': 'shared', 'count': 1, 'time': 100, 'query': 'SELECT 2'}
+        unique_row = {'key': 'unique', 'count': 5, 'time': 50, 'query': 'SELECT 3'}
+
+        assert sm.compute_derivative_rows([row_a, row_b, unique_row], metrics, key=lambda r: r['key']) == []
+        assert row_a == {'key': 'shared', 'count': 2, 'time': 200, 'query': 'SELECT 1'}
+        assert row_b == {'key': 'shared', 'count': 1, 'time': 100, 'query': 'SELECT 2'}
+
+        # Flipping input order on subsequent runs with unchanged rows must still produce zero delta.
+        assert sm.compute_derivative_rows([row_b, row_a, unique_row], metrics, key=lambda r: r['key']) == []
+        assert sm.compute_derivative_rows([row_a, row_b, unique_row], metrics, key=lambda r: r['key']) == []
+        assert row_a['time'] == 200
+        assert row_b['time'] == 100

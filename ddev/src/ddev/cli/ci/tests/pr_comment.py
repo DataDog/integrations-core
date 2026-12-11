@@ -825,6 +825,9 @@ def _batch_notes(progress: DispatcherProgress) -> list[str]:
             and not any(_is_failed(job) or _is_inconclusive(job) for job in batch.jobs_progress)
         ):
             notes.append(f"❌ {_batch_note_link(batch)}: {BATCH_FAILURE_TEXT}")
+        if (override := batch.teardown_override) is not None:
+            link = f"[{_code(batch.batch_id)}]({override.job_url})" if override.job_url else _batch_note_link(batch)
+            notes.append(f"⚠️ {link}: tests passed, but teardown {override.outcome}; counted as passed")
         if batch.error is not None and not _batch_error_is_explained(batch):
             notes.append(f"⚠️ {_batch_note_link(batch)}: {PROGRESS_ERROR_TEXT[batch.error]}")
     return notes
