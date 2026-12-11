@@ -17,20 +17,17 @@ PROVIDER_URL = 'http://provider.example.com:8080/metrics'
 UPJET_URL = 'http://upjet.example.com:8080/metrics'
 
 # The Crossplane kind lab's in-cluster Services (see tests/kind/README.md and
-# tests/kind/metrics-services.yaml/provider-aws.yaml).
+# tests/kind/metrics-services.yaml).
 NAMESPACE = 'crossplane-system'
 METRICS_PORT = 8080
 CORE_SERVICE = 'crossplane-metrics'
 PROVIDER_SERVICE = 'provider-nop-metrics'
-UPJET_SERVICE = 'provider-aws-s3-metrics'
 
 CORE_ENDPOINT = f'http://{CORE_SERVICE}.{NAMESPACE}.svc.cluster.local:{METRICS_PORT}/metrics'
 PROVIDER_ENDPOINT = f'http://{PROVIDER_SERVICE}.{NAMESPACE}.svc.cluster.local:{METRICS_PORT}/metrics'
-UPJET_ENDPOINT = f'http://{UPJET_SERVICE}.{NAMESPACE}.svc.cluster.local:{METRICS_PORT}/metrics'
 
 CORE_SERVICE_PROXY = f'/api/v1/namespaces/{NAMESPACE}/services/{CORE_SERVICE}:{METRICS_PORT}/proxy/metrics'
 PROVIDER_SERVICE_PROXY = f'/api/v1/namespaces/{NAMESPACE}/services/{PROVIDER_SERVICE}:{METRICS_PORT}/proxy/metrics'
-UPJET_SERVICE_PROXY = f'/api/v1/namespaces/{NAMESPACE}/services/{UPJET_SERVICE}:{METRICS_PORT}/proxy/metrics'
 
 # `go_*`/`process_*` runtime metrics and the Kubernetes API client/webhook/certwatcher metrics are
 # opt-in/opt-out respectively (see check.py's `get_default_config`). Enabling the runtime metrics
@@ -85,7 +82,17 @@ LAB_DELETION_METRICS = [
     'crossplane.managed_resource.deletion_seconds.count',
     'crossplane.managed_resource.deletion_seconds.sum',
 ]
-LIVE_EXCLUDE_METRICS = [name for name in DOC_ONLY_EXCLUDE_METRICS if name not in LAB_DELETION_METRICS]
+# The lab runs no Upjet provider, so Upjet metrics (and `go_memstats_lookups`, which only the Upjet
+# provider's older Go client exposes) are covered by the unit fixtures only.
+UPJET_ONLY_METRICS = [
+    name
+    for name in get_metadata_metrics()
+    if name.startswith('crossplane.upjet_') or name == 'crossplane.go.memstats.lookups.count'
+]
+LIVE_EXCLUDE_METRICS = [
+    *(name for name in DOC_ONLY_EXCLUDE_METRICS if name not in LAB_DELETION_METRICS),
+    *UPJET_ONLY_METRICS,
+]
 
 
 def get_metadata_metrics_excluding(excluded_names: list[str]) -> dict[str, dict[str, str]]:

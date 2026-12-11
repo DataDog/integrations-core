@@ -12,7 +12,7 @@ from .common import LIVE_EXCLUDE_METRICS, get_metadata_metrics_excluding
 def test_e2e(dd_agent_check: Any):
     aggregator = dd_agent_check(check_rate=True)
 
-    # The backbone assertion against the real Crossplane core/provider-nop/provider-aws-s3
+    # The backbone assertion against the real Crossplane core and provider-nop
     # endpoints running in the kind cluster.
     aggregator.assert_metrics_using_metadata(
         get_metadata_metrics_excluding(LIVE_EXCLUDE_METRICS),
@@ -23,13 +23,9 @@ def test_e2e(dd_agent_check: Any):
     # Reserved/generic labels are renamed, not collected under their original names.
     aggregator.assert_metric_has_tag_prefix('crossplane.rest_client.requests.count', 'apiserver_host:')
     aggregator.assert_metric_has_tag_prefix('crossplane.engine.watches.started.count', 'watch_type:')
-    aggregator.assert_metric_has_tag_prefix('crossplane.upjet_resource.external_api_calls.count', 'cloud_service:')
-    aggregator.assert_metric_has_tag_prefix('crossplane.upjet_resource.ttr.count', 'api_version:')
     for metric_name in (
         'crossplane.rest_client.requests.count',
         'crossplane.engine.watches.started.count',
-        'crossplane.upjet_resource.external_api_calls.count',
-        'crossplane.upjet_resource.ttr.count',
     ):
         for metric in aggregator.metrics(metric_name):
             tag_keys = {tag.split(':', 1)[0] for tag in metric.tags}

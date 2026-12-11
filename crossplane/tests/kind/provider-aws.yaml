@@ -1,7 +1,0 @@
-# Upjet-based AWS S3 provider. Crossplane resolves its provider-family-aws dependency automatically.
-apiVersion: pkg.crossplane.io/v1
-kind: Provider
-metadata:
-  name: provider-aws-s3
-spec:
-  package: xpkg.crossplane.io/crossplane-contrib/provider-aws-s3:v2.10.0

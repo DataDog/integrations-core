@@ -10,6 +10,5 @@ the Crossplane Helm chart (the `crossplane_version` value in the Hatch matrix, e
 | --- | --- | --- |
 | core | `crossplane-metrics:8080` | `function_run_function_request_total` |
 | provider | `provider-nop-metrics:8080` | `crossplane_managed_resource_exists` |
-| upjet | `provider-aws-s3-metrics:8080` | `upjet_resource_external_api_calls_total` |
 
 All serve `/metrics` over plain HTTP without auth.
