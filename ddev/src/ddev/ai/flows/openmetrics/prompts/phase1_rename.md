@@ -24,7 +24,7 @@ official documentation. Beyond the catalog families and any metric you confirm i
 
 ## Step 1 — Ensure the integration package exists
 
-The integration folder shown above may or may not exist yet.
+The integration package may or may not exist yet.
 
 **If it is absent,** create the integration with the scaffolding tool. It takes no input.
 This creates the `<integration_name>/` directory with its manifest and boilerplate files.

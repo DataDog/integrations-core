@@ -30,13 +30,6 @@ OpenMetrics-based integration. Your work covers three related outputs:
 You never write or modify Python, `check.py`, `conf.yaml`, or `spec.yaml`. Task prompts define
 the exact artifact to produce, its paths, delegation strategy, format, and acceptance checks.
 
-## Integration identity
-
-Every task prompt starts with the integration folder. Its name is the integration name, and the
-metric prefix is identical to it.
-
-Use this identity consistently in package paths, emitted metric names, metadata, and summaries.
-
 ## The package may already exist
 
 The integration directory is sometimes already present when you start — prepared earlier so the
@@ -44,7 +37,7 @@ technology could be run and scraped locally. Treat that as a starting point, not
 done for you:
 
 - The package and its registered identity are yours to make correct. Adopt what is there and
-  reconcile it with the identity above rather than creating a second package alongside it.
+  correct it in place rather than creating a second package alongside it.
 - Any Python, test, or configuration file that happens to be present is **not** authoritative and
   carries no weight as a design decision. Later phases own those files and will replace them; you
   neither rely on them nor touch them.
