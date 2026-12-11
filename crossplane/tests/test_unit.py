@@ -7,7 +7,7 @@ import pytest
 
 from datadog_checks.base.stubs.aggregator import AggregatorStub
 from datadog_checks.crossplane import CrossplaneCheck
-from datadog_checks.crossplane.check import split_gvk_label
+from datadog_checks.crossplane.check import build_upjet_api_version, split_gvk_label
 from datadog_checks.dev.utils import get_metadata_metrics
 
 from .common import (
@@ -297,4 +297,21 @@ def test_excluded_labels(
 def test_split_gvk_label(gvk: str, expected: dict[str, str]):
     labels = {'gvk': gvk}
     split_gvk_label(labels)
+    assert labels == expected
+
+
+@pytest.mark.parametrize(
+    'labels, expected',
+    [
+        pytest.param(
+            {'group': 's3.aws.upbound.io', 'version': 'v1beta1', 'kind': 'Bucket'},
+            {'group': 's3.aws.upbound.io', 'api_version': 's3.aws.upbound.io/v1beta1', 'kind': 'Bucket'},
+            id='group and version',
+        ),
+        pytest.param({'version': 'v1beta1'}, {'api_version': 'v1beta1'}, id='no group'),
+        pytest.param({'operation': 'read'}, {'operation': 'read'}, id='no version'),
+    ],
+)
+def test_build_upjet_api_version(labels: dict[str, str], expected: dict[str, str]):
+    build_upjet_api_version(labels)
     assert labels == expected

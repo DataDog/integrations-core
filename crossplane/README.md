@@ -15,7 +15,7 @@ The integration collects metrics across the following areas:
 - **Managed resources**: Counts of managed resources by readiness and sync state, along with the time resources take to first become ready, to be first reconciled, to drift out of sync, and to be deleted.
 - **Composition functions**: Request, response, and latency metrics for calls to composition functions, plus hit, miss, read, and write statistics for the function response cache.
 - **Engine and resiliency**: Controllers and watches started and stopped by the Crossplane controller engine, and circuit breaker events, opens, and closes that protect composite resource watches.
-- **Upjet provider resources**: External cloud API call counts and durations, reconcile delay, deletion time, and time-to-readiness for managed resources, along with Terraform CLI invocation counts, durations, and running processes for Upjet-based providers.
+- **Upjet provider resources**: External cloud API call counts and durations, reconcile delay, deletion time, and time-to-readiness for managed resources, along with Terraform CLI invocation counts, durations, and running processes for Upjet providers that run the Terraform CLI.
 - **Kubernetes client, webhooks, and runtime diagnostics**: Kubernetes API client request counts, admission and conversion webhook latency and request counts, certificate watcher activity, and optional Go runtime and process metrics.
 
 ## Setup
@@ -36,8 +36,6 @@ Every provider exposes the same metric names, so map the `pkg.crossplane.io/prov
 #### Options
 
 See the [sample crossplane.d/conf.yaml][4] for all available configuration options. By default, the check excludes the Go runtime (`collect_go_runtime_metrics`) and process (`collect_process_metrics`) metrics because of their high series count, while Kubernetes API client, webhook, and certificate watcher metrics (`collect_kubernetes_client_metrics`) are collected by default.
-
-The check splits the `gvk` label of the managed resource metrics, such as `s3.aws.upbound.io/v1beta1, Kind=Bucket`, into an `api_version` tag and a `kind` tag.
 
 ### Validation
 
