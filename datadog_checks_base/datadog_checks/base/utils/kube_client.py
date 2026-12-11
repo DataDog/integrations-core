@@ -199,6 +199,8 @@ class KubernetesClient:
         self._closed = False
         self._auth: _LegacyAuth | None = None
         self._active_certificate: tuple[str, str] | None = None
+        self._client_cert_files: tuple[Path, ...] = ()
+        self._active_cert_file_versions: tuple[tuple[int, ...], ...] = ()
         self._exec_cached: _Credential | None = None
         self._token_file: Path | None = None
         self._exec: dict = {}
@@ -254,6 +256,11 @@ class KubernetesClient:
         if self._user.get('tokenFile') and not self._user.get('token'):
             self._token_file = _file(self._user_base, self._user['tokenFile'])
         if self._server.startswith('https://'):
+            self._client_cert_files = tuple(
+                _file(self._user_base, self._user[key])
+                for key in ('client-certificate', 'client-key')
+                if self._user.get(key) and not self._user.get(key + '-data')
+            )
             verify = not self._cluster.get('insecure-skip-tls-verify', False)
             self._tls = {
                 'tls_verify': verify,
@@ -355,6 +362,18 @@ class KubernetesClient:
                 raise KubernetesConfigError('Invalid Kubernetes basic credentials') from None
         return _Credential()
 
+    def _cert_file_versions(self) -> tuple[tuple[int, ...], ...]:
+        versions = []
+        try:
+            for path in self._client_cert_files:
+                # Inspect the file behind any symlink and fail before sending if it is no longer readable.
+                with path.open('rb') as stream:
+                    info = os.fstat(stream.fileno())
+                versions.append((info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns))
+        except OSError:
+            raise KubernetesConfigError('Cannot read Kubernetes client TLS credentials') from None
+        return tuple(versions)
+
     def _connect(self, credential: _Credential) -> HTTPClient:
         if self._http is not None:
             self._http.close()
@@ -425,9 +444,15 @@ class KubernetesClient:
             raise ValueError('Invalid Kubernetes resource path')
         url = f'{self._server}/' + '/'.join(quote(part, safe='') for part in parts)
         credential = self._authorization()
-        if self._http is None or self._active_certificate != credential.certificate:
+        file_versions = self._cert_file_versions() if credential.certificate is None else ()
+        if (
+            self._http is None
+            or self._active_certificate != credential.certificate
+            or self._active_cert_file_versions != file_versions
+        ):
             self._http = self._connect(credential)
             self._active_certificate = credential.certificate
+            self._active_cert_file_versions = file_versions
         headers = {'Accept': 'application/json'}
         if credential.authorization is not None:
             headers['Authorization'] = credential.authorization
@@ -549,7 +574,7 @@ class _LegacyAuth:
                 if self._name == 'gcp':
                     credential, updates = self._gcp()
                 elif self._name == 'azure':
-                    credential, updates = self._azure(can_write=can_write)
+                    credential, updates = self._azure()
                 else:
                     credential, updates = self._oidc(can_write=can_write)
                 if updates:
@@ -602,15 +627,13 @@ class _LegacyAuth:
                 pass  # SDK versions also accept the gcloud credential object regardless of configured selectors.
         return result['credential'][fallback]
 
-    def _azure(self, *, can_write: bool) -> tuple[_Credential | None, dict]:
+    def _azure(self) -> tuple[_Credential | None, dict]:
         if not (token := self._config.get('access-token')):
             return None, {}
         expires = _azure_expiry(self._config.get('expires-on'))
         current = _bearer(token, expires)
         if not current.expired():
             return current, {}
-        if not can_write:
-            raise KubernetesConfigError('Kubernetes kubeconfig cannot store refreshed Azure credentials')
         tenant = self._config['tenant-id']
         if tenant in ('', '.', '..') or any(
             c not in 'abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.-' for c in tenant

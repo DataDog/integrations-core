@@ -823,14 +823,24 @@ def test_overlapping_refreshes_preserve_both_users(http, tmp_path):
     assert [entry['user']['auth-provider']['config']['refresh-token'] for entry in saved] == ['rotated-0', 'rotated-1']
 
 
-def test_azure_refreshes_on_expiry(http, monkeypatch):
+@pytest.mark.parametrize('mode', ['inline', 'writable', 'read-only'])
+def test_azure_refreshes_on_expiry(http, monkeypatch, tmp_path, caplog, mode):
     now = datetime(2026, 1, 1, tzinfo=timezone.utc).timestamp()
     monkeypatch.setattr('time.time', lambda: now)
     monkeypatch.setenv('https_proxy', 'http://proxy.example.test:8080')
     monkeypatch.setenv('no_proxy', 'cluster.example.test')
     token_url = 'https://login.microsoftonline.com/test-tenant/oauth2/token'
+    updated_expiry = str(int(now) + 3600)
     http.register_response(
-        'POST', token_url, FakeHTTPResponse(json_result={'access_token': 'new', 'expires_on': str(int(now) + 3600)})
+        'POST',
+        token_url,
+        FakeHTTPResponse(
+            json_result={
+                'access_token': 'new',
+                'expires_on': updated_expiry,
+                'refresh_token': 'not-persisted',
+            }
+        ),
     )
     http.register_response('GET', SERVER + '/api/v1/pods', FakeHTTPResponse(json_result={'items': []}))
     config = {
@@ -841,7 +851,23 @@ def test_azure_refreshes_on_expiry(http, monkeypatch):
         'client-id': 'client-id',
         'refresh-token': 'refresh',
     }
-    with KubernetesClient(kubeconfig=kubeconfig({'auth-provider': {'name': 'azure', 'config': config}})) as client:
+    initial = kubeconfig({'auth-provider': {'name': 'azure', 'config': config}})
+    path = tmp_path / 'config.yaml'
+    original = yaml.safe_dump(initial).encode()
+    kwargs = {'kubeconfig': initial}
+    if mode != 'inline':
+        path.write_bytes(original)
+        kwargs = {'kubeconfig_path': path}
+    if mode == 'read-only':
+        real_open = Path.open
+
+        def read_only(self, mode='r', *args, **kwargs):
+            if self == path and mode == 'r+b':
+                raise OSError(errno.EROFS, 'synthetic read-only details')
+            return real_open(self, mode, *args, **kwargs)
+
+        monkeypatch.setattr(Path, 'open', read_only)
+    with KubernetesClient(**kwargs) as client:
         client.list('pods')
         now += 21
         client.list('pods')
@@ -859,6 +885,14 @@ def test_azure_refreshes_on_expiry(http, monkeypatch):
         'Bearer new',
         'Bearer new',
     ]
+    if mode == 'writable':
+        saved = yaml.safe_load(path.read_bytes())['users'][0]['user']['auth-provider']['config']
+        assert saved == {**config, 'access-token': 'new', 'expires-on': updated_expiry}
+    elif mode == 'read-only':
+        assert path.read_bytes() == original
+        assert 'Could not persist refreshed Kubernetes azure credentials' in caplog.text
+        assert 'synthetic read-only details' not in caplog.text
+        assert 'not-persisted' not in caplog.text
 
 
 def test_gcp_command_refresh_honors_token_and_expiry_keys(http):

@@ -19,9 +19,10 @@ from requests.exceptions import SSLError
 
 from datadog_checks.base.stubs.http import FakeHTTPResponse
 from datadog_checks.base.utils import http as http_module
+from datadog_checks.base.utils import kube_client
 from datadog_checks.base.utils.http import RequestsWrapper, load_x509_certificates
 from datadog_checks.base.utils.http_exceptions import HTTPClientRequestError, HTTPClientSSLError
-from datadog_checks.base.utils.kube_client import KubernetesClient
+from datadog_checks.base.utils.kube_client import KubernetesClient, KubernetesConfigError
 from datadog_checks.base.utils.tls import TlsConfig
 from datadog_checks.dev.utils import ON_WINDOWS
 
@@ -514,6 +515,90 @@ def test_kubernetes_rejects_untrusted_https_proxy_even_when_skipping_origin_veri
         ):
             client.list('pods')
     assert proxy_requests == []
+
+
+def test_kubernetes_uses_rotated_file_backed_client_certificate(tmp_path, monkeypatch, mocker):
+    root, intermediate, leaf, leaf_key = build_chain('http://127.0.0.1:1/unused')
+    ca_file, server_cert, server_key = (tmp_path / name for name in ('ca.pem', 'server.pem', 'server.key'))
+    write_cert(ca_file, root)
+    server_cert.write_bytes(
+        leaf.public_bytes(serialization.Encoding.PEM) + intermediate.public_bytes(serialization.Encoding.PEM)
+    )
+    write_key(server_key, leaf_key)
+
+    client_ca_name, client_ca_key = cert_name('Client CA'), private_key()
+    client_ca = (
+        cert_builder(client_ca_name, client_ca_name, client_ca_key)
+        .add_extension(x509.BasicConstraints(ca=True, path_length=0), critical=True)
+        .sign(client_ca_key, hashes.SHA256())
+    )
+    cert_file, key_file = tmp_path / 'client.pem', tmp_path / 'client.key'
+
+    def install_client_credentials(identity):
+        key = private_key()
+        cert = (
+            cert_builder(cert_name(identity), client_ca_name, key)
+            .add_extension(x509.ExtendedKeyUsage([ExtendedKeyUsageOID.CLIENT_AUTH]), critical=False)
+            .sign(client_ca_key, hashes.SHA256())
+        )
+        next_cert, next_key = tmp_path / 'next.pem', tmp_path / 'next.key'
+        write_cert(next_cert, cert)
+        write_key(next_key, key)
+        next_cert.replace(cert_file)
+        next_key.replace(key_file)
+
+    client_identities = []
+
+    class APIHandler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            client_identities.append(self.connection.getpeercert()['subject'][0][0][1])
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(b'{"items": []}')
+
+        def log_message(self, *args):
+            pass
+
+    server = ThreadingHTTPServer(('127.0.0.1', 0), APIHandler)
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.load_cert_chain(server_cert, server_key)
+    context.load_verify_locations(cadata=client_ca.public_bytes(serialization.Encoding.PEM).decode())
+    context.verify_mode = ssl.CERT_REQUIRED
+    server.socket = context.wrap_socket(server.socket, server_side=True)
+    config = {
+        'current-context': 'synthetic',
+        'contexts': [{'name': 'synthetic', 'context': {'cluster': 'api', 'user': 'account'}}],
+        'clusters': [
+            {
+                'name': 'api',
+                'cluster': {
+                    'server': f'https://127.0.0.1:{server.server_port}',
+                    'tls-server-name': 'localhost',
+                    'certificate-authority': str(ca_file),
+                },
+            }
+        ],
+        'users': [{'name': 'account', 'user': {'client-certificate': str(cert_file), 'client-key': str(key_file)}}],
+    }
+    monkeypatch.setenv('no_proxy', '127.0.0.1')
+    install_client_credentials('first')
+    create_client = mocker.spy(kube_client, 'create_http_client')
+    with run_server(server), KubernetesClient(kubeconfig=config) as client:
+        assert client.list('pods') == {'items': []}
+        assert client.list('pods') == {'items': []}
+        assert create_client.call_count == 1
+        install_client_credentials('rotated')
+        assert client.list('pods') == {'items': []}
+        assert client_identities == ['first', 'first', 'rotated']
+        assert create_client.call_count == 2
+        key_file.write_text('not a private key')
+        with pytest.raises(ssl.SSLError):
+            client.list('pods')
+        key_file.unlink()
+        with pytest.raises(KubernetesConfigError, match='TLS'):
+            client.list('pods')
+    assert client_identities == ['first', 'first', 'rotated']
+    assert create_client.call_count == 3
 
 
 class TestAIAChasing:
