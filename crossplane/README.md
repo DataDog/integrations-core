@@ -49,7 +49,7 @@ See [metadata.csv][6] for a list of metrics provided by this integration.
 
 ### Events
 
-The Crossplane integration does not include any events.
+The Crossplane integration does not submit events itself. Kubernetes events that Crossplane records on managed resources, such as `CannotConnectToProvider`, are collected by the Datadog Cluster Agent through [Kubernetes event collection][11], which is enabled by default.
 
 ### Service checks
 
@@ -70,3 +70,4 @@ Need help? Contact [Datadog support][7].
 [8]: https://github.com/DataDog/integrations-core/blob/master/crossplane/assets/service_checks.json
 [9]: https://docs.crossplane.io/latest/guides/metrics/
 [10]: https://docs.datadoghq.com/containers/kubernetes/tag/
+[11]: https://docs.datadoghq.com/containers/kubernetes/configuration/#event-collection
