@@ -1757,15 +1757,16 @@ async def test_gateway_login_recovery_renders_instructions_and_actions(cause, re
         assert app.screen is screen
 
 
-async def test_route_notice_shows_the_route_banner():
+@pytest.mark.parametrize("warning", [None, "Catalog request timed out."])
+async def test_gateway_preflight_result_is_visible_with_the_route(warning):
     from textual.widgets import Static
 
     from ddev.ai.model_catalog import Route
-    from ddev.ai.runtime.notices import RouteSelected
-    from ddev.ai.runtime.resources import RunRoute
+    from ddev.ai.runtime.connections import RunRoute
+    from ddev.ai.runtime.notices import GatewayPreflightFinished, RouteSelected
     from ddev.cli.meta.ai.tui.screens.execution import ExecutionScreen
 
-    route = RunRoute(Route.AI_GATEWAY, Route.DIRECT, "dd-auth was not found on PATH.")
+    route = RunRoute(Route.AI_GATEWAY, Route.AI_GATEWAY)
 
     class RouteRun:
         failed_phase = None
@@ -1775,6 +1776,7 @@ async def test_route_notice_shows_the_route_banner():
 
         async def run_async(self) -> None:
             await self.events.notify(RouteSelected(route))
+            await self.events.notify(GatewayPreflightFinished(warning))
 
     flow = _make_flow()
     app = _app(flow)
@@ -1785,7 +1787,9 @@ async def test_route_notice_shows_the_route_banner():
 
         banner = screen.query_one("#execution-route", Static)
         assert banner.display
-        assert "dd-auth was not found on PATH" in str(banner.render())
+        rendered = str(banner.render())
+        assert "effective route: ai-gateway" in rendered
+        assert (warning or "all selected models are advertised") in rendered
 
 
 async def test_gateway_login_prompt_closes_on_outer_cancellation():
