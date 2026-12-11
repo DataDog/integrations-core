@@ -40,9 +40,7 @@ def test_e2e(dd_agent_check: Any):
         assert 'function_package' not in tag_keys
         assert 'grpc_target' not in tag_keys
 
-    # The workqueue `name` label (always equal to `controller`) must never be collected: dropped on
-    # core/provider (where it duplicates `controller`) and promoted to `controller` on the Upjet
-    # endpoint (where `name` is the only grouping label those metrics have).
+    # The workqueue `name` label duplicates `controller` on core and provider-nop, so it's dropped.
     for metric in aggregator.metrics('crossplane.workqueue.depth'):
         tag_keys = {tag.split(':', 1)[0] for tag in metric.tags}
         assert 'name' not in tag_keys

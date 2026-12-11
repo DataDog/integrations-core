@@ -74,8 +74,8 @@ DOC_ONLY_EXCLUDE_METRICS = [
 ]
 
 
-# Families the kind lab produces by deleting the XR and the XRD at the end of setup. Upjet's
-# `deletion_seconds` and `engine.watches.stopped` stay excluded: the lab doesn't trigger them.
+# Families the kind lab produces by deleting the XR and the XRD at the end of setup.
+# `engine.watches.stopped` stays excluded: stopping a whole controller doesn't count its watches.
 LAB_DELETION_METRICS = [
     'crossplane.engine.controllers.stopped.count',
     'crossplane.managed_resource.deletion_seconds.bucket',
