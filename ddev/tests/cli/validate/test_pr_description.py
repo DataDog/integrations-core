@@ -146,6 +146,37 @@ def test_cli_passes_with_ticked_checklist(ddev, tmp_path, pr_template, current_b
     }
 
 
+@pytest.mark.parametrize(
+    ('event_draft', 'current_draft', 'attempt', 'exit_code'),
+    [
+        pytest.param(True, None, '1', 0, id='draft-from-event'),
+        pytest.param(True, None, '2', 1, id='rerun-without-current-draft-state'),
+        pytest.param(False, True, '2', 0, id='converted-to-draft-since-event'),
+        pytest.param(True, False, '2', 1, id='marked-ready-since-event'),
+    ],
+)
+def test_cli_enforces_description_only_when_ready(
+    ddev, tmp_path, pr_template, fake_async_github, monkeypatch, event_draft, current_draft, attempt, exit_code
+):
+    monkeypatch.setenv('GITHUB_RUN_ATTEMPT', attempt)
+    body = VALID_BODY.replace('- [x] Second', '- [ ] Second') + '\n\n' + 'x' * 3000
+    if current_draft is not None:
+        fake_async_github.mock_response(
+            'get_pull_request', make_pull_request(number=1234, body=body, draft=current_draft)
+        )
+
+    result = ddev('validate', 'pr-description', *_event_args(tmp_path, body=body, draft=event_draft))
+
+    assert result.exit_code == exit_code, result.output
+    if exit_code == 0:
+        assert 'the checklist and length limit are enforced when marked ready for review' in result.output
+    elif current_draft is None:
+        assert 'Could not verify the current PR draft state on this rerun' in result.output
+    else:
+        assert 'Unchecked checklist item: Second required item' in result.output
+        assert 'maximum is 3000' in result.output
+
+
 def test_cli_fails_and_reports_errors(ddev, tmp_path, pr_template, current_body):
     current_body(None)
 
@@ -175,15 +206,21 @@ def test_cli_falls_back_to_payload_when_fetch_fails(ddev, tmp_path, pr_template,
     assert 'Unchecked checklist item: Second required item' in result.output
 
 
-def test_cli_aborts_on_authentication_error(ddev, tmp_path, pr_template, fake_async_github):
+@pytest.mark.parametrize('draft', [False, True], ids=['ready', 'draft'])
+def test_cli_handles_authentication_error(ddev, tmp_path, pr_template, fake_async_github, monkeypatch, draft):
+    monkeypatch.setenv('GITHUB_RUN_ATTEMPT', '1')
     request = httpx.Request('GET', 'https://api.github.com/repos/DataDog/integrations-core/pulls/1234')
     error = httpx.HTTPStatusError('Unauthorized', request=request, response=httpx.Response(401, request=request))
     fake_async_github.mock_response('get_pull_request', GitHubAuthenticationError.from_http_status_error(error))
 
-    result = ddev('validate', 'pr-description', *_event_args(tmp_path))
+    result = ddev('validate', 'pr-description', *_event_args(tmp_path, draft=draft))
 
-    assert result.exit_code == 1, result.output
-    assert 'Could not fetch the current PR description' not in result.output
+    if draft:
+        assert result.exit_code == 0, result.output
+        assert 'the checklist and length limit are enforced when marked ready for review' in result.output
+    else:
+        assert result.exit_code == 1, result.output
+        assert 'GitHub denied' in result.output
 
 
 def test_cli_logs_skip_reason(ddev, tmp_path, pr_template):
@@ -198,7 +235,12 @@ def test_cli_logs_skip_reason(ddev, tmp_path, pr_template):
 @pytest.mark.parametrize(
     ('args', 'message'),
     [
-        pytest.param(['--event-name', 'push', '--event-path', ''], 'Not running in a pull_request context', id='push'),
+        pytest.param(['--event-name', '', '--event-path', ''], 'Not running in a pull_request context', id='local'),
+        pytest.param(
+            ['--event-name', 'merge_group', '--event-path', ''],
+            'Not running in a pull_request context',
+            id='merge-group',
+        ),
         pytest.param(
             ['--event-name', 'pull_request', '--event-path', ''], 'No GitHub event payload path given', id='no-path'
         ),

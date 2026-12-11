@@ -38,6 +38,7 @@ class EventPullRequest(BaseModel):
     head: PullRequestRef | None = None
     base: PullRequestRef | None = None
     body: str | None = None
+    draft: bool = False
     title: str | None = None
     user: EventUser | None = None
     created_at: str | None = None

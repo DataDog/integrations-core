@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import json
+import os
 import re
 from datetime import datetime
 from typing import TYPE_CHECKING
@@ -12,11 +13,14 @@ import click
 from pydantic import ValidationError
 
 from ddev.utils.github_actions import PullRequestEvent
+from ddev.utils.github_errors import GitHubAuthenticationError
 
 if TYPE_CHECKING:
     from ddev.cli.application import Application
+    from ddev.utils.github_async.models.pull_request import PullRequest
 
 
+DRAFT_SKIP_NOTICE = 'Draft PR: the checklist and length limit are enforced when marked ready for review.'
 MAX_DESCRIPTION_LENGTH = 3000
 # PRs opened before the checklist template existed are exempt. Set to the merge date of the template change.
 ENFORCED_SINCE = datetime.fromisoformat('2026-10-08T00:00:00+00:00')
@@ -55,29 +59,27 @@ def _checklist(body: str) -> dict[str, bool]:
     return {' '.join(text.split()): bool(mark.strip()) for mark, text in CHECKBOX_PATTERN.findall(section)}
 
 
-def _fetch_current_body(app: Application, repository: str, pr_number: int) -> str | None:
-    """Return the PR's current description ('' if empty), or None if it could not be fetched."""
+def _fetch_current_pr(app: Application, repository: str, pr_number: int) -> PullRequest | None:
     import asyncio
 
     import httpx
 
     from ddev.utils.github_async import async_github_client
-    from ddev.utils.github_errors import GitHubAuthenticationError
 
     owner, _, repo = repository.partition('/')
     token = app.config.github.token
     if not (owner and repo and token):
         return None
 
-    async def fetch() -> str:
+    async def fetch() -> PullRequest:
         async with async_github_client(token=token) as client:
             response = await client.get_pull_request(owner, repo, pr_number)
-            return response.data.body or ''
+            return response.data
 
     try:
         return asyncio.run(fetch())
-    except GitHubAuthenticationError as error:
-        app.abort(str(error))
+    except GitHubAuthenticationError:
+        raise
     except httpx.HTTPError:
         return None
 
@@ -117,7 +119,7 @@ def _check_pr_description(body: str, required_items: list[str]) -> list[str]:
 )
 @click.pass_obj
 def pr_description(app: Application, event_name: str, event_path: str):
-    """Fail when the PR checklist is incomplete or the description is too long."""
+    """Fail on a ready PR if its checklist is incomplete or its description is too long."""
     if event_name != 'pull_request':
         app.display_info('Not running in a pull_request context; skipping pr-description validation.')
         return
@@ -158,14 +160,30 @@ def pr_description(app: Application, event_name: str, event_path: str):
         )
         return
 
-    # Re-runs reuse the original event payload, so read the current description from the API.
+    # Re-runs reuse the original event payload, so read the current description and draft state from the API.
     repository = event.base_repo
-    body = _fetch_current_body(app, repository, pull_request.number) if repository and pull_request.number else None
-    if body is None:
-        app.display_warning('Could not fetch the current PR description; using the event payload, which may be stale.')
-        body = pull_request.body or ''
+    try:
+        current_pr = (
+            _fetch_current_pr(app, repository, pull_request.number) if repository and pull_request.number else None
+        )
+    except GitHubAuthenticationError as exc:
+        if not pull_request.draft:
+            app.abort(str(exc))
+        current_pr = None
 
-    errors = _check_pr_description(body, required_items)
+    if current_pr is None:
+        if pull_request.draft and os.environ.get('GITHUB_RUN_ATTEMPT', '1') != '1':
+            app.abort('Could not verify the current PR draft state on this rerun. Rerun validation to try again.')
+        app.display_warning(
+            'Could not fetch the current PR description or draft state; using the event payload, which may be stale.'
+        )
+
+    pr = current_pr if current_pr is not None else pull_request
+    if pr.draft:
+        click.echo(DRAFT_SKIP_NOTICE)
+        return
+
+    errors = _check_pr_description(pr.body or '', required_items)
     if errors:
         for error in errors:
             app.display_error(error, markup=False)
