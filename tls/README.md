@@ -67,6 +67,8 @@ TLS does not include any events.
 
 See [service_checks.json][8] for a list of service checks provided by this integration.
 
+The `tls.cert_chain_algorithms` service check helps find endpoints whose certificate chains browsers reject or will reject. It sends `CRITICAL` for SHA-1 or MD5 signatures and RSA keys under 2048 bits, and `WARNING` when a CA certificate in the chain has an ECDSA P-256 key, which Chrome, Edge, Firefox, and Apple platforms reject in public chains starting 2027-03-15. It sends `UNKNOWN` when the chain cannot be assessed, for example when certificate validation fails. Set `check_chain_algorithms` to `false` to disable it.
+
 ## Troubleshooting
 
 Need help? Contact [Datadog support][9].

@@ -87,6 +87,23 @@ instances:
     #
     # send_cert_duration: false
 
+    ## @param check_chain_algorithms - boolean - optional - default: true
+    ## Whether or not to send the service check `tls.cert_chain_algorithms`, which reports key and
+    ## signature algorithms in the certificate chain that browsers reject or will reject.
+    ##
+    ## The check reads the chain the server sends and, when certificate verification is enabled, the
+    ## verified chain, which includes the root from the trust store. For `local_cert_path`, it reads
+    ## every certificate in a PEM file and treats the first one as the leaf. A self-signed first
+    ## certificate is treated as a root.
+    ##
+    ## The service check sends CRITICAL when a certificate is signed with SHA-1 or MD5, or has an RSA
+    ## key under 2048 bits. It sends WARNING when a CA certificate (intermediate, root, or cross-signed)
+    ## has an ECDSA P-256 key, because Chrome, Edge, Firefox, and Apple platforms reject such public chains
+    ## starting 2027-03-15. Leaf keys and the self-signature of a root are not judged. It sends UNKNOWN
+    ## when the chain cannot be assessed, for example when certificate validation fails.
+    #
+    # check_chain_algorithms: true
+
     ## @param intermediate_cert_refresh_interval - number - optional - default: 60
     ## When `fetch_intermediate_certs` is set to `true`, this indicates how often to
     ## refresh the intermediate certificate cache in minutes.

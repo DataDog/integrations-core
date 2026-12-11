@@ -67,5 +67,24 @@
         ],
         "name": "Certificate expiration",
         "description": "Returns `CRITICAL` if the certificate has expired or expires in less than `days_critical`/`seconds_critical`, returns `WARNING` if the certificate expires in less than `days_warning`/`seconds_warning`, otherwise returns `OK`."
+    },
+    {
+        "agent_version": "7.88.0",
+        "integration": "TLS",
+        "groups": [
+            "name",
+            "server_hostname",
+            "server",
+            "port"
+        ],
+        "check": "tls.cert_chain_algorithms",
+        "statuses": [
+            "ok",
+            "warning",
+            "critical",
+            "unknown"
+        ],
+        "name": "Certificate chain algorithms",
+        "description": "Returns `CRITICAL` if a certificate in the chain is signed with SHA-1 or MD5 or has an RSA key under 2048 bits, returns `WARNING` if a CA certificate in the chain has an ECDSA P-256 key, which browsers reject starting 2027-03-15, otherwise returns `OK`. Returns `UNKNOWN` if the chain cannot be assessed, for example when certificate validation fails."
     }
 ]

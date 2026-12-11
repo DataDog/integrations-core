@@ -1,0 +1,1 @@
+Add the `tls.cert_chain_algorithms` service check, which reports SHA-1 and MD5 signatures, RSA keys under 2048 bits, and ECDSA P-256 CA keys in the certificate chain.

@@ -12,6 +12,10 @@ def shared_fetch_intermediate_certs():
     return False
 
 
+def instance_check_chain_algorithms():
+    return True
+
+
 def instance_days_critical():
     return 7.0
 
