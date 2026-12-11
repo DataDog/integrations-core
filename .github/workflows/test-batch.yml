@@ -261,7 +261,7 @@ jobs:
     # after the checkout runs the tested commit's code, so what this job holds is what it can take.
     permissions:
       contents: read
-      id-token: write # dd-sts, for the CI Visibility API key
+      id-token: write # Datadog WIF, for the CI Visibility API key
     strategy:
       fail-fast: false
       matrix:
@@ -308,10 +308,10 @@ jobs:
           } >> "$GITHUB_ENV"
 
       - name: Get Datadog credentials
-        id: dd-sts
-        uses: DataDog/dd-sts-action@2e8187910199bd93129520183c093e19aa585c75 # v1.0.0
+        id: dd-wif
+        uses: DataDog/datadog-workload-identity-federation-github-action/intake@c99aa70b13689969f606ae732c7f9eaaeb44cd70 # v1.1.0
         with:
-          policy: integrations-dispatcher-api-key
+          org_uuid: ${{ secrets.DATADOG_ORG_UUID }}
 
       - name: Set up Python ${{ matrix.python_version }}
         uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
@@ -349,7 +349,7 @@ jobs:
           additional_tags: ${{ matrix.additional_tags }}
           replace_tags: "true"
           is_fork: "false"
-          dd_api_key: ${{ steps.dd-sts.outputs.api_key }}
+          dd_api_key: ${{ steps.dd-wif.outputs.api_key }}
           # A rate-limit lift for the ~70 api.github.com calls `ddev validate licenses` makes, not an
           # authorization requirement, so the ambient token is enough.
           github_token: ${{ secrets.GITHUB_TOKEN }}
