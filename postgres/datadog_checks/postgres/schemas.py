@@ -166,7 +166,7 @@ SELECT db.oid::text                  AS id,
 FROM   pg_catalog.pg_database db
        JOIN pg_roles a
          ON datdba = a.oid
-        WHERE datname NOT LIKE 'template%%'
+WHERE  NOT db.datistemplate
 """
 
 

@@ -56,8 +56,6 @@ EXPECTED_DEFAULTS = {
     'max_relations': 300,
     # === Database filtering ===
     'ignore_databases': [
-        'template0',
-        'template1',
         'rdsadmin',
         'azure_maintenance',
         'cloudsqladmin',
@@ -133,8 +131,6 @@ EXPECTED_DEFAULTS = {
         'max_query_duration': 60,
         'include_databases': [],
         'exclude_databases': [
-            'template0',
-            'template1',
             'rdsadmin',
             'azure_maintenance',
             'cloudsqladmin',
@@ -153,8 +149,6 @@ EXPECTED_DEFAULTS = {
         'max_query_duration': 60,
         'include_databases': [],
         'exclude_databases': [
-            'template0',
-            'template1',
             'rdsadmin',
             'azure_maintenance',
             'cloudsqladmin',
@@ -187,8 +181,6 @@ EXPECTED_DEFAULTS = {
         'max_databases': 100,
         'refresh': 600,
         'exclude': [
-            'template0',
-            'template1',
             'rdsadmin',
             'azure_maintenance',
             'cloudsqladmin',
