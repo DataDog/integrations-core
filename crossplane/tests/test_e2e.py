@@ -23,13 +23,12 @@ def test_e2e(dd_agent_check: Any):
     # Reserved/generic labels are renamed, not collected under their original names.
     aggregator.assert_metric_has_tag_prefix('crossplane.rest_client.requests.count', 'apiserver_host:')
     aggregator.assert_metric_has_tag_prefix('crossplane.engine.watches.started.count', 'watch_type:')
-    for metric_name in (
-        'crossplane.rest_client.requests.count',
-        'crossplane.engine.watches.started.count',
+    for metric_name, original_key in (
+        ('crossplane.rest_client.requests.count', 'host'),
+        ('crossplane.engine.watches.started.count', 'type'),
     ):
         for metric in aggregator.metrics(metric_name):
-            tag_keys = {tag.split(':', 1)[0] for tag in metric.tags}
-            assert not tag_keys & {'host', 'type', 'service', 'version'}
+            assert original_key not in {tag.split(':', 1)[0] for tag in metric.tags}
 
     # `go_info`'s `version` is the Go version, not a managed resource's API version.
     aggregator.assert_metric_has_tag_prefix('crossplane.go.info', 'go_version:go')

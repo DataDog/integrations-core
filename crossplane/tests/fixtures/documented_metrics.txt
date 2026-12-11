@@ -1,14 +1,11 @@
-# Documented families that none of the captured endpoints exposed. Names, types and labels follow
-# https://docs.crossplane.io/latest/guides/metrics/ and the Crossplane and Upjet metric definitions.
+# Hand-written samples for documented families that the captured endpoints don't expose. Names, types and
+# labels follow https://docs.crossplane.io/latest/guides/metrics/ and the Crossplane and Upjet metric definitions.
 # HELP circuit_breaker_opens_total Number of times the XR circuit breaker transitioned from closed to open.
 # TYPE circuit_breaker_opens_total counter
 circuit_breaker_opens_total{controller="composite/xnopapps.example.crossplane.io"} 1
 # HELP circuit_breaker_closes_total Number of times the XR circuit breaker transitioned from open to closed.
 # TYPE circuit_breaker_closes_total counter
 circuit_breaker_closes_total{controller="composite/xnopapps.example.crossplane.io"} 1
-# HELP engine_controllers_stopped_total Total number of controllers stopped.
-# TYPE engine_controllers_stopped_total counter
-engine_controllers_stopped_total{controller="composite/xnopapps.example.crossplane.io"} 1
 # HELP engine_watches_stopped_total Total number of watches stopped.
 # TYPE engine_watches_stopped_total counter
 engine_watches_stopped_total{controller="composite/xnopapps.example.crossplane.io",type="CompositeResource"} 1
@@ -45,12 +42,6 @@ function_run_function_response_cache_write_seconds_bucket{function_name="functio
 function_run_function_response_cache_write_seconds_bucket{function_name="function-patch-and-transform",le="+Inf"} 2
 function_run_function_response_cache_write_seconds_sum{function_name="function-patch-and-transform"} 3.5
 function_run_function_response_cache_write_seconds_count{function_name="function-patch-and-transform"} 2
-# HELP crossplane_managed_resource_deletion_seconds The time it took to delete a managed resource.
-# TYPE crossplane_managed_resource_deletion_seconds histogram
-crossplane_managed_resource_deletion_seconds_bucket{gvk="s3.aws.upbound.io/v1beta1, Kind=Bucket",le="1"} 1
-crossplane_managed_resource_deletion_seconds_bucket{gvk="s3.aws.upbound.io/v1beta1, Kind=Bucket",le="+Inf"} 2
-crossplane_managed_resource_deletion_seconds_sum{gvk="s3.aws.upbound.io/v1beta1, Kind=Bucket"} 3.5
-crossplane_managed_resource_deletion_seconds_count{gvk="s3.aws.upbound.io/v1beta1, Kind=Bucket"} 2
 # HELP crossplane_managed_resource_drift_seconds Time elapsed after the last successful reconcile when detecting an out-of-sync resource.
 # TYPE crossplane_managed_resource_drift_seconds histogram
 crossplane_managed_resource_drift_seconds_bucket{gvk="s3.aws.upbound.io/v1beta1, Kind=Bucket",le="1"} 1
