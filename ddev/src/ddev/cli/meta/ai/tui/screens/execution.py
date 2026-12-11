@@ -71,7 +71,7 @@ from ddev.cli.meta.ai.tui.widgets.pipeline_graph import PhaseSelected, PipelineG
 if TYPE_CHECKING:
     from ddev.ai.agent.types import ToolCall
     from ddev.ai.runtime.orchestrator import PhaseOrchestrator
-    from ddev.ai.runtime.resources import RunRoute
+    from ddev.ai.runtime.preflight import RunRoute
 
 
 OrchestratorBuilder = Callable[[RunEvents], OrchestratorLike]

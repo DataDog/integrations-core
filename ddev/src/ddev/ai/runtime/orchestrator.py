@@ -17,7 +17,8 @@ from ddev.ai.runtime.agent_log import AgentLogger
 from ddev.ai.runtime.checkpoints import CheckpointManager, resolve_resume_state
 from ddev.ai.runtime.errors import CredentialRefreshError
 from ddev.ai.runtime.notices import RunErrored, RunTimedOut
-from ddev.ai.runtime.resources import RunResources, RunRoute
+from ddev.ai.runtime.preflight import RunRoute
+from ddev.ai.runtime.resources import RunResources
 from ddev.ai.tools.fs.file_access_policy import FileAccessPolicy
 from ddev.event_bus.exceptions import FatalProcessingError, OrchestratorHookError
 from ddev.event_bus.orchestrator import BaseMessage, EventBusOrchestrator

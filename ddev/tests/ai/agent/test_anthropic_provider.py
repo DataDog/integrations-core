@@ -78,6 +78,14 @@ def test_validate_config_rejects_unknown_model():
         provider.validate_config(config)
 
 
+def test_validate_config_rejects_reasoning_effort_the_adapter_does_not_apply():
+    provider = AnthropicProvider()
+    config = make_agent_config(model="sonnet").model_copy(update={"reasoning_effort": "high"})
+
+    with pytest.raises(ValueError, match="Reasoning effort is not supported"):
+        provider.validate_config(config)
+
+
 def test_validate_config_accepts_alias_and_canonical_names(tmp_path: Path):
     resolver = make_resolver(tmp_path, make_entry(), aliases={"fixture-alias": "fixture-model"})
     provider = AnthropicProvider(resolver=resolver)

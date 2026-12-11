@@ -40,26 +40,14 @@ models:
 """
 
 
-def test_registry_only_registers_direct_providers_with_credentials():
-    without_key = build_agent_provider_registry(
-        SimpleNamespace(anthropic_api_key=None, use_ai_gateway=False, models_catalog=None)
-    )
-    with_key = build_agent_provider_registry(
-        SimpleNamespace(anthropic_api_key="secret", use_ai_gateway=False, models_catalog=None)
-    )
-
-    assert not without_key.contains("anthropic")
-    assert with_key.contains("anthropic")
-
-
-def test_gateway_mode_registers_providers_without_direct_credentials(tmp_path: Path):
+@pytest.mark.parametrize("use_ai_gateway", [False, True], ids=["direct", "gateway"])
+def test_model_selection_works_offline_without_direct_credentials(tmp_path: Path, use_ai_gateway: bool):
     catalog = tmp_path / "catalog.yaml"
     catalog.write_text(CUSTOM_CATALOG, encoding="utf-8")
     registry = build_agent_provider_registry(
-        SimpleNamespace(anthropic_api_key=None, use_ai_gateway=True, models_catalog=str(catalog))
+        SimpleNamespace(anthropic_api_key=None, use_ai_gateway=use_ai_gateway, models_catalog=str(catalog))
     )
 
-    assert registry.contains("anthropic")
     config = AgentConfig.model_validate({"model": "fixture-model"}, context={"provider_registry": registry})
     assert config.provider == "anthropic"
     assert config.model == "fixture-model"

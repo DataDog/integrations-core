@@ -73,13 +73,19 @@ class GatewayConnection:
         return GATEWAY_BASE_URL
 
     def transport(self, provider: str, *, direct_auth: DirectAuthScheme) -> httpx2.AsyncBaseTransport:
+        return self._authenticated_transport(provider, direct_auth.header)
+
+    def catalog_transport(self) -> httpx2.AsyncBaseTransport:
+        return self._authenticated_transport("", "authorization")
+
+    def _authenticated_transport(self, provider: str, direct_auth_header: str) -> httpx2.AsyncBaseTransport:
         if self._transport is None:
             self._transport = httpx2.AsyncHTTPTransport(trust_env=False)
         return GatewayTransport(
             self._tokens,
             self._transport,
             provider=provider,
-            direct_auth_header=direct_auth.header,
+            direct_auth_header=direct_auth_header,
             token_for_probe=self._token_for_probe,
         )
 

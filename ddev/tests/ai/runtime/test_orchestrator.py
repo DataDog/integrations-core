@@ -21,6 +21,7 @@ from ddev.ai.run_events import RunEvents
 from ddev.ai.runtime.checkpoints import CheckpointManager, CheckpointStatus
 from ddev.ai.runtime.notices import RunErrored
 from ddev.ai.runtime.orchestrator import PhaseOrchestrator
+from ddev.ai.runtime.tokens import DirectTokenProducer
 from ddev.ai.tools.fs.file_access_policy import FileAccessPolicy
 from ddev.event_bus.exceptions import FatalProcessingError, HookName, OrchestratorHookError
 
@@ -39,7 +40,7 @@ def file_access_policy(tmp_path) -> FileAccessPolicy:
 
 @pytest.fixture
 def provider_registry() -> AgentProviderRegistry:
-    registry = AgentProviderRegistry()
+    registry = AgentProviderRegistry(make_direct_tokens=lambda: DirectTokenProducer({"anthropic": lambda: "test"}))
     provider = MagicMock()
     provider.default_model.return_value = DEFAULT_MODEL
     provider.supported_models.return_value = frozenset({DEFAULT_MODEL})
