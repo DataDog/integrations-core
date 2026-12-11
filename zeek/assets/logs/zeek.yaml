@@ -522,6 +522,11 @@ facets:
     source: log
   - groups:
       - OCSF
+    name: Name
+    path: ocsf.actor.user.name
+    source: log
+  - groups:
+      - OCSF
     name: Confidence
     path: ocsf.confidence
     source: log
@@ -3040,6 +3045,15 @@ pipeline:
                 sources:
                   ocsf.activity_name:
                     - http.method
+            # Zeek logs the username sent in HTTP basic auth: the user who made the request. The source is `usr.name` because
+            # "Standard attribute remapping for user attributes" moves `username` there (preserveSource: false) before OCSF runs.
+            - type: schema-remapper
+              name: Map `usr.name` to `ocsf.actor.user.name`
+              sources:
+                - usr.name
+              target: ocsf.actor.user.name
+              preserveSource: true
+              overrideOnConflict: true
             - type: schema-category-mapper
               name: ocsf.connection_info.direction_id
               categories:
@@ -3264,7 +3278,8 @@ pipeline:
             className: HTTP Activity
             classUid: 4002
             extensions: []
-            profiles: []
+            profiles:
+              - host
     - type: pipeline
       name: OCSF sub pipeline for class DNS Activity [4003]
       enabled: true
