@@ -169,4 +169,3 @@ async def test_integration_folder_is_shown_only_when_a_task_opens_a_conversation
     assert second == "Second task, same conversation."
     assert f"The integration folder `{integration_root}` already contains these files:" in third
     assert "check.py" in third
-    assert "`replace_if_existing`" in third

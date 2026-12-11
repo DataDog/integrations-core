@@ -45,7 +45,5 @@ def integration_folder_context(integration_root: Path) -> str:
     return (
         "## Integration folder\n\n"
         f"The integration folder `{integration_root}` already contains these files:\n\n"
-        f"```\n{tree}\n```\n\n"
-        "They exist: edit them, or replace them with `create_file` and `replace_if_existing`. "
-        "Do not create them as new files."
+        f"```\n{tree}\n```"
     )
