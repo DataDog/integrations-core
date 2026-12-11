@@ -73,6 +73,82 @@ instances:
     #
     # dbm: false
 
+    ## Enable collection of database schemas for the database set in `db`.
+    ## System schemas (`SYS*`, `NULLID`, and `SQLJ`) are always excluded.
+    ## Requires Db2 11.1.4.4 or later and a UTF-8 database (code page 1208).
+    ## Unsupported databases skip schema collection; other monitoring continues.
+    ## If you leave a schema collection option blank, the Agent uses its default.
+    ## A blank filter option or an empty list applies no filter for that option.
+    ## For restrictive databases, see Database permissions in the IBM Db2 integration
+    ## documentation for the required catalog SELECT privileges.
+    #
+    # collect_schemas:
+
+        ## @param enabled - boolean - optional - default: true
+        ## Enable collection of database schemas. Requires `dbm: true`.
+        #
+        # enabled: true
+
+        ## @param max_tables - integer - optional - default: 300
+        ## Maximum amount of tables the Agent collects from the instance.
+        #
+        # max_tables: 300
+
+        ## @param max_query_duration - integer - optional - default: 60
+        ## Maximum duration of the query to collect schema information in seconds.
+        #
+        # max_query_duration: 60
+
+        ## @param max_columns - integer - optional - default: 50
+        ## Maximum amount of columns the Agent collects per table.
+        #
+        # max_columns: 50
+
+        ## @param collection_interval - number - optional - default: 600
+        ## The database schema collection interval in seconds. Must be finite and greater than zero.
+        #
+        # collection_interval: 600
+
+        ## @param include_schemas - list of strings - optional
+        ## A list of regex patterns to include schemas.
+        ## Any schema whose name matches any one of these patterns will be included.
+        ## Patterns are case-sensitive by default and can match anywhere in the name.
+        ## Use `^` and `$` to match a full name.
+        ## If empty, all schemas matching other filters are included.
+        #
+        # include_schemas:
+        #   - MYSCHEMA
+
+        ## @param exclude_schemas - list of strings - optional
+        ## A list of regex patterns to exclude schemas.
+        ## Any schema whose name matches any one of these patterns will be excluded.
+        ## Patterns are case-sensitive by default and can match anywhere in the name.
+        ## Use `^` and `$` to match a full name.
+        ## If empty, all schemas matching other filters are included.
+        #
+        # exclude_schemas:
+        #   - PRIVATESCHEMA.*
+
+        ## @param include_tables - list of strings - optional
+        ## A list of regex patterns to include tables.
+        ## Any table whose name matches any one of these patterns will be included.
+        ## Patterns are case-sensitive by default and can match anywhere in the name.
+        ## Use `^` and `$` to match a full name.
+        ## If empty, all tables matching other filters are included.
+        #
+        # include_tables:
+        #   - USERS.*
+
+        ## @param exclude_tables - list of strings - optional
+        ## A list of regex patterns to exclude tables.
+        ## Any table whose name matches any one of these patterns will be excluded.
+        ## Patterns are case-sensitive by default and can match anywhere in the name.
+        ## Use `^` and `$` to match a full name.
+        ## If empty, all tables matching other filters are included.
+        #
+        # exclude_tables:
+        #   - CUSTOMER.*
+
     ## Controls how the database instance is identified in DBM. The default is the resolved hostname.
     ## Each unique identifier appears as a separate billable instance.
     ## When connecting with `host` and `port`, include the port in the template to distinguish

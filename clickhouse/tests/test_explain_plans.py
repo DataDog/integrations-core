@@ -720,6 +720,53 @@ def test_obfuscate_clickhouse_plan_preserves_structural_fields():
         ("select * from t format JSONEachRow", "select * from t"),
         ("SELECT * FROM orders", "SELECT * FROM orders"),
         ("SELECT FORMAT FROM t", "SELECT FORMAT FROM t"),
+        (
+            "SELECT _partition_id, count() FROM t GROUP BY _partition_id"
+            " FORMAT JSONEachRow SETTINGS select_sequential_consistency = 1, final = 0",
+            "SELECT _partition_id, count() FROM t GROUP BY _partition_id"
+            " SETTINGS select_sequential_consistency = 1, final = 0",
+        ),
+        ("SELECT 1\nFORMAT JSON\nSETTINGS max_threads = 1\n", "SELECT 1\nSETTINGS max_threads = 1"),
+        ("SELECT 1 SETTINGS max_threads = 1 FORMAT JSON", "SELECT 1 SETTINGS max_threads = 1"),
+        ("SELECT format FROM t SETTINGS max_threads = 1", "SELECT format FROM t SETTINGS max_threads = 1"),
+        ("SELECT * FROM format f SETTINGS max_threads = 1", "SELECT * FROM format f SETTINGS max_threads = 1"),
+        ("SELECT * FROM t ORDER BY format DESC", "SELECT * FROM t ORDER BY format DESC"),
+        (
+            "SELECT * FROM t WHERE label = 'a FORMAT JSON SETTINGS b'",
+            "SELECT * FROM t WHERE label = 'a FORMAT JSON SETTINGS b'",
+        ),
+        ("SELECT 1 -- note\nFORMAT JSON", "SELECT 1"),
+        ("SELECT 1 AS from FORMAT JSON", "SELECT 1 AS from FORMAT JSON"),
+        ("SELECT as FROM format f SETTINGS max_threads = 1", "SELECT as FROM format f SETTINGS max_threads = 1"),
+        ("SELECT 1.from FORMAT JSON", "SELECT 1.from FORMAT JSON"),
+        ("SELECT * FROM t AS 1x ORDER BY 1x.format DESC", "SELECT * FROM t AS 1x ORDER BY 1x.format DESC"),
+        ("SELECT 0x1. FORMAT JSON", "SELECT 0x1."),
+        ("SELECT * FROM t AS 0x1_ ORDER BY 0x1_.offset FORMAT JSON", "SELECT * FROM t AS 0x1_ ORDER BY 0x1_.offset"),
+        ("SELECT offset AS format FROM settings", "SELECT offset AS format FROM settings"),
+        (
+            "SELECT x AS format FROM settings SETTINGS max_threads = 1",
+            "SELECT x AS format FROM settings SETTINGS max_threads = 1",
+        ),
+        ("SELECT f.as FROM format f SETTINGS max_threads = 1", "SELECT f.as FROM format f SETTINGS max_threads = 1"),
+        ("SELECT * FROM t ORDER BY t.from FORMAT JSON", "SELECT * FROM t ORDER BY t.from"),
+        ("SELECT 1 // note (\nFORMAT JSON", "SELECT 1"),
+        ("SELECT 1 /* a /* b */ ( */ FORMAT JSON", "SELECT 1"),
+        ("SELECT 1 /* a /* b */ FORMAT JSON", "SELECT 1 /* a /* b */ FORMAT JSON"),
+        ("SELECT 1 AS price$usd$ FORMAT JSON", "SELECT 1 AS price$usd$"),
+        ("SELECT $$a FORMAT JSON$$", "SELECT $$a FORMAT JSON$$"),
+        ("SELECT 1 FORMAT JSON;", "SELECT 1"),
+        ("SELECT 1 FORMAT JSON ; -- note", "SELECT 1"),
+        ("SELECT 1 FORMAT JSON SETTINGS max_threads = 1;", "SELECT 1 SETTINGS max_threads = 1"),
+        ("SELECT 1;", "SELECT 1;"),
+        (
+            "WITH '^x' AS format SELECT * FROM t ORDER BY value REGEXP format DESC;",
+            "WITH '^x' AS format SELECT * FROM t ORDER BY value REGEXP format DESC;",
+        ),
+        ("SELECT * FROM t ORDER BY value REGEXP format ASC", "SELECT * FROM t ORDER BY value REGEXP format ASC"),
+        (
+            "SELECT 1 FORMAT JSON SETTINGS" + " " * 10_000 + "log_comment = 'FORMAT'",
+            "SELECT 1 SETTINGS" + " " * 10_000 + "log_comment = 'FORMAT'",
+        ),
     ],
 )
 def test_strip_format_clause(explain_plans, query, expected):
