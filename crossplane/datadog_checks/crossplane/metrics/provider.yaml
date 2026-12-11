@@ -1,0 +1,44 @@
+# Certificate watcher metrics
+certwatcher_read_certificate: certwatcher.read_certificate
+certwatcher_read_certificate_errors: certwatcher.read_certificate_errors
+# Controller runtime metrics
+controller_runtime_active_workers: controller_runtime.active_workers
+controller_runtime_max_concurrent_reconciles: controller_runtime.max_concurrent_reconciles
+controller_runtime_reconcile: controller_runtime.reconcile
+controller_runtime_reconcile_errors: controller_runtime.reconcile.errors
+controller_runtime_reconcile_panics: controller_runtime.reconcile.panics
+controller_runtime_reconcile_time_seconds: controller_runtime.reconcile.time_seconds
+controller_runtime_terminal_reconcile_errors: controller_runtime.terminal_reconcile_errors
+controller_runtime_webhook_latency_seconds: controller_runtime.webhook.latency_seconds
+controller_runtime_webhook_panics: controller_runtime.webhook.panics
+controller_runtime_webhook_requests: controller_runtime.webhook.requests
+controller_runtime_webhook_requests_in_flight: controller_runtime.webhook.requests_in_flight
+# Managed resource metrics
+crossplane_managed_resource_deletion_seconds:
+  name: managed_resource.deletion_seconds
+  type: histogram
+crossplane_managed_resource_drift_seconds:
+  name: managed_resource.drift_seconds
+  type: histogram
+crossplane_managed_resource_exists: managed_resource.exists
+crossplane_managed_resource_first_time_to_readiness_seconds: managed_resource.first_time_to_readiness_seconds
+crossplane_managed_resource_first_time_to_reconcile_seconds: managed_resource.first_time_to_reconcile_seconds
+crossplane_managed_resource_ready: managed_resource.ready
+crossplane_managed_resource_synced: managed_resource.synced
+# REST client metrics
+rest_client_requests: rest_client.requests
+# Workqueue metrics
+workqueue_adds: workqueue.adds
+workqueue_depth: workqueue.depth
+workqueue_longest_running_processor_seconds: workqueue.longest_running_processor_seconds
+workqueue_queue_duration_seconds: workqueue.queue_duration_seconds
+workqueue_retries: workqueue.retries
+workqueue_unfinished_work_seconds: workqueue.unfinished_work_seconds
+workqueue_work_duration_seconds: workqueue.work_duration_seconds
+# Stable Go runtime and process metrics that the base DEFAULT_GO_METRICS does not map
+go_info: go.info
+go_gc_gogc_percent: go.gc.gogc_percent
+go_gc_gomemlimit_bytes: go.gc.gomemlimit_bytes
+go_sched_gomaxprocs_threads: go.sched.gomaxprocs_threads
+process_network_receive_bytes: process.network.receive_bytes
+process_network_transmit_bytes: process.network.transmit_bytes

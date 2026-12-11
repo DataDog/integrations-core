@@ -1,0 +1,83 @@
+# Certwatcher metrics
+certwatcher_read_certificate: certwatcher.read_certificate
+certwatcher_read_certificate_errors: certwatcher.read_certificate_errors
+# Circuit breaker metrics
+circuit_breaker_events: circuit_breaker.events
+circuit_breaker_opens:
+  name: circuit_breaker.opens
+  type: counter
+circuit_breaker_closes:
+  name: circuit_breaker.closes
+  type: counter
+# Controller runtime metrics
+controller_runtime_active_workers: controller_runtime.active_workers
+controller_runtime_conversion_webhook_panics: controller_runtime.conversion_webhook_panics
+controller_runtime_max_concurrent_reconciles: controller_runtime.max_concurrent_reconciles
+controller_runtime_reconcile: controller_runtime.reconcile
+controller_runtime_reconcile_errors: controller_runtime.reconcile.errors
+controller_runtime_reconcile_panics: controller_runtime.reconcile.panics
+controller_runtime_reconcile_time_seconds: controller_runtime.reconcile.time_seconds
+controller_runtime_reconcile_timeouts: controller_runtime.reconcile.timeouts
+controller_runtime_terminal_reconcile_errors: controller_runtime.terminal_reconcile_errors
+controller_runtime_webhook_panics: controller_runtime.webhook.panics
+controller_runtime_webhook_requests: controller_runtime.webhook.requests
+controller_runtime_webhook_requests_in_flight: controller_runtime.webhook.requests_in_flight
+# Engine metrics
+engine_controllers_started: engine.controllers.started
+engine_controllers_stopped:
+  name: engine.controllers.stopped
+  type: counter
+engine_watches_started: engine.watches.started
+engine_watches_stopped:
+  name: engine.watches.stopped
+  type: counter
+# Function metrics
+function_run_function_request: function.run_function.request
+function_run_function_response: function.run_function.response
+function_run_function_seconds: function.run_function.latency_seconds
+function_run_function_response_cache_hits:
+  name: function.response_cache.hits
+  type: counter
+function_run_function_response_cache_misses:
+  name: function.response_cache.misses
+  type: counter
+function_run_function_response_cache_errors:
+  name: function.response_cache.errors
+  type: counter
+function_run_function_response_cache_writes:
+  name: function.response_cache.writes
+  type: counter
+function_run_function_response_cache_deletes:
+  name: function.response_cache.deletes
+  type: counter
+function_run_function_response_cache_bytes_written:
+  name: function.response_cache.bytes_written
+  type: counter
+function_run_function_response_cache_bytes_deleted:
+  name: function.response_cache.bytes_deleted
+  type: counter
+function_run_function_response_cache_read_seconds:
+  name: function.response_cache.read_seconds
+  type: histogram
+function_run_function_response_cache_write_seconds:
+  name: function.response_cache.write_seconds
+  type: histogram
+# Leader election metrics
+leader_election_master_status: leader_election.master_status
+# REST client metrics
+rest_client_requests: rest_client.requests
+# Workqueue metrics
+workqueue_adds: workqueue.adds
+workqueue_depth: workqueue.depth
+workqueue_longest_running_processor_seconds: workqueue.longest_running_processor_seconds
+workqueue_queue_duration_seconds: workqueue.queue_duration_seconds
+workqueue_retries: workqueue.retries
+workqueue_unfinished_work_seconds: workqueue.unfinished_work_seconds
+workqueue_work_duration_seconds: workqueue.work_duration_seconds
+# Stable Go runtime and process metrics that the base DEFAULT_GO_METRICS does not map
+go_info: go.info
+go_gc_gogc_percent: go.gc.gogc_percent
+go_gc_gomemlimit_bytes: go.gc.gomemlimit_bytes
+go_sched_gomaxprocs_threads: go.sched.gomaxprocs_threads
+process_network_receive_bytes: process.network.receive_bytes
+process_network_transmit_bytes: process.network.transmit_bytes
