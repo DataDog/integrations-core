@@ -13,7 +13,6 @@ import subprocess
 import time
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager, nullcontext
-from copy import deepcopy
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from importlib import import_module
@@ -91,6 +90,14 @@ def _read_token(path: Path) -> str:
         return path.read_text(encoding='utf-8').strip()
     except (OSError, ValueError):
         raise KubernetesConfigError('Cannot read Kubernetes token file') from None
+
+
+def _copy_inline_config(value: Any) -> Any:
+    if isinstance(value, Mapping):
+        return {key: _copy_inline_config(item) for key, item in value.items()}
+    if isinstance(value, (list, tuple)):
+        return [_copy_inline_config(item) for item in value]
+    return value
 
 
 def _named_entries(configs: list[tuple[dict, Path | None]], section: str) -> dict[str, tuple[dict, Path | None]]:
@@ -184,7 +191,7 @@ class KubernetesClient:
     def _configure(self, inline: Mapping[str, Any] | None, path: str | os.PathLike[str] | None) -> None:
         configs = []
         if path is None:
-            configs.append((deepcopy(dict(inline or {})), None))
+            configs.append((_copy_inline_config(inline or {}), None))
         else:
             for filename in dict.fromkeys(os.fsdecode(path).split(os.pathsep)):
                 if not filename:
@@ -666,22 +673,36 @@ class _LegacyAuth:
 
     def _write_config(self, stream: BinaryIO, original: bytes, refreshed: dict) -> None:
         assert self._source is not None
-        config = yaml.safe_load(original)
-        users, index, _ = self._file_credentials(config)
-        entry = users[index]
-        user = entry['user']
-        provider = user['auth-provider']
-        # Do not mutate another user that shares the original fields through a YAML alias.
-        refreshed_user = {**user, 'auth-provider': {**provider, 'config': refreshed}}
-        users[index] = {**entry, 'user': refreshed_user}
-        payload = yaml.safe_dump(config, sort_keys=False).encode('utf-8')
-        stream.seek(0)
-        current = stream.read()
-        # The lock coordinates helper instances, not unrelated editors that ignore it.
-        same_file = os.path.samestat(os.fstat(stream.fileno()), self._source.stat())
-        if current != original or not same_file:
-            self._reload_credentials(current if same_file else self._source.read_bytes())
-            raise KubernetesConfigError('Kubeconfig changed during refresh')
+        for attempt in range(2):
+            config = yaml.safe_load(original)
+            users, index, _ = self._file_credentials(config)
+            entry = users[index]
+            user = entry['user']
+            provider = user['auth-provider']
+            # Do not mutate another user that shares the original fields through a YAML alias.
+            refreshed_user = {**user, 'auth-provider': {**provider, 'config': refreshed}}
+            users[index] = {**entry, 'user': refreshed_user}
+            payload = yaml.safe_dump(config, sort_keys=False).encode('utf-8')
+            try:
+                stream.seek(0)
+                current = stream.read()
+                # The lock coordinates helper instances, not unrelated editors that ignore it.
+                same_file = os.path.samestat(os.fstat(stream.fileno()), self._source.stat())
+            except OSError:
+                raise KubernetesConfigError('Cannot verify kubeconfig before write-back') from None
+            if not same_file:
+                raise KubernetesConfigError('Kubeconfig was replaced during refresh')
+            if current == original:
+                break
+            _, _, latest = self._file_credentials(yaml.safe_load(current))
+            if latest != self._disk_config:
+                self._disk_config = self._config = latest
+                raise KubernetesConfigError('Kubeconfig credentials changed during refresh')
+            if attempt:
+                raise OSError('Unrelated kubeconfig edits prevented credential write-back')
+            original = current
+        if not stream.writable():
+            raise OSError('Kubernetes kubeconfig is read-only')
         stream.seek(0)
         try:
             if stream.write(payload) != len(payload):

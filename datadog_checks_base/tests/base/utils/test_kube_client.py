@@ -25,6 +25,7 @@ from datadog_checks.base.stubs.http import FakeHTTPResponse
 from datadog_checks.base.utils import kube_client
 from datadog_checks.base.utils.http_exceptions import HTTPClientSSLError, HTTPClientStatusError
 from datadog_checks.base.utils.kube_client import KubernetesClient, KubernetesConfigError
+from datadog_checks.base.utils.models.validation.utils import make_immutable
 
 SERVER = 'https://cluster.example.test/prefix'
 OIDC_ISSUER = 'https://issuer.example.test'
@@ -183,7 +184,8 @@ def test_authentication_precedence(http, user, expected):
     assert http.requests[0].options['headers'].get('Authorization') == expected
 
 
-def test_exec_expiry_and_cluster_info(http, tmp_path):
+@pytest.mark.parametrize('frozen', [False, True], ids=['mutable', 'immutable'])
+def test_exec_expiry_and_cluster_info(http, tmp_path, frozen):
     counter = tmp_path / 'counter'
     program = """
 import json, os, sys
@@ -208,6 +210,8 @@ print(json.dumps({'apiVersion': info['apiVersion'], 'kind': 'ExecCredential', 's
         {'exec': exec_config, 'username': 'u', 'password': 'p'},
         extensions=[{'name': 'client.authentication.k8s.io/exec', 'extension': {'key': 'value'}}],
     )
+    if frozen:
+        config = make_immutable(config)
     http.register_response('GET', SERVER + '/api/v1/pods', FakeHTTPResponse(json_result={'items': []}))
     with KubernetesClient(kubeconfig=config) as client:
         for _ in range(3):
@@ -451,6 +455,7 @@ def test_oidc_untrusted_discovery_stops_before_token_exchange(http):
         'shared',
         'failed-write',
         'concurrent-write',
+        'unrelated-edit',
         pytest.param(
             'replaced-file', marks=pytest.mark.skipif(os.name == 'nt', reason='Windows denies replacing open files')
         ),
@@ -463,7 +468,8 @@ def test_oidc_refresh_writes_selected_user_for_next_client(http, tmp_path, monke
         OIDC_ISSUER + '/.well-known/openid-configuration',
         FakeHTTPResponse(json_result={'token_endpoint': endpoint, 'issuer': OIDC_ISSUER}),
     )
-    first_response = FakeHTTPResponse(json_result={'id_token': jwt(1), 'refresh_token': 'rotated'})
+    first_expiry = 4070908800 if mode == 'unrelated-edit' else 1
+    first_response = FakeHTTPResponse(json_result={'id_token': jwt(first_expiry), 'refresh_token': 'rotated'})
     http.register_response('POST', endpoint, first_response, once=True)
     http.register_response('POST', endpoint, FakeHTTPResponse(json_result={'id_token': jwt(4070908800)}), once=True)
     http.register_response('GET', SERVER + '/api/v1/pods', FakeHTTPResponse(json_result={'items': []}))
@@ -497,12 +503,15 @@ def test_oidc_refresh_writes_selected_user_for_next_client(http, tmp_path, monke
     initial_stat = users_file.stat()
     expected = {**provider, 'refresh-token': 'rotated', 'id-token': jwt(4070908800)}
     conflict = mode in ('concurrent-write', 'replaced-file')
-    if conflict:
+    if conflict or mode == 'unrelated-edit':
         original_json = first_response.json
 
         def competing_write():
             competing_config = yaml.safe_load(users_file.read_bytes())
-            competing_config['users'][0]['user']['auth-provider']['config'] = expected
+            if mode == 'unrelated-edit':
+                competing_config['users'][1]['user']['token'] = 'updated-by-editor'
+            else:
+                competing_config['users'][0]['user']['auth-provider']['config'] = expected
             if mode == 'replaced-file':
                 replacement = tmp_path / 'replacement.yaml'
                 replacement.write_text(yaml.safe_dump(competing_config), encoding='utf-8')
@@ -535,7 +544,7 @@ def test_oidc_refresh_writes_selected_user_for_next_client(http, tmp_path, monke
             with KubernetesClient(kubeconfig_path=path) as second_client:
                 second_client.list('pods')
     assert [r.options['data']['refresh_token'] for r in http.requests if r.method == 'POST'] == (
-        ['old'] if conflict else ['old', 'rotated']
+        ['old'] if conflict or mode == 'unrelated-edit' else ['old', 'rotated']
     )
     assert yaml.safe_load(config_file.read_text()) == config
     first, second = yaml.safe_load(users_file.read_text())['users']
@@ -553,23 +562,38 @@ def test_oidc_refresh_writes_selected_user_for_next_client(http, tmp_path, monke
         assert os.path.samestat(initial_stat, users_file.stat())
         assert users_file.stat().st_mode == initial_stat.st_mode
     assert first['user']['token'] == 'fallback'
-    assert second == {'name': 'unrelated', 'user': {'token': 'another-token'}}
+    other_token = 'updated-by-editor' if mode == 'unrelated-edit' else 'another-token'
+    assert second == {'name': 'unrelated', 'user': {'token': other_token}}
 
 
-@pytest.mark.parametrize('can_restore', [True, False])
-def test_kubeconfig_short_write_recovery(http, tmp_path, monkeypatch, caplog, can_restore):
+@pytest.mark.parametrize(
+    'can_restore, external_edit',
+    [(True, False), (False, False), (True, True)],
+    ids=['restored', 'unrecoverable', 'preserve-unrelated-edit'],
+)
+def test_kubeconfig_short_write_recovery(http, tmp_path, monkeypatch, caplog, can_restore, external_edit):
     endpoint = OIDC_ISSUER + '/token'
     discovery = {'issuer': OIDC_ISSUER, 'token_endpoint': endpoint}
     http.register_response(
         'GET', OIDC_ISSUER + '/.well-known/openid-configuration', FakeHTTPResponse(json_result=discovery)
     )
     rotated_token = jwt(4070908800) + 'more-data-than-the-original-token'
-    http.register_response('POST', endpoint, FakeHTTPResponse(json_result={'id_token': rotated_token}), once=True)
+    token_response = FakeHTTPResponse(json_result={'id_token': rotated_token})
+    http.register_response('POST', endpoint, token_response, once=True)
     http.register_response('GET', SERVER + '/api/v1/pods', FakeHTTPResponse(json_result={'items': []}))
     provider = {'id-token': jwt(0), 'refresh-token': 'original', 'idp-issuer-url': OIDC_ISSUER, 'client-id': 'id'}
     path = tmp_path / 'config.yaml'
     original = yaml.safe_dump(kubeconfig({'auth-provider': {'name': 'oidc', 'config': provider}})).encode()
     path.write_bytes(original)
+    if external_edit:
+        original = original + b'editor-preference: preserved\n'
+        original_json = token_response.json
+
+        def edit_during_exchange():
+            path.write_bytes(original)
+            return original_json()
+
+        monkeypatch.setattr(token_response, 'json', edit_during_exchange)
     real_open = Path.open
     attempted = False
     damaged = b''
