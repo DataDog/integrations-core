@@ -40,11 +40,10 @@ FULL_METRICS_INSTANCE_OPTIONS = {
     'collect_process_metrics': True,
 }
 
-# Documented families that no captured endpoint exposed. Unit tests cover them with documented_metrics.txt.
+# Documented families that no captured endpoint exposes. Unit tests cover them with documented_metrics.txt.
 DOC_ONLY_EXCLUDE_METRICS = [
     'crossplane.circuit_breaker.opens.count',
     'crossplane.circuit_breaker.closes.count',
-    'crossplane.engine.controllers.stopped.count',
     'crossplane.engine.watches.stopped.count',
     'crossplane.function.response_cache.hits.count',
     'crossplane.function.response_cache.misses.count',
@@ -59,9 +58,6 @@ DOC_ONLY_EXCLUDE_METRICS = [
     'crossplane.function.response_cache.write_seconds.bucket',
     'crossplane.function.response_cache.write_seconds.count',
     'crossplane.function.response_cache.write_seconds.sum',
-    'crossplane.managed_resource.deletion_seconds.bucket',
-    'crossplane.managed_resource.deletion_seconds.count',
-    'crossplane.managed_resource.deletion_seconds.sum',
     'crossplane.managed_resource.drift_seconds.bucket',
     'crossplane.managed_resource.drift_seconds.count',
     'crossplane.managed_resource.drift_seconds.sum',
@@ -76,14 +72,6 @@ DOC_ONLY_EXCLUDE_METRICS = [
 ]
 
 
-# Families the kind lab produces by deleting the XR and the XRD at the end of setup.
-# `engine.watches.stopped` stays excluded: stopping a whole controller doesn't count its watches.
-LAB_DELETION_METRICS = [
-    'crossplane.engine.controllers.stopped.count',
-    'crossplane.managed_resource.deletion_seconds.bucket',
-    'crossplane.managed_resource.deletion_seconds.count',
-    'crossplane.managed_resource.deletion_seconds.sum',
-]
 # The lab runs no Upjet provider, so Upjet metrics (and `go_memstats_lookups`, which only the Upjet
 # provider's older Go client exposes) are covered by the unit fixtures only.
 UPJET_ONLY_METRICS = [
@@ -92,7 +80,7 @@ UPJET_ONLY_METRICS = [
     if name.startswith('crossplane.upjet_') or name == 'crossplane.go.memstats.lookups.count'
 ]
 LIVE_EXCLUDE_METRICS = [
-    *(name for name in DOC_ONLY_EXCLUDE_METRICS if name not in LAB_DELETION_METRICS),
+    *DOC_ONLY_EXCLUDE_METRICS,
     *UPJET_ONLY_METRICS,
 ]
 
