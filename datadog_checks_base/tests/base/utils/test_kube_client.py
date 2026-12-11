@@ -14,7 +14,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from threading import Event, Thread
+from threading import Event, Thread, current_thread
 from types import SimpleNamespace
 from unittest.mock import MagicMock
 
@@ -682,6 +682,76 @@ def test_kubeconfig_short_write_recovery(http, tmp_path, monkeypatch, caplog, ca
     assert 'test-only rollback details' not in caplog.text
     assert rotated_token not in caplog.text
     assert path.read_bytes() == (original if can_restore else damaged)
+
+
+def test_read_only_kubeconfig_waits_for_a_complete_snapshot(http, tmp_path, monkeypatch):
+    endpoint = OIDC_ISSUER + '/token'
+    discovery = {'issuer': OIDC_ISSUER, 'token_endpoint': endpoint}
+    http.register_response(
+        'GET', OIDC_ISSUER + '/.well-known/openid-configuration', FakeHTTPResponse(json_result=discovery)
+    )
+    new_token = jwt(4070908800)
+    http.register_response('POST', endpoint, FakeHTTPResponse(json_result={'id_token': new_token}), once=True)
+    http.register_response('GET', SERVER + '/api/v1/pods', FakeHTTPResponse(json_result={'items': []}))
+    provider = {'id-token': jwt(0), 'refresh-token': 'old', 'idp-issuer-url': OIDC_ISSUER, 'client-id': 'id'}
+    path = tmp_path / 'config.yaml'
+    config = kubeconfig({'auth-provider': {'name': 'oidc', 'config': provider}})
+    path.write_text(yaml.safe_dump(config))
+
+    partial_write, finish_write, reader_opened, reader_done = (Event() for _ in range(4))
+    reader_thread = None
+    real_open = Path.open
+
+    def open_config(self, mode='r', *args, **kwargs):
+        if self != path:
+            return real_open(self, mode, *args, **kwargs)
+        is_reader = current_thread() is reader_thread
+        if is_reader and mode == 'r+b':
+            raise PermissionError(errno.EACCES, 'synthetic read-only access')
+        stream = real_open(self, mode, *args, **kwargs)
+        if is_reader:
+            reader_opened.set()
+            return stream
+        if mode != 'r+b':
+            return stream
+        wrapper = MagicMock(wraps=stream)
+        wrapper.__exit__.side_effect = stream.__exit__
+
+        def pause_after_partial_write(payload):
+            written = stream.write(payload[:7])
+            stream.truncate()
+            partial_write.set()
+            assert finish_write.wait(5), 'test did not release the writer'
+            return written + stream.write(payload[written:])
+
+        wrapper.write.side_effect = pause_after_partial_write
+        return wrapper
+
+    def read_snap():
+        nonlocal reader_thread
+        reader_thread = current_thread()
+        try:
+            with KubernetesClient(kubeconfig_path=path) as reader:
+                return reader.list('pods')
+        finally:
+            reader_done.set()
+
+    monkeypatch.setattr(Path, 'open', open_config)
+    with KubernetesClient(kubeconfig_path=path) as writer, ThreadPoolExecutor(max_workers=2) as pool:
+        writing = pool.submit(writer.list, 'pods')
+        try:
+            assert partial_write.wait(5)
+            reading = pool.submit(read_snap)
+            assert reader_opened.wait(5)
+            read_mid_write = reader_done.wait(0.3)
+        finally:
+            finish_write.set()
+        assert not read_mid_write
+        assert writing.result(timeout=5) == reading.result(timeout=5) == {'items': []}
+    assert [r.options['headers']['Authorization'] for r in http.requests if r.url.startswith(SERVER)] == [
+        f'Bearer {new_token}',
+        f'Bearer {new_token}',
+    ]
 
 
 def test_overlapping_refreshes_preserve_both_users(http, tmp_path):

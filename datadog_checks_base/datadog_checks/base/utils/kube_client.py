@@ -470,9 +470,7 @@ def _open_kubeconfig(path: Path) -> Iterator[BinaryIO]:
     except OSError as exc:
         if not isinstance(exc, PermissionError) and exc.errno != errno.EROFS:
             raise
-        with path.open('rb') as stream:
-            yield stream
-        return
+        stream = path.open('rb', buffering=0)
 
     with stream:
         fd = stream.fileno()
@@ -492,8 +490,10 @@ def _open_kubeconfig(path: Path) -> Iterator[BinaryIO]:
         else:
             import fcntl
 
+            mode = fcntl.LOCK_EX if stream.writable() else fcntl.LOCK_SH
+
             def lock() -> None:
-                fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                fcntl.flock(fd, mode | fcntl.LOCK_NB)
 
             def unlock() -> None:
                 fcntl.flock(fd, fcntl.LOCK_UN)

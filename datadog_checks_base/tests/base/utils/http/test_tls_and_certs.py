@@ -463,7 +463,12 @@ def test_tls_server_name_overrides_sni_and_verification_without_changing_host(tm
     assert server.headers[0]['Host'] == f'127.0.0.1:{server.server_port}'
 
 
-def test_kubernetes_rejects_untrusted_https_proxy_even_when_skipping_origin_verification(tmp_path, monkeypatch):
+@pytest.mark.parametrize('origin_scheme', ['http', 'https'])
+def test_kubernetes_rejects_untrusted_https_proxy_even_when_skipping_origin_verification(
+    tmp_path,
+    monkeypatch,
+    origin_scheme,
+):
     _, intermediate, leaf, leaf_key = build_chain('http://127.0.0.1:1/unused')
     chain = tmp_path / 'proxy.pem'
     key = tmp_path / 'proxy.key'
@@ -471,12 +476,14 @@ def test_kubernetes_rejects_untrusted_https_proxy_even_when_skipping_origin_veri
         leaf.public_bytes(serialization.Encoding.PEM) + intermediate.public_bytes(serialization.Encoding.PEM)
     )
     write_key(key, leaf_key)
-    connect_requests = []
+    proxy_requests = []
 
     class ProxyHandler(BaseHTTPRequestHandler):
         def do_CONNECT(self):
-            connect_requests.append(self.path)
+            proxy_requests.append(self.path)
             self.send_error(502)
+
+        do_GET = do_CONNECT
 
         def log_message(self, *args):
             pass
@@ -492,21 +499,21 @@ def test_kubernetes_rejects_untrusted_https_proxy_even_when_skipping_origin_veri
             {
                 'name': 'api',
                 'cluster': {
-                    'server': 'https://cluster.example.test',
+                    'server': f'{origin_scheme}://cluster.example.test',
                     'insecure-skip-tls-verify': True,
                 },
             }
         ],
     }
     with run_server(proxy):
-        monkeypatch.setenv('https_proxy', f'https://127.0.0.1:{proxy.server_port}')
+        monkeypatch.setenv(f'{origin_scheme}_proxy', f'https://127.0.0.1:{proxy.server_port}')
         monkeypatch.setenv('no_proxy', '')
         with (
             KubernetesClient(kubeconfig=config) as client,
             pytest.raises(HTTPClientRequestError, match='CERTIFICATE_VERIFY_FAILED'),
         ):
             client.list('pods')
-    assert connect_requests == []
+    assert proxy_requests == []
 
 
 class TestAIAChasing:

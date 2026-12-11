@@ -316,7 +316,18 @@ class RequestsCookies:
         self._get_jar().clear()
 
 
-class SSLContextAdapter(requests.adapters.HTTPAdapter):
+class HTTPSProxyTLSAdapter(requests.adapters.HTTPAdapter):
+    """Verify HTTPS proxy connections independently of the origin's TLS settings."""
+
+    verify_proxy = True
+
+    def proxy_manager_for(self, proxy: str, **proxy_kwargs: Any) -> Any:
+        if self.verify_proxy and proxy.lower().startswith('https://') and proxy not in self.proxy_manager:
+            proxy_kwargs['proxy_ssl_context'] = create_ssl_context({'tls_verify': True})
+        return super().proxy_manager_for(proxy, **proxy_kwargs)
+
+
+class SSLContextAdapter(HTTPSProxyTLSAdapter):
     """Use an integration-managed SSL context for requests connections."""
 
     def __init__(
@@ -334,12 +345,6 @@ class SSLContextAdapter(requests.adapters.HTTPAdapter):
     def init_poolmanager(self, connections: int, maxsize: int, block: bool = False, **pool_kwargs: Any) -> None:
         pool_kwargs['ssl_context'] = self.ssl_context
         return super().init_poolmanager(connections, maxsize, block=block, **pool_kwargs)
-
-    def proxy_manager_for(self, proxy: str, **proxy_kwargs: Any) -> Any:
-        if self.verify_proxy and proxy.lower().startswith('https://') and proxy not in self.proxy_manager:
-            # The HTTPS proxy must not inherit the origin's TLS settings or client credentials.
-            proxy_kwargs['proxy_ssl_context'] = create_ssl_context({'tls_verify': True})
-        return super().proxy_manager_for(proxy, **proxy_kwargs)
 
     def cert_verify(self, conn: Any, url: str, verify: bool | str, cert: Any) -> None:
         """Keep certificate verification in the integration-managed SSL context."""
