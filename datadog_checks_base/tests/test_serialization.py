@@ -18,4 +18,12 @@ def load_serialization_module(caplog):
 
 
 def test_fast_json():
-    assert serialization.json.__name__ == 'orjson'
+    assert serialization.json.__name__ == 'meteorjson'
+
+
+def test_loads_given_colliding_keys_returns_every_key():
+    # Key published by Trail of Bits: upstream orjson's key cache collides it with "admin" and rewrites the
+    # document. https://blog.trailofbits.com/2026/12/10/unpatched-critical-vulnerabilities-in-orjson/
+    document = '{"admin": false, "group:tkim2bobgfja6gmln7n": true}'
+
+    assert serialization.json.loads(document) == {'admin': False, 'group:tkim2bobgfja6gmln7n': True}
