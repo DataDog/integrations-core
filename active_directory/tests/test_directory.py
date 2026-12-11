@@ -4,6 +4,7 @@
 import json
 import logging
 import re
+from collections.abc import Iterable, Iterator
 from datetime import datetime, timedelta, timezone
 
 import pytest
@@ -16,6 +17,7 @@ from datadog_checks.active_directory.directory import (
     USER_FILTER,
     ActiveDirectoryDirectoryCheck,
     AdsiDirectory,
+    Entry,
     build_computer_record,
     build_user_record,
     column_values,
@@ -33,7 +35,8 @@ from datadog_checks.active_directory.directory import (
     sid_to_bytes,
     sid_to_str,
 )
-from datadog_checks.base.utils.genresources import GenericResourceEvent
+from datadog_checks.base.stubs.aggregator import AggregatorStub
+from datadog_checks.base.utils.genresources import GenericResource, GenericResourceEvent
 from datadog_checks.dev.utils import get_metadata_metrics
 
 DOMAIN_DN = 'DC=corp,DC=example,DC=com'
@@ -61,15 +64,15 @@ ADMINISTRATORS_DN = f'CN=Administrators,CN=Builtin,{DOMAIN_DN}'
 UTC = timezone.utc
 
 
-def guid(n):
+def guid(n: int) -> bytes:
     return bytes([n]) * 16
 
 
-def guid_str(n):
+def guid_str(n: int) -> str:
     return guid_to_str(guid(n))
 
 
-def user_entry(n, dn, **attributes):
+def user_entry(n: int, dn: str, **attributes: list) -> Entry:
     entry = {
         'objectGUID': [guid(n)],
         'objectSid': [sid_to_bytes(f'{DOMAIN_SID}-{1000 + n}')],
@@ -82,7 +85,7 @@ def user_entry(n, dn, **attributes):
     return entry
 
 
-def computer_entry(n, name, **attributes):
+def computer_entry(n: int, name: str, **attributes: list) -> Entry:
     entry = {
         'objectGUID': [guid(n)],
         'distinguishedName': [f'CN={name},CN=Computers,{DOMAIN_DN}'],
@@ -103,19 +106,19 @@ class FakeDirectory:
     def __init__(
         self,
         *,
-        server=DC1_SERVICE,
-        pdc=DC1_SERVICE,
-        users=(),
-        computers=(),
-        groups=(),
-        nested=None,
-        nested_groups=None,
-        netbios=NETBIOS_NAME,
-        root_dn=DOMAIN_DN,
-        root_groups=(),
-        gc_nested=None,
-        gc_nested_groups=None,
-        gc_error=None,
+        server: str = DC1_SERVICE,
+        pdc: str | None = DC1_SERVICE,
+        users: Iterable[Entry] = (),
+        computers: Iterable[Entry] = (),
+        groups: Iterable[Entry] = (),
+        nested: dict[str, list[Entry]] | None = None,
+        nested_groups: dict[str, list[Entry]] | None = None,
+        netbios: str | None = NETBIOS_NAME,
+        root_dn: str = DOMAIN_DN,
+        root_groups: Iterable[Entry] = (),
+        gc_nested: dict[str, list[Entry]] | None = None,
+        gc_nested_groups: dict[str, list[Entry]] | None = None,
+        gc_error: Exception | None = None,
     ):
         self.root_dn = root_dn
         self.root_groups = list(root_groups)
@@ -133,7 +136,7 @@ class FakeDirectory:
         self.nested = nested or {}
         self.searches = []
 
-    def read_root_dse(self, attribute):
+    def read_root_dse(self, attribute: str) -> str:
         return {
             'defaultNamingContext': DOMAIN_DN,
             'configurationNamingContext': CONFIG_DN,
@@ -141,7 +144,7 @@ class FakeDirectory:
             'rootDomainNamingContext': self.root_dn,
         }[attribute]
 
-    def read_object(self, dn, attributes, global_catalog=False):
+    def read_object(self, dn: str, attributes: list[str], global_catalog: bool = False) -> Entry:
         if global_catalog:
             # Only a child domain needs the Global Catalog.
             assert self.root_dn != DOMAIN_DN and dn == self.root_dn
@@ -151,7 +154,9 @@ class FakeDirectory:
         assert dn == DOMAIN_DN
         return {'fSMORoleOwner': [self.pdc], 'objectSid': [sid_to_bytes(DOMAIN_SID)]}
 
-    def search(self, base_dn, ldap_filter, attributes, global_catalog=False):
+    def search(
+        self, base_dn: str, ldap_filter: str, attributes: list[str], global_catalog: bool = False
+    ) -> Iterator[Entry]:
         if global_catalog:
             return self._search_global_catalog(base_dn, ldap_filter)
         self.searches.append(ldap_filter)
@@ -173,7 +178,7 @@ class FakeDirectory:
                 return iter(self.nested_groups.get(group_dn, []))
         raise AssertionError(f'unexpected search filter {ldap_filter}')
 
-    def _search_global_catalog(self, base_dn, ldap_filter):
+    def _search_global_catalog(self, base_dn: str, ldap_filter: str) -> Iterator[Entry]:
         assert self.root_dn != DOMAIN_DN
         self.gc_searches.append(ldap_filter)
         if base_dn == self.root_dn and ldap_filter == forest_root_group_filter(ROOT_SID):
@@ -189,7 +194,7 @@ class FakeDirectory:
         raise AssertionError(f'unexpected Global Catalog search filter {ldap_filter}')
 
 
-def decode_resources(aggregator):
+def decode_resources(aggregator: AggregatorStub) -> list[GenericResource]:
     resources = []
     for payload in aggregator.get_event_platform_events('genresources', parse_json=False):
         event = GenericResourceEvent()
@@ -284,30 +289,30 @@ def test_nested_members_filter_escapes_group_dn():
 class FakeSearcher:
     """Stands in for an ADSI IDirectorySearch returning the given rows of {column name: values}."""
 
-    def __init__(self, rows):
+    def __init__(self, rows: list[dict[str, list]]):
         self.rows = rows
         self.index = -1
 
-    def SetSearchPreference(self, prefs):
+    def SetSearchPreference(self, prefs: list) -> None:
         pass
 
-    def ExecuteSearch(self, ldap_filter, attributes):
+    def ExecuteSearch(self, ldap_filter: str, attributes: list[str]) -> int:
         return 1
 
-    def GetNextRow(self, handle):
+    def GetNextRow(self, handle: int) -> int:
         self.index += 1
         if self.index >= len(self.rows):
             return adsicon.S_ADS_NOMORE_ROWS
         self.columns = iter(list(self.rows[self.index]))
         return 0
 
-    def GetNextColumnName(self, handle):
+    def GetNextColumnName(self, handle: int) -> str | None:
         return next(self.columns, None)
 
-    def GetColumn(self, handle, name):
+    def GetColumn(self, handle: int, name: str) -> tuple[str, int, list[tuple[object, int]]]:
         return name, 3, [(value, 3) for value in self.rows[self.index][name]]
 
-    def CloseSearchHandle(self, handle):
+    def CloseSearchHandle(self, handle: int) -> None:
         pass
 
 
@@ -785,7 +790,7 @@ def test_unreachable_global_catalog_does_not_stop_the_crawl(aggregator, dd_run_c
     assert 'Cannot read the forest root privileged groups from the Global Catalog' in caplog.text
 
 
-def filter_sids(ldap_filter):
+def filter_sids(ldap_filter: str) -> set[str]:
     escaped = re.findall(r'\(objectSid=((?:\\[0-9a-f]{2})+)\)', ldap_filter)
     return {sid_to_str(bytes.fromhex(value.replace('\\', ''))) for value in escaped}
 
@@ -809,7 +814,11 @@ def filter_sids(ldap_filter):
             },
             id='domain',
         ),
-        pytest.param(forest_root_group_filter(ROOT_SID), {f'{ROOT_SID}-518', f'{ROOT_SID}-519'}, id='forest_root'),
+        pytest.param(
+            forest_root_group_filter(ROOT_SID),
+            {f'{ROOT_SID}-518', f'{ROOT_SID}-519', f'{ROOT_SID}-527'},
+            id='forest_root',
+        ),
     ],
 )
 def test_privileged_group_filters_match_well_known_sids(ldap_filter, sids):
@@ -1012,8 +1021,9 @@ def test_failed_crawl_is_retried_next_interval(dd_run_check, fake_directory, clo
     dd_run_check(check)
 
 
-def test_crawl_warnings_are_reported_until_the_next_crawl(dd_run_check, fake_directory, clock):
-    # `agent status` only shows the last run's warnings, and most runs fall between crawls.
+def test_crawl_warnings_are_reported_until_the_next_crawl(dd_run_check, fake_directory, clock, caplog):
+    # `agent status` only shows the last run's warnings, and most runs fall between crawls. Logging them again on each
+    # of those runs would write them to agent.log about 240 times an hour.
     fake_directory(FakeDirectory(root_dn=ROOT_DN, users=[user_entry(1, JDOE_DN)], gc_error=RuntimeError('no GC')))
     check = ActiveDirectoryDirectoryCheck('active_directory', {}, [{'collect_directory': True}])
 
@@ -1024,6 +1034,28 @@ def test_crawl_warnings_are_reported_until_the_next_crawl(dd_run_check, fake_dir
 
     assert any('Cannot read the forest root privileged groups' in w for w in first)
     assert check.get_warnings() == first
+    assert caplog.text.count('Cannot read the forest root privileged groups') == 1
+
+
+def test_crawl_metrics_are_resubmitted_until_the_next_crawl(aggregator, dd_run_check, fake_directory, clock):
+    # One point per crawl leaves an hour-long gap, so a monitor on `is_pdc_emulator` over a shorter window sees no data.
+    fake_directory(FakeDirectory(users=[user_entry(1, JDOE_DN)], computers=[computer_entry(2, 'WEB1')]))
+    check = ActiveDirectoryDirectoryCheck('active_directory', {}, [{'collect_directory': True, 'tags': ['team:x']}])
+    dd_run_check(check)
+
+    aggregator.reset()
+    clock.return_value += 15
+    dd_run_check(check)
+
+    tags = ['team:x', DOMAIN_TAG]
+    aggregator.assert_metric('active_directory.directory.is_pdc_emulator', 1, tags=tags, count=1)
+    aggregator.assert_metric(
+        'active_directory.directory.records', 1, tags=tags + ['record_type:active_directory_user'], count=1
+    )
+    aggregator.assert_metric(
+        'active_directory.directory.records', 1, tags=tags + ['record_type:active_directory_computer'], count=1
+    )
+    assert decode_resources(aggregator) == []
 
 
 def test_pdc_role_moving_moves_collection(aggregator, dd_run_check, fake_directory, clock):

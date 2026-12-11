@@ -97,8 +97,9 @@ UAC_COMPUTED_LOCKOUT = 0x10
 # Well-known privileged groups, identified by SID because group names are localized.
 # Domain Admins, Schema Admins, Enterprise Admins, Key Admins, Enterprise Key Admins (relative to the domain SID).
 PRIVILEGED_DOMAIN_RIDS = (512, 518, 519, 526, 527)
-# Schema Admins and Enterprise Admins exist only in the forest root; child domains read them from the Global Catalog.
-FOREST_ROOT_RIDS = (518, 519)
+# Schema Admins, Enterprise Admins and Enterprise Key Admins exist only in the forest root, as universal groups;
+# child domains read them from the Global Catalog.
+FOREST_ROOT_RIDS = (518, 519, 527)
 # Administrators, Account Operators, Server Operators, Print Operators, Backup Operators.
 PRIVILEGED_BUILTIN_SIDS = ('S-1-5-32-544', 'S-1-5-32-548', 'S-1-5-32-549', 'S-1-5-32-550', 'S-1-5-32-551')
 
@@ -409,7 +410,7 @@ def resolve_interval(configured: float | None) -> tuple[int, int | None]:
 class ActiveDirectoryDirectoryCheck(AgentCheck):
     __NAMESPACE__ = 'active_directory'
 
-    def __init__(self, name, init_config, instances):
+    def __init__(self, name: str, init_config: dict, instances: list[dict]):
         super().__init__(name, init_config, instances)
         configured = self.instance.get('min_collection_interval')
         self._interval, self._min_gap = resolve_interval(configured)
@@ -426,14 +427,17 @@ class ActiveDirectoryDirectoryCheck(AgentCheck):
         self._last_crawl: int | None = None
         self._last_error: str | None = None
         self._crawl_warnings: list[str] = []
+        self._crawl_metrics: list[tuple[str, int, list[str]]] = []
         self._directory: Directory | None = None
 
     def check(self, _: dict) -> None:
         now = int(time.time())
         if self._min_gap and self._last_crawl is not None and now - self._last_crawl < self._min_gap:
-            # `agent status` shows only the last run, so the last crawl's problems are reported until the next one.
-            for message in self._crawl_warnings:
-                self.warning(message)
+            # `agent status` shows only the last run, so the last crawl's results are reported until the next one.
+            # The warnings were logged once when the crawl ran, so they are only added to `agent status` here.
+            self.warnings.extend(self._crawl_warnings)
+            for name, value, tags in self._crawl_metrics:
+                self.gauge(name, value, tags=tags)
             if self._last_error:
                 raise Exception(f'Last directory crawl failed: {self._last_error}')
             return
@@ -441,6 +445,7 @@ class ActiveDirectoryDirectoryCheck(AgentCheck):
         self._last_crawl = now
         self._last_error = None
         self._crawl_warnings = []
+        self._crawl_metrics = []
 
         if self._directory is None:
             self._directory = AdsiDirectory()
@@ -469,7 +474,7 @@ class ActiveDirectoryDirectoryCheck(AgentCheck):
         is_pdc = bool(pdc) and pdc.lower() == server.lower()
         # Each domain has its own PDC emulator, so the tag separates the domains of a forest.
         tags = self._tags + [f'domain:{domain_from_dn(domain_dn)}']
-        self.gauge('directory.is_pdc_emulator', int(is_pdc), tags=tags)
+        self._crawl_gauge('directory.is_pdc_emulator', int(is_pdc), tags)
         if not is_pdc:
             self.log.debug('Skipping directory collection: this domain controller is not the PDC emulator')
             return
@@ -500,8 +505,8 @@ class ActiveDirectoryDirectoryCheck(AgentCheck):
         computers = directory.search(domain_dn, COMPUTER_FILTER, COMPUTER_ATTRIBUTES)
         sent_computers = self._submit_all(COMPUTER_TYPE, computers, build_computer, now, expire_at)
 
-        self.gauge('directory.records', sent_users, tags=tags + [f'record_type:{USER_TYPE}'])
-        self.gauge('directory.records', sent_computers, tags=tags + [f'record_type:{COMPUTER_TYPE}'])
+        self._crawl_gauge('directory.records', sent_users, tags + [f'record_type:{USER_TYPE}'])
+        self._crawl_gauge('directory.records', sent_computers, tags + [f'record_type:{COMPUTER_TYPE}'])
 
     def _privileged_groups(
         self, directory: Directory, domain_dn: str, domain_sid: str
@@ -588,6 +593,10 @@ class ActiveDirectoryDirectoryCheck(AgentCheck):
             if global_catalog and group_domain_sid != domain_sid:
                 continue
             privileged_by_primary_rid[int(rid)].add(group_name)
+
+    def _crawl_gauge(self, name: str, value: int, tags: list[str]) -> None:
+        self._crawl_metrics.append((name, value, tags))
+        self.gauge(name, value, tags=tags)
 
     def _crawl_warning(self, message: str) -> None:
         self._crawl_warnings.append(message)
