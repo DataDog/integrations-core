@@ -1,0 +1,1 @@
+Report an `octopus_endpoint` without an `http`, `https` or `unix` scheme as a configuration error.

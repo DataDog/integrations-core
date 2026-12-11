@@ -4,11 +4,14 @@
 
 import copy
 import logging
+from contextlib import nullcontext as does_not_raise
 from datetime import datetime, timezone
 
 import mock
 import pytest
 
+from datadog_checks.base import ConfigurationError
+from datadog_checks.base.utils.http_exceptions import HTTPClientInvalidURLError
 from datadog_checks.dev.utils import get_metadata_metrics
 from datadog_checks.proxmox import ProxmoxCheck
 
@@ -1588,3 +1591,67 @@ def test_resource_filters_events(
         aggregator.assert_event(**event)
 
     assert len(aggregator.events) == len(expected_events)
+
+
+@pytest.mark.parametrize(
+    'url, expectation',
+    [
+        pytest.param(
+            'proxmox.local/api2/json', pytest.raises(ConfigurationError, match='proxmox_server'), id='no scheme'
+        ),
+        pytest.param(
+            'localhost:8006/api2/json',
+            pytest.raises(ConfigurationError, match='proxmox_server'),
+            id='host and port without scheme',
+        ),
+        pytest.param(
+            'ftp://proxmox.local/api2/json',
+            pytest.raises(ConfigurationError, match='proxmox_server'),
+            id='unsupported scheme',
+        ),
+        pytest.param('HTTPS://proxmox.local:8006/api2/json', does_not_raise(), id='uppercase scheme'),
+        pytest.param(' https://proxmox.local:8006/api2/json', does_not_raise(), id='leading whitespace'),
+        pytest.param('unix:///run/proxmox.sock/api2/json', does_not_raise(), id='unix socket path'),
+        pytest.param('unix://%2Frun%2Fproxmox.sock/api2/json', does_not_raise(), id='percent-encoded unix socket'),
+        pytest.param('unix:/run/proxmox.sock/api2/json', does_not_raise(), id='unix socket path without authority'),
+        pytest.param(
+            'unix:/run/proxmox/api2/json',
+            pytest.raises(ConfigurationError, match='proxmox_server'),
+            id='unix path without socket file',
+        ),
+        pytest.param('http:///api2/json', does_not_raise(), id='no host'),
+    ],
+)
+def test_proxmox_server_validation(url, expectation, instance, fake_http):
+    # Without this, a URL the HTTP client can never send reports the API as down instead of only failing the run.
+    # Any other URL must still reach the request, where errors are handled as before the backend-neutral client.
+    check = ProxmoxCheck('proxmox', {}, [{**instance, 'proxmox_server': url}])
+
+    with expectation:
+        check.run_check_initializations()
+
+    assert fake_http.requests == []
+
+
+def test_rejected_server_fails_run_without_metrics(dd_run_check, aggregator, instance, fake_http):
+    # A URL the HTTP client can never send must fail the run, not report the API as down.
+    check = ProxmoxCheck('proxmox', {}, [{**instance, 'proxmox_server': 'proxmox.local/api2/json'}])
+
+    with pytest.raises(Exception, match='proxmox_server'):
+        dd_run_check(check)
+
+    assert aggregator.metric_names == []
+    assert fake_http.requests == []
+
+
+def test_server_without_host_reports_api_down(dd_run_check, aggregator, instance, fake_http):
+    # Validation must let any other URL reach the HTTP client, whose errors the check reports as the API being down.
+    server = 'http:///api2/json'
+    fake_http.register_response('GET', f'{server}/version', HTTPClientInvalidURLError('No host supplied'))
+    check = ProxmoxCheck('proxmox', {}, [{**instance, 'proxmox_server': server}])
+
+    with pytest.raises(Exception, match='No host supplied'):
+        dd_run_check(check)
+
+    assert [request.url for request in fake_http.requests] == [f'{server}/version']
+    aggregator.assert_metric('proxmox.api.up', 0, tags=[f'proxmox_server:{server}', 'proxmox_status:down', 'testing'])
