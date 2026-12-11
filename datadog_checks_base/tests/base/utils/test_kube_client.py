@@ -20,6 +20,7 @@ from unittest.mock import MagicMock
 
 import pytest
 import yaml
+from requests.exceptions import SSLError
 
 from datadog_checks.base.stubs.http import FakeHTTPResponse
 from datadog_checks.base.utils import kube_client
@@ -45,7 +46,7 @@ def kubeconfig(user=None, **cluster):
 
 @pytest.fixture
 def http(monkeypatch, fake_http):
-    def create(instance, init_config, *, agnostic):
+    def create(instance, init_config, *, agnostic, recover_intermediate_certs):
         return fake_http.create_client(instance=instance, init_config=init_config)
 
     monkeypatch.setattr(kube_client, 'create_http_client', create)
@@ -886,6 +887,31 @@ def test_environment_proxy_routes_kubernetes_and_oidc_without_netrc(monkeypatch,
         finally:
             proxy.shutdown()
             thread.join()
+
+
+@pytest.mark.parametrize('oidc_discovery', [False, True], ids=['kubernetes-api', 'oidc-discovery'])
+def test_tls_failure_does_not_attempt_direct_certificate_recovery(monkeypatch, mocker, oidc_discovery):
+    monkeypatch.setenv('https_proxy', 'http://proxy.example.test:8080')
+    monkeypatch.setenv('no_proxy', '')
+    request = mocker.patch('requests.Session.get', side_effect=SSLError('certificate verification failed'))
+    direct_socket = mocker.patch('datadog_checks.base.utils.http.create_socket_connection', side_effect=OSError)
+    server = 'https://cluster.example.test:443'
+    config = kubeconfig(server=server)
+    if oidc_discovery:
+        issuer = 'https://issuer.example.test:443'
+        provider = {'id-token': jwt(0), 'idp-issuer-url': issuer, 'client-id': 'id', 'refresh-token': 'synthetic'}
+        config = kubeconfig({'auth-provider': {'name': 'oidc', 'config': provider}}, server=server)
+        url = issuer + '/.well-known/openid-configuration'
+        expected_error = KubernetesConfigError
+    else:
+        url = server + '/api/v1/pods'
+        expected_error = HTTPClientSSLError
+    with KubernetesClient(kubeconfig=config) as client, pytest.raises(expected_error):
+        client.list('pods')
+    assert request.call_count == 1
+    assert request.call_args.args[0] == url
+    assert request.call_args.kwargs['proxies']['https'] == 'http://proxy.example.test:8080'
+    direct_socket.assert_not_called()
 
 
 def test_invalid_kubeconfig_does_not_echo_secret(tmp_path):

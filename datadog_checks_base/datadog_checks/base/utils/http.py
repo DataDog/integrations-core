@@ -1102,9 +1102,13 @@ def create_http_client(
     logger: logging.Logger | logging.LoggerAdapter | None = None,
     *,
     agnostic: bool = False,
+    recover_intermediate_certs: bool = True,
 ) -> HTTPClient:
-    """Construct the HTTP client, using the backend-neutral contract when agnostic is set."""
-    return RequestsWrapper(instance or {}, init_config, remapper, logger, agnostic=agnostic)
+    """Construct the HTTP client, optionally disabling certificate recovery after TLS errors."""
+    client = RequestsWrapper(instance or {}, init_config, remapper, logger, agnostic=agnostic)
+    if not recover_intermediate_certs:
+        client.aia_chasing_max_depth = 0
+    return client
 
 
 @contextmanager

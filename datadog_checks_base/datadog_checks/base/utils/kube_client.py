@@ -109,7 +109,13 @@ def _named_entries(configs: list[tuple[dict, Path | None]], section: str) -> dic
 
 
 def _new_http(instance: dict) -> HTTPClient:
-    http = create_http_client({'allow_redirects': False, **instance}, {'use_agent_proxy': False}, agnostic=True)
+    # Certificate recovery can open a direct, unverified connection outside the selected proxy route.
+    http = create_http_client(
+        {'allow_redirects': False, **instance},
+        {'use_agent_proxy': False},
+        agnostic=True,
+        recover_intermediate_certs=False,
+    )
     # Only the explicit per-request proxies below may come from the environment.
     http.trust_env = False
     return http
