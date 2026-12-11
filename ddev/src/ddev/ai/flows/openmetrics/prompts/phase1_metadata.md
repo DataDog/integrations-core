@@ -21,8 +21,6 @@ The summary above lists every endpoint and the path to each **metrics catalog** 
 2. **Every rename mapping present in the integration package.** There is `metrics.yaml` for
    one endpoint, or one `metrics/<endpoint_name>.yaml` per endpoint when several were inspected.
 
-The scaffolded directory already exists; list it if you need to confirm the path.
-
 ## One metadata file for the union
 
 There is always exactly one `<integration_name>/metadata.csv`, regardless of endpoint count.
