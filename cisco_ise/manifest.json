@@ -11,7 +11,18 @@
     "changelog": "CHANGELOG.md",
     "description": "Track network access and device administration from Cisco ISE logs",
     "title": "Cisco ISE",
-    "media": [],
+    "media": [
+      {
+        "caption": "Cisco ISE Overview",
+        "image_url": "images/cisco_ise_overview_light.png",
+        "media_type": "image"
+      },
+      {
+        "caption": "Cisco ISE Overview",
+        "image_url": "images/cisco_ise_overview_dark.png",
+        "media_type": "image"
+      }
+    ],
     "classifier_tags": [
       "Supported OS::Linux",
       "Supported OS::Windows",
@@ -32,6 +43,9 @@
       "configuration": {
         "spec": "assets/configuration/spec.yaml"
       }
+    },
+    "dashboards": {
+      "Cisco ISE Overview": "assets/dashboards/cisco_ise_overview.json"
     },
     "logs": {
       "source": "cisco-ise"
