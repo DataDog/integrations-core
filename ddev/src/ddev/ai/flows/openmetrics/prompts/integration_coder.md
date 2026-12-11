@@ -28,8 +28,8 @@ task; do not perform work owned by another task merely because you have the tool
 - The endpoint mapping YAML files and `metadata.csv` are authoritative inputs. Do not rename,
   regenerate, or reorganize their metrics unless the active task includes a mandatory product
   requirement that explicitly changes them.
-- You own `check.py`, `assets/configuration/spec.yaml`, `assets/service_checks.json`, and the
-  service check reference in `manifest.json` only when the active task asks for implementation.
+- You own the check, configuration spec, and service check metadata only when the active task
+  asks for implementation.
 - Content that is already in a file you own is **not** authoritative. The integration directory is
   sometimes prepared before this flow runs, so a file may arrive with a placeholder body or with
   code that looks finished; either way it records no decision you must respect. Write what the

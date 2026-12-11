@@ -135,9 +135,8 @@ configuration example.
      the `example:` (e.g. a boolean that defaults to `true` carries both `example: true` and
      `default: true`).
 
-3. **Service check metadata** — the scaffold does not create `assets/service_checks.json` or its
-   manifest entry. Create the file with exactly one entry, following
-   `krakend/assets/service_checks.json` and `n8n/assets/service_checks.json`. Set its `check` to
+3. **Service check metadata** — create `assets/service_checks.json` with exactly one entry,
+   following `krakend/assets/service_checks.json` and `n8n/assets/service_checks.json`. Set its `check` to
    `<namespace>.openmetrics.health` using the exact `__NAMESPACE__` from `check.py`, even if it
    differs from the directory name. Use statuses `ok` and `critical`: the inherited check reports
    `OK` on a successful scrape and `CRITICAL` on failure. Fill the remaining metadata fields for
@@ -155,6 +154,6 @@ configuration example.
 ## Finish
 
 Summarize the check you wrote (namespace; whether you added anything beyond the minimum and
-why), the spec, the service check metadata and manifest reference, and the outcome of regeneration
-and formatting. For each product requirement, state what you changed and where (e.g. "dropped
-`krakend.foo` from its endpoint mapping and metadata.csv") — or note that no requirements were provided. A reviewer will verify your work.
+why), the spec, the service check metadata, and the outcome of regeneration and formatting.
+For each product requirement, state what changed and where, or note that none were provided.
+A reviewer will verify your work.
