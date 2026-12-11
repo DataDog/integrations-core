@@ -52,18 +52,10 @@ def test_duplicate_name_last_one_wins(fake_tool: FakeToolFactory) -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_empty_registry_returns_empty_list():
-    assert ToolRegistry([]).definitions == []
-
-
-def test_tool_registry_definitions_returns_all_tool_definitions(fake_tool: FakeToolFactory) -> None:
-    registry = ToolRegistry([fake_tool("a"), fake_tool("b")])
-    assert len(registry.definitions) == 2
-
-
-def test_definition_contains_tool_name(fake_tool: FakeToolFactory) -> None:
-    registry = ToolRegistry([fake_tool("mytool")])
-    assert registry.definitions[0]["name"] == "mytool"
+def test_tool_definitions_preserve_registry_order_when_filtering(fake_tool: FakeToolFactory):
+    registry = ToolRegistry([fake_tool("a"), fake_tool("b"), fake_tool("c")])
+    definitions = registry.definitions(["c", "unknown", "a"])
+    assert [definition.name for definition in definitions] == ["a", "c"]
 
 
 # ---------------------------------------------------------------------------
@@ -193,7 +185,7 @@ async def test_cwd_tool_reports_process_working_directory(tmp_path, monkeypatch)
 
 def test_from_names_empty(tmp_path):
     registry = from_names([], tmp_path)
-    assert registry.definitions == []
+    assert registry.definitions() == []
 
 
 def test_from_names_unknown_raises(tmp_path):
@@ -204,14 +196,13 @@ def test_from_names_unknown_raises(tmp_path):
 @pytest.mark.parametrize("name", TOOLS_WITHOUT_EXTRA_DEPS)
 def test_from_names_each_known_tool(name, tmp_path):
     registry = from_names([name], tmp_path)
-    assert len(registry.definitions) == 1
-    assert registry.definitions[0]["name"] == name
+    assert [definition.name for definition in registry.definitions()] == [name]
 
 
 def test_from_names_all_at_once(tmp_path):
     all_names = TOOLS_WITHOUT_EXTRA_DEPS
     registry = from_names(all_names, tmp_path)
-    built_names = {d["name"] for d in registry.definitions}
+    built_names = {definition.name for definition in registry.definitions()}
     assert built_names == set(all_names)
 
 
@@ -338,21 +329,20 @@ def test_available_tool_names_includes_web_fetch():
 
 def test_from_names_multiple_native(tmp_path):
     registry = from_names(["web_search", "web_fetch"], tmp_path)
-    assert registry.definitions == []
-    assert registry.native_tool_names == ("web_search", "web_fetch")
+    assert registry.definitions() == []
+    assert registry.native_tool_names() == ("web_search", "web_fetch")
 
 
 def test_from_names_native_only(tmp_path):
     registry = from_names(["web_search"], tmp_path)
-    assert registry.definitions == []
-    assert registry.native_tool_names == ("web_search",)
+    assert registry.definitions() == []
+    assert registry.native_tool_names() == ("web_search",)
 
 
 def test_from_names_client_and_native(tmp_path):
     registry = from_names(["read_file", "web_search"], tmp_path)
-    assert len(registry.definitions) == 1
-    assert registry.definitions[0]["name"] == "read_file"
-    assert registry.native_tool_names == ("web_search",)
+    assert [definition.name for definition in registry.definitions()] == ["read_file"]
+    assert registry.native_tool_names() == ("web_search",)
 
 
 def test_from_names_native_not_in_tools_dict(tmp_path):
@@ -369,7 +359,7 @@ def test_native_tool_names_not_affected_by_input_mutation():
     names = ["web_search"]
     registry = ToolRegistry([], native_tool_names=names)
     names.append("web_fetch")
-    assert registry.native_tool_names == ("web_search",)
+    assert registry.native_tool_names() == ("web_search",)
 
 
 def test_filter_read_only_includes_native_read_only():

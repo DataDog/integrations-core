@@ -8,12 +8,17 @@ from unittest.mock import Mock
 import httpx2
 import pytest
 
+from ddev.ai.agent.anthropic_agent import AnthropicAgent
 from ddev.ai.agent.anthropic_client import SDK_AUTH_DISABLED, check_messages_access, messages_client
 from ddev.ai.agent.exceptions import AgentConnectionError, ModelAccessError
 from ddev.ai.errors import RunAbortError
 from ddev.ai.model_catalog import ModelResolver, Route
 from ddev.ai.runtime.connections import DirectConnection, GatewayConnection
 from ddev.ai.runtime.tokens import DirectTokenProducer, TokenProducer
+from ddev.ai.tools.fs.file_access_policy import FileAccessPolicy
+from ddev.ai.tools.fs.file_registry import FileRegistry
+from ddev.ai.tools.fs.read_file import ReadFileTool
+from ddev.ai.tools.registry import ToolRegistry
 
 
 def _message(model: str) -> httpx2.Response:
@@ -103,6 +108,56 @@ async def test_messages_only_sends_the_routes_credential(monkeypatch, tmp_path, 
 
     assert result.status == 200
     assert result.model_confirmed
+
+
+@pytest.mark.parametrize("route", [Route.DIRECT, Route.AI_GATEWAY])
+async def test_agent_serializes_local_schema_without_requiring_optional_arguments(route, tmp_path):
+    model = ModelResolver().resolve("haiku", route=route)
+    message = _message(model.binding.model.removeprefix("anthropic/")).json()
+    message["stop_reason"] = None
+    events = [
+        {"type": "message_start", "message": message},
+        {"type": "message_delta", "delta": {"stop_reason": "end_turn"}, "usage": {"output_tokens": 1}},
+        {"type": "message_stop"},
+    ]
+    requests: list[httpx2.Request] = []
+
+    def handle(request: httpx2.Request) -> httpx2.Response:
+        requests.append(request)
+        return httpx2.Response(
+            200,
+            headers={"content-type": "text/event-stream"},
+            text="".join(f"event: {event['type']}\ndata: {json.dumps(event)}\n\n" for event in events),
+        )
+
+    transport = httpx2.MockTransport(handle)
+    if route is Route.AI_GATEWAY:
+        tokens = Mock(spec=TokenProducer)
+        tokens.token_for.return_value = "ddpat_gateway_secret"
+        connection = GatewayConnection(tokens, transport=transport)
+    else:
+        connection = DirectConnection(DirectTokenProducer({"anthropic": lambda: "direct-secret"}), transport=transport)
+    file_registry = FileRegistry(FileAccessPolicy(tmp_path, "example"))
+    tools = ToolRegistry([ReadFileTool(file_registry, "test")])
+    try:
+        async with messages_client(connection) as client:
+            agent = AnthropicAgent(client, tools, "Answer briefly.", "test", model)
+            await agent.send("Read a file.")
+    finally:
+        await connection.aclose()
+
+    (request,) = requests
+    (tool,) = json.loads(request.content)["tools"]
+    assert tool["name"] == "read_file"
+    assert tool["description"].startswith("Reads contents of a text file")
+    assert not tool.get("strict", False)
+    schema = tool["input_schema"]
+    assert schema["type"] == "object"
+    assert schema["required"] == ["path"]
+    assert schema["additionalProperties"] is False
+    assert schema["properties"]["path"]["type"] == "string"
+    assert schema["properties"]["offset"]["minimum"] == 0
+    assert schema["properties"]["limit"]["minimum"] == 1
 
 
 @pytest.mark.parametrize(

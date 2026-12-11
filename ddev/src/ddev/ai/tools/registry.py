@@ -8,13 +8,11 @@ from dataclasses import dataclass
 from importlib import import_module
 from typing import TYPE_CHECKING
 
-from anthropic.types import ToolParam
-
 from ddev.ai.tools.fs.file_access_policy import FileAccessPolicy
 from ddev.ai.tools.fs.file_registry import FileRegistry
 
 from .core.protocol import ToolProtocol
-from .core.types import ToolResult
+from .core.types import ToolDefinition, ToolResult
 
 if TYPE_CHECKING:
     from ddev.ai.agent.scope import AgentScope
@@ -130,19 +128,16 @@ class ToolRegistry:
         self._tools: dict[str, ToolProtocol] = {tool.name: tool for tool in tools}
         self._native_tool_names: tuple[str, ...] = tuple(native_tool_names or ())
 
-    @property
-    def native_tool_names(self) -> Sequence[str]:
-        """Provider-executed tool names selected for this registry (order preserved)."""
-        return self._native_tool_names
+    def native_tool_names(self, allowed_tools: Sequence[str] | None = None) -> tuple[str, ...]:
+        """Select registered provider-executed tools in registry order."""
+        if allowed_tools is None:
+            return self._native_tool_names
+        allowed = set(allowed_tools)
+        return tuple(name for name in self._native_tool_names if name in allowed)
 
     @staticmethod
     def available_tool_names() -> list[str]:
-        """All tool names from_names can resolve: client tools + native (server) tools.
-
-        Native tools are appended last. The cache breakpoint in AnthropicAgent lands on
-        the final element of this list, so the last native tool in NATIVE_TOOL_NAMES acts
-        as the static-prefix cache anchor. Keep that tool last when adding new native tools.
-        """
+        """All names from_names can resolve, with native tools after local tools."""
         return [*TOOL_MANIFEST, *NATIVE_TOOL_NAMES]
 
     @classmethod
@@ -185,10 +180,10 @@ class ToolRegistry:
             tools.append(spec.factory(tool_cls, ctx))
         return cls(tools, native_tool_names=native_tool_names)
 
-    @property
-    def definitions(self) -> list[ToolParam]:
-        """Return Anthropic SDK tool definitions for all registered tools."""
-        return [tool.definition for tool in self._tools.values()]
+    def definitions(self, allowed_tools: Sequence[str] | None = None) -> list[ToolDefinition]:
+        """Select local tool definitions in registry order. None selects all local tools."""
+        allowed = None if allowed_tools is None else set(allowed_tools)
+        return [tool.definition for name, tool in self._tools.items() if allowed is None or name in allowed]
 
     async def run(self, name: str, raw: dict[str, object]) -> ToolResult:
         """Execute a tool by name, returning an error result if not found."""

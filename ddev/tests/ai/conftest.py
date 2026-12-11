@@ -13,7 +13,7 @@ from typing import Protocol
 
 import pytest
 
-from ddev.ai.tools.core.types import ToolResult
+from ddev.ai.tools.core.types import ToolDefinition, ToolResult
 
 
 class FakeTool:
@@ -42,8 +42,8 @@ class FakeTool:
         return f"Fake tool {self._name}"
 
     @property
-    def definition(self) -> dict[str, object]:
-        return {"name": self._name, "description": self.description, "input_schema": {}}
+    def definition(self) -> ToolDefinition:
+        return ToolDefinition(name=self._name, description=self.description, input_schema={"type": "object"})
 
     async def run(self, raw: dict[str, object]) -> ToolResult:
         self.calls.append(raw)
