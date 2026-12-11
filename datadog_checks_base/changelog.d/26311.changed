@@ -1,0 +1,1 @@
+Limit port-based configuration discovery to hinted ports by default; integrations must explicitly enable fallback to probe other exposed ports.

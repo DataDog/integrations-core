@@ -6,6 +6,7 @@ files:
     strategies:
     - template: discovery/openmetrics_from_ports
       overrides:
+        fallback: false
         port_hints:
         - 9145
   options:

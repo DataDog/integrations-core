@@ -16,6 +16,6 @@ def is_https_port(port: Port) -> bool:
 
 @discovery_strategy(provides=('endpoint',))
 def from_nginx_ports(service: Service, port_hints: list[int]):
-    for port in candidate_ports(service, port_hints):
+    for port in candidate_ports(service, port_hints, fallback=False):
         scheme = 'https' if is_https_port(port) else 'http'
         yield {'endpoint': SimpleNamespace(scheme=scheme, port=port)}

@@ -1,6 +1,8 @@
 # (C) Datadog, Inc. 2026-present
 # All rights reserved
 # Licensed under a 3-clause BSD style license (see LICENSE)
+import pytest
+
 from ...utils import get_model_consumer, get_spec, normalize_yaml
 
 
@@ -224,7 +226,8 @@ def test_literal_candidate_values():
     )
 
 
-def test_can_disable_port_fallback():
+@pytest.mark.parametrize('fallback, fallback_argument', [('false', ', fallback=False'), ('true', ', fallback=True')])
+def test_port_fallback_override(fallback: str, fallback_argument: str):
     consumer = get_model_consumer(
         """
         name: test
@@ -236,7 +239,7 @@ def test_can_disable_port_fallback():
             - strategy: from_ports
               port_hints:
               - 9090
-              fallback: false
+              fallback: FALLBACK
               candidates:
               - endpoint: http://{service.host}:{port.number}/m
           options:
@@ -249,7 +252,7 @@ def test_can_disable_port_fallback():
               required: true
               value:
                 type: string
-        """
+        """.replace('FALLBACK', fallback)
     )
 
     discovery_contents, discovery_errors = consumer.render()['test.yaml']['discovery.py']
@@ -272,7 +275,7 @@ def test_can_disable_port_fallback():
                 by_alias=True, mode='json', exclude_none=True
             )
             # discovery[0]: from_ports
-            for port in candidate_ports(service, [9090], fallback=False):
+            for port in candidate_ports(service, [9090]FALLBACK_ARGUMENT):
                 ctx = {'port': port}
                 instance_data = {
                     'endpoint': 'http://{service.host}:{port.number}/m'.format(service=service, **ctx),
@@ -289,7 +292,7 @@ def test_can_disable_port_fallback():
                 yield from _generated_candidates(service)
             else:
                 yield from override(service, default=_generated_candidates)
-        """
+        """.replace('FALLBACK_ARGUMENT', fallback_argument)
     )
 
 

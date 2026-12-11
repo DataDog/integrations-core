@@ -75,7 +75,7 @@ services:
     labels:
       com.datadoghq.ad.logs: '[{"source": "n8n", "service": "n8n-worker", "type": "docker"}]'
     ports:
-      - "5680:5680"
+      - "5680:5678"
     environment:
       - EXECUTIONS_MODE=queue
       - QUEUE_BULL_REDIS_HOST=redis
@@ -93,7 +93,7 @@ services:
       - N8N_METRICS_INCLUDE_WORKFLOW_ID_LABEL=true
       - N8N_METRICS_INCLUDE_WORKFLOW_STATISTICS=true
       - QUEUE_HEALTH_CHECK_ACTIVE=true
-      - QUEUE_HEALTH_CHECK_PORT=5680
+      - QUEUE_HEALTH_CHECK_PORT=5678
     volumes:
       - n8n_data:/home/node/.n8n
     depends_on:
