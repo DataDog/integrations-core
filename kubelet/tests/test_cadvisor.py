@@ -70,6 +70,7 @@ def test_kubelet_check_cadvisor(monkeypatch, aggregator, tagger, fake_http):
     )
     fake_http.register_response('HEAD', 'http://127.0.0.1:10255/metrics/probes', FakeHTTPResponse(status_code=404))
     check = KubeletCheck('kubelet', init_config, [instance])
+    # fake_http records client settings but doesn't apply them to requests.
     legacy_client = fake_http.created_clients[0]
     assert not legacy_client.instance
     assert legacy_client.init_config == {'use_agent_proxy': False}
