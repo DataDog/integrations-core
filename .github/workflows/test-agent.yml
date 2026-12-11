@@ -40,7 +40,36 @@ on:
         type: string
 
 jobs:
+  # The release automation can trigger this workflow before the images are published, and the
+  # `-jmx` variant lags the base image. Waiting here keeps every job from failing its E2E pull.
+  wait-for-images:
+    runs-on: ubuntu-latest
+    permissions: {}
+    timeout-minutes: 20
+    steps:
+    - name: Wait for the Agent images
+      env:
+        AGENT_IMAGE: ${{ inputs.agent-image }}
+        AGENT_IMAGE_WINDOWS: ${{ inputs.agent-image-windows }}
+      run: |
+        images=("$AGENT_IMAGE" "$AGENT_IMAGE_WINDOWS")
+        # JMX environments pull a `-jmx` variant. Mirror `normalize_agent_image_name` in
+        # `ddev/src/ddev/e2e/agent/image.py`, which adds the suffix only to a versioned Datadog tag and
+        # leaves digests and other references unchanged.
+        version_tag='([0-9]+(\.[0-9x]+)*|latest|main|master|nightly)(-rc(\.[0-9]+)?)?(-[a-zA-Z0-9]+)*'
+        if [[ "$AGENT_IMAGE" =~ ^(datadog|registry\.datadoghq\.com)/[^:]+:${version_tag}$ && "$AGENT_IMAGE" != *-jmx* ]]; then
+          images+=("$AGENT_IMAGE-jmx")
+        fi
+        for image in "${images[@]}"; do
+          until docker manifest inspect "$image" > /dev/null 2>&1; do
+            echo "Waiting for $image to be published"
+            sleep 15
+          done
+          echo "Found $image"
+        done
+
   test:
+    needs: wait-for-images
     uses: ./.github/workflows/test-all.yml
     with:
       repo: core
@@ -65,6 +94,7 @@ jobs:
   # reports only its own `Dispatcher (test-agent)` statuses, and `blocking: false` keeps its failures
   # from failing this workflow.
   dispatcher:
+    needs: wait-for-images
     uses: DataDog/integrations-core/.github/workflows/test-dispatch.yml@master
     with:
       # A tag supplies its own commit, so exactly one of the two is passed.
