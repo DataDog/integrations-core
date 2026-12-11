@@ -20,7 +20,8 @@ from requests.exceptions import SSLError
 from datadog_checks.base.stubs.http import FakeHTTPResponse
 from datadog_checks.base.utils import http as http_module
 from datadog_checks.base.utils.http import RequestsWrapper, load_x509_certificates
-from datadog_checks.base.utils.http_exceptions import HTTPClientSSLError
+from datadog_checks.base.utils.http_exceptions import HTTPClientRequestError, HTTPClientSSLError
+from datadog_checks.base.utils.kube_client import KubernetesClient
 from datadog_checks.base.utils.tls import TlsConfig
 from datadog_checks.dev.utils import ON_WINDOWS
 
@@ -460,6 +461,52 @@ def test_tls_server_name_overrides_sni_and_verification_without_changing_host(tm
         assert http.get(f'https://127.0.0.1:{server.server_port}').text == 'ok'
     assert handshakes == ['localhost']
     assert server.headers[0]['Host'] == f'127.0.0.1:{server.server_port}'
+
+
+def test_kubernetes_rejects_untrusted_https_proxy_even_when_skipping_origin_verification(tmp_path, monkeypatch):
+    _, intermediate, leaf, leaf_key = build_chain('http://127.0.0.1:1/unused')
+    chain = tmp_path / 'proxy.pem'
+    key = tmp_path / 'proxy.key'
+    chain.write_bytes(
+        leaf.public_bytes(serialization.Encoding.PEM) + intermediate.public_bytes(serialization.Encoding.PEM)
+    )
+    write_key(key, leaf_key)
+    connect_requests = []
+
+    class ProxyHandler(BaseHTTPRequestHandler):
+        def do_CONNECT(self):
+            connect_requests.append(self.path)
+            self.send_error(502)
+
+        def log_message(self, *args):
+            pass
+
+    proxy = ThreadingHTTPServer(('127.0.0.1', 0), ProxyHandler)
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.load_cert_chain(chain, key)
+    proxy.socket = context.wrap_socket(proxy.socket, server_side=True)
+    config = {
+        'current-context': 'synthetic',
+        'contexts': [{'name': 'synthetic', 'context': {'cluster': 'api'}}],
+        'clusters': [
+            {
+                'name': 'api',
+                'cluster': {
+                    'server': 'https://cluster.example.test',
+                    'insecure-skip-tls-verify': True,
+                },
+            }
+        ],
+    }
+    with run_server(proxy):
+        monkeypatch.setenv('https_proxy', f'https://127.0.0.1:{proxy.server_port}')
+        monkeypatch.setenv('no_proxy', '')
+        with (
+            KubernetesClient(kubeconfig=config) as client,
+            pytest.raises(HTTPClientRequestError, match='CERTIFICATE_VERIFY_FAILED'),
+        ):
+            client.list('pods')
+    assert connect_requests == []
 
 
 class TestAIAChasing:

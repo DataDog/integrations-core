@@ -745,11 +745,12 @@ def test_azure_refreshes_on_expiry(http, monkeypatch):
 
 def test_gcp_command_refresh_honors_token_and_expiry_keys(http):
     program = "print('{\"data\": {\"token\": \"refreshed\", \"expiry\": \"2099-01-01T00:00:00Z\"}}')"
+    quote_args = subprocess.list2cmdline if sys.platform == 'win32' else shlex.join
     config = {
         'access-token': 'old',
         'expiry': '2000-01-01T00:00:00Z',
         'cmd-path': sys.executable,
-        'cmd-args': f'-c {shlex.quote(program)}',
+        'cmd-args': quote_args(['-c', program]),
         'token-key': '{.data.token}',
         'expiry-key': '{.data.expiry}',
     }
@@ -757,6 +758,32 @@ def test_gcp_command_refresh_honors_token_and_expiry_keys(http):
     with KubernetesClient(kubeconfig=kubeconfig({'auth-provider': {'name': 'gcp', 'config': config}})) as client:
         client.list('pods')
     assert http.requests[0].options['headers']['Authorization'] == 'Bearer refreshed'
+
+
+@pytest.mark.skipif(sys.platform != 'win32', reason='Requires the Windows command-line parser')
+@pytest.mark.parametrize('separate_args', [False, True], ids=['combined-cmd-path', 'separate-cmd-args'])
+def test_gcp_windows_command_preserves_paths_and_quoted_args(http, monkeypatch, separate_args):
+    command = r'C:\Program Files\Cloud SDK\gcloud.exe'
+    cmd_args = r'config --credential-file "D:\Service Files\token.json" --config=C:\Agent\gcloud'
+    provider = {'cmd-path': f'"{command}" {cmd_args}'}
+    if separate_args:
+        provider = {'cmd-path': command, 'cmd-args': cmd_args}
+    calls = []
+
+    def run(args, **kwargs):
+        calls.append((args, kwargs.get('shell', False)))
+        result = {'credential': {'access_token': 'synthetic', 'token_expiry': '2099-01-01T00:00:00Z'}}
+        return subprocess.CompletedProcess(args, 0, json.dumps(result))
+
+    monkeypatch.setattr(subprocess, 'run', run)
+    http.register_response('GET', SERVER + '/api/v1/pods', FakeHTTPResponse(json_result={'items': []}))
+    config = kubeconfig({'auth-provider': {'name': 'gcp', 'config': provider}})
+    with KubernetesClient(kubeconfig=config) as client:
+        client.list('pods')
+    assert calls == [
+        ([command, 'config', '--credential-file', r'D:\Service Files\token.json', r'--config=C:\Agent\gcloud'], False)
+    ]
+    assert http.requests[0].options['headers']['Authorization'] == 'Bearer synthetic'
 
 
 def test_gcp_refresh_works_with_a_read_only_kubeconfig(http, monkeypatch, tmp_path, caplog):

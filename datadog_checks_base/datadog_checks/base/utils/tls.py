@@ -55,6 +55,7 @@ class TlsConfig(BaseModel, frozen=True):
     tls_server_name: str | None = None
     tls_validate_hostname: bool = True
     tls_verify: bool = True
+    tls_verify_proxy: bool = False
 
 
 def _load_certifi_fallback(context):

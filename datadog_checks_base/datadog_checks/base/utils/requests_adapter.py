@@ -319,14 +319,27 @@ class RequestsCookies:
 class SSLContextAdapter(requests.adapters.HTTPAdapter):
     """Use an integration-managed SSL context for requests connections."""
 
-    def __init__(self, ssl_context: ssl.SSLContext, *, server_name: str | None = None) -> None:
+    def __init__(
+        self,
+        ssl_context: ssl.SSLContext,
+        *,
+        server_name: str | None = None,
+        verify_proxy: bool = False,
+    ) -> None:
         self.ssl_context = ssl_context
         self.server_name = server_name
+        self.verify_proxy = verify_proxy
         super().__init__()
 
     def init_poolmanager(self, connections: int, maxsize: int, block: bool = False, **pool_kwargs: Any) -> None:
         pool_kwargs['ssl_context'] = self.ssl_context
         return super().init_poolmanager(connections, maxsize, block=block, **pool_kwargs)
+
+    def proxy_manager_for(self, proxy: str, **proxy_kwargs: Any) -> Any:
+        if self.verify_proxy and proxy.lower().startswith('https://') and proxy not in self.proxy_manager:
+            # The HTTPS proxy must not inherit the origin's TLS settings or client credentials.
+            proxy_kwargs['proxy_ssl_context'] = create_ssl_context({'tls_verify': True})
+        return super().proxy_manager_for(proxy, **proxy_kwargs)
 
     def cert_verify(self, conn: Any, url: str, verify: bool | str, cert: Any) -> None:
         """Keep certificate verification in the integration-managed SSL context."""
@@ -352,11 +365,12 @@ def create_https_adapter(
 ) -> requests.adapters.HTTPAdapter:
     """Create a requests adapter for the supplied TLS behavior."""
     context = create_ssl_context(tls_config)
+    verify_proxy = tls_config.get('tls_verify_proxy', False)
     if use_host_header:
 
         class SSLContextHostHeaderAdapter(SSLContextAdapter, _http_utils.HostHeaderSSLAdapter):
             def __init__(self, ssl_context: ssl.SSLContext, **kwargs: Any) -> None:
-                SSLContextAdapter.__init__(self, ssl_context, **kwargs)
+                SSLContextAdapter.__init__(self, ssl_context, verify_proxy=verify_proxy)
                 _http_utils.HostHeaderSSLAdapter.__init__(self, **kwargs)
 
             def init_poolmanager(self, connections: int, maxsize: int, block: bool = False, **pool_kwargs: Any) -> None:
@@ -367,7 +381,7 @@ def create_https_adapter(
 
         return SSLContextHostHeaderAdapter(context)
 
-    return SSLContextAdapter(context, server_name=tls_config.get('tls_server_name'))
+    return SSLContextAdapter(context, server_name=tls_config.get('tls_server_name'), verify_proxy=verify_proxy)
 
 
 if TYPE_CHECKING:

@@ -10,6 +10,7 @@ import logging
 import os
 import shlex
 import subprocess
+import sys
 import time
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager, nullcontext
@@ -111,7 +112,7 @@ def _named_entries(configs: list[tuple[dict, Path | None]], section: str) -> dic
 def _new_http(instance: dict) -> HTTPClient:
     # Certificate recovery can open a direct, unverified connection outside the selected proxy route.
     http = create_http_client(
-        {'allow_redirects': False, **instance},
+        {'allow_redirects': False, 'tls_verify_proxy': True, **instance},
         {'use_agent_proxy': False},
         agnostic=True,
         aia_chasing_max_depth=0,
@@ -134,6 +135,29 @@ def _environment_proxies(url: str) -> dict[str, str]:
         if proxy_bypass_environment(authority, {'no': ','.join(exclusions)}) or should_bypass_proxy(url, exclusions):
             return {}
     return proxies
+
+
+def _split_gcp_command(value: str) -> list[str]:
+    if sys.platform != 'win32':
+        return shlex.split(value)
+    from ctypes import POINTER, WinDLL, WinError, byref, c_int, c_void_p, get_last_error
+    from ctypes.wintypes import LPCWSTR, LPWSTR
+
+    parse = WinDLL('shell32', use_last_error=True).CommandLineToArgvW
+    parse.argtypes = (LPCWSTR, POINTER(c_int))
+    parse.restype = POINTER(LPWSTR)
+    free = WinDLL('kernel32').LocalFree
+    free.argtypes = (c_void_p,)
+    free.restype = c_void_p
+    count = c_int()
+    # Supplying argv[0] avoids the parser's special handling of the executable name.
+    parts = parse(f'gcp {value}', byref(count))
+    if not parts:
+        raise WinError(get_last_error())
+    try:
+        return parts[1 : count.value]
+    finally:
+        free(parts)
 
 
 def _command(args: list[str], *, cwd: Path | None = None, env: dict[str, str] | None = None) -> Any:
@@ -548,9 +572,9 @@ class _LegacyAuth:
                 return current, {}
         if cmd := self._config.get('cmd-path'):
             if 'cmd-args' in self._config:
-                args = [cmd, *shlex.split(self._config['cmd-args'])]
+                args = [cmd, *_split_gcp_command(self._config['cmd-args'])]
             else:
-                args = shlex.split(cmd)
+                args = _split_gcp_command(cmd)
             result = _command(args)
             token = self._gcp_field(result, 'token-key', 'access_token')
             deadline = self._gcp_field(result, 'expiry-key', 'token_expiry')

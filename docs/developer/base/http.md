@@ -127,6 +127,10 @@ basic authentication. Client certificates also work with these methods. File-bas
 provider credentials in the selected user's file without replacing the file or its permissions. Clients using this helper
 coordinate write-back with an advisory lock; external editors may not honor it. If a write fails, the client attempts to
 restore the original bytes, but an in-place update is not crash-atomic. Inline configuration is not written back.
+
+For legacy GCP authentication, Application Default Credentials require `google-auth` in the check's Python environment.
+A still-usable access token or a configured `cmd-path` does not require `google-auth`.
+
 For OIDC discovery and token exchange, the issuer must be trusted by the system or by the configured
 `idp-certificate-authority` or `idp-certificate-authority-data`. The discovery document must name the configured issuer.
 A private issuer previously relying on unverified discovery needs its CA configured. This trust is independent of the
