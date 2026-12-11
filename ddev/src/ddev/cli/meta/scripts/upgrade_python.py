@@ -4,12 +4,12 @@
 from __future__ import annotations
 
 import asyncio
+import json
 import re
 from typing import TYPE_CHECKING
 
 import click
 import httpx
-import orjson
 from packaging.version import Version
 
 if TYPE_CHECKING:
@@ -379,7 +379,7 @@ def get_pbs_release_info(app: Application, python_version: str) -> dict[str, str
         # Get latest PBS release tag
         response = httpx.get(PBS_LATEST_RELEASE_URL, timeout=30)
         response.raise_for_status()
-        release = orjson.loads(response.text).get('tag_name')
+        release = json.loads(response.text).get('tag_name')
         if not release:
             return None
 
@@ -446,7 +446,7 @@ def get_python_sha256_hashes(app: Application, version: str) -> dict[str, str]:
             # Explicitly verify SSL/TLS certificates
             response = await client.get(url, timeout=30.0)
             response.raise_for_status()
-            data = orjson.loads(response.text)
+            data = json.loads(response.text)
 
             # Validate SBOM structure
             if not isinstance(data, dict):
