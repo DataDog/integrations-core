@@ -99,7 +99,7 @@ class PostgresMetricsCache:
             'metrics': metrics,
             'query': "SELECT psd.datname, {metrics_columns} "
             "FROM pg_stat_database psd "
-            "JOIN pg_database pd ON psd.datname = pd.datname "
+            "JOIN pg_database pd ON psd.datid = pd.oid "
             "WHERE 1=1",
             'relation': False,
             'name': 'instance_metrics',

@@ -1,0 +1,14 @@
+{
+  "interface_type": "agent-check",
+  "source_type_id": 141,
+  "source_type_name": "Kong",
+  "interface_title": "Gateway monitoring",
+  "is_primary": true,
+  "auto_install": true,
+  "creates_events": false,
+  "metric_prefix": "kong.",
+  "metrics_to_check": [
+    "kong.total_requests",
+    "kong.nginx.requests.total"
+  ]
+}

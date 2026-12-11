@@ -2,6 +2,7 @@
 # All rights reserved
 # Licensed under a 3-clause BSD style license (see LICENSE)
 import os
+from collections.abc import Callable
 from copy import deepcopy
 from pathlib import Path
 
@@ -28,18 +29,8 @@ def pytest_ignore_collect(collection_path: Path) -> bool | None:
 
 class DbManager(object):
     def __init__(self, config):
-        self.target, self.username, self.password = get_connection_data(
-            config['db'],
-            config['username'],
-            config['password'],
-            config['host'],
-            config['port'],
-            'none',
-            None,
-            None,
-        )
+        self.config = config
         self.db_name = config['db']
-        self.conn = None
 
     def initialize(self):
         run_command(
@@ -72,25 +63,44 @@ class DbManager(object):
         run_command('docker exec ibm_db2 su - db2inst1 -c "db2 -c activate db datadog"', check=True)
         run_command('docker exec ibm_db2 su - db2inst1 -c "db2 -c unquiesce instance db2inst1"', check=True)
 
+    def discover_port(self) -> None:
+        result = run_command(
+            ['docker', 'compose', '-f', COMPOSE_FILE, 'port', 'ibm_db2', '50000'], capture='out', check=True
+        )
+        self.config['port'] = result.stdout.splitlines()[0].rsplit(':', 1)[1]
+
     def connect(self):
-        ibm_db.close(ibm_db.connect(self.target, self.username, self.password))
+        config = self.config
+        target, username, password = get_connection_data(
+            config['db'], config['username'], config['password'], config['host'], config['port'], 'none', None, None
+        )
+        ibm_db.close(ibm_db.connect(target, username, password))
 
 
 @pytest.fixture(scope='session')
-def dd_environment():
-    db = DbManager(CONFIG)
+def db2_config(dd_get_state: Callable[[str, str], str]) -> dict:
+    config = deepcopy(CONFIG)
+    config['port'] = dd_get_state('db2_port', config['port'])
+    return config
+
+
+@pytest.fixture(scope='session')
+def dd_environment(db2_config, dd_save_state):
+    db = DbManager(db2_config)
 
     # TASKANA ships the instance and logs readiness after db2start; official images create it.
     ready_message = 'Database db2diag log following' if DB2_VERSION == '11.1' else r'\(\*\) Setup has completed\.'
     conditions = [
         CheckDockerLogs(COMPOSE_FILE, ready_message, attempts=60, wait=10),
+        db.discover_port,
         db.initialize,
         WaitFor(db.connect),
     ]
     with docker_run(COMPOSE_FILE, conditions=conditions, attempts=2):
-        yield CONFIG, E2E_METADATA
+        dd_save_state('db2_port', db2_config['port'])
+        yield db2_config, E2E_METADATA
 
 
 @pytest.fixture
-def instance():
-    return deepcopy(CONFIG)
+def instance(db2_config):
+    return deepcopy(db2_config)

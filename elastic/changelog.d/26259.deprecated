@@ -1,0 +1,1 @@
+Deprecate `elasticsearch.fs.total.disk_read_size_in_bytes` and `elasticsearch.fs.total.disk_write_size_in_bytes` on Elasticsearch 5.0 and later in favor of the new byte metrics; legacy values remain in KiB for compatibility.

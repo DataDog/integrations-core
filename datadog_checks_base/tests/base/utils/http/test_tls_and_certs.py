@@ -753,6 +753,7 @@ class TestAIAChasing:
 
         # Non-TLS errors must not trigger the no-verify fallback.
         session.get.assert_called_once()
+        session.close.assert_called_once_with()
         assert response.closed
         assert certs == []
 
@@ -778,6 +779,8 @@ class TestAIAChasing:
         ]
         assert certs == [http_module._der_to_pem(issuer)]
         assert redirect.closed and response.closed
+        verified.close.assert_called_once_with()
+        fallback.close.assert_called_once_with()
 
     def test_aia_download_does_not_fetch_download_servers_issuer(
         self, tmp_path: Path, caplog: pytest.LogCaptureFixture, monkeypatch: pytest.MonkeyPatch

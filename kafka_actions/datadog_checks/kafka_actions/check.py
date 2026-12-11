@@ -54,6 +54,7 @@ class KafkaActionsCheck(AgentCheck):
     """
 
     __NAMESPACE__ = 'kafka_actions'
+    AGNOSTIC_HTTP_CLIENT = True
 
     def __init__(self, name, init_config, instances):
         super(KafkaActionsCheck, self).__init__(name, init_config, instances)

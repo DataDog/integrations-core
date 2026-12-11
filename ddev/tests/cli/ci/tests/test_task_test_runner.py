@@ -9,7 +9,7 @@ import asyncio
 import json
 import logging
 import secrets
-from collections.abc import Callable
+from collections.abc import AsyncIterator, Callable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -39,6 +39,7 @@ from ddev.monitoring.metrics import MetricKind
 from ddev.utils.github_async import AsyncGitHubClient, GitHubResponse
 from ddev.utils.github_async.models import (
     Artifact,
+    CombinedCommitStatus,
     WorkflowJob,
     WorkflowJobConclusion,
     WorkflowJobStatus,
@@ -62,6 +63,8 @@ from tests.helpers.github_async import (
     FakeAsyncGitHubClient,
     make_artifact,
     make_artifacts_list,
+    make_combined_commit_status,
+    make_commit_status,
     make_response,
     make_workflow_dispatch_result,
     make_workflow_job,
@@ -1625,15 +1628,88 @@ async def test_process_message_reports_completed_workflow_status(
 
     [finished] = finished_messages(runner)
     assert finished.status is expected
+    assert not fake.calls_to("create_commit_status")
 
 
-async def test_batch_passes_when_only_teardown_fails(tmp_path: Path):
+@pytest.mark.parametrize(
+    ("conclusion", "pr_number", "expected_context", "expected_outcome", "latest_status", "post_behavior"),
+    [
+        pytest.param(
+            "failure",
+            123,
+            "Dispatcher / batch-01 (beta, non-blocking)",
+            "failed",
+            "pending",
+            "succeeds",
+            id="failed-teardown-pr",
+        ),
+        pytest.param(
+            "cancelled",
+            None,
+            "Dispatcher (nightly) / batch-01 (beta, non-blocking)",
+            "timed out",
+            "failure",
+            "succeeds",
+            id="timed-out-teardown-nightly",
+        ),
+        pytest.param(
+            "failure", 123, "Dispatcher / batch-01 (beta, non-blocking)", "failed", "pending", "fails", id="post-fails"
+        ),
+        pytest.param(
+            "failure", 123, "Dispatcher / batch-01 (beta, non-blocking)", "failed", "pending", "hangs", id="post-hangs"
+        ),
+        pytest.param(
+            "failure", 123, "Dispatcher / batch-01 (beta, non-blocking)", "failed", "newer-run", "skips", id="stale-run"
+        ),
+        pytest.param(
+            "failure", 123, "Dispatcher / batch-01 (beta, non-blocking)", "failed", "missing", "skips", id="no-status"
+        ),
+        pytest.param(
+            "failure",
+            123,
+            "Dispatcher / batch-01 (beta, non-blocking)",
+            "failed",
+            "read-fails",
+            "skips",
+            id="read-fails",
+        ),
+        pytest.param("success", 123, None, None, None, "skips", id="normal-pass"),
+    ],
+)
+async def test_batch_commit_status_is_settled_only_for_teardown_override(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    conclusion: str,
+    pr_number: int | None,
+    expected_context: str | None,
+    expected_outcome: str | None,
+    latest_status: str | None,
+    post_behavior: str,
+):
     batch = make_batch("batch-01")
     fake = FakeAsyncGitHubClient()
+    resolved = ResolvedRun(
+        repository="DataDog/integrations-core",
+        head_sha="head-sha-aaa",
+        checkout_sha="merge-sha-bbb" if pr_number is not None else "head-sha-aaa",
+        head_branch="a-branch",
+        all_targets=False,
+        pr_number=pr_number,
+        context="pr" if pr_number is not None else "nightly",
+    )
+    workflow_run = make_workflow_run(conclusion=conclusion, run_attempt=2)
     fake.mock_response("get_workflow_run", make_workflow_run(status="in_progress", run_attempt=1), once=True)
-    fake.mock_response("get_workflow_run", make_workflow_run(conclusion="failure", run_attempt=2))
-    mock_artifacts(fake, [])
-    teardown = make_workflow_job(id=3, name="teardown", conclusion=WorkflowJobConclusion.FAILURE, run_attempt=2)
+    fake.mock_response("get_workflow_run", workflow_run)
+    teardown = make_workflow_job(
+        id=3,
+        name="teardown",
+        conclusion=WorkflowJobConclusion(conclusion),
+        run_attempt=2,
+        runner_name="runner",
+        started_at="2026-01-01T10:00:00Z",
+        completed_at="2026-01-01T10:05:00Z",
+        html_url=f"{workflow_run.html_url}/job/3",
+    )
     mock_jobs(
         fake,
         [
@@ -1642,15 +1718,101 @@ async def test_batch_passes_when_only_teardown_fails(tmp_path: Path):
             teardown,
         ],
     )
+    newer_run_id = 1234
+    if latest_status == "read-fails":
+        fake.mock_response("get_combined_commit_status", httpx.ReadTimeout("Status lookup failed"))
+    elif expected_context is not None:
+        unrelated = make_commit_status(
+            context="Dispatcher / batch-02 (beta, non-blocking)", target_url=workflow_run.html_url
+        )
+        pages = [make_response(make_combined_commit_status([unrelated]))]
+        if latest_status != "missing":
+            target = (
+                f"{workflow_run.html_url.rsplit('/', 1)[0]}/{newer_run_id}"
+                if latest_status == "newer-run"
+                else f"{workflow_run.html_url}?attempt=2"
+            )
+            status = make_commit_status(
+                context=expected_context.upper(),
+                state="failure" if latest_status == "failure" else "pending",
+                target_url=target,
+            )
+            pages.append(make_response(make_combined_commit_status([status])))
+        fake.mock_response("get_combined_commit_status", pages)
+    if post_behavior == "fails":
+        fake.mock_response("create_commit_status", httpx.ReadTimeout("Status request timed out"))
     handler = RecordingJsonHandler()
-    runner = make_runner(fake, tmp_path, handler=handler)
+    runner = make_runner(fake, tmp_path, handler=handler, run=resolved, pr_number=pr_number)
+    published_before_lookup: list[BatchFinished] = []
+    get_combined_commit_status = fake.get_combined_commit_status
 
-    await runner.process_message(batch)
+    async def read_status(*args: Any, **kwargs: Any) -> AsyncIterator[GitHubResponse[CombinedCommitStatus]]:
+        published_before_lookup.extend(finished_messages(runner))
+        async for page in get_combined_commit_status(*args, **kwargs):
+            yield page
 
-    [finished] = finished_messages(runner)
+    monkeypatch.setattr(fake, "get_combined_commit_status", read_status)
+    if post_behavior == "hangs":
+        create_commit_status = fake.create_commit_status
+
+        async def hang_on_post(*args: Any, **kwargs: Any) -> None:
+            await create_commit_status(*args, **kwargs)
+            await asyncio.Future()
+
+        monkeypatch.setattr(fake, "create_commit_status", hang_on_post)
+        monkeypatch.setattr(task_test_runner, "STATUS_SETTLEMENT_TIMEOUT", 0)
+
+    async with asyncio.timeout(5):
+        await runner.process_message(batch)
+
+    [finished] = published_before_lookup + finished_messages(runner)
     assert finished.status is Status.SUCCESS
-    [warning] = [event for event in handler.events if event["level"] == "warning"]
-    assert (warning["batch_id"], warning["run_id"], warning["job_id"]) == (batch.batch_id, teardown.run_id, teardown.id)
+    if expected_outcome is None:
+        assert finished.teardown_override is None
+        fake.assert_not_called("get_combined_commit_status")
+    else:
+        assert finished.teardown_override is not None
+        assert finished.teardown_override.outcome == expected_outcome
+        assert finished.teardown_override.job_url == teardown.html_url
+        assert published_before_lookup == [finished]
+        [lookup] = fake.calls_to("get_combined_commit_status")
+        assert lookup.kwargs["ref"] == resolved.head_sha
+
+    if post_behavior == "skips":
+        fake.assert_not_called("create_commit_status")
+    else:
+        [post] = fake.calls_to("create_commit_status")
+        assert post.kwargs == {
+            "owner": "DataDog",
+            "repo": "integrations-core",
+            "sha": resolved.head_sha,
+            "state": "success",
+            "context": expected_context,
+            "description": f"All jobs passed; teardown {expected_outcome}",
+            "target_url": workflow_run.html_url,
+            "timeout": None,
+        }
+
+    error = {"fails": "Status request timed out", "hangs": "TimeoutError"}.get(post_behavior)
+    if latest_status == "read-fails":
+        error = "Status lookup failed"
+    if error is not None:
+        assert any(
+            event["level"] == "warning"
+            and event["event"] == "Failed to settle commit status for batch batch-01"
+            and error in event["exception"]
+            for event in handler.events
+        )
+    if latest_status == "newer-run":
+        assert any(
+            event["level"] == "info"
+            and event["event"]
+            == (
+                f"Skipping commit status settlement for batch batch-01 (run {workflow_run.id}): "
+                f"latest status points at run {newer_run_id}"
+            )
+            for event in handler.events
+        )
 
 
 @pytest.mark.asyncio
