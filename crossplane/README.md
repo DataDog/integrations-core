@@ -29,95 +29,25 @@ No additional installation is needed on your server.
 
 ### Configuration
 
-#### Expose the metrics endpoints
+Follow the [Crossplane metrics guide][9] to expose metrics on the Crossplane core pod and on provider pods.
 
-The Crossplane core pod only exposes its metrics port when the Helm chart is installed with `metrics.enabled=true`:
-
-```shell
-helm upgrade --install crossplane crossplane --repo https://charts.crossplane.io/stable \
-  --namespace crossplane-system --create-namespace --set metrics.enabled=true
-```
-
-Provider pods expose their metrics on port 8080 by default.
-
-#### Crossplane core
-
-Add the Autodiscovery annotations to the core pod through the chart's `customAnnotations` value, for example in a values file:
-
-```yaml
-metrics:
-  enabled: true
-customAnnotations:
-  ad.datadoghq.com/crossplane.checks: |
-    {
-      "crossplane": {
-        "init_config": {},
-        "instances": [{"openmetrics_endpoint": "http://%%host%%:8080/metrics"}]
-      }
-    }
-```
-
-#### Providers
-
-The package manager creates provider pods, so annotate them with a `DeploymentRuntimeConfig` and reference it from the `Provider`:
-
-```yaml
-apiVersion: pkg.crossplane.io/v1beta1
-kind: DeploymentRuntimeConfig
-metadata:
-  name: datadog
-spec:
-  deploymentTemplate:
-    spec:
-      selector: {}
-      template:
-        metadata:
-          annotations:
-            ad.datadoghq.com/package-runtime.checks: |
-              {
-                "crossplane": {
-                  "init_config": {},
-                  "instances": [{"openmetrics_endpoint": "http://%%host%%:8080/metrics"}]
-                }
-              }
----
-apiVersion: pkg.crossplane.io/v1
-kind: Provider
-metadata:
-  name: provider-aws-s3
-spec:
-  package: xpkg.crossplane.io/crossplane-contrib/provider-aws-s3:v2.10.0
-  runtimeConfigRef:
-    name: datadog
-```
-
-Every provider exposes the same metric names, so tag each provider pod's metrics with its name to tell providers apart. Crossplane labels provider pods with `pkg.crossplane.io/provider`. Map that label to the `crossplane_provider` tag, for example in the Datadog Helm chart:
-
-```yaml
-datadog:
-  podLabelsAsTags:
-    pkg.crossplane.io/provider: crossplane_provider
-```
-
-With the Datadog Operator, set the same mapping in `spec.global.podLabelsAsTags`. Otherwise, set `DD_KUBERNETES_POD_LABELS_AS_TAGS='{"pkg.crossplane.io/provider":"crossplane_provider"}'` on the Agent.
+Every provider exposes the same metric names, so map the `pkg.crossplane.io/provider` pod label to a `crossplane_provider` tag to tell providers apart. See [Kubernetes tag extraction][10] for how to map pod labels to tags.
 
 #### Options
 
 See the [sample crossplane.d/conf.yaml][4] for all available configuration options. By default, the check excludes the Go runtime (`collect_go_runtime_metrics`) and process (`collect_process_metrics`) metrics because of their high series count, while Kubernetes API client, webhook, and certificate watcher metrics (`collect_kubernetes_client_metrics`) are collected by default.
 
-For an Agent running on a host, configure an `openmetrics_endpoint` for each Crossplane endpoint in the `crossplane.d/conf.yaml` file, in the `conf.d/` folder at the root of your Agent's configuration directory, then [restart the Agent][5].
-
 The check splits the `gvk` label of the managed resource metrics, such as `s3.aws.upbound.io/v1beta1, Kind=Bucket`, into an `api_version` tag and a `kind` tag.
 
 ### Validation
 
-[Run the Agent's status subcommand][6] and look for `crossplane` under the Checks section.
+[Run the Agent's status subcommand][5] and look for `crossplane` under the Checks section.
 
 ## Data collected
 
 ### Metrics
 
-See [metadata.csv][7] for a list of metrics provided by this integration.
+See [metadata.csv][6] for a list of metrics provided by this integration.
 
 ### Events
 
@@ -125,19 +55,20 @@ The Crossplane integration does not include any events.
 
 ### Service checks
 
-See [service_checks.json][9] for a list of service checks provided by this integration.
+See [service_checks.json][8] for a list of service checks provided by this integration.
 
 ## Troubleshooting
 
-Need help? Contact [Datadog support][8].
+Need help? Contact [Datadog support][7].
 
 
 [1]: https://www.crossplane.io/
 [2]: https://app.datadoghq.com/account/settings/agent/latest
 [3]: https://docs.datadoghq.com/containers/kubernetes/integrations/
 [4]: https://github.com/DataDog/integrations-core/blob/master/crossplane/datadog_checks/crossplane/data/conf.yaml.example
-[5]: https://docs.datadoghq.com/agent/configuration/agent-commands/#start-stop-and-restart-the-agent
-[6]: https://docs.datadoghq.com/agent/configuration/agent-commands/#agent-status-and-information
-[7]: https://github.com/DataDog/integrations-core/blob/master/crossplane/metadata.csv
-[8]: https://docs.datadoghq.com/help/
-[9]: https://github.com/DataDog/integrations-core/blob/master/crossplane/assets/service_checks.json
+[5]: https://docs.datadoghq.com/agent/configuration/agent-commands/#agent-status-and-information
+[6]: https://github.com/DataDog/integrations-core/blob/master/crossplane/metadata.csv
+[7]: https://docs.datadoghq.com/help/
+[8]: https://github.com/DataDog/integrations-core/blob/master/crossplane/assets/service_checks.json
+[9]: https://docs.crossplane.io/latest/guides/metrics/
+[10]: https://docs.datadoghq.com/containers/kubernetes/tag/

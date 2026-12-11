@@ -11,10 +11,12 @@ FIXTURES_DIR = os.path.join(HERE, 'fixtures')
 CORE_FIXTURE = os.path.join(FIXTURES_DIR, 'core_metrics.txt')
 PROVIDER_FIXTURE = os.path.join(FIXTURES_DIR, 'provider_metrics.txt')
 UPJET_FIXTURE = os.path.join(FIXTURES_DIR, 'upjet_metrics.txt')
+DOCUMENTED_FIXTURE = os.path.join(FIXTURES_DIR, 'documented_metrics.txt')
 
 CORE_URL = 'http://core.example.com:8080/metrics'
 PROVIDER_URL = 'http://provider.example.com:8080/metrics'
 UPJET_URL = 'http://upjet.example.com:8080/metrics'
+DOCUMENTED_URL = 'http://documented.example.com:8080/metrics'
 
 # The Crossplane kind lab's in-cluster Services (see tests/kind/README.md and
 # tests/kind/metrics-services.yaml).
@@ -38,7 +40,7 @@ FULL_METRICS_INSTANCE_OPTIONS = {
     'collect_process_metrics': True,
 }
 
-# Documented families that no captured fixture exposes, so the unit metadata check can't observe them.
+# Documented families that no captured endpoint exposed. Unit tests cover them with documented_metrics.txt.
 DOC_ONLY_EXCLUDE_METRICS = [
     'crossplane.circuit_breaker.opens.count',
     'crossplane.circuit_breaker.closes.count',

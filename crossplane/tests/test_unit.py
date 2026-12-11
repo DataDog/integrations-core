@@ -8,24 +8,19 @@ import pytest
 from datadog_checks.base.stubs.aggregator import AggregatorStub
 from datadog_checks.crossplane import CrossplaneCheck
 from datadog_checks.crossplane.check import split_gvk_label
+from datadog_checks.dev.utils import get_metadata_metrics
 
 from .common import (
     CORE_FIXTURE,
     CORE_URL,
-    DOC_ONLY_EXCLUDE_METRICS,
+    DOCUMENTED_FIXTURE,
+    DOCUMENTED_URL,
     FULL_METRICS_INSTANCE_OPTIONS,
     PROVIDER_FIXTURE,
     PROVIDER_URL,
     UPJET_FIXTURE,
     UPJET_URL,
-    get_metadata_metrics_excluding,
 )
-
-TERRAFORM_PAYLOAD = """# HELP upjet_terraform_running_processes Running Terraform processes.
-# TYPE upjet_terraform_running_processes gauge
-upjet_terraform_running_processes{type="cli"} 2
-upjet_terraform_running_processes{type="provider"} 1
-"""
 
 
 def read_fixture(path: str) -> bytes:
@@ -61,12 +56,12 @@ def test_metadata_union(
     _run(dd_run_check, fake_http_response, CORE_URL, read_fixture(CORE_FIXTURE), FULL_METRICS_INSTANCE_OPTIONS)
     _run(dd_run_check, fake_http_response, PROVIDER_URL, read_fixture(PROVIDER_FIXTURE), FULL_METRICS_INSTANCE_OPTIONS)
     _run(dd_run_check, fake_http_response, UPJET_URL, read_fixture(UPJET_FIXTURE), FULL_METRICS_INSTANCE_OPTIONS)
+    _run(dd_run_check, fake_http_response, DOCUMENTED_URL, read_fixture(DOCUMENTED_FIXTURE))
 
-    # The backbone assertion: every metric emitted is declared in metadata.csv with the right
-    # submission type, and every metric in metadata.csv (other than the doc-only families absent
-    # from every captured endpoint) is actually emitted by the union of the three endpoints.
+    # Every metric emitted is declared in metadata.csv with the right submission type, and every
+    # metadata.csv row is emitted by the three captured endpoints plus the documented-only families.
     aggregator.assert_metrics_using_metadata(
-        get_metadata_metrics_excluding(DOC_ONLY_EXCLUDE_METRICS),
+        get_metadata_metrics(),
         check_submission_type=True,
         check_symmetric_inclusion=True,
     )
@@ -250,7 +245,7 @@ def test_terraform_process_type_label(
     aggregator: AggregatorStub,
     fake_http_response: Callable[..., Any],
 ):
-    _run(dd_run_check, fake_http_response, UPJET_URL, TERRAFORM_PAYLOAD)
+    _run(dd_run_check, fake_http_response, DOCUMENTED_URL, read_fixture(DOCUMENTED_FIXTURE))
 
     aggregator.assert_metric_has_tag('crossplane.upjet_terraform.running_processes', 'process_type:cli')
     aggregator.assert_metric_has_tag('crossplane.upjet_terraform.running_processes', 'process_type:provider')
