@@ -312,8 +312,9 @@ def test_columns_truncated_to_max_columns(dbm_instance: dict[str, Any], integrat
 
     columns = _collect_table(collector, 'persons')['columns']
 
-    # persons has 5 columns; the limit keeps the first ones by name
-    assert [column['name'] for column in columns] == ['address', 'city']
+    # persons has 5 columns; the limit keeps the first ones in definition order (attnum)
+    assert [column['name'] for column in columns] == ['personid', 'lastname']
+    assert all(set(column.keys()) == {'name', 'data_type', 'nullable', 'default', 'table_id'} for column in columns)
 
 
 def test_table_with_multiple_indexes_and_foreign_keys(
@@ -326,7 +327,7 @@ def test_table_with_multiple_indexes_and_foreign_keys(
 
     table = _collect_table(collector, table_with_indexes_and_foreign_keys)
 
-    assert [column['name'] for column in table['columns']] == ['a_city', 'm_city', 'z_col']
+    assert [column['name'] for column in table['columns']] == ['z_col', 'm_city', 'a_city']
     assert [index['name'] for index in table['indexes']] == ['idx_a_a_city', 'idx_z_m_city', 'multi_rel_pkey']
     assert [fk['name'] for fk in table['foreign_keys']] == ['fk_a_city', 'fk_z_city']
 

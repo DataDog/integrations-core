@@ -80,7 +80,8 @@ SELECT attname                          AS name,
        Format_type(atttypid, atttypmod) AS data_type,
        NOT attnotnull                   AS nullable,
        pg_get_expr(adbin, adrelid)      AS default,
-       attrelid AS table_id
+       attrelid AS table_id,
+       attnum
 FROM   pg_attribute
        LEFT JOIN pg_attrdef ad
               ON adrelid = attrelid
@@ -337,7 +338,15 @@ class PostgresSchemaCollector(SchemaCollector):
                 LIMIT {limit}
             ),
             columns AS (
-                SELECT table_id, (array_agg(row_to_json(c) ORDER BY c.name))[1:{max_columns}] AS columns
+                SELECT table_id, (array_agg(
+                    json_build_object(
+                        'name', c.name,
+                        'data_type', c.data_type,
+                        'nullable', c.nullable,
+                        'default', c.default,
+                        'table_id', c.table_id
+                    ) ORDER BY c.attnum
+                ))[1:{max_columns}] AS columns
                 FROM ( {columns_query} ) c
                 WHERE c.table_id IN (SELECT table_id FROM schema_tables)
                 GROUP BY table_id
