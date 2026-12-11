@@ -6,9 +6,10 @@ import threading
 from typing import Any
 
 import pytest
-import requests
 
-from datadog_checks.dev.http import MockResponse
+from datadog_checks.base.stubs.http import FakeHTTPResponse
+from datadog_checks.base.utils.http_exceptions import HTTPClientReadTimeoutError
+from datadog_checks.base.utils.http_protocol import HTTPRequestSnapshot
 from datadog_checks.pan_firewall.api import (
     PanosApiError,
     PanosAuthError,
@@ -54,24 +55,24 @@ AUTH_FAILURES = [
     pytest.param(200, CODE_16, id='code-16'),
 ]
 
-type Answer = tuple[int, bytes] | Exception | MockResponse
+type Answer = tuple[int, bytes] | Exception | FakeHTTPResponse
 
 
 class FakeHttp:
-    """Stands in for `RequestsWrapper`: records every `post` and answers keygen and API calls from two queues."""
+    """Stands in for the check's HTTP client: records every `post` and answers keygen and API calls from two queues."""
 
     def __init__(self, keygen: list[Answer] | None = None, api: list[Answer] | None = None):
         self.keygen = list(keygen or [])
         self.api = list(api or [])
         self.calls: list[dict[str, Any]] = []
 
-    def post(self, url: str, **options: Any) -> MockResponse:
+    def post(self, url: str, **options: Any) -> FakeHTTPResponse:
         self.calls.append({'url': url, **options})
         queue = self.keygen if options['data'].get('type') == 'keygen' else self.api
         answer = queue.pop(0)
         if isinstance(answer, Exception):
             raise answer
-        if isinstance(answer, MockResponse):
+        if isinstance(answer, FakeHTTPResponse):
             return answer
         return response(*answer)
 
@@ -281,15 +282,27 @@ def test_static_key_is_never_regenerated():
     assert http.calls[0]['extra_headers'] == {'X-PAN-KEY': STATIC_KEY}
 
 
-def test_requests_exceptions_are_unreachable_without_the_key():
-    # The `requests` exception holds the prepared request, whose headers carry the key.
-    request = requests.Request('POST', URL, headers={'X-PAN-KEY': STATIC_KEY}).prepare()
-
+@pytest.mark.parametrize(
+    'failure',
+    [
+        # The HTTP client error holds the request, whose headers carry the key.
+        pytest.param(
+            HTTPClientReadTimeoutError(
+                'Read timed out. (read timeout=30)',
+                request=HTTPRequestSnapshot(method='POST', url=URL, headers={'X-PAN-KEY': STATIC_KEY}),
+            ),
+            id='http-client-error',
+        ),
+        # A failure outside the HTTP layer, such as reading an `auth_token` file.
+        pytest.param(PermissionError(13, 'Permission denied'), id='os-error'),
+    ],
+)
+def test_transport_errors_are_unreachable_without_the_key(failure):
     with pytest.raises(PanosUnreachable) as exc_info, transport_errors(URL):
-        raise requests.exceptions.ReadTimeout('Read timed out. (read timeout=30)', request=request)
+        raise failure
 
     error = exc_info.value
-    assert str(error) == f'could not reach {HOST}: Read timed out. (read timeout=30)'
+    assert str(error) == f'could not reach {HOST}: {failure}'
     assert STATIC_KEY not in str(error) and STATIC_KEY not in repr(error)
     assert error.__cause__ is None and error.__suppress_context__
 
@@ -329,7 +342,7 @@ class ConcurrencyProbe:
         self.entered = threading.Semaphore(0)
         self.release = threading.Event()
 
-    def post(self, url: str, **options: Any) -> MockResponse:
+    def post(self, url: str, **options: Any) -> FakeHTTPResponse:
         with self.lock:
             self.in_flight += 1
             self.peak = max(self.peak, self.in_flight)

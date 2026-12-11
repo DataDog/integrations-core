@@ -6,9 +6,9 @@ import os
 
 import mock
 import pytest
-import requests
 
 from datadog_checks.base import AgentCheck
+from datadog_checks.base.utils.http_exceptions import HTTPClientStatusError
 from datadog_checks.kube_metrics_server import KubeMetricsServerCheck
 
 instance = {
@@ -20,20 +20,16 @@ instance = {
 # Constants
 CHECK_NAME = 'kube_metrics_server'
 NAMESPACE = 'kube_metrics_server'
+HEALTH_URL = 'https://localhost:443/livez'
 
 
 @pytest.fixture()
-def mock_metrics():
+def mock_metrics(fake_http_response):
     f_name = os.path.join(os.path.dirname(__file__), 'fixtures', 'metrics.txt')
     with open(f_name, 'r') as f:
         text_data = f.read()
-    with mock.patch(
-        'requests.Session.get',
-        return_value=mock.MagicMock(
-            status_code=200, iter_lines=lambda **kwargs: text_data.split("\n"), headers={'Content-Type': "text/plain"}
-        ),
-    ):
-        yield
+    fake_http_response('https://localhost:443/metrics', text_data, headers={'Content-Type': 'text/plain'})
+    fake_http_response(HEALTH_URL)
 
 
 def test_check_metrics(aggregator, mock_metrics):
@@ -63,7 +59,7 @@ def test_check_metrics(aggregator, mock_metrics):
     aggregator.assert_all_metrics_covered()
 
 
-def test_service_check_ok(monkeypatch):
+def test_service_check_ok(monkeypatch, fake_http_response):
     instance_tags = []
 
     check = KubeMetricsServerCheck(CHECK_NAME, {}, [instance])
@@ -76,13 +72,13 @@ def test_service_check_ok(monkeypatch):
     ]
 
     # successful health check
-    with mock.patch('requests.Session.get', return_value=mock.MagicMock(status_code=200)):
-        check._perform_service_check(instance)
+    fake_http_response(HEALTH_URL, once=True)
+    check._perform_service_check(instance)
 
     # failed health check
-    raise_error = mock.Mock()
-    raise_error.side_effect = requests.HTTPError('health check failed')
-    with mock.patch('requests.Session.get', return_value=mock.MagicMock(raise_for_status=raise_error)):
-        check._perform_service_check(instance)
+    fake_http_response(
+        HEALTH_URL, status_code=500, status_error=HTTPClientStatusError('health check failed'), once=True
+    )
+    check._perform_service_check(instance)
 
     check.service_check.assert_has_calls(calls)

@@ -2,6 +2,7 @@
 # All rights reserved
 # Licensed under a 3-clause BSD style license (see LICENSE)
 
+from collections.abc import Callable
 from functools import partial
 
 from ddev.ai.agent.build import AgentRuntime
@@ -48,7 +49,7 @@ class ReActProcess:
         scope: AgentScope,
         events: RunEvents,
         compact_threshold_pct: float | None = 75.0,
-        task_context: str = "",
+        task_context: Callable[[], str] | None = None,
     ) -> None:
         """
         Args:
@@ -57,7 +58,8 @@ class ReActProcess:
             events: The run's event pipe.
             compact_threshold_pct: Context usage percentage at which the loop auto-compacts.
                 None disables auto-compaction entirely.
-            task_context: Run-specific context to prepend to each task prompt.
+            task_context: Called when a task starts a new conversation (empty history) to get the run-specific
+                context to prepend to its prompt.
         """
         self._agent = runtime.agent
         self._tool_registry = runtime.tool_registry
@@ -126,7 +128,10 @@ class ReActProcess:
         return results
 
     async def _send_task_prompt(self, prompt: str, allowed_tools: list[str] | None) -> AgentResponse:
-        notice = notices.AgentBeforeSend(self._scope, prompt, 1, task_context=self._task_context)
+        # The context goes only into a prompt that opens a conversation: a retry or a later task keeps it
+        # in the history, and compaction keeps the first prompt.
+        task_context = self._task_context() if self._task_context and not self._agent.has_history else ""
+        notice = notices.AgentBeforeSend(self._scope, prompt, 1, task_context=task_context)
         await self._events.notify(notice)
         return await self._agent.send(notice.model_prompt, allowed_tools)
 
