@@ -483,6 +483,19 @@ class TestAIAChasing:
 
         mock_create_socket_connection.assert_called_with('localhost', port)
 
+    def test_aia_chasing_connects_to_default_port_without_explicit_port(self):
+        # Regression test for https://github.com/DataDog/integrations-core/issues/19651: `urlparse(url).port` is
+        # `None` without an explicit port, so AIA chasing connected to port 0, which blocks until the socket timeout
+        # on networks that drop packets instead of refusing them.
+        http = RequestsWrapper({}, {})
+
+        with mock.patch('datadog_checks.base.utils.http.create_socket_connection') as mock_create_socket_connection:
+            with pytest.raises(SSLError):
+                with mock.patch('requests.Session.get', side_effect=SSLError):
+                    http.get('https://localhost/path')
+
+        mock_create_socket_connection.assert_called_with('localhost', 443)
+
     def test_aia_chasing_fetches_issuer_without_configured_auth_headers(self, tmp_path):
         issuer_server = ThreadingHTTPServer(('127.0.0.1', 0), RecordingHandler)
         issuer_server.headers = []
