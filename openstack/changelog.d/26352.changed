@@ -1,1 +1,1 @@
-Legacy OpenStack now honors the Agent's no_proxy list and can use HTTP_PROXY on the first request when no Agent proxy is configured.
+Legacy OpenStack now honors the Agent `no_proxy` list and, when no Agent proxy is configured, sends requests through environment proxies such as `HTTP_PROXY` and `HTTPS_PROXY`.

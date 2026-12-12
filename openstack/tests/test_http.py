@@ -65,7 +65,7 @@ def http_routes() -> Iterator[tuple[dict[str, str], list[tuple[str, str]]]]:
     [
         pytest.param(True, False, None, True, 'agent', id='agent-proxy-precedes-environment'),
         pytest.param(True, True, None, True, 'origin', id='agent-no-proxy-match'),
-        pytest.param(False, False, None, True, 'env', id='environment-proxy-on-first-request'),
+        pytest.param(False, False, None, True, 'env', id='environment-proxy-without-agent-proxy'),
         pytest.param(True, False, False, True, 'env', id='agent-opt-out-keeps-environment-proxy'),
         pytest.param(True, False, False, False, 'origin', id='agent-opt-out-without-environment-proxy'),
     ],
@@ -82,6 +82,7 @@ def test_openstack_wire_proxy_routes(
 ):
     urls, routes = http_routes
     for name in list(os.environ):
+        # urllib ignores HTTP_PROXY when REQUEST_METHOD is set (httpoxy mitigation).
         if name.lower().endswith('_proxy') or name == 'REQUEST_METHOD':
             monkeypatch.delenv(name, raising=False)
     # Override any platform proxy settings with a nonmatching environment bypass rule.
@@ -107,45 +108,31 @@ def test_openstack_wire_proxy_routes(
     assert routes == [(expected_route, 'POST'), (expected_route, 'GET')]
 
 
+@pytest.mark.parametrize('env_var', [None, 'REQUESTS_CA_BUNDLE', 'CURL_CA_BUNDLE'])
 @pytest.mark.parametrize(
-    'ssl_config, auth_verify, api_verify',
+    'ssl_config, auth_verifies, api_verifies',
     [
         pytest.param({}, False, True, id='defaults'),
         pytest.param({'ssl_verify': True}, True, True, id='verify-both'),
         pytest.param({'ssl_verify': False}, False, False, id='verify-neither'),
     ],
 )
-def test_openstack_tls_client_defaults(ssl_config: dict[str, bool], auth_verify: bool, api_verify: bool):
-    check = OpenStackCheck(
-        'openstack', {'keystone_server_url': 'https://keystone.example.test', **ssl_config}, MOCK_CONFIG['instances']
-    )
-    assert check._auth_http.tls_config['tls_verify'] is auth_verify
-    assert check._api_http.tls_config['tls_verify'] is api_verify
-
-
-@pytest.mark.parametrize('env_var', ['REQUESTS_CA_BUNDLE', 'CURL_CA_BUNDLE'])
-@pytest.mark.parametrize(
-    'ssl_config, auth_verify, api_verify',
-    [
-        pytest.param({}, False, '/env/ca.pem', id='defaults'),
-        pytest.param({'ssl_verify': True}, '/env/ca.pem', '/env/ca.pem', id='verify-both'),
-        pytest.param({'ssl_verify': False}, False, False, id='verify-neither'),
-    ],
-)
-def test_openstack_env_ca_bundle_applies_to_verified_clients(
+def test_openstack_tls_verification(
     monkeypatch: pytest.MonkeyPatch,
-    env_var: str,
+    env_var: str | None,
     ssl_config: dict[str, bool],
-    auth_verify: bool | str,
-    api_verify: bool | str,
+    auth_verifies: bool,
+    api_verifies: bool,
 ):
     for name in ('REQUESTS_CA_BUNDLE', 'CURL_CA_BUNDLE'):
         monkeypatch.delenv(name, raising=False)
-    monkeypatch.setenv(env_var, '/env/ca.pem')
+    if env_var:
+        monkeypatch.setenv(env_var, '/env/ca.pem')
 
     check = OpenStackCheck(
         'openstack', {'keystone_server_url': 'https://keystone.example.test', **ssl_config}, MOCK_CONFIG['instances']
     )
 
-    assert check._auth_http.options['verify'] == auth_verify
-    assert check._api_http.options['verify'] == api_verify
+    verified = '/env/ca.pem' if env_var else True
+    assert check._auth_http.options['verify'] == (verified if auth_verifies else False)
+    assert check._api_http.options['verify'] == (verified if api_verifies else False)
