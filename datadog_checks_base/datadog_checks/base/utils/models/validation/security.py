@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import os
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, field
 
 from datadog_checks.base.errors import ConfigurationError
@@ -75,8 +76,9 @@ def validate_require_trusted_provider(
     if isinstance(value, str):
         return security_config.is_file_path_allowed(value)
     # auth_token is the only non-string field with require_trusted_provider;
-    # validate its reader.path when reader.type is 'file'
-    if field_name == 'auth_token' and isinstance(value, dict):
+    # validate its reader.path when reader.type is 'file'. field_name may be a dotted
+    # path (e.g. `rest_api_options.auth_token`) when the field is nested.
+    if field_name.split('.')[-1] == 'auth_token' and isinstance(value, dict):
         file_paths = _get_auth_token_file_paths(value)
         if file_paths:
             return all(security_config.is_file_path_allowed(p) for p in file_paths)
@@ -104,3 +106,30 @@ def check_default_bearer_token_path(path: str, security_config: SecurityConfig |
         check_field_trusted_provider('bearer_token_auth', path, security_config)
     except ValueError as e:
         raise ConfigurationError(str(e)) from None
+
+
+def _resolve_field_path(config: object, parts: list[str]) -> Iterator[object]:
+    """Yield every value addressed by a dotted path, descending dicts and lists."""
+    if not parts:
+        yield config
+        return
+    if isinstance(config, dict):
+        head, *rest = parts
+        if head in config:
+            yield from _resolve_field_path(config[head], rest)
+    elif isinstance(config, (list, tuple)):
+        # A path segment addressing a collection applies to each of its items.
+        for item in config:
+            yield from _resolve_field_path(item, parts)
+
+
+def check_secure_field_paths(
+    config: dict,
+    secure_paths: Iterable[str],
+    security_config: SecurityConfig | None,
+) -> None:
+    """Validate nested secure fields addressed by dotted paths (e.g. `ssl.ca`)."""
+    for path in secure_paths:
+        for value in _resolve_field_path(config, path.split('.')):
+            if value is not None:
+                check_field_trusted_provider(path, value, security_config)

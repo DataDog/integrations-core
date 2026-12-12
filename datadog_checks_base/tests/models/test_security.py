@@ -8,9 +8,61 @@ Tests for security validation of configuration fields marked with `require_trust
 import pytest
 
 from datadog_checks.base import AgentCheck
-from datadog_checks.base.utils.models.validation.security import SecurityConfig
+from datadog_checks.base.utils.models.validation.security import SecurityConfig, check_secure_field_paths
 
 from .config_models import ConfigMixin
+
+
+def untrusted_security_config(**kwargs):
+    return SecurityConfig(check_name='test', provider='kubernetes', ignore_untrusted_file_params=True, **kwargs)
+
+
+def test_check_secure_field_paths_blocks_nested_field_from_untrusted_provider():
+    """A nested secure field addressed by a dotted path is blocked from an untrusted provider."""
+    config = {'ssl': {'ca': '/etc/ssl/ca.pem'}}
+    with pytest.raises(ValueError, match="ssl.ca.*not allowed from untrusted provider"):
+        check_secure_field_paths(config, frozenset(['ssl.ca']), untrusted_security_config())
+
+
+def test_check_secure_field_paths_allows_absent_field():
+    """Paths that are not present in the config are ignored."""
+    check_secure_field_paths({'ssl': {}}, frozenset(['ssl.ca']), untrusted_security_config())
+    check_secure_field_paths({}, frozenset(['ssl.ca']), untrusted_security_config())
+
+
+def test_check_secure_field_paths_allows_via_allowlist():
+    """A nested field whose path is in the allowlist is allowed."""
+    config = {'ssl': {'ca': '/etc/ssl/ca.pem'}}
+    check_secure_field_paths(
+        config, frozenset(['ssl.ca']), untrusted_security_config(file_paths_allowlist=['/etc/ssl'])
+    )
+
+
+def test_check_secure_field_paths_allows_from_trusted_provider():
+    """A nested field from a trusted provider is allowed."""
+    config = {'ssl': {'ca': '/etc/ssl/ca.pem'}}
+    security_config = SecurityConfig(check_name='test', provider='file', ignore_untrusted_file_params=True)
+    check_secure_field_paths(config, frozenset(['ssl.ca']), security_config)
+
+
+def test_check_secure_field_paths_descends_into_lists():
+    """A path crossing a list of objects is validated for every item."""
+    config = {'profiles': [{'definition_file': '/etc/a.yaml'}, {'definition_file': '/etc/b.yaml'}]}
+    with pytest.raises(ValueError, match="profiles.definition_file.*not allowed from untrusted provider"):
+        check_secure_field_paths(config, frozenset(['profiles.definition_file']), untrusted_security_config())
+
+
+def test_check_secure_field_paths_blocks_nested_auth_token_file_reader():
+    """A nested auth_token with a file reader is validated like a top-level auth_token."""
+    config = {'rest_api_options': {'auth_token': {'reader': {'type': 'file', 'path': '/var/secret'}}}}
+    with pytest.raises(ValueError, match="rest_api_options.auth_token.*not allowed from untrusted provider"):
+        check_secure_field_paths(config, frozenset(['rest_api_options.auth_token']), untrusted_security_config())
+
+
+def test_check_secure_field_paths_allows_nested_auth_token_without_file_reader():
+    """A nested auth_token with a non-file reader has no local path and is allowed."""
+    config = {'rest_api_options': {'auth_token': {'reader': {'type': 'oauth', 'url': 'https://example.com'}}}}
+    check_secure_field_paths(config, frozenset(['rest_api_options.auth_token']), untrusted_security_config())
 
 
 class Check(AgentCheck, ConfigMixin):
