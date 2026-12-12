@@ -57,6 +57,16 @@ instances:
     #
     # scheme: https
 
+    ## @param sli_metrics_types - list of strings - optional
+    ## List of Kubernetes healthcheck probe types to collect from the `/metrics/slis` endpoint
+    ## (for example `healthz`, `livez`, `readyz`).
+    ## When omitted, only `healthz` metrics are collected without a `sli_type` tag for backward compatibility.
+    ## When configured, matching metrics are tagged with `sli_type:<TYPE>`.
+    #
+    # sli_metrics_types:
+    #   - readyz
+    #   - livez
+
     ## @param prometheus_metrics_prefix - string - optional
     ## Removes a given <PREFIX> from exposed Prometheus metrics.
     #
