@@ -181,23 +181,29 @@ class UbiquitiUnifiCheck(AgentCheck, ConfigMixin):
             )
 
             if self.config.send_ndm_metadata:
-                dev_meta = create_device_metadata(
-                    merged,
-                    site_id=site_id,
-                    site_ref=site_ref,
-                    site_name=site_name,
-                    namespace=namespace,
-                    base_tags=self._base_tags,
-                )
-                ndm_items.append(dev_meta)
+                if resolve_device_serial(merged) is None:
+                    self.warning(
+                        'Skipping NDM metadata for device %s: missing serial and macAddress',
+                        dev_uuid or merged.get('name') or 'unknown',
+                    )
+                else:
+                    dev_meta = create_device_metadata(
+                        merged,
+                        site_id=site_id,
+                        site_ref=site_ref,
+                        site_name=site_name,
+                        namespace=namespace,
+                        base_tags=self._base_tags,
+                    )
+                    ndm_items.append(dev_meta)
 
-                interfaces = merged.get('interfaces')
-                if isinstance(interfaces, dict):
-                    for port in interfaces.get('ports') or ():
-                        if isinstance(port, dict):
-                            iface_meta = create_interface_metadata(dev_meta.id, port)
-                            if iface_meta is not None:
-                                ndm_items.append(iface_meta)
+                    interfaces = merged.get('interfaces')
+                    if isinstance(interfaces, dict):
+                        for port in interfaces.get('ports') or ():
+                            if isinstance(port, dict):
+                                iface_meta = create_interface_metadata(dev_meta.id, port)
+                                if iface_meta is not None:
+                                    ndm_items.append(iface_meta)
 
         if self.config.send_ndm_metadata:
             for dev in devices_by_uuid.values():
@@ -292,7 +298,7 @@ class UbiquitiUnifiCheck(AgentCheck, ConfigMixin):
         now_ts: float,
     ) -> None:
         serial = resolve_device_serial(device)
-        name = str(device.get('name') or serial)
+        name = str(device.get('name') or serial or device.get('id') or 'unknown')
         model = str(device.get('model') or '')
         ip_address = str(device.get('ipAddress') or '')
         firmware = str(device.get('firmwareVersion') or '')
@@ -302,10 +308,11 @@ class UbiquitiUnifiCheck(AgentCheck, ConfigMixin):
         dev_tags = [
             *site_tags,
             f'device_namespace:{namespace}',
-            f'device_id:{serial}',
             f'device_name:{name}',
             f'device_type:{device_type}',
         ]
+        if serial is not None:
+            dev_tags.append(f'device_id:{serial}')
         if model:
             dev_tags.append(f'device_model:{model}')
         if ip_address:

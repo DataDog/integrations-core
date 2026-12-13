@@ -7,7 +7,7 @@ import json
 
 import pytest
 
-from datadog_checks.base.utils.http_exceptions import HTTPClientConnectionError
+from datadog_checks.base.utils.http_exceptions import HTTPClientConnectionError, HTTPClientStatusError
 from datadog_checks.dev.utils import get_metadata_metrics
 from datadog_checks.ubiquiti_unifi import UbiquitiUnifiCheck
 
@@ -205,10 +205,14 @@ def test_full_check_metrics_and_metadata(
 
 
 @pytest.mark.parametrize(
-    'failure_mode',
-    ['connection_error', 'http_401', 'invalid_json'],
+    ('failure_mode', 'expected_exc'),
+    [
+        ('connection_error', HTTPClientConnectionError),
+        ('http_401', HTTPClientStatusError),
+        ('invalid_json', json.JSONDecodeError),
+    ],
 )
-def test_can_connect_failure(aggregator, dd_run_check, fake_http, fake_http_response, instance, failure_mode):
+def test_can_connect_failure(aggregator, fake_http, fake_http_response, instance, failure_mode, expected_exc):
     if failure_mode == 'connection_error':
         fake_http.register_response('GET', f'{BASE_URL}/info', HTTPClientConnectionError('unreachable'))
     elif failure_mode == 'http_401':
@@ -222,8 +226,9 @@ def test_can_connect_failure(aggregator, dd_run_check, fake_http, fake_http_resp
         )
 
     check = UbiquitiUnifiCheck('ubiquiti_unifi', {}, [instance])
-    with pytest.raises(Exception):
-        dd_run_check(check)
+    check.run_check_initializations()
+    with pytest.raises(expected_exc):
+        check.check(instance)
 
     aggregator.assert_metric('ubiquiti_unifi.can_connect', value=0, tags=['console_host:192.0.2.1'])
 
@@ -244,6 +249,114 @@ def test_pagination_stops_on_zero_count_page(aggregator, dd_run_check, fake_http
 
     aggregator.assert_metric('ubiquiti_unifi.can_connect', value=1, tags=['console_host:192.0.2.1'])
     aggregator.assert_metric('ubiquiti_unifi.device.pending_adoption.count', value=0, tags=['console_host:192.0.2.1'])
+
+
+def test_pagination_stops_and_deduplicates_on_repeated_page_without_total_count(
+    aggregator, dd_run_check, fake_http, fake_http_response, instance
+):
+    fake_http_response(f'{BASE_URL}/info', json_data=load_fixture('info.json'))
+    fake_http_response(f'{BASE_URL}/sites', json_data=load_fixture('sites.json'))
+    fake_http_response(
+        f'{BASE_URL}/pending-devices',
+        json_data={'offset': 0, 'limit': 2, 'count': 0, 'totalCount': 0, 'data': []},
+    )
+    fake_http_response(
+        f'{BASE_URL}/sites/{SITE_ID}/devices',
+        json_data={'offset': 0, 'limit': 2, 'count': 0, 'totalCount': 0, 'data': []},
+    )
+    # Server ignores offset and omits totalCount, repeating the same full page of 2 clients forever
+    fake_http_response(
+        f'{BASE_URL}/sites/{SITE_ID}/clients',
+        json_data={
+            'offset': 0,
+            'limit': 2,
+            'count': 2,
+            'data': [
+                {'id': 'c1', 'type': 'WIRED'},
+                {'id': 'c2', 'type': 'WIRED'},
+            ],
+        },
+    )
+    fake_http_response(
+        f'{BASE_URL}/sites/{SITE_ID}/vpn/site-to-site-tunnels',
+        json_data={'offset': 0, 'limit': 2, 'count': 0, 'totalCount': 0, 'data': []},
+    )
+
+    check = UbiquitiUnifiCheck('ubiquiti_unifi', {}, [instance])
+    dd_run_check(check)
+
+    # Deduplicated to 2 clients and stopped after the first repeated page (2 total requests)
+    aggregator.assert_metric(
+        'ubiquiti_unifi.site.clients',
+        value=2,
+        tags=['console_host:192.0.2.1', 'site:default', 'site_name:Default', 'client_type:wired'],
+    )
+    client_requests = [r for r in fake_http.requests if r.url.endswith('/clients')]
+    assert len(client_requests) == 2
+
+
+@pytest.mark.parametrize('device_state', ['OFFLINE', 'UPDATING'])
+def test_non_online_device_reachability_and_state(aggregator, dd_run_check, fake_http_response, instance, device_state):
+    offline_uuid = '22222222-2222-4222-8222-222222222288'
+    device_payload = {
+        'id': offline_uuid,
+        'macAddress': '02:00:00:00:00:88',
+        'ipAddress': '192.0.2.88',
+        'name': 'Remote AP',
+        'model': 'U7 Pro XG',
+        'state': device_state,
+        'firmwareVersion': '8.8.14',
+        'firmwareUpdatable': False,
+        'features': ['accessPoint'],
+    }
+    fake_http_response(f'{BASE_URL}/info', json_data=load_fixture('info.json'))
+    fake_http_response(f'{BASE_URL}/sites', json_data=load_fixture('sites.json'))
+    fake_http_response(
+        f'{BASE_URL}/pending-devices',
+        json_data={'offset': 0, 'limit': 2, 'count': 0, 'totalCount': 0, 'data': []},
+    )
+    fake_http_response(
+        f'{BASE_URL}/sites/{SITE_ID}/devices',
+        json_data={'offset': 0, 'limit': 2, 'count': 1, 'totalCount': 1, 'data': [device_payload]},
+    )
+    fake_http_response(
+        f'{BASE_URL}/sites/{SITE_ID}/devices/{offline_uuid}',
+        json_data={**device_payload, 'features': {'accessPoint': {}}, 'interfaces': {}},
+    )
+    fake_http_response(
+        f'{BASE_URL}/sites/{SITE_ID}/devices/{offline_uuid}/statistics/latest',
+        json_data={'interfaces': {}},
+    )
+    fake_http_response(
+        f'{BASE_URL}/sites/{SITE_ID}/clients',
+        json_data={'offset': 0, 'limit': 2, 'count': 0, 'totalCount': 0, 'data': []},
+    )
+    fake_http_response(
+        f'{BASE_URL}/sites/{SITE_ID}/vpn/site-to-site-tunnels',
+        json_data={'offset': 0, 'limit': 2, 'count': 0, 'totalCount': 0, 'data': []},
+    )
+
+    check = UbiquitiUnifiCheck('ubiquiti_unifi', {}, [instance])
+    dd_run_check(check)
+
+    expected_tags = [
+        'console_host:192.0.2.1',
+        'site:default',
+        'site_name:Default',
+        'device_namespace:default',
+        'device_name:Remote AP',
+        'device_type:access_point',
+        'device_id:020000000088',
+        'device_model:U7 Pro XG',
+        'device_ip:192.0.2.88',
+        'firmware_version:8.8.14',
+    ]
+    aggregator.assert_metric('ubiquiti_unifi.device.reachability', value=0, tags=expected_tags)
+    aggregator.assert_metric(
+        'ubiquiti_unifi.device.state',
+        value=1,
+        tags=[*expected_tags, f'device_state:{device_state.lower()}'],
+    )
 
 
 def test_site_filtering(aggregator, dd_run_check, fake_http_response, instance):
