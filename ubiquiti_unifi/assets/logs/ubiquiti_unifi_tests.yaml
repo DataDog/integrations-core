@@ -4,24 +4,25 @@ tests:
     result:
       custom:
         UNIFIutcTime: "2026-12-13T06:04:21.830Z"
-        cef:
-          device_product: "UniFi OS"
-          device_vendor: "Ubiquiti"
-          device_version: "6.0.19"
-          event_name: "Test Syslog"
-          severity: 1
-          signature_id: "1"
-          version: 0
         device_id: "020000000001"
         device_ip: "192.0.2.1"
-        device_mac: "02:00:00:00:00:01"
-        device_model: "UDMPRO"
         device_name: "Gateway-01"
-        firmware_version: "6.0.19"
+        evt:
+          name: "Test Syslog"
         severity: "info"
         syslog:
           hostname: "UDM-Pro"
-        unifi:
+        ubiquiti_unifi:
+          cef:
+            device_product: "UniFi OS"
+            device_vendor: "Ubiquiti"
+            device_version: "6.0.19"
+            severity: 1
+            signature_id: "1"
+            version: 0
+          device_mac: "02:00:00:00:00:01"
+          device_model: "UDMPRO"
+          firmware_version: "6.0.19"
           host: "Gateway-01"
           mac:
             o1: "02"
@@ -33,34 +34,34 @@ tests:
       message: "Test Syslog"
       status: "info"
       tags:
-        - "device_id:020000000001"
         - "source:LOGS_SOURCE"
       timestamp: 1797141861830
   - sample: 'Dec 13 06:04:09 UDM-Pro CEF:0|Ubiquiti|UniFi OS|6.0.19|1005|Admin Made Config Changes|2|UNIFIhost=Gateway-01 UNIFIdeviceName=Gateway-01 UNIFIdeviceModel=UDMPRO UNIFIdeviceIp=192.0.2.1 UNIFIdeviceMac=02:00:00:00:00:01 UNIFIdeviceVersion=6.0.19 UNIFIutcTime=2026-12-13T06:04:09.737Z msg=Admin user changed Syslog Settings External Server setting from "null:null" to "192.0.2.10:5514". Source IP: 192.0.2.36'
     result:
       custom:
         UNIFIutcTime: "2026-12-13T06:04:09.737Z"
-        cef:
-          device_product: "UniFi OS"
-          device_vendor: "Ubiquiti"
-          device_version: "6.0.19"
-          event_name: "Admin Made Config Changes"
-          severity: 2
-          signature_id: "1005"
-          version: 0
         device_id: "020000000001"
         device_ip: "192.0.2.1"
-        device_mac: "02:00:00:00:00:01"
-        device_model: "UDMPRO"
         device_name: "Gateway-01"
-        firmware_version: "6.0.19"
+        evt:
+          name: "Admin Made Config Changes"
         network:
           client:
             ip: "192.0.2.36"
         severity: "info"
         syslog:
           hostname: "UDM-Pro"
-        unifi:
+        ubiquiti_unifi:
+          cef:
+            device_product: "UniFi OS"
+            device_vendor: "Ubiquiti"
+            device_version: "6.0.19"
+            severity: 2
+            signature_id: "1005"
+            version: 0
+          device_mac: "02:00:00:00:00:01"
+          device_model: "UDMPRO"
+          firmware_version: "6.0.19"
           host: "Gateway-01"
           mac:
             o1: "02"
@@ -72,31 +73,31 @@ tests:
       message: 'Admin user changed Syslog Settings External Server setting from "null:null" to "192.0.2.10:5514". Source IP: 192.0.2.36'
       status: "info"
       tags:
-        - "device_id:020000000001"
         - "source:LOGS_SOURCE"
       timestamp: 1797141849737
   - sample: 'Dec 13 06:04:21 UDM-Pro CEF:0|Ubiquiti|UniFi OS|6.0.19|2001|Gateway WAN Down|8|UNIFIhost=Gateway-01 UNIFIdeviceName=Gateway-01 UNIFIdeviceModel=UDMPRO UNIFIdeviceIp=192.0.2.1 UNIFIdeviceMac=02:aa:bb:cc:dd:ee UNIFIdeviceVersion=6.0.19 UNIFIutcTime=2026-12-13T06:04:21.830Z msg=Primary WAN interface went offline'
     result:
       custom:
         UNIFIutcTime: "2026-12-13T06:04:21.830Z"
-        cef:
-          device_product: "UniFi OS"
-          device_vendor: "Ubiquiti"
-          device_version: "6.0.19"
-          event_name: "Gateway WAN Down"
-          severity: 8
-          signature_id: "2001"
-          version: 0
         device_id: "02AABBCCDDEE"
         device_ip: "192.0.2.1"
-        device_mac: "02:aa:bb:cc:dd:ee"
-        device_model: "UDMPRO"
         device_name: "Gateway-01"
-        firmware_version: "6.0.19"
+        evt:
+          name: "Gateway WAN Down"
         severity: "error"
         syslog:
           hostname: "UDM-Pro"
-        unifi:
+        ubiquiti_unifi:
+          cef:
+            device_product: "UniFi OS"
+            device_vendor: "Ubiquiti"
+            device_version: "6.0.19"
+            severity: 8
+            signature_id: "2001"
+            version: 0
+          device_mac: "02:aa:bb:cc:dd:ee"
+          device_model: "UDMPRO"
+          firmware_version: "6.0.19"
           host: "Gateway-01"
           mac:
             o1: "02"
@@ -108,6 +109,5 @@ tests:
       message: "Primary WAN interface went offline"
       status: "error"
       tags:
-        - "device_id:02AABBCCDDEE"
         - "source:LOGS_SOURCE"
       timestamp: 1797141861830
