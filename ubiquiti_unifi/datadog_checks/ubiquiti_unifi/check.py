@@ -35,6 +35,10 @@ from .ndm_models import (
 )
 
 
+def _as_dict(value: Any) -> dict[str, Any]:
+    return value if isinstance(value, dict) else {}
+
+
 def _coerce_float(value: Any) -> float | None:
     if isinstance(value, bool) or value is None:
         return None
@@ -539,9 +543,9 @@ class UbiquitiUnifiCheck(AgentCheck, ConfigMixin):
         dev_tags: list[str],
         now_ts: float,
     ) -> None:
-        stats_dict = stats if isinstance(stats, dict) else {}
-        stat_dev = stat_device if isinstance(stat_device, dict) else {}
-        sys_stats = stat_dev.get('system-stats') if isinstance(stat_dev.get('system-stats'), dict) else {}
+        stats_dict = _as_dict(stats)
+        stat_dev = _as_dict(stat_device)
+        sys_stats = _as_dict(stat_dev.get('system-stats'))
 
         # Consistent core metrics across every device (Official API primary, /stat/device fallback).
         uptime = _coerce_float(stats_dict.get('uptimeSec'))
@@ -577,9 +581,9 @@ class UbiquitiUnifiCheck(AgentCheck, ConfigMixin):
         if hb_ts is not None:
             self.gauge('device.heartbeat.age', max(0.0, now_ts - hb_ts), tags=dev_tags)
 
-        uplink = stats_dict.get('uplink') if isinstance(stats_dict.get('uplink'), dict) else {}
-        stat_uplink = stat_dev.get('uplink') if isinstance(stat_dev.get('uplink'), dict) else {}
-        wan1 = stat_dev.get('wan1') if isinstance(stat_dev.get('wan1'), dict) else {}
+        uplink = _as_dict(stats_dict.get('uplink'))
+        stat_uplink = _as_dict(stat_dev.get('uplink'))
+        wan1 = _as_dict(stat_dev.get('wan1'))
 
         rx_rate = _coerce_float(uplink.get('rxRateBps'))
         if rx_rate is None:
@@ -967,7 +971,7 @@ class UbiquitiUnifiCheck(AgentCheck, ConfigMixin):
         www_health = health_by_subsystem.get('www', {})
         raw_isp = wan_health.get('isp_name')
         isp_name = raw_isp.strip() if isinstance(raw_isp, str) and raw_isp.strip() else None
-        health_uptime_stats = wan_health.get('uptime_stats') if isinstance(wan_health.get('uptime_stats'), dict) else {}
+        health_uptime_stats = _as_dict(wan_health.get('uptime_stats'))
 
         emitted_wan_from_gateway = False
         gateway_speedtest: dict[str, Any] | None = None
@@ -975,7 +979,7 @@ class UbiquitiUnifiCheck(AgentCheck, ConfigMixin):
         for dev in stat_devices:
             if not isinstance(dev.get('wan1'), dict) and not isinstance(dev.get('wan2'), dict):
                 continue
-            dev_uptime_stats = dev.get('uptime_stats') if isinstance(dev.get('uptime_stats'), dict) else {}
+            dev_uptime_stats = _as_dict(dev.get('uptime_stats'))
             if isinstance(dev.get('speedtest-status'), dict) and gateway_speedtest is None:
                 gateway_speedtest = dev['speedtest-status']
 
