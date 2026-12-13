@@ -78,7 +78,7 @@ class TopologyLinkSide(BaseModel):
 
 class TopologyLinkMetadata(BaseModel):
     id: str
-    source_type: str = 'other'
+    source_type: str = 'OTHER'
     local: TopologyLinkSide
     remote: TopologyLinkSide
     integration: str = INTEGRATION
@@ -108,15 +108,15 @@ class NetworkDevicesMetadata(BaseModel):
         self.size += 1
 
 
-def resolve_device_serial(device: dict[str, Any]) -> str:
-    """Return the device serial number, falling back to colon/hyphen-stripped uppercase MAC."""
+def resolve_device_serial(device: dict[str, Any]) -> str | None:
+    """Return the device serial number, falling back to colon/hyphen-stripped uppercase MAC, or None."""
     serial = device.get('serial')
     if isinstance(serial, str) and serial.strip():
         return serial.strip()
     mac = device.get('macAddress')
     if isinstance(mac, str) and mac.strip():
         return mac.replace(':', '').replace('-', '').strip().upper()
-    return str(device.get('id', ''))
+    return None
 
 
 def resolve_device_type(device: dict[str, Any]) -> str:
@@ -153,6 +153,8 @@ def create_device_metadata(
     base_tags: list[str],
 ) -> DeviceMetadata:
     serial = resolve_device_serial(device)
+    if serial is None:
+        raise ValueError('Cannot build DeviceMetadata without serial or macAddress')
     ip_address = str(device.get('ipAddress') or '')
     name = str(device.get('name') or serial)
     model = str(device.get('model') or '')

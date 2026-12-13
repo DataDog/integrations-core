@@ -48,18 +48,34 @@ class UnifiClient:
 
     def _paginate(self, path: str) -> Iterator[dict[str, Any]]:
         offset = 0
+        seen_ids: set[str] = set()
         while True:
             payload = self._get_json(path, params={'offset': offset, 'limit': self._page_size})
             raw_items = payload.get('data')
             if not isinstance(raw_items, list):
                 break
-            items = [item for item in raw_items if isinstance(item, dict)]
-            yield from items
+
+            page_has_ids = False
+            new_id_count = 0
+            for item in raw_items:
+                if not isinstance(item, dict):
+                    continue
+                item_id = item.get('id')
+                if item_id is not None:
+                    page_has_ids = True
+                    key = str(item_id)
+                    if key in seen_ids:
+                        continue
+                    seen_ids.add(key)
+                    new_id_count += 1
+                yield item
 
             count = payload.get('count')
             page_count = count if isinstance(count, int) else len(raw_items)
             total_count = payload.get('totalCount')
             if not raw_items or page_count <= 0:
+                break
+            if page_has_ids and new_id_count == 0:
                 break
             if isinstance(total_count, int) and offset + page_count >= total_count:
                 break
