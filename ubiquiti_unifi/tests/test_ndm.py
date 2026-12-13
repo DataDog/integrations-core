@@ -156,14 +156,14 @@ def test_ndm_devices_interfaces_and_topology(aggregator, dd_run_check, fake_http
     assert sw_link['source_type'] == TOPOLOGY_SOURCE_TYPE_LLDP
     assert sw_link['local']['device']['dd_id'] == '020000000002'
     assert sw_link['local']['interface'] == {
-        'dd_id': '020000000002:port_idx-17',
+        'dd_id': '020000000002:17',
         'id': '17',
         'id_type': 'interface_index',
         'description': 'Gateway Uplink',
     }
     assert sw_link['remote']['device']['dd_id'] == '020000000001'
     assert sw_link['remote']['interface'] == {
-        'dd_id': '020000000001:port_idx-11',
+        'dd_id': '020000000001:11',
         'id': '11',
         'id_type': 'interface_index',
         'description': 'SFP+ 2',
@@ -171,8 +171,8 @@ def test_ndm_devices_interfaces_and_topology(aggregator, dd_run_check, fake_http
 
     ap_link = links['020000000003:1:020000000002:11']
     assert ap_link['source_type'] == TOPOLOGY_SOURCE_TYPE_LLDP
-    assert ap_link['local']['interface']['dd_id'] == '020000000003:port_idx-1'
-    assert ap_link['remote']['interface']['dd_id'] == '020000000002:port_idx-11'
+    assert ap_link['local']['interface']['dd_id'] == '020000000003:1'
+    assert ap_link['remote']['interface']['dd_id'] == '020000000002:11'
 
 
 def test_ndm_skips_topology_links_when_ports_unknown(aggregator, dd_run_check, fake_http_response, instance):
