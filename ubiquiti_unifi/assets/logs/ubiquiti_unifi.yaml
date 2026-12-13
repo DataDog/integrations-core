@@ -1,0 +1,194 @@
+id: ubiquiti_unifi
+metric_id: ubiquiti-unifi
+backend_only: false
+facets:
+  - groups:
+      - Web Access
+    name: Client IP
+    path: network.client.ip
+    source: log
+  - groups:
+      - Ubiquiti UniFi
+    name: Device ID
+    path: device_id
+    source: log
+  - groups:
+      - Ubiquiti UniFi
+    name: Device IP
+    path: device_ip
+    source: log
+  - groups:
+      - Ubiquiti UniFi
+    name: Device Name
+    path: device_name
+    source: log
+  - groups:
+      - Ubiquiti UniFi
+    name: Device Model
+    path: device_model
+    source: log
+  - groups:
+      - Ubiquiti UniFi
+    name: Firmware Version
+    path: firmware_version
+    source: log
+  - groups:
+      - Ubiquiti UniFi
+    name: CEF Event Name
+    path: cef.event_name
+    source: log
+  - groups:
+      - Ubiquiti UniFi
+    name: CEF Signature ID
+    path: cef.signature_id
+    source: log
+pipeline:
+  type: pipeline
+  name: Ubiquiti UniFi
+  enabled: true
+  filter:
+    query: source:ubiquiti_unifi
+  processors:
+    - type: grok-parser
+      name: Parse UniFi CEF syslog message
+      enabled: true
+      source: message
+      samples:
+        - 'Dec 13 06:04:21 UDM-Pro CEF:0|Ubiquiti|UniFi OS|6.0.19|1|Test Syslog|1|UNIFIhost=Gateway-01 UNIFIdeviceName=Gateway-01 UNIFIdeviceModel=UDMPRO UNIFIdeviceIp=192.0.2.1 UNIFIdeviceMac=02:00:00:00:00:01 UNIFIdeviceVersion=6.0.19 UNIFIutcTime=2026-12-13T06:04:21.830Z msg=Test Syslog'
+        - 'Dec 13 06:04:09 UDM-Pro CEF:0|Ubiquiti|UniFi OS|6.0.19|1005|Admin Made Config Changes|2|UNIFIhost=Gateway-01 UNIFIdeviceName=Gateway-01 UNIFIdeviceModel=UDMPRO UNIFIdeviceIp=192.0.2.1 UNIFIdeviceMac=02:00:00:00:00:01 UNIFIdeviceVersion=6.0.19 UNIFIutcTime=2026-12-13T06:04:09.737Z msg=Admin user changed Syslog Settings External Server setting from "null:null" to "192.0.2.10:5514". Source IP: 192.0.2.36'
+      grok:
+        supportRules: |-
+          _syslog_prefix (?:<\d+>)?(?:[A-Z][a-z]{2}\s+\d{1,2}\s+\d{2}:\d{2}:\d{2}|\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})) %{notSpace:syslog.hostname}
+          _cef_field %{regex("[^|]*")}
+        matchRules: |-
+          unifi_cef_with_msg (?:%{_syslog_prefix} )?CEF:%{integer:cef.version}\|%{_cef_field:cef.device_vendor}\|%{_cef_field:cef.device_product}\|%{_cef_field:cef.device_version}\|%{_cef_field:cef.signature_id}\|%{_cef_field:cef.event_name}\|%{integer:cef.severity}\|%{regex(".*?(?=\\s+msg=)")::keyvalue("=",".:/-_")} msg=%{data:msg}
+
+          unifi_cef_generic (?:%{_syslog_prefix} )?CEF:%{integer:cef.version}\|%{_cef_field:cef.device_vendor}\|%{_cef_field:cef.device_product}\|%{_cef_field:cef.device_version}\|%{_cef_field:cef.signature_id}\|%{_cef_field:cef.event_name}\|%{integer:cef.severity}\|%{data::keyvalue("=",".:/-_")}
+    - type: grok-parser
+      name: Extract client Source IP from `msg`
+      enabled: true
+      source: msg
+      samples:
+        - 'Admin user changed Syslog Settings External Server setting from "null:null" to "192.0.2.10:5514". Source IP: 192.0.2.36'
+      grok:
+        supportRules: ""
+        matchRules: |-
+          extract_source_ip .*Source IP:\s*%{ipv4:network.client.ip}.*
+    - type: grok-parser
+      name: Extract uppercase hex octets from `UNIFIdeviceMac`
+      enabled: true
+      source: UNIFIdeviceMac
+      samples:
+        - "02:00:00:00:00:01"
+      grok:
+        supportRules: ""
+        matchRules: |-
+          extract_mac_octets %{regex("[0-9A-Fa-f]{2}"):unifi.mac.o1:uppercase}[:-]%{regex("[0-9A-Fa-f]{2}"):unifi.mac.o2:uppercase}[:-]%{regex("[0-9A-Fa-f]{2}"):unifi.mac.o3:uppercase}[:-]%{regex("[0-9A-Fa-f]{2}"):unifi.mac.o4:uppercase}[:-]%{regex("[0-9A-Fa-f]{2}"):unifi.mac.o5:uppercase}[:-]%{regex("[0-9A-Fa-f]{2}"):unifi.mac.o6:uppercase}
+    - type: string-builder-processor
+      name: Build colon-stripped uppercase `device_id` for NDM log linking
+      enabled: true
+      template: "%{unifi.mac.o1}%{unifi.mac.o2}%{unifi.mac.o3}%{unifi.mac.o4}%{unifi.mac.o5}%{unifi.mac.o6}"
+      target: device_id
+      replaceMissing: false
+    - type: attribute-remapper
+      name: Map `device_id` attribute to `device_id` tag for NDM log linking
+      enabled: true
+      sources:
+        - device_id
+      sourceType: attribute
+      target: device_id
+      targetType: tag
+      preserveSource: true
+      overrideOnConflict: false
+    - type: attribute-remapper
+      name: Map `UNIFIdeviceIp` to `device_ip`
+      enabled: true
+      sources:
+        - UNIFIdeviceIp
+      sourceType: attribute
+      target: device_ip
+      targetType: attribute
+      preserveSource: false
+      overrideOnConflict: false
+    - type: attribute-remapper
+      name: Map `UNIFIdeviceName` to `device_name`
+      enabled: true
+      sources:
+        - UNIFIdeviceName
+      sourceType: attribute
+      target: device_name
+      targetType: attribute
+      preserveSource: false
+      overrideOnConflict: false
+    - type: attribute-remapper
+      name: Map `UNIFIdeviceModel` to `device_model`
+      enabled: true
+      sources:
+        - UNIFIdeviceModel
+      sourceType: attribute
+      target: device_model
+      targetType: attribute
+      preserveSource: false
+      overrideOnConflict: false
+    - type: attribute-remapper
+      name: Map `UNIFIdeviceVersion` to `firmware_version`
+      enabled: true
+      sources:
+        - UNIFIdeviceVersion
+      sourceType: attribute
+      target: firmware_version
+      targetType: attribute
+      preserveSource: false
+      overrideOnConflict: false
+    - type: attribute-remapper
+      name: Map `UNIFIdeviceMac` to `device_mac`
+      enabled: true
+      sources:
+        - UNIFIdeviceMac
+      sourceType: attribute
+      target: device_mac
+      targetType: attribute
+      preserveSource: false
+      overrideOnConflict: false
+    - type: attribute-remapper
+      name: Map `UNIFIhost` to `unifi.host`
+      enabled: true
+      sources:
+        - UNIFIhost
+      sourceType: attribute
+      target: unifi.host
+      targetType: attribute
+      preserveSource: false
+      overrideOnConflict: false
+    - type: date-remapper
+      name: Define `UNIFIutcTime` as the official date of the log
+      enabled: true
+      sources:
+        - UNIFIutcTime
+    - type: message-remapper
+      name: Define `msg` as the official message of the log
+      enabled: true
+      sources:
+        - msg
+    - type: category-processor
+      name: Map CEF severity to log status
+      enabled: true
+      categories:
+        - filter:
+            query: "@cef.severity:[0 TO 3]"
+          name: info
+        - filter:
+            query: "@cef.severity:[4 TO 6]"
+          name: warning
+        - filter:
+            query: "@cef.severity:[7 TO 8]"
+          name: error
+        - filter:
+            query: "@cef.severity:[9 TO 10]"
+          name: critical
+      target: severity
+    - type: status-remapper
+      name: Define `severity` as the official status of the log
+      enabled: true
+      sources:
+        - severity

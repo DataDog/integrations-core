@@ -95,6 +95,8 @@ def test_ndm_devices_interfaces_and_topology(aggregator, dd_run_check, fake_http
     gw_sfp2 = interfaces[('020000000001', 11)]
     assert gw_sfp2['name'] == 'SFP+ 2'
     assert gw_sfp2['alias'] == 'SFP+ 2'
+    assert gw_sfp2['raw_id'] == '11'
+    assert gw_sfp2['raw_id_type'] == 'port_idx'
     assert gw_sfp2['mac_address'] == '02:00:00:00:01:0b'
     assert gw_sfp2['admin_status'] == ADMIN_STATUS_UP
     assert gw_sfp2['oper_status'] == OPER_STATUS_UP
@@ -120,6 +122,7 @@ def test_ndm_devices_interfaces_and_topology(aggregator, dd_run_check, fake_http
     assert ap_eth['name'] == 'eth0'
     assert ap_eth['alias'] == 'eth0'
     assert ap_eth['raw_id'] == '1'
+    assert ap_eth['raw_id_type'] == 'port_idx'
     assert ap_eth['id_tags'] == ['interface:Port 1']
     assert ap_eth['mac_address'] == '02:00:00:00:00:03'
     assert ap_eth['admin_status'] == ADMIN_STATUS_UP
@@ -129,6 +132,7 @@ def test_ndm_devices_interfaces_and_topology(aggregator, dd_run_check, fake_http
 
     ap_radio_24 = interfaces[('020000000003', 101)]
     assert ap_radio_24['raw_id'] == 'wifi0'
+    assert ap_radio_24['raw_id_type'] == 'radio'
     assert ap_radio_24['id_tags'] == ['radio_band:2.4ghz']
     assert ap_radio_24['mac_address'] == '02:00:00:00:03:24'
     assert ap_radio_24['description'] == '802.11be ch 11 20MHz'
@@ -152,14 +156,14 @@ def test_ndm_devices_interfaces_and_topology(aggregator, dd_run_check, fake_http
     assert sw_link['source_type'] == TOPOLOGY_SOURCE_TYPE_LLDP
     assert sw_link['local']['device']['dd_id'] == '020000000002'
     assert sw_link['local']['interface'] == {
-        'dd_id': '020000000002:17',
+        'dd_id': '020000000002:port_idx-17',
         'id': '17',
         'id_type': 'interface_index',
         'description': 'Gateway Uplink',
     }
     assert sw_link['remote']['device']['dd_id'] == '020000000001'
     assert sw_link['remote']['interface'] == {
-        'dd_id': '020000000001:11',
+        'dd_id': '020000000001:port_idx-11',
         'id': '11',
         'id_type': 'interface_index',
         'description': 'SFP+ 2',
@@ -167,8 +171,8 @@ def test_ndm_devices_interfaces_and_topology(aggregator, dd_run_check, fake_http
 
     ap_link = links['020000000003:1:020000000002:11']
     assert ap_link['source_type'] == TOPOLOGY_SOURCE_TYPE_LLDP
-    assert ap_link['local']['interface']['dd_id'] == '020000000003:1'
-    assert ap_link['remote']['interface']['dd_id'] == '020000000002:11'
+    assert ap_link['local']['interface']['dd_id'] == '020000000003:port_idx-1'
+    assert ap_link['remote']['interface']['dd_id'] == '020000000002:port_idx-11'
 
 
 def test_ndm_skips_topology_links_when_ports_unknown(aggregator, dd_run_check, fake_http_response, instance):

@@ -56,7 +56,7 @@ class InterfaceMetadata(BaseModel):
     integration: str = INTEGRATION
     device_id: str
     raw_id: str
-    raw_id_type: str = 'name'
+    raw_id_type: str = 'port_idx'
     id_tags: list[str]
     name: str
     alias: str | None = None
@@ -466,6 +466,7 @@ def create_radio_interface_metadata(
             InterfaceMetadata(
                 device_id=device_serial,
                 raw_id=raw_id,
+                raw_id_type='radio',
                 id_tags=[f'radio_band:{band}'],
                 name=display_name,
                 description=description,
@@ -540,7 +541,7 @@ def create_topology_link_metadata(
             ip_address=str(device.get('ipAddress') or '') or None,
         ),
         interface=TopologyLinkInterface(
-            dd_id=f'{local_serial}:{local_port_idx}',
+            dd_id=f'{local_serial}:port_idx-{local_port_idx}',
             id=str(local_port_idx),
             id_type='interface_index',
             description=local_iface.name,
@@ -555,7 +556,7 @@ def create_topology_link_metadata(
             ip_address=str(parent.get('ipAddress') or '') or None,
         ),
         interface=TopologyLinkInterface(
-            dd_id=f'{remote_serial}:{remote_port_idx}',
+            dd_id=f'{remote_serial}:port_idx-{remote_port_idx}',
             id=str(remote_port_idx),
             id_type='interface_index',
             description=remote_iface.name,
