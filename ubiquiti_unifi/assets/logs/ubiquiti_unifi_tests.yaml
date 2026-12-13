@@ -6,7 +6,6 @@ tests:
         UNIFIutcTime: "2026-12-13T06:04:21.830Z"
         device_id: "020000000001"
         device_ip: "192.0.2.1"
-        device_name: "Gateway-01"
         evt:
           name: "Test Syslog"
         severity: "info"
@@ -22,6 +21,7 @@ tests:
             version: 0
           device_mac: "02:00:00:00:00:01"
           device_model: "UDMPRO"
+          device_name: "Gateway-01"
           firmware_version: "6.0.19"
           host: "Gateway-01"
           mac:
@@ -42,7 +42,6 @@ tests:
         UNIFIutcTime: "2026-12-13T06:04:09.737Z"
         device_id: "020000000001"
         device_ip: "192.0.2.1"
-        device_name: "Gateway-01"
         evt:
           name: "Admin Made Config Changes"
         network:
@@ -61,6 +60,7 @@ tests:
             version: 0
           device_mac: "02:00:00:00:00:01"
           device_model: "UDMPRO"
+          device_name: "Gateway-01"
           firmware_version: "6.0.19"
           host: "Gateway-01"
           mac:
@@ -81,7 +81,6 @@ tests:
         UNIFIutcTime: "2026-12-13T06:04:21.830Z"
         device_id: "02AABBCCDDEE"
         device_ip: "192.0.2.1"
-        device_name: "Gateway-01"
         evt:
           name: "Gateway WAN Down"
         severity: "error"
@@ -97,6 +96,7 @@ tests:
             version: 0
           device_mac: "02:aa:bb:cc:dd:ee"
           device_model: "UDMPRO"
+          device_name: "Gateway-01"
           firmware_version: "6.0.19"
           host: "Gateway-01"
           mac:
@@ -145,7 +145,6 @@ tests:
         app: "network"
         device_id: "020000000003"
         device_ip: "192.0.2.21"
-        device_name: "AP-01"
         evt:
           name: "WiFi Client Connected"
         network:
@@ -168,6 +167,7 @@ tests:
             signature_id: "400"
           device_mac: "02:00:00:00:00:03"
           device_model: "U6PRO"
+          device_name: "AP-01"
           firmware_version: "6.6.77"
           host: "Gateway-01"
           mac:
@@ -209,7 +209,6 @@ tests:
         app: "network"
         device_id: "020000000003"
         device_ip: "192.0.2.21"
-        device_name: "AP-01"
         evt:
           name: "Device High Interference"
         parameters:
@@ -222,6 +221,7 @@ tests:
             signature_id: "502"
           device_mac: "02:00:00:00:00:03"
           device_model: "U6PRO"
+          device_name: "AP-01"
           firmware_version: "6.6.77"
           host: "Gateway-01"
           mac:
@@ -269,7 +269,6 @@ tests:
         app: "network"
         device_id: "020000000003"
         device_ip: "192.0.2.21"
-        device_name: "AP-01"
         evt:
           name: "WiFi Client Roamed"
         network:
@@ -285,6 +284,7 @@ tests:
             signature_id: "401"
           device_mac: "02:00:00:00:00:03"
           device_model: "U6PRO"
+          device_name: "AP-01"
           firmware_version: "6.6.77"
           host: "Gateway-01"
           mac:

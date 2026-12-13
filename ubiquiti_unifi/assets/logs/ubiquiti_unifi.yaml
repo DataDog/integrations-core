@@ -1,7 +1,6 @@
 # bypass-global-facets-path-checks
-# Top-level `device_id`, `device_ip`, and `device_name` facets are required for
-# cross-product Datadog NDM device log correlation (matching NDM device metadata
-# attributes, following pan_firewall/assets/logs/pan.firewall.yaml).
+# Top-level `device_id` and `device_ip` facets are required for cross-product
+# Datadog NDM device log correlation (matching NDM device metadata attributes).
 id: ubiquiti_unifi
 metric_id: ubiquiti-unifi
 backend_only: false
@@ -29,7 +28,7 @@ facets:
   - groups:
       - Ubiquiti UniFi
     name: Device Name
-    path: device_name
+    path: ubiquiti_unifi.device_name
     source: log
   - groups:
       - Ubiquiti UniFi
@@ -75,7 +74,7 @@ pipeline:
       grok:
         supportRules: ""
         matchRules: |-
-          extract_source_ip .*Source IP:\s*%{ipv4:network.client.ip}.*
+          extract_source_ip .*?Source IP:\s*%{ipv4:network.client.ip}.*
     - type: attribute-remapper
       name: Map Alarm Manager connected device MAC to `ubiquiti_unifi.device_mac`
       enabled: true
@@ -146,23 +145,23 @@ pipeline:
       preserveSource: false
       overrideOnConflict: false
     - type: attribute-remapper
-      name: Map Alarm Manager connected device name to `device_name`
+      name: Map Alarm Manager connected device name to `ubiquiti_unifi.device_name`
       enabled: true
       sources:
         - parameters.UNIFIconnectedToDeviceName
       sourceType: attribute
-      target: device_name
+      target: ubiquiti_unifi.device_name
       targetType: attribute
       preserveSource: false
       overrideOnConflict: false
     - type: attribute-remapper
-      name: Map fallback device name attributes to `device_name`
+      name: Map fallback device name attributes to `ubiquiti_unifi.device_name`
       enabled: true
       sources:
         - UNIFIdeviceName
         - parameters.UNIFIdeviceName
       sourceType: attribute
-      target: device_name
+      target: ubiquiti_unifi.device_name
       targetType: attribute
       preserveSource: false
       overrideOnConflict: false
