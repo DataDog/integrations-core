@@ -36,6 +36,7 @@
       "source": "ubiquiti_unifi"
     },
     "integration": {
+      "source_type_id": 97147316,
       "source_type_name": "Ubiquiti UniFi",
       "auto_install": true,
       "configuration": {
