@@ -237,3 +237,63 @@ tests:
       tags:
         - "source:LOGS_SOURCE"
       timestamp: 1797141990120
+  - sample: |-
+      {
+        "alarm_id": "00000000-0000-4000-8000-000000000101",
+        "app": "network",
+        "deviceEventClassId": "401",
+        "message": "client-02 roamed to AP-01 on Corp-WiFi",
+        "name": "WiFi Client Roamed",
+        "parameters": {
+          "UNIFIcategory": "Client",
+          "UNIFIclientIp": "192.0.2.51",
+          "UNIFIconnectedToDeviceIp": "192.0.2.21",
+          "UNIFIconnectedToDeviceMac": "02:00:00:00:00:03",
+          "UNIFIconnectedToDeviceModel": "U6PRO",
+          "UNIFIconnectedToDeviceName": "AP-01",
+          "UNIFIconnectedToDeviceVersion": "6.6.77",
+          "UNIFIdeviceMac": "02:00:00:00:00:01",
+          "UNIFIhost": "Gateway-01",
+          "UNIFIutcTime": "2026-12-13T06:06:30.120Z"
+        },
+        "severity": 1,
+        "version": "11.1.61"
+      }
+    result:
+      custom:
+        alarm_id: "00000000-0000-4000-8000-000000000101"
+        app: "network"
+        device_id: "020000000003"
+        device_ip: "192.0.2.21"
+        device_name: "AP-01"
+        evt:
+          name: "WiFi Client Roamed"
+        network:
+          client:
+            ip: "192.0.2.51"
+        parameters:
+          UNIFIcategory: "Client"
+          UNIFIdeviceMac: "02:00:00:00:00:01"
+          UNIFIutcTime: "2026-12-13T06:06:30.120Z"
+        severity: "info"
+        ubiquiti_unifi:
+          cef:
+            severity: 1
+            signature_id: "401"
+          device_mac: "02:00:00:00:00:03"
+          device_model: "U6PRO"
+          firmware_version: "6.6.77"
+          host: "Gateway-01"
+          mac:
+            o1: "02"
+            o2: "00"
+            o3: "00"
+            o4: "00"
+            o5: "00"
+            o6: "03"
+        version: "11.1.61"
+      message: "client-02 roamed to AP-01 on Corp-WiFi"
+      status: "info"
+      tags:
+        - "source:LOGS_SOURCE"
+      timestamp: 1797141990120
