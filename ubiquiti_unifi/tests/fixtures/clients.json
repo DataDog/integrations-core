@@ -1,0 +1,44 @@
+{
+  "offset": 0,
+  "limit": 25,
+  "count": 3,
+  "totalCount": 3,
+  "data": [
+    {
+      "type": "WIRED",
+      "id": "33333333-3333-4333-8333-333333333301",
+      "name": "Workstation-01",
+      "connectedAt": "2026-11-24T08:05:27Z",
+      "ipAddress": "192.0.2.50",
+      "macAddress": "02:00:00:00:01:01",
+      "uplinkDeviceId": "22222222-2222-4222-8222-222222222202",
+      "access": {
+        "type": "DEFAULT"
+      }
+    },
+    {
+      "type": "WIRELESS",
+      "id": "33333333-3333-4333-8333-333333333302",
+      "name": "Laptop-01",
+      "connectedAt": "2026-11-24T08:05:31Z",
+      "ipAddress": "192.0.2.51",
+      "macAddress": "02:00:00:00:01:02",
+      "uplinkDeviceId": "22222222-2222-4222-8222-222222222203",
+      "access": {
+        "type": "DEFAULT"
+      }
+    },
+    {
+      "type": "WIRELESS",
+      "id": "33333333-3333-4333-8333-333333333303",
+      "name": "Phone-01",
+      "connectedAt": "2026-11-24T08:06:00Z",
+      "ipAddress": "192.0.2.52",
+      "macAddress": "02:00:00:00:01:03",
+      "uplinkDeviceId": "22222222-2222-4222-8222-222222222203",
+      "access": {
+        "type": "DEFAULT"
+      }
+    }
+  ]
+}
