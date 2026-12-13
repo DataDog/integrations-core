@@ -707,6 +707,9 @@ services:
 - id: twistlock
   paths:
   - twistlock/datadog_checks/twistlock/
+- id: ubiquiti_unifi
+  paths:
+  - ubiquiti_unifi/datadog_checks/ubiquiti_unifi/
 - id: varnish
   paths:
   - varnish/datadog_checks/varnish/
