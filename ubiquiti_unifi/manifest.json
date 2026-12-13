@@ -16,11 +16,13 @@
     "classifier_tags": [
       "Category::Network",
       "Category::Metrics",
+      "Category::Log Collection",
       "Offering::Integration",
       "Supported OS::Linux",
       "Supported OS::Windows",
       "Supported OS::macOS",
-      "Submitted Data Type::Metrics"
+      "Submitted Data Type::Metrics",
+      "Submitted Data Type::Logs"
     ]
   },
   "author": {
@@ -30,6 +32,9 @@
     "sales_email": "info@datadoghq.com"
   },
   "assets": {
+    "logs": {
+      "source": "ubiquiti_unifi"
+    },
     "integration": {
       "source_type_name": "Ubiquiti UniFi",
       "auto_install": true,
