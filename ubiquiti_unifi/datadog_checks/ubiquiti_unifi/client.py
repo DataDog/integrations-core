@@ -10,26 +10,59 @@ from urllib.parse import quote
 from datadog_checks.base.utils.http_exceptions import HTTPClientStatusError
 from datadog_checks.base.utils.http_protocol import HTTPClient
 
-from .constants import API_KEY_HEADER, API_PREFIX
+from .constants import API_KEY_HEADER, API_PREFIX, OPTIONAL_ENDPOINT_STATUS_CODES, STAT_API_PREFIX
+
+
+def build_root_url(host: str, port: int, base_path: str) -> str:
+    formatted_host = f'[{host}]' if ':' in host and not host.startswith('[') else host
+    normalized_path = base_path.rstrip('/') if base_path else ''
+    return f'https://{formatted_host}:{port}{normalized_path}'
 
 
 def build_base_url(host: str, port: int, base_path: str) -> str:
-    formatted_host = f'[{host}]' if ':' in host and not host.startswith('[') else host
-    normalized_path = base_path.rstrip('/') if base_path else ''
-    return f'https://{formatted_host}:{port}{normalized_path}{API_PREFIX}'
+    return f'{build_root_url(host, port, base_path)}{API_PREFIX}'
 
 
 class UnifiClient:
-    """Client for the local Ubiquiti UniFi Network Integration API v1."""
+    """Client for the local Ubiquiti UniFi Network Integration API v1 and /stat/* endpoints."""
 
-    def __init__(self, http: HTTPClient, base_url: str, api_key: str, page_size: int = 200) -> None:
+    def __init__(
+        self,
+        http: HTTPClient,
+        base_url: str,
+        api_key: str,
+        page_size: int = 200,
+        *,
+        root_url: str | None = None,
+    ) -> None:
         self._http = http
         self._base_url = base_url.rstrip('/')
+        if root_url is not None:
+            self._root_url = root_url.rstrip('/')
+        elif self._base_url.endswith(API_PREFIX):
+            self._root_url = self._base_url[: -len(API_PREFIX)]
+        else:
+            self._root_url = self._base_url
         self._headers = {
             API_KEY_HEADER: api_key,
             'Accept': 'application/json',
         }
         self._page_size = page_size
+
+    def _get_json_url(
+        self,
+        url: str,
+        *,
+        params: dict[str, Any] | None = None,
+        client: HTTPClient | None = None,
+    ) -> dict[str, Any]:
+        http = client if client is not None else self._http
+        response = http.get(url, params=params, headers=self._headers)
+        response.raise_for_status()
+        payload = response.json()
+        if not isinstance(payload, dict):
+            raise ValueError(f'Expected JSON object from {url}, got {type(payload).__name__}')
+        return payload
 
     def _get_json(
         self,
@@ -38,13 +71,7 @@ class UnifiClient:
         params: dict[str, Any] | None = None,
         client: HTTPClient | None = None,
     ) -> dict[str, Any]:
-        http = client if client is not None else self._http
-        response = http.get(f'{self._base_url}{path}', params=params, headers=self._headers)
-        response.raise_for_status()
-        payload = response.json()
-        if not isinstance(payload, dict):
-            raise ValueError(f'Expected JSON object from {path}, got {type(payload).__name__}')
-        return payload
+        return self._get_json_url(f'{self._base_url}{path}', params=params, client=client)
 
     def _paginate(self, path: str) -> Iterator[dict[str, Any]]:
         offset = 0
@@ -83,6 +110,14 @@ class UnifiClient:
                 break
             offset += page_count
 
+    def _paginate_optional(self, path: str) -> Iterator[dict[str, Any]]:
+        try:
+            yield from self._paginate(path)
+        except HTTPClientStatusError as e:
+            if e.response is not None and e.response.status_code in OPTIONAL_ENDPOINT_STATUS_CODES:
+                return
+            raise
+
     def get_info(self) -> dict[str, Any]:
         return self._get_json('/info')
 
@@ -113,9 +148,27 @@ class UnifiClient:
         return self._paginate(f'/sites/{quote(site_id, safe="")}/clients')
 
     def iter_vpn_tunnels(self, site_id: str) -> Iterator[dict[str, Any]]:
-        try:
-            yield from self._paginate(f'/sites/{quote(site_id, safe="")}/vpn/site-to-site-tunnels')
-        except HTTPClientStatusError as e:
-            if e.response is not None and e.response.status_code in (404, 405, 501):
-                return
-            raise
+        return self._paginate_optional(f'/sites/{quote(site_id, safe="")}/vpn/site-to-site-tunnels')
+
+    def iter_wans(self, site_id: str) -> Iterator[dict[str, Any]]:
+        return self._paginate_optional(f'/sites/{quote(site_id, safe="")}/wans')
+
+    def iter_networks(self, site_id: str) -> Iterator[dict[str, Any]]:
+        return self._paginate_optional(f'/sites/{quote(site_id, safe="")}/networks')
+
+    def iter_wifi_broadcasts(self, site_id: str) -> Iterator[dict[str, Any]]:
+        return self._paginate_optional(f'/sites/{quote(site_id, safe="")}/wifi/broadcasts')
+
+    def _get_stat_list(self, site_ref: str, endpoint: str) -> list[dict[str, Any]]:
+        url = f'{self._root_url}{STAT_API_PREFIX}/{quote(site_ref, safe="")}/stat/{endpoint}'
+        payload = self._get_json_url(url)
+        raw_items = payload.get('data')
+        if not isinstance(raw_items, list):
+            raise ValueError(f'Expected list in "data" from /stat/{endpoint}, got {type(raw_items).__name__}')
+        return [item for item in raw_items if isinstance(item, dict)]
+
+    def get_stat_devices(self, site_ref: str) -> list[dict[str, Any]]:
+        return self._get_stat_list(site_ref, 'device')
+
+    def get_stat_health(self, site_ref: str) -> list[dict[str, Any]]:
+        return self._get_stat_list(site_ref, 'health')

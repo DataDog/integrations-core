@@ -15,7 +15,8 @@ GATEWAY_ID = '22222222-2222-4222-8222-222222222201'
 SWITCH_ID = '22222222-2222-4222-8222-222222222202'
 AP_ID = '22222222-2222-4222-8222-222222222203'
 
-BASE_URL = 'https://192.0.2.1:443/proxy/network/integration/v1'
+ROOT_URL = 'https://192.0.2.1:443/proxy/network'
+BASE_URL = f'{ROOT_URL}/integration/v1'
 
 BASE_INSTANCE: dict[str, Any] = {
     'host': '192.0.2.1',
@@ -29,7 +30,31 @@ def load_fixture(name: str) -> dict[str, Any]:
     return json.loads((FIXTURES_DIR / name).read_text(encoding='utf-8'))
 
 
-def register_full_site_responses(fake_http_response: Any, *, base_url: str = BASE_URL) -> None:
+def register_empty_site_extras(
+    fake_http_response: Any,
+    *,
+    site_id: str = SITE_ID,
+    site_ref: str = 'default',
+    base_url: str = BASE_URL,
+    root_url: str = ROOT_URL,
+    include_stat: bool = True,
+) -> None:
+    empty_page = {'offset': 0, 'limit': 2, 'count': 0, 'totalCount': 0, 'data': []}
+    fake_http_response(f'{base_url}/sites/{site_id}/wans', json_data=empty_page)
+    fake_http_response(f'{base_url}/sites/{site_id}/networks', json_data=empty_page)
+    fake_http_response(f'{base_url}/sites/{site_id}/wifi/broadcasts', json_data=empty_page)
+    if include_stat:
+        fake_http_response(f'{root_url}/api/s/{site_ref}/stat/device', json_data={'meta': {'rc': 'ok'}, 'data': []})
+        fake_http_response(f'{root_url}/api/s/{site_ref}/stat/health', json_data={'meta': {'rc': 'ok'}, 'data': []})
+
+
+def register_full_site_responses(
+    fake_http_response: Any,
+    *,
+    base_url: str = BASE_URL,
+    root_url: str = ROOT_URL,
+    include_stat: bool = True,
+) -> None:
     fake_http_response(f'{base_url}/info', json_data=load_fixture('info.json'))
     fake_http_response(f'{base_url}/sites', json_data=load_fixture('sites.json'))
     fake_http_response(f'{base_url}/pending-devices', json_data=load_fixture('pending_devices.json'))
@@ -81,3 +106,25 @@ def register_full_site_responses(fake_http_response: Any, *, base_url: str = BAS
         f'{base_url}/sites/{SITE_ID}/vpn/site-to-site-tunnels',
         json_data=load_fixture('vpn_tunnels.json'),
     )
+    fake_http_response(
+        f'{base_url}/sites/{SITE_ID}/wans',
+        json_data=load_fixture('wans.json'),
+    )
+    fake_http_response(
+        f'{base_url}/sites/{SITE_ID}/networks',
+        json_data=load_fixture('networks.json'),
+    )
+    fake_http_response(
+        f'{base_url}/sites/{SITE_ID}/wifi/broadcasts',
+        json_data=load_fixture('wifi_broadcasts.json'),
+    )
+
+    if include_stat:
+        fake_http_response(
+            f'{root_url}/api/s/default/stat/device',
+            json_data=load_fixture('stat_device.json'),
+        )
+        fake_http_response(
+            f'{root_url}/api/s/default/stat/health',
+            json_data=load_fixture('stat_health.json'),
+        )

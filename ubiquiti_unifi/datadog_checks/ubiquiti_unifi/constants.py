@@ -8,6 +8,7 @@ VENDOR = 'ubiquiti'
 OS_NAME = 'UniFi OS'
 
 API_PREFIX = '/integration/v1'
+STAT_API_PREFIX = '/api/s'
 API_KEY_HEADER = 'X-API-Key'
 
 PAYLOAD_METADATA_BATCH_SIZE = 100
@@ -19,11 +20,34 @@ OPER_STATUS_UP = 1
 OPER_STATUS_DOWN = 2
 OPER_STATUS_UNKNOWN = 4
 
+ADMIN_STATUS_UP = 1
+ADMIN_STATUS_DOWN = 2
+
+TOPOLOGY_SOURCE_TYPE_LLDP = 'lldp'
+
 PORT_OPER_STATUS_MAP: dict[str, int] = {
     'UP': OPER_STATUS_UP,
     'DOWN': OPER_STATUS_DOWN,
     'UNKNOWN': OPER_STATUS_UNKNOWN,
 }
+
+# Mapping from UniFi /stat/device radio identifiers to normalized frequency bands.
+RADIO_BAND_MAP: dict[str, str] = {
+    'ng': '2.4ghz',
+    'na': '5ghz',
+    '6e': '6ghz',
+}
+
+# Deterministic non-colliding interface indices for AP wireless radios (above physical port indices).
+RADIO_INTERFACE_INDEX_MAP: dict[str, int] = {
+    '2.4ghz': 101,
+    '5ghz': 102,
+    '6ghz': 103,
+}
+RADIO_INTERFACE_INDEX_FALLBACK_START = 104
+
+STAT_FALLBACK_STATUS_CODES = frozenset({401, 403, 404})
+OPTIONAL_ENDPOINT_STATUS_CODES = frozenset({404, 405, 501})
 
 # UniFi gateway hardware prefixes (UDM Pro and similar consoles report only "switching" in features).
 GATEWAY_MODEL_PREFIXES = ('UDM', 'UDR', 'UCG', 'UXG', 'USG', 'EFG', 'UX7', 'UX-')
