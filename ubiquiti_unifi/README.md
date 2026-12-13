@@ -61,7 +61,11 @@ No additional installation is needed on your server.
 
 4. [Restart the Agent][5].
 
-### CEF Syslog collection (Optional)
+### Log collection
+
+The Ubiquiti UniFi log pipeline supports both CEF syslog forwarded through the Datadog Agent and structured JSON webhooks sent directly from UniFi Alarm Manager.
+
+#### CEF Syslog
 
 UniFi OS consoles can forward firewall, IDS/IPS, and system logs in Common Event Format (CEF) over syslog to the Datadog Agent:
 
@@ -73,11 +77,27 @@ UniFi OS consoles can forward firewall, IDS/IPS, and system logs in Common Event
    logs:
      - type: udp
        port: 5140
-       service: ubiquiti-unifi
+       service: ubiquiti_unifi
        source: ubiquiti_unifi
    ```
 
 4. [Restart the Agent][5] and confirm logs arrive in Datadog Log Explorer under `source:ubiquiti_unifi`.
+
+#### Alarm Manager webhooks
+
+UniFi Alarm Manager can send structured JSON alarm events directly to Datadog Logs HTTP intake without requiring syslog forwarding:
+
+1. In the UniFi Network UI, open **Alarm Manager** and create or edit an alarm rule.
+2. Add a **Custom Webhook** action targeting the Datadog Logs intake URL for your [Datadog site][10]:
+
+   ```text
+   https://http-intake.logs.<DATADOG_SITE>/api/v2/logs?ddsource=ubiquiti_unifi&service=ubiquiti_unifi
+   ```
+
+3. Configure the following custom HTTP headers on the webhook:
+   - Header `DD-API-KEY`: `<DATADOG_API_KEY>`
+   - Header `Content-Type`: `application/json`
+4. Save the alarm rule and confirm events appear in Datadog Log Explorer under `source:ubiquiti_unifi` with `device_id`, `device_ip`, `device_name`, and `evt.name` populated.
 
 ### NetFlow / IPFIX collection (Optional)
 
@@ -137,3 +157,4 @@ Need help? Contact [Datadog support][8].
 [7]: https://github.com/DataDog/integrations-core/blob/master/ubiquiti_unifi/metadata.csv
 [8]: https://docs.datadoghq.com/help/
 [9]: https://docs.datadoghq.com/network_monitoring/devices/netflow/
+[10]: https://docs.datadoghq.com/getting_started/site/

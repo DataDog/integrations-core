@@ -111,3 +111,129 @@ tests:
       tags:
         - "source:LOGS_SOURCE"
       timestamp: 1797141861830
+  - sample: |-
+      {
+        "alarm_id": "00000000-0000-4000-8000-000000000099",
+        "app": "network",
+        "deviceEventClassId": "400",
+        "message": "client-01 connected to Corp-WiFi on AP-01",
+        "name": "WiFi Client Connected",
+        "parameters": {
+          "UNIFIWiFiRssi": "-58",
+          "UNIFIcategory": "Client",
+          "UNIFIclientIp": "192.0.2.50",
+          "UNIFIclientMac": "02:00:00:00:00:99",
+          "UNIFIconnectedToDeviceIp": "192.0.2.21",
+          "UNIFIconnectedToDeviceMac": "02:00:00:00:00:03",
+          "UNIFIconnectedToDeviceModel": "U6PRO",
+          "UNIFIconnectedToDeviceName": "AP-01",
+          "UNIFIconnectedToDeviceVersion": "6.6.77",
+          "UNIFIhost": "Gateway-01",
+          "UNIFInetworkName": "Corp-LAN",
+          "UNIFInetworkVlan": "10",
+          "UNIFIutcTime": "2026-12-13T06:05:12.450Z",
+          "UNIFIwifiBand": "5GHz",
+          "UNIFIwifiChannel": "36",
+          "UNIFIwifiName": "Corp-WiFi"
+        },
+        "severity": 1,
+        "version": "11.1.61"
+      }
+    result:
+      custom:
+        alarm_id: "00000000-0000-4000-8000-000000000099"
+        app: "network"
+        device_id: "020000000003"
+        device_ip: "192.0.2.21"
+        device_name: "AP-01"
+        evt:
+          name: "WiFi Client Connected"
+        network:
+          client:
+            ip: "192.0.2.50"
+        parameters:
+          UNIFIWiFiRssi: "-58"
+          UNIFIcategory: "Client"
+          UNIFIclientMac: "02:00:00:00:00:99"
+          UNIFInetworkName: "Corp-LAN"
+          UNIFInetworkVlan: "10"
+          UNIFIutcTime: "2026-12-13T06:05:12.450Z"
+          UNIFIwifiBand: "5GHz"
+          UNIFIwifiChannel: "36"
+          UNIFIwifiName: "Corp-WiFi"
+        severity: "info"
+        ubiquiti_unifi:
+          cef:
+            severity: 1
+            signature_id: "400"
+          device_mac: "02:00:00:00:00:03"
+          device_model: "U6PRO"
+          firmware_version: "6.6.77"
+          host: "Gateway-01"
+          mac:
+            o1: "02"
+            o2: "00"
+            o3: "00"
+            o4: "00"
+            o5: "00"
+            o6: "03"
+        version: "11.1.61"
+      message: "client-01 connected to Corp-WiFi on AP-01"
+      status: "info"
+      tags:
+        - "source:LOGS_SOURCE"
+      timestamp: 1797141912450
+  - sample: |-
+      {
+        "alarm_id": "00000000-0000-4000-8000-000000000100",
+        "app": "network",
+        "deviceEventClassId": "502",
+        "message": "AP-01 reported elevated wireless interference",
+        "name": "Device High Interference",
+        "parameters": {
+          "UNIFIcategory": "System",
+          "UNIFIdeviceIp": "192.0.2.21",
+          "UNIFIdeviceMac": "02:00:00:00:00:03",
+          "UNIFIdeviceModel": "U6PRO",
+          "UNIFIdeviceName": "AP-01",
+          "UNIFIdeviceVersion": "6.6.77",
+          "UNIFIhost": "Gateway-01",
+          "UNIFIutcTime": "2026-12-13T06:06:30.120Z"
+        },
+        "severity": 5,
+        "version": "11.1.61"
+      }
+    result:
+      custom:
+        alarm_id: "00000000-0000-4000-8000-000000000100"
+        app: "network"
+        device_id: "020000000003"
+        device_ip: "192.0.2.21"
+        device_name: "AP-01"
+        evt:
+          name: "Device High Interference"
+        parameters:
+          UNIFIcategory: "System"
+          UNIFIutcTime: "2026-12-13T06:06:30.120Z"
+        severity: "warn"
+        ubiquiti_unifi:
+          cef:
+            severity: 5
+            signature_id: "502"
+          device_mac: "02:00:00:00:00:03"
+          device_model: "U6PRO"
+          firmware_version: "6.6.77"
+          host: "Gateway-01"
+          mac:
+            o1: "02"
+            o2: "00"
+            o3: "00"
+            o4: "00"
+            o5: "00"
+            o6: "03"
+        version: "11.1.61"
+      message: "AP-01 reported elevated wireless interference"
+      status: "warn"
+      tags:
+        - "source:LOGS_SOURCE"
+      timestamp: 1797141990120
