@@ -76,12 +76,25 @@ pipeline:
         supportRules: ""
         matchRules: |-
           extract_source_ip .*Source IP:\s*%{ipv4:network.client.ip}
-    - type: grok-parser
-      name: Extract uppercase hex octets from `UNIFIdeviceMac`
+    - type: attribute-remapper
+      name: Map device MAC attributes to `ubiquiti_unifi.device_mac`
       enabled: true
-      source: UNIFIdeviceMac
+      sources:
+        - UNIFIdeviceMac
+        - parameters.UNIFIconnectedToDeviceMac
+        - parameters.UNIFIdeviceMac
+      sourceType: attribute
+      target: ubiquiti_unifi.device_mac
+      targetType: attribute
+      preserveSource: false
+      overrideOnConflict: false
+    - type: grok-parser
+      name: Extract uppercase hex octets from `ubiquiti_unifi.device_mac`
+      enabled: true
+      source: ubiquiti_unifi.device_mac
       samples:
         - "02:00:00:00:00:01"
+        - "02:00:00:00:00:03"
       grok:
         supportRules: ""
         matchRules: |-
@@ -93,62 +106,101 @@ pipeline:
       target: device_id
       replaceMissing: false
     - type: attribute-remapper
-      name: Map `UNIFIdeviceIp` to `device_ip`
+      name: Map Alarm Manager `name` to `evt.name`
+      enabled: true
+      sources:
+        - name
+      sourceType: attribute
+      target: evt.name
+      targetType: attribute
+      preserveSource: false
+      overrideOnConflict: false
+    - type: attribute-remapper
+      name: Map device IP attributes to `device_ip`
       enabled: true
       sources:
         - UNIFIdeviceIp
+        - parameters.UNIFIconnectedToDeviceIp
+        - parameters.UNIFIdeviceIp
       sourceType: attribute
       target: device_ip
       targetType: attribute
       preserveSource: false
       overrideOnConflict: false
     - type: attribute-remapper
-      name: Map `UNIFIdeviceName` to `device_name`
+      name: Map device name attributes to `device_name`
       enabled: true
       sources:
         - UNIFIdeviceName
+        - parameters.UNIFIconnectedToDeviceName
+        - parameters.UNIFIdeviceName
       sourceType: attribute
       target: device_name
       targetType: attribute
       preserveSource: false
       overrideOnConflict: false
     - type: attribute-remapper
-      name: Map `UNIFIdeviceModel` to `ubiquiti_unifi.device_model`
+      name: Map device model attributes to `ubiquiti_unifi.device_model`
       enabled: true
       sources:
         - UNIFIdeviceModel
+        - parameters.UNIFIconnectedToDeviceModel
+        - parameters.UNIFIdeviceModel
       sourceType: attribute
       target: ubiquiti_unifi.device_model
       targetType: attribute
       preserveSource: false
       overrideOnConflict: false
     - type: attribute-remapper
-      name: Map `UNIFIdeviceVersion` to `ubiquiti_unifi.firmware_version`
+      name: Map device firmware attributes to `ubiquiti_unifi.firmware_version`
       enabled: true
       sources:
         - UNIFIdeviceVersion
+        - parameters.UNIFIconnectedToDeviceVersion
+        - parameters.UNIFIdeviceVersion
       sourceType: attribute
       target: ubiquiti_unifi.firmware_version
       targetType: attribute
       preserveSource: false
       overrideOnConflict: false
     - type: attribute-remapper
-      name: Map `UNIFIdeviceMac` to `ubiquiti_unifi.device_mac`
+      name: Map host attributes to `ubiquiti_unifi.host`
       enabled: true
       sources:
-        - UNIFIdeviceMac
+        - UNIFIhost
+        - parameters.UNIFIhost
       sourceType: attribute
-      target: ubiquiti_unifi.device_mac
+      target: ubiquiti_unifi.host
       targetType: attribute
       preserveSource: false
       overrideOnConflict: false
     - type: attribute-remapper
-      name: Map `UNIFIhost` to `ubiquiti_unifi.host`
+      name: Map Alarm Manager `parameters.UNIFIclientIp` to `network.client.ip`
       enabled: true
       sources:
-        - UNIFIhost
+        - parameters.UNIFIclientIp
       sourceType: attribute
-      target: ubiquiti_unifi.host
+      target: network.client.ip
+      targetType: attribute
+      preserveSource: false
+      overrideOnConflict: false
+    - type: attribute-remapper
+      name: Map Alarm Manager `deviceEventClassId` to `ubiquiti_unifi.cef.signature_id`
+      enabled: true
+      sources:
+        - deviceEventClassId
+      sourceType: attribute
+      target: ubiquiti_unifi.cef.signature_id
+      targetType: attribute
+      preserveSource: false
+      overrideOnConflict: false
+    - type: attribute-remapper
+      name: Map Alarm Manager numeric `severity` to `ubiquiti_unifi.cef.severity`
+      enabled: true
+      sources:
+        - severity
+      sourceType: attribute
+      target: ubiquiti_unifi.cef.severity
       targetType: attribute
       preserveSource: false
       overrideOnConflict: false
@@ -157,6 +209,7 @@ pipeline:
       enabled: true
       sources:
         - UNIFIutcTime
+        - parameters.UNIFIutcTime
     - type: message-remapper
       name: Define `msg` as the official message of the log
       enabled: true
@@ -171,7 +224,7 @@ pipeline:
           name: info
         - filter:
             query: "@ubiquiti_unifi.cef.severity:[4 TO 6]"
-          name: warning
+          name: warn
         - filter:
             query: "@ubiquiti_unifi.cef.severity:[7 TO 8]"
           name: error
