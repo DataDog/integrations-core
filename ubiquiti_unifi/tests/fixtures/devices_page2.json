@@ -1,0 +1,25 @@
+{
+  "offset": 2,
+  "limit": 2,
+  "count": 1,
+  "totalCount": 3,
+  "data": [
+    {
+      "id": "22222222-2222-4222-8222-222222222203",
+      "macAddress": "02:00:00:00:00:03",
+      "ipAddress": "192.0.2.3",
+      "name": "Office AP Pro",
+      "model": "U7 Pro XG",
+      "state": "ONLINE",
+      "supported": true,
+      "firmwareVersion": "8.8.14",
+      "firmwareUpdatable": false,
+      "features": [
+        "accessPoint"
+      ],
+      "interfaces": [
+        "radios"
+      ]
+    }
+  ]
+}

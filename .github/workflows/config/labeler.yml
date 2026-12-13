@@ -1365,6 +1365,10 @@ integration/twistlock:
 - changed-files:
   - any-glob-to-any-file:
     - twistlock/**/*
+integration/ubiquiti_unifi:
+- changed-files:
+  - any-glob-to-any-file:
+    - ubiquiti_unifi/**/*
 integration/varnish:
 - changed-files:
   - any-glob-to-any-file:
