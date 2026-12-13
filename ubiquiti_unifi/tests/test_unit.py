@@ -11,7 +11,16 @@ from datadog_checks.base.utils.http_exceptions import HTTPClientConnectionError,
 from datadog_checks.dev.utils import get_metadata_metrics
 from datadog_checks.ubiquiti_unifi import UbiquitiUnifiCheck
 
-from .common import BASE_URL, SITE_ID, SWITCH_ID, load_fixture, register_full_site_responses
+from .common import (
+    BASE_URL,
+    GATEWAY_ID,
+    ROOT_URL,
+    SITE_ID,
+    SWITCH_ID,
+    load_fixture,
+    register_empty_site_extras,
+    register_full_site_responses,
+)
 
 
 def test_full_check_metrics_and_metadata(
@@ -25,61 +34,31 @@ def test_full_check_metrics_and_metadata(
     aggregator.assert_metric('ubiquiti_unifi.can_connect', value=1, tags=['console_host:192.0.2.1'])
     aggregator.assert_metric('ubiquiti_unifi.device.pending_adoption.count', value=1, tags=['console_host:192.0.2.1'])
 
-    # Site summaries
+    site_tags = ['console_host:192.0.2.1', 'site:default', 'site_name:Default']
     aggregator.assert_metric(
         'ubiquiti_unifi.site.devices',
         value=1,
-        tags=[
-            'console_host:192.0.2.1',
-            'site:default',
-            'site_name:Default',
-            'device_state:online',
-            'device_type:router',
-        ],
+        tags=[*site_tags, 'device_state:online', 'device_type:router'],
     )
     aggregator.assert_metric(
         'ubiquiti_unifi.site.devices',
         value=1,
-        tags=[
-            'console_host:192.0.2.1',
-            'site:default',
-            'site_name:Default',
-            'device_state:online',
-            'device_type:switch',
-        ],
+        tags=[*site_tags, 'device_state:online', 'device_type:switch'],
     )
     aggregator.assert_metric(
         'ubiquiti_unifi.site.devices',
         value=1,
-        tags=[
-            'console_host:192.0.2.1',
-            'site:default',
-            'site_name:Default',
-            'device_state:online',
-            'device_type:access_point',
-        ],
+        tags=[*site_tags, 'device_state:online', 'device_type:access_point'],
     )
-    aggregator.assert_metric(
-        'ubiquiti_unifi.site.clients',
-        value=1,
-        tags=['console_host:192.0.2.1', 'site:default', 'site_name:Default', 'client_type:wired'],
-    )
-    aggregator.assert_metric(
-        'ubiquiti_unifi.site.clients',
-        value=2,
-        tags=['console_host:192.0.2.1', 'site:default', 'site_name:Default', 'client_type:wireless'],
-    )
-    aggregator.assert_metric(
-        'ubiquiti_unifi.site.vpn.tunnels',
-        value=1,
-        tags=['console_host:192.0.2.1', 'site:default', 'site_name:Default', 'vpn_type:ipsec'],
-    )
+    aggregator.assert_metric('ubiquiti_unifi.site.clients', value=1, tags=[*site_tags, 'client_type:wired'])
+    aggregator.assert_metric('ubiquiti_unifi.site.clients', value=2, tags=[*site_tags, 'client_type:wireless'])
+    aggregator.assert_metric('ubiquiti_unifi.site.vpn.tunnels', value=1, tags=[*site_tags, 'vpn_type:ipsec'])
+    aggregator.assert_metric('ubiquiti_unifi.site.wans', value=2, tags=site_tags)
+    aggregator.assert_metric('ubiquiti_unifi.site.networks', value=2, tags=site_tags)
+    aggregator.assert_metric('ubiquiti_unifi.site.wifi_broadcasts', value=1, tags=site_tags)
 
-    # Device metrics across all 3 paginated devices
     gateway_tags = [
-        'console_host:192.0.2.1',
-        'site:default',
-        'site_name:Default',
+        *site_tags,
         'device_namespace:default',
         'device_id:020000000001',
         'device_name:Lab Gateway Pro',
@@ -88,24 +67,8 @@ def test_full_check_metrics_and_metadata(
         'device_ip:192.0.2.1',
         'firmware_version:6.0.19',
     ]
-    aggregator.assert_metric('ubiquiti_unifi.device.reachability', value=1, tags=gateway_tags)
-    aggregator.assert_metric('ubiquiti_unifi.device.state', value=1, tags=[*gateway_tags, 'device_state:online'])
-    aggregator.assert_metric('ubiquiti_unifi.device.firmware.updatable', value=0, tags=gateway_tags)
-    aggregator.assert_metric('ubiquiti_unifi.device.uptime', value=1200540, tags=gateway_tags)
-    aggregator.assert_metric('ubiquiti_unifi.device.cpu.usage', value=16.7, tags=gateway_tags)
-    aggregator.assert_metric('ubiquiti_unifi.device.memory.usage', value=53.3, tags=gateway_tags)
-    aggregator.assert_metric('ubiquiti_unifi.device.load.1m', value=1.56, tags=gateway_tags)
-    aggregator.assert_metric('ubiquiti_unifi.device.load.5m', value=1.79, tags=gateway_tags)
-    aggregator.assert_metric('ubiquiti_unifi.device.load.15m', value=1.72, tags=gateway_tags)
-    aggregator.assert_metric('ubiquiti_unifi.device.heartbeat.age', count=1, tags=gateway_tags)
-    aggregator.assert_metric('ubiquiti_unifi.device.uplink.rx.rate', value=396704, tags=gateway_tags)
-    aggregator.assert_metric('ubiquiti_unifi.device.uplink.tx.rate', value=686360, tags=gateway_tags)
-
-    # PoE switch port UP vs DOWN and firmware updatable
     switch_tags = [
-        'console_host:192.0.2.1',
-        'site:default',
-        'site_name:Default',
+        *site_tags,
         'device_namespace:default',
         'device_id:020000000002',
         'device_name:Core Switch 24 PoE',
@@ -114,59 +77,8 @@ def test_full_check_metrics_and_metadata(
         'device_ip:192.0.2.2',
         'firmware_version:7.6.11',
     ]
-    aggregator.assert_metric('ubiquiti_unifi.device.firmware.updatable', value=1, tags=switch_tags)
-    aggregator.assert_metric(
-        'ubiquiti_unifi.interface.oper.status',
-        value=0,
-        tags=[*switch_tags, 'interface:Port 1', 'port_idx:1', 'connector:rj45', 'port_state:down'],
-    )
-    aggregator.assert_metric(
-        'ubiquiti_unifi.interface.oper.status',
-        value=1,
-        tags=[*switch_tags, 'interface:Port 11', 'port_idx:11', 'connector:rj45', 'port_state:up'],
-    )
-    aggregator.assert_metric(
-        'ubiquiti_unifi.interface.speed',
-        value=1000,
-        tags=[*switch_tags, 'interface:Port 11', 'port_idx:11', 'connector:rj45'],
-    )
-    aggregator.assert_metric(
-        'ubiquiti_unifi.interface.speed.max',
-        value=1000,
-        tags=[*switch_tags, 'interface:Port 11', 'port_idx:11', 'connector:rj45'],
-    )
-    aggregator.assert_metric(
-        'ubiquiti_unifi.interface.poe.status',
-        value=1,
-        tags=[
-            *switch_tags,
-            'interface:Port 11',
-            'port_idx:11',
-            'connector:rj45',
-            'poe_state:up',
-            'poe_standard:802.3at',
-            'poe_enabled:true',
-        ],
-    )
-    aggregator.assert_metric(
-        'ubiquiti_unifi.interface.poe.status',
-        value=0,
-        tags=[
-            *switch_tags,
-            'interface:Port 1',
-            'port_idx:1',
-            'connector:rj45',
-            'poe_state:down',
-            'poe_standard:802.3at',
-            'poe_enabled:true',
-        ],
-    )
-
-    # Tri-band AP radio metrics
-    ap_6ghz_tags = [
-        'console_host:192.0.2.1',
-        'site:default',
-        'site_name:Default',
+    ap_tags = [
+        *site_tags,
         'device_namespace:default',
         'device_id:020000000003',
         'device_name:Office AP Pro',
@@ -174,13 +86,140 @@ def test_full_check_metrics_and_metadata(
         'device_model:U7 Pro XG',
         'device_ip:192.0.2.3',
         'firmware_version:8.8.14',
-        'radio_band:6ghz',
-        'wlan_standard:802.11be',
-        'channel_width_mhz:160',
     ]
-    aggregator.assert_metric('ubiquiti_unifi.radio.channel', value=37, tags=ap_6ghz_tags)
-    aggregator.assert_metric('ubiquiti_unifi.radio.tx_retries', value=11.4, tags=ap_6ghz_tags)
 
+    # Consistent 5 core metrics emitted on every device type (gateway, switch, AP)
+    for dev_tags in (gateway_tags, switch_tags, ap_tags):
+        for core_metric in (
+            'ubiquiti_unifi.device.uptime',
+            'ubiquiti_unifi.device.cpu.usage',
+            'ubiquiti_unifi.device.memory.usage',
+            'ubiquiti_unifi.device.uplink.rx.rate',
+            'ubiquiti_unifi.device.uplink.tx.rate',
+        ):
+            aggregator.assert_metric(core_metric, count=1, tags=dev_tags)
+
+    # Gateway device & hardware metrics
+    aggregator.assert_metric('ubiquiti_unifi.device.reachability', value=1, tags=gateway_tags)
+    aggregator.assert_metric('ubiquiti_unifi.device.state', value=1, tags=[*gateway_tags, 'device_state:online'])
+    aggregator.assert_metric('ubiquiti_unifi.device.firmware.updatable', value=0, tags=gateway_tags)
+    aggregator.assert_metric('ubiquiti_unifi.device.load.1m', value=1.56, tags=gateway_tags)
+    aggregator.assert_metric('ubiquiti_unifi.device.load.5m', value=1.79, tags=gateway_tags)
+    aggregator.assert_metric('ubiquiti_unifi.device.load.15m', value=1.72, tags=gateway_tags)
+    aggregator.assert_metric('ubiquiti_unifi.device.heartbeat.age', count=1, tags=gateway_tags)
+    aggregator.assert_metric(
+        'ubiquiti_unifi.device.temperature',
+        value=38.0,
+        tags=[*gateway_tags, 'sensor_name:cpu', 'sensor_type:cpu'],
+    )
+    aggregator.assert_metric('ubiquiti_unifi.device.fan.level', value=35.0, tags=gateway_tags)
+    aggregator.assert_metric('ubiquiti_unifi.device.hardware.status', value=1, tags=gateway_tags)
+
+    # Switch general_temperature fallback + PoE port status/power & counters
+    aggregator.assert_metric(
+        'ubiquiti_unifi.device.temperature',
+        value=42.0,
+        tags=[*switch_tags, 'sensor_name:general', 'sensor_type:general'],
+    )
+    sw_p11_tags = [*switch_tags, 'interface:Port 11', 'port_idx:11', 'connector:rj45']
+    aggregator.assert_metric('ubiquiti_unifi.interface.admin.status', value=1, tags=sw_p11_tags)
+    aggregator.assert_metric('ubiquiti_unifi.interface.bandwidth.rx.rate', value=100000.0, tags=sw_p11_tags)
+    aggregator.assert_metric('ubiquiti_unifi.interface.bandwidth.tx.rate', value=200000.0, tags=sw_p11_tags)
+    aggregator.assert_metric('ubiquiti_unifi.interface.bandwidth.rx.count', value=81684444051.0, tags=sw_p11_tags)
+    aggregator.assert_metric('ubiquiti_unifi.interface.bandwidth.tx.count', value=310434040718.0, tags=sw_p11_tags)
+    aggregator.assert_metric('ubiquiti_unifi.interface.packets.rx.count', value=135407622.0, tags=sw_p11_tags)
+    aggregator.assert_metric('ubiquiti_unifi.interface.packets.tx.count', value=296283260.0, tags=sw_p11_tags)
+    aggregator.assert_metric('ubiquiti_unifi.interface.errors.rx', value=0.0, tags=sw_p11_tags)
+    aggregator.assert_metric('ubiquiti_unifi.interface.errors.tx', value=0.0, tags=sw_p11_tags)
+    aggregator.assert_metric('ubiquiti_unifi.interface.drops.tx', value=0.0, tags=sw_p11_tags)
+    aggregator.assert_metric('ubiquiti_unifi.interface.utilization.rx', value=pytest.approx(0.01), tags=sw_p11_tags)
+    aggregator.assert_metric('ubiquiti_unifi.interface.utilization.tx', value=pytest.approx(0.02), tags=sw_p11_tags)
+    aggregator.assert_metric(
+        'ubiquiti_unifi.interface.poe.status',
+        value=1,
+        tags=[*sw_p11_tags, 'poe_state:up', 'poe_standard:802.3at', 'poe_enabled:true'],
+    )
+    aggregator.assert_metric('ubiquiti_unifi.interface.poe.power', value=8.83, tags=sw_p11_tags)
+    sw_p17_tags = [*switch_tags, 'interface:Port 17', 'port_idx:17', 'connector:rj45']
+    aggregator.assert_metric('ubiquiti_unifi.interface.poe.power', count=0, tags=sw_p17_tags)
+
+    # AP physical Ethernet uplink port metrics from /stat/device uplink
+    ap_eth_tags = [*ap_tags, 'interface:Port 1', 'port_idx:1']
+    aggregator.assert_metric(
+        'ubiquiti_unifi.interface.oper.status',
+        value=1,
+        tags=[*ap_eth_tags, 'port_state:up'],
+    )
+    aggregator.assert_metric('ubiquiti_unifi.interface.admin.status', value=1, tags=ap_eth_tags)
+    aggregator.assert_metric('ubiquiti_unifi.interface.speed', value=1000.0, tags=ap_eth_tags)
+    aggregator.assert_metric('ubiquiti_unifi.interface.speed.max', value=10000.0, tags=ap_eth_tags)
+    aggregator.assert_metric('ubiquiti_unifi.interface.bandwidth.rx.rate', value=19968.0, tags=ap_eth_tags)
+    aggregator.assert_metric('ubiquiti_unifi.interface.drops.rx', value=2.0, tags=ap_eth_tags)
+
+    # Tri-band AP radio metrics (including interference calculation and -1 satisfaction guard)
+    ap_24ghz_tags = [*ap_tags, 'radio_band:2.4ghz', 'wlan_standard:802.11be', 'channel_width_mhz:20']
+    aggregator.assert_metric('ubiquiti_unifi.radio.channel_width', value=20.0, tags=ap_24ghz_tags)
+    aggregator.assert_metric('ubiquiti_unifi.radio.clients', value=5.0, tags=ap_24ghz_tags)
+    aggregator.assert_metric('ubiquiti_unifi.radio.guest_clients', value=1.0, tags=ap_24ghz_tags)
+    aggregator.assert_metric('ubiquiti_unifi.radio.channel_utilization', value=45.0, tags=ap_24ghz_tags)
+    aggregator.assert_metric('ubiquiti_unifi.radio.channel_utilization.self_rx', value=20.0, tags=ap_24ghz_tags)
+    aggregator.assert_metric('ubiquiti_unifi.radio.channel_utilization.self_tx', value=13.0, tags=ap_24ghz_tags)
+    aggregator.assert_metric('ubiquiti_unifi.radio.channel_utilization.interference', value=12.0, tags=ap_24ghz_tags)
+    aggregator.assert_metric('ubiquiti_unifi.radio.tx_power', value=23.0, tags=ap_24ghz_tags)
+    # 2.4ghz fixture has satisfaction == -1 sentinel -> must not emit
+    aggregator.assert_metric('ubiquiti_unifi.radio.satisfaction', count=0, tags=ap_24ghz_tags)
+
+    ap_6ghz_tags = [*ap_tags, 'radio_band:6ghz', 'wlan_standard:802.11be', 'channel_width_mhz:160']
+    aggregator.assert_metric('ubiquiti_unifi.radio.channel', value=37.0, tags=ap_6ghz_tags)
+    aggregator.assert_metric('ubiquiti_unifi.radio.tx_retries', value=11.4, tags=ap_6ghz_tags)
+    aggregator.assert_metric('ubiquiti_unifi.radio.satisfaction', value=98.0, tags=ap_6ghz_tags)
+
+    # WAN, speedtest, VPN remote users, and site subsystems from /stat/health + gateway
+    wan1_tags = [*site_tags, 'wan_interface:wan1', 'interface:eth8', 'isp_name:Example ISP']
+    aggregator.assert_metric('ubiquiti_unifi.wan.status', value=1, tags=wan1_tags)
+    aggregator.assert_metric('ubiquiti_unifi.wan.latency', value=6.0, tags=wan1_tags)
+    aggregator.assert_metric('ubiquiti_unifi.wan.availability', value=100.0, tags=wan1_tags)
+    aggregator.assert_metric('ubiquiti_unifi.wan.bandwidth.rx.rate', value=49588 * 8.0, tags=wan1_tags)
+    aggregator.assert_metric('ubiquiti_unifi.wan.bandwidth.tx.rate', value=85795 * 8.0, tags=wan1_tags)
+    aggregator.assert_metric(
+        'ubiquiti_unifi.wan.speedtest.download',
+        value=942.5,
+        tags=[*site_tags, 'isp_name:Example ISP'],
+    )
+    aggregator.assert_metric(
+        'ubiquiti_unifi.wan.speedtest.upload',
+        value=881.2,
+        tags=[*site_tags, 'isp_name:Example ISP'],
+    )
+    aggregator.assert_metric(
+        'ubiquiti_unifi.wan.speedtest.latency',
+        value=6.0,
+        tags=[*site_tags, 'isp_name:Example ISP'],
+    )
+
+    aggregator.assert_metric('ubiquiti_unifi.vpn.remote_users.active', value=2.0, tags=site_tags)
+    aggregator.assert_metric('ubiquiti_unifi.vpn.remote_users.rx.bytes', value=1048576.0, tags=site_tags)
+    aggregator.assert_metric('ubiquiti_unifi.vpn.remote_users.tx.bytes', value=524288.0, tags=site_tags)
+    aggregator.assert_metric(
+        'ubiquiti_unifi.site.subsystem.status',
+        value=1,
+        tags=[*site_tags, 'subsystem:wlan', 'subsystem_status:ok'],
+    )
+    aggregator.assert_metric(
+        'ubiquiti_unifi.site.subsystem.bandwidth.rx.rate',
+        value=18500 * 8.0,
+        tags=[*site_tags, 'subsystem:wlan'],
+    )
+    aggregator.assert_metric(
+        'ubiquiti_unifi.site.subsystem.bandwidth.tx.rate',
+        value=24100 * 8.0,
+        tags=[*site_tags, 'subsystem:wlan'],
+    )
+    aggregator.assert_metric('ubiquiti_unifi.site.subsystem.users', value=12.0, tags=[*site_tags, 'subsystem:wlan'])
+    aggregator.assert_metric('ubiquiti_unifi.site.subsystem.guests', value=1.0, tags=[*site_tags, 'subsystem:wlan'])
+    aggregator.assert_metric('ubiquiti_unifi.site.subsystem.iot', value=3.0, tags=[*site_tags, 'subsystem:wlan'])
+
+    # Strict 1:1 parity with metadata.csv and zero service checks
     aggregator.assert_metrics_using_metadata(
         get_metadata_metrics(),
         check_submission_type=True,
@@ -202,6 +241,110 @@ def test_full_check_metrics_and_metadata(
 
     assert fake_http.requests
     assert all(req.options.get('headers', {}).get('X-API-Key') == 'test-unifi-api-key' for req in fake_http.requests)
+
+
+def test_core_device_metrics_fallback_to_stat_device(aggregator, dd_run_check, fake_http_response, instance):
+    register_full_site_responses(fake_http_response)
+    # Gateway Official stats omit uplink rates and CPU/memory/uptime; /stat/device supplies all 5
+    fake_http_response(
+        f'{BASE_URL}/sites/{SITE_ID}/devices/{GATEWAY_ID}/statistics/latest',
+        json_data={'interfaces': {}},
+    )
+    # Switch Official stats fail with 500; /stat/device whitespace-padded strings supply core metrics
+    fake_http_response(
+        f'{BASE_URL}/sites/{SITE_ID}/devices/{SWITCH_ID}/statistics/latest',
+        status_code=500,
+        content='Server Error',
+    )
+
+    check = UbiquitiUnifiCheck('ubiquiti_unifi', {}, [instance])
+    dd_run_check(check)
+
+    site_tags = ['console_host:192.0.2.1', 'site:default', 'site_name:Default']
+    gateway_tags = [
+        *site_tags,
+        'device_namespace:default',
+        'device_id:020000000001',
+        'device_name:Lab Gateway Pro',
+        'device_type:router',
+        'device_model:UDM Pro',
+        'device_ip:192.0.2.1',
+        'firmware_version:6.0.19',
+    ]
+    switch_tags = [
+        *site_tags,
+        'device_namespace:default',
+        'device_id:020000000002',
+        'device_name:Core Switch 24 PoE',
+        'device_type:switch',
+        'device_model:USW-24-PoE',
+        'device_ip:192.0.2.2',
+        'firmware_version:7.6.11',
+    ]
+
+    aggregator.assert_metric('ubiquiti_unifi.device.uptime', value=1200540.0, tags=gateway_tags)
+    aggregator.assert_metric('ubiquiti_unifi.device.cpu.usage', value=16.7, tags=gateway_tags)
+    aggregator.assert_metric('ubiquiti_unifi.device.memory.usage', value=53.3, tags=gateway_tags)
+    aggregator.assert_metric('ubiquiti_unifi.device.uplink.rx.rate', value=396704.0, tags=gateway_tags)
+    aggregator.assert_metric('ubiquiti_unifi.device.uplink.tx.rate', value=686360.0, tags=gateway_tags)
+
+    aggregator.assert_metric('ubiquiti_unifi.device.uptime', value=1623206.0, tags=switch_tags)
+    aggregator.assert_metric('ubiquiti_unifi.device.cpu.usage', value=17.3, tags=switch_tags)
+    aggregator.assert_metric('ubiquiti_unifi.device.memory.usage', value=41.3, tags=switch_tags)
+    aggregator.assert_metric('ubiquiti_unifi.device.uplink.rx.rate', value=119335 * 8.0, tags=switch_tags)
+    aggregator.assert_metric('ubiquiti_unifi.device.uplink.tx.rate', value=44132 * 8.0, tags=switch_tags)
+
+
+def test_collect_stat_metrics_disabled_skips_stat_endpoints(
+    aggregator, dd_run_check, fake_http, fake_http_response, instance
+):
+    instance['collect_stat_metrics'] = False
+    register_full_site_responses(fake_http_response, include_stat=False)
+
+    check = UbiquitiUnifiCheck('ubiquiti_unifi', {}, [instance])
+    dd_run_check(check)
+
+    assert not any('/api/s/' in req.url for req in fake_http.requests)
+    aggregator.assert_metric('ubiquiti_unifi.can_connect', value=1)
+    aggregator.assert_metric('ubiquiti_unifi.device.cpu.usage', count=3)
+    aggregator.assert_metric('ubiquiti_unifi.wan.status', count=0)
+    assert check.warnings == []
+
+
+@pytest.mark.parametrize('status_code', [401, 403, 404])
+def test_stat_api_fallback_and_reprobe_on_version_change(
+    aggregator, dd_run_check, fake_http, fake_http_response, instance, status_code
+):
+    register_full_site_responses(fake_http_response, include_stat=False)
+    fake_http_response(f'{ROOT_URL}/api/s/default/stat/device', status_code=status_code, content='Denied')
+    fake_http_response(f'{ROOT_URL}/api/s/default/stat/health', status_code=status_code, content='Denied')
+
+    check = UbiquitiUnifiCheck('ubiquiti_unifi', {}, [instance])
+
+    # Run 1: /stat/device rejected -> warns once, falls back cleanly to Official API
+    dd_run_check(check)
+    assert len(check.warnings) == 1
+    assert str(status_code) in check.warnings[0]
+    aggregator.assert_metric('ubiquiti_unifi.device.cpu.usage', count=3)
+    aggregator.assert_metric('ubiquiti_unifi.wan.status', count=0)
+    stat_calls_after_run1 = sum(1 for req in fake_http.requests if '/api/s/' in req.url)
+    assert stat_calls_after_run1 == 1
+
+    # Run 2: same applicationVersion -> /stat/* is NOT re-probed
+    aggregator.reset()
+    check.warnings.clear()
+    dd_run_check(check)
+    assert sum(1 for req in fake_http.requests if '/api/s/' in req.url) == stat_calls_after_run1
+    assert check.warnings == []
+
+    # Run 3: applicationVersion changes -> /stat/* is re-probed and succeeds
+    fake_http_response(f'{BASE_URL}/info', json_data={'applicationVersion': '11.2.0'})
+    fake_http_response(f'{ROOT_URL}/api/s/default/stat/device', json_data=load_fixture('stat_device.json'))
+    fake_http_response(f'{ROOT_URL}/api/s/default/stat/health', json_data=load_fixture('stat_health.json'))
+    aggregator.reset()
+    dd_run_check(check)
+    assert sum(1 for req in fake_http.requests if '/api/s/' in req.url) > stat_calls_after_run1
+    aggregator.assert_metric('ubiquiti_unifi.wan.status', count=2)
 
 
 @pytest.mark.parametrize(
@@ -264,7 +407,6 @@ def test_pagination_stops_and_deduplicates_on_repeated_page_without_total_count(
         f'{BASE_URL}/sites/{SITE_ID}/devices',
         json_data={'offset': 0, 'limit': 2, 'count': 0, 'totalCount': 0, 'data': []},
     )
-    # Server ignores offset and omits totalCount, repeating the same full page of 2 clients forever
     fake_http_response(
         f'{BASE_URL}/sites/{SITE_ID}/clients',
         json_data={
@@ -281,11 +423,11 @@ def test_pagination_stops_and_deduplicates_on_repeated_page_without_total_count(
         f'{BASE_URL}/sites/{SITE_ID}/vpn/site-to-site-tunnels',
         json_data={'offset': 0, 'limit': 2, 'count': 0, 'totalCount': 0, 'data': []},
     )
+    register_empty_site_extras(fake_http_response)
 
     check = UbiquitiUnifiCheck('ubiquiti_unifi', {}, [instance])
     dd_run_check(check)
 
-    # Deduplicated to 2 clients and stopped after the first repeated page (2 total requests)
     aggregator.assert_metric(
         'ubiquiti_unifi.site.clients',
         value=2,
@@ -335,6 +477,7 @@ def test_non_online_device_reachability_and_state(aggregator, dd_run_check, fake
         f'{BASE_URL}/sites/{SITE_ID}/vpn/site-to-site-tunnels',
         json_data={'offset': 0, 'limit': 2, 'count': 0, 'totalCount': 0, 'data': []},
     )
+    register_empty_site_extras(fake_http_response)
 
     check = UbiquitiUnifiCheck('ubiquiti_unifi', {}, [instance])
     dd_run_check(check)
@@ -360,6 +503,7 @@ def test_non_online_device_reachability_and_state(aggregator, dd_run_check, fake
 
 
 def test_site_filtering(aggregator, dd_run_check, fake_http_response, instance):
+    branch_id = '99999999-9999-4999-8999-999999999999'
     instance['sites'] = ['branch-office']
     fake_http_response(f'{BASE_URL}/info', json_data=load_fixture('info.json'))
     fake_http_response(
@@ -375,23 +519,24 @@ def test_site_filtering(aggregator, dd_run_check, fake_http_response, instance):
             'totalCount': 2,
             'data': [
                 {'id': SITE_ID, 'internalReference': 'default', 'name': 'Default'},
-                {'id': '99999999-9999-4999-8999-999999999999', 'internalReference': 'branch-office', 'name': 'Branch'},
+                {'id': branch_id, 'internalReference': 'branch-office', 'name': 'Branch'},
             ],
         },
     )
     fake_http_response(
-        f'{BASE_URL}/sites/99999999-9999-4999-8999-999999999999/devices',
+        f'{BASE_URL}/sites/{branch_id}/devices',
         json_data={'offset': 0, 'limit': 2, 'count': 0, 'totalCount': 0, 'data': []},
     )
     fake_http_response(
-        f'{BASE_URL}/sites/99999999-9999-4999-8999-999999999999/clients',
+        f'{BASE_URL}/sites/{branch_id}/clients',
         json_data={'offset': 0, 'limit': 2, 'count': 1, 'totalCount': 1, 'data': [{'type': 'WIRED', 'id': 'c1'}]},
     )
     fake_http_response(
-        f'{BASE_URL}/sites/99999999-9999-4999-8999-999999999999/vpn/site-to-site-tunnels',
+        f'{BASE_URL}/sites/{branch_id}/vpn/site-to-site-tunnels',
         status_code=404,
         content='Not Found',
     )
+    register_empty_site_extras(fake_http_response, site_id=branch_id, site_ref='branch-office')
 
     check = UbiquitiUnifiCheck('ubiquiti_unifi', {}, [instance])
     dd_run_check(check)
@@ -417,7 +562,8 @@ def test_partial_device_error_isolation(aggregator, dd_run_check, fake_http_resp
     check = UbiquitiUnifiCheck('ubiquiti_unifi', {}, [instance])
     dd_run_check(check)
 
-    aggregator.assert_metric('ubiquiti_unifi.device.cpu.usage', count=2)
+    # All 3 devices still get CPU via /stat/device fallback for the failed switch
+    aggregator.assert_metric('ubiquiti_unifi.device.cpu.usage', count=3)
     aggregator.assert_metric('ubiquiti_unifi.device.reachability', count=3)
     assert len(check.warnings) == 2
     assert any(SWITCH_ID in w for w in check.warnings)

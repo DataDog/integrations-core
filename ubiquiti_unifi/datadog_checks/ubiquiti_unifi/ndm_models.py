@@ -10,15 +10,23 @@ from typing import Any
 from pydantic import BaseModel, ConfigDict, Field
 
 from .constants import (
+    ADMIN_STATUS_DOWN,
+    ADMIN_STATUS_UP,
     GATEWAY_EXACT_MODELS,
     GATEWAY_MODEL_PREFIXES,
     INTEGRATION,
+    OPER_STATUS_DOWN,
     OPER_STATUS_UNKNOWN,
+    OPER_STATUS_UP,
     OS_NAME,
     PAYLOAD_METADATA_BATCH_SIZE,
     PORT_OPER_STATUS_MAP,
+    RADIO_BAND_MAP,
+    RADIO_INTERFACE_INDEX_FALLBACK_START,
+    RADIO_INTERFACE_INDEX_MAP,
     STATUS_REACHABLE,
     STATUS_UNREACHABLE,
+    TOPOLOGY_SOURCE_TYPE_LLDP,
     VENDOR,
 )
 
@@ -51,7 +59,11 @@ class InterfaceMetadata(BaseModel):
     raw_id_type: str = 'name'
     id_tags: list[str]
     name: str
+    alias: str | None = None
+    description: str | None = None
+    mac_address: str | None = None
     index: int | None = None
+    admin_status: int | None = None
     oper_status: int
     speed: int | None = None
     is_physical: bool = True
@@ -69,6 +81,7 @@ class TopologyLinkInterface(BaseModel):
     dd_id: str | None = None
     id: str | None = None
     id_type: str | None = None
+    description: str | None = None
 
 
 class TopologyLinkSide(BaseModel):
@@ -78,7 +91,7 @@ class TopologyLinkSide(BaseModel):
 
 class TopologyLinkMetadata(BaseModel):
     id: str
-    source_type: str = 'OTHER'
+    source_type: str = TOPOLOGY_SOURCE_TYPE_LLDP
     local: TopologyLinkSide
     remote: TopologyLinkSide
     integration: str = INTEGRATION
@@ -108,26 +121,59 @@ class NetworkDevicesMetadata(BaseModel):
         self.size += 1
 
 
+def normalize_mac_serial(mac: Any) -> str | None:
+    """Strip separators from a MAC address and return uppercase hex, or None."""
+    if isinstance(mac, str) and mac.strip():
+        cleaned = mac.replace(':', '').replace('-', '').strip().upper()
+        if cleaned:
+            return cleaned
+    return None
+
+
+def _clean_mac(value: Any) -> str | None:
+    if isinstance(value, str) and value.strip():
+        return value.strip().lower()
+    return None
+
+
+def _is_positive_int(value: Any) -> bool:
+    return isinstance(value, int) and not isinstance(value, bool) and value > 0
+
+
+def format_frequency_band(freq: Any) -> str:
+    if isinstance(freq, float) and freq.is_integer():
+        return f'{int(freq)}ghz'
+    return f'{freq}ghz'
+
+
+def normalize_stat_radio_band(radio: Any) -> str | None:
+    if not isinstance(radio, str) or not radio.strip():
+        return None
+    key = radio.strip().lower()
+    return RADIO_BAND_MAP.get(key, key)
+
+
 def resolve_device_serial(device: dict[str, Any]) -> str | None:
     """Return the device serial number, falling back to colon/hyphen-stripped uppercase MAC, or None."""
     serial = device.get('serial')
     if isinstance(serial, str) and serial.strip():
         return serial.strip()
-    mac = device.get('macAddress')
-    if isinstance(mac, str) and mac.strip():
-        return mac.replace(':', '').replace('-', '').strip().upper()
-    return None
+    return normalize_mac_serial(device.get('macAddress') or device.get('mac'))
+
+
+def extract_device_features(device: dict[str, Any]) -> list[str]:
+    """Return sorted feature names declared on a UniFi device."""
+    raw_features = device.get('features')
+    if isinstance(raw_features, dict):
+        return sorted(str(f) for f in raw_features.keys() if str(f))
+    if isinstance(raw_features, list):
+        return sorted({str(f) for f in raw_features if str(f)})
+    return []
 
 
 def resolve_device_type(device: dict[str, Any]) -> str:
     """Map UniFi device features and model to a supported Datadog NDM device_type."""
-    raw_features = device.get('features')
-    if isinstance(raw_features, dict):
-        feature_names = set(raw_features.keys())
-    elif isinstance(raw_features, list):
-        feature_names = {str(f) for f in raw_features}
-    else:
-        feature_names = set()
+    feature_names = set(extract_device_features(device))
 
     if 'gateway' in feature_names:
         return 'router'
@@ -151,6 +197,8 @@ def create_device_metadata(
     site_name: str,
     namespace: str,
     base_tags: list[str],
+    console_host: str = '',
+    network_version: str | None = None,
 ) -> DeviceMetadata:
     serial = resolve_device_serial(device)
     if serial is None:
@@ -160,14 +208,24 @@ def create_device_metadata(
     model = str(device.get('model') or '')
     version = str(device.get('firmwareVersion') or '')
     device_type = resolve_device_type(device)
-    is_online = str(device.get('state') or '').upper() == 'ONLINE'
+    state_lower = str(device.get('state') or 'unknown').lower()
+    is_online = state_lower == 'online'
+    mac_lower = _clean_mac(device.get('macAddress') or device.get('mac'))
 
     tags = [
         *base_tags,
         f'device_namespace:{namespace}',
         f'device_id:{serial}',
         f'device_hostname:{name}',
+        f'device_vendor:{VENDOR}',
+        f'source:{INTEGRATION}',
+        f'integration:{INTEGRATION}',
+        f'device_serial:{serial}',
+        f'device_state:{state_lower}',
+        f'os_name:{OS_NAME}',
         f'site:{site_ref}',
+        f'site_id:{site_id}',
+        f'site_ref:{site_ref}',
         f'site_name:{site_name}',
         f'device_type:{device_type}',
     ]
@@ -175,11 +233,29 @@ def create_device_metadata(
         tags.append(f'device_ip:{ip_address}')
     if model:
         tags.append(f'device_model:{model}')
+    if mac_lower:
+        tags.append(f'device_mac:{mac_lower}')
+    if version:
+        tags.append(f'firmware_version:{version}')
+    updatable = device.get('firmwareUpdatable')
+    if isinstance(updatable, bool):
+        tags.append(f'firmware_updatable:{str(updatable).lower()}')
+    supported = device.get('supported')
+    if isinstance(supported, bool):
+        tags.append(f'supported:{str(supported).lower()}')
+    for feature in extract_device_features(device):
+        tags.append(f'device_feature:{feature}')
+    if console_host:
+        tags.append(f'unifi_console:{console_host}')
+    if network_version:
+        tags.append(f'unifi_network_version:{network_version}')
+
+    deduped_tags = list(dict.fromkeys(tags))
 
     return DeviceMetadata(
         id=serial,
         id_tags=[f'device_namespace:{namespace}', f'device_id:{serial}'],
-        tags=tags,
+        tags=deduped_tags,
         ip_address=ip_address,
         status=STATUS_REACHABLE if is_online else STATUS_UNREACHABLE,
         name=name,
@@ -195,46 +271,261 @@ def create_device_metadata(
     )
 
 
-def create_interface_metadata(device_serial: str, port: dict[str, Any]) -> InterfaceMetadata | None:
+def create_interface_metadata(
+    device_serial: str,
+    port: dict[str, Any],
+    *,
+    stat_port: dict[str, Any] | None = None,
+) -> InterfaceMetadata | None:
     idx = port.get('idx')
-    if not isinstance(idx, int):
+    if not _is_positive_int(idx):
         return None
-    port_name = f'Port {idx}'
+    assert isinstance(idx, int)
+    default_name = f'Port {idx}'
+
+    custom_name: str | None = None
+    admin_status: int | None = None
+    mac_address: str | None = None
+    if isinstance(stat_port, dict):
+        raw_name = stat_port.get('name')
+        if isinstance(raw_name, str) and raw_name.strip():
+            custom_name = raw_name.strip()
+        enable = stat_port.get('enable')
+        if isinstance(enable, bool):
+            admin_status = ADMIN_STATUS_UP if enable else ADMIN_STATUS_DOWN
+        mac_address = _clean_mac(stat_port.get('mac'))
+
+    name = custom_name or default_name
+    alias = custom_name if custom_name and custom_name != default_name else None
+
     state = str(port.get('state') or '').upper()
     oper_status = PORT_OPER_STATUS_MAP.get(state, OPER_STATUS_UNKNOWN)
+    if oper_status == OPER_STATUS_UNKNOWN and isinstance(stat_port, dict) and isinstance(stat_port.get('up'), bool):
+        oper_status = OPER_STATUS_UP if stat_port['up'] else OPER_STATUS_DOWN
+
     speed_mbps = port.get('speedMbps')
-    speed_bps = int(speed_mbps) * 1_000_000 if isinstance(speed_mbps, (int, float)) else None
+    if not (isinstance(speed_mbps, (int, float)) and not isinstance(speed_mbps, bool) and speed_mbps > 0):
+        stat_speed = stat_port.get('speed') if isinstance(stat_port, dict) else None
+        speed_mbps = (
+            stat_speed
+            if isinstance(stat_speed, (int, float)) and not isinstance(stat_speed, bool) and stat_speed > 0
+            else None
+        )
+    speed_bps = int(speed_mbps) * 1_000_000 if speed_mbps is not None else None
 
     return InterfaceMetadata(
         device_id=device_serial,
-        raw_id=port_name,
-        id_tags=[f'interface:{port_name}'],
-        name=port_name,
+        raw_id=str(idx),
+        id_tags=[f'interface:{default_name}'],
+        name=name,
+        alias=alias,
+        mac_address=mac_address,
         index=idx,
+        admin_status=admin_status,
         oper_status=oper_status,
         speed=speed_bps,
         is_physical=True,
     )
 
 
-def create_topology_link_metadata(
-    device: dict[str, Any],
-    devices_by_uuid: dict[str, dict[str, Any]],
-) -> TopologyLinkMetadata | None:
-    uplink = device.get('uplink')
+def create_ap_uplink_interface_metadata(
+    device_serial: str,
+    stat_device: dict[str, Any],
+    *,
+    device_mac: str | None = None,
+) -> InterfaceMetadata | None:
+    """Create physical Ethernet uplink InterfaceMetadata for an AP from /stat/device uplink."""
+    uplink = stat_device.get('uplink')
     if not isinstance(uplink, dict):
         return None
-    parent_uuid = uplink.get('deviceId')
-    if not isinstance(parent_uuid, str) or not parent_uuid:
+    idx = uplink.get('port_idx')
+    if not _is_positive_int(idx):
+        return None
+    assert isinstance(idx, int)
+
+    default_name = f'Port {idx}'
+    raw_name = uplink.get('name')
+    uplink_name = raw_name.strip() if isinstance(raw_name, str) and raw_name.strip() else None
+    name = uplink_name or default_name
+    alias = uplink_name if uplink_name and uplink_name != default_name else None
+
+    mac_address = _clean_mac(uplink.get('mac') or device_mac or stat_device.get('mac'))
+    up = uplink.get('up')
+    if isinstance(up, bool):
+        oper_status = OPER_STATUS_UP if up else OPER_STATUS_DOWN
+    else:
+        oper_status = OPER_STATUS_UNKNOWN
+
+    speed_mbps = uplink.get('speed')
+    speed_bps = (
+        int(speed_mbps) * 1_000_000
+        if isinstance(speed_mbps, (int, float)) and not isinstance(speed_mbps, bool) and speed_mbps > 0
+        else None
+    )
+
+    return InterfaceMetadata(
+        device_id=device_serial,
+        raw_id=str(idx),
+        id_tags=[f'interface:{default_name}'],
+        name=name,
+        alias=alias,
+        mac_address=mac_address,
+        index=idx,
+        admin_status=ADMIN_STATUS_UP,
+        oper_status=oper_status,
+        speed=speed_bps,
+        is_physical=True,
+    )
+
+
+def create_radio_interface_metadata(
+    device_serial: str,
+    *,
+    detail_radios: Any,
+    stat_device: dict[str, Any] | None,
+    is_device_online: bool,
+) -> list[InterfaceMetadata]:
+    """Create deterministic InterfaceMetadata entries for wireless radios on an AP."""
+    detail_by_band: dict[str, dict[str, Any]] = {}
+    if isinstance(detail_radios, list):
+        for radio in detail_radios:
+            if isinstance(radio, dict) and radio.get('frequencyGHz') is not None:
+                detail_by_band[format_frequency_band(radio['frequencyGHz'])] = radio
+
+    stat_table_by_band: dict[str, dict[str, Any]] = {}
+    stat_stats_by_band: dict[str, dict[str, Any]] = {}
+    vap_bssid_by_band: dict[str, str] = {}
+    if isinstance(stat_device, dict):
+        for entry in stat_device.get('radio_table') or ():
+            if isinstance(entry, dict):
+                band = normalize_stat_radio_band(entry.get('radio'))
+                if band:
+                    stat_table_by_band[band] = entry
+        for entry in stat_device.get('radio_table_stats') or ():
+            if isinstance(entry, dict):
+                band = normalize_stat_radio_band(entry.get('radio'))
+                if band:
+                    stat_stats_by_band[band] = entry
+        for vap in stat_device.get('vap_table') or ():
+            if isinstance(vap, dict):
+                band = normalize_stat_radio_band(vap.get('radio'))
+                bssid = _clean_mac(vap.get('bssid'))
+                if band and bssid and band not in vap_bssid_by_band:
+                    vap_bssid_by_band[band] = bssid
+
+    all_bands = sorted(set(detail_by_band) | set(stat_table_by_band) | set(stat_stats_by_band))
+    next_fallback_idx = RADIO_INTERFACE_INDEX_FALLBACK_START
+    interfaces: list[InterfaceMetadata] = []
+
+    for band in all_bands:
+        detail = detail_by_band.get(band, {})
+        rtable = stat_table_by_band.get(band, {})
+        rstat = stat_stats_by_band.get(band, {})
+
+        idx = RADIO_INTERFACE_INDEX_MAP.get(band)
+        if idx is None:
+            idx = next_fallback_idx
+            next_fallback_idx += 1
+
+        radio_name = rstat.get('name') or rtable.get('name')
+        radio_name_str = radio_name.strip() if isinstance(radio_name, str) and radio_name.strip() else ''
+        raw_id = radio_name_str or band
+        display_name = f'{radio_name_str} ({band})' if radio_name_str else f'Radio {band}'
+
+        desc_parts: list[str] = []
+        wlan_std = detail.get('wlanStandard')
+        if isinstance(wlan_std, str) and wlan_std:
+            desc_parts.append(wlan_std)
+        channel = detail.get('channel')
+        if not (isinstance(channel, (int, float)) and not isinstance(channel, bool)):
+            channel = rstat.get('channel')
+        if isinstance(channel, (int, float)) and not isinstance(channel, bool):
+            desc_parts.append(f'ch {int(channel)}')
+        width = detail.get('channelWidthMHz')
+        if not (isinstance(width, (int, float)) and not isinstance(width, bool)):
+            ht = rtable.get('ht')
+            if isinstance(ht, str) and ht.isdigit():
+                width = int(ht)
+        if isinstance(width, (int, float)) and not isinstance(width, bool):
+            desc_parts.append(f'{int(width)}MHz')
+        description = ' '.join(desc_parts) if desc_parts else None
+
+        mac_address = _clean_mac(rtable.get('mac')) or vap_bssid_by_band.get(band)
+
+        if not is_device_online:
+            oper_status = OPER_STATUS_DOWN
+        else:
+            rstate = rstat.get('state')
+            if isinstance(rstate, str) and rstate.strip():
+                oper_status = OPER_STATUS_UP if rstate.strip().upper() == 'RUN' else OPER_STATUS_DOWN
+            else:
+                oper_status = OPER_STATUS_UP
+        admin_status = ADMIN_STATUS_UP if oper_status == OPER_STATUS_UP else ADMIN_STATUS_DOWN
+
+        interfaces.append(
+            InterfaceMetadata(
+                device_id=device_serial,
+                raw_id=raw_id,
+                id_tags=[f'radio_band:{band}'],
+                name=display_name,
+                description=description,
+                mac_address=mac_address,
+                index=idx,
+                admin_status=admin_status,
+                oper_status=oper_status,
+                is_physical=True,
+            )
+        )
+
+    return interfaces
+
+
+def create_topology_link_metadata(
+    device: dict[str, Any],
+    *,
+    stat_device: dict[str, Any] | None,
+    devices_by_uuid: dict[str, dict[str, Any]],
+    devices_by_serial: dict[str, dict[str, Any]],
+    interfaces_by_key: dict[tuple[str, int], InterfaceMetadata],
+) -> TopologyLinkMetadata | None:
+    """Create a port-to-port LLDP topology link when both local and remote ports are known."""
+    if not isinstance(stat_device, dict):
+        return None
+    stat_uplink = stat_device.get('uplink')
+    if not isinstance(stat_uplink, dict):
         return None
 
-    parent = devices_by_uuid.get(parent_uuid)
+    local_port_idx = stat_uplink.get('port_idx')
+    remote_port_idx = stat_uplink.get('uplink_remote_port')
+    if not _is_positive_int(local_port_idx) or not _is_positive_int(remote_port_idx):
+        return None
+    assert isinstance(local_port_idx, int)
+    assert isinstance(remote_port_idx, int)
+
+    local_serial = resolve_device_serial(device)
+    if not local_serial:
+        return None
+
+    parent: dict[str, Any] | None = None
+    uplink_mac_serial = normalize_mac_serial(stat_uplink.get('uplink_mac'))
+    if uplink_mac_serial:
+        parent = devices_by_serial.get(uplink_mac_serial)
+    if parent is None:
+        official_uplink = device.get('uplink')
+        if isinstance(official_uplink, dict):
+            parent_uuid = official_uplink.get('deviceId')
+            if isinstance(parent_uuid, str) and parent_uuid:
+                parent = devices_by_uuid.get(parent_uuid)
     if parent is None:
         return None
 
-    local_serial = resolve_device_serial(device)
     remote_serial = resolve_device_serial(parent)
-    if not local_serial or not remote_serial or local_serial == remote_serial:
+    if not remote_serial or local_serial == remote_serial:
+        return None
+
+    local_iface = interfaces_by_key.get((local_serial, local_port_idx))
+    remote_iface = interfaces_by_key.get((remote_serial, remote_port_idx))
+    if local_iface is None or remote_iface is None:
         return None
 
     local_mac = str(device.get('macAddress') or '')
@@ -248,6 +539,12 @@ def create_topology_link_metadata(
             name=str(device.get('name') or local_serial),
             ip_address=str(device.get('ipAddress') or '') or None,
         ),
+        interface=TopologyLinkInterface(
+            dd_id=f'{local_serial}:{local_port_idx}',
+            id=str(local_port_idx),
+            id_type='interface_index',
+            description=local_iface.name,
+        ),
     )
     remote = TopologyLinkSide(
         device=TopologyLinkDevice(
@@ -257,10 +554,17 @@ def create_topology_link_metadata(
             name=str(parent.get('name') or remote_serial),
             ip_address=str(parent.get('ipAddress') or '') or None,
         ),
+        interface=TopologyLinkInterface(
+            dd_id=f'{remote_serial}:{remote_port_idx}',
+            id=str(remote_port_idx),
+            id_type='interface_index',
+            description=remote_iface.name,
+        ),
     )
 
     return TopologyLinkMetadata(
-        id=f'{local_serial}:{remote_serial}',
+        id=f'{local_serial}:{local_port_idx}:{remote_serial}:{remote_port_idx}',
+        source_type=TOPOLOGY_SOURCE_TYPE_LLDP,
         local=local,
         remote=remote,
     )

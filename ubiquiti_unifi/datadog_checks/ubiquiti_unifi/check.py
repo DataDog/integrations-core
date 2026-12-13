@@ -3,6 +3,7 @@
 # Licensed under a 3-clause BSD style license (see LICENSE)
 from __future__ import annotations
 
+import math
 import threading
 import time
 from collections import Counter
@@ -11,26 +12,45 @@ from datetime import datetime, timezone
 from typing import Any
 
 from datadog_checks.base import AgentCheck
-from datadog_checks.base.utils.http_exceptions import HTTPClientError
+from datadog_checks.base.utils.http_exceptions import HTTPClientError, HTTPClientStatusError
 from datadog_checks.base.utils.http_protocol import HTTPClient
 
-from .client import UnifiClient, build_base_url
+from .client import UnifiClient, build_base_url, build_root_url
 from .config_models import ConfigMixin
+from .constants import STAT_FALLBACK_STATUS_CODES
 from .ndm_models import (
+    InterfaceMetadata,
     MetadataItem,
     batch_payloads,
+    create_ap_uplink_interface_metadata,
     create_device_metadata,
     create_interface_metadata,
+    create_radio_interface_metadata,
     create_topology_link_metadata,
+    format_frequency_band,
+    normalize_mac_serial,
+    normalize_stat_radio_band,
     resolve_device_serial,
     resolve_device_type,
 )
 
 
-def _format_frequency_band(freq: Any) -> str:
-    if isinstance(freq, float) and freq.is_integer():
-        return f'{int(freq)}ghz'
-    return f'{freq}ghz'
+def _coerce_float(value: Any) -> float | None:
+    if isinstance(value, bool) or value is None:
+        return None
+    if isinstance(value, (int, float)):
+        result = float(value)
+    elif isinstance(value, str):
+        stripped = value.strip()
+        if not stripped:
+            return None
+        try:
+            result = float(stripped)
+        except ValueError:
+            return None
+    else:
+        return None
+    return result if math.isfinite(result) else None
 
 
 def _parse_iso_timestamp(value: Any) -> float | None:
@@ -45,6 +65,45 @@ def _parse_iso_timestamp(value: Any) -> float | None:
         return None
 
 
+def _index_stat_devices(stat_devices: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
+    indexed: dict[str, dict[str, Any]] = {}
+    for item in stat_devices:
+        serial = resolve_device_serial(item)
+        if serial:
+            indexed[serial.upper()] = item
+        mac_serial = normalize_mac_serial(item.get('mac') or item.get('macAddress'))
+        if mac_serial:
+            indexed[mac_serial] = item
+    return indexed
+
+
+def _lookup_stat_device(
+    device: dict[str, Any],
+    stat_by_serial: dict[str, dict[str, Any]],
+) -> dict[str, Any] | None:
+    if not stat_by_serial:
+        return None
+    serial = resolve_device_serial(device)
+    if serial and serial.upper() in stat_by_serial:
+        return stat_by_serial[serial.upper()]
+    mac_serial = normalize_mac_serial(device.get('macAddress') or device.get('mac'))
+    if mac_serial and mac_serial in stat_by_serial:
+        return stat_by_serial[mac_serial]
+    return None
+
+
+def _index_stat_ports(stat_device: dict[str, Any] | None) -> dict[int, dict[str, Any]]:
+    if not isinstance(stat_device, dict):
+        return {}
+    ports: dict[int, dict[str, Any]] = {}
+    for port in stat_device.get('port_table') or ():
+        if isinstance(port, dict):
+            idx = port.get('port_idx')
+            if isinstance(idx, int) and not isinstance(idx, bool):
+                ports[idx] = port
+    return ports
+
+
 class UbiquitiUnifiCheck(AgentCheck, ConfigMixin):
     __NAMESPACE__ = 'ubiquiti_unifi'
     AGNOSTIC_HTTP_CLIENT = True
@@ -55,6 +114,8 @@ class UbiquitiUnifiCheck(AgentCheck, ConfigMixin):
         self._base_tags: list[str] = []
         self._client: UnifiClient | None = None
         self._site_filter: set[str] | None = None
+        self._stat_api_supported: bool | None = None
+        self._last_app_version: str | None = None
         self.check_initializations.append(self._parse_config)
 
     def _parse_config(self) -> None:
@@ -71,10 +132,12 @@ class UbiquitiUnifiCheck(AgentCheck, ConfigMixin):
         port = self.config.port if self.config.port is not None else 443
         base_path = self.config.base_path if self.config.base_path is not None else '/proxy/network'
         page_size = self.config.page_size if self.config.page_size is not None else 200
+        root_url = build_root_url(self.config.host, port, base_path)
         base_url = build_base_url(self.config.host, port, base_path)
         self._client = UnifiClient(
             http=self.http,
             base_url=base_url,
+            root_url=root_url,
             api_key=self.config.api_key,
             page_size=page_size,
         )
@@ -101,9 +164,16 @@ class UbiquitiUnifiCheck(AgentCheck, ConfigMixin):
             raise
 
         self.gauge('can_connect', 1, tags=self._base_tags)
-        app_version = info.get('applicationVersion')
-        if isinstance(app_version, str) and app_version:
+        raw_version = info.get('applicationVersion')
+        app_version = raw_version if isinstance(raw_version, str) and raw_version else None
+        if app_version:
             self.set_metadata('version', app_version)
+
+        # Re-probe /stat/* support whenever the console applicationVersion changes.
+        if app_version != self._last_app_version:
+            if self._last_app_version is not None:
+                self._stat_api_supported = None
+            self._last_app_version = app_version
 
         self._collect_pending_devices(client)
 
@@ -130,6 +200,56 @@ class UbiquitiUnifiCheck(AgentCheck, ConfigMixin):
             self.gauge('device.pending_adoption.count', pending_count, tags=self._base_tags)
         except (HTTPClientError, ValueError) as e:
             self.warning('Failed to collect pending devices from %s: %s', self.config.host, e)
+
+    def _fetch_site_stat_data(
+        self,
+        client: UnifiClient,
+        site_ref: str,
+    ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+        if not self.config.collect_stat_metrics or self._stat_api_supported is False:
+            return [], []
+
+        stat_devices: list[dict[str, Any]] = []
+        stat_health: list[dict[str, Any]] = []
+
+        try:
+            stat_devices = client.get_stat_devices(site_ref)
+        except HTTPClientStatusError as e:
+            if e.response is not None and e.response.status_code in STAT_FALLBACK_STATUS_CODES:
+                self._stat_api_supported = False
+                self.warning(
+                    'UniFi console %s rejected /api/s/%s/stat/device with HTTP %s; '
+                    'falling back to Official Integration API until applicationVersion changes.',
+                    self.config.host,
+                    site_ref,
+                    e.response.status_code,
+                )
+                return [], []
+            self.warning('Failed to fetch /stat/device for site %s: %s', site_ref, e)
+        except (HTTPClientError, ValueError) as e:
+            self.warning('Failed to fetch /stat/device for site %s: %s', site_ref, e)
+
+        try:
+            stat_health = client.get_stat_health(site_ref)
+        except HTTPClientStatusError as e:
+            if e.response is not None and e.response.status_code in STAT_FALLBACK_STATUS_CODES:
+                self._stat_api_supported = False
+                self.warning(
+                    'UniFi console %s rejected /api/s/%s/stat/health with HTTP %s; '
+                    'falling back to Official Integration API until applicationVersion changes.',
+                    self.config.host,
+                    site_ref,
+                    e.response.status_code,
+                )
+                return stat_devices, []
+            self.warning('Failed to fetch /stat/health for site %s: %s', site_ref, e)
+        except (HTTPClientError, ValueError) as e:
+            self.warning('Failed to fetch /stat/health for site %s: %s', site_ref, e)
+
+        if stat_devices or stat_health:
+            self._stat_api_supported = True
+
+        return stat_devices, stat_health
 
     def _collect_site(
         self,
@@ -161,27 +281,44 @@ class UbiquitiUnifiCheck(AgentCheck, ConfigMixin):
                 tags=[*site_tags, f'device_state:{state}', f'device_type:{dev_type}'],
             )
 
+        stat_devices_list, stat_health_list = self._fetch_site_stat_data(client, site_ref)
+        stat_by_serial = _index_stat_devices(stat_devices_list)
+
         device_results = self._fetch_devices_data(client, site_id, devices)
 
         devices_by_uuid: dict[str, dict[str, Any]] = {}
+        devices_by_serial: dict[str, dict[str, Any]] = {}
+        merged_with_stat: list[tuple[dict[str, Any], dict[str, Any] | None]] = []
+        interfaces_by_key: dict[tuple[str, int], InterfaceMetadata] = {}
         now_ts = time.time()
 
         for overview, details, stats in device_results:
             merged = details if details is not None else overview
+            stat_device = _lookup_stat_device(merged, stat_by_serial)
+            merged_with_stat.append((merged, stat_device))
+
             dev_uuid = str(merged.get('id') or overview.get('id') or '')
             if dev_uuid:
                 devices_by_uuid[dev_uuid] = merged
 
+            serial = resolve_device_serial(merged)
+            if serial:
+                devices_by_serial[serial.upper()] = merged
+            mac_serial = normalize_mac_serial(merged.get('macAddress') or merged.get('mac'))
+            if mac_serial:
+                devices_by_serial[mac_serial] = merged
+
             self._submit_device_metrics(
                 merged,
                 stats=stats,
+                stat_device=stat_device,
                 site_tags=site_tags,
                 namespace=namespace,
                 now_ts=now_ts,
             )
 
             if self.config.send_ndm_metadata:
-                if resolve_device_serial(merged) is None:
+                if serial is None:
                     self.warning(
                         'Skipping NDM metadata for device %s: missing serial and macAddress',
                         dev_uuid or merged.get('name') or 'unknown',
@@ -194,25 +331,72 @@ class UbiquitiUnifiCheck(AgentCheck, ConfigMixin):
                         site_name=site_name,
                         namespace=namespace,
                         base_tags=self._base_tags,
+                        console_host=self.config.host,
+                        network_version=self._last_app_version,
                     )
                     ndm_items.append(dev_meta)
 
+                    stat_ports_by_idx = _index_stat_ports(stat_device)
                     interfaces = merged.get('interfaces')
-                    if isinstance(interfaces, dict):
-                        for port in interfaces.get('ports') or ():
+                    official_ports = interfaces.get('ports') if isinstance(interfaces, dict) else None
+                    emitted_physical_port = False
+
+                    if isinstance(official_ports, list) and official_ports:
+                        for port in official_ports:
                             if isinstance(port, dict):
-                                iface_meta = create_interface_metadata(dev_meta.id, port)
+                                idx = port.get('idx')
+                                stat_port = stat_ports_by_idx.get(idx) if isinstance(idx, int) else None
+                                iface_meta = create_interface_metadata(dev_meta.id, port, stat_port=stat_port)
                                 if iface_meta is not None:
                                     ndm_items.append(iface_meta)
+                                    if iface_meta.index is not None:
+                                        interfaces_by_key[(dev_meta.id, iface_meta.index)] = iface_meta
+                                    emitted_physical_port = True
+
+                    if not emitted_physical_port and stat_device is not None:
+                        ap_uplink_iface = create_ap_uplink_interface_metadata(
+                            dev_meta.id,
+                            stat_device,
+                            device_mac=merged.get('macAddress'),
+                        )
+                        if ap_uplink_iface is not None:
+                            ndm_items.append(ap_uplink_iface)
+                            if ap_uplink_iface.index is not None:
+                                interfaces_by_key[(dev_meta.id, ap_uplink_iface.index)] = ap_uplink_iface
+
+                    detail_radios = interfaces.get('radios') if isinstance(interfaces, dict) else None
+                    is_online = str(merged.get('state') or '').upper() == 'ONLINE'
+                    radio_ifaces = create_radio_interface_metadata(
+                        dev_meta.id,
+                        detail_radios=detail_radios,
+                        stat_device=stat_device,
+                        is_device_online=is_online,
+                    )
+                    for radio_iface in radio_ifaces:
+                        ndm_items.append(radio_iface)
+                        if radio_iface.index is not None:
+                            interfaces_by_key[(dev_meta.id, radio_iface.index)] = radio_iface
 
         if self.config.send_ndm_metadata:
-            for dev in devices_by_uuid.values():
-                link = create_topology_link_metadata(dev, devices_by_uuid)
-                if link is not None:
+            seen_link_ids: set[str] = set()
+            for dev, stat_device in merged_with_stat:
+                link = create_topology_link_metadata(
+                    dev,
+                    stat_device=stat_device,
+                    devices_by_uuid=devices_by_uuid,
+                    devices_by_serial=devices_by_serial,
+                    interfaces_by_key=interfaces_by_key,
+                )
+                if link is not None and link.id not in seen_link_ids:
+                    seen_link_ids.add(link.id)
                     ndm_items.append(link)
 
         self._collect_site_clients(client, site_id, site_ref, site_tags)
         self._collect_site_vpn_tunnels(client, site_id, site_ref, site_tags)
+        self._collect_site_inventory_counts(client, site_id, site_ref, site_tags)
+
+        if stat_devices_list or stat_health_list:
+            self._submit_stat_health_and_wan_metrics(stat_devices_list, stat_health_list, site_tags)
 
     def _fetch_devices_data(
         self,
@@ -293,6 +477,7 @@ class UbiquitiUnifiCheck(AgentCheck, ConfigMixin):
         device: dict[str, Any],
         *,
         stats: dict[str, Any] | None,
+        stat_device: dict[str, Any] | None,
         site_tags: list[str],
         namespace: str,
         now_ts: float,
@@ -328,51 +513,145 @@ class UbiquitiUnifiCheck(AgentCheck, ConfigMixin):
         if isinstance(updatable, bool):
             self.gauge('device.firmware.updatable', 1 if updatable else 0, tags=dev_tags)
 
-        if stats:
-            self._submit_device_stats(stats, dev_tags, now_ts)
+        self._submit_device_stats(stats, stat_device, dev_tags, now_ts)
+
+        if stat_device is not None:
+            self._submit_hardware_metrics(stat_device, dev_tags)
 
         interfaces = device.get('interfaces')
-        if isinstance(interfaces, dict):
-            self._submit_port_metrics(interfaces.get('ports'), dev_tags)
-            stats_interfaces = stats.get('interfaces') if isinstance(stats, dict) else None
-            stats_radios = stats_interfaces.get('radios') if isinstance(stats_interfaces, dict) else None
-            self._submit_radio_metrics(interfaces.get('radios'), stats_radios, dev_tags)
+        official_ports = interfaces.get('ports') if isinstance(interfaces, dict) else None
+        stat_ports_by_idx = _index_stat_ports(stat_device)
 
-    def _submit_device_stats(self, stats: dict[str, Any], dev_tags: list[str], now_ts: float) -> None:
-        numeric_map = (
-            ('uptimeSec', 'device.uptime'),
-            ('cpuUtilizationPct', 'device.cpu.usage'),
-            ('memoryUtilizationPct', 'device.memory.usage'),
+        if isinstance(official_ports, list) and official_ports:
+            self._submit_port_metrics(official_ports, stat_ports_by_idx, dev_tags)
+        elif stat_device is not None:
+            self._submit_ap_uplink_port_metrics(stat_device, dev_tags)
+
+        detail_radios = interfaces.get('radios') if isinstance(interfaces, dict) else None
+        stats_interfaces = stats.get('interfaces') if isinstance(stats, dict) else None
+        stats_radios = stats_interfaces.get('radios') if isinstance(stats_interfaces, dict) else None
+        self._submit_radio_metrics(detail_radios, stats_radios, stat_device, dev_tags)
+
+    def _submit_device_stats(
+        self,
+        stats: dict[str, Any] | None,
+        stat_device: dict[str, Any] | None,
+        dev_tags: list[str],
+        now_ts: float,
+    ) -> None:
+        stats_dict = stats if isinstance(stats, dict) else {}
+        stat_dev = stat_device if isinstance(stat_device, dict) else {}
+        sys_stats = stat_dev.get('system-stats') if isinstance(stat_dev.get('system-stats'), dict) else {}
+
+        # Consistent core metrics across every device (Official API primary, /stat/device fallback).
+        uptime = _coerce_float(stats_dict.get('uptimeSec'))
+        if uptime is None:
+            uptime = _coerce_float(stat_dev.get('uptime'))
+        if uptime is None:
+            uptime = _coerce_float(sys_stats.get('uptime'))
+        if uptime is not None:
+            self.gauge('device.uptime', uptime, tags=dev_tags)
+
+        cpu = _coerce_float(stats_dict.get('cpuUtilizationPct'))
+        if cpu is None:
+            cpu = _coerce_float(sys_stats.get('cpu'))
+        if cpu is not None:
+            self.gauge('device.cpu.usage', cpu, tags=dev_tags)
+
+        mem = _coerce_float(stats_dict.get('memoryUtilizationPct'))
+        if mem is None:
+            mem = _coerce_float(sys_stats.get('mem'))
+        if mem is not None:
+            self.gauge('device.memory.usage', mem, tags=dev_tags)
+
+        for field, metric in (
             ('loadAverage1Min', 'device.load.1m'),
             ('loadAverage5Min', 'device.load.5m'),
             ('loadAverage15Min', 'device.load.15m'),
-        )
-        for field, metric in numeric_map:
-            value = stats.get(field)
-            if isinstance(value, (int, float)) and not isinstance(value, bool):
+        ):
+            value = _coerce_float(stats_dict.get(field))
+            if value is not None:
                 self.gauge(metric, value, tags=dev_tags)
 
-        hb_ts = _parse_iso_timestamp(stats.get('lastHeartbeatAt'))
+        hb_ts = _parse_iso_timestamp(stats_dict.get('lastHeartbeatAt'))
         if hb_ts is not None:
             self.gauge('device.heartbeat.age', max(0.0, now_ts - hb_ts), tags=dev_tags)
 
-        uplink = stats.get('uplink')
-        if isinstance(uplink, dict):
-            rx = uplink.get('rxRateBps')
-            if isinstance(rx, (int, float)) and not isinstance(rx, bool):
-                self.gauge('device.uplink.rx.rate', rx, tags=dev_tags)
-            tx = uplink.get('txRateBps')
-            if isinstance(tx, (int, float)) and not isinstance(tx, bool):
-                self.gauge('device.uplink.tx.rate', tx, tags=dev_tags)
+        uplink = stats_dict.get('uplink') if isinstance(stats_dict.get('uplink'), dict) else {}
+        stat_uplink = stat_dev.get('uplink') if isinstance(stat_dev.get('uplink'), dict) else {}
+        wan1 = stat_dev.get('wan1') if isinstance(stat_dev.get('wan1'), dict) else {}
 
-    def _submit_port_metrics(self, ports: Any, dev_tags: list[str]) -> None:
-        if not isinstance(ports, list):
-            return
+        rx_rate = _coerce_float(uplink.get('rxRateBps'))
+        if rx_rate is None:
+            rx_rate = _coerce_float(stat_uplink.get('rx_rate'))
+        if rx_rate is None:
+            rx_bytes_r = _coerce_float(stat_uplink.get('rx_bytes-r'))
+            if rx_bytes_r is None:
+                rx_bytes_r = _coerce_float(wan1.get('rx_bytes-r'))
+            if rx_bytes_r is not None:
+                rx_rate = rx_bytes_r * 8.0
+        if rx_rate is not None:
+            self.gauge('device.uplink.rx.rate', rx_rate, tags=dev_tags)
+
+        tx_rate = _coerce_float(uplink.get('txRateBps'))
+        if tx_rate is None:
+            tx_rate = _coerce_float(stat_uplink.get('tx_rate'))
+        if tx_rate is None:
+            tx_bytes_r = _coerce_float(stat_uplink.get('tx_bytes-r'))
+            if tx_bytes_r is None:
+                tx_bytes_r = _coerce_float(wan1.get('tx_bytes-r'))
+            if tx_bytes_r is not None:
+                tx_rate = tx_bytes_r * 8.0
+        if tx_rate is not None:
+            self.gauge('device.uplink.tx.rate', tx_rate, tags=dev_tags)
+
+    def _submit_hardware_metrics(self, stat_device: dict[str, Any], dev_tags: list[str]) -> None:
+        temperatures = stat_device.get('temperatures')
+        emitted_temp = False
+        if isinstance(temperatures, list):
+            for sensor in temperatures:
+                if not isinstance(sensor, dict):
+                    continue
+                val = _coerce_float(sensor.get('value'))
+                if val is None:
+                    continue
+                sensor_name = str(sensor.get('name') or 'unknown').strip().lower()
+                sensor_type = str(sensor.get('type') or 'unknown').strip().lower()
+                self.gauge(
+                    'device.temperature',
+                    val,
+                    tags=[*dev_tags, f'sensor_name:{sensor_name}', f'sensor_type:{sensor_type}'],
+                )
+                emitted_temp = True
+
+        if not emitted_temp:
+            general_temp = _coerce_float(stat_device.get('general_temperature'))
+            if general_temp is not None:
+                self.gauge(
+                    'device.temperature',
+                    general_temp,
+                    tags=[*dev_tags, 'sensor_name:general', 'sensor_type:general'],
+                )
+
+        fan_level = _coerce_float(stat_device.get('fan_level'))
+        if fan_level is not None:
+            self.gauge('device.fan.level', fan_level, tags=dev_tags)
+
+        overheating = stat_device.get('overheating')
+        if isinstance(overheating, bool):
+            self.gauge('device.hardware.status', 0 if overheating else 1, tags=dev_tags)
+
+    def _submit_port_metrics(
+        self,
+        ports: list[Any],
+        stat_ports_by_idx: dict[int, dict[str, Any]],
+        dev_tags: list[str],
+    ) -> None:
         for port in ports:
             if not isinstance(port, dict):
                 continue
             idx = port.get('idx')
-            if not isinstance(idx, int):
+            if not isinstance(idx, int) or isinstance(idx, bool):
                 continue
             state = str(port.get('state') or 'unknown')
             connector = str(port.get('connector') or '')
@@ -386,15 +665,16 @@ class UbiquitiUnifiCheck(AgentCheck, ConfigMixin):
                 tags=[*port_tags, f'port_state:{state.lower()}'],
             )
 
-            speed = port.get('speedMbps')
-            if isinstance(speed, (int, float)) and not isinstance(speed, bool):
+            speed = _coerce_float(port.get('speedMbps'))
+            if speed is not None:
                 self.gauge('interface.speed', speed, tags=port_tags)
 
-            max_speed = port.get('maxSpeedMbps')
-            if isinstance(max_speed, (int, float)) and not isinstance(max_speed, bool):
+            max_speed = _coerce_float(port.get('maxSpeedMbps'))
+            if max_speed is not None:
                 self.gauge('interface.speed.max', max_speed, tags=port_tags)
 
             poe = port.get('poe')
+            is_poe_capable = isinstance(poe, dict)
             if isinstance(poe, dict):
                 poe_state = str(poe.get('state') or 'unknown')
                 poe_tags = [*port_tags, f'poe_state:{poe_state.lower()}']
@@ -406,38 +686,191 @@ class UbiquitiUnifiCheck(AgentCheck, ConfigMixin):
                     poe_tags.append(f'poe_enabled:{str(poe_enabled).lower()}')
                 self.gauge('interface.poe.status', 1 if poe_state.upper() == 'UP' else 0, tags=poe_tags)
 
-    def _submit_radio_metrics(self, detail_radios: Any, stats_radios: Any, dev_tags: list[str]) -> None:
+            stat_port = stat_ports_by_idx.get(idx)
+            if stat_port is not None:
+                self._submit_stat_port_metrics(
+                    stat_port,
+                    port_tags,
+                    speed_mbps=speed,
+                    is_poe_capable=is_poe_capable,
+                )
+
+    def _submit_ap_uplink_port_metrics(self, stat_device: dict[str, Any], dev_tags: list[str]) -> None:
+        uplink = stat_device.get('uplink')
+        if not isinstance(uplink, dict):
+            return
+        idx = uplink.get('port_idx')
+        if not isinstance(idx, int) or isinstance(idx, bool) or idx <= 0:
+            return
+
+        port_tags = [*dev_tags, f'interface:Port {idx}', f'port_idx:{idx}']
+        up = uplink.get('up')
+        if isinstance(up, bool):
+            state_str = 'up' if up else 'down'
+            self.gauge('interface.oper.status', 1 if up else 0, tags=[*port_tags, f'port_state:{state_str}'])
+
+        speed = _coerce_float(uplink.get('speed'))
+        if speed is not None and speed > 0:
+            self.gauge('interface.speed', speed, tags=port_tags)
+
+        max_speed = _coerce_float(uplink.get('max_speed'))
+        if max_speed is not None and max_speed > 0:
+            self.gauge('interface.speed.max', max_speed, tags=port_tags)
+
+        self._submit_stat_port_metrics(
+            uplink,
+            port_tags,
+            speed_mbps=speed,
+            is_poe_capable=False,
+            default_admin_enabled=True,
+        )
+
+    def _submit_stat_port_metrics(
+        self,
+        stat_port: dict[str, Any],
+        port_tags: list[str],
+        *,
+        speed_mbps: float | None,
+        is_poe_capable: bool,
+        default_admin_enabled: bool | None = None,
+    ) -> None:
+        enable = stat_port.get('enable')
+        if isinstance(enable, bool):
+            self.gauge('interface.admin.status', 1 if enable else 0, tags=port_tags)
+        elif default_admin_enabled is not None:
+            self.gauge('interface.admin.status', 1 if default_admin_enabled else 0, tags=port_tags)
+
+        rx_bytes_r = _coerce_float(stat_port.get('rx_bytes-r'))
+        tx_bytes_r = _coerce_float(stat_port.get('tx_bytes-r'))
+        if rx_bytes_r is not None:
+            self.gauge('interface.bandwidth.rx.rate', rx_bytes_r * 8.0, tags=port_tags)
+        if tx_bytes_r is not None:
+            self.gauge('interface.bandwidth.tx.rate', tx_bytes_r * 8.0, tags=port_tags)
+
+        for field, metric in (
+            ('rx_bytes', 'interface.bandwidth.rx.count'),
+            ('tx_bytes', 'interface.bandwidth.tx.count'),
+            ('rx_packets', 'interface.packets.rx.count'),
+            ('tx_packets', 'interface.packets.tx.count'),
+            ('rx_errors', 'interface.errors.rx'),
+            ('tx_errors', 'interface.errors.tx'),
+            ('rx_dropped', 'interface.drops.rx'),
+            ('tx_dropped', 'interface.drops.tx'),
+        ):
+            val = _coerce_float(stat_port.get(field))
+            if val is not None and val >= 0:
+                self.monotonic_count(metric, val, tags=port_tags)
+
+        effective_speed = speed_mbps
+        if effective_speed is None or effective_speed <= 0:
+            stat_speed = _coerce_float(stat_port.get('speed'))
+            if stat_speed is not None and stat_speed > 0:
+                effective_speed = stat_speed
+
+        if effective_speed is not None and effective_speed > 0:
+            link_bps = effective_speed * 1_000_000.0
+            if rx_bytes_r is not None:
+                self.gauge('interface.utilization.rx', (rx_bytes_r * 8.0 / link_bps) * 100.0, tags=port_tags)
+            if tx_bytes_r is not None:
+                self.gauge('interface.utilization.tx', (tx_bytes_r * 8.0 / link_bps) * 100.0, tags=port_tags)
+
+        if is_poe_capable or stat_port.get('port_poe') is True:
+            poe_power = _coerce_float(stat_port.get('poe_power'))
+            if poe_power is not None:
+                self.gauge('interface.poe.power', poe_power, tags=port_tags)
+
+    def _submit_radio_metrics(
+        self,
+        detail_radios: Any,
+        stats_radios: Any,
+        stat_device: dict[str, Any] | None,
+        dev_tags: list[str],
+    ) -> None:
         detail_by_band: dict[str, dict[str, Any]] = {}
         if isinstance(detail_radios, list):
             for radio in detail_radios:
                 if isinstance(radio, dict) and radio.get('frequencyGHz') is not None:
-                    detail_by_band[_format_frequency_band(radio['frequencyGHz'])] = radio
+                    detail_by_band[format_frequency_band(radio['frequencyGHz'])] = radio
 
         stats_by_band: dict[str, dict[str, Any]] = {}
         if isinstance(stats_radios, list):
             for radio in stats_radios:
                 if isinstance(radio, dict) and radio.get('frequencyGHz') is not None:
-                    stats_by_band[_format_frequency_band(radio['frequencyGHz'])] = radio
+                    stats_by_band[format_frequency_band(radio['frequencyGHz'])] = radio
 
-        for band in sorted(set(detail_by_band) | set(stats_by_band)):
+        stat_table_by_band: dict[str, dict[str, Any]] = {}
+        stat_stats_by_band: dict[str, dict[str, Any]] = {}
+        if isinstance(stat_device, dict):
+            for entry in stat_device.get('radio_table') or ():
+                if isinstance(entry, dict):
+                    band = normalize_stat_radio_band(entry.get('radio'))
+                    if band:
+                        stat_table_by_band[band] = entry
+            for entry in stat_device.get('radio_table_stats') or ():
+                if isinstance(entry, dict):
+                    band = normalize_stat_radio_band(entry.get('radio'))
+                    if band:
+                        stat_stats_by_band[band] = entry
+
+        all_bands = sorted(set(detail_by_band) | set(stats_by_band) | set(stat_table_by_band) | set(stat_stats_by_band))
+        for band in all_bands:
             detail = detail_by_band.get(band, {})
             stat = stats_by_band.get(band, {})
+            rtable = stat_table_by_band.get(band, {})
+            rstat = stat_stats_by_band.get(band, {})
+
             radio_tags = [*dev_tags, f'radio_band:{band}']
 
             wlan_std = detail.get('wlanStandard')
             if isinstance(wlan_std, str) and wlan_std:
                 radio_tags.append(f'wlan_standard:{wlan_std}')
-            width = detail.get('channelWidthMHz')
-            if isinstance(width, (int, float)) and not isinstance(width, bool):
-                radio_tags.append(f'channel_width_mhz:{int(width)}')
 
-            channel = detail.get('channel')
-            if isinstance(channel, (int, float)) and not isinstance(channel, bool):
+            width = _coerce_float(detail.get('channelWidthMHz'))
+            if width is None:
+                width = _coerce_float(rtable.get('ht'))
+            if width is not None:
+                radio_tags.append(f'channel_width_mhz:{int(width)}')
+                self.gauge('radio.channel_width', width, tags=radio_tags)
+
+            channel = _coerce_float(detail.get('channel'))
+            if channel is None:
+                channel = _coerce_float(rstat.get('channel'))
+            if channel is not None:
                 self.gauge('radio.channel', channel, tags=radio_tags)
 
-            retries = stat.get('txRetriesPct')
-            if isinstance(retries, (int, float)) and not isinstance(retries, bool):
+            retries = _coerce_float(stat.get('txRetriesPct'))
+            if retries is not None:
                 self.gauge('radio.tx_retries', retries, tags=radio_tags)
+
+            if rstat:
+                users = _coerce_float(rstat.get('user-num_sta'))
+                if users is not None:
+                    self.gauge('radio.clients', users, tags=radio_tags)
+
+                guests = _coerce_float(rstat.get('guest-num_sta'))
+                if guests is not None:
+                    self.gauge('radio.guest_clients', guests, tags=radio_tags)
+
+                cu_total = _coerce_float(rstat.get('cu_total'))
+                cu_self_rx = _coerce_float(rstat.get('cu_self_rx'))
+                cu_self_tx = _coerce_float(rstat.get('cu_self_tx'))
+                if cu_total is not None:
+                    self.gauge('radio.channel_utilization', cu_total, tags=radio_tags)
+                if cu_self_rx is not None:
+                    self.gauge('radio.channel_utilization.self_rx', cu_self_rx, tags=radio_tags)
+                if cu_self_tx is not None:
+                    self.gauge('radio.channel_utilization.self_tx', cu_self_tx, tags=radio_tags)
+                if cu_total is not None and cu_self_rx is not None and cu_self_tx is not None:
+                    interference = max(0.0, cu_total - cu_self_rx - cu_self_tx)
+                    self.gauge('radio.channel_utilization.interference', interference, tags=radio_tags)
+
+                satisfaction = _coerce_float(rstat.get('satisfaction'))
+                if satisfaction is not None and satisfaction >= 0:
+                    self.gauge('radio.satisfaction', satisfaction, tags=radio_tags)
+
+                tx_power = _coerce_float(rstat.get('tx_power'))
+                if tx_power is not None:
+                    self.gauge('radio.tx_power', tx_power, tags=radio_tags)
 
     def _collect_site_clients(self, client: UnifiClient, site_id: str, site_ref: str, site_tags: list[str]) -> None:
         try:
@@ -460,3 +893,172 @@ class UbiquitiUnifiCheck(AgentCheck, ConfigMixin):
                 self.gauge('site.vpn.tunnels', count, tags=[*site_tags, f'vpn_type:{vpn_type}'])
         except (HTTPClientError, ValueError) as e:
             self.warning('Failed to collect site-to-site VPN tunnels for site %s: %s', site_ref, e)
+
+    def _collect_site_inventory_counts(
+        self,
+        client: UnifiClient,
+        site_id: str,
+        site_ref: str,
+        site_tags: list[str],
+    ) -> None:
+        for label, iterator_fn, metric in (
+            ('WANs', client.iter_wans, 'site.wans'),
+            ('networks', client.iter_networks, 'site.networks'),
+            ('Wi-Fi broadcasts', client.iter_wifi_broadcasts, 'site.wifi_broadcasts'),
+        ):
+            try:
+                count = sum(1 for _ in iterator_fn(site_id))
+                self.gauge(metric, count, tags=site_tags)
+            except (HTTPClientError, ValueError) as e:
+                self.warning('Failed to collect %s for site %s: %s', label, site_ref, e)
+
+    def _submit_stat_health_and_wan_metrics(
+        self,
+        stat_devices: list[dict[str, Any]],
+        stat_health: list[dict[str, Any]],
+        site_tags: list[str],
+    ) -> None:
+        health_by_subsystem: dict[str, dict[str, Any]] = {}
+        for entry in stat_health:
+            sub = str(entry.get('subsystem') or '').strip().lower()
+            if not sub:
+                continue
+            health_by_subsystem[sub] = entry
+            status_str = str(entry.get('status') or 'unknown').strip().lower()
+            sub_tags = [*site_tags, f'subsystem:{sub}']
+
+            self.gauge(
+                'site.subsystem.status',
+                1 if status_str == 'ok' else 0,
+                tags=[*sub_tags, f'subsystem_status:{status_str}'],
+            )
+
+            rx_bytes_r = _coerce_float(entry.get('rx_bytes-r'))
+            if rx_bytes_r is not None:
+                self.gauge('site.subsystem.bandwidth.rx.rate', rx_bytes_r * 8.0, tags=sub_tags)
+            tx_bytes_r = _coerce_float(entry.get('tx_bytes-r'))
+            if tx_bytes_r is not None:
+                self.gauge('site.subsystem.bandwidth.tx.rate', tx_bytes_r * 8.0, tags=sub_tags)
+
+            for field, metric in (
+                ('num_user', 'site.subsystem.users'),
+                ('num_guest', 'site.subsystem.guests'),
+                ('num_iot', 'site.subsystem.iot'),
+            ):
+                val = _coerce_float(entry.get(field))
+                if val is not None:
+                    self.gauge(metric, val, tags=sub_tags)
+
+        # Remote user VPN metrics from /stat/health vpn subsystem.
+        vpn_entry = health_by_subsystem.get('vpn')
+        if isinstance(vpn_entry, dict):
+            active = _coerce_float(vpn_entry.get('remote_user_num_active'))
+            if active is not None:
+                self.gauge('vpn.remote_users.active', active, tags=site_tags)
+            rx_bytes = _coerce_float(vpn_entry.get('remote_user_rx_bytes'))
+            if rx_bytes is not None and rx_bytes >= 0:
+                self.monotonic_count('vpn.remote_users.rx.bytes', rx_bytes, tags=site_tags)
+            tx_bytes = _coerce_float(vpn_entry.get('remote_user_tx_bytes'))
+            if tx_bytes is not None and tx_bytes >= 0:
+                self.monotonic_count('vpn.remote_users.tx.bytes', tx_bytes, tags=site_tags)
+
+        # WAN metrics from gateway wan1/wan2 in /stat/device (enriched with /stat/health wan/www).
+        wan_health = health_by_subsystem.get('wan', {})
+        www_health = health_by_subsystem.get('www', {})
+        raw_isp = wan_health.get('isp_name')
+        isp_name = raw_isp.strip() if isinstance(raw_isp, str) and raw_isp.strip() else None
+        health_uptime_stats = wan_health.get('uptime_stats') if isinstance(wan_health.get('uptime_stats'), dict) else {}
+
+        emitted_wan_from_gateway = False
+        gateway_speedtest: dict[str, Any] | None = None
+
+        for dev in stat_devices:
+            if not isinstance(dev.get('wan1'), dict) and not isinstance(dev.get('wan2'), dict):
+                continue
+            dev_uptime_stats = dev.get('uptime_stats') if isinstance(dev.get('uptime_stats'), dict) else {}
+            if isinstance(dev.get('speedtest-status'), dict) and gateway_speedtest is None:
+                gateway_speedtest = dev['speedtest-status']
+
+            for wan_key, uptime_key in (('wan1', 'WAN'), ('wan2', 'WAN2')):
+                wan = dev.get(wan_key)
+                if not isinstance(wan, dict):
+                    continue
+                emitted_wan_from_gateway = True
+                wan_ifname = str(wan.get('ifname') or wan.get('name') or wan_key)
+                wan_tags = [*site_tags, f'wan_interface:{wan_key}', f'interface:{wan_ifname}']
+                if wan_key == 'wan1' and isp_name:
+                    wan_tags.append(f'isp_name:{isp_name}')
+
+                up = wan.get('up')
+                if isinstance(up, bool):
+                    self.gauge('wan.status', 1 if up else 0, tags=wan_tags)
+
+                rx_bytes_r = _coerce_float(wan.get('rx_bytes-r'))
+                if rx_bytes_r is not None:
+                    self.gauge('wan.bandwidth.rx.rate', rx_bytes_r * 8.0, tags=wan_tags)
+                tx_bytes_r = _coerce_float(wan.get('tx_bytes-r'))
+                if tx_bytes_r is not None:
+                    self.gauge('wan.bandwidth.tx.rate', tx_bytes_r * 8.0, tags=wan_tags)
+
+                u_stats = dev_uptime_stats.get(uptime_key)
+                if not isinstance(u_stats, dict):
+                    u_stats = health_uptime_stats.get(uptime_key)
+                if not isinstance(u_stats, dict):
+                    u_stats = {}
+
+                latency = _coerce_float(wan.get('latency'))
+                if latency is None:
+                    latency = _coerce_float(u_stats.get('latency_average'))
+                if latency is not None:
+                    self.gauge('wan.latency', latency, tags=wan_tags)
+
+                availability = _coerce_float(wan.get('availability'))
+                if availability is None:
+                    availability = _coerce_float(u_stats.get('availability'))
+                if availability is not None:
+                    self.gauge('wan.availability', availability, tags=wan_tags)
+
+        # Fallback WAN metrics from /stat/health when no gateway device provided wan1/wan2.
+        if not emitted_wan_from_gateway and wan_health:
+            wan_tags = [*site_tags, 'wan_interface:wan1']
+            if isp_name:
+                wan_tags.append(f'isp_name:{isp_name}')
+            wan_status = str(wan_health.get('status') or '').lower()
+            self.gauge('wan.status', 1 if wan_status == 'ok' else 0, tags=wan_tags)
+            rx_bytes_r = _coerce_float(wan_health.get('rx_bytes-r'))
+            if rx_bytes_r is not None:
+                self.gauge('wan.bandwidth.rx.rate', rx_bytes_r * 8.0, tags=wan_tags)
+            tx_bytes_r = _coerce_float(wan_health.get('tx_bytes-r'))
+            if tx_bytes_r is not None:
+                self.gauge('wan.bandwidth.tx.rate', tx_bytes_r * 8.0, tags=wan_tags)
+            www_latency = _coerce_float(www_health.get('latency'))
+            if www_latency is not None:
+                self.gauge('wan.latency', www_latency, tags=wan_tags)
+            primary_uptime = health_uptime_stats.get('WAN')
+            if isinstance(primary_uptime, dict):
+                avail = _coerce_float(primary_uptime.get('availability'))
+                if avail is not None:
+                    self.gauge('wan.availability', avail, tags=wan_tags)
+
+        # WAN speedtest metrics from /stat/health www (fallback gateway speedtest-status).
+        st_tags = [*site_tags]
+        if isp_name:
+            st_tags.append(f'isp_name:{isp_name}')
+
+        xput_down = _coerce_float(www_health.get('xput_down'))
+        if xput_down is None and isinstance(gateway_speedtest, dict):
+            xput_down = _coerce_float(gateway_speedtest.get('xput_download'))
+        if xput_down is not None:
+            self.gauge('wan.speedtest.download', xput_down, tags=st_tags)
+
+        xput_up = _coerce_float(www_health.get('xput_up'))
+        if xput_up is None and isinstance(gateway_speedtest, dict):
+            xput_up = _coerce_float(gateway_speedtest.get('xput_upload'))
+        if xput_up is not None:
+            self.gauge('wan.speedtest.upload', xput_up, tags=st_tags)
+
+        st_ping = _coerce_float(www_health.get('speedtest_ping'))
+        if st_ping is None and isinstance(gateway_speedtest, dict):
+            st_ping = _coerce_float(gateway_speedtest.get('latency'))
+        if st_ping is not None:
+            self.gauge('wan.speedtest.latency', st_ping, tags=st_tags)

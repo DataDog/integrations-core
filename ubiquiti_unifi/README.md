@@ -2,16 +2,18 @@
 
 ## Overview
 
-This check monitors [Ubiquiti UniFi][1] network deployments through the Datadog Agent using the local UniFi Network Integration API (`/integration/v1`), with no dependency on the UniFi cloud.
+This check monitors [Ubiquiti UniFi][1] network deployments through the Datadog Agent using a single local API key (`X-API-Key`) over your LAN, with no dependency on the UniFi cloud or local username/password session logins.
+
+It queries both the official UniFi Network Integration API (`/integration/v1`) and the local `/api/s/{siteRef}/stat/device` and `/api/s/{siteRef}/stat/health` endpoints using the same `X-API-Key`. If a console does not allow `X-API-Key` access to `/stat/*`, the check automatically falls back to the Official Integration API and re-probes when the console's `applicationVersion` changes.
 
 ### What this integration monitors
 
 - **Console connectivity and version**: Verifies reachability of the local UniFi OS console or self-hosted Network Application and reports the application version.
-- **Device health and inventory**: Collects reachability, state, uptime, CPU and memory utilization, 1/5/15-minute load averages, heartbeat age, uplink RX/TX rates, firmware update availability, and console-wide pending-adoption device count.
-- **Physical ports and PoE**: Reports port operational status, negotiated speed, maximum supported speed, and Power over Ethernet (PoE) delivery state.
-- **Access point radios**: Tracks active radio channel and transmit retry percentage per frequency band (2.4 GHz, 5 GHz, 6 GHz).
-- **Site summaries and VPN tunnels**: Reports adopted device counts by state and type, connected client counts by connection type (`wired`, `wireless`, `vpn`, `teleport`), and configured site-to-site VPN tunnel counts by tunnel type.
-- **Network Device Monitoring (NDM)**: Emits device, physical interface, and uplink topology link metadata so UniFi gateways, switches, and access points appear in Datadog NDM.
+- **Consistent cross-device health and hardware**: Collects reachability, state, uptime, CPU and memory utilization, 1/5/15-minute load averages, heartbeat age, uplink RX/TX rates, firmware update availability, sensor temperatures, fan levels, hardware thermal status, and console-wide pending-adoption device count across every gateway, switch, and access point.
+- **Physical ports, AP uplinks, and PoE**: Reports operational and administrative status, negotiated and maximum speed, RX/TX bandwidth rates and utilization, byte/packet/error/drop counters, and PoE delivery status and power draw in watts.
+- **Access point radios**: Tracks active channel, channel width, transmit retries, transmit power, user and guest client counts, channel utilization (total, self-RX, self-TX, and estimated interference), and Wi-Fi satisfaction per frequency band (2.4 GHz, 5 GHz, 6 GHz).
+- **WAN, VPN, and site subsystems**: Collects WAN link status, latency, availability, RX/TX throughput, speedtest results, remote user VPN session counts and byte totals, site subsystem health and throughput, and site inventory counts (devices, clients, WANs, networks, Wi-Fi broadcasts, and site-to-site VPN tunnels).
+- **Network Device Monitoring (NDM)**: Emits rich device metadata tags, enriched switch/gateway and access point interfaces (physical Ethernet uplinks and wireless radios), and port-to-port LLDP topology links so UniFi deployments appear cleanly in Datadog NDM.
 
 ## Setup
 
@@ -51,11 +53,52 @@ No additional installation is needed on your server.
        api_key: <YOUR_UNIFI_API_KEY>
        tls_ca_cert: /etc/datadog-agent/certs/unifi-console.pem
        namespace: default
+       # Enabled by default; falls back automatically to /integration/v1 if rejected (HTTP 401/403/404).
+       collect_stat_metrics: true
    ```
 
-   For a self-hosted UniFi Network Application (non-UniFi OS), set `port: 8443` and `base_path: ""`.
+   For a self-hosted UniFi Network Application (non-UniFi OS), set `port: 8443` and `base_path: ""`. To restrict collection strictly to the official `/integration/v1` endpoints, set `collect_stat_metrics: false`.
 
 4. [Restart the Agent][5].
+
+### CEF Syslog collection (Optional)
+
+UniFi OS consoles can forward firewall, IDS/IPS, and system logs in Common Event Format (CEF) over syslog to the Datadog Agent:
+
+1. In the UniFi Network UI, open **Settings > CyberSecure > Traffic Logging** (or **Settings > System > Integrations** on earlier releases) and enable **SIEM Server** / **Syslog** forwarding using **CEF** format pointed at your Datadog Agent host and UDP/TCP port (for example, `5140`).
+2. Enable log collection in `datadog.yaml` (`logs_enabled: true`).
+3. Add a `logs` section in `ubiquiti_unifi.d/conf.yaml`:
+
+   ```yaml
+   logs:
+     - type: udp
+       port: 5140
+       service: ubiquiti-unifi
+       source: ubiquiti_unifi
+   ```
+
+4. [Restart the Agent][5] and confirm logs arrive in Datadog Log Explorer under `source:ubiquiti_unifi`.
+
+### NetFlow / IPFIX collection (Optional)
+
+UniFi gateways that support NetFlow/IPFIX export can send flow telemetry directly to Datadog Agent Network Device Monitoring (NDM) NetFlow:
+
+1. In the UniFi Network UI, navigate to **Settings > System > Integrations** (or **Traffic Identification / NetFlow**) and enable **NetFlow** / **IPFIX** export targeting your Datadog Agent IP and UDP port (for example, `2055` for NetFlow v5/v9 or `4739` for IPFIX).
+2. Enable NetFlow collection in `datadog.yaml`:
+
+   ```yaml
+   network_devices:
+     namespace: default
+     netflow:
+       enabled: true
+       listeners:
+         - flow_type: netflow9
+           port: 2055
+         - flow_type: ipfix
+           port: 4739
+   ```
+
+3. [Restart the Agent][5] and view flow traffic in [Datadog NetFlow Monitoring][9].
 
 ### Validation
 
@@ -93,3 +136,4 @@ Need help? Contact [Datadog support][8].
 [6]: https://docs.datadoghq.com/agent/configuration/agent-commands/#agent-status-and-information
 [7]: https://github.com/DataDog/integrations-core/blob/master/ubiquiti_unifi/metadata.csv
 [8]: https://docs.datadoghq.com/help/
+[9]: https://docs.datadoghq.com/network_monitoring/devices/netflow/

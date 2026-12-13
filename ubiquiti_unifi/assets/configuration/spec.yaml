@@ -58,6 +58,17 @@ files:
           type: string
         example:
         - default
+    - name: collect_stat_metrics
+      fleet_configurable: true
+      description: |
+        Whether to collect additional device, port, radio, WAN, VPN, and subsystem metrics from the
+        local `/api/s/{siteRef}/stat/device` and `/api/s/{siteRef}/stat/health` endpoints using
+        the configured `X-API-Key`. If the console rejects those endpoints with HTTP 401, 403, or 404,
+        the check automatically falls back to the Official Integration API.
+      value:
+        type: boolean
+        default: true
+        example: true
     - name: send_ndm_metadata
       fleet_configurable: true
       description: |
