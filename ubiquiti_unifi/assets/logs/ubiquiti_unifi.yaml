@@ -75,13 +75,22 @@ pipeline:
       grok:
         supportRules: ""
         matchRules: |-
-          extract_source_ip .*Source IP:\s*%{ipv4:network.client.ip}
+          extract_source_ip .*Source IP:\s*%{ipv4:network.client.ip}.*
     - type: attribute-remapper
-      name: Map device MAC attributes to `ubiquiti_unifi.device_mac`
+      name: Map Alarm Manager connected device MAC to `ubiquiti_unifi.device_mac`
+      enabled: true
+      sources:
+        - parameters.UNIFIconnectedToDeviceMac
+      sourceType: attribute
+      target: ubiquiti_unifi.device_mac
+      targetType: attribute
+      preserveSource: false
+      overrideOnConflict: false
+    - type: attribute-remapper
+      name: Map fallback device MAC attributes to `ubiquiti_unifi.device_mac`
       enabled: true
       sources:
         - UNIFIdeviceMac
-        - parameters.UNIFIconnectedToDeviceMac
         - parameters.UNIFIdeviceMac
       sourceType: attribute
       target: ubiquiti_unifi.device_mac
