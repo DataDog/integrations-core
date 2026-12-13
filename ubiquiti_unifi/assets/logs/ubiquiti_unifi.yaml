@@ -1,7 +1,16 @@
+# bypass-global-facets-path-checks
+# Top-level `device_id`, `device_ip`, and `device_name` facets are required for
+# cross-product Datadog NDM device log correlation (matching NDM device metadata
+# attributes, following pan_firewall/assets/logs/pan.firewall.yaml).
 id: ubiquiti_unifi
 metric_id: ubiquiti-unifi
 backend_only: false
 facets:
+  - groups:
+      - Event
+    name: Event Name
+    path: evt.name
+    source: log
   - groups:
       - Web Access
     name: Client IP
@@ -25,22 +34,17 @@ facets:
   - groups:
       - Ubiquiti UniFi
     name: Device Model
-    path: device_model
+    path: ubiquiti_unifi.device_model
     source: log
   - groups:
       - Ubiquiti UniFi
     name: Firmware Version
-    path: firmware_version
-    source: log
-  - groups:
-      - Ubiquiti UniFi
-    name: CEF Event Name
-    path: cef.event_name
+    path: ubiquiti_unifi.firmware_version
     source: log
   - groups:
       - Ubiquiti UniFi
     name: CEF Signature ID
-    path: cef.signature_id
+    path: ubiquiti_unifi.cef.signature_id
     source: log
 pipeline:
   type: pipeline
@@ -61,9 +65,7 @@ pipeline:
           _syslog_prefix (?:<\d+>)?(?:[A-Z][a-z]{2}\s+\d{1,2}\s+\d{2}:\d{2}:\d{2}|\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})) %{notSpace:syslog.hostname}
           _cef_field %{regex("[^|]*")}
         matchRules: |-
-          unifi_cef_with_msg (?:%{_syslog_prefix} )?CEF:%{integer:cef.version}\|%{_cef_field:cef.device_vendor}\|%{_cef_field:cef.device_product}\|%{_cef_field:cef.device_version}\|%{_cef_field:cef.signature_id}\|%{_cef_field:cef.event_name}\|%{integer:cef.severity}\|%{regex(".*?(?=\\s+msg=)")::keyvalue("=",".:/-_")} msg=%{data:msg}
-
-          unifi_cef_generic (?:%{_syslog_prefix} )?CEF:%{integer:cef.version}\|%{_cef_field:cef.device_vendor}\|%{_cef_field:cef.device_product}\|%{_cef_field:cef.device_version}\|%{_cef_field:cef.signature_id}\|%{_cef_field:cef.event_name}\|%{integer:cef.severity}\|%{data::keyvalue("=",".:/-_")}
+          unifi_cef (?:%{_syslog_prefix} )?CEF:%{integer:ubiquiti_unifi.cef.version}\|%{_cef_field:ubiquiti_unifi.cef.device_vendor}\|%{_cef_field:ubiquiti_unifi.cef.device_product}\|%{_cef_field:ubiquiti_unifi.cef.device_version}\|%{_cef_field:ubiquiti_unifi.cef.signature_id}\|%{_cef_field:evt.name}\|%{integer:ubiquiti_unifi.cef.severity}\|(?:%{regex(".*?(?=\\s+msg=)")::keyvalue("=",".:/-_")} msg=%{data:msg}|%{data::keyvalue("=",".:/-_")})
     - type: grok-parser
       name: Extract client Source IP from `msg`
       enabled: true
@@ -73,7 +75,7 @@ pipeline:
       grok:
         supportRules: ""
         matchRules: |-
-          extract_source_ip .*Source IP:\s*%{ipv4:network.client.ip}.*
+          extract_source_ip .*Source IP:\s*%{ipv4:network.client.ip}
     - type: grok-parser
       name: Extract uppercase hex octets from `UNIFIdeviceMac`
       enabled: true
@@ -83,23 +85,13 @@ pipeline:
       grok:
         supportRules: ""
         matchRules: |-
-          extract_mac_octets %{regex("[0-9A-Fa-f]{2}"):unifi.mac.o1:uppercase}[:-]%{regex("[0-9A-Fa-f]{2}"):unifi.mac.o2:uppercase}[:-]%{regex("[0-9A-Fa-f]{2}"):unifi.mac.o3:uppercase}[:-]%{regex("[0-9A-Fa-f]{2}"):unifi.mac.o4:uppercase}[:-]%{regex("[0-9A-Fa-f]{2}"):unifi.mac.o5:uppercase}[:-]%{regex("[0-9A-Fa-f]{2}"):unifi.mac.o6:uppercase}
+          extract_mac_octets %{regex("[0-9A-Fa-f]{2}"):ubiquiti_unifi.mac.o1:uppercase}[:-]%{regex("[0-9A-Fa-f]{2}"):ubiquiti_unifi.mac.o2:uppercase}[:-]%{regex("[0-9A-Fa-f]{2}"):ubiquiti_unifi.mac.o3:uppercase}[:-]%{regex("[0-9A-Fa-f]{2}"):ubiquiti_unifi.mac.o4:uppercase}[:-]%{regex("[0-9A-Fa-f]{2}"):ubiquiti_unifi.mac.o5:uppercase}[:-]%{regex("[0-9A-Fa-f]{2}"):ubiquiti_unifi.mac.o6:uppercase}
     - type: string-builder-processor
       name: Build colon-stripped uppercase `device_id` for NDM log linking
       enabled: true
-      template: "%{unifi.mac.o1}%{unifi.mac.o2}%{unifi.mac.o3}%{unifi.mac.o4}%{unifi.mac.o5}%{unifi.mac.o6}"
+      template: "%{ubiquiti_unifi.mac.o1}%{ubiquiti_unifi.mac.o2}%{ubiquiti_unifi.mac.o3}%{ubiquiti_unifi.mac.o4}%{ubiquiti_unifi.mac.o5}%{ubiquiti_unifi.mac.o6}"
       target: device_id
       replaceMissing: false
-    - type: attribute-remapper
-      name: Map `device_id` attribute to `device_id` tag for NDM log linking
-      enabled: true
-      sources:
-        - device_id
-      sourceType: attribute
-      target: device_id
-      targetType: tag
-      preserveSource: true
-      overrideOnConflict: false
     - type: attribute-remapper
       name: Map `UNIFIdeviceIp` to `device_ip`
       enabled: true
@@ -121,42 +113,42 @@ pipeline:
       preserveSource: false
       overrideOnConflict: false
     - type: attribute-remapper
-      name: Map `UNIFIdeviceModel` to `device_model`
+      name: Map `UNIFIdeviceModel` to `ubiquiti_unifi.device_model`
       enabled: true
       sources:
         - UNIFIdeviceModel
       sourceType: attribute
-      target: device_model
+      target: ubiquiti_unifi.device_model
       targetType: attribute
       preserveSource: false
       overrideOnConflict: false
     - type: attribute-remapper
-      name: Map `UNIFIdeviceVersion` to `firmware_version`
+      name: Map `UNIFIdeviceVersion` to `ubiquiti_unifi.firmware_version`
       enabled: true
       sources:
         - UNIFIdeviceVersion
       sourceType: attribute
-      target: firmware_version
+      target: ubiquiti_unifi.firmware_version
       targetType: attribute
       preserveSource: false
       overrideOnConflict: false
     - type: attribute-remapper
-      name: Map `UNIFIdeviceMac` to `device_mac`
+      name: Map `UNIFIdeviceMac` to `ubiquiti_unifi.device_mac`
       enabled: true
       sources:
         - UNIFIdeviceMac
       sourceType: attribute
-      target: device_mac
+      target: ubiquiti_unifi.device_mac
       targetType: attribute
       preserveSource: false
       overrideOnConflict: false
     - type: attribute-remapper
-      name: Map `UNIFIhost` to `unifi.host`
+      name: Map `UNIFIhost` to `ubiquiti_unifi.host`
       enabled: true
       sources:
         - UNIFIhost
       sourceType: attribute
-      target: unifi.host
+      target: ubiquiti_unifi.host
       targetType: attribute
       preserveSource: false
       overrideOnConflict: false
@@ -175,16 +167,16 @@ pipeline:
       enabled: true
       categories:
         - filter:
-            query: "@cef.severity:[0 TO 3]"
+            query: "@ubiquiti_unifi.cef.severity:[0 TO 3]"
           name: info
         - filter:
-            query: "@cef.severity:[4 TO 6]"
+            query: "@ubiquiti_unifi.cef.severity:[4 TO 6]"
           name: warning
         - filter:
-            query: "@cef.severity:[7 TO 8]"
+            query: "@ubiquiti_unifi.cef.severity:[7 TO 8]"
           name: error
         - filter:
-            query: "@cef.severity:[9 TO 10]"
+            query: "@ubiquiti_unifi.cef.severity:[9 TO 10]"
           name: critical
       target: severity
     - type: status-remapper
