@@ -97,7 +97,7 @@ UniFi Alarm Manager can send structured JSON alarm events directly to Datadog Lo
 3. Configure the following custom HTTP headers on the webhook:
    - Header `DD-API-KEY`: `<DATADOG_API_KEY>`
    - Header `Content-Type`: `application/json`
-4. Save the alarm rule and confirm events appear in Datadog Log Explorer under `source:ubiquiti_unifi` with `device_id`, `device_ip`, `device_name`, and `evt.name` populated.
+4. Save the alarm rule and confirm events appear in Datadog Log Explorer under `source:ubiquiti_unifi` with `device_id`, `device_ip`, `ubiquiti_unifi.device_name`, and `evt.name` populated.
 
 ### NetFlow / IPFIX collection (Optional)
 
