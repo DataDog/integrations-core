@@ -1,0 +1,1 @@
+Let backend-neutral HTTP clients distinguish an unavailable peer-certificate lookup from a peer that did not provide a certificate.

@@ -8,7 +8,7 @@
 
 * Refuse to follow redirects from network URLs to Unix socket URLs. ([#26237](https://github.com/DataDog/integrations-core/pull/26237))
 
-## 38.11.1 / 2026-12-07
+## 38.11.1 / 2026-12-07 / Agent 7.86.1
 
 ***Security***:
 

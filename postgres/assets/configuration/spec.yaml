@@ -252,16 +252,12 @@ files:
         items:
           type: string
         example:
-          - 'template0'
-          - 'template1'
           - rdsadmin
           - azure_maintenance
           - cloudsqladmin
           - alloydbadmin
           - alloydbmetadata
         default:
-          - 'template0'
-          - 'template1'
           - rdsadmin
           - azure_maintenance
           - cloudsqladmin
@@ -568,8 +564,6 @@ files:
               - "cloudsqladmin"
               - "rdsadmin"
             display_default:
-              - "template0"
-              - "template1"
               - "rdsadmin"
               - "azure_maintenance"
               - "cloudsqladmin"
@@ -1047,8 +1041,6 @@ files:
             example:
               - "privatedb.*"
             default:
-              - "template0"
-              - "template1"
               - "rdsadmin"
               - "azure_maintenance"
               - "cloudsqladmin"
@@ -1154,8 +1146,6 @@ files:
             example:
               - "privatedb.*"
             default:
-              - "template0"
-              - "template1"
               - "rdsadmin"
               - "azure_maintenance"
               - "cloudsqladmin"

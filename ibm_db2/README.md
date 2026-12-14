@@ -191,10 +191,11 @@ and code page once and skips schema collection. Metrics and other DBM features c
 After upgrading Db2 or configuring a UTF-8 database, restart the Agent to retry.
 Set `collect_schemas.enabled: false` to disable schema collection explicitly.
 
-Schema collection intervals must be finite and positive; fractional seconds are supported.
-Table limits, column limits, and query timeouts must be positive integers. Null schema
-settings use their documented defaults, and null filter lists are treated as empty lists.
-See the [sample configuration][5] for these options.
+Set `collection_interval` in seconds. It accepts finite values greater than 0, including
+fractions. Set `max_tables`, `max_columns`, and `max_query_duration` to whole numbers
+greater than 0. If you leave a `collect_schemas` option blank, the Agent uses its default.
+A blank filter option or an empty list applies no filter for that option. See the
+[sample configuration][5] for all schema collection options.
 
 #### Connect to a fixed server
 
@@ -464,4 +465,4 @@ Additional helpful documentation, links, and articles:
 
 [20]: https://www.ibm.com/docs/en/db2/11.5.x?topic=json-sql-access-documents
 [21]: https://www.ibm.com/docs/en/db2/11.5.x?topic=privileges-usage-privilege-workloads
-[22]: https://www.ibm.com/support/pages/75-ways-demystify-db2-9-tech-tip-db2-cli-packages-demystified
+[22]: https://www.ibm.com/docs/en/db2/11.5.x?topic=environment-bind-files-package-names

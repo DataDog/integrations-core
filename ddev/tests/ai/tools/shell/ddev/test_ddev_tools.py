@@ -128,13 +128,13 @@ def test_release_changelog_cmd_message_placement():
 # --- ddev validate ---
 
 
-@pytest.mark.parametrize("subcommand", ["config", "models", "metadata", "all"])
+@pytest.mark.parametrize("subcommand", ["config", "models", "metadata", "service-checks", "all"])
 def test_validate_cmd_all_subcommands(subcommand: str):
     cmd = DdevValidateTool().cmd(DdevValidateInput(subcommand=subcommand, integration="mycheck"))
     assert cmd == ["ddev", "--no-interactive", "validate", subcommand, "mycheck"]
 
 
-@pytest.mark.parametrize("subcommand", ["config", "models", "metadata"])
+@pytest.mark.parametrize("subcommand", ["config", "models", "metadata", "service-checks"])
 def test_validate_cmd_sync_flag_per_subcommand(subcommand: str):
     cmd = DdevValidateTool().cmd(DdevValidateInput(subcommand=subcommand, integration="mycheck", sync=True))
     assert cmd == ["ddev", "--no-interactive", "validate", subcommand, "--sync", "mycheck"]
