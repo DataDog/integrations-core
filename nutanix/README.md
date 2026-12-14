@@ -79,6 +79,50 @@ Because `nutanix.alert.resolved` is a count, do not subtract it from the open or
 
 The integration does not emit any service checks.
 
+## Billing
+
+Datadog bills each Nutanix host and each VM that the integration collects as an infrastructure host. Billing is per host and VM, not per Prism Central instance. The integration does not report Prism Central itself as a host, but if the Prism Central VM runs on a monitored cluster, it is collected and billed like any other VM, and can be excluded the same way.
+
+A VM that also runs the Datadog Agent is billed once, provided that the Agent's hostname matches the hostname the integration reports for that VM: the VM name in Prism Central, after any `hostname_transform`. If the names differ, Datadog sees two hosts and bills both. See [Duplicate hostnames](#duplicate-hostnames) to align them.
+
+For billing questions, contact your [Customer Success Manager][8].
+
+### Excluding hosts and VMs from billing
+
+Hosts and VMs that the integration does not collect are not billed. To exclude them, add `resource_filters` under each instance in `nutanix.d/conf.yaml`:
+
+```yaml
+resource_filters:
+  - resource: vm
+    property: name
+    type: exclude
+    patterns:
+      - '^test-'
+  - resource: host
+    property: hostName
+    type: exclude
+    patterns:
+      - '^standby-'
+  - resource: cluster
+    property: name
+    type: exclude
+    patterns:
+      - '^lab-'
+```
+
+- Excluding a host also excludes every VM running on that host.
+- Excluding a cluster excludes all of its hosts and VMs.
+- By default, only powered-on VMs are collected. See [VM collection](#vm-collection).
+- Excluded hosts and VMs still count toward cluster capacity metrics unless `exclude_filtered_resources_from_cluster_capacity` is enabled. See [Cluster capacity planning](#cluster-capacity-planning).
+
+See [Filtering resources](#filtering-resources) for the full filter syntax.
+
+### Infrastructure Basic
+
+If your plan includes Infrastructure Basic, set `infrastructure_mode: basic` under each instance in `nutanix.d/conf.yaml` to report Nutanix hosts and VMs as Infrastructure Basic hosts. The integration collects the same metrics in both modes.
+
+This setting applies only to the hosts and VMs that the integration reports. A VM that also runs the Agent with a matching hostname is billed as an Agent host, based on the Agent's own configuration.
+
 ## Troubleshooting
 
 ### VM collection
@@ -154,3 +198,4 @@ Need help? Contact [Datadog support][7].
 [5]: https://docs.datadoghq.com/agent/guide/agent-commands/#agent-status-and-information
 [6]: https://github.com/DataDog/integrations-core/blob/master/nutanix/metadata.csv
 [7]: https://docs.datadoghq.com/help/
+[8]: mailto:success@datadoghq.com
