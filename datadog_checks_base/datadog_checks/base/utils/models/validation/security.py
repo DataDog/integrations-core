@@ -4,7 +4,7 @@
 from __future__ import annotations
 
 import os
-from collections.abc import Iterable, Iterator
+from collections.abc import Iterable, Iterator, Mapping
 from dataclasses import dataclass, field
 
 from datadog_checks.base.errors import ConfigurationError
@@ -109,11 +109,12 @@ def check_default_bearer_token_path(path: str, security_config: SecurityConfig |
 
 
 def _resolve_field_path(config: object, parts: list[str]) -> Iterator[object]:
-    """Yield every value addressed by a dotted path, descending dicts and lists."""
+    """Yield every value addressed by a dotted path, descending mappings and lists."""
     if not parts:
         yield config
         return
-    if isinstance(config, dict):
+    # Any Mapping, not just dict: an immutable view (`MappingProxyType`) must not skip validation.
+    if isinstance(config, Mapping):
         head, *rest = parts
         if head in config:
             yield from _resolve_field_path(config[head], rest)
@@ -124,11 +125,15 @@ def _resolve_field_path(config: object, parts: list[str]) -> Iterator[object]:
 
 
 def check_secure_field_paths(
-    config: dict,
+    config: Mapping[str, object],
     secure_paths: Iterable[str],
     security_config: SecurityConfig | None,
 ) -> None:
-    """Validate nested secure fields addressed by dotted paths (e.g. `ssl.ca`)."""
+    """
+    Validate nested secure fields addressed by dotted paths (e.g. `ssl.ca`).
+
+    Pass the raw config. Values are looked up by key, so a parsed model object is not traversed.
+    """
     for path in secure_paths:
         for value in _resolve_field_path(config, path.split('.')):
             if value is not None:

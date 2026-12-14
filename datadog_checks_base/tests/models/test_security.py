@@ -5,15 +5,18 @@
 Tests for security validation of configuration fields marked with `require_trusted_provider: true`.
 """
 
+from typing import Any
+
 import pytest
 
 from datadog_checks.base import AgentCheck
 from datadog_checks.base.utils.models.validation.security import SecurityConfig, check_secure_field_paths
+from datadog_checks.base.utils.models.validation.utils import make_immutable
 
 from .config_models import ConfigMixin
 
 
-def untrusted_security_config(**kwargs):
+def untrusted_security_config(**kwargs: Any) -> SecurityConfig:
     return SecurityConfig(check_name='test', provider='kubernetes', ignore_untrusted_file_params=True, **kwargs)
 
 
@@ -47,9 +50,21 @@ def test_check_secure_field_paths_allows_from_trusted_provider():
 
 def test_check_secure_field_paths_descends_into_lists():
     """A path crossing a list of objects is validated for every item."""
-    config = {'profiles': [{'definition_file': '/etc/a.yaml'}, {'definition_file': '/etc/b.yaml'}]}
+    # The first item is allowlisted, so the error can only come from validating the second.
+    config = {'profiles': [{'definition_file': '/etc/allowed/a.yaml'}, {'definition_file': '/etc/b.yaml'}]}
     with pytest.raises(ValueError, match="profiles.definition_file.*not allowed from untrusted provider"):
-        check_secure_field_paths(config, frozenset(['profiles.definition_file']), untrusted_security_config())
+        check_secure_field_paths(
+            config,
+            frozenset(['profiles.definition_file']),
+            untrusted_security_config(file_paths_allowlist=['/etc/allowed']),
+        )
+
+
+def test_check_secure_field_paths_validates_immutable_config():
+    """An immutable config view is traversed instead of being skipped as if nothing were configured."""
+    config = make_immutable({'ssl': {'ca': '/etc/ssl/ca.pem'}})
+    with pytest.raises(ValueError, match="ssl.ca.*not allowed from untrusted provider"):
+        check_secure_field_paths(config, frozenset(['ssl.ca']), untrusted_security_config())
 
 
 def test_check_secure_field_paths_blocks_nested_auth_token_file_reader():
