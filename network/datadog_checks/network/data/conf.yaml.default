@@ -144,7 +144,7 @@ instances:
     #
     # collect_ethtool_metrics: false
 
-    ## @param collect_transceiver_metrics - boolean - optional - default: false
+    ## @param collect_transceiver_metrics - boolean - optional - default: true
     ## Linux only.
     ## Enable collection of transceiver (optical module) health metrics for
     ## network interfaces, the equivalent of `ethtool -m`.
@@ -163,7 +163,7 @@ instances:
     ## QSFP112/OSFP modules; SFF-8636 modules also work through the legacy
     ## ethtool ioctl on older kernels.
     #
-    # collect_transceiver_metrics: false
+    # collect_transceiver_metrics: true
 
     ## @param tags - list of strings - optional
     ## A list of tags to attach to every metric and service check emitted by this instance.

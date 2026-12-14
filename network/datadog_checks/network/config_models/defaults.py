@@ -37,7 +37,7 @@ def instance_collect_rate_metrics():
 
 
 def instance_collect_transceiver_metrics():
-    return False
+    return True
 
 
 def instance_combine_connection_states():

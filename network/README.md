@@ -97,7 +97,7 @@ spec:
 
 #### Transceiver metrics
 
-Set `collect_transceiver_metrics: true` to collect transceiver (optical module) health metrics, the equivalent of `ethtool -m`, from the module EEPROM (SFF-8636 and CMIS memory maps, for example QSFP+/QSFP28 and QSFP-DD/OSFP/QSFP112 modules):
+On Linux, the check collects transceiver (optical module) health metrics by default (`collect_transceiver_metrics: true`), the equivalent of `ethtool -m`, from the module EEPROM (SFF-8636 and CMIS memory maps, for example QSFP+/QSFP28 and QSFP-DD/OSFP/QSFP112 modules):
 
 - `system.net.transceiver.temperature` and `system.net.transceiver.voltage` per module
 - `system.net.transceiver.tx_bias`, `system.net.transceiver.tx_power` and `system.net.transceiver.rx_power` per lane

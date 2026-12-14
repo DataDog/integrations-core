@@ -203,7 +203,7 @@ files:
               ethtool ioctl on older kernels.
             fleet_configurable: true
             value:
-              display_default: false
-              example: false
+              display_default: true
+              example: true
               type: boolean
           - template: instances/default
