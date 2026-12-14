@@ -972,7 +972,7 @@ class AgentCheck(object):
         if fields is None:
             return
 
-        # stdlib json on purpose: module-level json is the orjson wrapper, which coerces datetime instead of failing.
+        # Use the stdlib encoder directly so unsupported resource values fail serialization.
         import json as _json
 
         # Lazy import: avoids loading the protobuf runtime for every check that imports base.py.

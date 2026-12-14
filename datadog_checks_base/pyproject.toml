@@ -65,9 +65,8 @@ http = [
     "requests-ntlm==1.3.0",
     "requests-oauthlib==2.0.0",
 ]
-json = [
-    "orjson==3.13.0",
-]
+# Keep the extra for compatibility with integrations and external consumers.
+json = []
 kube = [
     "kubernetes==35.0.0",
     "requests-oauthlib==2.0.0",
