@@ -48,6 +48,31 @@ facets:
     name: '[Mongo] Context'
     path: mongo.context
     source: log
+  - groups:
+      - Mongo
+    name: '[Mongo] User'
+    path: attr.user
+    source: log
+  - groups:
+      - Mongo
+    name: '[Mongo] Database'
+    path: attr.db
+    source: log
+  - groups:
+      - Mongo
+    name: '[Mongo] Authentication Mechanism'
+    path: attr.mechanism
+    source: log
+  - groups:
+      - Mongo
+    name: '[Mongo] Driver Name'
+    path: attr.doc.driver.name
+    source: log
+  - groups:
+      - Mongo
+    name: '[Mongo] Namespace'
+    path: attr.namespace
+    source: log
 pipeline:
   type: pipeline
   name: Mongodb
