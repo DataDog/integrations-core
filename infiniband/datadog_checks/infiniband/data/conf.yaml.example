@@ -71,6 +71,24 @@ instances:
     #   - duplicate_request
     #   - out_of_sequence
 
+    ## @param expected_width - integer - optional
+    ## The number of lanes each port should come up with, for example `4` for a 4X NDR port.
+    ## The kernel exposes only the negotiated link width, not the supported one, so this is how
+    ## the check knows what the port was cabled for. When set, the check reports
+    ## `infiniband.port.width.max` and flags a port that negotiates fewer lanes with
+    ## `infiniband.port.degraded`. Leave unset to skip the width comparison.
+    #
+    # expected_width: 4
+
+    ## @param expected_rate - number - optional
+    ## The data rate each port should negotiate, in Gb/sec, for example `400` for NDR. When
+    ## set, the check reports `infiniband.port.rate.max` and flags a port that negotiates a
+    ## lower rate with `infiniband.port.degraded`. Without this option the max rate is derived
+    ## from the expected width and the per-lane speed of the link. Leave both link options
+    ## unset to skip the degradation comparison.
+    #
+    # expected_rate: 400
+
     ## @param tags - list of strings - optional
     ## A list of tags to attach to every metric and service check emitted by this instance.
     ##

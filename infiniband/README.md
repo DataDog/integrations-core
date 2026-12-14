@@ -104,6 +104,24 @@ instances:
     #   - duplicate_request
     #   - out_of_sequence
 
+    ## @param expected_width - integer - optional
+    ## The number of lanes each port should come up with, for example `4` for a 4X NDR port.
+    ## The kernel exposes only the negotiated link width, not the supported one, so this is how
+    ## the check knows what the port was cabled for. When set, the check reports
+    ## `infiniband.port.width.max` and flags a port that negotiates fewer lanes with
+    ## `infiniband.port.degraded`. Leave unset to skip the width comparison.
+    #
+    # expected_width: 4
+
+    ## @param expected_rate - number - optional
+    ## The data rate each port should negotiate, in Gb/sec, for example `400` for NDR. When
+    ## set, the check reports `infiniband.port.rate.max` and flags a port that negotiates a
+    ## lower rate with `infiniband.port.degraded`. Without this option the max rate is derived
+    ## from the expected width and the per-lane speed of the link. Leave both link options
+    ## unset to skip the degradation comparison.
+    #
+    # expected_rate: 400
+
     ## @param tags - list of strings - optional
     ## A list of tags to attach to every metric and service check emitted by this instance.
     ##
@@ -171,8 +189,10 @@ corresponding sysfs files, metrics are also tagged with:
 - `netdev` and `gid_type` from `gid_attrs`, for example `netdev:ens5f0` and `gid_type:roce_v2`
 - `firmware_version`, `hca_type`, `board_id`, and `node_type` from device metadata
 
-The check also submits `infiniband.port.rate` from each port's negotiated link
-rate.
+The check also submits `infiniband.port.rate` and `infiniband.port.width.current`
+from each port's negotiated link rate. When `expected_width` or `expected_rate`
+is configured, it also submits `infiniband.port.width.max`,
+`infiniband.port.rate.max`, and `infiniband.port.degraded`.
 
 ### Events
 

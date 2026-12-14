@@ -98,4 +98,26 @@ files:
             value:
               example: "gauge"
               type: string
+          - name: expected_width
+            description: |
+              The number of lanes each port should come up with, for example `4` for a 4X NDR port.
+              The kernel exposes only the negotiated link width, not the supported one, so this is how
+              the check knows what the port was cabled for. When set, the check reports
+              `infiniband.port.width.max` and flags a port that negotiates fewer lanes with
+              `infiniband.port.degraded`. Leave unset to skip the width comparison.
+            value:
+              display_default: null
+              example: 4
+              type: integer
+          - name: expected_rate
+            description: |
+              The data rate each port should negotiate, in Gb/sec, for example `400` for NDR. When
+              set, the check reports `infiniband.port.rate.max` and flags a port that negotiates a
+              lower rate with `infiniband.port.degraded`. Without this option the max rate is derived
+              from the expected width and the per-lane speed of the link. Leave both link options
+              unset to skip the degradation comparison.
+            value:
+              display_default: null
+              example: 400
+              type: number
           - template: instances/default

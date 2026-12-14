@@ -8,6 +8,7 @@ from datadog_checks.base.errors import SkipInstanceError
 from datadog_checks.base.stubs import datadog_agent
 from datadog_checks.infiniband import InfinibandCheck
 
+from . import conftest
 from .common import (
     MOCK_DEVICE,
     MOCK_IB_COUNTER_DATA,
@@ -69,6 +70,20 @@ def test_check(aggregator, instance, mock_fs):
         tags=tags,
         count=1,
     )
+    # The width in the rate file's parenthetical ("100 Gb/sec (4X EDR)") is the
+    # negotiated lane count, so the check reports it without any configuration.
+    aggregator.assert_metric(
+        'infiniband.port.width.current',
+        metric_type=aggregator.GAUGE,
+        value=4,
+        tags=tags,
+        count=1,
+    )
+
+    # Without expected_width or expected_rate there is nothing to compare the
+    # negotiated link against, so no maxima or degraded flag are emitted.
+    for metric in ('infiniband.port.width.max', 'infiniband.port.rate.max', 'infiniband.port.degraded'):
+        aggregator.assert_metric(metric, count=0)
 
     # Status tags are normalized (lowercased, non-alphanumerics to underscores), so
     # "4: ACTIVE" yields port_state:active and "5: LinkUp" yields port_phys_state:linkup.
@@ -154,6 +169,110 @@ def test_collection_type_invalid():
         InfinibandCheck('infiniband', {}, [instance])
 
 
+# A 4X NDR port that came up at 2X: the case where a 400 Gb/sec link negotiates
+# 200 Gb/sec, which sysfs reports as "200 Gb/sec (2X NDR)".
+DEGRADED_RATE_DATA = '200 Gb/sec (2X NDR)'
+FULL_RATE_DATA = '400 Gb/sec (4X NDR)'
+
+
+def _assert_link_metrics(aggregator, metrics, tags):
+    for metric, value in metrics.items():
+        aggregator.assert_metric(
+            metric,
+            metric_type=aggregator.GAUGE,
+            value=value,
+            tags=tags,
+            count=1,
+        )
+
+
+@pytest.mark.parametrize(
+    "rate_data, expected_metrics",
+    [
+        (
+            DEGRADED_RATE_DATA,
+            {
+                'infiniband.port.rate': 200_000_000_000,
+                'infiniband.port.width.current': 2,
+                'infiniband.port.width.max': 4,
+                'infiniband.port.rate.max': 400_000_000_000,
+                'infiniband.port.degraded': 1,
+            },
+        ),
+        (
+            FULL_RATE_DATA,
+            {
+                'infiniband.port.rate': 400_000_000_000,
+                'infiniband.port.width.current': 4,
+                'infiniband.port.width.max': 4,
+                'infiniband.port.rate.max': 400_000_000_000,
+                'infiniband.port.degraded': 0,
+            },
+        ),
+    ],
+    ids=['degraded port flagged', 'full-rate port not flagged'],
+)
+def test_degraded_port_flagged_against_expected_link(aggregator, mock_fs, rate_data, expected_metrics):
+    # The kernel's sysfs interface exposes only the negotiated rate and width, so
+    # the port's full capability is an operator-declared expectation. A port that
+    # trains at half its lanes must flip infiniband.port.degraded, like the GPU
+    # check flags a PCIe link below its max width (gpu.pci.link.width.degraded).
+    instance = {'tags': ['custom:tag'], 'expected_width': 4, 'expected_rate': 400}
+
+    with mock.patch.object(conftest, 'MOCK_RATE_DATA', rate_data):
+        check = InfinibandCheck('infiniband', {}, [instance])
+        check.check({})
+
+    _assert_link_metrics(aggregator, expected_metrics, _base_tags())
+
+
+def test_rate_max_derived_from_expected_width(aggregator, mock_fs):
+    # With only expected_width, the max rate is the per-lane speed the link
+    # actually trained at (200 Gb/sec at 2X) times the expected lanes, so the
+    # half-width port is still reported as degraded without configuring a rate.
+    instance = {'tags': ['custom:tag'], 'expected_width': 4}
+
+    with mock.patch.object(conftest, 'MOCK_RATE_DATA', DEGRADED_RATE_DATA):
+        check = InfinibandCheck('infiniband', {}, [instance])
+        check.check({})
+
+    _assert_link_metrics(
+        aggregator,
+        {
+            'infiniband.port.width.current': 2,
+            'infiniband.port.width.max': 4,
+            'infiniband.port.rate.max': 400_000_000_000,
+            'infiniband.port.degraded': 1,
+        },
+        _base_tags(),
+    )
+
+
+def test_down_port_not_flagged_as_degraded(aggregator, mock_fs):
+    # A link that is down reports fallback width and rate values, and being down
+    # is already what the port_state monitor alerts on. The degraded flag must
+    # stay 0 so it only signals an up link below its expected bandwidth.
+    instance = {'tags': ['custom:tag'], 'expected_width': 4, 'expected_rate': 400}
+
+    with (
+        mock.patch.object(conftest, 'MOCK_RATE_DATA', '2.5 Gb/sec (1X SDR)'),
+        mock.patch.dict(MOCK_STATUS_DATA, {'state': '1: DOWN'}),
+    ):
+        check = InfinibandCheck('infiniband', {}, [instance])
+        check.check({})
+
+    _assert_link_metrics(
+        aggregator,
+        {
+            'infiniband.port.width.current': 1,
+            'infiniband.port.width.max': 4,
+            'infiniband.port.rate.max': 400_000_000_000,
+            'infiniband.port.degraded': 0,
+        },
+        _base_tags(),
+    )
+
+
 @pytest.mark.parametrize(
     "test_instance, expected_exception",
     [
@@ -161,10 +280,18 @@ def test_collection_type_invalid():
             {'infiniband_path': '/nonexistent/path'},
             Exception,
         ),
+        (
+            {'expected_width': 0},
+            Exception,
+        ),
+        (
+            {'expected_rate': 0},
+            Exception,
+        ),
     ],
 )
 def test_config_errors(test_instance, expected_exception):
-    # Test invalid path
+    # Test invalid path or link expectations
     with pytest.raises(expected_exception):
         check = InfinibandCheck('infiniband', {}, [test_instance])
         check.check({})

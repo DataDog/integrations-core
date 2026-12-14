@@ -46,6 +46,8 @@ class InstanceConfig(BaseModel):
     exclude_counters: Optional[tuple[str, ...]] = None
     exclude_devices: Optional[tuple[str, ...]] = None
     exclude_hw_counters: Optional[tuple[str, ...]] = None
+    expected_rate: Optional[float] = None
+    expected_width: Optional[int] = None
     infiniband_path: Optional[str] = None
     metric_patterns: Optional[MetricPatterns] = None
     min_collection_interval: Optional[float] = None

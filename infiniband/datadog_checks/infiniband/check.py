@@ -38,7 +38,16 @@ COUNTER_MULTIPLIERS = {
     "port_xmit_data": 4,
 }
 TAG_VALUE_RE = re.compile(r'[^a-z0-9_.-]+')
-RATE_RE = re.compile(r'^\s*(?P<value>\d+(?:\.\d+)?)\s*(?P<prefix>[kmg]?)b/sec\b', re.IGNORECASE)
+# Kernel rate_show() format: "400 Gb/sec (4X NDR)" -- negotiated rate, then the
+# active lane count and generation. The parenthetical is optional in the regex
+# because the rate alone is still meaningful when it cannot be parsed.
+RATE_RE = re.compile(
+    r'^\s*(?P<value>\d+(?:\.\d+)?)\s*(?P<prefix>[kmg]?)b/sec\b(?:\s*\((?P<width>\d+)\s*X)?',
+    re.IGNORECASE,
+)
+# Port state numeric values, from the kernel's state table in sysfs.c. Only an
+# ACTIVE port reports a negotiated rate and width worth comparing.
+PORT_STATE_ACTIVE = '4'
 
 
 class InfinibandCheck(AgentCheck):
@@ -72,6 +81,15 @@ class InfinibandCheck(AgentCheck):
         self.collection_type = self.instance.get('collection_type', 'gauge')
         if self.collection_type not in ['gauge', 'monotonic_count', 'both']:
             raise Exception("collection_type must be one of: 'gauge', 'monotonic_count', 'both'")
+
+        # Expected full link configuration, used to flag ports that came up below
+        # what the host was cabled for.
+        self.expected_width = self.instance.get('expected_width')
+        if self.expected_width is not None and self.expected_width <= 0:
+            raise Exception("expected_width must be a positive number of lanes, for example 4")
+        self.expected_rate = self.instance.get('expected_rate')
+        if self.expected_rate is not None and self.expected_rate <= 0:
+            raise Exception("expected_rate must be a positive rate in Gb/sec, for example 400")
 
         # Test to see if the path exist. In containerized environments it's customary to mount it to /host
         if not os.path.exists(self.base_path):
@@ -160,26 +178,70 @@ class InfinibandCheck(AgentCheck):
             self._append_tag(tags, self._get_file_tag(os.path.join(gid_attrs_path, "types", gid_index), "gid_type"))
         return tags
 
-    def _parse_rate_bits_per_second(self, rate):
+    def _parse_port_rate(self, rate: str) -> tuple[float | None, int | None]:
+        """Parse a `rate` sysfs file into (bits per second, active lane count).
+
+        The lane count is `None` when the parenthetical width is missing or
+        unparsable; the rate is still returned.
+        """
         match = RATE_RE.match(rate)
         if not match:
-            return None
+            return None, None
 
-        value = float(match.group("value"))
-        multiplier = RATE_MULTIPLIERS[match.group("prefix").lower()]
-        return value * multiplier
+        value = float(match.group("value")) * RATE_MULTIPLIERS[match.group("prefix").lower()]
+        width = match.group("width")
+        return value, int(width) if width is not None else None
 
     def _collect_port_rate(self, port_path, tags):
         rate = self._read_sysfs_file(os.path.join(port_path, "rate"))
         if rate is None:
             return
 
-        value = self._parse_rate_bits_per_second(rate)
+        value, width = self._parse_port_rate(rate)
         if value is None:
             self.log.debug("Failed to parse port rate from %s: %s", port_path, rate)
             return
 
         self.gauge("port.rate", value, tags)
+        if width is not None:
+            self.gauge("port.width.current", width, tags)
+
+        self._collect_port_degradation(port_path, tags, value, width)
+
+    def _collect_port_degradation(self, port_path: str, tags: list[str], rate: float, width: int | None) -> None:
+        # The kernel's sysfs interface exposes only the *negotiated* rate and width
+        # (rate_show() in drivers/infiniband/core/sysfs.c): there is no supported
+        # width or speed attribute, and neither ibstat nor ibv_devinfo report maxima.
+        # The only sources that know the port's full capability (PortInfo MADs)
+        # need umad and a subnet manager, which the Agent container cannot reach.
+        # So the expected values come from configuration, and the comparison follows
+        # the same shape as the GPU check's gpu.pci.link.{width,speed}.degraded.
+        width_max = self.expected_width
+        rate_max = self.expected_rate * 1_000_000_000 if self.expected_rate is not None else None
+        if rate_max is None and width_max is not None and rate and width:
+            # With only expected_width, derive the max rate from the per-lane speed
+            # the link actually trained at, so a port that came up at half the lanes
+            # is flagged without configuring a rate.
+            rate_max = rate / width * width_max
+        if width_max is None and rate_max is None:
+            return
+
+        if width_max is not None:
+            self.gauge("port.width.max", width_max, tags)
+        if rate_max is not None:
+            self.gauge("port.rate.max", rate_max, tags)
+
+        # A non-ACTIVE port reports fallback width and rate values, and a link that
+        # is down is already covered by the port_state monitor; only a link that is
+        # up counts as degraded bandwidth.
+        state = self._read_sysfs_file(os.path.join(port_path, "state"))
+        is_active = state is not None and state.split(":", 1)[0].strip() == PORT_STATE_ACTIVE
+
+        degraded = is_active and (
+            (width is not None and width_max is not None and width < width_max)
+            or (rate_max is not None and rate < rate_max)
+        )
+        self.gauge("port.degraded", 1.0 if degraded else 0.0, tags)
 
     def _log_absent_counters(
         self, counters_path: str, found: set[str], configured: set[str], additional: set[str]
