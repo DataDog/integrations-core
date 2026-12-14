@@ -7,6 +7,10 @@ import pytest
 from datadog_checks.base.errors import SkipInstanceError
 from datadog_checks.base.stubs import datadog_agent
 from datadog_checks.infiniband import InfinibandCheck
+from datadog_checks.infiniband.port_capabilities import (
+    decode_ethtool_supported_modes,
+    parse_smpquery_portinfo,
+)
 
 from . import conftest
 from .common import (
@@ -80,8 +84,8 @@ def test_check(aggregator, instance, mock_fs):
         count=1,
     )
 
-    # Without expected_width or expected_rate there is nothing to compare the
-    # negotiated link against, so no maxima or degraded flag are emitted.
+    # When port max capabilities cannot be queried (e.g., an SR-IOV VF without SMI
+    # or ethtool supported modes), no maxima or degraded flag are emitted.
     for metric in ('infiniband.port.width.max', 'infiniband.port.rate.max', 'infiniband.port.degraded'):
         aggregator.assert_metric(metric, count=0)
 
@@ -174,6 +178,23 @@ def test_collection_type_invalid():
 DEGRADED_RATE_DATA = '200 Gb/sec (2X NDR)'
 FULL_RATE_DATA = '400 Gb/sec (4X NDR)'
 
+SMPQUERY_NDR_4X_PORTINFO = """\
+# Port info: DR path slid 0; dlid 0; 0 port 1
+LinkWidthEnabled:................1X or 2X or 4X
+LinkWidthSupported:..............1X or 2X or 4X
+LinkWidthActive:.................2X
+LinkSpeedSupported:..............2.5 Gbps or 5.0 Gbps or 10.0 Gbps
+LinkSpeedExtSupported:...........14.0625 Gbps or 25.78125 Gbps or 53.125 Gbps or 106.25 Gbps
+LinkSpeedExtSupported2:..........0
+"""
+
+SMPQUERY_EDR_4X_PORTINFO = """\
+# Port info: DR path slid 0; dlid 0; 0 port 1
+LinkWidthSupported:..............1X or 4X
+LinkSpeedSupported:..............2.5 Gbps or 5.0 Gbps or 10.0 Gbps
+LinkSpeedExtSupported:...........14.0625 Gbps or 25.78125 Gbps
+"""
+
 
 def _assert_link_metrics(aggregator, metrics, tags):
     for metric, value in metrics.items():
@@ -184,6 +205,40 @@ def _assert_link_metrics(aggregator, metrics, tags):
             tags=tags,
             count=1,
         )
+
+
+@pytest.mark.parametrize(
+    "portinfo, expected_rate, expected_width",
+    [
+        (SMPQUERY_NDR_4X_PORTINFO, 400_000_000_000, 4),
+        (SMPQUERY_EDR_4X_PORTINFO, 100_000_000_000, 4),
+    ],
+    ids=['4X NDR PortInfo', '4X EDR PortInfo uses effective rate'],
+)
+def test_parse_smpquery_portinfo(portinfo, expected_rate, expected_width):
+    # smpquery reports wire signaling rates (25.78125 Gbps for EDR, 106.25 Gbps for NDR)
+    # while sysfs rate_show() reports effective IBTA data rates (25 / 100 Gb/sec per lane).
+    # Mapping wire rates to effective rates prevents false degradation on healthy EDR/HDR/NDR links.
+    rate_max, width_max = parse_smpquery_portinfo(portinfo)
+    assert rate_max == expected_rate
+    assert width_max == expected_width
+
+
+@pytest.mark.parametrize(
+    "bits, expected_rate, expected_width",
+    [
+        ([38, 66, 89], 400_000_000_000, 4),  # 100G CR4, 200G CR4, 400G CR4
+        ([59, 84], 200_000_000_000, 2),  # 100G CR2, 200G CR2
+        ([93], 800_000_000_000, 8),  # 800G CR8
+        ([], None, None),
+    ],
+    ids=['400G 4-lane RoCE', '200G 2-lane RoCE', '800G 8-lane RoCE', 'no supported modes'],
+)
+def test_decode_ethtool_supported_modes(bits, expected_rate, expected_width):
+    words = [0, 0, 0, 0]
+    for bit in bits:
+        words[bit // 32] |= 1 << (bit % 32)
+    assert decode_ethtool_supported_modes(words) == (expected_rate, expected_width)
 
 
 @pytest.mark.parametrize(
@@ -212,51 +267,33 @@ def _assert_link_metrics(aggregator, metrics, tags):
     ],
     ids=['degraded port flagged', 'full-rate port not flagged'],
 )
-def test_degraded_port_flagged_against_expected_link(aggregator, mock_fs, rate_data, expected_metrics):
-    # The kernel's sysfs interface exposes only the negotiated rate and width, so
-    # the port's full capability is an operator-declared expectation. A port that
-    # trains at half its lanes must flip infiniband.port.degraded, like the GPU
-    # check flags a PCIe link below its max width (gpu.pci.link.width.degraded).
-    instance = {'tags': ['custom:tag'], 'expected_width': 4, 'expected_rate': 400}
-
-    with mock.patch.object(conftest, 'MOCK_RATE_DATA', rate_data):
+def test_degraded_port_flagged_against_discovered_capabilities(
+    aggregator, instance, mock_fs, rate_data, expected_metrics
+):
+    with (
+        mock.patch.object(conftest, 'MOCK_RATE_DATA', rate_data),
+        mock.patch(
+            'datadog_checks.infiniband.check.query_port_max_capabilities',
+            return_value=(400_000_000_000.0, 4),
+        ),
+    ):
         check = InfinibandCheck('infiniband', {}, [instance])
         check.check({})
 
     _assert_link_metrics(aggregator, expected_metrics, _base_tags())
 
 
-def test_rate_max_derived_from_expected_width(aggregator, mock_fs):
-    # With only expected_width, the max rate is the per-lane speed the link
-    # actually trained at (200 Gb/sec at 2X) times the expected lanes, so the
-    # half-width port is still reported as degraded without configuring a rate.
-    instance = {'tags': ['custom:tag'], 'expected_width': 4}
-
-    with mock.patch.object(conftest, 'MOCK_RATE_DATA', DEGRADED_RATE_DATA):
-        check = InfinibandCheck('infiniband', {}, [instance])
-        check.check({})
-
-    _assert_link_metrics(
-        aggregator,
-        {
-            'infiniband.port.width.current': 2,
-            'infiniband.port.width.max': 4,
-            'infiniband.port.rate.max': 400_000_000_000,
-            'infiniband.port.degraded': 1,
-        },
-        _base_tags(),
-    )
-
-
-def test_down_port_not_flagged_as_degraded(aggregator, mock_fs):
+def test_down_port_not_flagged_as_degraded(aggregator, instance, mock_fs):
     # A link that is down reports fallback width and rate values, and being down
     # is already what the port_state monitor alerts on. The degraded flag must
-    # stay 0 so it only signals an up link below its expected bandwidth.
-    instance = {'tags': ['custom:tag'], 'expected_width': 4, 'expected_rate': 400}
-
+    # stay 0 so it only signals an up link below its maximum supported bandwidth.
     with (
         mock.patch.object(conftest, 'MOCK_RATE_DATA', '2.5 Gb/sec (1X SDR)'),
         mock.patch.dict(MOCK_STATUS_DATA, {'state': '1: DOWN'}),
+        mock.patch(
+            'datadog_checks.infiniband.check.query_port_max_capabilities',
+            return_value=(400_000_000_000.0, 4),
+        ),
     ):
         check = InfinibandCheck('infiniband', {}, [instance])
         check.check({})
@@ -280,18 +317,10 @@ def test_down_port_not_flagged_as_degraded(aggregator, mock_fs):
             {'infiniband_path': '/nonexistent/path'},
             Exception,
         ),
-        (
-            {'expected_width': 0},
-            Exception,
-        ),
-        (
-            {'expected_rate': 0},
-            Exception,
-        ),
     ],
 )
 def test_config_errors(test_instance, expected_exception):
-    # Test invalid path or link expectations
+    # Test invalid path
     with pytest.raises(expected_exception):
         check = InfinibandCheck('infiniband', {}, [test_instance])
         check.check({})

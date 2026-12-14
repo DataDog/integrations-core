@@ -15,6 +15,7 @@ from datadog_checks.base import AgentCheck, is_affirmative  # noqa: F401
 from datadog_checks.base.errors import SkipInstanceError
 
 from .metrics import IB_COUNTERS, RDMA_COUNTERS, STATUS_COUNTERS
+from .port_capabilities import query_port_max_capabilities
 
 DEVICE_TAG_FILES = (
     ("fw_ver", "firmware_version", False),
@@ -82,14 +83,9 @@ class InfinibandCheck(AgentCheck):
         if self.collection_type not in ['gauge', 'monotonic_count', 'both']:
             raise Exception("collection_type must be one of: 'gauge', 'monotonic_count', 'both'")
 
-        # Expected full link configuration, used to flag ports that came up below
-        # what the host was cabled for.
-        self.expected_width = self.instance.get('expected_width')
-        if self.expected_width is not None and self.expected_width <= 0:
-            raise Exception("expected_width must be a positive number of lanes, for example 4")
-        self.expected_rate = self.instance.get('expected_rate')
-        if self.expected_rate is not None and self.expected_rate <= 0:
-            raise Exception("expected_rate must be a positive rate in Gb/sec, for example 400")
+        # Cache per-port hardware capabilities (max_rate_bps, max_width) so we do not
+        # repeatedly shell out to smpquery or issue ioctls for static port maxima.
+        self._port_capabilities_cache: dict[tuple[str, str], tuple[float | None, int | None]] = {}
 
         # Test to see if the path exist. In containerized environments it's customary to mount it to /host
         if not os.path.exists(self.base_path):
@@ -123,9 +119,13 @@ class InfinibandCheck(AgentCheck):
         link_layer_tag = self._get_link_layer_tag(port_path)
         if link_layer_tag:
             tags.append(link_layer_tag)
-        tags.extend(self._get_gid_attr_tags(port_path))
+        gid_tags = self._get_gid_attr_tags(port_path)
+        tags.extend(gid_tags)
 
-        self._collect_port_rate(port_path, tags)
+        link_layer = link_layer_tag.split(":", 1)[1] if link_layer_tag else None
+        netdev = next((t.split(":", 1)[1] for t in gid_tags if t.startswith("netdev:")), None)
+
+        self._collect_port_rate(device, port, port_path, tags, link_layer, netdev)
         self._collect_counter_metrics(port_path, tags)
         self._collect_hw_counter_metrics(port_path, tags)
         self._collect_status_metrics(port_path, tags)
@@ -192,7 +192,23 @@ class InfinibandCheck(AgentCheck):
         width = match.group("width")
         return value, int(width) if width is not None else None
 
-    def _collect_port_rate(self, port_path, tags):
+    def _get_port_max_capabilities(
+        self, device: str, port: str, link_layer: str | None, netdev: str | None
+    ) -> tuple[float | None, int | None]:
+        key = (device, port)
+        if key not in self._port_capabilities_cache:
+            self._port_capabilities_cache[key] = query_port_max_capabilities(device, port, link_layer, netdev)
+        return self._port_capabilities_cache[key]
+
+    def _collect_port_rate(
+        self,
+        device: str,
+        port: str,
+        port_path: str,
+        tags: list[str],
+        link_layer: str | None,
+        netdev: str | None,
+    ) -> None:
         rate = self._read_sysfs_file(os.path.join(port_path, "rate"))
         if rate is None:
             return
@@ -206,22 +222,21 @@ class InfinibandCheck(AgentCheck):
         if width is not None:
             self.gauge("port.width.current", width, tags)
 
-        self._collect_port_degradation(port_path, tags, value, width)
+        self._collect_port_degradation(device, port, port_path, tags, value, width, link_layer, netdev)
 
-    def _collect_port_degradation(self, port_path: str, tags: list[str], rate: float, width: int | None) -> None:
-        # The kernel's sysfs interface exposes only the *negotiated* rate and width
-        # (rate_show() in drivers/infiniband/core/sysfs.c): there is no supported
-        # width or speed attribute, and neither ibstat nor ibv_devinfo report maxima.
-        # The only sources that know the port's full capability (PortInfo MADs)
-        # need umad and a subnet manager, which the Agent container cannot reach.
-        # So the expected values come from configuration, and the comparison follows
-        # the same shape as the GPU check's gpu.pci.link.{width,speed}.degraded.
-        width_max = self.expected_width
-        rate_max = self.expected_rate * 1_000_000_000 if self.expected_rate is not None else None
+    def _collect_port_degradation(
+        self,
+        device: str,
+        port: str,
+        port_path: str,
+        tags: list[str],
+        rate: float,
+        width: int | None,
+        link_layer: str | None,
+        netdev: str | None,
+    ) -> None:
+        rate_max, width_max = self._get_port_max_capabilities(device, port, link_layer, netdev)
         if rate_max is None and width_max is not None and rate and width:
-            # With only expected_width, derive the max rate from the per-lane speed
-            # the link actually trained at, so a port that came up at half the lanes
-            # is flagged without configuring a rate.
             rate_max = rate / width * width_max
         if width_max is None and rate_max is None:
             return
