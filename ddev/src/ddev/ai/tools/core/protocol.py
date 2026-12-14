@@ -4,9 +4,7 @@
 
 from typing import Protocol
 
-from anthropic.types import ToolParam
-
-from .types import ToolResult
+from .types import ToolDefinition, ToolResult
 
 
 class ToolProtocol(Protocol):
@@ -17,5 +15,5 @@ class ToolProtocol(Protocol):
     @property
     def truncated_call_hint(self) -> str | None: ...
     @property
-    def definition(self) -> ToolParam: ...
+    def definition(self) -> ToolDefinition: ...
     async def run(self, raw: dict[str, object]) -> ToolResult: ...
