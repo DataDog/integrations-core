@@ -45,3 +45,9 @@ files:
         type: boolean
         example: true
         default: true
+  - template: logs
+    example:
+    - type: file
+      path: /var/log/pods/crossplane-system_crossplane-*/crossplane/*.log
+      source: crossplane
+      service: <SERVICE_NAME>

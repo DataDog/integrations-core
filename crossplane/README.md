@@ -37,6 +37,18 @@ Every provider exposes the same metric names, so map the `pkg.crossplane.io/prov
 
 See the [sample crossplane.d/conf.yaml][4] for all available configuration options. By default, the check excludes the Go runtime (`collect_go_runtime_metrics`) and process (`collect_process_metrics`) metrics because of their high series count, while Kubernetes API client, webhook, and certificate watcher metrics (`collect_kubernetes_client_metrics`) are collected by default.
 
+#### Log collection
+
+_Available for Agent versions >6.0_
+
+Crossplane logs can be collected from the Crossplane core pod (container `crossplane`) and from provider pods (container `package-runtime`) through Kubernetes. Collecting logs is disabled by default in the Datadog Agent. To enable it, see [Kubernetes Log Collection][12].
+
+See the [Autodiscovery Integration Templates][3] for guidance on applying the parameters below. On the core pod, set the annotation through the Crossplane Helm chart's `customAnnotations` value. On provider pods, set it in a `DeploymentRuntimeConfig` referenced by the provider's `runtimeConfigRef`.
+
+| Parameter      | Value                                                    |
+| -------------- | -------------------------------------------------------- |
+| `<LOG_CONFIG>` | `{"source": "crossplane", "service": "<SERVICE_NAME>"}` |
+
 ### Validation
 
 [Run the Agent's status subcommand][5] and look for `crossplane` under the Checks section.
@@ -71,3 +83,4 @@ Need help? Contact [Datadog support][7].
 [9]: https://docs.crossplane.io/latest/guides/metrics/
 [10]: https://docs.datadoghq.com/containers/kubernetes/tag/
 [11]: https://docs.datadoghq.com/containers/kubernetes/configuration/#event-collection
+[12]: https://docs.datadoghq.com/agent/kubernetes/log/
