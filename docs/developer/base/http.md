@@ -104,10 +104,12 @@ Explicit per-request authentication still overrides client configuration.
 
 ## Reading Kubernetes resources
 
-Use `KubernetesClient` from `datadog_checks.base.utils.kube_client` to list or read resources without the Kubernetes SDK.
-Use the mounted Kubernetes service account by default, or pass a trusted `kubeconfig` dictionary or `kubeconfig_path`.
-Keep one client per check to cache credentials; use it as a context manager for short-lived reads, or call `close()` when
-finished.
+Use `KubernetesClient` from `datadog_checks.base.utils.kube_client` to read resources without the Kubernetes SDK. By
+default, it uses the service account mounted in the pod. To use a different configuration, pass a `kubeconfig` dictionary
+or a `kubeconfig_path`.
+
+Reuse one client per check so it can keep and refresh credentials between runs. For a short-lived client, use `with` as
+shown below. Otherwise, call `close()` when you no longer need it.
 
 ```python
 from datadog_checks.base.utils.kube_client import KubernetesClient
@@ -117,31 +119,45 @@ with KubernetesClient() as kube:
     lease = kube.read('leases', 'leader', group='coordination.k8s.io', namespace='default')
 ```
 
-A list request returns the collection's `items` array, not the List metadata. A missing or malformed `items` array raises an
-error. Omitting `namespace` lists across all namespaces or targets a cluster-scoped collection. `read()` requires a
-namespace and name and returns one JSON object. Pass `group` for an API under `/apis` and `version` if it is not `v1`.
-HTTP failures use the backend-neutral exceptions below; read `error.response.status_code` for caller-specific fallback.
-Omit `timeout` to use the base HTTP client's default. Set `timeout` to a number of seconds to override it or to `None` to
-disable the API request timeout.
+A list request returns only the resources in `items`, not the collection metadata. The client raises an error if `items`
+is missing or malformed. Omit `namespace` to list across all namespaces or to list a resource that has no namespace.
+To read one resource, pass its namespace and name to `read()`. It returns one JSON object.
 
-Only load kubeconfigs from trusted administrators: they can run credential plugins and reference local files. The client
-tries a recognized legacy auth provider (`gcp`, `azure`, or `oidc`), a bearer token or token file, an exec plugin, then
-basic authentication. Client certificates also work with these methods. In split kubeconfig files, relative static client
-certificate and key paths resolve against the file defining the selected cluster. Relative `tokenFile` paths resolve
-against the file defining the selected user. File-based kubeconfigs store refreshed legacy
-provider credentials in the selected user's file without replacing the file or its permissions. Clients using this helper
-coordinate write-back with an advisory lock; external editors may not honor it. If a write fails, the client attempts to
-restore the original bytes, but an in-place update is not crash-atomic. Inline configuration is not written back.
+Pass `group` for an API under `/apis`, and pass `version` if it is not `v1`. For HTTP errors, use the [exceptions
+below](#errors). For example, you can check `error.response.status_code` to decide whether to try another API version.
+If you omit `timeout`, the client uses the base HTTP client's default. Set it to a number of seconds to override the
+default, or to `None` to turn off the request timeout.
 
-For legacy GCP authentication, Application Default Credentials require `google-auth` in the check's Python environment.
-A still-usable access token or a configured `cmd-path` does not require `google-auth`.
+### Kubeconfig credentials
 
-Legacy OIDC renewal requires a configured `client-secret`. An explicitly empty string still uses OAuth Basic. The client
-can use a still-valid OIDC token without a secret, but will not contact the issuer to renew it.
-For discovery and token exchange, the issuer must be trusted by the system or by the configured
-`idp-certificate-authority` or `idp-certificate-authority-data`. The discovery document must name the configured issuer.
-A private issuer previously relying on unverified discovery needs its CA configured. This trust is independent of the
-Kubernetes API server's TLS settings.
+Only load kubeconfigs from trusted administrators. A kubeconfig can tell the Agent to run commands or read local files.
+The client tries these credentials in order:
+
+1. A legacy auth provider: `gcp`, `azure`, or `oidc`.
+2. A bearer token (`token`) or a file containing one (`tokenFile`).
+3. An exec plugin, which is a command that returns credentials.
+4. A username and password.
+
+Client certificates can work alongside these methods. If the cluster and user are defined in different kubeconfig files,
+relative client certificate and key paths are relative to the cluster's file. A relative `tokenFile` path is relative to
+the user's file.
+
+The client saves refreshed legacy credentials into a writable kubeconfig file without replacing it or changing its
+permissions. It never writes an inline kubeconfig back to disk. Clients using this helper take turns updating the same
+file, but other programs may not wait. If a write fails, the client tries to restore the previous contents. A crash during
+a write can still leave the file incomplete.
+
+**Google Cloud Platform (GCP):** Install `google-auth` in the check's Python environment to use Application Default
+Credentials. You don't need it to use an unexpired access token or a configured credential command (`cmd-path`).
+
+**OpenID Connect (OIDC):** To renew a token, set `client-secret`. An explicitly empty string still uses Basic
+authentication. If you leave the field unset, the client can use an unexpired token but cannot renew it.
+
+The issuer is the service that provides the token. The client checks that the discovery response names the issuer you
+configured. It also verifies the issuer's HTTPS certificate during discovery and token renewal. If your system doesn't
+trust the issuer's certificate, set `idp-certificate-authority` (a file path) or `idp-certificate-authority-data` (inline
+data). This includes private issuers that previously worked without certificate verification. These settings are separate
+from the Kubernetes API server's TLS settings.
 
 ## Managing cookies
 
