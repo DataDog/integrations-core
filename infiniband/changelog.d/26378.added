@@ -1,0 +1,1 @@
+Add `infiniband.port.width.current`, `infiniband.port.width.max`, `infiniband.port.rate.max`, and `infiniband.port.degraded` metrics along with `expected_width` and `expected_rate` configuration options.
