@@ -1,3 +1,8 @@
+## Datadog Agent version [7.86.1](https://github.com/DataDog/datadog-agent/blob/master/CHANGELOG.rst#7861)
+
+### Integration Updates
+* Datadog Checks Base [38.11.1](https://github.com/DataDog/integrations-core/blob/master/datadog_checks_base/CHANGELOG.md)
+
 ## Datadog Agent version [7.86.0](https://github.com/DataDog/datadog-agent/blob/master/CHANGELOG.rst#7860)
 
 ### New Integrations
