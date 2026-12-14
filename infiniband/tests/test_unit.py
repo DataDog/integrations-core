@@ -356,12 +356,15 @@ def test_query_umad_portinfo_capabilities(mad_method, mad_status, expected):
             struct.pack_into("=I", buf, 0, 42)  # agent id assigned by the kernel
         return 0
 
+    poller = mock.MagicMock()
+    poller.poll.return_value = [(1050, 1)]
+
     with (
         mock.patch('datadog_checks.infiniband.port_capabilities.sys.platform', 'linux'),
         mock.patch('datadog_checks.infiniband.port_capabilities.fcntl') as mock_fcntl,
-        mock.patch('datadog_checks.infiniband.port_capabilities.os.open', return_value=7),
+        mock.patch('datadog_checks.infiniband.port_capabilities.os.open', return_value=1050),
         mock.patch('datadog_checks.infiniband.port_capabilities.os.write', return_value=len(response)),
-        mock.patch('datadog_checks.infiniband.port_capabilities.select.select', return_value=([7], [], [])),
+        mock.patch('datadog_checks.infiniband.port_capabilities.select.poll', return_value=poller),
         mock.patch('datadog_checks.infiniband.port_capabilities.os.read', return_value=response),
         mock.patch('datadog_checks.infiniband.port_capabilities.os.close') as mock_close,
         mock.patch(
@@ -372,7 +375,51 @@ def test_query_umad_portinfo_capabilities(mad_method, mad_status, expected):
         assert query_umad_portinfo_capabilities('mlx5_0', '1') == expected
 
     assert IB_USER_MAD_UNREGISTER_AGENT in ioctls
-    mock_close.assert_called_once_with(7)
+    mock_close.assert_called_once_with(1050)
+
+
+def test_query_umad_portinfo_capabilities_kernel_etimedout():
+    # When the kernel queues a short ETIMEDOUT completion before poll() expires,
+    # the transport status must be inspected before payload length and treated
+    # as transient so backoff applies instead of caching a permanent miss.
+    hdr = struct.pack(
+        IB_USER_MAD_HDR_FMT,
+        42,
+        errno.ETIMEDOUT,
+        UMAD_TIMEOUT_MS,
+        0,
+        0,
+        b"\x00\x00\x00\x00",
+        b"\x00\x00\x00\x00",
+        b"\xff\xff",
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        b"\x00" * 16,
+        b"\x00\x00\x00\x00",
+        0,
+        b"\x00" * 6,
+    )
+    poller = mock.MagicMock()
+    poller.poll.return_value = [(7, 1)]
+
+    with (
+        mock.patch('datadog_checks.infiniband.port_capabilities.sys.platform', 'linux'),
+        mock.patch('datadog_checks.infiniband.port_capabilities.fcntl'),
+        mock.patch('datadog_checks.infiniband.port_capabilities.os.open', return_value=7),
+        mock.patch('datadog_checks.infiniband.port_capabilities.os.write'),
+        mock.patch('datadog_checks.infiniband.port_capabilities.select.poll', return_value=poller),
+        mock.patch('datadog_checks.infiniband.port_capabilities.os.read', return_value=hdr),
+        mock.patch('datadog_checks.infiniband.port_capabilities.os.close'),
+        mock.patch(
+            'datadog_checks.infiniband.port_capabilities._find_umad_device', return_value='/dev/infiniband/umad0'
+        ),
+    ):
+        with pytest.raises(TransientLookupError):
+            query_umad_portinfo_capabilities('mlx5_0', '1')
 
 
 @pytest.mark.parametrize(
@@ -411,6 +458,9 @@ def test_query_umad_portinfo_capabilities_transient_without_umad_or_response():
         with pytest.raises(TransientLookupError):
             query_umad_portinfo_capabilities('mlx5_0', '1')
 
+    poller = mock.MagicMock()
+    poller.poll.return_value = []
+
     with (
         mock.patch('datadog_checks.infiniband.port_capabilities.sys.platform', 'linux'),
         mock.patch('datadog_checks.infiniband.port_capabilities.fcntl'),
@@ -419,11 +469,33 @@ def test_query_umad_portinfo_capabilities_transient_without_umad_or_response():
         ),
         mock.patch('datadog_checks.infiniband.port_capabilities.os.open', return_value=7),
         mock.patch('datadog_checks.infiniband.port_capabilities.os.write'),
-        mock.patch('datadog_checks.infiniband.port_capabilities.select.select', return_value=([], [], [])),
+        mock.patch('datadog_checks.infiniband.port_capabilities.select.poll', return_value=poller),
         mock.patch('datadog_checks.infiniband.port_capabilities.os.close'),
     ):
         with pytest.raises(TransientLookupError):
             query_umad_portinfo_capabilities('mlx5_0', '1')
+
+
+def test_query_ethtool_capabilities_skips_mismatched_netns(tmp_path):
+    # A containerized Agent reading host sysfs (/host/sys/class) must not query
+    # an unrelated container netdev that happens to share the same name.
+    host_net = tmp_path / "net" / "eth0"
+    host_net.mkdir(parents=True)
+    (host_net / "ifindex").write_text("42\n")
+    (host_net / "address").write_text("aa:bb:cc:dd:ee:ff\n")
+
+    def fake_read(path):
+        if path.startswith("/sys/class/net/"):
+            return "2" if path.endswith("ifindex") else "11:22:33:44:55:66"
+        return open(path).read().strip()
+
+    with (
+        mock.patch('datadog_checks.infiniband.port_capabilities.sys.platform', 'linux'),
+        mock.patch('datadog_checks.infiniband.port_capabilities.fcntl') as mock_fcntl,
+        mock.patch('datadog_checks.infiniband.port_capabilities._read_sysfs_text', side_effect=fake_read),
+    ):
+        assert query_ethtool_capabilities('eth0', str(tmp_path)) == (None, None)
+        mock_fcntl.ioctl.assert_not_called()
 
 
 @pytest.mark.parametrize(
@@ -483,14 +555,64 @@ def test_transient_capability_lookup_retried_with_backoff(aggregator, instance, 
         assert capabilities.call_count == 1
         aggregator.assert_metric('infiniband.port.width.max', count=0)
 
-        # After it, the lookup succeeds and the result is cached for good.
+        # After it, the lookup succeeds and the result is cached within the TTL.
         monotonic.return_value = 1060.0
         check.check({})
-        monotonic.return_value = 9999.0
+        monotonic.return_value = 2000.0
         check.check({})
 
     assert capabilities.call_count == 2
     aggregator.assert_metric('infiniband.port.width.max', value=4, count=2)
+
+
+def test_cached_capabilities_refresh_after_ttl(aggregator, instance, mock_fs):
+    # Replacing a transceiver can change supported link modes without changing
+    # device/port names, so successful lookups refresh after the cache TTL.
+    capabilities = mock.MagicMock(side_effect=[(200e9, 4), (400e9, 4)])
+    monotonic = mock.MagicMock(return_value=100.0)
+
+    with (
+        mock.patch('datadog_checks.infiniband.check.query_port_max_capabilities', capabilities),
+        mock.patch('datadog_checks.infiniband.check.time.monotonic', monotonic),
+    ):
+        check = InfinibandCheck('infiniband', {}, [instance])
+        check.check({})
+        monotonic.return_value = 100.0 + 3600.0
+        check.check({})
+
+    assert capabilities.call_count == 2
+    aggregator.assert_metric('infiniband.port.rate.max', value=200e9, count=1)
+    aggregator.assert_metric('infiniband.port.rate.max', value=400e9, count=1)
+
+
+@pytest.mark.parametrize(
+    "rate_data, max_caps",
+    [
+        # mlx5 reports a full-rate 50G CR2 RoCE link as "50 Gb/sec (1X HDR)" in RDMA sysfs.
+        ('50 Gb/sec (1X HDR)', (50_000_000_000.0, 2)),
+        # Port supports both 100G CR2 and CR4; running at 2X still hits full 100 Gb/s.
+        ('100 Gb/sec (2X HDR)', (100_000_000_000.0, 4)),
+    ],
+    ids=['50G CR2 reported as 1X HDR', '100G 2X when 4X also supported'],
+)
+def test_full_rate_roce_link_not_flagged_degraded(aggregator, instance, mock_fs, rate_data, max_caps):
+    orig_get_file = conftest._get_file_content
+
+    def ethernet_file_content(filename):
+        if filename.endswith('link_layer'):
+            return 'Ethernet'
+        return orig_get_file(filename)
+
+    with (
+        mock.patch.object(conftest, 'MOCK_RATE_DATA', rate_data),
+        mock.patch.object(conftest, '_get_file_content', side_effect=ethernet_file_content),
+        mock.patch('datadog_checks.infiniband.check.query_port_max_capabilities', return_value=max_caps),
+    ):
+        check = InfinibandCheck('infiniband', {}, [instance])
+        check.check({})
+
+    expected_tags = [t if t != 'link_layer:infiniband' else 'link_layer:ethernet' for t in _base_tags()]
+    aggregator.assert_metric('infiniband.port.degraded', value=0, tags=expected_tags, count=1)
 
 
 def test_transient_capability_backoff_doubles_up_to_max(instance, mock_fs):

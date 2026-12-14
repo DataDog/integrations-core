@@ -54,6 +54,9 @@ PORT_STATE_ACTIVE = '4'
 # netdev still appearing). It doubles per failure up to the maximum.
 CAPABILITY_RETRY_INITIAL_SECONDS = 60
 CAPABILITY_RETRY_MAX_SECONDS = 3600
+# Successful capability lookups are refreshed periodically so a transceiver swap
+# that changes ethtool's supported link modes does not stay stale until restart.
+CAPABILITY_CACHE_TTL_SECONDS = 3600
 
 
 class InfinibandCheck(AgentCheck):
@@ -88,11 +91,13 @@ class InfinibandCheck(AgentCheck):
         if self.collection_type not in ['gauge', 'monotonic_count', 'both']:
             raise Exception("collection_type must be one of: 'gauge', 'monotonic_count', 'both'")
 
-        # Cache per-port hardware capabilities (max_rate_bps, max_width): the maxima
-        # are static port properties, so the ioctls only need to run once per port.
-        # Lookups that failed but may succeed later are retried with a backoff instead,
-        # keyed the same way with (next attempt monotonic time, current delay).
-        self._port_capabilities_cache: dict[tuple[str, str, str], tuple[float | None, int | None]] = {}
+        # Cache per-port hardware capabilities as (capabilities, expires_at_monotonic).
+        # Permanent misses (None, None) use expires_at=None (never retried); successful
+        # lookups expire after CAPABILITY_CACHE_TTL_SECONDS so media/transceiver swaps
+        # refresh. Transient failures are tracked separately with exponential backoff.
+        self._port_capabilities_cache: dict[
+            tuple[str, str, str], tuple[tuple[float | None, int | None], float | None]
+        ] = {}
         self._port_capabilities_retry: dict[tuple[str, str, str], tuple[float, float]] = {}
 
         # Test to see if the path exist. In containerized environments it's customary to mount it to /host
@@ -219,13 +224,16 @@ class InfinibandCheck(AgentCheck):
         # /host/sys/class/infiniband_mad, not the container's own view.
         sysfs_class_root = os.path.dirname(self.base_path.rstrip("/"))
         key = (sysfs_class_root, device, port)
-        if key in self._port_capabilities_cache:
-            return self._port_capabilities_cache[key]
-
         now = time.monotonic()
+        cached = self._port_capabilities_cache.get(key)
+        if cached is not None:
+            cached_caps, expires_at = cached
+            if expires_at is None or now < expires_at:
+                return cached_caps
+
         retry = self._port_capabilities_retry.get(key)
         if retry is not None and now < retry[0]:
-            return None, None
+            return cached[0] if cached is not None else (None, None)
 
         try:
             capabilities = query_port_max_capabilities(device, port, link_layer, netdev, sysfs_class_root)
@@ -239,10 +247,12 @@ class InfinibandCheck(AgentCheck):
             self.log.debug(
                 "Max link capabilities of %s port %s not available yet (%s), retrying in %ds", device, port, e, delay
             )
-            return None, None
+            return cached[0] if cached is not None else (None, None)
 
         self._port_capabilities_retry.pop(key, None)
-        self._port_capabilities_cache[key] = capabilities
+        is_miss = capabilities == (None, None)
+        expires_at = None if is_miss else now + CAPABILITY_CACHE_TTL_SECONDS
+        self._port_capabilities_cache[key] = (capabilities, expires_at)
         return capabilities
 
     def _collect_port_rate(
@@ -284,10 +294,18 @@ class InfinibandCheck(AgentCheck):
         state = self._read_sysfs_file(os.path.join(port_path, "state"))
         is_active = state is not None and state.split(":", 1)[0].strip() == PORT_STATE_ACTIVE
 
-        degraded = is_active and (
-            (width is not None and width_max is not None and width < width_max)
-            or (rate_max is not None and value < rate_max)
+        # On Ethernet/RoCE, mlx5 can report a full-rate 2-lane link (e.g. 50G CR2) as
+        # "50 Gb/sec (1X HDR)" in RDMA sysfs, and a port may also support multiple lane
+        # counts at its top rate (e.g. 100G CR2 and CR4). When a RoCE port reaches its
+        # max supported rate, do not flag it as degraded on width alone.
+        rate_degraded = rate_max is not None and value < rate_max
+        width_degraded = (
+            width is not None
+            and width_max is not None
+            and width < width_max
+            and not (link_layer == "ethernet" and rate_max is not None and value >= rate_max)
         )
+        degraded = is_active and (rate_degraded or width_degraded)
         self.gauge("port.degraded", 1.0 if degraded else 0.0, tags)
 
     def _log_absent_counters(

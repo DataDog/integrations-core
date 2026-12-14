@@ -202,9 +202,40 @@ def decode_ethtool_supported_modes(supported_words: list[int]) -> tuple[float | 
     return best
 
 
-def query_ethtool_capabilities(netdev: str) -> tuple[float | None, int | None]:
+def _read_sysfs_text(path: str) -> str | None:
+    try:
+        with open(path) as f:
+            return f.read().strip()
+    except OSError:
+        return None
+
+
+def _netdev_in_local_netns(netdev: str, sysfs_class_root: str) -> bool:
+    """Verify `netdev` in the caller's netns is the same interface as under `sysfs_class_root`.
+
+    When a containerized Agent reads host sysfs via `/host/sys/class`, SIOCETHTOOL
+    still resolves interface names in the container's own network namespace. If the
+    container has no matching interface—or an unrelated veth with the same name—we
+    must not query it and attribute its capabilities to the host port.
+    """
+    if os.path.normpath(sysfs_class_root) == "/sys/class":
+        return True
+
+    host_net = os.path.join(sysfs_class_root, "net", netdev)
+    local_net = os.path.join("/sys/class/net", netdev)
+    for attr in ("ifindex", "address"):
+        host_val = _read_sysfs_text(os.path.join(host_net, attr))
+        local_val = _read_sysfs_text(os.path.join(local_net, attr))
+        if host_val is None or local_val is None or host_val != local_val:
+            return False
+    return True
+
+
+def query_ethtool_capabilities(netdev: str, sysfs_class_root: str = "/sys/class") -> tuple[float | None, int | None]:
     """Query supported max rate (bits/s) and lane width for a Linux netdev via ETHTOOL_GLINKSETTINGS."""
     if not sys.platform.startswith("linux") or fcntl is None or not netdev:
+        return None, None
+    if not _netdev_in_local_netns(netdev, sysfs_class_root):
         return None, None
 
     ifname = netdev.encode("ascii", errors="ignore")[: IFNAMSIZ - 1].ljust(IFNAMSIZ, b"\x00")
@@ -370,18 +401,23 @@ def query_umad_portinfo_capabilities(
         )
         os.write(fd, hdr + mad)
 
-        readable, _, _ = select.select([fd], [], [], UMAD_TIMEOUT_MS / 1000.0)
-        if not readable:
+        # Use poll() instead of select() so descriptors >= 1024 (FD_SETSIZE) do not
+        # raise ValueError and abort counter collection on a busy Agent.
+        poller = select.poll()
+        poller.register(fd, select.POLLIN)
+        if not poller.poll(UMAD_TIMEOUT_MS):
             # A port without SMI rejects the send with EINVAL right away, so a
             # missing response means the local SMA was busy, not unsupported.
             raise TransientLookupError(f"no PortInfo response from {umad_path}")
 
         resp = os.read(fd, IB_USER_MAD_HDR_SIZE + IB_MAD_SIZE)
-        if len(resp) < IB_USER_MAD_HDR_SIZE + IB_PORTINFO_OFFSET + IB_PORTINFO_SIZE:
+        if len(resp) < IB_USER_MAD_HDR_SIZE:
             return None, None
 
         resp_status = struct.unpack_from("=I", resp, 4)[0]
-        if resp_status != 0:
+        if resp_status == errno.ETIMEDOUT:
+            raise TransientLookupError(f"no PortInfo response from {umad_path}")
+        if resp_status != 0 or len(resp) < IB_USER_MAD_HDR_SIZE + IB_PORTINFO_OFFSET + IB_PORTINFO_SIZE:
             return None, None
 
         # A delivered MAD can still be an error response: the umad header status
@@ -432,7 +468,7 @@ def query_port_max_capabilities(
     if link_layer == "infiniband":
         lookups.append(partial(query_umad_portinfo_capabilities, device, port, sysfs_class_root))
     if netdev:
-        lookups.append(partial(query_ethtool_capabilities, netdev))
+        lookups.append(partial(query_ethtool_capabilities, netdev, sysfs_class_root))
 
     # A RoCE port whose netdev is not bound yet has no gid_attrs/ndevs entry.
     transient: TransientLookupError | None = (
