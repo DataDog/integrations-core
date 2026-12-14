@@ -267,6 +267,21 @@ def test_model_configs_fetched_again_after_cache_ttl(dd_run_check, aggregator, i
     assert check.model_roles['postprocessing'] == 'entry'
 
 
+def test_model_config_expiries_are_spread(dd_run_check, instance, fake_http, fake_http_response, mocker):
+    monotonic = mocker.patch('datadog_checks.nvidia_triton.check.time.monotonic', return_value=1000.0)
+    mocker.patch('datadog_checks.nvidia_triton.check.random.uniform', side_effect=[0.5] + [1] * len(ENSEMBLE_CONFIGS))
+    register_topology(fake_http_response, ENSEMBLE_CONFIGS)
+    check = NvidiaTritonCheck('nvidia_triton', {}, [instance])
+    dd_run_check(check)
+
+    first = next(iter(ENSEMBLE_CONFIGS))
+    fake_http.requests.clear()
+    monotonic.return_value += MODEL_CONFIG_CACHE_TTL / 2
+    dd_run_check(check)
+
+    assert topology_requests(fake_http) == [f'{API_URL}/v2/repository/index', f'{API_URL}/v2/models/{first}/config']
+
+
 @pytest.mark.parametrize(
     'options',
     [

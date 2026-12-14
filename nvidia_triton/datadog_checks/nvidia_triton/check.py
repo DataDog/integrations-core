@@ -1,6 +1,7 @@
 # (C) Datadog, Inc. 2023-present
 # All rights reserved
 # Licensed under a 3-clause BSD style license (see LICENSE)
+import random
 import time
 from urllib.parse import quote, urljoin, urlparse  # noqa: F401
 
@@ -158,10 +159,11 @@ class NvidiaTritonCheck(OpenMetricsBaseCheckV2):
             model_configs = {}
             for name, version in versions.items():
                 cached = self._model_configs.get(name)
-                if cached is None or cached[0] != version or now - cached[2] >= MODEL_CONFIG_CACHE_TTL:
+                if cached is None or cached[0] != version or now >= cached[2]:
                     response = self.http.get(urljoin(self.server_info_api, MODEL_CONFIG_ENDPOINT.format(quote(name))))
                     response.raise_for_status()
-                    cached = (version, response.json(), now)
+                    # Spread the expiries so entries fetched together aren't all refetched in the same run.
+                    cached = (version, response.json(), now + MODEL_CONFIG_CACHE_TTL * random.uniform(0.5, 1))
                 model_configs[name] = cached
             internal = get_internal_models({name: config for name, (_, config, _) in model_configs.items()})
         except (HTTPClientError, ValueError, TypeError, KeyError, AttributeError) as e:
