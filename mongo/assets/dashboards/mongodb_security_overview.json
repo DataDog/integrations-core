@@ -1,7 +1,7 @@
 {
     "author_name": "Datadog",
     "title": "MongoDB - Security Overview",
-    "description": "Security overview of your MongoDB mongod logs: failed authentication and authorization, unauthenticated raw clients and TLS failures, crashes and primary catch-up events, dropped collections and Cloud SIEM signals.\n\n- [MongoDB Integration Documentation](https://docs.datadoghq.com/integrations/mongodb/)\n- [MongoDB Log Messages](https://www.mongodb.com/docs/manual/reference/log-messages/)",
+    "description": "Security overview of your MongoDB mongod logs: failed authentication and authorization, handshakes without a driver name and TLS certificate failures, crashes and primary catch-up events, dropped collections and Cloud SIEM signals.\n\n- [MongoDB Integration Documentation](https://docs.datadoghq.com/integrations/mongodb/)\n- [MongoDB Log Messages](https://www.mongodb.com/docs/manual/reference/log-messages/)",
     "layout_type": "ordered",
     "template_variables": [
         {
@@ -61,7 +61,7 @@
                         "id": 6100815577627202,
                         "definition": {
                             "type": "note",
-                            "content": "Use this dashboard to investigate your MongoDB `mongod` logs: failed authentication and authorization, unauthenticated raw clients, TLS certificate failures, crashes and primary catch-up events, and dropped collections.\n\nIt reads MongoDB 4.4+ structured logs collected with `source:mongodb`.\n\nThe `host` filter applies to every widget. The `user` and `db` filters apply only to the authentication widgets, and `driver` to the authentication widgets and Client drivers, because other events don't carry these attributes. Authentication events carry the driver, and \"Unauthenticated connections without client metadata\" has data, from MongoDB 7.0.26, 8.0.14 and 8.1.3 onward. On MongoDB 4.4 and 5.0, authentication events name the user and database in `attr.principalName` and `attr.authenticationDatabase`, so they count in the totals but not in the user and database breakdowns.\n\nFor further reading, see:\n\n- [MongoDB Integration Documentation](https://docs.datadoghq.com/integrations/mongodb/)\n- [MongoDB Log Messages](https://www.mongodb.com/docs/manual/reference/log-messages/)\n- [Datadog Cloud SIEM](https://docs.datadoghq.com/security/cloud_siem/)",
+                            "content": "Use this dashboard to investigate your MongoDB `mongod` logs: failed authentication and authorization, handshakes without a driver name, TLS peer certificate validation failures (rejected or allowed), crashes and primary catch-up events, and dropped collections.\n\nIt reads MongoDB 4.4+ structured logs collected with `source:mongodb`.\n\nThe `host` filter applies to every widget. The `user` and `db` filters apply only to the authentication widgets, and `driver` to the authentication widgets and Client drivers, because other events don't carry these attributes. Authentication events carry the driver, and \"Initial handshakes without a driver name\" has data, from MongoDB 7.0.26, 8.0.14 and 8.1.3 onward. On MongoDB 4.4 and 5.0, authentication events name the user and database in `attr.principalName` and `attr.authenticationDatabase`, so they count in the totals but not in the user and database breakdowns.\n\nFor further reading, see:\n\n- [MongoDB Integration Documentation](https://docs.datadoghq.com/integrations/mongodb/)\n- [MongoDB Log Messages](https://www.mongodb.com/docs/manual/reference/log-messages/)\n- [Datadog Cloud SIEM](https://docs.datadoghq.com/security/cloud_siem/)",
                             "background_color": "transparent",
                             "font_size": "14",
                             "text_align": "left",
@@ -615,7 +615,7 @@
                     {
                         "id": 7166123763532491,
                         "definition": {
-                            "title": "Unauthenticated connections without client metadata",
+                            "title": "Initial handshakes without a driver name",
                             "title_size": "16",
                             "title_align": "left",
                             "type": "query_value",
@@ -754,7 +754,7 @@
                                             },
                                             "group_by": [],
                                             "search": {
-                                                "query": "source:mongodb @id:23256 $host"
+                                                "query": "source:mongodb @id:(23256 OR 23235) $host"
                                             },
                                             "storage": "hot"
                                         }
@@ -1311,7 +1311,7 @@
                             "custom_links": [
                                 {
                                     "label": "View related Security Signals",
-                                    "link": "/security/signals?query=source%3Amongodb%20{{$host}}%20status%3Acritical"
+                                    "link": "/security/signals?query=source%3Amongodb%20{{$host}}%20status%3Acritical&start={{timestamp_start}}&end={{timestamp_end}}&paused=true"
                                 }
                             ]
                         },
@@ -1368,7 +1368,7 @@
                             "custom_links": [
                                 {
                                     "label": "View related Security Signals",
-                                    "link": "/security/signals?query=source%3Amongodb%20{{$host}}%20status%3Ahigh"
+                                    "link": "/security/signals?query=source%3Amongodb%20{{$host}}%20status%3Ahigh&start={{timestamp_start}}&end={{timestamp_end}}&paused=true"
                                 }
                             ]
                         },
@@ -1434,7 +1434,7 @@
                             "custom_links": [
                                 {
                                     "label": "View related Security Signals",
-                                    "link": "/security/signals?query=source%3Amongodb%20{{$host}}%20%40workflow.rule.name%3A%22{{@workflow.rule.name.value}}%22"
+                                    "link": "/security/signals?query=source%3Amongodb%20{{$host}}%20%40workflow.rule.name%3A%22{{@workflow.rule.name.value}}%22&start={{timestamp_start}}&end={{timestamp_end}}&paused=true"
                                 }
                             ]
                         },
@@ -1500,7 +1500,7 @@
                             "custom_links": [
                                 {
                                     "label": "View related Security Signals",
-                                    "link": "/security/signals?query=source%3Amongodb%20host%3A%22{{host.value}}%22"
+                                    "link": "/security/signals?query=source%3Amongodb%20host%3A%22{{host.value}}%22&start={{timestamp_start}}&end={{timestamp_end}}&paused=true"
                                 }
                             ]
                         },
@@ -1557,7 +1557,7 @@
                             "custom_links": [
                                 {
                                     "label": "View related Security Signals",
-                                    "link": "/security/signals?query=source%3Amongodb%20{{$host}}%20status%3Amedium"
+                                    "link": "/security/signals?query=source%3Amongodb%20{{$host}}%20status%3Amedium&start={{timestamp_start}}&end={{timestamp_end}}&paused=true"
                                 }
                             ]
                         },
@@ -1614,7 +1614,7 @@
                             "custom_links": [
                                 {
                                     "label": "View related Security Signals",
-                                    "link": "/security/signals?query=source%3Amongodb%20{{$host}}%20status%3Alow"
+                                    "link": "/security/signals?query=source%3Amongodb%20{{$host}}%20status%3Alow&start={{timestamp_start}}&end={{timestamp_end}}&paused=true"
                                 }
                             ]
                         },
@@ -1671,7 +1671,7 @@
                             "custom_links": [
                                 {
                                     "label": "View related Security Signals",
-                                    "link": "/security/signals?query=source%3Amongodb%20{{$host}}%20status%3Ainfo"
+                                    "link": "/security/signals?query=source%3Amongodb%20{{$host}}%20status%3Ainfo&start={{timestamp_start}}&end={{timestamp_end}}&paused=true"
                                 }
                             ]
                         },
