@@ -2,6 +2,12 @@
 
 <!-- towncrier release notes start -->
 
+## 23.15.2 / 2026-12-07
+
+***Fixed***:
+
+* Remove `semver` dependency by reading the `server_version_num` GUC directly. ([#26278](https://github.com/DataDog/integrations-core/pull/26278))
+
 ## 23.15.1 / 2026-11-25
 
 ***Fixed***:

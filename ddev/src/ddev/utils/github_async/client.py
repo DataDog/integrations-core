@@ -20,6 +20,7 @@ from pathlib import Path
 from time import monotonic
 from types import NoneType
 from typing import Any, Literal, Self, cast, overload
+from urllib.parse import quote
 
 import httpx
 import stamina
@@ -47,6 +48,9 @@ from .models import (
     CheckRun,
     CheckRunConclusion,
     CheckRunStatus,
+    CombinedCommitStatus,
+    CommitStatus,
+    CommitStatusState,
     FileCommit,
     FileContent,
     GitReference,
@@ -333,6 +337,11 @@ class AsyncGitHubClient:
             timeout=default_timeout,
             transport=transport,
         )
+
+    @property
+    def safe_retry_policy(self) -> RetryPolicy:
+        """The configured policy for replayable requests, before per-request overrides."""
+        return self._retry_policies.safe
 
     def with_rate_limit(self, rate_limiter: InstrumentedAsyncLimiter) -> Self:
         """Borrow this client's connection pool and configuration with a different limiter.
@@ -1329,6 +1338,90 @@ class AsyncGitHubClient:
             "POST",
             f"/repos/{owner}/{repo}/pulls/{pull_number}/comments",
             PullRequestReviewComment,
+            timeout=timeout,
+            retry=retry,
+            json=payload,
+        )
+
+    async def get_combined_commit_status(
+        self,
+        owner: str,
+        repo: str,
+        ref: str,
+        per_page: int = 100,
+        timeout: float | None = None,
+        *,
+        retry: RetryPolicy | None = None,
+    ) -> AsyncIterator[GitHubResponse[CombinedCommitStatus]]:
+        """Get the combined commit status, with the latest status for each context.
+
+        GitHub API Documentation:
+        https://docs.github.com/en/rest/commits/statuses#get-the-combined-status-for-a-specific-reference
+
+        Args:
+            owner: Repository owner.
+            repo: Repository name.
+            ref: Commit SHA, branch, or tag.
+            per_page: Number of statuses per page, at most 100.
+            timeout: Per-request timeout, defaulting to the client's timeout.
+            retry: Replayable request policy, applied per page.
+
+        Returns:
+            AsyncIterator[GitHubResponse[CombinedCommitStatus]]: Validated status pages with response headers.
+
+        Raises:
+            ValueError: If `per_page` is outside 1..100.
+        """
+        _ensure_per_page_valid(per_page)
+        endpoint = f"/repos/{owner}/{repo}/commits/{quote(ref, safe='')}/status"
+        async for response in self._paginated_request(
+            "GET", endpoint, CombinedCommitStatus, timeout=timeout, retry=retry, params={"per_page": per_page}
+        ):
+            yield response
+
+    async def create_commit_status(
+        self,
+        owner: str,
+        repo: str,
+        sha: str,
+        *,
+        state: CommitStatusState,
+        context: str | None = None,
+        description: str | None = None,
+        target_url: str | None = None,
+        timeout: float | None = None,
+        retry: RetryPolicy | None = None,
+    ) -> GitHubResponse[CommitStatus]:
+        """Create a commit status.
+
+        GitHub API Documentation:
+        https://docs.github.com/en/rest/commits/statuses#create-a-commit-status
+
+        Args:
+            owner: Repository owner (user or organisation).
+            repo: Repository name.
+            sha: SHA of the commit to report on.
+            state: The new status state.
+            context: Label identifying this status. GitHub defaults to `default`.
+            description: Short description shown alongside the state.
+            target_url: URL that GitHub links from the status.
+            timeout: Optional request timeout. Defaults to the client's default_timeout.
+            retry: Defaults to the mutating policy; each replay creates another status record.
+
+        Returns:
+            GitHubResponse[CommitStatus]: The validated status and response headers.
+        """
+        payload: dict[str, Any] = {"state": state}
+        if context is not None:
+            payload["context"] = context
+        if description is not None:
+            payload["description"] = description
+        if target_url is not None:
+            payload["target_url"] = target_url
+        return await self._request(
+            "POST",
+            f"/repos/{owner}/{repo}/statuses/{sha}",
+            CommitStatus,
             timeout=timeout,
             retry=retry,
             json=payload,

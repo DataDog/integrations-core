@@ -906,5 +906,43 @@ class TestUpdateTopicConfigClient:
         assert isinstance(captured_entries[1].value, str)
 
 
+class TestSchemaRegistryOAuth:
+    """Test that the OAuth token provider authenticates Schema Registry requests."""
+
+    def test_token_and_custom_headers_are_set_on_the_registry_client(self, fake_http, fake_http_response):
+        token_url = 'https://auth.example.com/token'
+        registry_url = 'https://registry.example.com'
+        instance = {
+            'remote_config_id': 'test-schema-registry-oauth',
+            'kafka_connect_str': 'localhost:9092',
+            'schema_registry_url': registry_url,
+            'schema_registry_oauth_token_provider': {
+                'url': token_url,
+                'client_id': 'id',
+                'client_secret': 'secret',
+                'custom_headers': {'X-Tenant': 'tenant-a'},
+            },
+            'read_messages': {
+                'cluster': 'test-cluster',
+                'topic': 'test-topic',
+                'value_format': 'json',
+                'value_uses_schema_registry': True,
+            },
+        }
+        fake_http_response(token_url, method='POST', json_data={'access_token': 'tok', 'expires_in': 300})
+        fake_http_response(f'{registry_url}/schemas/ids/1', json_data={'schema': '{}', 'schemaType': 'JSON'})
+
+        check = KafkaActionsCheck('kafka_actions', {}, [instance])
+        schema = check.deserializer.schema_registry.get_schema(1)
+
+        assert schema == ('{}', 'JSON', [])
+        assert [(r.method, r.url) for r in fake_http.requests] == [
+            ('POST', token_url),
+            ('GET', f'{registry_url}/schemas/ids/1'),
+        ]
+        assert check.http.get_header('Authorization') == 'Bearer tok'
+        assert check.http.get_header('X-Tenant') == 'tenant-a'
+
+
 if __name__ == '__main__':
     pytest.main([__file__, '-vv'])

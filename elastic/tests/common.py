@@ -39,7 +39,12 @@ def _test_check(elastic_check, instance, aggregator, cluster_tags, node_tags):
     es_version = elastic_check._get_es_version()
 
     # node stats, blacklist metrics that can't be tested in a small, single node instance
-    blacklist = ['elasticsearch.indices.segments.index_writer_max_memory_in_bytes']
+    blacklist = [
+        'elasticsearch.indices.segments.index_writer_max_memory_in_bytes',
+        # Docker filesystems may not expose device I/O stats; fixture-based unit tests cover these values.
+        'elasticsearch.fs.total.disk_read_bytes',
+        'elasticsearch.fs.total.disk_write_bytes',
+    ]
     blacklist.extend(ADDITIONAL_METRICS_1_x)
     for m_name in stats_for_version(es_version):
         if m_name in blacklist:

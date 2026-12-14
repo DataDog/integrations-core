@@ -103,6 +103,7 @@ def _without_leader_tag(tags):
 
 
 class DatadogClusterAgentCheck(OpenMetricsBaseCheck):
+    AGNOSTIC_HTTP_CLIENT = True
     DEFAULT_METRIC_LIMIT = 0
 
     def __init__(self, name, init_config, instances):

@@ -8,16 +8,13 @@ from operator import attrgetter
 import pymysql
 
 from datadog_checks.base import is_affirmative
-from datadog_checks.base.utils.db.utils import (
-    DBMAsyncJob,
-    default_json_event_encoding,
-)
+from datadog_checks.base.utils.db.utils import default_json_event_encoding
 from datadog_checks.base.utils.serialization import json
 from datadog_checks.base.utils.tracking import tracked_method
 from datadog_checks.mysql.cursor import CommenterDictCursor
 from datadog_checks.mysql.schemas import DEFAULT_SCHEMAS_COLLECTION_INTERVAL, MySqlSchemaCollector
 
-from .util import ManagedAuthConnectionMixin, connect_with_session_variables
+from .util import MySQLAsyncJob
 
 # default pg_settings collection interval in seconds
 DEFAULT_SETTINGS_COLLECTION_INTERVAL = 600
@@ -34,14 +31,14 @@ FROM
 """
 
 
-class MySQLMetadata(ManagedAuthConnectionMixin, DBMAsyncJob):
+class MySQLMetadata(MySQLAsyncJob):
     """
     Collects database metadata. Supports:
     1. collection of performance_schema.global_variables
     2. collection of databases(schemas) data
     """
 
-    def __init__(self, check, config, connection_args_provider, uses_managed_auth=False):
+    def __init__(self, check, config):
         self._databases_data_enabled = is_affirmative(config.schemas_config.get("enabled", False))
         self._databases_data_collection_interval = config.schemas_config.get(
             "collection_interval", DEFAULT_SCHEMAS_COLLECTION_INTERVAL
@@ -75,10 +72,6 @@ class MySQLMetadata(ManagedAuthConnectionMixin, DBMAsyncJob):
         self._check = check
         self._config = config
         self._version_processed = False
-        self._connection_args_provider = connection_args_provider
-        self._uses_managed_auth = uses_managed_auth
-        self._db_created_at = 0
-        self._db = None
         # Schema collector, built lazily once the server version is known (see run_job). It selects
         # single_query on MySQL 8.0+ and chunked everywhere else; both emit the shared
         # SchemaCollector snapshot markers.
@@ -86,41 +79,13 @@ class MySQLMetadata(ManagedAuthConnectionMixin, DBMAsyncJob):
         self._last_settings_collection_time = 0
         self._last_databases_collection_time = 0
 
-    def get_db_connection(self):
-        """
-        Get database connection with metadata-specific ping() logic.
-
-        Overrides the mixin's _get_db_connection() to add ping() support.
-        Metadata checks run far less frequently than other checks, and there are reports
-        that unused pymysql connections sometimes end up being closed unexpectedly.
-        """
-        if self._should_reconnect_for_managed_auth():
-            self._close_db_conn()
-
-        if not self._db:
-            conn_args = self._connection_args_provider()
-            self._db = connect_with_session_variables(mysql_version=self._check.version, **conn_args)
-            if self._uses_managed_auth:
-                self._db_created_at = time.time()
-        else:
-            # ping() will by default automatically reconnect if the connection is lost
-            self._db.ping()
-        return self._db
+    def get_connection(self):
+        return self._get_connection()
 
     def shutdown(self) -> None:
         self._close_db_conn()
         self._check = None
-        self._connection_args_provider = None
         self._schema_collector = None
-
-    def _close_db_conn(self):
-        if self._db:
-            try:
-                self._db.close()
-            except Exception:
-                self._log.debug("Failed to close db connection", exc_info=1)
-            finally:
-                self._db = None
 
     def _cursor_run(self, cursor, query, params=None):
         """
@@ -179,7 +144,7 @@ class MySQLMetadata(ManagedAuthConnectionMixin, DBMAsyncJob):
             else MARIADB_TABLE_NAME
         )
         query = SETTINGS_QUERY.format(table_name=table_name)
-        with closing(self.get_db_connection().cursor(CommenterDictCursor)) as cursor:
+        with self.get_connection() as db, closing(db.cursor(CommenterDictCursor)) as cursor:
             self._cursor_run(
                 cursor,
                 query,

@@ -14,7 +14,7 @@ from prometheus_client.openmetrics.exposition import generate_latest as generate
 from datadog_checks.base import ensure_unicode
 from datadog_checks.dev import docker_run
 
-from .common import HERE, INSTANCE
+from .common import ENDPOINT, HERE, INSTANCE
 
 
 @pytest.fixture(scope="session")
@@ -53,18 +53,10 @@ def openmetrics_payload(example_metrics_registry):
 
 
 @pytest.fixture
-def prometheus_poll_mock(mock_http_response, prometheus_payload):
-    mock_http_response(
-        prometheus_payload,
-        normalize_content=False,
-        headers={'Content-Type': PROMETHEUS_CONTENT_TYPE},
-    )
+def prometheus_poll_mock(fake_http_response, prometheus_payload):
+    fake_http_response(ENDPOINT, prometheus_payload, headers={'Content-Type': PROMETHEUS_CONTENT_TYPE})
 
 
 @pytest.fixture
-def openmetrics_poll_mock(mock_http_response, openmetrics_payload):
-    mock_http_response(
-        openmetrics_payload,
-        normalize_content=False,
-        headers={'Content-Type': OPENMETRICS_CONTENT_TYPE},
-    )
+def openmetrics_poll_mock(fake_http_response, openmetrics_payload):
+    fake_http_response(ENDPOINT, openmetrics_payload, headers={'Content-Type': OPENMETRICS_CONTENT_TYPE})

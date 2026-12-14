@@ -65,7 +65,7 @@ on:
         type: string
       agent-image-py2:
         required: false
-        default: "datadog/agent-dev:master-py2"
+        default: "registry.datadoghq.com/agent-dev:master-py2"
         type: string
       agent-image-windows:
         required: false
@@ -73,7 +73,7 @@ on:
         type: string
       agent-image-windows-py2:
         required: false
-        default: "datadog/agent-dev:master-py2-win-servercore"
+        default: "registry.datadoghq.com/agent-dev:master-py2-win-servercore"
         type: string
       setup-env-vars:
         required: false
@@ -112,7 +112,7 @@ jobs:
     permissions:
        # needed for compute-matrix in test-target.yml
        contents: read
-       # needed for dd-sts to fetch a temporary API key via OIDC
+       # needed for Datadog WIF to fetch a temporary API key via OIDC
        id-token: write
     steps:
 
@@ -161,10 +161,14 @@ jobs:
 
     - name: Get Datadog credentials
       if: github.event.pull_request.head.repo.fork != true
-      id: dd-sts
-      uses: DataDog/dd-sts-action@2e8187910199bd93129520183c093e19aa585c75 # v1.0.0
+      id: dd-wif
+      # The key only feeds CI Visibility and job tags, so a failed exchange (for example a caller
+      # repo without DATADOG_ORG_UUID) must not fail the tests.
+      continue-on-error: true
+      uses: DataDog/datadog-workload-identity-federation-github-action/intake@c99aa70b13689969f606ae732c7f9eaaeb44cd70 # v1.1.0
       with:
-        policy: integrations-test-target-api-key
+        org_uuid: ${{ secrets.DATADOG_ORG_UUID }}
+        exchange_retries: 5
 
     - name: Install workflow scripts (core)
       if: inputs.repo == 'core'
@@ -229,7 +233,7 @@ jobs:
         INPUT_PYTEST_ARGS: ${{ inputs.pytest-args }}
         INPUT_EXCLUDE_FIPS: ${{ inputs.exclude-fips }}
         INPUT_IS_FORK: ${{ github.event.pull_request.head.repo.fork || false }}
-        DD_API_KEY_SECRET: ${{ steps.dd-sts.outputs.api_key }}
+        DD_API_KEY_SECRET: ${{ steps.dd-wif.outputs.api_key }}
         SETUP_ENV_VARS: ${{ inputs.setup-env-vars }}
         DOCKER_USERNAME: ${{ secrets.DOCKER_USERNAME }}
         DOCKER_ACCESS_TOKEN: ${{ secrets.DOCKER_ACCESS_TOKEN }}
@@ -239,12 +243,12 @@ jobs:
         DD_GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
     - name: Tag job for CI Visibility
-      # Skip on fork PRs and non-core repos since dd-sts credentials won't be available
-      if: env.INPUT_IS_FORK != 'true' && env.INPUT_REPO == 'core'
+      # Skip on non-core repos and whenever no key was obtained (fork PRs, failed exchange)
+      if: steps.dd-wif.outcome == 'success' && env.INPUT_REPO == 'core'
       uses: ./.github/actions/tag-job
       with:
         tags: ${{ env.DD_TAGS }}
-        dd_api_key: ${{ steps.dd-sts.outputs.api_key }}
+        dd_api_key: ${{ steps.dd-wif.outputs.api_key }}
         dd_site: ${{ env.DD_SITE }}
 
     - name: Set up Python 2.7

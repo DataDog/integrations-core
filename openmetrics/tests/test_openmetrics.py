@@ -6,7 +6,7 @@ import pytest
 
 from datadog_checks.openmetrics import OpenMetricsCheck
 
-from .common import CHECK_NAME
+from .common import CHECK_NAME, ENDPOINT
 
 instance_new = {
     'openmetrics_endpoint': 'http://localhost:10249/metrics',
@@ -67,12 +67,12 @@ def test_openmetrics(aggregator, dd_run_check, request, poll_mock_fixture):
     assert scraper.http.options['headers']['Accept'] == 'text/plain'
 
 
-def test_openmetrics_use_latest_spec(aggregator, dd_run_check, mock_http_response, openmetrics_payload, caplog):
+def test_openmetrics_use_latest_spec(aggregator, dd_run_check, fake_http_response, openmetrics_payload, caplog):
     from datadog_checks.base.checks.openmetrics.v2.scraper import OpenMetricsScraper
 
     # We want to make sure that when `use_latest_spec` is enabled, we use the OpenMetrics parser
     # even when the response's `Content-Type` doesn't declare the appropriate media type.
-    mock_http_response(openmetrics_payload, normalize_content=False)
+    fake_http_response(ENDPOINT, openmetrics_payload)
 
     check = OpenMetricsCheck('openmetrics', {}, [instance_new_strict])
     scraper = OpenMetricsScraper(check, instance_new_strict)
@@ -102,12 +102,24 @@ def test_openmetrics_use_latest_spec(aggregator, dd_run_check, mock_http_respons
     )
 
 
-def test_openmetrics_empty_response(aggregator, dd_run_check, mock_http_response, openmetrics_payload, caplog):
-    mock_http_response("")
+def test_openmetrics_empty_response(aggregator, dd_run_check, fake_http_response, openmetrics_payload, caplog):
+    fake_http_response(ENDPOINT, "")
 
     check = OpenMetricsCheck('openmetrics', {}, [instance_new])
     dd_run_check(check)
 
+    aggregator.assert_all_metrics_covered()
+
+
+def test_openmetrics_extra_metrics_without_metrics(aggregator, dd_run_check, fake_http_response, prometheus_payload):
+    # The V2 scraper accepts `extra_metrics` alone, although the spec marks `metrics` as required.
+    instance = {'openmetrics_endpoint': ENDPOINT, 'namespace': 'openmetrics', 'extra_metrics': ['metric2']}
+    fake_http_response(ENDPOINT, prometheus_payload)
+
+    check = OpenMetricsCheck('openmetrics', {}, [instance])
+    dd_run_check(check)
+
+    aggregator.assert_metric('{}.metric2'.format(CHECK_NAME), metric_type=aggregator.GAUGE)
     aggregator.assert_all_metrics_covered()
 
 

@@ -1,0 +1,1 @@
+Drop torn null-digest rows from `events_statements_summary_by_digest` and include `query_signature` in digest state keys to prevent counter compounding.

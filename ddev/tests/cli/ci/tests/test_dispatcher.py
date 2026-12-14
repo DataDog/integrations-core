@@ -38,7 +38,7 @@ from ddev.cli.ci.tests.dispatcher_attributes import (
     message_fields,
     run_fields,
 )
-from ddev.cli.ci.tests.dispatcher_config import DispatcherConfig
+from ddev.cli.ci.tests.dispatcher_config import DispatcherConfig, GitHubRetryConfig, RetryLimitsConfig
 from ddev.cli.ci.tests.execution_metrics import ExecutionOutcome
 from ddev.cli.ci.tests.messages import (
     BatchFinished,
@@ -72,7 +72,7 @@ from ddev.utils.github_async.models import (
     WorkflowRun,
 )
 from ddev.utils.github_async.observer import RequestObserver
-from ddev.utils.github_async.retry import RetryPolicy
+from ddev.utils.github_async.retry import RetryPolicies, RetryPolicy
 from ddev.utils.octo_sts import (
     ACTIONS_ID_TOKEN_REQUEST_TOKEN_ENV,
     ACTIONS_ID_TOKEN_REQUEST_URL_ENV,
@@ -297,6 +297,30 @@ def test_dispatcher_assembly_routes_artifact_requests_to_the_artifact_tier(
     assert requests[prefix] == "default"
     # Both tiers report through the Dispatcher: one attempt per request the transport answered.
     assert len(sink.records_named("requests.count")) == sum(requests_sent.values())
+
+
+def test_build_dispatcher_passes_configured_github_retry_policies(
+    client: FakeAsyncGitHubClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    retries = GitHubRetryConfig(safe=RetryLimitsConfig(attempts=5), mutating=RetryLimitsConfig(attempts=1))
+    captured: list[RetryPolicies | None] = []
+
+    def make_client(token: str, *, retry_policies: RetryPolicies | None = None, **kwargs: Any) -> FakeAsyncGitHubClient:
+        captured.append(retry_policies)
+        return client
+
+    monkeypatch.setattr("ddev.utils.github_async.AsyncGitHubClient", make_client)
+    build_dispatcher(
+        batches=[make_batch(make_job())],
+        run=CONTEXT,
+        config=DispatcherConfig(github_retries=retries),
+        token="static-token",
+        artifacts_path=tmp_path / "artifacts",
+        output_path=tmp_path / "results",
+        monitoring=MonitoringRuntime(),
+    )
+
+    assert captured == [retries.to_policies()]
 
 
 @pytest.mark.parametrize("opted_in", [True, False], ids=["opted_in", "not_opted_in"])

@@ -210,6 +210,10 @@ class KubeletCheck(
         super(KubeletCheck, self).__init__(name, init_config, generic_instances)
 
         # we need to wait that `super()` was executed to have the self.log instance created
+        self.log.warning(
+            'The python kubelet check is deprecated and will be removed in a future release. '
+            'Set `kubelet_core_check_enabled` to `true` to use the core kubelet check.'
+        )
         if get_prom_url_err:
             self.log.warning('get_prometheus_url() failed to query the kublet, err: %s', get_prom_url_err)
 

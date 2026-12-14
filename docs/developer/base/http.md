@@ -102,10 +102,30 @@ This applies to existing and newly created sessions, including requests with `au
 environment settings, such as proxies. It does not suppress `auth_token` handling or an `Authorization` entry in `headers`.
 Explicit per-request authentication still overrides client configuration.
 
+## Managing cookies
+
+The client persists cookies that responses to persistent requests set, and sends them with later persistent requests.
+Enable persistence with `persist_connections: true` in the instance or `persist=True` on each request. Read and change
+the stored cookies through `self.http.cookies`:
+
+```python
+self.http.cookies.clear()
+response = self.http.post(login_url, data=credentials, persist=True)
+csrf_token = self.http.cookies.get('csrftoken')
+```
+
+The client follows the standard rules for which requests receive a cookie. A cookie is identified by its name, domain,
+and path. When several cookies share a name, the `get` method raises `HTTPCookieConflictError` unless `domain` or `path`
+selects one. Closing the client discards its cookies.
+
+Pass `domain` when setting a credential, such as a session token or a CSRF cookie. A cookie set without a domain is
+sent to every host, including the target of a redirect to another host, because the client follows redirects by
+default.
+
 ## Errors
 
-With `AGNOSTIC_HTTP_CLIENT` set, a failed request raises one of the backend-neutral types from the
-module `datadog_checks.base.utils.http_exceptions`. Catch these instead:
+With `AGNOSTIC_HTTP_CLIENT` set, HTTP operations raise backend-neutral errors.
+Import them from `datadog_checks.base.utils.http_exceptions` and catch them instead of backend-specific errors:
 
 | Exception | Parent | Raised when |
 | --- | --- | --- |
@@ -119,6 +139,7 @@ module `datadog_checks.base.utils.http_exceptions`. Catch these instead:
 | `HTTPClientConnectTimeoutError` | `HTTPClientTimeoutError` | The timeout elapsed while establishing the connection. |
 | `HTTPClientReadTimeoutError` | `HTTPClientTimeoutError` | The timeout elapsed while waiting for response data. |
 | `HTTPClientStatusError` | `HTTPClientError` | An error status was raised through `raise_for_status()`. |
+| `HTTPClientPeerCertUnavailableError` | `HTTPClientError` | `get_peer_cert(raise_if_unavailable=True)` was called on a response whose connection exposes no certificate lookup. Errors from the lookup itself propagate unchanged. |
 
 Unlike in `requests`, a timeout is never a connection error. Catch `HTTPClientRequestError` to handle both.
 
@@ -144,6 +165,8 @@ A few failures fall outside this tree, so handle them separately from the types 
 - Calling `response.json()` on a body that is not valid JSON raises the standard library's `json.JSONDecodeError`, a
   subclass of `ValueError`.
 - Errors that an `auth_token` reader or writer raises, other than HTTP failures, propagate unchanged.
+- Calling `cookies.get` when more than one persisted cookie matches raises `HTTPCookieConflictError`, a subclass of
+  `RuntimeError`. The lookup is ambiguous; the endpoint did not fail.
 
 ## Reference
 
@@ -151,6 +174,10 @@ Opted-in checks may use the members documented below. To annotate clients and re
 and `HTTPResponse` from `datadog_checks.base.utils.http_protocol`.
 
 ::: datadog_checks.base.utils.http_protocol.HTTPClient
+    options:
+      heading_level: 3
+
+::: datadog_checks.base.utils.http_protocol.HTTPCookies
     options:
       heading_level: 3
 
