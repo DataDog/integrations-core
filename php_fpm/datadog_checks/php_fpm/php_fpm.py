@@ -6,7 +6,7 @@ import random
 import socket
 import time
 from io import StringIO
-from urllib.parse import urlparse
+from urllib.parse import unquote, urlparse
 
 from datadog_checks.base import AgentCheck, is_affirmative
 from datadog_checks.base.utils.models.validation.security import check_field_trusted_provider
@@ -90,9 +90,9 @@ class PHPFPMCheck(AgentCheck):
             raise BadConfigError("No status_url or ping_url specified for this instance")
 
         if status_url is not None:
-            self._check_trusted_socket_url('status_url', status_url)
+            self._check_trusted_socket_url('status_url', status_url, use_fastcgi)
         if ping_url is not None:
-            self._check_trusted_socket_url('ping_url', ping_url)
+            self._check_trusted_socket_url('ping_url', ping_url, use_fastcgi)
 
         socket.setdefaulttimeout(sock_timeout)
         pool = None
@@ -187,17 +187,34 @@ class PHPFPMCheck(AgentCheck):
         else:
             self.service_check(self.SERVICE_CHECK_NAME, AgentCheck.OK, tags=sc_tags)
 
-    def _check_trusted_socket_url(self, field_name, url):
+    def _check_trusted_socket_url(self, field_name, url, use_fastcgi):
         # Only unix:// URLs carry a filesystem socket path; http(s) endpoints are network
         # locations the file-path allowlist does not apply to, so they are left untouched.
-        parsed_url = urlparse(url)
+        try:
+            parsed_url = urlparse(url)
+        except ValueError:
+            # The request handlers report malformed URLs, so a bad status_url does not stop the ping.
+            return
         if parsed_url.scheme != 'unix':
             return
-        sock_file = parsed_url.path.partition('.sock')[0] + '.sock'
         try:
-            check_field_trusted_provider(field_name, sock_file, self.security_config)
+            check_field_trusted_provider(
+                field_name, self._unix_socket_path(parsed_url, use_fastcgi), self.security_config
+            )
         except ValueError as e:
             raise BadConfigError(str(e)) from None
+
+    @staticmethod
+    def _unix_socket_path(parsed_url, use_fastcgi):
+        """Return the socket path the selected transport connects to, so the allowlist judges that file."""
+        # The HTTP client also accepts the socket percent-encoded in the authority, e.g. `unix://%2Frun%2Fphp.sock/status`.
+        if not use_fastcgi and parsed_url.netloc:
+            return unquote(parsed_url.netloc)
+        # Same extraction as request_fastcgi and the HTTP client's path form: `unix:///path/to/file.sock/route`.
+        sock_file, has_dot_sock, _ = parsed_url.path.partition('.sock')
+        if not has_dot_sock and not use_fastcgi:
+            return parsed_url.path
+        return sock_file + '.sock'
 
     @classmethod
     def request_fastcgi(cls, url, query=''):

@@ -25,16 +25,33 @@ def run_from_provider(instance, provider='kubernetes'):
     check.check(instance)
 
 
-def test_unix_socket_url_blocked_from_untrusted_provider(ignore_untrusted_file_params):
-    ignore_untrusted_file_params([])
+@pytest.mark.parametrize(
+    'status_url, use_fastcgi',
+    [
+        pytest.param('unix:///secret/php-fpm.sock/status', False, id='http path form'),
+        pytest.param('unix:///secret/php-fpm.sock/status', True, id='fastcgi'),
+        # The route sits under an allowlisted directory, but the client connects to the socket in the authority.
+        pytest.param('unix://%2Fsecret%2Fphp-fpm.sock/var/run/status', False, id='http authority form'),
+    ],
+)
+def test_unix_socket_url_blocked_from_untrusted_provider(ignore_untrusted_file_params, status_url, use_fastcgi):
+    ignore_untrusted_file_params(['/var/run'])
     with pytest.raises(BadConfigError, match="status_url.*not allowed from untrusted provider"):
-        run_from_provider({'status_url': 'unix:///var/run/php-fpm.sock/status'})
+        run_from_provider({'status_url': status_url, 'use_fastcgi': use_fastcgi})
 
 
-def test_unix_socket_url_allowed_via_allowlist(ignore_untrusted_file_params):
+@pytest.mark.parametrize(
+    'status_url, use_fastcgi',
+    [
+        pytest.param('unix:///var/run/php-fpm.sock/status', False, id='http path form'),
+        pytest.param('unix:///var/run/php-fpm.sock/status', True, id='fastcgi'),
+        pytest.param('unix://%2Fvar%2Frun%2Fphp-fpm.sock/status', False, id='http authority form'),
+    ],
+)
+def test_unix_socket_url_allowed_via_allowlist(ignore_untrusted_file_params, status_url, use_fastcgi):
     ignore_untrusted_file_params(['/var/run'])
     # The socket path is allowlisted, so validation passes; the connection failure is swallowed.
-    run_from_provider({'status_url': 'unix:///var/run/php-fpm.sock/status'})
+    run_from_provider({'status_url': status_url, 'use_fastcgi': use_fastcgi})
 
 
 def test_unix_socket_url_allowed_from_trusted_provider(ignore_untrusted_file_params):
@@ -46,6 +63,13 @@ def test_http_url_not_gated(ignore_untrusted_file_params):
     ignore_untrusted_file_params([])
     # http(s) URLs are network endpoints, not file paths, so they are never validated.
     run_from_provider({'status_url': 'http://foo:9001/status'})
+
+
+def test_malformed_status_url_does_not_skip_ping(aggregator, dd_run_check):
+    # urlparse raises on an unterminated IPv6 host; the ping must still run and report.
+    instance = {'status_url': 'http://[::1/status', 'ping_url': 'http://foo:9001/ping'}
+    dd_run_check(PHPFPMCheck('php_fpm', {}, [instance]))
+    aggregator.assert_service_check('php_fpm.can_ping', status=PHPFPMCheck.CRITICAL)
 
 
 def test_bad_config(check):
