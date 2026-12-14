@@ -803,7 +803,9 @@ def test_pathlike_and_iterator_argv_match_stdlib(passthrough):
 def test_stdlib_keyword_and_positional_arguments_are_forwarded(wrapper, tmp_path):
     link = tmp_path / "link"
     link.symlink_to(tmp_path / "missing")
-    assert wrapper.access(str(link), os.F_OK, follow_symlinks=False) is True
+    # Windows does not support `follow_symlinks` for `os.access`.
+    if os.access in os.supports_follow_symlinks:
+        assert wrapper.access(str(link), os.F_OK, follow_symlinks=False) is True
     assert wrapper.stat(str(link), follow_symlinks=False).st_mode == os.lstat(str(link)).st_mode
     # Popen's second positional parameter is bufsize.
     with wrapper.popen([sys.executable, '-c', 'pass'], -1) as proc:
