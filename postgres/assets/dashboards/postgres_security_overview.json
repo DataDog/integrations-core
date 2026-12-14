@@ -42,7 +42,7 @@
                         "id": 6806324622707781,
                         "definition": {
                             "type": "note",
-                            "content": "Use this dashboard to monitor PostgreSQL server logs for security: connections from threat-intel flagged IPs, failed authentication, permission denials, who runs which statements on which database, and role, privilege and destructive schema changes.\n\nEnable `log_connections` and either `log_statement` or [pgAudit](https://github.com/pgaudit/pgaudit) to collect the activity shown here. For self-managed PostgreSQL text logs, use the recommended `log_line_prefix` from the integration setup so the pipeline can extract the user, database, and client IP. See the [PostgreSQL integration](https://docs.datadoghq.com/integrations/postgres/), [PostgreSQL error reporting and logging](https://www.postgresql.org/docs/current/runtime-config-logging.html) and [Datadog Cloud SIEM](https://docs.datadoghq.com/security/cloud_siem/).",
+                            "content": "Use this dashboard to monitor PostgreSQL server logs for security: connections from threat-intel flagged IPs, failed authentication, permission denials, who runs which statements on which database, and role, privilege and destructive schema changes.\n\nEnable `log_connections`, and [pgAudit](https://github.com/pgaudit/pgaudit) with `pgaudit.log = 'role, ddl, write, function'` (add `read` to count SELECTs) and `log_statement = 'none'`, to collect the activity shown here. With `log_statement` set to `ddl` or `all`, PostgreSQL logs `CREATE/ALTER ROLE ... PASSWORD` in plain text; pgAudit redacts it. Without pgAudit, set passwords with psql's `\\password`. For self-managed PostgreSQL text logs, use the recommended `log_line_prefix` from the integration setup so the pipeline can extract the user, database, and client IP. See the [PostgreSQL integration](https://docs.datadoghq.com/integrations/postgres/), [PostgreSQL error reporting and logging](https://www.postgresql.org/docs/current/runtime-config-logging.html) and [Datadog Cloud SIEM](https://docs.datadoghq.com/security/cloud_siem/).",
                             "background_color": "transparent",
                             "font_size": "14",
                             "text_align": "left",
@@ -613,7 +613,7 @@
                                                 }
                                             ],
                                             "search": {
-                                                "query": "source:postgresql (\"statement:\" OR \"AUDIT: SESSION\" OR \"AUDIT: OBJECT\" OR @db.operation:* OR (@postgres.error_severity:LOG @postgres.message:(execute\\ * OR duration\\:*\\ ms\\ \\ execute\\ *))) $host $database $user $client_ip"
+                                                "query": "source:postgresql (\"LOG: statement\" OR \"ms statement\" OR \"AUDIT: SESSION\" OR \"AUDIT: OBJECT\" OR @db.operation:* OR (@postgres.error_severity:LOG @postgres.message:(statement\\:* OR duration\\:*\\ ms\\ \\ statement\\:* OR execute\\ * OR duration\\:*\\ ms\\ \\ execute\\ *))) $host $database $user $client_ip"
                                             },
                                             "storage": "hot"
                                         }
@@ -793,7 +793,7 @@
                         "id": 9564280524536154,
                         "definition": {
                             "type": "note",
-                            "content": "Statement logs need `log_statement` (`ddl`, `mod` or `all`) or pgAudit. Server errors by host show crashes, FATAL and PANIC events.",
+                            "content": "Statement logs need pgAudit, or `log_statement` (`ddl`, `mod` or `all`), which logs role passwords in plain text. Server errors by host show crashes, FATAL and PANIC events.",
                             "background_color": "white",
                             "font_size": "14",
                             "text_align": "left",
@@ -841,7 +841,7 @@
                                                 }
                                             ],
                                             "search": {
-                                                "query": "source:postgresql (\"statement:\" OR \"AUDIT: SESSION\" OR \"AUDIT: OBJECT\" OR @db.operation:* OR (@postgres.error_severity:LOG @postgres.message:(execute\\ * OR duration\\:*\\ ms\\ \\ execute\\ *))) $host $database $user $client_ip"
+                                                "query": "source:postgresql (\"LOG: statement\" OR \"ms statement\" OR \"AUDIT: SESSION\" OR \"AUDIT: OBJECT\" OR @db.operation:* OR (@postgres.error_severity:LOG @postgres.message:(statement\\:* OR duration\\:*\\ ms\\ \\ statement\\:* OR execute\\ * OR duration\\:*\\ ms\\ \\ execute\\ *))) $host $database $user $client_ip"
                                             },
                                             "storage": "hot"
                                         }
@@ -903,7 +903,7 @@
                                                 }
                                             ],
                                             "search": {
-                                                "query": "source:postgresql (\"statement:\" OR \"AUDIT: SESSION\" OR \"AUDIT: OBJECT\" OR @db.operation:* OR (@postgres.error_severity:LOG @postgres.message:(execute\\ * OR duration\\:*\\ ms\\ \\ execute\\ *))) $host $database $user $client_ip"
+                                                "query": "source:postgresql (\"LOG: statement\" OR \"ms statement\" OR \"AUDIT: SESSION\" OR \"AUDIT: OBJECT\" OR @db.operation:* OR (@postgres.error_severity:LOG @postgres.message:(statement\\:* OR duration\\:*\\ ms\\ \\ statement\\:* OR execute\\ * OR duration\\:*\\ ms\\ \\ execute\\ *))) $host $database $user $client_ip"
                                             },
                                             "storage": "hot"
                                         }
@@ -1165,7 +1165,7 @@
                                             },
                                             "group_by": [],
                                             "search": {
-                                                "query": "source:postgresql ((\"statement:\" OR \"AUDIT: SESSION\" OR \"AUDIT: OBJECT\" OR (@postgres.error_severity:LOG @postgres.message:(execute\\ * OR duration\\:*\\ ms\\ \\ execute\\ *))) ((\"COPY\" \"PROGRAM\") OR \"pg_read_file\" OR \"pg_read_binary_file\" OR \"pg_ls_dir\" OR \"lo_import\" OR \"lo_export\")) $host $database $user $client_ip"
+                                                "query": "source:postgresql ((\"LOG: statement\" OR \"ms statement\" OR \"AUDIT: SESSION\" OR \"AUDIT: OBJECT\" OR (@postgres.error_severity:LOG @postgres.message:(statement\\:* OR duration\\:*\\ ms\\ \\ statement\\:* OR execute\\ * OR duration\\:*\\ ms\\ \\ execute\\ *))) ((\"COPY\" \"PROGRAM\") OR \"pg_read_file\" OR \"pg_read_binary_file\" OR \"pg_ls_dir\" OR \"lo_import\" OR \"lo_export\")) $host $database $user $client_ip"
                                             },
                                             "storage": "hot"
                                         }
