@@ -104,12 +104,8 @@ Explicit per-request authentication still overrides client configuration.
 
 ## Reading Kubernetes resources
 
-Use `KubernetesClient` from `datadog_checks.base.utils.kube_client` to read resources without the Kubernetes SDK. By
-default, it uses the service account mounted in the pod. To use a different configuration, pass a `kubeconfig` dictionary
-or a `kubeconfig_path`.
-
-Reuse one client per check so it can keep and refresh credentials between runs. For a short-lived client, use `with` as
-shown below. Otherwise, call `close()` when you no longer need it.
+Use `KubernetesClient` to read resources without the Kubernetes SDK. It uses the pod's service account unless you pass
+`kubeconfig` or `kubeconfig_path`. Reuse one client per check. Use `with` or call `close()` when done.
 
 ```python
 from datadog_checks.base.utils.kube_client import KubernetesClient
@@ -119,45 +115,31 @@ with KubernetesClient() as kube:
     lease = kube.read('leases', 'leader', group='coordination.k8s.io', namespace='default')
 ```
 
-A list request returns only the resources in `items`, not the collection metadata. The client raises an error if `items`
-is missing or malformed. Omit `namespace` to list across all namespaces or to list a resource that has no namespace.
-To read one resource, pass its namespace and name to `read()`. It returns one JSON object.
+A list returns only `items` and rejects a missing or malformed array. Omit `namespace` to list across all namespaces or
+list a cluster-scoped resource. A named read requires a namespace and name. Use `group` for APIs under `/apis` and
+`version` for versions other than `v1`.
 
-Pass `group` for an API under `/apis`, and pass `version` if it is not `v1`. For HTTP errors, use the [exceptions
-below](#errors). For example, you can check `error.response.status_code` to decide whether to try another API version.
-If you omit `timeout`, the client uses the base HTTP client's default. Set it to a number of seconds to override the
-default, or to `None` to turn off the request timeout.
+For [HTTP status errors](#errors), check `error.response.status_code`. Omit `timeout` to use the base HTTP default, set it
+to a number of seconds to override it, or use `None` for no timeout.
 
 ### Kubeconfig credentials
 
-Only load kubeconfigs from trusted administrators. A kubeconfig can tell the Agent to run commands or read local files.
-The client tries these credentials in order:
+Only use trusted kubeconfigs: they can run commands and read local files. The client tries legacy providers (`gcp`,
+`azure`, `oidc`), then `token` or `tokenFile`, then a credential command (`exec`), then a username and password. Client
+certificates work alongside these methods.
 
-1. A legacy auth provider: `gcp`, `azure`, or `oidc`.
-2. A bearer token (`token`) or a file containing one (`tokenFile`).
-3. An exec plugin, which is a command that returns credentials.
-4. A username and password.
+For split kubeconfigs, look for relative client certificate and key paths in the cluster file's directory, and relative
+`tokenFile` paths in the user file's directory.
 
-Client certificates can work alongside these methods. If the cluster and user are defined in different kubeconfig files,
-relative client certificate and key paths are relative to the cluster's file. A relative `tokenFile` path is relative to
-the user's file.
+The client saves refreshed legacy credentials only to writable kubeconfig files, keeping permissions unchanged. It locks the
+file and tries to restore it if a write fails. Outside edits or crashes can still interrupt a write.
 
-The client saves refreshed legacy credentials into a writable kubeconfig file without replacing it or changing its
-permissions. It never writes an inline kubeconfig back to disk. Clients using this helper take turns updating the same
-file, but other programs may not wait. If a write fails, the client tries to restore the previous contents. A crash during
-a write can still leave the file incomplete.
-
-**Google Cloud Platform (GCP):** Install `google-auth` in the check's Python environment to use Application Default
-Credentials. You don't need it to use an unexpired access token or a configured credential command (`cmd-path`).
-
-**OpenID Connect (OIDC):** To renew a token, set `client-secret`. An explicitly empty string still uses Basic
-authentication. If you leave the field unset, the client can use an unexpired token but cannot renew it.
-
-The issuer is the service that provides the token. The client checks that the discovery response names the issuer you
-configured. It also verifies the issuer's HTTPS certificate during discovery and token renewal. If your system doesn't
-trust the issuer's certificate, set `idp-certificate-authority` (a file path) or `idp-certificate-authority-data` (inline
-data). This includes private issuers that previously worked without certificate verification. These settings are separate
-from the Kubernetes API server's TLS settings.
+- **GCP:** Application Default Credentials require `google-auth` in the check's Python environment. A valid token or a
+  configured `cmd-path` does not.
+- **OIDC:** Renewal needs `client-secret`. An empty string still uses Basic authentication. Without a secret, an unexpired
+  token works but cannot renew. The client checks the issuer named in discovery and verifies its HTTPS certificate
+  separately from the Kubernetes server's. If your system doesn't trust the issuer's certificate, configure
+  `idp-certificate-authority` or `idp-certificate-authority-data`.
 
 ## Managing cookies
 
