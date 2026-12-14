@@ -83,9 +83,9 @@ class InfinibandCheck(AgentCheck):
         if self.collection_type not in ['gauge', 'monotonic_count', 'both']:
             raise Exception("collection_type must be one of: 'gauge', 'monotonic_count', 'both'")
 
-        # Cache per-port hardware capabilities (max_rate_bps, max_width) so we do not
-        # repeatedly shell out to smpquery or issue ioctls for static port maxima.
-        self._port_capabilities_cache: dict[tuple[str, str], tuple[float | None, int | None]] = {}
+        # Cache per-port hardware capabilities (max_rate_bps, max_width): the maxima
+        # are static port properties, so the ioctls only need to run once per port.
+        self._port_capabilities_cache: dict[tuple[str, str, str], tuple[float | None, int | None]] = {}
 
         # Test to see if the path exist. In containerized environments it's customary to mount it to /host
         if not os.path.exists(self.base_path):
@@ -123,7 +123,7 @@ class InfinibandCheck(AgentCheck):
         tags.extend(gid_tags)
 
         link_layer = link_layer_tag.split(":", 1)[1] if link_layer_tag else None
-        netdev = next((t.split(":", 1)[1] for t in gid_tags if t.startswith("netdev:")), None)
+        netdev = self._get_port_netdev(port_path)
 
         self._collect_port_rate(device, port, port_path, tags, link_layer, netdev)
         self._collect_counter_metrics(port_path, tags)
@@ -178,6 +178,17 @@ class InfinibandCheck(AgentCheck):
             self._append_tag(tags, self._get_file_tag(os.path.join(gid_attrs_path, "types", gid_index), "gid_type"))
         return tags
 
+    def _get_port_netdev(self, port_path):
+        # Interface names can contain characters the netdev tag normalizes away
+        # (for example upper case), and SIOCETHTOOL needs the real kernel name,
+        # so read the raw value instead of recovering it from the tag.
+        gid_attrs_path = os.path.join(port_path, "gid_attrs")
+        for ndev_path in sorted(glob.glob(os.path.join(gid_attrs_path, "ndevs", "*"))):
+            value = self._read_sysfs_file(ndev_path)
+            if value:
+                return value
+        return None
+
     def _parse_port_rate(self, rate: str) -> tuple[float | None, int | None]:
         """Parse a `rate` sysfs file into (bits per second, active lane count).
 
@@ -195,9 +206,15 @@ class InfinibandCheck(AgentCheck):
     def _get_port_max_capabilities(
         self, device: str, port: str, link_layer: str | None, netdev: str | None
     ) -> tuple[float | None, int | None]:
-        key = (device, port)
+        # Derive the sysfs class root (for example /sys/class) from the base path
+        # so a containerized Agent reading /host/sys/class/infiniband also finds
+        # /host/sys/class/infiniband_mad, not the container's own view.
+        sysfs_class_root = os.path.dirname(self.base_path.rstrip("/"))
+        key = (sysfs_class_root, device, port)
         if key not in self._port_capabilities_cache:
-            self._port_capabilities_cache[key] = query_port_max_capabilities(device, port, link_layer, netdev)
+            self._port_capabilities_cache[key] = query_port_max_capabilities(
+                device, port, link_layer, netdev, sysfs_class_root
+            )
         return self._port_capabilities_cache[key]
 
     def _collect_port_rate(

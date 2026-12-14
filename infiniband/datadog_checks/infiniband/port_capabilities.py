@@ -1,4 +1,4 @@
-# (C) Datadog, Inc. 2025-present
+# (C) Datadog, Inc. 2026-present
 # All rights reserved
 # Licensed under a 3-clause BSD style license (see LICENSE)
 import array
@@ -147,7 +147,10 @@ IB_USER_MAD_HDR_SIZE = struct.calcsize(IB_USER_MAD_HDR_FMT)
 
 IB_MGMT_CLASS_SUBN_DIRECTED_ROUTE = 0x81
 IB_MGMT_METHOD_GET = 0x01
+IB_MGMT_METHOD_GET_RESP = 0x81
 IB_SMP_ATTR_PORT_INFO = 0x0015
+# Bit 15 of the SMP status field is the Directed Route direction bit, not an error.
+IB_SMP_STATUS_DIRECTION_MASK = 0x8000
 IB_LID_PERMISSIVE = b"\xff\xff"
 IB_MAD_SIZE = 256
 IB_PORTINFO_OFFSET = 64
@@ -162,9 +165,14 @@ IB_SPEED_EXT2_BITS = ((0x01, 200.0e9),)
 
 
 def decode_ethtool_supported_modes(supported_words: list[int]) -> tuple[float | None, int | None]:
-    """Return (max_rate_bps, max_width) from an ethtool supported link-mode bitmask."""
-    max_rate: float | None = None
-    max_width: int | None = None
+    """Return (max_rate_bps, max_width) from an ethtool supported link-mode bitmask.
+
+    Link modes are explicit (speed, lane count) combinations, so the max width is
+    the lane count of the fastest supported mode. A port that also lists a slower
+    but wider legacy mode must not be reported with that wider width, or a full-speed
+    link at fewer lanes would be flagged as degraded.
+    """
+    best: tuple[float, int] | None = None
     for word_idx, word in enumerate(supported_words):
         if not word:
             continue
@@ -175,11 +183,11 @@ def decode_ethtool_supported_modes(supported_words: list[int]) -> tuple[float | 
                 if mode is None:
                     continue
                 rate_bps, width = mode
-                if max_rate is None or rate_bps > max_rate:
-                    max_rate = rate_bps
-                if max_width is None or width > max_width:
-                    max_width = width
-    return max_rate, max_width
+                if best is None or rate_bps > best[0] or (rate_bps == best[0] and width > best[1]):
+                    best = (rate_bps, width)
+    if best is None:
+        return None, None
+    return best
 
 
 def query_ethtool_capabilities(netdev: str) -> tuple[float | None, int | None]:
@@ -254,9 +262,15 @@ def parse_portinfo_payload(payload: bytes) -> tuple[float | None, int | None]:
     return max_rate, max_width
 
 
-def _find_umad_device(device: str, port: str) -> str | None:
-    """Locate the `/dev/infiniband/umadN` char device matching `(device, port)`."""
-    for umad_sysfs in sorted(glob.glob("/sys/class/infiniband_mad/umad*")):
+def _find_umad_device(device: str, port: str, sysfs_class_root: str = "/sys/class") -> str | None:
+    """Locate the `/dev/infiniband/umadN` char device matching `(device, port)`.
+
+    `sysfs_class_root` comes from the check's sysfs base path so a containerized
+    Agent reading `/host/sys/class/infiniband` resolves umads through
+    `/host/sys/class/infiniband_mad` instead of the container's own (network
+    namespace) view.
+    """
+    for umad_sysfs in sorted(glob.glob(os.path.join(sysfs_class_root, "infiniband_mad", "umad*"))):
         try:
             with open(os.path.join(umad_sysfs, "ibdev")) as f:
                 ibdev = f.read().strip()
@@ -269,7 +283,9 @@ def _find_umad_device(device: str, port: str) -> str | None:
     return None
 
 
-def query_umad_portinfo_capabilities(device: str, port: str) -> tuple[float | None, int | None]:
+def query_umad_portinfo_capabilities(
+    device: str, port: str, sysfs_class_root: str = "/sys/class"
+) -> tuple[float | None, int | None]:
     """Query local InfiniBand PortInfo directly via `/dev/infiniband/umad*` (zero-hop DR SMP)."""
     if not sys.platform.startswith("linux") or fcntl is None:
         return None, None
@@ -279,7 +295,7 @@ def query_umad_portinfo_capabilities(device: str, port: str) -> tuple[float | No
     except ValueError:
         return None, None
 
-    umad_path = _find_umad_device(device, port)
+    umad_path = _find_umad_device(device, port, sysfs_class_root)
     if umad_path is None:
         return None, None
 
@@ -350,10 +366,16 @@ def query_umad_portinfo_capabilities(device: str, port: str) -> tuple[float | No
         if resp_status != 0:
             return None, None
 
-        mad_offset = IB_USER_MAD_HDR_SIZE
-        return parse_portinfo_payload(
-            resp[mad_offset + IB_PORTINFO_OFFSET : mad_offset + IB_PORTINFO_OFFSET + IB_PORTINFO_SIZE]
-        )
+        # A delivered MAD can still be an error response: the umad header status
+        # only covers kernel transport. Validate this is a SubnGetResp for PortInfo
+        # and carries no SMP status bits (except the direction bit) before decoding.
+        mad_data = resp[IB_USER_MAD_HDR_SIZE:]
+        if mad_data[3] != IB_MGMT_METHOD_GET_RESP:
+            return None, None
+        if struct.unpack_from("!H", mad_data, 4)[0] & ~IB_SMP_STATUS_DIRECTION_MASK:
+            return None, None
+
+        return parse_portinfo_payload(mad_data[IB_PORTINFO_OFFSET : IB_PORTINFO_OFFSET + IB_PORTINFO_SIZE])
     except OSError:
         return None, None
     finally:
@@ -371,6 +393,7 @@ def query_port_max_capabilities(
     port: str,
     link_layer: str | None,
     netdev: str | None,
+    sysfs_class_root: str = "/sys/class",
 ) -> tuple[float | None, int | None]:
     """Auto-detect (max_rate_bps, max_width) for an RDMA/InfiniBand port without user config.
 
@@ -385,7 +408,7 @@ def query_port_max_capabilities(
             return rate_max, width_max
 
     if link_layer == "infiniband":
-        rate_max, width_max = query_umad_portinfo_capabilities(device, port)
+        rate_max, width_max = query_umad_portinfo_capabilities(device, port, sysfs_class_root)
         if rate_max is not None or width_max is not None:
             return rate_max, width_max
 

@@ -1,6 +1,8 @@
 # (C) Datadog, Inc. 2025-present
 # All rights reserved
 # Licensed under a 3-clause BSD style license (see LICENSE)
+import struct
+
 import mock
 import pytest
 
@@ -10,9 +12,17 @@ from datadog_checks.infiniband import InfinibandCheck
 from datadog_checks.infiniband.port_capabilities import (
     ETHTOOL_LINK_SETTINGS_HEADER_FMT,
     ETHTOOL_LINK_SETTINGS_HEADER_SIZE,
+    IB_MAD_SIZE,
+    IB_MGMT_METHOD_GET_RESP,
+    IB_USER_MAD_HDR_FMT,
+    IB_USER_MAD_REGISTER_AGENT2,
+    IB_USER_MAD_UNREGISTER_AGENT,
+    UMAD_TIMEOUT_MS,
+    _find_umad_device,
     decode_ethtool_supported_modes,
     parse_portinfo_payload,
     query_ethtool_capabilities,
+    query_umad_portinfo_capabilities,
 )
 
 from . import conftest
@@ -227,12 +237,23 @@ def test_parse_portinfo_payload(payload, expected_rate, expected_width):
     [
         ([38, 66, 89], 400_000_000_000, 4),  # 100G CR4, 200G CR4, 400G CR4
         ([59, 84], 200_000_000_000, 2),  # 100G CR2, 200G CR2
+        ([84, 38], 200_000_000_000, 2),  # 200G CR2 (2 lanes) beats 100G CR4 (4 lanes)
         ([93], 800_000_000_000, 8),  # 800G CR8
         ([], None, None),
     ],
-    ids=['400G 4-lane RoCE', '200G 2-lane RoCE', '800G 8-lane RoCE', 'no supported modes'],
+    ids=[
+        '400G 4-lane RoCE',
+        '200G 2-lane RoCE',
+        'max width tied to fastest mode',
+        '800G 8-lane RoCE',
+        'no supported modes',
+    ],
 )
 def test_decode_ethtool_supported_modes(bits, expected_rate, expected_width):
+    # Link modes are explicit (speed, lane count) combinations, so a slower but
+    # wider legacy mode must not widen the reported max: a port that supports
+    # 200G at 2 lanes and 100G at 4 lanes has width.max 2, or a full-speed 2-lane
+    # link would be flagged degraded.
     words = [0, 0, 0, 0]
     for bit in bits:
         words[bit // 32] |= 1 << (bit % 32)
@@ -243,7 +264,6 @@ def test_query_ethtool_capabilities_handshake():
     # Exercises the two-step ETHTOOL_GLINKSETTINGS ioctl packing/unpacking (including
     # native pointer packing in struct ifreq, which fails if '=P' is used).
     import ctypes
-    import struct
 
     def fake_ioctl(_fd, _req, ifr):
         ptr = struct.unpack_from("P", ifr, 16)[0]
@@ -266,6 +286,119 @@ def test_query_ethtool_capabilities_handshake():
     ):
         mock_fcntl.ioctl.side_effect = fake_ioctl
         assert query_ethtool_capabilities('ens5f0') == (400_000_000_000.0, 4)
+
+
+def test_find_umad_device(tmp_path):
+    # The umad class directory is resolved under the sysfs root the check uses,
+    # so a containerized Agent reading /host/sys/class/infiniband finds umads
+    # under /host/sys/class/infiniband_mad instead of the container's own view.
+    umad0 = tmp_path / "infiniband_mad" / "umad0"
+    umad0.mkdir(parents=True)
+    (umad0 / "ibdev").write_text("mlx5_0\n")
+    (umad0 / "port").write_text("1\n")
+
+    assert _find_umad_device("mlx5_0", "1", str(tmp_path)) == "/dev/infiniband/umad0"
+    assert _find_umad_device("mlx5_1", "1", str(tmp_path)) is None
+
+
+def _umad_response(mad_method: int, mad_status: int, payload: bytes) -> bytes:
+    mad = bytearray(IB_MAD_SIZE)
+    mad[3] = mad_method
+    struct.pack_into("!H", mad, 4, mad_status)
+    mad[64 : 64 + len(payload)] = payload
+    hdr = struct.pack(
+        IB_USER_MAD_HDR_FMT,
+        42,  # agent id
+        0,  # status
+        UMAD_TIMEOUT_MS,
+        0,  # retries
+        IB_MAD_SIZE,
+        b"\x00\x00\x00\x00",  # qpn 0 (SMI)
+        b"\x00\x00\x00\x00",  # qkey
+        b"\xff\xff",
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        b"\x00" * 16,
+        b"\x00\x00\x00\x00",
+        0,  # pkey_index
+        b"\x00" * 6,
+    )
+    return hdr + bytes(mad)
+
+
+@pytest.mark.parametrize(
+    "mad_method, mad_status, expected",
+    [
+        (IB_MGMT_METHOD_GET_RESP, 0x0000, (400_000_000_000.0, 4)),
+        (IB_MGMT_METHOD_GET_RESP, 0x8002, (None, None)),  # error bits beyond the direction bit
+        (0x01, 0x0000, (None, None)),  # not a SubnGetResp
+    ],
+    ids=['valid PortInfo response', 'MAD error status rejected', 'unexpected method rejected'],
+)
+def test_query_umad_portinfo_capabilities(mad_method, mad_status, expected):
+    # The umad header status only covers kernel transport; a delivered MAD can
+    # still be an error response. The MAD method and status must be checked
+    # before decoding the PortInfo payload, and the agent unregistered either way.
+    payload = _make_portinfo_payload(0x13, 0x07, 0x0F)  # 1X/2X/4X + NDR
+    response = _umad_response(mad_method, mad_status, payload)
+    ioctls = []
+
+    def fake_ioctl(_fd, request, buf=None):
+        ioctls.append(request)
+        if request == IB_USER_MAD_REGISTER_AGENT2:
+            struct.pack_into("=I", buf, 0, 42)  # agent id assigned by the kernel
+        return 0
+
+    with (
+        mock.patch('datadog_checks.infiniband.port_capabilities.sys.platform', 'linux'),
+        mock.patch('datadog_checks.infiniband.port_capabilities.fcntl') as mock_fcntl,
+        mock.patch('datadog_checks.infiniband.port_capabilities.os.open', return_value=7),
+        mock.patch('datadog_checks.infiniband.port_capabilities.os.write', return_value=len(response)),
+        mock.patch('datadog_checks.infiniband.port_capabilities.select.select', return_value=([7], [], [])),
+        mock.patch('datadog_checks.infiniband.port_capabilities.os.read', return_value=response),
+        mock.patch('datadog_checks.infiniband.port_capabilities.os.close') as mock_close,
+        mock.patch(
+            'datadog_checks.infiniband.port_capabilities._find_umad_device', return_value='/dev/infiniband/umad0'
+        ),
+    ):
+        mock_fcntl.ioctl.side_effect = fake_ioctl
+        assert query_umad_portinfo_capabilities('mlx5_0', '1') == expected
+
+    assert IB_USER_MAD_UNREGISTER_AGENT in ioctls
+    mock_close.assert_called_once_with(7)
+
+
+def test_query_umad_portinfo_capabilities_unreadable_device():
+    # Without access to /dev/infiniband/umad* (the nodes are commonly root-only)
+    # discovery degrades to (None, None) instead of failing the check.
+    with (
+        mock.patch('datadog_checks.infiniband.port_capabilities.sys.platform', 'linux'),
+        mock.patch(
+            'datadog_checks.infiniband.port_capabilities._find_umad_device', return_value='/dev/infiniband/umad0'
+        ),
+        mock.patch('datadog_checks.infiniband.port_capabilities.os.open', side_effect=PermissionError),
+    ):
+        assert query_umad_portinfo_capabilities('mlx5_0', '1') == (None, None)
+
+
+def test_ethtool_query_uses_raw_netdev_name(aggregator, instance, mock_fs):
+    # Interface names can contain characters the netdev tag normalizes away (for
+    # example upper case), and SIOCETHTOOL needs the real kernel interface name.
+    capabilities = mock.MagicMock(return_value=(None, None))
+
+    with (
+        mock.patch.dict(conftest.MOCK_GID_ATTRS, {'0': {'netdev': 'Eth0', 'type': 'RoCE v2'}}),
+        mock.patch('datadog_checks.infiniband.check.query_port_max_capabilities', capabilities),
+    ):
+        check = InfinibandCheck('infiniband', {}, [instance])
+        check.check({})
+
+    # query_port_max_capabilities(device, port, link_layer, netdev, sysfs_class_root)
+    assert capabilities.call_args[0][3] == 'Eth0'
 
 
 @pytest.mark.parametrize(
