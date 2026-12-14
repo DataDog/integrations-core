@@ -4,6 +4,7 @@
 import glob
 import os
 import re
+import time
 from typing import Any  # noqa: F401
 
 try:
@@ -15,7 +16,7 @@ from datadog_checks.base import AgentCheck, is_affirmative  # noqa: F401
 from datadog_checks.base.errors import SkipInstanceError
 
 from .metrics import IB_COUNTERS, RDMA_COUNTERS, STATUS_COUNTERS
-from .port_capabilities import query_port_max_capabilities
+from .port_capabilities import TransientLookupError, query_port_max_capabilities
 
 DEVICE_TAG_FILES = (
     ("fw_ver", "firmware_version", False),
@@ -49,6 +50,10 @@ RATE_RE = re.compile(
 # Port state numeric values, from the kernel's state table in sysfs.c. Only an
 # ACTIVE port reports a negotiated rate and width worth comparing.
 PORT_STATE_ACTIVE = '4'
+# Backoff for port capability lookups that may succeed later (driver, umad or
+# netdev still appearing). It doubles per failure up to the maximum.
+CAPABILITY_RETRY_INITIAL_SECONDS = 60
+CAPABILITY_RETRY_MAX_SECONDS = 3600
 
 
 class InfinibandCheck(AgentCheck):
@@ -85,7 +90,10 @@ class InfinibandCheck(AgentCheck):
 
         # Cache per-port hardware capabilities (max_rate_bps, max_width): the maxima
         # are static port properties, so the ioctls only need to run once per port.
+        # Lookups that failed but may succeed later are retried with a backoff instead,
+        # keyed the same way with (next attempt monotonic time, current delay).
         self._port_capabilities_cache: dict[tuple[str, str, str], tuple[float | None, int | None]] = {}
+        self._port_capabilities_retry: dict[tuple[str, str, str], tuple[float, float]] = {}
 
         # Test to see if the path exist. In containerized environments it's customary to mount it to /host
         if not os.path.exists(self.base_path):
@@ -211,11 +219,31 @@ class InfinibandCheck(AgentCheck):
         # /host/sys/class/infiniband_mad, not the container's own view.
         sysfs_class_root = os.path.dirname(self.base_path.rstrip("/"))
         key = (sysfs_class_root, device, port)
-        if key not in self._port_capabilities_cache:
-            self._port_capabilities_cache[key] = query_port_max_capabilities(
-                device, port, link_layer, netdev, sysfs_class_root
+        if key in self._port_capabilities_cache:
+            return self._port_capabilities_cache[key]
+
+        now = time.monotonic()
+        retry = self._port_capabilities_retry.get(key)
+        if retry is not None and now < retry[0]:
+            return None, None
+
+        try:
+            capabilities = query_port_max_capabilities(device, port, link_layer, netdev, sysfs_class_root)
+        except TransientLookupError as e:
+            delay = (
+                min(retry[1] * 2, CAPABILITY_RETRY_MAX_SECONDS)
+                if retry is not None
+                else CAPABILITY_RETRY_INITIAL_SECONDS
             )
-        return self._port_capabilities_cache[key]
+            self._port_capabilities_retry[key] = (now + delay, delay)
+            self.log.debug(
+                "Max link capabilities of %s port %s not available yet (%s), retrying in %ds", device, port, e, delay
+            )
+            return None, None
+
+        self._port_capabilities_retry.pop(key, None)
+        self._port_capabilities_cache[key] = capabilities
+        return capabilities
 
     def _collect_port_rate(
         self,

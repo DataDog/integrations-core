@@ -1,6 +1,7 @@
 # (C) Datadog, Inc. 2025-present
 # All rights reserved
 # Licensed under a 3-clause BSD style license (see LICENSE)
+import errno
 import struct
 
 import mock
@@ -18,10 +19,12 @@ from datadog_checks.infiniband.port_capabilities import (
     IB_USER_MAD_REGISTER_AGENT2,
     IB_USER_MAD_UNREGISTER_AGENT,
     UMAD_TIMEOUT_MS,
+    TransientLookupError,
     _find_umad_device,
     decode_ethtool_supported_modes,
     parse_portinfo_payload,
     query_ethtool_capabilities,
+    query_port_max_capabilities,
     query_umad_portinfo_capabilities,
 )
 
@@ -372,17 +375,154 @@ def test_query_umad_portinfo_capabilities(mad_method, mad_status, expected):
     mock_close.assert_called_once_with(7)
 
 
-def test_query_umad_portinfo_capabilities_unreadable_device():
-    # Without access to /dev/infiniband/umad* (the nodes are commonly root-only)
-    # discovery degrades to (None, None) instead of failing the check.
+@pytest.mark.parametrize(
+    "open_error, transient",
+    [
+        (OSError(errno.EACCES, 'Permission denied'), False),
+        (OSError(errno.ENODEV, 'No such device'), True),
+    ],
+    ids=['root-only umad node is permanent', 'umad node not there yet is transient'],
+)
+def test_query_umad_portinfo_capabilities_open_errors(open_error, transient):
+    # umad nodes are root-only by default, which no later run will change, while a
+    # node that is not there yet (ib_umad still registering) is worth retrying.
     with (
         mock.patch('datadog_checks.infiniband.port_capabilities.sys.platform', 'linux'),
         mock.patch(
             'datadog_checks.infiniband.port_capabilities._find_umad_device', return_value='/dev/infiniband/umad0'
         ),
-        mock.patch('datadog_checks.infiniband.port_capabilities.os.open', side_effect=PermissionError),
+        mock.patch('datadog_checks.infiniband.port_capabilities.os.open', side_effect=open_error),
     ):
-        assert query_umad_portinfo_capabilities('mlx5_0', '1') == (None, None)
+        if transient:
+            with pytest.raises(TransientLookupError):
+                query_umad_portinfo_capabilities('mlx5_0', '1')
+        else:
+            assert query_umad_portinfo_capabilities('mlx5_0', '1') == (None, None)
+
+
+def test_query_umad_portinfo_capabilities_transient_without_umad_or_response():
+    # ib_umad registers its devices after the RDMA driver, and a busy SMA may not
+    # answer in time: both may succeed on a later run, unlike a port without SMI,
+    # which rejects the send with EINVAL right away.
+    with (
+        mock.patch('datadog_checks.infiniband.port_capabilities.sys.platform', 'linux'),
+        mock.patch('datadog_checks.infiniband.port_capabilities._find_umad_device', return_value=None),
+    ):
+        with pytest.raises(TransientLookupError):
+            query_umad_portinfo_capabilities('mlx5_0', '1')
+
+    with (
+        mock.patch('datadog_checks.infiniband.port_capabilities.sys.platform', 'linux'),
+        mock.patch('datadog_checks.infiniband.port_capabilities.fcntl'),
+        mock.patch(
+            'datadog_checks.infiniband.port_capabilities._find_umad_device', return_value='/dev/infiniband/umad0'
+        ),
+        mock.patch('datadog_checks.infiniband.port_capabilities.os.open', return_value=7),
+        mock.patch('datadog_checks.infiniband.port_capabilities.os.write'),
+        mock.patch('datadog_checks.infiniband.port_capabilities.select.select', return_value=([], [], [])),
+        mock.patch('datadog_checks.infiniband.port_capabilities.os.close'),
+    ):
+        with pytest.raises(TransientLookupError):
+            query_umad_portinfo_capabilities('mlx5_0', '1')
+
+
+@pytest.mark.parametrize(
+    "link_layer, netdev, umad, ethtool, expected",
+    [
+        # A RoCE port whose netdev is not bound yet has nothing to query.
+        ('ethernet', None, None, None, TransientLookupError),
+        # One source that may succeed later keeps the port retryable.
+        ('infiniband', 'ibp170s0', TransientLookupError, (None, None), TransientLookupError),
+        # Every source failed for good: the miss can be cached.
+        ('infiniband', 'ibp170s0', (None, None), (None, None), (None, None)),
+        # A successful source wins over another that may succeed later.
+        ('infiniband', 'ibp170s0', TransientLookupError, (400e9, 4), (400e9, 4)),
+    ],
+    ids=[
+        'roce port without netdev',
+        'transient umad and permanent ethtool',
+        'all sources permanent',
+        'ethtool succeeds after transient umad',
+    ],
+)
+def test_query_port_max_capabilities_failure_classification(link_layer, netdev, umad, ethtool, expected):
+    def outcome(value):
+        if value is TransientLookupError:
+            return {'side_effect': TransientLookupError('not ready')}
+        return {'return_value': value}
+
+    with (
+        mock.patch('datadog_checks.infiniband.port_capabilities.query_umad_portinfo_capabilities', **outcome(umad)),
+        mock.patch('datadog_checks.infiniband.port_capabilities.query_ethtool_capabilities', **outcome(ethtool)),
+    ):
+        if expected is TransientLookupError:
+            with pytest.raises(TransientLookupError):
+                query_port_max_capabilities('mlx5_0', '1', link_layer, netdev)
+        else:
+            assert query_port_max_capabilities('mlx5_0', '1', link_layer, netdev) == expected
+
+
+def test_transient_capability_lookup_retried_with_backoff(aggregator, instance, mock_fs):
+    # A port whose capabilities are not readable yet (driver, umad or netdev still
+    # appearing) must not stay without maxima until the Agent restarts, but must
+    # not be retried on every run either.
+    capabilities = mock.MagicMock(side_effect=[TransientLookupError('not ready'), (400e9, 4)])
+    monotonic = mock.MagicMock(return_value=1000.0)
+
+    with (
+        mock.patch('datadog_checks.infiniband.check.query_port_max_capabilities', capabilities),
+        mock.patch('datadog_checks.infiniband.check.time.monotonic', monotonic),
+    ):
+        check = InfinibandCheck('infiniband', {}, [instance])
+        check.check({})
+        aggregator.assert_metric('infiniband.port.width.max', count=0)
+
+        # Within the backoff window the lookup is not attempted again.
+        monotonic.return_value = 1059.0
+        check.check({})
+        assert capabilities.call_count == 1
+        aggregator.assert_metric('infiniband.port.width.max', count=0)
+
+        # After it, the lookup succeeds and the result is cached for good.
+        monotonic.return_value = 1060.0
+        check.check({})
+        monotonic.return_value = 9999.0
+        check.check({})
+
+    assert capabilities.call_count == 2
+    aggregator.assert_metric('infiniband.port.width.max', value=4, count=2)
+
+
+def test_transient_capability_backoff_doubles_up_to_max(instance, mock_fs):
+    capabilities = mock.MagicMock(side_effect=TransientLookupError('not ready'))
+    monotonic = mock.MagicMock(return_value=0.0)
+
+    with (
+        mock.patch('datadog_checks.infiniband.check.query_port_max_capabilities', capabilities),
+        mock.patch('datadog_checks.infiniband.check.time.monotonic', monotonic),
+    ):
+        check = InfinibandCheck('infiniband', {}, [instance])
+        delays = []
+        for _ in range(8):
+            check.check({})
+            ((next_attempt, delay),) = check._port_capabilities_retry.values()
+            delays.append(delay)
+            monotonic.return_value = next_attempt
+
+    assert delays == [60, 120, 240, 480, 960, 1920, 3600, 3600]
+
+
+def test_permanent_capability_miss_cached(instance, mock_fs):
+    # Capabilities that can never be read (root-only umad, SR-IOV VF without SMI,
+    # netdev without supported link modes) are looked up once, not on every run.
+    capabilities = mock.MagicMock(return_value=(None, None))
+
+    with mock.patch('datadog_checks.infiniband.check.query_port_max_capabilities', capabilities):
+        check = InfinibandCheck('infiniband', {}, [instance])
+        check.check({})
+        check.check({})
+
+    assert capabilities.call_count == 1
 
 
 def test_ethtool_query_uses_raw_netdev_name(aggregator, instance, mock_fs):

@@ -2,12 +2,14 @@
 # All rights reserved
 # Licensed under a 3-clause BSD style license (see LICENSE)
 import array
+import errno
 import glob
 import os
 import select
 import socket
 import struct
 import sys
+from functools import partial
 
 try:
     import fcntl
@@ -164,6 +166,16 @@ IB_SPEED_EXT_BITS = ((0x01, 14.0e9), (0x02, 25.0e9), (0x04, 50.0e9), (0x08, 100.
 IB_SPEED_EXT2_BITS = ((0x01, 200.0e9),)
 
 
+# errnos meaning the device or interface is not there yet (driver still loading,
+# netdev being renamed or rebound). Other errors are properties of the hardware
+# or the Agent's permissions and do not change between runs.
+TRANSIENT_ERRNOS = frozenset({errno.ENOENT, errno.ENODEV, errno.ENXIO})
+
+
+class TransientLookupError(Exception):
+    """Port capabilities could not be read yet, but may be readable on a later run."""
+
+
 def decode_ethtool_supported_modes(supported_words: list[int]) -> tuple[float | None, int | None]:
     """Return (max_rate_bps, max_width) from an ethtool supported link-mode bitmask.
 
@@ -231,7 +243,9 @@ def query_ethtool_capabilities(netdev: str) -> tuple[float | None, int | None]:
             raw = buf.tobytes()
             supported = list(struct.unpack_from(f"={nwords}I", raw, ETHTOOL_LINK_SETTINGS_HEADER_SIZE))
             return decode_ethtool_supported_modes(supported)
-    except OSError:
+    except OSError as e:
+        if e.errno in TRANSIENT_ERRNOS:
+            raise TransientLookupError(f"netdev {netdev} not available: {e}") from e
         return None, None
 
 
@@ -297,7 +311,9 @@ def query_umad_portinfo_capabilities(
 
     umad_path = _find_umad_device(device, port, sysfs_class_root)
     if umad_path is None:
-        return None, None
+        # ib_umad registers its devices after the RDMA driver, so they can be missing
+        # for a while after the driver loads.
+        raise TransientLookupError(f"no umad device for {device} port {port}")
 
     fd: int | None = None
     agent_id: int | None = None
@@ -356,7 +372,9 @@ def query_umad_portinfo_capabilities(
 
         readable, _, _ = select.select([fd], [], [], UMAD_TIMEOUT_MS / 1000.0)
         if not readable:
-            return None, None
+            # A port without SMI rejects the send with EINVAL right away, so a
+            # missing response means the local SMA was busy, not unsupported.
+            raise TransientLookupError(f"no PortInfo response from {umad_path}")
 
         resp = os.read(fd, IB_USER_MAD_HDR_SIZE + IB_MAD_SIZE)
         if len(resp) < IB_USER_MAD_HDR_SIZE + IB_PORTINFO_OFFSET + IB_PORTINFO_SIZE:
@@ -376,7 +394,11 @@ def query_umad_portinfo_capabilities(
             return None, None
 
         return parse_portinfo_payload(mad_data[IB_PORTINFO_OFFSET : IB_PORTINFO_OFFSET + IB_PORTINFO_SIZE])
-    except OSError:
+    except OSError as e:
+        # EACCES (root-only umad nodes) and EINVAL (no SMI, as on SR-IOV VFs) are
+        # permanent; only a device that is not there yet is worth retrying.
+        if e.errno in TRANSIENT_ERRNOS:
+            raise TransientLookupError(f"{umad_path} not available: {e}") from e
         return None, None
     finally:
         if fd is not None:
@@ -397,22 +419,36 @@ def query_port_max_capabilities(
 ) -> tuple[float | None, int | None]:
     """Auto-detect (max_rate_bps, max_width) for an RDMA/InfiniBand port without user config.
 
-    For Ethernet/RoCE ports backed by a netdev, queries supported link modes via
-    ETHTOOL_GLINKSETTINGS (unprivileged). For native InfiniBand ports, queries local
-    PortInfo directly via `/dev/infiniband/umad*` (requires UMAD access and an
-    SMI-capable physical function). Returns (None, None) when unavailable.
+    For native InfiniBand ports, queries local PortInfo directly via
+    `/dev/infiniband/umad*` (requires UMAD access and an SMI-capable physical
+    function). For ports backed by a netdev, queries supported link modes via
+    ETHTOOL_GLINKSETTINGS (unprivileged).
+
+    Returns (None, None) when the capabilities can never be read on this port,
+    and raises `TransientLookupError` when every source failed but at least one
+    might succeed later, so the caller can retry instead of caching the miss.
     """
-    if netdev and (link_layer == "ethernet" or link_layer is None):
-        rate_max, width_max = query_ethtool_capabilities(netdev)
-        if rate_max is not None or width_max is not None:
-            return rate_max, width_max
-
+    lookups = []
     if link_layer == "infiniband":
-        rate_max, width_max = query_umad_portinfo_capabilities(device, port, sysfs_class_root)
+        lookups.append(partial(query_umad_portinfo_capabilities, device, port, sysfs_class_root))
+    if netdev:
+        lookups.append(partial(query_ethtool_capabilities, netdev))
+
+    # A RoCE port whose netdev is not bound yet has no gid_attrs/ndevs entry.
+    transient: TransientLookupError | None = (
+        TransientLookupError(f"no netdev bound to {device} port {port}")
+        if link_layer == "ethernet" and not netdev
+        else None
+    )
+    for lookup in lookups:
+        try:
+            rate_max, width_max = lookup()
+        except TransientLookupError as e:
+            transient = e
+            continue
         if rate_max is not None or width_max is not None:
             return rate_max, width_max
 
-    if netdev:
-        return query_ethtool_capabilities(netdev)
-
+    if transient is not None:
+        raise transient
     return None, None
