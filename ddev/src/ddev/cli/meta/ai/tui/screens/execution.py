@@ -66,6 +66,7 @@ from ddev.cli.meta.ai.tui.screens.phase_config import PhaseConfigScreen
 from ddev.cli.meta.ai.tui.screens.phase_error_modal import PhaseErrorModal
 from ddev.cli.meta.ai.tui.screens.phase_log import Activity, PhaseLogEntry, PhaseLogScreen
 from ddev.cli.meta.ai.tui.status import ExecutionStatus, RunStatus
+from ddev.cli.meta.ai.tui.widgets.header import TogoHeader
 from ddev.cli.meta.ai.tui.widgets.pipeline_graph import PhaseSelected, PipelineGraph
 
 if TYPE_CHECKING:
@@ -136,11 +137,11 @@ class ExecutionScreen(TogoScreen):
         pipeline = PipelineGraph(self.flow, self._phase_statuses, id="pipeline")
         pipeline.border_title = "Pipeline"
         yield pipeline
+
+    async def on_mount(self) -> None:
         cancel_button = Button("Cancel run", id="btn-cancel-run", variant="error")
         cancel_button.display = False
-        yield cancel_button
-
-    def on_mount(self) -> None:
+        await self.query_one(TogoHeader).mount(cancel_button)
         self.togo_app.bridge_target = self
         self._login_interrupted = False
         if self.resume:
@@ -192,6 +193,9 @@ class ExecutionScreen(TogoScreen):
             self._confirm_cancel_run()
 
     def _confirm_cancel_run(self) -> None:
+        if self.app.screen is not self:
+            return
+
         from ddev.cli.meta.ai.tui.screens.cancel_run_modal import CancelRunModal
 
         def on_dismiss(confirmed: bool) -> None:

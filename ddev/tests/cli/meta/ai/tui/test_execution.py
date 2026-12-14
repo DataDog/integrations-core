@@ -1537,8 +1537,9 @@ async def test_unmount_cancels_worker():
         assert pilot.app.is_running
 
 
-async def test_escape_requires_confirmation_before_cancelling_active_run():
-    """Escape keeps an active run alive until the destructive action is confirmed."""
+@pytest.mark.parametrize("queued_cancel", [False, True], ids=["escape-only", "escape-with-queued-button"])
+async def test_escape_requires_confirmation_before_cancelling_active_run(queued_cancel: bool):
+    """Escape opens one confirmation even if a button press is already queued."""
     import asyncio
 
     from ddev.cli.meta.ai.tui.screens.cancel_run_modal import CancelRunModal
@@ -1571,7 +1572,13 @@ async def test_escape_requires_confirmation_before_cancelling_active_run():
         assert isinstance(app.screen, CancelRunModal)
         assert not cancelled.is_set()
 
-        await pilot.press("escape")
+        if queued_cancel:
+            # Deliver input queued by the execution screen before the modal took focus.
+            screen.post_message(Button.Pressed(screen.query_one("#btn-cancel-run", Button)))
+            await pilot.pause()
+            await pilot.click("#btn-keep-running")
+        else:
+            await pilot.press("escape")
         await pilot.pause()
         assert app.screen is screen
         assert not cancelled.is_set()
@@ -1841,6 +1848,42 @@ async def test_route_notice_shows_the_route_banner():
         banner = screen.query_one("#execution-route", Static)
         assert banner.display
         assert "dd-auth was not found on PATH" in str(banner.render())
+
+
+async def test_cancel_button_leaves_phase_logs_accessible_in_short_terminal():
+    """With the route banner and Cancel run visible, phase nodes remain clickable at 80×20."""
+    from ddev.ai.model_catalog import Route
+    from ddev.ai.runtime.notices import RouteSelected
+    from ddev.ai.runtime.resources import RunRoute
+    from ddev.cli.meta.ai.tui.screens.execution import ExecutionScreen
+    from ddev.cli.meta.ai.tui.screens.phase_log import PhaseLogScreen
+    from ddev.cli.meta.ai.tui.widgets.pipeline_graph import PhaseNode
+
+    class RunningOrchestrator:
+        failed_phase = None
+
+        def __init__(self, events: RunEvents) -> None:
+            self.events = events
+
+        async def run_async(self) -> None:
+            await self.events.notify(RouteSelected(RunRoute(Route.AI_GATEWAY, Route.DIRECT, "dd-auth unavailable.")))
+            await self.events.notify(phase_notices.PhaseStarted("phase_1"))
+            await asyncio.Future()
+
+    flow = _make_flow(phases=[("phase_1", ["task_one"])])
+    app = _app(flow)
+    app.animation_level = "none"
+    async with app.run_test(size=(80, 20)) as pilot:
+        screen = ExecutionScreen(flow, orchestrator_builder=RunningOrchestrator)
+        await app.push_screen(screen)
+        await pilot.pause()
+
+        screenshot = export_screenshot_text(app)
+        assert all(text in screenshot for text in ("Cancel run", "dd-auth unavailable.", "phase_1"))
+        await pilot.click(PhaseNode, offset=(1, 1))
+        await pilot.pause()
+        assert isinstance(app.screen, PhaseLogScreen)
+        assert app.screen.phase_id == "phase_1"
 
 
 async def test_gateway_login_prompt_closes_on_outer_cancellation():
