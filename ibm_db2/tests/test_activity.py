@@ -217,7 +217,13 @@ def test_query_activity_registration(
     from datadog_checks.ibm_db2 import IbmDb2Check, query_samples
 
     monkeypatch.setenv('DBM_THREADED_JOB_RUN_SYNC', 'true')
-    instance.update(dbm=dbm, query_metrics={'enabled': False}, query_activity={'enabled': enabled}, service='orders')
+    instance.update(
+        dbm=dbm,
+        query_metrics={'enabled': False},
+        query_activity={'enabled': enabled},
+        collect_schemas={'enabled': False},
+        service='orders',
+    )
     instance['tags'] = ['custom_tag:query-activity']
     check = IbmDb2Check('ibm_db2', {}, [instance])
     source = Mock(return_value=([activity_row], {'row_limit': 0}))

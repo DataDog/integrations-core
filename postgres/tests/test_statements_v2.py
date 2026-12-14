@@ -15,7 +15,6 @@ from unittest import mock
 import psycopg
 import pytest
 from psycopg.adapt import Transformer
-from semver import VersionInfo
 
 from datadog_checks.base.utils.db.query_metrics import ObfuscationResult, TextKind
 from datadog_checks.postgres import PostgreSql
@@ -32,6 +31,7 @@ from datadog_checks.postgres.statements_v2 import (
     PostgresStatementMetricsV2,
     classify_query_text,
 )
+from datadog_checks.postgres.version_utils import PostgresVersion
 
 
 @pytest.mark.parametrize(
@@ -59,7 +59,7 @@ class TestPostgresStatementMetricsV2:
         config, _ = build_config(outer_check)
 
         mock_check = mock.MagicMock()
-        mock_check.version = VersionInfo(16, 0, 0)
+        mock_check.version = PostgresVersion(16, 0, 0)
         mock_check.pg_settings = {}
         mock_check.reported_hostname = 'test.host'
         mock_check._get_debug_tags.return_value = []
@@ -257,7 +257,7 @@ class TestPostgresStatementMetricsV2:
     def test_emit_dealloc_skipped_before_v14(self):
         """_emit_pg_stat_statements_dealloc returns early for PG < 14."""
         v2 = self._make()
-        v2._check.version = VersionInfo(13, 9, 0)
+        v2._check.version = PostgresVersion(13, 9, 0)
         v2._emit_pg_stat_statements_dealloc()
         v2._check.monotonic_count.assert_not_called()
         v2._check._get_main_db.assert_not_called()
@@ -438,3 +438,40 @@ class TestPostgresStatementMetricsV2:
                 assert col in captured['query'], f"{col!r} should be projected when track_io_timing=on"
             else:
                 assert col not in captured['query'], f"{col!r} should be excluded when track_io_timing=off"
+
+    @pytest.mark.parametrize(
+        "dbstrict, ignore_databases, expect_template_filter",
+        [
+            pytest.param(False, [], True, id='non_dbstrict_empty_ignore'),
+            pytest.param(False, ['rdsadmin'], True, id='non_dbstrict_with_ignore'),
+            pytest.param(True, [], False, id='dbstrict_omits_template_filter'),
+        ],
+    )
+    def test_load_lightweight_snapshot_template_filter(self, dbstrict, ignore_databases, expect_template_filter):
+        """Template databases are excluded via `datistemplate IS NOT TRUE` unless `dbstrict` targets one."""
+        outer_check = PostgreSql(
+            'postgres',
+            {},
+            [{"host": "host", "username": "user", "dbstrict": dbstrict, "ignore_databases": ignore_databases}],
+        )
+        config, _ = build_config(outer_check)
+        v2 = self._make(_config=config)
+        captured: dict = {}
+
+        def capture_execute(query, params=(), row_factory=None):
+            captured['query'] = query
+            captured['params'] = params
+            return [], None
+
+        with (
+            mock.patch.object(v2, '_get_pg_stat_statements_columns', return_value=list(LIGHTWEIGHT_DESIRED_COLUMNS)),
+            mock.patch.object(v2, '_execute_query', side_effect=capture_execute),
+        ):
+            v2._load_lightweight_snapshot()
+
+        assert 'LEFT JOIN (SELECT oid, rolname FROM pg_roles OFFSET 0) AS pg_roles' in captured['query']
+        assert ('AND pg_database.datistemplate IS NOT TRUE' in captured['query']) is expect_template_filter
+        if dbstrict:
+            assert captured['params'] == (config.dbname,)
+        else:
+            assert captured['params'] == tuple(ignore_databases)

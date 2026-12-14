@@ -13,8 +13,9 @@ for the metrics that measure queueing and execution.
 from __future__ import annotations
 
 from collections.abc import Iterable, Sequence, Set
+from dataclasses import dataclass
 from enum import StrEnum, auto
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Literal
 
 from ddev.utils.github_async.models.workflow import WorkflowJob, WorkflowJobConclusion, WorkflowJobStatus
 
@@ -23,6 +24,8 @@ if TYPE_CHECKING:
 
 # Must match `timeout-minutes` of the `test` and `test_fork` jobs in `.github/workflows/test-batch.yml`.
 TEST_JOB_TIMEOUT_MINUTES = 120
+# Must match `jobs.teardown.timeout-minutes` in `.github/workflows/test-batch.yml`.
+TEARDOWN_JOB_TIMEOUT_MINUTES = 5
 
 
 class Status(StrEnum):
@@ -37,6 +40,18 @@ class Status(StrEnum):
     SKIPPED = auto()
     CANCELLED = auto()
     INCONCLUSIVE = auto()
+
+
+@dataclass(frozen=True)
+class TeardownOverride:
+    outcome: Literal["failed", "timed out"]
+    job_url: str | None
+
+
+def batch_commit_status_context(batch_id: str, *, pr_number: int | None, context: str) -> str:
+    """Match `STATUS_CONTEXT` in `.github/workflows/test-batch.yml`."""
+    prefix = "Dispatcher" if pr_number is not None else f"Dispatcher ({context})"
+    return f"{prefix} / {batch_id} (beta, non-blocking)"
 
 
 def conclusion_to_status(conclusion: str | None) -> Status:
@@ -73,8 +88,8 @@ def has_started_running(job: WorkflowJob) -> bool:
     return job.status is WorkflowJobStatus.IN_PROGRESS or has_run(job)
 
 
-def timed_out(job: WorkflowJob) -> bool:
-    """Whether a completed job was stopped by the test jobs' `timeout-minutes`.
+def timed_out(job: WorkflowJob, *, timeout_minutes: int = TEST_JOB_TIMEOUT_MINUTES) -> bool:
+    """Whether a completed job was stopped by its `timeout-minutes`.
 
     GitHub reports a timeout stop as `cancelled`. The only tell is a job that ran to the limit, so a
     job cancelled while queued never qualifies.
@@ -86,7 +101,7 @@ def timed_out(job: WorkflowJob) -> bool:
     if job.conclusion is not WorkflowJobConclusion.CANCELLED:
         return False
     duration = job.duration_seconds
-    return has_run(job) and duration is not None and duration >= TEST_JOB_TIMEOUT_MINUTES * 60
+    return has_run(job) and duration is not None and duration >= timeout_minutes * 60
 
 
 def job_status(job: WorkflowJob) -> Status:
@@ -112,47 +127,56 @@ def final_batch_status(
     run_attempt: int | None,
     test_job_names: Set[str],
     logger: BoundLogger,
-) -> Status:
-    """After reconciling jobs, report success if teardown was the only failure."""
+) -> tuple[Status, TeardownOverride | None]:
+    """Report success and the override details if only teardown failed or timed out."""
     status = batch_status(conclusion, jobs)
-    if conclusion != WorkflowJobConclusion.FAILURE or run_attempt is None:
-        return status
+    if conclusion not in (WorkflowJobConclusion.FAILURE, WorkflowJobConclusion.CANCELLED) or run_attempt is None:
+        return status, None
 
     setup_passed = False
-    failed_teardown = None
+    teardown = None
     passed_tests = set()
     for job in jobs:
         if job.status is not WorkflowJobStatus.COMPLETED:
-            return status
+            return status, None
         if (job.name in ("setup", "teardown") or job.name in test_job_names) and job.run_attempt != run_attempt:
-            return status
+            return status, None
         if job.name == "setup":
             if job.conclusion is not WorkflowJobConclusion.SUCCESS:
-                return status
+                return status, None
             setup_passed = True
         elif job.name == "teardown":
-            if job.conclusion is not WorkflowJobConclusion.FAILURE:
-                return status
-            failed_teardown = job
+            if job.conclusion != conclusion:
+                return status, None
+            if job.conclusion is WorkflowJobConclusion.CANCELLED and not timed_out(
+                job, timeout_minutes=TEARDOWN_JOB_TIMEOUT_MINUTES
+            ):
+                return status, None
+            teardown = job
         elif job.conclusion is WorkflowJobConclusion.SUCCESS:
             passed_tests.add(job.name)
         elif job.conclusion is not WorkflowJobConclusion.SKIPPED:
-            return status
+            return status, None
 
     # The unused test/test_fork twin is skipped. Require every planned test to have passed,
     # since a partial job listing can omit a failed test.
-    if not setup_passed or failed_teardown is None or not test_job_names or not test_job_names <= passed_tests:
-        return status
+    if not setup_passed or teardown is None or not test_job_names or not test_job_names <= passed_tests:
+        return status, None
 
-    logger.warning(
-        "Batch %s (run %s) passed its tests, but %s job %s failed",
-        batch_id,
-        failed_teardown.run_id,
-        failed_teardown.name,
-        failed_teardown.id,
-        batch_id=batch_id,
-        run_id=failed_teardown.run_id,
-        job_id=failed_teardown.id,
-        job_url=failed_teardown.html_url,
+    override = TeardownOverride(
+        outcome="timed out" if teardown.conclusion is WorkflowJobConclusion.CANCELLED else "failed",
+        job_url=teardown.html_url,
     )
-    return Status.SUCCESS
+    logger.warning(
+        "Batch %s (run %s) passed its tests, but %s job %s %s",
+        batch_id,
+        teardown.run_id,
+        teardown.name,
+        teardown.id,
+        override.outcome,
+        batch_id=batch_id,
+        run_id=teardown.run_id,
+        job_id=teardown.id,
+        job_url=override.job_url,
+    )
+    return Status.SUCCESS, override

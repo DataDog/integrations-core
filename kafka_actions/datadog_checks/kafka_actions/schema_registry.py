@@ -5,11 +5,13 @@
 
 import time
 
+from datadog_checks.base.utils.http_protocol import HTTPClient
+
 
 class SchemaRegistryClient:
     """Fetches schemas from Confluent Schema Registry via HTTP."""
 
-    def __init__(self, http, base_url: str, log, config: dict):
+    def __init__(self, http: HTTPClient, base_url: str, log, config: dict):
         self._http = http
         self._base_url = base_url.rstrip('/')
         self._log = log
@@ -80,11 +82,9 @@ class SchemaRegistryClient:
         self._oauth_token = access_token
         self._oauth_token_expiry = time.time() + expires_in
 
-        headers = {**self._http.options.get('headers', {}), 'Authorization': f'Bearer {access_token}'}
-        custom_headers = oauth_config.get('custom_headers')
-        if custom_headers:
-            headers.update(custom_headers)
-        self._http.options['headers'] = headers
+        self._http.set_header('Authorization', f'Bearer {access_token}')
+        for name, value in (oauth_config.get('custom_headers') or {}).items():
+            self._http.set_header(name, value)
 
         self._log.debug("Schema Registry OAuth token refreshed, expires at %s", self._oauth_token_expiry)
 

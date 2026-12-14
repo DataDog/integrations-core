@@ -19,6 +19,7 @@ __all__ = [
     'HTTPClientInvalidURLError',
     'HTTPClientLineTooLongError',
     'HTTPClientSSLError',
+    'HTTPCookieConflictError',
 ]
 
 
@@ -81,4 +82,12 @@ class HTTPClientLineTooLongError(HTTPClientRequestError, ValueError):
     """A streamed response body with a line longer than the client's `max_line_size`.
 
     Also a ValueError, so handlers written before this type existed keep matching.
+    """
+
+
+class HTTPCookieConflictError(RuntimeError):
+    """More than one persisted cookie matched a lookup; narrow it with `domain` or `path`.
+
+    Outside the HTTPClientError tree: the caller's lookup is ambiguous, the endpoint did not fail. A RuntimeError,
+    like the `requests` conflict error it replaces.
     """

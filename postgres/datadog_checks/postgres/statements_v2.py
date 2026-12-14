@@ -49,7 +49,7 @@ from .version_utils import V9_4, V14
 LIGHTWEIGHT_SNAPSHOT_QUERY = """
 SELECT {cols}
   FROM pg_stat_statements(false) AS pg_stat_statements
-  LEFT JOIN pg_roles
+  LEFT JOIN (SELECT oid, rolname FROM pg_roles OFFSET 0) AS pg_roles
          ON pg_stat_statements.userid = pg_roles.oid
   LEFT JOIN pg_database
          ON pg_stat_statements.dbid = pg_database.oid
@@ -343,11 +343,13 @@ class PostgresStatementMetricsV2(DBMAsyncJob):
             if self._config.dbstrict:
                 filters = "AND pg_database.datname = %s"
                 params = (self._config.dbname,)
-            elif self._config.ignore_databases:
-                filters = " AND " + " AND ".join(
-                    "pg_database.datname NOT ILIKE %s" for _ in self._config.ignore_databases
-                )
-                params = tuple(self._config.ignore_databases)
+            else:
+                filters = "AND pg_database.datistemplate IS NOT TRUE"
+                if self._config.ignore_databases:
+                    filters += " AND " + " AND ".join(
+                        "pg_database.datname NOT ILIKE %s" for _ in self._config.ignore_databases
+                    )
+                    params = tuple(self._config.ignore_databases)
 
             query = LIGHTWEIGHT_SNAPSHOT_QUERY.format(
                 cols=', '.join(query_columns),

@@ -33,7 +33,11 @@ from datadog_checks.sqlserver.const import (
     STATIC_INFO_SERVERNAME,
     STATIC_INFO_VERSION,
 )
-from datadog_checks.sqlserver.statements import SQL_SERVER_QUERY_METRICS_COLUMNS, obfuscate_xml_plan
+from datadog_checks.sqlserver.statements import (
+    PLAN_LOOKUP_QUERY,
+    SQL_SERVER_QUERY_METRICS_COLUMNS,
+    obfuscate_xml_plan,
+)
 
 from .common import CHECK_NAME, OPERATION_TIME_METRIC_NAME
 from .utils import CLOSE_TO_ZERO_INTERVAL
@@ -1742,3 +1746,163 @@ def test_query_metrics_do_not_report_lifetime_counters_of_returning_row(instance
         [(a[1], 10, 100)],
         [(a[1], 10, 100)],
     ]
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    'is_proc, is_encrypted, start_offset, end_offset, expected_offsets',
+    [
+        pytest.param(False, False, 40, 136, (40, 136), id='statement'),
+        pytest.param(False, False, None, None, (0, -1), id='statement-missing-offsets'),
+        pytest.param(True, False, 40, 136, (0, -1), id='procedure'),
+        pytest.param(False, True, 40, 136, (0, -1), id='encrypted'),
+    ],
+)
+def test_collect_plans_uses_text_query_plan_offsets(
+    dbm_instance, is_proc, is_encrypted, start_offset, end_offset, expected_offsets
+):
+    """Cached plan lookups use sys.dm_exec_text_query_plan with statement offsets for non-procedures and (0, -1) for
+    procedures and encrypted statements so deeply nested plans (>128 XML levels) are not dropped as NULL.
+    """
+    check = SQLServer(CHECK_NAME, {}, [dbm_instance])
+    row = _plan_row('offsets', plan_handle='proc-handle' if is_proc else None)
+    row['is_encrypted'] = is_encrypted
+    if start_offset is not None:
+        row['statement_start_offset'] = start_offset
+    if end_offset is not None:
+        row['statement_end_offset'] = end_offset
+    if is_proc:
+        row.update(
+            procedure_text='CREATE PROCEDURE dbo.p AS SELECT 1', procedure_signature='psig', procedure_name='dbo.p'
+        )
+
+    cursor = mock.Mock()
+    cursor.fetchone.return_value = (None, True) if is_encrypted else (PAYLOAD_RAW_PLAN, False)
+
+    events = list(check.statement_metrics._collect_plans([row], cursor, float('inf')))
+
+    cursor.execute.assert_called_once_with(PLAN_LOOKUP_QUERY, ('0x' + row['plan_handle'], *expected_offsets))
+    assert len(events) == 1
+    if is_encrypted:
+        assert events[0]['db']['plan']['definition'] is None
+        assert events[0]['sqlserver']['is_plan_encrypted'] is True
+    else:
+        assert events[0]['db']['plan']['definition'] is not None
+
+
+@pytest.mark.integration
+@pytest.mark.usefixtures('dd_environment')
+def test_deeply_nested_procedure_plan_collected(aggregator, dd_run_check, dbm_instance, bob_conn, sa_conn):
+    """A stored procedure whose compiled XML plan exceeds 128 nested levels returns NULL from sys.dm_exec_query_plan,
+    so plan collection must still capture its whole-procedure plan via sys.dm_exec_text_query_plan.
+    """
+    proc_name = 'deeplyNestedPlanProc'
+    branches = [
+        f"{'IF' if i == 0 else 'ELSE IF'} @p = {i} SELECT v FROM (VALUES (1), (2)) AS t(v) WHERE v = @p"
+        for i in range(45)
+    ]
+    branches.append('ELSE SELECT 0')
+    create_sql = (
+        f'CREATE OR ALTER PROCEDURE dbo.{proc_name} @p INT AS BEGIN SET NOCOUNT ON;\n' + '\n'.join(branches) + '\nEND'
+    )
+
+    with sa_conn.cursor() as cursor:
+        cursor.execute('USE master')
+        cursor.execute(create_sql)
+        cursor.execute(f'GRANT EXECUTE ON dbo.{proc_name} TO bob')
+
+    try:
+        dbm_instance['query_metrics']['lookback_window'] = 60
+        check = SQLServer(CHECK_NAME, {}, [dbm_instance])
+
+        dd_run_check(check)
+        bob_conn.execute_with_retries(f'EXEC dbo.{proc_name} @p = 1', (), database='master')
+        dd_run_check(check)
+        aggregator.reset()
+        bob_conn.execute_with_retries(f'EXEC dbo.{proc_name} @p = 1', (), database='master')
+        dd_run_check(check)
+
+        # Verify the fixture actually exceeds SQL Server's 128-level XML limit on sys.dm_exec_query_plan.
+        with sa_conn.cursor() as cursor:
+            cursor.execute(
+                """
+                SELECT TOP 1 CAST(qp.query_plan AS NVARCHAR(MAX))
+                FROM sys.dm_exec_procedure_stats eps
+                CROSS APPLY sys.dm_exec_query_plan(eps.plan_handle) qp
+                WHERE OBJECT_NAME(eps.object_id, eps.database_id) = ?
+                """,
+                (proc_name,),
+            )
+            row = cursor.fetchone()
+            assert row is not None and row[0] is None, 'expected sys.dm_exec_query_plan to return NULL for >128 levels'
+
+        dbm_samples = aggregator.get_event_platform_events('dbm-samples')
+        plan_events = [
+            e
+            for e in dbm_samples
+            if e.get('dbm_type') == 'plan' and e['db'].get('procedure_name') == f'dbo.{proc_name.lower()}'
+        ]
+        assert len(plan_events) == 1
+        definition = plan_events[0]['db']['plan']['definition']
+        assert definition, 'expected whole-procedure plan definition to be collected'
+        parsed_plan = ET.fromstring(definition.encode('utf-8'))
+        assert parsed_plan.tag.endswith('ShowPlanXML')
+        assert plan_events[0]['db']['query_signature'] is None
+        assert plan_events[0]['db']['procedure_signature']
+    finally:
+        with sa_conn.cursor() as cursor:
+            cursor.execute('USE master')
+            cursor.execute(f'DROP PROCEDURE IF EXISTS dbo.{proc_name}')
+
+
+@pytest.mark.integration
+@pytest.mark.usefixtures('dd_environment')
+def test_multi_statement_batch_collects_statement_level_plans(aggregator, dd_run_check, dbm_instance, sa_conn):
+    """Each statement in a multi-statement ad-hoc batch receives only its own ShowPlanXML via statement offsets
+    rather than the whole batch plan.
+    """
+    batch = (
+        'DECLARE @x INT = 1;\n'
+        'SELECT name AS batch_stmt_one FROM sys.databases WHERE database_id = @x;\n'
+        'SELECT state_desc AS batch_stmt_two FROM sys.databases WHERE database_id = @x + 1;'
+    )
+
+    def _run_batch():
+        with sa_conn.cursor() as cursor:
+            cursor.execute('USE master')
+            cursor.execute(batch)
+            while cursor.nextset():
+                pass
+
+    dbm_instance['query_metrics']['lookback_window'] = 60
+    check = SQLServer(CHECK_NAME, {}, [dbm_instance])
+
+    dd_run_check(check)
+    _run_batch()
+    dd_run_check(check)
+    _run_batch()
+    dd_run_check(check)
+
+    dbm_samples = aggregator.get_event_platform_events('dbm-samples')
+    plan_events = [
+        e
+        for e in dbm_samples
+        if e.get('dbm_type') == 'plan'
+        and not e['db'].get('procedure_name')
+        and (
+            'batch_stmt_one' in (e['db'].get('statement') or '') or 'batch_stmt_two' in (e['db'].get('statement') or '')
+        )
+    ]
+    assert len(plan_events) == 2
+    assert plan_events[0]['sqlserver']['plan_handle'] == plan_events[1]['sqlserver']['plan_handle']
+    for event in plan_events:
+        assert event['db']['query_signature']
+        definition = event['db']['plan']['definition']
+        assert definition
+        parsed_plan = ET.fromstring(definition.encode('utf-8'))
+        stmts = parsed_plan.findall('.//{*}StmtSimple')
+        assert len(stmts) == 1
+        marker = 'batch_stmt_one' if 'batch_stmt_one' in event['db']['statement'] else 'batch_stmt_two'
+        other = 'batch_stmt_two' if marker == 'batch_stmt_one' else 'batch_stmt_one'
+        assert marker in stmts[0].attrib.get('StatementText', '')
+        assert other not in definition

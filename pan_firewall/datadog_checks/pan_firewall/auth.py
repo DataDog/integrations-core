@@ -13,7 +13,7 @@ from .errors import PanosApiError, PanosAuthError
 from .xml_utils import text
 
 if TYPE_CHECKING:
-    from datadog_checks.base.utils.http import RequestsWrapper
+    from datadog_checks.base.utils.http_protocol import HTTPClient
 
 
 @dataclass(frozen=True)
@@ -30,7 +30,7 @@ class KeyManager:
     one login attempt per run, never a retry loop, though one a minute can still reach a PAN-OS lockout threshold.
     """
 
-    def __init__(self, http: RequestsWrapper, host: str, creds: Credentials):
+    def __init__(self, http: HTTPClient, host: str, creds: Credentials):
         self._http = http
         self._host = host
         self._url = api_url(host)

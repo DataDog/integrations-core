@@ -14,6 +14,7 @@ from .types import Instance
 
 class VoltDBCheck(AgentCheck):
     __NAMESPACE__ = 'voltdb'
+    AGNOSTIC_HTTP_CLIENT = True
 
     def __init__(self, name, init_config, instances):
         # type: (str, dict, list) -> None
@@ -29,7 +30,7 @@ class VoltDBCheck(AgentCheck):
         if self._config.mode == MODE_HTTP:
             self._client = HttpClient(
                 url=self._config.url,
-                http_get=self.http.get,
+                http=self.http,
                 username=self._config.username,
                 password=self._config.password,
                 password_hashed=self._config.password_hashed,

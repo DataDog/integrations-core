@@ -16,14 +16,14 @@ jobs:
           - SLACK_CHANNEL_ID
           - SLACK_CHANNEL_ID_AGENT_INTEGRATIONS_REVIEWS
     steps:
-    - uses: DataDog/slapr@4b5efe2ce585e45898bb88c4fa303e226e8199e4 # 1.0.0
-      env:
-        GITHUB_TOKEN: "${{ secrets.GITHUB_TOKEN }}"
-        SLACK_CHANNEL_ID: "${{ vars[matrix.slack_channel_variable] }}"
-        SLACK_API_TOKEN: "${{ secrets.SLACK_API_TOKEN }}"
-        SLAPR_BOT_USER_ID: "${{ vars.SLAPR_BOT_USER_ID }}"
-        SLAPR_EMOJI_REVIEW_STARTED: "review_started"
-        SLAPR_EMOJI_APPROVED: "approved2"
-        SLAPR_EMOJI_CHANGES_REQUESTED: "changes_requested"
-        SLAPR_EMOJI_MERGED: "merged"
-        SLAPR_EMOJI_CLOSED: "closed"
+    - uses: DataDog/slapr@1c074e1dfd433f91a679d5113f7f8b956b65d973 # v1.2.0
+      with:
+        github-token: "${{ secrets.GITHUB_TOKEN }}"
+        slack-channel-id: "${{ vars[matrix.slack_channel_variable] }}"
+        slack-api-token: "${{ secrets.SLACK_API_TOKEN }}"
+        bot-user-id: "${{ vars.SLAPR_BOT_USER_ID }}"
+        emoji-review-started: "review_started"
+        emoji-approved: "approved2"
+        emoji-changes-requested: "changes_requested"
+        emoji-merged: "merged"
+        emoji-closed: "closed"

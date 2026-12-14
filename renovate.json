@@ -1,6 +1,8 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "dependencyDashboard": true,
+  "dependencyDashboard": {
+    "enabled": true
+  },
   "enabledManagers": [
     "github-actions",
     "custom.regex"
@@ -126,6 +128,16 @@
         "renovate/actions",
         "qa/skip-qa"
       ]
+    },
+    {
+      "description": "Split action updates in resolve-build-deps.yaml into their own PR group because modifying that workflow triggers full dependency resolution, multi-hour wheel builds, and wheel promotion.",
+      "matchManagers": [
+        "github-actions"
+      ],
+      "matchFileNames": [
+        ".github/workflows/resolve-build-deps.yaml"
+      ],
+      "groupName": "resolve-build-deps actions"
     },
     {
       "matchManagers": [

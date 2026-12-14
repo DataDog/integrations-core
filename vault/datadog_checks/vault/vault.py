@@ -113,7 +113,12 @@ class Vault(OpenMetricsBaseCheck):
                 self.process(self._scraper_config, self._metric_transformers)
             except Exception as e:
                 error = str(e)
-                if self._client_token_path and error.startswith('403 Client Error: Forbidden for url'):
+                if (
+                    self._client_token_path
+                    and isinstance(e, requests.exceptions.HTTPError)
+                    and e.response is not None
+                    and e.response.status_code == 403
+                ):
                     message = 'Permission denied, refreshing the client token...'
                     self.log.warning(message)
                     self.renew_client_token()
