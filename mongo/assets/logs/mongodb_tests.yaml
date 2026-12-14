@@ -554,4 +554,36 @@ tests:
     tags:
      - "source:LOGS_SOURCE"
     timestamp: 1614672001500
+ -
+  sample: |-
+    {
+      "msg" : "CMD: drop",
+      "s" : "I",
+      "c" : "COMMAND",
+      "t" : {
+        "$date" : "2021-03-02T08:05:12.250+00:00"
+      },
+      "ctx" : "conn12",
+      "id" : 20332,
+      "attr" : {
+        "namespace" : "appdb.orders"
+      }
+    }
+  result:
+    custom:
+      attr:
+        namespace: "appdb.orders"
+      c: "COMMAND"
+      ctx: "conn12"
+      id: 20332
+      mongo:
+        namespace: "appdb.orders"
+      s: "I"
+      t:
+        $date: "2021-03-02T08:05:12.250+00:00"
+    message: "CMD: drop"
+    status: "info"
+    tags:
+     - "source:LOGS_SOURCE"
+    timestamp: 1614672312250
 
