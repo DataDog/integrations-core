@@ -1,6 +1,7 @@
 # (C) Datadog, Inc. 2019-present
 # All rights reserved
 # Licensed under a 3-clause BSD style license (see LICENSE)
+import base64
 import datetime
 import json
 import logging
@@ -710,6 +711,46 @@ def test_kubernetes_exec_replaces_invalid_certificate_without_expiry(fake_http, 
         assert client.list('pods') == {'items': []}
     assert plugin.call_count == 2
     assert len(fake_http.requests) == 1
+
+
+@pytest.mark.parametrize('inline', [False, True], ids=['paths', 'inline-data'])
+def test_kubernetes_static_key_loading_does_not_prompt(tmp_path, monkeypatch, mocker, inline):
+    key = private_key()
+    name = cert_name('Synthetic encrypted key')
+    cert = cert_builder(name, name, key).sign(key, hashes.SHA256())
+    cert_pem = cert.public_bytes(serialization.Encoding.PEM)
+    key_pem = key.private_bytes(
+        serialization.Encoding.PEM,
+        serialization.PrivateFormat.PKCS8,
+        serialization.BestAvailableEncryption(b'test-only-passphrase'),
+    )
+    if inline:
+        user = {
+            'client-certificate-data': base64.b64encode(cert_pem).decode(),
+            'client-key-data': base64.b64encode(key_pem).decode(),
+        }
+    else:
+        cert_path, key_path = tmp_path / 'client.pem', tmp_path / 'client.key'
+        cert_path.write_bytes(cert_pem)
+        key_path.write_bytes(key_pem)
+        user = {'client-certificate': str(cert_path), 'client-key': str(key_path)}
+    config = {
+        'current-context': 'synthetic',
+        'contexts': [{'name': 'synthetic', 'context': {'cluster': 'api', 'user': 'account'}}],
+        'clusters': [{'name': 'api', 'cluster': {'server': 'https://cluster.example.test'}}],
+        'users': [{'name': 'account', 'user': user}],
+    }
+    load_cert_chain = ssl.SSLContext.load_cert_chain
+
+    def load_without_prompt(context, certfile, keyfile=None, password=None):
+        assert password == '', 'do not call OpenSSL without an explicit password'
+        return load_cert_chain(context, certfile, keyfile, password)
+
+    monkeypatch.setattr(ssl.SSLContext, 'load_cert_chain', load_without_prompt)
+    request = mocker.patch('requests.Session.get')
+    with KubernetesClient(kubeconfig=config) as client, pytest.raises(ssl.SSLError):
+        client.list('pods')
+    request.assert_not_called()
 
 
 class TestAIAChasing:

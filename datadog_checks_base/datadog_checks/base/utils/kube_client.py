@@ -388,6 +388,8 @@ class KubernetesClient:
             self._exec_files = None
         tls = self._tls.copy()
         if self._server.startswith('https://'):
+            # Never let OpenSSL prompt for a client key passphrase in the Agent process.
+            tls['tls_private_key_password'] = ''
             try:
                 if credential.certificate is not None:
                     self._exec_files = TemporaryDirectory(prefix='dd-kube-exec-')
@@ -396,9 +398,7 @@ class KubernetesClient:
                         path = base / name
                         path.write_text(pem, encoding='utf-8')
                         tls[name] = str(path)
-                    # Validate before the next request can depend on a cached pair. An explicit password
-                    # prevents OpenSSL from prompting for an encrypted key in the Agent process.
-                    tls['tls_private_key_password'] = ''
+                    # Validate before the next request can depend on a cached pair.
                     ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT).load_cert_chain(
                         tls['tls_cert'], tls['tls_private_key'], password=tls['tls_private_key_password']
                     )
