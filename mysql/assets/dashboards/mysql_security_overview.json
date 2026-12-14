@@ -842,7 +842,7 @@
                         "id": 2265398439906149,
                         "definition": {
                             "type": "note",
-                            "content": "Security events from the MySQL **error log**: failed logins (*Access denied*), aborted connections, server starts and shutdowns, and insecure configuration such as an empty root password, self-signed certificates or deprecated TLS versions. Error-log records carry no database user, client IP or operation, so these widgets follow the `host` filter only. With the general log on, MySQL also writes each failed login there, so those are counted separately. On MySQL 8.0.4 and later (default `log_error_verbosity=2`), set `log_error_verbosity=3` to log failed logins and aborted connections.",
+                            "content": "Security events from the MySQL **error log**: failed logins (*Access denied*), aborted connections, server starts and shutdowns, and insecure configuration such as an empty root password, self-signed certificates or deprecated TLS versions. Error-log records carry no database user, client IP or operation, so these widgets follow the `host` filter only. With the general log on, MySQL also writes each failed login there, so those are counted separately. On MySQL 8.0.4 and later (default `log_error_verbosity=2`), set `log_error_verbosity=3` to log failed logins and aborted connections. If you use `log_filter_dragnet`, also allow those events in its rules.",
                             "background_color": "blue",
                             "font_size": "14",
                             "text_align": "left",
@@ -855,7 +855,7 @@
                         "layout": {
                             "x": 0,
                             "y": 0,
-                            "width": 2,
+                            "width": 3,
                             "height": 3
                         }
                     },
@@ -897,9 +897,9 @@
                             ]
                         },
                         "layout": {
-                            "x": 2,
+                            "x": 3,
                             "y": 0,
-                            "width": 10,
+                            "width": 9,
                             "height": 3
                         }
                     },
