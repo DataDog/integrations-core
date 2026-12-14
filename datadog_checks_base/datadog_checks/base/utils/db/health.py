@@ -7,7 +7,7 @@
 from __future__ import annotations
 
 import time
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from cachetools import TLRUCache
 
@@ -51,6 +51,13 @@ DEFAULT_COOLDOWN = 60 * 5
 
 def ttl(_key, value, now):
     return now + value
+
+
+class HealthEventEncoder(json.JSONEncoder):
+    def default(self, value: Any) -> Any:
+        if isinstance(value, Enum):
+            return value.value
+        return super().default(value)
 
 
 class Health:
@@ -112,7 +119,8 @@ class Health:
                     'ddagentversion': datadog_agent.get_version(),
                     'ddagenthostname': datadog_agent.get_hostname(),
                     'data': data,
-                }
+                },
+                cls=HealthEventEncoder,
             ),
             "dbm-health",
         )

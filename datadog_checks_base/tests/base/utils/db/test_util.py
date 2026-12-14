@@ -6,6 +6,7 @@ import datetime
 import decimal
 import time
 from concurrent.futures.thread import ThreadPoolExecutor
+from enum import Enum
 from ipaddress import IPv4Address
 
 import mock
@@ -140,6 +141,38 @@ def test_ratelimiting_ttl_cache():
 
     for i in range(5, 10):
         assert cache.acquire(i), "cache should be empty again so these keys should go in OK"
+
+
+class IntegrationHealthEvent(Enum):
+    COLLECTION_FAILED = 'collection_failed'
+
+
+@pytest.mark.parametrize(
+    'name,status',
+    [(HealthEvent.INITIALIZATION, HealthStatus.OK), (IntegrationHealthEvent.COLLECTION_FAILED, HealthStatus.ERROR)],
+)
+def test_health_event_serializes_enum_values(aggregator, name: Enum, status: HealthStatus):
+    check = AgentCheck()
+    Health(check).submit_health_event(
+        name=name,
+        status=status,
+        tags=['env:test'],
+        data={'features': [{'key': IntegrationHealthEvent.COLLECTION_FAILED}]},
+    )
+
+    events = aggregator.get_event_platform_events('dbm-health')
+    assert len(events) == 1
+    assert events[0]['name'] == name.value
+    assert events[0]['status'] == status.value
+    assert events[0]['tags'] == ['env:test']
+    assert events[0]['data'] == {'features': [{'key': 'collection_failed'}]}
+
+
+def test_health_event_rejects_unsupported_data():
+    with pytest.raises(TypeError, match='not JSON serializable'):
+        Health(AgentCheck()).submit_health_event(
+            name=HealthEvent.INITIALIZATION, status=HealthStatus.OK, data={'unsupported': object()}
+        )
 
 
 def test_dbm_async_job_missed_collection_interval(aggregator):
