@@ -368,6 +368,32 @@ def test_adsi_search_reads_every_value_range(mocker):
     assert entries == [{'distinguishedName': [dn], 'memberOf': ['g1', 'g2', 'g3', 'g4', 'g5']}]
 
 
+def test_adsi_search_without_dn_does_not_stop_the_search(mocker):
+    # An ACL can hide the DN that the rest of a large attribute is read from; the rows after it must still be read.
+    dn = 'CN=other,OU=Users,DC=corp'
+    searchers = {
+        'LDAP://dc1/DC=corp': [
+            FakeSearcher(
+                [
+                    {'objectGUID': [b'1'], 'memberOf;range=0-1': ['g1', 'g2']},
+                    {'objectGUID': [b'2'], 'distinguishedName': [dn], 'memberOf': ['g3']},
+                ]
+            )
+        ],
+    }
+    mocker.patch('win32api.GetComputerNameEx', return_value='dc1')
+    mocker.patch('win32com.adsi.ADsGetObject', side_effect=lambda path, iid: searchers[path].pop(0))
+
+    entries = list(
+        AdsiDirectory().search('DC=corp', '(objectClass=user)', ['objectGUID', 'distinguishedName', 'memberOf'])
+    )
+
+    assert entries == [
+        {'objectGUID': [b'1'], 'memberOf': ['g1', 'g2']},
+        {'objectGUID': [b'2'], 'distinguishedName': [dn], 'memberOf': ['g3']},
+    ]
+
+
 def test_adsi_global_catalog_search_binds_to_the_global_catalog(mocker):
     # Serverless `GC://` finds a Global Catalog in the Agent's forest; naming a child domain can fail to locate one.
     paths = []
@@ -1150,6 +1176,47 @@ def test_unreadable_entry_is_skipped_without_stopping_the_snapshot(
     debug = [r.getMessage() for r in caplog.records if r.levelno == logging.DEBUG]
     assert any(m.startswith(f'Skipping active_directory_user {JDOE_DN}') for m in debug)
     assert any(m.startswith(f'Skipping active_directory_computer CN=WEB1,CN=Computers,{DOMAIN_DN}') for m in debug)
+
+
+@pytest.mark.parametrize('record_type', ['users', 'computers'])
+def test_entry_without_dn_is_skipped(aggregator, dd_run_check, fake_directory, clock, record_type):
+    # Without a DN the rest of a large attribute can't be read, so the entry may hold partial values; never send it.
+    entries = {
+        'users': [user_entry(1, JDOE_DN, memberOf=['g1']), user_entry(2, BOSS_DN)],
+        'computers': [computer_entry(1, 'WEB1'), computer_entry(2, 'WEB2')],
+    }[record_type]
+    del entries[0]['distinguishedName']
+    fake_directory(FakeDirectory(**{record_type: entries}))
+    dd_run_check(ActiveDirectoryDirectoryCheck('active_directory', {}, [{'collect_directory': True}]))
+
+    assert [r.key for r in decode_resources(aggregator)] == [guid_str(2)]
+
+
+@pytest.mark.parametrize(
+    'chan_size, users, warned',
+    [
+        pytest.param(None, 101, True, id='default_exceeded'),
+        pytest.param(None, 100, False, id='default_not_exceeded'),
+        pytest.param(2, 3, True, id='configured_exceeded'),
+        # Set through DD_GENRESOURCES_INPUT_CHAN_SIZE, the Agent returns the value as a string.
+        pytest.param('3', 3, False, id='configured_as_string'),
+    ],
+)
+def test_snapshot_larger_than_input_chan_size_is_reported(
+    dd_run_check, datadog_agent, fake_directory, clock, chan_size, users, warned
+):
+    # The Agent drops records past genresources.input_chan_size, and the check can't see those drops.
+    if chan_size is not None:
+        datadog_agent._config['genresources.input_chan_size'] = chan_size
+    fake_directory(FakeDirectory(users=[user_entry(n, f'CN=u{n},CN=Users,{DOMAIN_DN}') for n in range(1, users + 1)]))
+    check = ActiveDirectoryDirectoryCheck('active_directory', {}, [{'collect_directory': True}])
+    dd_run_check(check)
+
+    expected = (
+        f'Sent {users} records, more than genresources.input_chan_size ({chan_size or 100}); the Agent may drop '
+        'some. Set genresources.input_chan_size in datadog.yaml above the number of users and computers.'
+    )
+    assert (expected in check.get_warnings()) is warned
 
 
 def test_unreadable_pdc_role_owner_is_reported(aggregator, dd_run_check, fake_directory, clock, caplog):

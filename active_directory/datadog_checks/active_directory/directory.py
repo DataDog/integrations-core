@@ -21,7 +21,14 @@ from typing import Protocol
 from datadog_checks.base import AgentCheck
 from datadog_checks.base.utils.genresources import INCLUDE_ALL
 
+try:
+    import datadog_agent
+except ImportError:
+    from datadog_checks.base.stubs import datadog_agent
+
 DEFAULT_CRAWL_INTERVAL = 3600
+# The Agent's default for `genresources.input_chan_size`.
+DEFAULT_INPUT_CHAN_SIZE = 100
 MIN_CRAWL_INTERVAL = 1800
 EXPIRY_INTERVALS = 3
 PAGE_SIZE = 1000
@@ -405,9 +412,11 @@ class AdsiDirectory:
                     entry.setdefault(attribute, []).extend(column_values(values))
                     if value_range and not value_range.endswith('*'):
                         next_range[attribute] = int(value_range.rsplit('-', 1)[1]) + 1
-                for attribute, start in next_range.items():
+                # Without a readable DN the rest can't be read. The partial entry is still yielded: the record
+                # builders reject entries without a DN, so its partial values are never sent.
+                dn = _first(entry, 'distinguishedName')
+                for attribute, start in next_range.items() if dn else ():
                     # Also read the DN, so a follow-up that is itself partial can read the next range.
-                    dn = entry['distinguishedName'][0]
                     rest = self.read_object(dn, ['distinguishedName', f'{attribute};range={start}-*'], global_catalog)
                     entry[attribute].extend(rest.get(attribute, []))
                 yield entry
@@ -536,6 +545,14 @@ class ActiveDirectoryDirectoryCheck(AgentCheck):
 
         self._crawl_gauge('directory.records', sent_users, tags + [f'record_type:{USER_TYPE}'])
         self._crawl_gauge('directory.records', sent_computers, tags + [f'record_type:{COMPUTER_TYPE}'])
+
+        # The Agent drops records that don't fit its genresources buffer, and the check can't see those drops.
+        chan_size = int(datadog_agent.get_config('genresources.input_chan_size') or DEFAULT_INPUT_CHAN_SIZE)
+        if (sent := sent_users + sent_computers) > chan_size:
+            self._crawl_warning(
+                f'Sent {sent} records, more than genresources.input_chan_size ({chan_size}); the Agent may drop '
+                'some. Set genresources.input_chan_size in datadog.yaml above the number of users and computers.'
+            )
 
     def _privileged_groups(
         self, directory: Directory, domain_dn: str, domain_sid: str
