@@ -8,8 +8,11 @@ from datadog_checks.base.errors import SkipInstanceError
 from datadog_checks.base.stubs import datadog_agent
 from datadog_checks.infiniband import InfinibandCheck
 from datadog_checks.infiniband.port_capabilities import (
+    ETHTOOL_LINK_SETTINGS_HEADER_FMT,
+    ETHTOOL_LINK_SETTINGS_HEADER_SIZE,
     decode_ethtool_supported_modes,
     parse_portinfo_payload,
+    query_ethtool_capabilities,
 )
 
 from . import conftest
@@ -234,6 +237,35 @@ def test_decode_ethtool_supported_modes(bits, expected_rate, expected_width):
     for bit in bits:
         words[bit // 32] |= 1 << (bit % 32)
     assert decode_ethtool_supported_modes(words) == (expected_rate, expected_width)
+
+
+def test_query_ethtool_capabilities_handshake():
+    # Exercises the two-step ETHTOOL_GLINKSETTINGS ioctl packing/unpacking (including
+    # native pointer packing in struct ifreq, which fails if '=P' is used).
+    import ctypes
+    import struct
+
+    def fake_ioctl(_fd, _req, ifr):
+        ptr = struct.unpack_from("P", ifr, 16)[0]
+        hdr = ctypes.string_at(ptr, ETHTOOL_LINK_SETTINGS_HEADER_SIZE)
+        fields = list(struct.unpack(ETHTOOL_LINK_SETTINGS_HEADER_FMT, hdr))
+        if fields[9] == 0:
+            fields[9] = -4  # 4 u32 words (128 bits)
+            packed = struct.pack(ETHTOOL_LINK_SETTINGS_HEADER_FMT, *fields)
+            ctypes.memmove(ptr, packed, len(packed))
+        else:
+            # Set bit 89 (400000baseCR4) in word 2
+            words = [0, 0, 1 << (89 - 64), 0]
+            packed = struct.pack("=4I", *words)
+            ctypes.memmove(ptr + ETHTOOL_LINK_SETTINGS_HEADER_SIZE, packed, len(packed))
+        return 0
+
+    with (
+        mock.patch('datadog_checks.infiniband.port_capabilities.sys.platform', 'linux'),
+        mock.patch('datadog_checks.infiniband.port_capabilities.fcntl') as mock_fcntl,
+    ):
+        mock_fcntl.ioctl.side_effect = fake_ioctl
+        assert query_ethtool_capabilities('ens5f0') == (400_000_000_000.0, 4)
 
 
 @pytest.mark.parametrize(

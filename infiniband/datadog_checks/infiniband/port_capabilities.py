@@ -192,7 +192,7 @@ def query_ethtool_capabilities(netdev: str) -> tuple[float | None, int | None]:
         with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
             # Step 1: handshake with link_mode_masks_nwords=0 to learn mask length (-nwords).
             probe = array.array("B", struct.pack(ETHTOOL_LINK_SETTINGS_HEADER_FMT, ETHTOOL_GLINKSETTINGS, *([0] * 20)))
-            ifr = bytearray((ifname + struct.pack("=P", probe.buffer_info()[0])).ljust(IFREQ_SIZE, b"\x00"))
+            ifr = bytearray((ifname + struct.pack("P", probe.buffer_info()[0])).ljust(IFREQ_SIZE, b"\x00"))
             fcntl.ioctl(sock.fileno(), SIOCETHTOOL, ifr)
             nwords = -struct.unpack(ETHTOOL_LINK_SETTINGS_HEADER_FMT, probe.tobytes())[9]
             if nwords <= 0 or nwords > 16:
@@ -218,7 +218,7 @@ def query_ethtool_capabilities(netdev: str) -> tuple[float | None, int | None]:
                 *([0] * 7),
             )
             buf = array.array("B", header + b"\x00" * (3 * nwords * 4))
-            ifr = bytearray((ifname + struct.pack("=P", buf.buffer_info()[0])).ljust(IFREQ_SIZE, b"\x00"))
+            ifr = bytearray((ifname + struct.pack("P", buf.buffer_info()[0])).ljust(IFREQ_SIZE, b"\x00"))
             fcntl.ioctl(sock.fileno(), SIOCETHTOOL, ifr)
             raw = buf.tobytes()
             supported = list(struct.unpack_from(f"={nwords}I", raw, ETHTOOL_LINK_SETTINGS_HEADER_SIZE))
