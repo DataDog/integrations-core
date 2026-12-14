@@ -54,6 +54,17 @@ def test_fake_response_distinguishes_unavailable_lookup_from_no_peer_certificate
     assert FakeHTTPResponse(peer_cert=None).get_peer_cert(raise_if_unavailable=True) is None
 
 
+def test_fake_response_cannot_query_peer_certificate_after_close():
+    response = FakeHTTPResponse(peer_cert=b'certificate')
+    response.close()
+
+    with pytest.raises(HTTPClientPeerCertUnavailableError) as exc_info:
+        response.get_peer_cert(raise_if_unavailable=True)
+
+    assert exc_info.value.response is response
+    assert response.get_peer_cert() is None
+
+
 @pytest.mark.parametrize(
     ('content', 'encoding', 'expected_text'),
     [
