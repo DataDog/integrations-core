@@ -555,7 +555,7 @@
                         "id": 9715726999467385,
                         "definition": {
                             "type": "note",
-                            "content": "Destructive statements (`DROP TABLE`, `DROP DATABASE`/`SCHEMA`, `TRUNCATE TABLE`) and slow-query actors are where mass deletion or data theft shows first. A client IP or user you don't recognise is worth a look.",
+                            "content": "Destructive statements (`DROP TABLE`, `DROP DATABASE`/`SCHEMA`, `TRUNCATE TABLE`) and slow-query actors are where mass deletion or data theft shows first. The slow log only records statements slower than `long_query_time` (10 s by default). A client IP or user you don't recognise is worth a look.",
                             "background_color": "blue",
                             "font_size": "14",
                             "text_align": "left",
@@ -761,7 +761,7 @@
                     {
                         "id": 7676295760874222,
                         "definition": {
-                            "title": "Destructive statements by host (slow log)",
+                            "title": "Slow destructive statements by host (slow log)",
                             "title_size": "16",
                             "title_align": "left",
                             "type": "toplist",
