@@ -15,7 +15,7 @@ from __future__ import annotations
 import dataclasses
 import re
 from collections.abc import Callable
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 
 import pytest
 from markdown_it import MarkdownIt
@@ -42,10 +42,11 @@ from ddev.cli.ci.tests.pr_comment import (
     summary_line,
 )
 from ddev.cli.ci.tests.progress import DispatcherProgress, ExecutionState, ProgressError
-from ddev.cli.ci.tests.status import Status
+from ddev.cli.ci.tests.status import Status, TeardownOverride
 from ddev.event_bus.shutdown import ShutdownKind, ShutdownRequest
 from ddev.utils.platform import PlatformName
 from tests.cli.ci.tests.helpers import (
+    TOTAL_JOBS,
     attempt,
     batch_progress,
     failing_report,
@@ -978,6 +979,34 @@ def test_a_real_failure_is_not_displaced_by_groups_with_only_missing_results():
 # ---------------------------------------------------------------------------
 
 
+TEARDOWN_JOB_URL = "https://github.com/o/r/actions/runs/121/job/19"
+
+
+@pytest.mark.parametrize(
+    ("override", "expected_note"),
+    [
+        (
+            TeardownOverride("failed", TEARDOWN_JOB_URL),
+            f"⚠️ [`batch-01`]({TEARDOWN_JOB_URL}): tests passed, but teardown failed; counted as passed",
+        ),
+        (
+            TeardownOverride("timed out", TEARDOWN_JOB_URL),
+            f"⚠️ [`batch-01`]({TEARDOWN_JOB_URL}): tests passed, but teardown timed out; counted as passed",
+        ),
+        (None, None),
+    ],
+    ids=["failure", "timeout", "normal-pass"],
+)
+def test_batch_note_explains_passing_despite_teardown(override: TeardownOverride | None, expected_note: str | None):
+    batch = dataclasses.replace(batch_progress("batch-01", job_progress(attempt())), teardown_override=override)
+    body = render_comment(DispatcherProgress(batches=(batch,), done=True))
+
+    if expected_note is not None:
+        assert expected_note in body
+    else:
+        assert "counted as passed" not in body
+
+
 def test_a_batch_only_failure_is_linked_and_says_what_happened():
     """A workflow can fail in a step no target's job covers, leaving nothing to group."""
     progress = DispatcherProgress(
@@ -1367,6 +1396,37 @@ def test_skipped_and_cancelled_are_shown_only_when_non_zero():
     clean = render_comment(uniform_progress(done=True))
     assert "skipped" not in clean
     assert "cancelled" not in clean
+
+
+@pytest.mark.parametrize(
+    "elapsed, expected",
+    [
+        (timedelta(seconds=45.9), "⏱️ 45s"),
+        (timedelta(minutes=18, seconds=33), "⏱️ 18m 33s"),
+        (timedelta(hours=1, seconds=12), "⏱️ 1h 0m 12s"),
+    ],
+    ids=["seconds", "minutes", "hours"],
+)
+def test_a_finished_run_ends_its_totals_with_how_long_it_took(elapsed: timedelta, expected: str):
+    body = render_comment(uniform_progress(done=True), elapsed=elapsed)
+
+    assert f"✅ {TOTAL_JOBS} passed · nothing failed · {expected}\n" in body
+
+
+@pytest.mark.parametrize(
+    "done, shutdown, shown",
+    [
+        (True, None, True),
+        (False, ShutdownRequest.cancelled(), True),
+        (False, None, False),
+    ],
+    ids=["finished", "stopped", "running"],
+)
+def test_only_a_terminal_report_says_how_long_the_run_took(done: bool, shutdown: ShutdownRequest | None, shown: bool):
+    """Between updates a running report's duration would go stale, so it is the final word's alone."""
+    body = render_comment(uniform_progress(done=done), shutdown=shutdown, elapsed=timedelta(minutes=2))
+
+    assert ("⏱️ 2m 0s" in body) is shown
 
 
 def test_a_cancelled_batch_reads_as_cancelled_neither_passed_nor_failed():

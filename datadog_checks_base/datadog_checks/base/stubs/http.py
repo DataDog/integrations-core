@@ -8,13 +8,15 @@ from collections.abc import Callable, Iterable, Iterator, Mapping
 from dataclasses import dataclass, field
 from datetime import timedelta
 from enum import Enum, auto
+from http.cookiejar import Cookie, CookieJar
 from types import MappingProxyType
 from typing import TYPE_CHECKING, Any, Unpack
+from urllib.parse import urlsplit
 
 from datadog_checks.base.utils.headers import get_default_headers
 from datadog_checks.base.utils.headers import get_header as get_header_value
 from datadog_checks.base.utils.headers import set_header as set_header_value
-from datadog_checks.base.utils.http_exceptions import HTTPClientStatusError
+from datadog_checks.base.utils.http_exceptions import HTTPClientStatusError, HTTPCookieConflictError
 from datadog_checks.base.utils.http_protocol import HTTPHeaders, HTTPRequestOptions, HTTPResponse
 from datadog_checks.base.utils.tls import TlsConfig
 
@@ -199,6 +201,66 @@ class FakeHTTPResponse:
         return self.ok
 
 
+class FakeCookies:
+    """Implements `HTTPCookies` over a standard library cookie jar, so the fake loads no HTTP library."""
+
+    def __init__(self) -> None:
+        self._jar = CookieJar()
+
+    def get(
+        self, name: str, default: str | None = None, *, domain: str | None = None, path: str | None = None
+    ) -> str | None:
+        matches = list(self._matching(name, domain, path))
+        if len(matches) > 1:
+            raise HTTPCookieConflictError(f'There are multiple cookies with name, {name!r}')
+        # A cookie without a value counts as missing, as in `requests`.
+        if not matches or matches[0].value is None:
+            return default
+        return matches[0].value
+
+    def set(self, name: str, value: str, *, domain: str = '', path: str = '/') -> None:
+        domain = domain.lower()
+        existing = next((cookie for cookie in self._matching(name, domain, path) if not cookie.is_expired()), None)
+        if existing is not None:
+            cookie = copy.copy(existing)
+            cookie.value = value
+        else:
+            cookie = Cookie(
+                version=0,
+                name=name,
+                value=value,
+                port=None,
+                port_specified=False,
+                domain=domain,
+                domain_specified=bool(domain),
+                domain_initial_dot=domain.startswith('.'),
+                path=path,
+                path_specified=bool(path),
+                secure=False,
+                expires=None,
+                discard=True,
+                comment=None,
+                comment_url=None,
+                rest={},
+            )
+        self._jar.set_cookie(cookie)
+
+    def delete(self, name: str, *, domain: str | None = None, path: str | None = None) -> None:
+        # Collect first: removing cookies while iterating the jar mutates it.
+        for cookie in list(self._matching(name, domain, path)):
+            self._jar.clear(cookie.domain, cookie.path, cookie.name)
+
+    def clear(self) -> None:
+        self._jar.clear()
+
+    def _matching(self, name: str, domain: str | None, path: str | None) -> Iterator[Cookie]:
+        # Domains are case-insensitive, as in `RequestsCookies`.
+        domain = None if domain is None else domain.lower()
+        for cookie in self._jar:
+            if cookie.name == name and domain in (None, cookie.domain) and path in (None, cookie.path):
+                yield cookie
+
+
 class FakeHTTPClient:
     """Backend-neutral HTTP client fake with explicit response registration."""
 
@@ -230,7 +292,9 @@ class FakeHTTPClient:
         # Recorded only: responses are preset, so tests simulate the cap with `stream_error`.
         self.max_line_size: int | None = None
         self.closed = False
-        self._cookies = dict(cookies or {})
+        self.cookies = FakeCookies()
+        for name, value in (cookies or {}).items():
+            self.cookies.set(name, value)
         # Shared with created clients so a setting changed after a check starts still reaches it.
         self._proxy_bypass: dict[str, bool | Callable[[str], bool]] = {'value': should_bypass_proxy}
         self.requests: list[RecordedRequest] = []
@@ -313,9 +377,13 @@ class FakeHTTPClient:
 
     def close(self) -> None:
         self.closed = True
+        self.cookies.clear()
 
     def get_cookie(self, name: str, default: str | None = None) -> str | None:
-        return self._cookies.get(name, default)
+        try:
+            return self.cookies.get(name, default)
+        except HTTPCookieConflictError:
+            return default
 
     def set_should_bypass_proxy(self, value: bool | Callable[[str], bool]) -> None:
         """Set what should_bypass_proxy returns, for this client and every client created from it."""
@@ -348,6 +416,15 @@ class FakeHTTPClient:
         outcome = self._take_outcome(request)
         if isinstance(outcome, Exception):
             raise outcome
+
+        persist = options.get('persist')
+        if persist is None:
+            persist = self.persist_connections
+        if persist:
+            # Like the real session, keep the cookies the server set.
+            host = (urlsplit(url).hostname or '').lower()
+            for name, value in outcome.cookies.items():
+                self.cookies.set(name, value, domain=host)
         return outcome
 
     def _take_outcome(self, request: RecordedRequest) -> HTTPResponse | Exception:

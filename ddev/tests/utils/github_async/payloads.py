@@ -20,6 +20,7 @@ def artifact(idx: int, expired: bool = False, **extra: Any) -> dict[str, Any]:
 def workflow_run_payload(
     id: int = 42,
     name: str = "CI",
+    display_title: str = "CI run",
     status: str | None = "completed",
     conclusion: str | None = "success",
     html_url: str = "https://github.com/owner/repo/actions/runs/42",
@@ -33,6 +34,7 @@ def workflow_run_payload(
         "status": status,
         "conclusion": conclusion,
         "html_url": html_url,
+        "display_title": display_title,
         "created_at": created_at,
         "updated_at": updated_at,
         **extra,
@@ -152,6 +154,7 @@ def full_pull_request_payload(
     state: str = "open",
     draft: bool = True,
     merged: bool = False,
+    mergeable: bool | None = None,
     locked: bool = False,
     title: str = "Fix bug",
     body: str = "Backport",
@@ -186,6 +189,7 @@ def full_pull_request_payload(
         "state": state,
         "draft": draft,
         "merged": merged,
+        "mergeable": mergeable,
         "locked": locked,
         "merge_commit_sha": merge_commit_sha,
         "title": title,
@@ -213,6 +217,30 @@ def full_pull_request_payload(
         "base": base if base is not None else {"ref": "master", "sha": "cafebabe00", "label": "owner:master"},
         "changed_files": changed_files,
         **extra,
+    }
+
+
+def commit_status_payload(
+    *,
+    context: str = "default",
+    description: str | None = None,
+    target_url: str | None = None,
+) -> dict[str, Any]:
+    return {
+        "id": 1,
+        "state": "success",
+        "context": context,
+        "description": description,
+        "target_url": target_url,
+    }
+
+
+def combined_commit_status_payload(*statuses: dict[str, Any], total_count: int | None = None) -> dict[str, Any]:
+    return {
+        "state": "pending",
+        "sha": "abc",
+        "total_count": len(statuses) if total_count is None else total_count,
+        "statuses": list(statuses),
     }
 
 

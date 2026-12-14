@@ -73,7 +73,6 @@ requests-toolbelt,PyPI,Apache-2.0,"Copyright 2014 Ian Cordasco, Cory Benfield"
 requests-unixsocket2,PyPI,ISC,Copyright (c) 2024 - 2025 thelab
 rethinkdb,PyPI,Apache-2.0,Copyright 2018 RethinkDB.
 securesystemslib,PyPI,MIT,Copyright (c) 2016 Santiago Torres
-semver,PyPI,BSD-3-Clause,"Copyright (c) 2013, Konstantine Rybnikov"
 service-identity,PyPI,MIT,Copyright (c) 2014 Hynek Schlawack and the service-identity contributors
 simplejson,PyPI,MIT,Copyright (c) 2006 Bob Ippolito
 supervisor,PyPI,BSD-3-Clause-Modification,"Copyright (c) 2002-2005, Daniel Krech, http://eikeon.com/"

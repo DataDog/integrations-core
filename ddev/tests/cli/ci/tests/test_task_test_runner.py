@@ -9,9 +9,11 @@ import asyncio
 import json
 import logging
 import secrets
-from collections.abc import Callable
+from collections.abc import AsyncIterator, Callable
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
+from uuid import UUID
 
 import httpx
 import pytest
@@ -20,6 +22,7 @@ from pydantic import ValidationError
 from ddev.cli.ci.dispatch_run import ResolvedRun
 from ddev.cli.ci.tests import messages, task_test_runner
 from ddev.cli.ci.tests.dispatcher_attributes import run_fields
+from ddev.cli.ci.tests.dispatcher_config import GitHubRetryConfig, RetryLimitsConfig
 from ddev.cli.ci.tests.messages import BatchFinished, BatchJob, TestBatch
 from ddev.cli.ci.tests.progress import ExecutionState
 from ddev.cli.ci.tests.status import Status
@@ -36,6 +39,7 @@ from ddev.monitoring.metrics import MetricKind
 from ddev.utils.github_async import AsyncGitHubClient, GitHubResponse
 from ddev.utils.github_async.models import (
     Artifact,
+    CombinedCommitStatus,
     WorkflowJob,
     WorkflowJobConclusion,
     WorkflowJobStatus,
@@ -59,10 +63,14 @@ from tests.helpers.github_async import (
     FakeAsyncGitHubClient,
     make_artifact,
     make_artifacts_list,
+    make_combined_commit_status,
+    make_commit_status,
     make_response,
+    make_workflow_dispatch_result,
     make_workflow_job,
     make_workflow_jobs_list,
     make_workflow_run,
+    make_workflow_runs_list,
 )
 from tests.helpers.monitoring import RecordingJsonHandler, RecordingSink, make_monitor
 
@@ -325,6 +333,27 @@ def failed_by_operation(sink: RecordingSink) -> dict[str, float]:
     return totals
 
 
+@pytest.mark.parametrize(("method", "attempts"), [("list_workflow_jobs", 5), ("get_workflow_run", 8)])
+async def test_404_reads_use_configured_safe_retry_limits(tmp_path: Path, method: str, attempts: int):
+    safe = RetryLimitsConfig(
+        attempts=5, timeout_seconds=45.0, wait_initial_seconds=0.2, wait_max_seconds=4.0, wait_jitter_seconds=0.1
+    )
+    client = FakeAsyncGitHubClient(safe_retry_policy=GitHubRetryConfig(safe=safe).to_policies().safe)
+    runner = make_runner(client, tmp_path)
+
+    await runner.process_message(make_batch())
+
+    calls = client.calls_to(method)
+    assert calls
+    for call in calls:
+        policy = call.kwargs["retry"]
+        assert policy.attempts == attempts
+        assert policy.timeout == safe.timeout_seconds
+        assert policy.wait_initial == safe.wait_initial_seconds
+        assert policy.wait_max == safe.wait_max_seconds
+        assert policy.wait_jitter == safe.wait_jitter_seconds
+
+
 async def test_a_jobs_listing_not_yet_visible_after_dispatch_is_retried(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
@@ -352,6 +381,20 @@ async def test_a_jobs_listing_not_yet_visible_after_dispatch_is_retried(
     assert failed_by_operation(sink) == {"refresh_jobs": 0}
 
 
+async def test_list_jobs_collects_every_page(tmp_path: Path):
+    client = FakeAsyncGitHubClient()
+    expected = [make_workflow_job(id=idx, name=f"job-{idx}") for idx in range(51)]
+    client.mock_response(
+        "list_workflow_jobs",
+        [make_workflow_jobs_list(expected[:50]), make_workflow_jobs_list(expected[50:])],
+    )
+    runner = make_runner(client, tmp_path)
+
+    jobs = await runner._list_jobs(123, "batch-1", "listing workflow jobs")
+
+    assert [job.id for job in jobs] == [job.id for job in expected]
+
+
 async def test_a_workflow_run_not_yet_visible_after_dispatch_is_retried(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ):
@@ -375,7 +418,34 @@ async def test_a_workflow_run_not_yet_visible_after_dispatch_is_retried(
     assert failed_by_operation(sink) == {"fetch_workflow": 0, "refresh_jobs": 0}
 
 
-@pytest.mark.parametrize("status_code, attempts", [(404, 3), (403, 1)], ids=["not-found", "forbidden"])
+async def test_a_batch_finishes_when_its_dispatched_run_is_slow_to_become_visible(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    advance_clock_on_sleep(FakeClock(), monkeypatch)
+    batch = make_batch()
+    jobs = make_workflow_jobs_list([make_workflow_job(name=batch.job_list[0].name)]).model_dump(mode="json")
+    responses = [
+        httpx.Response(200, json=make_workflow_dispatch_result().model_dump(mode="json")),
+        *(httpx.Response(404) for _ in range(4)),
+        httpx.Response(200, json=make_workflow_run().model_dump(mode="json")),
+        httpx.Response(200, json=jobs),
+        httpx.Response(200, json=make_artifacts_list([]).model_dump(mode="json")),
+        httpx.Response(200, json=jobs),
+    ]
+    client = AsyncGitHubClient("token", transport=httpx.MockTransport(lambda request: responses.pop(0)))
+    runner = make_runner(client, tmp_path)  # type: ignore[arg-type]
+
+    try:
+        await runner.process_message(batch)
+    finally:
+        await client.aclose()
+
+    [finished] = finished_messages(runner)
+    assert finished.batch_id == batch.batch_id
+    assert finished.status is Status.SUCCESS
+
+
+@pytest.mark.parametrize("status_code, attempts", [(404, 8), (403, 1)], ids=["not-found", "forbidden"])
 async def test_a_workflow_run_read_failure_stops_after_its_retry_budget(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, status_code: int, attempts: int
 ):
@@ -411,6 +481,281 @@ async def test_a_dispatch_github_refuses_fails_the_dispatch_operation_only(tmp_p
     assert [record.value for record in sink.records_named("operations.count")] == [1]
 
 
+@pytest.mark.parametrize(
+    ("failure", "lookup_number", "redispatched", "other_match", "unidentified"),
+    [
+        pytest.param(500, 1, False, None, False, id="server-error"),
+        pytest.param(httpx.ReadTimeout("response timed out"), 2, False, None, False, id="read-timeout"),
+        pytest.param(httpx.WriteTimeout("send timed out"), 3, False, None, False, id="write-timeout"),
+        pytest.param(httpx.ReadError("response lost"), 1, False, None, False, id="read-error"),
+        pytest.param(httpx.RemoteProtocolError("connection closed"), 1, False, None, False, id="protocol-error"),
+        pytest.param(503, 2, True, None, False, id="second-response-lost"),
+        pytest.param(503, 1, True, (789, "failure"), False, id="lowest-matching-run-wins"),
+        pytest.param(500, 1, False, (123, "cancelled"), False, id="cancelled-lower-match-ignored"),
+        pytest.param(500, 1, False, None, True, id="unidentified-before-exact-match"),
+    ],
+)
+async def test_ambiguous_dispatch_adopts_its_run(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    failure: int | Exception,
+    lookup_number: int,
+    redispatched: bool,
+    other_match: tuple[int, str] | None,
+    unidentified: bool,
+):
+    """A lost response must still publish and track the batch\'s run."""
+    clock = FakeClock(start=0)
+    advance_clock_on_sleep(clock, monkeypatch)
+    monkeypatch.setattr(task_test_runner, "monotonic", clock)
+    identity = UUID(int=42)
+    monkeypatch.setattr(task_test_runner, "uuid4", lambda: identity)
+    if isinstance(failure, int):
+        request = httpx.Request("POST", "https://api.github.com/dispatches")
+        failure = httpx.HTTPStatusError("dispatch failed", request=request, response=httpx.Response(failure))
+    fake = FakeAsyncGitHubClient()
+    if redispatched:
+        fake.mock_response("create_workflow_dispatch", httpx.ReadTimeout("first response lost"), once=True)
+    fake.mock_response("create_workflow_dispatch", failure, once=True)
+    unrelated = make_workflow_run(
+        id=7, display_title="Test Batch" if unidentified else f"Test Batch [dispatch:{UUID(int=1).hex}] batch-err"
+    )
+    first_lookups = 3 if redispatched else 0
+    for _ in range(first_lookups + lookup_number - 1):
+        fake.mock_response("list_workflow_runs", make_workflow_runs_list([unrelated]), once=True)
+    found = make_workflow_run(id=456, display_title=f"Test Batch [dispatch:{identity.hex}] batch-err")
+    first_page = [unrelated]
+    if other_match is not None:
+        run_id, conclusion = other_match
+        first_page.append(make_workflow_run(id=run_id, display_title=found.display_title, conclusion=conclusion))
+    total_count = len(first_page) + 1
+    fake.mock_response(
+        "list_workflow_runs",
+        [
+            make_response(make_workflow_runs_list(first_page, total_count=total_count)),
+            make_response(make_workflow_runs_list([found], total_count=total_count)),
+        ],
+    )
+    handler = RecordingJsonHandler()
+    monitoring, sink = recording_runtime(handler=handler)
+    runner = make_runner(fake, tmp_path, monitor=monitoring.component("test-runner"))
+    batch = make_batch()
+    started = datetime.now(UTC)
+
+    assert await runner._dispatch_batch(batch) == (456, found.html_url)
+
+    dispatches = fake.calls_to("create_workflow_dispatch")
+    assert len(dispatches) == (2 if redispatched else 1)
+    assert all(call.kwargs["inputs"] == dispatches[0].kwargs["inputs"] for call in dispatches)
+    lookups = fake.calls_to("list_workflow_runs")
+    assert len(lookups) == first_lookups + lookup_number
+    assert clock() == (60 if redispatched else 0) + (10, 30, 60)[lookup_number - 1]
+    assert lookups[0].kwargs["event"] == "workflow_dispatch"
+    created = datetime.fromisoformat(lookups[0].kwargs["created"].removeprefix(">="))
+    assert started - timedelta(seconds=61) <= created <= datetime.now(UTC) - timedelta(seconds=60)
+    assert batch.run_id == 456
+    [progress] = drain_queue(runner.bus.queue)
+    assert (progress.run_id, progress.workflow_url) == (456, found.html_url)
+    assert [record.value for record in sink.records_named("batches.count")] == [1]
+    assert failed_by_operation(sink) == {"dispatch_batch": 0}
+    events = [event for event in handler.events if event.get("batch_id") == batch.batch_id]
+    failures = [event for event in events if "Ambiguous dispatch failure" in event["event"]]
+    assert [event["dispatch_attempt"] for event in failures] == ([1, 2] if redispatched else [1])
+    assert any(
+        "found run 456" in event["event"]
+        and event["run_id"] == 456
+        and event["matching_runs"] == (2 if other_match is not None else 1)
+        for event in events
+    )
+    assert any("adopted run 456" in event["event"] and event["run_id"] == 456 for event in events)
+    await runner.cancel_dispatched_runs()
+    assert fake.last_call("cancel_workflow_run").kwargs["run_id"] == 456
+
+
+@pytest.mark.parametrize(
+    ("retry_failure", "lookup_count", "elapsed", "rejects_identity"),
+    [
+        pytest.param(None, 3, 60, False, id="success"),
+        pytest.param(503, 6, 120, False, id="second-server-error-no-run"),
+        pytest.param(httpx.ReadTimeout("response timed out"), 6, 120, False, id="second-timeout-no-run"),
+        pytest.param(422, 3, 60, False, id="second-refusal"),
+        pytest.param(None, 0, 0, True, id="unsupported-identity-fallback"),
+        pytest.param(503, 0, 0, True, id="fallback-server-error-without-recovery"),
+        pytest.param(httpx.ReadTimeout("response lost"), 0, 0, True, id="fallback-timeout-without-recovery"),
+        pytest.param(422, 0, 0, True, id="fallback-rejected"),
+    ],
+)
+async def test_dispatch_retries_once_after_rejection_or_complete_absence(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    retry_failure: int | Exception | None,
+    lookup_count: int,
+    elapsed: int,
+    rejects_identity: bool,
+):
+    """A definite rejection or complete absence permits a bounded replay, not a dispatch loop."""
+    clock = FakeClock(start=0)
+    advance_clock_on_sleep(clock, monkeypatch)
+    monkeypatch.setattr(task_test_runner, "monotonic", clock)
+    identity = UUID(int=42)
+    monkeypatch.setattr(task_test_runner, "uuid4", lambda: identity)
+    request = httpx.Request("POST", "https://api.github.com/dispatches")
+    rejection = {"message": 'Unexpected inputs provided: ["dispatch_id"]'}
+    failure = httpx.HTTPStatusError(
+        "dispatch failed",
+        request=request,
+        response=httpx.Response(422 if rejects_identity else 500, json=rejection if rejects_identity else None),
+    )
+    fake = FakeAsyncGitHubClient()
+    fake.mock_response("create_workflow_dispatch", failure, once=True)
+    if isinstance(retry_failure, int):
+        retry_failure = httpx.HTTPStatusError(
+            "retry failed", request=request, response=httpx.Response(retry_failure, json=rejection)
+        )
+    if retry_failure is not None:
+        fake.mock_response("create_workflow_dispatch", retry_failure, once=True)
+    cancelled = make_workflow_run(
+        id=7, display_title=f"Test Batch [dispatch:{identity.hex}] batch-err", conclusion="cancelled"
+    )
+    fake.mock_response("list_workflow_runs", make_workflow_runs_list([cancelled]))
+    handler = RecordingJsonHandler()
+    runner = make_runner(fake, tmp_path, handler=handler)
+    batch = make_batch()
+
+    if retry_failure is None:
+        assert await runner._dispatch_batch(batch) == (123, DEFAULT_DISPATCH_HTML_URL)
+    else:
+        with pytest.raises(type(retry_failure)) as raised:
+            await runner._dispatch_batch(batch)
+        assert raised.value is retry_failure
+        assert batch.run_id is None
+
+    dispatches = fake.calls_to("create_workflow_dispatch")
+    assert len(dispatches) == 2
+    first_inputs, second_inputs = (call.kwargs["inputs"] for call in dispatches)
+    if rejects_identity:
+        assert "dispatch_id" in first_inputs
+        assert "dispatch_id" not in second_inputs
+        assert {key: value for key, value in first_inputs.items() if key != "dispatch_id"} == second_inputs
+        expected_log = "Workflow does not accept dispatch_id; dispatching batch batch-err without recovery"
+    else:
+        assert first_inputs == second_inputs
+        expected_log = "Re-dispatching batch batch-err"
+    assert len(fake.calls_to("list_workflow_runs")) == lookup_count
+    assert clock() == elapsed
+    assert [event["event"] for event in handler.events].count(expected_log) == 1
+
+
+@pytest.mark.parametrize(
+    ("listing", "reason", "redispatched"),
+    [
+        pytest.param(httpx.ReadTimeout("lookup timed out"), "lookup timed out", False, id="lookup-error"),
+        pytest.param(
+            make_workflow_runs_list([make_workflow_run()]),
+            "lacks a dispatch identity",
+            False,
+            id="unidentified-without-match",
+        ),
+        pytest.param(make_workflow_runs_list(total_count=1001), "truncated or incomplete", False, id="search-limit"),
+        pytest.param(make_workflow_runs_list(total_count=1), "truncated or incomplete", False, id="missing-page"),
+        pytest.param(
+            make_workflow_runs_list(
+                [make_workflow_run(display_title=f"Test Batch [dispatch:{UUID(int=42).hex}] batch-err")], total_count=2
+            ),
+            "truncated or incomplete",
+            False,
+            id="matching-run-in-incomplete-listing",
+        ),
+        pytest.param([], "truncated or incomplete", False, id="no-pages"),
+        pytest.param(httpx.ReadError("lookup response lost"), "lookup response lost", True, id="second-lookup-error"),
+    ],
+)
+async def test_ambiguous_dispatch_fails_when_lookup_is_inconclusive(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, listing: Any, reason: str, redispatched: bool
+):
+    """An uncertain lookup cannot justify another batch launch."""
+    clock = FakeClock(start=0)
+    advance_clock_on_sleep(clock, monkeypatch)
+    monkeypatch.setattr(task_test_runner, "monotonic", clock)
+    monkeypatch.setattr(task_test_runner, "uuid4", lambda: UUID(int=42))
+    request = httpx.Request("POST", "https://api.github.com/dispatches")
+    failure = httpx.HTTPStatusError("dispatch failed", request=request, response=httpx.Response(500))
+    fake = FakeAsyncGitHubClient()
+    fake.mock_response("create_workflow_dispatch", failure)
+    if redispatched:
+        for _ in range(3):
+            fake.mock_response("list_workflow_runs", make_workflow_runs_list(), once=True)
+    fake.mock_response("list_workflow_runs", listing)
+    handler = RecordingJsonHandler()
+    monitoring, sink = recording_runtime(handler=handler)
+    runner = make_runner(fake, tmp_path, monitor=monitoring.component("test-runner"))
+
+    with pytest.raises(httpx.HTTPStatusError) as raised:
+        await runner._dispatch_batch(make_batch())
+
+    assert raised.value is failure
+    assert len(fake.calls_to("create_workflow_dispatch")) == (2 if redispatched else 1)
+    assert drain_queue(runner.bus.queue) == []
+    assert sink.records_named("batches.count") == []
+    assert failed_by_operation(sink) == {"dispatch_batch": 1}
+    assert any("not re-dispatching" in event["event"] and reason in event["event"] for event in handler.events)
+
+
+async def test_ambiguous_dispatch_surfaces_unexpected_lookup_error(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    clock = FakeClock(start=0)
+    advance_clock_on_sleep(clock, monkeypatch)
+    monkeypatch.setattr(task_test_runner, "monotonic", clock)
+    request = httpx.Request("POST", "https://api.github.com/dispatches")
+    failure = httpx.HTTPStatusError("dispatch failed", request=request, response=httpx.Response(503))
+    lookup_error = TypeError("unexpected lookup error")
+    fake = FakeAsyncGitHubClient()
+    fake.mock_response("create_workflow_dispatch", failure)
+    fake.mock_response("list_workflow_runs", lookup_error)
+    runner = make_runner(fake, tmp_path)
+
+    with pytest.raises(TypeError) as raised:
+        await runner._dispatch_batch(make_batch())
+
+    assert raised.value is lookup_error
+    assert len(fake.calls_to("create_workflow_dispatch")) == 1
+
+
+@pytest.mark.parametrize(
+    ("failure", "payload"),
+    [
+        pytest.param(422, None, id="empty-rejection"),
+        pytest.param(403, None, id="forbidden"),
+        pytest.param(httpx.ConnectError("not sent"), None, id="connect-error"),
+        pytest.param(httpx.ConnectTimeout("not sent"), None, id="connect-timeout"),
+        pytest.param(httpx.PoolTimeout("not sent"), None, id="pool-timeout"),
+        pytest.param(422, {"message": 'Unexpected inputs provided: ["other"]'}, id="other-input"),
+        pytest.param(422, {"message": 'Unexpected inputs provided: ["dispatch_id_extra"]'}, id="similar-input"),
+        pytest.param(422, {"message": "Required input 'dispatch_id' not provided"}, id="other-rejection"),
+        pytest.param(422, ["dispatch_id"], id="non-object-rejection"),
+        pytest.param(400, {"message": 'Unexpected inputs provided: ["dispatch_id"]'}, id="not-validation-status"),
+    ],
+)
+async def test_non_ambiguous_dispatch_failure_does_not_lookup_runs(
+    tmp_path: Path, failure: int | Exception, payload: Any
+):
+    """Refusals and pre-send failures must retain their existing dispatch failure behavior."""
+    if isinstance(failure, int):
+        request = httpx.Request("POST", "https://api.github.com/dispatches")
+        failure = httpx.HTTPStatusError(
+            "dispatch refused", request=request, response=httpx.Response(failure, json=payload)
+        )
+    fake = FakeAsyncGitHubClient()
+    fake.mock_response("create_workflow_dispatch", failure)
+    runner = make_runner(fake, tmp_path)
+
+    with pytest.raises(type(failure)) as raised:
+        await runner._dispatch_batch(make_batch())
+
+    assert raised.value is failure
+    assert len(fake.calls_to("create_workflow_dispatch")) == 1
+    fake.assert_not_called("list_workflow_runs")
+
+
 async def test_collection_publishes_outcomes_before_a_cancellable_artifact_request(tmp_path: Path):
     client, artifacts = FakeAsyncGitHubClient(), FakeAsyncGitHubClient()
     batch = make_batch()
@@ -436,7 +781,7 @@ async def test_collection_publishes_outcomes_before_a_cancellable_artifact_reque
         assert collecting.state is ExecutionState.ARTIFACT_DOWNLOAD
         assert collecting.status is Status.FAILURE
         assert collecting.jobs[0].conclusion == "failure"
-        assert client.last_call("list_workflow_jobs").kwargs["per_page"] == 100
+        assert client.last_call("list_workflow_jobs").kwargs["per_page"] == 50
         assert artifacts.last_call("list_workflow_run_artifacts").kwargs["per_page"] == 100
     finally:
         task.cancel()
@@ -1283,6 +1628,191 @@ async def test_process_message_reports_completed_workflow_status(
 
     [finished] = finished_messages(runner)
     assert finished.status is expected
+    assert not fake.calls_to("create_commit_status")
+
+
+@pytest.mark.parametrize(
+    ("conclusion", "pr_number", "expected_context", "expected_outcome", "latest_status", "post_behavior"),
+    [
+        pytest.param(
+            "failure",
+            123,
+            "Dispatcher / batch-01 (beta, non-blocking)",
+            "failed",
+            "pending",
+            "succeeds",
+            id="failed-teardown-pr",
+        ),
+        pytest.param(
+            "cancelled",
+            None,
+            "Dispatcher (nightly) / batch-01 (beta, non-blocking)",
+            "timed out",
+            "failure",
+            "succeeds",
+            id="timed-out-teardown-nightly",
+        ),
+        pytest.param(
+            "failure", 123, "Dispatcher / batch-01 (beta, non-blocking)", "failed", "pending", "fails", id="post-fails"
+        ),
+        pytest.param(
+            "failure", 123, "Dispatcher / batch-01 (beta, non-blocking)", "failed", "pending", "hangs", id="post-hangs"
+        ),
+        pytest.param(
+            "failure", 123, "Dispatcher / batch-01 (beta, non-blocking)", "failed", "newer-run", "skips", id="stale-run"
+        ),
+        pytest.param(
+            "failure", 123, "Dispatcher / batch-01 (beta, non-blocking)", "failed", "missing", "skips", id="no-status"
+        ),
+        pytest.param(
+            "failure",
+            123,
+            "Dispatcher / batch-01 (beta, non-blocking)",
+            "failed",
+            "read-fails",
+            "skips",
+            id="read-fails",
+        ),
+        pytest.param("success", 123, None, None, None, "skips", id="normal-pass"),
+    ],
+)
+async def test_batch_commit_status_is_settled_only_for_teardown_override(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    conclusion: str,
+    pr_number: int | None,
+    expected_context: str | None,
+    expected_outcome: str | None,
+    latest_status: str | None,
+    post_behavior: str,
+):
+    batch = make_batch("batch-01")
+    fake = FakeAsyncGitHubClient()
+    resolved = ResolvedRun(
+        repository="DataDog/integrations-core",
+        head_sha="head-sha-aaa",
+        checkout_sha="merge-sha-bbb" if pr_number is not None else "head-sha-aaa",
+        head_branch="a-branch",
+        all_targets=False,
+        pr_number=pr_number,
+        context="pr" if pr_number is not None else "nightly",
+    )
+    workflow_run = make_workflow_run(conclusion=conclusion, run_attempt=2)
+    fake.mock_response("get_workflow_run", make_workflow_run(status="in_progress", run_attempt=1), once=True)
+    fake.mock_response("get_workflow_run", workflow_run)
+    teardown = make_workflow_job(
+        id=3,
+        name="teardown",
+        conclusion=WorkflowJobConclusion(conclusion),
+        run_attempt=2,
+        runner_name="runner",
+        started_at="2026-01-01T10:00:00Z",
+        completed_at="2026-01-01T10:05:00Z",
+        html_url=f"{workflow_run.html_url}/job/3",
+    )
+    mock_jobs(
+        fake,
+        [
+            make_workflow_job(id=1, name="setup", run_attempt=2),
+            make_workflow_job(id=2, name=batch.job_list[0].name, run_attempt=2),
+            teardown,
+        ],
+    )
+    newer_run_id = 1234
+    if latest_status == "read-fails":
+        fake.mock_response("get_combined_commit_status", httpx.ReadTimeout("Status lookup failed"))
+    elif expected_context is not None:
+        unrelated = make_commit_status(
+            context="Dispatcher / batch-02 (beta, non-blocking)", target_url=workflow_run.html_url
+        )
+        pages = [make_response(make_combined_commit_status([unrelated]))]
+        if latest_status != "missing":
+            target = (
+                f"{workflow_run.html_url.rsplit('/', 1)[0]}/{newer_run_id}"
+                if latest_status == "newer-run"
+                else f"{workflow_run.html_url}?attempt=2"
+            )
+            status = make_commit_status(
+                context=expected_context.upper(),
+                state="failure" if latest_status == "failure" else "pending",
+                target_url=target,
+            )
+            pages.append(make_response(make_combined_commit_status([status])))
+        fake.mock_response("get_combined_commit_status", pages)
+    if post_behavior == "fails":
+        fake.mock_response("create_commit_status", httpx.ReadTimeout("Status request timed out"))
+    handler = RecordingJsonHandler()
+    runner = make_runner(fake, tmp_path, handler=handler, run=resolved, pr_number=pr_number)
+    published_before_lookup: list[BatchFinished] = []
+    get_combined_commit_status = fake.get_combined_commit_status
+
+    async def read_status(*args: Any, **kwargs: Any) -> AsyncIterator[GitHubResponse[CombinedCommitStatus]]:
+        published_before_lookup.extend(finished_messages(runner))
+        async for page in get_combined_commit_status(*args, **kwargs):
+            yield page
+
+    monkeypatch.setattr(fake, "get_combined_commit_status", read_status)
+    if post_behavior == "hangs":
+        create_commit_status = fake.create_commit_status
+
+        async def hang_on_post(*args: Any, **kwargs: Any) -> None:
+            await create_commit_status(*args, **kwargs)
+            await asyncio.Future()
+
+        monkeypatch.setattr(fake, "create_commit_status", hang_on_post)
+        monkeypatch.setattr(task_test_runner, "STATUS_SETTLEMENT_TIMEOUT", 0)
+
+    async with asyncio.timeout(5):
+        await runner.process_message(batch)
+
+    [finished] = published_before_lookup + finished_messages(runner)
+    assert finished.status is Status.SUCCESS
+    if expected_outcome is None:
+        assert finished.teardown_override is None
+        fake.assert_not_called("get_combined_commit_status")
+    else:
+        assert finished.teardown_override is not None
+        assert finished.teardown_override.outcome == expected_outcome
+        assert finished.teardown_override.job_url == teardown.html_url
+        assert published_before_lookup == [finished]
+        [lookup] = fake.calls_to("get_combined_commit_status")
+        assert lookup.kwargs["ref"] == resolved.head_sha
+
+    if post_behavior == "skips":
+        fake.assert_not_called("create_commit_status")
+    else:
+        [post] = fake.calls_to("create_commit_status")
+        assert post.kwargs == {
+            "owner": "DataDog",
+            "repo": "integrations-core",
+            "sha": resolved.head_sha,
+            "state": "success",
+            "context": expected_context,
+            "description": f"All jobs passed; teardown {expected_outcome}",
+            "target_url": workflow_run.html_url,
+            "timeout": None,
+        }
+
+    error = {"fails": "Status request timed out", "hangs": "TimeoutError"}.get(post_behavior)
+    if latest_status == "read-fails":
+        error = "Status lookup failed"
+    if error is not None:
+        assert any(
+            event["level"] == "warning"
+            and event["event"] == "Failed to settle commit status for batch batch-01"
+            and error in event["exception"]
+            for event in handler.events
+        )
+    if latest_status == "newer-run":
+        assert any(
+            event["level"] == "info"
+            and event["event"]
+            == (
+                f"Skipping commit status settlement for batch batch-01 (run {workflow_run.id}): "
+                f"latest status points at run {newer_run_id}"
+            )
+            for event in handler.events
+        )
 
 
 @pytest.mark.asyncio

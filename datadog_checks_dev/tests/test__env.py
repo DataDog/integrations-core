@@ -106,3 +106,59 @@ def test_e2e_mode_comes_from_launch_environment(launch_env, expected):
     output = subprocess.check_output([sys.executable, '-c', script], env=env, text=True)
 
     assert output.strip() == str(expected)
+
+
+class SetUpError(Exception):
+    pass
+
+
+@pytest.mark.parametrize('failing_step', ['up', 'condition', 'fixture_body'])
+def test_environment_run_tears_down_failed_setup_in_set_up_only_mode(failing_step):
+    # A failed `ddev env start` must not leave a kind cluster or Compose project running that ddev has no record of
+    up = mock.MagicMock(return_value=None, side_effect=SetUpError if failing_step == 'up' else None)
+    down = mock.MagicMock()
+    condition = mock.MagicMock(side_effect=SetUpError if failing_step == 'condition' else None)
+
+    with EnvVars({E2E_TEAR_DOWN: 'false'}), mock.patch('datadog_checks.dev.env.running_on_ci', return_value=False):
+        with pytest.raises(SetUpError):
+            with environment_run(up=up, down=down, conditions=[condition]):
+                if failing_step == 'fixture_body':
+                    raise SetUpError
+
+    down.assert_called_once_with()
+
+
+def test_environment_run_keeps_successful_setup_in_set_up_only_mode():
+    # `ddev env test` and `ddev env stop` rely on the environment still running after `ddev env start`
+    down = mock.MagicMock()
+
+    with EnvVars({E2E_TEAR_DOWN: 'false'}):
+        with environment_run(up=mock.MagicMock(return_value=None), down=down):
+            pass
+
+    down.assert_not_called()
+
+
+def test_environment_run_reports_cleanup_failure_on_setup_error():
+    # The user must see both the setup error and that the environment may still be running
+    down = mock.MagicMock(side_effect=RuntimeError('cleanup failed'))
+
+    with EnvVars({E2E_TEAR_DOWN: 'false'}), mock.patch('datadog_checks.dev.env.running_on_ci', return_value=False):
+        with pytest.raises(SetUpError) as exc_info:
+            with environment_run(up=mock.MagicMock(side_effect=SetUpError), down=down):
+                pass
+
+    assert any('cleanup failed' in note for note in exc_info.value.__notes__)
+
+
+def test_environment_run_tears_down_failed_setup_when_on_error_fails():
+    # `docker_run` collects logs in `on_error`; a failed or interrupted log dump must not skip the cleanup
+    down = mock.MagicMock()
+    on_error = mock.MagicMock(side_effect=RuntimeError('logs failed'))
+
+    with EnvVars({E2E_TEAR_DOWN: 'false'}), mock.patch('datadog_checks.dev.env.running_on_ci', return_value=False):
+        with pytest.raises(RuntimeError):
+            with environment_run(up=mock.MagicMock(side_effect=SetUpError), down=down, on_error=on_error):
+                pass
+
+    down.assert_called_once_with()

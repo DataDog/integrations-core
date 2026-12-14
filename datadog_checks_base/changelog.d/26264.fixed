@@ -1,0 +1,1 @@
+Bump `ddtrace` to 4.16.5 to support Rust 1.100.0+ during macOS wheel builds.

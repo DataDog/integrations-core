@@ -17,6 +17,9 @@ from ddev.utils.github_async.models import (
     CheckRun,
     CheckRunConclusion,
     CheckRunStatus,
+    CombinedCommitStatus,
+    CommitStatus,
+    CommitStatusState,
     FileCommit,
     FileContent,
     GitHubUser,
@@ -38,6 +41,7 @@ from ddev.utils.github_async.models import (
     WorkflowJobsList,
     WorkflowJobStatus,
     WorkflowRun,
+    WorkflowRunsList,
 )
 from ddev.utils.github_errors import GitHubAuthenticationError, GitHubBodyTooLongError
 from tests.utils.github_async.helpers import (
@@ -51,6 +55,8 @@ from tests.utils.github_async.helpers import (
 from tests.utils.github_async.payloads import (
     artifact,
     check_run_payload,
+    combined_commit_status_payload,
+    commit_status_payload,
     file_commit_payload,
     file_content_payload,
     full_pull_request_payload,
@@ -145,6 +151,53 @@ async def test_get_workflow_run_success(status: str, is_completed: bool) -> None
     assert result.data.id == 42
     assert result.data.status == status
     assert result.data.is_completed is is_completed
+
+
+async def test_list_workflow_runs_filters_and_paginates():
+    paths = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.method == "GET"
+        assert request.url.path == "/repos/owner/repo/actions/workflows/test-batch.yml/runs"
+        paths.append(str(request.url))
+        if len(paths) == 1:
+            assert dict(request.url.params) == {
+                "per_page": "100",
+                "branch": "master",
+                "event": "workflow_dispatch",
+                "created": ">=2026-11-08T00:00:00Z",
+            }
+            return json_response(
+                {"total_count": 2, "workflow_runs": [workflow_run_payload(id=1, display_title="first")]},
+                headers={
+                    "link": (
+                        '<https://api.github.com/repos/owner/repo/actions/workflows/test-batch.yml/runs?page=2>; '
+                        'rel="next"'
+                    )
+                },
+            )
+        assert dict(request.url.params) == {"page": "2"}
+        return json_response({"total_count": 2, "workflow_runs": [workflow_run_payload(id=2, display_title="second")]})
+
+    client = make_client(httpx.MockTransport(handler))
+    pages = [
+        page
+        async for page in client.list_workflow_runs(
+            "owner",
+            "repo",
+            "test-batch.yml",
+            per_page=100,
+            branch="master",
+            event="workflow_dispatch",
+            created=">=2026-11-08T00:00:00Z",
+        )
+    ]
+    assert len(paths) == 2
+    assert all(isinstance(page.data, WorkflowRunsList) for page in pages)
+    assert [(run.id, run.display_title) for page in pages for run in page.data.workflow_runs] == [
+        (1, "first"),
+        (2, "second"),
+    ]
 
 
 async def test_list_workflow_run_artifacts_single_page() -> None:
@@ -367,6 +420,10 @@ GITHUB_PAGE_SIZE_LIMIT = 100
 @pytest.mark.parametrize(
     "call",
     [
+        pytest.param(
+            lambda client, size: first_page(client.list_workflow_runs("o", "r", "test-batch.yml", per_page=size)),
+            id="list_workflow_runs",
+        ),
         pytest.param(
             lambda client, size: first_page(client.list_workflow_run_artifacts("o", "r", 1, per_page=size)),
             id="list_workflow_run_artifacts",
@@ -684,6 +741,74 @@ async def test_add_labels_to_issue_success() -> None:
     result = await client.add_labels_to_issue("owner", "repo", 3, ["qa/skip-qa", "backport/7.62.x"])
     assert [label.name for label in result.data] == ["qa/skip-qa", "backport/7.62.x"]
     assert all(isinstance(label, Label) for label in result.data)
+
+
+async def test_get_combined_commit_status_follows_pages():
+    path = "/repos/o/r/commits/release%2F7.62/status"
+    target_url = "https://github.com/o/r/actions/runs/1"
+    next_url = f"https://api.github.com{path}?per_page=1&page=2"
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.method == "GET"
+        assert request.url.raw_path.split(b"?")[0] == path.encode()
+        assert request.url.params["per_page"] == "1"
+        if request.url.params.get("page") == "2":
+            return json_response(
+                combined_commit_status_payload(
+                    commit_status_payload(context="ci", target_url=target_url), total_count=2
+                )
+            )
+        return json_response(
+            combined_commit_status_payload(commit_status_payload(context="other"), total_count=2),
+            headers={"Link": f'<{next_url}>; rel="next"'},
+        )
+
+    client = make_client(httpx.MockTransport(handler))
+    first, second = [
+        page.data async for page in client.get_combined_commit_status("o", "r", "release/7.62", per_page=1)
+    ]
+
+    assert first == CombinedCommitStatus(
+        state="pending",
+        sha="abc",
+        total_count=2,
+        statuses=[CommitStatus(id=1, state="success", context="other", description=None, target_url=None)],
+    )
+    assert second.statuses == [
+        CommitStatus(id=1, state="success", context="ci", description=None, target_url=target_url)
+    ]
+
+
+async def test_create_commit_status_success():
+    target_url = "https://github.com/o/r/actions/runs/1"
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.method == "POST"
+        assert request.url.path == "/repos/o/r/statuses/abc"
+        assert json.loads(request.content) == {
+            "state": "success",
+            "context": "ci",
+            "description": "Tests passed",
+            "target_url": target_url,
+        }
+        return json_response(
+            commit_status_payload(context="ci", description="Tests passed", target_url=target_url),
+            status_code=201,
+        )
+
+    client = make_client(httpx.MockTransport(handler))
+    result = await client.create_commit_status(
+        "o",
+        "r",
+        "abc",
+        state=CommitStatusState.SUCCESS,
+        context="ci",
+        description="Tests passed",
+        target_url=target_url,
+    )
+    assert result.data == CommitStatus(
+        id=1, state="success", context="ci", description="Tests passed", target_url=target_url
+    )
 
 
 async def test_create_check_run_success() -> None:

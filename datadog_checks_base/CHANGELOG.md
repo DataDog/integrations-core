@@ -2,6 +2,22 @@
 
 <!-- towncrier release notes start -->
 
+## 38.12.0 / 2026-12-07
+
+***Security***:
+
+* Refuse to follow redirects from network URLs to Unix socket URLs. ([#26237](https://github.com/DataDog/integrations-core/pull/26237))
+
+## 38.11.1 / 2026-12-07
+
+***Security***:
+
+* Refuse to follow redirects from network URLs to Unix socket URLs. ([#26237](https://github.com/DataDog/integrations-core/pull/26237))
+
+***Fixed***:
+
+* Fix Windows performance counters dropping every instance of a counter when its last instance (usually `_Total`) has a negative delta, and skipping the remaining `include_fast` patterns when one of them fails. ([#26002](https://github.com/DataDog/integrations-core/pull/26002))
+
 ## 38.11.0 / 2026-11-17
 
 ***Added***:
@@ -9,7 +25,7 @@
 * Add backend-agnostic HTTP protocols, exceptions, and structural test fakes, so checks and their tests can avoid depending on `requests`. Checks opt in by setting `AGNOSTIC_HTTP_CLIENT = True`, and checks that leave it unset keep their current HTTP behavior. ([#25420](https://github.com/DataDog/integrations-core/pull/25420))
 * Add a shared malloc_trim helper in datadog_checks.base.utils.native_memory for integrations that allocate heavily through C libraries. ([#25718](https://github.com/DataDog/integrations-core/pull/25718))
 
-## 38.10.0 / 2026-11-16
+## 38.10.0 / 2026-11-16 / Agent 7.86.0
 
 ***Security***:
 

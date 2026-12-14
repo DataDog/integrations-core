@@ -45,7 +45,9 @@ from .factories import (
     make_artifact,
     make_artifacts_list,
     make_check_run,
+    make_combined_commit_status,
     make_commit_info,
+    make_commit_status,
     make_file_commit,
     make_file_content,
     make_git_object,
@@ -66,6 +68,7 @@ from .factories import (
     make_workflow_job,
     make_workflow_jobs_list,
     make_workflow_run,
+    make_workflow_runs_list,
 )
 from .fake_client import DEFAULT_COMMENT_ID, DEFAULT_DISPATCH_HTML_URL, FakeAsyncGitHubClient, RecordedRequest
 
@@ -82,7 +85,9 @@ __all__ = [
     'make_artifact',
     'make_artifacts_list',
     'make_check_run',
+    'make_combined_commit_status',
     'make_commit_info',
+    'make_commit_status',
     'make_file_commit',
     'make_file_content',
     'make_git_object',
@@ -103,4 +108,5 @@ __all__ = [
     'make_workflow_job',
     'make_workflow_jobs_list',
     'make_workflow_run',
+    'make_workflow_runs_list',
 ]

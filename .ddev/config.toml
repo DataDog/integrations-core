@@ -145,8 +145,6 @@ rethinkdb = ['Apache-2.0']
 # https://github.com/ijl/orjson/blob/master/LICENSE-APACHE
 # https://github.com/ijl/orjson/blob/master/LICENSE-MIT
 orjson = ['Apache-2.0', 'MIT', 'MPL-2.0']
-# https://github.com/python-semver/python-semver/blob/master/LICENSE.txt
-semver = ['BSD-3-Clause']
 # https://github.com/simplejson/simplejson/blob/master/LICENSE.txt
 simplejson = ['MIT']
 # https://github.com/Supervisor/supervisor/blob/master/LICENSES.txt

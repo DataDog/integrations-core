@@ -9,6 +9,7 @@ from fnmatch import translate
 from math import isinf, isnan
 from os.path import isfile
 from re import compile
+from typing import Any
 
 import requests
 from binary import KIBIBYTE
@@ -26,6 +27,7 @@ from datadog_checks.base.utils.http_exceptions import (
     HTTPClientSSLError,
     HTTPClientStatusError,
 )
+from datadog_checks.base.utils.models.validation.security import check_default_bearer_token_path
 
 
 class OpenMetricsScraperMixin(object):
@@ -573,6 +575,7 @@ class OpenMetricsScraperMixin(object):
         if not scraper_config['_flush_first_value'] and scraper_config['use_process_start_time']:
             agent_start_time = datadog_agent.get_process_start_time()
 
+        self.check_default_bearer_token(scraper_config)
         if scraper_config['bearer_token_auth']:
             self._refresh_bearer_token(scraper_config)
 
@@ -1214,6 +1217,15 @@ class OpenMetricsScraperMixin(object):
         except Exception as err:
             self.log.error("Cannot get bearer token from path: %s - error: %s", path, err)
             raise
+
+    def check_default_bearer_token(self, scraper_config: dict[str, Any]) -> None:
+        """
+        Raise ConfigurationError if the default token file may not be read for this check's config provider.
+
+        Call it before sending a request: the provider is only known after `__init__`.
+        """
+        if scraper_config['bearer_token_auth'] and scraper_config['bearer_token_path'] is None:
+            check_default_bearer_token_path(self.KUBERNETES_TOKEN_PATH, self.security_config)
 
     def _refresh_bearer_token(self, scraper_config):
         """

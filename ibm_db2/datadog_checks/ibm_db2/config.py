@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING
 from datadog_checks.base import is_affirmative
 from datadog_checks.base.utils.containers import iter_unique
 
-from .config_models import InstanceConfig, defaults
+from .config_models import InstanceConfig, defaults, dict_defaults
 
 CONFIG_MODELS_PACKAGE = 'datadog_checks.ibm_db2.config_models'
 
@@ -39,6 +39,16 @@ def build_config(check: IbmDb2Check) -> InstanceConfig:
             **query_metrics,
         }
 
+    query_activity = instance.get('query_activity')
+    if query_activity is None:
+        query_activity = {}
+    if isinstance(query_activity, Mapping):
+        args['query_activity'] = {
+            'enabled': False,
+            'collection_interval': 10,
+            **{key: value for key, value in query_activity.items() if value is not None},
+        }
+
     custom_queries = list(instance.get('custom_queries', []))
     use_global_custom_queries = instance.get('use_global_custom_queries', True)
     if use_global_custom_queries == 'extend':
@@ -50,6 +60,15 @@ def build_config(check: IbmDb2Check) -> InstanceConfig:
     # The model defaults `connection_timeout` to 10, but an unset timeout has always meant "use the driver
     # default", so mark it as configured to keep the model from filling it in.
     args.setdefault('connection_timeout', None)
+
+    collect_schemas = instance.get('collect_schemas')
+    if collect_schemas is None:
+        collect_schemas = {}
+    if isinstance(collect_schemas, Mapping):
+        args['collect_schemas'] = {
+            **dict_defaults.instance_collect_schemas().model_dump(),
+            **{key: value for key, value in collect_schemas.items() if value is not None},
+        }
 
     config = check.load_configuration_model(
         CONFIG_MODELS_PACKAGE, 'InstanceConfig', args, check._get_config_model_context(args)

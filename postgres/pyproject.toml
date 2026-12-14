@@ -41,7 +41,6 @@ deps = [
     "boto3==1.43.119",
     "cachetools==7.2.1",
     "psycopg[c,pool]==3.3.4",
-    "semver==3.1.0",
 ]
 
 [project.urls]

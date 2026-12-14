@@ -16,7 +16,7 @@ import pytest
 from aiolimiter import AsyncLimiter
 
 from ddev.utils.github_async import AsyncGitHubClient, GitHubResponse
-from ddev.utils.github_async.models import PullRequest
+from ddev.utils.github_async.models import CommitStatusState, PullRequest
 from ddev.utils.rate_limiting import InstrumentedAsyncLimiter, RelaxedRateLimits
 from tests.cli.ci.tests.helpers import comment_page
 from tests.helpers.github_async import (
@@ -353,6 +353,11 @@ MIRROR_CALLS = [
         {'workflow_id': 'wf.yml'},
     ),
     ('get_workflow_run', lambda f, _: f.get_workflow_run('o', 'r', 42), {'run_id': 42}),
+    (
+        'list_workflow_runs',
+        lambda f, _: first_page(f.list_workflow_runs('o', 'r', 'test-batch.yml', branch='master')),
+        {'workflow_id': 'test-batch.yml', 'branch': 'master'},
+    ),
     ('with_rate_limit', lambda f, _: f.with_rate_limit(VIEW_RATE_LIMITER), {'rate_limiter': VIEW_RATE_LIMITER}),
     ('cancel_workflow_run', lambda f, _: f.cancel_workflow_run('o', 'r', 42), {'run_id': 42}),
     (
@@ -364,6 +369,16 @@ MIRROR_CALLS = [
         'enter_shutdown_mode',
         lambda f, _: f.enter_shutdown_mode(rate_limits=SHUTDOWN_RATE_LIMITS),
         {'rate_limits': SHUTDOWN_RATE_LIMITS},
+    ),
+    (
+        'get_combined_commit_status',
+        lambda f, _: first_page(f.get_combined_commit_status('o', 'r', 'abc123')),
+        {'ref': 'abc123'},
+    ),
+    (
+        'create_commit_status',
+        lambda f, _: f.create_commit_status('o', 'r', 'abc123', state=CommitStatusState.SUCCESS, context='batch-01'),
+        {'sha': 'abc123', 'state': CommitStatusState.SUCCESS, 'context': 'batch-01'},
     ),
     (
         'create_check_run',

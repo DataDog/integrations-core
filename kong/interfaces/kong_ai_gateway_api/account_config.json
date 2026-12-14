@@ -1,0 +1,78 @@
+{
+  "supported_auth_methods": [
+    {
+      "auth_name": "Konnect API token",
+      "bearer_token": {
+        "password_setting": {
+          "key": "kong_api_token",
+          "label": "Konnect API token",
+          "help": "Use a Konnect bearer token with permission to list AI Cost Management usage events. LLM provider keys cannot authenticate to Konnect.",
+          "editable": true,
+          "required": true,
+          "password": {}
+        }
+      }
+    }
+  ],
+  "additional_config_fields": [
+    {
+      "key": "kong_region",
+      "label": "Konnect region",
+      "help": "Select the region that hosts the AI Gateway in Konnect.",
+      "editable": true,
+      "required": true,
+      "dropdown": {
+        "options": [
+          {
+            "value": "us",
+            "label": "US"
+          },
+          {
+            "value": "eu",
+            "label": "EU"
+          },
+          {
+            "value": "au",
+            "label": "AU"
+          },
+          {
+            "value": "me",
+            "label": "ME"
+          },
+          {
+            "value": "in",
+            "label": "IN"
+          },
+          {
+            "value": "sg",
+            "label": "SG"
+          }
+        ]
+      }
+    },
+    {
+      "key": "kong_ai_gateway_id",
+      "label": "AI Gateway ID",
+      "help": "Use the control plane UUID represented by the selected gateway's Cost Management event source, with one gateway per account.",
+      "editable": true,
+      "required": true,
+      "text": {}
+    }
+  ],
+  "dataflow_config": [
+    {
+      "dataflow_id": "kong-ai-gateway-api-query",
+      "additional_config_fields": []
+    },
+    {
+      "dataflow_id": "kong-ai-gateway-cloud-cost-data",
+      "toggle": {
+        "default": false,
+        "label": "Collect cost data to view in Cloud Cost Management",
+        "help": "You must be subscribed to Cloud Cost Management to use this data.",
+        "editable": true
+      },
+      "additional_config_fields": []
+    }
+  ]
+}

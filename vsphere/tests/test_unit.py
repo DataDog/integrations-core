@@ -20,6 +20,7 @@ from .common import (
     REALTIME_INSTANCE,
     VSPHERE_VERSION,
 )
+from .mocked_api import fail_rest_api_sessions, rest_api_tag_association_url
 
 pytestmark = [pytest.mark.unit]
 
@@ -2107,10 +2108,7 @@ def test_report_historical_cluster_metrics(aggregator, dd_run_check, historical_
 
 
 def test_rest_api_tags_session_exception(aggregator, dd_run_check, historical_instance, mock_http_api):
-    if VSPHERE_VERSION.startswith('7.'):
-        mock_http_api.exceptions = {'api/session': Exception()}
-    else:
-        mock_http_api.exceptions = {'rest/com/vmware/cis/session': Exception()}
+    fail_rest_api_sessions(mock_http_api)
     historical_instance['collect_tags'] = True
     check = VSphereCheck('vsphere', {}, [historical_instance])
     dd_run_check(check)
@@ -2127,12 +2125,7 @@ def test_rest_api_tags_session_exception(aggregator, dd_run_check, historical_in
 
 
 def test_rest_api_tags_tag_association_exception(aggregator, dd_run_check, historical_instance, mock_http_api):
-    if VSPHERE_VERSION.startswith('7.'):
-        mock_http_api.exceptions = {'api/cis/tagging/tag-association?action=list-attached-tags-on-objects': Exception()}
-    else:
-        mock_http_api.exceptions = {
-            'rest/com/vmware/cis/tagging/tag-association?~action=list-attached-tags-on-objects': Exception()
-        }
+    mock_http_api.register_response('POST', rest_api_tag_association_url(), Exception())
     historical_instance['collect_tags'] = True
     check = VSphereCheck('vsphere', {}, [historical_instance])
     dd_run_check(check)

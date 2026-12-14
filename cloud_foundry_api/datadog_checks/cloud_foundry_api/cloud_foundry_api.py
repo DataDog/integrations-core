@@ -7,8 +7,8 @@ import time
 from typing import Any, Dict, Generator, Tuple  # noqa: F401
 from urllib.parse import urlparse
 
+from packaging.version import Version
 from requests.exceptions import HTTPError, RequestException
-from semver import VersionInfo
 
 from datadog_checks.base import AgentCheck
 from datadog_checks.base.errors import CheckException, ConfigurationError
@@ -94,7 +94,7 @@ class CloudFoundryApiCheck(AgentCheck):
             raise CheckException("Unable to collect API version and/or UAA URL from links {}".format(links))
 
         api_version = "v2"
-        if VersionInfo.parse(api_v3_version) >= MIN_V3_VERSION:
+        if Version(api_v3_version) >= MIN_V3_VERSION:
             api_version = "v3"
         self.log.info("Discovered API `%s` and UAA URL `%s`", api_version, uaa_url)
         return api_version, uaa_url

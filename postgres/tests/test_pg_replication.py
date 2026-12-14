@@ -48,7 +48,7 @@ def test_common_replica_metrics(aggregator, integration_check, metrics_cache_rep
     check_control_metrics(aggregator, expected_tags=expected_tags)
     check_db_count(aggregator, expected_tags=expected_tags)
     check_slru_metrics(aggregator, expected_tags=expected_tags)
-    check_replication_delay(aggregator, metrics_cache_replica, expected_tags=expected_tags)
+    check_replication_delay(aggregator, metrics_cache_replica, check.version, expected_tags=expected_tags)
     check_wal_receiver_metrics(aggregator, expected_tags=expected_tags + ['status:streaming'])
     check_conflict_metrics(aggregator, expected_tags=expected_tags)
     check_uptime_metrics(aggregator, expected_tags=expected_tags)
