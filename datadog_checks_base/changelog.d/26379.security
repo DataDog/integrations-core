@@ -1,0 +1,1 @@
+Replace orjson with standard-library JSON implementations and remove it from Agent runtime dependencies.
