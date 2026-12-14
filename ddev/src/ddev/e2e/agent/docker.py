@@ -4,10 +4,12 @@
 from __future__ import annotations
 
 import os
+import re
+import shlex
 import sys
 from contextlib import AbstractContextManager, contextmanager, nullcontext
 from functools import cache, cached_property, partial
-from typing import TYPE_CHECKING, Callable, Type
+from typing import TYPE_CHECKING, Callable, Literal, Type
 
 import stamina
 
@@ -20,14 +22,41 @@ if TYPE_CHECKING:
 
     from ddev.utils.fs import Path
 
-# The Agent image pins its apt mirror to a single cloud region. When the host runs in a different
-# cloud, package downloads crawl (~40 kB/s versus ~8 MB/s in CI), which is slow enough for
-# `start_commands` to exhaust the job timeout. Point apt at the generic archive instead.
+# Agent images built in CI configure APT via either legacy mirrorlist files (< 24.04) or a deb822
+# `ubuntu.sources` file (>= 24.04). Legacy images may pin a single cloud region (causing cross-cloud
+# stalls), while 24.04+ images list multiple space-separated `URIs:` (for example archive.ubuntu.com
+# and mirror.leaseweb.net). In deb822, multiple `URIs:` are independent sources rather than failover
+# targets: APT fetches indices from every listed mirror and fails `apt-get update` if any mirror is
+# mid-sync or stalls. Point both formats at the single canonical Ubuntu archive instead.
 APT_MIRRORLIST_FILE = '/etc/apt/mirrorlist.main'
+APT_PORTS_MIRRORLIST_FILE = '/etc/apt/mirrorlist.ports'
+APT_DEB822_SOURCES_FILE = '/etc/apt/sources.list.d/ubuntu.sources'
 APT_MIRROR = 'http://archive.ubuntu.com/ubuntu'
+APT_PORTS_MIRROR = 'http://ports.ubuntu.com/ubuntu-ports'
+
+APT_TRANSIENT_EXIT_CODE = 100
+APT_RETRY_ATTEMPTS = 3
+APT_RETRY_WAIT_INITIAL = 5.0
+APT_RETRY_WAIT_MAX = 15.0
+APT_RETRY_WAIT_JITTER = 1.0
+
+ENV_ASSIGNMENT_RE = re.compile(r'^[A-Za-z_][A-Za-z0-9_]*=')
+SHELL_APT_COMMAND_RE = re.compile(
+    r'(?:^|[;&|]\s*)(?:[A-Za-z_][A-Za-z0-9_]*=\S*\s+)*(?:sudo\s+)?(?:/usr/bin/)?apt(?:-get)?\b'
+)
+SHELL_APT_UPDATE_RE = re.compile(
+    r'^\s*(?:[A-Za-z_][A-Za-z0-9_]*=\S*\s+)*(?:sudo\s+)?(?:/usr/bin/)?apt(?:-get)?\s+(?:-\S+\s+)*update\s*$'
+)
+APT_VALUE_OPTIONS = frozenset(
+    {'-o', '-c', '-t', '-a', '--option', '--config-file', '--target-release', '--host-architecture'}
+)
 
 CMD_PORT_RANGE = range(20000, 32768)
 CMD_PORT_ATTEMPTS = 100
+
+
+class TransientAptError(Exception):
+    """Raised when an APT lifecycle command exits with code 100 and should be retried."""
 
 
 @contextmanager
@@ -111,7 +140,13 @@ class DockerAgent(AgentInterface):
             return self.platform.run_command(command, **kwargs)
 
     def _execute_lifecycle_command(
-        self, command: list[str], start_message: str, end_message_prefix: str, error_message: str
+        self,
+        command: list[str],
+        start_message: str,
+        end_message_prefix: str,
+        error_message: str,
+        *,
+        apt_command_kind: Literal['update', 'other'] | None = None,
     ) -> None:
         """
         Execute a lifecycle command and display status messages.
@@ -121,10 +156,12 @@ class DockerAgent(AgentInterface):
         :param end_message_prefix: The prefix for the message displayed after the command finishes.
                                    The full message will be "{prefix} {status} (code: {code})".
         :param error_message: The error message to raise if the command fails.
+        :param apt_command_kind: When set on a Linux container, retries exit code 100 with bounded
+                                 backoff (and refreshes the package index first for non-`update`
+                                 commands).
         """
         self.app.display_header(start_message)
-        process = self._run_command(command)
-        return_code = process.returncode
+        return_code = self._run_lifecycle_command(command, apt_command_kind=apt_command_kind)
 
         text_style = self.app._style_level_error if return_code else self.app._style_level_success
         status_text = 'failed' if return_code else 'succeeded'
@@ -138,18 +175,50 @@ class DockerAgent(AgentInterface):
             self._show_logs()
             raise RuntimeError(error_message)
 
+    def _run_lifecycle_command(self, command: list[str], *, apt_command_kind: Literal['update', 'other'] | None) -> int:
+        if apt_command_kind is None or self._is_windows_container:
+            return self._run_command(command).returncode
+
+        return_code = 0
+        try:
+            for attempt in stamina.retry_context(
+                on=TransientAptError,
+                attempts=APT_RETRY_ATTEMPTS,
+                timeout=None,
+                wait_initial=APT_RETRY_WAIT_INITIAL,
+                wait_max=APT_RETRY_WAIT_MAX,
+                wait_jitter=APT_RETRY_WAIT_JITTER,
+            ):
+                with attempt:
+                    if attempt.num > 1:
+                        self.app.display_warning(
+                            f'Retrying APT command after exit code {APT_TRANSIENT_EXIT_CODE} '
+                            f'(attempt {attempt.num}/{APT_RETRY_ATTEMPTS})'
+                        )
+                        if apt_command_kind != 'update':
+                            refresh_code = self._refresh_apt_index()
+                            if refresh_code == APT_TRANSIENT_EXIT_CODE:
+                                return_code = refresh_code
+                                raise TransientAptError(f'APT index refresh exited with code {refresh_code}')
+                    return_code = self._run_command(command).returncode
+                    if return_code == APT_TRANSIENT_EXIT_CODE:
+                        raise TransientAptError(f'APT command exited with code {return_code}')
+        except TransientAptError:
+            pass
+
+        return return_code
+
+    def _refresh_apt_index(self) -> int:
+        return self._run_command(self._format_command(['apt-get', 'update'])).returncode
+
     def _reset_apt_mirror(self) -> None:
         """
-        Replace the Agent image's region-pinned apt mirror with the generic Ubuntu archive.
+        Normalize the Agent image's APT mirror configuration to the canonical Ubuntu archive.
 
-        Best effort: images that ship no mirrorlist are left untouched and failures are ignored,
-        since this only affects how fast packages download.
+        Handles both legacy mirrorlist files (`< 24.04`) and deb822 `ubuntu.sources` (`>= 24.04`).
+        Best effort: images without those files are left untouched and failures are ignored.
         """
-        self._captured_process(
-            self._format_command(
-                ['sh', '-c', f'test -f {APT_MIRRORLIST_FILE} && echo {APT_MIRROR} > {APT_MIRRORLIST_FILE}']
-            )
-        )
+        self._captured_process(self._format_command(['sh', '-c', _apt_mirror_reset_script()]))
 
     def _show_logs(self, *, check: bool = False) -> None:
         self._run_command(['docker', 'logs', self._container_name], check=check)
@@ -302,12 +371,14 @@ class DockerAgent(AgentInterface):
 
         if start_commands:
             for start_command in start_commands:
-                formatted_command = self._format_command(self.platform.modules.shlex.split(start_command))
+                parsed_command = self.platform.modules.shlex.split(start_command)
+                formatted_command = self._format_command(parsed_command)
                 self._execute_lifecycle_command(
                     formatted_command,
                     f'Running start-up command: {start_command}',
                     'Start-up command',
                     f'Unable to run start-up command in Agent container `{self._container_name}`\n',
+                    apt_command_kind=None if self._is_windows_container else _apt_command_kind(parsed_command),
                 )
 
         if local_packages:
@@ -325,12 +396,14 @@ class DockerAgent(AgentInterface):
 
         if post_install_commands:
             for post_install_command in post_install_commands:
-                formatted_command = self._format_command(self.platform.modules.shlex.split(post_install_command))
+                parsed_command = self.platform.modules.shlex.split(post_install_command)
+                formatted_command = self._format_command(parsed_command)
                 self._execute_lifecycle_command(
                     formatted_command,
                     f'Running post-install command: {post_install_command}',
                     'Post-install command',
                     f'Unable to run post-install command in Agent container `{self._container_name}`',
+                    apt_command_kind=None if self._is_windows_container else _apt_command_kind(parsed_command),
                 )
 
     def stop(self) -> None:
@@ -377,6 +450,83 @@ class DockerAgent(AgentInterface):
         process = self._run_command(['docker', 'pull', agent_build])
         if process.returncode:
             raise RuntimeError(f'Could not pull image {agent_build}')
+
+
+def _apt_mirror_reset_script(
+    *,
+    mirrorlist_file: str = APT_MIRRORLIST_FILE,
+    ports_mirrorlist_file: str = APT_PORTS_MIRRORLIST_FILE,
+    deb822_sources_file: str = APT_DEB822_SOURCES_FILE,
+) -> str:
+    main_path = shlex.quote(mirrorlist_file)
+    ports_path = shlex.quote(ports_mirrorlist_file)
+    sources_path = shlex.quote(deb822_sources_file)
+    return (
+        f'if [ -f {main_path} ]; then echo {APT_MIRROR} > {main_path}; fi; '
+        f'if [ -f {ports_path} ]; then echo {APT_PORTS_MIRROR} > {ports_path}; fi; '
+        f'if [ -f {sources_path} ]; then '
+        'sed -i -E '
+        f"-e 's#^(URIs:[[:space:]]+).*ports\\.ubuntu\\.com.*$#\\1{APT_PORTS_MIRROR}#' "
+        f"-e 's#^(URIs:[[:space:]]+).*(archive|security)\\.ubuntu\\.com.*$#\\1{APT_MIRROR}#' "
+        f'{sources_path}; fi'
+    )
+
+
+def _find_apt_subcommand(args: list[str]) -> str | None:
+    skip_next = False
+    for arg in args:
+        if skip_next:
+            skip_next = False
+            continue
+        if arg in APT_VALUE_OPTIONS:
+            skip_next = True
+            continue
+        if arg.startswith('-'):
+            continue
+        return arg
+    return None
+
+
+def _find_shell_c_script(args: list[str]) -> str | None:
+    for i, arg in enumerate(args):
+        if arg == '--':
+            return None
+        if arg.startswith('-') and not arg.startswith('--') and 'c' in arg[1:]:
+            return args[i + 1] if i + 1 < len(args) else None
+        if not arg.startswith('-'):
+            return None
+    return None
+
+
+def _apt_command_kind(command: list[str]) -> Literal['update', 'other'] | None:
+    """
+    Classify whether a tokenized container command invokes `apt` or `apt-get`.
+
+    Returns `'update'` for a plain `apt`/`apt-get update`, `'other'` for any other `apt`/`apt-get`
+    invocation (such as `install` or a `sh -c`/`bash -c` wrapper), or `None` for non-APT commands.
+    """
+    idx = 0
+    while idx < len(command) and (
+        os.path.basename(command[idx]) in {'env', 'sudo'} or ENV_ASSIGNMENT_RE.match(command[idx])
+    ):
+        idx += 1
+
+    if idx >= len(command):
+        return None
+
+    executable = os.path.basename(command[idx])
+    args = command[idx + 1 :]
+
+    if executable in {'apt', 'apt-get'}:
+        return 'update' if _find_apt_subcommand(args) == 'update' else 'other'
+
+    if executable in {'sh', 'bash'}:
+        script = _find_shell_c_script(args)
+        if script is None or not SHELL_APT_COMMAND_RE.search(script):
+            return None
+        return 'update' if SHELL_APT_UPDATE_RE.match(script) else 'other'
+
+    return None
 
 
 @cache

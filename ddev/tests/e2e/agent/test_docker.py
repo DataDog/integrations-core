@@ -2,13 +2,25 @@
 # All rights reserved
 # Licensed under a 3-clause BSD style license (see LICENSE)
 import os
+import shlex
 import socket
 import subprocess
 from contextlib import ExitStack
 
 import pytest
+import stamina
 
-from ddev.e2e.agent.docker import APT_MIRROR, APT_MIRRORLIST_FILE, CMD_PORT_RANGE, DockerAgent, _find_free_cmd_port
+from ddev.e2e.agent.docker import (
+    APT_MIRROR,
+    APT_PORTS_MIRROR,
+    APT_RETRY_ATTEMPTS,
+    APT_TRANSIENT_EXIT_CODE,
+    CMD_PORT_RANGE,
+    DockerAgent,
+    _apt_command_kind,
+    _apt_mirror_reset_script,
+    _find_free_cmd_port,
+)
 from ddev.integration.core import Integration
 from ddev.repo.config import RepositoryConfig
 from ddev.utils.fs import Path
@@ -38,7 +50,7 @@ def apt_mirror_reset_call(mocker, docker_path, container_name):
             container_name,
             'sh',
             '-c',
-            f'test -f {APT_MIRRORLIST_FILE} && echo {APT_MIRROR} > {APT_MIRRORLIST_FILE}',
+            _apt_mirror_reset_script(),
         ],
         shell=False,
         stdout=subprocess.PIPE,
@@ -1340,6 +1352,231 @@ class TestStart:
 
         assert apt_mirror_reset_call(mocker, docker_path, f'dd_{integration}_{environment}') not in run.call_args_list
 
+    def test_retries_apt_update_on_exit_code_100(self, app, temp_dir, get_integration, docker_path, mocker):
+        run = mocker.patch(
+            'subprocess.run',
+            side_effect=[
+                mocker.MagicMock(returncode=0),  # docker pull
+                mocker.MagicMock(returncode=0),  # docker run
+                mocker.MagicMock(returncode=0),  # apt mirror reset
+                mocker.MagicMock(returncode=APT_TRANSIENT_EXIT_CODE),  # attempt 1
+                mocker.MagicMock(returncode=APT_TRANSIENT_EXIT_CODE),  # attempt 2
+                mocker.MagicMock(returncode=0),  # attempt 3
+                mocker.MagicMock(returncode=0),  # docker restart
+            ],
+        )
+
+        config_file = temp_dir / 'config' / 'config.yaml'
+        config_file.parent.mkdir()
+        config_file.touch()
+
+        integration = 'cassandra_nodetool'
+        environment = 'py3.13-3.11'
+        container = f'dd_{integration}_{environment}'
+        metadata = {'start_commands': ['apt-get update']}
+
+        agent = DockerAgent(app, get_integration(integration), environment, metadata, config_file)
+        with stamina.set_testing(True, attempts=APT_RETRY_ATTEMPTS, cap=True):
+            agent.start(agent_build='', local_packages={}, env_vars={})
+
+        exec_calls = [call for call in run.call_args_list if call.args[0][1] == 'exec']
+        assert exec_calls == [
+            apt_mirror_reset_call(mocker, docker_path, container),
+            mocker.call([docker_path, 'exec', container, 'apt-get', 'update'], shell=False),
+            mocker.call([docker_path, 'exec', container, 'apt-get', 'update'], shell=False),
+            mocker.call([docker_path, 'exec', container, 'apt-get', 'update'], shell=False),
+        ]
+        assert mocker.call([docker_path, 'logs', container], shell=False, check=False) not in run.call_args_list
+
+    def test_retries_apt_install_with_index_refresh_on_exit_code_100(
+        self, app, temp_dir, get_integration, docker_path, mocker
+    ):
+        run = mocker.patch(
+            'subprocess.run',
+            side_effect=[
+                mocker.MagicMock(returncode=0),  # docker pull
+                mocker.MagicMock(returncode=0),  # docker run
+                mocker.MagicMock(returncode=0),  # apt mirror reset
+                mocker.MagicMock(returncode=APT_TRANSIENT_EXIT_CODE),  # install attempt 1 (stale index 404)
+                mocker.MagicMock(returncode=0),  # refresh apt-get update before attempt 2
+                mocker.MagicMock(returncode=0),  # install attempt 2
+                mocker.MagicMock(returncode=0),  # docker restart
+            ],
+        )
+
+        config_file = temp_dir / 'config' / 'config.yaml'
+        config_file.parent.mkdir()
+        config_file.touch()
+
+        integration = 'cassandra_nodetool'
+        environment = 'py3.13-4.1'
+        container = f'dd_{integration}_{environment}'
+        metadata = {'start_commands': ['apt-get install -y docker.io']}
+
+        agent = DockerAgent(app, get_integration(integration), environment, metadata, config_file)
+        with stamina.set_testing(True, attempts=APT_RETRY_ATTEMPTS, cap=True):
+            agent.start(agent_build='', local_packages={}, env_vars={})
+
+        exec_calls = [call for call in run.call_args_list if call.args[0][1] == 'exec']
+        assert exec_calls == [
+            apt_mirror_reset_call(mocker, docker_path, container),
+            mocker.call([docker_path, 'exec', container, 'apt-get', 'install', '-y', 'docker.io'], shell=False),
+            mocker.call([docker_path, 'exec', container, 'apt-get', 'update'], shell=False),
+            mocker.call([docker_path, 'exec', container, 'apt-get', 'install', '-y', 'docker.io'], shell=False),
+        ]
+
+    def test_apt_install_retry_skips_install_when_index_refresh_exits_100(
+        self, app, temp_dir, get_integration, docker_path, mocker
+    ):
+        run = mocker.patch(
+            'subprocess.run',
+            side_effect=[
+                mocker.MagicMock(returncode=0),  # docker pull
+                mocker.MagicMock(returncode=0),  # docker run
+                mocker.MagicMock(returncode=0),  # apt mirror reset
+                mocker.MagicMock(returncode=APT_TRANSIENT_EXIT_CODE),  # install attempt 1
+                mocker.MagicMock(returncode=APT_TRANSIENT_EXIT_CODE),  # refresh before attempt 2 fails
+                mocker.MagicMock(returncode=0),  # refresh before attempt 3 succeeds
+                mocker.MagicMock(returncode=0),  # install attempt 3 succeeds
+                mocker.MagicMock(returncode=0),  # docker restart
+            ],
+        )
+
+        config_file = temp_dir / 'config' / 'config.yaml'
+        config_file.parent.mkdir()
+        config_file.touch()
+
+        integration = 'cassandra_nodetool'
+        environment = 'py3.13-4.1'
+        container = f'dd_{integration}_{environment}'
+        metadata = {'start_commands': ['apt install -y build-essential']}
+
+        agent = DockerAgent(app, get_integration(integration), environment, metadata, config_file)
+        with stamina.set_testing(True, attempts=APT_RETRY_ATTEMPTS, cap=True):
+            agent.start(agent_build='', local_packages={}, env_vars={})
+
+        exec_calls = [call for call in run.call_args_list if call.args[0][1] == 'exec']
+        assert exec_calls == [
+            apt_mirror_reset_call(mocker, docker_path, container),
+            mocker.call([docker_path, 'exec', container, 'apt', 'install', '-y', 'build-essential'], shell=False),
+            mocker.call([docker_path, 'exec', container, 'apt-get', 'update'], shell=False),
+            mocker.call([docker_path, 'exec', container, 'apt-get', 'update'], shell=False),
+            mocker.call([docker_path, 'exec', container, 'apt', 'install', '-y', 'build-essential'], shell=False),
+        ]
+
+    def test_apt_retry_exhaustion_shows_logs_once_and_raises(self, app, temp_dir, get_integration, docker_path, mocker):
+        run = mocker.patch(
+            'subprocess.run',
+            side_effect=[
+                mocker.MagicMock(returncode=0),  # docker pull
+                mocker.MagicMock(returncode=0),  # docker run
+                mocker.MagicMock(returncode=0),  # apt mirror reset
+                mocker.MagicMock(returncode=APT_TRANSIENT_EXIT_CODE),  # attempt 1
+                mocker.MagicMock(returncode=APT_TRANSIENT_EXIT_CODE),  # attempt 2
+                mocker.MagicMock(returncode=APT_TRANSIENT_EXIT_CODE),  # attempt 3
+                mocker.MagicMock(returncode=0),  # docker logs
+            ],
+        )
+
+        config_file = temp_dir / 'config' / 'config.yaml'
+        config_file.parent.mkdir()
+        config_file.touch()
+
+        integration = 'cassandra_nodetool'
+        environment = 'py3.13-3.11'
+        container = f'dd_{integration}_{environment}'
+        metadata = {'start_commands': ['apt-get update']}
+
+        agent = DockerAgent(app, get_integration(integration), environment, metadata, config_file)
+        with stamina.set_testing(True, attempts=APT_RETRY_ATTEMPTS, cap=True):
+            with pytest.raises(RuntimeError, match=f'Unable to run start-up command in Agent container `{container}`'):
+                agent.start(agent_build='', local_packages={}, env_vars={})
+
+        update_calls = [call for call in run.call_args_list if call.args[0][-2:] == ['apt-get', 'update']]
+        logs_calls = [call for call in run.call_args_list if call.args[0][1] == 'logs']
+        assert len(update_calls) == APT_RETRY_ATTEMPTS
+        assert logs_calls == [mocker.call([docker_path, 'logs', container], shell=False, check=False)]
+
+    @pytest.mark.parametrize(
+        'command, exit_code',
+        [
+            pytest.param('apt-get update', 2, id='apt non-100 exit code'),
+            pytest.param('echo "hello world"', APT_TRANSIENT_EXIT_CODE, id='non-apt exit code 100'),
+        ],
+    )
+    def test_does_not_retry_non_transient_or_non_apt_failure(
+        self, app, temp_dir, get_integration, docker_path, mocker, command, exit_code
+    ):
+        run = mocker.patch(
+            'subprocess.run',
+            side_effect=[
+                mocker.MagicMock(returncode=0),  # docker pull
+                mocker.MagicMock(returncode=0),  # docker run
+                mocker.MagicMock(returncode=0),  # apt mirror reset
+                mocker.MagicMock(returncode=exit_code),  # single attempt
+                mocker.MagicMock(returncode=0),  # docker logs
+            ],
+        )
+
+        config_file = temp_dir / 'config' / 'config.yaml'
+        config_file.parent.mkdir()
+        config_file.touch()
+
+        integration = 'postgres'
+        environment = 'py3.12'
+        container = f'dd_{integration}_{environment}'
+        metadata = {'start_commands': [command]}
+
+        agent = DockerAgent(app, get_integration(integration), environment, metadata, config_file)
+        with stamina.set_testing(True, attempts=APT_RETRY_ATTEMPTS, cap=True):
+            with pytest.raises(RuntimeError, match=f'Unable to run start-up command in Agent container `{container}`'):
+                agent.start(agent_build='', local_packages={}, env_vars={})
+
+        exec_calls = [call for call in run.call_args_list if call.args[0][1] == 'exec']
+        assert len(exec_calls) == 2  # mirror reset + single lifecycle attempt
+
+    def test_retries_post_install_shell_wrapped_apt_command(self, app, temp_dir, get_integration, docker_path, mocker):
+        run = mocker.patch(
+            'subprocess.run',
+            side_effect=[
+                mocker.MagicMock(returncode=0),  # docker pull
+                mocker.MagicMock(returncode=0),  # docker run
+                mocker.MagicMock(returncode=0),  # apt mirror reset
+                mocker.MagicMock(returncode=APT_TRANSIENT_EXIT_CODE),  # attempt 1
+                mocker.MagicMock(returncode=0),  # refresh apt-get update
+                mocker.MagicMock(returncode=0),  # attempt 2
+                mocker.MagicMock(returncode=0),  # docker restart
+            ],
+        )
+
+        config_file = temp_dir / 'config' / 'config.yaml'
+        config_file.parent.mkdir()
+        config_file.touch()
+
+        integration = 'mapr'
+        environment = 'py3.13'
+        container = f'dd_{integration}_{environment}'
+        cmd = 'sh -c "DEBIAN_FRONTEND=noninteractive apt-get -y install gcc"'
+        metadata = {'post_install_commands': [cmd]}
+
+        agent = DockerAgent(app, get_integration(integration), environment, metadata, config_file)
+        with stamina.set_testing(True, attempts=APT_RETRY_ATTEMPTS, cap=True):
+            agent.start(agent_build='', local_packages={}, env_vars={})
+
+        exec_calls = [call for call in run.call_args_list if call.args[0][1] == 'exec']
+        assert exec_calls == [
+            apt_mirror_reset_call(mocker, docker_path, container),
+            mocker.call(
+                [docker_path, 'exec', container, 'sh', '-c', 'DEBIAN_FRONTEND=noninteractive apt-get -y install gcc'],
+                shell=False,
+            ),
+            mocker.call([docker_path, 'exec', container, 'apt-get', 'update'], shell=False),
+            mocker.call(
+                [docker_path, 'exec', container, 'sh', '-c', 'DEBIAN_FRONTEND=noninteractive apt-get -y install gcc'],
+                shell=False,
+            ),
+        ]
+
 
 class TestStop:
     def test_basic(self, app, get_integration, docker_path, mocker):
@@ -1523,3 +1760,150 @@ def test_find_free_cmd_port_skips_ports_in_use(mocker):
         mocker.patch('random.sample', return_value=[busy_port, open_port])
 
         assert _find_free_cmd_port() == open_port
+
+
+@pytest.mark.requires_linux
+@pytest.mark.parametrize(
+    'initial_sources, expected_sources',
+    [
+        pytest.param(
+            (
+                'Types: deb\n'
+                'URIs: http://archive.ubuntu.com/ubuntu http://mirror.leaseweb.net/ubuntu\n'
+                'Suites: noble noble-updates noble-backports\n'
+                'Components: main universe restricted multiverse\n'
+                'Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg\n'
+                '\n'
+                'Types: deb\n'
+                'URIs: http://archive.ubuntu.com/ubuntu http://mirror.leaseweb.net/ubuntu\n'
+                'Suites: noble-security\n'
+                'Components: main universe restricted multiverse\n'
+            ),
+            (
+                'Types: deb\n'
+                f'URIs: {APT_MIRROR}\n'
+                'Suites: noble noble-updates noble-backports\n'
+                'Components: main universe restricted multiverse\n'
+                'Signed-By: /usr/share/keyrings/ubuntu-archive-keyring.gpg\n'
+                '\n'
+                'Types: deb\n'
+                f'URIs: {APT_MIRROR}\n'
+                'Suites: noble-security\n'
+                'Components: main universe restricted multiverse\n'
+            ),
+            id='amd64 multi-URI ubuntu.sources',
+        ),
+        pytest.param(
+            (
+                'Types: deb\n'
+                'URIs: http://ports.ubuntu.com/ubuntu-ports http://mirror.leaseweb.net/ubuntu-ports\n'
+                'Suites: noble noble-updates\n'
+                'Components: main universe\n'
+            ),
+            (f'Types: deb\nURIs: {APT_PORTS_MIRROR}\nSuites: noble noble-updates\nComponents: main universe\n'),
+            id='arm64 multi-URI ports ubuntu.sources',
+        ),
+        pytest.param(
+            (
+                '# URIs: http://archive.ubuntu.com/ubuntu http://mirror.leaseweb.net/ubuntu\n'
+                'Types: deb\n'
+                'URIs: http://us-west-2.ec2.archive.ubuntu.com/ubuntu http://archive.ubuntu.com/ubuntu\n'
+                'Suites: noble\n'
+                '\n'
+                'Types: deb\n'
+                'URIs: http://security.ubuntu.com/ubuntu/\n'
+                'Suites: noble-security\n'
+                '\n'
+                'Types: deb\n'
+                'URIs: https://packages.example.com/apt\n'
+                'Suites: stable\n'
+            ),
+            (
+                '# URIs: http://archive.ubuntu.com/ubuntu http://mirror.leaseweb.net/ubuntu\n'
+                'Types: deb\n'
+                f'URIs: {APT_MIRROR}\n'
+                'Suites: noble\n'
+                '\n'
+                'Types: deb\n'
+                f'URIs: {APT_MIRROR}\n'
+                'Suites: noble-security\n'
+                '\n'
+                'Types: deb\n'
+                'URIs: https://packages.example.com/apt\n'
+                'Suites: stable\n'
+            ),
+            id='regional EC2, security, comment, and third-party stanza',
+        ),
+    ],
+)
+def test_apt_mirror_reset_script_rewrites_deb822_and_mirrorlists(tmp_path, initial_sources, expected_sources):
+    mirrorlist_main = tmp_path / 'mirrorlist.main'
+    mirrorlist_ports = tmp_path / 'mirrorlist.ports'
+    ubuntu_sources = tmp_path / 'ubuntu.sources'
+
+    mirrorlist_main.write_text('http://us-east-1.ec2.archive.ubuntu.com/ubuntu\nhttp://mirror.leaseweb.net/ubuntu\n')
+    mirrorlist_ports.write_text('http://us-west-2.ec2.ports.ubuntu.com/ubuntu-ports\n')
+    ubuntu_sources.write_text(initial_sources)
+
+    script = _apt_mirror_reset_script(
+        mirrorlist_file=str(mirrorlist_main),
+        ports_mirrorlist_file=str(mirrorlist_ports),
+        deb822_sources_file=str(ubuntu_sources),
+    )
+    result = subprocess.run(['sh', '-c', script], check=False, capture_output=True, text=True)
+
+    assert result.returncode == 0, result.stderr
+    assert mirrorlist_main.read_text() == f'{APT_MIRROR}\n'
+    assert mirrorlist_ports.read_text() == f'{APT_PORTS_MIRROR}\n'
+    assert ubuntu_sources.read_text() == expected_sources
+
+
+@pytest.mark.requires_linux
+def test_apt_mirror_reset_script_succeeds_when_files_absent(tmp_path):
+    script = _apt_mirror_reset_script(
+        mirrorlist_file=str(tmp_path / 'missing.main'),
+        ports_mirrorlist_file=str(tmp_path / 'missing.ports'),
+        deb822_sources_file=str(tmp_path / 'missing.sources'),
+    )
+    result = subprocess.run(['sh', '-c', script], check=False, capture_output=True, text=True)
+
+    assert result.returncode == 0, result.stderr
+
+
+@pytest.mark.parametrize(
+    'raw_command, expected',
+    [
+        pytest.param('apt-get update', 'update', id='apt-get update'),
+        pytest.param('apt update', 'update', id='apt update'),
+        pytest.param('apt-get -qq -o Acquire::Retries=1 update', 'update', id='apt-get update with options'),
+        pytest.param('/usr/bin/apt-get update', 'update', id='absolute apt-get update'),
+        pytest.param('env DEBIAN_FRONTEND=noninteractive apt-get update', 'update', id='env apt-get update'),
+        pytest.param('sh -c "apt-get update"', 'update', id='sh -c apt-get update'),
+        pytest.param(
+            'apt-get install -o Dpkg::Options::="--force-confdef" -o Dpkg::Options::="--force-confold" -y docker.io',
+            'other',
+            id='apt-get install docker.io',
+        ),
+        pytest.param(
+            'apt install -y --no-install-recommends build-essential python3-dev libpq-dev',
+            'other',
+            id='apt install build-essential',
+        ),
+        pytest.param(
+            'sh -c "DEBIAN_FRONTEND=noninteractive apt-get -o Dpkg::Options::=\\"--force-confdef\\" -y install gcc"',
+            'other',
+            id='sh -c apt-get install',
+        ),
+        pytest.param(
+            'bash -c "yes | DEBIAN_FRONTEND=noninteractive apt install -y postfix"',
+            'other',
+            id='bash -c piped apt install',
+        ),
+        pytest.param('echo "hello world"', None, id='echo'),
+        pytest.param('pip install duckdb==1.1.1', None, id='pip install'),
+        pytest.param('bash /tmp/start_commands.sh', None, id='shell script file'),
+        pytest.param('sh -c "echo apt-get update"', None, id='echo mentioning apt-get'),
+    ],
+)
+def test_apt_command_kind(raw_command, expected):
+    assert _apt_command_kind(shlex.split(raw_command)) == expected
