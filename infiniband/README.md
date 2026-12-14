@@ -179,15 +179,15 @@ rate.
 For ports backed by a netdev, the check reads the mlx5 PHY health counters from
 the ethtool statistics of that netdev, and submits per-port health indicators:
 
-- `infiniband.phy.fec.corrected` (`rx_corrected_bits_phy`): received bits corrected
+- `infiniband.phy.fec.corrected` (`rx_corrected_bits_phy`): Received bits corrected
   by forward error correction.
-- `infiniband.phy.fec.uncorrected` (`rx_pcs_symbol_err_phy`): physical coding
+- `infiniband.phy.fec.uncorrected` (`rx_pcs_symbol_err_phy`): Physical coding
   sublayer symbol errors that forward error correction could not correct.
-- `infiniband.phy.link_down_events` (`link_down_events_phy`): physical link down
+- `infiniband.phy.link_down_events` (`link_down_events_phy`): Physical link down
   events.
-- `infiniband.phy.ber.raw`: pre-FEC bit error ratio, the increase in corrected
+- `infiniband.phy.ber.raw`: Pre-FEC bit error ratio, the increase in corrected
   bits over the increase in received bits (`rx_bits_phy`) between two collections.
-- `infiniband.phy.ber.effective`: post-FEC bit error ratio, the increase in
+- `infiniband.phy.ber.effective`: Post-FEC bit error ratio, the increase in
   uncorrected symbol errors over the increase in received bits between two
   collections.
 
@@ -206,7 +206,9 @@ expose the FEC counters without `rx_bits_phy` still get the counter metrics), or
 when the counters were reset between two collections. Ports with no netdev of their
 own emit no PHY health metrics; their physical link down events are still reported
 through `infiniband.rdma.link_down_events_phy` from the sysfs hardware counters when
-the driver exposes that counter.
+the driver exposes that counter. In containerized or Kubernetes deployments, collecting
+host ethtool PHY health metrics requires host networking (`hostNetwork: true`) so
+`SIOCETHTOOL` resolves host network interfaces in the host network namespace.
 
 ### Events
 

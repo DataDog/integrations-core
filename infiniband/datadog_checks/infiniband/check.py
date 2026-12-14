@@ -85,9 +85,9 @@ class InfinibandCheck(AgentCheck):
 
         self.log.info("Using InfiniBand path: %s", self.base_path)
 
-        # Last ethtool PHY counter sample per (device, port), kept between runs to derive
-        # the bit error ratios from counter deltas.
-        self._phy_samples: dict[tuple[str, str], dict[str, int]] = {}
+        # Last ethtool PHY counter sample per (device, port), storing (netdev, counters)
+        # so the BER baseline resets if the port switches to a different netdev.
+        self._phy_samples: dict[tuple[str, str], tuple[str, dict[str, int]]] = {}
 
     def check(self, _):
         for device in os.listdir(self.base_path):
@@ -269,11 +269,11 @@ class InfinibandCheck(AgentCheck):
                     if self.collection_type in {'monotonic_count', 'both'}:
                         self.monotonic_count(f"port_{status_file}.count", value, metric_tags)
 
-    def _get_netdev_dev_port(self, netdev: str) -> int | None:
+    def _get_netdev_dev_port(self, device_netdevs_path: str, netdev: str) -> int | None:
         # dev_port identifies the physical port a netdev belongs to (0-indexed, like the
         # IB port number minus one). Older kernels expose it as the hexadecimal dev_id.
         for file_name in ("dev_port", "dev_id"):
-            value = self._read_sysfs_file(os.path.join("/sys/class/net", netdev, file_name))
+            value = self._read_sysfs_file(os.path.join(device_netdevs_path, netdev, file_name))
             if value:
                 try:
                     return int(value, 0)
@@ -286,30 +286,32 @@ class InfinibandCheck(AgentCheck):
         # kernel's own association of the RDMA device to its netdevs (device/net) names
         # the mlx5 function's netdev directly: the PF on bonded RoCE ports, where the GID
         # netdev is the bond and does not pass ethtool stats through, and the IPoIB
-        # netdev on InfiniBand ports, where the GID netdevs are empty. When a function
-        # owns several netdevs (dual-port HCAs, switchdev representors), only the
-        # netdevs whose dev_port matches this IB port carry its counters, and with no
-        # match the function's netdevs cannot be attributed to the port at all. The GID
-        # netdevs are yielded as a fallback, which also avoids reading the ndevs files
+        # netdev on InfiniBand ports, where the GID netdevs are empty. Each device/net
+        # entry's dev_port is checked against this IB port (int(port) - 1) so a multiport
+        # RDMA device never attributes one port's netdev to another port; when dev_port
+        # is unavailable on a single-netdev device, that sole netdev is still tried. The
+        # GID netdevs are yielded as a fallback, which also avoids reading the ndevs files
         # (hundreds on RoCE ports, most of them unreadable) when a device/net candidate
         # already exposes the counters.
         device_netdevs_path = os.path.join(self.base_path, device, "device", "net")
         if os.path.isdir(device_netdevs_path):
-            netdevs = sorted(os.listdir(device_netdevs_path))
-            if len(netdevs) > 1:
-                # The kernel names port directories after the 1-indexed port number; a
-                # directory that is not a number is malformed sysfs and cannot be
-                # attributed either.
-                try:
-                    expected_dev_port = int(port) - 1
-                except ValueError:
-                    expected_dev_port = None
-                netdevs = (
-                    []
-                    if expected_dev_port is None
-                    else [netdev for netdev in netdevs if self._get_netdev_dev_port(netdev) == expected_dev_port]
-                )
+            try:
+                netdevs = sorted(os.listdir(device_netdevs_path))
+            except OSError:
+                netdevs = []
+            try:
+                expected_dev_port: int | None = int(port) - 1
+            except ValueError:
+                expected_dev_port = None
             for netdev in netdevs:
+                if expected_dev_port is None:
+                    continue
+                dev_port = self._get_netdev_dev_port(device_netdevs_path, netdev)
+                if dev_port is not None:
+                    if dev_port != expected_dev_port:
+                        continue
+                elif len(netdevs) > 1:
+                    continue
                 yield netdev
         for ndev_path in sorted(glob.glob(os.path.join(port_path, "gid_attrs", "ndevs", "*"))):
             netdev = self._read_sysfs_file(ndev_path)
@@ -339,28 +341,31 @@ class InfinibandCheck(AgentCheck):
             if self.collection_type in {'monotonic_count', 'both'}:
                 self.monotonic_count(f"{metric}.count", value, tags)
 
-        self._submit_phy_ber_metrics(device, port, stats, tags)
+        self._submit_phy_ber_metrics(device, port, netdev, stats, tags)
 
-    def _submit_phy_ber_metrics(self, device: str, port: str, stats: dict[str, int], tags: list[str]) -> None:
+    def _submit_phy_ber_metrics(
+        self, device: str, port: str, netdev: str, stats: dict[str, int], tags: list[str]
+    ) -> None:
         """
         Submit the pre-FEC (raw) and post-FEC (effective) bit error ratios of a port.
 
         The ratios are the deltas of the ethtool PHY error counters over the delta of
         rx_bits_phy between two collections, per the kernel's mlx5 counter docs. No ratio
-        is submitted on the first collection, when rx_bits_phy is not exposed, or when a
-        counter went backwards since the last collection (adapter reset): the deltas of
-        that interval cannot be trusted.
+        is submitted on the first collection, when rx_bits_phy is not exposed, when the
+        backing netdev changes, or when a counter went backwards since the last collection
+        (adapter reset): the deltas of that interval cannot be trusted.
         """
         if 'rx_bits_phy' not in stats:
             self.log.debug("Cannot compute bit error ratios for %s %s as rx_bits_phy is not exposed", device, port)
             return
 
         sample_key = (device, port)
-        previous = self._phy_samples.get(sample_key)
+        previous_entry = self._phy_samples.get(sample_key)
         current = {counter: stats[counter] for counter in BER_COUNTERS if counter in stats}
-        self._phy_samples[sample_key] = current
-        if not previous:
+        self._phy_samples[sample_key] = (netdev, current)
+        if not previous_entry or previous_entry[0] != netdev:
             return
+        previous = previous_entry[1]
 
         bits_delta = current['rx_bits_phy'] - previous['rx_bits_phy']
         if bits_delta <= 0:

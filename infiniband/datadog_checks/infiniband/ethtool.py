@@ -78,6 +78,9 @@ def get_ethtool_stats(iface: str) -> dict[str, int]:
         stats = array.array('B', struct.pack('II', ETHTOOL_GSTATS, len(stats_names)))
         stats.extend([0] * 8 * len(stats_names))
         _send_ethtool_ioctl(iface, sckt, stats)
+        (returned_count,) = struct.unpack_from('I', stats, 4)
+        if returned_count != len(stats_names):
+            return {}
         return {name: _get_stat_value(stats, i) for i, name in enumerate(stats_names)}
     except OSError:
         return {}

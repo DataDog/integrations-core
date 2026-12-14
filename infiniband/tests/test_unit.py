@@ -1,6 +1,8 @@
 # (C) Datadog, Inc. 2025-present
 # All rights reserved
 # Licensed under a 3-clause BSD style license (see LICENSE)
+import os
+
 import mock
 import pytest
 
@@ -412,8 +414,43 @@ def test_phy_health_metrics_on_bonded_roce_port(aggregator, instance, mock_fs):
 def test_phy_health_multi_netdev_function_selects_matching_dev_port(aggregator, instance, mock_fs):
     # A PCI function can own several netdevs (dual-port HCAs, switchdev representors):
     # only the netdev whose dev_port matches this IB port carries its counters. The
-    # other port's netdev sorts first, so selecting by order alone would attribute the
-    # wrong counters to the port.
+    # wrong-port netdev ('a_port2_netdev') sorts before the matching one ('z_port1_netdev'),
+    # and the GID fallback returns empty stats, so the test fails if dev_port filtering is
+    # removed or if device/net candidates are skipped.
+    other_port_stats = {
+        'rx_bits_phy': 1_000_000,
+        'rx_corrected_bits_phy': 777,
+        'rx_pcs_symbol_err_phy': 0,
+        'link_down_events_phy': 9,
+    }
+
+    def _stats_for(iface):
+        if iface == 'a_port2_netdev':
+            return other_port_stats
+        if iface == 'z_port1_netdev':
+            return dict(MOCK_PHY_ETHTOOL_STATS)
+        return {}
+
+    with (
+        mock.patch('tests.conftest.MOCK_DEVICE_NETDEVS', ['a_port2_netdev', 'z_port1_netdev']),
+        mock.patch('tests.conftest.MOCK_NETDEV_DEV_PORTS', {'z_port1_netdev': '0', 'a_port2_netdev': '1'}),
+        mock.patch('datadog_checks.infiniband.ethtool.get_ethtool_stats', side_effect=_stats_for),
+    ):
+        check = InfinibandCheck('infiniband', {}, [instance])
+        check.check({})
+
+    tags = _base_tags()
+    aggregator.assert_metric(
+        'infiniband.phy.fec.corrected', metric_type=aggregator.GAUGE, value=100, tags=tags, count=1
+    )
+    aggregator.assert_metric(
+        'infiniband.phy.link_down_events', metric_type=aggregator.GAUGE, value=2, tags=tags, count=1
+    )
+
+
+def test_phy_health_sole_parent_netdev_with_wrong_dev_port_falls_back_to_gid(aggregator, instance, mock_fs):
+    # On a multiport RDMA device whose parent device/net lists a single netdev for another
+    # port, dev_port mismatches and the check must fall back to the port's GID netdev.
     other_port_stats = {
         'rx_bits_phy': 1_000_000,
         'rx_corrected_bits_phy': 777,
@@ -422,8 +459,8 @@ def test_phy_health_multi_netdev_function_selects_matching_dev_port(aggregator, 
     }
 
     with (
-        mock.patch('tests.conftest.MOCK_DEVICE_NETDEVS', ['port2_netdev', 'port1_netdev']),
-        mock.patch('tests.conftest.MOCK_NETDEV_DEV_PORTS', {'port1_netdev': '0', 'port2_netdev': '1'}),
+        mock.patch('tests.conftest.MOCK_DEVICE_NETDEVS', ['port2_netdev']),
+        mock.patch('tests.conftest.MOCK_NETDEV_DEV_PORTS', {'port2_netdev': '1'}),
         mock.patch(
             'datadog_checks.infiniband.ethtool.get_ethtool_stats',
             side_effect=lambda iface: other_port_stats if iface == 'port2_netdev' else dict(MOCK_PHY_ETHTOOL_STATS),
@@ -436,8 +473,47 @@ def test_phy_health_multi_netdev_function_selects_matching_dev_port(aggregator, 
     aggregator.assert_metric(
         'infiniband.phy.fec.corrected', metric_type=aggregator.GAUGE, value=100, tags=tags, count=1
     )
+
+
+def test_phy_ber_resets_when_netdev_changes(aggregator, instance, mock_fs):
+    # If the backing netdev for (device, port) changes between scrapes, the previous
+    # netdev's totals must not be subtracted from the new netdev's totals.
+    second_netdev_stats = {
+        'rx_bits_phy': 2_000_000,
+        'rx_corrected_bits_phy': 500_000,
+        'rx_pcs_symbol_err_phy': 10,
+        'link_down_events_phy': 2,
+    }
+
+    with mock.patch('tests.conftest.MOCK_NETDEV_DEV_PORTS', {'ens5f0': '0', 'ens5f1': '0'}):
+        check = InfinibandCheck('infiniband', {}, [instance])
+        check.check({})
+        with (
+            mock.patch('tests.conftest.MOCK_DEVICE_NETDEVS', ['ens5f1']),
+            mock.patch('datadog_checks.infiniband.ethtool.get_ethtool_stats', return_value=second_netdev_stats),
+        ):
+            check.check({})
+
+    aggregator.assert_metric('infiniband.phy.ber.raw', count=0)
+    aggregator.assert_metric('infiniband.phy.ber.effective', count=0)
+
+
+def test_phy_health_continues_when_device_net_disappears(aggregator, instance, mock_fs):
+    # If device/net vanishes between isdir() and listdir(), the check must fall back to
+    # GID netdevs rather than aborting the scrape.
+    real_listdir = os.listdir
+
+    def _listdir(path):
+        if path.endswith('device/net'):
+            raise FileNotFoundError(path)
+        return real_listdir(path)
+
+    with mock.patch('os.listdir', side_effect=_listdir):
+        check = InfinibandCheck('infiniband', {}, [instance])
+        check.check({})
+
     aggregator.assert_metric(
-        'infiniband.phy.link_down_events', metric_type=aggregator.GAUGE, value=2, tags=tags, count=1
+        'infiniband.phy.fec.corrected', metric_type=aggregator.GAUGE, value=100, tags=_base_tags(), count=1
     )
 
 

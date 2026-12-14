@@ -81,6 +81,23 @@ def test_get_ethtool_stats_failures(aggregator, patch_target, patch_args):
         assert ethtool.get_ethtool_stats('mlx5_0') == {}
 
 
+def test_get_ethtool_stats_mismatched_count(aggregator):
+    # If the driver's stats set changes between ETHTOOL_GSSET_INFO and ETHTOOL_GSTATS,
+    # the kernel can return success with n_stats=0 (leaving the buffer zero-filled).
+    # Returning {} prevents decoding zeros as valid counters or overwriting BER baselines.
+    base_ioctl = ioctl_emulator(MOCK_STATS)
+
+    def _ioctl(iface, sckt, data):
+        (cmd,) = struct.unpack('I', data[0:4])
+        if cmd == ethtool.ETHTOOL_GSTATS:
+            struct.pack_into('I', data, 4, 0)
+        else:
+            base_ioctl(iface, sckt, data)
+
+    with mock.patch('datadog_checks.infiniband.ethtool._send_ethtool_ioctl', side_effect=_ioctl):
+        assert ethtool.get_ethtool_stats('mlx5_0') == {}
+
+
 def test_get_ethtool_stats_empty_iface(aggregator):
     # An empty netdev name cannot reach an ioctl; guard before any socket is opened.
     with mock.patch('datadog_checks.infiniband.ethtool.socket.socket') as socket_mock:
