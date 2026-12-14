@@ -28,6 +28,7 @@ from datadog_checks.active_directory.directory import (
     forest_root_group_filter,
     guid_to_str,
     nested_groups_filter,
+    nested_groups_filters,
     nested_members_filter,
     ou_path_from_dn,
     privileged_group_filter,
@@ -175,6 +176,8 @@ class FakeDirectory:
         for group_dns, nested_groups in self.nested_groups.items():
             # A tuple key stands for one search over several groups.
             if ldap_filter == nested_groups_filter(*(group_dns if isinstance(group_dns, tuple) else (group_dns,))):
+                if isinstance(nested_groups, Exception):
+                    raise nested_groups
                 return iter(nested_groups)
         raise AssertionError(f'unexpected search filter {ldap_filter}')
 
@@ -284,6 +287,33 @@ def test_nested_members_filter_escapes_group_dn():
     assert nested_members_filter('CN=Ops (EU),DC=corp') == (
         f'(&{USER_FILTER}(memberOf:1.2.840.113556.1.4.1941:=CN=Ops \\28EU\\29,DC=corp))'
     )
+
+
+@pytest.mark.parametrize(
+    'name',
+    [
+        pytest.param('Ops', id='ascii'),
+        # Two bytes per character: a bound counted in characters would let three of these through.
+        pytest.param('\u00e9' * 100, id='non-ascii'),
+    ],
+)
+def test_nested_groups_filters_stay_within_the_byte_bound(monkeypatch, name):
+    # A DC drops the connection on a request past its MaxReceiveBuffer, which loses the whole local expansion.
+    dns = [f'CN={name}{i},DC=corp' for i in range(5)]
+    bound = len(nested_groups_filter(dns[0], dns[1]).encode())
+    monkeypatch.setattr('datadog_checks.active_directory.directory.MAX_FILTER_BYTES', bound)
+
+    assert list(nested_groups_filters(dns)) == [
+        nested_groups_filter(dns[0], dns[1]),
+        nested_groups_filter(dns[2], dns[3]),
+        nested_groups_filter(dns[4]),
+    ]
+
+
+def test_nested_groups_filters_use_one_filter_within_the_default_bound():
+    # Splitting more than needed would multiply the searches on the PDC emulator.
+    dns = [f'CN=Group{i},OU=Groups,{DOMAIN_DN}' for i in range(1000)]
+    assert list(nested_groups_filters(dns)) == [nested_groups_filter(*dns)]
 
 
 class FakeSearcher:
@@ -903,6 +933,89 @@ def test_nested_group_without_dn_keeps_its_rid_and_the_other_root_groups(
     records = {r.key: json.loads(r.fields_json)['privilege'] for r in decode_resources(aggregator)}
     assert records[guid_str(1)]['privileged_groups'] == ['Enterprise Admins']
     assert records[guid_str(2)]['privileged_groups'] == ['Schema Admins']
+
+
+def forest_root_groups_with_two_local_batches():
+    """Enterprise Admins with two nested child-domain groups, split into one local search each."""
+    enterprise_admins = {
+        'distinguishedName': [ENTERPRISE_ADMINS_DN],
+        'sAMAccountName': ['Enterprise Admins'],
+        'objectSid': [sid_to_bytes(f'{ROOT_SID}-519')],
+    }
+    tier0_dn, ops_dn, deep_dn = (f'CN={name},OU=Groups,{DOMAIN_DN}' for name in ('Tier0', 'Ops', 'Deep'))
+    tier0 = {'distinguishedName': [tier0_dn], 'objectSid': [sid_to_bytes(f'{DOMAIN_SID}-1105')]}
+    ops = {'distinguishedName': [ops_dn], 'objectSid': [sid_to_bytes(f'{DOMAIN_SID}-1107')]}
+    deep = {'distinguishedName': [deep_dn], 'objectSid': [sid_to_bytes(f'{DOMAIN_SID}-1108')]}
+    return enterprise_admins, (tier0_dn, ops_dn, deep_dn), (tier0, ops, deep)
+
+
+def test_local_expansion_is_split_when_the_filter_is_too_large(
+    aggregator, dd_run_check, fake_directory, clock, monkeypatch
+):
+    # Past the byte bound the expansion runs as several searches, and groups found by any of them still count.
+    enterprise_admins, (tier0_dn, ops_dn, deep_dn), (tier0, ops, deep) = forest_root_groups_with_two_local_batches()
+    monkeypatch.setattr(
+        'datadog_checks.active_directory.directory.MAX_FILTER_BYTES', len(nested_groups_filter(tier0_dn).encode())
+    )
+    directory = fake_directory(
+        FakeDirectory(
+            root_dn=ROOT_DN,
+            users=[user_entry(1, JDOE_DN, memberOf=[deep_dn]), user_entry(2, BOSS_DN, memberOf=[ops_dn])],
+            root_groups=[enterprise_admins],
+            gc_nested={ENTERPRISE_ADMINS_DN: []},
+            gc_nested_groups={ENTERPRISE_ADMINS_DN: [tier0, ops]},
+            nested_groups={tier0_dn: [ops], ops_dn: [deep]},
+        )
+    )
+    dd_run_check(ActiveDirectoryDirectoryCheck('active_directory', {}, [{'collect_directory': True}]))
+
+    records = {r.key: json.loads(r.fields_json)['privilege'] for r in decode_resources(aggregator)}
+    assert records[guid_str(1)]['privileged_groups'] == ['Enterprise Admins']
+    assert records[guid_str(2)]['privileged_groups'] == ['Enterprise Admins']
+    assert directory.searches.count(nested_groups_filter(tier0_dn)) == 1
+    assert directory.searches.count(nested_groups_filter(ops_dn)) == 1
+
+
+def test_failed_local_batch_keeps_the_memberships_already_collected(
+    aggregator, dd_run_check, fake_directory, clock, monkeypatch, caplog
+):
+    # One failed search must not drop the groups the Global Catalog and the other batches already returned, nor the
+    # forest root groups read after it.
+    enterprise_admins, (tier0_dn, ops_dn, deep_dn), (tier0, ops, deep) = forest_root_groups_with_two_local_batches()
+    schema_admins_dn = f'CN=Schema Admins,CN=Users,{ROOT_DN}'
+    schema_admins = {
+        'distinguishedName': [schema_admins_dn],
+        'sAMAccountName': ['Schema Admins'],
+        'objectSid': [sid_to_bytes(f'{ROOT_SID}-518')],
+    }
+    monkeypatch.setattr(
+        'datadog_checks.active_directory.directory.MAX_FILTER_BYTES', len(nested_groups_filter(tier0_dn).encode())
+    )
+    fake_directory(
+        FakeDirectory(
+            root_dn=ROOT_DN,
+            users=[
+                # Reaches Enterprise Admins through Tier0, which the Global Catalog returned.
+                user_entry(1, JDOE_DN, primaryGroupID=[1105]),
+                # Reaches it through Deep, which only the failed batch would have found.
+                user_entry(2, BOSS_DN, memberOf=[deep_dn]),
+                user_entry(3, f'CN=ops,{DOMAIN_DN}', memberOf=[ops_dn]),
+                user_entry(4, f'CN=schema,{DOMAIN_DN}'),
+            ],
+            root_groups=[enterprise_admins, schema_admins],
+            gc_nested={ENTERPRISE_ADMINS_DN: [], schema_admins_dn: [{'objectGUID': [guid(4)]}]},
+            gc_nested_groups={ENTERPRISE_ADMINS_DN: [tier0, ops], schema_admins_dn: []},
+            nested_groups={tier0_dn: [], ops_dn: RuntimeError('connection dropped')},
+        )
+    )
+    dd_run_check(ActiveDirectoryDirectoryCheck('active_directory', {}, [{'collect_directory': True}]))
+
+    records = {r.key: json.loads(r.fields_json)['privilege'] for r in decode_resources(aggregator)}
+    assert records[guid_str(1)]['privileged_groups'] == ['Enterprise Admins']
+    assert records[guid_str(2)]['is_privileged'] is False
+    assert records[guid_str(3)]['privileged_groups'] == ['Enterprise Admins']
+    assert records[guid_str(4)]['privileged_groups'] == ['Schema Admins']
+    assert 'Cannot expand the groups nested in Enterprise Admins' in caplog.text
 
 
 def test_unreachable_global_catalog_does_not_stop_the_crawl(aggregator, dd_run_check, fake_directory, clock, caplog):

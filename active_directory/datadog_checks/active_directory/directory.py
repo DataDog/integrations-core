@@ -105,6 +105,9 @@ PRIVILEGED_BUILTIN_SIDS = ('S-1-5-32-544', 'S-1-5-32-548', 'S-1-5-32-549', 'S-1-
 
 # LDAP_MATCHING_RULE_IN_CHAIN: the server resolves nested group membership.
 IN_CHAIN_RULE = '1.2.840.113556.1.4.1941'
+# A DC drops the connection on a request past its MaxReceiveBuffer, 10 MB by default; this stays well below it.
+# https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-adts/3f0137a1-63df-400c-bf97-e1040f055a99
+MAX_FILTER_BYTES = 256 * 1024
 
 # FILETIME values AD uses to mean "never".
 FILETIME_NEVER = (0, 0x7FFFFFFFFFFFFFFF)
@@ -215,6 +218,21 @@ def nested_groups_filter(*group_dns: str) -> str:
     if len(group_dns) > 1:
         clauses = f'(|{clauses})'
     return f'(&(objectCategory=group){clauses})'
+
+
+def nested_groups_filters(group_dns: list[str]) -> Iterator[str]:
+    """Split `nested_groups_filter` over `group_dns` into filters that each encode to at most `MAX_FILTER_BYTES`."""
+    overhead = len('(&(objectCategory=group)(|))')
+    batch, size = [], overhead
+    for dn in group_dns:
+        clause = len(f'(memberOf:{IN_CHAIN_RULE}:={escape_filter_value(dn)})'.encode())
+        if batch and size + clause > MAX_FILTER_BYTES:
+            yield nested_groups_filter(*batch)
+            batch, size = [], overhead
+        batch.append(dn)
+        size += clause
+    if batch:
+        yield nested_groups_filter(*batch)
 
 
 def crossref_filter(domain_dn: str) -> str:
@@ -615,13 +633,24 @@ class ActiveDirectoryDirectoryCheck(AgentCheck):
                     local_groups.append(nested_group)
             # One search for all of them: the Global Catalog already returns every depth, so searches per group
             # would repeat the deeper groups. A group without a readable DN still counts for its RID.
-            if expand := list(dict.fromkeys(dn for g in local_groups if (dn := _first(g, 'distinguishedName')))):
-                found = set(expand)
-                for local_group in directory.search(
-                    domain_dn, nested_groups_filter(*expand), ['distinguishedName', 'objectSid']
-                ):
-                    if _first(local_group, 'distinguishedName') not in found:
-                        local_groups.append(local_group)
+            expand = list(dict.fromkeys(dn for g in local_groups if (dn := _first(g, 'distinguishedName'))))
+            found = set(expand)
+            for ldap_filter in nested_groups_filters(expand):
+                # A failed batch only loses the groups it would have found, not those already collected.
+                try:
+                    for local_group in directory.search(domain_dn, ldap_filter, ['distinguishedName', 'objectSid']):
+                        dn = _first(local_group, 'distinguishedName')
+                        if dn not in found:
+                            local_groups.append(local_group)
+                        # Several batches can return the same deeper group; one without a DN still counts for its RID.
+                        if dn:
+                            found.add(dn)
+                except Exception as e:
+                    self._crawl_warning(
+                        f'Cannot expand the groups nested in {group_name} on the local domain controller; members of '
+                        f'some of them are not marked privileged: {e}'
+                    )
+                    self.log.debug('Local expansion failed', exc_info=True)
         else:
             local_groups = [group, *nested]
         # memberOf lists only direct groups, so the group and every group nested in it map to it.
