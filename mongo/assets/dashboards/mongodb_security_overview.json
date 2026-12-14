@@ -1,7 +1,7 @@
 {
     "author_name": "Datadog",
     "title": "MongoDB - Security Overview",
-    "description": "Security overview of your MongoDB mongod logs: failed authentication and authorization, unauthenticated raw clients and TLS failures, crashes and CVE-2026-118383 activity, dropped collections and Cloud SIEM signals.\n\n- [MongoDB Integration Documentation](https://docs.datadoghq.com/integrations/mongodb/)\n- [MongoDB Log Messages](https://www.mongodb.com/docs/manual/reference/log-messages/)",
+    "description": "Security overview of your MongoDB mongod logs: failed authentication and authorization, unauthenticated raw clients and TLS failures, crashes and primary catch-up events, dropped collections and Cloud SIEM signals.\n\n- [MongoDB Integration Documentation](https://docs.datadoghq.com/integrations/mongodb/)\n- [MongoDB Log Messages](https://www.mongodb.com/docs/manual/reference/log-messages/)",
     "layout_type": "ordered",
     "template_variables": [
         {
@@ -61,7 +61,7 @@
                         "id": 6100815577627202,
                         "definition": {
                             "type": "note",
-                            "content": "Use this dashboard to investigate your MongoDB `mongod` logs: failed authentication and authorization, unauthenticated raw clients, TLS certificate failures, crashes and the CVE-2026-118383 exploitation chain, and dropped collections.\n\nIt reads MongoDB 4.4+ structured logs collected with `source:mongodb`.\n\nThe grouped widgets and the user, database and driver filters need log facets for `@attr.user`, `@attr.db`, `@attr.mechanism`, `@attr.doc.driver.name` and `@attr.namespace`. Create them in Logs > Facets if your org doesn't have them yet. On MongoDB 4.4 and 5.0, authentication events name the user and database in `attr.principalName` and `attr.authenticationDatabase`, so they count in the totals but not in the user and database breakdowns.\n\nFor further reading, see:\n\n- [MongoDB Integration Documentation](https://docs.datadoghq.com/integrations/mongodb/)\n- [MongoDB Log Messages](https://www.mongodb.com/docs/manual/reference/log-messages/)\n- [Datadog Cloud SIEM](https://docs.datadoghq.com/security/cloud_siem/)",
+                            "content": "Use this dashboard to investigate your MongoDB `mongod` logs: failed authentication and authorization, unauthenticated raw clients, TLS certificate failures, crashes and primary catch-up events, and dropped collections.\n\nIt reads MongoDB 4.4+ structured logs collected with `source:mongodb`.\n\nThe `host` filter applies to every widget. The `user` and `db` filters apply only to the authentication widgets, and `driver` to the authentication widgets and Client drivers, because other events don't carry these attributes. Authentication events carry the driver, and \"Unauthenticated connections without client metadata\" has data, from MongoDB 7.0.26, 8.0.14 and 8.1.3 onward. On MongoDB 4.4 and 5.0, authentication events name the user and database in `attr.principalName` and `attr.authenticationDatabase`, so they count in the totals but not in the user and database breakdowns.\n\nFor further reading, see:\n\n- [MongoDB Integration Documentation](https://docs.datadoghq.com/integrations/mongodb/)\n- [MongoDB Log Messages](https://www.mongodb.com/docs/manual/reference/log-messages/)\n- [Datadog Cloud SIEM](https://docs.datadoghq.com/security/cloud_siem/)",
                             "background_color": "transparent",
                             "font_size": "14",
                             "text_align": "left",
@@ -135,7 +135,7 @@
                                                 }
                                             ],
                                             "search": {
-                                                "query": "source:mongodb $host $user $db $driver"
+                                                "query": "source:mongodb $host"
                                             },
                                             "storage": "hot"
                                         }
@@ -168,462 +168,6 @@
                 "x": 6,
                 "y": 0,
                 "width": 6,
-                "height": 6
-            }
-        },
-        {
-            "id": 4489935553975915,
-            "definition": {
-                "title": "Datadog Cloud SIEM",
-                "show_title": true,
-                "type": "group",
-                "layout_type": "ordered",
-                "widgets": [
-                    {
-                        "id": 5244504540662117,
-                        "definition": {
-                            "type": "note",
-                            "background_color": "orange",
-                            "font_size": "14",
-                            "text_align": "left",
-                            "vertical_align": "center",
-                            "show_tick": false,
-                            "tick_pos": "50%",
-                            "tick_edge": "left",
-                            "has_padding": true,
-                            "content": "Datadog Cloud SIEM analyzes and correlates MongoDB logs to detect threats to your environment in real time. If you don't see signals, make sure you've enabled and configured [Datadog Cloud SIEM](/security/siem)."
-                        },
-                        "layout": {
-                            "x": 0,
-                            "y": 0,
-                            "width": 12,
-                            "height": 1
-                        }
-                    },
-                    {
-                        "id": 6955821388546114,
-                        "definition": {
-                            "title": "CRITICALs",
-                            "title_size": "16",
-                            "title_align": "left",
-                            "type": "query_value",
-                            "requests": [
-                                {
-                                    "response_format": "scalar",
-                                    "queries": [
-                                        {
-                                            "data_source": "security_signals",
-                                            "name": "query1",
-                                            "indexes": [
-                                                "*"
-                                            ],
-                                            "compute": {
-                                                "aggregation": "count"
-                                            },
-                                            "group_by": [],
-                                            "search": {
-                                                "query": "source:mongodb status:critical $host"
-                                            }
-                                        }
-                                    ],
-                                    "formulas": [
-                                        {
-                                            "formula": "default_zero(query1)"
-                                        }
-                                    ],
-                                    "conditional_formats": [
-                                        {
-                                            "custom_bg_color": "#bc303c",
-                                            "comparator": ">=",
-                                            "palette": "custom_bg",
-                                            "value": 0
-                                        }
-                                    ]
-                                }
-                            ],
-                            "autoscale": true,
-                            "precision": 0,
-                            "custom_links": [
-                                {
-                                    "label": "View related Security Signals",
-                                    "link": "/security/signals?query=source%3Amongodb%20status%3Acritical"
-                                }
-                            ]
-                        },
-                        "layout": {
-                            "x": 0,
-                            "y": 1,
-                            "width": 2,
-                            "height": 2
-                        }
-                    },
-                    {
-                        "id": 3874631803760662,
-                        "definition": {
-                            "title": "HIGHs",
-                            "title_size": "16",
-                            "title_align": "left",
-                            "type": "query_value",
-                            "requests": [
-                                {
-                                    "response_format": "scalar",
-                                    "queries": [
-                                        {
-                                            "data_source": "security_signals",
-                                            "name": "query1",
-                                            "indexes": [
-                                                "*"
-                                            ],
-                                            "compute": {
-                                                "aggregation": "count"
-                                            },
-                                            "group_by": [],
-                                            "search": {
-                                                "query": "source:mongodb status:high $host"
-                                            }
-                                        }
-                                    ],
-                                    "formulas": [
-                                        {
-                                            "formula": "default_zero(query1)"
-                                        }
-                                    ],
-                                    "conditional_formats": [
-                                        {
-                                            "custom_bg_color": "#d33043",
-                                            "comparator": ">=",
-                                            "palette": "custom_bg",
-                                            "value": 0
-                                        }
-                                    ]
-                                }
-                            ],
-                            "autoscale": true,
-                            "precision": 0,
-                            "custom_links": [
-                                {
-                                    "label": "View related Security Signals",
-                                    "link": "/security/signals?query=source%3Amongodb%20status%3Ahigh"
-                                }
-                            ]
-                        },
-                        "layout": {
-                            "x": 2,
-                            "y": 1,
-                            "width": 2,
-                            "height": 2
-                        }
-                    },
-                    {
-                        "id": 6041021068351281,
-                        "definition": {
-                            "title": "Security Signals",
-                            "type": "toplist",
-                            "style": {},
-                            "requests": [
-                                {
-                                    "response_format": "scalar",
-                                    "queries": [
-                                        {
-                                            "data_source": "security_signals",
-                                            "name": "query1",
-                                            "indexes": [
-                                                "*"
-                                            ],
-                                            "compute": {
-                                                "aggregation": "count"
-                                            },
-                                            "group_by": [
-                                                {
-                                                    "facet": "@workflow.rule.name",
-                                                    "limit": 10,
-                                                    "sort": {
-                                                        "order": "desc",
-                                                        "aggregation": "count"
-                                                    }
-                                                }
-                                            ],
-                                            "search": {
-                                                "query": "source:mongodb $host"
-                                            }
-                                        }
-                                    ],
-                                    "formulas": [
-                                        {
-                                            "formula": "query1",
-                                            "limit": {
-                                                "count": 10,
-                                                "order": "desc"
-                                            }
-                                        }
-                                    ],
-                                    "conditional_formats": [
-                                        {
-                                            "comparator": ">",
-                                            "palette": "white_on_red",
-                                            "value": 0
-                                        }
-                                    ]
-                                }
-                            ],
-                            "custom_links": [
-                                {
-                                    "label": "View related Security Signals",
-                                    "link": "/security/signals?query=source%3Amongodb%20%40workflow.rule.name%3A{{@workflow.rule.name.value}}"
-                                }
-                            ]
-                        },
-                        "layout": {
-                            "x": 4,
-                            "y": 1,
-                            "width": 4,
-                            "height": 4
-                        }
-                    },
-                    {
-                        "id": 9715726999467385,
-                        "definition": {
-                            "title": "Security Signals by Host",
-                            "type": "toplist",
-                            "style": {},
-                            "requests": [
-                                {
-                                    "response_format": "scalar",
-                                    "queries": [
-                                        {
-                                            "data_source": "security_signals",
-                                            "name": "query1",
-                                            "indexes": [
-                                                "*"
-                                            ],
-                                            "compute": {
-                                                "aggregation": "count"
-                                            },
-                                            "group_by": [
-                                                {
-                                                    "facet": "host",
-                                                    "limit": 10,
-                                                    "sort": {
-                                                        "order": "desc",
-                                                        "aggregation": "count"
-                                                    }
-                                                }
-                                            ],
-                                            "search": {
-                                                "query": "source:mongodb $host"
-                                            }
-                                        }
-                                    ],
-                                    "formulas": [
-                                        {
-                                            "formula": "query1",
-                                            "limit": {
-                                                "count": 10,
-                                                "order": "desc"
-                                            }
-                                        }
-                                    ],
-                                    "conditional_formats": [
-                                        {
-                                            "comparator": ">",
-                                            "palette": "white_on_red",
-                                            "value": 0
-                                        }
-                                    ]
-                                }
-                            ],
-                            "custom_links": [
-                                {
-                                    "label": "View related Security Signals",
-                                    "link": "/security/signals?query=source%3Amongodb%20host%3A{{host.value}}"
-                                }
-                            ]
-                        },
-                        "layout": {
-                            "x": 8,
-                            "y": 1,
-                            "width": 4,
-                            "height": 4
-                        }
-                    },
-                    {
-                        "id": 8257714028344607,
-                        "definition": {
-                            "title": "MEDIUMs",
-                            "title_size": "16",
-                            "title_align": "left",
-                            "type": "query_value",
-                            "requests": [
-                                {
-                                    "response_format": "scalar",
-                                    "queries": [
-                                        {
-                                            "data_source": "security_signals",
-                                            "name": "query1",
-                                            "indexes": [
-                                                "*"
-                                            ],
-                                            "compute": {
-                                                "aggregation": "count"
-                                            },
-                                            "group_by": [],
-                                            "search": {
-                                                "query": "source:mongodb status:medium $host"
-                                            }
-                                        }
-                                    ],
-                                    "formulas": [
-                                        {
-                                            "formula": "default_zero(query1)"
-                                        }
-                                    ],
-                                    "conditional_formats": [
-                                        {
-                                            "custom_bg_color": "#e5a21c",
-                                            "comparator": ">=",
-                                            "palette": "custom_bg",
-                                            "value": 0
-                                        }
-                                    ]
-                                }
-                            ],
-                            "autoscale": true,
-                            "precision": 0,
-                            "custom_links": [
-                                {
-                                    "label": "View related Security Signals",
-                                    "link": "/security/signals?query=source%3Amongodb%20status%3Amedium"
-                                }
-                            ]
-                        },
-                        "layout": {
-                            "x": 0,
-                            "y": 3,
-                            "width": 2,
-                            "height": 2
-                        }
-                    },
-                    {
-                        "id": 5788258583119805,
-                        "definition": {
-                            "title": "LOWs",
-                            "title_size": "16",
-                            "title_align": "left",
-                            "type": "query_value",
-                            "requests": [
-                                {
-                                    "response_format": "scalar",
-                                    "queries": [
-                                        {
-                                            "data_source": "security_signals",
-                                            "name": "query1",
-                                            "indexes": [
-                                                "*"
-                                            ],
-                                            "compute": {
-                                                "aggregation": "count"
-                                            },
-                                            "group_by": [],
-                                            "search": {
-                                                "query": "source:mongodb status:low $host"
-                                            }
-                                        }
-                                    ],
-                                    "formulas": [
-                                        {
-                                            "formula": "default_zero(query1)"
-                                        }
-                                    ],
-                                    "conditional_formats": [
-                                        {
-                                            "custom_bg_color": "#ffb52b",
-                                            "comparator": ">=",
-                                            "palette": "custom_bg",
-                                            "value": 0
-                                        }
-                                    ]
-                                }
-                            ],
-                            "autoscale": true,
-                            "precision": 0,
-                            "custom_links": [
-                                {
-                                    "label": "View related Security Signals",
-                                    "link": "/security/signals?query=source%3Amongodb%20status%3Alow"
-                                }
-                            ]
-                        },
-                        "layout": {
-                            "x": 2,
-                            "y": 3,
-                            "width": 2,
-                            "height": 1
-                        }
-                    },
-                    {
-                        "id": 4625981237303137,
-                        "definition": {
-                            "title": "INFOs",
-                            "title_size": "16",
-                            "title_align": "left",
-                            "type": "query_value",
-                            "requests": [
-                                {
-                                    "response_format": "scalar",
-                                    "queries": [
-                                        {
-                                            "data_source": "security_signals",
-                                            "name": "query1",
-                                            "indexes": [
-                                                "*"
-                                            ],
-                                            "compute": {
-                                                "aggregation": "count"
-                                            },
-                                            "group_by": [],
-                                            "search": {
-                                                "query": "source:mongodb status:info $host"
-                                            }
-                                        }
-                                    ],
-                                    "formulas": [
-                                        {
-                                            "formula": "default_zero(query1)"
-                                        }
-                                    ],
-                                    "conditional_formats": [
-                                        {
-                                            "custom_bg_color": "#84c1e0",
-                                            "comparator": ">=",
-                                            "palette": "custom_bg",
-                                            "value": 0
-                                        }
-                                    ]
-                                }
-                            ],
-                            "autoscale": true,
-                            "precision": 0,
-                            "custom_links": [
-                                {
-                                    "label": "View related Security Signals",
-                                    "link": "/security/signals?query=source%3Amongodb%20status%3Ainfo"
-                                }
-                            ]
-                        },
-                        "layout": {
-                            "x": 2,
-                            "y": 4,
-                            "width": 2,
-                            "height": 1
-                        }
-                    }
-                ],
-                "background_color": "vivid_orange"
-            },
-            "layout": {
-                "x": 0,
-                "y": 6,
-                "width": 12,
                 "height": 6
             }
         },
@@ -777,7 +321,7 @@
                                             },
                                             "group_by": [],
                                             "search": {
-                                                "query": "source:mongodb @id:20436 $host $user $db $driver"
+                                                "query": "source:mongodb @id:20436 $host"
                                             },
                                             "storage": "hot"
                                         }
@@ -1055,7 +599,7 @@
             },
             "layout": {
                 "x": 0,
-                "y": 12,
+                "y": 6,
                 "width": 12,
                 "height": 20
             }
@@ -1090,7 +634,7 @@
                                             },
                                             "group_by": [],
                                             "search": {
-                                                "query": "source:mongodb @id:10483900 -@attr.doc.driver.name:* $host $user $db"
+                                                "query": "source:mongodb @id:10483900 -@attr.doc.driver.name:* $host"
                                             },
                                             "storage": "hot"
                                         }
@@ -1162,7 +706,7 @@
                                                 }
                                             ],
                                             "search": {
-                                                "query": "source:mongodb @id:22943 $host $user $db $driver"
+                                                "query": "source:mongodb @id:22943 $host"
                                             },
                                             "storage": "hot"
                                         }
@@ -1210,7 +754,7 @@
                                             },
                                             "group_by": [],
                                             "search": {
-                                                "query": "source:mongodb @id:23256 $host $user $db $driver"
+                                                "query": "source:mongodb @id:23256 $host"
                                             },
                                             "storage": "hot"
                                         }
@@ -1273,7 +817,7 @@
                                                 }
                                             ],
                                             "search": {
-                                                "query": "source:mongodb @id:51800 $host $user $db $driver"
+                                                "query": "source:mongodb @id:51800 $host $driver"
                                             },
                                             "storage": "hot"
                                         }
@@ -1309,7 +853,7 @@
             },
             "layout": {
                 "x": 0,
-                "y": 32,
+                "y": 26,
                 "width": 12,
                 "height": 9
             }
@@ -1317,7 +861,7 @@
         {
             "id": 2632031312207462,
             "definition": {
-                "title": "MongoDB Crashes & Replication Exploit",
+                "title": "MongoDB Crashes & Replication State",
                 "show_title": true,
                 "type": "group",
                 "layout_type": "ordered",
@@ -1344,7 +888,7 @@
                                             },
                                             "group_by": [],
                                             "search": {
-                                                "query": "source:mongodb @id:(6384300 OR 4757800) @attr.message:*Segmentation* $host $user $db $driver"
+                                                "query": "source:mongodb @id:(6384300 OR 4757800) @attr.message:*Segmentation* $host"
                                             },
                                             "storage": "hot"
                                         }
@@ -1405,7 +949,7 @@
                                             },
                                             "group_by": [],
                                             "search": {
-                                                "query": "source:mongodb @id:(6384300 OR 4757800) @attr.message:*Segmentation* $host $user $db $driver"
+                                                "query": "source:mongodb @id:(6384300 OR 4757800) @attr.message:*Segmentation* $host"
                                             }
                                         },
                                         {
@@ -1420,7 +964,7 @@
                                             },
                                             "group_by": [],
                                             "search": {
-                                                "query": "source:mongodb @id:21359 $host $user $db $driver"
+                                                "query": "source:mongodb @id:21359 $host"
                                             }
                                         },
                                         {
@@ -1435,7 +979,7 @@
                                             },
                                             "group_by": [],
                                             "search": {
-                                                "query": "source:mongodb @id:21363 $host $user $db $driver"
+                                                "query": "source:mongodb @id:21363 $host"
                                             }
                                         }
                                     ],
@@ -1470,60 +1014,6 @@
                         }
                     },
                     {
-                        "id": 1651018542269765,
-                        "definition": {
-                            "title": "Commands with readConcern afterOpTime",
-                            "title_size": "16",
-                            "title_align": "left",
-                            "type": "query_value",
-                            "requests": [
-                                {
-                                    "response_format": "scalar",
-                                    "queries": [
-                                        {
-                                            "data_source": "logs",
-                                            "name": "query1",
-                                            "indexes": [
-                                                "*"
-                                            ],
-                                            "compute": {
-                                                "aggregation": "count"
-                                            },
-                                            "group_by": [],
-                                            "search": {
-                                                "query": "source:mongodb @attr.command.readConcern.afterOpTime.t:* $host $user $db $driver"
-                                            },
-                                            "storage": "hot"
-                                        }
-                                    ],
-                                    "formulas": [
-                                        {
-                                            "formula": "default_zero(query1)"
-                                        }
-                                    ],
-                                    "conditional_formats": [
-                                        {
-                                            "comparator": ">",
-                                            "value": 0,
-                                            "palette": "black_on_light_red"
-                                        }
-                                    ]
-                                }
-                            ],
-                            "autoscale": true,
-                            "precision": 0,
-                            "timeseries_background": {
-                                "type": "bars"
-                            }
-                        },
-                        "layout": {
-                            "x": 0,
-                            "y": 4,
-                            "width": 3,
-                            "height": 3
-                        }
-                    },
-                    {
                         "id": 3760890861911333,
                         "definition": {
                             "title": "Hosts with crashes or catch-up events",
@@ -1554,7 +1044,7 @@
                                                 }
                                             ],
                                             "search": {
-                                                "query": "source:mongodb ((@id:(6384300 OR 4757800) AND @attr.message:*Segmentation*) OR @id:(21359 OR 21363)) $host $user $db $driver"
+                                                "query": "source:mongodb ((@id:(6384300 OR 4757800) AND @attr.message:*Segmentation*) OR @id:(21359 OR 21363)) $host"
                                             },
                                             "storage": "hot"
                                         }
@@ -1579,9 +1069,9 @@
                             }
                         },
                         "layout": {
-                            "x": 3,
+                            "x": 0,
                             "y": 4,
-                            "width": 9,
+                            "width": 12,
                             "height": 4
                         }
                     }
@@ -1590,7 +1080,7 @@
             },
             "layout": {
                 "x": 0,
-                "y": 41,
+                "y": 35,
                 "width": 12,
                 "height": 9
             }
@@ -1626,7 +1116,7 @@
                                             },
                                             "group_by": [],
                                             "search": {
-                                                "query": "source:mongodb @id:(20332 OR 518070) $host $user $db $driver"
+                                                "query": "source:mongodb @id:(20332 OR 518070) $host"
                                             },
                                             "storage": "hot"
                                         },
@@ -1642,7 +1132,7 @@
                                             },
                                             "group_by": [],
                                             "search": {
-                                                "query": "source:mongodb @id:20336 $host $user $db $driver"
+                                                "query": "source:mongodb @id:20336 $host"
                                             },
                                             "storage": "hot"
                                         }
@@ -1705,7 +1195,7 @@
                                                 }
                                             ],
                                             "search": {
-                                                "query": "source:mongodb @id:(20332 OR 518070) $host $user $db $driver"
+                                                "query": "source:mongodb @id:(20332 OR 518070) $host"
                                             },
                                             "storage": "hot"
                                         }
@@ -1741,9 +1231,465 @@
             },
             "layout": {
                 "x": 0,
-                "y": 50,
+                "y": 44,
                 "width": 12,
                 "height": 5
+            }
+        },
+        {
+            "id": 4489935553975915,
+            "definition": {
+                "title": "Datadog Cloud SIEM",
+                "show_title": true,
+                "type": "group",
+                "layout_type": "ordered",
+                "widgets": [
+                    {
+                        "id": 5244504540662117,
+                        "definition": {
+                            "type": "note",
+                            "background_color": "orange",
+                            "font_size": "14",
+                            "text_align": "left",
+                            "vertical_align": "center",
+                            "show_tick": false,
+                            "tick_pos": "50%",
+                            "tick_edge": "left",
+                            "has_padding": true,
+                            "content": "Datadog Cloud SIEM analyzes and correlates MongoDB logs to detect threats to your environment in real time. If you don't see signals, make sure you've enabled and configured [Datadog Cloud SIEM](/security/siem)."
+                        },
+                        "layout": {
+                            "x": 0,
+                            "y": 0,
+                            "width": 12,
+                            "height": 1
+                        }
+                    },
+                    {
+                        "id": 6955821388546114,
+                        "definition": {
+                            "title": "CRITICALs",
+                            "title_size": "16",
+                            "title_align": "left",
+                            "type": "query_value",
+                            "requests": [
+                                {
+                                    "response_format": "scalar",
+                                    "queries": [
+                                        {
+                                            "data_source": "security_signals",
+                                            "name": "query1",
+                                            "indexes": [
+                                                "*"
+                                            ],
+                                            "compute": {
+                                                "aggregation": "count"
+                                            },
+                                            "group_by": [],
+                                            "search": {
+                                                "query": "source:mongodb status:critical $host"
+                                            }
+                                        }
+                                    ],
+                                    "formulas": [
+                                        {
+                                            "formula": "default_zero(query1)"
+                                        }
+                                    ],
+                                    "conditional_formats": [
+                                        {
+                                            "custom_bg_color": "#bc303c",
+                                            "comparator": ">=",
+                                            "palette": "custom_bg",
+                                            "value": 0
+                                        }
+                                    ]
+                                }
+                            ],
+                            "autoscale": true,
+                            "precision": 0,
+                            "custom_links": [
+                                {
+                                    "label": "View related Security Signals",
+                                    "link": "/security/signals?query=source%3Amongodb%20{{$host}}%20status%3Acritical"
+                                }
+                            ]
+                        },
+                        "layout": {
+                            "x": 0,
+                            "y": 1,
+                            "width": 2,
+                            "height": 2
+                        }
+                    },
+                    {
+                        "id": 3874631803760662,
+                        "definition": {
+                            "title": "HIGHs",
+                            "title_size": "16",
+                            "title_align": "left",
+                            "type": "query_value",
+                            "requests": [
+                                {
+                                    "response_format": "scalar",
+                                    "queries": [
+                                        {
+                                            "data_source": "security_signals",
+                                            "name": "query1",
+                                            "indexes": [
+                                                "*"
+                                            ],
+                                            "compute": {
+                                                "aggregation": "count"
+                                            },
+                                            "group_by": [],
+                                            "search": {
+                                                "query": "source:mongodb status:high $host"
+                                            }
+                                        }
+                                    ],
+                                    "formulas": [
+                                        {
+                                            "formula": "default_zero(query1)"
+                                        }
+                                    ],
+                                    "conditional_formats": [
+                                        {
+                                            "custom_bg_color": "#d33043",
+                                            "comparator": ">=",
+                                            "palette": "custom_bg",
+                                            "value": 0
+                                        }
+                                    ]
+                                }
+                            ],
+                            "autoscale": true,
+                            "precision": 0,
+                            "custom_links": [
+                                {
+                                    "label": "View related Security Signals",
+                                    "link": "/security/signals?query=source%3Amongodb%20{{$host}}%20status%3Ahigh"
+                                }
+                            ]
+                        },
+                        "layout": {
+                            "x": 2,
+                            "y": 1,
+                            "width": 2,
+                            "height": 2
+                        }
+                    },
+                    {
+                        "id": 6041021068351281,
+                        "definition": {
+                            "title": "Security Signals",
+                            "type": "toplist",
+                            "style": {},
+                            "requests": [
+                                {
+                                    "response_format": "scalar",
+                                    "queries": [
+                                        {
+                                            "data_source": "security_signals",
+                                            "name": "query1",
+                                            "indexes": [
+                                                "*"
+                                            ],
+                                            "compute": {
+                                                "aggregation": "count"
+                                            },
+                                            "group_by": [
+                                                {
+                                                    "facet": "@workflow.rule.name",
+                                                    "limit": 10,
+                                                    "sort": {
+                                                        "order": "desc",
+                                                        "aggregation": "count"
+                                                    }
+                                                }
+                                            ],
+                                            "search": {
+                                                "query": "source:mongodb $host"
+                                            }
+                                        }
+                                    ],
+                                    "formulas": [
+                                        {
+                                            "formula": "query1",
+                                            "limit": {
+                                                "count": 10,
+                                                "order": "desc"
+                                            }
+                                        }
+                                    ],
+                                    "conditional_formats": [
+                                        {
+                                            "comparator": ">",
+                                            "palette": "white_on_red",
+                                            "value": 0
+                                        }
+                                    ]
+                                }
+                            ],
+                            "custom_links": [
+                                {
+                                    "label": "View related Security Signals",
+                                    "link": "/security/signals?query=source%3Amongodb%20{{$host}}%20%40workflow.rule.name%3A%22{{@workflow.rule.name.value}}%22"
+                                }
+                            ]
+                        },
+                        "layout": {
+                            "x": 4,
+                            "y": 1,
+                            "width": 4,
+                            "height": 4
+                        }
+                    },
+                    {
+                        "id": 9715726999467385,
+                        "definition": {
+                            "title": "Security Signals by Host",
+                            "type": "toplist",
+                            "style": {},
+                            "requests": [
+                                {
+                                    "response_format": "scalar",
+                                    "queries": [
+                                        {
+                                            "data_source": "security_signals",
+                                            "name": "query1",
+                                            "indexes": [
+                                                "*"
+                                            ],
+                                            "compute": {
+                                                "aggregation": "count"
+                                            },
+                                            "group_by": [
+                                                {
+                                                    "facet": "host",
+                                                    "limit": 10,
+                                                    "sort": {
+                                                        "order": "desc",
+                                                        "aggregation": "count"
+                                                    }
+                                                }
+                                            ],
+                                            "search": {
+                                                "query": "source:mongodb $host"
+                                            }
+                                        }
+                                    ],
+                                    "formulas": [
+                                        {
+                                            "formula": "query1",
+                                            "limit": {
+                                                "count": 10,
+                                                "order": "desc"
+                                            }
+                                        }
+                                    ],
+                                    "conditional_formats": [
+                                        {
+                                            "comparator": ">",
+                                            "palette": "white_on_red",
+                                            "value": 0
+                                        }
+                                    ]
+                                }
+                            ],
+                            "custom_links": [
+                                {
+                                    "label": "View related Security Signals",
+                                    "link": "/security/signals?query=source%3Amongodb%20host%3A%22{{host.value}}%22"
+                                }
+                            ]
+                        },
+                        "layout": {
+                            "x": 8,
+                            "y": 1,
+                            "width": 4,
+                            "height": 4
+                        }
+                    },
+                    {
+                        "id": 8257714028344607,
+                        "definition": {
+                            "title": "MEDIUMs",
+                            "title_size": "16",
+                            "title_align": "left",
+                            "type": "query_value",
+                            "requests": [
+                                {
+                                    "response_format": "scalar",
+                                    "queries": [
+                                        {
+                                            "data_source": "security_signals",
+                                            "name": "query1",
+                                            "indexes": [
+                                                "*"
+                                            ],
+                                            "compute": {
+                                                "aggregation": "count"
+                                            },
+                                            "group_by": [],
+                                            "search": {
+                                                "query": "source:mongodb status:medium $host"
+                                            }
+                                        }
+                                    ],
+                                    "formulas": [
+                                        {
+                                            "formula": "default_zero(query1)"
+                                        }
+                                    ],
+                                    "conditional_formats": [
+                                        {
+                                            "custom_bg_color": "#e5a21c",
+                                            "comparator": ">=",
+                                            "palette": "custom_bg",
+                                            "value": 0
+                                        }
+                                    ]
+                                }
+                            ],
+                            "autoscale": true,
+                            "precision": 0,
+                            "custom_links": [
+                                {
+                                    "label": "View related Security Signals",
+                                    "link": "/security/signals?query=source%3Amongodb%20{{$host}}%20status%3Amedium"
+                                }
+                            ]
+                        },
+                        "layout": {
+                            "x": 0,
+                            "y": 3,
+                            "width": 2,
+                            "height": 2
+                        }
+                    },
+                    {
+                        "id": 5788258583119805,
+                        "definition": {
+                            "title": "LOWs",
+                            "title_size": "16",
+                            "title_align": "left",
+                            "type": "query_value",
+                            "requests": [
+                                {
+                                    "response_format": "scalar",
+                                    "queries": [
+                                        {
+                                            "data_source": "security_signals",
+                                            "name": "query1",
+                                            "indexes": [
+                                                "*"
+                                            ],
+                                            "compute": {
+                                                "aggregation": "count"
+                                            },
+                                            "group_by": [],
+                                            "search": {
+                                                "query": "source:mongodb status:low $host"
+                                            }
+                                        }
+                                    ],
+                                    "formulas": [
+                                        {
+                                            "formula": "default_zero(query1)"
+                                        }
+                                    ],
+                                    "conditional_formats": [
+                                        {
+                                            "custom_bg_color": "#ffb52b",
+                                            "comparator": ">=",
+                                            "palette": "custom_bg",
+                                            "value": 0
+                                        }
+                                    ]
+                                }
+                            ],
+                            "autoscale": true,
+                            "precision": 0,
+                            "custom_links": [
+                                {
+                                    "label": "View related Security Signals",
+                                    "link": "/security/signals?query=source%3Amongodb%20{{$host}}%20status%3Alow"
+                                }
+                            ]
+                        },
+                        "layout": {
+                            "x": 2,
+                            "y": 3,
+                            "width": 2,
+                            "height": 1
+                        }
+                    },
+                    {
+                        "id": 4625981237303137,
+                        "definition": {
+                            "title": "INFOs",
+                            "title_size": "16",
+                            "title_align": "left",
+                            "type": "query_value",
+                            "requests": [
+                                {
+                                    "response_format": "scalar",
+                                    "queries": [
+                                        {
+                                            "data_source": "security_signals",
+                                            "name": "query1",
+                                            "indexes": [
+                                                "*"
+                                            ],
+                                            "compute": {
+                                                "aggregation": "count"
+                                            },
+                                            "group_by": [],
+                                            "search": {
+                                                "query": "source:mongodb status:info $host"
+                                            }
+                                        }
+                                    ],
+                                    "formulas": [
+                                        {
+                                            "formula": "default_zero(query1)"
+                                        }
+                                    ],
+                                    "conditional_formats": [
+                                        {
+                                            "custom_bg_color": "#84c1e0",
+                                            "comparator": ">=",
+                                            "palette": "custom_bg",
+                                            "value": 0
+                                        }
+                                    ]
+                                }
+                            ],
+                            "autoscale": true,
+                            "precision": 0,
+                            "custom_links": [
+                                {
+                                    "label": "View related Security Signals",
+                                    "link": "/security/signals?query=source%3Amongodb%20{{$host}}%20status%3Ainfo"
+                                }
+                            ]
+                        },
+                        "layout": {
+                            "x": 2,
+                            "y": 4,
+                            "width": 2,
+                            "height": 1
+                        }
+                    }
+                ],
+                "background_color": "vivid_orange"
+            },
+            "layout": {
+                "x": 0,
+                "y": 49,
+                "width": 12,
+                "height": 6
             }
         }
     ]
