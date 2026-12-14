@@ -2,6 +2,7 @@
 # All rights reserved
 # Licensed under a 3-clause BSD style license (see LICENSE)
 import copy
+from unittest.mock import patch
 
 import pytest
 
@@ -183,6 +184,7 @@ def test_connection_with_charset(instance_basic):
 def test_connection_with_ssl_options(extra_instance, ssl_option, expected_ssl, expected_ssl_disabled):
     instance = {'host': 'localhost', 'user': 'ddog', 'pass': 'pwd', 'ssl': ssl_option, **extra_instance}
     check = MySql(common.CHECK_NAME, {}, [instance])
+    check.load_configuration_models()
 
     connection_args = check.build_connection_args().as_kwargs()
 
@@ -279,3 +281,43 @@ def test_connection_defaults_file_socket_tls_default(tmp_path, cnf_content, ssl_
         assert 'ssl_disabled' not in connection_args
     else:
         assert connection_args['ssl_disabled'] is expected_ssl_disabled
+
+
+def test_defaults_file_not_opened_before_trusted_provider_validation(tmp_path, datadog_agent, monkeypatch):
+    cnf = tmp_path / 'my.cnf'
+    cnf.write_text('[client]\nuser=ddog\nsocket=/var/run/mysqld/mysqld.sock\n')
+    monkeypatch.setitem(datadog_agent._config, 'integration_ignore_untrusted_file_params', True)
+    monkeypatch.setitem(datadog_agent._config, 'integration_trusted_providers', ['file'])
+
+    with patch('datadog_checks.mysql.connections.pymysql.optionfile.Parser.read') as mock_read:
+        check = MySql(common.CHECK_NAME, {}, [{'defaults_file': str(cnf)}])
+        check.provider = 'kubelet'
+        assert mock_read.call_count == 0
+
+        with pytest.raises(ConfigurationError, match='defaults_file'):
+            check.load_configuration_models()
+        assert mock_read.call_count == 0
+
+
+@pytest.mark.parametrize(
+    'updated_cnf_content',
+    [
+        pytest.param(
+            '[client]\nuser=ddog\nsocket=/var/run/mysqld/mysqld.sock\nssl-ca=/etc/mysql/ca.pem\n',
+            id='adds_ssl_ca',
+        ),
+        pytest.param(
+            '[client]\nuser=ddog\nhost=127.0.0.1\n',
+            id='switches_to_tcp',
+        ),
+    ],
+)
+def test_defaults_file_tls_default_updates_when_file_changes(tmp_path, updated_cnf_content):
+    cnf = tmp_path / 'my.cnf'
+    cnf.write_text('[client]\nuser=ddog\nsocket=/var/run/mysqld/mysqld.sock\n')
+
+    check = MySql(common.CHECK_NAME, {}, [{'defaults_file': str(cnf)}])
+    assert check._connection_args.as_kwargs()['ssl_disabled'] is True
+
+    cnf.write_text(updated_cnf_content)
+    assert 'ssl_disabled' not in check._connection_args.as_kwargs()

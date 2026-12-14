@@ -4,6 +4,8 @@
 
 from __future__ import annotations
 
+import configparser
+import os
 import ssl
 import threading
 import time
@@ -14,6 +16,7 @@ from dataclasses import dataclass, field
 from typing import Any
 
 import pymysql
+import pymysql.optionfile
 
 from datadog_checks.mysql.cursor import CommenterCursor
 
@@ -22,6 +25,28 @@ from .util import supports_explain_json_format_version
 # PyMySQL client error codes indicating a broken or out-of-sync connection.
 CONNECTION_ERROR_CODES = frozenset({2002, 2003, 2006, 2013, 2014})
 ACCESS_DENIED_ERROR_CODE = 1045
+DEFAULT_FILE_SSL_KEYS = ('ca', 'capath', 'cert', 'key', 'password', 'cipher')
+
+
+def _defaults_file_selects_plain_socket(path: str) -> bool:
+    """Return whether `path` configures a `[client] socket` with no `ssl-*` options."""
+    parser = pymysql.optionfile.Parser()
+    try:
+        parser.read(os.path.expanduser(path))
+    except (OSError, configparser.Error, UnicodeError):
+        return False
+    try:
+        if not parser.get('client', 'socket'):
+            return False
+    except (configparser.NoSectionError, configparser.NoOptionError):
+        return False
+    for key in DEFAULT_FILE_SSL_KEYS:
+        try:
+            if parser.get('client', f'ssl-{key}'):
+                return False
+        except (configparser.NoSectionError, configparser.NoOptionError):
+            continue
+    return True
 
 
 def is_connection_error(exc: Exception, conn: pymysql.connections.Connection | None = None) -> bool:
@@ -120,19 +145,28 @@ class MySQLConnectionArgs:
     # PyMySQL accepts a private key passphrase under `ssl['password']`.
     ssl: dict[str, Any] | None = field(default=None, repr=False)
     ssl_disabled: bool = False
+    infer_defaults_file_socket_plaintext: bool = False
     connect_timeout: int = 10
     read_timeout: int | None = None
     charset: str | None = None
     token_provider: TokenProvider | None = None
 
+    def is_ssl_disabled(self) -> bool:
+        if self.ssl_disabled:
+            return True
+        if self.infer_defaults_file_socket_plaintext and self.defaults_file:
+            return _defaults_file_selects_plain_socket(self.defaults_file)
+        return False
+
     def as_kwargs(self) -> dict[str, Any]:
+        ssl_disabled = self.is_ssl_disabled()
         kwargs: dict[str, Any] = {
-            'ssl': None if self.ssl_disabled else (dict(self.ssl) if self.ssl else None),
+            'ssl': None if ssl_disabled else (dict(self.ssl) if self.ssl else None),
             'connect_timeout': self.connect_timeout,
             'read_timeout': self.read_timeout,
             'autocommit': True,
         }
-        if self.ssl_disabled:
+        if ssl_disabled:
             kwargs['ssl_disabled'] = True
         if self.charset:
             kwargs['charset'] = self.charset

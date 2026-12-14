@@ -4,9 +4,7 @@
 # Licensed under Simplified BSD License (see LICENSE)
 from __future__ import division
 
-import configparser
 import copy
-import os
 import time
 import traceback
 from collections import defaultdict
@@ -14,7 +12,6 @@ from contextlib import closing, contextmanager
 from typing import Any, Dict, List, Optional  # noqa: F401
 
 import pymysql
-import pymysql.optionfile
 from cachetools import TTLCache
 
 from datadog_checks.base import AgentCheck, DatabaseCheck, is_affirmative
@@ -104,30 +101,6 @@ try:
     import datadog_agent  # type: ignore
 except ImportError:
     from datadog_checks.base.stubs import datadog_agent
-
-
-DEFAULT_FILE_SSL_KEYS = ('ca', 'capath', 'cert', 'key', 'password', 'cipher')
-
-
-def _defaults_file_selects_plain_socket(path: str) -> bool:
-    """Return whether `path` configures a `[client] socket` with no `ssl-*` options."""
-    parser = pymysql.optionfile.Parser()
-    try:
-        parser.read(os.path.expanduser(path))
-    except (OSError, configparser.Error):
-        return False
-    try:
-        if not parser.get('client', 'socket'):
-            return False
-    except (configparser.NoSectionError, configparser.NoOptionError):
-        return False
-    for key in DEFAULT_FILE_SSL_KEYS:
-        try:
-            if parser.get('client', f'ssl-{key}'):
-                return False
-        except (configparser.NoSectionError, configparser.NoOptionError):
-            continue
-    return True
 
 
 class MySql(DatabaseCheck):
@@ -561,6 +534,7 @@ class MySql(DatabaseCheck):
     def build_connection_args(self):
         ssl_config = dict(self._config.ssl) if self._config.ssl else None
         ssl_disabled = False
+        infer_defaults_file_socket_plaintext = False
 
         mode = ssl_config.pop('mode', None) if ssl_config is not None else None
         if mode is not None:
@@ -581,13 +555,15 @@ class MySql(DatabaseCheck):
             elif mode == 'verify_identity':
                 ssl_config['verify_mode'] = True
                 ssl_config['check_hostname'] = True
-        elif not ssl_config and (
-            (self._config.mysql_sock and not self._config.defaults_file)
-            or (self._config.defaults_file and _defaults_file_selects_plain_socket(self._config.defaults_file))
-        ):
-            # Unix domain sockets are local; disable TLS by default so local servers with
-            # legacy TLS (e.g. MySQL 5.7 yaSSL) keep working unless TLS is explicitly requested.
-            ssl_disabled = True
+        elif not ssl_config:
+            if self._config.mysql_sock and not self._config.defaults_file:
+                # Unix domain sockets are local; disable TLS by default so local servers with
+                # legacy TLS (e.g. MySQL 5.7 yaSSL) keep working unless TLS is explicitly requested.
+                ssl_disabled = True
+            elif self._config.defaults_file:
+                # Defer reading `defaults_file` until connection time so model trusted-provider
+                # validation runs first and edits to the file take effect on reconnect.
+                infer_defaults_file_socket_plaintext = True
 
         return MySQLConnectionArgs(
             host=self._config.host,
@@ -598,6 +574,7 @@ class MySql(DatabaseCheck):
             defaults_file=self._config.defaults_file,
             ssl=ssl_config or None,
             ssl_disabled=ssl_disabled,
+            infer_defaults_file_socket_plaintext=infer_defaults_file_socket_plaintext,
             connect_timeout=self._config.connect_timeout,
             read_timeout=self._config.read_timeout,
             charset=self._config.charset,
@@ -630,7 +607,7 @@ class MySql(DatabaseCheck):
                 self.SERVICE_CHECK_NAME, AgentCheck.CRITICAL, tags=service_check_tags, hostname=self.reported_hostname
             )
             if e.args and e.args[0] == 1045:
-                if self._connection_args.ssl_disabled:
+                if self._connection_args.is_ssl_disabled():
                     self.log.warning(
                         "Access denied error (1045) with TLS disabled. If your MySQL instance requires SSL "
                         "connections, set `ssl.mode` to `preferred`, `required`, `verify_ca`, or `verify_identity` "
