@@ -1,0 +1,1 @@
+Add a collect_transceiver_metrics option to the network check to collect transceiver (optical module) health metrics (temperature, voltage, laser bias, TX/RX optical power per lane and threshold flags) from the module EEPROM.
