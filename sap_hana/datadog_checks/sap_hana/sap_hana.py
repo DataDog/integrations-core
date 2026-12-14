@@ -35,6 +35,9 @@ from .exceptions import OperationalError, QueryExecutionError
 from .schemas import HanaSchemaCollectionJob
 from .utils import compute_percent, positive
 
+# Lowercased hdbcli connection properties that name a TLS key or trust store file.
+TLS_STORE_PROPERTIES = frozenset(['sslkeystore', 'ssltruststore'])
+
 
 class SapHanaCheck(AgentCheck):
     __NAMESPACE__ = 'sap_hana'
@@ -756,12 +759,15 @@ class SapHanaCheck(AgentCheck):
         """
         # https://help.sap.com/viewer/f1b440ded6144a54ada97ff95dac7adf/2.10/en-US/ee592e89dcce4480a99571a4ae7a702f.html
         props = self.instance.get('connection_properties', {}).copy()
-        # sslKeyStore/sslTrustStore are file paths; validate the user-supplied ones so they
-        # cannot bypass the trusted-provider check on the canonical tls_cert/tls_ca_cert fields.
-        for key in ('sslKeyStore', 'sslTrustStore'):
-            value = props.get(key)
-            if value is not None:
-                self._check_trusted_file_path('connection_properties.{}'.format(key), value)
+        # sslKeyStore/sslTrustStore name files, like the already-checked tls_cert/tls_ca_cert, so validate the
+        # user-supplied ones too. Keys are matched in any case so another spelling cannot skip the check.
+        for key, value in props.items():
+            if not isinstance(key, str) or key.lower() not in TLS_STORE_PROPERTIES or value is None:
+                continue
+            # The driver also accepts the PEM content itself; no file is read then, so there is no path to validate.
+            if isinstance(value, str) and value.lstrip().startswith('-----BEGIN'):
+                continue
+            self._check_trusted_file_path('connection_properties.{}'.format(key), value)
         props.setdefault('address', self._server)
         props.setdefault('port', self._port)
         props.setdefault('user', self._username)

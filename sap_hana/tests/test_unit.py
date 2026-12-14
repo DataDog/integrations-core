@@ -307,7 +307,7 @@ class TestConnectionProperties:
                 foo=['bar', 'baz'],
             )
 
-    @pytest.mark.parametrize('key', ['sslKeyStore', 'sslTrustStore'])
+    @pytest.mark.parametrize('key', ['sslKeyStore', 'sslTrustStore', 'sslkeystore', 'SSLTRUSTSTORE'])
     def test_ssl_store_blocked_from_untrusted_provider(self, instance, ignore_untrusted_file_params, key):
         ignore_untrusted_file_params([])
         instance = instance.copy()
@@ -337,3 +337,14 @@ class TestConnectionProperties:
         with mock.patch('datadog_checks.sap_hana.sap_hana.HanaConnection') as m:
             check.get_connection()
             assert m.call_args.kwargs['sslKeyStore'] == '/arbitrary/store.pem'
+
+    def test_inline_pem_store_not_validated(self, instance, ignore_untrusted_file_params):
+        ignore_untrusted_file_params([])
+        pem = '-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----\n'
+        instance = instance.copy()
+        instance['use_tls'] = True
+        instance['connection_properties'] = {'sslTrustStore': pem}
+        check = check_from_provider(instance)
+        with mock.patch('datadog_checks.sap_hana.sap_hana.HanaConnection') as m:
+            check.get_connection()
+            assert m.call_args.kwargs['sslTrustStore'] == pem
