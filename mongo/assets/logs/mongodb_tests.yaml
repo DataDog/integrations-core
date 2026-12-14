@@ -521,20 +521,22 @@ tests:
       "id" : 20249,
       "attr" : {
         "mechanism" : "SCRAM-SHA-256",
+        "speculative" : false,
         "principalName" : "appUser",
         "authenticationDatabase" : "admin",
-        "client" : "10.0.0.12:53412",
-        "result" : "AuthenticationFailed: SCRAM authentication failed, storedKey mismatch"
+        "remote" : "10.0.0.12:53412",
+        "error" : "AuthenticationFailed: SCRAM authentication failed, storedKey mismatch"
       }
     }
   result:
     custom:
       attr:
         authenticationDatabase: "admin"
-        client: "10.0.0.12:53412"
+        error: "AuthenticationFailed: SCRAM authentication failed, storedKey mismatch"
         mechanism: "SCRAM-SHA-256"
         principalName: "appUser"
-        result: "AuthenticationFailed: SCRAM authentication failed, storedKey mismatch"
+        remote: "10.0.0.12:53412"
+        speculative: false
       c: "ACCESS"
       ctx: "conn7"
       db:
