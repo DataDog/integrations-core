@@ -182,7 +182,7 @@
                         "id": 7465376787809728,
                         "definition": {
                             "type": "note",
-                            "content": "These widgets need the **general query log** (`general_log=ON`: connections and every statement) or the **slow query log** (user, client IP and duration). The default *Malicious IP connected to MySQL database* rule also relies on general-log `Connect` events. `operation` is the command (`Query`, `Connect`) in the general log but the SQL verb (`SELECT`, `UPDATE`) in the slow log. Only the slow log records a user and client IP, so the `db_user` and `client_ip` filters narrow mixed widgets to slow-log records and don't apply to *Connections by host* or the general-log destructive statements.",
+                            "content": "These widgets need the **general query log** (`general_log=ON`: connections and every statement) or the **slow query log** (user, client IP and duration). `operation` is the command (`Query`, `Connect`) in the general log but the SQL verb (`SELECT`, `UPDATE`) in the slow log. Only the slow log records a user and client IP, so the `db_user` and `client_ip` filters narrow mixed widgets to slow-log records and don't apply to *Connections by host* or the general-log destructive statements.",
                             "background_color": "blue",
                             "font_size": "14",
                             "text_align": "left",
