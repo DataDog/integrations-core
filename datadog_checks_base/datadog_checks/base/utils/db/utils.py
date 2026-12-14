@@ -435,7 +435,7 @@ class DBMAsyncJob(object):
         if self._run_sync or is_affirmative(os.environ.get('DBM_THREADED_JOB_RUN_SYNC', "false")):
             self._log.debug("Running threaded job synchronously. job=%s", self._job_name)
             self._run_sync_job_rate_limited()
-        elif self._job_loop_future is None or not self._job_loop_future.running():
+        elif self._job_loop_future is None or self._job_loop_future.done():
             self._job_loop_future = DBMAsyncJob.executor.submit(self._job_loop)
         else:
             if (
@@ -548,7 +548,11 @@ class DBMAsyncJob(object):
     def _run_sync_job_rate_limited(self):
         if self._rate_limiter.shall_execute():
             self._rate_limiter.update_last_time()
-            self._run_job_traced()
+            try:
+                self._run_job_traced()
+            except JobCancelledError:
+                self._log.info("[%s] Job loop cancelled", self._job_tags_str)
+                self._check.count("dd.{}.async_job.cancel".format(self._dbms), 1, tags=self._job_tags, raw=True)
 
     def _run_job_rate_limited(self):
         previous_event = self._rate_limiter.last_event

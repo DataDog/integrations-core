@@ -579,6 +579,60 @@ def test_dbm_async_job_raise_if_cancelled(aggregator):
     aggregator.assert_metric("dd.test-dbms.async_job.error", count=0)
 
 
+def test_dbm_async_job_raise_if_cancelled_sync(aggregator):
+    class SyncCancellableJob(DBMAsyncJob):
+        def __init__(self, check):
+            super().__init__(check, dbms="test-dbms", job_name="sync-cancellable-job", rate_limit=10, run_sync=True)
+
+        def run_job(self):
+            self.cancel()
+            self.raise_if_cancelled()
+
+    job = SyncCancellableJob(AgentCheck())
+    job.run_job_loop(["env:test"])
+
+    aggregator.assert_metric("dd.test-dbms.async_job.cancel", tags=["env:test", "job:sync-cancellable-job"])
+    aggregator.assert_metric("dd.test-dbms.async_job.error", count=0)
+
+
+def test_dbm_async_job_run_job_loop_keeps_pending_future():
+    blocker_started = threading.Event()
+    release_blocker = threading.Event()
+
+    def block_worker():
+        blocker_started.set()
+        release_blocker.wait(timeout=5)
+
+    class SimpleJob(DBMAsyncJob):
+        def __init__(self, check):
+            super().__init__(check, dbms="test-dbms", job_name="pending-job", rate_limit=10, max_sleep_chunk_s=0.1)
+
+        def run_job(self):
+            pass
+
+    executor = ThreadPoolExecutor(max_workers=1)
+    job = SimpleJob(AgentCheck())
+    try:
+        with mock.patch.object(DBMAsyncJob, "executor", executor):
+            executor.submit(block_worker)
+            assert blocker_started.wait(timeout=5)
+
+            job.run_job_loop([])
+            first_future = job._job_loop_future
+            assert first_future is not None
+            assert not first_future.running()
+            assert not first_future.done()
+
+            # A second call while the first future is still queued must not submit a duplicate worker.
+            job.run_job_loop([])
+            assert job._job_loop_future is first_future
+    finally:
+        job.cancel()
+        release_blocker.set()
+        job.wait_for_completion()
+        executor.shutdown(wait=True)
+
+
 def test_dbm_async_job_wait_for_completion_clears_future_on_error():
     def failing_callback():
         raise RuntimeError("callback boom")
