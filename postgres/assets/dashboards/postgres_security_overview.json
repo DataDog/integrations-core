@@ -42,7 +42,7 @@
                         "id": 6806324622707781,
                         "definition": {
                             "type": "note",
-                            "content": "Use this dashboard to monitor PostgreSQL server logs for security: connections from threat-intel flagged IPs, failed authentication, permission denials, who runs which statements on which database, and role, privilege and destructive schema changes.\n\nEnable `log_connections`, and [pgAudit](https://github.com/pgaudit/pgaudit) with `pgaudit.log = 'role, ddl, write, function'` (add `read` to include SELECTs and outbound `COPY ... TO PROGRAM`) and `log_statement = 'none'`, to collect the activity shown here. With `log_statement` set to `ddl`, `mod` or `all`, PostgreSQL logs `CREATE/ALTER ROLE ... PASSWORD` in plain text. pgAudit redacts passwords in its own records, but error and duration logging can still record the original statement, so set role passwords with psql's `\\password`. For self-managed PostgreSQL text logs, use the recommended `log_line_prefix` from the integration setup so the pipeline can extract the user, database, and client IP. See the [PostgreSQL integration](https://docs.datadoghq.com/integrations/postgres/), [PostgreSQL error reporting and logging](https://www.postgresql.org/docs/current/runtime-config-logging.html) and [Datadog Cloud SIEM](https://docs.datadoghq.com/security/cloud_siem/).",
+                            "content": "Use this dashboard to monitor PostgreSQL server logs for security: connections from threat-intel flagged IPs, failed authentication, permission denials, who runs which statements on which database, and role, privilege and destructive schema changes.\n\nEnable `log_connections`, and [pgAudit](https://github.com/pgaudit/pgaudit) with `pgaudit.log = 'role, ddl, write, function'` (add `read` to include SELECTs and outbound `COPY ... TO PROGRAM`) and `log_statement = 'none'`, to collect the activity shown here. With `log_statement` set to `ddl`, `mod` or `all`, PostgreSQL logs `CREATE/ALTER ROLE ... PASSWORD` in plain text. pgAudit redacts passwords in its own records, but error and duration logging can still record the original statement, so set role passwords with psql's `\\password`. The user, database and client IP breakdowns and template variables need the recommended `log_line_prefix` from the integration setup. With the Amazon RDS default prefix (`%t:%r:%u@%d:[%p]:`) they stay empty for now, and PostgreSQL's default (`%m [%p] `) and Azure's default (`%t-%c-`) don't log the user or database, so only the totals work. See the [PostgreSQL integration](https://docs.datadoghq.com/integrations/postgres/), [PostgreSQL error reporting and logging](https://www.postgresql.org/docs/current/runtime-config-logging.html) and [Datadog Cloud SIEM](https://docs.datadoghq.com/security/cloud_siem/).",
                             "background_color": "transparent",
                             "font_size": "14",
                             "text_align": "left",
@@ -117,7 +117,7 @@
                                                 }
                                             ],
                                             "search": {
-                                                "query": "source:postgresql $host $database $user $client_ip"
+                                                "query": "source:postgresql $host"
                                             },
                                             "storage": "hot"
                                         }
@@ -965,7 +965,7 @@
                                                 }
                                             ],
                                             "search": {
-                                                "query": "source:postgresql (status:(emergency OR alert OR critical OR error) OR @postgres.error_severity:(ERROR OR FATAL OR PANIC)) $host $database $user $client_ip"
+                                                "query": "source:postgresql (@postgres.error_severity:(FATAL OR PANIC) OR status:(emergency OR alert OR critical) OR (-@postgres.error_severity:* (\"FATAL:\" OR \"PANIC:\"))) $host"
                                             },
                                             "storage": "hot"
                                         }
@@ -1018,7 +1018,7 @@
                         "id": 7563795849818389,
                         "definition": {
                             "type": "note",
-                            "content": "Role and privilege changes (`GRANT`, `REVOKE`, `CREATE`/`ALTER`/`DROP ROLE`), destructive DDL, and server functions that read files or run programs. Each should be rare and expected.",
+                            "content": "Role and privilege changes (`GRANT`, `REVOKE`, `CREATE`/`ALTER`/`DROP ROLE`, `ALTER DEFAULT PRIVILEGES` and `ALTER ... OWNER TO`), destructive DDL, and server functions that read files or run programs. Each should be rare and expected.",
                             "background_color": "white",
                             "font_size": "14",
                             "text_align": "left",
@@ -1057,7 +1057,7 @@
                                             },
                                             "group_by": [],
                                             "search": {
-                                                "query": "source:postgresql (\"ROLE,GRANT\" OR \"ROLE,REVOKE\" OR \"ROLE,CREATE ROLE\" OR \"ROLE,ALTER ROLE\" OR \"ROLE,DROP ROLE\" OR \"statement: GRANT\" OR \"statement: REVOKE\" OR \"statement: CREATE ROLE\" OR \"statement: ALTER ROLE\" OR \"statement: DROP ROLE\" OR \"statement: CREATE USER\" OR \"statement: ALTER USER\" OR \"statement: DROP USER\" OR @db.operation:(GRANT OR REVOKE)) $host $database $user $client_ip"
+                                                "query": "source:postgresql (\"ROLE,GRANT\" OR \"ROLE,REVOKE\" OR \"ROLE,CREATE ROLE\" OR \"ROLE,ALTER ROLE\" OR \"ROLE,DROP ROLE\" OR \"statement: GRANT\" OR \"statement: REVOKE\" OR \"statement: CREATE ROLE\" OR \"statement: ALTER ROLE\" OR \"statement: DROP ROLE\" OR \"statement: CREATE USER\" OR \"statement: ALTER USER\" OR \"statement: DROP USER\" OR \"ROLE,ALTER DEFAULT PRIVILEGES\" OR \"DDL,ALTER DEFAULT PRIVILEGES\" OR \"statement: ALTER DEFAULT PRIVILEGES\" OR ((\"statement: ALTER\" OR \"DDL,ALTER\") \"OWNER TO\") OR @db.operation:(GRANT OR REVOKE)) $host $database $user $client_ip"
                                             },
                                             "storage": "hot"
                                         }
@@ -1237,7 +1237,7 @@
                                                 }
                                             ],
                                             "search": {
-                                                "query": "source:postgresql ((\"ROLE,GRANT\" OR \"ROLE,REVOKE\" OR \"ROLE,CREATE ROLE\" OR \"ROLE,ALTER ROLE\" OR \"ROLE,DROP ROLE\" OR \"statement: GRANT\" OR \"statement: REVOKE\" OR \"statement: CREATE ROLE\" OR \"statement: ALTER ROLE\" OR \"statement: DROP ROLE\" OR \"statement: CREATE USER\" OR \"statement: ALTER USER\" OR \"statement: DROP USER\" OR @db.operation:(GRANT OR REVOKE)) OR (\"statement: DROP TABLE\" OR \"statement: DROP DATABASE\" OR \"statement: DROP SCHEMA\" OR \"statement: TRUNCATE\" OR \"DDL,DROP TABLE\" OR \"DDL,DROP DATABASE\" OR \"DDL,DROP SCHEMA\" OR \"WRITE,TRUNCATE\" OR ((@postgres.error_severity:LOG @postgres.message:(execute\\ * OR duration\\:*\\ ms\\ \\ execute\\ *)) (\"DROP TABLE\" OR \"DROP DATABASE\" OR \"DROP SCHEMA\" OR \"TRUNCATE\")))) $host $database $user $client_ip"
+                                                "query": "source:postgresql ((\"ROLE,GRANT\" OR \"ROLE,REVOKE\" OR \"ROLE,CREATE ROLE\" OR \"ROLE,ALTER ROLE\" OR \"ROLE,DROP ROLE\" OR \"statement: GRANT\" OR \"statement: REVOKE\" OR \"statement: CREATE ROLE\" OR \"statement: ALTER ROLE\" OR \"statement: DROP ROLE\" OR \"statement: CREATE USER\" OR \"statement: ALTER USER\" OR \"statement: DROP USER\" OR \"ROLE,ALTER DEFAULT PRIVILEGES\" OR \"DDL,ALTER DEFAULT PRIVILEGES\" OR \"statement: ALTER DEFAULT PRIVILEGES\" OR ((\"statement: ALTER\" OR \"DDL,ALTER\") \"OWNER TO\") OR @db.operation:(GRANT OR REVOKE)) OR (\"statement: DROP TABLE\" OR \"statement: DROP DATABASE\" OR \"statement: DROP SCHEMA\" OR \"statement: TRUNCATE\" OR \"DDL,DROP TABLE\" OR \"DDL,DROP DATABASE\" OR \"DDL,DROP SCHEMA\" OR \"WRITE,TRUNCATE\" OR ((@postgres.error_severity:LOG @postgres.message:(execute\\ * OR duration\\:*\\ ms\\ \\ execute\\ *)) (\"DROP TABLE\" OR \"DROP DATABASE\" OR \"DROP SCHEMA\" OR \"TRUNCATE\")))) $host $database $user $client_ip"
                                             },
                                             "storage": "hot"
                                         }
@@ -1303,7 +1303,7 @@
                                                 }
                                             ],
                                             "search": {
-                                                "query": "source:postgresql (\"ROLE,GRANT\" OR \"ROLE,REVOKE\" OR \"ROLE,CREATE ROLE\" OR \"ROLE,ALTER ROLE\" OR \"ROLE,DROP ROLE\" OR \"statement: GRANT\" OR \"statement: REVOKE\" OR \"statement: CREATE ROLE\" OR \"statement: ALTER ROLE\" OR \"statement: DROP ROLE\" OR \"statement: CREATE USER\" OR \"statement: ALTER USER\" OR \"statement: DROP USER\" OR @db.operation:(GRANT OR REVOKE)) $host $database $user $client_ip"
+                                                "query": "source:postgresql (\"ROLE,GRANT\" OR \"ROLE,REVOKE\" OR \"ROLE,CREATE ROLE\" OR \"ROLE,ALTER ROLE\" OR \"ROLE,DROP ROLE\" OR \"statement: GRANT\" OR \"statement: REVOKE\" OR \"statement: CREATE ROLE\" OR \"statement: ALTER ROLE\" OR \"statement: DROP ROLE\" OR \"statement: CREATE USER\" OR \"statement: ALTER USER\" OR \"statement: DROP USER\" OR \"ROLE,ALTER DEFAULT PRIVILEGES\" OR \"DDL,ALTER DEFAULT PRIVILEGES\" OR \"statement: ALTER DEFAULT PRIVILEGES\" OR ((\"statement: ALTER\" OR \"DDL,ALTER\") \"OWNER TO\") OR @db.operation:(GRANT OR REVOKE)) $host $database $user $client_ip"
                                             },
                                             "storage": "hot"
                                         }
