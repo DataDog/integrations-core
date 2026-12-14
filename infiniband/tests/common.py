@@ -55,5 +55,9 @@ MOCK_PHY_ETHTOOL_STATS = {
 # (/sys/class/infiniband/<device>/device/net).
 MOCK_DEVICE_NETDEVS = ['ens5f0']
 
+# dev_port of each mock netdev (/sys/class/net/<netdev>/dev_port), used to attribute
+# the netdevs of a multi-port function to IB ports.
+MOCK_NETDEV_DEV_PORTS = {'ens5f0': '0'}
+
 MOCK_DEVICE = 'mlx5_0'
 MOCK_PORT = '1'

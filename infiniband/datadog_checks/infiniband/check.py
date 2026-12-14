@@ -4,6 +4,7 @@
 import glob
 import os
 import re
+from collections.abc import Iterator
 from typing import Any  # noqa: F401
 
 try:
@@ -268,34 +269,57 @@ class InfinibandCheck(AgentCheck):
                     if self.collection_type in {'monotonic_count', 'both'}:
                         self.monotonic_count(f"port_{status_file}.count", value, metric_tags)
 
-    def _get_phy_netdev_candidates(self, device: str, port_path: str) -> list[str]:
-        # Netdev candidates for the ethtool PHY counters, in priority order. The kernel's
-        # own association of the RDMA device to its netdevs (device/net) names the mlx5
-        # function's netdev directly: the PF on bonded RoCE ports, where the GID netdev is
-        # the bond and does not pass ethtool stats through, and the IPoIB netdev on
-        # InfiniBand ports, where the GID netdevs are empty. The GID netdevs remain as a
-        # fallback for devices that do not populate device/net.
-        candidates = []
+    def _get_netdev_dev_port(self, netdev: str) -> int | None:
+        # dev_port identifies the physical port a netdev belongs to (0-indexed, like the
+        # IB port number minus one). Older kernels expose it as the hexadecimal dev_id.
+        for file_name in ("dev_port", "dev_id"):
+            value = self._read_sysfs_file(os.path.join("/sys/class/net", netdev, file_name))
+            if value:
+                try:
+                    return int(value, 0)
+                except ValueError:
+                    continue
+        return None
+
+    def _iter_phy_netdev_candidates(self, device: str, port: str, port_path: str) -> Iterator[str]:
+        # Netdev candidates for the ethtool PHY counters, lazily, in priority order. The
+        # kernel's own association of the RDMA device to its netdevs (device/net) names
+        # the mlx5 function's netdev directly: the PF on bonded RoCE ports, where the GID
+        # netdev is the bond and does not pass ethtool stats through, and the IPoIB
+        # netdev on InfiniBand ports, where the GID netdevs are empty. When a function
+        # owns several netdevs (dual-port HCAs, switchdev representors), only the
+        # netdevs whose dev_port matches this IB port carry its counters, and with no
+        # match the function's netdevs cannot be attributed to the port at all. The GID
+        # netdevs are yielded as a fallback, which also avoids reading the ndevs files
+        # (hundreds on RoCE ports, most of them unreadable) when a device/net candidate
+        # already exposes the counters.
         device_netdevs_path = os.path.join(self.base_path, device, "device", "net")
         if os.path.isdir(device_netdevs_path):
-            candidates.extend(sorted(os.listdir(device_netdevs_path)))
+            netdevs = sorted(os.listdir(device_netdevs_path))
+            if len(netdevs) > 1:
+                # The kernel names port directories after the 1-indexed port number; a
+                # directory that is not a number is malformed sysfs and cannot be
+                # attributed either.
+                try:
+                    expected_dev_port = int(port) - 1
+                except ValueError:
+                    expected_dev_port = None
+                netdevs = (
+                    []
+                    if expected_dev_port is None
+                    else [netdev for netdev in netdevs if self._get_netdev_dev_port(netdev) == expected_dev_port]
+                )
+            for netdev in netdevs:
+                yield netdev
         for ndev_path in sorted(glob.glob(os.path.join(port_path, "gid_attrs", "ndevs", "*"))):
             netdev = self._read_sysfs_file(ndev_path)
             if netdev:
-                candidates.append(netdev)
-
-        seen = set()
-        unique = []
-        for candidate in candidates:
-            if candidate not in seen:
-                seen.add(candidate)
-                unique.append(candidate)
-        return unique
+                yield netdev
 
     def _collect_phy_health_metrics(self, device: str, port: str, port_path: str, tags: list[str]) -> None:
         netdev = None
         stats = {}
-        for candidate in self._get_phy_netdev_candidates(device, port_path):
+        for candidate in self._iter_phy_netdev_candidates(device, port, port_path):
             candidate_stats = ethtool.get_ethtool_stats(candidate)
             if any(counter in candidate_stats for counter in PHY_HEALTH_COUNTERS):
                 netdev, stats = candidate, candidate_stats

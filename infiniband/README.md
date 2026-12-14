@@ -194,9 +194,11 @@ the ethtool statistics of that netdev, and submits per-port health indicators:
 The netdev is resolved per port in priority order: the netdevs the kernel associates
 with the RDMA device itself (`/sys/class/infiniband/<device>/device/net`, which
 names the PF on bonded RoCE ports and the IPoIB netdev on InfiniBand ports), then
-the netdevs backing the port's GIDs. A candidate is used when it exposes the PHY
-health counters; bond and overlay netdevs (which do not pass ethtool stats through)
-are skipped this way.
+the netdevs backing the port's GIDs. When a function owns several netdevs (dual-port
+HCAs, switchdev representors), only the netdevs whose `dev_port` matches the port
+carry its counters, and with no match the function's netdevs are not used at all. A
+candidate is used when it exposes the PHY health counters; bond and overlay netdevs
+(which do not pass ethtool stats through) are skipped this way.
 
 No bit error ratio is submitted on the first collection, when the driver does not
 expose `rx_bits_phy` (older kernels and firmware do not; ConnectX-7 functions that

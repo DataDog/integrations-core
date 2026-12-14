@@ -409,6 +409,66 @@ def test_phy_health_metrics_on_bonded_roce_port(aggregator, instance, mock_fs):
     )
 
 
+def test_phy_health_multi_netdev_function_selects_matching_dev_port(aggregator, instance, mock_fs):
+    # A PCI function can own several netdevs (dual-port HCAs, switchdev representors):
+    # only the netdev whose dev_port matches this IB port carries its counters. The
+    # other port's netdev sorts first, so selecting by order alone would attribute the
+    # wrong counters to the port.
+    other_port_stats = {
+        'rx_bits_phy': 1_000_000,
+        'rx_corrected_bits_phy': 777,
+        'rx_pcs_symbol_err_phy': 0,
+        'link_down_events_phy': 9,
+    }
+
+    with (
+        mock.patch('tests.conftest.MOCK_DEVICE_NETDEVS', ['port2_netdev', 'port1_netdev']),
+        mock.patch('tests.conftest.MOCK_NETDEV_DEV_PORTS', {'port1_netdev': '0', 'port2_netdev': '1'}),
+        mock.patch(
+            'datadog_checks.infiniband.ethtool.get_ethtool_stats',
+            side_effect=lambda iface: other_port_stats if iface == 'port2_netdev' else dict(MOCK_PHY_ETHTOOL_STATS),
+        ),
+    ):
+        check = InfinibandCheck('infiniband', {}, [instance])
+        check.check({})
+
+    tags = _base_tags()
+    aggregator.assert_metric(
+        'infiniband.phy.fec.corrected', metric_type=aggregator.GAUGE, value=100, tags=tags, count=1
+    )
+    aggregator.assert_metric(
+        'infiniband.phy.link_down_events', metric_type=aggregator.GAUGE, value=2, tags=tags, count=1
+    )
+
+
+def test_phy_health_multi_netdev_without_dev_port_match_falls_back_to_gid(aggregator, instance, mock_fs):
+    # When none of the function's netdevs matches the port's dev_port, the netdevs
+    # cannot be attributed to the port; the check falls back to the GID netdevs instead
+    # of guessing from the sorted order.
+    other_port_stats = {
+        'rx_bits_phy': 1_000_000,
+        'rx_corrected_bits_phy': 777,
+        'rx_pcs_symbol_err_phy': 0,
+        'link_down_events_phy': 9,
+    }
+
+    with (
+        mock.patch('tests.conftest.MOCK_DEVICE_NETDEVS', ['port2_netdev', 'port3_netdev']),
+        mock.patch('tests.conftest.MOCK_NETDEV_DEV_PORTS', {'port2_netdev': '1', 'port3_netdev': '2'}),
+        mock.patch(
+            'datadog_checks.infiniband.ethtool.get_ethtool_stats',
+            side_effect=lambda iface: other_port_stats if iface != 'ens5f0' else dict(MOCK_PHY_ETHTOOL_STATS),
+        ),
+    ):
+        check = InfinibandCheck('infiniband', {}, [instance])
+        check.check({})
+
+    tags = _base_tags()
+    aggregator.assert_metric(
+        'infiniband.phy.fec.corrected', metric_type=aggregator.GAUGE, value=100, tags=tags, count=1
+    )
+
+
 def test_phy_health_skipped_without_netdev(aggregator, instance, caplog, mock_fs):
     # Ports with an InfiniBand link layer and no netdev of their own (no IPoIB, empty
     # device/net and empty GID netdevs) cannot emit PHY health metrics at all.

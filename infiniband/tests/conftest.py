@@ -14,6 +14,7 @@ from .common import (
     MOCK_DEVICE_NETDEVS,
     MOCK_GID_ATTRS,
     MOCK_IB_COUNTER_DATA,
+    MOCK_NETDEV_DEV_PORTS,
     MOCK_PHY_ETHTOOL_STATS,
     MOCK_PORT,
     MOCK_RATE_DATA,
@@ -76,6 +77,8 @@ def _get_file_content(filename):
     parent = os.path.basename(os.path.dirname(filename))
     if filename.endswith('rate'):
         return MOCK_RATE_DATA
+    elif counter in ('dev_port', 'dev_id') and parent in MOCK_NETDEV_DEV_PORTS:
+        return MOCK_NETDEV_DEV_PORTS[parent]
     elif parent == 'ndevs' and counter in MOCK_GID_ATTRS:
         return MOCK_GID_ATTRS[counter]['netdev']
     elif parent == 'types' and counter in MOCK_GID_ATTRS:
