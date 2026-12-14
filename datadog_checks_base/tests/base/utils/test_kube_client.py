@@ -189,6 +189,39 @@ def test_kubeconfig_file_resolves_relative_paths_and_prefers_inline_data(http, t
     assert not Path(settings['tls_cert']).exists()
 
 
+def test_split_kubeconfig_loads_and_tracks_client_tls_files_relative_to_cluster(http, tmp_path):
+    cluster_dir = tmp_path / 'cluster'
+    user_dir = tmp_path / 'user'
+    for folder in (cluster_dir, user_dir):
+        folder.mkdir()
+        (folder / 'client.crt').write_text(f'{folder.name}-cert')
+        (folder / 'client.key').write_text(f'{folder.name}-key')
+    (user_dir / 'token').write_text('user-token')
+    cluster_config = kubeconfig()
+    del cluster_config['users']
+    cluster_file = cluster_dir / 'config.yaml'
+    cluster_file.write_text(yaml.safe_dump(cluster_config))
+    user_file = user_dir / 'users.yaml'
+    user = {'client-certificate': 'client.crt', 'client-key': 'client.key', 'tokenFile': 'token'}
+    user_file.write_text(yaml.safe_dump({'users': [{'name': 'account', 'user': user}]}))
+    http.register_response('GET', SERVER + '/api/v1/pods', FakeHTTPResponse(json_result={'items': []}))
+    with KubernetesClient(kubeconfig_path=f'{cluster_file}{os.pathsep}{user_file}') as client:
+        client.list('pods')
+        settings = http.created_clients[0].instance
+        assert Path(settings['tls_cert']) == cluster_dir / 'client.crt'
+        assert Path(settings['tls_private_key']) == cluster_dir / 'client.key'
+        (user_dir / 'client.key').write_text('ignored-different-user-key')
+        client.list('pods')
+        assert len(http.created_clients) == 1
+        (cluster_dir / 'client.key').write_text('rotated-cluster-key')
+        client.list('pods')
+        assert len(http.created_clients) == 2
+        (cluster_dir / 'client.key').unlink()
+        with pytest.raises(KubernetesConfigError, match='TLS file'):
+            client.list('pods')
+    assert [request.options['headers']['Authorization'] for request in http.requests] == ['Bearer user-token'] * 3
+
+
 def test_in_cluster_token_rotates_and_ipv6_host_is_bracketed(http, monkeypatch, tmp_path):
     monkeypatch.setattr(kube_client, 'SERVICE_ACCOUNT_DIR', tmp_path)
     monkeypatch.setenv('KUBERNETES_SERVICE_HOST', 'fd00::1')

@@ -272,8 +272,9 @@ class KubernetesClient:
         if self._user.get('tokenFile') and 'token' not in self._user:
             self._token_file = _file(self._user_base, self._user['tokenFile'])
         if self._server.startswith('https://'):
+            # SDK 35.0.0 resolves these paths against the cluster entry even in split kubeconfigs.
             self._client_cert_files = tuple(
-                _file(self._user_base, self._user[key])
+                _file(self._cluster_base, self._user[key])
                 for key in ('client-certificate', 'client-key')
                 if self._user.get(key) and not self._user.get(key + '-data')
             )
@@ -422,8 +423,8 @@ class KubernetesClient:
                         tls['tls_cert'], tls['tls_private_key'], password=tls['tls_private_key_password']
                     )
                 else:
-                    tls['tls_cert'] = self._tls_file(self._user, 'client-certificate', self._user_base)
-                    tls['tls_private_key'] = self._tls_file(self._user, 'client-key', self._user_base)
+                    tls['tls_cert'] = self._tls_file(self._user, 'client-certificate', self._cluster_base)
+                    tls['tls_private_key'] = self._tls_file(self._user, 'client-key', self._cluster_base)
             except (OSError, TypeError, ValueError):
                 if credential.certificate is not None and credential is self._exec_cached:
                     self._exec_cached = None

@@ -126,7 +126,9 @@ disable the API request timeout.
 
 Only load kubeconfigs from trusted administrators: they can run credential plugins and reference local files. The client
 tries a recognized legacy auth provider (`gcp`, `azure`, or `oidc`), a bearer token or token file, an exec plugin, then
-basic authentication. Client certificates also work with these methods. File-based kubeconfigs store refreshed legacy
+basic authentication. Client certificates also work with these methods. In split kubeconfig files, relative static client
+certificate and key paths resolve against the file defining the selected cluster. Relative `tokenFile` paths resolve
+against the file defining the selected user. File-based kubeconfigs store refreshed legacy
 provider credentials in the selected user's file without replacing the file or its permissions. Clients using this helper
 coordinate write-back with an advisory lock; external editors may not honor it. If a write fails, the client attempts to
 restore the original bytes, but an in-place update is not crash-atomic. Inline configuration is not written back.
