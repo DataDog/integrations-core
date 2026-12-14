@@ -1,7 +1,7 @@
 {
   "version": 2,
   "created_at": "2026-12-01",
-  "last_updated_at": "2026-12-01",
+  "last_updated_at": "2026-12-14",
   "title": "GPUs are unallocatable on a live Kubernetes node",
   "description": "Notifies when a schedulable Kubernetes node with a running Agent has had fewer allocatable GPUs than its capacity, per GPU resource type, for 30 minutes. A GPU usually failed or the device plugin lost it. Requires the Kubernetes State Core check.",
   "tags": [
@@ -32,7 +32,13 @@
       "gpu_availability:unavailable",
       "gpu_state:unallocatable",
       "gpu_issue:gpu_unallocatable",
+      "gpu_cause:telemetry_and_scheduling",
+      "gpu_health_category:telemetry_and_scheduling",
+      "gpu_health_status:unknown",
+      "gpu_health_reason:device_plugin",
       "gpu_monitor_id:gpu_unallocatable_live_node",
+      "product:gpu-monitoring",
+      "team:gpu-monitoring",
       "template_version:1"
     ],
     "type": "query alert"
