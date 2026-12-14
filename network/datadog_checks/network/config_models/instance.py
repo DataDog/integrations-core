@@ -44,6 +44,7 @@ class InstanceConfig(BaseModel):
     collect_count_metrics: Optional[bool] = None
     collect_ethtool_metrics: Optional[bool] = None
     collect_rate_metrics: Optional[bool] = None
+    collect_transceiver_metrics: Optional[bool] = None
     combine_connection_states: Optional[bool] = None
     conntrack_path: Optional[str] = None
     disable_generic_tags: Optional[bool] = None

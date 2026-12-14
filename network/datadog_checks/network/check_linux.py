@@ -7,7 +7,7 @@ import socket
 from datadog_checks.base import is_affirmative
 from datadog_checks.base.utils.common import pattern_filter
 from datadog_checks.base.utils.subprocess_output import SubprocessOutputEmptyError, get_subprocess_output
-from datadog_checks.network import ethtool
+from datadog_checks.network import ethtool, transceiver
 from datadog_checks.network.const import ENA_METRIC_NAMES, ENA_METRIC_PREFIX
 
 from . import Network
@@ -156,6 +156,17 @@ class LinuxNetwork(Network):
                 }
                 self.submit_devicemetrics(iface, metrics, meta_tags + custom_tags)
                 self._handle_ethtool_stats(iface, custom_tags)
+
+        if self._collect_transceiver_metrics:
+            # Transceiver module data is collected for all interfaces, including
+            # idle ones: a port with no traffic still needs module health data.
+            reader = transceiver.ModuleEEPROMReader(self.log)
+            try:
+                for line in lines[2:]:
+                    iface = line.split(':', 1)[0].strip()
+                    self._handle_transceiver_stats(iface, custom_tags, reader)
+            finally:
+                reader.close()
 
         netstat_data = {}
         for f in ['netstat', 'snmp']:
@@ -524,3 +535,64 @@ class LinuxNetwork(Network):
                 ethtool_socket.close()
         self.log.debug("Returning default values for driver_name, driver_version, stats_names, stats")
         return None, None, [], []
+
+    def _handle_transceiver_stats(self, iface, custom_tags, reader):
+        """Collect and submit transceiver (optical module) health metrics, if configured."""
+        self.log.debug("Handling transceiver stats")
+        if iface in self._excluded_ifaces or (self._exclude_iface_re and self._exclude_iface_re.match(iface)):
+            # Skip this network interface.
+            self.log.debug("Skipping network interface %s", iface)
+            return
+        if iface in ['lo', 'lo0']:
+            # Loopback interfaces have no transceiver module
+            self.log.debug("Skipping loopback interface %s", iface)
+            return
+
+        data = transceiver.get_transceiver_data(iface, reader)
+        if data is None:
+            # no module, unreadable module or unsupported module type
+            self.log.debug("No transceiver module data for interface %s", iface)
+            return
+        self._submit_transceiver_metrics(iface, data, custom_tags)
+
+    def _submit_transceiver_metrics(self, iface, data, custom_tags):
+        self.log.debug("Submitting transceiver metrics for %s", iface)
+        tags = [] if custom_tags is None else custom_tags[:]
+        tags.append('device:{}'.format(iface))
+        tags.append('module_type:{}'.format(data.module_type))
+        for tag_name, value in (
+            ('module_vendor', data.vendor),
+            ('module_part_number', data.part_number),
+            ('module_serial', data.serial),
+        ):
+            if value:
+                tags.append('{}:{}'.format(tag_name, value))
+
+        count = 0
+        if data.temperature is not None:
+            self.gauge('system.net.transceiver.temperature', data.temperature, tags=tags)
+            self._submit_transceiver_threshold_flags('temperature', data.temperature, data.thresholds, tags)
+            count += 1
+        if data.voltage is not None:
+            self.gauge('system.net.transceiver.voltage', data.voltage, tags=tags)
+            self._submit_transceiver_threshold_flags('voltage', data.voltage, data.thresholds, tags)
+            count += 1
+        for lane, lane_data in sorted(data.lanes.items()):
+            lane_tags = tags + ['lane:{}'.format(lane)]
+            for metric in ('tx_bias', 'tx_power', 'rx_power'):
+                value = lane_data.get(metric)
+                if value is None:
+                    continue
+                self.gauge('system.net.transceiver.{}'.format(metric), value, tags=lane_tags)
+                self._submit_transceiver_threshold_flags(metric, value, data.thresholds, lane_tags)
+                count += 1
+        self.log.debug("tracked %s transceiver metrics for interface %s", count, iface)
+
+    def _submit_transceiver_threshold_flags(self, quantity, value, thresholds, tags):
+        flags = transceiver.evaluate_thresholds(value, thresholds.get(quantity))
+        if flags is None:
+            # The module does not report thresholds for this quantity
+            return
+        alarm, warning = flags
+        self.gauge('system.net.transceiver.{}_alarm'.format(quantity), int(alarm), tags=tags)
+        self.gauge('system.net.transceiver.{}_warning'.format(quantity), int(warning), tags=tags)

@@ -95,6 +95,18 @@ spec:
 
 **Note**: You may need to add `hostPort: 8125` for other containers in the DaemonSet as `hostNetwork: true` will apply to all containers.
 
+#### Transceiver metrics
+
+Set `collect_transceiver_metrics: true` to collect transceiver (optical module) health metrics, the equivalent of `ethtool -m`, from the module EEPROM (SFF-8636 and CMIS memory maps, for example QSFP+/QSFP28 and QSFP-DD/OSFP/QSFP112 modules):
+
+- `system.net.transceiver.temperature` and `system.net.transceiver.voltage` per module
+- `system.net.transceiver.tx_bias`, `system.net.transceiver.tx_power` and `system.net.transceiver.rx_power` per lane
+- `system.net.transceiver.<metric>_alarm` and `system.net.transceiver.<metric>_warning` flags (1 when the value crossed the vendor alarm/warning threshold, 0 otherwise)
+
+Metrics are tagged with `device`, `module_type`, `module_vendor`, `module_part_number` and `module_serial` (useful for RMA), and per-lane metrics also with `lane`. Interfaces with no module are skipped.
+
+CMIS modules (for example QSFP112/OSFP on ConnectX-6/7 HCAs) require a kernel with the ethtool netlink API (5.18+); SFF-8636 modules also work through the legacy ethtool ioctl on older kernels.
+
 ### Validation
 
 [Run the Agent's `status` subcommand][6] and look for `network` under the Checks section.

@@ -27,6 +27,9 @@ ETHTOOL_GSSET_INFO = 0x00000037
 ETHTOOL_GSTATS = 0x0000001D
 ETH_SS_STATS = 0x1
 ETH_GSTRING_LEN = 32
+# read-only access to the transceiver module EEPROM (SFP/QSFP level)
+ETHTOOL_GMODULEEEPROM = 0x00000042
+ETHTOOL_GMODULEINFO = 0x00000043
 
 # ENA metrics that we're collecting
 # https://docs.aws.amazon.com/AmazonCloudWatch/latest/monitoring/CloudWatch-Agent-network-performance.html

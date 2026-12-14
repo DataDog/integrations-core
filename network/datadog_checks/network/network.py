@@ -63,6 +63,7 @@ class Network(AgentCheck):
         self._collect_count_metrics = self.instance.get('collect_count_metrics', False)
         self._collect_ena_metrics = self.instance.get('collect_aws_ena_metrics', False)
         self._collect_ethtool_metrics = self.instance.get('collect_ethtool_metrics', False)
+        self._collect_transceiver_metrics = self.instance.get('collect_transceiver_metrics', False)
         self._collect_ethtool_stats = self._collect_ena_metrics or self._collect_ethtool_metrics
         self._exclude_iface_re = None
         exclude_re = self.instance.get('excluded_interface_re', None)

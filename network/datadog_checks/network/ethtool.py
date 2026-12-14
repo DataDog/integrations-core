@@ -18,6 +18,8 @@ from .const import (
     ETH_SS_STATS,
     ETHTOOL_GDRVINFO,
     ETHTOOL_GLOBAL_METRIC_NAMES,
+    ETHTOOL_GMODULEEEPROM,
+    ETHTOOL_GMODULEINFO,
     ETHTOOL_GSSET_INFO,
     ETHTOOL_GSTATS,
     ETHTOOL_GSTRINGS,
@@ -217,3 +219,50 @@ def get_ena_metrics(stats_names, stats):
         if stat_name in ENA_METRIC_NAMES:
             metrics[ENA_METRIC_PREFIX + stat_name] = _get_stat_value(stats, i)
     return metrics
+
+
+def get_ethtool_module_info(iface, sckt):
+    """
+    Return the total size in bytes of the transceiver module EEPROM, via the
+    ETHTOOL_GMODULEINFO ioctl, or None when the interface has no module or does
+    not support the ioctl.
+    """
+    # struct ethtool_modinfo {
+    #     __u32 cmd;
+    #     __u32 eeprom_len;
+    #     __u32 reserved[4];
+    # }
+    modinfo = array.array('B', struct.pack('II', ETHTOOL_GMODULEINFO, 0))
+    modinfo.extend([0] * 16)
+    try:
+        _send_ethtool_ioctl(iface, sckt, modinfo)
+    except OSError:
+        return None
+    (eeprom_len,) = struct.unpack_from('I', modinfo, 4)
+    return eeprom_len or None
+
+
+def read_ethtool_module_eeprom(iface, sckt, offset, length):
+    """
+    Read `length` bytes of the transceiver module EEPROM at flat `offset` via the
+    legacy ETHTOOL_GMODULEEEPROM ioctl, or None when the read fails (for example
+    when the port has no module).
+
+    The flat layout concatenates the 128-byte EEPROM pages: offsets 0-127 are the
+    lower page and each upper page `n` lives at flat offset `n * 128 + 0x80`, as
+    the kernel netlink module EEPROM API maps them.
+    """
+    # struct ethtool_eeprom {
+    #     __u32 cmd;
+    #     __u32 magic;
+    #     __u32 offset;
+    #     __u32 len;
+    #     __u8 data[];
+    # }
+    eepr = array.array('B', struct.pack('IIII', ETHTOOL_GMODULEEEPROM, 0, offset, length))
+    eepr.extend([0] * length)
+    try:
+        _send_ethtool_ioctl(iface, sckt, eepr)
+    except OSError:
+        return None
+    return eepr[16 : 16 + length].tobytes()

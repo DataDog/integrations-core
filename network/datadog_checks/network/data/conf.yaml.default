@@ -144,6 +144,27 @@ instances:
     #
     # collect_ethtool_metrics: false
 
+    ## @param collect_transceiver_metrics - boolean - optional - default: false
+    ## Linux only.
+    ## Enable collection of transceiver (optical module) health metrics for
+    ## network interfaces, the equivalent of `ethtool -m`.
+    ##
+    ## Collects the module temperature, supply voltage, laser bias current and
+    ## TX/RX optical power per lane, as well as alarm/warning threshold-crossed
+    ## flags, from the module EEPROM (SFF-8636 and CMIS memory maps, for
+    ## example QSFP+/QSFP28 and QSFP-DD/OSFP/QSFP112 modules). Interfaces with
+    ## no module are skipped.
+    ##
+    ## Metrics are tagged with 'device', 'module_type', 'module_vendor',
+    ## 'module_part_number', 'module_serial' and, for per-lane metrics, 'lane'.
+    ##
+    ## Reading the module EEPROM requires a kernel with the ethtool netlink
+    ## API (5.18+) for CMIS modules, for example ConnectX-6/7 HCAs with
+    ## QSFP112/OSFP modules; SFF-8636 modules also work through the legacy
+    ## ethtool ioctl on older kernels.
+    #
+    # collect_transceiver_metrics: false
+
     ## @param tags - list of strings - optional
     ## A list of tags to attach to every metric and service check emitted by this instance.
     ##
