@@ -1,0 +1,40 @@
+# Trust policy for the slapr workflow in DataDog/integrations-core
+#
+# slapr adds PR status emoji to Slack posts. With a review map, it counts only reviews
+# from members of the team mapped to a channel, so it needs to read team membership.
+# Mirrors DataDog/datadog-agent's self.slapr.read-members policy.
+#
+# Naming convention:
+#   self:         Only this repository (DataDog/integrations-core) can use this policy
+#   slapr:        Used by the slapr workflow
+#   read-members: Grants read access to org team membership
+#
+# Security model:
+#   - Workflow runs on pull_request_review and pull_request (closed) events from this repository
+#   - The token is read-only
+#
+# Permissions granted:
+#   - contents: read       - Read the review map
+#   - pull_requests: read  - Read the PR, its reviews and its timeline
+#   - members: read        - Check whether a reviewer belongs to a mapped team
+#
+# Usage in workflows:
+#   - uses: DataDog/dd-octo-sts-action@acaa02eee7e3bb0839e4272dacb37b8f3b58ba80 # v1.0.3
+#     with:
+#       scope: DataDog/integrations-core
+#       policy: self.slapr.read-members
+
+issuer: https://token.actions.githubusercontent.com
+
+subject: repo:DataDog/integrations-core:pull_request
+
+claim_pattern:
+  event_name: (pull_request|pull_request_review)
+  ref: refs/(pull/\d+/merge|heads/master)
+  job_workflow_ref: DataDog/integrations-core/\.github/workflows/slapr\.yml@refs/(pull/\d+/merge|heads/master)
+  repository: DataDog/integrations-core
+
+permissions:
+  contents: read
+  pull_requests: read
+  members: read
