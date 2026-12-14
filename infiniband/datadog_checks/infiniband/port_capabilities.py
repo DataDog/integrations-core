@@ -2,10 +2,11 @@
 # All rights reserved
 # Licensed under a 3-clause BSD style license (see LICENSE)
 import array
-import re
+import glob
+import os
+import select
 import socket
 import struct
-import subprocess
 import sys
 
 try:
@@ -22,8 +23,9 @@ ETHTOOL_LINK_SETTINGS_HEADER_SIZE = struct.calcsize(ETHTOOL_LINK_SETTINGS_HEADER
 IFNAMSIZ = 16
 IFREQ_SIZE = 40
 
-# Linux uAPI enum ethtool_link_mode_bit_indices -> (speed_bps, lane_count)
-# Covers high-speed Ethernet/RoCE link modes (10G through 1.6T).
+# Linux uAPI enum ethtool_link_mode_bit_indices -> (speed_bps, lane_count).
+# Bit numbers are part of the stable Linux kernel uAPI (existing bits cannot be
+# renumbered); only brand-new link modes beyond 1.6T (bit 124) would need additions.
 ETHTOOL_LINK_MODES: dict[int, tuple[float, int]] = {
     # 10G (1 lane)
     12: (10e9, 1),  # 10000baseT
@@ -135,25 +137,28 @@ ETHTOOL_LINK_MODES: dict[int, tuple[float, int]] = {
     124: (1600e9, 8),  # 1600000baseDR8_2
 }
 
-# libibmad (smpquery PortInfo) reports wire signaling rates per lane (e.g. 25.78125 Gbps for EDR,
-# 53.125 Gbps for HDR, 106.25 Gbps for NDR, 212.5 Gbps for XDR), whereas the kernel's sysfs
-# rate_show() reports effective IBTA data rates per lane (25, 50, 100, 200 Gb/sec). Mapping wire
-# rates to the kernel's effective per-lane rates keeps port.rate.max directly comparable to port.rate.
-IB_SIGNALING_TO_EFFECTIVE_BPS: dict[float, float] = {
-    2.5: 2.5e9,  # SDR
-    5.0: 5.0e9,  # DDR
-    10.0: 10.0e9,  # QDR / FDR10
-    14.0625: 14.0e9,  # FDR (4X = 56 Gb/sec)
-    25.78125: 25.0e9,  # EDR (4X = 100 Gb/sec)
-    53.125: 50.0e9,  # HDR (4X = 200 Gb/sec)
-    106.25: 100.0e9,  # NDR (4X = 400 Gb/sec)
-    212.5: 200.0e9,  # XDR (4X = 800 Gb/sec)
-}
+# Linux RDMA UMAD uAPI (include/uapi/rdma/ib_user_mad.h & rdma_user_ioctl.h).
+IB_USER_MAD_ENABLE_PKEY = 0x00001B03
+IB_USER_MAD_UNREGISTER_AGENT = 0x40041B02
+IB_USER_MAD_REGISTER_AGENT2 = 0xC0281B04
+IB_USER_MAD_REG_REQ2_FMT = "=IIBBHIQQIB3s"
+IB_USER_MAD_HDR_FMT = "=IIIII4s4s2s6B16s4sH6s"
+IB_USER_MAD_HDR_SIZE = struct.calcsize(IB_USER_MAD_HDR_FMT)
 
-SMPQUERY_WIDTH_RE = re.compile(r'(\d+)\s*X', re.IGNORECASE)
-SMPQUERY_SPEED_RE = re.compile(r'(\d+(?:\.\d+)?)\s*Gbps', re.IGNORECASE)
-SMPQUERY_SPEED_FIELDS = {"LinkSpeedSupported", "LinkSpeedExtSupported", "LinkSpeedExtSupported2"}
-SMPQUERY_TIMEOUT_SECONDS = 5
+IB_MGMT_CLASS_SUBN_DIRECTED_ROUTE = 0x81
+IB_MGMT_METHOD_GET = 0x01
+IB_SMP_ATTR_PORT_INFO = 0x0015
+IB_LID_PERMISSIVE = b"\xff\xff"
+IB_MAD_SIZE = 256
+IB_PORTINFO_OFFSET = 64
+IB_PORTINFO_SIZE = 64
+UMAD_TIMEOUT_MS = 1000
+
+# IBTA PortInfo supported width & effective per-lane data rates (matching kernel rate_show()).
+IB_WIDTH_BITS = ((0x01, 1), (0x10, 2), (0x02, 4), (0x04, 8), (0x08, 12))
+IB_SPEED_BITS = ((0x01, 2.5e9), (0x02, 5.0e9), (0x04, 10.0e9))
+IB_SPEED_EXT_BITS = ((0x01, 14.0e9), (0x02, 25.0e9), (0x04, 50.0e9), (0x08, 100.0e9))
+IB_SPEED_EXT2_BITS = ((0x01, 200.0e9),)
 
 
 def decode_ethtool_supported_modes(supported_words: list[int]) -> tuple[float | None, int | None]:
@@ -222,48 +227,143 @@ def query_ethtool_capabilities(netdev: str) -> tuple[float | None, int | None]:
         return None, None
 
 
-def parse_smpquery_portinfo(output: str) -> tuple[float | None, int | None]:
-    """Parse `smpquery PortInfo` output into (max_rate_bps, max_width)."""
-    max_width: int | None = None
-    max_lane_bps: float | None = None
+def parse_portinfo_payload(payload: bytes) -> tuple[float | None, int | None]:
+    """Decode (max_rate_bps, max_width) from a 64-byte IBTA PortInfo MAD attribute."""
+    if len(payload) < IB_PORTINFO_SIZE:
+        return None, None
 
-    for line in output.splitlines():
-        if ":" not in line:
-            continue
-        key, value = line.split(":", 1)
-        key = key.strip().rstrip(".")
-        if key == "LinkWidthSupported":
-            widths = [int(m.group(1)) for m in SMPQUERY_WIDTH_RE.finditer(value)]
-            if widths:
-                max_width = max(widths)
-        elif key in SMPQUERY_SPEED_FIELDS:
-            for match in SMPQUERY_SPEED_RE.finditer(value):
-                signaling_gbps = float(match.group(1))
-                effective_bps = IB_SIGNALING_TO_EFFECTIVE_BPS.get(signaling_gbps, signaling_gbps * 1e9)
-                if max_lane_bps is None or effective_bps > max_lane_bps:
-                    max_lane_bps = effective_bps
+    # IBTA PortInfo bit offsets (big-endian, matching libibmad/fields.c):
+    #   LinkWidthSupported:     bit 240 (8 bits) -> byte 30
+    #   LinkSpeedSupported:     bit 256 (4 bits) -> byte 32 upper nibble
+    #   LinkSpeedExtSupported2: bit 451 (2 bits) -> byte 56 bits 4..3
+    #   LinkSpeedExtSupported:  bit 500 (4 bits) -> byte 62 lower nibble
+    width_mask = payload[30]
+    speed_mask = (payload[32] >> 4) & 0x0F
+    speed_ext2_mask = (payload[56] >> 3) & 0x03
+    speed_ext_mask = payload[62] & 0x0F
 
-    max_rate = max_lane_bps * max_width if (max_lane_bps is not None and max_width is not None) else None
+    widths = [lanes for bit, lanes in IB_WIDTH_BITS if width_mask & bit]
+    speeds = [
+        *(bps for bit, bps in IB_SPEED_BITS if speed_mask & bit),
+        *(bps for bit, bps in IB_SPEED_EXT_BITS if speed_ext_mask & bit),
+        *(bps for bit, bps in IB_SPEED_EXT2_BITS if speed_ext2_mask & bit),
+    ]
+
+    max_width = max(widths) if widths else None
+    max_rate = max(speeds) * max_width if (speeds and max_width is not None) else None
     return max_rate, max_width
 
 
-def query_smpquery_capabilities(device: str, port: str) -> tuple[float | None, int | None]:
-    """Query local InfiniBand PortInfo capabilities via `smpquery` (zero-hop direct route)."""
+def _find_umad_device(device: str, port: str) -> str | None:
+    """Locate the `/dev/infiniband/umadN` char device matching `(device, port)`."""
+    for umad_sysfs in sorted(glob.glob("/sys/class/infiniband_mad/umad*")):
+        try:
+            with open(os.path.join(umad_sysfs, "ibdev")) as f:
+                ibdev = f.read().strip()
+            with open(os.path.join(umad_sysfs, "port")) as f:
+                umad_port = f.read().strip()
+        except OSError:
+            continue
+        if ibdev == device and umad_port == port:
+            return os.path.join("/dev/infiniband", os.path.basename(umad_sysfs))
+    return None
+
+
+def query_umad_portinfo_capabilities(device: str, port: str) -> tuple[float | None, int | None]:
+    """Query local InfiniBand PortInfo directly via `/dev/infiniband/umad*` (zero-hop DR SMP)."""
+    if not sys.platform.startswith("linux") or fcntl is None:
+        return None, None
+
     try:
-        result = subprocess.run(
-            ["smpquery", "-C", device, "-P", port, "-D", "PortInfo", "0", port],
-            capture_output=True,
-            text=True,
-            timeout=SMPQUERY_TIMEOUT_SECONDS,
-            check=False,
+        port_num = int(port)
+    except ValueError:
+        return None, None
+
+    umad_path = _find_umad_device(device, port)
+    if umad_path is None:
+        return None, None
+
+    fd: int | None = None
+    agent_id: int | None = None
+    try:
+        fd = os.open(umad_path, os.O_RDWR)
+        fcntl.ioctl(fd, IB_USER_MAD_ENABLE_PKEY)
+
+        reg = bytearray(struct.pack(IB_USER_MAD_REG_REQ2_FMT, 0, 0, 0, 1, 0, 0, 0, 0, 0, 0, b"\x00\x00\x00"))
+        fcntl.ioctl(fd, IB_USER_MAD_REGISTER_AGENT2, reg)
+        agent_id = struct.unpack_from("=I", reg, 0)[0]
+
+        # Build zero-hop Directed Route SMP SubnGet(PortInfo) for the local port.
+        mad = bytearray(IB_MAD_SIZE)
+        struct.pack_into(
+            "!BBBBHBBQHHII",
+            mad,
+            0,
+            1,  # base_version
+            IB_MGMT_CLASS_SUBN_DIRECTED_ROUTE,
+            1,  # class_version
+            IB_MGMT_METHOD_GET,
+            0,  # status
+            0,  # hop_ptr
+            0,  # hop_cnt (0 = local node)
+            1,  # tid
+            IB_SMP_ATTR_PORT_INFO,
+            0,  # resv
+            port_num,  # attr_mod
+            0,  # mkey (upper 32 bits)
         )
-    except (OSError, subprocess.SubprocessError):
-        return None, None
+        mad[32:34] = IB_LID_PERMISSIVE
+        mad[34:36] = IB_LID_PERMISSIVE
 
-    if result.returncode != 0 or not result.stdout:
-        return None, None
+        hdr = struct.pack(
+            IB_USER_MAD_HDR_FMT,
+            agent_id,
+            0,  # status
+            UMAD_TIMEOUT_MS,
+            0,  # retries
+            IB_MAD_SIZE,
+            b"\x00\x00\x00\x00",  # qpn 0 (SMI)
+            b"\x00\x00\x00\x00",  # qkey
+            IB_LID_PERMISSIVE,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            b"\x00" * 16,
+            b"\x00\x00\x00\x00",
+            0,  # pkey_index
+            b"\x00" * 6,
+        )
+        os.write(fd, hdr + mad)
 
-    return parse_smpquery_portinfo(result.stdout)
+        readable, _, _ = select.select([fd], [], [], UMAD_TIMEOUT_MS / 1000.0)
+        if not readable:
+            return None, None
+
+        resp = os.read(fd, IB_USER_MAD_HDR_SIZE + IB_MAD_SIZE)
+        if len(resp) < IB_USER_MAD_HDR_SIZE + IB_PORTINFO_OFFSET + IB_PORTINFO_SIZE:
+            return None, None
+
+        resp_status = struct.unpack_from("=I", resp, 4)[0]
+        if resp_status != 0:
+            return None, None
+
+        mad_offset = IB_USER_MAD_HDR_SIZE
+        return parse_portinfo_payload(
+            resp[mad_offset + IB_PORTINFO_OFFSET : mad_offset + IB_PORTINFO_OFFSET + IB_PORTINFO_SIZE]
+        )
+    except OSError:
+        return None, None
+    finally:
+        if fd is not None:
+            if agent_id is not None:
+                try:
+                    fcntl.ioctl(fd, IB_USER_MAD_UNREGISTER_AGENT, struct.pack("=I", agent_id))
+                except OSError:
+                    pass
+            os.close(fd)
 
 
 def query_port_max_capabilities(
@@ -276,8 +376,8 @@ def query_port_max_capabilities(
 
     For Ethernet/RoCE ports backed by a netdev, queries supported link modes via
     ETHTOOL_GLINKSETTINGS (unprivileged). For native InfiniBand ports, queries local
-    PortInfo via `smpquery` (requires UMAD access and an SMI-capable physical function).
-    Returns (None, None) when capabilities cannot be determined automatically.
+    PortInfo directly via `/dev/infiniband/umad*` (requires UMAD access and an
+    SMI-capable physical function). Returns (None, None) when unavailable.
     """
     if netdev and (link_layer == "ethernet" or link_layer is None):
         rate_max, width_max = query_ethtool_capabilities(netdev)
@@ -285,7 +385,7 @@ def query_port_max_capabilities(
             return rate_max, width_max
 
     if link_layer == "infiniband":
-        rate_max, width_max = query_smpquery_capabilities(device, port)
+        rate_max, width_max = query_umad_portinfo_capabilities(device, port)
         if rate_max is not None or width_max is not None:
             return rate_max, width_max
 

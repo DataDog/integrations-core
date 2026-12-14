@@ -222,22 +222,9 @@ class InfinibandCheck(AgentCheck):
         if width is not None:
             self.gauge("port.width.current", width, tags)
 
-        self._collect_port_degradation(device, port, port_path, tags, value, width, link_layer, netdev)
-
-    def _collect_port_degradation(
-        self,
-        device: str,
-        port: str,
-        port_path: str,
-        tags: list[str],
-        rate: float,
-        width: int | None,
-        link_layer: str | None,
-        netdev: str | None,
-    ) -> None:
         rate_max, width_max = self._get_port_max_capabilities(device, port, link_layer, netdev)
-        if rate_max is None and width_max is not None and rate and width:
-            rate_max = rate / width * width_max
+        if rate_max is None and width_max is not None and value and width:
+            rate_max = value / width * width_max
         if width_max is None and rate_max is None:
             return
 
@@ -254,7 +241,7 @@ class InfinibandCheck(AgentCheck):
 
         degraded = is_active and (
             (width is not None and width_max is not None and width < width_max)
-            or (rate_max is not None and rate < rate_max)
+            or (rate_max is not None and value < rate_max)
         )
         self.gauge("port.degraded", 1.0 if degraded else 0.0, tags)
 

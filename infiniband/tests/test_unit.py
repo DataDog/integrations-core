@@ -9,7 +9,7 @@ from datadog_checks.base.stubs import datadog_agent
 from datadog_checks.infiniband import InfinibandCheck
 from datadog_checks.infiniband.port_capabilities import (
     decode_ethtool_supported_modes,
-    parse_smpquery_portinfo,
+    parse_portinfo_payload,
 )
 
 from . import conftest
@@ -178,22 +178,16 @@ def test_collection_type_invalid():
 DEGRADED_RATE_DATA = '200 Gb/sec (2X NDR)'
 FULL_RATE_DATA = '400 Gb/sec (4X NDR)'
 
-SMPQUERY_NDR_4X_PORTINFO = """\
-# Port info: DR path slid 0; dlid 0; 0 port 1
-LinkWidthEnabled:................1X or 2X or 4X
-LinkWidthSupported:..............1X or 2X or 4X
-LinkWidthActive:.................2X
-LinkSpeedSupported:..............2.5 Gbps or 5.0 Gbps or 10.0 Gbps
-LinkSpeedExtSupported:...........14.0625 Gbps or 25.78125 Gbps or 53.125 Gbps or 106.25 Gbps
-LinkSpeedExtSupported2:..........0
-"""
 
-SMPQUERY_EDR_4X_PORTINFO = """\
-# Port info: DR path slid 0; dlid 0; 0 port 1
-LinkWidthSupported:..............1X or 4X
-LinkSpeedSupported:..............2.5 Gbps or 5.0 Gbps or 10.0 Gbps
-LinkSpeedExtSupported:...........14.0625 Gbps or 25.78125 Gbps
-"""
+def _make_portinfo_payload(
+    width_mask: int, speed_mask: int, speed_ext_mask: int = 0, speed_ext2_mask: int = 0
+) -> bytes:
+    buf = bytearray(64)
+    buf[30] = width_mask
+    buf[32] = (speed_mask & 0x0F) << 4
+    buf[56] = (speed_ext2_mask & 0x03) << 3
+    buf[62] = speed_ext_mask & 0x0F
+    return bytes(buf)
 
 
 def _assert_link_metrics(aggregator, metrics, tags):
@@ -208,18 +202,19 @@ def _assert_link_metrics(aggregator, metrics, tags):
 
 
 @pytest.mark.parametrize(
-    "portinfo, expected_rate, expected_width",
+    "payload, expected_rate, expected_width",
     [
-        (SMPQUERY_NDR_4X_PORTINFO, 400_000_000_000, 4),
-        (SMPQUERY_EDR_4X_PORTINFO, 100_000_000_000, 4),
+        (_make_portinfo_payload(0x13, 0x07, 0x0F, 0x00), 400_000_000_000, 4),  # 1X/2X/4X + NDR
+        (_make_portinfo_payload(0x03, 0x07, 0x03, 0x00), 100_000_000_000, 4),  # 1X/4X + EDR (effective 25G/lane)
+        (_make_portinfo_payload(0x13, 0x07, 0x0F, 0x01), 800_000_000_000, 4),  # 1X/2X/4X + XDR
+        (b"", None, None),
     ],
-    ids=['4X NDR PortInfo', '4X EDR PortInfo uses effective rate'],
+    ids=['4X NDR PortInfo', '4X EDR PortInfo', '4X XDR PortInfo', 'short payload'],
 )
-def test_parse_smpquery_portinfo(portinfo, expected_rate, expected_width):
-    # smpquery reports wire signaling rates (25.78125 Gbps for EDR, 106.25 Gbps for NDR)
-    # while sysfs rate_show() reports effective IBTA data rates (25 / 100 Gb/sec per lane).
-    # Mapping wire rates to effective rates prevents false degradation on healthy EDR/HDR/NDR links.
-    rate_max, width_max = parse_smpquery_portinfo(portinfo)
+def test_parse_portinfo_payload(payload, expected_rate, expected_width):
+    # PortInfo MAD speed bitmasks decode to kernel effective per-lane rates
+    # (25/50/100/200 Gb/sec for EDR/HDR/NDR/XDR) so port.rate.max matches port.rate.
+    rate_max, width_max = parse_portinfo_payload(payload)
     assert rate_max == expected_rate
     assert width_max == expected_width
 

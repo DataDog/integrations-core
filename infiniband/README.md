@@ -174,8 +174,8 @@ corresponding sysfs files, metrics are also tagged with:
 The check also submits `infiniband.port.rate` and `infiniband.port.width.current`
 from each port's negotiated link rate. When the port's maximum supported link
 capabilities can be queried automatically (via `ETHTOOL_GLINKSETTINGS` for
-Ethernet/RoCE ports or `smpquery PortInfo` for native InfiniBand physical
-functions), it also submits `infiniband.port.width.max`,
+Ethernet/RoCE ports or `/dev/infiniband/umad*` `PortInfo` MADs for native
+InfiniBand physical functions), it also submits `infiniband.port.width.max`,
 `infiniband.port.rate.max`, and `infiniband.port.degraded`.
 
 ### Events
