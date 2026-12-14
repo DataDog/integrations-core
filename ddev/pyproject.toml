@@ -46,7 +46,6 @@ dependencies = [
     "tomli-w",
     "tomlkit",
     "tqdm",
-    "twine>=6.1",
     "requests==2.34.2",
     "matplotlib",
     "squarify",

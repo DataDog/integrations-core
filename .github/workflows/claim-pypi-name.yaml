@@ -49,5 +49,8 @@ jobs:
       with:
         cache-profile: local-ddev
 
+    - name: Configure ddev
+      run: ddev config override
+
     - name: Publish placeholders
-      run: ddev --here release placeholders
+      run: ddev release placeholders
