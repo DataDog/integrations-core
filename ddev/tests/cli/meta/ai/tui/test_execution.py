@@ -14,7 +14,7 @@ import pytest
 from textual.app import ComposeResult
 from textual.screen import Screen
 from textual.widget import Widget
-from textual.widgets import Input
+from textual.widgets import Button, Input
 
 from ddev.ai.agent.registry import AgentProviderRegistry
 from ddev.ai.config.models import (
@@ -1265,7 +1265,7 @@ async def test_output_contains_agent_start_header():
 
 
 async def test_execution_finishes_phases_before_reporting_success() -> None:
-    """All-green phases show finishing until the orchestrator returns cleanly."""
+    """The flow stays cancellable while finishing, but not once it completes."""
     import asyncio
 
     from ddev.cli.meta.ai.tui.screens.execution import ExecutionScreen
@@ -1294,11 +1294,13 @@ async def test_execution_finishes_phases_before_reporting_success() -> None:
 
         badge = screen.query_one(ExecutionStatusBadge)
         assert str(badge.render()) == "◌ finishing"
+        assert screen.query_one("#btn-cancel-run", Button).display
 
         release.set()
         await pilot.pause()
 
         assert str(badge.render()) == "✓ completed"
+        assert not screen.query_one("#btn-cancel-run", Button).display
 
 
 async def test_execution_failure_during_finalization_never_reports_success() -> None:
@@ -1341,6 +1343,7 @@ async def test_execution_failure_during_finalization_never_reports_success() -> 
         error = screen.query_one("#execution-error", Static)
         assert str(badge.render()) == "✕ failed"
         assert "finalization failed" in str(error.render())
+        assert not screen.query_one("#btn-cancel-run", Button).display
 
 
 async def test_phase_log_header_keeps_running_status() -> None:
@@ -1423,6 +1426,58 @@ async def test_cancel_stops_worker_without_crash():
         assert pilot.app.is_running
         assert cancelled.is_set()
         assert str(screen.query_one(ExecutionStatusBadge).render()) == ""
+        assert not screen.query_one("#btn-cancel-run", Button).display
+
+
+@pytest.mark.parametrize("activate_with", ["click", "enter"])
+async def test_cancel_run_button_confirms_before_stopping_active_run(activate_with: str):
+    """The visible control works with a mouse or keyboard and cancels only on confirmation."""
+    from ddev.cli.meta.ai.tui.screens.cancel_run_modal import CancelRunModal
+    from ddev.cli.meta.ai.tui.screens.execution import ExecutionScreen
+    from ddev.cli.meta.ai.tui.screens.main import MainScreen
+
+    cancelled = asyncio.Event()
+
+    class RunningOrchestrator:
+        failed_phase = None
+
+        async def run_async(self) -> None:
+            try:
+                await asyncio.Future()
+            except asyncio.CancelledError:
+                cancelled.set()
+                raise
+
+    flow = _make_flow()
+    app = _app(flow)
+    app.animation_level = "none"
+    async with app.run_test() as pilot:
+        screen = ExecutionScreen(flow, orchestrator_builder=lambda _events: RunningOrchestrator())
+        await app.push_screen(screen)
+        await pilot.pause()
+
+        cancel_button = screen.query_one("#btn-cancel-run", Button)
+        assert cancel_button.display
+        assert str(cancel_button.label) == "Cancel run"
+        if activate_with == "click":
+            await pilot.click(cancel_button)
+        else:
+            cancel_button.focus()
+            await pilot.press("enter")
+        await pilot.pause()
+        assert isinstance(app.screen, CancelRunModal)
+
+        await pilot.click("#btn-keep-running")
+        await pilot.pause()
+        assert app.screen is screen
+        assert not cancelled.is_set()
+
+        await pilot.click(cancel_button)
+        await pilot.pause()
+        await pilot.click("#btn-cancel-flow")
+        await pilot.pause()
+        assert isinstance(app.screen, MainScreen)
+        assert cancelled.is_set()
 
 
 async def test_execution_ctrl_c_copies_selection_before_cancelling(monkeypatch):
