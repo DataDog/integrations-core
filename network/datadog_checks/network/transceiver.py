@@ -294,7 +294,7 @@ class ModuleEEPROMReader:
         self._seq += 1
         attrs = _pack_nla(CTRL_ATTR_FAMILY_NAME, ETHTOOL_GENL_NAME.encode('ascii') + b'\x00')
         genl = struct.pack('BBH', CTRL_CMD_GETFAMILY, ETHTOOL_GENL_VERSION, 0)
-        message = struct.pack('IHHII', 16 + 4 + len(genl) + len(attrs), GENL_ID_CTRL, NLM_F_REQUEST, self._seq, 0)
+        message = struct.pack('IHHII', 16 + len(genl) + len(attrs), GENL_ID_CTRL, NLM_F_REQUEST, self._seq, 0)
         sckt.sendto(message + genl + attrs, (0, 0))
         reply = sckt.recv(NETLINK_BUFFER_SIZE)
         self._check_netlink_error(reply)
@@ -319,7 +319,7 @@ class ModuleEEPROMReader:
         self._seq += 1
         genl = struct.pack('BBH', ETHTOOL_MSG_MODULE_EEPROM_GET, ETHTOOL_GENL_VERSION, 0)
         message = struct.pack(
-            'IHHII', 16 + 4 + len(genl) + len(attrs), self._ethtool_family_id, NLM_F_REQUEST, self._seq, 0
+            'IHHII', 16 + len(genl) + len(attrs), self._ethtool_family_id, NLM_F_REQUEST, self._seq, 0
         )
         self._netlink_socket.sendto(message + genl + attrs, (0, 0))
         reply = self._netlink_socket.recv(NETLINK_BUFFER_SIZE)

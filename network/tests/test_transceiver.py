@@ -296,6 +296,7 @@ def test_netlink_read_page():
 
     # the request targets the right interface, page, bank and offset
     request = fake_socket.sent
+    assert struct.unpack_from('I', request, 0)[0] == len(request)
     assert request[16:20] == struct.pack('BBH', transceiver.ETHTOOL_MSG_MODULE_EEPROM_GET, 1, 0)
     attrs = dict(transceiver._iter_nlas(request, 20, len(request)))
     header = dict(transceiver._iter_nlas(attrs[transceiver.ETHTOOL_A_MODULE_EEPROM_HEADER], 0, len(attrs[1])))
@@ -305,6 +306,17 @@ def test_netlink_read_page():
     assert struct.unpack('B', attrs[transceiver.ETHTOOL_A_MODULE_EEPROM_PAGE])[0] == 0x11
     assert struct.unpack('B', attrs[transceiver.ETHTOOL_A_MODULE_EEPROM_BANK])[0] == 1
     assert struct.unpack('B', attrs[transceiver.ETHTOOL_A_MODULE_EEPROM_I2C_ADDRESS])[0] == 0x50
+
+
+def test_netlink_resolve_ethtool_family():
+    payload = transceiver._pack_nla(transceiver.CTRL_ATTR_FAMILY_ID, struct.pack('H', 22))
+    reply = struct.pack('IHHII', 16 + 4 + len(payload), transceiver.GENL_ID_CTRL, 0, 1, 0)
+    reply += struct.pack('BBH', transceiver.CTRL_CMD_GETFAMILY, 1, 0) + payload
+    fake_socket = FakeNetlinkSocket(reply)
+
+    reader = ModuleEEPROMReader(logging.getLogger(__name__))
+    assert reader._resolve_ethtool_family(fake_socket) == 22
+    assert struct.unpack_from('I', fake_socket.sent, 0)[0] == len(fake_socket.sent)
 
 
 def test_netlink_read_page_error():
