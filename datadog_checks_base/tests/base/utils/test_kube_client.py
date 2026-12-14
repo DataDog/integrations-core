@@ -173,7 +173,6 @@ def test_in_cluster_token_rotates_and_ipv6_host_is_bracketed(http, monkeypatch, 
             {'auth-provider': {'name': 'gcp', 'config': {'access-token': 'provider'}}, 'token': 'inline'},
             'Bearer provider',
         ),
-        ({'token': 'inline', 'tokenFile': 'missing', 'exec': {}, 'username': 'u', 'password': 'p'}, 'Bearer inline'),
         ({'username': 'u', 'password': 'p'}, 'Basic dTpw'),
         ({}, None),
     ],
@@ -183,6 +182,17 @@ def test_authentication_precedence(http, user, expected):
     with KubernetesClient(kubeconfig=kubeconfig(user)) as client:
         client.list('pods')
     assert http.requests[0].options['headers'].get('Authorization') == expected
+
+
+@pytest.mark.parametrize('inline, expected', [('inline', 'Bearer inline'), ('', 'Basic dTpw')])
+def test_inline_token_key_takes_precedence_over_a_valid_token_file(http, tmp_path, inline, expected):
+    token_file = tmp_path / 'token'
+    token_file.write_text('distinct-synthetic-file-token')
+    user = {'token': inline, 'tokenFile': str(token_file), 'username': 'u', 'password': 'p'}
+    http.register_response('GET', SERVER + '/api/v1/pods', FakeHTTPResponse(json_result={'items': []}))
+    with KubernetesClient(kubeconfig=kubeconfig(user)) as client:
+        client.list('pods')
+    assert http.requests[0].options['headers']['Authorization'] == expected
 
 
 @pytest.mark.parametrize('frozen', [False, True], ids=['mutable', 'immutable'])

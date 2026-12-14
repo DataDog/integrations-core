@@ -255,7 +255,7 @@ class KubernetesClient:
         provider = self._user.get('auth-provider') or {}
         if provider.get('name') in ('azure', 'gcp', 'oidc'):
             self._auth = LegacyAuth(provider, self._user_base, user_file, context['user'])
-        if self._user.get('tokenFile') and not self._user.get('token'):
+        if self._user.get('tokenFile') and 'token' not in self._user:
             self._token_file = _file(self._user_base, self._user['tokenFile'])
         if self._server.startswith('https://'):
             self._client_cert_files = tuple(
