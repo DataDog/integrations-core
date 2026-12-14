@@ -174,6 +174,31 @@ corresponding sysfs files, metrics are also tagged with:
 The check also submits `infiniband.port.rate` from each port's negotiated link
 rate.
 
+#### PHY health metrics
+
+For ports backed by a netdev (Ethernet/RoCE link layer, including ConnectX HCAs),
+the check reads the mlx5 PHY health counters from the ethtool statistics of that
+netdev, and submits per-port health indicators:
+
+- `infiniband.phy.fec.corrected` (`rx_corrected_bits_phy`): received bits corrected
+  by forward error correction.
+- `infiniband.phy.fec.uncorrected` (`rx_pcs_symbol_err_phy`): physical coding
+  sublayer symbol errors that forward error correction could not correct.
+- `infiniband.phy.link_down_events` (`link_down_events_phy`): physical link down
+  events.
+- `infiniband.phy.ber.raw`: pre-FEC bit error ratio, the increase in corrected
+  bits over the increase in received bits (`rx_bits_phy`) between two collections.
+- `infiniband.phy.ber.effective`: post-FEC bit error ratio, the increase in
+  uncorrected symbol errors over the increase in received bits between two
+  collections.
+
+No bit error ratio is submitted on the first collection, when the driver does not
+expose `rx_bits_phy` (it needs a recent kernel), or when the counters were reset
+between two collections. Ports with a native InfiniBand link layer have no netdev
+and no ethtool handle, so they do not get PHY health metrics; their physical link
+down events are still reported through `infiniband.rdma.link_down_events_phy`
+from the sysfs hardware counters.
+
 ### Events
 
 The InfiniBand integration does not include any events.

@@ -13,6 +13,7 @@ from .common import (
     MOCK_DEVICE_METADATA,
     MOCK_GID_ATTRS,
     MOCK_IB_COUNTER_DATA,
+    MOCK_PHY_ETHTOOL_STATS,
     MOCK_PORT,
     MOCK_RATE_DATA,
     MOCK_RDMA_COUNTER_DATA,
@@ -99,12 +100,18 @@ def mock_fs():
     # inside of counter and hw_counters exist.
     # The mock_glob function is used to mock the glob pattern function.
     # The mock_open function is used to mock the open function and return the mock file content.
+    # The mock_ethtool function is used to mock the ethtool stats read through SIOCETHTOOL so that no real ioctl is
+    # issued on the mock netdev.
     with (
         mock.patch('os.path.exists') as mock_ib_dir,
         mock.patch('os.path.isdir') as mock_ib_sub_dir,
         mock.patch('os.listdir') as mock_counter_dir,
         mock.patch('glob.glob') as mock_glob,
         mock.patch('builtins.open') as mock_open,
+        mock.patch(
+            'datadog_checks.infiniband.ethtool.get_ethtool_stats',
+            return_value=dict(MOCK_PHY_ETHTOOL_STATS),
+        ),
     ):
         mock_ib_dir.return_value = True
         mock_ib_sub_dir.side_effect = _is_valid_directory

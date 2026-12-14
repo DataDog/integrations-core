@@ -12,6 +12,7 @@ from .common import (
     MOCK_DEVICE,
     MOCK_IB_COUNTER_DATA,
     MOCK_IB_UNSCALED_COUNTER_DATA,
+    MOCK_PHY_ETHTOOL_STATS,
     MOCK_PORT,
     MOCK_RDMA_COUNTER_DATA,
     MOCK_STATUS_DATA,
@@ -265,6 +266,130 @@ def test_configured_counters_absent_from_sysfs_are_logged(aggregator, instance, 
 
     assert "configured but not found" in caplog.text
     assert "symbol_error" in caplog.text
+
+
+def test_phy_health_metrics(aggregator, mock_fs):
+    # The PHY health metrics come from the ethtool stats of the netdev backing the port
+    # (SIOCETHTOOL), not from sysfs, because the mlx5 FEC/BER counters are only exposed
+    # there. Bit error ratios need the delta between two collections, so the first run
+    # must submit only the counters.
+    instance = {'tags': ['custom:tag'], 'collection_type': 'both'}
+    check = InfinibandCheck('infiniband', {}, [instance])
+    check.check({})
+
+    tags = _base_tags()
+    aggregator.assert_metric(
+        'infiniband.phy.fec.corrected', metric_type=aggregator.GAUGE, value=100, tags=tags, count=1
+    )
+    aggregator.assert_metric(
+        'infiniband.phy.fec.corrected.count', metric_type=aggregator.MONOTONIC_COUNT, value=100, tags=tags, count=1
+    )
+    aggregator.assert_metric(
+        'infiniband.phy.fec.uncorrected', metric_type=aggregator.GAUGE, value=5, tags=tags, count=1
+    )
+    aggregator.assert_metric(
+        'infiniband.phy.fec.uncorrected.count', metric_type=aggregator.MONOTONIC_COUNT, value=5, tags=tags, count=1
+    )
+    aggregator.assert_metric(
+        'infiniband.phy.link_down_events', metric_type=aggregator.GAUGE, value=2, tags=tags, count=1
+    )
+    aggregator.assert_metric(
+        'infiniband.phy.link_down_events.count', metric_type=aggregator.MONOTONIC_COUNT, value=2, tags=tags, count=1
+    )
+    aggregator.assert_metric('infiniband.phy.ber.raw', count=0)
+    aggregator.assert_metric('infiniband.phy.ber.effective', count=0)
+
+
+def test_phy_ber_ratios(aggregator, instance, mock_fs):
+    # The raw (pre-FEC) ratio is the corrected-bit delta over the received-bit delta and
+    # the effective (post-FEC) one the PCS symbol error delta over the received-bit
+    # delta, per the kernel's mlx5 counter documentation.
+    first_sample = dict(MOCK_PHY_ETHTOOL_STATS)
+    second_sample = {
+        'rx_bits_phy': 2_000_000,
+        'rx_corrected_bits_phy': 250,
+        'rx_pcs_symbol_err_phy': 9,
+        'link_down_events_phy': 3,
+    }
+
+    with mock.patch('datadog_checks.infiniband.ethtool.get_ethtool_stats', side_effect=[first_sample, second_sample]):
+        check = InfinibandCheck('infiniband', {}, [instance])
+        check.check({})
+        check.check({})
+
+    tags = _base_tags()
+    aggregator.assert_metric(
+        'infiniband.phy.ber.raw',
+        metric_type=aggregator.GAUGE,
+        value=(250 - 100) / (2_000_000 - 1_000_000),
+        tags=tags,
+        count=1,
+    )
+    aggregator.assert_metric(
+        'infiniband.phy.ber.effective',
+        metric_type=aggregator.GAUGE,
+        value=(9 - 5) / (2_000_000 - 1_000_000),
+        tags=tags,
+        count=1,
+    )
+
+
+def test_phy_ber_ratios_skipped_after_counter_reset(aggregator, instance, mock_fs):
+    # The ethtool counters reset with the adapter (driver reload, firmware reset), so a
+    # counter going backwards must drop the ratio of that interval instead of producing a
+    # negative or wildly wrong error rate. The sample is still kept, so the next interval
+    # computes a ratio again.
+    first_sample = dict(MOCK_PHY_ETHTOOL_STATS)
+    reset_sample = {
+        'rx_bits_phy': 100,
+        'rx_corrected_bits_phy': 1,
+        'rx_pcs_symbol_err_phy': 0,
+        'link_down_events_phy': 0,
+    }
+    third_sample = {
+        'rx_bits_phy': 1_000,
+        'rx_corrected_bits_phy': 3,
+        'rx_pcs_symbol_err_phy': 1,
+        'link_down_events_phy': 0,
+    }
+
+    with mock.patch(
+        'datadog_checks.infiniband.ethtool.get_ethtool_stats',
+        side_effect=[first_sample, reset_sample, third_sample],
+    ):
+        check = InfinibandCheck('infiniband', {}, [instance])
+        check.check({})
+        check.check({})
+        check.check({})
+
+    tags = _base_tags()
+    aggregator.assert_metric(
+        'infiniband.phy.ber.raw',
+        metric_type=aggregator.GAUGE,
+        value=(3 - 1) / (1_000 - 100),
+        tags=tags,
+        count=1,
+    )
+    aggregator.assert_metric(
+        'infiniband.phy.ber.effective',
+        metric_type=aggregator.GAUGE,
+        value=(1 - 0) / (1_000 - 100),
+        tags=tags,
+        count=1,
+    )
+
+
+def test_phy_health_skipped_without_netdev(aggregator, instance, caplog, mock_fs):
+    # Ports with an InfiniBand link layer have no netdev and no ethtool handle, so they
+    # cannot emit PHY health metrics at all. Emptying the mock GID attributes simulates
+    # such a port.
+    with mock.patch('tests.conftest.MOCK_GID_ATTRS', {}):
+        check = InfinibandCheck('infiniband', {}, [instance])
+        check.check({})
+
+    aggregator.assert_metric('infiniband.phy.fec.corrected', count=0)
+    aggregator.assert_metric('infiniband.phy.ber.raw', count=0)
+    assert 'no netdev' in caplog.text
 
 
 def test_check_skipped_when_gpu_monitoring_disabled(instance, mock_fs):
