@@ -625,19 +625,21 @@ class ActiveDirectoryDirectoryCheck(AgentCheck):
         if not group_dn or not group_name:
             self.log.warning('Cannot read privileged group %s; its members are not marked privileged', group_dn)
             return
+        if global_catalog:
+            # Universal group memberships are complete in every Global Catalog, and this domain's DC may not hold
+            # them, so users reaching the root group through universal groups are found here. Read before the
+            # nested-group search, so a failure there doesn't lose the direct members.
+            members = directory.search(domain_dn, nested_members_filter(group_dn), ['objectGUID'], global_catalog)
+            for member in members:
+                # A member without a readable GUID has no record either, so skipping it loses nothing.
+                if object_guid := _first(member, 'objectGUID'):
+                    privileged_groups[guid_to_str(object_guid)].add(group_name)
         nested = list(
             directory.search(
                 domain_dn, nested_groups_filter(group_dn), ['distinguishedName', 'objectSid'], global_catalog
             )
         )
         if global_catalog:
-            # Universal group memberships are complete in every Global Catalog, and this domain's DC may not hold
-            # them, so users reaching the root group through universal groups are found here.
-            members = directory.search(domain_dn, nested_members_filter(group_dn), ['objectGUID'], global_catalog)
-            for member in members:
-                # A member without a readable GUID has no record either, so skipping it loses nothing.
-                if object_guid := _first(member, 'objectGUID'):
-                    privileged_groups[guid_to_str(object_guid)].add(group_name)
             # A Global Catalog outside this domain holds no members of its global groups, so this domain's groups
             # nested in the root group are expanded on the local DC and matched against users' memberOf.
             local_groups = []

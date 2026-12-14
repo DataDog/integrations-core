@@ -193,7 +193,10 @@ class FakeDirectory:
             if ldap_filter == nested_members_filter(group_dn):
                 return iter(self.gc_nested.get(group_dn, []))
             if ldap_filter == nested_groups_filter(group_dn):
-                return iter(self.gc_nested_groups.get(group_dn, []))
+                nested_groups = self.gc_nested_groups.get(group_dn, [])
+                if isinstance(nested_groups, Exception):
+                    raise nested_groups
+                return iter(nested_groups)
         raise AssertionError(f'unexpected Global Catalog search filter {ldap_filter}')
 
 
@@ -1050,6 +1053,31 @@ def test_unreachable_global_catalog_does_not_stop_the_crawl(aggregator, dd_run_c
     dd_run_check(ActiveDirectoryDirectoryCheck('active_directory', {}, [{'collect_directory': True}]))
 
     assert [r.key for r in decode_resources(aggregator)] == [guid_str(1)]
+    assert 'Cannot read the forest root privileged groups from the Global Catalog' in caplog.text
+
+
+def test_failed_forest_root_nested_group_search_keeps_direct_members(
+    aggregator, dd_run_check, fake_directory, clock, caplog
+):
+    # Direct Enterprise Admins members don't depend on the nested-group search, so its failure must not drop them.
+    enterprise_admins = {
+        'distinguishedName': [ENTERPRISE_ADMINS_DN],
+        'sAMAccountName': ['Enterprise Admins'],
+        'objectSid': [sid_to_bytes(f'{ROOT_SID}-519')],
+    }
+    fake_directory(
+        FakeDirectory(
+            root_dn=ROOT_DN,
+            users=[user_entry(1, JDOE_DN)],
+            root_groups=[enterprise_admins],
+            gc_nested={ENTERPRISE_ADMINS_DN: [{'objectGUID': [guid(1)]}]},
+            gc_nested_groups={ENTERPRISE_ADMINS_DN: RuntimeError('timeout')},
+        )
+    )
+    dd_run_check(ActiveDirectoryDirectoryCheck('active_directory', {}, [{'collect_directory': True}]))
+
+    records = {r.key: json.loads(r.fields_json)['privilege'] for r in decode_resources(aggregator)}
+    assert records[guid_str(1)]['privileged_groups'] == ['Enterprise Admins']
     assert 'Cannot read the forest root privileged groups from the Global Catalog' in caplog.text
 
 
