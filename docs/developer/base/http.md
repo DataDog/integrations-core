@@ -113,13 +113,16 @@ finished.
 from datadog_checks.base.utils.kube_client import KubernetesClient
 
 with KubernetesClient() as kube:
-    pods = kube.list('pods', namespace='default', field_selector='status.phase=Running')['items']
+    pods = kube.list('pods', namespace='default', field_selector='status.phase=Running')
     lease = kube.read('leases', 'leader', group='coordination.k8s.io', namespace='default')
 ```
 
-The client returns the API's JSON objects without converting them to SDK models. Omitting `namespace` lists across all
-namespaces or targets a cluster-scoped resource. Pass `group` for an API under `/apis` and `version` if it is not `v1`.
-HTTP failures use the backend-neutral exceptions below; for a status error, read `error.response.status_code`.
+A list request returns the collection's `items` array, not the List metadata. A missing or malformed `items` array raises an
+error. Omitting `namespace` lists across all namespaces or targets a cluster-scoped collection. `read()` requires a
+namespace and name and returns one JSON object. Pass `group` for an API under `/apis` and `version` if it is not `v1`.
+HTTP failures use the backend-neutral exceptions below; read `error.response.status_code` for caller-specific fallback.
+Omit `timeout` to use the base HTTP client's default. Set `timeout` to a number of seconds to override it or to `None` to
+disable the API request timeout.
 
 Only load kubeconfigs from trusted administrators: they can run credential plugins and reference local files. The client
 tries a recognized legacy auth provider (`gcp`, `azure`, or `oidc`), a bearer token or token file, an exec plugin, then
@@ -131,7 +134,9 @@ restore the original bytes, but an in-place update is not crash-atomic. Inline c
 For legacy GCP authentication, Application Default Credentials require `google-auth` in the check's Python environment.
 A still-usable access token or a configured `cmd-path` does not require `google-auth`.
 
-For OIDC discovery and token exchange, the issuer must be trusted by the system or by the configured
+Legacy OIDC renewal requires a configured `client-secret`. An explicitly empty string still uses OAuth Basic. The client
+can use a still-valid OIDC token without a secret, but will not contact the issuer to renew it.
+For discovery and token exchange, the issuer must be trusted by the system or by the configured
 `idp-certificate-authority` or `idp-certificate-authority-data`. The discovery document must name the configured issuer.
 A private issuer previously relying on unverified discovery needs its CA configured. This trust is independent of the
 Kubernetes API server's TLS settings.

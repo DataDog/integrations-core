@@ -587,11 +587,11 @@ def test_kubernetes_uses_rotated_file_backed_client_certificate(tmp_path, monkey
     install_client_credentials('first')
     create_client = mocker.spy(kube_client, 'create_http_client')
     with run_server(server), KubernetesClient(kubeconfig=config) as client:
-        assert client.list('pods') == {'items': []}
-        assert client.list('pods') == {'items': []}
+        assert client.list('pods') == []
+        assert client.list('pods') == []
         assert create_client.call_count == 1
         install_client_credentials('rotated')
-        assert client.list('pods') == {'items': []}
+        assert client.list('pods') == []
         assert client_identities == ['first', 'first', 'rotated']
         assert create_client.call_count == 2
         key_file.write_text('not a private key')
@@ -656,14 +656,14 @@ def test_kubernetes_reloads_rotated_api_ca(tmp_path, monkeypatch, mocker, in_clu
         options = {'kubeconfig': config}
     create_client = mocker.spy(kube_client, 'create_http_client')
     with run_server(server), KubernetesClient(**options) as client:
-        assert client.list('pods') == {'items': []}
-        assert client.list('pods') == {'items': []}
+        assert client.list('pods') == []
+        assert client.list('pods') == []
         assert create_client.call_count == 1
         pending = tmp_path / 'next-ca.crt'
         write_cert(pending, rotated_root)
         pending.replace(ca_file)
         active_context = rotated_context
-        assert client.list('pods') == {'items': []}
+        assert client.list('pods') == []
         assert create_client.call_count == 2
         ca_file.unlink()
         with pytest.raises(KubernetesConfigError, match='TLS'):
@@ -708,7 +708,7 @@ def test_kubernetes_exec_replaces_invalid_certificate_without_expiry(fake_http, 
         transport.assert_not_called()
         assert plugin.call_count == 1
         assert 'malformed' not in str(error.value) + caplog.text
-        assert client.list('pods') == {'items': []}
+        assert client.list('pods') == []
     assert plugin.call_count == 2
     assert len(fake_http.requests) == 1
 
@@ -799,13 +799,13 @@ def test_kubernetes_exec_uses_leaf_expiry_if_plugin_omits_timestamp(fake_http, m
         'GET', 'https://cluster.example.test/api/v1/pods', FakeHTTPResponse(json_result={'items': []})
     )
     with KubernetesClient(kubeconfig=config) as client:
-        assert client.list('pods') == {'items': []}
+        assert client.list('pods') == []
         now += 59
-        assert client.list('pods') == {'items': []}
+        assert client.list('pods') == []
         assert plugin.call_count == 1
         now += 1
-        assert client.list('pods') == {'items': []}
-        assert client.list('pods') == {'items': []}
+        assert client.list('pods') == []
+        assert client.list('pods') == []
     assert plugin.call_count == 2
 
 

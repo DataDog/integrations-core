@@ -21,7 +21,7 @@ from importlib import import_module
 from ipaddress import IPv4Network
 from pathlib import Path, PureWindowsPath
 from tempfile import TemporaryDirectory
-from types import SimpleNamespace
+from types import EllipsisType, SimpleNamespace
 from typing import Any, BinaryIO, Self
 from urllib.parse import quote, quote_plus, urlsplit
 from urllib.request import getproxies_environment, proxy_bypass_environment
@@ -30,7 +30,7 @@ import yaml
 
 from .http import create_http_client, should_bypass_proxy
 from .http_exceptions import HTTPClientError, HTTPClientStatusError
-from .http_protocol import HTTPClient
+from .http_protocol import HTTPClient, HTTPRequestOptions
 
 LOGGER = logging.getLogger(__name__)
 SERVICE_ACCOUNT_DIR = Path('/var/run/secrets/kubernetes.io/serviceaccount')
@@ -203,11 +203,11 @@ class KubernetesClient:
         *,
         kubeconfig: Mapping[str, Any] | None = None,
         kubeconfig_path: str | os.PathLike[str] | None = None,
-        timeout: float | None = 30,
+        timeout: float | None | EllipsisType = ...,
     ) -> None:
         if kubeconfig is not None and kubeconfig_path is not None:
             raise KubernetesConfigError('Specify inline kubeconfig or a kubeconfig path, not both')
-        self._timeout = timeout
+        self._request_options: HTTPRequestOptions = {} if isinstance(timeout, EllipsisType) else {'timeout': timeout}
         self._files: TemporaryDirectory | None = None
         self._exec_files: TemporaryDirectory | None = None
         self._http: HTTPClient | None = None
@@ -322,9 +322,6 @@ class KubernetesClient:
         info: dict = {'kind': 'ExecCredential', 'apiVersion': version, 'spec': {'interactive': False}}
         if self._exec.get('provideClusterInfo'):
             cluster = self._cluster.copy()
-            if not cluster.get('certificate-authority-data') and (ca_file := cluster.get('certificate-authority')):
-                ca = _file(self._cluster_base, ca_file).read_bytes()
-                cluster['certificate-authority-data'] = base64.b64encode(ca).decode('ascii')
             for extension in cluster.get('extensions') or ():
                 if extension['name'] == EXEC_EXTENSION:
                     cluster['config'] = extension['extension']
@@ -444,21 +441,27 @@ class KubernetesClient:
         version: str = 'v1',
         namespace: str | None = None,
         field_selector: str | None = None,
-    ) -> dict[str, Any]:
-        """List one collection, returning the API's JSON envelope, including metadata."""
+    ) -> list[dict[str, Any]]:
+        """List resources, returning only the collection's JSON objects."""
         params = {'fieldSelector': field_selector} if field_selector is not None else None
-        return self._get(resource, group, version, namespace, params=params)
+        result = self._get(resource, group, version, namespace, params=params)
+        items = result.get('items')
+        if not isinstance(items, list) or not all(isinstance(item, dict) for item in items):
+            raise ValueError('Kubernetes API did not return an items array of objects')
+        return items
 
     def read(
         self,
         resource: str,
         name: str,
         *,
+        namespace: str,
         group: str | None = None,
         version: str = 'v1',
-        namespace: str | None = None,
     ) -> dict[str, Any]:
-        """Read one resource, returning the API's JSON object."""
+        """Read one named resource in a namespace, returning its JSON object."""
+        if not namespace or not name:
+            raise ValueError('Kubernetes named reads require a namespace and name')
         return self._get(resource, group, version, namespace, name=name)
 
     def _get(
@@ -496,7 +499,7 @@ class KubernetesClient:
         if credential.authorization is not None:
             headers['Authorization'] = credential.authorization
         with self._http.get(
-            url, headers=headers, params=params, timeout=self._timeout, proxies=_environment_proxies(url)
+            url, headers=headers, params=params, proxies=_environment_proxies(url), **self._request_options
         ) as response:
             if not 200 <= response.status_code < 300:
                 if response.status_code == 401 and credential is self._exec_cached:
@@ -699,6 +702,9 @@ class LegacyAuth:
             return current, {}
         if not can_write:
             raise KubernetesConfigError('Kubernetes kubeconfig cannot store refreshed OIDC credentials')
+        client_secret = self._config.get('client-secret')
+        if client_secret is None:
+            raise KubernetesConfigError('Kubernetes oidc credentials require client-secret for renewal')
         issuer = self._config['idp-issuer-url']
         _validate_server_url(issuer, https_only=True)
         with TemporaryDirectory(prefix='dd-kube-oidc-') as folder:
@@ -723,15 +729,9 @@ class LegacyAuth:
                     raise KubernetesConfigError('OIDC discovery issuer does not match the configured issuer')
                 endpoint = discovery['token_endpoint']
                 _validate_server_url(endpoint, https_only=True, allow_query=True)
-                client_id = self._config['client-id']
-                client_secret = self._config.get('client-secret')
-                headers = {}
+                # OAuth 2.0 §2.3.1 form-encodes each component before applying HTTP Basic.
+                headers = {'Authorization': _basic(quote_plus(self._config['client-id']), quote_plus(client_secret))}
                 data = {'grant_type': 'refresh_token', 'refresh_token': self._config['refresh-token']}
-                if client_secret is None:
-                    data['client_id'] = client_id
-                else:
-                    # OAuth 2.0 §2.3.1 form-encodes each component before applying HTTP Basic.
-                    headers['Authorization'] = _basic(quote_plus(client_id), quote_plus(client_secret))
                 result = _token_response(http, endpoint, data, headers)
             finally:
                 http.close()
