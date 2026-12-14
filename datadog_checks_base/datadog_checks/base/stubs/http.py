@@ -174,7 +174,7 @@ class FakeHTTPResponse:
         self.closed = True
 
     def get_peer_cert(self, binary_form: bool = False, *, raise_if_unavailable: bool = False) -> bytes | dict | None:
-        if isinstance(self._peer_cert, UnsetResponseResult):
+        if self.closed or isinstance(self._peer_cert, UnsetResponseResult):
             if raise_if_unavailable:
                 raise HTTPClientPeerCertUnavailableError('Cannot query the peer certificate for this response.', self)
             return None

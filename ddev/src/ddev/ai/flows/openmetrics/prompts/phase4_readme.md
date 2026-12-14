@@ -18,15 +18,16 @@ any custom behavior that affects customer-facing documentation:
 
 ${build_integration_memory}
 
-Read the existing `README.md`, `metadata.csv`, `check.py`, and `assets/configuration/spec.yaml`.
-Confirm customer-facing statements against those files, research the official product home page
-when needed, and edit the README in place according to the standing structure, sourcing,
-content, and validation rules.
+Read the existing `README.md`, `metadata.csv`, `check.py`, `assets/configuration/spec.yaml`, and
+`assets/service_checks.json`. Confirm customer-facing statements against those files, research the
+official product home page when needed, and edit the README in place according to the standing
+structure, sourcing, content, and validation rules. In `### Service checks`, keep or restore
+"See [service_checks.json][N] for a list of service checks provided by this integration." and its
+numbered reference. Remove any scaffold text saying the integration does not include any service checks.
 
 ## Finish
 
 Summarize the Overview you wrote, the official URL you used for `[1]` (and its source), how you
-described the collected data, confirmation that the Service Checks section reads the fixed "does
-not include any service checks" form with the `service_checks.json` line and link removed, and any
-product-specific configuration guidance you added. A reviewer reads the final README against the
-integration.
+described the collected data, confirmation that the Service checks section links to this
+integration's `assets/service_checks.json`, and any product-specific configuration guidance you
+added. A reviewer reads the final README against the integration.

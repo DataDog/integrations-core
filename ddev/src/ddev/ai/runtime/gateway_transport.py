@@ -16,6 +16,7 @@ GATEWAY_URL = httpx2.URL(GATEWAY_BASE_URL)
 TOGO_ML_APP_ID = "togo"
 PROVIDER_HEADER = "x-ai-gateway-provider"
 ATTRIBUTION_HEADER = "ml-app-id"
+ML_APP_TAG_HEADER = "x-dd-tag-ml_app"
 CREDENTIAL_HEADERS = ("authorization", "x-api-key", "x-goog-api-key", "dd-api-key", "dd-application-key")
 
 
@@ -47,6 +48,7 @@ class GatewayTransport(httpx2.AsyncBaseTransport):
         for header in (*CREDENTIAL_HEADERS, self._direct_auth_header, PROVIDER_HEADER, "cookie", "proxy-authorization"):
             request.headers.pop(header, None)
         request.headers[ATTRIBUTION_HEADER] = TOGO_ML_APP_ID
+        request.headers[ML_APP_TAG_HEADER] = TOGO_ML_APP_ID
         replayable = isinstance(request.stream, httpx2.ByteStream)
         probe_token = self._token_for_probe() if self._token_for_probe is not None else None
         token = probe_token if probe_token is not None else await self._tokens.token_for(self._provider)

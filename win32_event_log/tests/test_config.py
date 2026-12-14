@@ -31,3 +31,12 @@ def test_legacy_v2_params_defaults_dont_notice(dd_run_check, new_check, instance
     check = new_check(instance)
     dd_run_check(check)
     assert not check.get_warnings()
+
+
+@pytest.mark.parametrize('preset', ['low', 'high', 'ueba'])
+def test_dd_security_events_presets_accepted(new_check, instance, preset):
+    instance['dd_security_events'] = preset
+    check = new_check(instance)
+    check.load_configuration_models()
+
+    assert check.config.dd_security_events == preset

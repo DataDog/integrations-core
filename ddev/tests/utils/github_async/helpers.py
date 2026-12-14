@@ -16,12 +16,15 @@ import httpx
 from aiolimiter import AsyncLimiter
 
 from ddev.utils.github_async import AsyncGitHubClient, GitHubResponse
+from ddev.utils.github_async.models import CommitStatusState
 from ddev.utils.github_async.observer import RequestAttempt, RequestFailure
 from ddev.utils.rate_limiting import RATE_LIMIT_TIME_PERIOD, BudgetGovernor, InstrumentedAsyncLimiter
 from tests.helpers.clock import FakeClock
 from tests.utils.github_async.payloads import (
     artifact,
     check_run_payload,
+    combined_commit_status_payload,
+    commit_status_payload,
     file_commit_payload,
     file_content_payload,
     full_pull_request_payload,
@@ -231,6 +234,18 @@ ENDPOINT_CALLS = [
         "create_pr_review_comment",
         lambda c: c.create_pr_review_comment("o", "r", 1, "body", "sha", "path", position=1),
         lambda: json_response(pr_review_comment_payload()),
+        default_retry="mutating",
+    ),
+    EndpointCase(
+        "get_combined_commit_status",
+        lambda c: first_page(c.get_combined_commit_status("o", "r", "abc")),
+        lambda: json_response(combined_commit_status_payload()),
+        default_retry="safe",
+    ),
+    EndpointCase(
+        "create_commit_status",
+        lambda c: c.create_commit_status("o", "r", "abc", state=CommitStatusState.SUCCESS),
+        lambda: json_response(commit_status_payload(), status_code=201),
         default_retry="mutating",
     ),
     EndpointCase(

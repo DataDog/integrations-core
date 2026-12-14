@@ -75,6 +75,9 @@ def _build_table(
         config = configs.get(name, _VC())
         status = "✅" if result.success else "❌"
         description = config.description
+        stdout_line = config.report_stdout_line_on_success
+        if result.success and stdout_line and stdout_line in result.stdout.splitlines():
+            description = f"{description}<br><br>{stdout_line}"
         if not result.success and config.failure_guidance:
             # Newlines break the table row, so guidance uses <br> separators inside the cell.
             guidance = config.failure_guidance.replace("\n", "<br>")

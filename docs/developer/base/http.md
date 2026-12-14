@@ -189,9 +189,6 @@ and `HTTPResponse` from `datadog_checks.base.utils.http_protocol`.
     options:
       heading_level: 3
 
-With Requests, use `stream=True` and call `get_peer_cert()` before reading the response body. Reading the body can
-release the connection.
-
 ::: datadog_checks.base.utils.http_protocol.HTTPHeaders
     options:
       heading_level: 3

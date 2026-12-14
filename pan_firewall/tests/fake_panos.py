@@ -1,7 +1,7 @@
 # (C) Datadog, Inc. 2026-present
 # All rights reserved
 # Licensed under a 3-clause BSD style license (see LICENSE)
-"""An in-process PAN-OS XML API for unit tests, patched in place of `requests.Session.post`, so `RequestsWrapper` runs.
+"""An in-process PAN-OS XML API for unit tests, answering every `post` of the base's `FakeHTTPClient`.
 
 Each firewall IP answers from a fixture set (`FIREWALL_SETS`) through `fixture_map`. Tests inject failures per host
 with `FakePanos.fail()`, replace the answer to one command with `FakePanos.answer_op()`, and inspect
@@ -11,7 +11,6 @@ with `FakePanos.fail()`, replace the answer to one command with `FakePanos.answe
 from __future__ import annotations
 
 import itertools
-import ssl
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Literal
@@ -19,7 +18,12 @@ from urllib.parse import urlsplit
 
 import pytest
 
-from datadog_checks.dev.http import MockResponse
+from datadog_checks.base.stubs.http import FakeHTTPResponse
+from datadog_checks.base.utils.http_exceptions import (
+    HTTPClientConnectionError,
+    HTTPClientReadTimeoutError,
+    HTTPClientSSLError,
+)
 from datadog_checks.pan_firewall.constants import REPORTS
 
 from .fixture_map import (
@@ -50,12 +54,11 @@ PANORAMA_FIREWALL_IPS = {'fw-a': '192.0.2.10', 'fw-b': '192.0.2.11'}
 Answer = tuple[int, bytes] | Exception
 JobBody = bytes | Path | Answer
 
-# What the transport raises when a device cannot be reached. Every `requests` exception is an OSError, so the built-in
-# ones stand in for them; `test_api` runs the real `requests` types once.
+# What the HTTP client raises when a device cannot be reached.
 TRANSPORT_ERRORS: dict[str, Exception] = {
-    'timeout': TimeoutError('timed out'),
-    'refused': ConnectionRefusedError('connection refused'),
-    'tls': ssl.SSLError('certificate verify failed'),
+    'timeout': HTTPClientReadTimeoutError('timed out'),
+    'refused': HTTPClientConnectionError('connection refused'),
+    'tls': HTTPClientSSLError('certificate verify failed'),
 }
 
 FAILURES: dict[str, Answer] = {
@@ -113,7 +116,7 @@ class FakePanos:
     def calls_to(self, host: str) -> list[Call]:
         return [c for c in self.calls if c.host == host]
 
-    def post(self, url: str, **options: Any) -> MockResponse:
+    def post(self, url: str, **options: Any) -> FakeHTTPResponse:
         host = urlsplit(url).hostname or ''
         data: dict[str, str] = options['data']
         kind = 'keygen' if data.get('type') == 'keygen' else 'api'
@@ -127,7 +130,7 @@ class FakePanos:
                 type=data.get('type', ''),
                 cmd=data.get('cmd'),
                 action=data.get('action'),
-                key_sent='X-PAN-KEY' in (options.get('headers') or {}),
+                key_sent='X-PAN-KEY' in (options.get('extra_headers') or {}),
                 params=dict(data),
             )
         )
@@ -148,7 +151,7 @@ class FakePanos:
             return 200, panorama_op_answer(data.get('cmd', ''), PANORAMA_FIREWALL_IPS) or NO_CAPTURE
         if host not in FIREWALL_SETS:
             # Not the `refused` failure: a mistyped host in a test must not pass for a refused connection.
-            return ConnectionRefusedError(f'no fake firewall at {host}')
+            return HTTPClientConnectionError(f'no fake firewall at {host}')
         path = find_op_fixture(data['cmd'], FIREWALL_SETS[host]) if data.get('type') == 'op' else None
         return (200, path.read_bytes()) if path else (200, NO_CAPTURE)
 
@@ -215,5 +218,5 @@ class FakePanos:
         return (200, body) if isinstance(body, bytes) else body
 
 
-def response(status: int, body: bytes) -> MockResponse:
-    return MockResponse(content=body.decode(), status_code=status, normalize_content=False)
+def response(status: int, body: bytes) -> FakeHTTPResponse:
+    return FakeHTTPResponse(status_code=status, content=body)
