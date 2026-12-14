@@ -182,7 +182,7 @@
                         "id": 7465376787809728,
                         "definition": {
                             "type": "note",
-                            "content": "These widgets need the **general query log** (`general_log=ON`: connections and every statement) or the **slow query log** (user, client IP and duration). The default *Malicious IP connected to MySQL database* rule also relies on `Connect` events from the general log.",
+                            "content": "These widgets need the **general query log** (`general_log=ON`: connections and every statement) or the **slow query log** (user, client IP and duration). The default *Malicious IP connected to MySQL database* rule also relies on `Connect` events from the general log. Only the slow log records a user and client IP, so the `db_user` and `client_ip` filters limit mixed widgets to slow-log records, and *Connections by host* and *Destructive statements by host (general log)* ignore them.",
                             "background_color": "blue",
                             "font_size": "14",
                             "text_align": "left",
@@ -516,7 +516,7 @@
                                                 }
                                             ],
                                             "search": {
-                                                "query": "source:mysql @db.operation:Connect $host $db_user $client_ip $operation"
+                                                "query": "source:mysql @db.operation:Connect $host $operation"
                                             },
                                             "storage": "hot"
                                         }
@@ -727,7 +727,7 @@
                                                 }
                                             ],
                                             "search": {
-                                                "query": "source:mysql -@duration:* (@db.statement:(DROP* OR Drop* OR drop* OR TRUNCATE* OR Truncate* OR truncate* OR DELETE* OR Delete* OR delete*) OR (@db.statement:(WITH* OR With* OR with*) @db.statement:(*\\)*DELETE\\ * OR *\\)*Delete\\ * OR *\\)*delete\\ *))) $host $db_user $client_ip $operation"
+                                                "query": "source:mysql -@duration:* (@db.statement:(DROP* OR Drop* OR drop* OR TRUNCATE* OR Truncate* OR truncate* OR DELETE* OR Delete* OR delete*) OR (@db.statement:(WITH* OR With* OR with*) @db.statement:(*\\)*DELETE\\ * OR *\\)*Delete\\ * OR *\\)*delete\\ *))) $host $operation"
                                             },
                                             "storage": "hot"
                                         }
@@ -842,7 +842,7 @@
                         "id": 2265398439906149,
                         "definition": {
                             "type": "note",
-                            "content": "Security events from the MySQL **error log**: failed logins (*Access denied*), aborted connections, server starts and shutdowns, and insecure configuration such as an empty root password, self-signed certificates or deprecated TLS versions. Error-log records carry no database user, client IP or operation, so filter these widgets by host only. With MySQL 8.4's default error-log filter, set `log_error_verbosity=3` to log failed logins and aborted connections.",
+                            "content": "Security events from the MySQL **error log**: failed logins (*Access denied*), aborted connections, server starts and shutdowns, and insecure configuration such as an empty root password, self-signed certificates or deprecated TLS versions. Error-log records carry no database user, client IP or operation, so these widgets follow the `host` filter only. With MySQL 8.4's default error-log filter, set `log_error_verbosity=3` to log failed logins and aborted connections.",
                             "background_color": "blue",
                             "font_size": "14",
                             "text_align": "left",
@@ -871,7 +871,7 @@
                                     "response_format": "event_list",
                                     "query": {
                                         "data_source": "logs_stream",
-                                        "query_string": "source:mysql ((\"Access denied for user\" (-@db.operation:* OR @db.operation:Connect)) OR (-@db.operation:* (\"Aborted connection\" OR (\"ready for connections\" OR \"Shutdown complete\" OR \"Received SHUTDOWN\") OR (\"empty password\" OR \"Insecure configuration\" OR \"self signed\" OR \"deprecated TLS\")))) $host $db_user $client_ip $operation",
+                                        "query_string": "source:mysql ((\"Access denied for user\" (-@db.operation:* OR @db.operation:Connect)) OR (-@db.operation:* (\"Aborted connection\" OR (\"ready for connections\" OR \"Shutdown complete\" OR \"Received SHUTDOWN\") OR (\"empty password\" OR \"Insecure configuration\" OR \"self signed\" OR \"deprecated TLS\")))) $host",
                                         "indexes": [],
                                         "storage": "hot"
                                     },
@@ -996,7 +996,7 @@
                                                 }
                                             ],
                                             "search": {
-                                                "query": "source:mysql -@db.operation:* \"Aborted connection\" $host $db_user $client_ip $operation"
+                                                "query": "source:mysql -@db.operation:* \"Aborted connection\" $host"
                                             },
                                             "storage": "hot"
                                         }
@@ -1058,7 +1058,7 @@
                                                 }
                                             ],
                                             "search": {
-                                                "query": "source:mysql -@db.operation:* ((\"ready for connections\" -\"X Plugin ready for connections\") OR \"Shutdown complete\") $host $db_user $client_ip $operation"
+                                                "query": "source:mysql -@db.operation:* ((\"ready for connections\" -\"X Plugin ready for connections\") OR \"Shutdown complete\") $host"
                                             },
                                             "storage": "hot"
                                         }
@@ -1132,7 +1132,7 @@
                                                 }
                                             ],
                                             "search": {
-                                                "query": "source:mysql status:(error OR warn OR critical OR alert OR emergency) $host $db_user $client_ip $operation"
+                                                "query": "source:mysql status:(error OR warn OR critical OR alert OR emergency) $host"
                                             }
                                         }
                                     ],
@@ -1185,7 +1185,7 @@
                                                 }
                                             ],
                                             "search": {
-                                                "query": "source:mysql -@db.operation:* (\"empty password\" OR \"Insecure configuration\" OR \"self signed\" OR \"deprecated TLS\") $host $db_user $client_ip $operation"
+                                                "query": "source:mysql -@db.operation:* (\"empty password\" OR \"Insecure configuration\" OR \"self signed\" OR \"deprecated TLS\") $host"
                                             },
                                             "storage": "hot"
                                         }
