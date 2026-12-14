@@ -69,7 +69,7 @@ To filter or mask other messages before they leave the Agent, add [log processin
 
 #### Configure Cisco ISE
 
-In Cisco ISE, add a Remote Logging Target for the Agent: UDP or TCP syslog (matching the Agent's `type`), the Agent host, and the port set above. Set its **Maximum Length** to **8192**; if your ISE version accepts less, use the highest value it accepts. ISE splits any event longer than this into several syslog messages, each a separate log. Only the first one is parsed, so fields such as the identity group or the endpoint MAC address are missing. ISE's default of 1024 splits most events.
+In Cisco ISE, add a Remote Logging Target for the Agent: UDP or TCP syslog (matching the Agent's `type`), the Agent host, and the port set above. Set its **Maximum Length** to **8192**; this is required. ISE splits any event longer than this into several syslog messages, each a separate log, and only the first one is parsed. With ISE's default of 1024, most authentications are split and lose the fields that come later in the event, such as the site (`Location`), the access type (`RadiusFlowType`, which tells MAB from 802.1X), the matched policy rules, the authorization profile and the posture status. If your ISE version accepts less than 8192, use the highest value it accepts.
 
 Then attach the Logging Categories you want to collect to the target. For the list, see [What this integration monitors](#what-this-integration-monitors). ISE only sends the categories attached to a target.
 
