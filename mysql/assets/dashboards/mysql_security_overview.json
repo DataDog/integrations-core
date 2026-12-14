@@ -555,7 +555,7 @@
                         "id": 9715726999467385,
                         "definition": {
                             "type": "note",
-                            "content": "Destructive statements (`DROP TABLE`, `DROP DATABASE`/`SCHEMA`, `TRUNCATE`) and slow-query actors are where mass deletion or data theft shows first. A client IP or user you don't recognise is worth a look.",
+                            "content": "Destructive statements (`DROP TABLE`, `DROP DATABASE`/`SCHEMA`, `TRUNCATE TABLE`) and slow-query actors are where mass deletion or data theft shows first. A client IP or user you don't recognise is worth a look.",
                             "background_color": "blue",
                             "font_size": "14",
                             "text_align": "left",
@@ -727,7 +727,7 @@
                                                 }
                                             ],
                                             "search": {
-                                                "query": "source:mysql @db.operation:(Query OR Execute) (\"DROP TABLE\" OR \"DROP DATABASE\" OR \"DROP SCHEMA\" OR \"TRUNCATE\") $host $operation"
+                                                "query": "source:mysql @db.operation:(Query OR Execute) (\"DROP TABLE\" OR \"DROP DATABASE\" OR \"DROP SCHEMA\" OR \"TRUNCATE TABLE\") $host $operation"
                                             },
                                             "storage": "hot"
                                         }
@@ -789,7 +789,7 @@
                                                 }
                                             ],
                                             "search": {
-                                                "query": "source:mysql @duration:* (\"DROP TABLE\" OR \"DROP DATABASE\" OR \"DROP SCHEMA\" OR \"TRUNCATE\") $host $db_user $client_ip $operation"
+                                                "query": "source:mysql @duration:* (\"DROP TABLE\" OR \"DROP DATABASE\" OR \"DROP SCHEMA\" OR \"TRUNCATE TABLE\") $host $db_user $client_ip $operation"
                                             },
                                             "storage": "hot"
                                         }
