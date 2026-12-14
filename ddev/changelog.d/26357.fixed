@@ -1,0 +1,1 @@
+Report merge-conflicted pull requests as not tested instead of reporting an incomplete Dispatcher run.

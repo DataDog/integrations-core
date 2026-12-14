@@ -128,6 +128,7 @@ class FileAccessPolicy:
             (path if "/" in p else basename).append(p)
         self._basename_patterns: tuple[str, ...] = tuple(basename)
         self._path_patterns: tuple[str, ...] = tuple(_canonicalize_pattern(p) for p in path)
+        self._integration_name = integration_name
         self._integration_root = self._resolve_integration_root(integration_name)
 
     def _resolve_integration_root(self, integration_name: str) -> Path:
@@ -142,6 +143,16 @@ class FileAccessPolicy:
     @property
     def write_root(self) -> Path:
         return self._write_root
+
+    @property
+    def integration_name(self) -> str:
+        """The run's integration input, exactly as given."""
+        return self._integration_name
+
+    @property
+    def integration_root(self) -> Path:
+        """The directory `ddev create` gives the run's integration, under the write root."""
+        return self._integration_root
 
     @property
     def basename_patterns(self) -> tuple[str, ...]:
