@@ -44,10 +44,10 @@ class SecurityConfig:
         return check_name in self.excluded_checks
 
 
-def _get_auth_token_file_paths(value: dict) -> list[str]:
+def _get_auth_token_file_paths(value: Mapping[str, object]) -> list[str]:
     """Extract file paths from an auth_token object when reader.type is 'file'."""
     reader = value.get('reader')
-    if not isinstance(reader, dict):
+    if not isinstance(reader, Mapping):
         return []
     if reader.get('type') != 'file':
         return []
@@ -78,7 +78,8 @@ def validate_require_trusted_provider(
     # auth_token is the only non-string field with require_trusted_provider;
     # validate its reader.path when reader.type is 'file'. field_name may be a dotted
     # path (e.g. `rest_api_options.auth_token`) when the field is nested.
-    if field_name.split('.')[-1] == 'auth_token' and isinstance(value, dict):
+    # Mapping, not dict, so an immutable config view gets the same policy as a plain one.
+    if field_name.split('.')[-1] == 'auth_token' and isinstance(value, Mapping):
         file_paths = _get_auth_token_file_paths(value)
         if file_paths:
             return all(security_config.is_file_path_allowed(p) for p in file_paths)

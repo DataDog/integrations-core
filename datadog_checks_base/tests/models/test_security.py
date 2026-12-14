@@ -67,16 +67,41 @@ def test_check_secure_field_paths_validates_immutable_config():
         check_secure_field_paths(config, frozenset(['ssl.ca']), untrusted_security_config())
 
 
-def test_check_secure_field_paths_blocks_nested_auth_token_file_reader():
-    """A nested auth_token with a file reader is validated like a top-level auth_token."""
-    config = {'rest_api_options': {'auth_token': {'reader': {'type': 'file', 'path': '/var/secret'}}}}
+def auth_token_config(reader: dict[str, str], wrap: str) -> Any:
+    token = {'reader': reader}
+    if wrap == 'immutable':
+        token = make_immutable(token)
+    elif wrap == 'immutable_reader':
+        token = {'reader': make_immutable(reader)}
+    return {'rest_api_options': {'auth_token': token}}
+
+
+AUTH_TOKEN_WRAPS = pytest.mark.parametrize('wrap', ['dict', 'immutable', 'immutable_reader'])
+
+
+@AUTH_TOKEN_WRAPS
+def test_check_secure_field_paths_blocks_nested_auth_token_file_reader(wrap):
+    """A nested auth_token with a file reader is validated like a top-level auth_token, mutable or not."""
+    config = auth_token_config({'type': 'file', 'path': '/var/secret'}, wrap)
     with pytest.raises(ValueError, match="rest_api_options.auth_token.*not allowed from untrusted provider"):
         check_secure_field_paths(config, frozenset(['rest_api_options.auth_token']), untrusted_security_config())
 
 
-def test_check_secure_field_paths_allows_nested_auth_token_without_file_reader():
-    """A nested auth_token with a non-file reader has no local path and is allowed."""
-    config = {'rest_api_options': {'auth_token': {'reader': {'type': 'oauth', 'url': 'https://example.com'}}}}
+@AUTH_TOKEN_WRAPS
+def test_check_secure_field_paths_allows_nested_auth_token_file_reader_via_allowlist(wrap):
+    """A nested auth_token file reader whose path is allowlisted is allowed, mutable or not."""
+    config = auth_token_config({'type': 'file', 'path': '/var/secret'}, wrap)
+    check_secure_field_paths(
+        config,
+        frozenset(['rest_api_options.auth_token']),
+        untrusted_security_config(file_paths_allowlist=['/var']),
+    )
+
+
+@AUTH_TOKEN_WRAPS
+def test_check_secure_field_paths_allows_nested_auth_token_without_file_reader(wrap):
+    """A nested auth_token with a non-file reader has no local path and is allowed, mutable or not."""
+    config = auth_token_config({'type': 'oauth', 'url': 'https://example.com'}, wrap)
     check_secure_field_paths(config, frozenset(['rest_api_options.auth_token']), untrusted_security_config())
 
 
