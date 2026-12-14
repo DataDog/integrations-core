@@ -166,10 +166,10 @@ IB_SPEED_EXT_BITS = ((0x01, 14.0e9), (0x02, 25.0e9), (0x04, 50.0e9), (0x08, 100.
 IB_SPEED_EXT2_BITS = ((0x01, 200.0e9),)
 
 
-# errnos meaning the device or interface is not there yet (driver still loading,
-# netdev being renamed or rebound). Other errors are properties of the hardware
-# or the Agent's permissions and do not change between runs.
-TRANSIENT_ERRNOS = frozenset({errno.ENOENT, errno.ENODEV, errno.ENXIO})
+# errnos meaning the device or interface is not ready yet (driver still loading,
+# netdev being renamed or rebound, or firmware temporarily busy). Other errors are
+# properties of the hardware or the Agent's permissions and do not change between runs.
+TRANSIENT_ERRNOS = frozenset({errno.ENOENT, errno.ENODEV, errno.ENXIO, errno.EAGAIN, errno.EBUSY})
 
 
 class TransientLookupError(Exception):
@@ -221,7 +221,13 @@ def _netdev_in_local_netns(netdev: str, sysfs_class_root: str) -> bool:
     if os.path.normpath(sysfs_class_root) == "/sys/class":
         return True
 
-    host_net = os.path.join(sysfs_class_root, "net", netdev)
+    host_net_class = os.path.join(sysfs_class_root, "net")
+    if not os.path.isdir(host_net_class):
+        # Standalone mount or symlink of the infiniband directory without a sibling
+        # net class directory: cannot verify netns mismatch, so allow local lookup.
+        return True
+
+    host_net = os.path.join(host_net_class, netdev)
     local_net = os.path.join("/sys/class/net", netdev)
     for attr in ("ifindex", "address"):
         host_val = _read_sysfs_text(os.path.join(host_net, attr))
