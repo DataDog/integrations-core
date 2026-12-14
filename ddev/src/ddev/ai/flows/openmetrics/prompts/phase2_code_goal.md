@@ -2,9 +2,8 @@
 type: goal
 name: phase2_code_goal
 ---
-Verify that the **check** and the **configuration spec** for **${integration}** are
-correct and idiomatic for an OpenMetrics V2 integration. Read the files yourself to
-confirm; do not trust the summary alone.
+Verify that the **check** and **configuration spec** for **${integration}** are correct and
+idiomatic for OpenMetrics V2. Read the files yourself; do not trust the summary alone.
 
 The intended **metric prefix** is stated in the worker summary.
 
@@ -34,9 +33,8 @@ Read `<integration_name>/datadog_checks/<integration_name>/check.py`. It must:
 1. Subclass `OpenMetricsBaseCheckV2`.
 2. Set `__NAMESPACE__` to exactly the metric prefix (no trailing dot).
 3. Set `DEFAULT_METRIC_LIMIT = 0`.
-4. Override `get_config_with_defaults()`, call `super()` so file mappings are retained, and force
-   `enable_health_service_check: false` in the effective config so the deprecated OpenMetrics
-   health service check cannot be enabled or emitted.
+4. Add no integration-specific service checks. Keep the inherited
+   `enable_health_service_check` default (`true`) unless the PRD requires otherwise.
 5. Load the mapping files correctly for their count:
    - one endpoint uses conventional `metrics.yaml` with no `METRICS_MAP` or hand-built loader;
    - multiple endpoints declare every `metrics/<endpoint_name>.yaml` exactly once in an
@@ -77,6 +75,8 @@ Read `assets/configuration/spec.yaml`. It must:
 4. For **every** option the spec adds beyond the templates: it sets `fleet_configurable: true`,
    and it declares a `default:` under `value:` whenever the option has a sensible default. Fail
    if an added option is missing `fleet_configurable: true` or omits a default it should have.
+5. Preserve the inherited `enable_health_service_check` block with `true` in
+   `conf.yaml.example` unless the PRD requires otherwise.
 
 Then confirm the generated files exist and are consistent with the spec:
 `<integration_name>/datadog_checks/<integration_name>/config_models/` and
@@ -91,5 +91,5 @@ equals the number of endpoint mapping files and the union of their emitted names
 single `metadata.csv` without missing or duplicated metadata rows.
 
 Pass (`valid: true`) only if the check and spec meet every point above, every product
-requirement is honored, the generated config is present and consistent, and all endpoint
-mappings are linked. Otherwise fail with the specific file, line, and problem.
+requirement is honored, the generated config is consistent, and all endpoint mappings are linked.
+Otherwise fail with the specific file, line, and problem.
