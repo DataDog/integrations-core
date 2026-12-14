@@ -380,10 +380,11 @@ class DBMAsyncJob(object):
         Uses the tag snapshot passed to `run_job_loop` when available, falling back to the owning
         check's `tag_manager` when `run_job` is invoked directly before `run_job_loop`.
         """
-        if self._tags is not None:
+        tags = self._tags
+        if tags is not None:
             if not include_internal or not include_db:
                 filtered = []
-                for tag in self._tags:
+                for tag in tags:
                     if ':' in tag:
                         key = tag.split(':', 1)[0]
                         if not include_internal and key.startswith(INTERNAL_TAG_PREFIX):
@@ -392,7 +393,7 @@ class DBMAsyncJob(object):
                             continue
                     filtered.append(tag)
                 return filtered
-            return list(self._tags)
+            return list(tags)
 
         tag_manager = getattr(self._check, 'tag_manager', None)
         if isinstance(tag_manager, TagManager):
@@ -411,8 +412,10 @@ class DBMAsyncJob(object):
         not running. Typically called after :meth:`cancel` to wait for the loop to stop.
         """
         if self._job_loop_future:
-            self._job_loop_future.result()
-            self._job_loop_future = None
+            try:
+                self._job_loop_future.result()
+            finally:
+                self._job_loop_future = None
 
     def run_job_loop(self, tags):
         """

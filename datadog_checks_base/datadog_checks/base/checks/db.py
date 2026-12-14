@@ -94,8 +94,14 @@ class DatabaseCheck(AgentCheck):
         """
         for job in self._async_job_registry.values():
             try:
-                job.wait_for_completion()
-                job.shutdown()
+                try:
+                    job.wait_for_completion()
+                except Exception:
+                    self.log.exception("Error waiting for async job %s to complete; continuing teardown", job.job_name)
+                try:
+                    job.shutdown()
+                except Exception:
+                    self.log.exception("Error shutting down async job %s; continuing teardown", job.job_name)
             finally:
                 job._check = None
 

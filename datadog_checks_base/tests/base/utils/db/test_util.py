@@ -579,6 +579,34 @@ def test_dbm_async_job_raise_if_cancelled(aggregator):
     aggregator.assert_metric("dd.test-dbms.async_job.error", count=0)
 
 
+def test_dbm_async_job_wait_for_completion_clears_future_on_error():
+    def failing_callback():
+        raise RuntimeError("callback boom")
+
+    class CallbackJob(DBMAsyncJob):
+        def __init__(self, check):
+            super().__init__(
+                check,
+                dbms="test-dbms",
+                job_name="failing-callback-job",
+                rate_limit=10,
+                max_sleep_chunk_s=0.1,
+                shutdown_callback=failing_callback,
+            )
+
+        def run_job(self):
+            pass
+
+    job = CallbackJob(AgentCheck())
+    job.run_job_loop([])
+    job.cancel()
+
+    with pytest.raises(RuntimeError, match="callback boom"):
+        job.wait_for_completion()
+
+    assert job._job_loop_future is None
+
+
 @pytest.mark.parametrize(
     "include_internal, include_db, expected",
     [

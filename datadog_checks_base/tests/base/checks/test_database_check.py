@@ -36,7 +36,7 @@ class FakeDatabaseCheck(DatabaseCheck):
 class RegistryTestJob(DBMAsyncJob):
     """Minimal DBMAsyncJob used to exercise the DatabaseCheck async job registry."""
 
-    def __init__(self, check, enabled=True, job_name="test-job"):
+    def __init__(self, check, enabled=True, job_name="test-job", shutdown_callback=None):
         super().__init__(
             check,
             enabled=enabled,
@@ -44,6 +44,7 @@ class RegistryTestJob(DBMAsyncJob):
             rate_limit=10,
             max_sleep_chunk_s=0.1,
             job_name=job_name,
+            shutdown_callback=shutdown_callback,
         )
         self.shutdown_calls = 0
 
@@ -241,18 +242,36 @@ def test_shutdown_async_jobs_tears_down_and_calls_shutdown(registry_check, start
     assert job._check is None
 
 
-def test_shutdown_async_jobs_clears_check_reference_on_shutdown_error():
+@pytest.mark.parametrize("fail_in", ["shutdown", "wait_for_completion"])
+def test_shutdown_async_jobs_isolates_failures_across_jobs(fail_in):
     class FailingShutdownJob(RegistryTestJob):
         def shutdown(self) -> None:
             raise RuntimeError("boom")
 
+    def failing_callback() -> None:
+        raise RuntimeError("callback boom")
+
     check = FakeDatabaseCheck("test", {}, [{}])
-    job = check.register_async_job(FailingShutdownJob(check))
+    if fail_in == "shutdown":
+        failing = check.register_async_job(FailingShutdownJob(check, job_name="failing"))
+    else:
+        failing = check.register_async_job(
+            RegistryTestJob(check, job_name="failing", shutdown_callback=failing_callback)
+        )
+    healthy = check.register_async_job(RegistryTestJob(check, job_name="healthy"))
 
-    with pytest.raises(RuntimeError, match="boom"):
-        check.shutdown_async_jobs()
+    check.run_async_jobs([])
+    check.cancel_async_jobs()
+    check.shutdown_async_jobs()
 
-    assert job._check is None
+    assert failing._job_loop_future is None
+    assert failing._check is None
+    if fail_in == "wait_for_completion":
+        assert failing.shutdown_calls == 1
+
+    assert healthy._job_loop_future is None
+    assert healthy.shutdown_calls == 1
+    assert healthy._check is None
 
 
 def test_run_without_cancel_leaves_check_usable():
