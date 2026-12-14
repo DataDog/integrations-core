@@ -18,6 +18,7 @@ from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from importlib import import_module
+from ipaddress import IPv4Network
 from pathlib import Path, PureWindowsPath
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
@@ -123,11 +124,24 @@ def _new_http(instance: dict) -> HTTPClient:
     return http
 
 
+def _canonical_proxy_exclusion(value: str) -> str:
+    address, _, bits = value.partition('/')
+    # Requests masks host bits on IPv4 CIDRs with numeric prefix lengths from 1 to 32.
+    if bits.isdecimal() and len(bits) <= 2 and 1 <= int(bits) <= 32:
+        try:
+            return str(IPv4Network((address, int(bits)), strict=False))
+        except ValueError:
+            pass
+    return value
+
+
 def _environment_proxies(url: str) -> dict[str, str]:
     environment = getproxies_environment()
     proxies = {key: environment[key] for key in ('http', 'https', 'all') if key in environment}
     if proxies and (excluded := environment.get('no')):
-        exclusions = [entry.strip().lower() for entry in excluded.split(',') if entry.strip()]
+        exclusions = [
+            _canonical_proxy_exclusion(entry.strip().lower()) for entry in excluded.split(',') if entry.strip()
+        ]
         parsed = urlsplit(url)
         authority = parsed.netloc
         if parsed.port is None:
@@ -334,8 +348,16 @@ class KubernetesClient:
         expiry = _timestamp(status.get('expirationTimestamp'))
         if token := status.get('token'):
             return _bearer(token, expiry)
-        if status.get('clientCertificateData') and status.get('clientKeyData'):
-            return Credential(expires_at=expiry, certificate=(status['clientCertificateData'], status['clientKeyData']))
+        if (certificate := status.get('clientCertificateData')) and (key := status.get('clientKeyData')):
+            if expiry is None and isinstance(certificate, str):
+                from cryptography.x509 import load_pem_x509_certificate
+
+                try:
+                    expiry = load_pem_x509_certificate(certificate.encode('utf-8')).not_valid_after_utc.timestamp()
+                except ValueError:
+                    # TLS setup will reject and evict an unusable pair without falling back to another identity.
+                    pass
+            return Credential(expires_at=expiry, certificate=(certificate, key))
         raise KubernetesConfigError('Kubernetes exec plugin returned no credentials')
 
     def _authorization(self) -> Credential:

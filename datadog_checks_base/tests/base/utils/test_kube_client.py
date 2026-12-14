@@ -1102,10 +1102,19 @@ def test_environment_proxy_routes_kubernetes_and_oidc_without_netrc(monkeypatch,
             with KubernetesClient(kubeconfig=kubeconfig(server=other_port)) as client:
                 assert client.list('pods') == {'items': []}
             assert requests_seen[-1] == (other_port + '/api/v1/pods', None)
-            monkeypatch.setenv('no_proxy', '127.0.0.0/8')
+            for exclusion in ('127.0.0.0/24', '127.0.0.1/24'):
+                monkeypatch.setenv('no_proxy', exclusion)
+                with KubernetesClient(kubeconfig=kubeconfig(server=proxy_url)) as client:
+                    assert client.list('pods') == {'items': []}
+                assert requests_seen[-1] == ('/api/v1/pods', None)
+                outside = 'http://127.0.1.1:1'
+                with KubernetesClient(kubeconfig=kubeconfig(server=outside)) as client:
+                    assert client.list('pods') == {'items': []}
+                assert requests_seen[-1] == (outside + '/api/v1/pods', None)
+            monkeypatch.setenv('no_proxy', '127.0.0.1/0')
             with KubernetesClient(kubeconfig=kubeconfig(server=proxy_url)) as client:
                 assert client.list('pods') == {'items': []}
-            assert requests_seen[-1] == ('/api/v1/pods', None)
+            assert requests_seen[-1] == (proxy_url + '/api/v1/pods', None)
         finally:
             proxy.shutdown()
             thread.join()

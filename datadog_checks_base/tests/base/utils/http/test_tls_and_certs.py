@@ -753,6 +753,62 @@ def test_kubernetes_static_key_loading_does_not_prompt(tmp_path, monkeypatch, mo
     request.assert_not_called()
 
 
+def test_kubernetes_exec_uses_leaf_expiry_if_plugin_omits_timestamp(fake_http, monkeypatch, mocker):
+    start = datetime.datetime(2026, 1, 1, tzinfo=datetime.timezone.utc)
+    now = start.timestamp()
+    monkeypatch.setattr('time.time', lambda: now)
+
+    def credential(identity, ttl):
+        key = private_key()
+        name = cert_name(identity)
+        cert = (
+            x509.CertificateBuilder()
+            .subject_name(name)
+            .issuer_name(name)
+            .public_key(key.public_key())
+            .serial_number(x509.random_serial_number())
+            .not_valid_before(start - datetime.timedelta(seconds=60))
+            .not_valid_after(start + datetime.timedelta(seconds=ttl))
+            .sign(key, hashes.SHA256())
+        )
+        return {
+            'clientCertificateData': cert.public_bytes(serialization.Encoding.PEM).decode(),
+            'clientKeyData': key.private_bytes(
+                serialization.Encoding.PEM,
+                serialization.PrivateFormat.PKCS8,
+                serialization.NoEncryption(),
+            ).decode(),
+        }
+
+    pairs = iter([credential('short', 60), credential('renewed', 3600)])
+    version = 'client.authentication.k8s.io/v1'
+
+    def issue(args, **kwargs):
+        result = {'kind': 'ExecCredential', 'apiVersion': version, 'status': next(pairs)}
+        return subprocess.CompletedProcess(args, 0, json.dumps(result))
+
+    plugin = mocker.patch.object(subprocess, 'run', side_effect=issue)
+    mocker.patch.object(kube_client, 'create_http_client', return_value=fake_http)
+    config = {
+        'current-context': 'synthetic',
+        'contexts': [{'name': 'synthetic', 'context': {'cluster': 'api', 'user': 'account'}}],
+        'clusters': [{'name': 'api', 'cluster': {'server': 'https://cluster.example.test'}}],
+        'users': [{'name': 'account', 'user': {'exec': {'apiVersion': version, 'command': 'test-plugin'}}}],
+    }
+    fake_http.register_response(
+        'GET', 'https://cluster.example.test/api/v1/pods', FakeHTTPResponse(json_result={'items': []})
+    )
+    with KubernetesClient(kubeconfig=config) as client:
+        assert client.list('pods') == {'items': []}
+        now += 59
+        assert client.list('pods') == {'items': []}
+        assert plugin.call_count == 1
+        now += 1
+        assert client.list('pods') == {'items': []}
+        assert client.list('pods') == {'items': []}
+    assert plugin.call_count == 2
+
+
 class TestAIAChasing:
     @pytest.mark.skip(reason="expired certified, reactivate test when certified valid again")
     def test_incomplete_chain(self):
