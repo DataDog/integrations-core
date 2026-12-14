@@ -72,7 +72,7 @@ def test_go_and_process_runtime_metrics_off_by_default(
     aggregator: AggregatorStub,
     fake_http_response: Callable[..., Any],
 ):
-    # Product requirement: Go and process runtime metrics are off by default.
+    # Go and process runtime metrics are off by default.
     _run(dd_run_check, fake_http_response, CORE_URL, read_fixture(CORE_FIXTURE))
 
     assert aggregator.metrics('crossplane.go.goroutines') == []
@@ -98,8 +98,8 @@ def test_kubernetes_client_metrics_on_by_default_and_can_be_disabled(
     aggregator: AggregatorStub,
     fake_http_response: Callable[..., Any],
 ):
-    # Product requirement: the Kubernetes API client, webhook, and certwatcher metrics are on by
-    # default, and the user can turn them off.
+    # The Kubernetes API client, webhook, and certwatcher metrics are on by default, and the user can
+    # turn them off.
     _run(dd_run_check, fake_http_response, CORE_URL, read_fixture(CORE_FIXTURE))
     assert aggregator.metrics('crossplane.rest_client.requests.count') != []
     assert aggregator.metrics('crossplane.certwatcher.read_certificate.count') != []
