@@ -15,7 +15,7 @@ def decode(s: str | bytes) -> Any:
 
 
 def encode(obj: Any, *, sort_keys: bool = False, default: Callable[[Any], Any] | None = None) -> str:
-    return json.dumps(obj, sort_keys=sort_keys, separators=(',', ':'), default=default)
+    return json.dumps(obj, sort_keys=sort_keys, separators=(',', ':'), default=default, ensure_ascii=False)
 
 
 def encode_bytes(obj: Any, *, sort_keys: bool = False, default: Callable[[Any], Any] | None = None) -> bytes:

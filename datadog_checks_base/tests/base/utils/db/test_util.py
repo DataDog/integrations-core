@@ -569,6 +569,15 @@ def test_default_json_event_encoding(input):
     assert json.encode(input, default=default_json_event_encoding)
 
 
+@pytest.mark.parametrize(
+    'value,expected',
+    [(datetime.time(12, 34, 56), '12:34:56'), (datetime.time(12, 34, 56, 123456), '12:34:56.123456')],
+)
+def test_default_json_event_encoding_time(value: datetime.time, expected: str):
+    encoded = json.encode({'rows': [[value]]}, default=default_json_event_encoding)
+    assert json.decode(encoded) == {'rows': [[expected]]}
+
+
 def test_tracked_query(aggregator):
     with mock.patch('time.time', side_effect=[100, 101]):
         with tracked_query(

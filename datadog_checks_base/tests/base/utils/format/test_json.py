@@ -39,4 +39,7 @@ def test_default(encode: Callable[..., str | bytes]):
 @pytest.mark.parametrize('encode', [json.encode, json.encode_bytes])
 def test_unicode_round_trip(encode: Callable[..., str | bytes]):
     obj = {'message': 'caf\u00e9 \u2615'}
-    assert json.decode(encode(obj)) == obj
+    encoded = encode(obj)
+    expected = '{"message":"caf\u00e9 \u2615"}'
+    assert encoded == (expected.encode('utf-8') if isinstance(encoded, bytes) else expected)
+    assert json.decode(encoded) == obj

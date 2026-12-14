@@ -6,10 +6,21 @@ from __future__ import unicode_literals
 
 import pytest
 
-from datadog_checks.base.utils.db.sql import compute_sql_signature, normalize_query_tag
+from datadog_checks.base.utils.db.sql import compute_exec_plan_signature, compute_sql_signature, normalize_query_tag
 
 
 class TestSQL:
+    @pytest.mark.parametrize(
+        'plan',
+        [
+            '{"Plan": {"Schema": "public", "Relation Name": "caf\u00e9", "Node Type": "Seq Scan"}}',
+            '{"Plan":{"Node Type":"Seq Scan","Relation Name":"caf\\u00e9","Schema":"public"}}',
+        ],
+    )
+    def test_compute_exec_plan_signature_unicode_identifiers(self, plan: str):
+        # Preserve DBM plan IDs derived from compact, sorted UTF-8 JSON.
+        assert compute_exec_plan_signature(plan) == '1e89d2542d4aa8f0'
+
     def test_compute_sql_signature(self):
         """
         This is a simple test which only exists to validate the consistency of query hashes

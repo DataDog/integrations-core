@@ -237,7 +237,7 @@ def get_agent_host_tags():
 def default_json_event_encoding(o):
     if isinstance(o, decimal.Decimal):
         return float(o)
-    if isinstance(o, (datetime.date, datetime.datetime)):
+    if isinstance(o, (datetime.date, datetime.datetime, datetime.time)):
         return o.isoformat()
     if isinstance(o, IPv4Address):
         return str(o)
