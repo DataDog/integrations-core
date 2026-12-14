@@ -2,12 +2,11 @@
 # All rights reserved
 # Licensed under a 3-clause BSD style license (see LICENSE)
 
+import json
 import sys
 from contextlib import closing
 
 import pyodbc
-
-from datadog_checks.base.utils.serialization import json
 
 
 def query():
@@ -31,7 +30,7 @@ def query():
 
                 for row in rows:
                     print(
-                        json.dumps([item if item is None else str(item) for item in row]).decode("utf-8"),
+                        json.dumps([item if item is None else str(item) for item in row]),
                         flush=True,
                     )
             except Exception as e:

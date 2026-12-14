@@ -1,0 +1,1 @@
+Fix query subprocess output when using standard-library JSON serialization.

@@ -1,15 +1,39 @@
 # (C) Datadog, Inc. 2021-present
 # All rights reserved
 # Licensed under a 3-clause BSD style license (see LICENSE)
+import json
+import runpy
+from io import StringIO
 from typing import Any, Dict  # noqa: F401
 
 import mock
+import pytest
 
 from datadog_checks.base import AgentCheck
 from datadog_checks.base.stubs.aggregator import AggregatorStub  # noqa: F401
 from datadog_checks.dev.utils import get_metadata_metrics
 from datadog_checks.ibm_i import IbmICheck
 from datadog_checks.ibm_i.check import SystemInfo
+
+
+def test_query_script_outputs_rows(capsys: pytest.CaptureFixture[str]):
+    driver = mock.MagicMock()
+    driver.connect.return_value.execute.return_value.fetchall.return_value = [
+        (42, None, 'caf\u00e9'),
+        (0, '', 'second row'),
+    ]
+    with (
+        mock.patch('sys.stdin', StringIO('Driver=test;\nSELECT * FROM test\n')),
+        mock.patch.dict('sys.modules', {'pyodbc': driver}),
+    ):
+        query_script = runpy.run_module('datadog_checks.ibm_i.query_script')
+        query_script['query']()
+
+    captured = capsys.readouterr()
+    lines = captured.out.splitlines()
+    assert lines[-1] == 'ENDOFQUERY'
+    assert [json.loads(line) for line in lines[:-1]] == [['42', None, 'caf\u00e9'], ['0', '', 'second row']]
+    assert captured.err == ''
 
 
 def test_check(aggregator, instance):
