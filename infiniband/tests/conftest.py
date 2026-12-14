@@ -11,6 +11,7 @@ from datadog_checks.base.stubs import datadog_agent
 from .common import (
     MOCK_DEVICE,
     MOCK_DEVICE_METADATA,
+    MOCK_DEVICE_NETDEVS,
     MOCK_GID_ATTRS,
     MOCK_IB_COUNTER_DATA,
     MOCK_PHY_ETHTOOL_STATS,
@@ -44,7 +45,9 @@ def _is_valid_directory(path):
 
 def _get_directory_contents(path):
     # Set up the directory contents. Mock dict keys as file names
-    if path.endswith('infiniband'):
+    if path.endswith('device/net'):
+        return list(MOCK_DEVICE_NETDEVS)
+    elif path.endswith('infiniband'):
         return [MOCK_DEVICE]
     elif 'ports' in path and not path.endswith(('counters', 'hw_counters')):
         return [MOCK_PORT]

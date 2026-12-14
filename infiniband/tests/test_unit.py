@@ -379,17 +379,49 @@ def test_phy_ber_ratios_skipped_after_counter_reset(aggregator, instance, mock_f
     )
 
 
+def test_phy_health_metrics_on_bonded_roce_port(aggregator, instance, mock_fs):
+    # On bonded RoCE ports the GID netdev is the bond, which does not pass ethtool stats
+    # through, and the kernel associates the RDMA device with its own PF netdev under
+    # device/net. The check must resolve the counters through the PF netdev, not the bond.
+    gid_attrs = {'0': {'netdev': 'intranet', 'type': 'RoCE v2'}}
+    bond_member_stats = dict(MOCK_PHY_ETHTOOL_STATS)
+
+    with (
+        mock.patch('tests.conftest.MOCK_GID_ATTRS', gid_attrs),
+        mock.patch('tests.conftest.MOCK_DEVICE_NETDEVS', ['enP22p3s0f0np0']),
+        mock.patch(
+            'datadog_checks.infiniband.ethtool.get_ethtool_stats',
+            side_effect=lambda iface: {} if iface == 'intranet' else bond_member_stats,
+        ),
+    ):
+        check = InfinibandCheck('infiniband', {}, [instance])
+        check.check({})
+
+    tags = [t if t != 'netdev:ens5f0' else 'netdev:intranet' for t in _base_tags()]
+    aggregator.assert_metric(
+        'infiniband.phy.fec.corrected', metric_type=aggregator.GAUGE, value=100, tags=tags, count=1
+    )
+    aggregator.assert_metric(
+        'infiniband.phy.fec.uncorrected', metric_type=aggregator.GAUGE, value=5, tags=tags, count=1
+    )
+    aggregator.assert_metric(
+        'infiniband.phy.link_down_events', metric_type=aggregator.GAUGE, value=2, tags=tags, count=1
+    )
+
+
 def test_phy_health_skipped_without_netdev(aggregator, instance, caplog, mock_fs):
-    # Ports with an InfiniBand link layer have no netdev and no ethtool handle, so they
-    # cannot emit PHY health metrics at all. Emptying the mock GID attributes simulates
-    # such a port.
-    with mock.patch('tests.conftest.MOCK_GID_ATTRS', {}):
+    # Ports with an InfiniBand link layer and no netdev of their own (no IPoIB, empty
+    # device/net and empty GID netdevs) cannot emit PHY health metrics at all.
+    with (
+        mock.patch('tests.conftest.MOCK_GID_ATTRS', {}),
+        mock.patch('tests.conftest.MOCK_DEVICE_NETDEVS', []),
+    ):
         check = InfinibandCheck('infiniband', {}, [instance])
         check.check({})
 
     aggregator.assert_metric('infiniband.phy.fec.corrected', count=0)
     aggregator.assert_metric('infiniband.phy.ber.raw', count=0)
-    assert 'no netdev' in caplog.text
+    assert 'no netdev exposes them' in caplog.text
 
 
 def test_check_skipped_when_gpu_monitoring_disabled(instance, mock_fs):

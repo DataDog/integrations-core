@@ -176,9 +176,8 @@ rate.
 
 #### PHY health metrics
 
-For ports backed by a netdev (Ethernet/RoCE link layer, including ConnectX HCAs),
-the check reads the mlx5 PHY health counters from the ethtool statistics of that
-netdev, and submits per-port health indicators:
+For ports backed by a netdev, the check reads the mlx5 PHY health counters from
+the ethtool statistics of that netdev, and submits per-port health indicators:
 
 - `infiniband.phy.fec.corrected` (`rx_corrected_bits_phy`): received bits corrected
   by forward error correction.
@@ -192,12 +191,20 @@ netdev, and submits per-port health indicators:
   uncorrected symbol errors over the increase in received bits between two
   collections.
 
+The netdev is resolved per port in priority order: the netdevs the kernel associates
+with the RDMA device itself (`/sys/class/infiniband/<device>/device/net`, which
+names the PF on bonded RoCE ports and the IPoIB netdev on InfiniBand ports), then
+the netdevs backing the port's GIDs. A candidate is used when it exposes the PHY
+health counters; bond and overlay netdevs (which do not pass ethtool stats through)
+are skipped this way.
+
 No bit error ratio is submitted on the first collection, when the driver does not
-expose `rx_bits_phy` (it needs a recent kernel), or when the counters were reset
-between two collections. Ports with a native InfiniBand link layer have no netdev
-and no ethtool handle, so they do not get PHY health metrics; their physical link
-down events are still reported through `infiniband.rdma.link_down_events_phy`
-from the sysfs hardware counters.
+expose `rx_bits_phy` (older kernels and firmware do not; ConnectX-7 functions that
+expose the FEC counters without `rx_bits_phy` still get the counter metrics), or
+when the counters were reset between two collections. Ports with no netdev of their
+own emit no PHY health metrics; their physical link down events are still reported
+through `infiniband.rdma.link_down_events_phy` from the sysfs hardware counters when
+the driver exposes that counter.
 
 ### Events
 

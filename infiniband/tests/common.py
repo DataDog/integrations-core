@@ -51,5 +51,9 @@ MOCK_PHY_ETHTOOL_STATS = {
     'link_down_events_phy': 2,
 }
 
+# Netdevs the kernel associates with the mock RDMA device itself
+# (/sys/class/infiniband/<device>/device/net).
+MOCK_DEVICE_NETDEVS = ['ens5f0']
+
 MOCK_DEVICE = 'mlx5_0'
 MOCK_PORT = '1'

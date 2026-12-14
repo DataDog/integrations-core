@@ -268,26 +268,41 @@ class InfinibandCheck(AgentCheck):
                     if self.collection_type in {'monotonic_count', 'both'}:
                         self.monotonic_count(f"port_{status_file}.count", value, metric_tags)
 
-    def _get_port_netdev(self, port_path: str) -> str | None:
-        # RoCE ports expose their PHY health counters through the ethtool stats of the
-        # netdev backing their GIDs. Ports with an InfiniBand link layer have no netdev,
-        # and therefore no ethtool handle; their link down events still come from the
-        # hw_counters sysfs directory.
+    def _get_phy_netdev_candidates(self, device: str, port_path: str) -> list[str]:
+        # Netdev candidates for the ethtool PHY counters, in priority order. The kernel's
+        # own association of the RDMA device to its netdevs (device/net) names the mlx5
+        # function's netdev directly: the PF on bonded RoCE ports, where the GID netdev is
+        # the bond and does not pass ethtool stats through, and the IPoIB netdev on
+        # InfiniBand ports, where the GID netdevs are empty. The GID netdevs remain as a
+        # fallback for devices that do not populate device/net.
+        candidates = []
+        device_netdevs_path = os.path.join(self.base_path, device, "device", "net")
+        if os.path.isdir(device_netdevs_path):
+            candidates.extend(sorted(os.listdir(device_netdevs_path)))
         for ndev_path in sorted(glob.glob(os.path.join(port_path, "gid_attrs", "ndevs", "*"))):
             netdev = self._read_sysfs_file(ndev_path)
             if netdev:
-                return netdev
-        return None
+                candidates.append(netdev)
+
+        seen = set()
+        unique = []
+        for candidate in candidates:
+            if candidate not in seen:
+                seen.add(candidate)
+                unique.append(candidate)
+        return unique
 
     def _collect_phy_health_metrics(self, device: str, port: str, port_path: str, tags: list[str]) -> None:
-        netdev = self._get_port_netdev(port_path)
-        if netdev is None:
-            self.log.debug("Skipping PHY health metrics for %s %s as the port has no netdev", device, port)
-            return
+        netdev = None
+        stats = {}
+        for candidate in self._get_phy_netdev_candidates(device, port_path):
+            candidate_stats = ethtool.get_ethtool_stats(candidate)
+            if any(counter in candidate_stats for counter in PHY_HEALTH_COUNTERS):
+                netdev, stats = candidate, candidate_stats
+                break
 
-        stats = ethtool.get_ethtool_stats(netdev)
-        if not any(counter in stats for counter in PHY_HEALTH_COUNTERS):
-            self.log.debug("No ethtool PHY health counters on %s for %s %s", netdev, device, port)
+        if netdev is None:
+            self.log.debug("Skipping PHY health metrics for %s %s as no netdev exposes them", device, port)
             return
 
         for counter, metric in PHY_HEALTH_COUNTERS.items():
