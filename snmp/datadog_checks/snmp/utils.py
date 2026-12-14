@@ -4,7 +4,7 @@
 import logging
 import os
 import socket
-from typing import Any, Dict, Iterator, List, Mapping, Optional, Pattern, Sequence, Tuple, Union  # noqa: F401
+from typing import Any, Dict, Iterable, Iterator, List, Mapping, Optional, Pattern, Sequence, Tuple, Union  # noqa: F401
 
 import yaml
 
@@ -88,6 +88,27 @@ def _resolve_definition_file(definition_file):
         return definition_conf_file
 
     return os.path.join(_get_profiles_site_root(), definition_file)
+
+
+def profile_files_outside_managed_roots(filenames):
+    # type: (Iterable[str]) -> List[str]
+    """
+    Resolve profile files as the loader does and return those outside the Agent-managed profile directories.
+
+    Files inside those directories are installed by the Agent or the administrator. The real path is compared,
+    so a symlink that leaves the directories is returned too.
+    """
+    roots = [
+        os.path.realpath(root)
+        for root in (_get_profiles_confd_user_root(), _get_profiles_confd_default_root(), _get_profiles_site_root())
+    ]
+    outside = []
+    for filename in filenames:
+        resolved = _resolve_definition_file(filename)
+        real = os.path.realpath(resolved)
+        if not any(real == root or real.startswith(root + os.sep) for root in roots):
+            outside.append(resolved)
+    return outside
 
 
 def _read_profile_definition(definition_file):

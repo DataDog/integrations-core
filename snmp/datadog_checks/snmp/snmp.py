@@ -16,7 +16,9 @@ from concurrent import futures
 from typing import Any, DefaultDict, Dict, List, Optional, Pattern, Tuple  # noqa: F401
 
 from datadog_checks.base import AgentCheck, ConfigurationError, is_affirmative
+from datadog_checks.base.agent import datadog_agent
 from datadog_checks.base.errors import CheckException
+from datadog_checks.base.utils.models.validation.security import check_field_trusted_provider
 from datadog_checks.snmp.utils import extract_value
 
 from .commands import snmp_bulk, snmp_get, snmp_getnext
@@ -35,6 +37,7 @@ from .utils import (
     get_default_profiles,
     get_profile_definition,
     oid_pattern_specificity,
+    profile_files_outside_managed_roots,
     recursively_expand_base_profiles,
     transform_index,
 )
@@ -76,14 +79,82 @@ class SnmpCheck(AgentCheck):
             self.init_config.get('refresh_oids_cache_interval', InstanceConfig.DEFAULT_REFRESH_OIDS_CACHE_INTERVAL)
         )
 
-        self.profiles = self._load_profiles()
-        self.profiles_by_oid = self._get_profiles_mapping()
-
-        self._config = self._build_config(self.instance)
+        # With enforcement on, config-supplied files are validated against the config provider, which the Agent
+        # assigns only after construction. Profiles and the instance config are then built on first use so that
+        # validation runs first.
+        self._profiles = None  # type: Optional[Dict[str, Dict[str, Any]]]
+        self._profiles_by_oid = None  # type: Optional[Dict[str, str]]
+        self._instance_config = None  # type: Optional[InstanceConfig]
+        self._untrusted_file_paths = self._get_untrusted_file_paths()
+        if not self._untrusted_file_paths:
+            # Nothing depends on the provider, so build now and keep reporting config errors at construction.
+            self._instance_config = self._build_config(self.instance)
 
         self._last_fetch_number = 0
 
         self._submitted_metrics = 0
+
+    @property
+    def profiles(self):
+        # type: () -> Dict[str, Dict[str, Any]]
+        if self._profiles is None:
+            self._validate_untrusted_file_paths()
+            self._profiles = self._load_profiles()
+        return self._profiles
+
+    @property
+    def profiles_by_oid(self):
+        # type: () -> Dict[str, str]
+        if self._profiles_by_oid is None:
+            self._profiles_by_oid = self._get_profiles_mapping()
+        return self._profiles_by_oid
+
+    @property
+    def _config(self):
+        # type: () -> InstanceConfig
+        if self._instance_config is None:
+            self._instance_config = self._build_config(self.instance)
+        return self._instance_config
+
+    @_config.setter
+    def _config(self, config):
+        # type: (InstanceConfig) -> None
+        self._instance_config = config
+
+    def _get_untrusted_file_paths(self):
+        # type: () -> List[Tuple[str, str]]
+        """Return (option, path) pairs for config-supplied files outside the Agent-managed profile directories."""
+        paths = []  # type: List[Tuple[str, str]]
+        # Read the setting directly: `security_config` caches the provider, which is not assigned yet.
+        if not datadog_agent.get_config('integration_ignore_untrusted_file_params'):
+            return paths
+        if self.mibs_path is not None:
+            paths.append(('mibs_folder', self.mibs_path))
+
+        configured_profiles = self.init_config.get('profiles')
+        if not isinstance(configured_profiles, dict):
+            return paths
+        for profile in configured_profiles.values():
+            if not isinstance(profile, dict):
+                continue
+            if profile.get('definition_file') is not None:
+                option, filenames = 'definition_file', [profile['definition_file']]
+            else:
+                # Base profiles listed by an inline definition are read from disk too.
+                definition = profile.get('definition')
+                extends = definition.get('extends', []) if isinstance(definition, dict) else []
+                # A malformed `extends` only makes the loader skip that profile with a warning, so do not fail here.
+                option, filenames = 'extends', extends if isinstance(extends, (list, tuple)) else []
+            paths.extend((option, path) for path in profile_files_outside_managed_roots(filenames))
+        return paths
+
+    def _validate_untrusted_file_paths(self):
+        # type: () -> None
+        for option, path in self._untrusted_file_paths:
+            try:
+                check_field_trusted_provider(option, path, self.security_config)
+            except ValueError as e:
+                raise ConfigurationError(str(e)) from None
 
     def _get_next_fetch_id(self):
         # type: () -> str
@@ -152,6 +223,7 @@ class SnmpCheck(AgentCheck):
 
     def _build_config(self, instance):
         # type: (dict) -> InstanceConfig
+        self._validate_untrusted_file_paths()
         loader = MIBLoader.shared_instance() if self.optimize_mib_memory_usage else MIBLoader()
 
         return InstanceConfig(
