@@ -55,7 +55,39 @@ See the [sample kai_scheduler.d/conf.yaml][4] for all available configuration op
 
 #### Metrics namespace
 
-The check expects KAI's default metrics namespace, `kai`. Do not change it with the `--metrics-namespace` flag or the `queueController.metricsNamespace` setting. The scheduler also exposes an unprefixed copy of each of its metrics that is never updated, so the check only collects the `kai_`-prefixed names.
+KAI prefixes the names of its scheduler and queue-controller metrics with its metrics namespace. The default is `kai`, which you can change with the `--metrics-namespace` flag or the `queueController.metricsNamespace` setting. When KAI uses another metrics namespace, set `metrics_namespace` in every instance to the same value, without the trailing `_`. The check submits the metrics under the same names, whatever the metrics namespace.
+
+The scheduler also exposes an unprefixed copy of each of its metrics. KAI never updates these copies, so the check collects only the prefixed names. Do not use `raw_metric_prefix` to remove the namespace.
+
+#### NVIDIA Run:ai
+
+NVIDIA Run:ai installs KAI in the `runai` Kubernetes namespace, with the `runai` metrics namespace and one scheduler service per node pool shard, such as `runai-scheduler-default`. To find the service names and ports, run `kubectl -n runai get svc`.
+
+Configure the instances as follows:
+
+- **Scheduler**: Add one instance per shard, and tag each instance with the node pool of its shard. Scheduler queue fair share and usage metrics carry no node pool label. Use the node pool name as KAI reports it, so that your tag matches the `kai_nodepool` tag that the check adds to eviction metrics from KAI's node pool label.
+- **Queue-controller**: Scrape it in its own instance, without the `kai_nodepool` tag, because its quota and allocation metrics are not specific to one node pool.
+
+In the following example, replace `<SHARD>` with the shard name from the scheduler service name, and `<NODE_POOL>` with the node pool name that KAI reports:
+
+```yaml
+clusterAgent:
+  confd:
+    kai_scheduler.yaml: |-
+      cluster_check: true
+      init_config:
+      instances:
+      - queue_controller_endpoint: http://queue-controller.runai.svc:8080/metrics
+        metrics_namespace: runai
+      - scheduler_endpoint: http://runai-scheduler-default.runai.svc:8080/metrics
+        metrics_namespace: runai
+        tags: [kai_nodepool:default]
+        collect_podgroup_events: false
+      - scheduler_endpoint: http://runai-scheduler-<SHARD>.runai.svc:8080/metrics
+        metrics_namespace: runai
+        tags: [kai_nodepool:<NODE_POOL>]
+        collect_podgroup_events: false
+```
 
 ### Validation
 
@@ -86,11 +118,11 @@ By default, the KAI Scheduler integration polls the KAI PodGroup custom resource
 
 KAI does not record quota reservation, pod readiness, or completion on the PodGroup, so there are no equivalents of the Kueue `quota_reserved`, `running`, and `finished` Workload events.
 
-Events are tagged with `kube_namespace`, `kai_workload` (the PodGroup name), `kai_workload_uid`, `kai_queue`, `kai_nodepool`, `kai_transition`, and `kai_workload_priority_class` when the PodGroup sets a priority class. Events also carry the scheduler tags shared by all batch schedulers, so that the same queries work for KAI and Kueue: `job_scheduler:kai`, `job_scheduler_queue` (the queue name), and `job_scheduler_workload` (the PodGroup name). The `kai_queue` and `job_scheduler_queue` tags match the tags the Agent adds to the metrics of the PodGroup's pods, and so do `kai_workload` and `job_scheduler_workload` when the Agent collects tags with `orchestrator` cardinality. Pending events take the node pool from the scheduling condition, and other events from the `kai.scheduler/node-pool` PodGroup label, so other events are tagged `kai_nodepool:default` when KAI is configured with another `global.nodePoolLabelKey`. Instance tags, including the tags you set in `tags` and the tags Autodiscovery adds from the KAI pods, apply to metrics only, not to events.
+Events are tagged with `kube_namespace`, `kai_pod_group` (the PodGroup name), `kai_pod_group_uid`, `kai_queue`, `kai_nodepool`, `kai_transition`, and `kai_pod_group_priority_class` when the PodGroup sets a priority class. Events also carry the scheduler tags shared by all batch schedulers, so that the same queries work for KAI and Kueue: `job_scheduler:kai`, `job_scheduler_queue` (the queue name), and `job_scheduler_workload` (the PodGroup name). The `kai_queue` and `job_scheduler_queue` tags match the tags the Agent adds to the metrics of the PodGroup's pods, and so do `kai_pod_group` and `job_scheduler_workload` when the Agent collects tags with `orchestrator` cardinality. Pending events take the node pool from the scheduling condition, and other events from the `kai.scheduler/node-pool` PodGroup label, so other events are tagged `kai_nodepool:default` when KAI is configured with another `global.nodePoolLabelKey`. Instance tags, including the tags you set in `tags` and the tags Autodiscovery adds from the KAI pods, apply to metrics only, not to events.
 
 Pending events include the scheduling error and a `kai_pending_reason` tag for each reason KAI reports, such as `OverLimit`. Admitted events include the queued wait time when the check can determine it, counted from the PodGroup creation or from the latest eviction. After an eviction of only some of the pods, it can also include time the PodGroup spent running. Eviction events include the message and the eviction action, and are tagged with `kai_eviction_action` (such as `preempt` or `reclaim`) and `kai_evicted_by` (the preemptor PodGroup), when available from the `Evict` Kubernetes event that KAI records on the PodGroup.
 
-Each event also includes `kai_workload_event_index`, an integer that goes up by one for each event the check emits for a PodGroup. KAI timestamps transitions to the second, so several events can have the same timestamp. To put events in order, sort by timestamp first, then by `kai_workload_event_index` as an integer.
+Each event also includes `kai_pod_group_event_index`, an integer that goes up by one for each event the check emits for a PodGroup. KAI timestamps transitions to the second, so several events can have the same timestamp. To put events in order, sort by timestamp first, then by `kai_pod_group_event_index` as an integer.
 
 The Agent stores the index in its persistent cache. After a process restart, the sequence picks up where it left off for PodGroups that still exist in the API. The sequence restarts at 0 in two cases:
 

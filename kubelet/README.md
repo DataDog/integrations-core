@@ -7,6 +7,8 @@ This integration gets container metrics from kubelet
 - Visualize and monitor kubelet stats
 - Be notified about kubelet failovers and events.
 
+**Deprecation notice:** The Python kubelet check is deprecated and will be removed in a future release. The core kubelet check is enabled by default since Agent 7.53.0.
+
 **Minimum Agent version:** 6.0.2
 
 ## Setup

@@ -43,8 +43,10 @@ from datadog_checks.sqlserver.schemas import (
 )
 from datadog_checks.sqlserver.sqlserver import SQLConnectionError
 from datadog_checks.sqlserver.utils import (
+    AGENT_SERVICE_COMMENT,
     DRIVER_CONFIG_DIR,
     Database,
+    append_agent_service_comment,
     construct_use_statement,
     extract_sql_comments_and_procedure_name,
     extract_trailing_dbm_comments,
@@ -1571,6 +1573,28 @@ def test_needs_comment_recovery_requires_missing_dbm_comment(full_text, statemen
 
 
 @pytest.mark.parametrize(
+    'full_text,statement_comments,expected',
+    [
+        pytest.param(None, [], [], id='no_batch'),
+        pytest.param(
+            f"(@P1 int){AGENT_SERVICE_COMMENT} SELECT 1",
+            [],
+            [AGENT_SERVICE_COMMENT],
+            id='offsets_omit_the_comment',
+        ),
+        pytest.param(
+            f"{AGENT_SERVICE_COMMENT} SELECT 1",
+            [AGENT_SERVICE_COMMENT],
+            [AGENT_SERVICE_COMMENT],
+            id='already_in_statement_metadata',
+        ),
+    ],
+)
+def test_append_agent_service_comment(full_text, statement_comments, expected):
+    assert append_agent_service_comment(statement_comments, full_text) == expected
+
+
+@pytest.mark.parametrize(
     'text,expected',
     [
         pytest.param(None, [], id='none'),
@@ -2135,7 +2159,7 @@ DBM_JOB_NAMES = [
     'dbm, data_observability_enabled, expected_jobs',
     [
         (False, False, []),
-        (False, True, ['data-observability']),
+        (False, True, ['database-metadata', 'data-observability']),
         (True, False, DBM_JOB_NAMES),
         (True, True, DBM_JOB_NAMES + ['data-observability']),
     ],
@@ -2144,9 +2168,8 @@ DBM_JOB_NAMES = [
 def test_async_job_registry_matches_config(instance_docker, dbm, data_observability_enabled, expected_jobs):
     """Only the jobs enabled by the instance config are built and registered.
 
-    Data observability is deliberately outside the DBM gate: it collects for instances that have
-    not turned DBM on. Every other job requires DBM, and each one's own enabled flag defaults to
-    true, so without the gate a non-DBM instance would start collecting.
+    Data observability and database metadata collect for instances with Data Observability enabled
+    even when DBM is off. All remaining jobs require DBM.
     """
     instance_docker['dbm'] = dbm
     instance_docker['data_observability'] = {'enabled': data_observability_enabled, 'queries': []}
@@ -2154,7 +2177,7 @@ def test_async_job_registry_matches_config(instance_docker, dbm, data_observabil
     check = SQLServer(CHECK_NAME, {}, [instance_docker])
 
     registered = check._async_job_registry
-    assert list(registered) == expected_jobs
+    assert set(registered) == set(expected_jobs)
     assert check.statement_metrics is registered.get('query-metrics')
     assert check.procedure_metrics is registered.get('procedure-metrics')
     assert check.sql_metadata is registered.get('database-metadata')

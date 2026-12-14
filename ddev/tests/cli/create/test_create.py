@@ -7,7 +7,12 @@ from __future__ import annotations
 
 import json
 
+import httpx
 import pytest
+
+from ddev.cli.create._base_version import BASE_CHANGELOG_URL, PYPI_URL
+
+from .helpers import AGENT_BASE_VERSION, PYPI_BASE_VERSION
 
 
 @pytest.mark.parametrize(
@@ -398,3 +403,49 @@ def test_non_check_only_partial_write_failure_recommends_deleting_directory(ddev
     assert result.exit_code != 0
     assert 'Remove `' in result.output
     assert 'my_integration' in result.output
+
+
+@pytest.mark.parametrize('subcommand', ['check', 'jmx', 'logs'])
+def test_core_templates_require_latest_base_on_pypi(ddev, empty_repo, subcommand):
+    result = ddev('create', subcommand, 'my_integration')
+    assert result.exit_code == 0, result.output
+
+    pyproject = (empty_repo.path / 'my_integration' / 'pyproject.toml').read_text()
+    assert f'"datadog-checks-base>={PYPI_BASE_VERSION}"' in pyproject
+
+
+def test_create_aborts_without_writing_when_base_version_is_unknown(ddev, empty_repo, base_version_responses):
+    base_version_responses[PYPI_URL] = httpx.ConnectError('down')
+    base_version_responses[BASE_CHANGELOG_URL] = httpx.ConnectError('down')
+
+    result = ddev('create', 'check', 'my_integration')
+    assert result.exit_code == 1, result.output
+    assert 'datadog-checks-base' in result.output
+    assert not (empty_repo.path / 'my_integration').exists()
+
+
+@pytest.mark.parametrize(
+    'args',
+    [
+        pytest.param(['check', 'my_integration', '--dry-run'], id='dry-run'),
+        pytest.param(['event', 'my_integration'], id='event'),
+        pytest.param(['metrics-crawler', 'my_integration'], id='metrics-crawler'),
+    ],
+)
+def test_create_skips_base_version_lookup_when_unused(ddev, empty_repo, base_version_responses, args):
+    base_version_responses[PYPI_URL] = AssertionError('the base version must not be looked up')
+    base_version_responses[BASE_CHANGELOG_URL] = AssertionError('the base version must not be looked up')
+
+    result = ddev('create', *args)
+    assert result.exit_code == 0, result.output
+
+
+def test_location_outside_core_requires_latest_agent_shipped_base(ddev, empty_repo, tmp_path):
+    target = tmp_path / 'marketplace'
+    target.mkdir()
+
+    result = ddev('create', 'check', 'my_integration', '--location', str(target))
+    assert result.exit_code == 0, result.output
+
+    pyproject = (target / 'my_integration' / 'pyproject.toml').read_text()
+    assert f'"datadog-checks-base>={AGENT_BASE_VERSION}"' in pyproject

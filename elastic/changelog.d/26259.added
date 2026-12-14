@@ -1,0 +1,1 @@
+Add `elasticsearch.fs.total.disk_read_bytes` and `elasticsearch.fs.total.disk_write_bytes` gauges with correct byte values on Elasticsearch 5.0 and later while preserving existing metric values.

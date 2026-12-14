@@ -709,6 +709,34 @@ class TestVault:
         aggregator.assert_service_check(Vault.SERVICE_CHECK_CONNECT, status=Vault.WARNING, count=0)
         aggregator.assert_service_check(Vault.SERVICE_CHECK_CONNECT, status=Vault.CRITICAL, count=0)
 
+    def test_token_renewal_on_forbidden_with_custom_reason(self, aggregator, dd_run_check, global_tags, tmp_path):
+        token_path = tmp_path / 'token'
+        token_path.write_text('the-token', encoding='utf-8')
+        instance = {**INSTANCES['main'], 'client_token_path': str(token_path), 'use_openmetrics': False}
+        c = Vault(Vault.CHECK_NAME, {}, [instance])
+        c.run_check_initializations()
+        scraper = c.get_http_handler(c._scraper_config)
+        assert scraper.options['headers']['X-Vault-Token'] == 'the-token'
+
+        token_path.write_text('rotated-token', encoding='utf-8')
+
+        def mock_requests_get(session, url, *args, **kwargs):
+            if url == instance['api_url'] + '/sys/leader':
+                return MockResponse(json_data={'ha_enabled': False, 'is_self': True})
+            elif url == instance['api_url'] + '/sys/health':
+                return MockResponse(json_data={'initialized': True, 'sealed': False, 'standby': False})
+            # A proxy in front of Vault may answer with its own reason phrase instead of `Forbidden`.
+            response = MockResponse(status_code=403)
+            response.reason = 'Access Denied'
+            return response
+
+        with mock.patch('requests.Session.get', side_effect=mock_requests_get, autospec=True):
+            dd_run_check(c)
+
+        assert scraper.options['headers']['X-Vault-Token'] == 'rotated-token'
+        aggregator.assert_service_check(Vault.SERVICE_CHECK_CONNECT, status=Vault.WARNING, count=1, tags=global_tags)
+        aggregator.assert_service_check(Vault.SERVICE_CHECK_CONNECT, status=Vault.CRITICAL, count=0)
+
     @auth_required
     @pytest.mark.parametrize('use_openmetrics', [False, True], indirect=True)
     @pytest.mark.parametrize('use_auth_file', [False, True])

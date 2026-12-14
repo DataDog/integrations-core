@@ -38,7 +38,7 @@ deps = [
     "cachetools==7.2.1",
     "certifi==2026.10.19",
     "cryptography==50.0.1",
-    "ddtrace==4.16.3",
+    "ddtrace==4.16.5",
     "jellyfish==1.2.1",
     "lazy-loader==0.6",
     "prometheus-client==0.26.0",

@@ -9,6 +9,7 @@ from fnmatch import translate
 from math import isinf, isnan
 from os.path import isfile
 from re import compile
+from typing import Any
 
 import requests
 from binary import KIBIBYTE
@@ -20,7 +21,13 @@ from datadog_checks.base.checks.libs.prometheus import text_fd_to_metric_familie
 from datadog_checks.base.config import is_affirmative
 from datadog_checks.base.errors import CheckException
 from datadog_checks.base.utils.common import to_native_string
-from datadog_checks.base.utils.http import OPENMETRICS_MAX_LINE_SIZE, RequestsWrapper, limit_line_size
+from datadog_checks.base.utils.http import OPENMETRICS_MAX_LINE_SIZE, limit_line_size
+from datadog_checks.base.utils.http_exceptions import (
+    HTTPClientError,
+    HTTPClientSSLError,
+    HTTPClientStatusError,
+)
+from datadog_checks.base.utils.models.validation.security import check_default_bearer_token_path
 
 
 class OpenMetricsScraperMixin(object):
@@ -393,9 +400,7 @@ class OpenMetricsScraperMixin(object):
         if scraper_config['ssl_verify'] is False:
             scraper_config.setdefault('tls_ignore_warning', True)
 
-        http_handler = self._http_handlers[prometheus_url] = RequestsWrapper(
-            scraper_config, self.init_config, self.HTTP_CONFIG_REMAPPER, self.log
-        )
+        http_handler = self._http_handlers[prometheus_url] = self.create_http_client(scraper_config)
         http_handler.max_line_size = OPENMETRICS_MAX_LINE_SIZE * KIBIBYTE
 
         headers = http_handler.options['headers']
@@ -570,6 +575,7 @@ class OpenMetricsScraperMixin(object):
         if not scraper_config['_flush_first_value'] and scraper_config['use_process_start_time']:
             agent_start_time = datadog_agent.get_process_start_time()
 
+        self.check_default_bearer_token(scraper_config)
         if scraper_config['bearer_token_auth']:
             self._refresh_bearer_token(scraper_config)
 
@@ -821,10 +827,10 @@ class OpenMetricsScraperMixin(object):
 
     def poll(self, scraper_config, headers=None):
         """
-        Returns a valid `requests.Response`, otherwise raise requests.HTTPError if the status code of the
+        Returns a valid response, otherwise raise HTTPClientStatusError if the status code of the
         response isn't valid - see `response.raise_for_status()`
 
-        The caller needs to close the requests.Response.
+        The caller needs to close the response.
 
         Custom headers can be added to the default headers.
         """
@@ -838,10 +844,11 @@ class OpenMetricsScraperMixin(object):
 
         try:
             response = self.send_request(endpoint, scraper_config, headers)
-        except requests.exceptions.SSLError:
+        # Checks with AGNOSTIC_HTTP_CLIENT raise the agnostic types. Checks without it raise requests exceptions.
+        except (requests.exceptions.SSLError, HTTPClientSSLError):
             self.log.error("Invalid SSL settings for requesting %s endpoint", endpoint)
             raise
-        except IOError:
+        except (IOError, HTTPClientError):
             if health_service_check:
                 self.service_check(service_check_name, AgentCheck.CRITICAL, tags=service_check_tags)
             raise
@@ -850,7 +857,7 @@ class OpenMetricsScraperMixin(object):
             if health_service_check:
                 self.service_check(service_check_name, AgentCheck.OK, tags=service_check_tags)
             return response
-        except requests.HTTPError:
+        except (requests.HTTPError, HTTPClientStatusError):
             response.close()
             if health_service_check:
                 self.service_check(service_check_name, AgentCheck.CRITICAL, tags=service_check_tags)
@@ -1210,6 +1217,15 @@ class OpenMetricsScraperMixin(object):
         except Exception as err:
             self.log.error("Cannot get bearer token from path: %s - error: %s", path, err)
             raise
+
+    def check_default_bearer_token(self, scraper_config: dict[str, Any]) -> None:
+        """
+        Raise ConfigurationError if the default token file may not be read for this check's config provider.
+
+        Call it before sending a request: the provider is only known after `__init__`.
+        """
+        if scraper_config['bearer_token_auth'] and scraper_config['bearer_token_path'] is None:
+            check_default_bearer_token_path(self.KUBERNETES_TOKEN_PATH, self.security_config)
 
     def _refresh_bearer_token(self, scraper_config):
         """

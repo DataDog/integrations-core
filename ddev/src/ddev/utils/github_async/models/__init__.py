@@ -30,6 +30,9 @@ if TYPE_CHECKING:
     from .check_run import CheckRunStatus as CheckRunStatus
     from .comment import IssueComment as IssueComment
     from .comment import PullRequestReviewComment as PullRequestReviewComment
+    from .commit_status import CombinedCommitStatus as CombinedCommitStatus
+    from .commit_status import CommitStatus as CommitStatus
+    from .commit_status import CommitStatusState as CommitStatusState
     from .git import CommitInfo as CommitInfo
     from .git import ContentType as ContentType
     from .git import FileCommit as FileCommit
@@ -56,6 +59,7 @@ if TYPE_CHECKING:
     from .workflow import WorkflowJobsList as WorkflowJobsList
     from .workflow import WorkflowJobStatus as WorkflowJobStatus
     from .workflow import WorkflowRun as WorkflowRun
+    from .workflow import WorkflowRunsList as WorkflowRunsList
 
 # Map of exported attribute name -> submodule (relative to this package) that
 # defines it. Submodules are imported on demand by `__getattr__`.
@@ -65,6 +69,9 @@ MODULE_BY_NAME: dict[str, str] = {
     'CheckRun': 'check_run',
     'CheckRunConclusion': 'check_run',
     'CheckRunStatus': 'check_run',
+    'CombinedCommitStatus': 'commit_status',
+    'CommitStatus': 'commit_status',
+    'CommitStatusState': 'commit_status',
     'CommitInfo': 'git',
     'ContentType': 'git',
     'FileCommit': 'git',
@@ -91,6 +98,7 @@ MODULE_BY_NAME: dict[str, str] = {
     'WorkflowJobStatus': 'workflow',
     'WorkflowJobsList': 'workflow',
     'WorkflowRun': 'workflow',
+    'WorkflowRunsList': 'workflow',
 }
 
 

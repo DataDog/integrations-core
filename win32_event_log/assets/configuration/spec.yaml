@@ -100,6 +100,8 @@ files:
         Supported values:
           - `low`: sends only the most important and crtical Security events
           - `high`: sends a higher volume of Security events
+          - `ueba`: starting with Agent 7.88, sends the Security events used for
+            User and Entity Behavior Analytics (UEBA), a superset of `high`
 
         The `dd_security_events` option cannot be used with the `path` option.
       value:
@@ -109,6 +111,7 @@ files:
         enum:
         - high
         - low
+        - ueba
       fleet_configurable: true
     - name: start
       description: |
