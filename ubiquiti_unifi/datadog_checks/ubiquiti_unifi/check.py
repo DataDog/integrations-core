@@ -356,6 +356,7 @@ class UbiquitiUnifiCheck(AgentCheck, ConfigMixin):
 
         devices_by_uuid: dict[str, dict[str, Any]] = {}
         devices_by_serial: dict[str, dict[str, Any]] = {}
+        device_id_to_serial: dict[str, str] = {}
         merged_with_stat: list[tuple[dict[str, Any], dict[str, Any] | None]] = []
         interfaces_by_key: dict[tuple[str, int], InterfaceMetadata] = {}
         now_ts = time.time()
@@ -372,6 +373,8 @@ class UbiquitiUnifiCheck(AgentCheck, ConfigMixin):
             serial = resolve_device_serial(merged)
             if serial:
                 devices_by_serial[serial.upper()] = merged
+                if dev_uuid:
+                    device_id_to_serial[dev_uuid] = serial
             mac_serial = normalize_mac_serial(merged.get('macAddress') or merged.get('mac'))
             if mac_serial:
                 devices_by_serial[mac_serial] = merged
@@ -463,7 +466,15 @@ class UbiquitiUnifiCheck(AgentCheck, ConfigMixin):
                     seen_link_ids.add(link.id)
                     ndm_items.append(link)
 
-        self._collect_site_clients(client, site_id, site_ref, site_tags)
+        self._collect_site_clients(
+            client,
+            site_id,
+            site_ref,
+            site_tags,
+            namespace=namespace,
+            device_id_to_serial=device_id_to_serial,
+            now_ts=now_ts,
+        )
         self._collect_site_vpn_tunnels(client, site_id, site_ref, site_tags)
         self._collect_site_inventory_counts(client, site_id, site_ref, site_tags)
 
@@ -948,12 +959,60 @@ class UbiquitiUnifiCheck(AgentCheck, ConfigMixin):
                 if tx_power is not None:
                     self.gauge('radio.tx_power', tx_power, tags=radio_tags)
 
-    def _collect_site_clients(self, client: UnifiClient, site_id: str, site_ref: str, site_tags: list[str]) -> None:
+    def _collect_site_clients(
+        self,
+        client: UnifiClient,
+        site_id: str,
+        site_ref: str,
+        site_tags: list[str],
+        *,
+        namespace: str,
+        device_id_to_serial: dict[str, str],
+        now_ts: float,
+    ) -> None:
         try:
             client_counts: Counter[str] = Counter()
+            ns_tag = f'device_namespace:{namespace}'
+            base_client_tags = site_tags if ns_tag in site_tags else [*site_tags, ns_tag]
             for cli in client.iter_clients(site_id):
-                cli_type = str(cli.get('type') or 'unknown').lower()
+                raw_type = cli.get('type')
+                cli_type = raw_type.strip().lower() if isinstance(raw_type, str) and raw_type.strip() else 'unknown'
                 client_counts[cli_type] += 1
+
+                client_tags = [*base_client_tags]
+                uplink_id = cli.get('uplinkDeviceId')
+                if isinstance(uplink_id, str) and uplink_id in device_id_to_serial:
+                    client_tags.append(f'device_id:{device_id_to_serial[uplink_id]}')
+
+                raw_id = cli.get('id')
+                if isinstance(raw_id, str) and raw_id.strip():
+                    client_tags.append(f'client_id:{raw_id.strip()}')
+
+                raw_mac = cli.get('macAddress')
+                if isinstance(raw_mac, str) and raw_mac.strip():
+                    client_tags.append(f'client_mac:{raw_mac.strip().lower()}')
+
+                raw_ip = cli.get('ipAddress')
+                if isinstance(raw_ip, str) and raw_ip.strip():
+                    client_tags.append(f'client_ip:{raw_ip.strip()}')
+
+                raw_name = cli.get('name')
+                if isinstance(raw_name, str) and raw_name.strip():
+                    client_tags.append(f'client_name:{raw_name.strip()}')
+
+                client_tags.append(f'client_type:{cli_type}')
+
+                access = cli.get('access')
+                if isinstance(access, dict):
+                    raw_access_type = access.get('type')
+                    if isinstance(raw_access_type, str) and raw_access_type.strip():
+                        client_tags.append(f'client_access:{raw_access_type.strip().lower()}')
+
+                self.gauge('client.connected', 1, tags=client_tags)
+                connected_ts = _parse_iso_timestamp(cli.get('connectedAt'))
+                if connected_ts is not None:
+                    self.gauge('client.connection_duration', max(0.0, now_ts - connected_ts), tags=client_tags)
+
             for cli_type, count in client_counts.items():
                 self.gauge('site.clients', count, tags=[*site_tags, f'client_type:{cli_type}'])
         except (HTTPClientError, ValueError) as e:
