@@ -302,9 +302,13 @@ def mock_http_get(mocker):
             mock_resp.json = mocker.Mock(return_value=response_data)
             return mock_resp
         if 'api/prism/v4.0/config/tasks' in url:
-            response_data = load_fixture_page("tasks.json", page)
-
             filter_param = params.get('$filter', '') if params else ''
+            # Only the typed enum form selects the active-tasks fixture, so a malformed filter yields no task metrics.
+            if "TaskStatus'RUNNING'" in filter_param:
+                mock_resp.json = mocker.Mock(return_value=load_fixture_page("tasks_active.json", page))
+                return mock_resp
+
+            response_data = load_fixture_page("tasks.json", page)
             if 'createdTime gt' in filter_param:
                 response_data = dict(response_data)
                 response_data['data'] = _filter_after(response_data.get('data', []), 'createdTime', filter_param)
