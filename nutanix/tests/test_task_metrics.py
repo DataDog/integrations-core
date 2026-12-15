@@ -178,10 +178,6 @@ def test_task_metrics_follow_scope_filters_only(
     )
 
 
-LONGEST_RUNNING_TASK_ID = "ZXJnb24=:a1000000-0000-0000-0000-000000000001"
-HTTP_500 = HTTPError(response=mock.Mock(status_code=500))
-
-
 @mock.patch("datadog_checks.nutanix.activity_monitor.get_current_datetime")
 def test_task_metrics_include_subtasks_when_enabled(
     get_current_datetime, dd_run_check, aggregator, mock_instance, mock_http_get
@@ -214,7 +210,7 @@ def test_task_series_that_go_idle_get_a_single_zero(
     dd_run_check(check)
 
     tasks = load_fixture("tasks_active.json")[0]["data"]
-    still_running = [t for t in tasks if t["extId"] == LONGEST_RUNNING_TASK_ID]
+    still_running = [t for t in tasks if t["extId"].endswith("a1000000-0000-0000-0000-000000000001")]
     mocker.patch.object(check.activity_monitor, "_list_active_tasks", return_value=still_running)
     aggregator.reset()
     dd_run_check(check)
@@ -237,24 +233,25 @@ def test_task_series_that_go_idle_get_a_single_zero(
     aggregator.reset()
     dd_run_check(check)
 
-    assert not [m for name in TASK_METRICS for m in aggregator.metrics(name) if m.value == 0]
+    assert [m.value for name in TASK_METRICS for m in aggregator.metrics(name)] == [1, 3600]
 
 
 @mock.patch("datadog_checks.nutanix.activity_monitor.get_current_datetime")
 def test_task_metric_query_failure_keeps_task_events(
     get_current_datetime, dd_run_check, aggregator, mock_instance, mock_http_get, mocker
 ):
-    """If the active-tasks query fails, no task metrics are submitted and task events are unaffected.
+    """If the active-tasks query fails, task events are unaffected.
 
-    Catches: one failing query taking task events down with it, or partial metrics from a failed run.
+    Catches: a failing active-tasks query taking task events down with it.
     """
     get_current_datetime.return_value = NOW
-    mocker.patch("datadog_checks.nutanix.activity_monitor.ActivityMonitor._list_active_tasks", side_effect=HTTP_500)
+    mocker.patch(
+        "datadog_checks.nutanix.activity_monitor.ActivityMonitor._list_active_tasks",
+        side_effect=HTTPError(response=mock.Mock(status_code=500)),
+    )
 
     dd_run_check(NutanixCheck('nutanix', {}, [mock_instance]))
 
-    for name in TASK_METRICS:
-        aggregator.assert_metric(name, count=0)
     assert any("ntnx_type:task" in event["tags"] for event in aggregator.events)
 
 
@@ -262,20 +259,25 @@ def test_task_metric_query_failure_keeps_task_events(
 def test_task_series_idle_during_failure_get_zero_after_recovery(
     get_current_datetime, dd_run_check, aggregator, mock_instance, mock_http_get, mocker
 ):
-    """A failed run keeps the memory of active series, so they still get their 0 once the query recovers.
+    """A failed run submits nothing but keeps the memory of active series, so they get their 0 once the query recovers.
 
-    Catches: series that finish during an API outage staying at their last value forever.
+    Catches: false zeros during the failed run (a stuck-task monitor would recover mid-outage), and series that
+    finish during an outage staying at their last value forever.
     """
     get_current_datetime.return_value = NOW
     check = NutanixCheck('nutanix', {}, [mock_instance])
     dd_run_check(check)
 
-    mocker.patch.object(check.activity_monitor, "_list_active_tasks", side_effect=HTTP_500)
+    mocker.patch.object(
+        check.activity_monitor, "_list_active_tasks", side_effect=HTTPError(response=mock.Mock(status_code=500))
+    )
+    aggregator.reset()
     dd_run_check(check)
+    for name in TASK_METRICS:
+        aggregator.assert_metric(name, count=0)
 
     mocker.patch.object(check.activity_monitor, "_list_active_tasks", return_value=[])
     aggregator.reset()
     dd_run_check(check)
 
-    zeros = [m for m in aggregator.metrics("nutanix.task.running") if m.value == 0]
-    assert len(zeros) == 4
+    assert [m.value for m in aggregator.metrics("nutanix.task.running")] == [0, 0, 0, 0]
