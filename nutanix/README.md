@@ -50,6 +50,21 @@ The integration collects operational activity data from Prism Central by default
   - `collect_subtasks`: Include subtasks alongside parent tasks (default: `false`)
 - `collect_audits`: User audit logs (default: `true`)
 
+#### Task metrics
+
+When `collect_tasks` is enabled, each check run also counts the Prism Central tasks that are running or queued right now:
+
+- `nutanix.task.running` and `nutanix.task.queued`: the number of tasks in each state.
+- `nutanix.task.running.max_age` and `nutanix.task.queued.max_age`: seconds since the oldest task in that state started (running) or was created (queued), measured with the Agent's clock.
+
+The metrics are tagged by `ntnx_cluster_name` and `ntnx_task_operation`, never by task ID. A task linked to several clusters counts once in each, so summing across clusters can count it more than once. Subtasks are included only with `collect_subtasks: true`. Only cluster, host, and VM filters in `resource_filters` apply; filters on task properties, such as status, affect task events only. When a cluster and operation has no tasks left in a state, its metrics report 0 once and then stop.
+
+For example, this monitor alerts when a task has been running for more than an hour:
+
+```text
+max(last_5m):max:nutanix.task.running.max_age{*} by {ntnx_cluster_name,ntnx_task_operation} > 3600
+```
+
 ### Events
 
 This check collects activity data from Prism Central and emits it as Datadog events. Each activity type is identified by the `ntnx_type` tag:
