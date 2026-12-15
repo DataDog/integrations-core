@@ -205,27 +205,27 @@
                                     "columns": [
                                         {
                                             "field": "status_line",
-                                            "width": "compact"
+                                            "width": "auto"
                                         },
                                         {
                                             "field": "timestamp",
-                                            "width": "compact"
+                                            "width": "auto"
                                         },
                                         {
                                             "field": "host",
-                                            "width": "compact"
+                                            "width": "auto"
                                         },
                                         {
                                             "field": "@db.user",
-                                            "width": "compact"
+                                            "width": "auto"
                                         },
                                         {
                                             "field": "@db.instance",
-                                            "width": "compact"
+                                            "width": "auto"
                                         },
                                         {
                                             "field": "@network.client.ip",
-                                            "width": "compact"
+                                            "width": "auto"
                                         },
                                         {
                                             "field": "content",
