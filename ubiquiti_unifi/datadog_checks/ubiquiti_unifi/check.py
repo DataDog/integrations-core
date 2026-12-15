@@ -1283,6 +1283,7 @@ class UbiquitiUnifiCheck(AgentCheck, ConfigMixin):
         client_tags: list[str],
     ) -> None:
         # Wireless signal quality and PHY rates (UniFi reports tx_rate/rx_rate in kbps -> bit/s).
+        # client.rx_rate and client.tx_rate remain raw AP-radio PHY link rates as reported by /stat/sta.
         signal = _coerce_float(sta.get('signal'))
         if signal is not None:
             self.gauge('client.signal', signal, tags=client_tags)
