@@ -3,12 +3,16 @@
 # Licensed under a 3-clause BSD style license (see LICENSE)
 from collections.abc import Iterator
 from contextlib import contextmanager
+from subprocess import run
 
 import ibm_db
 import pytest
 
+from datadog_checks.base.stubs.aggregator import AggregatorStub
 from datadog_checks.ibm_db2 import IbmDb2Check, execution_plans
 from datadog_checks.ibm_db2.connection import Db2Connection
+
+from .common import DB2_CONTAINER_NAME
 
 pytestmark = [pytest.mark.integration, pytest.mark.usefixtures('dd_environment')]
 SCHEMA = 'DATADOG'
@@ -182,3 +186,130 @@ def test_explain_row_budget_is_shared_and_rolls_back(
             execution_plans.read_section_plan(plan, section, member, SCHEMA, 10)
     _assert_empty_explain_tables(plan)
     assert execution_plans.read_section_plan(plan, section, member, SCHEMA, 10)['operators']
+
+
+@pytest.fixture
+def monitoring_instance(instance: dict, plan_db: tuple[Db2Connection, Db2Connection]) -> dict:
+    owner, _ = plan_db
+    user = 'ddplanmon'
+    run(
+        ['docker', 'exec', DB2_CONTAINER_NAME, 'sh', '-c', f'id {user} >/dev/null 2>&1 || useradd -m {user}'],
+        check=True,
+    )
+    run(
+        ['docker', 'exec', '-i', DB2_CONTAINER_NAME, 'chpasswd'],
+        input=f'{user}:{instance["password"]}\n',
+        text=True,
+        check=True,
+    )
+    for grant in (
+        f'GRANT CONNECT ON DATABASE TO USER {user}',
+        f'GRANT EXECUTE ON FUNCTION SYSPROC.MON_GET_PKG_CACHE_STMT TO USER {user}',
+        f'GRANT EXECUTE ON PROCEDURE SYSPROC.EXPLAIN_FROM_SECTION TO USER {user}',
+    ):
+        _execute(owner, grant)
+    for (table,) in _rows(owner, 'SELECT TABNAME FROM SYSCAT.TABLES WHERE TABSCHEMA = ?', SCHEMA):
+        _execute(owner, f'GRANT INSERT ON TABLE {SCHEMA}.{table} TO USER {user}')
+    # Match the documented permissions so an added read cannot silently widen the grant.
+    for table in (
+        'EXPLAIN_INSTANCE',
+        'EXPLAIN_STATEMENT',
+        'EXPLAIN_OPERATOR',
+        'EXPLAIN_STREAM',
+        'EXPLAIN_ARGUMENT',
+        'EXPLAIN_PREDICATE',
+        'EXPLAIN_OBJECT',
+    ):
+        _execute(owner, f'GRANT SELECT ON TABLE {SCHEMA}.{table} TO USER {user}')
+    return {**instance, 'dbm': True, 'username': user, 'execution_plans': {'enabled': True, 'explain_schema': SCHEMA}}
+
+
+def _collect_app_metrics(aggregator: AggregatorStub) -> list[dict]:
+    return [
+        row
+        for event in aggregator.get_event_platform_events('dbm-metrics')
+        for row in event['ibm_db2_rows']
+        if TABLE in row['query']
+    ]
+
+
+@pytest.mark.usefixtures('supported_plan_agent')
+def test_restricted_user_collects_cached_plan(
+    monitoring_instance: dict, plan_db: tuple[Db2Connection, Db2Connection], aggregator: AggregatorStub
+):
+    owner, _ = plan_db
+    check = IbmDb2Check('ibm_db2', {}, [monitoring_instance])
+    job = check._query_metrics
+    restricted = Db2Connection(check, check._config)
+    try:
+        with pytest.raises(Exception, match='SQLCODE=-551'):
+            _rows(restricted, f'SELECT ID FROM DB2INST1.{TABLE}')
+        sql = f'SELECT PAYLOAD FROM {TABLE} WHERE ID = 7'
+        section, member, planid = _cached_section(owner, sql)
+        job.run_job()
+        assert not aggregator.get_event_platform_events('dbm-samples')
+        _rows(owner, sql)
+        job.run_job()
+
+        (query_metrics,) = _collect_app_metrics(aggregator)
+        (event,) = (
+            event
+            for event in aggregator.get_event_platform_events('dbm-samples')
+            if event['dbm_type'] == 'plan' and event['db']['query_signature'] == query_metrics['query_signature']
+        )
+        assert event['db']['statement'] == query_metrics['query']
+        assert event['ibm_db2'] == {'member': member, 'executable_id': section.hex(), 'planid': planid}
+        assert event['db']['plan']['signature'] == format(planid % 2**64, 'x')
+        assert _operator_types(event['db']['plan']['definition']) == ['RETURN', 'TBSCAN']
+        _assert_empty_explain_tables(owner)
+    finally:
+        restricted.close()
+        job.shutdown()
+
+
+@pytest.mark.usefixtures('supported_plan_agent')
+@pytest.mark.parametrize('missing', ['tables', 'execute'])
+def test_plan_setup_errors_keep_metrics_running(
+    missing: str,
+    monitoring_instance: dict,
+    plan_db: tuple[Db2Connection, Db2Connection],
+    aggregator: AggregatorStub,
+    caplog: pytest.LogCaptureFixture,
+):
+    owner, _ = plan_db
+    if missing == 'tables':
+        monitoring_instance['execution_plans']['explain_schema'] = 'DDNOEXPL'
+    else:
+        _execute(
+            owner,
+            'REVOKE EXECUTE ON PROCEDURE SYSPROC.EXPLAIN_FROM_SECTION FROM USER ddplanmon RESTRICT',
+        )
+    job = IbmDb2Check('ibm_db2', {}, [monitoring_instance])._query_metrics
+    try:
+        sql = f'SELECT PAYLOAD FROM {TABLE} WHERE ID = 7'
+        _rows(owner, sql)
+        job.run_job()
+        for _ in range(2):
+            _rows(owner, sql)
+            job.run_job()
+        assert sum(row['count'] for row in _collect_app_metrics(aggregator)) == 2
+        assert not [
+            event for event in aggregator.get_event_platform_events('dbm-samples') if event['dbm_type'] == 'plan'
+        ]
+        (warning,) = [record.message for record in caplog.records if 'execution plan setup failed' in record.message]
+        assert 'EXPLAIN_FROM_SECTION' in warning
+        expected_codes = ('-219',) if missing == 'tables' else ('-551', '-440')
+        assert any(f'SQLCODE={code}' in warning for code in expected_codes)
+        _assert_empty_explain_tables(owner)
+    finally:
+        job.shutdown()
+
+
+def test_evicted_section_returns_sql20501(plan_db: tuple[Db2Connection, Db2Connection]):
+    owner, connection = plan_db
+    section, member, _ = _cached_section(owner, f'SELECT PAYLOAD FROM {TABLE} WHERE ID = 7')
+    _execute(owner, 'FLUSH PACKAGE CACHE DYNAMIC')
+    with pytest.raises(execution_plans.PlanReadError) as failure:
+        execution_plans.read_section_plan(connection, section, member, SCHEMA, 10)
+    assert failure.value.sqlcode == -20501
+    _assert_empty_explain_tables(owner)

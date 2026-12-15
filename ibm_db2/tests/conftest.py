@@ -10,6 +10,7 @@ from uuid import uuid4
 import ibm_db
 import pytest
 
+from datadog_checks.base.agent import datadog_agent
 from datadog_checks.dev import WaitFor, docker_run, run_command
 from datadog_checks.dev.conditions import CheckDockerLogs
 from datadog_checks.ibm_db2.connection import get_connection_data
@@ -99,3 +100,8 @@ def dd_environment(db2_config, dd_get_state, dd_save_state):
 @pytest.fixture
 def instance(db2_config):
     return deepcopy(db2_config)
+
+
+@pytest.fixture
+def supported_plan_agent(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(datadog_agent, 'get_version', lambda: '7.86.0')
