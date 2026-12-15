@@ -119,6 +119,12 @@ TogoHeader {
     color: $text-muted;
 }
 
+#header-right-column {
+    width: auto;
+    height: auto;
+    align-horizontal: right;
+}
+
 #header-right {
     width: auto;
     text-style: bold;

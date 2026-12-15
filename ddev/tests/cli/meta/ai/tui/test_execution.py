@@ -1886,6 +1886,38 @@ async def test_cancel_button_leaves_phase_logs_accessible_in_short_terminal():
         assert app.screen.phase_id == "phase_1"
 
 
+@pytest.mark.parametrize("finishing", [False, True], ids=["running", "finishing"])
+async def test_cancel_button_keeps_header_summary_readable_in_narrow_terminal(finishing: bool):
+    """At 40 columns the header keeps the full label and a usable summary beside the button."""
+    from ddev.cli.meta.ai.tui.screens.execution import ExecutionScreen
+
+    class ActiveOrchestrator:
+        failed_phase = None
+
+        def __init__(self, events: RunEvents) -> None:
+            self.events = events
+
+        async def run_async(self) -> None:
+            if finishing:
+                for phase_id, _ in DEMO_PHASES:
+                    await self.events.notify(phase_notices.PhaseFinished(phase_id))
+            await asyncio.Future()
+
+    flow = _make_flow()
+    app = _app(flow)
+    app.animation_level = "none"
+    async with app.run_test(size=(40, 24)) as pilot:
+        screen = ExecutionScreen(flow, orchestrator_builder=ActiveOrchestrator)
+        await app.push_screen(screen)
+        await pilot.pause()
+
+        button = screen.query_one("#btn-cancel-run", Button)
+        assert button.display
+        assert button.region.width >= len("Cancel run")
+        assert screen.query_one("#header-info").region.width >= 8
+        assert "Cancel run" in export_screenshot_text(app)
+
+
 async def test_gateway_login_prompt_closes_on_outer_cancellation():
     from ddev.ai.runtime.errors import RefreshFailureCause
     from ddev.ai.runtime.notices import GatewayLoginFailed
