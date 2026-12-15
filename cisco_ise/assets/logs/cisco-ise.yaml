@@ -689,6 +689,22 @@ pipeline:
             matchRules: >-
               detailed_info %{data}, DetailedInfo=%{data:cisco_ise.attributes.DetailedInfo}(?<!\\),%{data}
     - type: pipeline
+      name: ISE status without syslog priority
+      enabled: true
+      filter:
+        query: "@cisco_ise.segment.number:0 -@syslog.priority:*"
+      processors:
+        - type: date-remapper
+          name: Define timestamp
+          enabled: true
+          sources:
+            - timestamp
+        - type: status-remapper
+          name: Define status from the ISE severity
+          enabled: true
+          sources:
+            - cisco_ise.severity
+    - type: pipeline
       name: ISE endpoint IP
       enabled: true
       filter:

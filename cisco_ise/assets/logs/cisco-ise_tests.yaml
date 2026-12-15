@@ -2096,6 +2096,7 @@ tests:
         usr:
           name: "admin"
       message: "2026-11-03 14:18:38.339 +00:00 0000001899 60115 NOTICE Administrator-Login: A CLI user has logged in from SSH, ConfigVersionId=138, AdminInterface=CLI, AdminIPAddress=192.168.254.11, AdminName=admin, OperationMessageText=User 'admin' logged in to CLI SSH session from SSH client IP: 192.168.254.11, AcsInstance=ise-1,"
+      status: "notice"
       tags:
         - "source:LOGS_SOURCE"
       timestamp: 1793715518339
@@ -2128,6 +2129,7 @@ tests:
         usr:
           name: "admin"
       message: "2026-11-03 14:18:38.339 +00:00 0000001899 60115 NOTICE Administrator-Login: A CLI user has logged in from SSH, ConfigVersionId=138, AdminInterface=CLI, AdminIPAddress=192.168.254.11, AdminName=admin, OperationMessageText=User 'admin' logged in to CLI SSH session from SSH client IP: 192.168.254.11, AcsInstance=ise-1,"
+      status: "notice"
       tags:
         - "source:LOGS_SOURCE"
       timestamp: 1793715518339
@@ -2159,6 +2161,7 @@ tests:
         usr:
           name: "admin"
       message: "2026-11-03 14:18:38.339 +00:00 0000001899 60115 NOTICE Administrator-Login: A CLI user has logged in from SSH, ConfigVersionId=138, AdminInterface=CLI, AdminIPAddress=192.168.254.11, AdminName=admin, OperationMessageText=User 'admin' logged in to CLI SSH session from SSH client IP: 192.168.254.11, AcsInstance=ise-1,"
+      status: "notice"
       tags:
         - "source:LOGS_SOURCE"
       timestamp: 1793715518339
@@ -4296,6 +4299,44 @@ tests:
         syslog:
           priority: 179
           severity: "error"
+        timestamp: 1794478775541
+      message: "2026-11-12 10:19:35.541 +00:00 0000055583 88015 ERROR MyDevices: Failed to perform a CoA re-authentication, ConfigVersionId=441, EPMacAddress=AA-BB-CC-11-12-01, NADAddress=192.168.254.11, EndpointCoA=Reauth, CPMSessionID=luisx111201,"
+      status: "error"
+      tags:
+        - "source:LOGS_SOURCE"
+      timestamp: 1794478775541
+  # Constructed (TEST ONLY, no real sample of this form yet): real 88015 of 2026-11-12, syslog PRI removed (as some relays forward it): the status comes from the body severity ERROR.
+  - sample: "Nov 12 10:19:35 ise-1 CISE_MyDevices 0000052641 1 0 2026-11-12 10:19:35.541 +00:00 0000055583 88015 ERROR MyDevices: Failed to perform a CoA re-authentication, ConfigVersionId=441, EPMacAddress=AA-BB-CC-11-12-01, NADAddress=192.168.254.11, EndpointCoA=Reauth, CPMSessionID=luisx111201,"
+    result:
+      custom:
+        cisco_ise:
+          attributes:
+            CPMSessionID: "luisx111201"
+            ConfigVersionId: 441
+            EndpointCoA: "Reauth"
+            NADAddress: "192.168.254.11"
+          category: "MyDevices"
+          endpoint:
+            mac: "aa:bb:cc:11:12:01"
+            mac_octets:
+              o1: "aa"
+              o2: "bb"
+              o3: "cc"
+              o4: "11"
+              o5: "12"
+              o6: "01"
+            mac_raw: "AA-BB-CC-11-12-01"
+          message_code: "88015"
+          message_id: "0000052641"
+          message_text: "Failed to perform a CoA re-authentication"
+          node: "ise-1"
+          segment:
+            number: 0
+            total: 1
+          sequence: "0000055583"
+          severity: "ERROR"
+        evt:
+          name: "MyDevices"
         timestamp: 1794478775541
       message: "2026-11-12 10:19:35.541 +00:00 0000055583 88015 ERROR MyDevices: Failed to perform a CoA re-authentication, ConfigVersionId=441, EPMacAddress=AA-BB-CC-11-12-01, NADAddress=192.168.254.11, EndpointCoA=Reauth, CPMSessionID=luisx111201,"
       status: "error"
