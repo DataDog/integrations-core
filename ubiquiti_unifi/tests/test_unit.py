@@ -54,6 +54,21 @@ def test_full_check_metrics_and_metadata(
     )
     aggregator.assert_metric('ubiquiti_unifi.site.clients', value=1, tags=[*site_tags, 'client_type:wired'])
     aggregator.assert_metric('ubiquiti_unifi.site.clients', value=2, tags=[*site_tags, 'client_type:wireless'])
+    workstation_tags = [
+        *site_tags,
+        'device_namespace:default',
+        'device_id:020000000002',
+        'client_id:33333333-3333-4333-8333-333333333301',
+        'client_mac:02:00:00:00:01:01',
+        'client_ip:192.0.2.50',
+        'client_name:Workstation-01',
+        'client_type:wired',
+        'client_access:default',
+    ]
+    aggregator.assert_metric('ubiquiti_unifi.client.connected', value=1, tags=workstation_tags)
+    aggregator.assert_metric('ubiquiti_unifi.client.connected', count=3)
+    aggregator.assert_metric('ubiquiti_unifi.client.connection_duration', count=1, tags=workstation_tags)
+    aggregator.assert_metric('ubiquiti_unifi.client.connection_duration', count=3)
     aggregator.assert_metric('ubiquiti_unifi.site.vpn.tunnels', value=1, tags=[*site_tags, 'vpn_type:ipsec'])
     aggregator.assert_metric('ubiquiti_unifi.site.wans', value=2, tags=site_tags)
     aggregator.assert_metric('ubiquiti_unifi.site.networks', value=2, tags=site_tags)
@@ -737,6 +752,93 @@ def test_device_tags_cache_across_non_metadata_runs_and_refresh(
         m for m in aggregator.metrics('ubiquiti_unifi.device.reachability') if 'device_id:020000000002' in m.tags
     ]
     assert 'unifi_device_tag:rack-a' in sw_metrics[0].tags
+
+
+def test_per_client_metrics_duration_and_optional_tags(
+    aggregator, dd_run_check, fake_http_response, instance, monkeypatch
+):
+    # 2026-01-15T09:05:27Z (exactly 3600s after Workstation-01 connectedAt)
+    fixed_now = 1768467927.0
+    monkeypatch.setattr(check_module.time, 'time', lambda: fixed_now)
+
+    register_full_site_responses(fake_http_response)
+    fake_http_response(
+        f'{BASE_URL}/sites/{SITE_ID}/clients',
+        json_data={
+            'offset': 0,
+            'limit': 25,
+            'count': 3,
+            'totalCount': 3,
+            'data': [
+                {
+                    'type': 'WIRED',
+                    'id': '33333333-3333-4333-8333-333333333301',
+                    'name': 'Workstation-01',
+                    'connectedAt': '2026-01-15T08:05:27Z',
+                    'ipAddress': '192.0.2.50',
+                    'macAddress': '02:00:00:00:01:AA',
+                    'uplinkDeviceId': SWITCH_ID,
+                    'access': {'type': 'GUEST'},
+                },
+                {
+                    'type': 'VPN',
+                    'id': '33333333-3333-4333-8333-333333333309',
+                    'name': 'Remote-VPN-01',
+                    'ipAddress': '192.0.2.99',
+                    'uplinkDeviceId': '99999999-9999-4999-8999-999999999999',
+                },
+                {
+                    'type': 'WIRELESS',
+                    'id': '33333333-3333-4333-8333-333333333310',
+                    'name': 'Invalid-Time-Client',
+                    'connectedAt': 'not-a-timestamp',
+                    'uplinkDeviceId': SWITCH_ID,
+                },
+            ],
+        },
+    )
+
+    check = UbiquitiUnifiCheck('ubiquiti_unifi', {}, [instance])
+    dd_run_check(check)
+
+    site_tags = ['console_host:192.0.2.1', 'site:default', 'site_name:Default']
+    wired_tags = [
+        *site_tags,
+        'device_namespace:default',
+        'device_id:020000000002',
+        'client_id:33333333-3333-4333-8333-333333333301',
+        'client_mac:02:00:00:00:01:aa',
+        'client_ip:192.0.2.50',
+        'client_name:Workstation-01',
+        'client_type:wired',
+        'client_access:guest',
+    ]
+    aggregator.assert_metric('ubiquiti_unifi.client.connected', value=1, tags=wired_tags)
+    aggregator.assert_metric('ubiquiti_unifi.client.connection_duration', value=3600.0, tags=wired_tags)
+
+    # Client with unmatched uplinkDeviceId, no access, and no connectedAt omits device_id, client_access, duration
+    vpn_tags = [
+        *site_tags,
+        'device_namespace:default',
+        'client_id:33333333-3333-4333-8333-333333333309',
+        'client_ip:192.0.2.99',
+        'client_name:Remote-VPN-01',
+        'client_type:vpn',
+    ]
+    aggregator.assert_metric('ubiquiti_unifi.client.connected', value=1, tags=vpn_tags)
+    aggregator.assert_metric('ubiquiti_unifi.client.connection_duration', count=0, tags=vpn_tags)
+
+    # Client with invalid connectedAt emits client.connected but skips client.connection_duration
+    bad_ts_tags = [
+        *site_tags,
+        'device_namespace:default',
+        'device_id:020000000002',
+        'client_id:33333333-3333-4333-8333-333333333310',
+        'client_name:Invalid-Time-Client',
+        'client_type:wireless',
+    ]
+    aggregator.assert_metric('ubiquiti_unifi.client.connected', value=1, tags=bad_ts_tags)
+    aggregator.assert_metric('ubiquiti_unifi.client.connection_duration', count=0, tags=bad_ts_tags)
 
 
 @pytest.mark.parametrize(
