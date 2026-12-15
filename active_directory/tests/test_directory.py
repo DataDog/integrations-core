@@ -919,9 +919,8 @@ def test_child_global_groups_in_forest_root_groups_are_expanded_locally(
     assert records[guid_str(3)]['privileged_groups'] == ['Enterprise Admins']
 
 
-def test_local_expansion_is_one_search_per_forest_root_group(aggregator, dd_run_check, fake_directory, clock):
-    # The Global Catalog returns every group nested at any depth; a local search per group would repeat the deeper
-    # ones and multiply the load on the PDC emulator.
+def enterprise_admins_with_nested_groups() -> tuple[Entry, tuple[str, str, str], tuple[Entry, Entry, Entry]]:
+    """Enterprise Admins, and three child-domain groups that can be nested in it: Tier0, Ops and Deep."""
     enterprise_admins = {
         'distinguishedName': [ENTERPRISE_ADMINS_DN],
         'sAMAccountName': ['Enterprise Admins'],
@@ -931,6 +930,13 @@ def test_local_expansion_is_one_search_per_forest_root_group(aggregator, dd_run_
     tier0 = {'distinguishedName': [tier0_dn], 'objectSid': [sid_to_bytes(f'{DOMAIN_SID}-1105')]}
     ops = {'distinguishedName': [ops_dn], 'objectSid': [sid_to_bytes(f'{DOMAIN_SID}-1107')]}
     deep = {'distinguishedName': [deep_dn], 'objectSid': [sid_to_bytes(f'{DOMAIN_SID}-1108')]}
+    return enterprise_admins, (tier0_dn, ops_dn, deep_dn), (tier0, ops, deep)
+
+
+def test_local_expansion_is_one_search_per_forest_root_group(aggregator, dd_run_check, fake_directory, clock):
+    # The Global Catalog returns every group nested at any depth; a local search per group would repeat the deeper
+    # ones and multiply the load on the PDC emulator.
+    enterprise_admins, (tier0_dn, ops_dn, deep_dn), (tier0, ops, deep) = enterprise_admins_with_nested_groups()
     directory = fake_directory(
         FakeDirectory(
             root_dn=ROOT_DN,
@@ -983,25 +989,11 @@ def test_nested_group_without_dn_keeps_its_rid_and_the_other_root_groups(
     assert records[guid_str(2)]['privileged_groups'] == ['Schema Admins']
 
 
-def forest_root_groups_with_two_local_batches():
-    """Enterprise Admins with two nested child-domain groups, split into one local search each."""
-    enterprise_admins = {
-        'distinguishedName': [ENTERPRISE_ADMINS_DN],
-        'sAMAccountName': ['Enterprise Admins'],
-        'objectSid': [sid_to_bytes(f'{ROOT_SID}-519')],
-    }
-    tier0_dn, ops_dn, deep_dn = (f'CN={name},OU=Groups,{DOMAIN_DN}' for name in ('Tier0', 'Ops', 'Deep'))
-    tier0 = {'distinguishedName': [tier0_dn], 'objectSid': [sid_to_bytes(f'{DOMAIN_SID}-1105')]}
-    ops = {'distinguishedName': [ops_dn], 'objectSid': [sid_to_bytes(f'{DOMAIN_SID}-1107')]}
-    deep = {'distinguishedName': [deep_dn], 'objectSid': [sid_to_bytes(f'{DOMAIN_SID}-1108')]}
-    return enterprise_admins, (tier0_dn, ops_dn, deep_dn), (tier0, ops, deep)
-
-
 def test_local_expansion_is_split_when_the_filter_is_too_large(
     aggregator, dd_run_check, fake_directory, clock, monkeypatch
 ):
     # Past the byte bound the expansion runs as several searches, and groups found by any of them still count.
-    enterprise_admins, (tier0_dn, ops_dn, deep_dn), (tier0, ops, deep) = forest_root_groups_with_two_local_batches()
+    enterprise_admins, (tier0_dn, ops_dn, deep_dn), (tier0, ops, deep) = enterprise_admins_with_nested_groups()
     monkeypatch.setattr(
         'datadog_checks.active_directory.directory.MAX_FILTER_BYTES', len(nested_groups_filter(tier0_dn).encode())
     )
@@ -1029,7 +1021,7 @@ def test_failed_local_batch_keeps_the_memberships_already_collected(
 ):
     # One failed search must not drop the groups the Global Catalog and the other batches already returned, nor the
     # forest root groups read after it.
-    enterprise_admins, (tier0_dn, ops_dn, deep_dn), (tier0, ops, deep) = forest_root_groups_with_two_local_batches()
+    enterprise_admins, (tier0_dn, ops_dn, deep_dn), (tier0, ops, deep) = enterprise_admins_with_nested_groups()
     schema_admins_dn = f'CN=Schema Admins,CN=Users,{ROOT_DN}'
     schema_admins = {
         'distinguishedName': [schema_admins_dn],
