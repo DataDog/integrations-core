@@ -1,0 +1,38 @@
+{
+  "version": 2,
+  "created_at": "2026-12-01",
+  "last_updated_at": "2026-12-01",
+  "title": "NVLink port is degraded on a Blackwell GPU",
+  "description": "For NVIDIA B200 and GB200 GPUs only. Notifies when an NVLink port's 24-hour degradation score reaches 1: effective errors + failed link recoveries + successful recoveries / 10 + uncorrectable PLR codes / 50,000. Signals below their own threshold can add up to trigger it.",
+  "tags": [
+    "integration:gpu"
+  ],
+  "definition": {
+    "message": "{{#is_alert}}\n## What's happening?\n\nNVLink port `{{nvlink_port.name}}` of GPU `{{gpu_uuid.name}}` on host `{{host.name}}` reached a degradation score of at least 1 over the last 24 hours. The score is effective errors + failed link recoveries + successful link recoveries / 10 + uncorrectable PLR codes / 50,000. A single effective error or failed recovery is enough; smaller counts of successful recoveries and uncorrectable PLR codes can also add up to 1.\n\nThe Datadog `nvlink_port` tag counts from 1 (`1` to `18`). Subtract 1 to get the link ID that `nvidia-smi nvlink` and most hardware providers use (`0` to `17`).\n{{/is_alert}}\n\n{{#is_recovery}}\n## Recovered\n\nThe degradation score of NVLink port `{{nvlink_port.name}}` of GPU `{{gpu_uuid.name}}` on host `{{host.name}}` is back below its recovery threshold.\n{{/is_recovery}}\n\n{{^is_recovery}}\n\n---\n\n## Impact\n\nA degraded NVLink port lowers GPU-to-GPU bandwidth and can make multi-GPU jobs such as distributed training slow down or fail.\n\n---\n\n## Why?\n\nPossible causes:\n* **A faulty or badly seated NVLink cable or connector.**\n* **A failing NVLink switch tray or port** in the NVLink domain.\n* **A GPU-side NVLink fault.** This is likely when only one GPU in the domain shows errors.\n\n---\n\n## How to troubleshoot and resolve the issue?\n\n1. Run `nvidia-smi nvlink -s -i {{gpu_uuid.name}}` and `nvidia-smi nvlink -e -i {{gpu_uuid.name}}` on `{{host.name}}` to check the link state and error counters (link ID = `nvlink_port` - 1).\n2. Check whether other ports on the same GPU, or GPUs in the same NVLink domain, show errors too. That points to a cable, tray or switch fault rather than the GPU.\n3. Drain multi-GPU workloads from `{{host.name}}` and open a ticket with your hardware provider, quoting the 0-based link ID.\n\n---\n\n## Related links\n\n* [Open in GPU Monitoring](/gpu-monitoring?mEnd={{eval \"last_triggered_at_epoch+1800000\"}}&mFilter=host:{{host.name}}&mGpuResource=gpu_uuid&mPage=fleet&mStart={{eval \"first_triggered_at_epoch-1800000\"}}&mView=nvidia&paused=true)\n* [Documentation](https://docs.datadoghq.com/gpu_monitoring/)\n{{/is_recovery}}",
+    "name": "[GPU] NVLink port degraded on {{host.name}}",
+    "options": {
+      "include_tags": true,
+      "new_group_delay": 3600,
+      "notify_audit": false,
+      "on_missing_data": "default",
+      "renotify_interval": 0,
+      "require_full_window": false,
+      "silenced": {},
+      "thresholds": {
+        "critical": 1,
+        "critical_recovery": 0.2
+      }
+    },
+    "priority": null,
+    "query": "sum(last_1d):default_zero(monotonic_diff(max:gpu.nvlink.errors.effective{gpu_host:true AND gpu_device IN (nvidia_b200,nvidia_gb200) AND NOT gpu_uuid:mig-* AND NOT gpu_virtualization_mode:vgpu AND NOT gpu_slicing_mode:mig*} by {host,gpu_uuid,nvlink_port})) + default_zero(monotonic_diff(max:gpu.nvlink.recovery.events.failed{gpu_host:true AND gpu_device IN (nvidia_b200,nvidia_gb200) AND NOT gpu_uuid:mig-* AND NOT gpu_virtualization_mode:vgpu AND NOT gpu_slicing_mode:mig*} by {host,gpu_uuid,nvlink_port})) + default_zero(monotonic_diff(max:gpu.nvlink.recovery.events.successful{gpu_host:true AND gpu_device IN (nvidia_b200,nvidia_gb200) AND NOT gpu_uuid:mig-* AND NOT gpu_virtualization_mode:vgpu AND NOT gpu_slicing_mode:mig*} by {host,gpu_uuid,nvlink_port})) / 10 + default_zero(monotonic_diff(max:gpu.nvlink.plr.rx.uncorrectable_code{gpu_host:true AND gpu_device IN (nvidia_b200,nvidia_gb200) AND NOT gpu_uuid:mig-* AND NOT gpu_virtualization_mode:vgpu AND NOT gpu_slicing_mode:mig*} by {host,gpu_uuid,nvlink_port})) / 50000 >= 1",
+    "tags": [
+      "integration:gpu",
+      "gpu_availability:degraded",
+      "gpu_state:degraded",
+      "gpu_issue:nvlink_port_degraded",
+      "gpu_monitor_id:gpu_nvlink_port_degraded_corroborated",
+      "template_version:1"
+    ],
+    "type": "query alert"
+  }
+}

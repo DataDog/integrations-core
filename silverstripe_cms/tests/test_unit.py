@@ -146,3 +146,30 @@ def test_build_query(instance):
 
     query = 'SELECT `ClassName`, COUNT(*) as `RowCount` FROM `File` WHERE `CanViewType`=\'Anyone\' GROUP BY `ClassName`'
     assert result == query
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "extra_config, expected_use_tls",
+    [
+        pytest.param({}, False, id="default_plaintext"),
+        pytest.param({"SILVERSTRIPE_DATABASE_USE_TLS": False}, False, id="tls_disabled"),
+        pytest.param({"SILVERSTRIPE_DATABASE_USE_TLS": True}, True, id="tls_enabled"),
+    ],
+)
+def test_mysql_tls_config(instance, extra_config, expected_use_tls):
+    instance["SILVERSTRIPE_DATABASE_TYPE"] = "MySQL"
+    instance.update(extra_config)
+    check = SilverstripeCMSCheck("silverstripe_cms", {}, [instance])
+    tls_context = MagicMock()
+
+    with (
+        patch.object(check, "get_tls_context", return_value=tls_context),
+        patch("datadog_checks.silverstripe_cms.database_client.pymysql.connect") as mock_connect,
+    ):
+        check.initialize_db_client()
+        check.db_client.create_connection()
+
+    connect_kwargs = mock_connect.call_args.kwargs
+    assert connect_kwargs["ssl_disabled"] is (not expected_use_tls)
+    assert connect_kwargs["ssl"] is (tls_context if expected_use_tls else None)

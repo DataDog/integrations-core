@@ -1,0 +1,1 @@
+Remove `orjson` from the Agent. Custom checks that import `orjson` fail to load until they switch to `meteorjson` or `datadog_checks.base.utils.format.json`.

@@ -46,6 +46,11 @@ class BaseAgent[TMessage](ABC):
         return deepcopy(self._history)
 
     @property
+    def has_history(self) -> bool:
+        """Whether the conversation holds any message, false for a fresh or reset agent."""
+        return bool(self._history)
+
+    @property
     def system_prompt(self) -> str:
         """The agent's active system prompt."""
         return self._system_prompt

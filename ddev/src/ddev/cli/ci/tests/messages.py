@@ -16,6 +16,7 @@ if TYPE_CHECKING:
     from pathlib import Path
 
     from ddev.cli.ci.tests.progress import DispatcherProgress, ExecutionState
+    from ddev.cli.ci.tests.status import TeardownOverride
     from ddev.utils.github_async.models import WorkflowJob
     from ddev.utils.junit import JUnitReport, JUnitTestCase
 
@@ -187,6 +188,7 @@ class BatchFinished(BaseMessage):
     workflow_url: str
     artifacts_path: str
     batch_jobs: list[BatchJobResult] = field(default_factory=list)
+    teardown_override: TeardownOverride | None = None
 
 
 @dataclass

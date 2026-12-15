@@ -1,0 +1,1 @@
+Add cancellation and tag helpers to `DBMAsyncJob` (`JobCancelledError`, `is_cancelled`, `raise_if_cancelled`, `get_tags`), add `DatabaseCheck.get_async_job`, automatically clear `job._check` in `DatabaseCheck.shutdown_async_jobs`, and initialize `DBMAsyncJob._last_run_start` in `__init__`.

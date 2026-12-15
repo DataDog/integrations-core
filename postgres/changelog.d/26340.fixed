@@ -1,0 +1,1 @@
+Filter template databases via `datistemplate` across Postgres collectors and remove `template0` and `template1` from default exclude and ignore lists.

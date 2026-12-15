@@ -13,6 +13,7 @@ from ddev.ai.runtime.gateway_transport import (
     ATTRIBUTION_HEADER,
     CREDENTIAL_HEADERS,
     GATEWAY_BASE_URL,
+    ML_APP_TAG_HEADER,
     PROVIDER_HEADER,
     GatewayTransport,
 )
@@ -123,7 +124,7 @@ class _DirectTransport(httpx2.AsyncBaseTransport):
 
     async def handle_async_request(self, request: httpx2.Request) -> httpx2.Response:
         header = self._scheme.header
-        for name in (*CREDENTIAL_HEADERS, PROVIDER_HEADER, ATTRIBUTION_HEADER, header):
+        for name in (*CREDENTIAL_HEADERS, PROVIDER_HEADER, ATTRIBUTION_HEADER, ML_APP_TAG_HEADER, header):
             request.headers.pop(name, None)
         request.headers[header] = self._scheme.prefix + await self._tokens.token_for(self._provider)
         try:

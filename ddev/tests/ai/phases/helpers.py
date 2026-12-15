@@ -85,6 +85,10 @@ class MockAgent:
     def system_prompt(self) -> str:
         return self._system_prompt
 
+    @property
+    def has_history(self) -> bool:
+        return bool(self._history)
+
     async def send(
         self,
         content: str | list[ToolResultMessage],
