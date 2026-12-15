@@ -193,7 +193,7 @@ def test_tag_open_pr_authentication_failure_aborts_before_tagging(ddev, git, lis
     result = _run_tag(ddev, '--final', input='y\n')
 
     assert result.exit_code == 1, result.output
-    assert 'ddev config set github.token' in result.output
+    assert 'GitHub denied' in result.output
     assert 'unable to check for open PRs' not in result.output
     git.tag.assert_not_called()
     git.push.assert_not_called()
@@ -531,7 +531,7 @@ def test_build_agent_yaml_workflow_authentication_failure_uses_central_handler(d
     result = _run_tag(ddev, '--final', '--skip-open-pr-check', input='y\n')
 
     assert result.exit_code == 1, result.output
-    assert 'ddev config set github.token' in result.output
+    assert 'GitHub denied' in result.output
     assert 'gh workflow run update-build-agent-yaml.yml -f branch=7.56.x' in result.output
     stale_build_agent_yaml.tag.assert_called_once_with('7.56.0', message='7.56.0', ref=ORIGIN_REF)
     stale_build_agent_yaml.push.assert_called_once_with('7.56.0')
@@ -791,7 +791,7 @@ def test_agent_pr_authentication_failure_aborts_before_tagging(ddev, agent_pr, f
 
     assert result.exit_code == 1, result.output
     agent_pr.tag.assert_not_called()
-    assert 'ddev config set github.token' in result.output
+    assert 'GitHub denied' in result.output
     assert 'bump PR could not be created' not in result.output
 
 

@@ -27,8 +27,8 @@ if TYPE_CHECKING:
 
 RUN_MANIFEST_NAME = 'run.json'
 NO_MATCHING_PR_REASON = 'no open pull request matches the requested revision'
+MERGE_CONFLICT_REASON = 'the pull request has merge conflicts'
 
-# `merge_commit_sha` reads null only while GitHub recomputes the synthetic merge.
 MERGE_COMMIT_REFRESH_ATTEMPTS = 3
 MERGE_COMMIT_REFRESH_SECONDS = 2.0
 
@@ -117,7 +117,7 @@ class PullRequestResolver:
     base_branch: str | None = None
 
     async def resolve(self, client: AsyncGitHubClient) -> PullRequest | None:
-        """Return the matching open PR, or None if it is closed, missing from lookup, or superseded."""
+        """Return the matching open PR, with a merge commit unless it conflicts, or `None` if no PR matches."""
         from ddev.cli.ci.tests.changes import ChangeResolutionError
         from ddev.utils.github_async import PaginationData
 
@@ -152,12 +152,12 @@ class PullRequestResolver:
             raise ChangeResolutionError(f'Pull request {pull.number} reports no branch references.')
         if not self._matches(pull):
             return None
-        if pull.merge_commit_sha is None:
+        if pull.mergeable is not False and pull.merge_commit_sha is None:
             pull = await self._await_merge_commit(client, pull)
         return pull
 
     async def _await_merge_commit(self, client: AsyncGitHubClient, resolved: PullRequest) -> PullRequest:
-        """Wait briefly for GitHub to publish a synthetic merge commit."""
+        """Wait briefly for GitHub to publish a synthetic merge commit or report a conflict."""
         import asyncio
 
         from ddev.cli.ci.tests.changes import ChangeResolutionError
@@ -171,7 +171,7 @@ class PullRequestResolver:
                 raise ChangeResolutionError(
                     f'Pull request {resolved.number} changed while its merge commit was awaited.'
                 )
-            if pull.merge_commit_sha is not None:
+            if pull.mergeable is False or pull.merge_commit_sha is not None:
                 return pull
 
         raise ChangeResolutionError(
@@ -193,6 +193,11 @@ class PullRequestResolver:
         if self.head_branch is not None and pull.head.ref != self.head_branch:
             return False
         return self.base_branch is None or pull.base.ref == self.base_branch
+
+
+@dataclass(frozen=True)
+class NoOpRun:
+    reason: str
 
 
 class ResolvedRun(BaseModel):
@@ -251,8 +256,8 @@ def write_run_manifest(base_path: Path, *, run: ResolvedRun) -> None:
     """Write the resolved run's manifest as machine-readable JSON under its output directory.
 
     Written before planning, so the manifest exists for `--resolve-only` runs, dry runs, and runs
-    whose plan turns out empty. A stale or missing pull request resolves no run and so produces
-    no manifest.
+    whose plan turns out empty. A pull request that no longer matches or has merge conflicts
+    resolves no run and produces no manifest.
     """
     base_path.mkdir(parents=True, exist_ok=True)
     (base_path / RUN_MANIFEST_NAME).write_text(f'{run.model_dump_json(indent=2)}\n', encoding='utf-8')
@@ -293,8 +298,8 @@ def resolve_run(
     head_tag: str | None = None,
     context: str = 'master',
     monitor: ComponentMonitor | None = None,
-) -> ResolvedRun | None:
-    """Resolve what to test, reporting why a run has nothing left to test before returning None.
+) -> ResolvedRun | NoOpRun:
+    """Resolve what to test, or report why there is nothing to test.
 
     A pull request run's context is always `pr`, whatever *context* says.
 
@@ -478,21 +483,22 @@ def resolve_pull_request_run(
     all_targets: bool,
     exclude_targets: tuple[str, ...] = (),
     monitor: ComponentMonitor | None = None,
-) -> ResolvedRun | None:
+) -> ResolvedRun | NoOpRun:
     """Read the pull request from the API, in one client session."""
     import asyncio
 
     if monitor is not None:
         monitor.logger.info('Resolving pull request', pr_number=resolver.number, all_targets=all_targets)
 
-    async def resolve() -> ResolvedRun | None:
+    async def resolve() -> ResolvedRun | NoOpRun:
         async with github_client() as client:
             pull = await resolver.resolve(client)
-            if pull is None:
+            if pull is None or pull.mergeable is False:
+                reason = NO_MATCHING_PR_REASON if pull is None else MERGE_CONFLICT_REASON
                 if monitor is not None:
-                    monitor.logger.info('Nothing to test', reason=NO_MATCHING_PR_REASON)
-                app.display_info('No open pull request matches the requested revision, so there is nothing to test.')
-                return None
+                    monitor.logger.info('Nothing to test', reason=reason)
+                app.display_info(f'{reason.capitalize()}, so there is nothing to test.')
+                return NoOpRun(reason)
             assert pull.head is not None and pull.base is not None, 'Resolved PRs have branch references.'
             assert pull.merge_commit_sha is not None, 'Resolved PRs have a merge commit.'
 
