@@ -198,6 +198,16 @@ def test_full_check_metrics_and_metadata(
     aggregator.assert_metric('ubiquiti_unifi.device.fan.level', value=35.0, tags=gateway_tags)
     aggregator.assert_metric('ubiquiti_unifi.device.hardware.status', value=1, tags=gateway_tags)
 
+    gw_storage_tags = [*gateway_tags, 'mount_point:/persistent', 'storage_name:Backup', 'storage_type:eMMC']
+    aggregator.assert_metric('ubiquiti_unifi.device.storage.size', value=2000000000.0, tags=gw_storage_tags)
+    aggregator.assert_metric('ubiquiti_unifi.device.storage.used', value=400000000.0, tags=gw_storage_tags)
+    aggregator.assert_metric('ubiquiti_unifi.device.storage.utilization', value=20.0, tags=gw_storage_tags)
+
+    # Switch PoE budget and utilization (total_max_power=95W, Port 11 draws "8.83"W)
+    aggregator.assert_metric('ubiquiti_unifi.device.poe.max_power', value=95.0, tags=switch_tags)
+    aggregator.assert_metric('ubiquiti_unifi.device.poe.used_power', value=8.83, tags=switch_tags)
+    aggregator.assert_metric('ubiquiti_unifi.device.poe.utilization', value=(8.83 / 95.0) * 100.0, tags=switch_tags)
+
     # Switch general_temperature fallback + PoE port status/power & counters
     aggregator.assert_metric(
         'ubiquiti_unifi.device.temperature',
@@ -1076,6 +1086,100 @@ def test_speedtest_server_matches_gw_mac_and_country_fallback(aggregator, dd_run
     aggregator.assert_metric('ubiquiti_unifi.wan.speedtest.download', value=942.5, tags=expected_tags)
     aggregator.assert_metric('ubiquiti_unifi.wan.speedtest.upload', value=881.2, tags=expected_tags)
     aggregator.assert_metric('ubiquiti_unifi.wan.speedtest.latency', value=6.0, tags=expected_tags)
+
+
+def test_poe_budget_and_storage_edge_cases(aggregator, dd_run_check, fake_http_response, instance):
+    register_full_site_responses(fake_http_response)
+
+    stat_device = load_fixture('stat_device.json')
+    # Gateway: add a zero-size storage volume (must emit used but skip size & utilization) and comma-sanitized tags
+    stat_device['data'][0]['storage'] = [
+        {
+            'mount_point': '/srv',
+            'name': 'Primary, Disk',
+            'type': 'NVMe, Gen4',
+            'size': 0,
+            'used': 0,
+        },
+        {
+            'mount_point': '/data',
+            'name': 'Data',
+            'type': 'SSD',
+            'size': 1000,
+            'used': 250,
+        },
+    ]
+    # Switch: test multi-port string poe_power summation (4.25 + 5.75 = 10.0 out of 100W)
+    stat_device['data'][1]['total_max_power'] = 100
+    stat_device['data'][1]['port_table'][0]['poe_power'] = '4.25'
+    stat_device['data'][1]['port_table'][1]['poe_power'] = '5.75'
+    stat_device['data'][1]['port_table'][2]['poe_power'] = '0.00'
+    # AP: simulate a zero-draw PoE switch budget (total_max_power=60, no port_table draw -> 0W / 0%)
+    stat_device['data'][2]['total_max_power'] = 60
+    stat_device['data'][2]['port_table'] = [{'port_idx': 1, 'poe_power': '0.00'}]
+
+    fake_http_response(f'{ROOT_URL}/api/s/default/stat/device', json_data=stat_device)
+
+    check = UbiquitiUnifiCheck('ubiquiti_unifi', {}, [instance])
+    dd_run_check(check)
+
+    site_tags = ['console_host:192.0.2.1', 'site:default', 'site_name:Default']
+    gateway_tags = [
+        *site_tags,
+        'device_namespace:default',
+        'device_id:020000000001',
+        'device_name:Lab Gateway Pro',
+        'device_type:router',
+        'device_model:UDM Pro',
+        'device_ip:192.0.2.1',
+        'firmware_version:6.0.19',
+        'unifi_device_tag:core-infra',
+    ]
+    switch_tags = [
+        *site_tags,
+        'device_namespace:default',
+        'device_id:020000000002',
+        'device_name:Core Switch 24 PoE',
+        'device_type:switch',
+        'device_model:USW-24-PoE',
+        'device_ip:192.0.2.2',
+        'firmware_version:7.6.11',
+        'unifi_device_tag:core-infra',
+        'unifi_device_tag:floor-1',
+    ]
+    ap_tags = [
+        *site_tags,
+        'device_namespace:default',
+        'device_id:020000000003',
+        'device_name:Office AP Pro',
+        'device_type:access_point',
+        'device_model:U7 Pro XG',
+        'device_ip:192.0.2.3',
+        'firmware_version:8.8.14',
+        'unifi_device_tag:floor-1',
+    ]
+
+    # Multi-port string PoE summation
+    aggregator.assert_metric('ubiquiti_unifi.device.poe.max_power', value=100.0, tags=switch_tags)
+    aggregator.assert_metric('ubiquiti_unifi.device.poe.used_power', value=10.0, tags=switch_tags)
+    aggregator.assert_metric('ubiquiti_unifi.device.poe.utilization', value=10.0, tags=switch_tags)
+
+    # Zero-draw PoE budget
+    aggregator.assert_metric('ubiquiti_unifi.device.poe.max_power', value=60.0, tags=ap_tags)
+    aggregator.assert_metric('ubiquiti_unifi.device.poe.used_power', value=0.0, tags=ap_tags)
+    aggregator.assert_metric('ubiquiti_unifi.device.poe.utilization', value=0.0, tags=ap_tags)
+
+    # Zero-size storage volume skips size and utilization, sanitizes commas in tags
+    zero_tags = [*gateway_tags, 'mount_point:/srv', 'storage_name:Primary Disk', 'storage_type:NVMe Gen4']
+    aggregator.assert_metric('ubiquiti_unifi.device.storage.used', value=0.0, tags=zero_tags)
+    aggregator.assert_metric('ubiquiti_unifi.device.storage.size', count=0, tags=zero_tags)
+    aggregator.assert_metric('ubiquiti_unifi.device.storage.utilization', count=0, tags=zero_tags)
+
+    # Valid storage volume emits all three
+    data_tags = [*gateway_tags, 'mount_point:/data', 'storage_name:Data', 'storage_type:SSD']
+    aggregator.assert_metric('ubiquiti_unifi.device.storage.size', value=1000.0, tags=data_tags)
+    aggregator.assert_metric('ubiquiti_unifi.device.storage.used', value=250.0, tags=data_tags)
+    aggregator.assert_metric('ubiquiti_unifi.device.storage.utilization', value=25.0, tags=data_tags)
 
 
 @pytest.mark.parametrize(

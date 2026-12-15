@@ -809,6 +809,46 @@ class UbiquitiUnifiCheck(AgentCheck, ConfigMixin):
         if isinstance(overheating, bool):
             self.gauge('device.hardware.status', 0 if overheating else 1, tags=dev_tags)
 
+        max_power = _coerce_float(stat_device.get('total_max_power'))
+        if max_power is not None and max_power > 0:
+            raw_ports = stat_device.get('port_table')
+            used_power = 0.0
+            if isinstance(raw_ports, list):
+                for port in raw_ports:
+                    if not isinstance(port, dict):
+                        continue
+                    port_power = _coerce_float(port.get('poe_power'))
+                    if port_power is not None and port_power >= 0:
+                        used_power += port_power
+            self.gauge('device.poe.max_power', max_power, tags=dev_tags)
+            self.gauge('device.poe.used_power', used_power, tags=dev_tags)
+            self.gauge('device.poe.utilization', (used_power / max_power) * 100.0, tags=dev_tags)
+
+        storage_entries = stat_device.get('storage')
+        if isinstance(storage_entries, list):
+            for entry in storage_entries:
+                if not isinstance(entry, dict):
+                    continue
+                storage_tags = list(dev_tags)
+                mount_point = _sanitize_tag_value(entry.get('mount_point'))
+                if mount_point:
+                    storage_tags.append(f'mount_point:{mount_point}')
+                storage_name = _sanitize_tag_value(entry.get('name'))
+                if storage_name:
+                    storage_tags.append(f'storage_name:{storage_name}')
+                storage_type = _sanitize_tag_value(entry.get('type'))
+                if storage_type:
+                    storage_tags.append(f'storage_type:{storage_type}')
+
+                size = _coerce_float(entry.get('size'))
+                used = _coerce_float(entry.get('used'))
+                if size is not None and size > 0:
+                    self.gauge('device.storage.size', size, tags=storage_tags)
+                if used is not None and used >= 0:
+                    self.gauge('device.storage.used', used, tags=storage_tags)
+                if size is not None and size > 0 and used is not None and used >= 0:
+                    self.gauge('device.storage.utilization', (used / size) * 100.0, tags=storage_tags)
+
     def _submit_port_metrics(
         self,
         ports: list[Any],

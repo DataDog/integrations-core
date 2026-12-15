@@ -31,6 +31,15 @@
       ],
       "fan_level": 35,
       "overheating": false,
+      "storage": [
+        {
+          "mount_point": "/persistent",
+          "name": "Backup",
+          "size": 2000000000,
+          "type": "eMMC",
+          "used": 400000000
+        }
+      ],
       "uplink": {
         "port_idx": 9,
         "name": "eth8",
@@ -195,6 +204,7 @@
       },
       "general_temperature": 42,
       "overheating": false,
+      "total_max_power": 95,
       "uplink": {
         "port_idx": 17,
         "name": "eth0",
