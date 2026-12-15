@@ -1,1 +1,1 @@
-Bump minimum version of base check to 38.12.0.
+Require `datadog-checks-base` 39.1.0 or later as the TLS check opts into the backend-neutral HTTP interface and uses the shared issuer certificate downloader.
