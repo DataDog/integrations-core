@@ -1,1 +1,1 @@
-Require `datadog-checks-base` 39.1.0 or later as the TLS check opts into the backend-neutral HTTP interface and uses the shared issuer certificate downloader.
+Require `datadog-checks-base` 39.1.0 or later for the shared backend-neutral issuer certificate downloader.
