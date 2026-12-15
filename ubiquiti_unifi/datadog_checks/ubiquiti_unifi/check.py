@@ -1305,35 +1305,40 @@ class UbiquitiUnifiCheck(AgentCheck, ConfigMixin):
             self.gauge('client.satisfaction', satisfaction, tags=client_tags)
 
         # Unified throughput across wired (wired-* with fallback) and wireless clients.
+        # UniFi /stat/sta reports byte counters and rates from the AP/switch perspective
+        # (tx = AP/switch -> client = client download; rx = client -> AP/switch = client upload,
+        # matching the UniFi Web UI Down/Up columns). Normalize to the client's perspective so
+        # client.*.rx represents download (received by client) and client.*.tx represents upload
+        # (transmitted by client).
         raw_is_wired = sta.get('is_wired')
         is_wired = raw_is_wired if isinstance(raw_is_wired, bool) else cli_type == 'wired'
         if is_wired:
-            rx_bytes = _coerce_float(sta.get('wired-rx_bytes'))
-            if rx_bytes is None:
-                rx_bytes = _coerce_float(sta.get('rx_bytes'))
-            tx_bytes = _coerce_float(sta.get('wired-tx_bytes'))
-            if tx_bytes is None:
-                tx_bytes = _coerce_float(sta.get('tx_bytes'))
-            rx_bytes_r = _coerce_float(sta.get('wired-rx_bytes-r'))
-            if rx_bytes_r is None:
-                rx_bytes_r = _coerce_float(sta.get('rx_bytes-r'))
-            tx_bytes_r = _coerce_float(sta.get('wired-tx_bytes-r'))
-            if tx_bytes_r is None:
-                tx_bytes_r = _coerce_float(sta.get('tx_bytes-r'))
+            client_rx_bytes = _coerce_float(sta.get('wired-tx_bytes'))
+            if client_rx_bytes is None:
+                client_rx_bytes = _coerce_float(sta.get('tx_bytes'))
+            client_tx_bytes = _coerce_float(sta.get('wired-rx_bytes'))
+            if client_tx_bytes is None:
+                client_tx_bytes = _coerce_float(sta.get('rx_bytes'))
+            client_rx_bytes_r = _coerce_float(sta.get('wired-tx_bytes-r'))
+            if client_rx_bytes_r is None:
+                client_rx_bytes_r = _coerce_float(sta.get('tx_bytes-r'))
+            client_tx_bytes_r = _coerce_float(sta.get('wired-rx_bytes-r'))
+            if client_tx_bytes_r is None:
+                client_tx_bytes_r = _coerce_float(sta.get('rx_bytes-r'))
         else:
-            rx_bytes = _coerce_float(sta.get('rx_bytes'))
-            tx_bytes = _coerce_float(sta.get('tx_bytes'))
-            rx_bytes_r = _coerce_float(sta.get('rx_bytes-r'))
-            tx_bytes_r = _coerce_float(sta.get('tx_bytes-r'))
+            client_rx_bytes = _coerce_float(sta.get('tx_bytes'))
+            client_tx_bytes = _coerce_float(sta.get('rx_bytes'))
+            client_rx_bytes_r = _coerce_float(sta.get('tx_bytes-r'))
+            client_tx_bytes_r = _coerce_float(sta.get('rx_bytes-r'))
 
-        if rx_bytes is not None and rx_bytes >= 0:
-            self.monotonic_count('client.bytes.rx', rx_bytes, tags=client_tags)
-        if tx_bytes is not None and tx_bytes >= 0:
-            self.monotonic_count('client.bytes.tx', tx_bytes, tags=client_tags)
-        if rx_bytes_r is not None:
-            self.gauge('client.bandwidth.rx.rate', rx_bytes_r * 8.0, tags=client_tags)
-        if tx_bytes_r is not None:
-            self.gauge('client.bandwidth.tx.rate', tx_bytes_r * 8.0, tags=client_tags)
+        if client_rx_bytes is not None and client_rx_bytes >= 0:
+            self.monotonic_count('client.bytes.rx', client_rx_bytes, tags=client_tags)
+        if client_tx_bytes is not None and client_tx_bytes >= 0:
+            self.monotonic_count('client.bytes.tx', client_tx_bytes, tags=client_tags)
+        if client_rx_bytes_r is not None:
+            self.gauge('client.bandwidth.rx.rate', client_rx_bytes_r * 8.0, tags=client_tags)
+        if client_tx_bytes_r is not None:
+            self.gauge('client.bandwidth.tx.rate', client_tx_bytes_r * 8.0, tags=client_tags)
 
         roam_count = _coerce_float(sta.get('roam_count'))
         if roam_count is not None and roam_count >= 0:
