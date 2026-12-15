@@ -1,9 +1,9 @@
 # (C) Datadog, Inc. 2024-present
 # All rights reserved
 # Licensed under a 3-clause BSD style license (see LICENSE)
-from collections.abc import Iterator, Mapping
+from collections.abc import Mapping
 from types import MappingProxyType
-from typing import Any
+from typing import Any, overload
 
 DDIGNORE_COMMENT: str = '/* DDIGNORE */'
 
@@ -16,49 +16,131 @@ def _compile_sql_comment(attributes: Mapping[str, Any]) -> str:
     return f'/* {comment} */' if comment else ''
 
 
-def _ends_with_line_comment(sql: str) -> bool:
+DD_QUERY_ATTRIBUTES: Mapping[str, str] = MappingProxyType({'service': 'datadog-agent'})
+AGENT_SERVICE_COMMENT: str = _compile_sql_comment(DD_QUERY_ATTRIBUTES)
+
+
+def _match_dollar_quote_tag(sql: str, pos: int) -> str | None:
+    length = len(sql)
+    i = pos + 1
+    if i < length and sql[i] == '$':
+        return '$$'
+    if i < length and (sql[i].isalpha() or sql[i] == '_'):
+        i += 1
+        while i < length and (sql[i].isalnum() or sql[i] == '_'):
+            i += 1
+        if i < length and sql[i] == '$':
+            return sql[pos : i + 1]
+    return None
+
+
+def _find_trailing_line_comment(sql: str) -> int:
+    """Return the index of a `--` line comment on the last line of `sql`, or `-1` if none."""
     last_nl = sql.rfind('\n')
     if '--' not in sql[last_nl + 1 :]:
-        return False
-    in_single_quote = False
+        return -1
+
     i = 0
     length = len(sql)
     while i < length:
         ch = sql[i]
-        if in_single_quote:
-            if ch == "'":
-                if i + 1 < length and sql[i + 1] == "'":
-                    i += 2
-                    continue
-                in_single_quote = False
+        if ch in ("'", '"'):
+            quote = ch
             i += 1
-        elif ch == "'":
-            in_single_quote = True
-            i += 1
+            while i < length:
+                if sql[i] == quote:
+                    if i + 1 < length and sql[i + 1] == quote:
+                        i += 2
+                        continue
+                    i += 1
+                    break
+                i += 1
+        elif ch == '$':
+            tag = _match_dollar_quote_tag(sql, i)
+            if tag is not None:
+                end = sql.find(tag, i + len(tag))
+                if end == -1:
+                    return -1
+                i = end + len(tag)
+            else:
+                i += 1
         elif ch == '-' and i + 1 < length and sql[i + 1] == '-':
             if i > last_nl:
-                return True
+                return i
             nl = sql.find('\n', i + 2)
             if nl == -1:
-                return True
+                return i
             i = nl + 1
         elif ch == '/' and i + 1 < length and sql[i + 1] == '*':
             end = sql.find('*/', i + 2)
             if end == -1:
-                return False
+                return -1
             i = end + 2
         else:
             i += 1
-    return False
+    return -1
 
 
-def _apply_sql_comment(
+def _append_sql_comment(body: str, comment: str) -> str:
+    line_comment_idx = _find_trailing_line_comment(body)
+    if line_comment_idx != -1:
+        before = body[:line_comment_idx].rstrip()
+        if before.endswith(';'):
+            stmt = before[:-1].rstrip()
+            if not stmt:
+                return f'{comment}; {body[line_comment_idx:]}'
+            sep = '\n' if _find_trailing_line_comment(stmt) != -1 else ' '
+            return f'{stmt}{sep}{comment}; {body[line_comment_idx:]}'
+        return f'{body}\n{comment}'
+
+    if body.endswith(';'):
+        stmt = body[:-1].rstrip()
+        if not stmt:
+            return f'{comment};'
+        sep = '\n' if _find_trailing_line_comment(stmt) != -1 else ' '
+        return f'{stmt}{sep}{comment};'
+
+    return f'{body} {comment}'
+
+
+@overload
+def apply_sql_comment(
     sql: str,
-    comment: str,
+    comment: str = ...,
+    *,
+    prepend: bool = ...,
+    ignore_query_metric: bool = ...,
+) -> str: ...
+
+
+@overload
+def apply_sql_comment[T](
+    sql: T,
+    comment: str = ...,
+    *,
+    prepend: bool = ...,
+    ignore_query_metric: bool = ...,
+) -> T: ...
+
+
+def apply_sql_comment(
+    sql: Any,
+    comment: str = AGENT_SERVICE_COMMENT,
     *,
     prepend: bool = True,
     ignore_query_metric: bool = False,
-) -> str:
+) -> Any:
+    """
+    Apply a pre-formatted SQL comment (and optionally `DDIGNORE_COMMENT`) to `sql`.
+
+    Non-string queries (such as `psycopg.sql.Composable`) are returned unchanged.
+    When `prepend=False`, comments are placed before any terminating semicolon and
+    outside trailing `--` line comments. Leading `/* DDIGNORE */` markers already
+    present on `sql` are preserved without duplication (kept leading when `prepend=True`
+    and moved trailing alongside `comment` when `prepend=False`).
+    """
+    if not isinstance(sql, str):
+        return sql
     if not comment and not ignore_query_metric:
         return sql
 
@@ -68,22 +150,20 @@ def _apply_sql_comment(
 
     has_ddignore = stripped.startswith(DDIGNORE_COMMENT)
     body = stripped[len(DDIGNORE_COMMENT) :].lstrip() if has_ddignore else stripped
+    ddignore = ignore_query_metric or has_ddignore
 
-    if comment:
-        if not body:
-            body = comment
-        elif prepend:
-            body = f'{comment} {body}'
-        elif _ends_with_line_comment(body):
-            body = f'{body}\n{comment}'
-        elif body.endswith(';'):
-            body = f'{body[:-1]} {comment};'
-        else:
-            body = f'{body} {comment}'
+    if ddignore and comment:
+        full_comment = f'{DDIGNORE_COMMENT} {comment}' if prepend else f'{comment} {DDIGNORE_COMMENT}'
+    elif ddignore:
+        full_comment = DDIGNORE_COMMENT
+    else:
+        full_comment = comment
 
-    if ignore_query_metric or has_ddignore:
-        return f'{DDIGNORE_COMMENT} {body}' if body else DDIGNORE_COMMENT
-    return body
+    if not body:
+        return full_comment
+    if prepend:
+        return f'{full_comment} {body}'
+    return _append_sql_comment(body, full_comment)
 
 
 def generate_sql_comment(**kwargs: Any) -> str:
@@ -110,150 +190,4 @@ def add_sql_comment(sql: str, prepand: bool = True, **kwargs: Any) -> str:
     "SELECT * FROM table /* foo='bar',baz='qux' */"
     """
     comment = _compile_sql_comment(kwargs)
-    return _apply_sql_comment(sql, comment, prepend=prepand)
-
-
-DD_QUERY_ATTRIBUTES: Mapping[str, str] = MappingProxyType({'service': 'datadog-agent'})
-AGENT_SERVICE_COMMENT: str = _compile_sql_comment(DD_QUERY_ATTRIBUTES)
-
-
-class CommenterCursorMixin:
-    """
-    Mixin for DB-API cursor classes that adds a SQL comment to queries executed via
-    `execute()` and `executemany()`.
-
-    Place before the driver's cursor base class in the inheritance list, for example:
-    `class CommenterCursor(CommenterCursorMixin, pymysql.cursors.Cursor): pass`.
-
-    Override `comment_attributes` or `prepend_comment` on a subclass to customize the emitted
-    comment, or pass `prepend_comment` / `ignore_query_metric` per call.
-    """
-
-    comment_attributes: Mapping[str, Any] = DD_QUERY_ATTRIBUTES
-    prepend_comment: bool = True
-    _compiled_comment: str = AGENT_SERVICE_COMMENT
-
-    def __init_subclass__(cls, **kwargs: Any) -> None:
-        super().__init_subclass__(**kwargs)
-        if 'comment_attributes' in cls.__dict__:
-            attrs = cls.comment_attributes
-            cls._compiled_comment = (
-                AGENT_SERVICE_COMMENT if attrs is DD_QUERY_ATTRIBUTES else _compile_sql_comment(attrs)
-            )
-
-    def comment_query(
-        self,
-        query: Any,
-        *,
-        prepend_comment: bool | None = None,
-        ignore_query_metric: bool = False,
-    ) -> Any:
-        if not isinstance(query, str):
-            return query
-        comment = (
-            self._compiled_comment
-            if self.comment_attributes is type(self).comment_attributes
-            else _compile_sql_comment(self.comment_attributes)
-        )
-        prepend = self.prepend_comment if prepend_comment is None else prepend_comment
-        return _apply_sql_comment(query, comment, prepend=prepend, ignore_query_metric=ignore_query_metric)
-
-    def execute(
-        self,
-        query: Any,
-        *args: Any,
-        prepend_comment: bool | None = None,
-        ignore_query_metric: bool = False,
-        **kwargs: Any,
-    ) -> Any:
-        query = self.comment_query(query, prepend_comment=prepend_comment, ignore_query_metric=ignore_query_metric)
-        return super().execute(query, *args, **kwargs)
-
-    def executemany(
-        self,
-        query: Any,
-        *args: Any,
-        prepend_comment: bool | None = None,
-        ignore_query_metric: bool = False,
-        **kwargs: Any,
-    ) -> Any:
-        query = self.comment_query(query, prepend_comment=prepend_comment, ignore_query_metric=ignore_query_metric)
-        return super().executemany(query, *args, **kwargs)
-
-
-class CommenterCursorWrapper:
-    """
-    Wrapper around a DB-API cursor that adds a SQL comment before executing each query.
-
-    Use this instead of `CommenterCursorMixin` when the underlying cursor class cannot be
-    subclassed (for example, C-extension cursors such as `pyodbc.Cursor`).
-    """
-
-    __slots__ = ('_cursor', '_compiled_comment', '_prepend_comment')
-
-    def __init__(
-        self,
-        cursor: Any,
-        attributes: Mapping[str, Any] = DD_QUERY_ATTRIBUTES,
-        prepend_comment: bool = True,
-    ) -> None:
-        self._cursor = cursor
-        self._compiled_comment = (
-            AGENT_SERVICE_COMMENT if attributes is DD_QUERY_ATTRIBUTES else _compile_sql_comment(attributes)
-        )
-        self._prepend_comment = prepend_comment
-
-    def comment_query(
-        self,
-        query: Any,
-        *,
-        prepend_comment: bool | None = None,
-        ignore_query_metric: bool = False,
-    ) -> Any:
-        if not isinstance(query, str):
-            return query
-        prepend = self._prepend_comment if prepend_comment is None else prepend_comment
-        return _apply_sql_comment(
-            query, self._compiled_comment, prepend=prepend, ignore_query_metric=ignore_query_metric
-        )
-
-    def execute(
-        self,
-        query: Any,
-        *args: Any,
-        prepend_comment: bool | None = None,
-        ignore_query_metric: bool = False,
-        **kwargs: Any,
-    ) -> Any:
-        query = self.comment_query(query, prepend_comment=prepend_comment, ignore_query_metric=ignore_query_metric)
-        result = self._cursor.execute(query, *args, **kwargs)
-        return self if result is self._cursor else result
-
-    def executemany(
-        self,
-        query: Any,
-        *args: Any,
-        prepend_comment: bool | None = None,
-        ignore_query_metric: bool = False,
-        **kwargs: Any,
-    ) -> Any:
-        query = self.comment_query(query, prepend_comment=prepend_comment, ignore_query_metric=ignore_query_metric)
-        result = self._cursor.executemany(query, *args, **kwargs)
-        return self if result is self._cursor else result
-
-    def __getattr__(self, item: str) -> Any:
-        return getattr(self._cursor, item)
-
-    def __enter__(self) -> "CommenterCursorWrapper":
-        if hasattr(self._cursor, '__enter__'):
-            self._cursor.__enter__()
-        return self
-
-    def __exit__(self, exc_type: Any, exc_val: Any, exc_tb: Any) -> Any:
-        if hasattr(self._cursor, '__exit__'):
-            return self._cursor.__exit__(exc_type, exc_val, exc_tb)
-        self._cursor.close()
-        return False
-
-    def __iter__(self) -> Iterator[Any]:
-        return iter(self._cursor)
+    return apply_sql_comment(sql, comment, prepend=prepand)

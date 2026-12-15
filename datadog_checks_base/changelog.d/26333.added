@@ -1,1 +1,1 @@
-Add cursor mixin, wrapper, and shared constants to `sql_commenter`.
+Add `apply_sql_comment` helper, shared constants, and edge-case fixes to `sql_commenter`.
