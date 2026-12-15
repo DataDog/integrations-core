@@ -17,6 +17,7 @@ if TYPE_CHECKING:
     from ddev.ai.agent.scope import AgentScope
     from ddev.ai.react.factory import ReActProcessFactory
     from ddev.ai.tools.http.response_store import ResponseStore
+    from ddev.ai.tools.lab.capture_store import CaptureStore
 
 
 @dataclass(frozen=True)
@@ -60,10 +61,12 @@ class AgentRuntimeFactory:
         provider_registry: AgentProviderRegistry,
         file_registry: FileRegistry,
         response_store: ResponseStore,
+        capture_store: CaptureStore,
     ) -> None:
         self._provider_registry = provider_registry
         self._file_registry = file_registry
         self._response_store = response_store
+        self._capture_store = capture_store
 
     def build_runtime(
         self,
@@ -82,6 +85,7 @@ class AgentRuntimeFactory:
             # forwarded untouched to tools that spawn child agents
             process_factory=process_factory,
             response_store=self._response_store,
+            capture_store=self._capture_store,
         )
         agent = self._provider_registry.build_agent(
             agent_config,

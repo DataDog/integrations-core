@@ -36,9 +36,11 @@ from ddev.ai.runtime.tokens import TokenProducer
 from ddev.ai.tools.fs.file_access_policy import FileAccessPolicy
 from ddev.ai.tools.fs.file_registry import FileRegistry
 from ddev.ai.tools.http.response_store import ResponseStore
+from ddev.ai.tools.lab.capture_store import CaptureStore
 from ddev.config.model import ConfigurationError
 
 HTTP_RESPONSES_DIR_NAME: Final = "http_responses"
+CLI_CAPTURES_DIR_NAME: Final = "cli_captures"
 
 
 def new_execution_id() -> str:
@@ -208,12 +210,19 @@ class RunResources:
         return ResponseStore(self._run_root / HTTP_RESPONSES_DIR_NAME / new_execution_id())
 
     @cached_property
+    def capture_store(self) -> CaptureStore:
+        """Run-wide lab capture store."""
+        # Shared by every execution of the run, so a resumed run keeps its captures.
+        return CaptureStore(self._run_root / CLI_CAPTURES_DIR_NAME)
+
+    @cached_property
     def agent_runtime_factory(self) -> AgentRuntimeFactoryProtocol:
         """Ready-to-use generic runtime factory."""
         return AgentRuntimeFactory(
             provider_registry=self._run_registry or self._configured_registry,
             file_registry=self.file_registry,
             response_store=self.response_store,
+            capture_store=self.capture_store,
         )
 
     @cached_property

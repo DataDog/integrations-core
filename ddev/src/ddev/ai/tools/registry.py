@@ -19,6 +19,7 @@ if TYPE_CHECKING:
     from ddev.ai.config.models import AgentConfig
     from ddev.ai.react.factory import ReActProcessFactory
     from ddev.ai.tools.http.response_store import ResponseStore
+    from ddev.ai.tools.lab.capture_store import CaptureStore
 
 
 @dataclass
@@ -30,6 +31,7 @@ class ToolContext:
     agent_config: AgentConfig
     process_factory: ReActProcessFactory
     response_store: ResponseStore
+    capture_store: CaptureStore
 
     @property
     def policy(self) -> FileAccessPolicy:
@@ -54,6 +56,10 @@ def _spawn_subagent_factory(tool_cls: type, ctx: ToolContext) -> ToolProtocol:
 
 def _response_store_factory(tool_cls: type, ctx: ToolContext) -> ToolProtocol:
     return tool_cls(ctx.response_store)
+
+
+def _capture_store_factory(tool_cls: type, ctx: ToolContext) -> ToolProtocol:
+    return tool_cls(ctx.capture_store)
 
 
 @dataclass(frozen=True)
@@ -101,6 +107,9 @@ TOOL_MANIFEST: dict[str, ToolSpec] = {
     # POST may mutate state; reviewers inspect saved responses with read_file/grep.
     "http_post": ToolSpec("http.http_post", "HttpPostTool", factory=_response_store_factory, read_only=False),
     "kubectl": ToolSpec("shell.kubectl", "KubectlTool", read_only=False),
+    # Commands run in the lab can change its state.
+    "lab_capture": ToolSpec("lab.lab_capture", "LabCaptureTool", factory=_capture_store_factory, read_only=False),
+    "lab_discard": ToolSpec("lab.lab_discard", "LabDiscardTool", factory=_capture_store_factory, read_only=False),
     "list_files": ToolSpec("shell.list_files", "ListFilesTool", read_only=True),
     "mkdir": ToolSpec("fs.mkdir", "MkdirTool", factory=_file_policy_factory, read_only=False),
     "read_file": ToolSpec("fs.read_file", "ReadFileTool", factory=_file_registry_factory, read_only=True),
@@ -150,6 +159,7 @@ class ToolRegistry:
         agent_config: AgentConfig,
         process_factory: ReActProcessFactory,
         response_store: ResponseStore,
+        capture_store: CaptureStore,
     ) -> ToolRegistry:
         """Build a ToolRegistry from a list of tool name strings.
 
@@ -158,7 +168,7 @@ class ToolRegistry:
         each owner must still read-before-write on its own.
 
         ``process_factory`` is only consumed by tools that spawn child agents.
-        `response_store` is only consumed by the HTTP tools.
+        `response_store` is only consumed by the HTTP tools, and `capture_store` by the lab tools.
         """
         ctx = ToolContext(
             file_registry=file_registry,
@@ -166,6 +176,7 @@ class ToolRegistry:
             agent_config=agent_config,
             process_factory=process_factory,
             response_store=response_store,
+            capture_store=capture_store,
         )
         tools: list[ToolProtocol] = []
         native_tool_names: list[str] = []
