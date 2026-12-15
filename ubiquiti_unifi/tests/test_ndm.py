@@ -80,12 +80,16 @@ def test_ndm_devices_interfaces_and_topology(aggregator, dd_run_check, fake_http
         'site_ref:default',
         'unifi_console:192.0.2.1',
         'unifi_network_version:11.1.61',
+        'unifi_device_tag:core-infra',
     ):
         assert expected_tag in gw_tags
 
     assert devices['020000000002']['device_type'] == 'switch'
+    assert 'unifi_device_tag:core-infra' in devices['020000000002']['tags']
+    assert 'unifi_device_tag:floor-1' in devices['020000000002']['tags']
     assert devices['020000000003']['device_type'] == 'access_point'
     assert 'device_feature:accessPoint' in devices['020000000003']['tags']
+    assert 'unifi_device_tag:floor-1' in devices['020000000003']['tags']
 
     # Interfaces: 2 gateway ports + 3 switch ports + 1 AP Ethernet uplink + 3 AP Wi-Fi radios = 9
     interfaces = {(i['device_id'], i['index']): i for i in payload['interfaces']}

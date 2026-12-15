@@ -40,6 +40,7 @@ def register_empty_site_extras(
     include_stat: bool = True,
 ) -> None:
     empty_page = {'offset': 0, 'limit': 2, 'count': 0, 'totalCount': 0, 'data': []}
+    fake_http_response(f'{base_url}/sites/{site_id}/device-tags', json_data=empty_page)
     fake_http_response(f'{base_url}/sites/{site_id}/wans', json_data=empty_page)
     fake_http_response(f'{base_url}/sites/{site_id}/networks', json_data=empty_page)
     fake_http_response(f'{base_url}/sites/{site_id}/wifi/broadcasts', json_data=empty_page)
@@ -113,6 +114,10 @@ def register_full_site_responses(
     fake_http_response(
         f'{base_url}/sites/{SITE_ID}/networks',
         json_data=load_fixture('networks.json'),
+    )
+    fake_http_response(
+        f'{base_url}/sites/{SITE_ID}/device-tags',
+        json_data=load_fixture('device_tags.json'),
     )
     fake_http_response(
         f'{base_url}/sites/{SITE_ID}/wifi/broadcasts',

@@ -7,9 +7,11 @@ import json
 
 import pytest
 
+import datadog_checks.ubiquiti_unifi.check as check_module
 from datadog_checks.base.utils.http_exceptions import HTTPClientConnectionError, HTTPClientStatusError
 from datadog_checks.dev.utils import get_metadata_metrics
 from datadog_checks.ubiquiti_unifi import UbiquitiUnifiCheck
+from datadog_checks.ubiquiti_unifi.constants import DEVICE_TAGS_REFRESH_INTERVAL
 
 from .common import (
     BASE_URL,
@@ -66,6 +68,7 @@ def test_full_check_metrics_and_metadata(
         'device_model:UDM Pro',
         'device_ip:192.0.2.1',
         'firmware_version:6.0.19',
+        'unifi_device_tag:core-infra',
     ]
     switch_tags = [
         *site_tags,
@@ -76,6 +79,8 @@ def test_full_check_metrics_and_metadata(
         'device_model:USW-24-PoE',
         'device_ip:192.0.2.2',
         'firmware_version:7.6.11',
+        'unifi_device_tag:core-infra',
+        'unifi_device_tag:floor-1',
     ]
     ap_tags = [
         *site_tags,
@@ -86,6 +91,7 @@ def test_full_check_metrics_and_metadata(
         'device_model:U7 Pro XG',
         'device_ip:192.0.2.3',
         'firmware_version:8.8.14',
+        'unifi_device_tag:floor-1',
     ]
 
     # Consistent 5 core metrics emitted on every device type (gateway, switch, AP)
@@ -271,6 +277,7 @@ def test_core_device_metrics_fallback_to_stat_device(aggregator, dd_run_check, f
         'device_ip:192.0.2.1',
         'firmware_version:6.0.19',
     ]
+    gateway_tags.append('unifi_device_tag:core-infra')
     switch_tags = [
         *site_tags,
         'device_namespace:default',
@@ -280,6 +287,8 @@ def test_core_device_metrics_fallback_to_stat_device(aggregator, dd_run_check, f
         'device_model:USW-24-PoE',
         'device_ip:192.0.2.2',
         'firmware_version:7.6.11',
+        'unifi_device_tag:core-infra',
+        'unifi_device_tag:floor-1',
     ]
 
     aggregator.assert_metric('ubiquiti_unifi.device.uptime', value=1200540.0, tags=gateway_tags)
@@ -588,6 +597,137 @@ def test_self_hosted_empty_base_path(aggregator, dd_run_check, fake_http_respons
     dd_run_check(check)
 
     aggregator.assert_metric('ubiquiti_unifi.can_connect', value=1, tags=['console_host:192.0.2.1'])
+
+
+@pytest.mark.parametrize('mode', ['empty', 'http_404', 'http_500'])
+def test_device_tags_empty_and_error_fallback(aggregator, dd_run_check, fake_http_response, instance, mode):
+    register_full_site_responses(fake_http_response)
+    tags_url = f'{BASE_URL}/sites/{SITE_ID}/device-tags'
+    if mode == 'empty':
+        fake_http_response(tags_url, json_data={'offset': 0, 'limit': 2, 'count': 0, 'totalCount': 0, 'data': []})
+    elif mode == 'http_404':
+        fake_http_response(tags_url, status_code=404, content='Not Found')
+    else:
+        fake_http_response(tags_url, status_code=500, content='Server Error')
+
+    check = UbiquitiUnifiCheck('ubiquiti_unifi', {}, [instance])
+    dd_run_check(check)
+
+    aggregator.assert_metric('ubiquiti_unifi.can_connect', value=1, tags=['console_host:192.0.2.1'])
+    aggregator.assert_metric('ubiquiti_unifi.device.reachability', count=3)
+    for m in aggregator.metrics('ubiquiti_unifi.device.reachability'):
+        assert not any(t.startswith('unifi_device_tag:') for t in m.tags)
+
+    raw_events = aggregator.get_event_platform_events('network-devices-metadata')
+    assert len(raw_events) == 1
+    payload = json.loads(raw_events[0]) if isinstance(raw_events[0], str) else raw_events[0]
+    assert len(payload['devices']) == 3
+    for dev in payload['devices']:
+        assert not any(t.startswith('unifi_device_tag:') for t in dev['tags'])
+
+    if mode == 'http_500':
+        assert len(check.warnings) == 1
+    else:
+        assert check.warnings == []
+
+
+def test_device_tags_cache_across_non_metadata_runs_and_refresh(
+    aggregator, dd_run_check, fake_http, fake_http_response, instance, monkeypatch
+):
+    clock = [1000.0]
+    monkeypatch.setattr(check_module.time, 'monotonic', lambda: clock[0])
+
+    register_full_site_responses(fake_http_response)
+    tags_url = f'{BASE_URL}/sites/{SITE_ID}/device-tags'
+    fake_http_response(
+        tags_url,
+        json_data={
+            'offset': 0,
+            'limit': 200,
+            'count': 4,
+            'totalCount': 4,
+            'data': [
+                {'id': 't1', 'name': ' floor-1 ', 'deviceIds': [SWITCH_ID]},
+                {'id': 't2', 'name': 'core-infra', 'deviceIds': [SWITCH_ID]},
+                {'id': 't3', 'name': 'core-infra', 'deviceIds': [SWITCH_ID]},
+                {'id': 't4', 'name': '   ', 'deviceIds': [SWITCH_ID]},
+            ],
+        },
+    )
+
+    check = UbiquitiUnifiCheck('ubiquiti_unifi', {}, [instance])
+
+    # Run 1 (t=1000s): fetches /device-tags once, deduplicates/sorts tags, emits on metrics and metadata
+    dd_run_check(check)
+    assert sum(1 for req in fake_http.requests if '/device-tags' in req.url) == 1
+    sw_metrics = [
+        m for m in aggregator.metrics('ubiquiti_unifi.device.reachability') if 'device_id:020000000002' in m.tags
+    ]
+    assert len(sw_metrics) == 1
+    assert 'unifi_device_tag:core-infra' in sw_metrics[0].tags
+    assert 'unifi_device_tag:floor-1' in sw_metrics[0].tags
+    assert sw_metrics[0].tags.count('unifi_device_tag:core-infra') == 1
+
+    # Run 2 (t=1015s, within refresh interval): uses cache without calling /device-tags and keeps tags on metrics
+    clock[0] = 1015.0
+    aggregator.reset()
+    dd_run_check(check)
+    assert sum(1 for req in fake_http.requests if '/device-tags' in req.url) == 1
+    sw_metrics = [
+        m for m in aggregator.metrics('ubiquiti_unifi.device.reachability') if 'device_id:020000000002' in m.tags
+    ]
+    assert 'unifi_device_tag:core-infra' in sw_metrics[0].tags
+    assert 'unifi_device_tag:floor-1' in sw_metrics[0].tags
+
+    # Run 3 (after refresh interval): transient 500 preserves previously cached tags
+    clock[0] = 1000.0 + DEVICE_TAGS_REFRESH_INTERVAL + 1.0
+    fake_http_response(tags_url, status_code=500, content='Server Error')
+    aggregator.reset()
+    dd_run_check(check)
+    assert sum(1 for req in fake_http.requests if '/device-tags' in req.url) == 2
+    assert len(check.warnings) == 1
+    sw_metrics = [
+        m for m in aggregator.metrics('ubiquiti_unifi.device.reachability') if 'device_id:020000000002' in m.tags
+    ]
+    assert 'unifi_device_tag:core-infra' in sw_metrics[0].tags
+    assert 'unifi_device_tag:floor-1' in sw_metrics[0].tags
+
+    # Run 4: endpoint recovers -> refreshes cache with updated tags
+    clock[0] += 15.0
+    fake_http_response(
+        tags_url,
+        json_data={
+            'offset': 0,
+            'limit': 200,
+            'count': 1,
+            'totalCount': 1,
+            'data': [{'id': 't5', 'name': 'rack-a', 'deviceIds': [SWITCH_ID]}],
+        },
+    )
+    aggregator.reset()
+    dd_run_check(check)
+    assert sum(1 for req in fake_http.requests if '/device-tags' in req.url) == 3
+    sw_metrics = [
+        m for m in aggregator.metrics('ubiquiti_unifi.device.reachability') if 'device_id:020000000002' in m.tags
+    ]
+    assert 'unifi_device_tag:rack-a' in sw_metrics[0].tags
+    assert 'unifi_device_tag:core-infra' not in sw_metrics[0].tags
+
+    # Non-metadata check (send_ndm_metadata=False) still attaches device tags to metrics across cached runs
+    no_meta_instance = {**instance, 'send_ndm_metadata': False}
+    no_meta_check = UbiquitiUnifiCheck('ubiquiti_unifi', {}, [no_meta_instance])
+    aggregator.reset()
+    dd_run_check(no_meta_check)
+    assert aggregator.get_event_platform_events('network-devices-metadata') == []
+    calls_before = sum(1 for req in fake_http.requests if '/device-tags' in req.url)
+    clock[0] += 15.0
+    aggregator.reset()
+    dd_run_check(no_meta_check)
+    assert sum(1 for req in fake_http.requests if '/device-tags' in req.url) == calls_before
+    sw_metrics = [
+        m for m in aggregator.metrics('ubiquiti_unifi.device.reachability') if 'device_id:020000000002' in m.tags
+    ]
+    assert 'unifi_device_tag:rack-a' in sw_metrics[0].tags
 
 
 @pytest.mark.parametrize(

@@ -159,6 +159,9 @@ class UnifiClient:
     def iter_wifi_broadcasts(self, site_id: str) -> Iterator[dict[str, Any]]:
         return self._paginate_optional(f'/sites/{quote(site_id, safe="")}/wifi/broadcasts')
 
+    def get_device_tags(self, site_id: str) -> list[dict[str, Any]]:
+        return list(self._paginate(f'/sites/{quote(site_id, safe="")}/device-tags'))
+
     def _get_stat_list(self, site_ref: str, endpoint: str) -> list[dict[str, Any]]:
         url = f'{self._root_url}{STAT_API_PREFIX}/{quote(site_ref, safe="")}/stat/{endpoint}'
         payload = self._get_json_url(url)
