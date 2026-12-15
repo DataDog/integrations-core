@@ -11,11 +11,11 @@ from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from textual import events, work
+from textual import events, on, work
 from textual.binding import Binding
 from textual.css.query import NoMatches
 from textual.widget import Widget
-from textual.widgets import Static
+from textual.widgets import Button, Static
 from textual.worker import Worker
 
 from ddev.ai.config.models import ResolvedFlow, RuntimeVariables
@@ -137,7 +137,10 @@ class ExecutionScreen(TogoScreen):
         pipeline.border_title = "Pipeline"
         yield pipeline
 
-    def on_mount(self) -> None:
+    async def on_mount(self) -> None:
+        cancel_button = Button("X Cancel run", id="btn-cancel-run")
+        cancel_button.display = False
+        await self.query_one("#header-right-column").mount(cancel_button)
         self.togo_app.bridge_target = self
         self._login_interrupted = False
         if self.resume:
@@ -148,6 +151,7 @@ class ExecutionScreen(TogoScreen):
                     if task_phase == phase_id:
                         self._task_statuses[(task_phase, task_name)] = RunStatus.DONE
         self._update_display()
+        self.watch(self.togo_app, "execution_status", self._sync_cancel_button)
         self.togo_app.execution_status = ExecutionStatus.RUNNING
         self._transition_to_finishing_if_phases_done()
         self._run_worker = self._run_orchestrator()
@@ -174,9 +178,24 @@ class ExecutionScreen(TogoScreen):
             self.action_cancel_run()
 
     def action_back(self) -> None:
-        if not self.togo_app.execution_status.is_active:
+        if self.togo_app.execution_status.is_active:
+            self._confirm_cancel_run()
+        else:
             self.app.pop_screen()
+
+    def _sync_cancel_button(self, status: ExecutionStatus) -> None:
+        self.query_one("#btn-cancel-run", Button).display = status.is_active
+        self.set_class(status.is_active, "cancel-run-available")
+
+    @on(Button.Pressed, "#btn-cancel-run")
+    def confirm_cancel_from_button(self) -> None:
+        if self.togo_app.execution_status.is_active:
+            self._confirm_cancel_run()
+
+    def _confirm_cancel_run(self) -> None:
+        if self.app.screen is not self:
             return
+
         from ddev.cli.meta.ai.tui.screens.cancel_run_modal import CancelRunModal
 
         def on_dismiss(confirmed: bool) -> None:
