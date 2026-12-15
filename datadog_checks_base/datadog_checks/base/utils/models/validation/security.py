@@ -10,6 +10,33 @@ from datadog_checks.base.errors import ConfigurationError
 
 DEFAULT_TRUSTED_PROVIDERS: tuple[str, ...] = ('file', 'remote-config')
 
+# Fields whose value the check splits on whitespace into a program and its arguments, then executes.
+# A path allowlist cannot judge a whole command line, so these get command-line semantics below.
+COMMAND_LINE_FIELDS = frozenset(
+    [
+        'ceph_cmd',  # ceph
+        'fluentd',  # fluentd
+        'gstatus_path',  # glusterfs
+        'gunicorn',  # gunicorn
+        'nfsiostat_path',  # nfsstat
+        'nodetool',  # cassandra_nodetool
+        'tibemsadmin',  # tibco_ems
+        'varnishadm',  # varnish
+        'varnishstat',  # varnish
+    ]
+)
+
+
+COMMAND_LINE_RULE = (
+    'an untrusted provider may only set a single allowlisted program as an absolute path, without arguments. '
+    'Set this field from a trusted provider or exclude the check.'
+)
+
+
+def _split_command_line(value: str) -> list[str]:
+    """Split a command-line field into argv the way the checks that execute it do (`str.split()`)."""
+    return value.split()
+
 
 @dataclass
 class SecurityConfig:
@@ -73,6 +100,13 @@ def validate_require_trusted_provider(
     if security_config.is_provider_trusted(security_config.provider):
         return True
     if isinstance(value, str):
+        if field_name in COMMAND_LINE_FIELDS:
+            # An untrusted provider may name an allowlisted program, but not pass it arguments:
+            # any argument can change what an allowlisted program executes or reads. The program
+            # must be absolute: the launcher looks a bare name up in PATH, while the allowlist would
+            # resolve it against the working directory.
+            argv = _split_command_line(value)
+            return len(argv) == 1 and os.path.isabs(argv[0]) and security_config.is_file_path_allowed(argv[0])
         return security_config.is_file_path_allowed(value)
     # auth_token is the only non-string field with require_trusted_provider;
     # validate its reader.path when reader.type is 'file'
@@ -90,8 +124,13 @@ def check_field_trusted_provider(
     security_config: SecurityConfig | None,
 ) -> None:
     """Raise ValueError if the field value is not allowed from an untrusted provider."""
-    if not validate_require_trusted_provider(field_name, value, security_config):
-        raise ValueError(f"Field '{field_name}' is not allowed from untrusted provider '{security_config.provider}'")
+    if validate_require_trusted_provider(field_name, value, security_config):
+        return
+    message = f"Field '{field_name}' is not allowed from untrusted provider '{security_config.provider}'"
+    if field_name in COMMAND_LINE_FIELDS:
+        # The program may sit under an allowlisted directory, so say why the value was refused.
+        message += f': {COMMAND_LINE_RULE}'
+    raise ValueError(message)
 
 
 def check_default_bearer_token_path(path: str, security_config: SecurityConfig | None) -> None:
