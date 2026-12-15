@@ -57,7 +57,7 @@ When `collect_tasks` is enabled, each check run also counts the Prism Central ta
 - `nutanix.task.running` and `nutanix.task.queued`: the number of tasks in each state.
 - `nutanix.task.running.max_age` and `nutanix.task.queued.max_age`: seconds since the oldest task in that state started (running) or was created (queued), measured with the Agent's clock.
 
-The metrics are tagged by `ntnx_cluster_name` and `ntnx_task_operation`, never by task ID. A task linked to several clusters counts once in each, so summing across clusters can count it more than once. Subtasks are included only with `collect_subtasks: true`. Only cluster, host, and VM filters in `resource_filters` apply; filters on task properties, such as status, affect task events only. When a cluster and operation has no tasks left in a state, its metrics report 0 once and then stop.
+The metrics are tagged by `ntnx_cluster_name` and `ntnx_task_operation`, never by task ID. A task linked to several clusters counts once in each, so summing across clusters can count it more than once. Subtasks are included only with `collect_subtasks: true`. Only cluster, host, and VM filters in `resource_filters` apply; filters on task properties, such as status, affect task events only. As with task events, a task that involves any excluded cluster, host, or VM is left out entirely. When a cluster and operation has no tasks left in a state, its metrics report 0 once and then stop.
 
 For example, this monitor alerts when a task has been running for more than an hour:
 
