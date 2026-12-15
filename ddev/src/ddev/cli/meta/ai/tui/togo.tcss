@@ -125,6 +125,20 @@ TogoHeader {
     align-horizontal: right;
 }
 
+#btn-cancel-run {
+    height: 1;
+    padding: 0 1;
+    border: none;
+    background: transparent;
+    text-style: underline;
+}
+
+#btn-cancel-run:hover,
+#btn-cancel-run:focus {
+    background: $panel-lighten-1;
+    color: $accent;
+}
+
 #header-right {
     width: auto;
     text-style: bold;

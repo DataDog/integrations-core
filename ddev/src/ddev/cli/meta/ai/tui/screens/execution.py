@@ -138,7 +138,7 @@ class ExecutionScreen(TogoScreen):
         yield pipeline
 
     async def on_mount(self) -> None:
-        cancel_button = Button("Cancel run", id="btn-cancel-run", variant="error")
+        cancel_button = Button("Cancel run", id="btn-cancel-run")
         cancel_button.display = False
         await self.query_one("#header-right-column").mount(cancel_button)
         self.togo_app.bridge_target = self
