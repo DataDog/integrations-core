@@ -122,8 +122,8 @@ def get_check(instance):
     return ProxysqlCheck('proxysql', {}, [instance])
 
 
-def _assert_all_metrics(aggregator):
-    for metric in ALL_METRICS:
+def _assert_all_metrics(aggregator, metrics=ALL_METRICS):
+    for metric in metrics:
         aggregator.assert_metric(metric)
         for tag in PROTOCOL_TAGS:
             aggregator.assert_metric_has_tag(metric, tag)

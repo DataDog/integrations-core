@@ -7,6 +7,7 @@ from datadog_checks.base import AgentCheck
 
 from .common import (
     ALL_BACKENDS_METRICS,
+    ALL_METRICS,
     BACKEND_PORT,
     BACKENDS_METRICS,
     COMMANDS_COUNTERS_METRICS,
@@ -131,12 +132,27 @@ def test_all_metrics(aggregator, instance_all_metrics, dd_run_check):
 
 @pytest.mark.integration
 @pytest.mark.usefixtures('dd_environment')
+def test_all_metrics_stats_user(aggregator, instance_stats_user, dd_run_check):
+    metrics = ALL_METRICS
+    if PROXYSQL_VERSION.startswith('3'):
+        instance_stats_user['additional_metrics'].remove('all_backends_metrics')
+        metrics = tuple(m for m in ALL_METRICS if m not in ALL_BACKENDS_METRICS)
+    check = get_check(instance_stats_user)
+    dd_run_check(check)
+    _assert_all_metrics(aggregator, metrics)
+
+
+@pytest.mark.integration
+@pytest.mark.usefixtures('dd_environment')
 @pytest.mark.xfail(
     PROXYSQL_VERSION.startswith('3'),
     reason="ProxySQL 3.x rejects the all_backends query for stats users: 'ambiguous column name: hostgroup'",
     strict=True,
 )
-def test_all_metrics_stats_user(aggregator, instance_stats_user, dd_run_check):
+def test_all_backends_metrics_stats_user(aggregator, instance_stats_user, dd_run_check):
+    instance_stats_user['additional_metrics'] = ['all_backends_metrics']
     check = get_check(instance_stats_user)
+    check._query_manager.queries.pop(0)
     dd_run_check(check)
-    _assert_all_metrics(aggregator)
+    for metric in ALL_BACKENDS_METRICS:
+        aggregator.assert_metric(metric)
