@@ -10,4 +10,8 @@ def initialize_instance(values, **kwargs):
     if 'password' not in values and 'pass' in values:
         values['password'] = values['pass']
 
+    ssl = values.get('ssl')
+    if isinstance(ssl, dict) and isinstance(ssl.get('mode'), str):
+        values['ssl'] = {**ssl, 'mode': ssl['mode'].lower()}
+
     return values
