@@ -1,1 +1,1 @@
-Treat fields that hold a command line as a program plus arguments when validating them against integration security settings.
+Treat fields that hold a command line as a program plus arguments when validating them against integration security settings: an untrusted provider may only set a single absolute path to an allowlisted program, without arguments.
