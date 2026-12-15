@@ -1,0 +1,7 @@
+metric_name,metric_type,interval,unit_name,per_unit_name,description,orientation,integration,short_name,curated_metric,sample_tags
+tenable_sc.api.request.duration,gauge,,second,,The duration of a Tenable Security Center API request.,0,tenable_security_center,api request duration,,sc_host:tenable-sc.example.com
+tenable_sc.api.up,gauge,,,,Whether the Tenable Security Center API is reachable.,1,tenable_security_center,api up,,sc_host:tenable-sc.example.com
+tenable_sc.collection.capped,gauge,,,,Whether the collection run reached max_findings_per_run.,0,tenable_security_center,collection capped,,sc_host:tenable-sc.example.com
+tenable_sc.collection.duration,gauge,,second,,The duration of a findings collection run.,0,tenable_security_center,collection duration,,sc_host:tenable-sc.example.com
+tenable_sc.findings.submitted,count,,,,The number of findings submitted as generic resources.,0,tenable_security_center,findings submitted,,sc_host:tenable-sc.example.com plugin_type:active source_type:cumulative severity:3
+tenable_sc.findings.truncated,count,,,,The number of findings or plugin outputs truncated by collection limits.,0,tenable_security_center,findings truncated,,sc_host:tenable-sc.example.com
