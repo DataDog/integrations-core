@@ -56,7 +56,7 @@
                             "x": 0,
                             "y": 0,
                             "width": 6,
-                            "height": 2
+                            "height": 4
                         }
                     }
                 ],
@@ -66,7 +66,7 @@
                 "x": 0,
                 "y": 0,
                 "width": 6,
-                "height": 5
+                "height": 7
             }
         },
         {
@@ -140,7 +140,7 @@
                             "x": 0,
                             "y": 0,
                             "width": 6,
-                            "height": 4
+                            "height": 6
                         }
                     }
                 ],
@@ -150,7 +150,7 @@
                 "x": 6,
                 "y": 0,
                 "width": 6,
-                "height": 5
+                "height": 7
             }
         },
         {
@@ -165,7 +165,7 @@
                         "id": 7465376787809728,
                         "definition": {
                             "type": "note",
-                            "content": "Connections and authentication failures, logged when `log_connections` is on. The default Cloud SIEM rule flags connections from malicious IPs; the threat-intel list below shows the client IP of any PostgreSQL log that matched threat intel, even when the match was another IP in the log.",
+                            "content": "Logged when `log_connections` is on. The threat-intel list shows the client IP of any log that matched threat intel, even if another IP in it matched.",
                             "background_color": "white",
                             "font_size": "14",
                             "text_align": "left",
@@ -205,31 +205,31 @@
                                     "columns": [
                                         {
                                             "field": "status_line",
-                                            "width": "auto"
+                                            "width": "compact"
                                         },
                                         {
                                             "field": "timestamp",
-                                            "width": "auto"
+                                            "width": "compact"
                                         },
                                         {
                                             "field": "host",
-                                            "width": "auto"
+                                            "width": "compact"
                                         },
                                         {
                                             "field": "@db.user",
-                                            "width": "auto"
+                                            "width": "compact"
                                         },
                                         {
                                             "field": "@db.instance",
-                                            "width": "auto"
+                                            "width": "compact"
                                         },
                                         {
                                             "field": "@network.client.ip",
-                                            "width": "auto"
+                                            "width": "compact"
                                         },
                                         {
                                             "field": "content",
-                                            "width": "auto"
+                                            "width": "full"
                                         }
                                     ]
                                 }
@@ -560,7 +560,7 @@
             },
             "layout": {
                 "x": 0,
-                "y": 5,
+                "y": 7,
                 "width": 12,
                 "height": 10
             }
@@ -710,7 +710,7 @@
                         "layout": {
                             "x": 0,
                             "y": 4,
-                            "width": 4,
+                            "width": 6,
                             "height": 3
                         }
                     },
@@ -783,9 +783,9 @@
                             ]
                         },
                         "layout": {
-                            "x": 4,
+                            "x": 6,
                             "y": 4,
-                            "width": 6,
+                            "width": 4,
                             "height": 3
                         }
                     },
@@ -793,7 +793,7 @@
                         "id": 9564280524536154,
                         "definition": {
                             "type": "note",
-                            "content": "Statement logs need pgAudit, or `log_statement` (`ddl`, `mod` or `all`), which logs role passwords in plain text. Statements by parsed operation needs `db.operation`, which the pipeline extracts from native statement logs only, not from pgAudit. Server errors by host show crashes, FATAL and PANIC events.",
+                            "content": "Needs pgAudit, or `log_statement`, which logs role passwords in plain text. Parsed operations come from native statement logs only, not pgAudit.",
                             "background_color": "white",
                             "font_size": "14",
                             "text_align": "left",
@@ -1001,7 +1001,7 @@
             },
             "layout": {
                 "x": 0,
-                "y": 15,
+                "y": 17,
                 "width": 12,
                 "height": 11
             }
@@ -1018,7 +1018,7 @@
                         "id": 7563795849818389,
                         "definition": {
                             "type": "note",
-                            "content": "Role and privilege changes (`GRANT`, `REVOKE`, `CREATE`/`ALTER`/`DROP ROLE`, `ALTER DEFAULT PRIVILEGES` and `ALTER ... OWNER TO`), destructive DDL, and server functions that read files or run programs. Each should be rare and expected.",
+                            "content": "Role and privilege changes (`GRANT`, `REVOKE`, role DDL, `ALTER DEFAULT PRIVILEGES`, `OWNER TO`), destructive DDL, and file or program functions. Each should be rare.",
                             "background_color": "white",
                             "font_size": "14",
                             "text_align": "left",
@@ -1031,7 +1031,7 @@
                         "layout": {
                             "x": 0,
                             "y": 0,
-                            "width": 4,
+                            "width": 3,
                             "height": 2
                         }
                     },
@@ -1071,7 +1071,7 @@
                                         {
                                             "comparator": ">",
                                             "value": 0,
-                                            "palette": "white_on_red"
+                                            "palette": "black_on_light_red"
                                         }
                                     ]
                                 }
@@ -1083,7 +1083,7 @@
                             }
                         },
                         "layout": {
-                            "x": 4,
+                            "x": 3,
                             "y": 0,
                             "width": 3,
                             "height": 2
@@ -1125,7 +1125,7 @@
                                         {
                                             "comparator": ">",
                                             "value": 0,
-                                            "palette": "white_on_red"
+                                            "palette": "black_on_light_red"
                                         }
                                     ]
                                 }
@@ -1137,7 +1137,7 @@
                             }
                         },
                         "layout": {
-                            "x": 7,
+                            "x": 6,
                             "y": 0,
                             "width": 3,
                             "height": 2
@@ -1179,7 +1179,7 @@
                                         {
                                             "comparator": ">",
                                             "value": 0,
-                                            "palette": "white_on_red"
+                                            "palette": "black_on_light_red"
                                         }
                                     ]
                                 }
@@ -1191,9 +1191,9 @@
                             }
                         },
                         "layout": {
-                            "x": 10,
+                            "x": 9,
                             "y": 0,
-                            "width": 2,
+                            "width": 3,
                             "height": 2
                         }
                     },
@@ -1259,7 +1259,7 @@
                         "layout": {
                             "x": 0,
                             "y": 2,
-                            "width": 4,
+                            "width": 12,
                             "height": 3
                         }
                     },
@@ -1332,9 +1332,9 @@
                             ]
                         },
                         "layout": {
-                            "x": 4,
-                            "y": 2,
-                            "width": 4,
+                            "x": 0,
+                            "y": 5,
+                            "width": 6,
                             "height": 3
                         }
                     },
@@ -1394,9 +1394,9 @@
                             }
                         },
                         "layout": {
-                            "x": 8,
-                            "y": 2,
-                            "width": 4,
+                            "x": 6,
+                            "y": 5,
+                            "width": 6,
                             "height": 3
                         }
                     }
@@ -1405,9 +1405,9 @@
             },
             "layout": {
                 "x": 0,
-                "y": 26,
+                "y": 28,
                 "width": 12,
-                "height": 6
+                "height": 9
             }
         },
         {
@@ -1861,7 +1861,7 @@
             },
             "layout": {
                 "x": 0,
-                "y": 32,
+                "y": 37,
                 "width": 12,
                 "height": 6
             }
