@@ -43,6 +43,13 @@ def _as_dict(value: Any) -> dict[str, Any]:
     return value if isinstance(value, dict) else {}
 
 
+def _sanitize_tag_value(value: Any) -> str | None:
+    if not isinstance(value, str):
+        return None
+    cleaned = ' '.join(value.replace(',', ' ').split())
+    return cleaned or None
+
+
 def _coerce_float(value: Any) -> float | None:
     if isinstance(value, bool) or value is None:
         return None
@@ -120,6 +127,15 @@ def _build_device_tags_by_id(raw_tags: list[dict[str, Any]]) -> dict[str, list[s
     return {dev_id: sorted(names) for dev_id, names in grouped.items()}
 
 
+def _index_stat_sta(stat_sta: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
+    indexed: dict[str, dict[str, Any]] = {}
+    for item in stat_sta:
+        mac_key = normalize_mac_serial(item.get('mac'))
+        if mac_key:
+            indexed[mac_key] = item
+    return indexed
+
+
 def _index_stat_ports(stat_device: dict[str, Any] | None) -> dict[int, dict[str, Any]]:
     if not isinstance(stat_device, dict):
         return {}
@@ -143,6 +159,7 @@ class UbiquitiUnifiCheck(AgentCheck, ConfigMixin):
         self._client: UnifiClient | None = None
         self._site_filter: set[str] | None = None
         self._stat_api_supported: bool | None = None
+        self._stat_sta_supported: bool | None = None
         self._last_app_version: str | None = None
         self._device_tags_by_site: dict[str, dict[str, list[str]]] = {}
         self._device_tags_last_refresh: dict[str, float] = {}
@@ -203,6 +220,7 @@ class UbiquitiUnifiCheck(AgentCheck, ConfigMixin):
         if app_version != self._last_app_version:
             if self._last_app_version is not None:
                 self._stat_api_supported = None
+                self._stat_sta_supported = None
             self._last_app_version = app_version
 
         self._collect_pending_devices(client)
@@ -281,6 +299,41 @@ class UbiquitiUnifiCheck(AgentCheck, ConfigMixin):
 
         return stat_devices, stat_health
 
+    def _fetch_site_stat_sta(
+        self,
+        client: UnifiClient,
+        site_ref: str,
+    ) -> list[dict[str, Any]]:
+        if (
+            not self.config.collect_client_metrics
+            or not self.config.collect_stat_metrics
+            or self._stat_api_supported is False
+            or self._stat_sta_supported is False
+        ):
+            return []
+
+        try:
+            stat_sta = client.get_stat_sta(site_ref)
+        except HTTPClientStatusError as e:
+            if e.response is not None and e.response.status_code in STAT_FALLBACK_STATUS_CODES:
+                self._stat_sta_supported = False
+                self.warning(
+                    'UniFi console %s rejected /api/s/%s/stat/sta with HTTP %s; '
+                    'skipping enriched client stat metrics until applicationVersion changes.',
+                    self.config.host,
+                    site_ref,
+                    e.response.status_code,
+                )
+                return []
+            self.warning('Failed to fetch /stat/sta for site %s: %s', site_ref, e)
+            return []
+        except (HTTPClientError, ValueError) as e:
+            self.warning('Failed to fetch /stat/sta for site %s: %s', site_ref, e)
+            return []
+
+        self._stat_sta_supported = True
+        return stat_sta
+
     def _get_site_device_tags(
         self,
         client: UnifiClient,
@@ -357,6 +410,7 @@ class UbiquitiUnifiCheck(AgentCheck, ConfigMixin):
         devices_by_uuid: dict[str, dict[str, Any]] = {}
         devices_by_serial: dict[str, dict[str, Any]] = {}
         device_id_to_serial: dict[str, str] = {}
+        device_id_to_uplink_info: dict[str, tuple[str | None, str]] = {}
         merged_with_stat: list[tuple[dict[str, Any], dict[str, Any] | None]] = []
         interfaces_by_key: dict[tuple[str, int], InterfaceMetadata] = {}
         now_ts = time.time()
@@ -369,6 +423,10 @@ class UbiquitiUnifiCheck(AgentCheck, ConfigMixin):
             dev_uuid = str(merged.get('id') or overview.get('id') or '')
             if dev_uuid:
                 devices_by_uuid[dev_uuid] = merged
+                device_id_to_uplink_info[dev_uuid] = (
+                    _sanitize_tag_value(merged.get('name')),
+                    resolve_device_type(merged),
+                )
 
             serial = resolve_device_serial(merged)
             if serial:
@@ -466,6 +524,7 @@ class UbiquitiUnifiCheck(AgentCheck, ConfigMixin):
                     seen_link_ids.add(link.id)
                     ndm_items.append(link)
 
+        stat_sta_by_mac = _index_stat_sta(self._fetch_site_stat_sta(client, site_ref))
         self._collect_site_clients(
             client,
             site_id,
@@ -473,6 +532,8 @@ class UbiquitiUnifiCheck(AgentCheck, ConfigMixin):
             site_tags,
             namespace=namespace,
             device_id_to_serial=device_id_to_serial,
+            device_id_to_uplink_info=device_id_to_uplink_info,
+            stat_sta_by_mac=stat_sta_by_mac,
             now_ts=now_ts,
         )
         self._collect_site_vpn_tunnels(client, site_id, site_ref, site_tags)
@@ -968,6 +1029,8 @@ class UbiquitiUnifiCheck(AgentCheck, ConfigMixin):
         *,
         namespace: str,
         device_id_to_serial: dict[str, str],
+        device_id_to_uplink_info: dict[str, tuple[str | None, str]],
+        stat_sta_by_mac: dict[str, dict[str, Any]],
         now_ts: float,
     ) -> None:
         try:
@@ -984,8 +1047,15 @@ class UbiquitiUnifiCheck(AgentCheck, ConfigMixin):
 
                 client_tags = [*base_client_tags]
                 uplink_id = cli.get('uplinkDeviceId')
-                if isinstance(uplink_id, str) and uplink_id in device_id_to_serial:
-                    client_tags.append(f'device_id:{device_id_to_serial[uplink_id]}')
+                if isinstance(uplink_id, str):
+                    if uplink_id in device_id_to_serial:
+                        client_tags.append(f'device_id:{device_id_to_serial[uplink_id]}')
+                    if uplink_id in device_id_to_uplink_info:
+                        uplink_name, uplink_type = device_id_to_uplink_info[uplink_id]
+                        if uplink_name:
+                            client_tags.append(f'uplink_device_name:{uplink_name}')
+                        if uplink_type:
+                            client_tags.append(f'uplink_device_type:{uplink_type}')
 
                 raw_id = cli.get('id')
                 if isinstance(raw_id, str) and raw_id.strip():
@@ -999,11 +1069,9 @@ class UbiquitiUnifiCheck(AgentCheck, ConfigMixin):
                 if isinstance(raw_ip, str) and raw_ip.strip():
                     client_tags.append(f'client_ip:{raw_ip.strip()}')
 
-                raw_name = cli.get('name')
-                if isinstance(raw_name, str):
-                    sanitized_name = ' '.join(raw_name.replace(',', ' ').split())
-                    if sanitized_name:
-                        client_tags.append(f'client_name:{sanitized_name}')
+                sanitized_name = _sanitize_tag_value(cli.get('name'))
+                if sanitized_name:
+                    client_tags.append(f'client_name:{sanitized_name}')
 
                 client_tags.append(f'client_type:{cli_type}')
 
@@ -1013,15 +1081,102 @@ class UbiquitiUnifiCheck(AgentCheck, ConfigMixin):
                     if isinstance(raw_access_type, str) and raw_access_type.strip():
                         client_tags.append(f'client_access:{raw_access_type.strip().lower()}')
 
+                mac_key = normalize_mac_serial(raw_mac)
+                sta = stat_sta_by_mac.get(mac_key) if mac_key else None
+                if sta is not None:
+                    sw_port = sta.get('sw_port')
+                    if isinstance(sw_port, int) and not isinstance(sw_port, bool) and sw_port > 0:
+                        client_tags.append(f'uplink_port:{sw_port}')
+                    elif isinstance(sw_port, str) and sw_port.strip():
+                        client_tags.append(f'uplink_port:{sw_port.strip()}')
+
+                    essid = _sanitize_tag_value(sta.get('essid'))
+                    if essid:
+                        client_tags.append(f'ssid:{essid}')
+
+                    network = _sanitize_tag_value(sta.get('network'))
+                    if network:
+                        client_tags.append(f'network:{network}')
+
+                    radio_band = normalize_stat_radio_band(sta.get('radio'))
+                    if radio_band:
+                        client_tags.append(f'radio_band:{radio_band}')
+
                 self.gauge('client.connected', 1, tags=client_tags)
                 connected_ts = _parse_iso_timestamp(cli.get('connectedAt'))
                 if connected_ts is not None:
                     self.gauge('client.connection_duration', max(0.0, now_ts - connected_ts), tags=client_tags)
 
+                if sta is not None:
+                    self._submit_client_stat_metrics(sta, cli_type, client_tags)
+
             for cli_type, count in client_counts.items():
                 self.gauge('site.clients', count, tags=[*site_tags, f'client_type:{cli_type}'])
         except (HTTPClientError, ValueError) as e:
             self.warning('Failed to collect clients for site %s: %s', site_ref, e)
+
+    def _submit_client_stat_metrics(
+        self,
+        sta: dict[str, Any],
+        cli_type: str,
+        client_tags: list[str],
+    ) -> None:
+        # Wireless signal quality and PHY rates (UniFi reports tx_rate/rx_rate in kbps -> bit/s).
+        signal = _coerce_float(sta.get('signal'))
+        if signal is not None:
+            self.gauge('client.signal', signal, tags=client_tags)
+
+        snr = _coerce_float(sta.get('rssi'))
+        if snr is not None:
+            self.gauge('client.snr', snr, tags=client_tags)
+
+        tx_rate_kbps = _coerce_float(sta.get('tx_rate'))
+        if tx_rate_kbps is not None:
+            self.gauge('client.tx_rate', tx_rate_kbps * 1000.0, tags=client_tags)
+
+        rx_rate_kbps = _coerce_float(sta.get('rx_rate'))
+        if rx_rate_kbps is not None:
+            self.gauge('client.rx_rate', rx_rate_kbps * 1000.0, tags=client_tags)
+
+        # Experience score (guard UniFi -1 sentinel).
+        satisfaction = _coerce_float(sta.get('satisfaction'))
+        if satisfaction is not None and satisfaction >= 0:
+            self.gauge('client.satisfaction', satisfaction, tags=client_tags)
+
+        # Unified throughput across wired (wired-* with fallback) and wireless clients.
+        raw_is_wired = sta.get('is_wired')
+        is_wired = raw_is_wired if isinstance(raw_is_wired, bool) else cli_type == 'wired'
+        if is_wired:
+            rx_bytes = _coerce_float(sta.get('wired-rx_bytes'))
+            if rx_bytes is None:
+                rx_bytes = _coerce_float(sta.get('rx_bytes'))
+            tx_bytes = _coerce_float(sta.get('wired-tx_bytes'))
+            if tx_bytes is None:
+                tx_bytes = _coerce_float(sta.get('tx_bytes'))
+            rx_bytes_r = _coerce_float(sta.get('wired-rx_bytes-r'))
+            if rx_bytes_r is None:
+                rx_bytes_r = _coerce_float(sta.get('rx_bytes-r'))
+            tx_bytes_r = _coerce_float(sta.get('wired-tx_bytes-r'))
+            if tx_bytes_r is None:
+                tx_bytes_r = _coerce_float(sta.get('tx_bytes-r'))
+        else:
+            rx_bytes = _coerce_float(sta.get('rx_bytes'))
+            tx_bytes = _coerce_float(sta.get('tx_bytes'))
+            rx_bytes_r = _coerce_float(sta.get('rx_bytes-r'))
+            tx_bytes_r = _coerce_float(sta.get('tx_bytes-r'))
+
+        if rx_bytes is not None and rx_bytes >= 0:
+            self.monotonic_count('client.bytes.rx', rx_bytes, tags=client_tags)
+        if tx_bytes is not None and tx_bytes >= 0:
+            self.monotonic_count('client.bytes.tx', tx_bytes, tags=client_tags)
+        if rx_bytes_r is not None:
+            self.gauge('client.bandwidth.rx.rate', rx_bytes_r * 8.0, tags=client_tags)
+        if tx_bytes_r is not None:
+            self.gauge('client.bandwidth.tx.rate', tx_bytes_r * 8.0, tags=client_tags)
+
+        roam_count = _coerce_float(sta.get('roam_count'))
+        if roam_count is not None and roam_count >= 0:
+            self.monotonic_count('client.roam.count', roam_count, tags=client_tags)
 
     def _collect_site_vpn_tunnels(self, client: UnifiClient, site_id: str, site_ref: str, site_tags: list[str]) -> None:
         try:

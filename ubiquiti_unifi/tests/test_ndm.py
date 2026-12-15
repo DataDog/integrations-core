@@ -187,6 +187,7 @@ def test_ndm_skips_topology_links_when_ports_unknown(aggregator, dd_run_check, f
     stat_devices['data'][2]['uplink'].pop('port_idx', None)
     fake_http_response(f'{ROOT_URL}/api/s/default/stat/device', json_data=stat_devices)
     fake_http_response(f'{ROOT_URL}/api/s/default/stat/health', json_data=load_fixture('stat_health.json'))
+    fake_http_response(f'{ROOT_URL}/api/s/default/stat/sta', json_data={'meta': {'rc': 'ok'}, 'data': []})
 
     check = UbiquitiUnifiCheck('ubiquiti_unifi', {}, [instance])
     dd_run_check(check)
