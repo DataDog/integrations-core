@@ -1,0 +1,1 @@
+Treat fields that hold a command line as a program plus arguments when validating them against integration security settings.
