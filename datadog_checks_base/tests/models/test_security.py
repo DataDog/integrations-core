@@ -73,10 +73,11 @@ def test_list_and_null_values_follow_the_same_rule_nested_and_top_level(value, a
         pytest.param([{'query': 'SELECT 1'}], id='query'),
     ],
 )
-def test_query_fields_have_no_allowlist_escape(value):
-    """Raw SQL cannot be judged by a path allowlist, so any non-null value is refused."""
+@pytest.mark.parametrize('field_name', ['custom_queries', 'options.custom_queries'])
+def test_query_fields_have_no_allowlist_escape(field_name, value):
+    """Raw SQL cannot be judged by a path allowlist, so any non-null value is refused, nested or not."""
     security_config = untrusted_security_config(file_paths_allowlist=['/etc/allowed'])
-    assert not validate_require_trusted_provider('custom_queries', value, security_config)
+    assert not validate_require_trusted_provider(field_name, value, security_config)
 
 
 def test_check_secure_field_paths_reports_every_violation_in_path_order():

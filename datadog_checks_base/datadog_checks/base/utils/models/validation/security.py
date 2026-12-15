@@ -79,7 +79,8 @@ def validate_require_trusted_provider(
     if value is None:
         # Names no file, like an absent key, which is never validated either.
         return True
-    if field_name in QUERY_FIELDS:
+    # Match the last segment so a nested query field gets the same treatment as a top-level one.
+    if field_name.split('.')[-1] in QUERY_FIELDS:
         return False
     if isinstance(value, (list, tuple)):
         # A list of paths passes only if every item does.
