@@ -175,3 +175,6 @@ class UnifiClient:
 
     def get_stat_health(self, site_ref: str) -> list[dict[str, Any]]:
         return self._get_stat_list(site_ref, 'health')
+
+    def get_stat_sta(self, site_ref: str) -> list[dict[str, Any]]:
+        return self._get_stat_list(site_ref, 'sta')

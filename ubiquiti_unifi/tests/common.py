@@ -47,6 +47,7 @@ def register_empty_site_extras(
     if include_stat:
         fake_http_response(f'{root_url}/api/s/{site_ref}/stat/device', json_data={'meta': {'rc': 'ok'}, 'data': []})
         fake_http_response(f'{root_url}/api/s/{site_ref}/stat/health', json_data={'meta': {'rc': 'ok'}, 'data': []})
+        fake_http_response(f'{root_url}/api/s/{site_ref}/stat/sta', json_data={'meta': {'rc': 'ok'}, 'data': []})
 
 
 def register_full_site_responses(
@@ -132,4 +133,8 @@ def register_full_site_responses(
         fake_http_response(
             f'{root_url}/api/s/default/stat/health',
             json_data=load_fixture('stat_health.json'),
+        )
+        fake_http_response(
+            f'{root_url}/api/s/default/stat/sta',
+            json_data=load_fixture('stat_sta.json'),
         )

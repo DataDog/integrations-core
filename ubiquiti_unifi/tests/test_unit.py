@@ -59,17 +59,78 @@ def test_full_check_metrics_and_metadata(
         f'site_id:{SITE_ID}',
         'device_namespace:default',
         'device_id:020000000002',
+        'uplink_device_name:Core Switch 24 PoE',
+        'uplink_device_type:switch',
         'client_id:33333333-3333-4333-8333-333333333301',
         'client_mac:02:00:00:00:01:01',
         'client_ip:192.0.2.50',
         'client_name:Workstation-01',
         'client_type:wired',
         'client_access:default',
+        'uplink_port:5',
+        'network:LAN',
+    ]
+    laptop_tags = [
+        *site_tags,
+        f'site_id:{SITE_ID}',
+        'device_namespace:default',
+        'device_id:020000000003',
+        'uplink_device_name:Office AP Pro',
+        'uplink_device_type:access_point',
+        'client_id:33333333-3333-4333-8333-333333333302',
+        'client_mac:02:00:00:00:01:02',
+        'client_ip:192.0.2.51',
+        'client_name:Laptop-01',
+        'client_type:wireless',
+        'client_access:guest',
+        'ssid:Guest-WiFi',
+        'network:Guest',
+        'radio_band:5ghz',
+    ]
+    phone_tags = [
+        *site_tags,
+        f'site_id:{SITE_ID}',
+        'device_namespace:default',
+        'device_id:020000000003',
+        'uplink_device_name:Office AP Pro',
+        'uplink_device_type:access_point',
+        'client_id:33333333-3333-4333-8333-333333333303',
+        'client_mac:02:00:00:00:01:03',
+        'client_ip:192.0.2.52',
+        'client_name:Phone-01',
+        'client_type:wireless',
+        'client_access:default',
+        'ssid:Corp-WiFi',
+        'network:LAN',
+        'radio_band:6ghz',
     ]
     aggregator.assert_metric('ubiquiti_unifi.client.connected', value=1, tags=workstation_tags)
+    aggregator.assert_metric('ubiquiti_unifi.client.connected', value=1, tags=laptop_tags)
     aggregator.assert_metric('ubiquiti_unifi.client.connected', count=3)
     aggregator.assert_metric('ubiquiti_unifi.client.connection_duration', count=1, tags=workstation_tags)
     aggregator.assert_metric('ubiquiti_unifi.client.connection_duration', count=3)
+
+    # Wired client /stat/sta metrics (wired-* counters, no wireless-only signal/roam metrics)
+    aggregator.assert_metric('ubiquiti_unifi.client.satisfaction', value=100.0, tags=workstation_tags)
+    aggregator.assert_metric('ubiquiti_unifi.client.bytes.rx', value=5000000.0, tags=workstation_tags)
+    aggregator.assert_metric('ubiquiti_unifi.client.bytes.tx', value=12000000.0, tags=workstation_tags)
+    aggregator.assert_metric('ubiquiti_unifi.client.bandwidth.rx.rate', value=12500 * 8.0, tags=workstation_tags)
+    aggregator.assert_metric('ubiquiti_unifi.client.bandwidth.tx.rate', value=25000 * 8.0, tags=workstation_tags)
+    aggregator.assert_metric('ubiquiti_unifi.client.signal', count=0, tags=workstation_tags)
+    aggregator.assert_metric('ubiquiti_unifi.client.roam.count', count=0, tags=workstation_tags)
+
+    # Wireless client /stat/sta metrics (signal, snr, PHY rates in bit/s, throughput, roam_count, -1 sentinel guard)
+    aggregator.assert_metric('ubiquiti_unifi.client.signal', value=-56.0, tags=laptop_tags)
+    aggregator.assert_metric('ubiquiti_unifi.client.snr', value=40.0, tags=laptop_tags)
+    aggregator.assert_metric('ubiquiti_unifi.client.tx_rate', value=866700000.0, tags=laptop_tags)
+    aggregator.assert_metric('ubiquiti_unifi.client.rx_rate', value=780000000.0, tags=laptop_tags)
+    aggregator.assert_metric('ubiquiti_unifi.client.satisfaction', value=98.0, tags=laptop_tags)
+    aggregator.assert_metric('ubiquiti_unifi.client.bytes.rx', value=2400000.0, tags=laptop_tags)
+    aggregator.assert_metric('ubiquiti_unifi.client.bytes.tx', value=8800000.0, tags=laptop_tags)
+    aggregator.assert_metric('ubiquiti_unifi.client.bandwidth.rx.rate', value=4000 * 8.0, tags=laptop_tags)
+    aggregator.assert_metric('ubiquiti_unifi.client.bandwidth.tx.rate', value=16000 * 8.0, tags=laptop_tags)
+    aggregator.assert_metric('ubiquiti_unifi.client.roam.count', value=3.0, tags=laptop_tags)
+    aggregator.assert_metric('ubiquiti_unifi.client.satisfaction', count=0, tags=phone_tags)
     aggregator.assert_metric('ubiquiti_unifi.site.vpn.tunnels', value=1, tags=[*site_tags, 'vpn_type:ipsec'])
     aggregator.assert_metric('ubiquiti_unifi.site.wans', value=2, tags=site_tags)
     aggregator.assert_metric('ubiquiti_unifi.site.networks', value=2, tags=site_tags)
@@ -366,6 +427,7 @@ def test_stat_api_fallback_and_reprobe_on_version_change(
     fake_http_response(f'{BASE_URL}/info', json_data={'applicationVersion': '11.2.0'})
     fake_http_response(f'{ROOT_URL}/api/s/default/stat/device', json_data=load_fixture('stat_device.json'))
     fake_http_response(f'{ROOT_URL}/api/s/default/stat/health', json_data=load_fixture('stat_health.json'))
+    fake_http_response(f'{ROOT_URL}/api/s/default/stat/sta', json_data=load_fixture('stat_sta.json'))
     aggregator.reset()
     dd_run_check(check)
     assert sum(1 for req in fake_http.requests if '/api/s/' in req.url) > stat_calls_after_run1
@@ -808,6 +870,8 @@ def test_per_client_metrics_duration_and_optional_tags(
         f'site_id:{SITE_ID}',
         'device_namespace:default',
         'device_id:020000000002',
+        'uplink_device_name:Core Switch 24 PoE',
+        'uplink_device_type:switch',
         'client_id:33333333-3333-4333-8333-333333333301',
         'client_mac:02:00:00:00:01:aa',
         'client_ip:192.0.2.50',
@@ -838,6 +902,8 @@ def test_per_client_metrics_duration_and_optional_tags(
         f'site_id:{SITE_ID}',
         'device_namespace:default',
         'device_id:020000000002',
+        'uplink_device_name:Core Switch 24 PoE',
+        'uplink_device_type:switch',
         'client_id:33333333-3333-4333-8333-333333333310',
         'client_name:Invalid-Time-Client',
         'client_type:wireless',
@@ -846,18 +912,75 @@ def test_per_client_metrics_duration_and_optional_tags(
     aggregator.assert_metric('ubiquiti_unifi.client.connection_duration', count=0, tags=bad_ts_tags)
 
 
-def test_collect_client_metrics_disabled_emits_only_site_counts(aggregator, dd_run_check, fake_http_response, instance):
+def test_collect_client_metrics_disabled_emits_only_site_counts(
+    aggregator, dd_run_check, fake_http, fake_http_response, instance
+):
     instance['collect_client_metrics'] = False
     register_full_site_responses(fake_http_response)
 
     check = UbiquitiUnifiCheck('ubiquiti_unifi', {}, [instance])
     dd_run_check(check)
 
+    assert not any('/stat/sta' in req.url for req in fake_http.requests)
     site_tags = ['console_host:192.0.2.1', 'site:default', 'site_name:Default']
     aggregator.assert_metric('ubiquiti_unifi.site.clients', value=1, tags=[*site_tags, 'client_type:wired'])
     aggregator.assert_metric('ubiquiti_unifi.site.clients', value=2, tags=[*site_tags, 'client_type:wireless'])
     aggregator.assert_metric('ubiquiti_unifi.client.connected', count=0)
     aggregator.assert_metric('ubiquiti_unifi.client.connection_duration', count=0)
+    aggregator.assert_metric('ubiquiti_unifi.client.bytes.rx', count=0)
+    aggregator.assert_metric('ubiquiti_unifi.client.signal', count=0)
+
+
+@pytest.mark.parametrize('mode', ['stat_sta_404', 'collect_stat_metrics_false'])
+def test_client_stat_fallback_preserves_official_client_metrics_and_uplink_tags(
+    aggregator, dd_run_check, fake_http, fake_http_response, instance, mode
+):
+    if mode == 'collect_stat_metrics_false':
+        instance['collect_stat_metrics'] = False
+        register_full_site_responses(fake_http_response, include_stat=False)
+    else:
+        register_full_site_responses(fake_http_response)
+        fake_http_response(f'{ROOT_URL}/api/s/default/stat/sta', status_code=404, content='Not Found')
+
+    check = UbiquitiUnifiCheck('ubiquiti_unifi', {}, [instance])
+    dd_run_check(check)
+
+    site_tags = ['console_host:192.0.2.1', 'site:default', 'site_name:Default']
+    workstation_tags = [
+        *site_tags,
+        f'site_id:{SITE_ID}',
+        'device_namespace:default',
+        'device_id:020000000002',
+        'uplink_device_name:Core Switch 24 PoE',
+        'uplink_device_type:switch',
+        'client_id:33333333-3333-4333-8333-333333333301',
+        'client_mac:02:00:00:00:01:01',
+        'client_ip:192.0.2.50',
+        'client_name:Workstation-01',
+        'client_type:wired',
+        'client_access:default',
+    ]
+    aggregator.assert_metric('ubiquiti_unifi.client.connected', value=1, tags=workstation_tags)
+    aggregator.assert_metric('ubiquiti_unifi.client.connection_duration', count=1, tags=workstation_tags)
+    aggregator.assert_metric('ubiquiti_unifi.client.bytes.rx', count=0)
+    aggregator.assert_metric('ubiquiti_unifi.client.signal', count=0)
+    aggregator.assert_metric('ubiquiti_unifi.client.roam.count', count=0)
+
+    if mode == 'stat_sta_404':
+        # /stat/device and /stat/health keep working while /stat/sta is skipped on subsequent runs
+        aggregator.assert_metric('ubiquiti_unifi.wan.status', count=2)
+        assert len(check.warnings) == 1
+        sta_calls_run1 = sum(1 for req in fake_http.requests if '/stat/sta' in req.url)
+        assert sta_calls_run1 == 1
+
+        aggregator.reset()
+        check.warnings.clear()
+        dd_run_check(check)
+        assert sum(1 for req in fake_http.requests if '/stat/sta' in req.url) == sta_calls_run1
+        assert check.warnings == []
+    else:
+        assert not any('/api/s/' in req.url for req in fake_http.requests)
+        assert check.warnings == []
 
 
 @pytest.mark.parametrize(
