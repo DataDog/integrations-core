@@ -112,12 +112,12 @@ class FakeDirectory:
         users: Iterable[Entry] = (),
         computers: Iterable[Entry] = (),
         groups: Iterable[Entry] = (),
-        nested_groups: dict[str, list[Entry]] | None = None,
+        nested_groups: dict[str | tuple[str, ...], list[Entry] | Exception] | None = None,
         netbios: str | None = NETBIOS_NAME,
         root_dn: str = DOMAIN_DN,
         root_groups: Iterable[Entry] = (),
         gc_nested: dict[str, list[Entry]] | None = None,
-        gc_nested_groups: dict[str, list[Entry]] | None = None,
+        gc_nested_groups: dict[str, list[Entry] | Exception] | None = None,
         gc_error: Exception | None = None,
     ):
         self.root_dn = root_dn
