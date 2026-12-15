@@ -18,6 +18,8 @@ from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 from cryptography.x509.oid import AuthorityInformationAccessOID, ExtendedKeyUsageOID, NameOID
+from requests import Response
+from requests.adapters import HTTPAdapter
 from requests.exceptions import SSLError
 
 from datadog_checks.base.stubs.http import FakeHTTPResponse
@@ -26,6 +28,7 @@ from datadog_checks.base.utils import kube_client
 from datadog_checks.base.utils.http import RequestsWrapper, create_http_client, load_x509_certificates
 from datadog_checks.base.utils.http_exceptions import HTTPClientRequestError, HTTPClientSSLError
 from datadog_checks.base.utils.kube_client import KubernetesClient, KubernetesConfigError
+from datadog_checks.base.utils.requests_adapter import HTTPSProxyTLSAdapter
 from datadog_checks.base.utils.tls import TlsConfig
 from datadog_checks.dev.utils import ON_WINDOWS
 
@@ -474,6 +477,34 @@ def test_proxy_verification_and_server_name_are_not_generic_instance_options():
         assert 'tls_verify_proxy' not in http.tls_config
     finally:
         http.close()
+
+
+def test_https_proxy_verification_still_applies_after_http_redirect(monkeypatch):
+    http_url = 'http://cluster.example.test/pods'
+    https_url = 'https://cluster.example.test/pods'
+    seen = []
+
+    def send(adapter, request, **kwargs):
+        seen.append((request.url, isinstance(adapter, HTTPSProxyTLSAdapter)))
+        response = Response()
+        response.url = request.url
+        response.request = request
+        response.status_code = 302 if request.url == http_url else 200
+        if response.status_code == 302:
+            response.headers['Location'] = https_url
+        response._content = b''
+        response._content_consumed = True
+        return response
+
+    monkeypatch.setattr(HTTPAdapter, 'send', send)
+    http = create_http_client({'tls_verify': False}, {'use_agent_proxy': False}, agnostic=True, tls_verify_proxy=True)
+    http.trust_env = False
+    try:
+        response = http.get(http_url, proxies={'all': 'https://proxy.example.test'})
+        assert response.status_code == 200
+    finally:
+        http.close()
+    assert seen == [(http_url, True), (https_url, True)]
 
 
 @pytest.mark.parametrize('origin_scheme', ['http', 'https'])

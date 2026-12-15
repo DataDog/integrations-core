@@ -1068,11 +1068,12 @@ class RequestsWrapper(object):
         """
         Initializes requests.Session and configures it with a UDS Adapter and options coming from user's config.
 
-        We leave it to callers to mount any HTTPS adapters if necessary.
+        Callers can override the HTTPS adapter to apply origin TLS settings.
         """
         session = requests.Session()
         if self._tls_verify_proxy:
             session.mount('http://', requests_adapter.HTTPSProxyTLSAdapter())
+            session.mount('https://', requests_adapter.HTTPSProxyTLSAdapter())
         if self.options['auth'] is suppress_default_auth:
             _suppress_netrc_auth(session)
         # Enable Unix Domain Socket (UDS) support.
