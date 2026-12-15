@@ -39,7 +39,7 @@ pydantic==2.13.5
 pyjwt==2.15.1
 pymongo==4.18.3
 pymqi==1.12.13
-pymysql==1.1.2
+pymysql==1.2.4
 pyodbc==5.3.0
 pyopenssl==26.4.0
 pysnmp-mibs==0.1.6
