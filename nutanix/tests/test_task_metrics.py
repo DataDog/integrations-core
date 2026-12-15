@@ -6,10 +6,12 @@ from datetime import datetime
 from unittest import mock
 
 import pytest
+from requests.exceptions import HTTPError
 
 from datadog_checks.nutanix import NutanixCheck
 from datadog_checks.nutanix.task_metrics import TaskSeries, TaskSeriesStats, aggregate_active_tasks
 
+from .conftest import load_fixture
 from .constants import BASE_TAGS
 from .metrics import TASK_METRICS
 
@@ -84,7 +86,9 @@ def test_aggregate_age_edge_cases(overrides, expected_max_age):
     stats = aggregate_active_tasks([running_task(**overrides)], CLUSTER_NAMES, NOW)
 
     assert stats == {
-        TaskSeries("running", "datadog-nutanix-dev", "update_vm_intentful"): TaskSeriesStats(1, expected_max_age)
+        TaskSeries("running", "datadog-nutanix-dev", "update_vm_intentful"): TaskSeriesStats(
+            count=1, max_age=expected_max_age
+        )
     }
 
 
@@ -172,3 +176,106 @@ def test_task_metrics_follow_scope_filters_only(
     aggregator.assert_metric(
         "nutanix.task.running", value=2, tags=series_tags("datadog-nutanix-dev", "update_vm_intentful"), count=1
     )
+
+
+LONGEST_RUNNING_TASK_ID = "ZXJnb24=:a1000000-0000-0000-0000-000000000001"
+HTTP_500 = HTTPError(response=mock.Mock(status_code=500))
+
+
+@mock.patch("datadog_checks.nutanix.activity_monitor.get_current_datetime")
+def test_task_metrics_include_subtasks_when_enabled(
+    get_current_datetime, dd_run_check, aggregator, mock_instance, mock_http_get
+):
+    """With `collect_subtasks: true`, subtasks count toward the task metrics, the same rule as task events.
+
+    Catches: the subtask setting being ignored, so stuck subtasks never show up.
+    """
+    get_current_datetime.return_value = NOW
+
+    dd_run_check(NutanixCheck('nutanix', {}, [{**mock_instance, "collect_subtasks": True}]))
+
+    tags = series_tags("datadog-nutanix-dev", "update_vm_intentful")
+    aggregator.assert_metric("nutanix.task.running", value=3, tags=tags, count=1)
+    aggregator.assert_metric("nutanix.task.running.max_age", value=7200, tags=tags, count=1)
+
+
+@mock.patch("datadog_checks.nutanix.activity_monitor.get_current_datetime")
+def test_task_series_that_go_idle_get_a_single_zero(
+    get_current_datetime, dd_run_check, aggregator, mock_instance, mock_http_get, mocker
+):
+    """When a state for a cluster and operation has no tasks left, it gets one 0, then nothing.
+
+    Catches: gauges stuck at their last value after tasks finish (a stuck-task monitor never recovers),
+    and zeros repeated forever. Run 2 keeps one running task, so the running series for that pair must
+    keep its real value while the queued series for the same pair drops to 0.
+    """
+    get_current_datetime.return_value = NOW
+    check = NutanixCheck('nutanix', {}, [mock_instance])
+    dd_run_check(check)
+
+    tasks = load_fixture("tasks_active.json")[0]["data"]
+    still_running = [t for t in tasks if t["extId"] == LONGEST_RUNNING_TASK_ID]
+    mocker.patch.object(check.activity_monitor, "_list_active_tasks", return_value=still_running)
+    aggregator.reset()
+    dd_run_check(check)
+
+    dev, second = "datadog-nutanix-dev", "second-nutanix-cluster"
+    went_idle = [
+        ("queued", dev, "update_vm_intentful"),
+        ("running", dev, "kVmClone"),
+        ("running", dev, "EntitySnapshotRestore"),
+        ("running", second, "EntitySnapshotRestore"),
+    ]
+    for state, cluster, operation in went_idle:
+        tags = series_tags(cluster, operation)
+        aggregator.assert_metric(f"nutanix.task.{state}", value=0, tags=tags, count=1)
+        aggregator.assert_metric(f"nutanix.task.{state}.max_age", value=0, tags=tags, count=1)
+    still_active_tags = series_tags(dev, "update_vm_intentful")
+    aggregator.assert_metric("nutanix.task.running", value=1, tags=still_active_tags, count=1)
+    aggregator.assert_metric("nutanix.task.running.max_age", value=3600, tags=still_active_tags, count=1)
+
+    aggregator.reset()
+    dd_run_check(check)
+
+    assert not [m for name in TASK_METRICS for m in aggregator.metrics(name) if m.value == 0]
+
+
+@mock.patch("datadog_checks.nutanix.activity_monitor.get_current_datetime")
+def test_task_metric_query_failure_keeps_task_events(
+    get_current_datetime, dd_run_check, aggregator, mock_instance, mock_http_get, mocker
+):
+    """If the active-tasks query fails, no task metrics are submitted and task events are unaffected.
+
+    Catches: one failing query taking task events down with it, or partial metrics from a failed run.
+    """
+    get_current_datetime.return_value = NOW
+    mocker.patch("datadog_checks.nutanix.activity_monitor.ActivityMonitor._list_active_tasks", side_effect=HTTP_500)
+
+    dd_run_check(NutanixCheck('nutanix', {}, [mock_instance]))
+
+    for name in TASK_METRICS:
+        aggregator.assert_metric(name, count=0)
+    assert any("ntnx_type:task" in event["tags"] for event in aggregator.events)
+
+
+@mock.patch("datadog_checks.nutanix.activity_monitor.get_current_datetime")
+def test_task_series_idle_during_failure_get_zero_after_recovery(
+    get_current_datetime, dd_run_check, aggregator, mock_instance, mock_http_get, mocker
+):
+    """A failed run keeps the memory of active series, so they still get their 0 once the query recovers.
+
+    Catches: series that finish during an API outage staying at their last value forever.
+    """
+    get_current_datetime.return_value = NOW
+    check = NutanixCheck('nutanix', {}, [mock_instance])
+    dd_run_check(check)
+
+    mocker.patch.object(check.activity_monitor, "_list_active_tasks", side_effect=HTTP_500)
+    dd_run_check(check)
+
+    mocker.patch.object(check.activity_monitor, "_list_active_tasks", return_value=[])
+    aggregator.reset()
+    dd_run_check(check)
+
+    zeros = [m for m in aggregator.metrics("nutanix.task.running") if m.value == 0]
+    assert len(zeros) == 4
