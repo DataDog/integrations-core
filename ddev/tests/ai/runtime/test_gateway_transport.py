@@ -183,10 +183,12 @@ async def test_gateway_messages_retries_transient_failures(monkeypatch, failure,
     [
         ({"Retry-After": "3"}, 3.0),
         ({"Retry-After": "3", "Retry-After-Ms": "500"}, 0.5),
+        ({"Retry-After": "3", "Retry-After-Ms": "-1"}, 3.0),
+        ({"Retry-After": "3", "Retry-After-Ms": "NaN"}, 3.0),
         ({"Retry-After": "Thu, 01 Jan 1970 00:00:02 GMT"}, 2.0),
         ({"Retry-After": "3600"}, 60.0),
     ],
-    ids=["seconds", "milliseconds", "date", "bounded"],
+    ids=["seconds", "milliseconds", "negative-milliseconds", "nonfinite-milliseconds", "date", "bounded"],
 )
 async def test_gateway_messages_honors_retry_after(monkeypatch, headers, delay):
     wait = AsyncMock()

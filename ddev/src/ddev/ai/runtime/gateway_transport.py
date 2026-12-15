@@ -129,16 +129,21 @@ def _retry_delay(retries_taken: int, headers: httpx2.Headers | None = None) -> f
 
 
 def _retry_after(headers: httpx2.Headers) -> float:
+    for name, scale in (("retry-after-ms", 0.001), ("retry-after", 1.0)):
+        if delay := _seconds(headers.get(name)):
+            return delay * scale
+    return _seconds(headers.get("retry-after"), date=True)
+
+
+def _seconds(value: str | None, *, date: bool = False) -> float:
+    """Parse a positive, finite delay, ignoring malformed and out-of-range values."""
     try:
-        return float(headers.get("retry-after-ms", "")) / 1000
+        seconds = float(value or "")
     except ValueError:
-        pass
-    value = headers.get("retry-after", "")
-    try:
-        return float(value)
-    except ValueError:
+        if not date or not (parsed := parsedate_tz(value or "")):
+            return 0.0
         try:
-            date = parsedate_tz(value)
-            return mktime_tz(date) - time() if date is not None else 0.0
+            return mktime_tz(parsed) - time()
         except (OverflowError, ValueError):
             return 0.0
+    return seconds if 0 < seconds < float("inf") else 0.0
