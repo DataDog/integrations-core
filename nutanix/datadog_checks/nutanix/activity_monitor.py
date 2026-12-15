@@ -197,7 +197,7 @@ class ActivityMonitor:
         tasks = [
             task
             for task in self._filter_subtasks(self._list_active_tasks())
-            if self._should_collect_activity_item(task, "task")
+            if self._in_resource_scope(task, "task")
         ]
         stats = aggregate_active_tasks(tasks, self.check.cluster_names, get_current_datetime())
         for series, values in stats.items():
@@ -837,18 +837,17 @@ class ActivityMonitor:
 
     def _should_collect_activity_item(self, item: dict, item_kind: str) -> bool:
         """Return True if the activity item should be collected per resource_filters."""
+        return self._in_resource_scope(item, item_kind) and should_collect_activity(
+            item_kind, item, self.check.resource_filters, self.check.log
+        )
+
+    def _in_resource_scope(self, item: dict, item_kind: str) -> bool:
+        """Return True unless resource_filters exclude a cluster, host or VM the item touches."""
         resource_filters = self.check.resource_filters
-        if not resource_filters:
-            return True
-        resources = self._extract_item_resources(item, item_kind)
-        if resources and not all(
+        return not resource_filters or all(
             should_collect_resource(resource_type, entity, resource_filters, self.check.log)
-            for resource_type, entity in resources
-        ):
-            return False
-        if not should_collect_activity(item_kind, item, resource_filters, self.check.log):
-            return False
-        return True
+            for resource_type, entity in self._extract_item_resources(item, item_kind)
+        )
 
     def _filter_after_time(self, items: list[dict], last_time_str: str | None, field_name: str) -> list[dict]:
         """Filter items to those strictly after the last submitted time."""

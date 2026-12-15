@@ -144,3 +144,35 @@ def test_task_metrics_skipped_when_cluster_lookup_fails(
 
     for name in TASK_METRICS:
         aggregator.assert_metric(name, count=0)
+
+
+@mock.patch("datadog_checks.nutanix.activity_monitor.get_current_datetime")
+def test_task_metrics_follow_scope_filters_only(
+    get_current_datetime, dd_run_check, aggregator, mock_instance, mock_http_get
+):
+    """Cluster, host and VM filters apply to task metrics; filters on task properties only shape task events.
+
+    Catches: metrics leaking excluded clusters, and an event-noise filter such as status ^FAILED$
+    silently turning the metrics off.
+    """
+    get_current_datetime.return_value = NOW
+    instance = {
+        **mock_instance,
+        "resource_filters": [
+            {
+                "resource": "cluster",
+                "property": "extId",
+                "type": "exclude",
+                "patterns": ["^aabbccdd-1111-2222-3333-444455556666$"],
+            },
+            {"resource": "task", "property": "status", "patterns": ["^FAILED$"]},
+        ],
+    }
+
+    dd_run_check(NutanixCheck('nutanix', {}, [instance]))
+
+    for cluster in ("datadog-nutanix-dev", "second-nutanix-cluster"):
+        aggregator.assert_metric("nutanix.task.running", tags=series_tags(cluster, "EntitySnapshotRestore"), count=0)
+    aggregator.assert_metric(
+        "nutanix.task.running", value=2, tags=series_tags("datadog-nutanix-dev", "update_vm_intentful"), count=1
+    )
