@@ -104,8 +104,8 @@ RELATIVE_PATH="libxslt-{{version}}" \
 
 # curl
 DOWNLOAD_URL="https://curl.haxx.se/download/curl-{{version}}.tar.gz" \
-VERSION="8.23.0" \
-SHA256="e3de77cfa6367083c776a26647fc9f633b538c06c3baa73d931a252ac8f72b49" \
+VERSION="8.24.0" \
+SHA256="879678355aba249bff88332d297dae28c606dbd435720faa52d166c2abf15ef4" \
 RELATIVE_PATH="curl-{{version}}" \
   install-from-source \
     --disable-manual \
