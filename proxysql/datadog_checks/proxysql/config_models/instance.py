@@ -12,6 +12,7 @@ from __future__ import annotations
 from typing import Optional
 
 from pydantic import BaseModel, ConfigDict, field_validator, model_validator
+from typing_extensions import Literal
 
 from datadog_checks.base.utils.functions import identity
 from datadog_checks.base.utils.models import validation
@@ -47,6 +48,7 @@ class InstanceConfig(BaseModel):
     min_collection_interval: Optional[float] = None
     password: str
     port: int
+    protocol: Optional[Literal['mysql', 'pgsql']] = None
     read_timeout: Optional[int] = None
     service: Optional[str] = None
     tags: Optional[tuple[str, ...]] = None

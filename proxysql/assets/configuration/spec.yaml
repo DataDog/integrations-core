@@ -62,6 +62,21 @@ files:
         Timeout in seconds for reading data from ProxySQL. Unlimited by default.
       value:
         type: integer
+    - name: protocol
+      fleet_configurable: true
+      required: false
+      description: |
+        The client protocol whose statistics to collect. Set to `pgsql` for a ProxySQL 3.x instance that
+        proxies PostgreSQL, to read the `stats_pgsql_*` tables instead of the `stats_mysql_*` ones, and
+        to tag every metric and service check with `protocol:pgsql`. The check still connects to the
+        MySQL-protocol admin interface (port 6032 by default). To monitor both protocols on the same
+        ProxySQL, configure one instance per protocol.
+      value:
+        type: string
+        example: mysql
+        enum:
+          - mysql
+          - pgsql
     - name: additional_metrics
       description: |
         List of additional metrics to collect in addition to the global ones.

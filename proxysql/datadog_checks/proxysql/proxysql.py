@@ -18,7 +18,9 @@ from .queries import (
     STATS_MYSQL_GLOBAL,
     STATS_MYSQL_QUERY_RULES,
     STATS_MYSQL_USERS,
+    STATS_PGSQL_GLOBAL,
     VERSION_METADATA,
+    pgsql_query,
 )
 from .ssl_utils import make_insecure_ssl_client_context
 
@@ -30,6 +32,11 @@ ADDITIONAL_METRICS_MAPPING = {
     'backends_metrics': STATS_MYSQL_BACKENDS,
     'all_backends_metrics': STATS_MYSQL_ALL_BACKENDS,
     'query_rules_metrics': STATS_MYSQL_QUERY_RULES,
+}
+
+GLOBAL_METRICS_MAPPING = {
+    'mysql': STATS_MYSQL_GLOBAL,
+    'pgsql': STATS_PGSQL_GLOBAL,
 }
 
 
@@ -57,11 +64,19 @@ class ProxysqlCheck(AgentCheck):
         self.connect_timeout = self.instance.get("connect_timeout", 10)
         self.read_timeout = self.instance.get("read_timeout")
 
+        protocol = self.instance.get("protocol", "mysql")
+        if protocol not in GLOBAL_METRICS_MAPPING:
+            raise ConfigurationError(
+                "ProxySQL protocol should be one of ({}), got '{}'".format(", ".join(GLOBAL_METRICS_MAPPING), protocol)
+            )
+
         self.tags = self.instance.get("tags", [])
         self.tags.append("proxysql_server:{}".format(self.host))
         self.tags.append("proxysql_port:{}".format(self.port))
+        if protocol == "pgsql":
+            self.tags.append("protocol:pgsql")
 
-        manager_queries = [STATS_MYSQL_GLOBAL]
+        manager_queries = [GLOBAL_METRICS_MAPPING[protocol]]
         if self.is_metadata_collection_enabled():
             # Add the query to collect the ProxySQL version
             manager_queries.append(VERSION_METADATA)
@@ -76,7 +91,8 @@ class ProxysqlCheck(AgentCheck):
                         ", ".join(ADDITIONAL_METRICS_MAPPING),
                     )
                 )
-            manager_queries.append(ADDITIONAL_METRICS_MAPPING[additional_group])
+            query = ADDITIONAL_METRICS_MAPPING[additional_group]
+            manager_queries.append(pgsql_query(query) if protocol == "pgsql" else query)
         self._connection = None
         self._query_manager = QueryManager(self, self.execute_query_raw, queries=manager_queries, tags=self.tags)
         self.check_initializations.append(self._query_manager.compile_queries)

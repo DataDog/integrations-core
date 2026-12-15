@@ -73,6 +73,15 @@ instances:
     #
     # read_timeout: <READ_TIMEOUT>
 
+    ## @param protocol - string - optional - default: mysql
+    ## The client protocol whose statistics to collect. Set to `pgsql` for a ProxySQL 3.x instance that
+    ## proxies PostgreSQL, to read the `stats_pgsql_*` tables instead of the `stats_mysql_*` ones, and
+    ## to tag every metric and service check with `protocol:pgsql`. The check still connects to the
+    ## MySQL-protocol admin interface (port 6032 by default). To monitor both protocols on the same
+    ## ProxySQL, configure one instance per protocol.
+    #
+    # protocol: mysql
+
     ## @param additional_metrics - list of strings - optional
     ## List of additional metrics to collect in addition to the global ones.
     ## Learn more about these metrics at:
