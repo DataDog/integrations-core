@@ -24,8 +24,8 @@ Remove-Item "librdkafka-${kafka_version}.tar.gz"
 $triplet = "x64-windows"
 $vcpkg_dir = "C:\vcpkg"
 $librdkafka_dir = "C:\librdkafka\librdkafka-${kafka_version}"
-# Pinned to the vcpkg commit that switched the openssl port to 3.5.10 (it also has the curl 8.23.0 port entry)
-$desired_commit = "d7174ea7ca8398c3aa270ce7d8e48470913fd71b"
+# Pinned to the vcpkg commit that first added the curl 8.24.0 port entry (it also has openssl 3.5.10)
+$desired_commit = "d1d642fb45e8203675384f5c4863feecca0244d9"
 
 # Clone and configure vcpkg
 if (-Not (Test-Path -Path "$vcpkg_dir\.git")) {
