@@ -89,11 +89,11 @@ def dd_environment():
 
 
 def init_mysql():
-    pymysql.connect(host=DOCKER_HOST, port=MYSQL_PORT, user=MYSQL_USER, passwd=MYSQL_PASS)
+    pymysql.connect(host=DOCKER_HOST, port=MYSQL_PORT, user=MYSQL_USER, password=MYSQL_PASS)
 
 
 def init_proxy():
-    pymysql.connect(host=DOCKER_HOST, port=PROXY_PORT, user=MYSQL_USER, passwd=MYSQL_PASS)
+    pymysql.connect(host=DOCKER_HOST, port=PROXY_PORT, user=MYSQL_USER, password=MYSQL_PASS)
 
 
 def get_check(instance):

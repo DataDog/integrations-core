@@ -2,7 +2,7 @@
 check-types = false
 
 mypy-deps = [
-  "types-PyMySQL==1.1.0.1",
+  "types-PyMySQL==1.2.4.20261204",
 ]
 
 [[envs.default.matrix]]

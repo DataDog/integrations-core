@@ -30,6 +30,7 @@ from .http_exceptions import (
     HTTPClientConnectTimeoutError,
     HTTPClientError,
     HTTPClientInvalidURLError,
+    HTTPClientPeerCertUnavailableError,
     HTTPClientReadTimeoutError,
     HTTPClientRequestError,
     HTTPClientSSLError,
@@ -234,12 +235,14 @@ class RequestsResponseAdapter:
     def close(self) -> None:
         self._response.close()
 
-    def get_peer_cert(self, binary_form: bool = False) -> bytes | dict | None:
+    def get_peer_cert(self, binary_form: bool = False, *, raise_if_unavailable: bool = False) -> bytes | dict | None:
         raw = getattr(self._response, 'raw', None)
         connection = getattr(raw, 'connection', None)
         sock = getattr(connection, 'sock', None)
         getpeercert = getattr(sock, 'getpeercert', None)
         if getpeercert is None:
+            if raise_if_unavailable:
+                raise HTTPClientPeerCertUnavailableError('Cannot query the peer certificate for this response.', self)
             return None
         return getpeercert(binary_form=binary_form)
 

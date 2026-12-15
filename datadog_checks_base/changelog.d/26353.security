@@ -1,0 +1,1 @@
+Use `meteorjson` instead of `orjson` to avoid unpatched `orjson` vulnerabilities.
