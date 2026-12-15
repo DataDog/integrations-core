@@ -12,6 +12,7 @@ from requests.exceptions import HTTPError
 
 from datadog_checks.base.utils.time import get_current_datetime, get_timestamp
 from datadog_checks.nutanix.resource_filters import should_collect_activity, should_collect_resource
+from datadog_checks.nutanix.task_metrics import ACTIVE_TASKS_FILTER, TaskSeries, aggregate_active_tasks
 
 if TYPE_CHECKING:
     from datadog_checks.nutanix.check import NutanixCheck
@@ -48,6 +49,9 @@ class ActivityMonitor:
         self._open_alerts: dict[str, dict] = {}
         # Per-cycle dedup for _get_alert; reset each run so it doesn't grow unbounded.
         self._alert_fetch_cache: dict[str, dict] = {}
+        # Task gauge series submitted on the last successful run, so each one gets a single 0 when it goes idle.
+        # Deliberately not cleared by reset_state().
+        self._active_task_series: set[TaskSeries] = set()
 
     def reset_state(self) -> None:
         """Reset in-memory caches and counters for a new collection run."""
@@ -161,11 +165,6 @@ class ActivityMonitor:
         )
 
     def collect_tasks(self) -> None:
-        def _filter_subtasks(tasks: list[dict]) -> list[dict]:
-            if not self.check.config.collect_subtasks:
-                return [t for t in tasks if not t.get("parentTask")]
-            return tasks
-
         self.tasks_count = self._safe_collect(
             "task",
             lambda: self._collect(
@@ -174,9 +173,46 @@ class ActivityMonitor:
                 process_fn=self._process_task,
                 time_field="createdTime",
                 cache_key="last_task_collection_time",
-                pre_filter_fn=_filter_subtasks,
+                pre_filter_fn=self._filter_subtasks,
             ),
         )
+        self._safe_collect("task metric", self._collect_task_metrics)
+
+    def _filter_subtasks(self, tasks: list[dict]) -> list[dict]:
+        """Drop subtasks unless `collect_subtasks` is enabled."""
+        if not self.check.config.collect_subtasks:
+            return [t for t in tasks if not t.get("parentTask")]
+        return tasks
+
+    def _list_active_tasks(self) -> list[dict]:
+        return self.check._get_paginated_request_data(
+            "api/prism/v4.0/config/tasks", params={"$filter": ACTIVE_TASKS_FILTER}
+        )
+
+    def _collect_task_metrics(self) -> int:
+        """Submit gauges for running and queued tasks, and a single 0 for each series that went idle."""
+        tasks = [
+            task
+            for task in self._filter_subtasks(self._list_active_tasks())
+            if self._should_collect_activity_item(task, "task")
+        ]
+        stats = aggregate_active_tasks(tasks, self.check.cluster_names, get_current_datetime())
+        for series, values in stats.items():
+            self._submit_task_series(series, values.count, values.max_age)
+        for series in self._active_task_series.difference(stats):
+            self._submit_task_series(series, 0, 0)
+        self._active_task_series = set(stats)
+        return len(tasks)
+
+    def _submit_task_series(self, series: TaskSeries, count: int, max_age: float | None) -> None:
+        tags = self.check.base_tags.copy()
+        if series.cluster:
+            tags.append(f"ntnx_cluster_name:{series.cluster}")
+        if series.operation:
+            tags.append(f"ntnx_task_operation:{series.operation}")
+        self.check.gauge(f"task.{series.state}", count, tags=tags)
+        if max_age is not None:
+            self.check.gauge(f"task.{series.state}.max_age", max_age, tags=tags)
 
     def collect_audits(self) -> None:
         self.audits_count = self._safe_collect(

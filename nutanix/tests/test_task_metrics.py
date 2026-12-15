@@ -3,9 +3,11 @@
 # Licensed under a 3-clause BSD style license (see LICENSE)
 
 from datetime import datetime
+from unittest import mock
 
 import pytest
 
+from datadog_checks.nutanix import NutanixCheck
 from datadog_checks.nutanix.task_metrics import TaskSeries, aggregate_active_tasks
 
 pytestmark = [pytest.mark.unit]
@@ -83,3 +85,40 @@ def test_aggregate_age_edge_cases(overrides, expected_max_age):
     series = stats[TaskSeries("running", "datadog-nutanix-dev", "update_vm_intentful")]
     assert series.count == 1
     assert series.max_age == expected_max_age
+
+
+BASE_TAGS = ["nutanix", "prism_central:10.0.0.197"]
+
+
+def series_tags(cluster, operation):
+    return BASE_TAGS + [f"ntnx_cluster_name:{cluster}", f"ntnx_task_operation:{operation}"]
+
+
+@mock.patch("datadog_checks.nutanix.activity_monitor.get_current_datetime")
+def test_task_metrics_per_cluster_and_operation(
+    get_current_datetime, dd_run_check, aggregator, mock_instance, mock_http_get
+):
+    """Each cluster and operation gets a count and an oldest age for running and queued tasks.
+
+    Catches: a wrong status filter (the mock only answers the typed form), finished tasks being counted,
+    a multi-cluster task missing from one cluster, and a running task without startedTime going unaged.
+    """
+    get_current_datetime.return_value = NOW
+
+    dd_run_check(NutanixCheck('nutanix', {}, [mock_instance]))
+
+    dev, second = "datadog-nutanix-dev", "second-nutanix-cluster"
+    expected = [
+        ("running", dev, "update_vm_intentful", 2, 3600),
+        ("queued", dev, "update_vm_intentful", 1, 300),
+        ("running", dev, "kVmClone", 1, 600),
+        ("running", dev, "EntitySnapshotRestore", 1, 1800),
+        ("running", second, "EntitySnapshotRestore", 1, 1800),
+    ]
+    for state, cluster, operation, count, max_age in expected:
+        tags = series_tags(cluster, operation)
+        aggregator.assert_metric(f"nutanix.task.{state}", value=count, tags=tags, count=1)
+        aggregator.assert_metric(f"nutanix.task.{state}.max_age", value=max_age, tags=tags, count=1)
+
+    assert len(aggregator.metrics("nutanix.task.running")) == 4
+    assert len(aggregator.metrics("nutanix.task.queued")) == 1
