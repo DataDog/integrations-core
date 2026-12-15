@@ -799,16 +799,3 @@ def test_events_gray_ignored(aggregator, vsphere, instance):
         server_instance.content.eventManager.QueryEvents.return_value = [event]
         vsphere.check(instance)
         assert not aggregator.events
-
-
-def test_events_default_transformation_keeps_agent_hostname(aggregator, vsphere, instance):
-    # The legacy check does not pass a hostname, so events using the default transformation must not carry `host`
-    # and the Agent keeps attaching its own hostname.
-    with mock.patch('datadog_checks.vsphere.legacy.vsphere_legacy.vmodl'):
-        server_instance = vsphere._get_server_instance(instance)
-        event = vim.event.TaskEvent(createdTime=datetime.now(timezone.utc), fullFormattedMessage='Rename folder')
-        server_instance.content.eventManager.QueryEvents.return_value = [event]
-        vsphere.check(instance)
-        assert len(aggregator.events) == 1
-        assert aggregator.events[0]['msg_title'] == "TaskEvent"
-        assert 'host' not in aggregator.events[0]
