@@ -371,6 +371,25 @@ def test_adsi_search_reads_every_value_range(mocker):
     assert entries == [{'distinguishedName': [dn], 'memberOf': ['g1', 'g2', 'g3', 'g4', 'g5']}]
 
 
+def test_adsi_search_reads_every_value_range_when_a_follow_up_omits_the_dn(mocker):
+    # The entry keeps its DN from the first row and is sent, so stopping at a follow-up without one would send a
+    # truncated memberOf, and a privileged group in the unread values would go unreported.
+    dn = 'CN=big,OU=Users,DC=corp'
+    searchers = {
+        'LDAP://dc1/DC=corp': [FakeSearcher([{'distinguishedName': [dn], 'memberOf;range=0-1': ['g1', 'g2']}])],
+        f'LDAP://dc1/{dn}': [
+            FakeSearcher([{'memberOf;range=2-3': ['g3', 'g4']}]),
+            FakeSearcher([{'memberOf;range=4-*': ['g5']}]),
+        ],
+    }
+    mocker.patch('win32api.GetComputerNameEx', return_value='dc1')
+    mocker.patch('win32com.adsi.ADsGetObject', side_effect=lambda path, iid: searchers[path].pop(0))
+
+    entries = list(AdsiDirectory().search('DC=corp', '(objectClass=user)', ['distinguishedName', 'memberOf']))
+
+    assert entries == [{'distinguishedName': [dn], 'memberOf': ['g1', 'g2', 'g3', 'g4', 'g5']}]
+
+
 def test_adsi_search_without_dn_does_not_stop_the_search(mocker):
     # An ACL can hide the DN that the rest of a large attribute is read from; the rows after it must still be read.
     dn = 'CN=other,OU=Users,DC=corp'

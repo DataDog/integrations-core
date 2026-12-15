@@ -412,9 +412,12 @@ class AdsiDirectory:
                     entry.setdefault(attribute, []).extend(column_values(values))
                     if value_range and not value_range.endswith('*'):
                         next_range[attribute] = int(value_range.rsplit('-', 1)[1]) + 1
-                # Without a readable DN the rest can't be read. The partial entry is still yielded: the record
-                # builders reject entries without a DN, so its partial values are never sent.
+                # A follow-up read is a base search on the object, so its DN is known even when the response omits
+                # it. A subtree row without a readable DN can't be read further. The partial entry is still yielded:
+                # the record builders reject entries without a DN, so its partial values are never sent.
                 dn = _first(entry, 'distinguishedName')
+                if not dn and scope == adsicon.ADS_SCOPE_BASE:
+                    dn = base_dn
                 for attribute, start in next_range.items() if dn else ():
                     # Also read the DN, so a follow-up that is itself partial can read the next range.
                     rest = self.read_object(dn, ['distinguishedName', f'{attribute};range={start}-*'], global_catalog)
