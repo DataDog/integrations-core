@@ -553,7 +553,7 @@ def test_active_spans_replace_the_manual_trace_headers_only_on_spanned_requests(
     client = rq_upload.RequestsUploadClient(tracing=tracing)
 
     # The descriptor registration carries no span, so its manual trace headers stand.
-    client.register_descriptor(traced, b'{"format_version":"csv-json-cell-v1"}')
+    client.register_descriptor(traced, b'{"format_version":"test-native-rows-v1"}')
     assert calls[0][rq_contract.REMOTE_QUERY_TRACE_ID_HEADER] == TRACE_ID
     assert calls[0][rq_contract.REMOTE_QUERY_TRACE_PARENT_ID_HEADER] == PARENT_ID
     assert calls[0][rq_contract.REMOTE_QUERY_TRACE_SAMPLING_PRIORITY_HEADER] == '2'

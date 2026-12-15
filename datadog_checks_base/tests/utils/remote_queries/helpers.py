@@ -45,34 +45,11 @@ def descriptor(
         {'column_name': name, 'vendor_data_type': vendor, 'logical_type': logical} for name, vendor, logical in columns
     ]
     return rq_contract.RemoteQueryUploadDescriptor(
-        format_version=format_version
-        if format_version is not None
-        else rq_contract.REMOTE_QUERY_DESCRIPTOR_FORMAT_VERSION,
+        format_version=format_version if format_version is not None else 'test-native-rows-v1',
         include_schema=include_schema,
         agent_hostname=agent_hostname,
         columns=[rq_contract.RemoteQueryDescriptorColumn(**kwargs) for kwargs in column_kwargs],
     )
-
-
-def string_cell(text):
-    """One encoded string cell: its canonical JSON token and the redactable-leaf final bound."""
-    token = json.dumps(text, ensure_ascii=False).encode('utf-8')
-    return rq_pages.EncodedCell(token, rq_pages.redactable_leaf_final_bound(token))
-
-
-def cell(token, final_bound):
-    return rq_pages.EncodedCell(token, final_bound)
-
-
-def csv_field(token):
-    """The expected CSV field for one token, computed independently of the producer's framing."""
-    if b'"' in token or b',' in token or b'\n' in token:
-        return b'"' + token.replace(b'"', b'""') + b'"'
-    return token
-
-
-def csv_record(tokens):
-    return b','.join(csv_field(token) for token in tokens) + b'\n'
 
 
 def envelope_bound(delivery, record_offset, schema_json=None):
@@ -131,14 +108,15 @@ def bounded_delivery(delivery, **limits):
     return rq_contract.RemoteQueryResultDelivery.model_validate(value)
 
 
-def make_writer(delivery, creds, uploads, source_descriptor=None, include_schema=False):
-    return rq_pages.SourcePageWriter(
+def make_writer(delivery, creds, uploads, include_schema=False, stats=None, **writer_kwargs):
+    return rq_pages.NativePageWriter(
         delivery,
         creds,
         uploads,
-        source_descriptor if source_descriptor is not None else descriptor(include_schema=include_schema),
+        descriptor(include_schema=include_schema),
         lambda: None,
-        rq_contract.RemoteQueryRunStats(),
+        stats if stats is not None else rq_contract.RemoteQueryRunStats(),
+        **writer_kwargs,
     )
 
 

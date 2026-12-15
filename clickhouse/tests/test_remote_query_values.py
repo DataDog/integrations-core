@@ -18,7 +18,6 @@ from .remote_query_fakes import (
     bounded_request,
     collect_events,
     compact_json_line,
-    csv_record,
     make_check,
     make_client,
     patch_upload_credentials,
@@ -57,185 +56,19 @@ def test_producer_rejects_columns_beyond_max_columns(monkeypatch):
     assert_failed_event(events, 'max_columns_exceeded')
 
 
-@pytest.mark.parametrize(
-    'type_string, wire, expected',
-    [
-        ('UInt64', b'[18446744073709551615]', b'18446744073709551615'),
-        ('Int64', b'[-42]', b'-42'),
-        ('UInt64', b'["18446744073709551615"]', b'18446744073709551615'),
-        ('Int64', b'["-42"]', b'-42'),
-        ('UInt64', b'["not-a-number"]', b'"not-a-number"'),
-        ('UInt64', b'["007"]', b'"007"'),
-        ('Float64', b'[0.000000001]', b'0.000000001'),
-        ('Float64', b'[1e-7]', b'1e-7'),
-        ('Float64', b'[1E+2]', b'1E+2'),
-        ('Int64', b'[-0]', b'-0'),
-        ('Float64', b'["0.1"]', b'0.1'),
-        ('Decimal(9, 9)', b'["0.000000001"]', b'0.000000001'),
-        ('Decimal(38, 10)', b'["12345678901234567890.1234567890"]', b'12345678901234567890.1234567890'),
-        ('Nullable(Float64)', b'[null]', b'null'),
-        ('Float64', b'[null]', b'null'),
-        ('Float64', b'["inf"]', b'"inf"'),
-        ('Float64', b'["-nan"]', b'"-nan"'),
-        ('String', b'["12345"]', b'"12345"'),
-        ('Bool', b'[true]', b'true'),
-        ('Bool', b'[0]', b'false'),
-        ('Bool', b'[1]', b'true'),
-        ('Bool', b'["false"]', b'false'),
-        ('Bool', b'["0"]', b'false'),
-        ('Bool', b'["1"]', b'true'),
-        ('String', b'["he said \\"hi\\"\\nend"]', b'"he said \\"hi\\"\\nend"'),
-        ('Nullable(String)', b'[null]', b'null'),
-        ('Date', b'["2026-08-28"]', b'"2026-08-28"'),
-        ('UUID', b'["8b6fb1b5-94dd-447b-95a4-91f4ef118f4b"]', b'"8b6fb1b5-94dd-447b-95a4-91f4ef118f4b"'),
-        ('Array(String)', b'[["x",null,"y"]]', b'["x",null,"y"]'),
-        ('Map(String, UInt64)', b'[{"k":1}]', b'{"k":1}'),
-        ('Tuple(UInt8, String)', b'[null]', b'null'),
-        ('Tuple(UInt8, String)', b'[[1,"x"]]', b'[1,"x"]'),
-        ('JSON', b'[{"nested":[1,true]}]', b'{"nested":[1,true]}'),
-        ('Array(Array(Nullable(UInt8)))', b'[[[1,null],[]]]', b'[[1,null],[]]'),
-        ('Float64', b'[NaN]', b'"NaN"'),
-        ('Float64', b'[Infinity]', b'"Infinity"'),
-        ('Float64', b'[-Infinity]', b'"-Infinity"'),
-    ],
-)
-def test_value_contract_encodes_server_rows(type_string, wire, expected):
-    values = remote_query._parse_json_line(wire)
-    columns = remote_query.build_columns(['v'], [type_string])
-    assert remote_query.encode_row(values, columns)[0].token == expected
-
-
-@pytest.mark.parametrize(
-    'type_string, value, expected_bound',
-    [
-        # Booleans and null are never scanned: their exact token bounds stay exact.
-        ('Bool', True, 4),
-        ('Bool', False, 5),
-        ('Nullable(String)', None, 4),
-        # Short integer, float, and decimal tokens reserve the twelve-byte marker intake
-        # substitutes for a matched number leaf, quoted big-int spellings included.
-        ('UInt8', 1, 12),
-        ('Int64', -42, 12),
-        ('Float64', 0.1, 12),
-        ('Float64', '0.1', 12),
-        ('Decimal(38, 10)', 1.10, 12),
-        # A number longer than the marker keeps its own token bytes.
-        ('UInt64', '18446744073709551615', 20),
-        # A short string leaf bounds to the twelve-byte redaction marker; a longer one keeps
-        # its own token length.
-        ('String', 'x', 12),
-        # Nested numbers contribute marker bounds inside arrays, maps, and JSON values,
-        # while nested booleans and null keep their exact tokens.
-        ('Array(UInt8)', [1, None], 2 + 12 + 1 + 4),
-        ('Map(String, UInt64)', {'k': 1}, 2 + 12 + 1 + 12),
-        ('JSON', {'nested': [1, True]}, 2 + 12 + 1 + 2 + 12 + 1 + 4),
-    ],
-)
-def test_cell_final_bounds_account_for_the_redaction_marker(type_string, value, expected_bound):
-    values = remote_query._parse_json_line(compact_json_line([value]))
-    (cell,) = remote_query.encode_row(values, remote_query.build_columns(['v'], [type_string]))
-    assert cell.final_bound == expected_bound
-
-
-def test_value_contract_producer_emits_pinned_source_page_csv(monkeypatch):
+def test_producer_forwards_row_lines_without_decoding_values(monkeypatch):
     patch_upload_credentials(monkeypatch)
-    clickhouse_client = make_client(
-        names=(
-            'null_value',
-            'bool_value',
-            'int_value',
-            'big_int_value',
-            'float_value',
-            'decimal_value',
-            'text_value',
-            'date_value',
-            'json_value',
-            'array_value',
-            'map_value',
-        ),
-        types=(
-            'Nullable(String)',
-            'Bool',
-            'Int64',
-            'UInt64',
-            'Float64',
-            'Decimal(38, 10)',
-            'String',
-            'Date',
-            'JSON',
-            'Array(Nullable(String))',
-            'Map(String, UInt64)',
-        ),
-        rows=[
-            [
-                None,
-                True,
-                42,
-                '18446744073709551615',
-                '0.1',
-                '12345678901234567890.1234567890',
-                'héllo "quoted"',
-                '2026-08-28',
-                {'nested': [1, None, True], 'price': 1.10},
-                ['x', None, ['y', 'z']],
-                {'a': 1},
-            ]
-        ],
-    )
-    fake = FakeUploadClient()
-
-    events = collect_events(valid_request(), make_check(), upload_client=fake, clickhouse_client=clickhouse_client)
-
-    assert_success(events)
-    (page,) = assembled_pages(fake).values()
-    # Every cell rides the page as its exact canonical JSON token, CSV-framed: the tokens
-    # pin exact numeric lexemes, typed normalization, temporal strings, nested JSON,
-    # arrays, and maps.
-    tokens = [
-        b'null',
-        b'true',
-        b'42',
-        b'18446744073709551615',
-        b'0.1',
-        b'12345678901234567890.1234567890',
-        '"héllo \\"quoted\\""'.encode('utf-8'),
-        b'"2026-08-28"',
-        b'{"nested":[1,null,true],"price":1.1}',
-        b'["x",null,["y","z"]]',
-        b'{"a":1}',
+    # Intake owns value decoding, so the lines ride the page exactly as the server rendered
+    # them: quoted and unquoted numbers, escapes, raw UTF-8, null, and booleans, unchanged.
+    row_lines = [
+        b'["18446744073709551615","12345678901234567890.1234567890",1e-7,-0,null,true]',
+        b'["he said \\"hi\\"\\nend","h\xc3\xa9llo",0,"nan",false,0]',
     ]
-    assert page == csv_record(tokens)
-    descriptor = json.loads(fake.descriptor_bodies[0])
-    assert [
-        (column['column_name'], column['vendor_data_type'], column['logical_type']) for column in descriptor['columns']
-    ] == [
-        ('null_value', 'Nullable(String)', 'string'),
-        ('bool_value', 'Bool', 'boolean'),
-        ('int_value', 'Int64', 'integer'),
-        ('big_int_value', 'UInt64', 'integer'),
-        ('float_value', 'Float64', 'float'),
-        ('decimal_value', 'Decimal(38, 10)', 'decimal'),
-        ('text_value', 'String', 'string'),
-        ('date_value', 'Date', 'temporal'),
-        ('json_value', 'JSON', 'json'),
-        ('array_value', 'Array(Nullable(String))', 'json'),
-        ('map_value', 'Map(String, UInt64)', 'json'),
-    ]
-
-
-def test_value_contract_preserves_exact_server_numeric_lexemes(monkeypatch):
-    patch_upload_credentials(monkeypatch)
-    # One row on the real compact wire whose numeric lexemes no int()/Decimal/repr
-    # round-trip could reproduce: a sub-1e-6 decimal, exponent spellings (case and sign),
-    # negative zero, and numbers nested inside a composite. The parse hooks carry every
-    # lexeme through byte-exact, and the quoted-spelling normalization removes only the
-    # quotes after the family's grammar check.
-    row_line = b'[0.000000001,"0.000000001",1e-7,-0,[0.000000001,1E+2]]'
     clickhouse_client = FakeClickhouseClient(
         raw_stream_body(
-            compact_json_line(('tiny', 'quoted_tiny', 'exponent', 'negative_zero', 'nested')),
-            compact_json_line(('Float64', 'Decimal(9, 9)', 'Float64', 'Int64', 'Array(Float64)')),
-            row_line,
+            compact_json_line(('a', 'b', 'c', 'd', 'e', 'f')),
+            compact_json_line(('UInt64', 'Decimal(38, 10)', 'Float64', 'Int64', 'Nullable(String)', 'Bool')),
+            *row_lines,
         )
     )
     fake = FakeUploadClient()
@@ -243,77 +76,76 @@ def test_value_contract_preserves_exact_server_numeric_lexemes(monkeypatch):
     events = collect_events(valid_request(), make_check(), upload_client=fake, clickhouse_client=clickhouse_client)
 
     assert_success(events)
-    (page,) = assembled_pages(fake).values()
-    assert page == csv_record(
-        [
-            b'0.000000001',
-            b'0.000000001',
-            b'1e-7',
-            b'-0',
-            b'[0.000000001,1E+2]',
-        ]
-    )
-
-
-def test_value_contract_rejects_row_lines_that_are_not_json_arrays(monkeypatch):
-    patch_upload_credentials(monkeypatch)
-    clickhouse_client = FakeClickhouseClient(raw_stream_body('["value"]', '["UInt8"]', '{"value": 1}'))
-    fake = FakeUploadClient()
-
-    events = collect_events(valid_request(), make_check(), upload_client=fake, clickhouse_client=clickhouse_client)
-
-    assert_failed_event(events, 'query_failed', 'not a JSON array')
-
-
-def test_value_contract_fails_closed_on_invalid_utf8_row_lines(monkeypatch):
-    patch_upload_credentials(monkeypatch)
-    clickhouse_client = FakeClickhouseClient(raw_stream_body('["value"]', '["String"]', b'["\xff\xfe"]'))
-    fake = FakeUploadClient()
-
-    events = collect_events(valid_request(), make_check(), upload_client=fake, clickhouse_client=clickhouse_client)
-
-    assert_failed_event(events, 'query_failed')
-    # The offending row bytes never appear in the emitted events.
-    assert b'\xff\xfe' not in json.dumps([event.metadata for event in events]).encode('utf-8', 'surrogateescape')
-
-
-def test_value_contract_rejects_row_width_mismatch(monkeypatch):
-    patch_upload_credentials(monkeypatch)
-    clickhouse_client = FakeClickhouseClient(raw_stream_body('["a", "b"]', '["UInt8", "UInt8"]', '[1]'))
-
-    events = collect_events(valid_request(), make_check(), clickhouse_client=clickhouse_client)
-
-    assert_failed_event(events, 'query_failed', 'row width')
+    assert assembled_pages(fake) == {0: b'\n'.join(row_lines) + b'\n'}
+    assert [(c['vendor_data_type'], c['logical_type']) for c in json.loads(fake.descriptor_bodies[0])['columns']] == [
+        ('UInt64', 'integer'),
+        ('Decimal(38, 10)', 'decimal'),
+        ('Float64', 'float'),
+        ('Int64', 'integer'),
+        ('Nullable(String)', 'string'),
+        ('Bool', 'boolean'),
+    ]
 
 
 @pytest.mark.parametrize(
-    'type_string, expected',
+    'type_string',
     [
-        ('UInt64', 'integer'),
-        ('Nullable(UInt64)', 'integer'),
-        ('LowCardinality(Nullable(Int128))', 'integer'),
-        ('SimpleAggregateFunction(sum, UInt64)', 'integer'),
-        ('Decimal(10, 2)', 'decimal'),
-        ('Decimal128(4)', 'decimal'),
-        ('Nullable(Decimal(38, 10))', 'decimal'),
-        ('Float64', 'float'),
-        ('Nullable(Float32)', 'float'),
-        ('Bool', 'bool'),
-        ('String', 'other'),
-        ('Array(UInt64)', 'other'),
-        ('Date', 'other'),
-        ('UUID', 'other'),
+        'Array(String)',
+        'Map(String, UInt64)',
+        'Tuple(UInt8)',
+        'JSON',
+        'LowCardinality(Array(String))',
     ],
 )
-def test_type_family_classifies_type_strings(type_string, expected):
-    assert remote_query.type_family(type_string) == expected
+def test_producer_rejects_nested_column_types_before_registering_the_descriptor(monkeypatch, type_string):
+    patch_upload_credentials(monkeypatch)
+    clickhouse_client = make_client(names=('nested',), types=(type_string,), rows=[[None]])
+    fake = FakeUploadClient()
+
+    events = collect_events(valid_request(), make_check(), upload_client=fake, clickhouse_client=clickhouse_client)
+
+    assert_failed_event(events, 'unsupported_column', 'toJSONString')
+    assert fake.descriptor_bodies == []
+
+
+def test_first_rows_read_with_the_header_are_framed_with_the_rest_of_the_stream(monkeypatch):
+    patch_upload_credentials(monkeypatch)
+    # The first read carries the header and only the start of this row, which is longer than
+    # a read chunk.
+    row_lines = [
+        compact_json_line(['x' * (2 * remote_query.REMOTE_QUERY_STREAM_CHUNK_BYTES)]),
+        compact_json_line(['y']),
+    ]
+    clickhouse_client = FakeClickhouseClient(
+        raw_stream_body(compact_json_line(('s',)), compact_json_line(('String',)), *row_lines)
+    )
+    fake = FakeUploadClient()
+
+    events = collect_events(valid_request(), make_check(), upload_client=fake, clickhouse_client=clickhouse_client)
+
+    assert_success(events)
+    assert assembled_pages(fake) == {0: b'\n'.join(row_lines) + b'\n'}
+
+
+@pytest.mark.parametrize(
+    'columns, expected',
+    [
+        # `["a"]` becomes `{"a":...}`: the key, its colon and comma, and the outer braces.
+        ([('a', 'String')], len('"a"') + 3 + 2),
+        # Decimal and wide-integer values gain the two quotes intake writes around their text.
+        ([('a', 'Decimal(10, 2)'), ('b', 'Nullable(UInt64)'), ('c', 'UInt32')], 3 * (len('"a"') + 3) + 2 + 2 * 2),
+        ([('é', 'String')], len('"é"'.encode()) + 3 + 2),
+    ],
+)
+def test_row_overhead_counts_keys_and_quoted_numbers(columns, expected):
+    result = remote_query.build_columns([name for name, _ in columns], [type_string for _, type_string in columns])
+    assert remote_query.row_overhead(result) == expected
 
 
 def test_base_type_name_peels_wrappers():
     assert remote_query.base_type_name('Nullable(LowCardinality(String))') == 'String'
     # Wrappers peel transitively, through SimpleAggregateFunction's second argument too.
     assert remote_query.base_type_name('SimpleAggregateFunction(any, Nullable(UInt8))') == 'UInt8'
-    assert remote_query.base_type_name('Array(String)') == 'Array(String)'
 
 
 @pytest.mark.parametrize(
@@ -339,11 +171,6 @@ def test_base_type_name_peels_wrappers():
         ("Enum8('a' = 1)", 'string'),
         ('IPv4', 'vendor'),
         ('IPv6', 'vendor'),
-        ('JSON', 'json'),
-        ('Array(UInt64)', 'json'),
-        ('Map(String, UInt64)', 'json'),
-        ('Tuple(UInt8, String)', 'json'),
-        ('Nested(x UInt8)', 'json'),
         ('AggregateFunction(any, UInt8)', 'vendor'),
         ('Point', 'vendor'),
     ],

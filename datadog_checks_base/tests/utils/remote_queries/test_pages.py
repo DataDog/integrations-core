@@ -3,8 +3,6 @@
 # Licensed under a 3-clause BSD style license (see LICENSE)
 
 
-import csv
-import json
 import logging
 import re
 from types import SimpleNamespace
@@ -20,25 +18,33 @@ from .helpers import (
     Uploads,
     as_session_request,
     bounded_delivery,
-    cell,
-    csv_record,
     descriptor,
     envelope_bound,
     make_writer,
-    string_cell,
 )
 
+LINE = b'["aaaaaaaa"]\n'
 
-def test_descriptor_registration_happens_once_before_any_row(delivery, creds):
+
+def feed_in_chunks(writer, data, size):
+    for start in range(0, len(data), size):
+        writer.feed(data[start : start + size])
+
+
+def uploaded_rows(uploads):
+    return [page.rows for page, _ in uploads.pages]
+
+
+def test_descriptor_registration_happens_once_before_any_record(delivery, creds):
     uploads = Uploads()
     writer = make_writer(delivery, creds, uploads)
-    writer.add_row([string_cell('a')])
+    writer.feed(LINE)
     writer.finish()
     assert uploads.descriptor_bodies == [rq_contract.descriptor_request_bytes(descriptor())]
 
 
-def test_writer_gates_rows_on_descriptor_registration(delivery, creds):
-    """The registration gate fails closed before any row flows or the run finalizes."""
+def test_writer_gates_records_on_descriptor_registration(delivery, creds):
+    """The registration gate fails closed before any record flows or the run finalizes."""
     uploads = Uploads(descriptor_failure=rq_contract.RemoteQueryFailure('upload_failed', 'invalid_argument'))
     with pytest.raises(rq_contract.RemoteQueryFailure) as failure:
         make_writer(delivery, creds, uploads)
@@ -48,36 +54,197 @@ def test_writer_gates_rows_on_descriptor_registration(delivery, creds):
     assert uploads.finalize_calls == 0
 
 
-def test_source_pages_frame_canonical_json_cell_tokens_as_csv(delivery, creds):
-    columns = (
-        ('null_value', 'text', 'string'),
-        ('empty_text', 'text', 'string'),
-        ('quoted', 'text', 'string'),
-        ('number', 'numeric', 'decimal'),
-        ('comma_value', 'text', 'string'),
-    )
-    tokens = [b'null', b'""', b'"q"', b'123.45', b'"a,b"']
+def test_the_envelope_must_fit_max_file_bytes(delivery, creds):
+    scoped = bounded_delivery(delivery, maxFileBytes=envelope_bound(delivery, 0) - 1, maxSchemaBytes=1)
+    with pytest.raises(rq_contract.RemoteQueryFailure) as failure:
+        make_writer(scoped, creds, Uploads())
+    assert failure.value.code == 'max_file_bytes_exceeded'
+
+
+@pytest.mark.parametrize('chunk_size', [1, 5, 1000])
+def test_records_are_forwarded_byte_for_byte_across_block_boundaries(delivery, creds, chunk_size):
     uploads = Uploads()
-    writer = make_writer(delivery, creds, uploads, descriptor(columns=columns))
-    writer.add_row([cell(token, rq_pages.redactable_leaf_final_bound(token)) for token in tokens])
+    writer = make_writer(delivery, creds, uploads, csv=False)
+    data = b''.join(b'["row %d"]\n' % index for index in range(20))
+    feed_in_chunks(writer, data, chunk_size)
     writer.finish()
 
-    # The pinned dialect: comma delimiter, '"' doubled, LF record endings, no header row.
-    (page, payload) = uploads.pages[0]
-    assert payload == b'null,"""""","""q""",123.45,"""a,b"""\n' == csv_record(tokens)
-    # An independent CSV reader recovers exactly the canonical tokens, cell by cell.
-    (fields,) = list(csv.reader([payload.decode('utf-8')]))
-    assert [field.encode('utf-8') for field in fields] == tokens
-    assert page.batch_index == 0
-    assert page.record_offset == 0
-    assert page.source_bytes == len(payload)
-    assert page.rows == 1
+    [(page, payload)] = uploads.pages
+    assert payload == data
+    assert (page.batch_index, page.record_offset, page.source_bytes, page.rows) == (0, 0, len(data), 20)
 
 
-def test_source_pages_reject_tokens_that_would_corrupt_the_csv_record():
+@pytest.mark.parametrize('chunk_size', [1, 5, 1000])
+def test_csv_records_keep_quoted_line_feeds_and_doubled_quotes_together(delivery, creds, chunk_size):
+    uploads = Uploads()
+    writer = make_writer(delivery, creds, uploads)
+    data = b'1,"two\nlines"\n2,"say ""hi"""\n3,\n\n'
+    feed_in_chunks(writer, data, chunk_size)
+    writer.finish()
+
+    [(page, payload)] = uploads.pages
+    assert payload == data
+    assert page.rows == 4
+
+
+@pytest.mark.parametrize('csv', [False, True])
+def test_a_stream_ending_inside_a_record_fails_closed(delivery, creds, csv):
+    uploads = Uploads()
+    writer = make_writer(delivery, creds, uploads, csv=csv)
+    writer.feed(LINE + b'["incomplete"]')
     with pytest.raises(rq_contract.RemoteQueryFailure) as failure:
-        rq_pages.frame_csv_record([b'"ok"', b'with\rraw-cr'])
-    assert failure.value.code == 'unsupported_value'
+        writer.finish()
+    assert failure.value.code == 'query_failed'
+    assert uploads.pages == []
+    assert uploads.finalize_calls == 0
+
+
+def test_an_empty_line_fails_closed_unless_the_format_allows_it(delivery, creds):
+    writer = make_writer(delivery, creds, Uploads(), csv=False)
+    with pytest.raises(rq_contract.RemoteQueryFailure) as failure:
+        writer.feed(LINE + b'\n' + LINE)
+    assert failure.value.code == 'query_failed'
+
+    # In CSV an empty line is a record: a NULL in a single-column result.
+    uploads = Uploads()
+    writer = make_writer(delivery, creds, uploads)
+    writer.feed(b'\n')
+    writer.finish()
+    assert uploaded_rows(uploads) == [1]
+
+
+@pytest.mark.parametrize('csv', [False, True])
+def test_a_record_over_max_row_bytes_fails_closed_before_upload(delivery, creds, csv):
+    # maxRowBytes is 64, LF included.
+    complete = b'["' + b'x' * 60 + b'"]\n'
+    open_tail = b'["' + b'x' * 63
+    assert len(complete) == len(open_tail) == 65
+
+    make_writer(delivery, creds, Uploads(), csv=csv).feed(b'["' + b'x' * 59 + b'"]\n')
+
+    for block in (complete, open_tail):
+        uploads = Uploads()
+        writer = make_writer(delivery, creds, uploads, csv=csv)
+        with pytest.raises(rq_contract.RemoteQueryFailure) as failure:
+            writer.feed(block)
+        assert failure.value.code == 'row_too_large'
+        assert uploads.pages == []
+
+
+@pytest.mark.parametrize(
+    'row_overhead, expected_rows',
+    # The target is 80% of maxFileBytes (1024), 819 bytes. A 13-byte record alone reaches it
+    # at the 63rd; with 7 more estimated bytes per record, at the 41st.
+    [(0, [63, 37]), (7, [41, 41, 18])],
+)
+def test_pages_close_when_source_bytes_plus_row_overhead_reach_the_fill_target(
+    delivery, creds, row_overhead, expected_rows
+):
+    uploads = Uploads()
+    writer = make_writer(delivery, creds, uploads, row_overhead=row_overhead)
+    writer.feed(LINE * 100)
+    writer.finish()
+
+    assert uploaded_rows(uploads) == expected_rows
+    assert [payload for _, payload in uploads.pages] == [LINE * rows for rows in expected_rows]
+    assert uploads.finalize_expected_counts == [len(expected_rows)]
+
+
+def test_page_limits_fail_closed_without_partial_success(delivery, creds):
+    # A row overhead this large makes every record close its page.
+    max_pages_delivery = bounded_delivery(delivery, maxPages=1)
+    uploads = Uploads()
+    writer = make_writer(max_pages_delivery, creds, uploads, row_overhead=1000)
+    with pytest.raises(rq_contract.RemoteQueryFailure) as failure:
+        writer.feed(LINE * 2)
+    assert failure.value.code == 'max_pages_exceeded'
+    assert [page.batch_index for page, _ in uploads.pages] == [0]
+
+
+def test_result_cap_counts_the_uploaded_source_bytes(delivery, creds):
+    record = b'["' + b'x' * 55 + b'"]\n'
+
+    def run(max_result_bytes):
+        uploads = Uploads()
+        scoped = bounded_delivery(delivery, maxFileBytes=150, maxSchemaBytes=1, maxResultBytes=max_result_bytes)
+        writer = make_writer(scoped, creds, uploads, row_overhead=1000)
+        writer.feed(record * 3)
+        writer.finish()
+        return uploads
+
+    assert uploaded_rows(run(3 * len(record))) == [1, 1, 1]
+    with pytest.raises(rq_contract.RemoteQueryFailure) as failure:
+        run(3 * len(record) - 1)
+    assert failure.value.code == 'max_result_bytes_exceeded'
+
+
+def test_run_stats_count_acknowledged_pages_rows_and_source_bytes(delivery, creds):
+    uploads = Uploads()
+    stats = rq_contract.RemoteQueryRunStats()
+    writer = make_writer(delivery, creds, uploads, stats=stats)
+    writer.feed(LINE * 3)
+    writer.finish()
+
+    assert (stats.pages_emitted, stats.rows_emitted, stats.bytes_emitted) == (1, 3, 3 * len(LINE))
+    assert uploads.finalize_expected_counts == [1]
+
+
+@pytest.mark.parametrize('include_schema', [False, True])
+def test_empty_result_semantics(delivery, creds, include_schema):
+    uploads = Uploads()
+    writer = make_writer(delivery, creds, uploads, include_schema=include_schema)
+    writer.finish()
+    assert uploads.finalize_expected_counts == [1]
+    [(page, payload)] = uploads.pages
+    assert payload == b''
+    assert (page.rows, page.record_offset, page.source_bytes) == (0, 0, 0)
+
+
+def reject_pages_over_two_rows(page):
+    if page.rows > 2:
+        return rq_contract.RemoteQueryFailure(
+            rq_upload.REMOTE_QUERY_RESULT_FILE_TOO_LARGE_ERROR_CODE, 'intake would exceed maxFileBytes'
+        )
+    return None
+
+
+def test_result_file_too_large_splits_and_retries_the_same_page_index(delivery, creds):
+    uploads = Uploads(put_failure=reject_pages_over_two_rows)
+    writer = make_writer(delivery, creds, uploads)
+    writer.feed(LINE * 4)
+    writer.finish()
+
+    # The rejected four-record page is split: the same index is retried with fewer records,
+    # and the tail becomes the next page, preserving record order without requerying.
+    assert [(page.batch_index, page.rows) for page, _ in uploads.put_attempts] == [(0, 4), (0, 2), (1, 2)]
+    assert [(page.rows, page.record_offset, payload) for page, payload in uploads.pages] == [
+        (2, 0, LINE * 2),
+        (2, 2, LINE * 2),
+    ]
+    assert uploads.finalize_expected_counts == [2]
+
+
+def test_result_file_too_large_on_a_single_record_fails_closed(delivery, creds):
+    uploads = Uploads(
+        put_failure=lambda page: rq_contract.RemoteQueryFailure(
+            rq_upload.REMOTE_QUERY_RESULT_FILE_TOO_LARGE_ERROR_CODE, 'intake would exceed maxFileBytes'
+        )
+    )
+    writer = make_writer(delivery, creds, uploads)
+    writer.feed(LINE)
+    with pytest.raises(rq_contract.RemoteQueryFailure) as failure:
+        writer.finish()
+    assert failure.value.code == 'row_too_large'
+    assert uploads.finalize_calls == 0
+
+
+def test_failed_upload_releases_the_buffered_page(delivery, creds):
+    uploads = Uploads(put_failure=lambda page: rq_contract.RemoteQueryFailure('upload_failed', 'unavailable'))
+    writer = make_writer(delivery, creds, uploads)
+    writer.feed(LINE)
+    with pytest.raises(rq_contract.RemoteQueryFailure):
+        writer.finish()
+    writer.discard()
 
 
 def test_source_page_body_streams_chunks_and_never_pins_the_buffer():
@@ -103,56 +270,6 @@ def test_source_page_body_streams_chunks_and_never_pins_the_buffer():
     assert chunk == b'012'
 
 
-def test_string_cell_tokens_emit_valid_non_ascii_as_raw_utf8():
-    """A canonical string token spells valid non-ASCII as raw UTF-8, never ``\\uXXXX`` escapes."""
-    token, final_bound = rq_pages.string_cell_token('héllo')
-    assert token == b'"h\xc3\xa9llo"'
-    assert b'\\u' not in token
-    # A short multibyte leaf still bounds to the fixed redaction marker; a longer one keeps
-    # its own raw UTF-8 token bytes.
-    assert final_bound == len(rq_pages.REMOTE_QUERY_REDACTED_MARKER_TOKEN)
-    long_token, long_bound = rq_pages.string_cell_token('héllo ' + 'é' * 64)
-    assert long_token == b'"h\xc3\xa9llo ' + b'\xc3\xa9' * 64 + b'"'
-    assert long_bound == len(long_token)
-
-
-def test_string_cell_tokens_fail_closed_on_text_that_cannot_encode_as_utf8():
-    with pytest.raises(rq_contract.RemoteQueryFailure) as failure:
-        rq_pages.string_cell_token('a\ud800')
-    assert failure.value.code == 'unsupported_value'
-
-
-def test_redactable_leaf_bound_reserves_the_marker_for_short_number_tokens():
-    """Intake scans number leaves too and substitutes the fixed marker string token for any
-    match, so a short number's final bound is the marker size exactly like a short string's;
-    a number already longer than the marker keeps its own token bytes.
-    """
-    marker = len(rq_pages.REMOTE_QUERY_REDACTED_MARKER_TOKEN)
-    # Short integer and decimal/float tokens all reserve the marker size.
-    for token in (b'1', b'-42', b'0', b'0.1', b'1e+16', b'-0', b'123.45'):
-        assert rq_pages.redactable_leaf_final_bound(token) == marker
-    long_token = b'12345678901234567890.123456789'
-    assert rq_pages.redactable_leaf_final_bound(long_token) == len(long_token)
-
-
-def test_source_pages_frame_non_ascii_cells_as_raw_utf8_csv(delivery, creds):
-    columns = (('text_value', 'text', 'string'), ('note_value', 'text', 'string'))
-    uploads = Uploads()
-    writer = make_writer(delivery, creds, uploads, descriptor(columns=columns))
-    writer.add_row([string_cell('héllo'), string_cell('a,bé')])
-    writer.finish()
-
-    # Raw UTF-8 tokens ride the CSV unchanged: only JSON framing characters (quote, comma)
-    # trigger CSV quoting, and multibyte sequences never contain ASCII bytes.
-    (page, payload) = uploads.pages[0]
-    assert payload == b'"""h\xc3\xa9llo""","""a,b\xc3\xa9"""\n'
-    assert payload == csv_record([b'"h\xc3\xa9llo"', b'"a,b\xc3\xa9"'])
-    # An independent CSV reader recovers exactly the raw UTF-8 tokens, cell by cell.
-    (fields,) = list(csv.reader([payload.decode('utf-8')]))
-    assert [field.encode('utf-8') for field in fields] == [b'"h\xc3\xa9llo"', b'"a,b\xc3\xa9"']
-    assert page.source_bytes == len(payload)
-
-
 def test_page_prefix_emits_valid_non_ascii_as_raw_utf8():
     prefix = rq_pages.page_prefix(
         run_id='rün-1',
@@ -166,287 +283,6 @@ def test_page_prefix_emits_valid_non_ascii_as_raw_utf8():
     assert b'"agent_hostname":"agent-h\xc3\xb4te"' in prefix
     assert b'"data":[' in prefix
     assert b'\\u' not in prefix
-
-
-def test_page_bound_counts_column_name_key_tokens_in_canonical_utf8_bytes(delivery, creds):
-    """The per-column key bound counts the canonical key token's UTF-8 bytes, exactly.
-
-    The key ``éé`` canonicalizes to a six-byte token (its ``\\u00e9``-escaped spelling is
-    fourteen bytes and its character count four), so the byte-exact row bound of 21 admits
-    a second row exactly when the page budget covers two rows plus their separator: one
-    byte less splits the page, and the exact budget holds both rows on one page.
-    """
-    columns = (('éé', 'text', 'string'),)
-    key_bytes = b'"\xc3\xa9\xc3\xa9"'  # the canonical key token: six UTF-8 bytes
-    row_bound = 1 + len(key_bytes) + 2 + len(rq_pages.REMOTE_QUERY_REDACTED_MARKER_TOKEN)
-    assert row_bound == 21
-
-    def run(max_file_bytes):
-        scoped = bounded_delivery(delivery, maxFileBytes=max_file_bytes, maxSchemaBytes=1)
-        uploads = Uploads()
-        writer = make_writer(scoped, creds, uploads, descriptor(columns=columns))
-        writer.add_row([cell(b'"x"', 12)])
-        writer.add_row([cell(b'"x"', 12)])
-        writer.finish()
-        return [page.rows for page, _ in uploads.pages]
-
-    exact_two_rows = envelope_bound(delivery, 0) + row_bound + 1 + row_bound
-    # One byte short of two byte-exact rows: a character-counted key bound (four bytes)
-    # would wrongly keep both rows on one page.
-    assert run(exact_two_rows - 1) == [1, 1]
-    # The exact byte-exact budget holds both rows; an escaped-ASCII key bound (fourteen
-    # bytes) would wrongly split here.
-    assert run(exact_two_rows) == [2]
-
-
-def test_pages_preserve_row_order_offsets_and_source_identity(delivery, creds):
-    # One "x" row per page: key bound 7 ("value") plus 1 + 2 + 12 makes a 22-byte row bound.
-    delivery = bounded_delivery(delivery, maxFileBytes=envelope_bound(delivery, 0) + 22, maxSchemaBytes=1)
-    uploads = Uploads()
-    writer = make_writer(delivery, creds, uploads)
-    rows = ['first', 'second', 'third']
-    for row in rows:
-        writer.add_row([string_cell(row)])
-    writer.finish()
-
-    tokens = [json.dumps(row).encode('utf-8') for row in rows]
-    # Sequential production advances on acceptance: each page uploads only after the
-    # previous page's 204, at the next index and offset, and finalize declares exactly
-    # the accepted count.
-    assert [page.batch_index for page, _ in uploads.pages] == [0, 1, 2]
-    for index, (page, payload) in enumerate(uploads.pages):
-        assert payload == csv_record([tokens[index]])
-        assert page.record_offset == index
-        assert page.source_bytes == len(payload)
-    assert uploads.finalize_expected_counts == [3]
-
-
-def test_page_bound_accounts_for_the_redaction_marker(delivery, creds):
-    """A short string grows to the fixed marker when redacted, so the split uses that bound.
-
-    Each ``"x"`` cell token is three bytes but bounds to the twelve-byte ``"[REDACTED]"``;
-    with a budget that fits exactly two marker-bounded rows, a token-length bound would let a
-    third row onto the page and the split would be wrong.
-    """
-    two_rows = envelope_bound(delivery, 0) + 2 * 22 + 1
-    delivery = bounded_delivery(delivery, maxFileBytes=two_rows, maxSchemaBytes=1)
-    uploads = Uploads()
-    writer = make_writer(delivery, creds, uploads)
-    for _ in range(3):
-        writer.add_row([cell(b'"x"', 12)])
-    writer.finish()
-
-    assert [page.rows for page, _ in uploads.pages] == [2, 1]
-
-
-def test_page_bound_accounts_for_redacted_number_leaves(delivery, creds):
-    """A redacted short number grows to the fixed marker, so the split uses that bound.
-
-    Each ``1`` cell token is one byte but bounds to the twelve-byte ``"[REDACTED]"`` marker
-    intake substitutes for a matched number leaf; with a budget that fits exactly two
-    marker-bounded rows, a token-length bound would pack all three rows onto one page and
-    lean on intake's defensive ``result_file_too_large`` rejection instead of splitting
-    before upload.
-    """
-    two_rows = envelope_bound(delivery, 0) + 2 * 22 + 1
-    delivery = bounded_delivery(delivery, maxFileBytes=two_rows, maxSchemaBytes=1)
-    uploads = Uploads()
-    writer = make_writer(delivery, creds, uploads)
-    for _ in range(3):
-        writer.add_row([cell(b'1', 12)])
-    writer.finish()
-
-    # The split happened before upload — every page was accepted on its first attempt, so
-    # intake never answered result_file_too_large — and the source tokens stay exact numbers.
-    assert [(page.rows, payload) for page, payload in uploads.pages] == [(2, b'1\n1\n'), (1, b'1\n')]
-    assert len(uploads.put_attempts) == 2
-
-
-def test_page_limits_fail_closed_without_partial_success(delivery, creds):
-    frame = envelope_bound(delivery, 0) + 22  # one "x" row fits exactly
-
-    # A single row plus the envelope exceeds maxFileBytes.
-    single_row_delivery = bounded_delivery(delivery, maxFileBytes=frame - 1, maxSchemaBytes=1)
-    writer = make_writer(single_row_delivery, creds, Uploads())
-    with pytest.raises(rq_contract.RemoteQueryFailure) as failure:
-        writer.add_row([cell(b'"x"', 12)])
-        writer.finish()
-    assert failure.value.code == 'row_too_large'
-
-    # Page count reached maxPages: the first page uploads, the second cannot begin.
-    max_pages_delivery = bounded_delivery(delivery, maxFileBytes=frame, maxSchemaBytes=1, maxPages=1)
-    uploads = Uploads()
-    writer = make_writer(max_pages_delivery, creds, uploads)
-    with pytest.raises(rq_contract.RemoteQueryFailure) as failure:
-        writer.add_row([cell(b'"x"', 12)])
-        writer.add_row([cell(b'"x"', 12)])
-        writer.finish()
-    assert failure.value.code == 'max_pages_exceeded'
-    assert [page.batch_index for page, _ in uploads.pages] == [0]
-
-
-def test_single_record_exceeding_max_row_bytes_fails_closed(delivery, creds):
-    uploads = Uploads()
-    writer = make_writer(delivery, creds, uploads)
-    with pytest.raises(rq_contract.RemoteQueryFailure) as failure:
-        writer.add_row([string_cell('x' * 64)])
-    assert failure.value.code == 'row_too_large'
-    assert uploads.pages == []
-
-
-def test_tracing_stats_count_acknowledged_pages_locally(delivery, creds):
-    uploads = Uploads()
-    stats = rq_contract.RemoteQueryRunStats()
-    writer = rq_pages.SourcePageWriter(delivery, creds, uploads, descriptor(), lambda: None, stats)
-    for _ in range(3):
-        writer.add_row([string_cell('value-text')])
-    writer.finish()
-
-    bound = envelope_bound(delivery, 0) + 3 * (1 + len(b'"value"') + 2 + len(b'"value-text"')) + 2
-    assert stats.bytes_emitted == bound
-    assert stats.rows_emitted == 3
-    assert stats.pages_emitted == 1
-    assert uploads.finalize_expected_counts == [1]
-
-
-@pytest.mark.parametrize('include_schema', [False, True])
-def test_empty_result_semantics(delivery, creds, include_schema):
-    uploads = Uploads()
-    writer = make_writer(delivery, creds, uploads, include_schema=include_schema)
-    writer.finish()
-    assert uploads.finalize_expected_counts == [1]
-    [(page, payload)] = uploads.pages
-    assert payload == b''
-    assert (page.rows, page.record_offset, page.source_bytes) == (0, 0, 0)
-
-
-def test_result_cap_boundaries_use_the_conservative_page_bounds(delivery, creds):
-    """The cumulative result cap uses the producer's own conservative page bounds: no
-    per-page final bytes exist before finalization, so each closed page contributes the
-    bound it was split under and the active page its bound with the new row."""
-    row_bound = 22
-    frame = envelope_bound(delivery, 0) + row_bound  # one "x" row per page exactly
-
-    def run(max_result_bytes):
-        scoped = bounded_delivery(
-            delivery,
-            maxResultBytes=max_result_bytes,
-            maxFileBytes=frame,
-            maxSchemaBytes=1,
-            maxPages=8,
-        )
-        uploads = Uploads()
-        writer = make_writer(scoped, creds, uploads)
-        for _ in range(4):
-            writer.add_row([cell(b'"x"', 12)])
-        writer.finish()
-        return uploads
-
-    # Three closed pages' bounds plus the fourth page's bound fit exactly.
-    uploads = run(4 * frame)
-    assert len(uploads.pages) == 4
-    assert uploads.finalize_expected_counts == [4]
-
-    # One byte less: the fourth page cannot be produced under the result cap.
-    with pytest.raises(rq_contract.RemoteQueryFailure) as failure:
-        run(4 * frame - 1)
-    assert failure.value.code == 'max_result_bytes_exceeded'
-
-
-def test_result_file_too_large_splits_and_retries_the_same_page_index(delivery, creds):
-    def reject_wide_pages(page):
-        if page.rows > 2:
-            return rq_contract.RemoteQueryFailure(
-                rq_upload.REMOTE_QUERY_RESULT_FILE_TOO_LARGE_ERROR_CODE, 'intake would exceed maxFileBytes'
-            )
-        return None
-
-    uploads = Uploads(put_failure=reject_wide_pages)
-    writer = make_writer(delivery, creds, uploads)
-    for text in ('a', 'b', 'c', 'd'):
-        writer.add_row([string_cell(text)])
-    writer.finish()
-
-    # The rejected four-record page is split: the same index is retried with fewer records,
-    # and the tail becomes the next page, preserving row order without requerying.
-    assert [(page.batch_index, page.rows) for page, _ in uploads.put_attempts] == [(0, 4), (0, 2), (1, 2)]
-    tokens = [json.dumps(text).encode('utf-8') for text in ('a', 'b', 'c', 'd')]
-    assert [(page.rows, payload) for page, payload in uploads.pages] == [
-        (2, b''.join(csv_record([token]) for token in tokens[0:2])),
-        (2, b''.join(csv_record([token]) for token in tokens[2:4])),
-    ]
-    assert uploads.pages[0][0].record_offset == 0
-    assert uploads.pages[1][0].record_offset == 2
-    assert uploads.finalize_expected_counts == [2]
-
-
-def test_result_file_too_large_on_a_single_record_fails_closed(delivery, creds):
-    uploads = Uploads(
-        put_failure=lambda page: rq_contract.RemoteQueryFailure(
-            rq_upload.REMOTE_QUERY_RESULT_FILE_TOO_LARGE_ERROR_CODE, 'intake would exceed maxFileBytes'
-        )
-    )
-    writer = make_writer(delivery, creds, uploads)
-    writer.add_row([string_cell('a')])
-    with pytest.raises(rq_contract.RemoteQueryFailure) as failure:
-        writer.finish()
-    assert failure.value.code == 'row_too_large'
-    assert uploads.finalize_calls == 0
-
-
-def test_page_bound_survives_an_oversize_split(delivery, creds):
-    """A page assembled after an oversize split still splits by the retained tail's bound.
-
-    The defensive result_file_too_large rejection halves the buffered page and leaves the
-    uncommitted tail as the active page with its bound recomputed; a later append must
-    still see that bound, so the page it completes respects maxFileBytes instead of
-    leaning on another intake rejection.
-    """
-    rejected = []
-
-    def reject_the_first_page(page):
-        if not rejected:
-            rejected.append(page.batch_index)
-            return rq_contract.RemoteQueryFailure(
-                rq_upload.REMOTE_QUERY_RESULT_FILE_TOO_LARGE_ERROR_CODE, 'intake would exceed maxFileBytes'
-            )
-        return None
-
-    def row_bound(text):
-        token = json.dumps(text).encode('utf-8')
-        return 1 + len(b'"value"') + 2 + rq_pages.redactable_leaf_final_bound(token)
-
-    small, wide = row_bound('a' * 10), row_bound('b' * 60)
-    # The budget holds the two wide rows plus one small row exactly: the fourth row never
-    # fits the page they opened.
-    scoped = bounded_delivery(
-        delivery,
-        maxFileBytes=envelope_bound(delivery, 0) + wide + wide + small + 2,
-        maxRowBytes=128,
-        maxSchemaBytes=1,
-    )
-    uploads = Uploads(put_failure=reject_the_first_page)
-    writer = make_writer(scoped, creds, uploads)
-    for text in ('a' * 10, 'b' * 60, 'c' * 60, 'd' * 10, 'e' * 10):
-        writer.add_row([string_cell(text)])
-    writer.finish()
-
-    # The rejected three-row page is halved, its acknowledged prefix leaves the tail — still
-    # carrying the two wide rows — and the two later small rows split exactly as the budget
-    # prescribes instead of joining one page whose bound exceeds maxFileBytes.
-    assert [(page.batch_index, page.rows) for page, _ in uploads.put_attempts] == [(0, 3), (0, 1), (1, 3), (2, 1)]
-    assert [page.rows for page, _ in uploads.pages] == [1, 3, 1]
-    assert [page.record_offset for page, _ in uploads.pages] == [0, 1, 4]
-    assert uploads.finalize_expected_counts == [3]
-
-
-def test_failed_upload_releases_the_buffered_page(delivery, creds):
-    uploads = Uploads(put_failure=lambda page: rq_contract.RemoteQueryFailure('upload_failed', 'unavailable'))
-    writer = make_writer(delivery, creds, uploads)
-    writer.add_row([string_cell('a')])
-    with pytest.raises(rq_contract.RemoteQueryFailure):
-        writer.finish()
-    writer.discard()
 
 
 def test_finalize_abort_and_test_drive_routing(monkeypatch, creds):
@@ -479,14 +315,13 @@ def test_split_pages_are_each_compressed_on_their_own(monkeypatch, delivery, cre
     intake = PageIntake(max_rows=2)
     monkeypatch.setattr(requests.Session, 'request', as_session_request(intake))
     writer = make_writer(delivery, creds, rq_upload.RequestsUploadClient())
-    for _ in range(4):
-        writer.add_row([string_cell('a' * 50)])
+    record = b'["' + b'a' * 50 + b'"]\n'
+    writer.feed(record * 4)
     writer.finish()
 
-    # The four-row page is refused as too large; its two halves go out as pages 0 and 1.
+    # The four-record page is refused as too large; its two halves go out as pages 0 and 1.
     assert [headers['X-DD-Source-Page-Rows'] for headers, *_ in intake.attempts] == ['4', '2', '2']
     assert [headers['X-DD-Record-Offset'] for headers, *_ in intake.accepted] == ['0', '2']
-    record = csv_record([string_cell('a' * 50).token])
     assert [decoded for _, _, decoded, _ in intake.accepted] == [record * 2, record * 2]
     for headers, wire, decoded, _ in intake.accepted:
         assert headers['Content-Encoding'] == 'gzip'
@@ -498,8 +333,7 @@ def test_acknowledged_pages_log_one_debug_line_without_content(monkeypatch, capl
 
     monkeypatch.setattr(requests.Session, 'request', as_session_request(PageIntake()))
     writer = make_writer(delivery, creds, rq_upload.RequestsUploadClient())
-    for _ in range(3):
-        writer.add_row([string_cell('secret-value-' + 'a' * 30)])
+    writer.feed((b'["secret-value-' + b'a' * 30 + b'"]\n') * 3)
     with caplog.at_level(logging.DEBUG, logger=rq_pages.LOGGER.name):
         writer.finish()
 
