@@ -1430,7 +1430,7 @@ class UbiquitiUnifiCheck(AgentCheck, ConfigMixin):
         health_uptime_stats = _as_dict(wan_health.get('uptime_stats'))
 
         emitted_wan_from_gateway = False
-        gw_mac = normalize_mac_serial(www_health.get('gw_mac')) or normalize_mac_serial(wan_health.get('gw_mac'))
+        gw_mac = _extract_health_gw_mac(stat_health)
         gateway_speedtest, speedtest_dev = _select_gateway_speedtest(stat_devices, gw_mac)
 
         def _resolve_stat_dev_identity(stat_dev: dict[str, Any] | None) -> DeviceIdentity | None:
