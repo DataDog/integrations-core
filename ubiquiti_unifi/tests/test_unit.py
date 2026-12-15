@@ -396,6 +396,7 @@ def test_full_check_metrics_and_metadata(
         'speedtest_server_city:New York',
         'speedtest_server_country:US',
     ]
+    aggregator.assert_metric('ubiquiti_unifi.wan.speedtest.status', value=1, tags=speedtest_tags)
     aggregator.assert_metric('ubiquiti_unifi.wan.speedtest.download', value=942.5, tags=speedtest_tags)
     aggregator.assert_metric('ubiquiti_unifi.wan.speedtest.upload', value=881.2, tags=speedtest_tags)
     aggregator.assert_metric('ubiquiti_unifi.wan.speedtest.latency', value=6.0, tags=speedtest_tags)
@@ -1237,6 +1238,7 @@ def test_speedtest_server_matches_gw_mac_and_country_fallback(aggregator, dd_run
         'speedtest_server_city:Paris FR',
         'speedtest_server_country:France',
     ]
+    aggregator.assert_metric('ubiquiti_unifi.wan.speedtest.status', value=1, tags=expected_tags)
     aggregator.assert_metric('ubiquiti_unifi.wan.speedtest.download', value=942.5, tags=expected_tags)
     aggregator.assert_metric('ubiquiti_unifi.wan.speedtest.upload', value=881.2, tags=expected_tags)
     aggregator.assert_metric('ubiquiti_unifi.wan.speedtest.latency', value=6.0, tags=expected_tags)
@@ -1267,9 +1269,63 @@ def test_wan_health_fallback_attaches_gateway_device_tags(aggregator, dd_run_che
     aggregator.assert_metric('ubiquiti_unifi.wan.bandwidth.tx.rate', value=85795 * 8.0, tags=wan_fallback_tags)
 
     st_tags = [*gw_tags, 'isp_name:Example ISP']
+    aggregator.assert_metric('ubiquiti_unifi.wan.speedtest.status', value=1, tags=st_tags)
     aggregator.assert_metric('ubiquiti_unifi.wan.speedtest.download', value=942.5, tags=st_tags)
     aggregator.assert_metric('ubiquiti_unifi.wan.speedtest.upload', value=881.2, tags=st_tags)
     aggregator.assert_metric('ubiquiti_unifi.wan.speedtest.latency', value=6.0, tags=st_tags)
+
+
+@pytest.mark.parametrize(
+    'speedtest_status, status_summary, expected_status',
+    [
+        pytest.param('Error', 3, 0, id='error_status_and_summary'),
+        pytest.param('', 3, 0, id='gateway_status_summary_error'),
+        pytest.param('Running', 1, None, id='running'),
+        pytest.param('', None, None, id='uninitialized'),
+    ],
+)
+def test_speedtest_error_running_and_uninitialized_skip_zeros(
+    aggregator, dd_run_check, fake_http_response, instance, speedtest_status, status_summary, expected_status
+):
+    register_full_site_responses(fake_http_response)
+
+    stat_health = load_fixture('stat_health.json')
+    for entry in stat_health['data']:
+        if entry.get('subsystem') == 'www':
+            entry['speedtest_status'] = speedtest_status
+            entry['xput_down'] = 0.0
+            entry['xput_up'] = 0.0
+            entry['speedtest_ping'] = 0
+    fake_http_response(f'{ROOT_URL}/api/s/default/stat/health', json_data=stat_health)
+
+    stat_device = load_fixture('stat_device.json')
+    gw_st = {'xput_download': 0.0, 'xput_upload': 0.0, 'latency': 0, 'server': {}}
+    if status_summary is not None:
+        gw_st['status_summary'] = status_summary
+    stat_device['data'][0]['speedtest-status'] = gw_st
+    fake_http_response(f'{ROOT_URL}/api/s/default/stat/device', json_data=stat_device)
+
+    check = UbiquitiUnifiCheck('ubiquiti_unifi', {}, [instance])
+    dd_run_check(check)
+
+    expected_tags = [
+        'console_host:192.0.2.1',
+        'site:default',
+        'site_name:Default',
+        'device_namespace:default',
+        'device_id:020000000001',
+        'device_name:Lab Gateway Pro',
+        'device_type:router',
+        'isp_name:Example ISP',
+    ]
+    if expected_status is not None:
+        aggregator.assert_metric('ubiquiti_unifi.wan.speedtest.status', value=expected_status, tags=expected_tags)
+    else:
+        aggregator.assert_metric('ubiquiti_unifi.wan.speedtest.status', count=0)
+
+    aggregator.assert_metric('ubiquiti_unifi.wan.speedtest.download', count=0)
+    aggregator.assert_metric('ubiquiti_unifi.wan.speedtest.upload', count=0)
+    aggregator.assert_metric('ubiquiti_unifi.wan.speedtest.latency', count=0)
 
 
 def test_poe_budget_and_storage_edge_cases(aggregator, dd_run_check, fake_http_response, instance):

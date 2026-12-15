@@ -1539,20 +1539,35 @@ class UbiquitiUnifiCheck(AgentCheck, ConfigMixin):
         xput_down = _coerce_float(www_health.get('xput_down'))
         if xput_down is None and isinstance(gateway_speedtest, dict):
             xput_down = _coerce_float(gateway_speedtest.get('xput_download'))
-        if xput_down is not None:
-            self.gauge('wan.speedtest.download', xput_down, tags=st_tags)
 
         xput_up = _coerce_float(www_health.get('xput_up'))
         if xput_up is None and isinstance(gateway_speedtest, dict):
             xput_up = _coerce_float(gateway_speedtest.get('xput_upload'))
-        if xput_up is not None:
-            self.gauge('wan.speedtest.upload', xput_up, tags=st_tags)
 
         st_ping = _coerce_float(www_health.get('speedtest_ping'))
         if st_ping is None and isinstance(gateway_speedtest, dict):
             st_ping = _coerce_float(gateway_speedtest.get('latency'))
-        if st_ping is not None:
-            self.gauge('wan.speedtest.latency', st_ping, tags=st_tags)
+
+        raw_st_status = str(www_health.get('speedtest_status') or '').strip().lower()
+        gw_status_summary = gateway_speedtest.get('status_summary') if isinstance(gateway_speedtest, dict) else None
+        is_error = (raw_st_status == 'error') or (
+            not raw_st_status and not isinstance(gw_status_summary, bool) and gw_status_summary == 3
+        )
+        is_running = raw_st_status == 'running'
+        has_real_measurement = any(v is not None and v > 0 for v in (xput_down, xput_up, st_ping))
+
+        if is_error:
+            self.gauge('wan.speedtest.status', 0, tags=st_tags)
+        elif is_running:
+            pass
+        elif has_real_measurement:
+            self.gauge('wan.speedtest.status', 1, tags=st_tags)
+            if xput_down is not None and xput_down > 0:
+                self.gauge('wan.speedtest.download', xput_down, tags=st_tags)
+            if xput_up is not None and xput_up > 0:
+                self.gauge('wan.speedtest.upload', xput_up, tags=st_tags)
+            if st_ping is not None and st_ping >= 0:
+                self.gauge('wan.speedtest.latency', st_ping, tags=st_tags)
 
     def _submit_wan_monitor_metrics(self, u_stats: dict[str, Any], wan_tags: list[str]) -> None:
         seen: set[tuple[str, str]] = set()
