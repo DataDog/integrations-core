@@ -28,6 +28,10 @@ def instance_base_path():
     return '/proxy/network'
 
 
+def instance_collect_client_metrics():
+    return True
+
+
 def instance_collect_stat_metrics():
     return True
 
