@@ -5,12 +5,68 @@
 Tests for security validation of configuration fields marked with `require_trusted_provider: true`.
 """
 
+from typing import Any
+
 import pytest
 
 from datadog_checks.base import AgentCheck
-from datadog_checks.base.utils.models.validation.security import SecurityConfig
+from datadog_checks.base.utils.models.validation.security import (
+    COMMAND_LINE_FIELDS,
+    SecurityConfig,
+    validate_require_trusted_provider,
+)
 
 from .config_models import ConfigMixin
+
+
+def enforced_security_config(provider: str = 'kubernetes', **kwargs: Any) -> SecurityConfig:
+    return SecurityConfig(
+        check_name='test',
+        provider=provider,
+        ignore_untrusted_file_params=True,
+        file_paths_allowlist=['/usr/bin'],
+        **kwargs,
+    )
+
+
+@pytest.mark.parametrize('field_name', sorted(COMMAND_LINE_FIELDS))
+@pytest.mark.parametrize(
+    'value',
+    [
+        pytest.param('/usr/bin/sh -c id', id='shell with arguments'),
+        pytest.param('/usr/bin/env python3 -c x', id='interpreter with arguments'),
+        pytest.param('/usr/bin/docker exec container tool', id='documented wrapper form'),
+        pytest.param('/opt/tool', id='program outside the allowlist'),
+        pytest.param('   ', id='blank'),
+    ],
+)
+def test_command_line_field_blocked_from_untrusted_provider(field_name, value):
+    """An untrusted provider may only name an allowlisted program, so no argument reaches what the check executes."""
+    assert not validate_require_trusted_provider(field_name, value, enforced_security_config())
+
+
+@pytest.mark.parametrize('field_name', sorted(COMMAND_LINE_FIELDS))
+def test_command_line_field_allowlisted_program_allowed_from_untrusted_provider(field_name):
+    assert validate_require_trusted_provider(field_name, ' /usr/bin/varnishstat ', enforced_security_config())
+
+
+@pytest.mark.parametrize(
+    'security_config',
+    [
+        pytest.param(enforced_security_config(provider='file'), id='trusted provider'),
+        pytest.param(SecurityConfig(check_name='test', provider='kubernetes'), id='enforcement off'),
+    ],
+)
+def test_command_line_field_arguments_allowed_when_not_enforced(security_config):
+    """Documented setups that pass arguments, such as `docker exec`, keep working from trusted configuration."""
+    assert validate_require_trusted_provider(
+        'varnishstat', '/usr/bin/docker exec container varnishstat', security_config
+    )
+
+
+def test_path_field_keeps_path_semantics():
+    """Only command-line fields are split: a path field is still judged as one path, spaces included."""
+    assert validate_require_trusted_provider('tls_cert', '/usr/bin/a b', enforced_security_config())
 
 
 class Check(AgentCheck, ConfigMixin):

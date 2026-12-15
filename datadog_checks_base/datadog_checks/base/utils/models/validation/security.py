@@ -10,6 +10,27 @@ from datadog_checks.base.errors import ConfigurationError
 
 DEFAULT_TRUSTED_PROVIDERS: tuple[str, ...] = ('file', 'remote-config')
 
+# Fields whose value the check splits on whitespace into a program and its arguments, then executes.
+# A path allowlist cannot judge a whole command line, so these get command-line semantics below.
+COMMAND_LINE_FIELDS = frozenset(
+    [
+        'ceph_cmd',  # ceph
+        'fluentd',  # fluentd
+        'gstatus_path',  # glusterfs
+        'gunicorn',  # gunicorn
+        'nfsiostat_path',  # nfsstat
+        'nodetool',  # cassandra_nodetool
+        'tibemsadmin',  # tibco_ems
+        'varnishadm',  # varnish
+        'varnishstat',  # varnish
+    ]
+)
+
+
+def split_command_line(value: str) -> list[str]:
+    """Split a command-line field into argv the way the checks that execute it do (`str.split()`)."""
+    return value.split()
+
 
 @dataclass
 class SecurityConfig:
@@ -73,6 +94,11 @@ def validate_require_trusted_provider(
     if security_config.is_provider_trusted(security_config.provider):
         return True
     if isinstance(value, str):
+        if field_name in COMMAND_LINE_FIELDS:
+            # An untrusted provider may name an allowlisted program, but not pass it arguments:
+            # any argument can change what an allowlisted program executes or reads.
+            argv = split_command_line(value)
+            return len(argv) == 1 and security_config.is_file_path_allowed(argv[0])
         return security_config.is_file_path_allowed(value)
     # auth_token is the only non-string field with require_trusted_provider;
     # validate its reader.path when reader.type is 'file'
