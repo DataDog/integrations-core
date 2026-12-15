@@ -1228,11 +1228,9 @@ class OpenMetricsScraperMixin(object):
         """
         if not scraper_config['bearer_token_auth']:
             return
-        path = scraper_config['bearer_token_path']
-        if path is None:
-            ensure_field_trusted_provider('bearer_token_auth', self.KUBERNETES_TOKEN_PATH, self.security_config)
-        else:
-            ensure_field_trusted_provider('bearer_token_path', path, self.security_config)
+        # An unset bearer_token_path falls back to the default service account token file.
+        path = scraper_config['bearer_token_path'] or self.KUBERNETES_TOKEN_PATH
+        ensure_field_trusted_provider('bearer_token_path', path, self.security_config)
 
     def _refresh_bearer_token(self, scraper_config):
         """

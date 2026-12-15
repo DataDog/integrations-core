@@ -371,7 +371,8 @@ AUTH_TOKEN_OAUTH_READER = {
 
 def test_create_http_client_tolerates_check_without_instance():
     """A check constructed with no instance (e.g. SquidCheck(name, {}, {})) must still build its client."""
-    check = ModelLessCheck('test', {}, {})
+    # An empty instances list leaves self.instance as None, like SquidCheck(name, {}, {}) in CI.
+    check = ModelLessCheck('test', {}, [])
 
     check.create_http_client()
 

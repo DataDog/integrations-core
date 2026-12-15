@@ -89,7 +89,11 @@ def check_field_trusted_provider(
     value: object,
     security_config: SecurityConfig | None,
 ) -> None:
-    """Raise ValueError if the field value is not allowed from an untrusted provider."""
+    """Raise ValueError if the field value is not allowed from an untrusted provider.
+
+    For point-of-use callers outside the config-model validator, prefer `ensure_field_trusted_provider`,
+    which performs the same check but raises `ConfigurationError`.
+    """
     if not validate_require_trusted_provider(field_name, value, security_config):
         raise ValueError(f"Field '{field_name}' is not allowed from untrusted provider '{security_config.provider}'")
 

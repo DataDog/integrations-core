@@ -249,7 +249,7 @@ def test_default_bearer_token_blocked_for_untrusted_provider(
     """Without `bearer_token_path`, the default token file is read, so it must pass the trusted-provider validation."""
     ignore_untrusted_file_params([])
 
-    with pytest.raises(ConfigurationError, match="bearer_token_auth.*not allowed from untrusted provider"):
+    with pytest.raises(ConfigurationError, match="bearer_token_path.*not allowed from untrusted provider"):
         process_with_default_token('https://localhost:12345/metrics', bearer_token_auth, 'kubernetes')
 
     scrape_metrics.assert_not_called()

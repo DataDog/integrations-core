@@ -513,14 +513,7 @@ class AgentCheck(object):
         from datadog_checks.base.utils.http import create_http_client
 
         effective_instance = self.instance if instance is None else instance
-        # Gate the auth_token file reader here, the one chokepoint every check's HTTP client passes
-        # through, so checks that do not load config models (e.g. the generic OpenMetrics check) are
-        # still covered. An attacker-provided file reader would otherwise ship a dd-agent-readable file.
-        # Only `auth_token` is validated here: it is the single HTTP-wrapper field whose file reader opens an
-        # arbitrary path. Other secure fields are gated by the config-model fallback below.
-        auth_token = (effective_instance or {}).get('auth_token')
-        if auth_token is not None:
-            validation.security.ensure_field_trusted_provider('auth_token', auth_token, self.security_config)
+        self._ensure_http_secrets_trusted(effective_instance)
 
         return create_http_client(
             effective_instance,
@@ -529,6 +522,20 @@ class AgentCheck(object):
             self.log,
             agnostic=self.AGNOSTIC_HTTP_CLIENT,
         )
+
+    def _ensure_http_secrets_trusted(self, instance: dict | None) -> None:
+        """Gate HTTP secret file fields against the trusted-provider policy when the client is built.
+
+        This is the point-of-use check for checks that never load config models (e.g. the generic
+        OpenMetrics check), where the `GLOBAL_SECURE_FIELDS` config-model fallback does not run. Only
+        `auth_token` is validated: it is the one HTTP-wrapper field whose file reader opens an arbitrary
+        path. `security_config` reads `self.provider`, which the Agent sets after `__init__`; no in-tree
+        check builds its HTTP client during `__init__` with an `auth_token`, so the provider is resolved
+        by the time this runs.
+        """
+        auth_token = (instance or {}).get('auth_token')
+        if auth_token is not None:
+            validation.security.ensure_field_trusted_provider('auth_token', auth_token, self.security_config)
 
     @property
     def logs_enabled(self):

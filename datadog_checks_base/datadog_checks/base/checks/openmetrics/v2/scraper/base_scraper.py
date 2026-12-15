@@ -618,7 +618,7 @@ class OpenMetricsCompatibilityScraper(OpenMetricsScraper):
         if bearer_token_auth and 'auth_token' not in new_config:
             if bearer_token_path is None:
                 bearer_token_path = '/var/run/secrets/kubernetes.io/serviceaccount/token'
-                ensure_field_trusted_provider('bearer_token_auth', bearer_token_path, check.security_config)
+                ensure_field_trusted_provider('bearer_token_path', bearer_token_path, check.security_config)
             new_config['auth_token'] = {
                 'reader': {'type': 'file', 'path': bearer_token_path},
                 'writer': {'type': 'header', 'name': 'Authorization', 'value': 'Bearer <TOKEN>'},
