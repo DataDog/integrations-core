@@ -10,7 +10,11 @@ from typing import Any
 import pytest
 
 from datadog_checks.base import AgentCheck
-from datadog_checks.base.utils.models.validation.security import SecurityConfig, check_secure_field_paths
+from datadog_checks.base.utils.models.validation.security import (
+    SecurityConfig,
+    check_secure_field_paths,
+    validate_require_trusted_provider,
+)
 from datadog_checks.base.utils.models.validation.utils import make_immutable
 
 from .config_models import ConfigMixin
@@ -27,10 +31,61 @@ def test_check_secure_field_paths_blocks_nested_field_from_untrusted_provider():
         check_secure_field_paths(config, frozenset(['ssl.ca']), untrusted_security_config())
 
 
-def test_check_secure_field_paths_allows_absent_field():
-    """Paths that are not present in the config are ignored."""
-    check_secure_field_paths({'ssl': {}}, frozenset(['ssl.ca']), untrusted_security_config())
-    check_secure_field_paths({}, frozenset(['ssl.ca']), untrusted_security_config())
+@pytest.mark.parametrize(
+    'config',
+    [
+        pytest.param({}, id='absent parent'),
+        pytest.param({'ssl': {}}, id='absent key'),
+        # The config model rejects this shape; the helper only validates paths that resolve.
+        pytest.param({'ssl': '/etc/certs'}, id='scalar parent'),
+        pytest.param({'ssl': {'ca': None}}, id='explicit null'),
+    ],
+)
+def test_check_secure_field_paths_skips_unresolved_or_null_values(config):
+    check_secure_field_paths(config, frozenset(['ssl.ca']), untrusted_security_config())
+
+
+@pytest.mark.parametrize(
+    'value, allowed',
+    [
+        pytest.param(['/etc/allowed/a.pem', '/etc/allowed/b.pem'], True, id='every item allowlisted'),
+        pytest.param(['/etc/allowed/a.pem', '/etc/other/b.pem'], False, id='one item outside'),
+        pytest.param(None, True, id='null'),
+    ],
+)
+def test_list_and_null_values_follow_the_same_rule_nested_and_top_level(value, allowed):
+    """A list passes only if every item does, and null names no file, for nested and top-level fields alike."""
+    security_config = untrusted_security_config(file_paths_allowlist=['/etc/allowed'])
+    assert validate_require_trusted_provider('custom_jar_paths', value, security_config) is allowed
+    nested = lambda: check_secure_field_paths({'ssl': {'ca': value}}, frozenset(['ssl.ca']), security_config)  # noqa: E731
+    if allowed:
+        nested()
+    else:
+        with pytest.raises(ValueError, match="ssl.ca"):
+            nested()
+
+
+@pytest.mark.parametrize(
+    'value',
+    [
+        pytest.param([], id='empty'),
+        pytest.param(['/etc/allowed/query.sql'], id='allowlisted strings'),
+        pytest.param([{'query': 'SELECT 1'}], id='query'),
+    ],
+)
+def test_query_fields_have_no_allowlist_escape(value):
+    """Raw SQL cannot be judged by a path allowlist, so any non-null value is refused."""
+    security_config = untrusted_security_config(file_paths_allowlist=['/etc/allowed'])
+    assert not validate_require_trusted_provider('custom_queries', value, security_config)
+
+
+def test_check_secure_field_paths_reports_every_violation_in_path_order():
+    config = {'tls': {'cert': '/etc/a.pem'}, 'ssl': {'ca': '/etc/b.pem', 'key': '/etc/c.pem'}}
+    paths = frozenset(['tls.cert', 'ssl.key', 'ssl.ca'])
+    with pytest.raises(ValueError) as e:
+        check_secure_field_paths(config, paths, untrusted_security_config())
+    reported = [message.split("'")[1] for message in str(e.value).split('; ')]
+    assert reported == ['ssl.ca', 'ssl.key', 'tls.cert']
 
 
 def test_check_secure_field_paths_allows_via_allowlist():
