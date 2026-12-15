@@ -1,0 +1,1 @@
+Validate `auth_token` file readers and explicit `bearer_token_path` against the trusted-provider settings for checks that do not load config models.
