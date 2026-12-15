@@ -150,9 +150,17 @@ def _canonical_proxy_exclusion(value: str) -> str:
     return value
 
 
-def _environment_proxies(url: str) -> dict[str, str]:
+def _environment_proxies(url: str, *, kubernetes_api: bool = False) -> dict[str, str]:
     environment = getproxies_environment()
-    proxies = {key: environment[key] for key in ('http', 'https', 'all') if key in environment}
+    if kubernetes_api:
+        # SDK 35.0.0 uses one proxy for either API scheme, preferring nonempty HTTP settings.
+        proxy = next(
+            (value for key in ('http_proxy', 'HTTP_PROXY', 'https_proxy', 'HTTPS_PROXY') if (value := os.getenv(key))),
+            None,
+        )
+        proxies = {'http': proxy, 'https': proxy} if proxy else {}
+    else:
+        proxies = {key: environment[key] for key in ('http', 'https', 'all') if key in environment}
     if proxies and (excluded := environment.get('no')):
         exclusions = [
             _canonical_proxy_exclusion(entry.strip().lower()) for entry in excluded.split(',') if entry.strip()
@@ -524,7 +532,11 @@ class KubernetesClient:
         if credential.authorization is not None:
             headers['Authorization'] = credential.authorization
         with self._http.get(
-            url, headers=headers, params=params, proxies=_environment_proxies(url), **self._request_options
+            url,
+            headers=headers,
+            params=params,
+            proxies=_environment_proxies(url, kubernetes_api=True),
+            **self._request_options,
         ) as response:
             if not 200 <= response.status_code < 300:
                 if response.status_code == 401 and credential is self._exec_cached:

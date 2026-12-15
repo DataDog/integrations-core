@@ -1208,6 +1208,57 @@ def test_gcp_optional_application_default_credentials_use_base_http(http, monkey
     assert [r.options['headers']['Authorization'] for r in (first, second)] == ['Bearer adc-token'] * 2
 
 
+@pytest.mark.parametrize('scheme', ['http', 'https'])
+@pytest.mark.parametrize(
+    'configured, preferred',
+    [
+        (
+            {
+                'http_proxy': 'lower-http',
+                'HTTP_PROXY': 'upper-http',
+                'https_proxy': 'lower-https',
+                'HTTPS_PROXY': 'upper-https',
+            },
+            'lower-http',
+        ),
+        (
+            {'http_proxy': '', 'HTTP_PROXY': 'upper-http', 'https_proxy': 'lower-https', 'HTTPS_PROXY': 'upper-https'},
+            'upper-http',
+        ),
+        ({'HTTP_PROXY': 'upper-http'}, 'upper-http'),
+        ({'https_proxy': 'lower-https', 'HTTPS_PROXY': 'upper-https'}, 'lower-https'),
+        ({'HTTPS_PROXY': 'upper-https'}, 'upper-https'),
+        ({'ALL_PROXY': 'all-schemes'}, None),
+    ],
+)
+def test_kubernetes_api_uses_sdk_proxy_precedence_for_both_schemes(http, monkeypatch, scheme, configured, preferred):
+    if os.name == 'nt' and len({key.lower() for key in configured}) != len(configured):
+        pytest.skip('Windows environment keys are case-insensitive')
+    for name in (
+        'http_proxy',
+        'HTTP_PROXY',
+        'https_proxy',
+        'HTTPS_PROXY',
+        'all_proxy',
+        'ALL_PROXY',
+        'no_proxy',
+        'NO_PROXY',
+    ):
+        monkeypatch.delenv(name, raising=False)
+    for name, label in configured.items():
+        monkeypatch.setenv(name, f'https://{label}.example.test:8080' if label else '')
+    server = f'{scheme}://cluster.example.test'
+    http.register_response('GET', server + '/api/v1/pods', FakeHTTPResponse(json_result={'items': []}))
+    with KubernetesClient(kubeconfig=kubeconfig(server=server)) as client:
+        assert client.list('pods') == []
+    (request,) = http.requests
+    proxies = request.options['proxies']
+    if preferred is None:
+        assert proxies == {}
+    else:
+        assert (proxies.get(scheme) or proxies.get('all')) == f'https://{preferred}.example.test:8080'
+
+
 def test_environment_proxy_routes_kubernetes_and_oidc_without_netrc(monkeypatch, tmp_path):
     requests_seen = []
 
