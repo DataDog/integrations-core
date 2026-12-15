@@ -16,15 +16,20 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:
-      contents: read
       id-token: write  # Required for OIDC token federation with dd-octo-sts
     steps:
-    - name: Checkout integrations-core repository
-      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      with:
-        persist-credentials: false
-        sparse-checkout: .github/slapr-review-map.yaml
-        sparse-checkout-cone-mode: false
+    # Format: https://github.com/DataDog/slapr#review-map-multi-channel-routing
+    # Written at run time so the channel ID comes from the repository variable.
+    - name: Write slapr review map
+      env:
+        CHANNEL_ID: ${{ vars.SLACK_CHANNEL_ID_AGENT_INTEGRATIONS_REVIEWS }}
+      run: |
+        cat > slapr-review-map.yaml <<EOF
+        '@DataDog/agent-integrations':
+          review:
+            name: 'agent-integrations-reviews'
+            id: '${CHANNEL_ID}'
+        EOF
 
     # slapr checks the reviewer's team membership, which needs `members: read`.
     # GITHUB_TOKEN cannot have it, so the token comes from dd-octo-sts.
@@ -38,7 +43,7 @@ jobs:
     - uses: DataDog/slapr@1c074e1dfd433f91a679d5113f7f8b956b65d973 # v1.2.0
       with:
         github-token: "${{ steps.octo-sts.outputs.token }}"
-        review-map: .github/slapr-review-map.yaml
+        review-map: slapr-review-map.yaml
         # Reviews from teams outside the map fall back to this channel.
         slack-channel-id: "${{ vars.SLACK_CHANNEL_ID }}"
         slack-api-token: "${{ secrets.SLACK_API_TOKEN }}"

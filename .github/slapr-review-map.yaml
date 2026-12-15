@@ -1,7 +1,0 @@
-# Routes slapr emoji by reviewer team. Used by .github/workflows/slapr.yml.
-# Only reviews from members of a mapped team count toward that team's channel.
-# Format: https://github.com/DataDog/slapr#review-map-multi-channel-routing
-'@DataDog/agent-integrations':
-  review:
-    name: 'agent-integrations-reviews'
-    id: 'C06E366NH2B'

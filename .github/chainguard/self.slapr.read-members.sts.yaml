@@ -14,7 +14,7 @@
 #   - The token is read-only
 #
 # Permissions granted:
-#   - contents: read       - Read the review map
+#   - contents: read       - Read repository data
 #   - pull_requests: read  - Read the PR, its reviews and its timeline
 #   - members: read        - Check whether a reviewer belongs to a mapped team
 #
