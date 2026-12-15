@@ -127,24 +127,80 @@ def _build_device_tags_by_id(raw_tags: list[dict[str, Any]]) -> dict[str, list[s
     return {dev_id: sorted(names) for dev_id, names in grouped.items()}
 
 
+DeviceIdentity = tuple[str | None, str | None, str]
+
+GATEWAY_FALLBACK_CLIENT_TYPES = frozenset({'vpn', 'teleport'})
+
+
+def _device_identity_tags(namespace: str, info: DeviceIdentity | None) -> list[str]:
+    if info is None:
+        return []
+    serial, name, dev_type = info
+    tags = [f'device_namespace:{namespace}']
+    if serial:
+        tags.append(f'device_id:{serial}')
+    if name:
+        tags.append(f'device_name:{name}')
+    if dev_type:
+        tags.append(f'device_type:{dev_type}')
+    return tags
+
+
 def _select_gateway_speedtest(
     stat_devices: list[dict[str, Any]],
     gw_mac: str | None,
-) -> dict[str, Any] | None:
-    fallback: dict[str, Any] | None = None
-    fallback_with_server: dict[str, Any] | None = None
+) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
+    fallback: tuple[dict[str, Any], dict[str, Any]] | None = None
+    fallback_with_server: tuple[dict[str, Any], dict[str, Any]] | None = None
     for dev in stat_devices:
         st = dev.get('speedtest-status')
         if not isinstance(st, dict):
             continue
         dev_mac = normalize_mac_serial(dev.get('mac'))
         if gw_mac and dev_mac == gw_mac:
-            return st
+            return st, dev
         if isinstance(st.get('server'), dict) and fallback_with_server is None:
-            fallback_with_server = st
+            fallback_with_server = (st, dev)
         if fallback is None:
-            fallback = st
-    return fallback_with_server if fallback_with_server is not None else fallback
+            fallback = (st, dev)
+    if fallback_with_server is not None:
+        return fallback_with_server
+    if fallback is not None:
+        return fallback
+    return None, None
+
+
+def _extract_health_gw_mac(stat_health: list[dict[str, Any]]) -> str | None:
+    www_mac: str | None = None
+    wan_mac: str | None = None
+    for entry in stat_health:
+        sub = str(entry.get('subsystem') or '').strip().lower()
+        if sub == 'www' and www_mac is None:
+            www_mac = normalize_mac_serial(entry.get('gw_mac'))
+        elif sub == 'wan' and wan_mac is None:
+            wan_mac = normalize_mac_serial(entry.get('gw_mac'))
+    return www_mac or wan_mac
+
+
+def _resolve_site_gateway_info(
+    device_info_by_serial: dict[str, DeviceIdentity],
+    device_info_by_id: dict[str, DeviceIdentity],
+    stat_devices: list[dict[str, Any]],
+    gw_mac: str | None,
+) -> DeviceIdentity | None:
+    if gw_mac and gw_mac in device_info_by_serial:
+        return device_info_by_serial[gw_mac]
+    for info in device_info_by_id.values():
+        if info[2] == 'router':
+            return info
+    for dev in stat_devices:
+        dev_mac = normalize_mac_serial(dev.get('mac'))
+        if (gw_mac and dev_mac == gw_mac) or isinstance(dev.get('wan1'), dict) or isinstance(dev.get('wan2'), dict):
+            serial = resolve_device_serial(dev)
+            if serial and serial.upper() in device_info_by_serial:
+                return device_info_by_serial[serial.upper()]
+            return (serial, _sanitize_tag_value(dev.get('name')), 'router')
+    return None
 
 
 def _index_stat_sta(stat_sta: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
@@ -429,8 +485,8 @@ class UbiquitiUnifiCheck(AgentCheck, ConfigMixin):
 
         devices_by_uuid: dict[str, dict[str, Any]] = {}
         devices_by_serial: dict[str, dict[str, Any]] = {}
-        device_id_to_serial: dict[str, str] = {}
-        device_id_to_uplink_info: dict[str, tuple[str | None, str]] = {}
+        device_info_by_id: dict[str, DeviceIdentity] = {}
+        device_info_by_serial: dict[str, DeviceIdentity] = {}
         merged_with_stat: list[tuple[dict[str, Any], dict[str, Any] | None]] = []
         interfaces_by_key: dict[tuple[str, int], InterfaceMetadata] = {}
         now_ts = time.time()
@@ -440,19 +496,24 @@ class UbiquitiUnifiCheck(AgentCheck, ConfigMixin):
             stat_device = _lookup_stat_device(merged, stat_by_serial)
             merged_with_stat.append((merged, stat_device))
 
+            serial = resolve_device_serial(merged)
+            dev_identity: DeviceIdentity = (
+                serial,
+                _sanitize_tag_value(merged.get('name')),
+                resolve_device_type(merged),
+            )
+
             dev_uuid = str(merged.get('id') or overview.get('id') or '')
             if dev_uuid:
                 devices_by_uuid[dev_uuid] = merged
-                device_id_to_uplink_info[dev_uuid] = (
-                    _sanitize_tag_value(merged.get('name')),
-                    resolve_device_type(merged),
-                )
+                device_info_by_id[dev_uuid] = dev_identity
 
-            serial = resolve_device_serial(merged)
             if serial:
                 devices_by_serial[serial.upper()] = merged
-                if dev_uuid:
-                    device_id_to_serial[dev_uuid] = serial
+                device_info_by_serial[serial.upper()] = dev_identity
+            mac_key = normalize_mac_serial(merged.get('macAddress'))
+            if mac_key and mac_key not in device_info_by_serial:
+                device_info_by_serial[mac_key] = dev_identity
             mac_serial = normalize_mac_serial(merged.get('macAddress') or merged.get('mac'))
             if mac_serial:
                 devices_by_serial[mac_serial] = merged
@@ -544,6 +605,14 @@ class UbiquitiUnifiCheck(AgentCheck, ConfigMixin):
                     seen_link_ids.add(link.id)
                     ndm_items.append(link)
 
+        health_gw_mac = _extract_health_gw_mac(stat_health_list)
+        site_gateway_info = _resolve_site_gateway_info(
+            device_info_by_serial,
+            device_info_by_id,
+            stat_devices_list,
+            health_gw_mac,
+        )
+
         stat_sta_by_mac = _index_stat_sta(self._fetch_site_stat_sta(client, site_ref))
         self._collect_site_clients(
             client,
@@ -551,8 +620,8 @@ class UbiquitiUnifiCheck(AgentCheck, ConfigMixin):
             site_ref,
             site_tags,
             namespace=namespace,
-            device_id_to_serial=device_id_to_serial,
-            device_id_to_uplink_info=device_id_to_uplink_info,
+            device_info_by_id=device_info_by_id,
+            site_gateway_info=site_gateway_info,
             stat_sta_by_mac=stat_sta_by_mac,
             now_ts=now_ts,
         )
@@ -560,7 +629,14 @@ class UbiquitiUnifiCheck(AgentCheck, ConfigMixin):
         self._collect_site_inventory_counts(client, site_id, site_ref, site_tags)
 
         if stat_devices_list or stat_health_list:
-            self._submit_stat_health_and_wan_metrics(stat_devices_list, stat_health_list, site_tags)
+            self._submit_stat_health_and_wan_metrics(
+                stat_devices_list,
+                stat_health_list,
+                site_tags,
+                namespace=namespace,
+                device_info_by_serial=device_info_by_serial,
+                site_gateway_info=site_gateway_info,
+            )
 
     def _fetch_devices_data(
         self,
@@ -1088,13 +1164,16 @@ class UbiquitiUnifiCheck(AgentCheck, ConfigMixin):
         site_tags: list[str],
         *,
         namespace: str,
-        device_id_to_serial: dict[str, str],
-        device_id_to_uplink_info: dict[str, tuple[str | None, str]],
+        device_info_by_id: dict[str, DeviceIdentity],
+        site_gateway_info: DeviceIdentity | None,
         stat_sta_by_mac: dict[str, dict[str, Any]],
         now_ts: float,
     ) -> None:
         try:
             client_counts: Counter[str] = Counter()
+            grouped_counts: Counter[
+                tuple[str | None, str | None, str | None, str, str | None, str | None, str | None]
+            ] = Counter()
             base_client_tags = [*site_tags, f'site_id:{site_id}', f'device_namespace:{namespace}']
             collect_client_metrics = bool(self.config.collect_client_metrics)
             for cli in client.iter_clients(site_id):
@@ -1102,32 +1181,44 @@ class UbiquitiUnifiCheck(AgentCheck, ConfigMixin):
                 cli_type = raw_type.strip().lower() if isinstance(raw_type, str) and raw_type.strip() else 'unknown'
                 client_counts[cli_type] += 1
 
+                uplink_id = cli.get('uplinkDeviceId')
+                dev_info: DeviceIdentity | None = (
+                    device_info_by_id.get(uplink_id) if isinstance(uplink_id, str) else None
+                )
+                if dev_info is None and cli_type in GATEWAY_FALLBACK_CLIENT_TYPES:
+                    dev_info = site_gateway_info
+
+                dev_serial = dev_info[0] if dev_info is not None else None
+                dev_name = dev_info[1] if dev_info is not None else None
+                dev_type = dev_info[2] if dev_info is not None else None
+
+                raw_mac = cli.get('macAddress')
+                mac_key = normalize_mac_serial(raw_mac)
+                sta = stat_sta_by_mac.get(mac_key) if mac_key else None
+
+                essid = _sanitize_tag_value(sta.get('essid')) if sta is not None else None
+                network = _sanitize_tag_value(sta.get('network')) if sta is not None else None
+                radio_band = normalize_stat_radio_band(sta.get('radio')) if sta is not None else None
+
+                grouped_counts[(dev_serial, dev_name, dev_type, cli_type, radio_band, essid, network)] += 1
+
                 if not collect_client_metrics:
                     continue
 
                 client_tags = [*base_client_tags]
-                uplink_id = cli.get('uplinkDeviceId')
-                if isinstance(uplink_id, str):
-                    if uplink_id in device_id_to_serial:
-                        client_tags.append(f'device_id:{device_id_to_serial[uplink_id]}')
-                    if uplink_id in device_id_to_uplink_info:
-                        uplink_name, uplink_type = device_id_to_uplink_info[uplink_id]
-                        if uplink_name:
-                            client_tags.append(f'uplink_device_name:{uplink_name}')
-                        if uplink_type:
-                            client_tags.append(f'uplink_device_type:{uplink_type}')
+                if dev_serial:
+                    client_tags.append(f'device_id:{dev_serial}')
+                if dev_name:
+                    client_tags.append(f'device_name:{dev_name}')
+                if dev_type:
+                    client_tags.append(f'device_type:{dev_type}')
 
                 raw_id = cli.get('id')
                 if isinstance(raw_id, str) and raw_id.strip():
                     client_tags.append(f'client_id:{raw_id.strip()}')
 
-                raw_mac = cli.get('macAddress')
                 if isinstance(raw_mac, str) and raw_mac.strip():
                     client_tags.append(f'client_mac:{raw_mac.strip().lower()}')
-
-                raw_ip = cli.get('ipAddress')
-                if isinstance(raw_ip, str) and raw_ip.strip():
-                    client_tags.append(f'client_ip:{raw_ip.strip()}')
 
                 sanitized_name = _sanitize_tag_value(cli.get('name'))
                 if sanitized_name:
@@ -1141,8 +1232,6 @@ class UbiquitiUnifiCheck(AgentCheck, ConfigMixin):
                     if isinstance(raw_access_type, str) and raw_access_type.strip():
                         client_tags.append(f'client_access:{raw_access_type.strip().lower()}')
 
-                mac_key = normalize_mac_serial(raw_mac)
-                sta = stat_sta_by_mac.get(mac_key) if mac_key else None
                 if sta is not None:
                     sw_port = sta.get('sw_port')
                     if isinstance(sw_port, int) and not isinstance(sw_port, bool) and sw_port > 0:
@@ -1150,15 +1239,10 @@ class UbiquitiUnifiCheck(AgentCheck, ConfigMixin):
                     elif isinstance(sw_port, str) and sw_port.strip():
                         client_tags.append(f'uplink_port:{sw_port.strip()}')
 
-                    essid = _sanitize_tag_value(sta.get('essid'))
                     if essid:
                         client_tags.append(f'ssid:{essid}')
-
-                    network = _sanitize_tag_value(sta.get('network'))
                     if network:
                         client_tags.append(f'network:{network}')
-
-                    radio_band = normalize_stat_radio_band(sta.get('radio'))
                     if radio_band:
                         client_tags.append(f'radio_band:{radio_band}')
 
@@ -1169,6 +1253,23 @@ class UbiquitiUnifiCheck(AgentCheck, ConfigMixin):
 
                 if sta is not None:
                     self._submit_client_stat_metrics(sta, cli_type, client_tags)
+
+            for (dev_serial, dev_name, dev_type, cli_type, radio_band, essid, network), count in grouped_counts.items():
+                bucket_tags = [*base_client_tags]
+                if dev_serial:
+                    bucket_tags.append(f'device_id:{dev_serial}')
+                if dev_name:
+                    bucket_tags.append(f'device_name:{dev_name}')
+                if dev_type:
+                    bucket_tags.append(f'device_type:{dev_type}')
+                bucket_tags.append(f'client_type:{cli_type}')
+                if radio_band:
+                    bucket_tags.append(f'radio_band:{radio_band}')
+                if essid:
+                    bucket_tags.append(f'ssid:{essid}')
+                if network:
+                    bucket_tags.append(f'network:{network}')
+                self.gauge('client.count', count, tags=bucket_tags)
 
             for cli_type, count in client_counts.items():
                 self.gauge('site.clients', count, tags=[*site_tags, f'client_type:{cli_type}'])
@@ -1272,6 +1373,10 @@ class UbiquitiUnifiCheck(AgentCheck, ConfigMixin):
         stat_devices: list[dict[str, Any]],
         stat_health: list[dict[str, Any]],
         site_tags: list[str],
+        *,
+        namespace: str,
+        device_info_by_serial: dict[str, DeviceIdentity],
+        site_gateway_info: DeviceIdentity | None,
     ) -> None:
         health_by_subsystem: dict[str, dict[str, Any]] = {}
         for entry in stat_health:
@@ -1326,12 +1431,25 @@ class UbiquitiUnifiCheck(AgentCheck, ConfigMixin):
 
         emitted_wan_from_gateway = False
         gw_mac = normalize_mac_serial(www_health.get('gw_mac')) or normalize_mac_serial(wan_health.get('gw_mac'))
-        gateway_speedtest = _select_gateway_speedtest(stat_devices, gw_mac)
+        gateway_speedtest, speedtest_dev = _select_gateway_speedtest(stat_devices, gw_mac)
+
+        def _resolve_stat_dev_identity(stat_dev: dict[str, Any] | None) -> DeviceIdentity | None:
+            if stat_dev is not None:
+                mac_key = normalize_mac_serial(stat_dev.get('mac'))
+                if mac_key and mac_key in device_info_by_serial:
+                    return device_info_by_serial[mac_key]
+                serial = resolve_device_serial(stat_dev)
+                if serial and serial.upper() in device_info_by_serial:
+                    return device_info_by_serial[serial.upper()]
+                if serial:
+                    return (serial, _sanitize_tag_value(stat_dev.get('name')), 'router')
+            return site_gateway_info
 
         for dev in stat_devices:
             if not isinstance(dev.get('wan1'), dict) and not isinstance(dev.get('wan2'), dict):
                 continue
             dev_uptime_stats = _as_dict(dev.get('uptime_stats'))
+            gw_tags = _device_identity_tags(namespace, _resolve_stat_dev_identity(dev))
 
             for wan_key, uptime_key in (('wan1', 'WAN'), ('wan2', 'WAN2')):
                 wan = dev.get(wan_key)
@@ -1339,7 +1457,7 @@ class UbiquitiUnifiCheck(AgentCheck, ConfigMixin):
                     continue
                 emitted_wan_from_gateway = True
                 wan_ifname = str(wan.get('ifname') or wan.get('name') or wan_key)
-                wan_tags = [*site_tags, f'wan_interface:{wan_key}', f'interface:{wan_ifname}']
+                wan_tags = [*site_tags, *gw_tags, f'wan_interface:{wan_key}', f'interface:{wan_ifname}']
                 if wan_key == 'wan1' and isp_name:
                     wan_tags.append(f'isp_name:{isp_name}')
 
@@ -1376,7 +1494,10 @@ class UbiquitiUnifiCheck(AgentCheck, ConfigMixin):
 
         # Fallback WAN metrics from /stat/health when no gateway device provided wan1/wan2.
         if not emitted_wan_from_gateway and wan_health:
-            wan_tags = [*site_tags, 'wan_interface:wan1']
+            health_gw_info = device_info_by_serial.get(gw_mac) if gw_mac else None
+            if health_gw_info is None:
+                health_gw_info = site_gateway_info
+            wan_tags = [*site_tags, *_device_identity_tags(namespace, health_gw_info), 'wan_interface:wan1']
             if isp_name:
                 wan_tags.append(f'isp_name:{isp_name}')
             wan_status = str(wan_health.get('status') or '').lower()
@@ -1398,7 +1519,8 @@ class UbiquitiUnifiCheck(AgentCheck, ConfigMixin):
                 self._submit_wan_monitor_metrics(primary_uptime, wan_tags)
 
         # WAN speedtest metrics from /stat/health www (fallback gateway speedtest-status).
-        st_tags = [*site_tags]
+        st_gw_info = _resolve_stat_dev_identity(speedtest_dev)
+        st_tags = [*site_tags, *_device_identity_tags(namespace, st_gw_info)]
         if isp_name:
             st_tags.append(f'isp_name:{isp_name}')
         if isinstance(gateway_speedtest, dict):

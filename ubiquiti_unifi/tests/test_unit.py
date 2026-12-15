@@ -59,11 +59,10 @@ def test_full_check_metrics_and_metadata(
         f'site_id:{SITE_ID}',
         'device_namespace:default',
         'device_id:020000000002',
-        'uplink_device_name:Core Switch 24 PoE',
-        'uplink_device_type:switch',
+        'device_name:Core Switch 24 PoE',
+        'device_type:switch',
         'client_id:33333333-3333-4333-8333-333333333301',
         'client_mac:02:00:00:00:01:01',
-        'client_ip:192.0.2.50',
         'client_name:Workstation-01',
         'client_type:wired',
         'client_access:default',
@@ -75,11 +74,10 @@ def test_full_check_metrics_and_metadata(
         f'site_id:{SITE_ID}',
         'device_namespace:default',
         'device_id:020000000003',
-        'uplink_device_name:Office AP Pro',
-        'uplink_device_type:access_point',
+        'device_name:Office AP Pro',
+        'device_type:access_point',
         'client_id:33333333-3333-4333-8333-333333333302',
         'client_mac:02:00:00:00:01:02',
-        'client_ip:192.0.2.51',
         'client_name:Laptop-01',
         'client_type:wireless',
         'client_access:guest',
@@ -92,11 +90,10 @@ def test_full_check_metrics_and_metadata(
         f'site_id:{SITE_ID}',
         'device_namespace:default',
         'device_id:020000000003',
-        'uplink_device_name:Office AP Pro',
-        'uplink_device_type:access_point',
+        'device_name:Office AP Pro',
+        'device_type:access_point',
         'client_id:33333333-3333-4333-8333-333333333303',
         'client_mac:02:00:00:00:01:03',
-        'client_ip:192.0.2.52',
         'client_name:Phone-01',
         'client_type:wireless',
         'client_access:default',
@@ -104,11 +101,67 @@ def test_full_check_metrics_and_metadata(
         'network:LAN',
         'radio_band:6ghz',
     ]
+    aggregator.assert_metric(
+        'ubiquiti_unifi.client.count',
+        value=1,
+        tags=[
+            *site_tags,
+            f'site_id:{SITE_ID}',
+            'device_namespace:default',
+            'device_id:020000000002',
+            'device_name:Core Switch 24 PoE',
+            'device_type:switch',
+            'client_type:wired',
+            'network:LAN',
+        ],
+    )
+    aggregator.assert_metric(
+        'ubiquiti_unifi.client.count',
+        value=1,
+        tags=[
+            *site_tags,
+            f'site_id:{SITE_ID}',
+            'device_namespace:default',
+            'device_id:020000000003',
+            'device_name:Office AP Pro',
+            'device_type:access_point',
+            'client_type:wireless',
+            'radio_band:5ghz',
+            'ssid:Guest-WiFi',
+            'network:Guest',
+        ],
+    )
+    aggregator.assert_metric(
+        'ubiquiti_unifi.client.count',
+        value=1,
+        tags=[
+            *site_tags,
+            f'site_id:{SITE_ID}',
+            'device_namespace:default',
+            'device_id:020000000003',
+            'device_name:Office AP Pro',
+            'device_type:access_point',
+            'client_type:wireless',
+            'radio_band:6ghz',
+            'ssid:Corp-WiFi',
+            'network:LAN',
+        ],
+    )
+    aggregator.assert_metric('ubiquiti_unifi.client.count', count=3)
+
     aggregator.assert_metric('ubiquiti_unifi.client.connected', value=1, tags=workstation_tags)
     aggregator.assert_metric('ubiquiti_unifi.client.connected', value=1, tags=laptop_tags)
     aggregator.assert_metric('ubiquiti_unifi.client.connected', count=3)
     aggregator.assert_metric('ubiquiti_unifi.client.connection_duration', count=1, tags=workstation_tags)
     aggregator.assert_metric('ubiquiti_unifi.client.connection_duration', count=3)
+
+    # Verify volatile client_ip and legacy uplink_device_* tags are never emitted on client.* metrics
+    for metric_name in aggregator.metric_names:
+        if metric_name.startswith('ubiquiti_unifi.client.'):
+            for m in aggregator.metrics(metric_name):
+                assert all(
+                    not t.startswith(('client_ip:', 'uplink_device_name:', 'uplink_device_type:')) for t in m.tags
+                )
 
     # Wired client /stat/sta metrics (wired-* counters, no wireless-only signal/roam metrics)
     aggregator.assert_metric('ubiquiti_unifi.client.satisfaction', value=100.0, tags=workstation_tags)
@@ -268,13 +321,19 @@ def test_full_check_metrics_and_metadata(
     aggregator.assert_metric('ubiquiti_unifi.radio.satisfaction', value=98.0, tags=ap_6ghz_tags)
 
     # WAN, speedtest, VPN remote users, and site subsystems from /stat/health + gateway
-    wan1_tags = [*site_tags, 'wan_interface:wan1', 'interface:eth8', 'isp_name:Example ISP']
+    gw_id_tags = [
+        'device_namespace:default',
+        'device_id:020000000001',
+        'device_name:Lab Gateway Pro',
+        'device_type:router',
+    ]
+    wan1_tags = [*site_tags, *gw_id_tags, 'wan_interface:wan1', 'interface:eth8', 'isp_name:Example ISP']
     aggregator.assert_metric('ubiquiti_unifi.wan.status', value=1, tags=wan1_tags)
     aggregator.assert_metric('ubiquiti_unifi.wan.latency', value=6.0, tags=wan1_tags)
     aggregator.assert_metric('ubiquiti_unifi.wan.availability', value=100.0, tags=wan1_tags)
     aggregator.assert_metric('ubiquiti_unifi.wan.bandwidth.rx.rate', value=49588 * 8.0, tags=wan1_tags)
     aggregator.assert_metric('ubiquiti_unifi.wan.bandwidth.tx.rate', value=85795 * 8.0, tags=wan1_tags)
-    wan2_tags = [*site_tags, 'wan_interface:wan2', 'interface:eth9']
+    wan2_tags = [*site_tags, *gw_id_tags, 'wan_interface:wan2', 'interface:eth9']
     # Per-target WAN monitors: deduplicated across monitors + alerting_monitors; down WAN2 omits latency
     aggregator.assert_metric(
         'ubiquiti_unifi.wan.monitor.availability',
@@ -331,6 +390,7 @@ def test_full_check_metrics_and_metadata(
 
     speedtest_tags = [
         *site_tags,
+        *gw_id_tags,
         'isp_name:Example ISP',
         'speedtest_server_provider:Example Networks',
         'speedtest_server_city:New York',
@@ -911,6 +971,18 @@ def test_per_client_metrics_duration_and_optional_tags(
                     'uplinkDeviceId': '99999999-9999-4999-8999-999999999999',
                 },
                 {
+                    'type': 'TELEPORT',
+                    'id': '33333333-3333-4333-8333-333333333311',
+                    'name': 'Remote Phone',
+                    'ipAddress': '192.0.2.100',
+                },
+                {
+                    'type': 'WIRED',
+                    'id': '33333333-3333-4333-8333-333333333312',
+                    'name': 'Unknown-Uplink-Client',
+                    'uplinkDeviceId': '99999999-9999-4999-8999-999999999999',
+                },
+                {
                     'type': 'WIRELESS',
                     'id': '33333333-3333-4333-8333-333333333310',
                     'name': 'Invalid-Time-Client',
@@ -930,11 +1002,10 @@ def test_per_client_metrics_duration_and_optional_tags(
         f'site_id:{SITE_ID}',
         'device_namespace:default',
         'device_id:020000000002',
-        'uplink_device_name:Core Switch 24 PoE',
-        'uplink_device_type:switch',
+        'device_name:Core Switch 24 PoE',
+        'device_type:switch',
         'client_id:33333333-3333-4333-8333-333333333301',
         'client_mac:02:00:00:00:01:aa',
-        'client_ip:192.0.2.50',
         'client_name:Alice Laptop',
         'client_type:wired',
         'client_access:guest',
@@ -943,18 +1014,72 @@ def test_per_client_metrics_duration_and_optional_tags(
     aggregator.assert_metric('ubiquiti_unifi.client.connection_duration', value=3600.0, tags=wired_tags)
     for m in aggregator.metrics('ubiquiti_unifi.client.connected'):
         assert all(',' not in t for t in m.tags)
+        assert all(not t.startswith(('client_ip:', 'uplink_device_name:', 'uplink_device_type:')) for t in m.tags)
 
-    # Client with unmatched uplinkDeviceId, comma-only name, no access, and no connectedAt omits optional tags/duration
+    # VPN client with unmatched uplinkDeviceId falls back to the site's gateway device
     vpn_tags = [
         *site_tags,
         f'site_id:{SITE_ID}',
         'device_namespace:default',
+        'device_id:020000000001',
+        'device_name:Lab Gateway Pro',
+        'device_type:router',
         'client_id:33333333-3333-4333-8333-333333333309',
-        'client_ip:192.0.2.99',
         'client_type:vpn',
     ]
     aggregator.assert_metric('ubiquiti_unifi.client.connected', value=1, tags=vpn_tags)
     aggregator.assert_metric('ubiquiti_unifi.client.connection_duration', count=0, tags=vpn_tags)
+    aggregator.assert_metric(
+        'ubiquiti_unifi.client.count',
+        value=1,
+        tags=[
+            *site_tags,
+            f'site_id:{SITE_ID}',
+            'device_namespace:default',
+            'device_id:020000000001',
+            'device_name:Lab Gateway Pro',
+            'device_type:router',
+            'client_type:vpn',
+        ],
+    )
+
+    # Teleport client without uplinkDeviceId also falls back to the site's gateway device
+    teleport_tags = [
+        *site_tags,
+        f'site_id:{SITE_ID}',
+        'device_namespace:default',
+        'device_id:020000000001',
+        'device_name:Lab Gateway Pro',
+        'device_type:router',
+        'client_id:33333333-3333-4333-8333-333333333311',
+        'client_name:Remote Phone',
+        'client_type:teleport',
+    ]
+    aggregator.assert_metric('ubiquiti_unifi.client.connected', value=1, tags=teleport_tags)
+    aggregator.assert_metric(
+        'ubiquiti_unifi.client.count',
+        value=1,
+        tags=[
+            *site_tags,
+            f'site_id:{SITE_ID}',
+            'device_namespace:default',
+            'device_id:020000000001',
+            'device_name:Lab Gateway Pro',
+            'device_type:router',
+            'client_type:teleport',
+        ],
+    )
+
+    # Non-VPN/Teleport client with unmatched uplinkDeviceId omits device_id/device_name/device_type
+    unknown_uplink_tags = [
+        *site_tags,
+        f'site_id:{SITE_ID}',
+        'device_namespace:default',
+        'client_id:33333333-3333-4333-8333-333333333312',
+        'client_name:Unknown-Uplink-Client',
+        'client_type:wired',
+    ]
+    aggregator.assert_metric('ubiquiti_unifi.client.connected', value=1, tags=unknown_uplink_tags)
 
     # Client with invalid connectedAt emits client.connected but skips client.connection_duration
     bad_ts_tags = [
@@ -962,8 +1087,8 @@ def test_per_client_metrics_duration_and_optional_tags(
         f'site_id:{SITE_ID}',
         'device_namespace:default',
         'device_id:020000000002',
-        'uplink_device_name:Core Switch 24 PoE',
-        'uplink_device_type:switch',
+        'device_name:Core Switch 24 PoE',
+        'device_type:switch',
         'client_id:33333333-3333-4333-8333-333333333310',
         'client_name:Invalid-Time-Client',
         'client_type:wireless',
@@ -985,6 +1110,33 @@ def test_collect_client_metrics_disabled_emits_only_site_counts(
     site_tags = ['console_host:192.0.2.1', 'site:default', 'site_name:Default']
     aggregator.assert_metric('ubiquiti_unifi.site.clients', value=1, tags=[*site_tags, 'client_type:wired'])
     aggregator.assert_metric('ubiquiti_unifi.site.clients', value=2, tags=[*site_tags, 'client_type:wireless'])
+    aggregator.assert_metric(
+        'ubiquiti_unifi.client.count',
+        value=1,
+        tags=[
+            *site_tags,
+            f'site_id:{SITE_ID}',
+            'device_namespace:default',
+            'device_id:020000000002',
+            'device_name:Core Switch 24 PoE',
+            'device_type:switch',
+            'client_type:wired',
+        ],
+    )
+    aggregator.assert_metric(
+        'ubiquiti_unifi.client.count',
+        value=2,
+        tags=[
+            *site_tags,
+            f'site_id:{SITE_ID}',
+            'device_namespace:default',
+            'device_id:020000000003',
+            'device_name:Office AP Pro',
+            'device_type:access_point',
+            'client_type:wireless',
+        ],
+    )
+    aggregator.assert_metric('ubiquiti_unifi.client.count', count=2)
     aggregator.assert_metric('ubiquiti_unifi.client.connected', count=0)
     aggregator.assert_metric('ubiquiti_unifi.client.connection_duration', count=0)
     aggregator.assert_metric('ubiquiti_unifi.client.bytes.rx', count=0)
@@ -1011,11 +1163,10 @@ def test_client_stat_fallback_preserves_official_client_metrics_and_uplink_tags(
         f'site_id:{SITE_ID}',
         'device_namespace:default',
         'device_id:020000000002',
-        'uplink_device_name:Core Switch 24 PoE',
-        'uplink_device_type:switch',
+        'device_name:Core Switch 24 PoE',
+        'device_type:switch',
         'client_id:33333333-3333-4333-8333-333333333301',
         'client_mac:02:00:00:00:01:01',
-        'client_ip:192.0.2.50',
         'client_name:Workstation-01',
         'client_type:wired',
         'client_access:default',
@@ -1078,6 +1229,9 @@ def test_speedtest_server_matches_gw_mac_and_country_fallback(aggregator, dd_run
         'console_host:192.0.2.1',
         'site:default',
         'site_name:Default',
+        'device_namespace:default',
+        'device_id:020000000099',
+        'device_type:router',
         'isp_name:Example ISP',
         'speedtest_server_provider:Acme Telecom',
         'speedtest_server_city:Paris FR',
@@ -1086,6 +1240,36 @@ def test_speedtest_server_matches_gw_mac_and_country_fallback(aggregator, dd_run
     aggregator.assert_metric('ubiquiti_unifi.wan.speedtest.download', value=942.5, tags=expected_tags)
     aggregator.assert_metric('ubiquiti_unifi.wan.speedtest.upload', value=881.2, tags=expected_tags)
     aggregator.assert_metric('ubiquiti_unifi.wan.speedtest.latency', value=6.0, tags=expected_tags)
+
+
+def test_wan_health_fallback_attaches_gateway_device_tags(aggregator, dd_run_check, fake_http_response, instance):
+    register_full_site_responses(fake_http_response)
+    # Empty /stat/device forces WAN metrics through the /stat/health fallback path
+    fake_http_response(f'{ROOT_URL}/api/s/default/stat/device', json_data={'meta': {'rc': 'ok'}, 'data': []})
+
+    check = UbiquitiUnifiCheck('ubiquiti_unifi', {}, [instance])
+    dd_run_check(check)
+
+    gw_tags = [
+        'console_host:192.0.2.1',
+        'site:default',
+        'site_name:Default',
+        'device_namespace:default',
+        'device_id:020000000001',
+        'device_name:Lab Gateway Pro',
+        'device_type:router',
+    ]
+    wan_fallback_tags = [*gw_tags, 'wan_interface:wan1', 'isp_name:Example ISP']
+    aggregator.assert_metric('ubiquiti_unifi.wan.status', value=1, tags=wan_fallback_tags)
+    aggregator.assert_metric('ubiquiti_unifi.wan.latency', value=6.0, tags=wan_fallback_tags)
+    aggregator.assert_metric('ubiquiti_unifi.wan.availability', value=100.0, tags=wan_fallback_tags)
+    aggregator.assert_metric('ubiquiti_unifi.wan.bandwidth.rx.rate', value=49588 * 8.0, tags=wan_fallback_tags)
+    aggregator.assert_metric('ubiquiti_unifi.wan.bandwidth.tx.rate', value=85795 * 8.0, tags=wan_fallback_tags)
+
+    st_tags = [*gw_tags, 'isp_name:Example ISP']
+    aggregator.assert_metric('ubiquiti_unifi.wan.speedtest.download', value=942.5, tags=st_tags)
+    aggregator.assert_metric('ubiquiti_unifi.wan.speedtest.upload', value=881.2, tags=st_tags)
+    aggregator.assert_metric('ubiquiti_unifi.wan.speedtest.latency', value=6.0, tags=st_tags)
 
 
 def test_poe_budget_and_storage_edge_cases(aggregator, dd_run_check, fake_http_response, instance):
