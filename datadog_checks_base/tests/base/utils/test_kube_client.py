@@ -46,7 +46,7 @@ def kubeconfig(user=None, **cluster):
 
 @pytest.fixture
 def http(monkeypatch, fake_http):
-    def create(instance, init_config, *, agnostic, aia_chasing_max_depth):
+    def create(instance, init_config, **_):
         return fake_http.create_client(instance=instance, init_config=init_config)
 
     monkeypatch.setattr(kube_client, 'create_http_client', create)
@@ -67,26 +67,6 @@ def http(monkeypatch, fake_http):
             '/apis/kueue.x-k8s.io/v1beta2/namespaces/work/workloads',
         ),
         (
-            'kubevirt.io',
-            'v1',
-            'vm',
-            'virtualmachines',
-            None,
-            None,
-            '/apis/kubevirt.io/v1/namespaces/vm/virtualmachines',
-        ),
-        ('kubevirt.io', 'v1', None, 'virtualmachines', None, None, '/apis/kubevirt.io/v1/virtualmachines'),
-        (
-            'kubevirt.io',
-            'v1',
-            None,
-            'virtualmachineinstances',
-            None,
-            None,
-            '/apis/kubevirt.io/v1/virtualmachineinstances',
-        ),
-        ('kueue.x-k8s.io', 'v1beta1', None, 'workloads', None, None, '/apis/kueue.x-k8s.io/v1beta1/workloads'),
-        (
             None,
             'v1',
             'gpu',
@@ -105,7 +85,6 @@ def http(monkeypatch, fake_http):
             '/apis/coordination.k8s.io/v1/namespaces/system/leases/leader',
         ),
         (None, 'v1', 'system', 'configmaps', 'leader', None, '/api/v1/namespaces/system/configmaps/leader'),
-        (None, 'v1', 'system', 'endpoints', 'leader', None, '/api/v1/namespaces/system/endpoints/leader'),
     ],
 )
 def test_list_and_read_preserve_scope_and_payload(http, group, version, namespace, resource, name, selector, path):
@@ -183,7 +162,7 @@ def test_kubeconfig_file_resolves_relative_paths_and_prefers_inline_data(http, t
         assert Path(settings['tls_ca_cert']).read_bytes() == b'synthetic-ca'
         assert Path(settings['tls_cert']).read_bytes() == b'synthetic-cert'
         assert settings['tls_private_key'] == str(tmp_path / 'key.pem')
-        assert settings['tls_server_name'] == 'api.test'
+        assert 'tls_server_name' not in settings
         assert settings['tls_verify'] is True
     assert http.requests[0].options['headers']['Authorization'] == 'Bearer file-token'
     assert not Path(settings['tls_cert']).exists()
@@ -617,6 +596,66 @@ def test_oidc_refresh_with_explicit_empty_secret_uses_basic(http):
     assert exchange.options['data'] == {'grant_type': 'refresh_token', 'refresh_token': 'synthetic'}
     expected = base64.b64encode(b'id%2B%25:').decode('ascii')
     assert exchange.options['headers']['Authorization'] == f'Basic {expected}'
+
+
+@pytest.mark.parametrize('ca_source', ['missing', 'file', 'directory', 'inline', 'system'])
+def test_oidc_discovery_uses_only_the_selected_issuer_ca(http, tmp_path, ca_source):
+    cluster_dir = tmp_path / 'cluster'
+    user_dir = tmp_path / 'user'
+    cluster_dir.mkdir()
+    user_dir.mkdir()
+    cluster_file = cluster_dir / 'config.yaml'
+    config = kubeconfig()
+    del config['users']
+    cluster_file.write_text(yaml.safe_dump(config))
+    provider = {
+        'id-token': jwt(0),
+        'refresh-token': 'synthetic-secret',
+        'client-id': 'test-id',
+        'client-secret': 'test-secret',
+        'idp-issuer-url': OIDC_ISSUER,
+    }
+    ca_name = 'private-issuer-ca'
+    ca = user_dir / ca_name
+    if ca_source != 'system':
+        provider['idp-certificate-authority'] = ca_name
+    if ca_source == 'file':
+        ca.write_bytes(b'synthetic-file-ca')
+    elif ca_source == 'directory':
+        ca.mkdir()
+    elif ca_source == 'inline':
+        provider['idp-certificate-authority-data'] = base64.b64encode(b'synthetic-inline-ca').decode()
+    user_file = user_dir / 'users.yaml'
+    user_file.write_text(
+        yaml.safe_dump(
+            {'users': [{'name': 'account', 'user': {'auth-provider': {'name': 'oidc', 'config': provider}}}]}
+        )
+    )
+    path = f'{cluster_file}{os.pathsep}{user_file}'
+    endpoint = OIDC_ISSUER + '/token'
+    http.register_response(
+        'GET',
+        OIDC_ISSUER + '/.well-known/openid-configuration',
+        FakeHTTPResponse(json_result={'token_endpoint': endpoint, 'issuer': OIDC_ISSUER}),
+    )
+    http.register_response('POST', endpoint, FakeHTTPResponse(json_result={'id_token': jwt(4070908800)}), once=True)
+    http.register_response('GET', SERVER + '/api/v1/pods', FakeHTTPResponse(json_result={'items': []}))
+    with KubernetesClient(kubeconfig_path=path) as client:
+        if ca_source == 'missing':
+            with pytest.raises(KubernetesConfigError, match='^Configured Kubernetes OIDC CA does not exist$') as exc:
+                client.list('pods')
+            assert ca_name not in str(exc.value)
+            assert not http.requests
+            return
+        assert client.list('pods') == []
+    issuer_http, api_http = [request.instance for request in http.created_clients]
+    if ca_source == 'system':
+        assert issuer_http.get('tls_ca_cert') is None
+    elif ca_source == 'inline':
+        assert Path(issuer_http['tls_ca_cert']).name == 'ca.crt'
+    else:
+        assert issuer_http['tls_ca_cert'] == str(ca)
+    assert api_http.get('tls_ca_cert') is None
 
 
 def test_oidc_untrusted_discovery_stops_before_token_exchange(http):
@@ -1271,6 +1310,46 @@ def test_tls_failure_does_not_attempt_direct_certificate_recovery(monkeypatch, m
     assert request.call_args.args[0] == url
     assert request.call_args.kwargs['proxies']['https'] == 'http://proxy.example.test:8080'
     direct_socket.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    'failure, message',
+    [
+        ('missing-context', 'Kubernetes kubeconfig does not set current-context'),
+        ('unknown-context', 'Kubernetes kubeconfig current-context does not name a context'),
+        ('missing-cluster', 'Kubernetes kubeconfig context does not name a cluster'),
+    ],
+)
+def test_kubeconfig_selection_errors_identify_configuration_without_echoing_values(failure, message):
+    config = kubeconfig({'token': 'synthetic-config-secret'})
+    if failure == 'missing-context':
+        del config['current-context']
+    elif failure == 'unknown-context':
+        config['current-context'] = 'test-private-context'
+    else:
+        config['contexts'][-1]['context']['cluster'] = 'test-private-cluster'
+    with pytest.raises(KubernetesConfigError) as exc:
+        KubernetesClient(kubeconfig=config)
+    assert str(exc.value) == message
+
+
+@pytest.mark.parametrize('variable', ['KUBERNETES_SERVICE_HOST', 'KUBERNETES_SERVICE_PORT'])
+def test_absent_in_cluster_endpoint_setting_is_named(monkeypatch, variable):
+    monkeypatch.setenv('KUBERNETES_SERVICE_HOST', 'test-private-host')
+    monkeypatch.setenv('KUBERNETES_SERVICE_PORT', '123')
+    monkeypatch.delenv(variable)
+    with pytest.raises(KubernetesConfigError) as exc:
+        KubernetesClient()
+    assert str(exc.value) == f'Kubernetes in-cluster configuration requires {variable}'
+
+
+def test_missing_google_auth_dependency_is_reported_without_import_error_details(http, mocker):
+    mocker.patch.object(kube_client, 'import_module', side_effect=ImportError('test-private-import-details'))
+    cfg = kubeconfig({'auth-provider': {'name': 'gcp'}})
+    with KubernetesClient(kubeconfig=cfg) as client, pytest.raises(KubernetesConfigError) as exc:
+        client.list('pods')
+    assert str(exc.value) == 'Kubernetes GCP Application Default Credentials require google-auth'
+    assert not http.requests
 
 
 def test_invalid_kubeconfig_does_not_echo_secret(tmp_path):

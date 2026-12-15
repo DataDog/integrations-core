@@ -366,11 +366,15 @@ class SSLContextAdapter(HTTPSProxyTLSAdapter):
 
 
 def create_https_adapter(
-    tls_config: Mapping[str, Any], *, use_host_header: bool = False
+    tls_config: Mapping[str, Any],
+    *,
+    use_host_header: bool = False,
+    server_name: str | None = None,
+    verify_proxy: bool = False,
+    client_cert_error: type[Exception] | None = None,
 ) -> requests.adapters.HTTPAdapter:
     """Create a requests adapter for the supplied TLS behavior."""
-    context = create_ssl_context(tls_config)
-    verify_proxy = tls_config.get('tls_verify_proxy', False)
+    context = create_ssl_context(tls_config, client_cert_error=client_cert_error)
     if use_host_header:
 
         class SSLContextHostHeaderAdapter(SSLContextAdapter, _http_utils.HostHeaderSSLAdapter):
@@ -386,7 +390,7 @@ def create_https_adapter(
 
         return SSLContextHostHeaderAdapter(context)
 
-    return SSLContextAdapter(context, server_name=tls_config.get('tls_server_name'), verify_proxy=verify_proxy)
+    return SSLContextAdapter(context, server_name=server_name, verify_proxy=verify_proxy)
 
 
 if TYPE_CHECKING:

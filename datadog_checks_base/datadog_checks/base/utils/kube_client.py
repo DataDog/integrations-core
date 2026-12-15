@@ -43,6 +43,10 @@ class KubernetesConfigError(ValueError):
     """Invalid Kubernetes configuration or unavailable credentials."""
 
 
+class ProviderConfigurationError(KubernetesConfigError):
+    """A fixed provider configuration diagnostic safe to expose without context."""
+
+
 @dataclass(frozen=True, repr=False)
 class Credential:
     authorization: str | None = None
@@ -88,6 +92,14 @@ def _file(base: Path, name: str) -> Path:
     return base / Path(name).expanduser()
 
 
+def _existing_tls_path(base: Path, filename: str, *, allow_directory: bool = False) -> Path:
+    path = _file(base, filename)
+    exists = path.exists() if allow_directory else path.is_file()
+    if not exists:
+        raise FileNotFoundError
+    return path
+
+
 def _read_token(path: Path) -> str:
     try:
         return path.read_text(encoding='utf-8').strip()
@@ -111,13 +123,16 @@ def _named_entries(configs: list[tuple[dict, Path | None]], section: str) -> dic
     return entries
 
 
-def _new_http(instance: dict) -> HTTPClient:
+def _new_http(instance: dict, *, tls_server_name: str | None = None) -> HTTPClient:
     # Certificate recovery can open a direct, unverified connection outside the selected proxy route.
     http = create_http_client(
-        {'allow_redirects': False, 'tls_verify_proxy': True, **instance},
+        {'allow_redirects': False, **instance},
         {'use_agent_proxy': False},
         agnostic=True,
         aia_chasing_max_depth=0,
+        tls_server_name=tls_server_name,
+        tls_verify_proxy=True,
+        tls_client_cert_error=KubernetesConfigError,
     )
     # Only the explicit per-request proxies below may come from the environment.
     http.trust_env = False
@@ -256,8 +271,17 @@ class KubernetesClient:
         current = next(
             (config['current-context'] for config, _ in reversed(configs) if 'current-context' in config), None
         )
-        context = _named_entries(configs, 'contexts')[current][0]['context']
-        cluster, cluster_file = _named_entries(configs, 'clusters')[context['cluster']]
+        if current is None or current == '':
+            raise KubernetesConfigError('Kubernetes kubeconfig does not set current-context')
+        contexts = _named_entries(configs, 'contexts')
+        if current not in contexts:
+            raise KubernetesConfigError('Kubernetes kubeconfig current-context does not name a context')
+        context = contexts[current][0]['context']
+        clusters = _named_entries(configs, 'clusters')
+        cluster_name = context.get('cluster')
+        if not cluster_name or cluster_name not in clusters:
+            raise KubernetesConfigError('Kubernetes kubeconfig context does not name a cluster')
+        cluster, cluster_file = clusters[cluster_name]
         user, user_file = _named_entries(configs, 'users').get(context.get('user'), ({}, None))
         self._cluster = cluster['cluster']
         self._user = user.get('user') or {}
@@ -282,16 +306,16 @@ class KubernetesClient:
             ca = self._tls_file(self._cluster, 'certificate-authority', self._cluster_base) if verify else None
             if ca is not None and not self._cluster.get('certificate-authority-data'):
                 self._ca_file = Path(ca)
-            self._tls = {
-                'tls_verify': verify,
-                'tls_server_name': self._cluster.get('tls-server-name'),
-                'tls_ca_cert': ca,
-            }
+            self._tls = {'tls_verify': verify, 'tls_ca_cert': ca}
 
     def _configure_in_cluster(self) -> None:
-        host = os.environ['KUBERNETES_SERVICE_HOST']
-        port = os.environ['KUBERNETES_SERVICE_PORT']
-        if not host or any(c in host for c in '/\\?#@') or not port.isdecimal() or not 0 < int(port) <= 65535:
+        host = os.environ.get('KUBERNETES_SERVICE_HOST')
+        port = os.environ.get('KUBERNETES_SERVICE_PORT')
+        if not host:
+            raise KubernetesConfigError('Kubernetes in-cluster configuration requires KUBERNETES_SERVICE_HOST')
+        if not port:
+            raise KubernetesConfigError('Kubernetes in-cluster configuration requires KUBERNETES_SERVICE_PORT')
+        if any(c in host for c in '/\\?#@') or not port.isdecimal() or not 0 < int(port) <= 65535:
             raise KubernetesConfigError('Invalid Kubernetes service host or port')
         if ':' in host and not host.startswith('['):
             host = f'[{host}]'
@@ -312,10 +336,10 @@ class KubernetesClient:
             output.write_bytes(base64.b64decode(''.join(data.split()), validate=True))
             return str(output)
         if filename := config.get(key):
-            path = _file(base, filename)
-            if not path.is_file():
-                raise KubernetesConfigError('Kubernetes TLS file is missing')
-            return str(path)
+            try:
+                return str(_existing_tls_path(base, filename))
+            except FileNotFoundError:
+                raise KubernetesConfigError('Kubernetes TLS file is missing') from None
         return None
 
     def _exec_credential(self) -> Credential:
@@ -432,7 +456,7 @@ class KubernetesClient:
                         self._exec_files.cleanup()
                         self._exec_files = None
                 raise KubernetesConfigError('Cannot load Kubernetes client TLS credentials') from None
-        return _new_http(tls)
+        return _new_http(tls, tls_server_name=self._cluster.get('tls-server-name'))
 
     def list(
         self,
@@ -623,6 +647,8 @@ class LegacyAuth:
                 if updates:
                     self._update(updates, stream, original)
                 self._cached = credential
+        except ProviderConfigurationError:
+            raise
         except (
             AttributeError,
             HTTPClientError,
@@ -715,7 +741,10 @@ class LegacyAuth:
                 path.write_bytes(base64.b64decode(''.join(pem.split()), validate=True))
                 tls['tls_ca_cert'] = str(path)
             elif ca := self._config.get('idp-certificate-authority'):
-                tls['tls_ca_cert'] = str(_file(self._base, ca))
+                try:
+                    tls['tls_ca_cert'] = str(_existing_tls_path(self._base, ca, allow_directory=True))
+                except FileNotFoundError:
+                    raise ProviderConfigurationError('Configured Kubernetes OIDC CA does not exist') from None
             http = _new_http(tls)
             discovery_url = issuer.rstrip('/') + '/.well-known/openid-configuration'
             try:
@@ -857,8 +886,11 @@ def _token_response(http: HTTPClient, url: str, data: dict, headers: dict) -> di
 
 def _google_credentials() -> tuple[str, datetime | None]:
     # The SDK's Application Default Credentials branch also requires optional google-auth.
-    google_auth = import_module('google.auth')
-    transport_error = import_module('google.auth.exceptions').TransportError
+    try:
+        google_auth = import_module('google.auth')
+        transport_error = import_module('google.auth.exceptions').TransportError
+    except ImportError:
+        raise ProviderConfigurationError('Kubernetes GCP Application Default Credentials require google-auth') from None
     http = _new_http({})
 
     def request(

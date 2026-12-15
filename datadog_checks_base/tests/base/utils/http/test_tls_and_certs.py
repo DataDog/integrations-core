@@ -23,7 +23,7 @@ from requests.exceptions import SSLError
 from datadog_checks.base.stubs.http import FakeHTTPResponse
 from datadog_checks.base.utils import http as http_module
 from datadog_checks.base.utils import kube_client
-from datadog_checks.base.utils.http import RequestsWrapper, load_x509_certificates
+from datadog_checks.base.utils.http import RequestsWrapper, create_http_client, load_x509_certificates
 from datadog_checks.base.utils.http_exceptions import HTTPClientRequestError, HTTPClientSSLError
 from datadog_checks.base.utils.kube_client import KubernetesClient, KubernetesConfigError
 from datadog_checks.base.utils.tls import TlsConfig
@@ -460,11 +460,20 @@ def test_tls_server_name_overrides_sni_and_verification_without_changing_host(tm
     context.set_servername_callback(lambda socket, name, context: handshakes.append(name))
     server.socket = context.wrap_socket(server.socket, server_side=True)
     with run_server(server):
-        http = RequestsWrapper({'tls_ca_cert': str(root_path), 'tls_server_name': 'localhost', 'skip_proxy': True}, {})
+        http = create_http_client({'tls_ca_cert': str(root_path), 'skip_proxy': True}, {}, tls_server_name='localhost')
         http.trust_env = False
         assert http.get(f'https://127.0.0.1:{server.server_port}').text == 'ok'
     assert handshakes == ['localhost']
     assert server.headers[0]['Host'] == f'127.0.0.1:{server.server_port}'
+
+
+def test_proxy_verification_and_server_name_are_not_generic_instance_options():
+    http = create_http_client({'tls_server_name': 'not-used', 'tls_verify_proxy': True}, {})
+    try:
+        assert 'tls_server_name' not in http.tls_config
+        assert 'tls_verify_proxy' not in http.tls_config
+    finally:
+        http.close()
 
 
 @pytest.mark.parametrize('origin_scheme', ['http', 'https'])
@@ -595,7 +604,7 @@ def test_kubernetes_uses_rotated_file_backed_client_certificate(tmp_path, monkey
         assert client_identities == ['first', 'first', 'rotated']
         assert create_client.call_count == 2
         key_file.write_text('not a private key')
-        with pytest.raises(ssl.SSLError):
+        with pytest.raises(KubernetesConfigError, match='TLS client certificate or key'):
             client.list('pods')
         key_file.unlink()
         with pytest.raises(KubernetesConfigError, match='TLS'):
@@ -714,7 +723,8 @@ def test_kubernetes_exec_replaces_invalid_certificate_without_expiry(fake_http, 
 
 
 @pytest.mark.parametrize('inline', [False, True], ids=['paths', 'inline-data'])
-def test_kubernetes_static_key_loading_does_not_prompt(tmp_path, monkeypatch, mocker, inline):
+@pytest.mark.parametrize('encrypted', [False, True], ids=['malformed', 'encrypted'])
+def test_kubernetes_static_key_loading_does_not_prompt(tmp_path, monkeypatch, mocker, inline, encrypted):
     key = private_key()
     name = cert_name('Synthetic encrypted key')
     cert = cert_builder(name, name, key).sign(key, hashes.SHA256())
@@ -724,6 +734,8 @@ def test_kubernetes_static_key_loading_does_not_prompt(tmp_path, monkeypatch, mo
         serialization.PrivateFormat.PKCS8,
         serialization.BestAvailableEncryption(b'test-only-passphrase'),
     )
+    if not encrypted:
+        key_pem = b'not-a-key-with-test-private-data'
     if inline:
         user = {
             'client-certificate-data': base64.b64encode(cert_pem).decode(),
@@ -748,8 +760,12 @@ def test_kubernetes_static_key_loading_does_not_prompt(tmp_path, monkeypatch, mo
 
     monkeypatch.setattr(ssl.SSLContext, 'load_cert_chain', load_without_prompt)
     request = mocker.patch('requests.Session.get')
-    with KubernetesClient(kubeconfig=config) as client, pytest.raises(ssl.SSLError):
+    with (
+        KubernetesClient(kubeconfig=config) as client,
+        pytest.raises(KubernetesConfigError, match='TLS client certificate or key') as exc,
+    ):
         client.list('pods')
+    assert 'test-private-data' not in str(exc.value)
     request.assert_not_called()
 
 
@@ -1405,14 +1421,14 @@ class TestSSLContextAdapter:
                 default_config_key = TlsConfig(**http.tls_config)
                 adapter = http.session.get_adapter('https://example.com')
                 assert http._https_adapters == {default_config_key: adapter}
-                mock_create_ssl_context.assert_called_once_with(http.tls_config)
+                mock_create_ssl_context.assert_called_once_with(http.tls_config, client_cert_error=None)
 
                 # Verify that the cached adapter is reused for the same TLS config
                 http.get('https://example.com')
 
                 assert http._https_adapters == {default_config_key: adapter}
                 assert http.session.get_adapter('https://example.com') is adapter
-                mock_create_ssl_context.assert_called_once_with(http.tls_config)
+                mock_create_ssl_context.assert_called_once_with(http.tls_config, client_cert_error=None)
 
     def test_adapter_caching_new_adapter(self):
         """A new SSLContextAdapter should be created when a new TLS config is requested."""
@@ -1424,7 +1440,7 @@ class TestSSLContextAdapter:
                 default_config_key = TlsConfig(**http.tls_config)
                 adapter = http.session.get_adapter('https://example.com')
                 assert http._https_adapters == {default_config_key: adapter}
-                mock_create_ssl_context.assert_called_once_with(http.tls_config)
+                mock_create_ssl_context.assert_called_once_with(http.tls_config, client_cert_error=None)
 
                 # Verify that a new adapter is created for a different TLS config
                 http.get('https://example.com', verify=False)
@@ -1434,7 +1450,7 @@ class TestSSLContextAdapter:
                 new_config_key = TlsConfig(**new_config)
                 new_adapter = http.session.get_adapter('https://example.com')
                 assert new_adapter is not adapter
-                mock_create_ssl_context.assert_called_with(new_config)
+                mock_create_ssl_context.assert_called_with(new_config, client_cert_error=None)
                 assert http._https_adapters == {default_config_key: adapter, new_config_key: new_adapter}
                 # Verify that no more adapters are created for the same configs
                 http.get('https://example.com', verify=False)

@@ -119,8 +119,9 @@ A list returns only `items` and rejects a missing or malformed array. Omit `name
 list a cluster-scoped resource. A named read requires a namespace and name. Use `group` for APIs under `/apis` and
 `version` for versions other than `v1`.
 
-For [HTTP status errors](#errors), check `error.response.status_code`. Omit `timeout` to use the base HTTP default, set it
-to a number of seconds to override it, or use `None` for no timeout.
+Invalid kubeconfig settings or local client certificates and keys raise `KubernetesConfigError`. Connection and TLS
+handshake failures use the [HTTP errors](#errors) below. For a status error, check `error.response.status_code`.
+Omit `timeout` to use the base HTTP default, set it to seconds to override it, or use `None` for no timeout.
 
 ### Kubeconfig credentials
 
