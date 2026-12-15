@@ -11,6 +11,9 @@ from datadog_checks.base.errors import ConfigurationError
 
 DEFAULT_TRUSTED_PROVIDERS: tuple[str, ...] = ('file', 'remote-config')
 
+# Raw SQL that QueryManager executes. A path allowlist cannot apply, so any value from an untrusted provider is refused.
+QUERY_FIELDS = frozenset(['custom_queries', 'global_custom_queries'])
+
 
 @dataclass
 class SecurityConfig:
@@ -73,6 +76,14 @@ def validate_require_trusted_provider(
         return True
     if security_config.is_provider_trusted(security_config.provider):
         return True
+    if value is None:
+        # Names no file, like an absent key, which is never validated either.
+        return True
+    if field_name in QUERY_FIELDS:
+        return False
+    if isinstance(value, (list, tuple)):
+        # A list of paths passes only if every item does.
+        return all(validate_require_trusted_provider(field_name, item, security_config) for item in value)
     if isinstance(value, str):
         return security_config.is_file_path_allowed(value)
     # auth_token is the only non-string field with require_trusted_provider;
@@ -133,9 +144,20 @@ def check_secure_field_paths(
     """
     Validate nested secure fields addressed by dotted paths (e.g. `ssl.ca`).
 
-    Pass the raw config. Values are looked up by key, so a parsed model object is not traversed.
+    Pass the raw config, before the config model validates it. Values are looked up by key, so a parsed
+    model object is not traversed. A path that does not resolve, because a key is absent or an intermediate
+    value is neither a mapping nor a list, is skipped: the config model rejects the mis-shaped value.
+
+    Every violation is reported in one `ValueError`, in path order.
     """
-    for path in secure_paths:
+    errors = []
+    for path in sorted(secure_paths):
         for value in _resolve_field_path(config, path.split('.')):
-            if value is not None:
+            try:
                 check_field_trusted_provider(path, value, security_config)
+            except ValueError as e:
+                errors.append(str(e))
+                # One message per path, even when several list items fail.
+                break
+    if errors:
+        raise ValueError('; '.join(errors))
