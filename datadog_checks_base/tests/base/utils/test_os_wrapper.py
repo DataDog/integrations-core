@@ -30,6 +30,9 @@ def wrapper():
     return OSWrapper()
 
 
+PRINT_HI = [sys.executable, '-c', 'print("hi")']
+
+
 class RecordingValidator:
     """Validator that records calls and can be told to deny."""
 
@@ -39,12 +42,12 @@ class RecordingValidator:
         self.path_calls = []
         self.exec_calls = []
 
-    def check_path(self, path, mode):
+    def check_path(self, path, mode, **kwargs):
         self.path_calls.append((os.fspath(path), mode))
         if os.fspath(path) in self.deny_paths:
             raise PermissionError(os.fspath(path))
 
-    def check_exec(self, argv):
+    def check_exec(self, argv, **kwargs):
         argv = list(argv)
         self.exec_calls.append(argv)
         if argv and argv[0] in self.deny_execs:
@@ -209,16 +212,16 @@ def test_copy_matches_stdlib(wrapper, tmp_path):
 # subprocess family
 # --------------------------------------------------------------------------- #
 def test_run_passthrough(wrapper):
-    result = wrapper.run(["echo", "hi"], capture_output=True, text=True)
-    ref = subprocess.run(["echo", "hi"], capture_output=True, text=True)
-    assert result.stdout == ref.stdout == "hi\n"
+    result = wrapper.run(PRINT_HI, capture_output=True, text=True)
+    ref = subprocess.run(PRINT_HI, capture_output=True, text=True)
+    assert result.stdout.strip() == ref.stdout.strip() == "hi"
     assert result.returncode == 0
 
 
 def test_popen_passthrough(wrapper):
-    proc = wrapper.popen(["echo", "hi"], stdout=subprocess.PIPE, text=True)
+    proc = wrapper.popen(PRINT_HI, stdout=subprocess.PIPE, text=True)
     out, _ = proc.communicate()
-    assert out == "hi\n"
+    assert out.strip() == "hi"
     assert proc.returncode == 0
 
 
@@ -226,7 +229,7 @@ def test_get_subprocess_output_passthrough(wrapper):
     import logging
 
     log = logging.getLogger("test")
-    out, err, code = wrapper.get_subprocess_output(["echo", "hi"], log)
+    out, err, code = wrapper.get_subprocess_output(PRINT_HI, log)
     assert out.strip() == "hi"
     assert code == 0
 
@@ -248,7 +251,8 @@ def test_exec_string_command_validated_as_argv0():
     # get_subprocess_output accepts a whitespace-split string command
     import logging
 
-    wrapper.get_subprocess_output("echo hi", logging.getLogger("t"))
+    with mock.patch('datadog_checks.base.utils.os_wrapper._base_get_subprocess_output'):
+        wrapper.get_subprocess_output("echo hi", logging.getLogger("t"))
     assert v.exec_calls[0][0] == "echo"
 
 
@@ -810,3 +814,146 @@ def test_stdlib_keyword_and_positional_arguments_are_forwarded(wrapper, tmp_path
     # Popen's second positional parameter is bufsize.
     with wrapper.popen([sys.executable, '-c', 'pass'], -1) as proc:
         assert proc.wait() == 0
+
+
+# --------------------------------------------------------------------------- #
+# Validating the operation that actually happens
+# --------------------------------------------------------------------------- #
+def _enforcing_wrapper(*allowed):
+    sec = SecurityConfig(
+        check_name="c",
+        provider="untrusted",
+        ignore_untrusted_file_params=True,
+        trusted_providers=["file"],
+        file_paths_allowlist=[str(path) for path in allowed],
+    )
+    return OSWrapper(TrustedProviderValidator(sec))
+
+
+def _script(path):
+    path.write_text('#!/bin/sh\nexit 0\n')
+    path.chmod(0o755)
+    return path
+
+
+@pytest.fixture
+def dirs(tmp_path):
+    allowed = tmp_path / "allowed"
+    outside = tmp_path / "outside"
+    allowed.mkdir()
+    outside.mkdir()
+    return allowed, outside
+
+
+def test_get_subprocess_output_runs_a_one_shot_command(wrapper):
+    out, _, code = wrapper.get_subprocess_output(iter(PRINT_HI), mock.MagicMock())
+
+    assert out.strip() == "hi"
+    assert code == 0
+
+
+@pytest.mark.skipif(os.name == 'nt', reason='POSIX executables and launch semantics')
+class TestExecutableSelection:
+    def test_executable_override_is_validated(self, dirs):
+        allowed, _ = dirs
+
+        with pytest.raises(PermissionError, match="Executable"):
+            _enforcing_wrapper(allowed).run([str(allowed / "tool"), '-c', 'pass'], executable=sys.executable)
+
+    def test_shell_executable_override_is_validated(self, dirs):
+        allowed, _ = dirs
+        wrapper = _enforcing_wrapper(allowed, os.path.dirname(os.path.realpath('/bin/sh')))
+
+        with pytest.raises(PermissionError, match="Executable"):
+            wrapper.run('true', shell=True, executable=sys.executable)
+
+    def test_bare_name_is_resolved_with_the_launch_path(self, dirs):
+        allowed, _ = dirs
+        _script(allowed / "dd-tool")
+
+        assert _enforcing_wrapper(allowed).run(['dd-tool'], env={'PATH': str(allowed)}).returncode == 0
+
+    def test_relative_program_is_resolved_against_cwd(self, dirs):
+        allowed, _ = dirs
+        _script(allowed / "dd-tool")
+
+        assert _enforcing_wrapper(allowed).run(['./dd-tool'], cwd=str(allowed)).returncode == 0
+
+    def test_string_program_is_not_split(self, dirs):
+        allowed, _ = dirs
+        program = _script(allowed / "dd tool")
+
+        assert _enforcing_wrapper(program).run(str(program)).returncode == 0
+
+    @pytest.mark.parametrize('convert', [pathlib.Path, os.fsencode], ids=['path', 'bytes'])
+    def test_pathlike_and_bytes_programs_are_validated(self, dirs, convert):
+        allowed, _ = dirs
+        program = _script(allowed / "dd-tool")
+
+        assert _enforcing_wrapper(allowed).run([convert(str(program))]).returncode == 0
+
+    def test_which_validates_the_requested_lookup(self, dirs, monkeypatch):
+        allowed, outside = dirs
+        _script(outside / "dd-tool")
+        monkeypatch.chdir(allowed)
+
+        with pytest.raises(PermissionError, match="Executable"):
+            _enforcing_wrapper(allowed).which('dd-tool', path=str(outside))
+
+
+@pytest.mark.skipif(os.name == 'nt', reason='dir_fd and symlinks need POSIX')
+class TestEffectivePath:
+    @pytest.mark.parametrize(
+        'operation',
+        [
+            pytest.param(lambda w, fd: w.os_open('secret', os.O_RDONLY, dir_fd=fd), id='os_open'),
+            pytest.param(lambda w, fd: w.stat('secret', dir_fd=fd), id='stat'),
+            pytest.param(lambda w, fd: w.access('secret', os.R_OK, dir_fd=fd), id='access'),
+        ],
+    )
+    def test_relative_path_under_dir_fd_is_denied(self, dirs, monkeypatch, operation):
+        allowed, outside = dirs
+        (outside / "secret").write_text("x")
+        monkeypatch.chdir(allowed)
+        fd = os.open(str(outside), os.O_RDONLY)
+        try:
+            with pytest.raises(PermissionError):
+                operation(_enforcing_wrapper(allowed), fd)
+        finally:
+            os.close(fd)
+
+    def test_glob_root_dir_is_validated(self, dirs, monkeypatch):
+        allowed, outside = dirs
+        (outside / "secret").write_text("x")
+        monkeypatch.chdir(allowed)
+
+        with pytest.raises(PermissionError):
+            _enforcing_wrapper(allowed).glob('*', root_dir=str(outside))
+
+    def test_glob_through_directory_symlink_is_denied(self, dirs):
+        allowed, outside = dirs
+        (outside / "secret").write_text("x")
+        (allowed / "link").symlink_to(outside, target_is_directory=True)
+
+        with pytest.raises(PermissionError):
+            _enforcing_wrapper(allowed).glob(str(allowed / "link" / "*"))
+
+    def test_walk_following_links_is_denied_outside_allowlist(self, dirs):
+        allowed, outside = dirs
+        (allowed / "link").symlink_to(outside, target_is_directory=True)
+
+        with pytest.raises(PermissionError):
+            list(_enforcing_wrapper(allowed).walk(str(allowed), followlinks=True))
+
+    def test_copy_validates_the_file_it_writes(self, dirs):
+        allowed, outside = dirs
+        source = allowed / "data"
+        source.write_text("payload")
+        sink = allowed / "sink"
+        sink.mkdir()
+        (sink / "data").symlink_to(outside / "data")
+
+        with pytest.raises(PermissionError):
+            _enforcing_wrapper(allowed).copy(str(source), str(sink))
+
+        assert not (outside / "data").exists()

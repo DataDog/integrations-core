@@ -62,6 +62,7 @@ MEDIATED_CALLS = frozenset(
         'glob.glob',
         'shutil.copy',
         'shutil.which',
+        'datadog_checks.base.utils.subprocess_output.get_subprocess_output',
     }
 )
 
@@ -81,7 +82,9 @@ MEDIATED_MEMBERS = {
 
 # Modules whose attributes are mediated. `import subprocess as sp` and `from os import path`
 # bind them under another name, which is resolved back to the canonical one.
-MEDIATED_MODULES = frozenset({'os', 'os.path', 'subprocess', 'shutil', 'glob'})
+MEDIATED_MODULES = frozenset(
+    {'os', 'os.path', 'subprocess', 'shutil', 'glob', 'datadog_checks.base.utils.subprocess_output'}
+)
 
 
 def _imported_aliases(tree: ast.Module) -> dict[str, str]:

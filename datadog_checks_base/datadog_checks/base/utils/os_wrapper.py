@@ -24,35 +24,38 @@ from datadog_checks.base.utils.subprocess_output import get_subprocess_output as
 StrPath = str | os.PathLike[str]
 
 
-def _resolve_program(program: str) -> str:
-    """Resolve a bare command name the way the OS will, via PATH.
+def _resolve_program(program: str, cwd: "StrPath | None" = None, path: "str | None" = None) -> str:
+    """Resolve a command the way the launch will, given its working directory and PATH.
 
     A bare name is not a path, so the allowlist would realpath it against the
-    working directory and reject every such invocation. Names containing a
-    separator, and names PATH cannot resolve, are returned unchanged; an
-    unresolvable name then fails the allowlist rather than being waved through.
+    working directory and reject every such invocation. A relative path is
+    resolved against the launch's `cwd`. Names PATH cannot resolve are returned
+    unchanged; an unresolvable name then fails the allowlist rather than being
+    waved through.
     """
     if os.sep in program or (os.altsep and os.altsep in program):
+        if cwd is not None and not os.path.isabs(program):
+            return os.path.join(os.fspath(cwd), program)
         return program
-    return shutil.which(program) or program
+    return shutil.which(program, path=path) or program
 
 
 @runtime_checkable
 class OSValidator(Protocol):
     """Enforcement seam. Implementations raise ``PermissionError`` to deny."""
 
-    def check_path(self, path: StrPath, mode: str) -> None: ...
+    def check_path(self, path: StrPath, mode: str, *, dir_fd: "int | None" = None) -> None: ...
 
-    def check_exec(self, argv: Sequence[str]) -> None: ...
+    def check_exec(self, argv: Sequence[str], *, cwd: "StrPath | None" = None, path: "str | None" = None) -> None: ...
 
 
 class NoOpValidator:
     """Allows everything. Guarantees byte-identical parity with direct stdlib calls."""
 
-    def check_path(self, path: StrPath, mode: str) -> None:
+    def check_path(self, path: StrPath, mode: str, *, dir_fd: "int | None" = None) -> None:
         return None
 
-    def check_exec(self, argv: Sequence[str]) -> None:
+    def check_exec(self, argv: Sequence[str], *, cwd: "StrPath | None" = None, path: "str | None" = None) -> None:
         return None
 
 
@@ -81,22 +84,23 @@ class TrustedProviderValidator:
             and not self._security.is_provider_trusted(self._security.provider)
         )
 
-    def check_path(self, path: StrPath, mode: str) -> None:
+    def check_path(self, path: StrPath, mode: str, *, dir_fd: "int | None" = None) -> None:
         # Return before any normalization: fspath() rejects file descriptors and
         # None, which the stdlib calls accept, so normalizing while not enforcing
         # would break parity.
         if not self._enforcing():
             return
         target = os.fspath(path)
-        if not self._allowed(target):
+        # A relative path under `dir_fd` resolves against a directory this process cannot name portably.
+        if (dir_fd is not None and not os.path.isabs(target)) or not self._allowed(target):
             raise PermissionError(f"Path '{target}' is not allowed from untrusted provider '{self._security.provider}'")
 
-    def check_exec(self, argv: Sequence[str]) -> None:
+    def check_exec(self, argv: Sequence[str], *, cwd: "StrPath | None" = None, path: "str | None" = None) -> None:
         # Skips the PATH lookup in _resolve_program when not enforcing.
         if not self._enforcing():
             return
-        for target in _exec_targets(argv):
-            program = _resolve_program(target)
+        for target in _exec_targets([os.fsdecode(arg) for arg in argv]):
+            program = _resolve_program(target, cwd, path)
             if not self._allowed(program):
                 raise PermissionError(
                     f"Executable '{program}' is not allowed from untrusted provider '{self._security.provider}'"
@@ -191,12 +195,13 @@ def _exec_targets(argv: Sequence[str]) -> list[str]:
     return targets
 
 
-def _shell_exec_argv(command: "str | Sequence[str]") -> list[str]:
+def _shell_exec_argv(command: "str | Sequence[str]", executable: "StrPath | None" = None) -> list[str]:
     """Return the argv the OS actually launches for a ``shell=True`` call.
 
     The program executed is the shell, not the first token of the command;
     validating that token would report on a program that never runs. Mirrors
-    subprocess: ``/bin/sh -c`` on POSIX, ``%COMSPEC% /c`` on Windows.
+    subprocess: ``/bin/sh -c`` on POSIX, ``%COMSPEC% /c`` on Windows, with
+    `executable` replacing the shell when given.
     """
     if os.name == 'nt':
         shell = os.environ.get('COMSPEC', 'cmd.exe')
@@ -204,6 +209,8 @@ def _shell_exec_argv(command: "str | Sequence[str]") -> list[str]:
     else:
         shell = '/bin/sh'
         flag = '-c'
+    if executable is not None:
+        shell = os.fspath(executable)
     if isinstance(command, (str, bytes, os.PathLike)):
         return [shell, flag, os.fspath(command)]
     # With a sequence, args[0] is the command string and the rest are the
@@ -239,7 +246,7 @@ class OSWrapper:
 
     def os_open(self, path: StrPath, flags: int, mode: int = 0o777, *, dir_fd: "int | None" = None) -> int:
         access = "w" if flags & _WRITE_FLAGS else "r"
-        self._validator.check_path(path, access)
+        self._validator.check_path(path, access, dir_fd=dir_fd)
         return os.open(path, flags, mode, dir_fd=dir_fd)
 
     def exists(self, path: StrPath) -> bool:
@@ -263,11 +270,11 @@ class OSWrapper:
         return os.path.getsize(path)
 
     def access(self, path: StrPath, mode: int, **kwargs: Any) -> bool:
-        self._validator.check_path(path, "r")
+        self._validator.check_path(path, "r", dir_fd=kwargs.get('dir_fd'))
         return os.access(path, mode, **kwargs)
 
     def stat(self, path: StrPath, **kwargs: Any) -> os.stat_result:
-        self._validator.check_path(path, "r")
+        self._validator.check_path(path, "r", dir_fd=kwargs.get('dir_fd'))
         return os.stat(path, **kwargs)
 
     def listdir(self, path: StrPath = ".") -> list[str]:
@@ -279,12 +286,21 @@ class OSWrapper:
         return os.scandir(path)
 
     def glob(self, pathname: StrPath, **kwargs: Any) -> list[str]:
-        # The pattern is validated as given; the allowlist is a prefix check, so
-        # a pattern's literal leading directories satisfy or fail it as a whole.
-        # Only supplied keywords are forwarded, so the call reaching glob.glob is
-        # the one the caller wrote.
-        self._validator.check_path(pathname, "r")
-        return glob.glob(pathname, **kwargs)
+        # The pattern's literal leading directories satisfy or fail the allowlist
+        # prefix check as a whole, and each match is validated too, because a match
+        # can resolve through a directory symlink. Only supplied keywords are
+        # forwarded, so the call reaching glob.glob is the one the caller wrote.
+        root_dir = kwargs.get('root_dir')
+        dir_fd = kwargs.get('dir_fd')
+
+        def effective(path):
+            return path if root_dir is None else os.path.join(root_dir, path)
+
+        self._validator.check_path(effective(pathname), "r", dir_fd=dir_fd)
+        matches = glob.glob(pathname, **kwargs)
+        for match in matches:
+            self._validator.check_path(effective(match), "r", dir_fd=dir_fd)
+        return matches
 
     def walk(self, top: StrPath, topdown: bool = True, onerror=None, followlinks: bool = False):
         # NOTE: not a generator function on purpose. os.walk is itself lazy;
@@ -292,7 +308,14 @@ class OSWrapper:
         # validator check eager (at call time), matching how a bare os.walk(p)
         # call site behaves.
         self._validator.check_path(top, "r")
-        return os.walk(top, topdown=topdown, onerror=onerror, followlinks=followlinks)
+        walker = os.walk(top, topdown=topdown, onerror=onerror, followlinks=followlinks)
+        # Following links can leave the starting directory, so each directory is validated before it is returned.
+        return self._validated_walk(walker) if followlinks else walker
+
+    def _validated_walk(self, walker):
+        for entry in walker:
+            self._validator.check_path(entry[0], "r")
+            yield entry
 
     def realpath(self, path: StrPath, *, strict: bool = False) -> str:
         self._validator.check_path(path, "r")
@@ -314,12 +337,16 @@ class OSWrapper:
         return path
 
     def which(self, cmd: str, mode: int = os.F_OK | os.X_OK, path: "str | None" = None) -> "str | None":
-        self._validator.check_exec([cmd])
-        return shutil.which(cmd, mode=mode, path=path)
+        # Validate the result of the lookup the caller asked for, not a default-PATH lookup.
+        resolved = shutil.which(cmd, mode=mode, path=path)
+        self._validator.check_exec([cmd if resolved is None else resolved])
+        return resolved
 
     def copy(self, src: StrPath, dst: StrPath, *, follow_symlinks: bool = True) -> str:
         self._validator.check_path(src, "r")
-        self._validator.check_path(dst, "w")
+        # Like shutil.copy, a directory destination receives a file named after the source.
+        target = os.path.join(dst, os.path.basename(src)) if os.path.isdir(dst) else dst
+        self._validator.check_path(target, "w")
         return shutil.copy(src, dst, follow_symlinks=follow_symlinks)
 
     @staticmethod
@@ -335,21 +362,46 @@ class OSWrapper:
 
     @staticmethod
     def _launched_argv(args, kwargs) -> list[str]:
-        """What the OS will actually execute, accounting for ``shell=True``."""
-        return _shell_exec_argv(args) if kwargs.get('shell') else _exec_argv(args)
+        """What the OS will actually execute, accounting for ``shell`` and ``executable``."""
+        executable = kwargs.get('executable')
+        if kwargs.get('shell'):
+            return _shell_exec_argv(args, executable)
+        # Without a shell, POSIX runs a string argument as a single program path.
+        if os.name == 'posix' and isinstance(args, (str, bytes, os.PathLike)):
+            argv = [args]
+        else:
+            argv = _exec_argv(args)
+        return argv if executable is None else [executable, *argv[1:]]
+
+    @staticmethod
+    def _launch_path(env) -> "str | None":
+        """The PATH a POSIX launch searches: the given environment's, or this process's when `env` is unset."""
+        if env is None or os.name != 'posix':
+            return None
+        return os.pathsep.join(os.get_exec_path(env))
+
+    def _check_launch(self, args, popenargs, kwargs) -> None:
+        # Popen's positional parameters are (args, bufsize, executable, ...).
+        if len(popenargs) > 1:
+            kwargs = {**kwargs, 'executable': popenargs[1]}
+        cwd = kwargs.get('cwd') if os.name == 'posix' else None
+        self._validator.check_exec(
+            self._launched_argv(args, kwargs), cwd=cwd, path=self._launch_path(kwargs.get('env'))
+        )
 
     def run(self, args, *popenargs: Any, **kwargs: Any):
         args = self._materialize(args)
-        self._validator.check_exec(self._launched_argv(args, kwargs))
+        self._check_launch(args, popenargs, kwargs)
         return subprocess.run(args, *popenargs, **kwargs)
 
     def popen(self, args, *popenargs: Any, **kwargs: Any):
         args = self._materialize(args)
-        self._validator.check_exec(self._launched_argv(args, kwargs))
+        self._check_launch(args, popenargs, kwargs)
         return subprocess.Popen(args, *popenargs, **kwargs)
 
     def get_subprocess_output(self, command, log, raise_on_empty_output=True, log_debug=True, env=None):
-        self._validator.check_exec(_exec_argv(command))
+        command = self._materialize(command)
+        self._validator.check_exec(_exec_argv(command), path=self._launch_path(env))
         return _base_get_subprocess_output(
             command, log, raise_on_empty_output=raise_on_empty_output, log_debug=log_debug, env=env
         )
