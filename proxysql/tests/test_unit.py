@@ -147,11 +147,20 @@ def test_tls_config_legacy(extra_config, expected_http_kwargs, instance_all_metr
     assert expected_http_kwargs == actual_options
 
 
+@pytest.mark.parametrize('protocol', ['oracle', ['pgsql']], ids=['unknown', 'list'])
 @pytest.mark.unit
-def test_wrong_protocol(dd_run_check, instance_basic):
-    instance_basic['protocol'] = 'oracle'
-    with pytest.raises(ConfigurationError, match="ProxySQL protocol should be one of \\(mysql, pgsql\\), got 'oracle'"):
+def test_wrong_protocol(dd_run_check, instance_basic, protocol):
+    instance_basic['protocol'] = protocol
+    with pytest.raises(ConfigurationError, match="ProxySQL protocol should be one of \\(mysql, pgsql\\)"):
         dd_run_check(get_check(instance_basic))
+
+
+@pytest.mark.unit
+def test_blank_protocol_defaults_to_mysql(instance_basic):
+    instance_basic['protocol'] = None
+    check = get_check(instance_basic)
+    assert check._query_manager.queries[0].query_data['query'] == 'SELECT * FROM stats_mysql_global'
+    assert 'protocol:pgsql' not in check.tags
 
 
 @pytest.mark.parametrize(

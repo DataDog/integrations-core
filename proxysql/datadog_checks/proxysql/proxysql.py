@@ -64,8 +64,8 @@ class ProxysqlCheck(AgentCheck):
         self.connect_timeout = self.instance.get("connect_timeout", 10)
         self.read_timeout = self.instance.get("read_timeout")
 
-        protocol = self.instance.get("protocol", "mysql")
-        if protocol not in GLOBAL_METRICS_MAPPING:
+        protocol = self.instance.get("protocol") or "mysql"
+        if not isinstance(protocol, str) or protocol not in GLOBAL_METRICS_MAPPING:
             raise ConfigurationError(
                 "ProxySQL protocol should be one of ({}), got '{}'".format(", ".join(GLOBAL_METRICS_MAPPING), protocol)
             )
