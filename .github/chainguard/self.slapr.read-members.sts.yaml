@@ -11,6 +11,7 @@
 #
 # Security model:
 #   - Workflow runs on pull_request_review and pull_request (closed) events from this repository
+#   - A merged PR runs with its base branch as ref, so master and X.Y.x release branches are allowed
 #   - The token is read-only
 #
 # Permissions granted:
@@ -30,8 +31,8 @@ subject: repo:DataDog/integrations-core:pull_request
 
 claim_pattern:
   event_name: (pull_request|pull_request_review)
-  ref: refs/(pull/\d+/merge|heads/master)
-  job_workflow_ref: DataDog/integrations-core/\.github/workflows/slapr\.yml@refs/(pull/\d+/merge|heads/master)
+  ref: refs/(pull/\d+/merge|heads/(master|\d+\.\d+\.x))
+  job_workflow_ref: DataDog/integrations-core/\.github/workflows/slapr\.yml@refs/(pull/\d+/merge|heads/(master|\d+\.\d+\.x))
   repository: DataDog/integrations-core
 
 permissions:
