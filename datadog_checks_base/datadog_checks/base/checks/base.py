@@ -512,8 +512,19 @@ class AgentCheck(object):
         # See Performance Optimizations in this package's README.md.
         from datadog_checks.base.utils.http import create_http_client
 
+        effective_instance = self.instance if instance is None else instance
+        # Gate the auth_token file reader here, the one chokepoint every check's HTTP client passes
+        # through, so checks that do not load config models (e.g. the generic OpenMetrics check) are
+        # still covered. An attacker-provided file reader would otherwise ship a dd-agent-readable file.
+        auth_token = effective_instance.get('auth_token')
+        if auth_token is not None:
+            try:
+                validation.security.check_field_trusted_provider('auth_token', auth_token, self.security_config)
+            except ValueError as e:
+                raise ConfigurationError(str(e)) from None
+
         return create_http_client(
-            self.instance if instance is None else instance,
+            effective_instance,
             self.init_config if init_config is None else init_config,
             self.HTTP_CONFIG_REMAPPER if remapper is None else remapper,
             self.log,

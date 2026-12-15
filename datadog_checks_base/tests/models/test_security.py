@@ -8,6 +8,7 @@ Tests for security validation of configuration fields marked with `require_trust
 import pytest
 
 from datadog_checks.base import AgentCheck
+from datadog_checks.base.errors import ConfigurationError
 from datadog_checks.base.utils.models.validation.security import SecurityConfig
 
 from .config_models import ConfigMixin
@@ -335,3 +336,65 @@ def test_secure_field_allowed_when_check_excluded(dd_run_check):
     dd_run_check(check)
 
     assert check.config.tls_cert == '/etc/ssl/cert.pem'
+
+
+# --------------------------------------------------------------------------- #
+# auth_token file reader is gated at the HTTP client chokepoint, so checks that
+# do not load config models (e.g. the generic OpenMetrics check) are covered.
+# --------------------------------------------------------------------------- #
+class ModelLessCheck(AgentCheck):
+    """An AgentCheck that does not load config models, like the v1 OpenMetrics base."""
+
+    def __init__(self, name, init_config, instances, security_config=None):
+        super().__init__(name, init_config, instances)
+        self._injected_security_config = security_config
+
+    @property
+    def security_config(self):
+        if self._injected_security_config is not None:
+            return self._injected_security_config
+        return super().security_config
+
+    def check(self, _):
+        pass
+
+
+AUTH_TOKEN_FILE_READER = {
+    'reader': {'type': 'file', 'path': '/etc/secret/token'},
+    'writer': {'type': 'header', 'name': 'Authorization', 'value': 'Bearer <TOKEN>'},
+}
+AUTH_TOKEN_OAUTH_READER = {
+    'reader': {'type': 'oauth', 'url': 'https://auth', 'client_id': 'id', 'client_secret': 'secret'},
+    'writer': {'type': 'header', 'name': 'Authorization', 'value': 'Bearer <TOKEN>'},
+}
+
+
+def test_auth_token_file_reader_blocked_from_untrusted_provider_without_config_models():
+    """The generic OpenMetrics check never loads config models, so auth_token must be gated when the client is built."""
+    instance = {'auth_token': AUTH_TOKEN_FILE_READER}
+    security_config = SecurityConfig(check_name='test', provider='kubernetes', ignore_untrusted_file_params=True)
+    check = ModelLessCheck('test', {}, [instance], security_config=security_config)
+
+    with pytest.raises(ConfigurationError, match="auth_token.*not allowed from untrusted provider"):
+        check.create_http_client()
+
+
+@pytest.mark.parametrize(
+    'provider, file_paths_allowlist, auth_token',
+    [
+        pytest.param('file', [], AUTH_TOKEN_FILE_READER, id='trusted provider'),
+        pytest.param('kubernetes', ['/etc/secret'], AUTH_TOKEN_FILE_READER, id='allowlisted'),
+        pytest.param('kubernetes', [], AUTH_TOKEN_OAUTH_READER, id='non-file reader'),
+    ],
+)
+def test_auth_token_allowed_at_http_client(provider, file_paths_allowlist, auth_token):
+    instance = {'auth_token': auth_token}
+    security_config = SecurityConfig(
+        check_name='test',
+        provider=provider,
+        ignore_untrusted_file_params=True,
+        file_paths_allowlist=file_paths_allowlist,
+    )
+    check = ModelLessCheck('test', {}, [instance], security_config=security_config)
+
+    check.create_http_client()

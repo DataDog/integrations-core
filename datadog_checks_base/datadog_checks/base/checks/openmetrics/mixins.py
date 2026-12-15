@@ -1220,12 +1220,19 @@ class OpenMetricsScraperMixin(object):
 
     def check_default_bearer_token(self, scraper_config: dict[str, Any]) -> None:
         """
-        Raise ConfigurationError if the default token file may not be read for this check's config provider.
+        Raise ConfigurationError if the bearer token file may not be read for this check's config provider.
 
-        Call it before sending a request: the provider is only known after `__init__`.
+        Covers both the implicit default token path and an explicit `bearer_token_path`: this check has no
+        config models, so neither is gated by the load-time field validation. Call it before sending a
+        request, as the provider is only known after `__init__`.
         """
-        if scraper_config['bearer_token_auth'] and scraper_config['bearer_token_path'] is None:
+        if not scraper_config['bearer_token_auth']:
+            return
+        path = scraper_config['bearer_token_path']
+        if path is None:
             check_default_bearer_token_path(self.KUBERNETES_TOKEN_PATH, self.security_config)
+        else:
+            check_default_bearer_token_path(path, self.security_config, field_name='bearer_token_path')
 
     def _refresh_bearer_token(self, scraper_config):
         """

@@ -271,3 +271,40 @@ def test_default_bearer_token_allowed(
     process_with_default_token(prometheus_url, bearer_token_auth, provider)
 
     scrape_metrics.assert_called_once()
+
+
+@pytest.mark.parametrize('bearer_token_auth', [True, 'tls_only'])
+def test_explicit_bearer_token_path_blocked_for_untrusted_provider(
+    ignore_untrusted_file_params, scrape_metrics, bearer_token_auth
+):
+    """An explicit `bearer_token_path` from an untrusted provider reads an attacker-chosen file."""
+    ignore_untrusted_file_params([])
+    instance = {
+        'prometheus_url': 'https://localhost:12345/metrics',
+        'namespace': 'test',
+        'bearer_token_auth': bearer_token_auth,
+        'bearer_token_path': os.path.join(FIXTURE_PATH, 'default_token'),
+    }
+    check = OpenMetricsBaseCheck('prometheus_check', {}, {}, [instance])
+    check.provider = 'kubernetes'
+
+    with pytest.raises(ConfigurationError, match="bearer_token_path.*not allowed from untrusted provider"):
+        check.process(check.get_scraper_config(instance))
+
+    scrape_metrics.assert_not_called()
+
+
+def test_explicit_bearer_token_path_allowed_via_allowlist(ignore_untrusted_file_params, scrape_metrics):
+    ignore_untrusted_file_params([FIXTURE_PATH])
+    instance = {
+        'prometheus_url': 'https://localhost:12345/metrics',
+        'namespace': 'test',
+        'bearer_token_auth': True,
+        'bearer_token_path': os.path.join(FIXTURE_PATH, 'default_token'),
+    }
+    check = OpenMetricsBaseCheck('prometheus_check', {}, {}, [instance])
+    check.provider = 'kubernetes'
+
+    check.process(check.get_scraper_config(instance))
+
+    scrape_metrics.assert_called_once()
