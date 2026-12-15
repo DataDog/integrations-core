@@ -599,12 +599,14 @@ def test_self_hosted_empty_base_path(aggregator, dd_run_check, fake_http_respons
     aggregator.assert_metric('ubiquiti_unifi.can_connect', value=1, tags=['console_host:192.0.2.1'])
 
 
-@pytest.mark.parametrize('mode', ['empty', 'http_404', 'http_500'])
-def test_device_tags_empty_and_error_fallback(aggregator, dd_run_check, fake_http_response, instance, mode):
+@pytest.mark.parametrize('mode', ['empty', 'http_403', 'http_404', 'http_500'])
+def test_device_tags_empty_and_error_fallback(aggregator, dd_run_check, fake_http, fake_http_response, instance, mode):
     register_full_site_responses(fake_http_response)
     tags_url = f'{BASE_URL}/sites/{SITE_ID}/device-tags'
     if mode == 'empty':
         fake_http_response(tags_url, json_data={'offset': 0, 'limit': 2, 'count': 0, 'totalCount': 0, 'data': []})
+    elif mode == 'http_403':
+        fake_http_response(tags_url, status_code=403, content='Forbidden')
     elif mode == 'http_404':
         fake_http_response(tags_url, status_code=404, content='Not Found')
     else:
@@ -628,6 +630,13 @@ def test_device_tags_empty_and_error_fallback(aggregator, dd_run_check, fake_htt
     if mode == 'http_500':
         assert len(check.warnings) == 1
     else:
+        assert check.warnings == []
+
+    if mode in ('http_403', 'http_404'):
+        # Negatively cached within refresh interval so subsequent runs do not re-query or warn
+        aggregator.reset()
+        dd_run_check(check)
+        assert sum(1 for req in fake_http.requests if '/device-tags' in req.url) == 1
         assert check.warnings == []
 
 
