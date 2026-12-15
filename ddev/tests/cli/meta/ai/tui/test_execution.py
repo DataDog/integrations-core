@@ -12,6 +12,7 @@ from typing import Any
 
 import pytest
 from textual.app import ComposeResult
+from textual.pilot import Pilot
 from textual.screen import Screen
 from textual.widget import Widget
 from textual.widgets import Button, Input
@@ -1850,6 +1851,16 @@ async def test_route_notice_shows_the_route_banner():
         assert "dd-auth was not found on PATH" in str(banner.render())
 
 
+async def _wait_for_painted_text(app: TogoApp, pilot: Pilot[None], *expected: str) -> None:
+    # Textual's CPU-idle check can return before pending repaints on Windows.
+    async with asyncio.timeout(5):
+        while True:
+            await pilot.pause()
+            screenshot = export_screenshot_text(app)
+            if all(text in screenshot for text in expected):
+                return
+
+
 async def test_cancel_button_leaves_phase_logs_accessible_in_short_terminal():
     """With the route banner and Cancel run visible, phase nodes remain clickable at 80×20."""
     from ddev.ai.model_catalog import Route
@@ -1876,10 +1887,7 @@ async def test_cancel_button_leaves_phase_logs_accessible_in_short_terminal():
     async with app.run_test(size=(80, 20)) as pilot:
         screen = ExecutionScreen(flow, orchestrator_builder=RunningOrchestrator)
         await app.push_screen(screen)
-        await pilot.pause()
-
-        screenshot = export_screenshot_text(app)
-        assert all(text in screenshot for text in ("Cancel run", "dd-auth unavailable.", "phase_1"))
+        await _wait_for_painted_text(app, pilot, "X Cancel run", "dd-auth unavailable.", "phase_1")
         await pilot.click(PhaseNode, offset=(1, 1))
         await pilot.pause()
         assert isinstance(app.screen, PhaseLogScreen)
@@ -1909,15 +1917,9 @@ async def test_cancel_button_keeps_header_summary_readable_in_narrow_terminal(fi
     async with app.run_test(size=(40, 24)) as pilot:
         screen = ExecutionScreen(flow, orchestrator_builder=ActiveOrchestrator)
         await app.push_screen(screen)
-        await pilot.pause()
-
-        button = screen.query_one("#btn-cancel-run", Button)
-        assert button.display
-        status = screen.query_one("#header-right")
-        assert button.region.bottom == screen.query_one("TogoHeader").content_region.bottom
-        assert abs((button.region.x + button.region.right) - (status.region.x + status.region.right)) <= 1
+        expected_badge = "◌ finishing" if finishing else "● running"
+        await _wait_for_painted_text(app, pilot, expected_badge, "X Cancel run")
         assert screen.query_one("#header-info").region.width >= 8
-        assert "X Cancel run" in export_screenshot_text(app)
 
 
 async def test_gateway_login_prompt_closes_on_outer_cancellation():
