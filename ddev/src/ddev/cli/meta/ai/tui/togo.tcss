@@ -127,21 +127,27 @@ TogoHeader {
 
 #btn-cancel-run {
     height: 1;
-    padding: 0 1;
+    margin-top: 1;
+    padding: 0;
     border: none;
     background: transparent;
-    text-style: underline;
+    color: $error;
 }
 
 #btn-cancel-run:hover,
 #btn-cancel-run:focus {
     background: $panel-lighten-1;
-    color: $accent;
+    text-style: underline;
 }
 
 #header-right {
     width: auto;
     text-style: bold;
+}
+
+.cancel-run-available #header-right {
+    width: 100%;
+    text-align: center;
 }
 
 #header-right.status-idle {
