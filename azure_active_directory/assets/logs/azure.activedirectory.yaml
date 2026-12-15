@@ -468,6 +468,7 @@ pipeline:
             - "2025-05-01T12:15:39.0434+00:00"
             - "2025-05-01T12:15:39.4+00:00"
             - "2023-03-15T16:33:50+00:00"
+            - "12/8/2026 6:28:07 PM"
           grok:
             supportRules: ""
             matchRules: |
@@ -481,6 +482,7 @@ pipeline:
               parsing_time_7 %{date("yyyy-MM-dd'T'HH:mm:ss.SS'+00:00'"):ocsf.time}
               parsing_time_8 %{date("yyyy-MM-dd'T'HH:mm:ss.S'+00:00'"):ocsf.time}
               parsing_time_9 %{date("yyyy-MM-dd'T'HH:mm:ss'+00:00'"):ocsf.time}
+              parsing_time_10 %{date("M/d/yyyy h:mm:ss a"):ocsf.time}
         - type: attribute-remapper
           name: Map `operationName` to `ocsf.metadata.event_code`
           enabled: true
