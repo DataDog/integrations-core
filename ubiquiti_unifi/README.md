@@ -13,7 +13,7 @@ It queries both the official UniFi Network Integration API (`/integration/v1`) a
 - **Physical ports, AP uplinks, and PoE**: Reports operational and administrative status, negotiated and maximum speed, RX/TX bandwidth rates and utilization, byte/packet/error/drop counters, and PoE delivery status and power draw in watts.
 - **Access point radios**: Tracks active channel, channel width, transmit retries, transmit power, user and guest client counts, channel utilization (total, self-RX, self-TX, and estimated interference), and Wi-Fi satisfaction per frequency band (2.4 GHz, 5 GHz, 6 GHz).
 - **WAN, VPN, and site subsystems**: Collects WAN link status, latency, availability, RX/TX throughput, speedtest results, remote user VPN session counts and byte totals, site subsystem health and throughput, and site inventory counts (devices, clients, WANs, networks, Wi-Fi broadcasts, and site-to-site VPN tunnels).
-- **Network Device Monitoring (NDM)**: Emits rich device metadata tags, enriched switch/gateway and access point interfaces (physical Ethernet uplinks and wireless radios), and port-to-port LLDP topology links so UniFi deployments appear cleanly in Datadog NDM.
+- **Network Device Monitoring (NDM)**: Emits rich device metadata tags (including console-defined custom device tags as `unifi_device_tag:<name>`), enriched switch/gateway and access point interfaces (physical Ethernet uplinks and wireless radios), and port-to-port LLDP topology links so UniFi deployments appear cleanly in Datadog NDM.
 
 ## Setup
 

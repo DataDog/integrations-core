@@ -295,15 +295,18 @@ class UbiquitiUnifiCheck(AgentCheck, ConfigMixin):
         try:
             raw_tags = client.get_device_tags(site_id)
         except HTTPClientStatusError as e:
-            if e.response is not None and e.response.status_code in OPTIONAL_ENDPOINT_STATUS_CODES:
+            if e.response is not None and (
+                e.response.status_code in OPTIONAL_ENDPOINT_STATUS_CODES or e.response.status_code in (401, 403)
+            ):
                 self.log.debug(
                     'UniFi console %s returned HTTP %s for /sites/%s/device-tags; skipping custom device tags.',
                     self.config.host,
                     e.response.status_code,
                     site_ref,
                 )
+                self._device_tags_by_site[site_id] = {}
                 self._device_tags_last_refresh[site_id] = now
-                return self._device_tags_by_site.get(site_id, {})
+                return {}
             self.warning('Failed to fetch device tags for site %s: %s', site_ref, e)
             return self._device_tags_by_site.get(site_id, {})
         except (HTTPClientError, ValueError) as e:
