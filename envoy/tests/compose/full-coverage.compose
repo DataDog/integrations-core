@@ -48,7 +48,8 @@ services:
   xds:
     build:
       context: ../docker/api_v3
-      dockerfile: Dockerfile-xds
+      # Multi-arch: Dockerfile-xds's istio base is amd64-only.
+      dockerfile: Dockerfile-xds-multiarch
 
   service1:
     build:
@@ -69,7 +70,7 @@ services:
       - SERVICE_NAME=2
 
   backend:
-    image: python:3.12.16-alpine
+    image: python:3.12.16-alpine@sha256:bc21b0346f531d55bcf3759f1f03df668fa0f0ba6bb1f5fa50f395f9dd680ea7
     command: ["python3", "-I", "/opt/backend.py"]
     volumes:
       - ./full-coverage/backend.py:/opt/backend.py:ro
@@ -100,7 +101,7 @@ services:
   # gauges are non-zero at scrape time. It waits for envoy-full to be ready, primes
   # the admin runtime layer once, then loops. See ../activity-gen.sh.
   activity-gen:
-    image: curlimages/curl:8.10.1
+    image: curlimages/curl:8.10.1@sha256:d9b4541e214bcd85196d6e92e2753ac6d0ea699f0af5741f8c6cccbfcf00ef4b
     depends_on:
       seed:
         condition: service_completed_successfully
@@ -114,6 +115,8 @@ services:
       ACTIVITY_GEN: "${ACTIVITY_GEN:-1}"
     volumes:
       - ../activity-gen.sh:/opt/activity-gen.sh:ro
+      # cds.yaml and cds-extra.yaml, which the CDS re-publish is built from.
+      - ./full-coverage:/etc/envoy-full:ro
       - envoy-dynamic:/var/run/envoy-dynamic
     entrypoint: ["sh", "/opt/activity-gen.sh"]
 
