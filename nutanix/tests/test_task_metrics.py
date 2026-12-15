@@ -10,6 +10,8 @@ import pytest
 from datadog_checks.nutanix import NutanixCheck
 from datadog_checks.nutanix.task_metrics import TaskSeries, aggregate_active_tasks
 
+from .metrics import TASK_METRICS
+
 pytestmark = [pytest.mark.unit]
 
 NOW = datetime.fromisoformat("2026-01-02T15:02:00.000000Z")
@@ -122,3 +124,23 @@ def test_task_metrics_per_cluster_and_operation(
 
     assert len(aggregator.metrics("nutanix.task.running")) == 4
     assert len(aggregator.metrics("nutanix.task.queued")) == 1
+
+
+@mock.patch("datadog_checks.nutanix.activity_monitor.get_current_datetime")
+def test_task_metrics_skipped_when_cluster_lookup_fails(
+    get_current_datetime, dd_run_check, aggregator, mock_instance, mock_http_get, mocker
+):
+    """Without cluster names, task metrics are skipped instead of resubmitted untagged.
+
+    Catches: one failed cluster API call sending a false 0 for every active series and creating untagged ones.
+    """
+    get_current_datetime.return_value = NOW
+    check = NutanixCheck('nutanix', {}, [mock_instance])
+    dd_run_check(check)
+
+    mocker.patch.object(check.infrastructure_monitor, "_list_clusters", side_effect=Exception("cluster API down"))
+    aggregator.reset()
+    dd_run_check(check)
+
+    for name in TASK_METRICS:
+        aggregator.assert_metric(name, count=0)

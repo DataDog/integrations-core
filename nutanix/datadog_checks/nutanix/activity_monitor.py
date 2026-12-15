@@ -191,6 +191,9 @@ class ActivityMonitor:
 
     def _collect_task_metrics(self) -> int:
         """Submit gauges for running and queued tasks, and a single 0 for each series that went idle."""
+        # Without cluster names every series would lose its cluster tag and the old ones would be zeroed.
+        if not self.check.cluster_names:
+            return 0
         tasks = [
             task
             for task in self._filter_subtasks(self._list_active_tasks())
