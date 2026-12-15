@@ -4,6 +4,7 @@
 from __future__ import division
 
 import copy
+import os
 import random
 import re
 import time
@@ -508,17 +509,21 @@ class OpenStackCheck(AgentCheck):
         if not self.keystone_server_url:
             raise IncompleteConfig()
 
-        # An unset ssl_verify historically disables verification only for the initial Keystone token.
+        # An unset ssl_verify disables verification only for the initial Keystone token.
         http_config = {
             'timeout': DEFAULT_API_REQUEST_TIMEOUT,
             'use_agent_proxy': init_config.get('use_agent_proxy', True),
         }
-        self._auth_http = self.create_http_client(
-            {'tls_verify': is_affirmative(init_config.get('ssl_verify', False))}, init_config=http_config
-        )
-        self._api_http = self.create_http_client(
-            {'tls_verify': is_affirmative(init_config.get('ssl_verify', True))}, init_config=http_config
-        )
+        auth_tls = {'tls_verify': is_affirmative(init_config.get('ssl_verify', False))}
+        api_tls = {'tls_verify': is_affirmative(init_config.get('ssl_verify', True))}
+        # The shared TLS context ignores the Requests CA bundle variables, so pass them on explicitly.
+        env_ca_bundle = os.environ.get('REQUESTS_CA_BUNDLE') or os.environ.get('CURL_CA_BUNDLE')
+        for tls_instance in (auth_tls, api_tls):
+            # tls_ca_cert turns verification on, so add it only where verification is already on.
+            if tls_instance['tls_verify'] and env_ca_bundle:
+                tls_instance['tls_ca_cert'] = env_ca_bundle
+        self._auth_http = self.create_http_client(auth_tls, init_config=http_config)
+        self._api_http = self.create_http_client(api_tls, init_config=http_config)
 
         # Current authentication scopes
         self._parent_scope = None

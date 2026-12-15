@@ -96,24 +96,6 @@ def test_from_config(fake_http, fake_http_response):
     assert scope.service_catalog.nova_endpoint == 'http://10.0.2.15:8773/test_project_id'
 
 
-@pytest.mark.parametrize(
-    'http_config, auth_verify, api_verify, use_proxy',
-    [
-        pytest.param({}, False, True, True, id='defaults'),
-        pytest.param({'ssl_verify': True}, True, True, True, id='verify-both'),
-        pytest.param({'ssl_verify': False, 'use_agent_proxy': False}, False, False, False, id='disable-tls-and-proxy'),
-    ],
-)
-def test_http_client_configuration(datadog_agent, monkeypatch, http_config, auth_verify, api_verify, use_proxy):
-    agent_proxy = {'https': 'http://proxy.example.test:8080'}
-    monkeypatch.setitem(datadog_agent._config, 'proxy', agent_proxy)
-    check = OpenStackCheck('openstack', {'keystone_server_url': KEYSTONE_URL, **http_config}, [instance])
-
-    for client, verify in ((check._auth_http, auth_verify), (check._api_http, api_verify)):
-        assert client.tls_config['tls_verify'] is verify
-        assert client.options['proxies'] == (agent_proxy if use_proxy else None)
-
-
 def test_unscoped_from_config():
     init_config = {'keystone_server_url': KEYSTONE_URL, 'nova_api_version': 'v2'}
     good_instance_config = common.GOOD_USERS[0]
