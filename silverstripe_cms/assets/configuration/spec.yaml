@@ -50,6 +50,17 @@ files:
       value:
         type: string
         example: "<PASSWORD>"
+    - name: SILVERSTRIPE_DATABASE_USE_TLS
+      fleet_configurable: true
+      required: false
+      description: |
+        Whether to open the MySQL connection on a secure TLS socket. Use in conjunction with
+        `tls_verify` for verifying the validity of the server certificate.
+        Applies to MySQL connections only; PostgreSQL connections use libpq's default `prefer` mode.
+      value:
+        type: boolean
+        example: false
+    - template: instances/tls
     - template: instances/default
       overrides:
         min_collection_interval.required: true
