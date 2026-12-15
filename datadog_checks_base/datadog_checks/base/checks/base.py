@@ -516,12 +516,11 @@ class AgentCheck(object):
         # Gate the auth_token file reader here, the one chokepoint every check's HTTP client passes
         # through, so checks that do not load config models (e.g. the generic OpenMetrics check) are
         # still covered. An attacker-provided file reader would otherwise ship a dd-agent-readable file.
-        auth_token = effective_instance.get('auth_token')
+        # Only `auth_token` is validated here: it is the single HTTP-wrapper field whose file reader opens an
+        # arbitrary path. Other secure fields are gated by the config-model fallback below.
+        auth_token = (effective_instance or {}).get('auth_token')
         if auth_token is not None:
-            try:
-                validation.security.check_field_trusted_provider('auth_token', auth_token, self.security_config)
-            except ValueError as e:
-                raise ConfigurationError(str(e)) from None
+            validation.security.ensure_field_trusted_provider('auth_token', auth_token, self.security_config)
 
         return create_http_client(
             effective_instance,
@@ -795,15 +794,12 @@ class AgentCheck(object):
                 # Fallback security validation for fields in GLOBAL_SECURE_FIELDS.
                 # This catches secure fields in integrations that haven't regenerated
                 # their models with require_trusted_provider in the spec.
-                try:
-                    security_config = context.get('security_config')
-                    configured_fields = context.get('configured_fields', frozenset())
-                    for field_name in GLOBAL_SECURE_FIELDS & configured_fields:
-                        value = config.get(field_name)
-                        if value is not None:
-                            validation.security.check_field_trusted_provider(field_name, value, security_config)
-                except ValueError as e:
-                    raise ConfigurationError(str(e)) from None
+                security_config = context.get('security_config')
+                configured_fields = context.get('configured_fields', frozenset())
+                for field_name in GLOBAL_SECURE_FIELDS & configured_fields:
+                    value = config.get(field_name)
+                    if value is not None:
+                        validation.security.ensure_field_trusted_provider(field_name, value, security_config)
                 return config_model
 
     def _get_config_model_context(self, config):

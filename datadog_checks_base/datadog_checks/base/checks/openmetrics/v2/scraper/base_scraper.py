@@ -31,7 +31,7 @@ from datadog_checks.base.utils.http_exceptions import (
     HTTPClientConnectTimeoutError,
     HTTPClientReadTimeoutError,
 )
-from datadog_checks.base.utils.models.validation.security import check_default_bearer_token_path
+from datadog_checks.base.utils.models.validation.security import ensure_field_trusted_provider
 
 
 class OpenMetricsScraper:
@@ -618,7 +618,7 @@ class OpenMetricsCompatibilityScraper(OpenMetricsScraper):
         if bearer_token_auth and 'auth_token' not in new_config:
             if bearer_token_path is None:
                 bearer_token_path = '/var/run/secrets/kubernetes.io/serviceaccount/token'
-                check_default_bearer_token_path(bearer_token_path, check.security_config)
+                ensure_field_trusted_provider('bearer_token_auth', bearer_token_path, check.security_config)
             new_config['auth_token'] = {
                 'reader': {'type': 'file', 'path': bearer_token_path},
                 'writer': {'type': 'header', 'name': 'Authorization', 'value': 'Bearer <TOKEN>'},

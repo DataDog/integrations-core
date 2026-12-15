@@ -94,16 +94,13 @@ def check_field_trusted_provider(
         raise ValueError(f"Field '{field_name}' is not allowed from untrusted provider '{security_config.provider}'")
 
 
-def check_default_bearer_token_path(
-    path: str, security_config: SecurityConfig | None, field_name: str = 'bearer_token_auth'
-) -> None:
-    """
-    Raise ConfigurationError if the bearer token file may not be read for the check's config provider.
+def ensure_field_trusted_provider(field_name: str, value: object, security_config: SecurityConfig | None) -> None:
+    """Raise ConfigurationError if `value` for `field_name` is not allowed from the check's config provider.
 
-    Used for the default token path (when `bearer_token_path` is unset, so no configured field exposes it
-    to the field-level checks) and for an explicit `bearer_token_path` in checks that do not load config models.
+    Wraps `check_field_trusted_provider` so the ValueError -> ConfigurationError translation lives in one place
+    for every point-of-use caller (the HTTP client, the OpenMetrics bearer token, the config-model fallback).
     """
     try:
-        check_field_trusted_provider(field_name, path, security_config)
+        check_field_trusted_provider(field_name, value, security_config)
     except ValueError as e:
         raise ConfigurationError(str(e)) from None

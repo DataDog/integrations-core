@@ -27,7 +27,7 @@ from datadog_checks.base.utils.http_exceptions import (
     HTTPClientSSLError,
     HTTPClientStatusError,
 )
-from datadog_checks.base.utils.models.validation.security import check_default_bearer_token_path
+from datadog_checks.base.utils.models.validation.security import ensure_field_trusted_provider
 
 
 class OpenMetricsScraperMixin(object):
@@ -1230,9 +1230,9 @@ class OpenMetricsScraperMixin(object):
             return
         path = scraper_config['bearer_token_path']
         if path is None:
-            check_default_bearer_token_path(self.KUBERNETES_TOKEN_PATH, self.security_config)
+            ensure_field_trusted_provider('bearer_token_auth', self.KUBERNETES_TOKEN_PATH, self.security_config)
         else:
-            check_default_bearer_token_path(path, self.security_config, field_name='bearer_token_path')
+            ensure_field_trusted_provider('bearer_token_path', path, self.security_config)
 
     def _refresh_bearer_token(self, scraper_config):
         """

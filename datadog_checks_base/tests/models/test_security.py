@@ -369,6 +369,13 @@ AUTH_TOKEN_OAUTH_READER = {
 }
 
 
+def test_create_http_client_tolerates_check_without_instance():
+    """A check constructed with no instance (e.g. SquidCheck(name, {}, {})) must still build its client."""
+    check = ModelLessCheck('test', {}, {})
+
+    check.create_http_client()
+
+
 def test_auth_token_file_reader_blocked_from_untrusted_provider_without_config_models():
     """The generic OpenMetrics check never loads config models, so auth_token must be gated when the client is built."""
     instance = {'auth_token': AUTH_TOKEN_FILE_READER}
@@ -397,4 +404,4 @@ def test_auth_token_allowed_at_http_client(provider, file_paths_allowlist, auth_
     )
     check = ModelLessCheck('test', {}, [instance], security_config=security_config)
 
-    check.create_http_client()
+    assert check.create_http_client() is not None
