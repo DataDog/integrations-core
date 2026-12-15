@@ -1,0 +1,46 @@
+datadir="/var/lib/proxysql"
+
+admin_variables=
+{
+  admin_credentials="admin:admin;proxy:proxy"
+  stats_credentials="stats:stats;proxystats:proxystats"
+  mysql_ifaces="0.0.0.0:6032"
+}
+
+pgsql_variables=
+{
+  threads=4
+  max_connections=2048
+  interfaces="0.0.0.0:6133"
+  commands_stats=true
+  sessions_sort=true
+  monitor_username="proxysql"
+  monitor_password="pass"
+  monitor_dbname="test"
+}
+
+pgsql_servers =
+(
+  {
+    address="db",
+    port=5432,
+    hostgroup=0,
+    max_connections=1000
+  }
+)
+
+pgsql_users =
+(
+  { username = "proxysql", password = "pass", default_hostgroup = 0, max_connections=1000, active = 1 }
+)
+
+pgsql_query_rules =
+(
+  {
+    rule_id=1
+    active=1
+    match_pattern="^SELECT .* FOR UPDATE"
+    destination_hostgroup=0
+    apply=1
+  }
+)
