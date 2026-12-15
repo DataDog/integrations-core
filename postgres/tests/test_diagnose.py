@@ -143,7 +143,7 @@ def _explain_call(name='datadog.explain_statement'):
 
 
 def _successful_explain():
-    return [('plan',)]
+    return [([{'Plan': {'Node Type': 'Seq Scan'}}],)]
 
 
 def _run(check, responses):
@@ -582,6 +582,28 @@ def test_missing_explain_function_fails(integration_check, pg_instance):
     entry = _by_name(diagnoses, DatabaseConfigurationError.undefined_explain_function.value)[0]
     assert entry['result'] == Diagnosis.DIAGNOSIS_FAIL
     assert 'explain_statement' in entry['diagnosis']
+
+
+@pytest.mark.parametrize(
+    'bad_result,expected_substr',
+    [
+        pytest.param([('[{"Plan": {"Node Type": "Result"}}]',)], '`str`', id='text-return-type'),
+        pytest.param([('Seq Scan on pg_stat_activity',)], '`str`', id='plain-text-explain'),
+        pytest.param([([{'NotAPlan': {}}],)], '`list`', id='missing-plan-key'),
+        pytest.param([(['string-element'],)], '`list`', id='list-of-strings'),
+        pytest.param([([],)], '`list`', id='empty-list'),
+        pytest.param([(None,)], 'did not return an execution plan', id='null-column'),
+        pytest.param([], 'did not return an execution plan', id='no-rows'),
+    ],
+)
+def test_explain_function_invalid_return_shape_fails(integration_check, pg_instance, bad_result, expected_substr):
+    """Functions returning TEXT or non-Plan JSON must fail diagnose instead of passing silently."""
+    check = _dbm_check(integration_check, pg_instance)
+    dbm_responses = _override(_happy_dbm_responses(), _explain_call(), bad_result)
+    diagnoses = _run(check, _happy_server_responses() + dbm_responses)
+    entry = _by_name(diagnoses, DatabaseConfigurationError.undefined_explain_function.value)[0]
+    assert entry['result'] == Diagnosis.DIAGNOSIS_FAIL
+    assert expected_substr in entry['diagnosis']
 
 
 def test_explain_function_with_trailing_parens_succeeds(integration_check, pg_instance):

@@ -957,3 +957,86 @@ def test_statement_samples_template_filter_respects_available_columns(pg_instanc
     assert expected_predicate in filters
     if 'datid' not in activity_cols:
         assert 'datid' not in filters
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    'row, expected',
+    [
+        pytest.param(([{'Plan': {'Node Type': 'Result'}}],), {'Plan': {'Node Type': 'Result'}}, id='valid-json-plan'),
+        pytest.param(('[{"Plan": {"Node Type": "Result"}}]',), None, id='out-explain-text-string'),
+        pytest.param(('Seq Scan on foo  (cost=0.00..1.00 rows=1 width=4)',), None, id='plain-text-plan'),
+        pytest.param((['Seq Scan on foo'],), None, id='json-array-of-strings'),
+        pytest.param(([{'NotAPlan': {}}],), None, id='dict-without-plan-key'),
+        pytest.param(([],), None, id='empty-list'),
+        pytest.param((None,), None, id='null-column'),
+        pytest.param(None, None, id='no-row'),
+    ],
+)
+def test_extract_explain_plan(row, expected):
+    from datadog_checks.postgres.util import extract_explain_plan
+
+    assert extract_explain_plan(row) == expected
+
+
+@pytest.mark.unit
+def test_get_db_explain_setup_state_rejects_text_return_and_records_warning(pg_instance, integration_check):
+    """OUT explain TEXT returns a str; setup validation must reject it with invalid_result and warn."""
+    from datadog_checks.postgres.util import DatabaseConfigurationError, DBExplainError
+
+    pg_instance['dbm'] = True
+    pg_instance['query_samples'] = {'enabled': True}
+    check = integration_check(pg_instance)
+    check._resolved_hostname = 'test.host'
+
+    mock_cursor = mock.MagicMock()
+    mock_cursor.fetchone.return_value = ('[{"Plan": {"Node Type": "Result"}}]',)
+
+    mock_conn = mock.MagicMock()
+    mock_conn.info.encoding.lower.return_value = 'utf-8'
+    mock_conn.cursor.return_value.__enter__.return_value = mock_cursor
+
+    conn_cm = mock.MagicMock()
+    conn_cm.__enter__.return_value = mock_conn
+
+    with mock.patch.object(check.db_pool, 'get_connection', return_value=conn_cm):
+        with mock.patch.object(check, 'histogram'), mock.patch.object(check, 'record_warning') as mock_warn:
+            err_code, err = check.statement_samples._get_db_explain_setup_state('testdb')
+
+    assert err_code == DBExplainError.invalid_result
+    assert err is None
+    mock_warn.assert_called_once()
+    assert mock_warn.call_args[0][0] == DatabaseConfigurationError.undefined_explain_function
+
+
+@pytest.mark.unit
+def test_parameterized_explain_rejects_text_return(pg_instance, integration_check):
+    """Parameterized explain path must not slice row[0][0][0] when OUT explain TEXT returns a str."""
+    from datadog_checks.postgres.util import DBExplainError
+    from datadog_checks.postgres.version_utils import V16
+
+    pg_instance['dbm'] = True
+    pg_instance['query_samples'] = {'enabled': True}
+    check = integration_check(pg_instance)
+    check.version = V16
+
+    epq = check.statement_samples._explain_parameterized_queries
+    conn_cm = mock.MagicMock()
+    conn_cm.__enter__.return_value = mock.MagicMock()
+
+    with (
+        mock.patch.object(check.db_pool, 'get_connection', return_value=conn_cm),
+        mock.patch.object(epq, '_set_plan_cache_mode'),
+        mock.patch.object(epq, '_create_prepared_statement', return_value=None),
+        mock.patch.object(
+            epq,
+            '_explain_prepared_statement',
+            return_value=([('[{"Plan": {"Node Type": "Result"}}]',)], None),
+        ),
+        mock.patch.object(epq, '_deallocate_prepared_statement'),
+    ):
+        plan, err_code, err_msg = epq.explain_statement('testdb', 'SELECT $1', 'SELECT ?', 'sig123')
+
+    assert plan is None
+    assert err_code == DBExplainError.invalid_result
+    assert err_msg is None

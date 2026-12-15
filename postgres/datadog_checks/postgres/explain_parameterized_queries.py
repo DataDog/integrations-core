@@ -10,7 +10,7 @@ import psycopg
 
 from datadog_checks.base.utils.tracking import tracked_method
 
-from .util import DBExplainError
+from .util import DBExplainError, extract_explain_plan
 from .version_utils import V12
 
 PARAMETERIZED_QUERY_PATTERN = re.compile(r"(?<!')\$(?!'\$')[\d]+(?!')")
@@ -138,8 +138,10 @@ class ExplainParameterizedQueries:
                     error_code, err_msg = explain_error
                     return None, error_code, err_msg
                 elif result:
-                    plan = result[0][0][0]
-                    return plan, DBExplainError.explained_with_prepared_statement, None
+                    plan = extract_explain_plan(result[0])
+                    if plan is not None:
+                        return plan, DBExplainError.explained_with_prepared_statement, None
+                    return None, DBExplainError.invalid_result, None
                 else:
                     # the explain function was executed but no plan was returned
                     logger.debug(

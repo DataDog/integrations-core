@@ -24,6 +24,7 @@ from .util import (
     DatabaseConfigurationError,
     build_description,
     build_remediation,
+    extract_explain_plan,
     parse_shared_preload_libraries,
 )
 from .version_utils import V9_6, VERSION_QUERY, PostgresVersion
@@ -709,11 +710,18 @@ class PostgresDiagnose:
                 category=self._category,
             )
             return
+        if row and len(row) >= 1 and row[0] is not None:
+            diagnosis = (
+                "{} returned `{}` instead of a JSON execution plan in {} "
+                "(ensure the function uses `OUT explain JSON` with `EXPLAIN (FORMAT JSON)`)."
+            ).format(explain_function, type(row[0]).__name__, dbname)
+        else:
+            diagnosis = "{} did not return an execution plan in {}; execution plans cannot be collected.".format(
+                explain_function, dbname
+            )
         self._fail(
             code,
-            diagnosis="{} did not return an execution plan in {}; execution plans cannot be collected.".format(
-                explain_function, dbname
-            ),
+            diagnosis=diagnosis,
             category=self._category,
             description=build_description(code, explain_function=explain_function),
             remediation=build_remediation(code, explain_function=explain_function),
@@ -977,7 +985,7 @@ def _schema_usage_failed_key(schema):
 
 
 def _explain_result_has_plan(row):
-    return bool(row and len(row) >= 1 and row[0] and len(row[0]) >= 1)
+    return extract_explain_plan(row) is not None
 
 
 def _safe_close(conn):

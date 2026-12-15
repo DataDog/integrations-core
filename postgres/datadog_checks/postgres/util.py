@@ -363,6 +363,24 @@ def payload_pg_version(version):
     return 'v{major}.{minor}.{patch}'.format(major=version.major, minor=version.minor, patch=version.patch)
 
 
+def extract_explain_plan(row):
+    """Extract the execution plan dict from a single row returned by the explain function.
+
+    Postgres ``EXPLAIN (FORMAT JSON)`` via ``OUT explain JSON`` returns a row whose first
+    column is decoded by psycopg as a non-empty list containing a dict with a ``"Plan"`` key
+    (e.g. ``[{"Plan": {...}}]``). If the explain function is misconfigured (for example,
+    declared as ``OUT explain TEXT`` or returning plain-text EXPLAIN output), psycopg returns
+    a ``str`` instead; blindly indexing ``row[0][0]`` would slice the first character (``"["``)
+    and later obfuscate to ``"?"``.
+    """
+    if not row or len(row) < 1:
+        return None
+    col = row[0]
+    if isinstance(col, list) and len(col) >= 1 and isinstance(col[0], dict) and 'Plan' in col[0]:
+        return col[0]
+    return None
+
+
 def get_list_chunks(lst, n):
     """Yield successive n-sized chunks from lst."""
     for i in range(0, len(lst), n):

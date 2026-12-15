@@ -44,6 +44,7 @@ from .util import (
     INSUFFICIENT_PRIVILEGE,
     DatabaseConfigurationError,
     DBExplainError,
+    extract_explain_plan,
     trim_leading_set_stmts,
     warning_with_tags,
 )
@@ -728,6 +729,22 @@ class PostgresStatementSamples(DBMAsyncJob):
             return DBExplainError.failed_function, e
 
         if not result:
+            self._check.record_warning(
+                DatabaseConfigurationError.undefined_explain_function,
+                warning_with_tags(
+                    "Unable to collect execution plans in dbname=%s. The function %s did not return a valid "
+                    "JSON execution plan (expected OUT explain JSON returning a JSON array containing a "
+                    "'Plan' object). See "
+                    "https://docs.datadoghq.com/database_monitoring/setup_postgres/troubleshooting#%s "
+                    "for more details.",
+                    dbname,
+                    self._explain_function,
+                    DatabaseConfigurationError.undefined_explain_function.value,
+                    host=self._check.reported_hostname,
+                    dbname=dbname,
+                    code=DatabaseConfigurationError.undefined_explain_function.value,
+                ),
+            )
             return DBExplainError.invalid_result, None
 
         return None, None
@@ -775,9 +792,7 @@ class PostgresStatementSamples(DBMAsyncJob):
                     hostname=self._check.reported_hostname,
                     raw=True,
                 )
-                if not result or len(result) < 1 or len(result[0]) < 1:
-                    return None
-                return result[0][0]
+                return extract_explain_plan(result)
 
     @tracked_method(agent_check_getter=agent_check_getter)
     def _run_and_track_explain(self, dbname, statement, obfuscated_statement, query_signature):
@@ -917,7 +932,7 @@ class PostgresStatementSamples(DBMAsyncJob):
             collection_errors = [{'code': explain_err_code.value, 'message': err_msg if err_msg else None}]
 
         raw_plan, normalized_plan, obfuscated_plan, plan_signature, raw_plan_signature = None, None, None, None, None
-        if plan_dict:
+        if isinstance(plan_dict, dict):
             raw_plan = json.dumps(plan_dict)
             # if we're using the orjson implementation then json.dumps returns bytes
             raw_plan = raw_plan.decode('utf-8') if isinstance(raw_plan, bytes) else raw_plan
