@@ -264,21 +264,71 @@ def test_full_check_metrics_and_metadata(
     aggregator.assert_metric('ubiquiti_unifi.wan.availability', value=100.0, tags=wan1_tags)
     aggregator.assert_metric('ubiquiti_unifi.wan.bandwidth.rx.rate', value=49588 * 8.0, tags=wan1_tags)
     aggregator.assert_metric('ubiquiti_unifi.wan.bandwidth.tx.rate', value=85795 * 8.0, tags=wan1_tags)
+    wan2_tags = [*site_tags, 'wan_interface:wan2', 'interface:eth9']
+    # Per-target WAN monitors: deduplicated across monitors + alerting_monitors; down WAN2 omits latency
     aggregator.assert_metric(
-        'ubiquiti_unifi.wan.speedtest.download',
-        value=942.5,
-        tags=[*site_tags, 'isp_name:Example ISP'],
+        'ubiquiti_unifi.wan.monitor.availability',
+        value=100.0,
+        count=1,
+        tags=[*wan1_tags, 'monitor_target:ping.ui.com', 'monitor_type:icmp'],
     )
     aggregator.assert_metric(
-        'ubiquiti_unifi.wan.speedtest.upload',
-        value=881.2,
-        tags=[*site_tags, 'isp_name:Example ISP'],
+        'ubiquiti_unifi.wan.monitor.latency',
+        value=5.2,
+        count=1,
+        tags=[*wan1_tags, 'monitor_target:ping.ui.com', 'monitor_type:icmp'],
     )
     aggregator.assert_metric(
-        'ubiquiti_unifi.wan.speedtest.latency',
-        value=6.0,
-        tags=[*site_tags, 'isp_name:Example ISP'],
+        'ubiquiti_unifi.wan.monitor.availability',
+        value=100.0,
+        tags=[*wan1_tags, 'monitor_target:1.1.1.1', 'monitor_type:icmp'],
     )
+    aggregator.assert_metric(
+        'ubiquiti_unifi.wan.monitor.latency',
+        value=4.1,
+        tags=[*wan1_tags, 'monitor_target:1.1.1.1', 'monitor_type:icmp'],
+    )
+    aggregator.assert_metric(
+        'ubiquiti_unifi.wan.monitor.availability',
+        value=99.5,
+        tags=[*wan1_tags, 'monitor_target:1.1.1.1', 'monitor_type:dns'],
+    )
+    aggregator.assert_metric(
+        'ubiquiti_unifi.wan.monitor.latency',
+        value=8.3,
+        tags=[*wan1_tags, 'monitor_target:1.1.1.1', 'monitor_type:dns'],
+    )
+    aggregator.assert_metric(
+        'ubiquiti_unifi.wan.monitor.availability',
+        value=99.8,
+        tags=[*wan1_tags, 'monitor_target:8.8.8.8', 'monitor_type:icmp'],
+    )
+    aggregator.assert_metric(
+        'ubiquiti_unifi.wan.monitor.latency',
+        value=6.4,
+        tags=[*wan1_tags, 'monitor_target:8.8.8.8', 'monitor_type:icmp'],
+    )
+    aggregator.assert_metric(
+        'ubiquiti_unifi.wan.monitor.availability',
+        value=0.0,
+        tags=[*wan2_tags, 'monitor_target:ping.ui.com', 'monitor_type:icmp'],
+    )
+    aggregator.assert_metric(
+        'ubiquiti_unifi.wan.monitor.latency',
+        count=0,
+        tags=[*wan2_tags, 'monitor_target:ping.ui.com', 'monitor_type:icmp'],
+    )
+
+    speedtest_tags = [
+        *site_tags,
+        'isp_name:Example ISP',
+        'speedtest_server_provider:Example Networks',
+        'speedtest_server_city:New York',
+        'speedtest_server_country:US',
+    ]
+    aggregator.assert_metric('ubiquiti_unifi.wan.speedtest.download', value=942.5, tags=speedtest_tags)
+    aggregator.assert_metric('ubiquiti_unifi.wan.speedtest.upload', value=881.2, tags=speedtest_tags)
+    aggregator.assert_metric('ubiquiti_unifi.wan.speedtest.latency', value=6.0, tags=speedtest_tags)
 
     aggregator.assert_metric('ubiquiti_unifi.vpn.remote_users.active', value=2.0, tags=site_tags)
     aggregator.assert_metric('ubiquiti_unifi.vpn.remote_users.rx.bytes', value=1048576.0, tags=site_tags)
@@ -981,6 +1031,51 @@ def test_client_stat_fallback_preserves_official_client_metrics_and_uplink_tags(
     else:
         assert not any('/api/s/' in req.url for req in fake_http.requests)
         assert check.warnings == []
+
+
+def test_speedtest_server_matches_gw_mac_and_country_fallback(aggregator, dd_run_check, fake_http_response, instance):
+    register_full_site_responses(fake_http_response)
+
+    stat_health = load_fixture('stat_health.json')
+    for entry in stat_health['data']:
+        if entry.get('subsystem') == 'www':
+            entry['gw_mac'] = '02:00:00:00:00:99'
+    fake_http_response(f'{ROOT_URL}/api/s/default/stat/health', json_data=stat_health)
+
+    stat_device = load_fixture('stat_device.json')
+    stat_device['data'].append(
+        {
+            'type': 'udm',
+            'mac': '02:00:00:00:00:99',
+            'speedtest-status': {
+                'latency': 11,
+                'xput_download': 500.0,
+                'xput_upload': 400.0,
+                'server': {
+                    'provider': 'Acme, Telecom',
+                    'city': 'Paris, FR',
+                    'country': 'France',
+                },
+            },
+        }
+    )
+    fake_http_response(f'{ROOT_URL}/api/s/default/stat/device', json_data=stat_device)
+
+    check = UbiquitiUnifiCheck('ubiquiti_unifi', {}, [instance])
+    dd_run_check(check)
+
+    expected_tags = [
+        'console_host:192.0.2.1',
+        'site:default',
+        'site_name:Default',
+        'isp_name:Example ISP',
+        'speedtest_server_provider:Acme Telecom',
+        'speedtest_server_city:Paris FR',
+        'speedtest_server_country:France',
+    ]
+    aggregator.assert_metric('ubiquiti_unifi.wan.speedtest.download', value=942.5, tags=expected_tags)
+    aggregator.assert_metric('ubiquiti_unifi.wan.speedtest.upload', value=881.2, tags=expected_tags)
+    aggregator.assert_metric('ubiquiti_unifi.wan.speedtest.latency', value=6.0, tags=expected_tags)
 
 
 @pytest.mark.parametrize(

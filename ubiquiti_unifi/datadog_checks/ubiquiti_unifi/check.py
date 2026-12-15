@@ -127,6 +127,26 @@ def _build_device_tags_by_id(raw_tags: list[dict[str, Any]]) -> dict[str, list[s
     return {dev_id: sorted(names) for dev_id, names in grouped.items()}
 
 
+def _select_gateway_speedtest(
+    stat_devices: list[dict[str, Any]],
+    gw_mac: str | None,
+) -> dict[str, Any] | None:
+    fallback: dict[str, Any] | None = None
+    fallback_with_server: dict[str, Any] | None = None
+    for dev in stat_devices:
+        st = dev.get('speedtest-status')
+        if not isinstance(st, dict):
+            continue
+        dev_mac = normalize_mac_serial(dev.get('mac'))
+        if gw_mac and dev_mac == gw_mac:
+            return st
+        if isinstance(st.get('server'), dict) and fallback_with_server is None:
+            fallback_with_server = st
+        if fallback is None:
+            fallback = st
+    return fallback_with_server if fallback_with_server is not None else fallback
+
+
 def _index_stat_sta(stat_sta: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
     indexed: dict[str, dict[str, Any]] = {}
     for item in stat_sta:
@@ -1265,14 +1285,13 @@ class UbiquitiUnifiCheck(AgentCheck, ConfigMixin):
         health_uptime_stats = _as_dict(wan_health.get('uptime_stats'))
 
         emitted_wan_from_gateway = False
-        gateway_speedtest: dict[str, Any] | None = None
+        gw_mac = normalize_mac_serial(www_health.get('gw_mac')) or normalize_mac_serial(wan_health.get('gw_mac'))
+        gateway_speedtest = _select_gateway_speedtest(stat_devices, gw_mac)
 
         for dev in stat_devices:
             if not isinstance(dev.get('wan1'), dict) and not isinstance(dev.get('wan2'), dict):
                 continue
             dev_uptime_stats = _as_dict(dev.get('uptime_stats'))
-            if isinstance(dev.get('speedtest-status'), dict) and gateway_speedtest is None:
-                gateway_speedtest = dev['speedtest-status']
 
             for wan_key, uptime_key in (('wan1', 'WAN'), ('wan2', 'WAN2')):
                 wan = dev.get(wan_key)
@@ -1313,6 +1332,8 @@ class UbiquitiUnifiCheck(AgentCheck, ConfigMixin):
                 if availability is not None:
                     self.gauge('wan.availability', availability, tags=wan_tags)
 
+                self._submit_wan_monitor_metrics(u_stats, wan_tags)
+
         # Fallback WAN metrics from /stat/health when no gateway device provided wan1/wan2.
         if not emitted_wan_from_gateway and wan_health:
             wan_tags = [*site_tags, 'wan_interface:wan1']
@@ -1334,11 +1355,24 @@ class UbiquitiUnifiCheck(AgentCheck, ConfigMixin):
                 avail = _coerce_float(primary_uptime.get('availability'))
                 if avail is not None:
                     self.gauge('wan.availability', avail, tags=wan_tags)
+                self._submit_wan_monitor_metrics(primary_uptime, wan_tags)
 
         # WAN speedtest metrics from /stat/health www (fallback gateway speedtest-status).
         st_tags = [*site_tags]
         if isp_name:
             st_tags.append(f'isp_name:{isp_name}')
+        if isinstance(gateway_speedtest, dict):
+            server = gateway_speedtest.get('server')
+            if isinstance(server, dict):
+                provider = _sanitize_tag_value(server.get('provider'))
+                if provider:
+                    st_tags.append(f'speedtest_server_provider:{provider}')
+                city = _sanitize_tag_value(server.get('city'))
+                if city:
+                    st_tags.append(f'speedtest_server_city:{city}')
+                country = _sanitize_tag_value(server.get('cc')) or _sanitize_tag_value(server.get('country'))
+                if country:
+                    st_tags.append(f'speedtest_server_country:{country}')
 
         xput_down = _coerce_float(www_health.get('xput_down'))
         if xput_down is None and isinstance(gateway_speedtest, dict):
@@ -1357,3 +1391,30 @@ class UbiquitiUnifiCheck(AgentCheck, ConfigMixin):
             st_ping = _coerce_float(gateway_speedtest.get('latency'))
         if st_ping is not None:
             self.gauge('wan.speedtest.latency', st_ping, tags=st_tags)
+
+    def _submit_wan_monitor_metrics(self, u_stats: dict[str, Any], wan_tags: list[str]) -> None:
+        seen: set[tuple[str, str]] = set()
+        for field in ('monitors', 'alerting_monitors'):
+            raw_monitors = u_stats.get(field)
+            if not isinstance(raw_monitors, list):
+                continue
+            for monitor in raw_monitors:
+                if not isinstance(monitor, dict):
+                    continue
+                target = _sanitize_tag_value(monitor.get('target'))
+                raw_type = _sanitize_tag_value(monitor.get('type'))
+                mon_type = raw_type.lower() if raw_type else None
+                if not target or not mon_type:
+                    continue
+                key = (target, mon_type)
+                if key in seen:
+                    continue
+                seen.add(key)
+
+                mon_tags = [*wan_tags, f'monitor_target:{target}', f'monitor_type:{mon_type}']
+                availability = _coerce_float(monitor.get('availability'))
+                if availability is not None:
+                    self.gauge('wan.monitor.availability', availability, tags=mon_tags)
+                latency = _coerce_float(monitor.get('latency_average'))
+                if latency is not None:
+                    self.gauge('wan.monitor.latency', latency, tags=mon_tags)

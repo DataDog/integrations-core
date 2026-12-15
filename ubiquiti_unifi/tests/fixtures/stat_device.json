@@ -119,17 +119,64 @@
       "uptime_stats": {
         "WAN": {
           "availability": 100,
-          "latency_average": 6
+          "latency_average": 6,
+          "monitors": [
+            {
+              "target": "ping.ui.com",
+              "type": "icmp",
+              "availability": 100,
+              "latency_average": 5.2
+            },
+            {
+              "target": "1.1.1.1",
+              "type": "icmp",
+              "availability": 100,
+              "latency_average": 4.1
+            },
+            {
+              "target": "1.1.1.1",
+              "type": "dns",
+              "availability": 99.5,
+              "latency_average": 8.3
+            }
+          ],
+          "alerting_monitors": [
+            {
+              "target": "ping.ui.com",
+              "type": "icmp",
+              "availability": 95,
+              "latency_average": 9.9
+            },
+            {
+              "target": "8.8.8.8",
+              "type": "icmp",
+              "availability": 99.8,
+              "latency_average": 6.4
+            }
+          ]
         },
         "WAN2": {
-          "availability": 0
+          "availability": 0,
+          "monitors": [
+            {
+              "target": "ping.ui.com",
+              "type": "icmp",
+              "availability": 0
+            }
+          ]
         }
       },
       "speedtest-status": {
         "latency": 6,
         "rundate": 1700000000,
         "xput_download": 942.5,
-        "xput_upload": 881.2
+        "xput_upload": 881.2,
+        "server": {
+          "provider": "Example Networks",
+          "city": "New York",
+          "cc": "US",
+          "country": "United States"
+        }
       }
     },
     {
