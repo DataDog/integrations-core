@@ -195,9 +195,7 @@ class ActivityMonitor:
         if not self.check.cluster_names:
             return 0
         tasks = [
-            task
-            for task in self._filter_subtasks(self._list_active_tasks())
-            if self._in_resource_scope(task, "task")
+            task for task in self._filter_subtasks(self._list_active_tasks()) if self._in_resource_scope(task, "task")
         ]
         stats = aggregate_active_tasks(tasks, self.check.cluster_names, get_current_datetime())
         for series, values in stats.items():

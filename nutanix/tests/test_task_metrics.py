@@ -8,8 +8,9 @@ from unittest import mock
 import pytest
 
 from datadog_checks.nutanix import NutanixCheck
-from datadog_checks.nutanix.task_metrics import TaskSeries, aggregate_active_tasks
+from datadog_checks.nutanix.task_metrics import TaskSeries, TaskSeriesStats, aggregate_active_tasks
 
+from .constants import BASE_TAGS
 from .metrics import TASK_METRICS
 
 pytestmark = [pytest.mark.unit]
@@ -23,14 +24,13 @@ UNKNOWN_CLUSTER_ID = "ffffffff-0000-0000-0000-000000000000"
 
 
 def running_task(**overrides):
-    task = {
+    return {
         "status": "RUNNING",
         "operation": "update_vm_intentful",
         "clusterExtIds": [CLUSTER_A_ID],
         "createdTime": "2026-01-02T15:00:00.000000Z",
+        **overrides,
     }
-    task.update(overrides)
-    return task
 
 
 @pytest.mark.parametrize(
@@ -38,23 +38,23 @@ def running_task(**overrides):
     [
         pytest.param(
             {"clusterExtIds": []},
-            [TaskSeries("running", None, "update_vm_intentful")],
+            TaskSeries("running", None, "update_vm_intentful"),
             id="no-cluster",
         ),
         pytest.param(
             {"clusterExtIds": [UNKNOWN_CLUSTER_ID]},
-            [TaskSeries("running", None, "update_vm_intentful")],
+            TaskSeries("running", None, "update_vm_intentful"),
             id="only-unknown-cluster",
         ),
         pytest.param(
             {"clusterExtIds": [UNKNOWN_CLUSTER_ID, CLUSTER_A_ID]},
-            [TaskSeries("running", "datadog-nutanix-dev", "update_vm_intentful")],
+            TaskSeries("running", "datadog-nutanix-dev", "update_vm_intentful"),
             id="unknown-and-known-cluster",
         ),
         pytest.param(
-            {"operation": None},
-            [TaskSeries("running", "datadog-nutanix-dev", None)],
-            id="no-operation",
+            {"operation": ""},
+            TaskSeries("running", "datadog-nutanix-dev", None),
+            id="empty-operation",
         ),
     ],
 )
@@ -65,8 +65,7 @@ def test_aggregate_counts_tasks_with_missing_dimensions(overrides, expected_seri
     """
     stats = aggregate_active_tasks([running_task(**overrides)], CLUSTER_NAMES, NOW)
 
-    assert list(stats) == expected_series
-    assert stats[expected_series[0]].count == 1
+    assert stats == {expected_series: TaskSeriesStats(count=1, max_age=120.0)}
 
 
 @pytest.mark.parametrize(
@@ -84,12 +83,9 @@ def test_aggregate_age_edge_cases(overrides, expected_max_age):
     """
     stats = aggregate_active_tasks([running_task(**overrides)], CLUSTER_NAMES, NOW)
 
-    series = stats[TaskSeries("running", "datadog-nutanix-dev", "update_vm_intentful")]
-    assert series.count == 1
-    assert series.max_age == expected_max_age
-
-
-BASE_TAGS = ["nutanix", "prism_central:10.0.0.197"]
+    assert stats == {
+        TaskSeries("running", "datadog-nutanix-dev", "update_vm_intentful"): TaskSeriesStats(1, expected_max_age)
+    }
 
 
 def series_tags(cluster, operation):
