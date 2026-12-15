@@ -259,3 +259,19 @@ def test_listing_under_windows_path_semantics(windows_path_semantics):
     assert fake.listdir("/root") == ["a.txt", "sub"]
     with fake.scandir("/root") as entries:
         assert sorted(e.name for e in entries) == ["a.txt", "sub"]
+
+
+def test_run_with_check_raises_for_registered_failure():
+    fake = MockOSWrapper()
+    fake.set_command_output(['tool'], returncode=1)
+
+    with pytest.raises(subprocess.CalledProcessError):
+        fake.run(['tool'], check=True)
+
+
+@pytest.mark.parametrize('method', ['exists', 'isfile', 'isdir', 'islink'])
+def test_explicit_return_value_overrides_the_in_memory_filesystem(method):
+    fake = MockOSWrapper()
+    getattr(fake, method).return_value = True
+
+    assert getattr(fake, method)('/unregistered') is True

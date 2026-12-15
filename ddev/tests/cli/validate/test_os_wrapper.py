@@ -223,6 +223,16 @@ class MyCheck(AgentCheck):
         get_subprocess_output([self.instance['binary']], self.log)
 """
 
+BASE_SUBPROCESS_HELPER_MODULE = """\
+from datadog_checks.base import AgentCheck
+from datadog_checks.base.utils import subprocess_output as so
+
+
+class MyCheck(AgentCheck):
+    def check(self, _):
+        so.get_subprocess_output([self.instance['binary']], self.log)
+"""
+
 INLINE_WAIVER_NEAR_FILE_HEADER = """\
 import os
 os.path.exists('/proc/uptime')  # SKIP_OS_WRAPPER_VALIDATION: fixed path
@@ -278,6 +288,7 @@ def repo_with(fake_repo):
         pytest.param(MODULE_ALIAS_EVASION, ['os.path.exists', 'os.path.isfile', 'subprocess.run'], id='module-alias'),
         # The wrapper's get_subprocess_output delegates to this helper; calling it directly skips validation.
         pytest.param(BASE_SUBPROCESS_HELPER, ['get_subprocess_output'], id='base-subprocess-helper'),
+        pytest.param(BASE_SUBPROCESS_HELPER_MODULE, ['get_subprocess_output'], id='base-subprocess-helper-module'),
         # The waiver must be attached to the call, not merely nearby.
         pytest.param(WAIVER_SEPARATED_BY_BLANK_LINE, ['os.system'], id='waiver-separated-by-blank-line'),
         # An inline waiver on an early code line must not waive the rest of the file.
