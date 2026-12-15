@@ -1914,7 +1914,7 @@ async def test_cancel_button_keeps_header_summary_readable_in_narrow_terminal(fi
         button = screen.query_one("#btn-cancel-run", Button)
         assert button.display
         status = screen.query_one("#header-right")
-        assert button.region.y == status.region.bottom + 1
+        assert button.region.bottom == screen.query_one("TogoHeader").content_region.bottom
         assert abs((button.region.x + button.region.right) - (status.region.x + status.region.right)) <= 1
         assert screen.query_one("#header-info").region.width >= 8
         assert "X Cancel run" in export_screenshot_text(app)
