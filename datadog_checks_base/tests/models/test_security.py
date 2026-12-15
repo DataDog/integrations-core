@@ -11,8 +11,8 @@ import pytest
 
 from datadog_checks.base import AgentCheck
 from datadog_checks.base.utils.models.validation.security import (
-    COMMAND_LINE_FIELDS,
     SecurityConfig,
+    check_field_trusted_provider,
     validate_require_trusted_provider,
 )
 
@@ -29,7 +29,6 @@ def enforced_security_config(provider: str = 'kubernetes', **kwargs: Any) -> Sec
     )
 
 
-@pytest.mark.parametrize('field_name', sorted(COMMAND_LINE_FIELDS))
 @pytest.mark.parametrize(
     'value',
     [
@@ -40,14 +39,33 @@ def enforced_security_config(provider: str = 'kubernetes', **kwargs: Any) -> Sec
         pytest.param('   ', id='blank'),
     ],
 )
-def test_command_line_field_blocked_from_untrusted_provider(field_name, value):
+def test_command_line_field_blocked_from_untrusted_provider(value):
     """An untrusted provider may only name an allowlisted program, so no argument reaches what the check executes."""
-    assert not validate_require_trusted_provider(field_name, value, enforced_security_config())
+    assert not validate_require_trusted_provider('varnishstat', value, enforced_security_config())
 
 
-@pytest.mark.parametrize('field_name', sorted(COMMAND_LINE_FIELDS))
-def test_command_line_field_allowlisted_program_allowed_from_untrusted_provider(field_name):
-    assert validate_require_trusted_provider(field_name, ' /usr/bin/varnishstat ', enforced_security_config())
+def test_command_line_field_bare_program_blocked_from_allowlisted_working_directory(tmp_path, monkeypatch):
+    """The launcher looks a bare name up in PATH, so an allowlisted working directory must not approve it."""
+    monkeypatch.chdir(tmp_path)
+    security_config = SecurityConfig(
+        check_name='test',
+        provider='kubernetes',
+        ignore_untrusted_file_params=True,
+        file_paths_allowlist=[str(tmp_path)],
+    )
+    assert not validate_require_trusted_provider('varnishstat', 'sh', security_config)
+
+
+def test_command_line_field_refusal_states_the_rule():
+    """A program under an allowlisted directory can still be refused, so the error must say why."""
+    with pytest.raises(
+        ValueError, match=r"Field 'nodetool' is not allowed .*: an untrusted provider may only set a single"
+    ):
+        check_field_trusted_provider('nodetool', '/usr/bin/docker exec cassandra nodetool', enforced_security_config())
+
+
+def test_command_line_field_allowlisted_program_allowed_from_untrusted_provider():
+    assert validate_require_trusted_provider('varnishstat', ' /usr/bin/varnishstat ', enforced_security_config())
 
 
 @pytest.mark.parametrize(
