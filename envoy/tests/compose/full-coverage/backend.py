@@ -6,6 +6,7 @@
 - `/slow?s=N` holds the request open for N seconds (active gauges, route timeouts).
 - `/status/<code>` answers with that status code (upstream and downstream 3xx/4xx/5xx).
 - `/ws` answers a WebSocket upgrade with `101 Switching Protocols` (downstream 1xx).
+- `/flaky` fails every other request (a retry that succeeds).
 - `/healthz` always fails, so the health-checked `panic` cluster stays in panic mode.
 
 Port 8081 is a blackhole: its accept queue is kept full, so the kernel drops new SYNs and
@@ -28,6 +29,10 @@ class Handler(BaseHTTPRequestHandler):
         if path.endswith('/slow'):
             time.sleep(float(parse_qs(url.query).get('s', ['1'])[0]))
             self._reply(200)
+        elif path.endswith('/flaky'):
+            # Fails every other request, so a 5xx retry of the failed one succeeds (cluster.upstream_rq_retry_success).
+            Handler.flaky = not getattr(Handler, 'flaky', False)
+            self._reply(503 if Handler.flaky else 200)
         elif '/status/' in path:
             self._reply(int(path.rsplit('/', 1)[1]))
         elif path.endswith('/ws'):

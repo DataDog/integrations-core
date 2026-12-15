@@ -31,17 +31,18 @@ All defined in `compose/full-coverage.compose`:
 - **envoy-full**: the entrypoint, a front proxy configured by `compose/full-coverage/front-envoy.yaml`. It depends on
   every other service, so requesting it brings up the whole environment.
 - **xds**, **service1**, **service2**: reused from `docker/api_v3`. The xds control plane serves LDS over ADS
-  (`control_plane.connected_state`), and the sidecar services answer the 2xx traffic. The xds image is built from
-  `gcr.io/istio-testing/go-control-plane-ci:08-20-2019`, which is amd64-only (emulated on arm64 hosts), and its
-  build downloads Go modules, so the first build needs network access.
+  (`control_plane.connected_state`), and the sidecar services answer the 2xx traffic. The xds image builds the
+  api_v3 control plane on a multi-arch `golang` image (`docker/api_v3/Dockerfile-xds-multiarch`), so it runs natively
+  on arm64 hosts. Its build downloads Go modules, so the first build needs network access.
 - **backend**: `compose/full-coverage/backend.py`, a small HTTP server that returns the responses the shipped
-  services cannot: chosen status codes, slow responses, a WebSocket `101`, a failing health check, and a port that
-  never completes a TCP handshake.
+  services cannot: chosen status codes, slow responses, a WebSocket `101`, a response that fails every other time, a
+  failing health check, and a port that never completes a TCP handshake.
 - **seed**: one-shot. Writes the file-based CDS, the overload pressure file, and a runtime directory nested past
   Envoy's walk limit to a volume shared with `envoy-full`.
 - **activity-gen**: continuous workload (`activity-gen.sh`). It waits for the proxy to be ready, then loops traffic
   through every route. A request that fails at the transport level, where a metric could lose its traffic, is
-  reported on stderr.
+  reported on stderr. A baseline of held requests steps through 90s plateaus (HTTP/1.1 40/70/100/70, HTTP/2
+  10/20/30/20), so the active gauges change over time instead of staying constant.
 
 ### How each non-obvious metric is driven
 
@@ -57,7 +58,12 @@ All defined in `compose/full-coverage.compose`:
 | `http.no_route`, `http.no_cluster` | an unmatched path, and a `cluster_header` route naming an unknown cluster |
 | `http.downstream_cx_protocol_error` | a malformed request line sent with `nc` |
 | `http.downstream_rq_timeout` | a body uploaded slower than the 2s `request_timeout` |
-| `http.downstream_cx_http{1,2}_active`, `*_rq_active` | long-held HTTP/1.1 and HTTP/2 requests to `/slow` |
+| `http.downstream_cx_http{1,2}_active`, `*_rq_active` | long-held HTTP/1.1 and HTTP/2 requests to `/slow`, stepped through plateaus |
+| `cluster.upstream_rq_retry`, `_retry_limit_exceeded`, `_retry_backoff_exponential` | `/retry`: a 5xx retry policy in front of a route that always answers 503 |
+| `cluster.upstream_rq_retry_success` | `/flaky`: a 5xx retry policy in front of a backend that fails every other request |
+| `cluster.upstream_rq_per_try_timeout` | `/trytimeout`: a 0.1s per-try timeout in front of a slow response |
+| `http.rq_direct_response` | `/direct`, a route answered by Envoy itself |
+| `cluster_manager.cluster_added`, `_removed`, `active_clusters` | every other plateau adds the `extra` cluster (`compose/full-coverage/cds-extra.yaml`) to the re-published file CDS |
 | `listener.downstream_cx_overflow` | the `limited` listener allows one connection (runtime `connection_limit`) |
 | `listener.downstream_cx_overload_reject` | the workload briefly trips the overload manager's injected resource |
 | `runtime.load_success`, `runtime.load_error` | `/runtime_modify` reloads, with the too-deep disk layer parked on alternate reloads |

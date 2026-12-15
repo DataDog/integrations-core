@@ -101,6 +101,28 @@ static_resources:
                 route: {cluster: blackhole}
               - match: {prefix: /nocluster}
                 route: {cluster_header: x-target-cluster}
+              # Retries that always fail (cluster.upstream_rq_retry, _retry_limit_exceeded,
+              # _retry_backoff_exponential).
+              - match: {prefix: /retry}
+                route:
+                  cluster: backend
+                  prefix_rewrite: /status/503
+                  retry_policy: {retry_on: 5xx, num_retries: 2}
+              # A retry that succeeds (cluster.upstream_rq_retry_success).
+              - match: {prefix: /flaky}
+                route:
+                  cluster: backend
+                  retry_policy: {retry_on: 5xx, num_retries: 1}
+              # A per-try timeout (cluster.upstream_rq_per_try_timeout).
+              - match: {prefix: /trytimeout}
+                route:
+                  cluster: backend
+                  prefix_rewrite: /slow
+                  timeout: 1s
+                  retry_policy: {retry_on: 5xx, num_retries: 1, per_try_timeout: 0.1s}
+              # A direct response (http.rq_direct_response).
+              - match: {prefix: /direct}
+                direct_response: {status: 200, body: {inline_string: "direct\n"}}
               # No catch-all route: any other path increments http.no_route.
           http_filters:
           - name: envoy.filters.http.router
