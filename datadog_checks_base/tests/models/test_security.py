@@ -5,8 +5,6 @@
 Tests for security validation of configuration fields marked with `require_trusted_provider: true`.
 """
 
-from typing import Any
-
 import pytest
 
 from datadog_checks.base import AgentCheck
@@ -19,13 +17,14 @@ from datadog_checks.base.utils.models.validation.security import (
 from .config_models import ConfigMixin
 
 
-def enforced_security_config(provider: str = 'kubernetes', **kwargs: Any) -> SecurityConfig:
+def enforced_security_config(
+    provider: str = 'kubernetes', file_paths_allowlist: list[str] | None = None
+) -> SecurityConfig:
     return SecurityConfig(
         check_name='test',
         provider=provider,
         ignore_untrusted_file_params=True,
-        file_paths_allowlist=['/usr/bin'],
-        **kwargs,
+        file_paths_allowlist=['/usr/bin'] if file_paths_allowlist is None else file_paths_allowlist,
     )
 
 
@@ -64,8 +63,11 @@ def test_command_line_field_refusal_states_the_rule():
         check_field_trusted_provider('nodetool', '/usr/bin/docker exec cassandra nodetool', enforced_security_config())
 
 
-def test_command_line_field_allowlisted_program_allowed_from_untrusted_provider():
-    assert validate_require_trusted_provider('varnishstat', ' /usr/bin/varnishstat ', enforced_security_config())
+def test_command_line_field_allowlisted_program_allowed_from_untrusted_provider(tmp_path):
+    # A platform-native absolute path: on Windows, `/usr/bin/...` has no drive and is not absolute.
+    program = str(tmp_path / 'varnishstat')
+    security_config = enforced_security_config(file_paths_allowlist=[str(tmp_path)])
+    assert validate_require_trusted_provider('varnishstat', f' {program} ', security_config)
 
 
 @pytest.mark.parametrize(
