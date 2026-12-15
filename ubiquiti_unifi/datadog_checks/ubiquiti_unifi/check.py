@@ -972,12 +972,15 @@ class UbiquitiUnifiCheck(AgentCheck, ConfigMixin):
     ) -> None:
         try:
             client_counts: Counter[str] = Counter()
-            ns_tag = f'device_namespace:{namespace}'
-            base_client_tags = site_tags if ns_tag in site_tags else [*site_tags, ns_tag]
+            base_client_tags = [*site_tags, f'site_id:{site_id}', f'device_namespace:{namespace}']
+            collect_client_metrics = bool(self.config.collect_client_metrics)
             for cli in client.iter_clients(site_id):
                 raw_type = cli.get('type')
                 cli_type = raw_type.strip().lower() if isinstance(raw_type, str) and raw_type.strip() else 'unknown'
                 client_counts[cli_type] += 1
+
+                if not collect_client_metrics:
+                    continue
 
                 client_tags = [*base_client_tags]
                 uplink_id = cli.get('uplinkDeviceId')
@@ -997,8 +1000,10 @@ class UbiquitiUnifiCheck(AgentCheck, ConfigMixin):
                     client_tags.append(f'client_ip:{raw_ip.strip()}')
 
                 raw_name = cli.get('name')
-                if isinstance(raw_name, str) and raw_name.strip():
-                    client_tags.append(f'client_name:{raw_name.strip()}')
+                if isinstance(raw_name, str):
+                    sanitized_name = ' '.join(raw_name.replace(',', ' ').split())
+                    if sanitized_name:
+                        client_tags.append(f'client_name:{sanitized_name}')
 
                 client_tags.append(f'client_type:{cli_type}')
 

@@ -69,6 +69,17 @@ files:
         type: boolean
         default: true
         example: true
+    - name: collect_client_metrics
+      fleet_configurable: true
+      description: |
+        Whether to emit per-client `ubiquiti_unifi.client.connected` and
+        `ubiquiti_unifi.client.connection_duration` metrics for every connected client endpoint.
+        Per-client metric volume scales with the number of connected clients; set to `false` on
+        large sites to collect only aggregate `ubiquiti_unifi.site.clients` counts.
+      value:
+        type: boolean
+        default: true
+        example: true
     - name: send_ndm_metadata
       fleet_configurable: true
       description: |
