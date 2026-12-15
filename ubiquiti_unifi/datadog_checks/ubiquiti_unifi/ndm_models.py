@@ -199,6 +199,7 @@ def create_device_metadata(
     base_tags: list[str],
     console_host: str = '',
     network_version: str | None = None,
+    device_tags: list[str] | None = None,
 ) -> DeviceMetadata:
     serial = resolve_device_serial(device)
     if serial is None:
@@ -249,6 +250,11 @@ def create_device_metadata(
         tags.append(f'unifi_console:{console_host}')
     if network_version:
         tags.append(f'unifi_network_version:{network_version}')
+    if device_tags:
+        for tag_name in device_tags:
+            stripped = tag_name.strip()
+            if stripped:
+                tags.append(f'unifi_device_tag:{stripped}')
 
     deduped_tags = list(dict.fromkeys(tags))
 

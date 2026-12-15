@@ -17,7 +17,11 @@ from datadog_checks.base.utils.http_protocol import HTTPClient
 
 from .client import UnifiClient, build_base_url, build_root_url
 from .config_models import ConfigMixin
-from .constants import STAT_FALLBACK_STATUS_CODES
+from .constants import (
+    DEVICE_TAGS_REFRESH_INTERVAL,
+    OPTIONAL_ENDPOINT_STATUS_CODES,
+    STAT_FALLBACK_STATUS_CODES,
+)
 from .ndm_models import (
     InterfaceMetadata,
     MetadataItem,
@@ -96,6 +100,26 @@ def _lookup_stat_device(
     return None
 
 
+def _build_device_tags_by_id(raw_tags: list[dict[str, Any]]) -> dict[str, list[str]]:
+    grouped: dict[str, set[str]] = {}
+    for item in raw_tags:
+        if not isinstance(item, dict):
+            continue
+        raw_name = item.get('name')
+        if not isinstance(raw_name, str):
+            continue
+        name = raw_name.strip()
+        if not name:
+            continue
+        device_ids = item.get('deviceIds')
+        if not isinstance(device_ids, list):
+            continue
+        for dev_id in device_ids:
+            if isinstance(dev_id, str) and dev_id:
+                grouped.setdefault(dev_id, set()).add(name)
+    return {dev_id: sorted(names) for dev_id, names in grouped.items()}
+
+
 def _index_stat_ports(stat_device: dict[str, Any] | None) -> dict[int, dict[str, Any]]:
     if not isinstance(stat_device, dict):
         return {}
@@ -120,6 +144,8 @@ class UbiquitiUnifiCheck(AgentCheck, ConfigMixin):
         self._site_filter: set[str] | None = None
         self._stat_api_supported: bool | None = None
         self._last_app_version: str | None = None
+        self._device_tags_by_site: dict[str, dict[str, list[str]]] = {}
+        self._device_tags_last_refresh: dict[str, float] = {}
         self.check_initializations.append(self._parse_config)
 
     def _parse_config(self) -> None:
@@ -255,6 +281,40 @@ class UbiquitiUnifiCheck(AgentCheck, ConfigMixin):
 
         return stat_devices, stat_health
 
+    def _get_site_device_tags(
+        self,
+        client: UnifiClient,
+        site_id: str,
+        site_ref: str,
+    ) -> dict[str, list[str]]:
+        now = time.monotonic()
+        last_refresh = self._device_tags_last_refresh.get(site_id)
+        if last_refresh is not None and now - last_refresh < DEVICE_TAGS_REFRESH_INTERVAL:
+            return self._device_tags_by_site.get(site_id, {})
+
+        try:
+            raw_tags = client.get_device_tags(site_id)
+        except HTTPClientStatusError as e:
+            if e.response is not None and e.response.status_code in OPTIONAL_ENDPOINT_STATUS_CODES:
+                self.log.debug(
+                    'UniFi console %s returned HTTP %s for /sites/%s/device-tags; skipping custom device tags.',
+                    self.config.host,
+                    e.response.status_code,
+                    site_ref,
+                )
+                self._device_tags_last_refresh[site_id] = now
+                return self._device_tags_by_site.get(site_id, {})
+            self.warning('Failed to fetch device tags for site %s: %s', site_ref, e)
+            return self._device_tags_by_site.get(site_id, {})
+        except (HTTPClientError, ValueError) as e:
+            self.warning('Failed to fetch device tags for site %s: %s', site_ref, e)
+            return self._device_tags_by_site.get(site_id, {})
+
+        tags_by_device = _build_device_tags_by_id(raw_tags)
+        self._device_tags_by_site[site_id] = tags_by_device
+        self._device_tags_last_refresh[site_id] = now
+        return tags_by_device
+
     def _collect_site(
         self,
         client: UnifiClient,
@@ -285,6 +345,7 @@ class UbiquitiUnifiCheck(AgentCheck, ConfigMixin):
                 tags=[*site_tags, f'device_state:{state}', f'device_type:{dev_type}'],
             )
 
+        device_tags_by_id = self._get_site_device_tags(client, site_id, site_ref)
         stat_devices_list, stat_health_list = self._fetch_site_stat_data(client, site_ref)
         stat_by_serial = _index_stat_devices(stat_devices_list)
 
@@ -312,6 +373,8 @@ class UbiquitiUnifiCheck(AgentCheck, ConfigMixin):
             if mac_serial:
                 devices_by_serial[mac_serial] = merged
 
+            dev_custom_tags = device_tags_by_id.get(dev_uuid, []) if dev_uuid else []
+
             self._submit_device_metrics(
                 merged,
                 stats=stats,
@@ -319,6 +382,7 @@ class UbiquitiUnifiCheck(AgentCheck, ConfigMixin):
                 site_tags=site_tags,
                 namespace=namespace,
                 now_ts=now_ts,
+                device_tags=dev_custom_tags,
             )
 
             if self.config.send_ndm_metadata:
@@ -337,6 +401,7 @@ class UbiquitiUnifiCheck(AgentCheck, ConfigMixin):
                         base_tags=self._base_tags,
                         console_host=self.config.host,
                         network_version=self._last_app_version,
+                        device_tags=dev_custom_tags,
                     )
                     ndm_items.append(dev_meta)
 
@@ -485,6 +550,7 @@ class UbiquitiUnifiCheck(AgentCheck, ConfigMixin):
         site_tags: list[str],
         namespace: str,
         now_ts: float,
+        device_tags: list[str] | None = None,
     ) -> None:
         serial = resolve_device_serial(device)
         name = str(device.get('name') or serial or device.get('id') or 'unknown')
@@ -508,6 +574,9 @@ class UbiquitiUnifiCheck(AgentCheck, ConfigMixin):
             dev_tags.append(f'device_ip:{ip_address}')
         if firmware:
             dev_tags.append(f'firmware_version:{firmware}')
+        if device_tags:
+            for tag_name in device_tags:
+                dev_tags.append(f'unifi_device_tag:{tag_name}')
 
         is_online = state.upper() == 'ONLINE'
         self.gauge('device.reachability', 1 if is_online else 0, tags=dev_tags)
