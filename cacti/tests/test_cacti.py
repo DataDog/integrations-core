@@ -180,6 +180,31 @@ def test_port_config_custom(mock_connect):
     assert connection.port == 3308
 
 
+@pytest.mark.parametrize(
+    'extra_config, expected_use_tls',
+    [
+        pytest.param({}, False, id='default_plaintext'),
+        pytest.param({'mysql_use_tls': False}, False, id='tls_disabled'),
+        pytest.param({'mysql_use_tls': True}, True, id='tls_enabled'),
+    ],
+)
+def test_tls_config(extra_config, expected_use_tls):
+    config = deepcopy(CACTI_CONFIG)
+    config.update(extra_config)
+    cacti = CactiCheck('cacti', {}, [config])
+    tls_context = mock.MagicMock()
+
+    with (
+        mock.patch.object(cacti, 'get_tls_context', return_value=tls_context),
+        mock.patch('datadog_checks.cacti.cacti.pymysql.connect') as mock_connect,
+    ):
+        cacti._get_connection()
+
+    connect_kwargs = mock_connect.call_args.kwargs
+    assert connect_kwargs['ssl_disabled'] is (not expected_use_tls)
+    assert connect_kwargs['ssl'] is (tls_context if expected_use_tls else None)
+
+
 def _setup_mocks():
     mock_conn = mock.MagicMock()
     mock_cursor = mock.MagicMock()
