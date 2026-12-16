@@ -36,8 +36,8 @@ from .utils import (
     batches,
     get_default_profiles,
     get_profile_definition,
+    is_managed_profile_path,
     oid_pattern_specificity,
-    profile_files_outside_managed_roots,
     recursively_expand_base_profiles,
     transform_index,
 )
@@ -46,21 +46,6 @@ DEFAULT_OID_BATCH_SIZE = 10
 LOADER_TAG = 'loader:python'
 
 _MAX_FETCH_NUMBER = 10**6
-
-
-def _iter_like_loader(extends):
-    # type: (Any) -> List[Any]
-    """
-    Return the entries `recursively_expand_base_profiles` reads from an `extends` value.
-
-    The loader iterates the value as is, so a mapping contributes its keys and any other iterable its items.
-    """
-    if extends is None:
-        return []
-    try:
-        return list(extends)
-    except TypeError:
-        return []
 
 
 def reply_invalid(oid):
@@ -95,14 +80,13 @@ class SnmpCheck(AgentCheck):
         )
 
         # With enforcement on, config-supplied files are validated against the config provider, which the Agent
-        # assigns only after construction. Profiles and the instance config are then built on first use so that
-        # validation runs first.
+        # assigns only after construction, so profiles and the instance config are then built on first use.
+        # Read the setting directly: `security_config` caches the provider, which is not assigned yet.
+        self._validate_files = bool(datadog_agent.get_config('integration_ignore_untrusted_file_params'))
         self._profiles = None  # type: Optional[Dict[str, Dict[str, Any]]]
         self._profiles_by_oid = None  # type: Optional[Dict[str, str]]
         self._instance_config = None  # type: Optional[InstanceConfig]
-        self._untrusted_file_paths = self._get_untrusted_file_paths()
-        if not self._untrusted_file_paths:
-            # Nothing depends on the provider, so build now and keep reporting config errors at construction.
+        if not self._validate_files:
             self._instance_config = self._build_config(self.instance)
 
         self._last_fetch_number = 0
@@ -113,7 +97,6 @@ class SnmpCheck(AgentCheck):
     def profiles(self):
         # type: () -> Dict[str, Dict[str, Any]]
         if self._profiles is None:
-            self._validate_untrusted_file_paths()
             self._profiles = self._load_profiles()
         return self._profiles
 
@@ -136,43 +119,21 @@ class SnmpCheck(AgentCheck):
         # type: (InstanceConfig) -> None
         self._instance_config = config
 
-    def _get_untrusted_file_paths(self):
-        # type: () -> List[Tuple[str, str]]
-        """Return (option, path) pairs for config-supplied files outside the Agent-managed profile directories."""
-        paths = []  # type: List[Tuple[str, str]]
-        # Read the setting directly: `security_config` caches the provider, which is not assigned yet.
-        if not datadog_agent.get_config('integration_ignore_untrusted_file_params'):
-            return paths
-        if self.mibs_path is not None:
-            paths.append(('mibs_folder', self.mibs_path))
+    def _check_trusted_file(self, option, path):
+        # type: (str, str) -> None
+        """Reject a config-supplied file from an untrusted provider unless it is allowlisted."""
+        if not self._validate_files:
+            return
+        try:
+            check_field_trusted_provider(option, path, self.security_config)
+        except ValueError as e:
+            raise ConfigurationError(str(e)) from None
 
-        configured_profiles = self.init_config.get('profiles')
-        if not isinstance(configured_profiles, dict):
-            return paths
-        for profile in configured_profiles.values():
-            if not isinstance(profile, dict):
-                continue
-            if profile.get('definition_file') is not None:
-                option, entries = 'definition_file', [profile['definition_file']]
-            else:
-                # Base profiles listed by an inline definition are read from disk too.
-                definition = profile.get('definition')
-                option, entries = (
-                    'extends',
-                    _iter_like_loader(definition.get('extends') if isinstance(definition, dict) else None),
-                )
-            # Only a string can name a file; the loader fails on anything else and skips that profile with a warning.
-            filenames = [entry for entry in entries if isinstance(entry, str)]
-            paths.extend((option, path) for path in profile_files_outside_managed_roots(filenames))
-        return paths
-
-    def _validate_untrusted_file_paths(self):
-        # type: () -> None
-        for option, path in self._untrusted_file_paths:
-            try:
-                check_field_trusted_provider(option, path, self.security_config)
-            except ValueError as e:
-                raise ConfigurationError(str(e)) from None
+    def _check_trusted_profile_file(self, option, path):
+        # type: (str, str) -> None
+        # Called by the profile loader right before it opens a file, with the path it resolved.
+        if not is_managed_profile_path(path):
+            self._check_trusted_file(option, path)
 
     def _get_next_fetch_id(self):
         # type: () -> str
@@ -203,12 +164,15 @@ class SnmpCheck(AgentCheck):
 
         for name, profile in configured_profiles.items():
             try:
-                definition = get_profile_definition(profile)
+                definition = get_profile_definition(profile, self._check_trusted_profile_file)
             except Exception as exc:
                 raise ConfigurationError("Couldn't read profile '{}': {}".format(name, exc))
 
             try:
-                recursively_expand_base_profiles(definition)
+                recursively_expand_base_profiles(definition, self._check_trusted_profile_file)
+            except ConfigurationError:
+                # A refused base profile fails the check rather than only skipping this profile.
+                raise
             except Exception as exc:
                 self.log.warning("Failed to expand base profiles in profile '%s': %s", name, exc)
                 continue
@@ -241,7 +205,8 @@ class SnmpCheck(AgentCheck):
 
     def _build_config(self, instance):
         # type: (dict) -> InstanceConfig
-        self._validate_untrusted_file_paths()
+        if self.mibs_path is not None:
+            self._check_trusted_file('mibs_folder', self.mibs_path)
         loader = MIBLoader.shared_instance() if self.optimize_mib_memory_usage else MIBLoader()
 
         return InstanceConfig(
