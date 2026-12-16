@@ -221,20 +221,30 @@ def test_unavailable_response_certificate_lookup_fails_without_probing(
         check.check(instance)
 
 
-def test_response_lookup_returning_no_certificate_falls_back_to_probe(
+@pytest.mark.parametrize(
+    ('request_fails', 'expected_http_status'),
+    [
+        pytest.param(False, AgentCheck.OK, id='no_certificate'),
+        pytest.param(True, AgentCheck.CRITICAL, id='failed_request'),
+    ],
+)
+def test_certificate_expiration_falls_back_to_probe(
     aggregator: AggregatorStub,
     dd_run_check: Callable[[HTTPCheck], str],
     fake_http: FakeHTTPClient,
     monkeypatch: pytest.MonkeyPatch,
+    request_fails: bool,
+    expected_http_status: int,
 ):
     url = 'https://foo.bar'
     check, _ = _make_check(url=url, use_cert_from_response=True, check_certificate_expiration=True)
-    fake_http.register_response('GET', url, FakeHTTPResponse(peer_cert=None))
+    result = HTTPClientConnectionError('connection refused') if request_fails else FakeHTTPResponse(peer_cert=None)
+    fake_http.register_response('GET', url, result)
     monkeypatch.setattr(check, 'check_cert_expiration', lambda *_: (AgentCheck.WARNING, 10, 864000, 'Expiring soon'))
 
     dd_run_check(check)
 
-    aggregator.assert_service_check(HTTPCheck.SC_STATUS, status=AgentCheck.OK, count=1)
+    aggregator.assert_service_check(HTTPCheck.SC_STATUS, status=expected_http_status, count=1)
     aggregator.assert_service_check(HTTPCheck.SC_SSL_CERT, status=AgentCheck.WARNING, count=1)
     aggregator.assert_metric('http.ssl.days_left', value=10, count=1)
     aggregator.assert_metric('http.ssl.seconds_left', value=864000, count=1)
@@ -258,22 +268,3 @@ def test_response_certificate_supplies_expiration(
 
     seconds_left = (expires_at - datetime.now(timezone.utc)).total_seconds()
     aggregator.assert_metric('http.ssl.seconds_left', value=pytest.approx(seconds_left, abs=2), count=1)
-
-
-def test_failed_request_still_probes_for_certificate(
-    aggregator: AggregatorStub,
-    dd_run_check: Callable[[HTTPCheck], str],
-    fake_http: FakeHTTPClient,
-    monkeypatch: pytest.MonkeyPatch,
-):
-    url = 'https://foo.bar'
-    check, _ = _make_check(url=url, use_cert_from_response=True, check_certificate_expiration=True)
-    fake_http.register_response('GET', url, HTTPClientConnectionError('connection refused'))
-    monkeypatch.setattr(check, 'check_cert_expiration', lambda *_: (AgentCheck.WARNING, 10, 864000, 'Expiring soon'))
-
-    dd_run_check(check)
-
-    aggregator.assert_service_check(HTTPCheck.SC_STATUS, status=AgentCheck.CRITICAL, count=1)
-    aggregator.assert_service_check(HTTPCheck.SC_SSL_CERT, status=AgentCheck.WARNING, count=1)
-    aggregator.assert_metric('http.ssl.days_left', value=10, count=1)
-    aggregator.assert_metric('http.ssl.seconds_left', value=864000, count=1)
