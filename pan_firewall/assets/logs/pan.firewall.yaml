@@ -319,11 +319,6 @@ facets:
     type: integer
   - groups:
       - OCSF
-    name: Source Endpoint Owner Name
-    path: ocsf.src_endpoint.owner.name
-    source: log
-  - groups:
-      - OCSF
     name: Destination IP Address
     path: ocsf.dst_endpoint.ip
     source: log
@@ -877,7 +872,8 @@ pipeline:
           targetType: attribute
           preserveSource: true
           overrideOnConflict: true
-        # PAN-OS User-ID names the user behind the source address, who initiated the session.
+        # PAN-OS User-ID names the user behind the source address, who initiated the session. It is not mapped to
+        # `src_endpoint.owner`: with XFF-based User-ID the source address is the proxy, not the user's device.
         - type: attribute-remapper
           name: Map `usr.id`, `srcuser` to `ocsf.evidence.actor.user.name`
           enabled: true
@@ -886,17 +882,6 @@ pipeline:
             - srcuser
           sourceType: attribute
           target: ocsf.evidence.actor.user.name
-          targetType: attribute
-          preserveSource: true
-          overrideOnConflict: true
-        - type: attribute-remapper
-          name: Map `usr.id`, `srcuser` to `ocsf.evidence.src_endpoint.owner.name`
-          enabled: true
-          sources:
-            - usr.id
-            - srcuser
-          sourceType: attribute
-          target: ocsf.evidence.src_endpoint.owner.name
           targetType: attribute
           preserveSource: true
           overrideOnConflict: true
@@ -1411,15 +1396,8 @@ pipeline:
               target: ocsf.src_endpoint.port
               preserveSource: true
               overrideOnConflict: true
-            - type: schema-remapper
-              name: Map `usr.id`, `srcuser` to `ocsf.src_endpoint.owner.name`
-              sources:
-                - usr.id
-                - srcuser
-              target: ocsf.src_endpoint.owner.name
-              preserveSource: true
-              overrideOnConflict: true
-            # PAN-OS User-ID names the user behind the source address, who initiated the connection.
+            # PAN-OS User-ID names the user behind the source address, who initiated the connection. It is not mapped to
+            # `src_endpoint.owner`: with XFF-based User-ID the source address is the proxy, not the user's device.
             - type: schema-remapper
               name: Map `usr.id`, `srcuser` to `ocsf.actor.user.name`
               sources:

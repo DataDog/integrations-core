@@ -244,8 +244,6 @@ tests:
             type_id: 1
           src_endpoint:
             ip: "172.16.28.190"
-            owner:
-              name: "jdoe"
             port: 51022
             zone: "L3_Orca"
         finding_info:
@@ -364,8 +362,6 @@ tests:
             zone: "L3_Untrust"
           src_endpoint:
             ip: "172.16.28.191"
-            owner:
-              name: "asmith"
             port: 51099
             zone: "L3_Orca"
           url:
@@ -484,8 +480,6 @@ tests:
             zone: "L3_Untrust"
           src_endpoint:
             ip: "172.16.28.192"
-            owner:
-              name: "bchen"
             port: 53001
             zone: "L3_Orca"
         finding_info:
@@ -1107,8 +1101,6 @@ tests:
         severity_id: 1
         src_endpoint:
           ip: "10.60.2.100"
-          owner:
-            name: "CORP\\jdoe"
           port: 51022
         time: 1794997275000
         traffic:
@@ -1638,8 +1630,6 @@ tests:
             type_id: 1
           src_endpoint:
             ip: "10.60.2.100"
-            owner:
-              name: "CORP\\jdoe"
             port: 51022
             zone: "trust"
         finding_info:
@@ -1799,8 +1789,6 @@ tests:
             zone: "untrust"
           src_endpoint:
             ip: "10.60.2.100"
-            owner:
-              name: "CORP\\jdoe"
             port: 51022
             zone: "trust"
           url:
@@ -2178,8 +2166,6 @@ tests:
             zone: "untrust"
           src_endpoint:
             ip: "10.60.2.100"
-            owner:
-              name: "CORP\\jdoe"
             port: 51022
             zone: "trust"
         finding_info:
@@ -2458,8 +2444,6 @@ tests:
             zone: "untrust"
           src_endpoint:
             ip: "2001:db8::10"
-            owner:
-              name: "CORP\\jdoe"
             port: 51022
             zone: "trust"
           url:
@@ -2965,8 +2949,6 @@ tests:
         severity_id: 1
         src_endpoint:
           ip: "10.60.2.100"
-          owner:
-            name: "CORP\\jdoe"
           port: 51022
         time: 1794997275000
         traffic:
@@ -3084,8 +3066,6 @@ tests:
             type_id: 1
           src_endpoint:
             ip: "10.60.2.100"
-            owner:
-              name: "CORP\\jdoe"
             port: 51022
             zone: "trust"
         finding_info:
@@ -3232,8 +3212,6 @@ tests:
             type_id: 1
           src_endpoint:
             ip: "10.60.2.100"
-            owner:
-              name: "CORP\\josé"
             port: 51022
             zone: "trust"
         finding_info:
@@ -3425,8 +3403,6 @@ tests:
         severity_id: 1
         src_endpoint:
           ip: "10.60.2.100"
-          owner:
-            name: "CORP\\jdoe"
           port: 51544
         time: 1794997802000
         traffic:
@@ -3528,8 +3504,6 @@ tests:
             zone: "servers"
           src_endpoint:
             ip: "10.60.2.100"
-            owner:
-              name: "CORP\\jdoe"
             port: 51602
             zone: "trust"
         finding_info:
