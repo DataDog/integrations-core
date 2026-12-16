@@ -1434,7 +1434,7 @@ pipeline:
     # Sibling of the Authentication [3002] (ISE administrator and portal login) sub-pipeline. This one covers
     # RADIUS and TACACS+ AAA requests: the network access device goes on `device`, the ISE node on
     # `dst_endpoint`/`service`, and it adds the security_control profile. Keep the shared parts (hoisted
-    # self-maps, severity, activity fallback, `user.name` placeholder, the `ocsf.tmp_actor` steps that fill
+    # self-maps, severity, `user.name` placeholder, the `ocsf.tmp_actor` steps that fill
     # `actor.user` from real identities only) in sync with the sibling.
     - type: pipeline
       name: OCSF sub pipeline for class Authentication [3002] (RADIUS and TACACS+)
@@ -2797,8 +2797,8 @@ pipeline:
             extensions: []
             profiles: [host]
     # Sibling of the API Activity [6003] (TACACS+ command authorization) sub-pipeline. This one covers 3300
-    # accounting records (the command after it ran): host profile only, status Success from the code and
-    # `status_code` from `AcctReply-Status`. Keep the shared parts (`Remote-Address` grok and placeholder,
+    # accounting records (the command after it ran): host profile only, status Unknown (an accounting record
+    # shows that ISE stored it, not that the command succeeded) and `status_code` from `AcctReply-Status`. Keep the shared parts (`Remote-Address` grok and placeholder,
     # activity table, actor, api, endpoints, device, severity, hoisted self-maps) in sync with the sibling.
     - type: pipeline
       name: OCSF sub pipeline for class API Activity [6003] (TACACS+ command accounting)

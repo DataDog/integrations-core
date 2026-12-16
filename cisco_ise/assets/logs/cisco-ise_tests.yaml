@@ -8534,12 +8534,12 @@ tests:
       tags:
         - "source:LOGS_SOURCE"
       timestamp: 1797026029559
-  - sample: "<133>Dec 11 17:43:21 ISE-NODE-24 CISE_Passed_Authentications 0003405102 1 0 2026-12-11 17:43:21.041 +00:00 0209785026 5231 NOTICE Guest: Guest Authentication Passed, ConfigVersionId=90, AuthenticationMethod=PAP_ASCII, NAS-IP-Address=10.10.0.66, Framed-IP-Address=10.10.0.67, Calling-Station-ID=00-00-5e-00-53-1a, UserType=GuestUser, UserName=guest-01, Firstname=guest-01, Lastname=guest, EmailAddress=jane.guest@corp04.example.com, Companyname=Corp04 Group, MacAddress=00:00:5E:00:53:1A, IpAddress=10.10.0.67, AuthenticationIdentityStore=Guest Users, PortalName=CORP04-Guest-Portal-1, IdentityGroup=GuestType_CORP04_GuestSpecial, PsnHostName=ISE-NODE-24.corp04.example.com, GuestUserName=guest-01, EPMacAddress=00:00:5E:00:53:1A, NADAddress=10.10.0.66, AuditSessionId=a6D390fBfff9f5c3aa447210, ResponseTime=10, cisco-av-pair=audit-session-id=a6D390fBfff9f5c3aa447210, Step=5231,"
+  - sample: "<133>Dec 11 17:43:21 ISE-NODE-24 CISE_Passed_Authentications 0003405102 1 0 2026-12-11 17:43:21.041 +00:00 0209785026 5231 NOTICE Guest: Guest Authentication Passed, ConfigVersionId=90, AuthenticationMethod=PAP_ASCII, NAS-IP-Address=10.10.0.66, Framed-IP-Address=10.10.0.67, Calling-Station-ID=00-00-5e-00-53-1a, UserType=GuestUser, UserName=guest-01, Firstname=guest-01, Lastname=guest, EmailAddress=jane.guest@corp04.example.com, Companyname=Corp04 Group, MacAddress=00:00:5E:00:53:1A, IpAddress=10.10.0.67, AuthenticationIdentityStore=Guest Users, PortalName=CORP04-Guest-Portal-1, IdentityGroup=GuestType_CORP04_GuestSpecial, PsnHostName=ISE-NODE-24.corp04.example.com, GuestUserName=guest-01, EPMacAddress=00:00:5E:00:53:1A, NADAddress=10.10.0.66, AuditSessionId=0a0a0042fff9f5c3aa447210, ResponseTime=10, cisco-av-pair=audit-session-id=0a0a0042fff9f5c3aa447210, Step=5231,"
     result:
       custom:
         cisco_ise:
           attributes:
-            AuditSessionId: "a6D390fBfff9f5c3aa447210"
+            AuditSessionId: "0a0a0042fff9f5c3aa447210"
             AuthenticationIdentityStore: "Guest Users"
             AuthenticationMethod: "PAP_ASCII"
             Companyname: "Corp04 Group"
@@ -8559,7 +8559,7 @@ tests:
             Step: 5231
             UserName: "guest-01"
             UserType: "GuestUser"
-            cisco-av-pair=audit-session-id: "a6D390fBfff9f5c3aa447210"
+            cisco-av-pair=audit-session-id: "0a0a0042fff9f5c3aa447210"
           category: "Passed_Authentications"
           endpoint:
             mac: "00:00:5e:00:53:1a"
@@ -8627,7 +8627,7 @@ tests:
           service:
             name: "CORP04-Guest-Portal-1"
           session:
-            uid: "a6D390fBfff9f5c3aa447210"
+            uid: "0a0a0042fff9f5c3aa447210"
           severity: "Informational"
           severity_id: 1
           src_endpoint:
@@ -8651,7 +8651,7 @@ tests:
         timestamp: 1797011001041
         usr:
           name: "guest-01"
-      message: "2026-12-11 17:43:21.041 +00:00 0209785026 5231 NOTICE Guest: Guest Authentication Passed, ConfigVersionId=90, AuthenticationMethod=PAP_ASCII, NAS-IP-Address=10.10.0.66, Framed-IP-Address=10.10.0.67, Calling-Station-ID=00-00-5e-00-53-1a, UserType=GuestUser, UserName=guest-01, Firstname=guest-01, Lastname=guest, EmailAddress=jane.guest@corp04.example.com, Companyname=Corp04 Group, MacAddress=00:00:5E:00:53:1A, IpAddress=10.10.0.67, AuthenticationIdentityStore=Guest Users, PortalName=CORP04-Guest-Portal-1, IdentityGroup=GuestType_CORP04_GuestSpecial, PsnHostName=ISE-NODE-24.corp04.example.com, GuestUserName=guest-01, EPMacAddress=00:00:5E:00:53:1A, NADAddress=10.10.0.66, AuditSessionId=a6D390fBfff9f5c3aa447210, ResponseTime=10, cisco-av-pair=audit-session-id=a6D390fBfff9f5c3aa447210, Step=5231,"
+      message: "2026-12-11 17:43:21.041 +00:00 0209785026 5231 NOTICE Guest: Guest Authentication Passed, ConfigVersionId=90, AuthenticationMethod=PAP_ASCII, NAS-IP-Address=10.10.0.66, Framed-IP-Address=10.10.0.67, Calling-Station-ID=00-00-5e-00-53-1a, UserType=GuestUser, UserName=guest-01, Firstname=guest-01, Lastname=guest, EmailAddress=jane.guest@corp04.example.com, Companyname=Corp04 Group, MacAddress=00:00:5E:00:53:1A, IpAddress=10.10.0.67, AuthenticationIdentityStore=Guest Users, PortalName=CORP04-Guest-Portal-1, IdentityGroup=GuestType_CORP04_GuestSpecial, PsnHostName=ISE-NODE-24.corp04.example.com, GuestUserName=guest-01, EPMacAddress=00:00:5E:00:53:1A, NADAddress=10.10.0.66, AuditSessionId=0a0a0042fff9f5c3aa447210, ResponseTime=10, cisco-av-pair=audit-session-id=0a0a0042fff9f5c3aa447210, Step=5231,"
       status: "notice"
       tags:
         - "source:LOGS_SOURCE"
@@ -8767,7 +8767,7 @@ tests:
       tags:
         - "source:LOGS_SOURCE"
       timestamp: 1797026058519
-  - sample: "<133>Dec 11 17:43:24 ISE-NODE-24 CISE_Passed_Authentications 0003405111 1 0 2026-12-11 17:43:24.331 +00:00 0209785295 5236 NOTICE Passed-Authentication: Authorize-Only succeeded, ConfigVersionId=90, Device IP Address=10.10.0.66, DestinationIPAddress=10.10.0.70, DestinationPort=1812, UserName=guest-01, Protocol=Radius, NetworkDeviceName=WLC-03, User-Name=00005e00531a, NAS-IP-Address=10.10.0.66, NAS-Port=88419, Service-Type=Authorize Only, Framed-IP-Address=10.10.0.67, Framed-MTU=1485, Called-Station-ID=00-00-5e-00-53-1b:ssid-06, Called-Station-ID=00-00-5e-00-53-1c:ssid-06, Calling-Station-ID=00-00-5e-00-53-1a, NAS-Identifier=ssid-06, NAS-Port-Type=Wireless - IEEE 802.11, NAS-Port-Id=capwap_90000032, EAP-Key-Name=, cisco-av-pair=service-type=Call Check, cisco-av-pair=audit-session-id=a6D390fBfff9f5c3aa447210, cisco-av-pair=method=mab, cisco-av-pair=addrv6=fe80::1111:2222:3333:4444, cisco-av-pair=client-iif-id=3842050450, cisco-av-pair=vlan-id=702, cisco-av-pair=cisco-wlan-ssid=ssid-06, cisco-av-pair=wlan-profile-name=WLAN-GUEST-PORTAL, Airespace-Wlan-Id=3, OriginalUserName=00005e00531a, MisconfiguredClientFixReason=Passed, NetworkDeviceProfileName=Cisco, NetworkDeviceProfileId=b0699505-3150-4215-a80e-6753d45bf56c, IsThirdPartyDeviceFlow=false, RadiusFlowType=WirelessMAB, SSID=00-00-5e-00-53-1b:ssid-06, AcsSessionID=ISE-NODE-24/330525912/71599221, AuthenticationIdentityStore=Guest Users, SelectedAccessService=Default Network Access, SelectedAuthorizationProfiles=CORP04_GUEST_INTERNET, UseCase=Guest Flow, RequestLatency=4, IdentityGroup=User Identity Groups:GuestType_CORP04_GuestSpecial, IdentityGroup=Endpoint Identity Groups:Profiled:Android, Step=11001, Step=11017, Step=11027, Step=15049, Step=15008, Step=15048, Step=15048, Step=15036, Step=24209, Step=24211, Step=15016, Step=24209, Step=24211, Step=11002, Step=5239, NetworkDeviceGroups=Location#All Locations#City-02, NetworkDeviceGroups=Device Type#All Device Types#DeviceGroup-05, NetworkDeviceGroups=IPSEC#Is IPSEC Device#No, AuthorizationPolicyMatchedRule=INTERNET GUEST SPECIAL, cisco-av-pair=AuthenticationIdentityStore=Guest Users, UserType=GuestUser, CPMSessionID=a6D390fBfff9f5c3aa447210, EndPointMACAddress=00-00-5E-00-53-1A, PostureAssessmentStatus=NotApplicable, EndPointMatchedProfile=Android, ISEPolicySetName=SSID-06, StepLatency=1=0\\;2=0\\;3=0\\;4=0\\;5=0\\;6=0\\;7=1\\;8=0\\;9=0\\;10=1\\;11=1\\;12=0\\;13=0\\;14=0, StepData=5= Aruba.Aruba-Essid-Name, StepData=6= Aruba.Aruba-Essid-Name, TotalAuthenLatency=4, ClientLatency=0, allowEasyWiredSession=false, DTLSSupport=Unknown, HostIdentityGroup=Endpoint Identity Groups:Profiled:Android, Network Device Profile=Cisco, Location=Location#All Locations#City-02, Device Type=Device Type#All Device Types#DeviceGroup-05, IPSEC=IPSEC#Is IPSEC Device#No, Name=User Identity Groups:GuestType_CORP04_GuestSpecial, Name=Endpoint Identity Groups:Profiled:Android, Response={User-Name=guest-01; Class=CACS:a6D390fBfff9f5c3aa447210:ISE-NODE-24/330525912/71599221; Session-Timeout=83760; Termination-Action=Default; cisco-av-pair=profile-name=Android; Airespace-ACL-Name=CORP04-ACL-WIRELESS-CISCO-INET-ONLY; LicenseTypes=1; },"
+  - sample: "<133>Dec 11 17:43:24 ISE-NODE-24 CISE_Passed_Authentications 0003405111 1 0 2026-12-11 17:43:24.331 +00:00 0209785295 5236 NOTICE Passed-Authentication: Authorize-Only succeeded, ConfigVersionId=90, Device IP Address=10.10.0.66, DestinationIPAddress=10.10.0.70, DestinationPort=1812, UserName=guest-01, Protocol=Radius, NetworkDeviceName=WLC-03, User-Name=00005e00531a, NAS-IP-Address=10.10.0.66, NAS-Port=88419, Service-Type=Authorize Only, Framed-IP-Address=10.10.0.67, Framed-MTU=1485, Called-Station-ID=00-00-5e-00-53-1b:ssid-06, Called-Station-ID=00-00-5e-00-53-1c:ssid-06, Calling-Station-ID=00-00-5e-00-53-1a, NAS-Identifier=ssid-06, NAS-Port-Type=Wireless - IEEE 802.11, NAS-Port-Id=capwap_90000032, EAP-Key-Name=, cisco-av-pair=service-type=Call Check, cisco-av-pair=audit-session-id=0a0a0042fff9f5c3aa447210, cisco-av-pair=method=mab, cisco-av-pair=addrv6=fe80::1111:2222:3333:4444, cisco-av-pair=client-iif-id=3842050450, cisco-av-pair=vlan-id=702, cisco-av-pair=cisco-wlan-ssid=ssid-06, cisco-av-pair=wlan-profile-name=WLAN-GUEST-PORTAL, Airespace-Wlan-Id=3, OriginalUserName=00005e00531a, MisconfiguredClientFixReason=Passed, NetworkDeviceProfileName=Cisco, NetworkDeviceProfileId=b0699505-3150-4215-a80e-6753d45bf56c, IsThirdPartyDeviceFlow=false, RadiusFlowType=WirelessMAB, SSID=00-00-5e-00-53-1b:ssid-06, AcsSessionID=ISE-NODE-24/330525912/71599221, AuthenticationIdentityStore=Guest Users, SelectedAccessService=Default Network Access, SelectedAuthorizationProfiles=CORP04_GUEST_INTERNET, UseCase=Guest Flow, RequestLatency=4, IdentityGroup=User Identity Groups:GuestType_CORP04_GuestSpecial, IdentityGroup=Endpoint Identity Groups:Profiled:Android, Step=11001, Step=11017, Step=11027, Step=15049, Step=15008, Step=15048, Step=15048, Step=15036, Step=24209, Step=24211, Step=15016, Step=24209, Step=24211, Step=11002, Step=5239, NetworkDeviceGroups=Location#All Locations#City-02, NetworkDeviceGroups=Device Type#All Device Types#DeviceGroup-05, NetworkDeviceGroups=IPSEC#Is IPSEC Device#No, AuthorizationPolicyMatchedRule=INTERNET GUEST SPECIAL, cisco-av-pair=AuthenticationIdentityStore=Guest Users, UserType=GuestUser, CPMSessionID=0a0a0042fff9f5c3aa447210, EndPointMACAddress=00-00-5E-00-53-1A, PostureAssessmentStatus=NotApplicable, EndPointMatchedProfile=Android, ISEPolicySetName=SSID-06, StepLatency=1=0\\;2=0\\;3=0\\;4=0\\;5=0\\;6=0\\;7=1\\;8=0\\;9=0\\;10=1\\;11=1\\;12=0\\;13=0\\;14=0, StepData=5= Aruba.Aruba-Essid-Name, StepData=6= Aruba.Aruba-Essid-Name, TotalAuthenLatency=4, ClientLatency=0, allowEasyWiredSession=false, DTLSSupport=Unknown, HostIdentityGroup=Endpoint Identity Groups:Profiled:Android, Network Device Profile=Cisco, Location=Location#All Locations#City-02, Device Type=Device Type#All Device Types#DeviceGroup-05, IPSEC=IPSEC#Is IPSEC Device#No, Name=User Identity Groups:GuestType_CORP04_GuestSpecial, Name=Endpoint Identity Groups:Profiled:Android, Response={User-Name=guest-01; Class=CACS:0a0a0042fff9f5c3aa447210:ISE-NODE-24/330525912/71599221; Session-Timeout=83760; Termination-Action=Default; cisco-av-pair=profile-name=Android; Airespace-ACL-Name=CORP04-ACL-WIRELESS-CISCO-INET-ONLY; LicenseTypes=1; },"
     result:
       custom:
         cisco_ise:
@@ -8776,7 +8776,7 @@ tests:
             Airespace-Wlan-Id: 3
             AuthenticationIdentityStore: "Guest Users"
             AuthorizationPolicyMatchedRule: "INTERNET GUEST SPECIAL"
-            CPMSessionID: "a6D390fBfff9f5c3aa447210"
+            CPMSessionID: "0a0a0042fff9f5c3aa447210"
             Called-Station-ID:
               - "00-00-5e-00-53-1b:ssid-06"
               - "00-00-5e-00-53-1c:ssid-06"
@@ -8848,7 +8848,7 @@ tests:
             allowEasyWiredSession: false
             cisco-av-pair=AuthenticationIdentityStore: "Guest Users"
             cisco-av-pair=addrv6: "fe80::1111:2222:3333:4444"
-            cisco-av-pair=audit-session-id: "a6D390fBfff9f5c3aa447210"
+            cisco-av-pair=audit-session-id: "0a0a0042fff9f5c3aa447210"
             cisco-av-pair=cisco-wlan-ssid: "ssid-06"
             cisco-av-pair=client-iif-id: 3842050450
             cisco-av-pair=method: "mab"
@@ -8873,7 +8873,7 @@ tests:
           node: "ISE-NODE-24"
           response:
             Airespace-ACL-Name: "CORP04-ACL-WIRELESS-CISCO-INET-ONLY"
-            Class: "CACS:a6D390fBfff9f5c3aa447210:ISE-NODE-24/330525912/71599221"
+            Class: "CACS:0a0a0042fff9f5c3aa447210:ISE-NODE-24/330525912/71599221"
             LicenseTypes: 1
             Session-Timeout: 83760
             Termination-Action: "Default"
@@ -8939,7 +8939,7 @@ tests:
           service:
             name: "Default Network Access"
           session:
-            uid: "a6D390fBfff9f5c3aa447210"
+            uid: "0a0a0042fff9f5c3aa447210"
           severity: "Informational"
           severity_id: 1
           src_endpoint:
@@ -8960,7 +8960,7 @@ tests:
         timestamp: 1797011004331
         usr:
           name: "guest-01"
-      message: "2026-12-11 17:43:24.331 +00:00 0209785295 5236 NOTICE Passed-Authentication: Authorize-Only succeeded, ConfigVersionId=90, Device IP Address=10.10.0.66, DestinationIPAddress=10.10.0.70, DestinationPort=1812, UserName=guest-01, Protocol=Radius, NetworkDeviceName=WLC-03, User-Name=00005e00531a, NAS-IP-Address=10.10.0.66, NAS-Port=88419, Service-Type=Authorize Only, Framed-IP-Address=10.10.0.67, Framed-MTU=1485, Called-Station-ID=00-00-5e-00-53-1b:ssid-06, Called-Station-ID=00-00-5e-00-53-1c:ssid-06, Calling-Station-ID=00-00-5e-00-53-1a, NAS-Identifier=ssid-06, NAS-Port-Type=Wireless - IEEE 802.11, NAS-Port-Id=capwap_90000032, EAP-Key-Name=, cisco-av-pair=service-type=Call Check, cisco-av-pair=audit-session-id=a6D390fBfff9f5c3aa447210, cisco-av-pair=method=mab, cisco-av-pair=addrv6=fe80::1111:2222:3333:4444, cisco-av-pair=client-iif-id=3842050450, cisco-av-pair=vlan-id=702, cisco-av-pair=cisco-wlan-ssid=ssid-06, cisco-av-pair=wlan-profile-name=WLAN-GUEST-PORTAL, Airespace-Wlan-Id=3, OriginalUserName=00005e00531a, MisconfiguredClientFixReason=Passed, NetworkDeviceProfileName=Cisco, NetworkDeviceProfileId=b0699505-3150-4215-a80e-6753d45bf56c, IsThirdPartyDeviceFlow=false, RadiusFlowType=WirelessMAB, SSID=00-00-5e-00-53-1b:ssid-06, AcsSessionID=ISE-NODE-24/330525912/71599221, AuthenticationIdentityStore=Guest Users, SelectedAccessService=Default Network Access, SelectedAuthorizationProfiles=CORP04_GUEST_INTERNET, UseCase=Guest Flow, RequestLatency=4, IdentityGroup=User Identity Groups:GuestType_CORP04_GuestSpecial, IdentityGroup=Endpoint Identity Groups:Profiled:Android, Step=11001, Step=11017, Step=11027, Step=15049, Step=15008, Step=15048, Step=15048, Step=15036, Step=24209, Step=24211, Step=15016, Step=24209, Step=24211, Step=11002, Step=5239, NetworkDeviceGroups=Location#All Locations#City-02, NetworkDeviceGroups=Device Type#All Device Types#DeviceGroup-05, NetworkDeviceGroups=IPSEC#Is IPSEC Device#No, AuthorizationPolicyMatchedRule=INTERNET GUEST SPECIAL, cisco-av-pair=AuthenticationIdentityStore=Guest Users, UserType=GuestUser, CPMSessionID=a6D390fBfff9f5c3aa447210, EndPointMACAddress=00-00-5E-00-53-1A, PostureAssessmentStatus=NotApplicable, EndPointMatchedProfile=Android, ISEPolicySetName=SSID-06, StepLatency=1=0\\;2=0\\;3=0\\;4=0\\;5=0\\;6=0\\;7=1\\;8=0\\;9=0\\;10=1\\;11=1\\;12=0\\;13=0\\;14=0, StepData=5= Aruba.Aruba-Essid-Name, StepData=6= Aruba.Aruba-Essid-Name, TotalAuthenLatency=4, ClientLatency=0, allowEasyWiredSession=false, DTLSSupport=Unknown, HostIdentityGroup=Endpoint Identity Groups:Profiled:Android, Network Device Profile=Cisco, Location=Location#All Locations#City-02, Device Type=Device Type#All Device Types#DeviceGroup-05, IPSEC=IPSEC#Is IPSEC Device#No, Name=User Identity Groups:GuestType_CORP04_GuestSpecial, Name=Endpoint Identity Groups:Profiled:Android, Response={User-Name=guest-01; Class=CACS:a6D390fBfff9f5c3aa447210:ISE-NODE-24/330525912/71599221; Session-Timeout=83760; Termination-Action=Default; cisco-av-pair=profile-name=Android; Airespace-ACL-Name=CORP04-ACL-WIRELESS-CISCO-INET-ONLY; LicenseTypes=1; },"
+      message: "2026-12-11 17:43:24.331 +00:00 0209785295 5236 NOTICE Passed-Authentication: Authorize-Only succeeded, ConfigVersionId=90, Device IP Address=10.10.0.66, DestinationIPAddress=10.10.0.70, DestinationPort=1812, UserName=guest-01, Protocol=Radius, NetworkDeviceName=WLC-03, User-Name=00005e00531a, NAS-IP-Address=10.10.0.66, NAS-Port=88419, Service-Type=Authorize Only, Framed-IP-Address=10.10.0.67, Framed-MTU=1485, Called-Station-ID=00-00-5e-00-53-1b:ssid-06, Called-Station-ID=00-00-5e-00-53-1c:ssid-06, Calling-Station-ID=00-00-5e-00-53-1a, NAS-Identifier=ssid-06, NAS-Port-Type=Wireless - IEEE 802.11, NAS-Port-Id=capwap_90000032, EAP-Key-Name=, cisco-av-pair=service-type=Call Check, cisco-av-pair=audit-session-id=0a0a0042fff9f5c3aa447210, cisco-av-pair=method=mab, cisco-av-pair=addrv6=fe80::1111:2222:3333:4444, cisco-av-pair=client-iif-id=3842050450, cisco-av-pair=vlan-id=702, cisco-av-pair=cisco-wlan-ssid=ssid-06, cisco-av-pair=wlan-profile-name=WLAN-GUEST-PORTAL, Airespace-Wlan-Id=3, OriginalUserName=00005e00531a, MisconfiguredClientFixReason=Passed, NetworkDeviceProfileName=Cisco, NetworkDeviceProfileId=b0699505-3150-4215-a80e-6753d45bf56c, IsThirdPartyDeviceFlow=false, RadiusFlowType=WirelessMAB, SSID=00-00-5e-00-53-1b:ssid-06, AcsSessionID=ISE-NODE-24/330525912/71599221, AuthenticationIdentityStore=Guest Users, SelectedAccessService=Default Network Access, SelectedAuthorizationProfiles=CORP04_GUEST_INTERNET, UseCase=Guest Flow, RequestLatency=4, IdentityGroup=User Identity Groups:GuestType_CORP04_GuestSpecial, IdentityGroup=Endpoint Identity Groups:Profiled:Android, Step=11001, Step=11017, Step=11027, Step=15049, Step=15008, Step=15048, Step=15048, Step=15036, Step=24209, Step=24211, Step=15016, Step=24209, Step=24211, Step=11002, Step=5239, NetworkDeviceGroups=Location#All Locations#City-02, NetworkDeviceGroups=Device Type#All Device Types#DeviceGroup-05, NetworkDeviceGroups=IPSEC#Is IPSEC Device#No, AuthorizationPolicyMatchedRule=INTERNET GUEST SPECIAL, cisco-av-pair=AuthenticationIdentityStore=Guest Users, UserType=GuestUser, CPMSessionID=0a0a0042fff9f5c3aa447210, EndPointMACAddress=00-00-5E-00-53-1A, PostureAssessmentStatus=NotApplicable, EndPointMatchedProfile=Android, ISEPolicySetName=SSID-06, StepLatency=1=0\\;2=0\\;3=0\\;4=0\\;5=0\\;6=0\\;7=1\\;8=0\\;9=0\\;10=1\\;11=1\\;12=0\\;13=0\\;14=0, StepData=5= Aruba.Aruba-Essid-Name, StepData=6= Aruba.Aruba-Essid-Name, TotalAuthenLatency=4, ClientLatency=0, allowEasyWiredSession=false, DTLSSupport=Unknown, HostIdentityGroup=Endpoint Identity Groups:Profiled:Android, Network Device Profile=Cisco, Location=Location#All Locations#City-02, Device Type=Device Type#All Device Types#DeviceGroup-05, IPSEC=IPSEC#Is IPSEC Device#No, Name=User Identity Groups:GuestType_CORP04_GuestSpecial, Name=Endpoint Identity Groups:Profiled:Android, Response={User-Name=guest-01; Class=CACS:0a0a0042fff9f5c3aa447210:ISE-NODE-24/330525912/71599221; Session-Timeout=83760; Termination-Action=Default; cisco-av-pair=profile-name=Android; Airespace-ACL-Name=CORP04-ACL-WIRELESS-CISCO-INET-ONLY; LicenseTypes=1; },"
       status: "notice"
       tags:
         - "source:LOGS_SOURCE"
@@ -9118,12 +9118,12 @@ tests:
       tags:
         - "source:LOGS_SOURCE"
       timestamp: 1797006093626
-  - sample: "<133>Dec 11 09:11:55 ISE-NODE-24 CISE_Failed_Attempts 0003353981 1 0 2026-12-11 09:11:55.195 +00:00 0206692955 5418 NOTICE Guest: Guest Authentication Failed, ConfigVersionId=90, FailureReason=22056 Subject not found in the applicable identity store(s), Framed-IP-Address=10.10.0.78, Calling-Station-ID=00-00-5e-00-53-21, UserType=NON_GUEST, UserName=INVALID, MacAddress=00:00:5E:00:53:21, IpAddress=10.10.0.78, PortalName=CORP04-Guest-Portal-1, EPMacAddress=00:00:5E:00:53:21, NADAddress=10.10.0.66, AuditSessionId=a6D390fBfff9f633ac686fe2, ResponseTime=15, cisco-av-pair=audit-session-id=a6D390fBfff9f633ac686fe2, Step=5418,"
+  - sample: "<133>Dec 11 09:11:55 ISE-NODE-24 CISE_Failed_Attempts 0003353981 1 0 2026-12-11 09:11:55.195 +00:00 0206692955 5418 NOTICE Guest: Guest Authentication Failed, ConfigVersionId=90, FailureReason=22056 Subject not found in the applicable identity store(s), Framed-IP-Address=10.10.0.78, Calling-Station-ID=00-00-5e-00-53-21, UserType=NON_GUEST, UserName=INVALID, MacAddress=00:00:5E:00:53:21, IpAddress=10.10.0.78, PortalName=CORP04-Guest-Portal-1, EPMacAddress=00:00:5E:00:53:21, NADAddress=10.10.0.66, AuditSessionId=0a0a0042fff9f633ac686fe2, ResponseTime=15, cisco-av-pair=audit-session-id=0a0a0042fff9f633ac686fe2, Step=5418,"
     result:
       custom:
         cisco_ise:
           attributes:
-            AuditSessionId: "a6D390fBfff9f633ac686fe2"
+            AuditSessionId: "0a0a0042fff9f633ac686fe2"
             ConfigVersionId: 90
             FailureReason: "22056 Subject not found in the applicable identity store(s)"
             Framed-IP-Address: "10.10.0.78"
@@ -9134,7 +9134,7 @@ tests:
             Step: 5418
             UserName: "INVALID"
             UserType: "NON_GUEST"
-            cisco-av-pair=audit-session-id: "a6D390fBfff9f633ac686fe2"
+            cisco-av-pair=audit-session-id: "0a0a0042fff9f633ac686fe2"
           category: "Failed_Attempts"
           endpoint:
             mac: "00:00:5e:00:53:21"
@@ -9197,7 +9197,7 @@ tests:
           service:
             name: "CORP04-Guest-Portal-1"
           session:
-            uid: "a6D390fBfff9f633ac686fe2"
+            uid: "0a0a0042fff9f633ac686fe2"
           severity: "Informational"
           severity_id: 1
           src_endpoint:
@@ -9219,7 +9219,7 @@ tests:
         timestamp: 1796980315195
         usr:
           name: "INVALID"
-      message: "2026-12-11 09:11:55.195 +00:00 0206692955 5418 NOTICE Guest: Guest Authentication Failed, ConfigVersionId=90, FailureReason=22056 Subject not found in the applicable identity store(s), Framed-IP-Address=10.10.0.78, Calling-Station-ID=00-00-5e-00-53-21, UserType=NON_GUEST, UserName=INVALID, MacAddress=00:00:5E:00:53:21, IpAddress=10.10.0.78, PortalName=CORP04-Guest-Portal-1, EPMacAddress=00:00:5E:00:53:21, NADAddress=10.10.0.66, AuditSessionId=a6D390fBfff9f633ac686fe2, ResponseTime=15, cisco-av-pair=audit-session-id=a6D390fBfff9f633ac686fe2, Step=5418,"
+      message: "2026-12-11 09:11:55.195 +00:00 0206692955 5418 NOTICE Guest: Guest Authentication Failed, ConfigVersionId=90, FailureReason=22056 Subject not found in the applicable identity store(s), Framed-IP-Address=10.10.0.78, Calling-Station-ID=00-00-5e-00-53-21, UserType=NON_GUEST, UserName=INVALID, MacAddress=00:00:5E:00:53:21, IpAddress=10.10.0.78, PortalName=CORP04-Guest-Portal-1, EPMacAddress=00:00:5E:00:53:21, NADAddress=10.10.0.66, AuditSessionId=0a0a0042fff9f633ac686fe2, ResponseTime=15, cisco-av-pair=audit-session-id=0a0a0042fff9f633ac686fe2, Step=5418,"
       status: "notice"
       tags:
         - "source:LOGS_SOURCE"
@@ -9426,12 +9426,12 @@ tests:
       tags:
         - "source:LOGS_SOURCE"
       timestamp: 1797025989346
-  - sample: "<131>Nov 28 12:22:15 ISE-NODE-24 CISE_MyDevices 0002010032 1 0 2026-11-28 12:22:15.916 +00:00 0118560544 88015 ERROR MyDevices: Failed to perform a CoA re-authentication, ConfigVersionId=82, EndpointCoA=Reauth, CPMSessionID=a6D390fBfffB845e112B0e21,"
+  - sample: "<131>Nov 28 12:22:15 ISE-NODE-24 CISE_MyDevices 0002010032 1 0 2026-11-28 12:22:15.916 +00:00 0118560544 88015 ERROR MyDevices: Failed to perform a CoA re-authentication, ConfigVersionId=82, EndpointCoA=Reauth, CPMSessionID=0a0a0042fffB845e112B0e21,"
     result:
       custom:
         cisco_ise:
           attributes:
-            CPMSessionID: "a6D390fBfffB845e112B0e21"
+            CPMSessionID: "0a0a0042fffB845e112B0e21"
             ConfigVersionId: 82
             EndpointCoA: "Reauth"
           category: "MyDevices"
@@ -9477,7 +9477,7 @@ tests:
           priority: 131
           severity: "error"
         timestamp: 1795868535916
-      message: "2026-11-28 12:22:15.916 +00:00 0118560544 88015 ERROR MyDevices: Failed to perform a CoA re-authentication, ConfigVersionId=82, EndpointCoA=Reauth, CPMSessionID=a6D390fBfffB845e112B0e21,"
+      message: "2026-11-28 12:22:15.916 +00:00 0118560544 88015 ERROR MyDevices: Failed to perform a CoA re-authentication, ConfigVersionId=82, EndpointCoA=Reauth, CPMSessionID=0a0a0042fffB845e112B0e21,"
       status: "error"
       tags:
         - "source:LOGS_SOURCE"
@@ -10008,9 +10008,8 @@ tests:
       tags:
         - "source:LOGS_SOURCE"
       timestamp: 1797024650923
-  # Real (anonymized production 5202, sample idx 12), header rebased to the Agent wire format: <181> added, node `/10.10.0.18` suffix dropped; body verbatim.
+  # Real (anonymized production 5202), header rebased to the Agent wire format: <181> added, node `/10.10.0.18` suffix dropped; body verbatim.
   - sample: "<181>Dec 11 23:59:57 ise-node-11 CISE_Passed_Authentications 0003591883 3 0 2026-12-11 23:59:57.806 +07:00 0080085180 5202 NOTICE Device-Administration: Command Authorization succeeded, ConfigVersionId=93, Device IP Address=10.10.0.19, DestinationIPAddress=10.10.0.18, DestinationPort=49, UserName=user-02, CmdSet=[ CmdAV=show CmdArgAV=interface CmdArgAV=mgmt0 CmdArgAV=<cr> ], Protocol=Tacacs, MatchedCommandSet=command-set-01, NetworkDeviceName=NAD-07, Type=Authorization, Privilege-Level=1, Authen-Type=PAP, Service=None, User=user-02, Remote-Address=10.10.0.20, Authen-Method=TacacsPlus, Service-Argument=shell, NetworkDeviceProfileId=90120fcc-e293-c16a-30ad-075e88926a2d, AcsSessionID=ise-node-11/342571976/4357488, AuthenticationIdentityStore=Internal Users, AuthenticationMethod=Lookup, SelectedAccessService=Default Device Admin, SelectedCommandSet=command-set-01, RequestLatency=8, IdentityGroup=User Identity Groups:IDGROUP-01, Step=13005, Step=15049, Step=15008, Step=15048, Step=15041, Step=15013,"
-  # Real (anonymized production 5203, sample idx 20), header rebased to the Agent wire format: <181> added; body verbatim.
     result:
       custom:
         cisco_ise:
@@ -10127,8 +10126,8 @@ tests:
       tags:
         - "source:LOGS_SOURCE"
       timestamp: 1797008397806
+  # Real (anonymized production 5203), header rebased to the Agent wire format: <181> added; body verbatim.
   - sample: "<181>Dec 11 14:23:12 ISE-NODE-17 CISE_Passed_Authentications 0066795705 3 0 2026-12-11 14:23:12.065 -05:00 2409954511 5203 NOTICE Device-Administration: Session Authorization succeeded, ConfigVersionId=487, Device IP Address=10.10.0.29, DestinationIPAddress=10.10.0.30, DestinationPort=49, UserName=SVC-DNAC, CmdSet=[ CmdAV= ], Protocol=Tacacs, NetworkDeviceName=NAD-08, Type=Authorization, Privilege-Level=15, Authen-Type=ASCII, Service=Login, User=SVC-DNAC, Port=tty1, Remote-Address=10.10.0.31, Authen-Method=TacacsPlus, Service-Argument=shell, NetworkDeviceProfileId=3c60214c-054a-cb51-34e4-3fd9be727864, AcsSessionID=ISE-NODE-17/822870803/190562702, AuthenticationIdentityStore=Internal Users, AuthenticationMethod=Lookup, SelectedAccessService=TACACS, SelectedShellProfile=SHELL-PROFILE-01, RequestLatency=15, IdentityGroup=User Identity Groups:IDGROUP-02, Step=13005, Step=15049, Step=15008, Step=15048, Step=15048, Step=15041, Step=22072, Step=15013, Step=24210, Step=24212,"
-  # Real (anonymized production 5402 without Remote-Address, sample idx 21), header rebased to the Agent wire format: <181> added; body verbatim.
     result:
       custom:
         cisco_ise:
@@ -10252,8 +10251,8 @@ tests:
       tags:
         - "source:LOGS_SOURCE"
       timestamp: 1797016992065
+  # Real (anonymized production 5402 without Remote-Address), header rebased to the Agent wire format: <181> added; body verbatim.
   - sample: "<181>Dec 11 11:23:26 ISE-NODE-17 CISE_Failed_Attempts 0066630272 4 0 2026-12-11 11:23:26.901 -05:00 2403606407 5402 NOTICE Failed-Attempt: Command Authorization failed, ConfigVersionId=481, Device IP Address=10.10.0.32, Device Port=58289, DestinationIPAddress=10.10.0.30, DestinationPort=49, UserName=user-03, CmdSet=[ CmdAV=end CmdArgAV=<cr> ], Protocol=Tacacs, NetworkDeviceName=NAD-09, Type=Authorization, Privilege-Level=1, Authen-Type=PAP, Service=None, User=user-03, Authen-Method=TacacsPlus, Service-Argument=shell, NetworkDeviceProfileId=3c60214c-054a-cb51-34e4-3fd9be727864, AcsSessionID=ISE-NODE-17/822870803/926450562, AuthenticationIdentityStore=Internal Users, AuthenticationMethod=Lookup, SelectedAccessService=TACACS, SelectedCommandSet=DenyAllCommands, RequestLatency=20, IdentityGroup=User Identity Groups:IDGROUP-03, FailureReason=13025 Command failed to match a Permit rule, Step=13005, Step=15049, Step=15008, Step=15048, Step=15048, Step=15041, Step=22072, Step=15013,"
-  # Real (anonymized production 51001 via ERS, sample idx 11), header rebased to the Agent wire format: ISO relay time 2026-12-11T17:22:56-05:00 replaced by <181>Dec 11 17:22:56; body verbatim.
     result:
       custom:
         cisco_ise:
@@ -10369,8 +10368,8 @@ tests:
       tags:
         - "source:LOGS_SOURCE"
       timestamp: 1797006206901
+  # Real (anonymized production 51001 via ERS), header rebased to the Agent wire format: ISO relay time 2026-12-11T17:22:56-05:00 replaced by <181>Dec 11 17:22:56; body verbatim.
   - sample: "<181>Dec 11 17:22:56 ise-node-06 CISE_Administrative_and_Operational_Audit 0000080452 1 0 2026-12-11 17:22:56.754 +01:00 0000299756 51001 NOTICE Administrator-Login: Administrator authentication succeeded, ConfigVersionId=1083, AdminInterface=ERS, AdminIPAddress=203.0.113.2, AdminName=admin-01, OperationMessageText=Administrator authentication successful,"
-  # Real (anonymized production 3300 with Response, sample idx 30), header rebased to the Agent wire format: <181> added; body verbatim.
     result:
       custom:
         cisco_ise:
@@ -10455,8 +10454,8 @@ tests:
       tags:
         - "source:LOGS_SOURCE"
       timestamp: 1797006176754
+  # Real (anonymized production 3001 stop), taken from an HP OMI event export that wrapped the ISE line; <181> header added; body verbatim.
   - sample: "<181>Dec 11 12:37:53 ise-node-05 CISE_RADIUS_Accounting 0012009997 1 0 2026-12-11 12:37:53.152 +00:00 0265989191 3001 NOTICE Radius-Accounting: RADIUS Accounting stop request, ConfigVersionId=981, Device IP Address=10.10.0.27, UserName=DEVICE-0002, NetworkDeviceName=NAD-05, User-Name=DEVICE-0002, NAS-IP-Address=10.10.0.27, NAS-Port=0, Service-Type=Login, Framed-IP-Address=10.10.0.28, Class=CACS:cb007106aFctiLrHBm1rp9dCHbiJ6ornLJWrfUnKwADgM_q3ZzK:ise-node-05/600982935/8566454, Called-Station-ID=00005e005317, Calling-Station-ID=00005e00530f, Acct-Status-Type=Stop, Acct-Delay-Time=0, Acct-Input-Octets=7713, Acct-Output-Octets=7837, Acct-Session-Id=00005E005319-00005E00530F-6B1BEE93-1186, Acct-Session-Time=14, Acct-Input-Packets=269, Acct-Output-Packets=20, Acct-Terminate-Cause=Lost Service, Acct-Multi-Session-Id=00005E00530F-1796992652, Acct-Input-Gigawords=0, Acct-Output-Gigawords=0, Event-Timestamp=1796992673, NAS-Port-Type=Wireless - IEEE 802.11, Aruba-Essid-Name=SSID-02, Aruba-Location-Id=AP-02, Aruba-User-Vlan=801, Aruba-User-Role=SSID-02, AcsSessionID=ise-node-05/600982935/2644613, SelectedAccessService=Default Network Access, RequestLatency=2, Step=11004, Step=11017, Step=15049, Step=15008, Step=15048, Step=15048, Step=22084, Step=11005, NetworkDeviceGroups=Location#All Locations#Region-02#Country-02#Site-01, NetworkDeviceGroups=Device Type#All Device Types#Wireless Controller#DeviceGroup-02, NetworkDeviceGroups=IPSEC#Is IPSEC Device#No, NetworkDeviceGroups=DNAC#DNAC Devices, CPMSessionID=cb007106aFctiLrHBm1rp9dCHbiJ6ornLJWrfUnKwADgM_q3ZzK, TotalAuthenLatency=2, ClientLatency=0, DNAC=DNAC#DNAC Devices, Network Device Profile=Cisco, Location=Location#All Locations#Region-02#Country-02#Site-01, Device Type=Device Type#All Device Types#Wireless Controller#DeviceGroup-02, IPSEC=IPSEC#Is IPSEC Device#No, "
-  # Constructed (TEST ONLY, no real sample of this form yet): real 3002 of test 59, Acct-Input-Gigawords=1 (was 0), so the input octet counter has wrapped.
     result:
       custom:
         cisco_ise:
@@ -10598,8 +10597,8 @@ tests:
       tags:
         - "source:LOGS_SOURCE"
       timestamp: 1796992673152
+  # Constructed (TEST ONLY, no real sample of this form yet): an anonymized production 3002 interim update, Acct-Input-Gigawords=1 (was 0), so the input octet counter has wrapped.
   - sample: "<181>Dec 11 11:22:26 ise-node-08 CISE_RADIUS_Accounting 0003829566 3 0 2026-12-11 11:22:26.241 -05:00 0106327964 3002 NOTICE Radius-Accounting: RADIUS Accounting watchdog update, ConfigVersionId=46, Device IP Address=10.10.0.13, UserName=AutoP-Device01.corp03.example.com, NetworkDeviceName=NAD-06, User-Name=AutoP-Device01.corp03.example.com, NAS-IP-Address=10.10.0.13, NAS-Port=8017, Framed-IP-Address=10.10.0.14, Called-Station-ID=00-00-5e-00-53-07, Called-Station-ID=00-00-5e-00-53-08:CORP03, Calling-Station-ID=00-00-5e-00-53-09, NAS-Identifier=WLC-02, Acct-Status-Type=Interim-Update, Acct-Delay-Time=0, Acct-Input-Octets=202195472, Acct-Output-Octets=969228762, Acct-Session-Id=00042941, Acct-Authentic=Remote, Acct-Input-Packets=382147, Acct-Output-Packets=945053, Acct-Input-Gigawords=1, Acct-Output-Gigawords=0, Event-Timestamp=1797006146, NAS-Port-Type=Wireless - IEEE 802.11, NAS-Port-Id=capwap_900001d8, Framed-IPv6-Address=fe80::1111:2222:3333:4444, cisco-av-pair=dc-profile-name=Un-Classified Device,"
-  # Constructed (TEST ONLY, no real sample of this form yet): real 3000 of test 58, Framed-IP-Address removed, so the Calling-Station-ID is the only endpoint identifier.
     result:
       custom:
         cisco_ise:
@@ -10716,6 +10715,7 @@ tests:
       tags:
         - "source:LOGS_SOURCE"
       timestamp: 1797006146241
+  # Constructed (TEST ONLY, no real sample of this form yet): an anonymized production 3000 start, Framed-IP-Address removed, so the Calling-Station-ID is the only endpoint identifier.
   - sample: "<181>Dec 11 05:21:42 ise-node-02 CISE_RADIUS_Accounting 0007214952 2 0 2026-12-11 05:21:42.424 -05:00 0098383543 3000 NOTICE Radius-Accounting: RADIUS Accounting start request, ConfigVersionId=54, Device IP Address=10.10.0.3, UserName=00-00-5E-00-53-03, NetworkDeviceName=Catalyst9800, User-Name=00-00-5E-00-53-03, NAS-IP-Address=10.10.0.3, NAS-Port=3512, Class=CACS:03000A0Afffc583fac78e6c2:ise-node-02/379733052/4873945, Called-Station-ID=00-00-5e-00-53-04, Calling-Station-ID=00-00-5e-00-53-03, NAS-Identifier=WLC-01, Acct-Status-Type=Start, Acct-Delay-Time=0, Acct-Session-Id=00023f04, Acct-Authentic=Remote, Event-Timestamp=1796984502, NAS-Port-Type=Wireless - IEEE 802.11, NAS-Port-Id=capwap_900000de, cisco-av-pair=audit-session-id=03000A0Afffc583fac78e6c2, cisco-av-pair=vlan-id=53, cisco-av-pair=method=mab, cisco-av-pair=cisco-wlan-ssid=Corp01Guest, cisco-av-pair=wlan-profile-name=Corp01Guest, Airespace-Wlan-Id=8, AcsSessionID=ise-node-02/379733052/2422867, SelectedAccessService=access-service-01, RequestLatency=3, Step=11004, Step=11017, Step=15049, Step=15008, Step=22095, Step=11005, NetworkDeviceGroups=Device Type#All Device Types#Catalyst9800, NetworkDeviceGroups=DNAC#DNAC Devices, NetworkDeviceGroups=Location#All Locations, CPMSessionID=03000A0Afffc583fac78e6c2, StepLatency=1=0;2=1;3=1;4=0;5=0, TotalAuthenLatency=3, ClientLatency=0, DNAC=DNAC#DNAC Devices, Model Name=Catalyst9800, Network Device Profile=Cisco, Location=Location#All Locations,"
     result:
       custom:
@@ -10842,91 +10842,90 @@ tests:
       timestamp: 1796984502424
   # Constructed (TEST ONLY, no real sample of this form yet): real 60115 of 2026-11-03, syslog PRI removed (as some relays forward it).
   - sample: "Nov  3 14:18:38 ise-1 CISE_Administrative_and_Operational_Audit 0000000233 1 0 2026-11-03 14:18:38.339 +00:00 0000001899 60115 NOTICE Administrator-Login: A CLI user has logged in from SSH, ConfigVersionId=138, AdminInterface=CLI, AdminIPAddress=192.168.254.11, AdminName=admin, OperationMessageText=User 'admin' logged in to CLI SSH session from SSH client IP: 192.168.254.11, AcsInstance=ise-1,"
+    result:
+      custom:
+        cisco_ise:
+          attributes:
+            AcsInstance: "ise-1"
+            AdminIPAddress: "192.168.254.11"
+            AdminInterface: "CLI"
+            AdminName: "admin"
+            ConfigVersionId: 138
+            OperationMessageText: "User 'admin' logged in to CLI SSH session from SSH client IP: 192.168.254.11"
+          category: "Administrative_and_Operational_Audit"
+          message_class: "Administrator-Login"
+          message_code: "60115"
+          message_id: "0000000233"
+          message_text: "A CLI user has logged in from SSH"
+          node: "ise-1"
+          segment:
+            number: 0
+            total: 1
+          sequence: "0000001899"
+          severity: "NOTICE"
+        evt:
+          name: "Administrator-Login"
+        network:
+          client:
+            ip: "192.168.254.11"
+        ocsf:
+          activity_id: 1
+          activity_name: "Logon"
+          actor:
+            user:
+              name: "admin"
+              type: "Admin"
+              type_id: 2
+          auth_protocol: "Unknown"
+          auth_protocol_id: 0
+          category_name: "Identity & Access Management"
+          category_uid: 3
+          class_name: "Authentication"
+          class_uid: 3002
+          device:
+            hostname: "ise-1"
+            type: "Server"
+            type_id: 1
+          dst_endpoint:
+            hostname: "ise-1"
+          is_remote: true
+          logon_type: "Remote Interactive"
+          logon_type_id: 10
+          message: "A CLI user has logged in from SSH"
+          metadata:
+            correlation_uid: "ise-1/0000000233"
+            event_code: "60115"
+            log_name: "Administrative_and_Operational_Audit"
+            product:
+              name: "Identity Services Engine"
+              vendor_name: "Cisco"
+            profiles:
+              - "host"
+            version: "1.5.0"
+          service:
+            name: "CLI"
+          severity: "Informational"
+          severity_id: 1
+          src_endpoint:
+            ip: "192.168.254.11"
+          status: "Success"
+          status_detail: "User 'admin' logged in to CLI SSH session from SSH client IP: 192.168.254.11"
+          status_id: 1
+          time: 1793715518339
+          user:
+            name: "admin"
+            type: "Admin"
+            type_id: 2
+        timestamp: 1793715518339
+        usr:
+          name: "admin"
+      message: "2026-11-03 14:18:38.339 +00:00 0000001899 60115 NOTICE Administrator-Login: A CLI user has logged in from SSH, ConfigVersionId=138, AdminInterface=CLI, AdminIPAddress=192.168.254.11, AdminName=admin, OperationMessageText=User 'admin' logged in to CLI SSH session from SSH client IP: 192.168.254.11, AcsInstance=ise-1,"
+      status: "notice"
+      tags:
+        - "source:LOGS_SOURCE"
+      timestamp: 1793715518339
   # Constructed (TEST ONLY, no real sample of this form yet): real 60115 of 2026-11-03, header time rewritten as ISO 8601 and PRI removed (as some relays forward it).
-    result:
-      custom:
-        cisco_ise:
-          attributes:
-            AcsInstance: "ise-1"
-            AdminIPAddress: "192.168.254.11"
-            AdminInterface: "CLI"
-            AdminName: "admin"
-            ConfigVersionId: 138
-            OperationMessageText: "User 'admin' logged in to CLI SSH session from SSH client IP: 192.168.254.11"
-          category: "Administrative_and_Operational_Audit"
-          message_class: "Administrator-Login"
-          message_code: "60115"
-          message_id: "0000000233"
-          message_text: "A CLI user has logged in from SSH"
-          node: "ise-1"
-          segment:
-            number: 0
-            total: 1
-          sequence: "0000001899"
-          severity: "NOTICE"
-        evt:
-          name: "Administrator-Login"
-        network:
-          client:
-            ip: "192.168.254.11"
-        ocsf:
-          activity_id: 1
-          activity_name: "Logon"
-          actor:
-            user:
-              name: "admin"
-              type: "Admin"
-              type_id: 2
-          auth_protocol: "Unknown"
-          auth_protocol_id: 0
-          category_name: "Identity & Access Management"
-          category_uid: 3
-          class_name: "Authentication"
-          class_uid: 3002
-          device:
-            hostname: "ise-1"
-            type: "Server"
-            type_id: 1
-          dst_endpoint:
-            hostname: "ise-1"
-          is_remote: true
-          logon_type: "Remote Interactive"
-          logon_type_id: 10
-          message: "A CLI user has logged in from SSH"
-          metadata:
-            correlation_uid: "ise-1/0000000233"
-            event_code: "60115"
-            log_name: "Administrative_and_Operational_Audit"
-            product:
-              name: "Identity Services Engine"
-              vendor_name: "Cisco"
-            profiles:
-              - "host"
-            version: "1.5.0"
-          service:
-            name: "CLI"
-          severity: "Informational"
-          severity_id: 1
-          src_endpoint:
-            ip: "192.168.254.11"
-          status: "Success"
-          status_detail: "User 'admin' logged in to CLI SSH session from SSH client IP: 192.168.254.11"
-          status_id: 1
-          time: 1793715518339
-          user:
-            name: "admin"
-            type: "Admin"
-            type_id: 2
-        timestamp: 1793715518339
-        usr:
-          name: "admin"
-      message: "2026-11-03 14:18:38.339 +00:00 0000001899 60115 NOTICE Administrator-Login: A CLI user has logged in from SSH, ConfigVersionId=138, AdminInterface=CLI, AdminIPAddress=192.168.254.11, AdminName=admin, OperationMessageText=User 'admin' logged in to CLI SSH session from SSH client IP: 192.168.254.11, AcsInstance=ise-1,"
-      status: "notice"
-      tags:
-        - "source:LOGS_SOURCE"
-      timestamp: 1793715518339
   - sample: "2026-11-03T09:18:38-05:00 ise-1 CISE_Administrative_and_Operational_Audit 0000000233 1 0 2026-11-03 14:18:38.339 +00:00 0000001899 60115 NOTICE Administrator-Login: A CLI user has logged in from SSH, ConfigVersionId=138, AdminInterface=CLI, AdminIPAddress=192.168.254.11, AdminName=admin, OperationMessageText=User 'admin' logged in to CLI SSH session from SSH client IP: 192.168.254.11, AcsInstance=ise-1,"
-  # Constructed (TEST ONLY, no real sample of this form yet): real 60115 of 2026-11-03, syslog header removed (the line starts with CISE_, as some relays forward it).
     result:
       custom:
         cisco_ise:
@@ -11009,8 +11008,8 @@ tests:
       tags:
         - "source:LOGS_SOURCE"
       timestamp: 1793715518339
+  # Constructed (TEST ONLY, no real sample of this form yet): real 60115 of 2026-11-03, syslog header removed (the line starts with CISE_, as some relays forward it).
   - sample: "CISE_Administrative_and_Operational_Audit 0000000233 1 0 2026-11-03 14:18:38.339 +00:00 0000001899 60115 NOTICE Administrator-Login: A CLI user has logged in from SSH, ConfigVersionId=138, AdminInterface=CLI, AdminIPAddress=192.168.254.11, AdminName=admin, OperationMessageText=User 'admin' logged in to CLI SSH session from SSH client IP: 192.168.254.11, AcsInstance=ise-1,"
-  # Constructed (TEST ONLY, no real sample of this form yet): real 3300 of test 95, `User=user-11` removed, so the record names no user.
     result:
       custom:
         cisco_ise:
@@ -11085,6 +11084,7 @@ tests:
       tags:
         - "source:LOGS_SOURCE"
       timestamp: 1793715518339
+  # Constructed (TEST ONLY, no real sample of this form yet): the anonymized production 3300 without syslog PRI above, `User=user-11` removed, so the record names no user.
   - sample: "Dec 11 21:30:50 ise-node-12 CISE_TACACS_Accounting 0000902856 1 0 2026-12-11 21:30:50.923 +00:00 0041699370 3300 NOTICE Tacacs-Accounting: TACACS+ Accounting with Command, ConfigVersionId=13, Device IP Address=10.10.0.55, CmdSet=[ CmdAV=show ip interface brief <cr> ], NetworkDeviceName=NAD-20, Type=Accounting, Privilege-Level=15, Service=Login, Port=tty1, Remote-Address=10.10.0.56, Authen-Method=TacacsPlus, AVPair=task_id=6958, AVPair=timezone=utc, AVPair=start_time=1797024650, AVPair=priv-lvl=1, AcctRequest-Flags=Stop, Service-Argument=shell, AcsSessionID=ise-node-12/726919214/447343, SelectedAccessService=Default Device Admin, RequestLatency=2, Step=13006, Step=15049, Step=15008, Step=15048, Step=13035, NetworkDeviceGroups=Location#All Locations#Site-09, NetworkDeviceGroups=Device Type#All Device Types#Network Switches#Cisco IOS-XE, NetworkDeviceGroups=IPSEC#Is IPSEC Device#No, CPMSessionID=542644613810.10.0.5550166Accounting5426446138, TotalAuthenLatency=2, ClientLatency=0, Model Name=C9200L-48P-4X, Software Version=17.15.06, Network Device Profile=Cisco, Location=Location#All Locations#Site-09, Device Type=Device Type#All Device Types#Network Switches#Cisco IOS-XE, IPSEC=IPSEC#Is IPSEC Device#No, Response={AcctReply-Status=Success; },"
     result:
       custom:
