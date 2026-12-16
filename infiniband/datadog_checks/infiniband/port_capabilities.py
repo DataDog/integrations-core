@@ -210,7 +210,7 @@ def _read_sysfs_text(path: str) -> str | None:
         return None
 
 
-def _netdev_in_local_netns(netdev: str, sysfs_class_root: str) -> bool:
+def _netdev_in_local_netns(netdev: str, sysfs_class_root: str, device: str | None = None) -> bool:
     """Verify `netdev` in the caller's netns is the same interface as under `sysfs_class_root`.
 
     When a containerized Agent reads host sysfs via `/host/sys/class`, SIOCETHTOOL
@@ -221,13 +221,14 @@ def _netdev_in_local_netns(netdev: str, sysfs_class_root: str) -> bool:
     if os.path.normpath(sysfs_class_root) == "/sys/class":
         return True
 
-    host_net_class = os.path.join(sysfs_class_root, "net")
-    if not os.path.isdir(host_net_class):
-        # Standalone mount or symlink of the infiniband directory without a sibling
-        # net class directory: cannot verify netns mismatch, so allow local lookup.
-        return True
+    candidates = [os.path.join(sysfs_class_root, "net", netdev)]
+    if device:
+        candidates.append(os.path.join(sysfs_class_root, "infiniband", device, "device", "net", netdev))
 
-    host_net = os.path.join(host_net_class, netdev)
+    host_net = next((p for p in candidates if os.path.isdir(p)), None)
+    if host_net is None:
+        return False
+
     local_net = os.path.join("/sys/class/net", netdev)
     for attr in ("ifindex", "address"):
         host_val = _read_sysfs_text(os.path.join(host_net, attr))
@@ -237,11 +238,13 @@ def _netdev_in_local_netns(netdev: str, sysfs_class_root: str) -> bool:
     return True
 
 
-def query_ethtool_capabilities(netdev: str, sysfs_class_root: str = "/sys/class") -> tuple[float | None, int | None]:
+def query_ethtool_capabilities(
+    netdev: str, sysfs_class_root: str = "/sys/class", device: str | None = None
+) -> tuple[float | None, int | None]:
     """Query supported max rate (bits/s) and lane width for a Linux netdev via ETHTOOL_GLINKSETTINGS."""
     if not sys.platform.startswith("linux") or fcntl is None or not netdev:
         return None, None
-    if not _netdev_in_local_netns(netdev, sysfs_class_root):
+    if not _netdev_in_local_netns(netdev, sysfs_class_root, device):
         return None, None
 
     ifname = netdev.encode("ascii", errors="ignore")[: IFNAMSIZ - 1].ljust(IFNAMSIZ, b"\x00")
@@ -474,7 +477,7 @@ def query_port_max_capabilities(
     if link_layer == "infiniband":
         lookups.append(partial(query_umad_portinfo_capabilities, device, port, sysfs_class_root))
     if netdev:
-        lookups.append(partial(query_ethtool_capabilities, netdev, sysfs_class_root))
+        lookups.append(partial(query_ethtool_capabilities, netdev, sysfs_class_root, device))
 
     # A RoCE port whose netdev is not bound yet has no gid_attrs/ndevs entry.
     transient: TransientLookupError | None = (

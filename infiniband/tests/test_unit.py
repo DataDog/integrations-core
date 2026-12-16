@@ -498,15 +498,33 @@ def test_query_ethtool_capabilities_skips_mismatched_netns(tmp_path):
         mock_fcntl.ioctl.assert_not_called()
 
 
-def test_query_ethtool_capabilities_allows_standalone_sysfs_mount(tmp_path):
-    # A standalone mount or symlink of the infiniband class directory without a
-    # sibling net/ directory must not be treated as a netns mismatch.
+def test_query_ethtool_capabilities_standalone_sysfs_mount(tmp_path):
+    # Without a sibling net/ directory, verify identity through the RDMA device's
+    # own device/net/<netdev> directory; if that is also absent, fail closed.
     with (
         mock.patch('datadog_checks.infiniband.port_capabilities.sys.platform', 'linux'),
         mock.patch('datadog_checks.infiniband.port_capabilities.fcntl') as mock_fcntl,
     ):
+        assert query_ethtool_capabilities('ens5f0', str(tmp_path), 'mlx5_0') == (None, None)
+        mock_fcntl.ioctl.assert_not_called()
+
+    dev_net = tmp_path / "infiniband" / "mlx5_0" / "device" / "net" / "ens5f0"
+    dev_net.mkdir(parents=True)
+    (dev_net / "ifindex").write_text("7\n")
+    (dev_net / "address").write_text("aa:bb:cc:dd:ee:ff\n")
+
+    def fake_read(path):
+        if path.startswith("/sys/class/net/"):
+            return "7" if path.endswith("ifindex") else "aa:bb:cc:dd:ee:ff"
+        return open(path).read().strip()
+
+    with (
+        mock.patch('datadog_checks.infiniband.port_capabilities.sys.platform', 'linux'),
+        mock.patch('datadog_checks.infiniband.port_capabilities.fcntl') as mock_fcntl,
+        mock.patch('datadog_checks.infiniband.port_capabilities._read_sysfs_text', side_effect=fake_read),
+    ):
         mock_fcntl.ioctl.side_effect = OSError(errno.EOPNOTSUPP, 'Operation not supported')
-        assert query_ethtool_capabilities('ens5f0', str(tmp_path)) == (None, None)
+        assert query_ethtool_capabilities('ens5f0', str(tmp_path), 'mlx5_0') == (None, None)
         mock_fcntl.ioctl.assert_called_once()
 
 
@@ -599,9 +617,9 @@ def test_cached_capabilities_refresh_after_ttl(aggregator, instance, mock_fs):
 
 def test_cached_capabilities_preserved_on_failed_refresh(aggregator, instance, mock_fs):
     # If an hourly refresh temporarily returns (None, None) (e.g. mlx5 firmware
-    # busy), keep the previous cached capabilities and retry after backoff rather
-    # than replacing them with a permanent miss.
-    capabilities = mock.MagicMock(side_effect=[(200e9, 4), (None, None), (400e9, 4)])
+    # busy), keep the previous cached capabilities during the grace period and
+    # retry; once the grace period passes, accept the permanent miss.
+    capabilities = mock.MagicMock(side_effect=[(200e9, 4), (None, None), (None, None)])
     monotonic = mock.MagicMock(return_value=100.0)
 
     with (
@@ -611,17 +629,17 @@ def test_cached_capabilities_preserved_on_failed_refresh(aggregator, instance, m
         check = InfinibandCheck('infiniband', {}, [instance])
         check.check({})
 
-        # Refresh fails with (None, None): previous 200G capability is preserved.
+        # Within the grace period after TTL expiry: previous 200G capability is preserved.
         monotonic.return_value = 3700.0
         check.check({})
+        aggregator.assert_metric('infiniband.port.rate.max', value=200e9, count=2)
 
-        # After backoff, refresh succeeds with the new 400G capability.
-        monotonic.return_value = 3760.0
+        # Past the grace period (expires_at + TTL = 7300): permanent miss replaces stale entry.
+        monotonic.return_value = 7300.0
         check.check({})
 
     assert capabilities.call_count == 3
     aggregator.assert_metric('infiniband.port.rate.max', value=200e9, count=2)
-    aggregator.assert_metric('infiniband.port.rate.max', value=400e9, count=1)
 
 
 @pytest.mark.parametrize(

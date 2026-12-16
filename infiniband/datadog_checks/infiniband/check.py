@@ -237,7 +237,12 @@ class InfinibandCheck(AgentCheck):
 
         try:
             capabilities = query_port_max_capabilities(device, port, link_layer, netdev, sysfs_class_root)
-            if cached is not None and capabilities == (None, None):
+            if (
+                cached is not None
+                and capabilities == (None, None)
+                and cached[1] is not None
+                and now < cached[1] + CAPABILITY_CACHE_TTL_SECONDS
+            ):
                 raise TransientLookupError("capability refresh returned no data")
         except TransientLookupError as e:
             delay = (
