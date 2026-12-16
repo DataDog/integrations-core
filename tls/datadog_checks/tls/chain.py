@@ -15,7 +15,7 @@ from dataclasses import dataclass
 from hashlib import sha256
 
 from cryptography import x509
-from cryptography.exceptions import UnsupportedAlgorithm
+from cryptography.exceptions import InvalidSignature, UnsupportedAlgorithm
 from cryptography.hazmat.primitives.asymmetric import dsa, ec, ed448, ed25519, rsa
 
 from datadog_checks.base.constants import ServiceCheck
@@ -116,11 +116,33 @@ def describe_certificate(cert: x509.Certificate, is_first: bool) -> CertificateA
 
 
 def _is_self_signed(cert: x509.Certificate) -> bool:
+    """Return whether a self-issued certificate is signed by its own key, as opposed to a key rollover."""
     try:
         cert.verify_directly_issued_by(cert)
-    except Exception:
+    except InvalidSignature:
         return False
+    except Exception:
+        # cryptography cannot verify some signature algorithms, notably the weak ones this check flags,
+        # so fall back to the key identifiers: a rollover certificate names a different issuing key.
+        return not _names_other_issuer_key(cert)
     return True
+
+
+def _names_other_issuer_key(cert: x509.Certificate) -> bool:
+    try:
+        authority_key_id = cert.extensions.get_extension_for_class(x509.AuthorityKeyIdentifier).value.key_identifier
+    except x509.ExtensionNotFound:
+        return False
+    if authority_key_id is None:
+        return False
+    try:
+        subject_key_id = cert.extensions.get_extension_for_class(x509.SubjectKeyIdentifier).value.digest
+    except x509.ExtensionNotFound:
+        try:
+            subject_key_id = x509.SubjectKeyIdentifier.from_public_key(cert.public_key()).digest
+        except Exception:
+            return False
+    return authority_key_id != subject_key_id
 
 
 def _describe_public_key(cert: x509.Certificate) -> tuple[str, int | None, str | None]:
@@ -145,15 +167,16 @@ def _describe_public_key(cert: x509.Certificate) -> tuple[str, int | None, str |
 def assess_chain(described: list[CertificateAlgorithms]) -> ChainAssessment:
     """Find algorithms that browsers reject or will reject.
 
-    A self-issued certificate's own signature is never judged: trust in a root comes from the trust
-    store, not from its self-signature.
+    The self-signature of a root behind the first certificate is never judged: trust in it comes from
+    the trust store, not from its self-signature. The first certificate is the one the endpoint
+    presents, so its signature is always judged, even when it is self-signed and classified as a root.
     """
     status = ServiceCheck.OK
     problems = []
 
-    for cert in described:
+    for index, cert in enumerate(described):
         weak_signature = cert.signature_hash in WEAK_SIGNATURE_HASHES or cert.signature_oid in WEAK_SIGNATURE_OIDS
-        if weak_signature and not cert.self_issued:
+        if weak_signature and not (index > 0 and cert.position == ROOT):
             status = max(status, ServiceCheck.CRITICAL)
             problems.append(f'{cert.position} {cert.subject} is signed with {cert.signature_algorithm}')
 

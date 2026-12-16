@@ -65,12 +65,13 @@ def make_certificate(
     *,
     ca: bool = True,
     signature: str = 'sha256',
+    key_ids: bool = False,
 ) -> Credentials:
     key = make_key(key_type)
     subject = x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, name)])
     issuer_name, issuer_key = (issuer[0].subject, issuer[1]) if issuer else (subject, key)
     now = datetime.now(timezone.utc)
-    cert = (
+    builder = (
         x509.CertificateBuilder()
         .subject_name(subject)
         .issuer_name(issuer_name)
@@ -80,8 +81,12 @@ def make_certificate(
         .not_valid_after(now + timedelta(days=30))
         .add_extension(x509.BasicConstraints(ca=ca, path_length=None), critical=True)
         .add_extension(x509.SubjectAlternativeName([x509.DNSName(name)]), critical=False)
-        .sign(issuer_key, hashes.SHA256())
     )
+    if key_ids:
+        builder = builder.add_extension(
+            x509.SubjectKeyIdentifier.from_public_key(key.public_key()), critical=False
+        ).add_extension(x509.AuthorityKeyIdentifier.from_issuer_public_key(issuer_key.public_key()), critical=False)
+    cert = builder.sign(issuer_key, hashes.SHA256())
     return (cert if signature == 'sha256' else relabel_signature(cert, signature)), key
 
 
@@ -140,6 +145,13 @@ def make_chain(
             ]
         ],
         pytest.param(make_chain(root_signature='sha1'), TLSCheck.OK, None, id='root-self-signature-is-not-judged'),
+        # The first certificate is the one the endpoint presents, so its self-signature is judged.
+        pytest.param(
+            [make_certificate('localhost', 'rsa2048', ca=False, signature='sha1')],
+            TLSCheck.CRITICAL,
+            'root CN=localhost is signed with sha1WithRSAEncryption',
+            id='served-self-signed-sha1',
+        ),
         pytest.param(
             make_chain(intermediate_key='rsa1024'),
             TLSCheck.CRITICAL,
@@ -159,6 +171,21 @@ def test_assess_chain(chain: list[Credentials], expected_status: int, expected_p
 
     assert assessment.status == expected_status
     assert assessment.problems == ([expected_problem] if expected_problem else [])
+
+
+def test_lone_self_signed_root_with_unverifiable_signature_is_a_root():
+    # cryptography cannot verify MD5 signatures, so the root is recognized by its key identifiers instead.
+    root = make_certificate('Test Root', 'rsa2048', signature='md5', key_ids=True)[0]
+
+    assert [cert.position for cert in describe_chain([root])] == ['root']
+
+
+def test_self_issued_certificate_naming_another_key_is_a_leaf():
+    # On a key rollover, a self-issued certificate is signed by the previous key, which the AKI names.
+    old_key = make_certificate('localhost', 'rsa2048', key_ids=True)
+    rollover = make_certificate('localhost', 'rsa2048', old_key, signature='md5', key_ids=True)[0]
+
+    assert [cert.position for cert in describe_chain([rollover])] == ['leaf']
 
 
 def test_assess_chain_reports_the_most_severe_status():
@@ -208,6 +235,39 @@ def test_local_unreadable_chain(tmp_path: Path, mocker: MockerFixture, aggregato
     aggregator.assert_service_check(
         SERVICE_CHECK_CHAIN_ALGORITHMS, status=TLSCheck.UNKNOWN, message='malformed certificate', count=1
     )
+
+
+def test_local_bundle_with_unparsable_certificate(tmp_path: Path, aggregator: AggregatorStub):
+    # A leaf-only verdict would hide the P-256 intermediate after the corrupt block.
+    leaf, intermediate, _ = make_chain(intermediate_key='p256')
+    corrupt = b'-----BEGIN CERTIFICATE-----\nbm90IGEgY2VydGlmaWNhdGU=\n-----END CERTIFICATE-----\n'
+    path = tmp_path / 'bundle.pem'
+    path.write_bytes(
+        leaf[0].public_bytes(serialization.Encoding.PEM)
+        + corrupt
+        + intermediate[0].public_bytes(serialization.Encoding.PEM)
+    )
+    check = TLSCheck('tls', {}, [{'local_cert_path': str(path), 'tls_validate_hostname': False}])
+
+    check.check(None)
+
+    aggregator.assert_service_check(SERVICE_CHECK_CHAIN_ALGORITHMS, status=TLSCheck.UNKNOWN, tags=check._tags, count=1)
+
+
+def test_remote_chain_with_unparsable_certificate(mocker: MockerFixture, aggregator: AggregatorStub):
+    leaf, _, _ = make_chain()
+    der = leaf[0].public_bytes(serialization.Encoding.DER)
+    check = TLSCheck('tls', {}, [{'server': 'localhost'}])
+    remote = check.checker
+    mocker.patch.object(remote, '_get_connection', return_value=mocker.MagicMock())
+    mocker.patch.object(
+        remote, '_get_cert_and_protocol_version', return_value=(leaf[0], 'TLSv1.3', [der, b'not a certificate'])
+    )
+    mocker.patch.object(check, 'validate_certificate')
+
+    check.check(None)
+
+    aggregator.assert_service_check(SERVICE_CHECK_CHAIN_ALGORITHMS, status=TLSCheck.UNKNOWN, tags=check._tags, count=1)
 
 
 def serve_and_check(check: TLSCheck, server_context: ssl.SSLContext, mocker: MockerFixture) -> None:

@@ -8,7 +8,7 @@ from pathlib import Path
 from ssl import CERT_NONE, PROTOCOL_TLS_CLIENT, SSLContext, SSLSocket
 from struct import pack, unpack
 
-from cryptography.x509.base import Certificate, load_der_x509_certificate
+from cryptography.x509.base import load_der_x509_certificate
 from cryptography.x509.extensions import ExtensionNotFound
 from cryptography.x509.oid import AuthorityInformationAccessOID, ExtensionOID
 
@@ -159,7 +159,15 @@ class TLSRemoteCheck(object):
         self.agent_check.validate_certificate(cert)
         self.agent_check.check_age(cert)
         if cert is not None:
-            self.agent_check.check_chain_algorithms(self._load_chain(chain_der) or [cert])
+            try:
+                chain = [load_der_x509_certificate(der) for der in chain_der]
+            except Exception as e:
+                # A leaf-only verdict would hide problems in the certificates that failed to parse.
+                self.log.debug('Error while deserializing the certificate chain: %s', e)
+                self.agent_check.report_chain_algorithms_unknown('unable to parse the certificate chain: {}'.format(e))
+            else:
+                # The chain is empty when the TLS library cannot return it; assess the leaf alone then.
+                self.agent_check.check_chain_algorithms(chain or [cert])
         elif sock is not None:
             # The connection worked but the handshake or parsing failed, so `tls.cert_validation` is CRITICAL.
             self.agent_check.report_chain_algorithms_unknown()
@@ -240,13 +248,6 @@ class TLSRemoteCheck(object):
             self.log.debug('Could not get the certificate chain, using only the peer certificate: %s', e)
             return [der_cert]
         return dedupe_der_chain(sent, verified or [])
-
-    def _load_chain(self, chain_der: list[bytes]) -> list[Certificate]:
-        try:
-            return [load_der_x509_certificate(der) for der in chain_der]
-        except Exception as e:
-            self.log.debug('Error while deserializing the certificate chain: %s', e)
-            return []
 
     def _get_connection(self):
         try:

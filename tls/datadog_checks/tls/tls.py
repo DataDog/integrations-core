@@ -179,7 +179,7 @@ class TLSCheck(AgentCheck):
     def check_chain_algorithms(self, chain: list[Certificate]) -> None:
         """Report whether the chain uses key or signature algorithms that browsers reject.
 
-        The first certificate of `chain` is the leaf.
+        The first certificate of `chain` is the leaf, unless it is self-signed, in which case it is a root.
         """
         if not self._check_chain_algorithms or not chain:
             return
@@ -205,16 +205,20 @@ class TLSCheck(AgentCheck):
             message = None
         self.service_check(SERVICE_CHECK_CHAIN_ALGORITHMS, assessment.status, tags=self._tags, message=message)
 
-    def report_chain_algorithms_unknown(self) -> None:
-        """Report that the chain could not be assessed because the certificate was not retrieved or validated."""
+    def report_chain_algorithms_unknown(self, reason: str | None = None) -> None:
+        """Report that the chain could not be assessed.
+
+        Without a `reason`, the certificate was not retrieved or validated.
+        """
         if not self._check_chain_algorithms:
             return
+        if reason is None:
+            reason = 'the certificate was not retrieved or validated, see `{}`'.format(SERVICE_CHECK_VALIDATION)
         self.service_check(
             SERVICE_CHECK_CHAIN_ALGORITHMS,
             self.UNKNOWN,
             tags=self._tags,
-            message='Could not assess the certificate chain: the certificate was not retrieved or validated, '
-            'see `{}`'.format(SERVICE_CHECK_VALIDATION),
+            message='Could not assess the certificate chain: {}'.format(reason),
         )
 
     def check_age(self, cert):
