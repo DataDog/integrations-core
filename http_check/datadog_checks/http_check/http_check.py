@@ -117,7 +117,7 @@ class HTTPCheck(AgentCheck):
         service_checks = []
         service_checks_tags = self._get_service_checks_tags(instance)
         r: HTTPResponse | None = None
-        peer_cert = None
+        peer_cert: bytes | dict | None = None
         http_outcome = None
         try:
             parsed_uri = urlparse(addr)
@@ -250,9 +250,12 @@ class HTTPCheck(AgentCheck):
             else:
                 status, days_left, seconds_left, msg = self._inspect_cert(peer_cert, instance)
 
-            tags_list = [*tags, f'url:{addr}', f'instance:{instance_name}']
+            tags_list = list(tags)
+            tags_list.append("url:{}".format(addr))
+            tags_list.append("instance:{}".format(instance_name))
             self.gauge("http.ssl.days_left", days_left, tags=tags_list)
             self.gauge("http.ssl.seconds_left", seconds_left, tags=tags_list)
+
             service_checks.append((self.SC_SSL_CERT, status, msg))
 
         for status in service_checks:

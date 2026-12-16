@@ -535,12 +535,12 @@ def test_environment_proxy_is_ignored(aggregator, dd_run_check, monkeypatch):
     aggregator.assert_service_check(HTTPCheck.SC_STATUS, status=AgentCheck.OK, count=1)
 
 
-def test_missing_ca_cert_logs_warning(caplog, dd_run_check, tmp_path):
+def test_legacy_ca_certs_option_passes_path_to_http_client(caplog, dd_run_check, tmp_path):
     ca_cert = tmp_path / 'missing.pem'
     instance = {
         'name': 'missing_ca_cert',
         'url': 'https://127.0.0.1:1/',
-        'tls_ca_cert': str(ca_cert),
+        'ca_certs': str(ca_cert),
         'tls_verify': True,
         'check_certificate_expiration': False,
         'skip_proxy': True,

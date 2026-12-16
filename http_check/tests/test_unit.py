@@ -206,7 +206,7 @@ def test_unavailable_response_certificate_lookup_fails_without_probing(
 ):
     url = 'https://foo.bar'
     check, instance = _make_check(url=url, use_cert_from_response=True, check_certificate_expiration=check_expiration)
-    fake_http.register_response('GET', url, FakeHTTPResponse(url='http://other.example'))
+    fake_http.register_response('GET', url, FakeHTTPResponse())
     monkeypatch.setattr(check, 'check_cert_expiration', lambda *_: pytest.fail('Unexpected certificate probe'))
 
     with pytest.raises(HTTPClientPeerCertUnavailableError):
