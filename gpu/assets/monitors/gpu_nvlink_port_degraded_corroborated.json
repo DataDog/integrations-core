@@ -1,7 +1,7 @@
 {
   "version": 2,
   "created_at": "2026-12-01",
-  "last_updated_at": "2026-12-01",
+  "last_updated_at": "2026-12-14",
   "title": "NVLink port is degraded on a Blackwell GPU",
   "description": "For NVIDIA B200 and GB200 GPUs only. Notifies when an NVLink port's 24-hour degradation score reaches 1: effective errors + failed link recoveries + successful recoveries / 10 + uncorrectable PLR codes / 50,000. Signals below their own threshold can add up to trigger it.",
   "tags": [
@@ -24,13 +24,19 @@
       }
     },
     "priority": null,
-    "query": "sum(last_1d):default_zero(monotonic_diff(max:gpu.nvlink.errors.effective{gpu_host:true AND gpu_device IN (nvidia_b200,nvidia_gb200) AND NOT gpu_uuid:mig-* AND NOT gpu_virtualization_mode:vgpu AND NOT gpu_slicing_mode:mig*} by {host,gpu_uuid,nvlink_port})) + default_zero(monotonic_diff(max:gpu.nvlink.recovery.events.failed{gpu_host:true AND gpu_device IN (nvidia_b200,nvidia_gb200) AND NOT gpu_uuid:mig-* AND NOT gpu_virtualization_mode:vgpu AND NOT gpu_slicing_mode:mig*} by {host,gpu_uuid,nvlink_port})) + default_zero(monotonic_diff(max:gpu.nvlink.recovery.events.successful{gpu_host:true AND gpu_device IN (nvidia_b200,nvidia_gb200) AND NOT gpu_uuid:mig-* AND NOT gpu_virtualization_mode:vgpu AND NOT gpu_slicing_mode:mig*} by {host,gpu_uuid,nvlink_port})) / 10 + default_zero(monotonic_diff(max:gpu.nvlink.plr.rx.uncorrectable_code{gpu_host:true AND gpu_device IN (nvidia_b200,nvidia_gb200) AND NOT gpu_uuid:mig-* AND NOT gpu_virtualization_mode:vgpu AND NOT gpu_slicing_mode:mig*} by {host,gpu_uuid,nvlink_port})) / 50000 >= 1",
+    "query": "sum(last_1d):default_zero(monotonic_diff(max:gpu.nvlink.errors.effective{gpu_host:true AND gpu_device IN (nvidia_b200,nvidia_gb200) AND NOT gpu_uuid:mig-* AND NOT gpu_virtualization_mode:vgpu AND NOT gpu_slicing_mode:mig*} by {host,gpu_uuid,nvlink_port,gpu_device,gpu_vendor})) + default_zero(monotonic_diff(max:gpu.nvlink.recovery.events.failed{gpu_host:true AND gpu_device IN (nvidia_b200,nvidia_gb200) AND NOT gpu_uuid:mig-* AND NOT gpu_virtualization_mode:vgpu AND NOT gpu_slicing_mode:mig*} by {host,gpu_uuid,nvlink_port,gpu_device,gpu_vendor})) + default_zero(monotonic_diff(max:gpu.nvlink.recovery.events.successful{gpu_host:true AND gpu_device IN (nvidia_b200,nvidia_gb200) AND NOT gpu_uuid:mig-* AND NOT gpu_virtualization_mode:vgpu AND NOT gpu_slicing_mode:mig*} by {host,gpu_uuid,nvlink_port,gpu_device,gpu_vendor})) / 10 + default_zero(monotonic_diff(max:gpu.nvlink.plr.rx.uncorrectable_code{gpu_host:true AND gpu_device IN (nvidia_b200,nvidia_gb200) AND NOT gpu_uuid:mig-* AND NOT gpu_virtualization_mode:vgpu AND NOT gpu_slicing_mode:mig*} by {host,gpu_uuid,nvlink_port,gpu_device,gpu_vendor})) / 50000 >= 1",
     "tags": [
       "integration:gpu",
-      "gpu_availability:degraded",
+      "gpu_availability:unavailable",
       "gpu_state:degraded",
       "gpu_issue:nvlink_port_degraded",
+      "gpu_cause:network_and_fabric",
+      "gpu_health_category:network_and_fabric",
+      "gpu_health_status:unhealthy",
+      "gpu_health_reason:degraded",
       "gpu_monitor_id:gpu_nvlink_port_degraded_corroborated",
+      "product:gpu-monitoring",
+      "team:gpu-monitoring",
       "template_version:1"
     ],
     "type": "query alert"
