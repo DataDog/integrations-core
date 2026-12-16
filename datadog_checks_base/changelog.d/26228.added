@@ -1,1 +1,0 @@
-Add a `cookies` member to the backend-neutral HTTP client to read, set, delete, and clear persisted cookies.
