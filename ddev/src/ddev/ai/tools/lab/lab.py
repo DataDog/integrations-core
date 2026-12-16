@@ -75,6 +75,6 @@ class DockerComposeLab:
         except asyncio.CancelledError:
             if proc.returncode is None:
                 proc.kill()
-            await asyncio.shield(proc.wait())
+            await asyncio.shield(proc.communicate())
             raise
         return LabCommandResult(stdout=stdout, stderr=stderr, exit_code=await proc.wait())
