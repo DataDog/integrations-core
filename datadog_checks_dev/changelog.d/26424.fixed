@@ -1,0 +1,1 @@
+Capture `docker compose up` output by default in `ComposeFileUp` so failure tracebacks include the command error.
