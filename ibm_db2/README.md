@@ -292,13 +292,15 @@ GRANT EXECUTE ON FUNCTION SYSPROC.MON_GET_APPLICATION_HANDLE TO USER <DATADOG_US
 ```
 
 Query activity also collects coordinator wait state, lock details, and blocker application
-handles. The Agent can include an idle blocker's most recent obfuscated statement when it is
-still in the package cache. Collecting this optional text requires `EXECUTE` on
-`SYSPROC.MON_GET_PKG_CACHE_STMT` even when query metrics are disabled. See
-[Database permissions](#database-permissions) for the grant.
+handles. Db2 may report only one of several holders of a lock. After that holder releases the
+lock, a later sample can report a different holder while the query is still waiting.
 
-During Preview, wait and blocker collection supports single-member Db2 databases. Grant these
-additional privileges to collect waits and blockers:
+The Agent can include an idle blocker's most recent obfuscated statement when it is still in the
+package cache. Collecting this optional text requires `EXECUTE` on `SYSPROC.MON_GET_PKG_CACHE_STMT`
+even when query metrics are disabled. See [Database permissions](#database-permissions) for the grant.
+
+Wait and blocker collection supports single-member Db2 databases. Grant these additional
+privileges to collect waits and blockers:
 
 ```sql
 GRANT EXECUTE ON FUNCTION SYSPROC.MON_GET_AGENT TO USER <DATADOG_USER>;
