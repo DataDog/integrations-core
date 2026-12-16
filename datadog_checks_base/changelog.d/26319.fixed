@@ -1,1 +1,0 @@
-Avoid mutating caller row dicts in place when merging duplicate keys in `StatementMetrics`.

@@ -1,0 +1,1 @@
+Legacy OpenStack now bypasses the configured Agent proxy when a request's initial destination matches the Agent's `no_proxy` list. The wrapper does not recheck the list on redirects.
