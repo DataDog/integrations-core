@@ -19,6 +19,10 @@ if TYPE_CHECKING:
 
 SEVERITY_TO_ALERT_TYPE = {"CRITICAL": "error", "WARNING": "warning", "INFO": "info"}
 
+# Datadog does not accept events older than 18 hours:
+# https://docs.datadoghq.com/api/latest/events/post-an-event/
+MAX_EVENT_AGE_SECONDS = 18 * 3600
+
 
 class _SafeDict(dict):
     """Dict that returns missing keys as template placeholders for safe string formatting."""
@@ -71,20 +75,19 @@ class ActivityMonitor:
     ) -> int:
         """Collect activity items of a given kind from Nutanix Prism Central."""
         now = get_current_datetime()
-        lookback = self.check.config.max_activity_lookback_seconds
-        oldest_start = now - timedelta(seconds=lookback) if lookback else None
+        # The spec caps the option at MAX_EVENT_AGE_SECONDS.
+        lookback = self.check.config.max_activity_lookback_seconds or MAX_EVENT_AGE_SECONDS
+        oldest_start = now - timedelta(seconds=lookback)
         last_time = getattr(self, cache_key)
         start_time = last_time
         if not start_time:
             default_start = now - timedelta(seconds=self.check.config.min_collection_interval)
-            if oldest_start:
-                default_start = max(default_start, oldest_start)
-            start_time = default_start.isoformat().replace("+00:00", "Z")
-        elif oldest_start and (last_dt := self._parse_iso(last_time)) and last_dt < oldest_start:
+            start_time = max(default_start, oldest_start).isoformat().replace("+00:00", "Z")
+        elif (last_dt := self._parse_iso(last_time)) and last_dt < oldest_start:
             # Bounds the backlog after a long outage or an HA failover to a host with a stale cursor.
             start_time = oldest_start.isoformat().replace("+00:00", "Z")
             self.check.log.debug(
-                "[%s] %s cursor %s is older than max_activity_lookback_seconds, collecting since %s",
+                "[%s] %s cursor %s is older than the maximum lookback, collecting since %s",
                 self._pc_label,
                 activity_kind,
                 last_time,

@@ -101,7 +101,7 @@ class InstanceConfig(BaseModel):
     kerberos_keytab: Optional[str] = None
     kerberos_principal: Optional[str] = None
     log_requests: Optional[bool] = None
-    max_activity_lookback_seconds: Optional[int] = Field(None, ge=1)
+    max_activity_lookback_seconds: Optional[int] = Field(None, ge=1, le=64800)
     metric_patterns: Optional[MetricPatterns] = None
     min_collection_interval: Optional[float] = None
     ntlm_domain: Optional[str] = None

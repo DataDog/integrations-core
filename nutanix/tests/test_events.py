@@ -307,7 +307,8 @@ def test_events_cursor_survives_restart(get_current_datetime, dd_run_check, aggr
 @pytest.mark.parametrize(
     "lookback, cursor, expected_start",
     [
-        pytest.param(None, "2025-10-14T09:00:00Z", "2025-10-14T09:00:00Z", id="unset keeps stale cursor"),
+        pytest.param(None, "2025-10-14T10:15:00Z", "2025-10-14T10:15:00Z", id="unset keeps recent cursor"),
+        pytest.param(None, "2025-10-12T11:15:00Z", "2025-10-13T17:15:00Z", id="unset clamps cursor to 18h"),
         pytest.param(3600, "2025-10-14T09:00:00Z", "2025-10-14T10:15:00Z", id="set clamps stale cursor"),
         pytest.param(3600, "2025-10-14T11:00:00Z", "2025-10-14T11:00:00Z", id="set keeps recent cursor"),
         pytest.param(30, None, "2025-10-14T11:14:30Z", id="set clamps no-cursor start below default window"),
