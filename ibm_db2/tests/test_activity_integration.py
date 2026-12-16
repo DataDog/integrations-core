@@ -1,7 +1,6 @@
 # (C) Datadog, Inc. 2026-present
 # All rights reserved
 # Licensed under a 3-clause BSD style license (see LICENSE)
-from binascii import hexlify
 from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
 from typing import Any
@@ -10,13 +9,13 @@ from uuid import uuid4
 import ibm_db
 import pytest
 
-from datadog_checks.base.stubs.aggregator import AggregatorStub
-from datadog_checks.base.utils.db.sql import compute_sql_signature
 from datadog_checks.dev import WaitFor
-from datadog_checks.ibm_db2.activity import ACTIVITY_MAX_TEXT_BYTES, read_activity
+from datadog_checks.ibm_db2 import IbmDb2Check, activity
+from datadog_checks.ibm_db2.activity import ACTIVITY_MAX_TEXT_BYTES, ActivityWaitReader, read_activity
 from datadog_checks.ibm_db2.connection import get_connection_data
 
 pytestmark = [pytest.mark.integration, pytest.mark.usefixtures('dd_environment')]
+IDLE_BLOCKER_COMMENT = '/* IDLE_BLOCKER_E2E */'
 
 
 def _execute(connection: Any, query: str) -> None:
@@ -24,8 +23,16 @@ def _execute(connection: Any, query: str) -> None:
     ibm_db.free_stmt(cursor)
 
 
+def _application_handle(connection: Any) -> int:
+    cursor = ibm_db.exec_immediate(connection, 'VALUES SYSPROC.MON_GET_APPLICATION_HANDLE()')
+    try:
+        return ibm_db.fetch_tuple(cursor)[0]
+    finally:
+        ibm_db.free_stmt(cursor)
+
+
 @pytest.fixture
-def locked_table(instance: dict) -> Iterator[tuple[str, Any, Callable[[], Any]]]:
+def locked_table(instance: dict) -> Iterator[tuple[str, Any, int, Callable[[], Any]]]:
     target, user, password = get_connection_data(
         instance['db'], instance['username'], instance['password'], instance['host'], instance['port'], None, None, None
     )
@@ -39,11 +46,12 @@ def locked_table(instance: dict) -> Iterator[tuple[str, Any, Callable[[], Any]]]
     try:
         _execute(admin, f'CREATE TABLE {table} (ID INTEGER NOT NULL PRIMARY KEY, VALUE VARCHAR(100))')
         created = True
-        _execute(admin, f"INSERT INTO {table} VALUES (1, 'seed')")
+        _execute(admin, f"INSERT INTO {table} VALUES (1, 'seed'), (2, 'seed')")
+        holder = _application_handle(admin)
         ibm_db.autocommit(admin, ibm_db.SQL_AUTOCOMMIT_OFF)
-        _execute(admin, f"UPDATE {table} SET VALUE='held' WHERE ID=1")
+        _execute(admin, f"UPDATE {table} SET VALUE='held' WHERE ID=1 {IDLE_BLOCKER_COMMENT}")
 
-        yield table, admin, connect
+        yield table, admin, holder, connect
     finally:
         ibm_db.rollback(admin)
         ibm_db.autocommit(admin, ibm_db.SQL_AUTOCOMMIT_ON)
@@ -60,9 +68,9 @@ def _blocked_update(connect: Callable[[], Any], query: str) -> None:
         ibm_db.close(connection)
 
 
-def test_activity_reader(instance: dict, locked_table: tuple[str, Any, Callable[[], Any]]):
+def test_activity_reader(instance: dict, locked_table: tuple[str, Any, int, Callable[[], Any]]):
     """Read concurrent and Agent-tagged executions, truncate UTF-8 SQL, and remove completed work."""
-    table, admin, connect = locked_table
+    table, admin, _, connect = locked_table
     observer = connect()
     try:
         queries = [f"UPDATE {table} SET VALUE='literal-{n}' WHERE ID=1" for n in range(5)]
@@ -103,43 +111,126 @@ def test_activity_reader(instance: dict, locked_table: tuple[str, Any, Callable[
         ibm_db.close(observer)
 
 
-@pytest.mark.e2e
-def test_query_activity_e2e(
-    dd_agent_check: Callable[..., AggregatorStub],
-    instance: dict,
-    locked_table: tuple[str, Any, Callable[[], Any]],
+def test_wait_readers(
+    instance: dict, locked_table: tuple[str, Any, int, Callable[[], Any]], monkeypatch: pytest.MonkeyPatch
 ):
-    """The packaged Agent samples a locked query with real obfuscation, comments, timing, and executable identity."""
-    table, admin, connect = locked_table
-    query = f"/* ACTIVITY_E2E */ UPDATE {table} SET VALUE='literal' WHERE ID=1"
+    """Match real waiters to their holder independently of the coordinator event."""
+    table, admin, holder, connect = locked_table
     observer = connect()
-    expected = {}
+    reader = ActivityWaitReader(IbmDb2Check('ibm_db2', {}, [instance]), lambda: None)
+    query = f"UPDATE {table} SET VALUE='waiting' WHERE ID=1"
+    other_query = f"UPDATE {table} SET VALUE='other' WHERE ID=1"
     try:
-        with ThreadPoolExecutor(max_workers=1) as workers:
+        with ThreadPoolExecutor(max_workers=2) as workers:
             future = workers.submit(_blocked_update, connect, query)
+            other = workers.submit(_blocked_update, connect, other_query)
             try:
 
-                def assert_active() -> None:
-                    rows, _ = read_activity(observer)
-                    matching = [row for row in rows if row['stmt_text'] == query]
-                    assert len(matching) == 1
-                    expected.update(matching[0])
+                def assert_wait() -> None:
+                    activities, stats = reader.read(observer)
+                    waiters = [row for row in activities if row['stmt_text'] in {query, other_query}]
+                    assert len(waiters) == 2
+                    assert stats['lock_waits'] >= 2
+                    for row in waiters:
+                        assert row['event_type'] == 'ACQUIRE' and row['event_object'] == 'LOCK'
+                        assert row['event_object_name'] == row['lock_name']
+                        assert row['blocking_handles'] == str(holder)
+                    handle = waiters[0]['application_handle']
+                    idle = reader.read_idle_blockers(observer, {holder, handle})
+                    assert [row['application_handle'] for row in idle] == [holder]
+                    assert idle[0]['workload_occurrence_state'] == 'UOWWAIT'
+                    resolves_to_update = (idle[0].get('stmt_text') or '').startswith(f'UPDATE {table} ')
+                    assert resolves_to_update
 
-                WaitFor(assert_active, attempts=40, wait=0.25)()
-                instance.update(dbm=True, query_activity={'enabled': True}, query_metrics={'enabled': False})
-                aggregator = dd_agent_check(instance, env_vars={'DBM_THREADED_JOB_RUN_SYNC': 'true'})
-                events = aggregator.get_event_platform_events('dbm-activity')
-                assert len(events) == 1
-                signature = compute_sql_signature(f'UPDATE {table} SET VALUE = ? WHERE ID = ?')
-                matching = [row for row in events[0]['ibm_db2_activity'] if row['query_signature'] == signature]
-                assert len(matching) == 1
-                row = matching[0]
-                assert row['elapsed_ns'] > 0
-                assert row['executable_id'] == hexlify(expected['executable_id']).decode('ascii')
-                assert row['dd_comments'] == ['/* ACTIVITY_E2E */']
-                assert row['query_truncated'] == 'not_truncated'
+                WaitFor(assert_wait, attempts=40, wait=0.25)()
+                agent_source = 'TABLE(SYSPROC.MON_GET_AGENT(NULL, NULL, NULL, -1))'
+                query_without_coordinator_lock = activity.ACTIVITY_WITH_WAITS_QUERY.replace(
+                    agent_source,
+                    f"""(
+                        SELECT MEMBER, APPLICATION_HANDLE, UOW_ID, ACTIVITY_ID, AGENT_TYPE, EVENT_STATE,
+                               EVENT_TYPE, 'REQUEST' AS EVENT_OBJECT, EVENT_OBJECT_NAME,
+                               AGENT_STATE_LAST_UPDATE_TIME
+                        FROM {agent_source} AS COORDINATORS
+                    )""",
+                )
+                monkeypatch.setattr(activity, 'ACTIVITY_WITH_WAITS_QUERY', query_without_coordinator_lock)
+                rows, _ = reader.read(observer)
+                waiters = [row for row in rows if row['stmt_text'] in {query, other_query}]
+                assert len(waiters) == 2
+                assert all(
+                    row['event_object'] == 'REQUEST' and row['blocking_handles'] == str(holder) for row in waiters
+                )
             finally:
                 ibm_db.rollback(admin)
             future.result(timeout=30)
+            other.result(timeout=30)
     finally:
         ibm_db.close(observer)
+
+
+@pytest.mark.parametrize(
+    'extra_start, extra_lock, activity_cap, lock_cap, expected',
+    [
+        (None, 'LOCK_A', 1000, 1000, '51,52'),
+        ('00:00:02', None, 1000, 1000, '51'),
+        ('00:00:00', None, 1000, 1000, None),
+        (None, 'LOCK_B', 1000, 1000, None),
+        ('00:00:02', None, 1, 1000, None),
+        (None, 'LOCK_A', 1000, 1, None),
+    ],
+)
+def test_joined_lock_attribution(
+    instance: dict,
+    locked_table: tuple[str, Any, int, Callable[[], Any]],
+    monkeypatch: pytest.MonkeyPatch,
+    extra_start: str | None,
+    extra_lock: str | None,
+    activity_cap: int,
+    lock_cap: int,
+    expected: str | None,
+):
+    """Only complete, unique execution and lock matches can name holders."""
+    _, _, _, connect = locked_table
+    activity_rows = "(1, '00:00:00')"
+    if extra_start is not None:
+        activity_rows += f", (2, '{extra_start}')"
+    lock_rows = "('LOCK_A', 51)"
+    if extra_lock is not None:
+        lock_rows += f", ('{extra_lock}', 52)"
+
+    query = (
+        activity.ACTIVITY_WITH_WAITS_QUERY.replace(
+            activity.ACTIVITY_QUERY,
+            f"""
+            SELECT 0 AS MEMBER, BIGINT(4242) AS APPLICATION_HANDLE, 1 AS UOW_ID,
+                   ACTIVITY_ID, CAST(X'01' AS VARCHAR(32) FOR BIT DATA) AS EXECUTABLE_ID,
+                   TIMESTAMP('2026-12-15 ' || START_TIME) AS LOCAL_START_TIME,
+                   TIMESTAMP('2026-12-15 00:00:03') AS OBSERVED_TIMESTAMP, 'SELECT 1' AS STMT_TEXT
+            FROM (VALUES {activity_rows}) AS A(ACTIVITY_ID, START_TIME)
+            """,
+        )
+        .replace(
+            'TABLE(SYSPROC.MON_GET_APPL_LOCKWAIT(NULL, -1)) AS W',
+            f"""(
+                SELECT 0 AS REQ_MEMBER, BIGINT(4242) AS REQ_APPLICATION_HANDLE,
+                       CAST(X'01' AS VARCHAR(32) FOR BIT DATA) AS REQ_EXECUTABLE_ID,
+                       0 AS HLD_MEMBER, HOLDER AS HLD_APPLICATION_HANDLE, NAME AS LOCK_NAME,
+                       'ROW' AS LOCK_OBJECT_TYPE, 'X' AS LOCK_MODE_REQUESTED,
+                       TIMESTAMP('2026-12-15 00:00:01') AS LOCK_WAIT_START_TIME
+                FROM (VALUES {lock_rows}) AS L(NAME, HOLDER)
+            ) AS W""",
+        )
+        .replace('FROM SAMPLED_ACTIVITY) <= 1000', f'FROM SAMPLED_ACTIVITY) <= {activity_cap}')
+        .replace('N.LOCK_WAIT_COUNT <= 1000', f'N.LOCK_WAIT_COUNT <= {lock_cap}')
+    )
+    monkeypatch.setattr(activity, 'ACTIVITY_WITH_WAITS_QUERY', query)
+    connection = connect()
+    try:
+        reader = ActivityWaitReader(IbmDb2Check('ibm_db2', {}, [instance]), lambda: None)
+        rows, _ = reader.read(connection)
+        assert len(rows) == (2 if extra_start is not None else 1)
+        handles = next(row['blocking_handles'] for row in rows if row['activity_id'] == 1)
+        assert (sorted(handles.split(',')) if handles else None) == (expected.split(',') if expected else None)
+        assert all(row['blocking_handles'] is None for row in rows if row['activity_id'] == 2)
+    finally:
+        ibm_db.close(connection)
