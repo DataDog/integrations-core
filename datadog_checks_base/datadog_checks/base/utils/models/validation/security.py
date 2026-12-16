@@ -67,7 +67,13 @@ def validate_require_trusted_provider(
     value: object,
     security_config: SecurityConfig | None = None,
 ) -> bool:
-    """Return True if the value is allowed based on security settings, False if it should be blocked."""
+    """
+    Return True if the value is allowed based on security settings, False if it should be blocked.
+
+    For an untrusted provider with enforcement on: `None` passes like an absent field, query fields are always
+    refused, strings and lists or tuples of strings are judged against the allowlist item by item, an `auth_token`
+    mapping is judged by its reader paths, and anything else fails closed.
+    """
     if security_config is None:
         return True
     if not security_config.is_enabled():
@@ -87,9 +93,8 @@ def validate_require_trusted_provider(
         return all(validate_require_trusted_provider(field_name, item, security_config) for item in value)
     if isinstance(value, str):
         return security_config.is_file_path_allowed(value)
-    # auth_token is the only non-string field with require_trusted_provider;
-    # validate its reader.path when reader.type is 'file'. field_name may be a dotted
-    # path (e.g. `rest_api_options.auth_token`) when the field is nested.
+    # An auth_token mapping names a file only through its reader, when reader.type is 'file'.
+    # field_name may be a dotted path (e.g. `rest_api_options.auth_token`) when the field is nested.
     # Mapping, not dict, so an immutable config view gets the same policy as a plain one.
     if field_name.split('.')[-1] == 'auth_token' and isinstance(value, Mapping):
         file_paths = _get_auth_token_file_paths(value)
