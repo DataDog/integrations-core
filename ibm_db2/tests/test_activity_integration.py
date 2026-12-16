@@ -171,12 +171,14 @@ def test_wait_readers(
 @pytest.mark.parametrize(
     'extra_start, extra_lock, activity_cap, lock_cap, expected',
     [
-        (None, 'LOCK_A', 1000, 1000, '51,52'),
+        (None, ('LOCK_A', '00:00:01'), 1000, 1000, '51,52'),
         ('00:00:02', None, 1000, 1000, '51'),
         ('00:00:00', None, 1000, 1000, None),
-        (None, 'LOCK_B', 1000, 1000, None),
+        (None, ('LOCK_B', '00:00:01'), 1000, 1000, None),
+        ('00:00:02', ('LOCK_B', '00:00:03'), 1000, 1000, None),
+        ('00:00:02', ('LOCK_A', '00:00:03'), 1000, 1000, None),
         ('00:00:02', None, 1, 1000, None),
-        (None, 'LOCK_A', 1000, 1, None),
+        (None, ('LOCK_A', '00:00:01'), 1000, 1, None),
     ],
 )
 def test_joined_lock_attribution(
@@ -184,7 +186,7 @@ def test_joined_lock_attribution(
     locked_table: tuple[str, Any, int, Callable[[], Any]],
     monkeypatch: pytest.MonkeyPatch,
     extra_start: str | None,
-    extra_lock: str | None,
+    extra_lock: tuple[str, str] | None,
     activity_cap: int,
     lock_cap: int,
     expected: str | None,
@@ -194,9 +196,10 @@ def test_joined_lock_attribution(
     activity_rows = "(1, '00:00:00')"
     if extra_start is not None:
         activity_rows += f", (2, '{extra_start}')"
-    lock_rows = "('LOCK_A', 51)"
+    lock_rows = "('LOCK_A', 51, '00:00:01')"
     if extra_lock is not None:
-        lock_rows += f", ('{extra_lock}', 52)"
+        name, wait_start = extra_lock
+        lock_rows += f", ('{name}', 52, '{wait_start}')"
 
     query = (
         activity.ACTIVITY_WITH_WAITS_QUERY.replace(
@@ -216,8 +219,8 @@ def test_joined_lock_attribution(
                        CAST(X'01' AS VARCHAR(32) FOR BIT DATA) AS REQ_EXECUTABLE_ID,
                        0 AS HLD_MEMBER, HOLDER AS HLD_APPLICATION_HANDLE, NAME AS LOCK_NAME,
                        'ROW' AS LOCK_OBJECT_TYPE, 'X' AS LOCK_MODE_REQUESTED,
-                       TIMESTAMP('2026-12-15 00:00:01') AS LOCK_WAIT_START_TIME
-                FROM (VALUES {lock_rows}) AS L(NAME, HOLDER)
+                       TIMESTAMP('2026-12-15 ' || WAIT_START) AS LOCK_WAIT_START_TIME
+                FROM (VALUES {lock_rows}) AS L(NAME, HOLDER, WAIT_START)
             ) AS W""",
         )
         .replace('FROM SAMPLED_ACTIVITY) <= 1000', f'FROM SAMPLED_ACTIVITY) <= {activity_cap}')
@@ -229,8 +232,13 @@ def test_joined_lock_attribution(
         reader = ActivityWaitReader(IbmDb2Check('ibm_db2', {}, [instance]), lambda: None)
         rows, _ = reader.read(connection)
         assert len(rows) == (2 if extra_start is not None else 1)
-        handles = next(row['blocking_handles'] for row in rows if row['activity_id'] == 1)
+        first_row = next(row for row in rows if row['activity_id'] == 1)
+        handles = first_row['blocking_handles']
         assert (sorted(handles.split(',')) if handles else None) == (expected.split(',') if expected else None)
-        assert all(row['blocking_handles'] is None for row in rows if row['activity_id'] == 2)
+        assert first_row['lock_name'] == ('LOCK_A' if expected else None)
+        for row in rows:
+            if row['activity_id'] == 2:
+                assert row['lock_name'] is None
+                assert row['blocking_handles'] is None
     finally:
         ibm_db.close(connection)
