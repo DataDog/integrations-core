@@ -1,0 +1,1 @@
+Report a `prefect_url` without an `http`, `https` or `unix` scheme as a configuration error.

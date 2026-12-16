@@ -129,7 +129,7 @@ class InstanceConfig(BaseModel):
     metric_patterns: Optional[MetricPatterns] = None
     min_collection_interval: Optional[float] = None
     ntlm_domain: Optional[str] = None
-    octopus_endpoint: str
+    octopus_endpoint: str = Field(..., pattern='(?i)^(\\s*(https?:|unix://)|[\\x00-\\x20]*unix:[^?#]*\\.sock)')
     paginated_limit: Optional[int] = None
     password: Optional[str] = None
     persist_connections: Optional[bool] = None
