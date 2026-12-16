@@ -5,13 +5,15 @@ from __future__ import annotations
 
 import json
 import ssl
-from collections.abc import Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
+from copy import copy
 from datetime import timedelta
 from functools import cache
 from typing import TYPE_CHECKING, Any, cast
 
 import requests
+from requests import cookies as requests_cookies
 from requests import exceptions as requests_exceptions
 from urllib3.exceptions import ReadTimeoutError as Urllib3ReadTimeoutError
 
@@ -28,11 +30,13 @@ from .http_exceptions import (
     HTTPClientConnectTimeoutError,
     HTTPClientError,
     HTTPClientInvalidURLError,
+    HTTPClientPeerCertUnavailableError,
     HTTPClientReadTimeoutError,
     HTTPClientRequestError,
     HTTPClientSSLError,
     HTTPClientStatusError,
     HTTPClientTimeoutError,
+    HTTPCookieConflictError,
 )
 from .http_protocol import HTTPClient, HTTPRequestSnapshot, HTTPResponse
 from .tls import create_ssl_context
@@ -231,12 +235,14 @@ class RequestsResponseAdapter:
     def close(self) -> None:
         self._response.close()
 
-    def get_peer_cert(self, binary_form: bool = False) -> bytes | dict | None:
+    def get_peer_cert(self, binary_form: bool = False, *, raise_if_unavailable: bool = False) -> bytes | dict | None:
         raw = getattr(self._response, 'raw', None)
         connection = getattr(raw, 'connection', None)
         sock = getattr(connection, 'sock', None)
         getpeercert = getattr(sock, 'getpeercert', None)
         if getpeercert is None:
+            if raise_if_unavailable:
+                raise HTTPClientPeerCertUnavailableError('Cannot query the peer certificate for this response.', self)
             return None
         return getpeercert(binary_form=binary_form)
 
@@ -271,6 +277,46 @@ class RequestsResponseAdapter:
 
     def __str__(self) -> str:
         return str(self._response)
+
+
+def _lower(domain: str | None) -> str | None:
+    return None if domain is None else domain.lower()
+
+
+class RequestsCookies:
+    """Implements `HTTPCookies` over the cookie jar of a `requests` session."""
+
+    def __init__(self, get_jar: Callable[[], requests_cookies.RequestsCookieJar]) -> None:
+        # Resolved on every call so the adapter follows a client that replaces its session, for example on close.
+        self._get_jar = get_jar
+
+    def get(
+        self, name: str, default: str | None = None, *, domain: str | None = None, path: str | None = None
+    ) -> str | None:
+        try:
+            return self._get_jar().get(name, default, domain=_lower(domain), path=path)
+        except requests_cookies.CookieConflictError as e:
+            raise HTTPCookieConflictError(str(e)) from None
+
+    def set(self, name: str, value: str, *, domain: str = '', path: str = '/') -> None:
+        # Domains are case-insensitive. Matching them exactly would miss an existing cookie and replace it with a
+        # new one, dropping attributes such as `secure`.
+        domain = domain.lower()
+        jar = self._get_jar()
+        for cookie in jar:
+            if (cookie.name, cookie.domain, cookie.path) == (name, domain, path) and not cookie.is_expired():
+                # Keep attributes such as `secure` and the expiry, so an update cannot downgrade a server cookie.
+                updated = copy(cookie)
+                updated.value = value
+                jar.set_cookie(updated)
+                return
+        jar.set(name, value, domain=domain, path=path)
+
+    def delete(self, name: str, *, domain: str | None = None, path: str | None = None) -> None:
+        requests_cookies.remove_cookie_by_name(self._get_jar(), name, domain=_lower(domain), path=path)
+
+    def clear(self) -> None:
+        self._get_jar().clear()
 
 
 class SSLContextAdapter(requests.adapters.HTTPAdapter):

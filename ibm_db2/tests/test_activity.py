@@ -217,7 +217,13 @@ def test_query_activity_registration(
     from datadog_checks.ibm_db2 import IbmDb2Check, query_samples
 
     monkeypatch.setenv('DBM_THREADED_JOB_RUN_SYNC', 'true')
-    instance.update(dbm=dbm, query_metrics={'enabled': False}, query_activity={'enabled': enabled}, service='orders')
+    instance.update(
+        dbm=dbm,
+        query_metrics={'enabled': False},
+        query_activity={'enabled': enabled},
+        collect_schemas={'enabled': False},
+        service='orders',
+    )
     instance['tags'] = ['custom_tag:query-activity']
     check = IbmDb2Check('ibm_db2', {}, [instance])
     source = Mock(return_value=([activity_row], {'row_limit': 0}))
@@ -249,7 +255,7 @@ def test_query_activity_registration(
             close.assert_called_once_with(owned_handle)
 
 
-@pytest.mark.parametrize('serializer_name', ['stdlib', 'orjson'])
+@pytest.mark.parametrize('serializer_name', ['stdlib', 'meteorjson'])
 @pytest.mark.parametrize('multibyte', [False, True])
 def test_query_activity_payload_cap(
     instance: dict,
@@ -262,7 +268,7 @@ def test_query_activity_payload_cap(
     """Cap serialized bytes, including multibyte context, while retaining the oldest-first prefix."""
     from datadog_checks.ibm_db2 import IbmDb2Check, query_samples
 
-    serializer = json if serializer_name == 'stdlib' else pytest.importorskip('orjson')
+    serializer = json if serializer_name == 'stdlib' else pytest.importorskip('meteorjson')
     monkeypatch.setattr(query_samples, 'json', serializer)
     if multibyte:
         activity_row.update(client_applname='表' * 512, client_wrkstnname='表' * 512)

@@ -6,9 +6,9 @@ import sys
 
 import mock
 import pytest
-import requests_mock
-from requests.exceptions import HTTPError
 
+from datadog_checks.base.stubs.http import FakeHTTPResponse
+from datadog_checks.base.utils.http_exceptions import HTTPClientStatusError
 from datadog_checks.kubelet import KubeletCheck
 
 from .test_kubelet import EXPECTED_METRICS_COMMON, NODE_SPEC, mock_from_file
@@ -17,12 +17,6 @@ from .test_kubelet import EXPECTED_METRICS_COMMON, NODE_SPEC, mock_from_file
 pytestmark = pytest.mark.skipif(sys.platform == 'win32', reason='tests for linux only')
 
 EXPECTED_METRICS_CADVISOR = ['kubernetes.network_errors', 'kubernetes.diskio.io_service_bytes.stats.total']
-
-
-@pytest.fixture()
-def mock_request():
-    with requests_mock.Mocker() as m:
-        yield m
 
 
 @pytest.fixture
@@ -35,29 +29,51 @@ def tagger():
     return tagger
 
 
-def test_detect_cadvisor_nominal(mock_request):
-    mock_request.head('http://kubelet:4192/api/v1.3/subcontainers/', text='{}')
-    url = KubeletCheck.detect_cadvisor("http://kubelet:10250", 4192)
-    assert url == "http://kubelet:4192/api/v1.3/subcontainers/"
+def test_detect_cadvisor_404(fake_http):
+    fake_http.register_response(
+        'HEAD', 'http://kubelet:4192/api/v1.3/subcontainers/', FakeHTTPResponse(status_code=404)
+    )
+    check = KubeletCheck('kubelet', {}, [{}])
+    with pytest.raises(HTTPClientStatusError):
+        check.detect_cadvisor('http://kubelet:10250', 4192)
 
 
-def test_detect_cadvisor_404(mock_request):
-    mock_request.head('http://kubelet:4192/api/v1.3/subcontainers/', status_code=404)
-    with pytest.raises(HTTPError):
-        url = KubeletCheck.detect_cadvisor("http://kubelet:10250", 4192)
-        assert url == ""
+def test_detect_cadvisor_port_zero(fake_http):
+    check = KubeletCheck('kubelet', {}, [{}])
+    with pytest.raises(ValueError, match='cAdvisor port set to 0'):
+        check.detect_cadvisor('http://kubelet:10250', 0)
+    fake_http.assert_requests([])
 
 
-def test_detect_cadvisor_port_zero():
-    with pytest.raises(ValueError):
-        url = KubeletCheck.detect_cadvisor("http://kubelet:10250", 0)
-        assert url == ""
+def test_legacy_cadvisor_does_not_inherit_agent_proxy(monkeypatch, datadog_agent):
+    proxy = {'http': 'http://agent-proxy.invalid:3128'}
+    monkeypatch.setitem(datadog_agent._config, 'proxy', proxy)
+    check = KubeletCheck('kubelet', {}, [{}])
+
+    assert check.http.options['proxies'] == proxy
+    assert check._cadvisor_http.options['proxies'] is None
+    assert check._cadvisor_http.trust_env
 
 
-def test_kubelet_check_cadvisor(monkeypatch, aggregator, tagger):
-    instance_with_tag = {"tags": ["instance:tag"], "cadvisor_port": 4194}
-    cadvisor_url = "http://valid:port/url"
-    check = KubeletCheck('kubelet', {}, [instance_with_tag])
+def test_kubelet_check_cadvisor(monkeypatch, aggregator, tagger, fake_http):
+    instance = {'tags': ['instance:tag'], 'cadvisor_port': 4194, 'headers': {'Authorization': 'Bearer kubelet-token'}}
+    init_config = {'headers': {'Authorization': 'Bearer init-token'}}
+    cadvisor_url = 'http://127.0.0.1:4194/api/v1.3/subcontainers/'
+    fake_http.register_response(
+        'HEAD', cadvisor_url, FakeHTTPResponse(), match_options={'timeout': 1, 'allow_redirects': False}
+    )
+    fake_http.register_response(
+        'GET',
+        cadvisor_url,
+        FakeHTTPResponse(json_result=json.loads(mock_from_file('cadvisor_1.2.json'))),
+        match_options={'timeout': 10},
+    )
+    fake_http.register_response('HEAD', 'http://127.0.0.1:10255/metrics/probes', FakeHTTPResponse(status_code=404))
+    check = KubeletCheck('kubelet', init_config, [instance])
+    # fake_http records client settings but doesn't apply them to requests.
+    legacy_client = fake_http.created_clients[0]
+    assert not legacy_client.instance
+    assert legacy_client.init_config == {'use_agent_proxy': False}
     monkeypatch.setattr(
         check, 'retrieve_pod_list', mock.Mock(return_value=json.loads(mock_from_file('pods_list_1.2.json')))
     )
@@ -68,22 +84,11 @@ def test_kubelet_check_cadvisor(monkeypatch, aggregator, tagger):
         check, '_retrieve_stats', mock.Mock(return_value=json.loads(mock_from_file('stats_summary.json')))
     )
     monkeypatch.setattr(check, '_perform_kubelet_check', mock.Mock(return_value=None))
-    monkeypatch.setattr(
-        check, '_retrieve_cadvisor_metrics', mock.Mock(return_value=json.loads(mock_from_file('cadvisor_1.2.json')))
-    )
-    monkeypatch.setattr(check, 'detect_cadvisor', mock.Mock(return_value=cadvisor_url))
     monkeypatch.setattr(check, 'process', mock.Mock(return_value=None))
 
-    check.check(instance_with_tag)
-    assert check.cadvisor_legacy_url == cadvisor_url
-    check.retrieve_pod_list.assert_called_once()
-    check._retrieve_node_spec.assert_called_once()
-    check._retrieve_stats.assert_called_once()
-    check._retrieve_cadvisor_metrics.assert_called_once()
-    check._perform_kubelet_check.assert_called_once()
-
-    # called twice so pct metrics are guaranteed to be there
-    check.check(instance_with_tag)
+    # Run twice so rate metrics are emitted.
+    check.check(instance)
+    check.check(instance)
     for metric in EXPECTED_METRICS_COMMON:
         aggregator.assert_metric(metric)
         aggregator.assert_metric_has_tag(metric, "instance:tag")

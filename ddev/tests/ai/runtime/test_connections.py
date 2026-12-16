@@ -34,6 +34,33 @@ async def test_direct_connection_applies_the_adapters_auth_scheme():
 
 
 @pytest.mark.parametrize("gateway", [True, False], ids=["gateway", "direct"])
+async def test_only_gateway_requests_send_togo_attribution(gateway):
+    def handle(request: httpx2.Request) -> httpx2.Response:
+        expected = ["togo"] if gateway else []
+        assert request.headers.get_list("ml-app-id") == expected
+        assert request.headers.get_list("x-dd-tag-ml_app") == expected
+        return httpx2.Response(200)
+
+    tokens = Mock(spec=TokenProducer)
+    tokens.token_for.return_value = "test-token"
+    network = httpx2.MockTransport(handle)
+    connection: RouteConnection
+    if gateway:
+        connection = GatewayConnection(tokens, transport=network)
+        url = GATEWAY_BASE_URL
+    else:
+        connection = DirectConnection(tokens, transport=network)
+        url = "https://api.anthropic.com/v1"
+
+    try:
+        transport = connection.transport("anthropic", direct_auth=DirectAuthScheme("Authorization", "Bearer "))
+        async with httpx2.AsyncClient(transport=transport) as client:
+            await client.post(f"{url}/messages", headers={"ml-app-id": "other-app", "x-dd-tag-ml_app": "other-app"})
+    finally:
+        await connection.aclose()
+
+
+@pytest.mark.parametrize("gateway", [True, False], ids=["gateway", "direct"])
 async def test_closing_one_client_leaves_the_run_connection_open(gateway, monkeypatch):
     network = httpx2.MockTransport(lambda _: httpx2.Response(200))
     close = AsyncMock(wraps=network.aclose)

@@ -67,7 +67,10 @@ ${prd}
 - **Fixture exclusions** — use the exact expanded Datadog names from the handoff for officially
   sourced metrics absent from all captured catalogs. Apply only these names to the unit
   metadata assertion; do not exclude observed metrics.
-- **`check.py`** — read it to confirm the custom behavior described above.
+- **`check.py`** — read it to confirm the custom behavior described above and get the exact
+  `__NAMESPACE__` for the inherited health service check.
+- **`assets/service_checks.json`** — declares the inherited health service check for the E2E
+  metadata assertion.
 - The package `__init__` gives the check class name to import.
 - The build handoff identifies the complete endpoint set and fixture paths. Treat that complete
   set as authoritative.
@@ -97,7 +100,7 @@ ${prd}
 ## Finish
 
 Summarize the files you wrote, anything pre-existing you absorbed or deleted and why, the exact
-doc-only fixture exclusions applied to the unit metadata assertion, any targeted assertions you
-added (with the custom behavior each pins down), any additional live-service exclusions and why, and
-the outcome of the format, unit, and end-to-end runs. A reviewer will run the full environment
-against your tests again.
+doc-only fixture exclusions applied to the unit metadata assertion, the health service check
+assertions, any targeted assertions for custom behavior, any additional live-service exclusions
+and why, and the outcome of the format, unit, and end-to-end runs. A reviewer will run the full
+environment against your tests again.
