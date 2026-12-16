@@ -311,6 +311,8 @@ on the next sample after a five-minute cooldown.
 
 Each collection reports up to 1,000 in-flight statements, oldest first, followed by idle
 blockers. Statements longer than 16 KiB are truncated and marked `query_truncated: truncated`.
+If either activity or lock waits exceed 1,000 rows, the Agent reports sampled query activity
+and available coordinator events and omits lock details and blocker links for that sample.
 
 #### Disable automatic client reroute
 
