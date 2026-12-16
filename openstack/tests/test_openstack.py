@@ -90,14 +90,14 @@ def test_from_config():
     }
 
     with pytest.raises(IncompleteConfig):
-        OpenStackProjectScope.from_config(init_config, bad_instance_config)
+        OpenStackProjectScope.from_config(init_config, bad_instance_config, openstack_check._auth_http)
 
     with mock.patch(
         'datadog_checks.openstack.openstack.OpenStackProjectScope.request_auth_token', return_value=MOCK_HTTP_RESPONSE
     ):
         append_config = good_instance_config.copy()
         append_config['append_tenant_id'] = True
-        scope = OpenStackProjectScope.from_config(init_config, append_config)
+        scope = OpenStackProjectScope.from_config(init_config, append_config, openstack_check._auth_http)
         assert isinstance(scope, OpenStackProjectScope)
 
         assert scope.auth_token == 'fake_token'
@@ -132,7 +132,9 @@ def test_unscoped_from_config():
             ):
                 append_config = good_instance_config.copy()
                 append_config['append_tenant_id'] = True
-                scope = OpenStackUnscoped.from_config(init_config, append_config)
+                scope = OpenStackUnscoped.from_config(
+                    init_config, append_config, openstack_check._auth_http, openstack_check._api_http
+                )
                 assert isinstance(scope, OpenStackUnscoped)
 
                 assert scope.auth_token == 'fake_token'

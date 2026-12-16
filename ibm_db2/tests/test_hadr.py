@@ -14,6 +14,7 @@ import re
 import subprocess
 import sys
 from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack
 from pathlib import Path
 from time import sleep
@@ -216,3 +217,60 @@ def test_fixed_server_takeover(instance: dict, aggregator: AggregatorStub, hadr_
         for job in jobs:
             job.shutdown()
         execute(standby, f'DROP TABLE {table}')
+
+
+def test_standby_query_activity(
+    instance: dict, aggregator: AggregatorStub, hadr_hosts: list[str], monkeypatch: pytest.MonkeyPatch
+):
+    """A readable standby emits an activity snapshot while it processes a local query."""
+    # Discover the current standby since the takeover test can swap the roles.
+    standby = next(
+        host
+        for service, host in zip(('primary', 'standby'), hadr_hosts)
+        if re.search(r'HADR_ROLE\s*=\s*STANDBY', _db2(service, 'db2pd -db datadog -hadr'))
+    )
+    config = {**instance, 'dbm': True, 'host': standby, 'port': 50000, 'query_activity': {'enabled': True}}
+    check = IbmDb2Check('ibm_db2', {}, [config])
+    job = check._query_samples
+    worker = Db2Connection(check, check._config)
+    # Consume a result from a recursive query so it is visible in several polling intervals.
+    sql = """/* DBM_STANDBY_ACTIVITY */
+        WITH ITERATIONS (N, RUNNING) AS (
+            SELECT 1, BIGINT(1) FROM SYSIBM.SYSDUMMY1
+            UNION ALL
+            SELECT N + 1, MOD(RUNNING + N, 8191) FROM ITERATIONS WHERE N < 4000000
+        )
+        SELECT SUM(RUNNING) FROM ITERATIONS
+    """
+    monkeypatch.setattr(
+        'datadog_checks.base.utils.db.query_metrics.obfuscation.obfuscate_sql_with_metadata',
+        lambda query, *_: {'query': 'SELECT ?', 'metadata': {'comments': ['DBM_STANDBY_ACTIVITY']}}
+        if query.startswith('/* DBM_STANDBY_ACTIVITY */')
+        else {'query': 'SELECT ?', 'metadata': {}},
+    )
+
+    def run_query() -> None:
+        cursor = ibm_db.prepare(worker.ensure_connected(), sql, {ibm_db.SQL_ATTR_QUERY_TIMEOUT: 60})
+        try:
+            ibm_db.execute(cursor)
+            ibm_db.fetch_tuple(cursor)
+        finally:
+            ibm_db.free_stmt(cursor)
+
+    def assert_activity() -> None:
+        aggregator.reset()
+        job.run_job()
+        (payload,) = aggregator.get_event_platform_events('dbm-activity')
+        assert payload['database_instance'] == check.database_identifier
+        rows = payload['ibm_db2_activity']
+        assert any(row.get('dd_comments') == ['DBM_STANDBY_ACTIVITY'] and 'activity_id' in row for row in rows)
+        assert not any('blocking_application_handles' in row for row in rows)
+
+    try:
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            future = pool.submit(run_query)
+            WaitFor(assert_activity, attempts=40, wait=0.25)()
+            future.result(timeout=60)
+    finally:
+        job.shutdown()
+        worker.close()

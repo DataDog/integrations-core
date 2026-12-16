@@ -8,8 +8,6 @@ import numbers
 from fnmatch import fnmatch
 from urllib.parse import urlparse
 
-import requests
-
 from datadog_checks.base.utils.tagging import tagger
 
 from .common import get_pod_by_uid, is_static_pending_pod, replace_container_rt_prefix, tags_for_docker, tags_for_pod
@@ -35,9 +33,10 @@ class CadvisorScraper(object):
 
         # The scraper needs its own logger
         self.log = logging.getLogger(__name__)
+        # Keep kubelet credentials separate and preserve the legacy endpoint's environment-only proxy behavior.
+        self._cadvisor_http = self.create_http_client(instance={}, init_config={'use_agent_proxy': False})
 
-    @staticmethod
-    def detect_cadvisor(kubelet_url, cadvisor_port):
+    def detect_cadvisor(self, kubelet_url: str, cadvisor_port: int) -> str:
         """
         Tries to connect to the cadvisor endpoint, with given params
         :return: url if OK, raises exception if NOK
@@ -50,7 +49,7 @@ class CadvisorScraper(object):
         url = "http://{}:{}{}".format(kubelet_hostname, cadvisor_port, LEGACY_CADVISOR_METRICS_PATH)
 
         # Test the endpoint is present
-        r = requests.head(url, timeout=1)  # SKIP_HTTP_VALIDATION
+        r = self._cadvisor_http.head(url, timeout=1, allow_redirects=False)
         r.raise_for_status()
 
         return url
@@ -66,12 +65,8 @@ class CadvisorScraper(object):
 
         self._update_metrics(instance, cadvisor_url, pod_list, pod_list_utils)
 
-    @staticmethod
-    def _retrieve_cadvisor_metrics(cadvisor_url, timeout=10):
-        return requests.get(cadvisor_url, timeout=timeout).json()
-
     def _update_metrics(self, instance, cadvisor_url, pod_list, pod_list_utils):
-        metrics = self._retrieve_cadvisor_metrics(cadvisor_url)
+        metrics = self._cadvisor_http.get(cadvisor_url, timeout=10).json()
 
         if not metrics:
             self.warning('cAdvisor returned no metrics')
