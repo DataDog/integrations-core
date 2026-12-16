@@ -31,9 +31,11 @@ class ActivityMonitor:
     def __init__(self, check: NutanixCheck):
         self.check = check
         self._pc_label = f"PC:{self.check.pc_ip}:{self.check.pc_port}"
-        self.last_event_collection_time = self.check.read_persistent_cache("last_event_collection_time")
-        self.last_task_collection_time = self.check.read_persistent_cache("last_task_collection_time")
-        self.last_audit_collection_time = self.check.read_persistent_cache("last_audit_collection_time")
+        # Cursors are loaded on first use: the persistent cache key depends on `check_id`,
+        # which the Agent assigns after `__init__`.
+        self.last_event_collection_time: str | None = None
+        self.last_task_collection_time: str | None = None
+        self.last_audit_collection_time: str | None = None
         # In-memory caches: id -> raw item (reset each check run)
         self.events: dict[str, dict] = {}
         self.audits: dict[str, dict] = {}
@@ -71,6 +73,9 @@ class ActivityMonitor:
     ) -> int:
         """Collect activity items of a given kind from Nutanix Prism Central."""
         last_time = getattr(self, cache_key)
+        if last_time is None:
+            last_time = self.check.read_persistent_cache(cache_key)
+            setattr(self, cache_key, last_time)
         start_time = last_time
         if not start_time:
             now = get_current_datetime()

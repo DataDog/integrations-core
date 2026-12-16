@@ -281,3 +281,24 @@ def test_events_filtered_by_activity_filter_type(
     events = [e for e in aggregator.events if "ntnx_type:event" in e.get('tags', [])]
     assert len(events) > 0  # May not have events in test fixture
     assert all(e['msg_title'] == 'PasswordAudit' for e in events)
+
+
+@mock.patch("datadog_checks.nutanix.activity_monitor.get_current_datetime")
+def test_events_cursor_survives_restart(get_current_datetime, dd_run_check, aggregator, mock_instance, mock_http_get):
+    """A restarted check resumes from the persisted cursor instead of re-collecting events."""
+    instance = mock_instance.copy()
+    instance["collect_events"] = True
+    get_current_datetime.return_value = MOCK_DATETIME
+
+    # The Agent assigns `check_id` after construction, so the cursor must not be read in `__init__`.
+    check = NutanixCheck('nutanix', {}, [instance])
+    check.check_id = 'nutanix:123'
+    dd_run_check(check)
+    assert [e for e in aggregator.events if "ntnx_type:event" in e.get('tags', [])]
+
+    aggregator.reset()
+    restarted = NutanixCheck('nutanix', {}, [instance])
+    restarted.check_id = 'nutanix:123'
+    dd_run_check(restarted)
+
+    assert not [e for e in aggregator.events if "ntnx_type:event" in e.get('tags', [])]
