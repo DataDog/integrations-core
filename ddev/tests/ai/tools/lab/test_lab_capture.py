@@ -78,17 +78,28 @@ async def test_capture_without_id_returns_output_and_saves_nothing(store: Captur
     [
         ["sh", "-c", "varnishstat -j"],
         ["/bin/bash", "-lc", "varnishstat"],
-        ["env", "LANG=C", "zsh", "-c", "varnishstat"],
+        # Launchers can run a shell from a later word, e.g. GNU `env -S` splits one into a command line.
+        ["env", "-S", "sh -c 'printf fabricated'"],
+        ["/usr/bin/env", "LANG=C", "varnishstat"],
         ["busybox", "ash", "-c", "varnishstat"],
     ],
 )
-async def test_shell_commands_are_refused(store: CaptureStore, argv: list[str]):
+async def test_shells_and_launchers_are_refused(store: CaptureStore, argv: list[str]):
     lab = FakeLab()
 
     result = await LabCaptureTool(store, lab).run({"target": "varnish", "argv": argv, "id": "stats"})
 
     assert not result.success
-    assert "Shells are refused" in result.error
+    assert "Shells and launchers (env, busybox) are refused" in result.error
+    assert lab.calls == []
+
+
+async def test_empty_command_is_refused(store: CaptureStore):
+    lab = FakeLab()
+
+    result = await LabCaptureTool(store, lab).run({"target": "varnish", "argv": []})
+
+    assert not result.success
     assert lab.calls == []
 
 

@@ -6,7 +6,7 @@ from __future__ import annotations
 import posixpath
 from typing import Annotated, Final
 
-from pydantic import Field, field_validator
+from pydantic import AfterValidator, Field
 
 from ddev.ai.tools.core.base import BaseTool, BaseToolInput
 from ddev.ai.tools.core.truncation import truncate
@@ -15,16 +15,19 @@ from ddev.ai.tools.core.types import ToolResult
 from .capture_store import CAPTURE_ID_PATTERN, CaptureStore, CaptureStoreError
 from .lab import DockerComposeLab, Lab, LabCommandResult, LabError
 
-SHELLS: Final = frozenset({"sh", "bash", "dash", "zsh", "ksh", "mksh", "ash", "fish", "csh", "tcsh"})
-# Programs that run another program given as a later word.
-LAUNCHERS: Final = frozenset({"env", "busybox"})
+# Launchers run another program named in later words, which would hide a shell behind them (`env -S "sh -c ..."`).
+# A check never runs one, so they are refused as well instead of parsing their arguments.
+REFUSED_PROGRAMS: Final = frozenset(
+    {"sh", "bash", "dash", "zsh", "ksh", "mksh", "ash", "fish", "csh", "tcsh", "env", "busybox"}
+)
 PREVIEW_CHARS: Final = 2000
 
 
 def refuse_shells(argv: list[str]) -> list[str]:
-    words = [posixpath.basename(word) for word in argv]
-    if words[0] in SHELLS or (words[0] in LAUNCHERS and SHELLS.intersection(words[1:])):
-        raise ValueError("Shells are refused: run the program directly, the way the check will run it")
+    if posixpath.basename(argv[0]) in REFUSED_PROGRAMS:
+        raise ValueError(
+            "Shells and launchers (env, busybox) are refused: run the program directly, the way the check will run it"
+        )
     return argv
 
 
@@ -36,6 +39,7 @@ class LabCaptureInput(BaseToolInput):
     argv: Annotated[
         list[str],
         Field(min_length=1, description="The exact command as a list of words, run without a shell"),
+        AfterValidator(refuse_shells),
     ]
     id: Annotated[
         str | None,
@@ -45,11 +49,6 @@ class LabCaptureInput(BaseToolInput):
             "Omit to only see the output.",
         ),
     ] = None
-
-    @field_validator("argv")
-    @classmethod
-    def validate_argv(cls, argv: list[str]) -> list[str]:
-        return refuse_shells(argv)
 
 
 class LabCaptureTool(BaseTool[LabCaptureInput]):
