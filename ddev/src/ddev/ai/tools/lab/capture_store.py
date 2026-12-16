@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import json
 import re
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Final
@@ -29,7 +29,8 @@ class CaptureStore:
     """Keeps a run's lab captures as `<id>.txt`, `<id>.stderr` and `<id>.json` in one directory.
 
     Files hold exactly what the command printed. `<id>.stderr` exists only when stderr is not empty.
-    Saving an id again replaces its earlier capture, including a stale `<id>.stderr`.
+    Saving an id again replaces its earlier capture, including a stale `<id>.stderr`. If the new capture
+    cannot be saved whole, the earlier one is kept as it was.
     """
 
     def __init__(self, root: Path) -> None:
@@ -45,20 +46,34 @@ class CaptureStore:
         contents = {stdout_path: result.stdout, record_path: (json.dumps(record, indent=2) + "\n").encode()}
         if result.stderr:
             contents[stderr_path] = result.stderr
+        paths = (stdout_path, stderr_path, record_path)
         try:
             self._root.mkdir(parents=True, exist_ok=True)
-            # Write everything first, then swap it in, so a failed write never leaves a mixed capture.
             for path, data in contents.items():
                 _tmp(path).write_bytes(data)
+        except OSError as e:
+            _remove(_tmp(path) for path in contents)
+            raise CaptureStoreError(f"Cannot save capture {capture_id!r}: {e}") from e
+        # Move the earlier capture aside before publishing, so a failure can put it back whole
+        # instead of leaving new output next to the old command record or stderr.
+        backed_up: list[Path] = []
+        published: list[Path] = []
+        try:
+            for path in paths:
+                if path.exists():
+                    path.replace(_backup(path))
+                    backed_up.append(path)
             for path in contents:
                 _tmp(path).replace(path)
-            if not result.stderr:
-                stderr_path.unlink(missing_ok=True)
+                published.append(path)
         except OSError as e:
-            for path in contents:
-                _tmp(path).unlink(missing_ok=True)
+            _remove(published)
+            for path in backed_up:
+                _backup(path).replace(path)
+            _remove(_tmp(path) for path in contents)
             raise CaptureStoreError(f"Cannot save capture {capture_id!r}: {e}") from e
-        return SavedCapture(paths=tuple(path for path in (stdout_path, stderr_path, record_path) if path in contents))
+        _remove(_backup(path) for path in backed_up)
+        return SavedCapture(paths=tuple(path for path in paths if path in contents))
 
     def discard(self, capture_id: str) -> list[Path]:
         """Delete the files of one capture and return them; raise if it has none."""
@@ -84,3 +99,12 @@ class CaptureStore:
 
 def _tmp(path: Path) -> Path:
     return path.with_name(f".{path.name}.tmp")
+
+
+def _backup(path: Path) -> Path:
+    return path.with_name(f".{path.name}.bak")
+
+
+def _remove(paths: Iterable[Path]) -> None:
+    for path in paths:
+        path.unlink(missing_ok=True)
