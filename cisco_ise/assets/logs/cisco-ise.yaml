@@ -2798,8 +2798,9 @@ pipeline:
             profiles: [host]
     # Sibling of the API Activity [6003] (TACACS+ command authorization) sub-pipeline. This one covers 3300
     # accounting records (the command after it ran): host profile only, status Unknown (an accounting record
-    # shows that ISE stored it, not that the command succeeded) and `status_code` from `AcctReply-Status`. Keep the shared parts (`Remote-Address` grok and placeholder,
-    # activity table, actor, api, endpoints, device, severity, hoisted self-maps) in sync with the sibling.
+    # shows that ISE stored it, not that the command succeeded) and `status_code` from `AcctReply-Status`.
+    # Keep the shared parts (`Remote-Address` grok and placeholder, activity table, actor, api, endpoints,
+    # device, severity, hoisted self-maps) in sync with the sibling.
     - type: pipeline
       name: OCSF sub pipeline for class API Activity [6003] (TACACS+ command accounting)
       enabled: true
