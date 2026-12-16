@@ -330,9 +330,8 @@ def test_hostname_source_proxmox_name(dd_run_check, aggregator, instance, mock_h
     # Uses the Proxmox-configured VM name directly instead of "debian" (the guest-agent-reported hostname).
     aggregator.assert_metric("proxmox.vm.up", 1, tags=[], hostname="VM 100")
 
-    for call in mock_http_get.call_args_list:
-        called_url = call.args[0] if call.args else call.kwargs.get('url', '')
-        assert 'agent/get-host-name' not in called_url
+    for request in mock_http_get.requests:
+        assert 'agent/get-host-name' not in request.url
 
 
 @pytest.mark.usefixtures('mock_http_get')
