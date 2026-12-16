@@ -351,6 +351,8 @@ def serve_and_check(check: TLSCheck, server_context: ssl.SSLContext, mocker: Moc
     [
         # The P-256 root is only known from the system trust store, through the verified chain.
         pytest.param('system', True, False, TLSCheck.WARNING, id='verified-system-trust-store'),
+        # The handshake honors the higher-priority verification override, and so does the scoping.
+        pytest.param('system-override', True, False, TLSCheck.WARNING, id='verified-tls-context-override'),
         # A configured CA certificate is a private PKI, which the browser P-256 rule does not cover.
         pytest.param('ca_cert', True, False, TLSCheck.OK, id='verified-configured-ca'),
         # With verification disabled, nothing establishes public trust, so even a sent P-256 root is not flagged.
@@ -382,10 +384,12 @@ def test_remote_chain(
     )
     server_context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     server_context.load_cert_chain(chain_path, str(key_path))
-    if trust == 'system':
+    if trust.startswith('system'):
         # OpenSSL reads the default trust store from this variable.
         monkeypatch.setenv('SSL_CERT_FILE', root_path)
         instance = {'server': 'localhost'}
+        if trust == 'system-override':
+            instance.update({'tls_verify': False, '_tls_context_tls_verify': True})
     elif trust == 'ca_cert':
         instance = {'server': 'localhost', 'tls_ca_cert': root_path}
     else:
