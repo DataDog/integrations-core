@@ -513,7 +513,6 @@ class AgentCheck(object):
         from datadog_checks.base.utils.http import create_http_client
 
         effective_instance = self.instance if instance is None else instance
-        self._ensure_http_secrets_trusted(effective_instance)
 
         return create_http_client(
             effective_instance,
@@ -521,17 +520,17 @@ class AgentCheck(object):
             self.HTTP_CONFIG_REMAPPER if remapper is None else remapper,
             self.log,
             agnostic=self.AGNOSTIC_HTTP_CLIENT,
+            auth_token_validator=functools.partial(self._ensure_http_secrets_trusted, effective_instance),
         )
 
     def _ensure_http_secrets_trusted(self, instance: dict | None) -> None:
-        """Gate HTTP secret file fields against the trusted-provider policy when the client is built.
+        """Gate HTTP secret file fields against the trusted-provider policy before the token is first read.
 
         This is the point-of-use check for checks that never load config models (e.g. the generic
         OpenMetrics check), where the `GLOBAL_SECURE_FIELDS` config-model fallback does not run. Only
         `auth_token` is validated: it is the one HTTP-wrapper field whose file reader opens an arbitrary
-        path. `security_config` reads `self.provider`, which the Agent sets after `__init__`; no in-tree
-        check builds its HTTP client during `__init__` with an `auth_token`, so the provider is resolved
-        by the time this runs.
+        path. The HTTP client calls this right before reading the token rather than when it is built,
+        because many checks build their client in `__init__`, before the Agent assigns `self.provider`.
         """
         auth_token = (instance or {}).get('auth_token')
         if auth_token is not None:
@@ -551,24 +550,30 @@ class AgentCheck(object):
     @property
     def security_config(self) -> "validation.security.SecurityConfig":
         """
-        Returns the integration security configuration, loaded once and cached.
+        Returns the integration security configuration, cached once the config provider is known.
 
-        The security config controls file path validation for untrusted providers.
+        The security config controls file path validation for untrusted providers. The Agent assigns
+        `self.provider` after `__init__`, so a config built before then is not cached: caching it would
+        keep judging the check as coming from the empty provider.
         """
-        if self.__security_config is None:
-            trusted_providers = datadog_agent.get_config('integration_trusted_providers')
-            self.__security_config = validation.security.SecurityConfig(
-                check_name=self.name,
-                provider=self.provider,
-                ignore_untrusted_file_params=bool(datadog_agent.get_config('integration_ignore_untrusted_file_params')),
-                file_paths_allowlist=datadog_agent.get_config('integration_file_paths_allowlist') or [],
-                trusted_providers=trusted_providers
-                if trusted_providers is not None
-                else list(validation.security.DEFAULT_TRUSTED_PROVIDERS),
-                excluded_checks=datadog_agent.get_config('integration_security_excluded_checks') or [],
-            )
+        if self.__security_config is not None:
+            return self.__security_config
 
-        return self.__security_config
+        trusted_providers = datadog_agent.get_config('integration_trusted_providers')
+        security_config = validation.security.SecurityConfig(
+            check_name=self.name,
+            provider=self.provider,
+            ignore_untrusted_file_params=bool(datadog_agent.get_config('integration_ignore_untrusted_file_params')),
+            file_paths_allowlist=datadog_agent.get_config('integration_file_paths_allowlist') or [],
+            trusted_providers=trusted_providers
+            if trusted_providers is not None
+            else list(validation.security.DEFAULT_TRUSTED_PROVIDERS),
+            excluded_checks=datadog_agent.get_config('integration_security_excluded_checks') or [],
+        )
+        if self.provider:
+            self.__security_config = security_config
+
+        return security_config
 
     @property
     def formatted_tags(self):

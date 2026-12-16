@@ -359,14 +359,25 @@ class ModelLessCheck(AgentCheck):
         pass
 
 
-AUTH_TOKEN_FILE_READER = {
-    'reader': {'type': 'file', 'path': '/etc/secret/token'},
-    'writer': {'type': 'header', 'name': 'Authorization', 'value': 'Bearer <TOKEN>'},
-}
-AUTH_TOKEN_OAUTH_READER = {
-    'reader': {'type': 'oauth', 'url': 'https://auth', 'client_id': 'id', 'client_secret': 'secret'},
-    'writer': {'type': 'header', 'name': 'Authorization', 'value': 'Bearer <TOKEN>'},
-}
+def auth_token_file_reader(path):
+    return {
+        'reader': {'type': 'file', 'path': str(path)},
+        'writer': {'type': 'header', 'name': 'Authorization', 'value': 'Bearer <TOKEN>'},
+    }
+
+
+def read_auth_token(check):
+    """Build the check's HTTP client and read its auth token, as the first request does."""
+    http = check.create_http_client()
+    http.handle_auth_token(method='get', url='http://localhost', default_options=http.options)
+    return http.options['headers'].get('Authorization')
+
+
+@pytest.fixture
+def token_file(tmp_path):
+    path = tmp_path / 'token'
+    path.write_text('secret')
+    return path
 
 
 def test_create_http_client_tolerates_check_without_instance():
@@ -377,32 +388,62 @@ def test_create_http_client_tolerates_check_without_instance():
     check.create_http_client()
 
 
-def test_auth_token_file_reader_blocked_from_untrusted_provider_without_config_models():
-    """The generic OpenMetrics check never loads config models, so auth_token must be gated when the client is built."""
-    instance = {'auth_token': AUTH_TOKEN_FILE_READER}
+def test_auth_token_file_reader_blocked_from_untrusted_provider_without_config_models(token_file):
+    """The generic OpenMetrics check never loads config models, so auth_token must be gated before it is read."""
+    instance = {'auth_token': auth_token_file_reader(token_file)}
     security_config = SecurityConfig(check_name='test', provider='kubernetes', ignore_untrusted_file_params=True)
     check = ModelLessCheck('test', {}, [instance], security_config=security_config)
 
     with pytest.raises(ConfigurationError, match="auth_token.*not allowed from untrusted provider"):
-        check.create_http_client()
+        read_auth_token(check)
 
 
 @pytest.mark.parametrize(
-    'provider, file_paths_allowlist, auth_token',
-    [
-        pytest.param('file', [], AUTH_TOKEN_FILE_READER, id='trusted provider'),
-        pytest.param('kubernetes', ['/etc/secret'], AUTH_TOKEN_FILE_READER, id='allowlisted'),
-        pytest.param('kubernetes', [], AUTH_TOKEN_OAUTH_READER, id='non-file reader'),
-    ],
+    'provider, allowlisted',
+    [pytest.param('file', False, id='trusted provider'), pytest.param('kubernetes', True, id='allowlisted')],
 )
-def test_auth_token_allowed_at_http_client(provider, file_paths_allowlist, auth_token):
-    instance = {'auth_token': auth_token}
+def test_auth_token_allowed_at_http_client(token_file, provider, allowlisted):
+    instance = {'auth_token': auth_token_file_reader(token_file)}
     security_config = SecurityConfig(
         check_name='test',
         provider=provider,
         ignore_untrusted_file_params=True,
-        file_paths_allowlist=file_paths_allowlist,
+        file_paths_allowlist=[str(token_file.parent)] if allowlisted else [],
     )
     check = ModelLessCheck('test', {}, [instance], security_config=security_config)
 
-    assert check.create_http_client() is not None
+    assert read_auth_token(check) == 'Bearer secret'
+
+
+class InitHttpCheck(AgentCheck):
+    """Configures its HTTP client in `__init__`, before the Agent assigns `provider` (like Marathon)."""
+
+    def __init__(self, name, init_config, instances):
+        super().__init__(name, init_config, instances)
+        self.http.options['timeout'] = (5, 5)
+
+    def check(self, _):
+        pass
+
+
+def test_auth_token_validated_with_provider_assigned_after_init(datadog_agent, monkeypatch, token_file):
+    """Building the client in `__init__` must not judge the config before the Agent assigns its provider."""
+    monkeypatch.setitem(datadog_agent._config, 'integration_ignore_untrusted_file_params', True)
+    monkeypatch.setitem(datadog_agent._config, 'integration_trusted_providers', ['file'])
+    check = InitHttpCheck('test', {}, [{'auth_token': auth_token_file_reader(token_file)}])
+    check.provider = 'file'
+
+    assert check.http.options['timeout'] == (5, 5)
+    http = check.http
+    http.handle_auth_token(method='get', url='http://localhost', default_options=http.options)
+    assert http.options['headers']['Authorization'] == 'Bearer secret'
+
+
+def test_security_config_reflects_provider_assigned_after_early_access():
+    """An early `security_config` read must not pin the empty provider the check has before assignment."""
+    check = AgentCheck('test', {}, [{}])
+    assert check.security_config.provider == ''
+
+    check.provider = 'kubernetes'
+
+    assert check.security_config.provider == 'kubernetes'

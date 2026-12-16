@@ -16,7 +16,7 @@ from copy import deepcopy
 from functools import partial
 from hashlib import sha256
 from types import MethodType
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, Callable, cast
 from urllib.parse import quote, urljoin, urlparse, urlunparse
 
 import lazy_loader
@@ -511,6 +511,7 @@ def _refuse_uds_redirects(session: requests.Session) -> None:
 class RequestsWrapper(object):
     __slots__ = (
         '_agnostic',
+        '_auth_token_validator',
         '_session',
         '_trust_env',
         '_https_adapters',
@@ -540,8 +541,12 @@ class RequestsWrapper(object):
         *,
         agnostic=False,
         aia_chasing_max_depth: int = DEFAULT_AIA_CHASING_MAX_DEPTH,
+        auth_token_validator: Callable[[], None] | None = None,
     ):
         self._agnostic = agnostic
+        # Runs once, right before the auth token is first read: by then the Agent has assigned the
+        # check's config provider, which is not yet known when the client is built in `__init__`.
+        self._auth_token_validator = auth_token_validator
         self.logger = logger or LOGGER
         default_fields = dict(STANDARD_FIELDS)
 
@@ -1086,6 +1091,10 @@ class RequestsWrapper(object):
 
     def handle_auth_token(self, **request):
         if self.auth_token_handler is not None:
+            if self._auth_token_validator is not None:
+                self._auth_token_validator()
+                # The config cannot change, so one successful validation covers every later read.
+                self._auth_token_validator = None
             with self._translate_errors():
                 self.auth_token_handler.poll(**request)
 
@@ -1116,13 +1125,21 @@ def create_http_client(
     *,
     agnostic: bool = False,
     aia_chasing_max_depth: int = DEFAULT_AIA_CHASING_MAX_DEPTH,
+    auth_token_validator: Callable[[], None] | None = None,
 ) -> HTTPClient:
     """Construct the HTTP client, using the backend-neutral contract when agnostic is set.
 
     Set `aia_chasing_max_depth` to `0` to disable Authority Information Access (AIA) issuer lookups after a TLS error.
+    `auth_token_validator` is called once before the configured auth token is first read.
     """
     return RequestsWrapper(
-        instance or {}, init_config, remapper, logger, agnostic=agnostic, aia_chasing_max_depth=aia_chasing_max_depth
+        instance or {},
+        init_config,
+        remapper,
+        logger,
+        agnostic=agnostic,
+        aia_chasing_max_depth=aia_chasing_max_depth,
+        auth_token_validator=auth_token_validator,
     )
 
 
