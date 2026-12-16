@@ -120,6 +120,12 @@ def dd_environment():
             yield instance
 
 
+@pytest.fixture(autouse=True)
+def reset_persistent_cache(datadog_agent):
+    # Requesting `datadog_agent` resets the stub, so activity cursors do not leak between tests.
+    yield
+
+
 @pytest.fixture
 def instance(dd_environment):
     """
