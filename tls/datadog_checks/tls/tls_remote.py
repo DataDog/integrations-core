@@ -167,11 +167,18 @@ class TLSRemoteCheck(object):
                 self.agent_check.report_chain_algorithms_unknown('unable to parse the certificate chain: {}'.format(e))
             else:
                 # The chain is empty when the TLS library cannot return it; assess the leaf alone then.
-                # A configured CA certificate means a private PKI, which the P-256 browser rule does not cover.
-                self.agent_check.check_chain_algorithms(chain or [cert], public_trust=not self._ca_cert)
+                self.agent_check.check_chain_algorithms(chain or [cert], public_trust=self._uses_system_trust_store())
         elif sock is not None:
             # The connection worked but the handshake or parsing failed, so `tls.cert_validation` is CRITICAL.
             self.agent_check.report_chain_algorithms_unknown()
+
+    def _uses_system_trust_store(self) -> bool:
+        """Whether the chain was verified against the system trust store, so it is a public chain.
+
+        A configured CA certificate means a private PKI, and disabled verification trusts nothing; the
+        browser P-256 rule covers neither.
+        """
+        return is_affirmative(self.agent_check.http.tls_config.get('tls_verify', True)) and not self._ca_cert
 
     def _get_cert_and_protocol_version(self, sock):
         cert = None
