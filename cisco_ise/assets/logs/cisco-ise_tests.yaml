@@ -1987,6 +1987,8 @@ tests:
           status_id: 1
           time: 1793712223766
           traffic:
+            bytes_in: 3
+            bytes_out: 2
             packets_in: 6
             packets_out: 5
         syslog:

@@ -2456,7 +2456,7 @@ pipeline:
           enabled: true
           template: "%{cisco_ise.attributes.Acct-Input-Gigawords}:%{cisco_ise.attributes.Acct-Input-Octets}/%{cisco_ise.attributes.Acct-Output-Gigawords}:%{cisco_ise.attributes.Acct-Output-Octets}"
           target: ocsf.tmp_octets
-          replaceMissing: false
+          replaceMissing: true
         - type: grok-parser
           name: Parse `ocsf.tmp_octets` to `ocsf.traffic.bytes_out`, `ocsf.traffic.bytes_in`
           enabled: true
@@ -2465,12 +2465,14 @@ pipeline:
             - "0:202195472/0:969228762"
             - "1:202195472/0:969228762"
             - "0:202195472/1:969228762"
+            - ":202195472/:969228762"
           grok:
-            supportRules: ""
+            supportRules: |
+              _other %{regex("[0-9]*:[0-9]*")}
             matchRules: |
-              both_unwrapped 0:%{integer:ocsf.traffic.bytes_out}/0:%{integer:ocsf.traffic.bytes_in}
-              input_unwrapped 0:%{integer:ocsf.traffic.bytes_out}/%{integer}:%{integer}
-              output_unwrapped %{integer}:%{integer}/0:%{integer:ocsf.traffic.bytes_in}
+              both_unwrapped (0|):%{integer:ocsf.traffic.bytes_out}/(0|):%{integer:ocsf.traffic.bytes_in}
+              input_unwrapped (0|):%{integer:ocsf.traffic.bytes_out}/%{_other}
+              output_unwrapped %{_other}/(0|):%{integer:ocsf.traffic.bytes_in}
         - type: exclude-attribute
           name: Remove intermediate `ocsf.tmp_octets`
           enabled: true
