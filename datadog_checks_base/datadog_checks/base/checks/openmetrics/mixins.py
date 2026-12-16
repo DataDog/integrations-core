@@ -1225,6 +1225,9 @@ class OpenMetricsScraperMixin(object):
         Covers both the implicit default token path and an explicit `bearer_token_path`: this check has no
         config models, so neither is gated by the load-time field validation. `get_http_handler` calls it
         before attaching the token, so it must not run before the Agent assigns the provider after `__init__`.
+
+        This guarantees the token is never sent before validation, not that the file is never opened:
+        `_get_bearer_token` reads it when the scraper configuration is built, possibly in `__init__`.
         """
         if not scraper_config['bearer_token_auth']:
             return

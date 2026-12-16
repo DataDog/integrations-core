@@ -520,17 +520,19 @@ class AgentCheck(object):
             self.HTTP_CONFIG_REMAPPER if remapper is None else remapper,
             self.log,
             agnostic=self.AGNOSTIC_HTTP_CLIENT,
-            auth_token_validator=functools.partial(self._ensure_http_secrets_trusted, effective_instance),
+            auth_token_validator=functools.partial(self._ensure_auth_token_trusted, effective_instance),
         )
 
-    def _ensure_http_secrets_trusted(self, instance: dict | None) -> None:
-        """Gate HTTP secret file fields against the trusted-provider policy before the token is first read.
+    def _ensure_auth_token_trusted(self, instance: dict | None) -> None:
+        """Gate the `auth_token` file reader against the trusted-provider policy before the token is first read.
 
         This is the point-of-use check for checks that never load config models (e.g. the generic
         OpenMetrics check), where the `GLOBAL_SECURE_FIELDS` config-model fallback does not run. Only
         `auth_token` is validated: it is the one HTTP-wrapper field whose file reader opens an arbitrary
         path. The HTTP client calls this right before reading the token rather than when it is built,
         because many checks build their client in `__init__`, before the Agent assigns `self.provider`.
+        A request sent from `__init__` is still judged against the empty provider, so under enforcement a
+        file reader from a trusted provider is rejected unless its path is allowlisted.
         """
         auth_token = (instance or {}).get('auth_token')
         if auth_token is not None:

@@ -116,7 +116,8 @@ class OpenMetricsBaseCheck(OpenMetricsScraperMixin, AgentCheck):
                 if possible_urls is not None:
                     # Probing sends the configured credentials, which can only be validated against the config
                     # provider. The Agent assigns the provider after __init__, before check initializations run.
-                    # Run first: config models that require `prometheus_url` load in a later initialization.
+                    # Run first: later initializations read `prometheus_url`, such as config models that
+                    # require it and the `_configure_instances` hooks of the kube_* checks.
                     self.check_initializations.appendleft(
                         partial(self._resolve_prometheus_url, instance, possible_urls)
                     )

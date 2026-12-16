@@ -544,8 +544,9 @@ class RequestsWrapper(object):
         auth_token_validator: Callable[[], None] | None = None,
     ):
         self._agnostic = agnostic
-        # Runs once, right before the auth token is first read: by then the Agent has assigned the
-        # check's config provider, which is not yet known when the client is built in `__init__`.
+        # Runs right before the auth token is first read: by then the Agent has assigned the check's config
+        # provider, which is not yet known when the client is built in `__init__`. Cleared only after it
+        # passes, so a rejected token is validated again, never read, on the next request.
         self._auth_token_validator = auth_token_validator
         self.logger = logger or LOGGER
         default_fields = dict(STANDARD_FIELDS)
