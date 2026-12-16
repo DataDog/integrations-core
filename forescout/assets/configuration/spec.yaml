@@ -1,4 +1,4 @@
-name: forescout
+name: Forescout
 fleet_configurable: true
 files:
 - name: forescout.yaml

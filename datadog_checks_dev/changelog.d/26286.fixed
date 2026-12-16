@@ -1,0 +1,1 @@
+Tear down the E2E environment when its setup fails during ddev env start.

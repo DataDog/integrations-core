@@ -1,6 +1,12 @@
 # (C) Datadog, Inc. 2023-present
 # All rights reserved
 # Licensed under a 3-clause BSD style license (see LICENSE)
+"""Synchronous GitHub client.
+
+Adding new features to this client is deprecated. New GitHub API calls go in `ddev.utils.github_async`;
+only bug fixes to existing methods belong here.
+"""
+
 from __future__ import annotations
 
 import json
@@ -32,11 +38,11 @@ if TYPE_CHECKING:
 
 
 def resolve_owner_repo(app: Application, repository: str | None = None) -> tuple[str, str]:
-    """Split `owner/name`, defaulting to the active repository and the `DataDog` organization."""
+    """Split `owner/name`, defaulting to the active repository and its configured GitHub owner."""
     full_name = repository or app.repo.full_name
     owner, separator, name = full_name.partition('/')
     if not separator:
-        return 'DataDog', full_name
+        return app.repo.github_owner, full_name
     return owner, name
 
 
@@ -111,9 +117,6 @@ class GitHubManager:
     # https://docs.github.com/en/rest/issues/milestones?apiVersion=2022-11-28#create-a-milestone
     MILESTONES_API = 'https://api.github.com/repos/{repo_id}/milestones'
 
-    # https://docs.github.com/en/rest/pulls/pulls?apiVersion=2022-11-28#create-a-pull-request
-    PULLS_API = 'https://api.github.com/repos/{repo_id}/pulls'
-
     # https://docs.github.com/en/rest/pulls/pulls?apiVersion=2022-11-28#list-pull-requests-files
     PULL_REQUEST_FILES_API = 'https://api.github.com/repos/{repo_id}/pulls/{pr_number}/files'
 
@@ -133,7 +136,7 @@ class GitHubManager:
         self.__repo = repo
         self.__auth = (user, token)
         self.__status = status
-        self.__repo_id = f'DataDog/{self.__repo.full_name}'
+        self.__repo_id = f'{self.__repo.github_owner}/{self.__repo.full_name}'
 
     @property
     def repo_id(self) -> str:
@@ -328,13 +331,6 @@ class GitHubManager:
 
     def create_milestone(self, title: str) -> None:
         self.__api_post(self.MILESTONES_API.format(repo_id=self.repo_id), content=json.dumps({'title': title}))
-
-    def create_pull_request(self, title: str, head: str, base: str, body: str = '') -> str:
-        response = self.__api_post(
-            self.PULLS_API.format(repo_id=self.repo_id),
-            content=json.dumps({'title': title, 'head': head, 'base': base, 'body': body}),
-        )
-        return response.json()['html_url']
 
     def get_label(self, name):
         return self.__api_get(f'{self.LABELS_API.format(repo_id=self.repo_id)}/{name}')

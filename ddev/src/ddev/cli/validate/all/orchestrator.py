@@ -18,6 +18,7 @@ from ddev.cli.validate.all.github import (
     format_pr_comment,
     format_step_summary,
 )
+from ddev.cli.validate.pr_description import DRAFT_SKIP_NOTICE
 from ddev.event_bus.orchestrator import BaseMessage, EventBusOrchestrator, SyncProcessor
 from ddev.utils.github_actions import get_workflow_run_url, write_step_summary
 
@@ -33,6 +34,7 @@ class ValidationConfig:
     repo_wide: bool = False
     fix_flag: str | None = None
     failure_guidance: str | None = None
+    report_stdout_line_on_success: str | None = None
 
 
 # This is a subset of the available validations. Some validations still live
@@ -104,7 +106,17 @@ VALIDATIONS: dict[str, ValidationConfig] = {
         description="Validate OpenMetrics integrations disable the metric limit",
     ),
     "package": ValidationConfig(
-        description="Validate Python package metadata and naming",
+        description="Validate Python package metadata, naming, and wheel contents",
+    ),
+    "pr-description": ValidationConfig(
+        description="Validate the pull request checklist and visible description length",
+        repo_wide=True,
+        report_stdout_line_on_success=DRAFT_SKIP_NOTICE,
+        failure_guidance=(
+            "See the Validate job log for the error. If the current pull request could not be fetched from GitHub, "
+            "retry the workflow. For checklist or length errors, tick every item in `.github/PULL_REQUEST_TEMPLATE.md` "
+            "and keep the description at or below 3,000 visible characters."
+        ),
     ),
     "qa-label": ValidationConfig(
         description="Validate the pull request declares whether it needs QA for the next Agent release",
@@ -340,7 +352,7 @@ class ValidationOrchestrator(EventBusOrchestrator):
                 self._app.console.print(Rule(title=name, style="red"))
                 output = "\n".join(filter(None, [result.stdout, result.stderr]))
                 if output:
-                    self._app.console.print(output.rstrip())
+                    self._app.console.print(output.rstrip(), markup=False)
                 config = VALIDATIONS.get(name, ValidationConfig())
                 if config.fix_flag:
                     fix_cmd = f"ddev validate {name} {config.fix_flag}"

@@ -19,13 +19,41 @@ jobs:
         with:
           scope: DataDog/integrations-core
           policy: self.labeler.pull-request
+      # Same-repository pull requests are authored by Datadog employees and are
+      # eligible for automatic staling (see stale.yml). Pull requests from forks
+      # never get this label and are only staled when explicitly marked as
+      # waiting on their author.
+      # This runs before the labeler: GitHub caps a pull request at 100 labels, and
+      # the labeler keeps existing labels first when trimming to that cap, so adding
+      # this label afterwards fails on pull requests that touch many integrations.
+      # A pull request already at the cap only warns here, so the labeler can still
+      # drop labels that no longer match and a later run can add this one.
+      - name: Add the internal label
+        if: github.event.pull_request.head.repo.full_name == github.repository
+        run: |
+          if ! out=$(gh pr edit "$NUMBER" --add-label internal 2>&1); then
+            if grep -q 'maximum of 100 labels' <<< "$out"; then
+              echo "::warning::Could not add the internal label: the pull request is at GitHub's 100-label cap."
+            else
+              echo "$out" >&2
+              exit 1
+            fi
+          fi
+        env:
+          GITHUB_TOKEN: "${{ steps.token-generator.outputs.token }}"
+          GH_REPO: ${{ github.repository }}
+          NUMBER: ${{ github.event.number }}
+      # Run even when the internal label step fails, so the pull request keeps
+      # its other labels (including changelog/no-changelog).
       - name: Add labels
+        if: ${{ !cancelled() && steps.token-generator.outcome == 'success' }}
         uses: actions/labeler@bf12e9b00b37c5c0ca2b87b79b2daf7891dbda13 # v7.0.0
         with:
           configuration-path: .github/workflows/config/labeler.yml
           repo-token: "${{ steps.token-generator.outputs.token }}"
           sync-labels: true
       - name: Add team labels
+        if: ${{ !cancelled() && steps.token-generator.outcome == 'success' }}
         run: |
           jq -r '.event.pull_request.requested_teams[].name' <<< "$GITHUB_CONTEXT" | while read -r team; do
             team_normalized=$(echo "$team" | sed 's/ /-/g')

@@ -3,6 +3,7 @@ import os
 import pytest
 from mock import patch
 
+from datadog_checks.base.errors import ConfigurationError
 from datadog_checks.checks.openmetrics import OpenMetricsBaseCheck
 
 FIXTURE_PATH = os.path.join(
@@ -216,3 +217,57 @@ def test_bearer_token_auto_https():
     with patch.object(OpenMetricsBaseCheck, 'KUBERNETES_TOKEN_PATH', os.path.join(FIXTURE_PATH, 'default_token')):
         check = OpenMetricsBaseCheck('prometheus_check', {}, {}, [instance])
         assert check.get_scraper_config(instance)['_bearer_token'] == 'my default token'
+
+
+@pytest.fixture
+def ignore_untrusted_file_params(datadog_agent, monkeypatch):
+    monkeypatch.setitem(datadog_agent._config, 'integration_ignore_untrusted_file_params', True)
+    monkeypatch.setitem(datadog_agent._config, 'integration_trusted_providers', ['file'])
+    return lambda allowlist: monkeypatch.setitem(datadog_agent._config, 'integration_file_paths_allowlist', allowlist)
+
+
+@pytest.fixture
+def scrape_metrics():
+    with (
+        patch.object(OpenMetricsBaseCheck, 'KUBERNETES_TOKEN_PATH', os.path.join(FIXTURE_PATH, 'default_token')),
+        patch.object(OpenMetricsBaseCheck, 'scrape_metrics', return_value=[]) as scrape_metrics,
+    ):
+        yield scrape_metrics
+
+
+def process_with_default_token(prometheus_url: str, bearer_token_auth: bool | str, provider: str) -> None:
+    instance = {'prometheus_url': prometheus_url, 'namespace': 'test', 'bearer_token_auth': bearer_token_auth}
+    check = OpenMetricsBaseCheck('prometheus_check', {}, {}, [instance])
+    check.provider = provider
+    check.process(check.get_scraper_config(instance))
+
+
+@pytest.mark.parametrize('bearer_token_auth', [True, 'tls_only'])
+def test_default_bearer_token_blocked_for_untrusted_provider(
+    ignore_untrusted_file_params, scrape_metrics, bearer_token_auth
+):
+    """Without `bearer_token_path`, the default token file is read, so it must pass the trusted-provider validation."""
+    ignore_untrusted_file_params([])
+
+    with pytest.raises(ConfigurationError, match="bearer_token_auth.*not allowed from untrusted provider"):
+        process_with_default_token('https://localhost:12345/metrics', bearer_token_auth, 'kubernetes')
+
+    scrape_metrics.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    'prometheus_url, bearer_token_auth, provider, allowlist',
+    [
+        pytest.param('http://localhost:12345/metrics', 'tls_only', 'kubernetes', [], id='tls_only over http'),
+        pytest.param('https://localhost:12345/metrics', True, 'file', [], id='trusted provider'),
+        pytest.param('https://localhost:12345/metrics', True, 'kubernetes', [FIXTURE_PATH], id='allowlisted'),
+    ],
+)
+def test_default_bearer_token_allowed(
+    ignore_untrusted_file_params, scrape_metrics, prometheus_url, bearer_token_auth, provider, allowlist
+):
+    ignore_untrusted_file_params(allowlist)
+
+    process_with_default_token(prometheus_url, bearer_token_auth, provider)
+
+    scrape_metrics.assert_called_once()

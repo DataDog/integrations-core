@@ -1,0 +1,1 @@
+Add `check_secure_field_paths` to validate configuration file paths nested in objects against integration security settings.

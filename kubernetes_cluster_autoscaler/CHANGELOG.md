@@ -2,6 +2,18 @@
 
 <!-- towncrier release notes start -->
 
+## 3.5.1 / 2026-11-25
+
+***Fixed***:
+
+* Add the `collect_histograms_as_distributions` option to the configuration example and config models. ([#25590](https://github.com/DataDog/integrations-core/pull/25590))
+
+## 3.5.0 / 2026-10-01 / Agent 7.85.0
+
+***Added***:
+
+* Add Autodiscovery support via `ad_identifiers`. ([#25310](https://github.com/DataDog/integrations-core/pull/25310))
+
 ## 3.4.1 / 2026-04-15 / Agent 7.79.0
 
 ***Fixed***:

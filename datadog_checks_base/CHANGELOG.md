@@ -2,6 +2,157 @@
 
 <!-- towncrier release notes start -->
 
+## 39.1.0 / 2026-12-15
+
+***Security***:
+
+* Validate the default service account token path used by `bearer_token_auth` when `bearer_token_path` is not set. ([#26210](https://github.com/DataDog/integrations-core/pull/26210))
+
+***Deprecated***:
+
+* Deprecate the `get_cookie` method of the backend-neutral HTTP client in favor of `cookies.get`, which reports ambiguous matches. ([#26228](https://github.com/DataDog/integrations-core/pull/26228))
+
+***Added***:
+
+* Add `DatabaseSchemaCollector` and `SchemaObjectCollector` so one schema collection run can send several payload kinds, such as tables and views, while connecting to each database once. ([#25893](https://github.com/DataDog/integrations-core/pull/25893))
+* Add a `cookies` member to the backend-neutral HTTP client to read, set, delete, and clear persisted cookies. ([#26228](https://github.com/DataDog/integrations-core/pull/26228))
+* Use the backend-neutral HTTP client to download intermediate certificates via Authority Information Access (AIA). ([#26276](https://github.com/DataDog/integrations-core/pull/26276))
+* Add cancellation and tag helpers to `DBMAsyncJob` (`JobCancelledError`, `is_cancelled`, `raise_if_cancelled`, `get_tags`), add `DatabaseCheck.get_async_job`, automatically clear `job._check` in `DatabaseCheck.shutdown_async_jobs`, and initialize `DBMAsyncJob._last_run_start` in `__init__`. ([#26321](https://github.com/DataDog/integrations-core/pull/26321))
+* Let backend-neutral HTTP clients distinguish an unavailable peer-certificate lookup from a peer that did not provide a certificate. ([#26345](https://github.com/DataDog/integrations-core/pull/26345))
+
+***Fixed***:
+
+* Use the `counter` type for the generic resource Agent telemetry, which the Agent previously rejected with one warning per submitted resource. ([#26216](https://github.com/DataDog/integrations-core/pull/26216))
+* Bump `ddtrace` to 4.16.5 to support Rust 1.100.0+ during macOS wheel builds. ([#26264](https://github.com/DataDog/integrations-core/pull/26264))
+* Avoid mutating caller row dicts in place when merging duplicate keys in `StatementMetrics`. ([#26319](https://github.com/DataDog/integrations-core/pull/26319))
+
+## 39.0.0 / 2026-12-14
+
+***Removed***:
+
+* Remove `orjson` from the Agent. Custom checks that import `orjson` fail to load until they switch to `meteorjson` or `datadog_checks.base.utils.format.json`. ([#26353](https://github.com/DataDog/integrations-core/pull/26353))
+
+***Security***:
+
+* Use `meteorjson` instead of `orjson` to avoid unpatched `orjson` vulnerabilities. ([#26353](https://github.com/DataDog/integrations-core/pull/26353))
+
+## 38.12.0 / 2026-12-07
+
+***Security***:
+
+* Refuse to follow redirects from network URLs to Unix socket URLs. ([#26237](https://github.com/DataDog/integrations-core/pull/26237))
+
+## 38.11.1 / 2026-12-07 / Agent 7.86.1
+
+***Security***:
+
+* Refuse to follow redirects from network URLs to Unix socket URLs. ([#26237](https://github.com/DataDog/integrations-core/pull/26237))
+
+***Fixed***:
+
+* Fix Windows performance counters dropping every instance of a counter when its last instance (usually `_Total`) has a negative delta, and skipping the remaining `include_fast` patterns when one of them fails. ([#26002](https://github.com/DataDog/integrations-core/pull/26002))
+
+## 38.11.0 / 2026-11-17
+
+***Added***:
+
+* Add backend-agnostic HTTP protocols, exceptions, and structural test fakes, so checks and their tests can avoid depending on `requests`. Checks opt in by setting `AGNOSTIC_HTTP_CLIENT = True`, and checks that leave it unset keep their current HTTP behavior. ([#25420](https://github.com/DataDog/integrations-core/pull/25420))
+* Add a shared malloc_trim helper in datadog_checks.base.utils.native_memory for integrations that allocate heavily through C libraries. ([#25718](https://github.com/DataDog/integrations-core/pull/25718))
+
+## 38.10.0 / 2026-11-16 / Agent 7.86.0
+
+***Security***:
+
+* Bump `ddtrace` to 4.16.3 and `oauthlib` to 4.0.1 to address CVE-2026-116588, CVE-2026-116589, and CVE-2026-49272. ([#25968](https://github.com/DataDog/integrations-core/pull/25968))
+
+## 38.9.2 / 2026-11-02
+
+***Fixed***:
+
+* Wait a full collection interval after the first run of a DBM async job instead of running a second collection immediately. ([#25855](https://github.com/DataDog/integrations-core/pull/25855))
+
+## 38.9.1 / 2026-10-30
+
+***Fixed***:
+
+* Wait a full collection interval after the first run of a DBM async job instead of running a second collection immediately. ([#25855](https://github.com/DataDog/integrations-core/pull/25855))
+
+## 38.9.0 / 2026-10-29
+
+***Added***:
+
+* Update dependencies ([#25599](https://github.com/DataDog/integrations-core/pull/25599))
+
+***Fixed***:
+
+* Keep the lower bound of a histogram first bucket finite when its upper bound is negative, so the bucket is no longer dropped from distributions. ([#25465](https://github.com/DataDog/integrations-core/pull/25465))
+* Keep the `lower_bound` tag of a negative first histogram bucket as `-inf` outside distributions, collapsing it only for the distribution sketch. ([#25521](https://github.com/DataDog/integrations-core/pull/25521))
+* Report errors raised by checks running with `process_isolation` instead of showing them as OK. ([#25550](https://github.com/DataDog/integrations-core/pull/25550))
+* Rename the internal `omit_histogram_bound_tags` setting in the OpenMetrics V2 transformer to `collect_histograms_as_distributions`. ([#25647](https://github.com/DataDog/integrations-core/pull/25647))
+* Exclude the `db` tag and internal resource tags from schema payload tags, since the payload describes the whole database instance. ([#25691](https://github.com/DataDog/integrations-core/pull/25691))
+* Tag schema collector telemetry with the collector kind so that metrics from multiple collectors on one check stay separate. ([#25722](https://github.com/DataDog/integrations-core/pull/25722))
+* Send the current auth token on requests that pass `extra_headers`. Those requests previously had no token on the first run and a stale one after a token refresh. ([#25728](https://github.com/DataDog/integrations-core/pull/25728))
+* Read the kubelet pod list from the decoded response body so gzip-encoded responses parse, temporarily using additional memory equal to the decoded body size. ([#25729](https://github.com/DataDog/integrations-core/pull/25729))
+
+## 38.8.0 / 2026-10-27 / Agent 7.85.0
+
+***Security***:
+
+* Update botocore to 1.43.119, dropping the Sectigo root that anchors the compromised eMudhra intermediates. ([#25797](https://github.com/DataDog/integrations-core/pull/25797))
+
+## 38.7.0 / 2026-10-21
+
+***Security***:
+
+* Limit lines read by OpenMetrics checks to 16 MiB. ([#25625](https://github.com/DataDog/integrations-core/pull/25625))
+
+## 38.6.0 / 2026-10-20
+
+***Security***:
+
+* Pin `certifi` to 2026.10.19 to remove the eMudhra root certificate whose intermediates were compromised. ([#25701](https://github.com/DataDog/integrations-core/pull/25701))
+
+## 38.5.0 / 2026-10-13
+
+***Added***:
+
+* Add the `collect_histograms_as_distributions` OpenMetrics V2 option, which submits histogram buckets as distributions without the `upper_bound` and `lower_bound` tags on Agents that support it. ([#25378](https://github.com/DataDog/integrations-core/pull/25378))
+
+***Fixed***:
+
+* Make `assert_histogram_bucket` compare bucket bounds when they are given. ([#25378](https://github.com/DataDog/integrations-core/pull/25378))
+
+## 38.4.0 / 2026-10-01 / Agent 7.84.2
+
+***Security***:
+
+* Fetch AIA intermediate certificates with a fresh credential-free HTTP session over http(s) endpoints only, trying TLS first then plain HTTP, and capping the response size. ([#24154](https://github.com/DataDog/integrations-core/pull/24154))
+
+***Added***:
+
+* Update dependencies ([#25284](https://github.com/DataDog/integrations-core/pull/25284))
+
+***Fixed***:
+
+* Add `get_agent_embedded_path` helper to resolve paths under the agent's embedded directory regardless of install location. ([#23644](https://github.com/DataDog/integrations-core/pull/23644))
+* Fix concurrent memory profiling crashes in DBM background jobs. ([#25090](https://github.com/DataDog/integrations-core/pull/25090))
+* Fix a bug where OpenMetrics histogram buckets with a zero upper bound (e.g. `le="0.0"`) were silently dropped when `histogram_buckets_as_distributions` is enabled. ([#25283](https://github.com/DataDog/integrations-core/pull/25283))
+* Remove embedded null characters by default before obfuscating SQL. ([#25343](https://github.com/DataDog/integrations-core/pull/25343))
+* Log query obfuscation failures with repr so an embedded null cannot crash the caller. ([#25344](https://github.com/DataDog/integrations-core/pull/25344))
+
+## 38.3.3 / 2026-10-09 / Agent 7.84.3
+
+***Added***:
+
+* Add the `collect_histograms_as_distributions` OpenMetrics V2 option, which submits histogram buckets as distributions without the `upper_bound` and `lower_bound` tags on Agents that support it. ([#25378](https://github.com/DataDog/integrations-core/pull/25378))
+
+***Fixed***:
+
+* Fix a bug where OpenMetrics histogram buckets with a zero upper bound (e.g. `le="0.0"`) were silently dropped when `histogram_buckets_as_distributions` is enabled. ([#25283](https://github.com/DataDog/integrations-core/pull/25283))
+* Make `assert_histogram_bucket` compare bucket bounds when they are given. ([#25378](https://github.com/DataDog/integrations-core/pull/25378))
+* Bump pyjwt to 2.14.0. ([#25510](https://github.com/DataDog/integrations-core/pull/25510))
+* Bump urllib3 to 2.8.0. ([#25514](https://github.com/DataDog/integrations-core/pull/25514))
+
 ## 38.3.2 / 2026-09-10
 
 ***Fixed***:

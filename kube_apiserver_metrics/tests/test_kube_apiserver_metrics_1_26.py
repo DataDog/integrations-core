@@ -5,7 +5,7 @@ import os
 
 from datadog_checks.kube_apiserver_metrics import KubeAPIServerMetricsCheck
 
-from .common import HERE
+from .common import HERE, serve_fixture
 
 OM_RESPONSE_FIXTURES = os.path.join(HERE, 'fixtures', 'metrics_1.26.0.txt')
 
@@ -84,12 +84,12 @@ class TestKubeAPIServerMetrics:
         'apiserver_admission_webhook_request_total.count',
     ]
 
-    def test_check(self, dd_run_check, aggregator, mock_http_response):
+    def test_check(self, dd_run_check, aggregator, fake_http_response):
         """
         Testing kube_apiserver_metrics metrics collection.
         """
         NAMESPACE = 'kube_apiserver'
-        mock_http_response(file_path=OM_RESPONSE_FIXTURES)
+        serve_fixture(fake_http_response, OM_RESPONSE_FIXTURES)
         check = KubeAPIServerMetricsCheck('kube_apiserver_metrics', {}, [instance])
         dd_run_check(check)
 

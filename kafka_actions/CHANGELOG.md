@@ -2,6 +2,30 @@
 
 <!-- towncrier release notes start -->
 
+## 2.13.0 / 2026-12-14
+
+***Security***:
+
+* Bump `pymongo` to 4.20.3 to address CVE-2026-135146. ([#26382](https://github.com/DataDog/integrations-core/pull/26382))
+
+## 2.12.0 / 2026-11-16 / Agent 7.86.0
+
+***Security***:
+
+* Bump `pymongo` to 4.18.3 to address CVE-2026-106435. ([#25968](https://github.com/DataDog/integrations-core/pull/25968))
+
+## 2.11.0 / 2026-10-21 / Agent 7.85.0
+
+***Added***:
+
+* Upgrade PyMongo to 4.18.2. ([#25517](https://github.com/DataDog/integrations-core/pull/25517))
+
+## 2.10.1 / 2026-10-01
+
+***Fixed***:
+
+* Fix the Python requirement and test environment, which incorrectly targeted Python 3.12 even though Kafka Actions was introduced after Agent 7.72.0 moved to Python 3.13. ([#25223](https://github.com/DataDog/integrations-core/pull/25223))
+
 ## 2.10.0 / 2026-09-02 / Agent 7.84.0
 
 ***Added***:

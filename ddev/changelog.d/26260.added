@@ -1,0 +1,1 @@
+Set the minimum `datadog-checks-base` in new integration templates at creation time: the latest release on PyPI for integrations-core, and the newest version shipped with an Agent for other repositories.

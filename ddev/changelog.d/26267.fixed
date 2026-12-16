@@ -1,0 +1,1 @@
+Apply the configured GitHub retry limits in Dispatcher, including to workflow run reads and job listings.

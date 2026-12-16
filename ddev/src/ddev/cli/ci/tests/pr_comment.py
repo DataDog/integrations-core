@@ -31,7 +31,7 @@ from ddev.utils.github_async import COMMENT_BODY_LIMIT
 
 if TYPE_CHECKING:
     from collections.abc import Iterator
-    from datetime import datetime
+    from datetime import datetime, timedelta
 
     from ddev.cli.ci.tests.progress import (
         BatchProgress,
@@ -98,7 +98,6 @@ REJECTION_HEADROOM = 4096
 # What a reader investigating a failure needs from a collection problem: which stage failed to hand
 # over what, in their vocabulary rather than the gatherer's.
 PROGRESS_ERROR_TEXT = {
-    ProgressError.TIMED_OUT: "timed out",
     ProgressError.NO_JOB_RESULTS: "test results could not be collected",
     ProgressError.NO_ARTIFACTS: "artifacts could not be downloaded",
 }
@@ -127,6 +126,7 @@ STATUS_CHIP = {
     Status.SUCCESS: "✅",
     Status.FAILURE: "❌",
     Status.SKIPPED: "⏭️",
+    Status.CANCELLED: "🚫",
 }
 
 
@@ -168,36 +168,49 @@ def _code(text: str) -> str:
 
 
 def render_comment(
-    progress: DispatcherProgress, *, shutdown: ShutdownRequest | None = None, now: datetime | None = None
+    progress: DispatcherProgress,
+    *,
+    shutdown: ShutdownRequest | None = None,
+    now: datetime | None = None,
+    elapsed: timedelta | None = None,
 ) -> str:
     """The report, at the most detail that fits GitHub's limit.
 
     The tiers are walked here rather than only on a rejection, so local measurement and a refusal
     from GitHub degrade through the same structure instead of through two. The message's `revision`
     is deliberately not rendered: internal ordering metadata, already logged. `now` fixes the
-    footer's log-link window, so tiers from one snapshot render identically.
+    footer's log-link window, so tiers from one snapshot render identically. `elapsed` is how long
+    the run has taken, shown only once the report is terminal.
     """
-    body = _render(progress, DetailLevel.FULL, shutdown=shutdown, now=now)
+    body = _render(progress, DetailLevel.FULL, shutdown=shutdown, now=now, elapsed=elapsed)
     for level in (DetailLevel.COMPACT, DetailLevel.TRUNCATED):
         if _size(body) <= COMMENT_BODY_LIMIT:
             return body
-        body = _render(progress, level, shutdown=shutdown, now=now)
+        body = _render(progress, level, shutdown=shutdown, now=now, elapsed=elapsed)
     # The last tier packs its rows against the real budget, so it fits by construction.
     return body
 
 
 def render_compact_comment(
-    progress: DispatcherProgress, *, shutdown: ShutdownRequest | None = None, now: datetime | None = None
+    progress: DispatcherProgress,
+    *,
+    shutdown: ShutdownRequest | None = None,
+    now: datetime | None = None,
+    elapsed: timedelta | None = None,
 ) -> str:
     """Every target keeps its row and its link, and no failure is named. For the rejection path."""
-    return _render(progress, DetailLevel.COMPACT, shutdown=shutdown, now=now)
+    return _render(progress, DetailLevel.COMPACT, shutdown=shutdown, now=now, elapsed=elapsed)
 
 
 def render_truncated_comment(
-    progress: DispatcherProgress, *, shutdown: ShutdownRequest | None = None, now: datetime | None = None
+    progress: DispatcherProgress,
+    *,
+    shutdown: ShutdownRequest | None = None,
+    now: datetime | None = None,
+    elapsed: timedelta | None = None,
 ) -> str:
     """As many linked target rows as the budget holds, and a notice counting the rest."""
-    return _render(progress, DetailLevel.TRUNCATED, shutdown=shutdown, now=now)
+    return _render(progress, DetailLevel.TRUNCATED, shutdown=shutdown, now=now, elapsed=elapsed)
 
 
 def _render(
@@ -206,13 +219,16 @@ def _render(
     *,
     shutdown: ShutdownRequest | None = None,
     now: datetime | None = None,
+    elapsed: timedelta | None = None,
 ) -> str:
     """Assemble one report: the header, the affected integrations, then the footer.
 
     Every state uses this order. A section is absent when it has nothing to report and never moves,
     so a queued run and a failed one differ in what they say rather than in where they say it.
     """
-    header = _header(progress, shutdown=shutdown)
+    # A duration on an unfinished run would be stale between updates, so only the last word has one.
+    terminal = shutdown is not None or progress.done
+    header = _header(progress, shutdown=shutdown, elapsed=elapsed if terminal else None)
     footer = _footer(progress, shutdown=shutdown, now=now)
 
     # The header and footer always survive; only the affected integrations are budgeted, and only the
@@ -255,6 +271,8 @@ def summary_line(progress: DispatcherProgress, *, shutdown: ShutdownRequest | No
         f"Dispatcher tests {state}: {progress.complete}/{progress.total} jobs, "
         f"{progress.passed} passed, {progress.failed} failed, {progress.skipped} skipped"
     )
+    if progress.cancelled:
+        summary += f", {progress.cancelled} cancelled"
     if progress.inconclusive:
         summary += f", {progress.inconclusive} inconclusive"
     return summary
@@ -265,25 +283,31 @@ def summary_line(progress: DispatcherProgress, *, shutdown: ShutdownRequest | No
 # ---------------------------------------------------------------------------
 
 
-def _header(progress: DispatcherProgress, *, shutdown: ShutdownRequest | None = None) -> str:
+def _header(
+    progress: DispatcherProgress, *, shutdown: ShutdownRequest | None = None, elapsed: timedelta | None = None
+) -> str:
     """Marker, heading, notice, alert, totals and the batch strip: never truncated."""
     blocks = [COMMENT_MARKER, _heading(progress, shutdown=shutdown), SHADOW_NOTICE]
     alert = _alert(progress, shutdown=shutdown)
     if alert is not None:
         blocks.append(alert)
-    blocks.append(_totals(progress))
+    blocks.append(_totals(progress, elapsed=elapsed))
     blocks.append(_batch_strip(progress))
     return "\n\n".join(blocks)
 
 
 def _heading(progress: DispatcherProgress, *, shutdown: ShutdownRequest | None = None) -> str:
-    """The run's outcome in one line. A failure outranks an uncollected result, which outranks a pass."""
+    """The run's outcome in one line. A failure outranks a cancelled batch, which outranks an
+    uncollected result, which outranks a pass."""
     if shutdown is not None:
         return SHUTDOWN_HEADINGS[shutdown.kind]
     if not progress.done:
         return "## 🔄 Dispatcher tests: in progress"
-    if _has_failure(progress):
+    if progress.has_failure:
         return "## ❌ Dispatcher tests: failed"
+    if any(batch.status is Status.CANCELLED for batch in progress.batches):
+        # The same heading a shutdown-cancelled run uses: either way the run ended by cancellation.
+        return CANCELLED_HEADING
     if any(_uncollected_counts(progress)) or progress.inconclusive:
         # An inconclusive job is as unknown as an uncollected one, so the run cannot claim a pass.
         return "## ⚠️ Dispatcher tests: results incomplete"
@@ -306,7 +330,7 @@ def _alert(progress: DispatcherProgress, *, shutdown: ShutdownRequest | None = N
         return f"> [!NOTE]\n> **{phase}** {_outstanding(progress)} {ALERT_RUNNING_NOTE}"
 
     uncollected = _uncollected_sentences(progress)
-    if _has_failure(progress):
+    if progress.has_failure:
         groups = sum(1 for group in _failure_groups(progress) if group.failed)
         if groups:
             lead = f"**{_plural(groups, 'integration')} failed.** {progress.failed} of {progress.total} jobs failed."
@@ -370,8 +394,8 @@ def _outstanding(progress: DispatcherProgress) -> str:
     return outstanding
 
 
-def _totals(progress: DispatcherProgress) -> str:
-    """The bar, and the counts behind it as a paragraph of its own.
+def _totals(progress: DispatcherProgress, *, elapsed: timedelta | None = None) -> str:
+    """The bar, and the counts behind it as a paragraph of its own, ending with how long the run took.
 
     A zero is left out rather than printed: a queued run reads as "855 pending", not as three zeroes
     with the pending count hidden at the end of them.
@@ -383,25 +407,41 @@ def _totals(progress: DispatcherProgress) -> str:
         counts.append(f"❌ {progress.failed} failed")
     if progress.skipped:
         counts.append(f"⏭️ {progress.skipped} skipped")
+    if progress.cancelled:
+        counts.append(f"🚫 {progress.cancelled} cancelled")
     if progress.inconclusive:
         counts.append(f"❔ {progress.inconclusive} inconclusive")
     pending = progress.total - progress.complete
     if pending:
         counts.append(f"⏳ {pending} pending")
-    # Only worth saying once the run is over, and only when it is the whole truth: alongside results
-    # that never arrived, or an outcome that could not be determined, "nothing failed" is what a
-    # reader would remember and it would be wrong.
+    # Only say it once the run is over and it is the whole truth: a failed job, missing results,
+    # an undetermined outcome or a cancelled batch would make "nothing failed" wrong.
     if (
         progress.done
-        and not _has_failure(progress)
+        and not progress.failed
+        and not progress.has_failure
         and not progress.inconclusive
+        and not progress.cancelled
         and not any(_uncollected_counts(progress))
     ):
         counts.append("nothing failed")
+    if elapsed is not None:
+        counts.append(f"⏱️ {_duration(elapsed)}")
 
     # A non-breaking space, so Markdown does not collapse the gap after the bar.
     jobs = f"{_progress_bar(progress)}&nbsp; **{progress.complete}/{progress.total} jobs**"
     return f"{jobs}\n\n{' · '.join(counts)}" if counts else jobs
+
+
+def _duration(elapsed: timedelta) -> str:
+    """Whole seconds, starting at the largest unit that is not zero: `45s`, `18m 33s`, `1h 0m 12s`."""
+    hours, rest = divmod(max(0, int(elapsed.total_seconds())), 3600)
+    minutes, seconds = divmod(rest, 60)
+    if hours:
+        return f"{hours}h {minutes}m {seconds}s"
+    if minutes:
+        return f"{minutes}m {seconds}s"
+    return f"{seconds}s"
 
 
 def _progress_bar(progress: DispatcherProgress) -> str:
@@ -412,9 +452,10 @@ def _progress_bar(progress: DispatcherProgress) -> str:
     if not progress.done and not pending and not _collecting_results(progress):
         pending = 1
 
-    # An inconclusive job has no outcome of its own to draw, so it takes the pending colour:
-    # leaving it out would hand its share of the width to the passed segment.
-    counts = (progress.passed, progress.failed, progress.skipped, pending + progress.inconclusive)
+    # An inconclusive or cancelled job has no verified result of its own to draw, so it takes the
+    # pending colour: leaving it out would hand its share of the width to the passed segment.
+    unverified = pending + progress.inconclusive + progress.cancelled
+    counts = (progress.passed, progress.failed, progress.skipped, unverified)
     total = max(progress.total, sum(counts))
     if total <= 0:
         return ""
@@ -475,10 +516,9 @@ def _batch_link(batch: BatchProgress) -> str:
 def _batch_chip(batch: BatchProgress) -> str:
     """The batch's state, in one glyph.
 
-    `status` is the workflow's own conclusion and is not re-derived from `jobs_progress`: a batch
-    can fail while every job inside it passed (a setup or upload step). The exception is a failed
-    batch where no job confirmed a failure and some job is inconclusive: that job may be the
-    failure, so the batch is a warning rather than a confirmed failure.
+    `status` comes from the runner and is not re-derived from `jobs_progress`. A failed batch
+    where no job confirmed a failure and some job is inconclusive shows a warning: that job may
+    have failed, but we can't confirm it.
     """
     if batch.state is ExecutionState.ARTIFACT_DOWNLOAD:
         return "📥"
@@ -785,6 +825,9 @@ def _batch_notes(progress: DispatcherProgress) -> list[str]:
             and not any(_is_failed(job) or _is_inconclusive(job) for job in batch.jobs_progress)
         ):
             notes.append(f"❌ {_batch_note_link(batch)}: {BATCH_FAILURE_TEXT}")
+        if (override := batch.teardown_override) is not None:
+            link = f"[{_code(batch.batch_id)}]({override.job_url})" if override.job_url else _batch_note_link(batch)
+            notes.append(f"⚠️ {link}: tests passed, but teardown {override.outcome}; counted as passed")
         if batch.error is not None and not _batch_error_is_explained(batch):
             notes.append(f"⚠️ {_batch_note_link(batch)}: {PROGRESS_ERROR_TEXT[batch.error]}")
     return notes
@@ -879,16 +922,6 @@ def _failure_is_unattributed(batch: BatchProgress) -> bool:
     """Whether no job confirmed a failure and at least one job's outcome is inconclusive."""
     jobs = batch.jobs_progress
     return any(_is_inconclusive(job) for job in jobs) and not any(_is_failed(job) for job in jobs)
-
-
-def _has_failure(progress: DispatcherProgress) -> bool:
-    """Whether the run has a failure to answer for.
-
-    A batch's own `FAILURE` counts, since a workflow can fail with nothing inside it failing. An
-    *error* does not: an uncollected result reads as incomplete, so the heading never claims a
-    failure with nothing to show for it.
-    """
-    return progress.failed > 0 or any(batch.status is Status.FAILURE for batch in progress.batches)
 
 
 def _target_label(job: JobProgress) -> str:

@@ -75,6 +75,7 @@ SERVICE_CHECK_NAME = 'can_connect'
 class VSphereCheck(AgentCheck):
     __NAMESPACE__ = 'vsphere'
     HA_SUPPORTED = True
+    AGNOSTIC_HTTP_CLIENT = True
 
     def __new__(cls, name, init_config, instances):
         # type: (Type[VSphereCheck], str, Dict[str, Any], List[Dict[str, Any]]) -> VSphereCheck
@@ -107,6 +108,12 @@ class VSphereCheck(AgentCheck):
 
         self.last_connection_time = get_timestamp()
 
+    def _create_rest_api(self, deprecated_api):
+        # type: (bool) -> VSphereRestAPI
+        # The REST API gets its own client, built from rest_api_options (vCenter credentials and TLS settings).
+        http = self.create_http_client(self._config.rest_api_options, init_config=self._config.shared_rest_api_options)
+        return VSphereRestAPI(self._config, self.log, http, deprecated_api)
+
     def initiate_api_connection(self):
         # type: () -> None
         try:
@@ -130,11 +137,11 @@ class VSphereCheck(AgentCheck):
                 if major_version >= 7:
                     try:
                         # Try to connect to REST API vSphere v7
-                        self.api_rest = VSphereRestAPI(self._config, self.log, False)
+                        self.api_rest = self._create_rest_api(deprecated_api=False)
                         return
                     except Exception:
                         self.log.debug("REST API of vSphere 7 not detected, falling back to the old API.")
-                self.api_rest = VSphereRestAPI(self._config, self.log, True)
+                self.api_rest = self._create_rest_api(deprecated_api=True)
             except Exception as e:
                 self.log.error("Cannot connect to vCenter REST API. Tags won't be collected. Error: %s", e)
 
@@ -824,6 +831,9 @@ class VSphereCheck(AgentCheck):
                 # Can return None if the event if filtered out
                 event_payload = normalized_event.get_datadog_payload()
                 if event_payload is not None:
+                    # Events using the default transformation don't set a host, so apply the instance default
+                    if 'host' not in event_payload:
+                        event_payload['host'] = event_default_hostname
                     self.log.debug(
                         "Submit event with id:%s, type:%s: msg:%s", event.key, type(event), event.fullFormattedMessage
                     )
