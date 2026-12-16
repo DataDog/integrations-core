@@ -48,6 +48,21 @@ LOADER_TAG = 'loader:python'
 _MAX_FETCH_NUMBER = 10**6
 
 
+def _iter_like_loader(extends):
+    # type: (Any) -> List[Any]
+    """
+    Return the entries `recursively_expand_base_profiles` reads from an `extends` value.
+
+    The loader iterates the value as is, so a mapping contributes its keys and any other iterable its items.
+    """
+    if extends is None:
+        return []
+    try:
+        return list(extends)
+    except TypeError:
+        return []
+
+
 def reply_invalid(oid):
     # type: (Any) -> bool
     return noSuchInstance.isSameTypeWith(oid) or noSuchObject.isSameTypeWith(oid)
@@ -138,13 +153,16 @@ class SnmpCheck(AgentCheck):
             if not isinstance(profile, dict):
                 continue
             if profile.get('definition_file') is not None:
-                option, filenames = 'definition_file', [profile['definition_file']]
+                option, entries = 'definition_file', [profile['definition_file']]
             else:
                 # Base profiles listed by an inline definition are read from disk too.
                 definition = profile.get('definition')
-                extends = definition.get('extends', []) if isinstance(definition, dict) else []
-                # A malformed `extends` only makes the loader skip that profile with a warning, so do not fail here.
-                option, filenames = 'extends', extends if isinstance(extends, (list, tuple)) else []
+                option, entries = (
+                    'extends',
+                    _iter_like_loader(definition.get('extends') if isinstance(definition, dict) else None),
+                )
+            # Only a string can name a file; the loader fails on anything else and skips that profile with a warning.
+            filenames = [entry for entry in entries if isinstance(entry, str)]
             paths.extend((option, path) for path in profile_files_outside_managed_roots(filenames))
         return paths
 

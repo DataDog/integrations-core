@@ -77,6 +77,12 @@ UNTRUSTED_FILES = pytest.mark.parametrize(
             'extends',
             id='inline extends',
         ),
+        # The loader iterates `extends` as is, so a mapping's keys are read as files too.
+        pytest.param(
+            lambda out: {'profiles': {'p': {'definition': {'extends': {os.path.join(out, 'custom.yaml'): None}}}}},
+            'extends',
+            id='inline extends mapping',
+        ),
     ],
 )
 
@@ -105,3 +111,17 @@ def test_untrusted_file_allowed_from_trusted_provider(ignore_untrusted_file_para
 def test_managed_profile_file_not_validated(ignore_untrusted_file_params, layout):
     ignore_untrusted_file_params([])
     build_from_provider({'profiles': {'p': {'definition_file': 'managed.yaml'}}}, 'kubernetes')
+
+
+def test_malformed_extends_skips_only_that_profile(ignore_untrusted_file_params, layout):
+    """A non-string `extends` entry names no file, so the loader skips that profile instead of the check failing."""
+    ignore_untrusted_file_params([])
+    init_config = {
+        'profiles': {
+            'broken': {'definition': {'extends': [None]}},
+            'good': {'definition_file': 'managed.yaml'},
+        }
+    }
+    check = SnmpCheck('snmp', init_config, [common.generate_instance_config(common.SUPPORTED_METRIC_TYPES)])
+    check.provider = 'file'
+    assert set(check.profiles) == {'good'}
