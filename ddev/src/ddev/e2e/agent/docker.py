@@ -4,8 +4,8 @@
 from __future__ import annotations
 
 import os
-import re
 import sys
+import time
 from contextlib import AbstractContextManager, contextmanager, nullcontext
 from functools import cache, cached_property, partial
 from typing import TYPE_CHECKING, Callable, Type
@@ -27,18 +27,8 @@ if TYPE_CHECKING:
 APT_MIRRORLIST_FILE = '/etc/apt/mirrorlist.main'
 APT_MIRROR = 'http://archive.ubuntu.com/ubuntu'
 
-APT_TRANSIENT_EXIT_CODE = 100
-APT_RETRY_ATTEMPTS = 3
-APT_RETRY_WAIT_INITIAL = 5.0
-APT_RETRY_WAIT_MAX = 15.0
-APT_COMMAND_RE = re.compile(r'(?:^|[;&|]\s*|["\'])(?:\w+=\S*\s+)*(?:/usr/bin/)?apt(?:-get)?\b')
-
 CMD_PORT_RANGE = range(20000, 32768)
 CMD_PORT_ATTEMPTS = 100
-
-
-class TransientAptError(Exception):
-    """Raised when an APT lifecycle command exits with code 100 and should be retried."""
 
 
 @contextmanager
@@ -122,14 +112,7 @@ class DockerAgent(AgentInterface):
             return self.platform.run_command(command, **kwargs)
 
     def _execute_lifecycle_command(
-        self,
-        command: list[str],
-        start_message: str,
-        end_message_prefix: str,
-        error_message: str,
-        *,
-        retry_apt: bool = False,
-        refresh_apt: bool = False,
+        self, command: list[str], start_message: str, end_message_prefix: str, error_message: str
     ) -> None:
         """
         Execute a lifecycle command and display status messages.
@@ -139,11 +122,19 @@ class DockerAgent(AgentInterface):
         :param end_message_prefix: The prefix for the message displayed after the command finishes.
                                    The full message will be "{prefix} {status} (code: {code})".
         :param error_message: The error message to raise if the command fails.
-        :param retry_apt: Retry exit code 100 with bounded backoff on Linux containers.
-        :param refresh_apt: Run `apt-get update` before retrying a failed install command.
         """
         self.app.display_header(start_message)
-        return_code = self._run_lifecycle_command(command, retry_apt=retry_apt, refresh_apt=refresh_apt)
+        is_apt = not self._is_windows_container and any(
+            token in {'apt', 'apt-get'} for arg in command for token in arg.split()
+        )
+        return_code = 0
+        for delay in (5, 15, 0):
+            return_code = self._run_command(command).returncode
+            if return_code != 100 or not delay or not is_apt:
+                break
+            time.sleep(delay)
+            if 'update' not in command:
+                self._run_command(self._format_command(['apt-get', 'update']))
 
         text_style = self.app._style_level_error if return_code else self.app._style_level_success
         status_text = 'failed' if return_code else 'succeeded'
@@ -156,35 +147,6 @@ class DockerAgent(AgentInterface):
         if return_code:
             self._show_logs()
             raise RuntimeError(error_message)
-
-    def _run_lifecycle_command(self, command: list[str], *, retry_apt: bool, refresh_apt: bool) -> int:
-        if not retry_apt or self._is_windows_container:
-            return self._run_command(command).returncode
-
-        return_code = 0
-        try:
-            for attempt in stamina.retry_context(
-                on=TransientAptError,
-                attempts=APT_RETRY_ATTEMPTS,
-                timeout=None,
-                wait_initial=APT_RETRY_WAIT_INITIAL,
-                wait_max=APT_RETRY_WAIT_MAX,
-            ):
-                with attempt:
-                    if attempt.num > 1:
-                        self.app.display_warning(
-                            f'Retrying APT command after exit code {APT_TRANSIENT_EXIT_CODE} '
-                            f'(attempt {attempt.num}/{APT_RETRY_ATTEMPTS})'
-                        )
-                        if refresh_apt:
-                            self._run_command(self._format_command(['apt-get', 'update']))
-                    return_code = self._run_command(command).returncode
-                    if return_code == APT_TRANSIENT_EXIT_CODE:
-                        raise TransientAptError(f'APT command exited with code {return_code}')
-        except TransientAptError:
-            pass
-
-        return return_code
 
     def _reset_apt_mirror(self) -> None:
         """
@@ -351,14 +313,11 @@ class DockerAgent(AgentInterface):
         if start_commands:
             for start_command in start_commands:
                 formatted_command = self._format_command(self.platform.modules.shlex.split(start_command))
-                retry_apt = not self._is_windows_container and bool(APT_COMMAND_RE.search(start_command))
                 self._execute_lifecycle_command(
                     formatted_command,
                     f'Running start-up command: {start_command}',
                     'Start-up command',
                     f'Unable to run start-up command in Agent container `{self._container_name}`\n',
-                    retry_apt=retry_apt,
-                    refresh_apt=retry_apt and 'update' not in start_command.split(),
                 )
 
         if local_packages:
@@ -377,14 +336,11 @@ class DockerAgent(AgentInterface):
         if post_install_commands:
             for post_install_command in post_install_commands:
                 formatted_command = self._format_command(self.platform.modules.shlex.split(post_install_command))
-                retry_apt = not self._is_windows_container and bool(APT_COMMAND_RE.search(post_install_command))
                 self._execute_lifecycle_command(
                     formatted_command,
                     f'Running post-install command: {post_install_command}',
                     'Post-install command',
                     f'Unable to run post-install command in Agent container `{self._container_name}`',
-                    retry_apt=retry_apt,
-                    refresh_apt=retry_apt and 'update' not in post_install_command.split(),
                 )
 
     def stop(self) -> None:

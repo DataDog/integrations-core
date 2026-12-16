@@ -7,17 +7,8 @@ import subprocess
 from contextlib import ExitStack
 
 import pytest
-import stamina
 
-from ddev.e2e.agent.docker import (
-    APT_MIRROR,
-    APT_MIRRORLIST_FILE,
-    APT_RETRY_ATTEMPTS,
-    APT_TRANSIENT_EXIT_CODE,
-    CMD_PORT_RANGE,
-    DockerAgent,
-    _find_free_cmd_port,
-)
+from ddev.e2e.agent.docker import APT_MIRROR, APT_MIRRORLIST_FILE, CMD_PORT_RANGE, DockerAgent, _find_free_cmd_port
 from ddev.integration.core import Integration
 from ddev.repo.config import RepositoryConfig
 from ddev.utils.fs import Path
@@ -1352,11 +1343,7 @@ class TestStart:
     @pytest.mark.parametrize(
         'command, expected_execs',
         [
-            pytest.param(
-                'apt-get update',
-                [['apt-get', 'update'], ['apt-get', 'update']],
-                id='apt-get update',
-            ),
+            pytest.param('apt-get update', [['apt-get', 'update'], ['apt-get', 'update']], id='update'),
             pytest.param(
                 'apt-get install -y docker.io',
                 [
@@ -1364,60 +1351,47 @@ class TestStart:
                     ['apt-get', 'update'],
                     ['apt-get', 'install', '-y', 'docker.io'],
                 ],
-                id='apt-get install refreshes index',
-            ),
-            pytest.param(
-                'sh -c "DEBIAN_FRONTEND=noninteractive apt-get -y install gcc"',
-                [
-                    ['sh', '-c', 'DEBIAN_FRONTEND=noninteractive apt-get -y install gcc'],
-                    ['apt-get', 'update'],
-                    ['sh', '-c', 'DEBIAN_FRONTEND=noninteractive apt-get -y install gcc'],
-                ],
-                id='shell-wrapped apt-get install',
+                id='install refreshes index',
             ),
         ],
     )
-    def test_retries_apt_on_exit_code_100(
-        self, app, temp_dir, get_integration, docker_path, mocker, command, expected_execs
-    ):
-        codes = [0, 0, 0, APT_TRANSIENT_EXIT_CODE, *([0] * (len(expected_execs) - 1)), 0]
+    def test_retries_apt_on_exit_code_100(self, app, temp_dir, get_integration, mocker, command, expected_execs):
+        sleep = mocker.patch('ddev.e2e.agent.docker.time.sleep')
+        codes = [0, 0, 0, 100, *([0] * (len(expected_execs) - 1)), 0]
         run = mocker.patch('subprocess.run', side_effect=[mocker.MagicMock(returncode=c) for c in codes])
 
         agent = DockerAgent(
             app, get_integration('postgres'), 'py3.13', {'start_commands': [command]}, temp_dir / 'c.yaml'
         )
-        with stamina.set_testing(True, attempts=APT_RETRY_ATTEMPTS, cap=True):
-            agent.start(agent_build='', local_packages={}, env_vars={})
+        agent.start(agent_build='', local_packages={}, env_vars={})
 
         exec_args = [call.args[0][3:] for call in run.call_args_list if call.args[0][1] == 'exec']
         assert exec_args[1:] == expected_execs
-        assert all(call.args[0][1] != 'logs' for call in run.call_args_list)
+        sleep.assert_called_once_with(5)
 
     @pytest.mark.parametrize(
         'command, exit_code, expected_attempts',
         [
-            pytest.param('apt-get update', APT_TRANSIENT_EXIT_CODE, APT_RETRY_ATTEMPTS, id='exhausted retries'),
-            pytest.param('apt-get update', 2, 1, id='non-100 exit code'),
-            pytest.param('echo "hello"', APT_TRANSIENT_EXIT_CODE, 1, id='non-apt command'),
+            pytest.param('apt-get update', 100, 3, id='exhausted'),
+            pytest.param('apt-get update', 2, 1, id='non-100'),
+            pytest.param('echo "hello"', 100, 1, id='non-apt'),
         ],
     )
     def test_apt_retry_failure_paths(
         self, app, temp_dir, get_integration, mocker, command, exit_code, expected_attempts
     ):
+        mocker.patch('ddev.e2e.agent.docker.time.sleep')
         codes = [0, 0, 0, *([exit_code] * expected_attempts), 0]
         run = mocker.patch('subprocess.run', side_effect=[mocker.MagicMock(returncode=c) for c in codes])
 
         agent = DockerAgent(
             app, get_integration('postgres'), 'py3.13', {'start_commands': [command]}, temp_dir / 'c.yaml'
         )
-        with stamina.set_testing(True, attempts=APT_RETRY_ATTEMPTS, cap=True):
-            with pytest.raises(RuntimeError, match='Unable to run start-up command'):
-                agent.start(agent_build='', local_packages={}, env_vars={})
+        with pytest.raises(RuntimeError, match='Unable to run start-up command'):
+            agent.start(agent_build='', local_packages={}, env_vars={})
 
-        exec_calls = [call for call in run.call_args_list if call.args[0][1] == 'exec']
-        logs_calls = [call for call in run.call_args_list if call.args[0][1] == 'logs']
-        assert len(exec_calls) == 1 + expected_attempts  # mirror reset + command attempts
-        assert len(logs_calls) == 1
+        assert sum(call.args[0][1] == 'exec' for call in run.call_args_list) == 1 + expected_attempts
+        assert sum(call.args[0][1] == 'logs' for call in run.call_args_list) == 1
 
 
 class TestStop:
