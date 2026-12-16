@@ -40,6 +40,7 @@ ACTIVITY_MAX_TEXT_BYTES = 16_384
 ACTIVITY_QUERY_TIMEOUT = 5
 LOCK_WAIT_MAX_ROWS = 1_000
 OPTIONAL_READ_RETRY_SECONDS = 300
+OPTIONAL_READ_TIMEOUT_RETRY_SECONDS = 30
 OPTIONAL_READ_SQLCODES = frozenset({'-551', '-440', '-206'})
 
 ACTIVITY_QUERY = f"""/* DDIGNORE */
@@ -211,7 +212,16 @@ class ActivityWaitReader:
                 1,
                 **self._check.debug_stats_kwargs([f'source:{source}', f'sqlcode:{code}']),
             )
-            if code in OPTIONAL_READ_SQLCODES:
+            if code == '-952' and state == '57014':
+                self._raise_if_cancelled()
+                self._retry_after[source] = monotonic() + OPTIONAL_READ_TIMEOUT_RETRY_SECONDS
+                self._check.log.warning(
+                    'Db2 query activity: %s interrupted with SQLCODE=%s; retrying in %s seconds',
+                    source,
+                    code,
+                    OPTIONAL_READ_TIMEOUT_RETRY_SECONDS,
+                )
+            elif code in OPTIONAL_READ_SQLCODES:
                 self._retry_after[source] = monotonic() + OPTIONAL_READ_RETRY_SECONDS
                 if source == 'waits_and_blockers' and code == '-551':
                     self._check.log.warning(
