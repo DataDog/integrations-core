@@ -1,10 +1,12 @@
 # (C) Datadog, Inc. 2018-present
 # All rights reserved
 # Licensed under a 3-clause BSD style license (see LICENSE)
+import importlib.metadata
 import json
 import logging
 import os
 import re
+import shlex
 import sys
 from collections.abc import Callable, Mapping, Sequence
 from contextlib import contextmanager
@@ -282,6 +284,47 @@ def get_e2e_discovery_metadata(
         metadata['cap_add'] = ['SYS_PTRACE', 'DAC_READ_SEARCH']
 
     return metadata
+
+
+def get_e2e_apt_build_deps_commands(
+    package: str,
+    apt_packages: Sequence[str],
+    *,
+    required_version: str | None = None,
+    agent_python: str = '/opt/datadog-agent/embedded/bin/python3',
+) -> list[str]:
+    """Return `start_commands` that install apt build packages only if the Agent lacks `package`.
+
+    When `required_version` is omitted, it is read from the test environment with
+    `importlib.metadata.version(package)`. If `package` is not installed on the test host,
+    the returned commands install `apt_packages` unconditionally.
+    """
+    if not apt_packages:
+        raise ValueError('apt_packages must not be empty')
+
+    quoted_apt_packages = ' '.join(shlex.quote(pkg) for pkg in apt_packages)
+    install_commands = [
+        'apt update',
+        f'apt install -y --no-install-recommends {quoted_apt_packages}',
+    ]
+
+    if required_version is None:
+        try:
+            required_version = importlib.metadata.version(package)
+        except importlib.metadata.PackageNotFoundError:
+            return install_commands
+
+    check_code = (
+        'import importlib.metadata, sys; sys.exit(0 if importlib.metadata.version(sys.argv[1]) == sys.argv[2] else 1)'
+    )
+    skip_message = f'{package}=={required_version} already installed in Agent; skipping apt build dependencies'
+    script = (
+        f'if {shlex.quote(agent_python)} -c "{check_code}" '
+        f'{shlex.quote(package)} {shlex.quote(required_version)} 2>/dev/null; then '
+        f'printf "%s\\n" {shlex.quote(skip_message)}; '
+        f'else {" && ".join(install_commands)}; fi'
+    )
+    return [f'sh -c {shlex.quote(script)}']
 
 
 def compose_file_active(compose_file):

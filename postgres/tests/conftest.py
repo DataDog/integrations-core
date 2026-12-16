@@ -2,16 +2,14 @@
 # All rights reserved
 # Licensed under Simplified BSD License (see LICENSE)
 import copy
-import importlib.metadata
 import os
-import shlex
 from collections.abc import Callable
 from typing import Optional
 
 import psycopg
 import pytest
 
-from datadog_checks.dev import WaitFor, docker_run
+from datadog_checks.dev import WaitFor, docker_run, get_e2e_apt_build_deps_commands
 from datadog_checks.postgres import PostgreSql
 from datadog_checks.postgres.config import build_config
 from datadog_checks.postgres.metrics_cache import PostgresMetricsCache
@@ -43,31 +41,11 @@ INSTANCE = {
 }
 
 
-def _psycopg_c_start_commands() -> list[str]:
-    """Install psycopg-c build dependencies only when the Agent lacks the required version."""
-    install_commands = [
-        'apt update',
-        'apt install -y --no-install-recommends build-essential python3-dev libpq-dev',
-    ]
-    try:
-        required_version = importlib.metadata.version('psycopg-c')
-    except importlib.metadata.PackageNotFoundError:
-        return install_commands
-
-    check_code = (
-        'import importlib.metadata, sys; sys.exit(0 if importlib.metadata.version(sys.argv[1]) == sys.argv[2] else 1)'
-    )
-    quoted_version = shlex.quote(required_version)
-    script = (
-        f'if /opt/datadog-agent/embedded/bin/python3 -c "{check_code}" psycopg-c {quoted_version} 2>/dev/null; '
-        f'then echo "psycopg-c=={required_version} already installed in Agent; skipping apt build dependencies"; '
-        f'else {" && ".join(install_commands)}; fi'
-    )
-    return [f'sh -c {shlex.quote(script)}']
-
-
 E2E_METADATA = {
-    'start_commands': _psycopg_c_start_commands(),
+    'start_commands': get_e2e_apt_build_deps_commands(
+        'psycopg-c',
+        ('build-essential', 'python3-dev', 'libpq-dev'),
+    ),
 }
 
 
