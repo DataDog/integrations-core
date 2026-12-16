@@ -2908,8 +2908,8 @@ pipeline:
               categories:
                 - filter:
                     query: "@cisco_ise.message_code:3300"
-                  name: Success
-                  id: 1
+                  name: Unknown
+                  id: 0
               targets:
                 name: ocsf.status
                 id: ocsf.status_id

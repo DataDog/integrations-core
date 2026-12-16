@@ -2423,9 +2423,9 @@ tests:
           severity_id: 1
           src_endpoint:
             ip: "10.99.0.200"
-          status: "Success"
+          status: "Unknown"
           status_code: "Success"
-          status_id: 1
+          status_id: 0
           time: 1793715495596
         syslog:
           priority: 181
@@ -2700,9 +2700,9 @@ tests:
           severity_id: 1
           src_endpoint:
             ip: "10.99.0.200"
-          status: "Success"
+          status: "Unknown"
           status_code: "Success"
-          status_id: 1
+          status_id: 0
           time: 1793715499271
         syslog:
           priority: 181
@@ -8314,8 +8314,8 @@ tests:
           severity_id: 1
           src_endpoint:
             ip: "10.10.0.54"
-          status: "Success"
-          status_id: 1
+          status: "Unknown"
+          status_id: 0
           time: 1796225828603
         syslog:
           priority: 181
@@ -9996,9 +9996,9 @@ tests:
           severity_id: 1
           src_endpoint:
             ip: "10.10.0.56"
-          status: "Success"
+          status: "Unknown"
           status_code: "Success"
-          status_id: 1
+          status_id: 0
           time: 1797024650923
         timestamp: 1797024650923
         usr:
@@ -11185,9 +11185,9 @@ tests:
           severity_id: 1
           src_endpoint:
             ip: "10.10.0.56"
-          status: "Success"
+          status: "Unknown"
           status_code: "Success"
-          status_id: 1
+          status_id: 0
           time: 1797024650923
         timestamp: 1797024650923
       message: "2026-12-11 21:30:50.923 +00:00 0041699370 3300 NOTICE Tacacs-Accounting: TACACS+ Accounting with Command, ConfigVersionId=13, Device IP Address=10.10.0.55, CmdSet=[ CmdAV=show ip interface brief <cr> ], NetworkDeviceName=NAD-20, Type=Accounting, Privilege-Level=15, Service=Login, Port=tty1, Remote-Address=10.10.0.56, Authen-Method=TacacsPlus, AVPair=task_id=6958, AVPair=timezone=utc, AVPair=start_time=1797024650, AVPair=priv-lvl=1, AcctRequest-Flags=Stop, Service-Argument=shell, AcsSessionID=ise-node-12/726919214/447343, SelectedAccessService=Default Device Admin, RequestLatency=2, Step=13006, Step=15049, Step=15008, Step=15048, Step=13035, NetworkDeviceGroups=Location#All Locations#Site-09, NetworkDeviceGroups=Device Type#All Device Types#Network Switches#Cisco IOS-XE, NetworkDeviceGroups=IPSEC#Is IPSEC Device#No, CPMSessionID=542644613810.10.0.5550166Accounting5426446138, TotalAuthenLatency=2, ClientLatency=0, Model Name=C9200L-48P-4X, Software Version=17.15.06, Network Device Profile=Cisco, Location=Location#All Locations#Site-09, Device Type=Device Type#All Device Types#Network Switches#Cisco IOS-XE, IPSEC=IPSEC#Is IPSEC Device#No, Response={AcctReply-Status=Success; },"
