@@ -550,7 +550,8 @@ class ActiveDirectoryDirectoryCheck(AgentCheck):
         self._crawl_gauge('directory.records', sent_computers, tags + [f'record_type:{COMPUTER_TYPE}'])
 
         # The Agent drops records that don't fit its genresources buffer, and the check can't see those drops.
-        chan_size = int(datadog_agent.get_config('genresources.input_chan_size') or DEFAULT_INPUT_CHAN_SIZE)
+        # The Agent never uses fewer slots than its default, whatever lower value is configured.
+        chan_size = max(int(datadog_agent.get_config('genresources.input_chan_size') or 0), DEFAULT_INPUT_CHAN_SIZE)
         if (sent := sent_users + sent_computers) > chan_size:
             self._crawl_warning(
                 f'Sent {sent} records, more than genresources.input_chan_size ({chan_size}); the Agent may drop '
@@ -632,11 +633,7 @@ class ActiveDirectoryDirectoryCheck(AgentCheck):
             # Universal group memberships are complete in every Global Catalog, and this domain's DC may not hold
             # them, so users reaching the root group through universal groups are found here. Read before the
             # nested-group search, so a failure there doesn't lose the direct members.
-            members = directory.search(domain_dn, nested_members_filter(group_dn), ['objectGUID'], global_catalog)
-            for member in members:
-                # A member without a readable GUID has no record either, so skipping it loses nothing.
-                if object_guid := _first(member, 'objectGUID'):
-                    privileged_groups[guid_to_str(object_guid)].add(group_name)
+            self._add_chain_members(directory, domain_dn, group_dn, group_name, privileged_groups, global_catalog)
         nested = list(
             directory.search(
                 domain_dn, nested_groups_filter(group_dn), ['distinguishedName', 'objectSid'], global_catalog
@@ -675,6 +672,12 @@ class ActiveDirectoryDirectoryCheck(AgentCheck):
                     self.log.debug('Local expansion failed', exc_info=True)
         else:
             local_groups = [group, *nested]
+            if any(not _first(nested_group, 'distinguishedName') for nested_group in nested):
+                # memberOf can't be matched to a nested group whose DN an ACL hides, so its members are found by
+                # following the membership links instead. This costs a domain-wide search on every crawl while the
+                # ACL stays. A group whose objectCategory is hidden isn't returned at all and is still missed.
+                self.log.debug('A group nested in %s has no readable DN; searching its members in chain', group_name)
+                self._add_chain_members(directory, domain_dn, group_dn, group_name, privileged_groups)
         # memberOf lists only direct groups, so the group and every group nested in it map to it.
         for local_group in local_groups:
             if dn := _first(local_group, 'distinguishedName'):
@@ -685,6 +688,22 @@ class ActiveDirectoryDirectoryCheck(AgentCheck):
                 self._warn_unreadable_sid(local_group)
                 continue
             privileged_by_primary_rid[int(sid_to_str(sid).rsplit('-', 1)[1])].add(group_name)
+
+    def _add_chain_members(
+        self,
+        directory: Directory,
+        domain_dn: str,
+        group_dn: str,
+        group_name: str,
+        privileged_groups: defaultdict[str, set[str]],
+        global_catalog: bool = False,
+    ) -> None:
+        """Record this domain's users in `group_dn` at any depth, resolved by the server."""
+        members = directory.search(domain_dn, nested_members_filter(group_dn), ['objectGUID'], global_catalog)
+        for member in members:
+            # A member without a readable GUID has no record either, so skipping it loses nothing.
+            if object_guid := _first(member, 'objectGUID'):
+                privileged_groups[guid_to_str(object_guid)].add(group_name)
 
     def _warn_unreadable_sid(self, group: Entry) -> None:
         self.log.warning(

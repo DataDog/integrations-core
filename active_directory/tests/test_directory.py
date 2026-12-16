@@ -113,6 +113,7 @@ class FakeDirectory:
         computers: Iterable[Entry] = (),
         groups: Iterable[Entry] = (),
         nested_groups: dict[str | tuple[str, ...], list[Entry] | Exception] | None = None,
+        nested_members: dict[str, list[Entry]] | None = None,
         netbios: str | None = NETBIOS_NAME,
         root_dn: str = DOMAIN_DN,
         root_groups: Iterable[Entry] = (),
@@ -128,6 +129,7 @@ class FakeDirectory:
         self.gc_searches = []
         self.server = server
         self.nested_groups = nested_groups or {}
+        self.nested_members = nested_members or {}
         self.netbios = netbios
         self.pdc = pdc
         self.users = list(users)
@@ -171,6 +173,8 @@ class FakeDirectory:
             return iter(self.groups)
         for group in self.groups:
             group_dn = group.get('distinguishedName', [None])[0]
+            if group_dn in self.nested_members and ldap_filter == nested_members_filter(group_dn):
+                return iter(self.nested_members[group_dn])
             if ldap_filter == nested_groups_filter(group_dn):
                 return iter(self.nested_groups.get(group_dn, []))
         for group_dns, nested_groups in self.nested_groups.items():
@@ -311,6 +315,15 @@ def test_nested_groups_filters_stay_within_the_byte_bound(monkeypatch, name):
         nested_groups_filter(dns[2], dns[3]),
         nested_groups_filter(dns[4]),
     ]
+
+
+def test_nested_groups_filter_matches_groups_nested_in_any_of_several_groups():
+    # Joined with AND, the filter would only find groups nested in every listed group, and members of the groups
+    # nested in only one of them would not be marked privileged.
+    assert nested_groups_filter('CN=A,DC=corp', 'CN=B (EU),DC=corp') == (
+        '(&(objectCategory=group)(|(memberOf:1.2.840.113556.1.4.1941:=CN=A,DC=corp)'
+        '(memberOf:1.2.840.113556.1.4.1941:=CN=B \\28EU\\29,DC=corp)))'
+    )
 
 
 def test_nested_groups_filters_use_one_filter_within_the_default_bound():
@@ -840,6 +853,41 @@ def test_nested_membership_is_read_from_member_of(aggregator, dd_run_check, fake
     assert not [f for f in directory.searches if f.startswith(f'(&{USER_FILTER}(memberOf:')]
 
 
+def test_nested_group_without_dn_falls_back_to_the_in_chain_member_search(
+    aggregator, dd_run_check, fake_directory, clock
+):
+    # memberOf can't be matched to a nested group whose DN an ACL hides, so its members would silently lose their
+    # privilege. The in-chain member search follows the membership links instead, for that privileged group only.
+    domain_admins = {
+        'distinguishedName': [DOMAIN_ADMINS_DN],
+        'sAMAccountName': ['Domain Admins'],
+        'objectSid': [sid_to_bytes(f'{DOMAIN_SID}-512')],
+    }
+    administrators = {
+        'distinguishedName': [ADMINISTRATORS_DN],
+        'sAMAccountName': ['Administrators'],
+        'objectSid': [sid_to_bytes('S-1-5-32-544')],
+    }
+    hidden_dn = {'objectSid': [sid_to_bytes(f'{DOMAIN_SID}-1500')]}
+    directory = fake_directory(
+        FakeDirectory(
+            users=[user_entry(1, JDOE_DN, memberOf=[f'CN=Tier0,OU=Groups,{DOMAIN_DN}']), user_entry(2, BOSS_DN)],
+            groups=[domain_admins, administrators],
+            nested_groups={DOMAIN_ADMINS_DN: [hidden_dn], ADMINISTRATORS_DN: []},
+            nested_members={DOMAIN_ADMINS_DN: [{'objectGUID': [guid(1)]}]},
+        )
+    )
+    dd_run_check(ActiveDirectoryDirectoryCheck('active_directory', {}, [{'collect_directory': True}]))
+
+    records = {r.key: json.loads(r.fields_json)['privilege'] for r in decode_resources(aggregator)}
+    assert records[guid_str(1)]['privileged_groups'] == ['Domain Admins']
+    assert records[guid_str(2)]['is_privileged'] is False
+    # Each in-chain search is domain-wide on the PDC emulator, so only the group with a hidden DN pays for one.
+    assert [f for f in directory.searches if f.startswith(f'(&{USER_FILTER}(memberOf:')] == [
+        nested_members_filter(DOMAIN_ADMINS_DN)
+    ]
+
+
 def test_child_domain_users_are_privileged_through_forest_root_groups(aggregator, dd_run_check, fake_directory, clock):
     # Enterprise Admins and Schema Admins exist only in the forest root, so a child-domain search can't find them.
     enterprise_admins = {
@@ -1236,9 +1284,11 @@ def test_entry_without_dn_is_skipped(aggregator, dd_run_check, fake_directory, c
     [
         pytest.param(None, 101, True, id='default_exceeded'),
         pytest.param(None, 100, False, id='default_not_exceeded'),
-        pytest.param(2, 3, True, id='configured_exceeded'),
+        # The Agent never uses fewer than its default of 100 slots, so a lower setting must not lower the threshold.
+        pytest.param(2, 3, False, id='configured_below_default'),
+        pytest.param(150, 151, True, id='configured_exceeded'),
         # Set through DD_GENRESOURCES_INPUT_CHAN_SIZE, the Agent returns the value as a string.
-        pytest.param('3', 3, False, id='configured_as_string'),
+        pytest.param('150', 150, False, id='configured_as_string'),
     ],
 )
 def test_snapshot_larger_than_input_chan_size_is_reported(
@@ -1251,11 +1301,12 @@ def test_snapshot_larger_than_input_chan_size_is_reported(
     check = ActiveDirectoryDirectoryCheck('active_directory', {}, [{'collect_directory': True}])
     dd_run_check(check)
 
+    effective = max(int(chan_size or 0), 100)
     expected = (
-        f'Sent {users} records, more than genresources.input_chan_size ({chan_size or 100}); the Agent may drop '
+        f'Sent {users} records, more than genresources.input_chan_size ({effective}); the Agent may drop '
         'some. Set genresources.input_chan_size in datadog.yaml above the number of users and computers.'
     )
-    assert (expected in check.get_warnings()) is warned
+    assert [w for w in check.get_warnings() if 'input_chan_size' in w] == ([expected] if warned else [])
 
 
 def test_unreadable_pdc_role_owner_is_reported(aggregator, dd_run_check, fake_directory, clock, caplog):
