@@ -11,7 +11,7 @@ from cryptography.x509 import Certificate
 
 from datadog_checks.base import AgentCheck, is_affirmative
 
-from .chain import assess_chain, describe_chain
+from .chain import assess_chain, describe_chain, summarize_problems
 from .const import (
     DEFAULT_EXPIRE_SECONDS_CRITICAL,
     DEFAULT_EXPIRE_SECONDS_WARNING,
@@ -176,10 +176,12 @@ class TLSCheck(AgentCheck):
         self.log.debug('Certificate is valid')
         self.service_check(SERVICE_CHECK_VALIDATION, self.OK, tags=self._tags)
 
-    def check_chain_algorithms(self, chain: list[Certificate]) -> None:
+    def check_chain_algorithms(self, chain: list[Certificate], *, public_trust: bool) -> None:
         """Report whether the chain uses key or signature algorithms that browsers reject.
 
         The first certificate of `chain` is the leaf, unless it is self-signed, in which case it is a root.
+        `public_trust` says whether the chain was verified against the system trust store, which scopes
+        the browser-only ECDSA P-256 CA rule.
         """
         if not self._check_chain_algorithms or not chain:
             return
@@ -196,10 +198,10 @@ class TLSCheck(AgentCheck):
         for cert in described:
             self.log.debug('Certificate chain algorithms: %s', cert.describe())
 
-        assessment = assess_chain(described)
+        assessment = assess_chain(described, public_trust=public_trust)
         if assessment.problems:
             message = 'Certificate chain uses algorithms that browsers reject or will reject: {}'.format(
-                '; '.join(assessment.problems)
+                summarize_problems(assessment.problems)
             )
         else:
             message = None

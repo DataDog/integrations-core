@@ -85,6 +85,6 @@
             "unknown"
         ],
         "name": "Certificate chain algorithms",
-        "description": "Returns `CRITICAL` if a certificate in the chain is signed with SHA-1 or MD-family (MD2, MD4, MD5) or has an RSA key under 2048 bits, returns `WARNING` if a CA certificate in the chain has an ECDSA P-256 key, which browsers reject starting 2027-03-15, otherwise returns `OK`. Returns `UNKNOWN` if the chain cannot be assessed, for example when certificate validation fails or a certificate in the chain cannot be parsed."
+        "description": "Returns `CRITICAL` if a certificate in the chain is signed with SHA-1 or MD-family (MD2, MD4, MD5) or has an RSA key under 2048 bits, returns `WARNING` if a CA certificate in the chain has an ECDSA P-256 key, which browsers reject in public chains starting 2027-03-15 (only for remote endpoints checked against the system trust store, not with `tls_ca_cert` or `local_cert_path`), otherwise returns `OK`. Returns `UNKNOWN` if the chain cannot be assessed, for example when certificate validation fails or a certificate in the chain cannot be parsed."
     }
 ]

@@ -17,7 +17,7 @@ from pytest_mock import MockerFixture
 
 from datadog_checks.base.stubs.aggregator import AggregatorStub
 from datadog_checks.tls import TLSCheck
-from datadog_checks.tls.chain import assess_chain, describe_chain
+from datadog_checks.tls.chain import assess_chain, describe_chain, summarize_problems
 from datadog_checks.tls.const import SERVICE_CHECK_CHAIN_ALGORITHMS
 
 pytestmark = pytest.mark.unit
@@ -201,6 +201,26 @@ def test_rollover_intermediate_signature_is_judged():
     assert assessment.problems == ['intermediate CN=Test Root is signed with sha1WithRSAEncryption']
 
 
+def test_p256_ca_rule_only_applies_to_public_trust():
+    # Weak signatures and small RSA keys are flagged in a private PKI too; the browser P-256 rule is not.
+    chain = [cert for cert, _ in make_chain(intermediate_key='p256', leaf_key='rsa1024')]
+
+    assessment = assess_chain(describe_chain(chain), public_trust=False)
+
+    assert assessment.problems == ['leaf CN=localhost has a 1024-bit RSA key']
+
+
+@pytest.mark.parametrize(
+    'count, expected',
+    [
+        pytest.param(5, 'p0; p1; p2; p3; p4', id='at-limit'),
+        pytest.param(7, 'p0; p1; p2; p3; p4; and 2 more', id='over-limit'),
+    ],
+)
+def test_summarize_problems(count: int, expected: str):
+    assert summarize_problems([f'p{i}' for i in range(count)]) == expected
+
+
 def test_assess_chain_reports_the_most_severe_status():
     chain = make_chain(intermediate_key='p256', leaf_key='rsa1024')
 
@@ -222,7 +242,7 @@ def write_bundle(path: Path, certificates: list[x509.Certificate]) -> str:
 def test_local_bundle(tmp_path: Path, aggregator: AggregatorStub, enabled: bool, expected_count: int):
     # Every certificate of a local PEM bundle is assessed, not only the leaf the other service checks use.
     # A repeated certificate is reported once.
-    leaf, intermediate, _ = make_chain(intermediate_key='p256')
+    leaf, intermediate, _ = make_chain(intermediate_signature='sha1')
     path = write_bundle(tmp_path / 'bundle.pem', [leaf[0], intermediate[0], intermediate[0]])
     check = TLSCheck(
         'tls', {}, [{'local_cert_path': path, 'tls_validate_hostname': False, 'check_chain_algorithms': enabled}]
@@ -231,9 +251,20 @@ def test_local_bundle(tmp_path: Path, aggregator: AggregatorStub, enabled: bool,
     check.check(None)
 
     aggregator.assert_service_check(
-        SERVICE_CHECK_CHAIN_ALGORITHMS, status=TLSCheck.WARNING, tags=check._tags, count=expected_count
+        SERVICE_CHECK_CHAIN_ALGORITHMS, status=TLSCheck.CRITICAL, tags=check._tags, count=expected_count
     )
-    assert all(sc.message.count('P-256') == 1 for sc in aggregator.service_checks(SERVICE_CHECK_CHAIN_ALGORITHMS))
+    assert all(sc.message.count('sha1') == 1 for sc in aggregator.service_checks(SERVICE_CHECK_CHAIN_ALGORITHMS))
+
+
+def test_local_bundle_skips_p256_ca_rule(tmp_path: Path, aggregator: AggregatorStub):
+    # A local file is not tied to the system trust store, so the browser rule for public chains does not apply.
+    leaf, intermediate, _ = make_chain(intermediate_key='p256')
+    path = write_bundle(tmp_path / 'bundle.pem', [leaf[0], intermediate[0]])
+    check = TLSCheck('tls', {}, [{'local_cert_path': path, 'tls_validate_hostname': False}])
+
+    check.check(None)
+
+    aggregator.assert_service_check(SERVICE_CHECK_CHAIN_ALGORITHMS, status=TLSCheck.OK, tags=check._tags, count=1)
 
 
 def test_local_unreadable_chain(tmp_path: Path, mocker: MockerFixture, aggregator: AggregatorStub):
@@ -316,21 +347,24 @@ def serve_and_check(check: TLSCheck, server_context: ssl.SSLContext, mocker: Moc
 
 
 @pytest.mark.parametrize(
-    'tls_verify, trusted, expected_status',
+    'trust, trusted, expected_status',
     [
-        # The P-256 root is only known from the trust store, through the verified chain.
-        pytest.param(True, True, TLSCheck.WARNING, id='verified'),
+        # The P-256 root is only known from the system trust store, through the verified chain.
+        pytest.param('system', True, TLSCheck.WARNING, id='verified-system-trust-store'),
+        # A configured CA certificate is a private PKI, which the browser P-256 rule does not cover.
+        pytest.param('ca_cert', True, TLSCheck.OK, id='verified-configured-ca'),
         # With verification disabled, only the chain the server sent is assessed.
-        pytest.param(False, True, TLSCheck.OK, id='unverified'),
+        pytest.param('none', True, TLSCheck.OK, id='unverified'),
         # A failed validation reports UNKNOWN rather than no data.
-        pytest.param(True, False, TLSCheck.UNKNOWN, id='validation-failed'),
+        pytest.param('ca_cert', False, TLSCheck.UNKNOWN, id='validation-failed'),
     ],
 )
 def test_remote_chain(
     tmp_path: Path,
     mocker: MockerFixture,
+    monkeypatch: pytest.MonkeyPatch,
     aggregator: AggregatorStub,
-    tls_verify: bool,
+    trust: str,
     trusted: bool,
     expected_status: int,
 ):
@@ -347,12 +381,14 @@ def test_remote_chain(
     )
     server_context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     server_context.load_cert_chain(chain_path, str(key_path))
-    # A configured CA certificate turns verification on, so only set it when verifying.
-    instance = (
-        {'server': 'localhost', 'tls_ca_cert': root_path}
-        if tls_verify
-        else {'server': 'localhost', 'tls_verify': False}
-    )
+    if trust == 'system':
+        # OpenSSL reads the default trust store from this variable.
+        monkeypatch.setenv('SSL_CERT_FILE', root_path)
+        instance = {'server': 'localhost'}
+    elif trust == 'ca_cert':
+        instance = {'server': 'localhost', 'tls_ca_cert': root_path}
+    else:
+        instance = {'server': 'localhost', 'tls_verify': False}
     check = TLSCheck('tls', {}, [instance])
 
     serve_and_check(check, server_context, mocker)

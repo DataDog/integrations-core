@@ -100,10 +100,12 @@ instances:
     ## The service check sends CRITICAL when a certificate is signed with SHA-1 or MD-family
     ## (MD2, MD4, MD5), or has an RSA key under 2048 bits. It sends WARNING when a CA certificate
     ## (intermediate, root, or cross-signed) has an ECDSA P-256 key, because Chrome, Edge, Firefox,
-    ## and Apple platforms reject such public chains starting 2027-03-15. Leaf keys and the
-    ## self-signature of a root behind the first certificate are not judged. It sends UNKNOWN when
-    ## the chain cannot be assessed, for example when certificate validation fails or a certificate
-    ## in the chain cannot be parsed.
+    ## and Apple platforms reject such public chains starting 2027-03-15. Because that policy only
+    ## covers public chains, the P-256 rule applies only to remote endpoints checked against the
+    ## system trust store: it is skipped when `tls_ca_cert` is set and for `local_cert_path`. Leaf
+    ## keys and the self-signature of a root behind the first certificate are not judged. It sends
+    ## UNKNOWN when the chain cannot be assessed, for example when certificate validation fails or a
+    ## certificate in the chain cannot be parsed. The status message lists the first five problems.
     #
     # check_chain_algorithms: true
 

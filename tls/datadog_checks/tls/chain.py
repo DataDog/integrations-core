@@ -27,6 +27,8 @@ ROOT = 'root'
 MIN_RSA_KEY_SIZE = 2048
 P256_CA_CUTOFF_DATE = '2027-03-15'
 
+MAX_LISTED_PROBLEMS = 5
+
 WEAK_SIGNATURE_HASHES = {'md5', 'sha1'}
 # cryptography cannot name the hashes of these legacy algorithms, so match their OIDs directly.
 WEAK_SIGNATURE_OIDS = {
@@ -162,8 +164,11 @@ def _describe_public_key(cert: x509.Certificate) -> tuple[str, int | None, str |
     return 'unknown', None, None
 
 
-def assess_chain(described: list[CertificateAlgorithms]) -> ChainAssessment:
+def assess_chain(described: list[CertificateAlgorithms], *, public_trust: bool = True) -> ChainAssessment:
     """Find algorithms that browsers reject or will reject.
+
+    The ECDSA P-256 CA rule only applies to publicly trusted chains (`public_trust`): the browser
+    policy behind it does not cover private PKIs. The other rules apply to every chain.
 
     The self-signature of a root behind the first certificate is never judged: trust in it comes from
     the trust store, not from its self-signature. The first certificate is the one the endpoint
@@ -182,7 +187,7 @@ def assess_chain(described: list[CertificateAlgorithms]) -> ChainAssessment:
             status = max(status, ServiceCheck.CRITICAL)
             problems.append(f'{cert.position} {cert.subject} has a {cert.key_size}-bit RSA key')
 
-        if cert.position != LEAF and cert.curve == 'secp256r1':
+        if public_trust and cert.position != LEAF and cert.curve == 'secp256r1':
             status = max(status, ServiceCheck.WARNING)
             problems.append(
                 f'{cert.position} {cert.subject} has an ECDSA P-256 key, which browsers may reject '
@@ -190,3 +195,11 @@ def assess_chain(described: list[CertificateAlgorithms]) -> ChainAssessment:
             )
 
     return ChainAssessment(status=status, problems=problems)
+
+
+def summarize_problems(problems: list[str], limit: int = MAX_LISTED_PROBLEMS) -> str:
+    """Join problems for a status message, listing at most `limit` so long chains stay readable."""
+    summary = '; '.join(problems[:limit])
+    if len(problems) > limit:
+        summary += f'; and {len(problems) - limit} more'
+    return summary
