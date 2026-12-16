@@ -2,8 +2,10 @@
 # All rights reserved
 # Licensed under Simplified BSD License (see LICENSE)
 import copy
+import json
 import re
 import time
+from collections.abc import Callable
 
 import mock
 import pytest
@@ -124,6 +126,14 @@ def test_unscoped_from_config():
     assert project_scope.auth_token == 'project-token'
     assert project_scope.tenant_id == '263fd9'
 
+    [project_request] = [request for request in api_http.requests if request.method == 'POST']
+    assert json.loads(project_request.options['data']) == {
+        'auth': {
+            'identity': {'methods': ['token'], 'token': {'id': 'unscoped-token'}},
+            'scope': {'project': {'id': '263fd9'}},
+        },
+    }
+
 
 def test_get_nova_endpoint():
     assert (
@@ -147,7 +157,9 @@ def test_from_auth_response():
     assert catalog.nova_endpoint == 'http://10.0.2.15:8774/v2.1/0850707581fe4d738221a72db0182876'
 
 
-def test_catalog_fallback_uses_configured_client(fake_http, fake_http_response):
+def test_catalog_fallback_uses_configured_client(
+    fake_http: FakeHTTPClient, fake_http_response: Callable[..., FakeHTTPResponse]
+):
     fake_http_response(
         f'{KEYSTONE_URL}/v3/auth/catalog',
         json_data={'catalog': common.EXAMPLE_AUTH_RESPONSE['token']['catalog']},

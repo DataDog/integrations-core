@@ -394,6 +394,11 @@ class KeystoneCatalog(object):
         auth_token=None,
         http: HTTPClient | None = None,
     ):
+        """Parse service endpoints, falling back to a catalog GET if either endpoint is missing.
+
+        The fallback requires `http`, `keystone_server_url`, and `auth_token`. The supplied client
+        controls TLS and proxy settings.
+        """
         try:
             return cls(
                 nova_endpoint=cls.get_nova_endpoint(json_response, nova_api_version),
