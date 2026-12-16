@@ -60,7 +60,8 @@ does not fit or has gone away.
 Waits and blockers require `EXECUTE` on both `MON_GET_AGENT` and `MON_GET_APPL_LOCKWAIT`.
 If either grant is missing, the joined query fails and the Agent uses the base activity query.
 The warning names both grants and the SQLCODE. Missing grants, routines, or columns trigger a
-five-minute cooldown for enrichment. Afterward the next activity collection retries it.
+five-minute cooldown for enrichment. An optional read interrupted with `SQL0952N` waits 30
+seconds before retrying. Base query activity continues during the cooldown.
 A connection error drops the incomplete snapshot and uses existing DBM health reporting.
 Cancellation prevents new database reads.
 

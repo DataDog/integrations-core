@@ -306,6 +306,33 @@ def test_activity_reader_utf8_limit(
         assert result['query_truncated'] == truncated
 
 
+def test_wait_reader_cools_down_after_query_timeout(
+    instance: dict, activity_row: dict, monkeypatch: pytest.MonkeyPatch
+):
+    """A timed-out enrichment read preserves base activity until the retry window opens."""
+    from datadog_checks.ibm_db2 import IbmDb2Check
+
+    reader = activity.ActivityWaitReader(IbmDb2Check('ibm_db2', {}, [instance]), lambda: None)
+    connection = object()
+    clock = Mock(return_value=1000)
+    enriched = {**activity_row, 'lock_wait_count': 1, 'lock_name': 'LOCK_A'}
+
+    def fetch(_connection: object, query: str, _params: tuple[object, ...] = ()) -> list[dict]:
+        if query == activity.ACTIVITY_QUERY:
+            return [activity_row]
+        if clock.return_value == 1000:
+            raise RuntimeError('SQLSTATE=57014 SQLCODE=-952')
+        return [enriched]
+
+    monkeypatch.setattr(activity, 'monotonic', clock)
+    monkeypatch.setattr(activity, '_fetch_rows', fetch)
+    assert reader.read(connection)[0] == [activity_row]
+    clock.return_value = 1029
+    assert reader.read(connection)[0] == [activity_row]
+    clock.return_value = 1030
+    assert reader.read(connection)[0] == [enriched]
+
+
 @pytest.mark.parametrize('stage', ['execute', 'fetch_assoc'])
 def test_activity_reader_failure_releases_statement(monkeypatch: pytest.MonkeyPatch, stage: str):
     """A failed monitoring read must propagate its error and release the native statement, never return idle data."""
@@ -430,6 +457,20 @@ def test_query_activity_failed_read_is_not_idle(
     assert not aggregator.get_event_platform_events('dbm-activity')
     collector.run_job()
     assert aggregator.get_event_platform_events('dbm-activity')[0]['ibm_db2_activity'] == []
+
+
+def test_wait_reader_preserves_activity_after_interrupted_request(
+    instance: dict, activity_row: dict, monkeypatch: pytest.MonkeyPatch
+):
+    """A request-level SQL1224N on a live connection still allows base activity collection."""
+    from datadog_checks.ibm_db2 import IbmDb2Check, activity
+
+    reader = activity.ActivityWaitReader(IbmDb2Check('ibm_db2', {}, [instance]), lambda: None)
+    fetch = Mock(side_effect=[RuntimeError('SQLSTATE=55032 SQLCODE=-1224'), [activity_row]])
+    monkeypatch.setattr(activity, '_fetch_rows', fetch)
+    monkeypatch.setattr(activity.ibm_db, 'active', Mock(return_value=True))
+    rows, _ = reader.read(object())
+    assert rows == [activity_row]
 
 
 @pytest.mark.parametrize('connection_error', [False, True])
