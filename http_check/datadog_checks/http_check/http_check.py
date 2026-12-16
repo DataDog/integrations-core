@@ -16,7 +16,6 @@ from cryptography import x509
 from datadog_checks.base import AgentCheck, ensure_unicode, is_affirmative
 from datadog_checks.base.utils.http_exceptions import (
     HTTPClientConnectionError,
-    HTTPClientPeerCertUnavailableError,
     HTTPClientRequestError,
     HTTPClientSSLError,
     HTTPClientTimeoutError,
@@ -119,7 +118,6 @@ class HTTPCheck(AgentCheck):
         service_checks_tags = self._get_service_checks_tags(instance)
         r: HTTPResponse | None = None
         peer_cert = None
-        peer_cert_error = 'No peer certificate found on the HTTP response.'
         http_outcome = None
         try:
             parsed_uri = urlparse(addr)
@@ -166,11 +164,8 @@ class HTTPCheck(AgentCheck):
         else:
             if r is not None:
                 http_outcome = str(r.status_code)
-            if use_cert_from_response and ssl_expire and parsed_uri.scheme == 'https':
-                try:
-                    peer_cert = r.get_peer_cert(binary_form=True, raise_if_unavailable=True)
-                except HTTPClientPeerCertUnavailableError as e:
-                    peer_cert_error = str(e)
+            if use_cert_from_response:
+                peer_cert = r.get_peer_cert(binary_form=True, raise_if_unavailable=True)
 
             # Only add the URL tag if it's not already present
             if not any(filter(re.compile("^url:").match, tags_list)):
@@ -250,20 +245,15 @@ class HTTPCheck(AgentCheck):
             self.gauge("network.http.cant_connect", cant_status, tags=tags_list)
 
         if ssl_expire and parsed_uri.scheme == "https":
-            if use_cert_from_response and r is not None and peer_cert is None:
-                service_checks.append((self.SC_SSL_CERT, AgentCheck.UNKNOWN, peer_cert_error))
+            if peer_cert is None:
+                status, days_left, seconds_left, msg = self.check_cert_expiration(instance, timeout, instance_ca_certs)
             else:
-                if peer_cert is None:
-                    status, days_left, seconds_left, msg = self.check_cert_expiration(
-                        instance, timeout, instance_ca_certs
-                    )
-                else:
-                    status, days_left, seconds_left, msg = self._inspect_cert(peer_cert, instance)
+                status, days_left, seconds_left, msg = self._inspect_cert(peer_cert, instance)
 
-                tags_list = [*tags, f'url:{addr}', f'instance:{instance_name}']
-                self.gauge("http.ssl.days_left", days_left, tags=tags_list)
-                self.gauge("http.ssl.seconds_left", seconds_left, tags=tags_list)
-                service_checks.append((self.SC_SSL_CERT, status, msg))
+            tags_list = [*tags, f'url:{addr}', f'instance:{instance_name}']
+            self.gauge("http.ssl.days_left", days_left, tags=tags_list)
+            self.gauge("http.ssl.seconds_left", seconds_left, tags=tags_list)
+            service_checks.append((self.SC_SSL_CERT, status, msg))
 
         for status in service_checks:
             sc_name, status, msg = status

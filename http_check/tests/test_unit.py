@@ -18,6 +18,7 @@ from datadog_checks.base.utils.http_exceptions import (
     HTTPClientConnectionError,
     HTTPClientConnectTimeoutError,
     HTTPClientInvalidURLError,
+    HTTPClientPeerCertUnavailableError,
     HTTPClientReadTimeoutError,
     HTTPClientRequestError,
     HTTPClientSSLError,
@@ -199,27 +200,33 @@ def test_failed_request_reports_outcome_and_message(aggregator, fake_http, error
     assert service_check.message.startswith(f'{expected_message}. Connection failed after ')
 
 
-@pytest.mark.parametrize(
-    'response',
-    [
-        pytest.param(FakeHTTPResponse(url='http://other.example'), id='redirected-to-http'),
-        pytest.param(FakeHTTPResponse(peer_cert=None), id='no-peer-certificate'),
-    ],
-)
-def test_missing_response_certificate_does_not_probe(
-    aggregator: AggregatorStub, fake_http: FakeHTTPClient, monkeypatch: pytest.MonkeyPatch, response: FakeHTTPResponse
+@pytest.mark.parametrize('check_expiration', [True, False])
+def test_unavailable_response_certificate_lookup_fails_without_probing(
+    fake_http: FakeHTTPClient, monkeypatch: pytest.MonkeyPatch, check_expiration: bool
+):
+    url = 'https://foo.bar'
+    check, instance = _make_check(url=url, use_cert_from_response=True, check_certificate_expiration=check_expiration)
+    fake_http.register_response('GET', url, FakeHTTPResponse(url='http://other.example'))
+    monkeypatch.setattr(check, 'check_cert_expiration', lambda *_: pytest.fail('Unexpected certificate probe'))
+
+    with pytest.raises(HTTPClientPeerCertUnavailableError):
+        check.check(instance)
+
+
+def test_response_lookup_returning_no_certificate_falls_back_to_probe(
+    aggregator: AggregatorStub, fake_http: FakeHTTPClient, monkeypatch: pytest.MonkeyPatch
 ):
     url = 'https://foo.bar'
     check, instance = _make_check(url=url, use_cert_from_response=True, check_certificate_expiration=True)
-    fake_http.register_response('GET', url, response)
-    monkeypatch.setattr(check, 'check_cert_expiration', lambda *_: (AgentCheck.OK, 30, 2592000, ''))
+    fake_http.register_response('GET', url, FakeHTTPResponse(peer_cert=None))
+    monkeypatch.setattr(check, 'check_cert_expiration', lambda *_: (AgentCheck.WARNING, 10, 864000, 'Expiring soon'))
 
     check.check(instance)
 
     aggregator.assert_service_check(HTTPCheck.SC_STATUS, status=AgentCheck.OK, count=1)
-    aggregator.assert_service_check(HTTPCheck.SC_SSL_CERT, status=AgentCheck.UNKNOWN, count=1)
-    aggregator.assert_metric('http.ssl.days_left', count=0)
-    aggregator.assert_metric('http.ssl.seconds_left', count=0)
+    aggregator.assert_service_check(HTTPCheck.SC_SSL_CERT, status=AgentCheck.WARNING, count=1)
+    aggregator.assert_metric('http.ssl.days_left', value=10, count=1)
+    aggregator.assert_metric('http.ssl.seconds_left', value=864000, count=1)
 
 
 def test_response_certificate_supplies_expiration(
