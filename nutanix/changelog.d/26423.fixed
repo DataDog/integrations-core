@@ -1,1 +1,1 @@
-Resume event, task, and audit collection from the persisted cursor after an Agent restart instead of from the last collection interval.
+Resume event, task, and audit collection from the persisted cursor after an Agent restart, looking back at most one hour.

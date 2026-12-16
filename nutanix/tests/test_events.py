@@ -302,3 +302,27 @@ def test_events_cursor_survives_restart(get_current_datetime, dd_run_check, aggr
     dd_run_check(restarted)
 
     assert not [e for e in aggregator.events if "ntnx_type:event" in e.get('tags', [])]
+
+
+@pytest.mark.parametrize(
+    "cursor, expected_start",
+    [
+        pytest.param("2025-10-14T09:00:00Z", "2025-10-14T10:15:00Z", id="older than lookback is clamped"),
+        pytest.param("2025-10-14T11:00:00Z", "2025-10-14T11:00:00Z", id="within lookback is kept"),
+    ],
+)
+@mock.patch("datadog_checks.nutanix.activity_monitor.get_current_datetime")
+def test_events_cursor_clamped_to_max_lookback(
+    get_current_datetime, dd_run_check, mock_instance, mock_http_get, mocker, cursor, expected_start
+):
+    instance = mock_instance.copy()
+    instance["collect_events"] = True
+    get_current_datetime.return_value = MOCK_DATETIME
+
+    check = NutanixCheck('nutanix', {}, [instance])
+    dd_run_check(check)
+    check.activity_monitor.last_event_collection_time = cursor
+    list_activity = mocker.spy(check.activity_monitor, "_list_activity")
+    dd_run_check(check)
+
+    list_activity.assert_any_call("api/monitoring/v4.0/serviceability/events", "creationTime", expected_start)
