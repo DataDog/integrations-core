@@ -290,7 +290,7 @@ def test_events_cursor_survives_restart(get_current_datetime, dd_run_check, aggr
     instance["collect_events"] = True
     get_current_datetime.return_value = MOCK_DATETIME
 
-    # The Agent assigns `check_id` after construction, so the cursor must not be read in `__init__`.
+    # Cursors must be read after the persistent cache key prefix is set, or a restart starts from scratch.
     check = NutanixCheck('nutanix', {}, [instance])
     check.check_id = 'nutanix:123'
     dd_run_check(check)
