@@ -7,15 +7,17 @@
 
 from __future__ import annotations
 
+import contextlib
 import io
 import json
 import logging
 import random
 import re
 import socket
+import threading
 import time
 import zlib
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
 from dataclasses import dataclass
 from typing import Any, BinaryIO, Protocol
 
@@ -186,27 +188,50 @@ class DeadlinedPageBody:
         return self._body.tell()
 
 
-def stall_bounded_pool_classes(write_timeout: float, deadline: float | None) -> dict[str, type]:
+_send_bounds = threading.local()
+
+
+@contextlib.contextmanager
+def _attempt_send_bounds(write_timeout: float, deadline: float | None) -> Iterator[None]:
+    """Scope the current thread's active write timeout and attempt deadline for one request."""
+    previous = getattr(_send_bounds, 'current', None)
+    _send_bounds.current = (float(write_timeout), deadline)
+    try:
+        yield
+    finally:
+        _send_bounds.current = previous
+
+
+def stall_bounded_pool_classes(write_timeout: float, deadline: float | None = None) -> dict[str, type]:
     """Build urllib3 pool classes whose connections bound each body send.
 
     urllib3 leaves the connect timeout on the socket while it writes the request, so a
     slow-draining peer would be cut off after the connect timeout. Connections from these
-    pools instead raise the socket timeout to `write_timeout` as soon as they are connected,
-    capped by the time left until `deadline` (a `time.monotonic` value, or None for no
-    deadline). urllib3 then restores the read timeout itself once the body is sent.
-    A send that stalls past the deadline raises `UploadAttemptExpired`.
+    pools instead raise the socket timeout to the active write timeout as soon as they are
+    connected and before every send on a reused connection, capped by the time left until
+    the active deadline (a `time.monotonic` value, or None for no deadline). urllib3 then
+    restores the read timeout itself once the body is sent. A send that stalls past the
+    deadline raises `UploadAttemptExpired`.
 
-    The classes are built per call because urllib3 constructs connections itself and gives
-    callers no way to hand a per-request value to them.
+    Each request updates the active `(write_timeout, deadline)` via `_attempt_send_bounds`,
+    allowing one adapter and its pooled keep-alive connections to serve multiple attempts
+    with distinct deadlines without rebuilding pool classes or dropping connections.
     """
     from urllib3.connection import HTTPConnection, HTTPSConnection
     from urllib3.connectionpool import HTTPConnectionPool, HTTPSConnectionPool
 
+    default_bounds = (float(write_timeout), deadline)
+
     class StallBoundedConnection:
+        def _active_bounds(self) -> tuple[float, float | None]:
+            bounds = getattr(_send_bounds, 'current', None)
+            return bounds if bounds is not None else default_bounds
+
         def _bound_send_timeout(self) -> None:
-            timeout = float(write_timeout)
-            if deadline is not None:
-                remaining = deadline - time.monotonic()
+            active_write_timeout, active_deadline = self._active_bounds()
+            timeout = active_write_timeout
+            if active_deadline is not None:
+                remaining = active_deadline - time.monotonic()
                 if remaining <= 0:
                     raise UploadAttemptExpired('Page upload attempt exceeded its per-attempt deadline.')
                 timeout = min(timeout, remaining)
@@ -223,7 +248,8 @@ def stall_bounded_pool_classes(write_timeout: float, deadline: float | None) -> 
             try:
                 super().send(data)
             except socket.timeout:
-                if deadline is not None and time.monotonic() >= deadline:
+                _, active_deadline = self._active_bounds()
+                if active_deadline is not None and time.monotonic() >= active_deadline:
                     raise UploadAttemptExpired('Page upload attempt exceeded its per-attempt deadline.')
                 raise
 
@@ -242,7 +268,7 @@ def stall_bounded_pool_classes(write_timeout: float, deadline: float | None) -> 
     return {'http': Pool, 'https': SecurePool}
 
 
-def stall_bounded_adapter(write_timeout: float, deadline: float | None) -> Any:
+def stall_bounded_adapter(write_timeout: float, deadline: float | None = None) -> Any:
     """A `requests` adapter that bounds each request-body send; see `stall_bounded_pool_classes`."""
     from requests.adapters import HTTPAdapter
     from urllib3.poolmanager import pool_classes_by_scheme
@@ -264,6 +290,16 @@ def stall_bounded_adapter(write_timeout: float, deadline: float | None) -> Any:
     return StallBoundedAdapter()
 
 
+def _new_upload_session(write_timeout: float) -> Any:
+    import requests  # lazy: only the POC upload path needs it
+
+    session = requests.Session()
+    adapter = stall_bounded_adapter(write_timeout)
+    session.mount('http://', adapter)
+    session.mount('https://', adapter)
+    return session
+
+
 class RequestsUploadClient:
     """Direct HTTP upload client for its-agent-intake. Imports requests lazily."""
 
@@ -278,6 +314,24 @@ class RequestsUploadClient:
         self._tracing = tracing if tracing is not None else NULL_PRODUCER_TRACING
         # One client serves one run: once intake refuses gzip, the run's later pages skip it.
         self._compress_pages = True
+        self._session: Any = None
+
+    def _get_session(self) -> Any:
+        if self._session is None:
+            self._session = _new_upload_session(self._write_timeout)
+        return self._session
+
+    def close(self) -> None:
+        """Close any pooled HTTP connections held by this client."""
+        if self._session is not None:
+            self._session.close()
+            self._session = None
+
+    def __enter__(self) -> RequestsUploadClient:
+        return self
+
+    def __exit__(self, *exc_info: Any) -> None:
+        self.close()
 
     def _headers(self, creds: UploadCredentials, content_type: str | None = None) -> dict[str, str]:
         headers = {
@@ -300,7 +354,14 @@ class RequestsUploadClient:
         headers = self._headers(creds, 'application/json')
         url = '{}/uploads/{}/descriptor'.format(creds.base_url.rstrip('/'), creds.upload_id)
         status, _ = upload_with_retry(
-            'POST', url, headers, body, self._timeout, deadline=creds.wall_deadline, write_timeout=self._write_timeout
+            'POST',
+            url,
+            headers,
+            body,
+            self._timeout,
+            deadline=creds.wall_deadline,
+            write_timeout=self._write_timeout,
+            session=self._get_session(),
         )
         verify_no_content_response(status, 'descriptor registration')
 
@@ -366,6 +427,7 @@ class RequestsUploadClient:
             tracing=self._tracing,
             attempt_spans=True,
             write_timeout=self._write_timeout,
+            session=self._get_session(),
         )
         verify_no_content_response(status, 'page upload')
 
@@ -373,17 +435,21 @@ class RequestsUploadClient:
         """Finalize with the recorded page count; a 204 confirms completion."""
         headers = self._headers(creds, 'application/json')
         url = '{}/uploads/{}/finalize'.format(creds.base_url.rstrip('/'), creds.upload_id)
-        status, _ = upload_with_retry(
-            'POST',
-            url,
-            headers,
-            canonical_json_bytes({'expected_page_count': expected_page_count}),
-            self._timeout,
-            deadline=creds.wall_deadline,
-            tracing=self._tracing,
-            write_timeout=self._write_timeout,
-        )
-        verify_no_content_response(status, 'run finalize')
+        try:
+            status, _ = upload_with_retry(
+                'POST',
+                url,
+                headers,
+                canonical_json_bytes({'expected_page_count': expected_page_count}),
+                self._timeout,
+                deadline=creds.wall_deadline,
+                tracing=self._tracing,
+                write_timeout=self._write_timeout,
+                session=self._get_session(),
+            )
+            verify_no_content_response(status, 'run finalize')
+        finally:
+            self.close()
 
     def abort(self, creds: UploadCredentials, code: str | None = None, message: str | None = None) -> None:
         """Abort the session, optionally reporting why; intake validates and bounds the reason."""
@@ -401,9 +467,12 @@ class RequestsUploadClient:
                 self._timeout,
                 tracing=self._tracing,
                 write_timeout=self._write_timeout,
+                session=self._get_session(),
             )
         except RemoteQueryFailure:
             LOGGER.debug('Remote query upload abort failed (best-effort)')
+        finally:
+            self.close()
 
 
 def abort_body(code: str | None, message: str | None) -> bytes:
@@ -467,11 +536,15 @@ def upload_with_retry(
     tracing: RemoteQueryProducerTracing | None = None,
     attempt_spans: bool = False,
     write_timeout: float = REMOTE_QUERY_UPLOAD_HTTP_WRITE_TIMEOUT_SECONDS,
+    session: Any = None,
 ) -> tuple[int, bytes]:
     """Send one intake request with bounded retries; `deadline` is the run-wide wall.
 
     `timeout` is the (connect, read) pair; `write_timeout` separately bounds how long one
     send of the request body may stall, capped by the page attempt's deadline when there is one.
+    When `session` is provided, requests reuse its pooled connections while applying each
+    attempt's `write_timeout` and deadline; otherwise a temporary session is created and closed
+    before returning.
 
     `tracing`, when given, carries the active producer span's context into the request
     headers in place of the manual trace-context trio: with `attempt_spans` (page
@@ -497,83 +570,86 @@ def upload_with_retry(
     last_failure = 'transport failure'
     attempt = 0
     failures = 0
-    while True:
-        if deadline is not None:
-            raise_if_timed_out(deadline)
-        if not isinstance(body, bytes):
-            # Whole-page retry: rewind the buffer so every attempt sends byte-identical
-            # content for the same page index with unchanged declared metadata.
-            body.seek(0)
-        request_body: bytes | BinaryIO = body
-        attempt_deadline: float | None = None
-        if deadline is not None and not isinstance(body, bytes):
-            attempt_deadline = min(deadline, time.monotonic() + REMOTE_QUERY_UPLOAD_HTTP_ATTEMPT_SECONDS)
-            request_body = DeadlinedPageBody(body, attempt_deadline)
-        # One span per page upload attempt, retry-tagged; the attempt's injected context
-        # replaces the manual trace headers on exactly this attempt's request.
-        page_attempt = tracing.begin_page_upload_attempt(retry=attempt > 0) if attempt_spans else None
-        # The attempt span's bounded outcome classification: no response is a transport
-        # failure and any non-2xx answer a rejection, never the response's or exception's
-        # text.
-        attempt_error: str | None = 'transport'
-        attempt_status: int | None = None
-        try:
-            # One session per attempt: its adapter is bound to this attempt's deadline, and a
-            # fresh connection is what lets the write timeout replace the connect timeout.
-            with requests.Session() as session:
-                adapter = stall_bounded_adapter(write_timeout, attempt_deadline)
-                session.mount('http://', adapter)
-                session.mount('https://', adapter)
-                resp = session.request(
-                    method,
-                    url,
-                    headers=page_attempt.inject(headers) if page_attempt is not None else dict(headers),
-                    data=request_body,
-                    timeout=timeout,
-                    allow_redirects=False,
-                )
-        except UploadAttemptExpired:
-            last_failure = 'the page upload attempt exceeded its per-attempt deadline'
-        except requests.exceptions.RequestException:
-            last_failure = 'transport failure'
-        else:
-            attempt_status = resp.status_code
-            if 200 <= resp.status_code < 300:
-                attempt_error = None
-                return resp.status_code, resp.content
-            attempt_error = 'rejected'
-            if is_transient_upload_status(resp.status_code):
-                last_failure = 'HTTP status {}'.format(resp.status_code)
-            else:
-                error_code = parse_error_code(resp.content)
-                mapped_code = mapped_error_codes.get(error_code) if error_code is not None else None
-                if mapped_code is not None:
-                    # A terminal rejection intake defines a producer behavior for (today the
-                    # defensive result_file_too_large), surfaced as its own failure code.
-                    raise RemoteQueryFailure(
-                        mapped_code, 'its-agent-intake rejected the upload with error code {}.'.format(error_code)
+    session_scope = contextlib.nullcontext(session) if session is not None else _new_upload_session(write_timeout)
+    with session_scope as active_session:
+        while True:
+            if deadline is not None:
+                raise_if_timed_out(deadline)
+            if not isinstance(body, bytes):
+                # Whole-page retry: rewind the buffer so every attempt sends byte-identical
+                # content for the same page index with unchanged declared metadata.
+                body.seek(0)
+            request_body: bytes | BinaryIO = body
+            attempt_deadline: float | None = None
+            if deadline is not None and not isinstance(body, bytes):
+                attempt_deadline = min(deadline, time.monotonic() + REMOTE_QUERY_UPLOAD_HTTP_ATTEMPT_SECONDS)
+                request_body = DeadlinedPageBody(body, attempt_deadline)
+            # One span per page upload attempt, retry-tagged; the attempt's injected context
+            # replaces the manual trace headers on exactly this attempt's request.
+            page_attempt = tracing.begin_page_upload_attempt(retry=attempt > 0) if attempt_spans else None
+            # The attempt span's bounded outcome classification: no response is a transport
+            # failure and any non-2xx answer a rejection, never the response's or exception's
+            # text.
+            attempt_error: str | None = 'transport'
+            attempt_status: int | None = None
+            try:
+                # Scope this attempt's write timeout and deadline to the current thread so
+                # pooled keep-alive connections enforce them on every send.
+                with _attempt_send_bounds(write_timeout, attempt_deadline):
+                    resp = active_session.request(
+                        method,
+                        url,
+                        headers=page_attempt.inject(headers) if page_attempt is not None else dict(headers),
+                        data=request_body,
+                        timeout=timeout,
+                        allow_redirects=False,
                     )
-                raise RemoteQueryFailure(
-                    'upload_failed',
-                    'upload to its-agent-intake rejected with status {} and error code {}.'.format(
-                        resp.status_code, error_code or 'unknown'
-                    ),
-                )
-        finally:
-            if page_attempt is not None:
-                page_attempt.finish(error=attempt_error, http_status=attempt_status)
-        # Intake uses unavailable for capacity as well as interruption/shutdown. With
-        # a run wall, retry all 503s until that wall; no distinct capacity code exists.
-        if attempt_status != 503 or deadline is None:
-            failures += 1
-            if failures > REMOTE_QUERY_UPLOAD_MAX_RETRIES:
-                break
-        delay = random.uniform(backoff / 2, backoff)
-        if deadline is not None:
-            delay = min(delay, max(0, deadline - time.monotonic()))
-        time.sleep(delay)
-        backoff = min(backoff * 2, REMOTE_QUERY_UPLOAD_MAX_BACKOFF_SECONDS)
-        attempt += 1
+            except UploadAttemptExpired:
+                # Drop pooled sockets so the retry opens a clean connection.
+                active_session.close()
+                last_failure = 'the page upload attempt exceeded its per-attempt deadline'
+            except requests.exceptions.RequestException:
+                # Drop pooled sockets so the retry opens a clean connection.
+                active_session.close()
+                last_failure = 'transport failure'
+            else:
+                attempt_status = resp.status_code
+                if 200 <= resp.status_code < 300:
+                    attempt_error = None
+                    return resp.status_code, resp.content
+                attempt_error = 'rejected'
+                if is_transient_upload_status(resp.status_code):
+                    last_failure = 'HTTP status {}'.format(resp.status_code)
+                else:
+                    error_code = parse_error_code(resp.content)
+                    mapped_code = mapped_error_codes.get(error_code) if error_code is not None else None
+                    if mapped_code is not None:
+                        # A terminal rejection intake defines a producer behavior for (today the
+                        # defensive result_file_too_large), surfaced as its own failure code.
+                        raise RemoteQueryFailure(
+                            mapped_code, 'its-agent-intake rejected the upload with error code {}.'.format(error_code)
+                        )
+                    raise RemoteQueryFailure(
+                        'upload_failed',
+                        'upload to its-agent-intake rejected with status {} and error code {}.'.format(
+                            resp.status_code, error_code or 'unknown'
+                        ),
+                    )
+            finally:
+                if page_attempt is not None:
+                    page_attempt.finish(error=attempt_error, http_status=attempt_status)
+            # Intake uses unavailable for capacity as well as interruption/shutdown. With
+            # a run wall, retry all 503s until that wall; no distinct capacity code exists.
+            if attempt_status != 503 or deadline is None:
+                failures += 1
+                if failures > REMOTE_QUERY_UPLOAD_MAX_RETRIES:
+                    break
+            delay = random.uniform(backoff / 2, backoff)
+            if deadline is not None:
+                delay = min(delay, max(0, deadline - time.monotonic()))
+            time.sleep(delay)
+            backoff = min(backoff * 2, REMOTE_QUERY_UPLOAD_MAX_BACKOFF_SECONDS)
+            attempt += 1
     raise RemoteQueryFailure(
         'upload_failed',
         'upload to its-agent-intake failed after {} attempts: {}'.format(attempt + 1, last_failure),

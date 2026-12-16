@@ -738,20 +738,28 @@ class StallingIntake:
     """A local HTTP server that reads a page's first bytes, stalls, then drains and answers.
 
     Unlike the patched-request tests, this drives real sockets, so it exercises which timeout
-    urllib3 leaves on the socket while the request body is written.
+    urllib3 leaves on the socket while the request body is written, as well as HTTP/1.1
+    keep-alive connection reuse and recovery across requests.
     """
 
     FIRST_READ_BYTES = 64 * 1024
 
-    def __init__(self, stall_seconds):
+    def __init__(self, stall_seconds=0.0, *, keep_alive=False, drop_request=None, close_after=None):
         self.stall_seconds = stall_seconds
+        self.keep_alive = keep_alive
+        self.drop_request = drop_request
+        self.close_after = close_after
         self.connections = 0
+        self.requests = 0
         self.released = threading.Event()
+        self.connection_closed = threading.Event()
+        self._lock = threading.Lock()
         intake = self
 
         class Handler(socketserver.BaseRequestHandler):
             def handle(self):
-                intake.connections += 1
+                with intake._lock:
+                    intake.connections += 1
                 try:
                     intake.serve(self.request)
                 except OSError:
@@ -767,30 +775,56 @@ class StallingIntake:
                 self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_RCVBUF, 4096)
                 super().server_bind()
 
+            def shutdown_request(self, request):
+                super().shutdown_request(request)
+                intake.connection_closed.set()
+
         self.server = Server(('127.0.0.1', 0), Handler)
         self.base_url = 'http://127.0.0.1:{}'.format(self.server.server_address[1])
 
+    def _next_request(self):
+        with self._lock:
+            self.requests += 1
+            return self.requests
+
     def serve(self, conn):
-        buffered = b''
-        while b'\r\n\r\n' not in buffered:
-            chunk = conn.recv(65536)
-            if not chunk:
+        while True:
+            buffered = b''
+            while b'\r\n\r\n' not in buffered:
+                chunk = conn.recv(65536)
+                if not chunk:
+                    return
+                buffered += chunk
+            head, _, body = buffered.partition(b'\r\n\r\n')
+            length = next(
+                int(line.split(b':', 1)[1])
+                for line in head.split(b'\r\n')
+                if line.lower().startswith(b'content-length:')
+            )
+            request_number = self._next_request()
+            if self.drop_request == request_number:
                 return
-            buffered += chunk
-        head, _, body = buffered.partition(b'\r\n\r\n')
-        length = next(
-            int(line.split(b':', 1)[1]) for line in head.split(b'\r\n') if line.lower().startswith(b'content-length:')
-        )
-        received = len(body)
-        while received < min(length, self.FIRST_READ_BYTES):
-            received += len(conn.recv(65536))
-        self.released.wait(self.stall_seconds)
-        while received < length:
-            chunk = conn.recv(65536)
-            if not chunk:
+            received = len(body)
+            stall = self.stall_seconds(request_number) if callable(self.stall_seconds) else self.stall_seconds
+            first_target = min(length, self.FIRST_READ_BYTES)
+            while received < first_target:
+                chunk = conn.recv(min(65536, first_target - received))
+                if not chunk:
+                    return
+                received += len(chunk)
+            if stall > 0:
+                self.released.wait(stall)
+            while received < length:
+                chunk = conn.recv(min(65536, length - received))
+                if not chunk:
+                    return
+                received += len(chunk)
+            connection_header = b'keep-alive' if self.keep_alive else b'close'
+            conn.sendall(
+                b'HTTP/1.1 204 No Content\r\nContent-Length: 0\r\nConnection: ' + connection_header + b'\r\n\r\n'
+            )
+            if not self.keep_alive or self.close_after == request_number:
                 return
-            received += len(chunk)
-        conn.sendall(b'HTTP/1.1 204 No Content\r\nContent-Length: 0\r\nConnection: close\r\n\r\n')
 
     def __enter__(self):
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
@@ -806,10 +840,10 @@ class StallingIntake:
 PAGE_PAYLOAD = random.Random(0).randbytes(8 * 1024 * 1024)
 
 
-def put_page_to(intake, client, wall_deadline=None):
+def put_page_to(intake, client, wall_deadline=None, payload=PAGE_PAYLOAD, batch_index=0):
     creds = rq_upload.UploadCredentials(intake.base_url, 'upload-1', 'test-api-key', None, wall_deadline)
-    with io.BytesIO(PAGE_PAYLOAD) as body:
-        return client.put_source_page(creds, source_page(PAGE_PAYLOAD, record_offset=0), body)
+    with io.BytesIO(payload) as body:
+        return client.put_source_page(creds, source_page(payload, batch_index=batch_index, record_offset=0), body)
 
 
 def test_a_reader_that_stalls_longer_than_the_connect_timeout_does_not_fail_the_upload(monkeypatch):
@@ -846,3 +880,63 @@ def test_a_stalled_send_never_outlives_the_page_attempt_deadline():
         elapsed = time.monotonic() - started
     assert failure.value.code == 'timeout'
     assert elapsed < 5
+
+
+@pytest.mark.parametrize('terminal', ['finalize', 'abort'])
+def test_upload_client_reuses_connection_across_run_and_closes_on_finish(terminal):
+    """Descriptor, page uploads, and finalize/abort share one keep-alive TCP connection, and
+    the terminal call closes the pooled socket cleanly so the run does not leak connections."""
+    with StallingIntake(keep_alive=True) as intake:
+        creds = rq_upload.UploadCredentials(intake.base_url, 'upload-1', 'test-api-key', None)
+        client = rq_upload.RequestsUploadClient(timeout=(5, 5), write_timeout=5)
+        client.register_descriptor(creds, b'{}')
+        for index in range(3):
+            put_page_to(intake, client, payload=b'null\n', batch_index=index)
+        if terminal == 'finalize':
+            client.finalize_run(creds, 3)
+        else:
+            client.abort(creds, 'cancelled', 'cancelled')
+        assert intake.connection_closed.wait(5)
+    assert intake.connections == 1
+    assert intake.requests == 5
+
+
+def test_reused_connection_applies_write_timeout_and_updated_attempt_deadline():
+    """A pooled keep-alive connection must still replace urllib3's connect timeout with
+    `write_timeout` and enforce each subsequent page's own `attempt_deadline`."""
+    stalls = {1: 0.0, 2: 1.0, 3: 30.0}
+    with StallingIntake(stall_seconds=lambda req: stalls[req], keep_alive=True) as intake:
+        with rq_upload.RequestsUploadClient(timeout=(0.3, 5), write_timeout=5) as client:
+            creds = rq_upload.UploadCredentials(
+                intake.base_url, 'upload-1', 'test-api-key', None, wall_deadline=time.monotonic() + 60
+            )
+            # Request 1 opens the keep-alive connection with a generous deadline.
+            client.register_descriptor(creds, b'{}')
+            # Request 2 reuses the same connection while intake stalls 3x past connect_timeout.
+            put_page_to(intake, client, wall_deadline=time.monotonic() + 60, batch_index=0)
+            assert intake.connections == 1
+            # Request 3 reuses the same connection with a much tighter attempt deadline.
+            started = time.monotonic()
+            with pytest.raises(rq_contract.RemoteQueryFailure) as failure:
+                put_page_to(intake, client, wall_deadline=started + 0.5, batch_index=1)
+            elapsed = time.monotonic() - started
+    assert failure.value.code == 'timeout'
+    assert elapsed < 5
+    assert intake.connections == 1
+
+
+@pytest.mark.parametrize('mode', ['closed_while_idle', 'dropped_mid_request'])
+def test_reused_session_recovers_after_broken_keep_alive_connection(monkeypatch, mode):
+    """When a pooled keep-alive connection is closed while idle or dropped mid-request, the
+    client discards the dead socket, opens a clean connection, and reuses that new one."""
+    monkeypatch.setattr(rq_upload.time, 'sleep', lambda _: None)
+    intake_kwargs = {'close_after': 1} if mode == 'closed_while_idle' else {'drop_request': 2}
+    with StallingIntake(keep_alive=True, **intake_kwargs) as intake:
+        with rq_upload.RequestsUploadClient(timeout=(5, 5), write_timeout=5) as client:
+            put_page_to(intake, client, payload=b'null\n', batch_index=0)
+            if mode == 'closed_while_idle':
+                assert intake.connection_closed.wait(5)
+            put_page_to(intake, client, payload=b'null\n', batch_index=1)
+            put_page_to(intake, client, payload=b'null\n', batch_index=2)
+    assert intake.connections == 2
+    assert intake.requests == (3 if mode == 'closed_while_idle' else 4)
