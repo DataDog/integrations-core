@@ -2,6 +2,7 @@
 # All rights reserved
 # Licensed under a 3-clause BSD style license (see LICENSE)
 from copy import deepcopy
+from functools import partial
 
 from datadog_checks.base.checks import AgentCheck
 from datadog_checks.base.errors import CheckException
@@ -113,24 +114,30 @@ class OpenMetricsBaseCheck(OpenMetricsScraperMixin, AgentCheck):
             for instance in instances:
                 possible_urls = instance.get('possible_prometheus_urls')
                 if possible_urls is not None:
-                    for url in possible_urls:
-                        try:
-                            new_instance = deepcopy(instance)
-                            new_instance.update({'prometheus_url': url})
-                            scraper_config = self.get_scraper_config(new_instance)
-                            response = self.send_request(url, scraper_config)
-                            response.raise_for_status()
-                            instance['prometheus_url'] = url
-                            self.get_scraper_config(instance)
-                            break
-                        except (IOError, HTTPClientError) as e:
-                            self.log.info("Couldn't connect to %s: %s, trying next possible URL.", url, str(e))
-                    else:
-                        raise CheckException(
-                            "The agent could not connect to any of the following URLs: %s." % possible_urls
-                        )
+                    # Probing sends the configured credentials, which can only be validated against the config
+                    # provider. The Agent assigns the provider after __init__, before check initializations run.
+                    # Run first: config models that require `prometheus_url` load in a later initialization.
+                    self.check_initializations.appendleft(
+                        partial(self._resolve_prometheus_url, instance, possible_urls)
+                    )
                 else:
                     self.get_scraper_config(instance)
+
+    def _resolve_prometheus_url(self, instance, possible_urls):
+        for url in possible_urls:
+            try:
+                new_instance = deepcopy(instance)
+                new_instance.update({'prometheus_url': url})
+                scraper_config = self.get_scraper_config(new_instance)
+                response = self.send_request(url, scraper_config)
+                response.raise_for_status()
+                instance['prometheus_url'] = url
+                self.get_scraper_config(instance)
+                return
+            except (IOError, HTTPClientError) as e:
+                self.log.info("Couldn't connect to %s: %s, trying next possible URL.", url, str(e))
+
+        raise CheckException("The agent could not connect to any of the following URLs: %s." % possible_urls)
 
     def check(self, instance):
         # Get the configuration for this specific instance

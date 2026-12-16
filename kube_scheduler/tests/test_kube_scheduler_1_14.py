@@ -105,6 +105,7 @@ def test_service_check_ok(monkeypatch, fake_http_response):
     instance_tags = []
 
     check = KubeSchedulerCheck(CHECK_NAME, {}, [instance])
+    check.run_check_initializations()
 
     monkeypatch.setattr(check, 'service_check', mock.Mock())
 

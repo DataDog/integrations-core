@@ -4,6 +4,7 @@ import pytest
 from mock import patch
 
 from datadog_checks.base.errors import ConfigurationError
+from datadog_checks.base.stubs.http import FakeHTTPResponse
 from datadog_checks.checks.openmetrics import OpenMetricsBaseCheck
 
 FIXTURE_PATH = os.path.join(
@@ -226,25 +227,31 @@ def ignore_untrusted_file_params(datadog_agent, monkeypatch):
     return lambda allowlist: monkeypatch.setitem(datadog_agent._config, 'integration_file_paths_allowlist', allowlist)
 
 
+class AgnosticOpenMetricsCheck(OpenMetricsBaseCheck):
+    AGNOSTIC_HTTP_CLIENT = True
+
+
 @pytest.fixture
-def scrape_metrics():
-    with (
-        patch.object(OpenMetricsBaseCheck, 'KUBERNETES_TOKEN_PATH', os.path.join(FIXTURE_PATH, 'default_token')),
-        patch.object(OpenMetricsBaseCheck, 'scrape_metrics', return_value=[]) as scrape_metrics,
-    ):
-        yield scrape_metrics
+def default_token_path():
+    with patch.object(OpenMetricsBaseCheck, 'KUBERNETES_TOKEN_PATH', os.path.join(FIXTURE_PATH, 'default_token')):
+        yield
+
+
+def build_check(instance: dict, provider: str) -> OpenMetricsBaseCheck:
+    check = AgnosticOpenMetricsCheck('prometheus_check', {}, {}, [instance])
+    check.provider = provider
+    return check
 
 
 def process_with_default_token(prometheus_url: str, bearer_token_auth: bool | str, provider: str) -> None:
     instance = {'prometheus_url': prometheus_url, 'namespace': 'test', 'bearer_token_auth': bearer_token_auth}
-    check = OpenMetricsBaseCheck('prometheus_check', {}, {}, [instance])
-    check.provider = provider
+    check = build_check(instance, provider)
     check.process(check.get_scraper_config(instance))
 
 
 @pytest.mark.parametrize('bearer_token_auth', [True, 'tls_only'])
 def test_default_bearer_token_blocked_for_untrusted_provider(
-    ignore_untrusted_file_params, scrape_metrics, bearer_token_auth
+    ignore_untrusted_file_params, default_token_path, fake_http, bearer_token_auth
 ):
     """Without `bearer_token_path`, the default token file is read, so it must pass the trusted-provider validation."""
     ignore_untrusted_file_params([])
@@ -252,7 +259,7 @@ def test_default_bearer_token_blocked_for_untrusted_provider(
     with pytest.raises(ConfigurationError, match="bearer_token_path.*not allowed from untrusted provider"):
         process_with_default_token('https://localhost:12345/metrics', bearer_token_auth, 'kubernetes')
 
-    scrape_metrics.assert_not_called()
+    assert fake_http.requests == []
 
 
 @pytest.mark.parametrize(
@@ -264,18 +271,19 @@ def test_default_bearer_token_blocked_for_untrusted_provider(
     ],
 )
 def test_default_bearer_token_allowed(
-    ignore_untrusted_file_params, scrape_metrics, prometheus_url, bearer_token_auth, provider, allowlist
+    ignore_untrusted_file_params, default_token_path, fake_http, prometheus_url, bearer_token_auth, provider, allowlist
 ):
     ignore_untrusted_file_params(allowlist)
+    fake_http.register_response('GET', prometheus_url, FakeHTTPResponse(content=b''))
 
     process_with_default_token(prometheus_url, bearer_token_auth, provider)
 
-    scrape_metrics.assert_called_once()
+    assert [request.url for request in fake_http.requests] == [prometheus_url]
 
 
 @pytest.mark.parametrize('bearer_token_auth', [True, 'tls_only'])
 def test_explicit_bearer_token_path_blocked_for_untrusted_provider(
-    ignore_untrusted_file_params, scrape_metrics, bearer_token_auth
+    ignore_untrusted_file_params, fake_http, bearer_token_auth
 ):
     """An explicit `bearer_token_path` from an untrusted provider reads an attacker-chosen file."""
     ignore_untrusted_file_params([])
@@ -285,26 +293,71 @@ def test_explicit_bearer_token_path_blocked_for_untrusted_provider(
         'bearer_token_auth': bearer_token_auth,
         'bearer_token_path': os.path.join(FIXTURE_PATH, 'default_token'),
     }
-    check = OpenMetricsBaseCheck('prometheus_check', {}, {}, [instance])
-    check.provider = 'kubernetes'
+    check = build_check(instance, 'kubernetes')
 
     with pytest.raises(ConfigurationError, match="bearer_token_path.*not allowed from untrusted provider"):
         check.process(check.get_scraper_config(instance))
 
-    scrape_metrics.assert_not_called()
+    assert fake_http.requests == []
 
 
-def test_explicit_bearer_token_path_allowed_via_allowlist(ignore_untrusted_file_params, scrape_metrics):
+def test_explicit_bearer_token_path_allowed_via_allowlist(ignore_untrusted_file_params, fake_http):
     ignore_untrusted_file_params([FIXTURE_PATH])
+    url = 'https://localhost:12345/metrics'
     instance = {
-        'prometheus_url': 'https://localhost:12345/metrics',
+        'prometheus_url': url,
         'namespace': 'test',
         'bearer_token_auth': True,
         'bearer_token_path': os.path.join(FIXTURE_PATH, 'default_token'),
     }
-    check = OpenMetricsBaseCheck('prometheus_check', {}, {}, [instance])
-    check.provider = 'kubernetes'
+    fake_http.register_response('GET', url, FakeHTTPResponse(content=b''))
+    check = build_check(instance, 'kubernetes')
 
     check.process(check.get_scraper_config(instance))
 
-    scrape_metrics.assert_called_once()
+    assert [request.url for request in fake_http.requests] == [url]
+
+
+def test_http_handler_with_bearer_token_blocked_for_untrusted_provider(
+    ignore_untrusted_file_params, default_token_path, fake_http
+):
+    """Subclasses send their own requests through `get_http_handler`, outside `process`."""
+    ignore_untrusted_file_params([])
+    instance = {'prometheus_url': 'https://localhost:12345/metrics', 'namespace': 'test', 'bearer_token_auth': True}
+    check = build_check(instance, 'kubernetes')
+
+    with pytest.raises(ConfigurationError, match="bearer_token_path.*not allowed from untrusted provider"):
+        check.get_http_handler(check.get_scraper_config(instance))
+
+
+POSSIBLE_URLS = ['https://first.example/metrics', 'https://second.example/metrics']
+
+
+def test_possible_urls_probed_only_after_provider_is_assigned(default_token_path, fake_http):
+    """The probe sends the configured credentials, which can only be validated once the provider is known."""
+    instance = {'possible_prometheus_urls': POSSIBLE_URLS, 'namespace': 'test', 'bearer_token_auth': True}
+    fake_http.register_response('GET', POSSIBLE_URLS[0], FakeHTTPResponse(status_code=404))
+    fake_http.register_response('GET', POSSIBLE_URLS[1], FakeHTTPResponse(content=b''))
+
+    check = AgnosticOpenMetricsCheck('prometheus_check', {}, {}, [instance])
+    assert fake_http.requests == []
+
+    check.provider = 'file'
+    check.run_check_initializations()
+
+    assert [request.url for request in fake_http.requests] == POSSIBLE_URLS
+    assert instance['prometheus_url'] == POSSIBLE_URLS[1]
+
+
+def test_possible_urls_probe_blocked_for_untrusted_provider(
+    ignore_untrusted_file_params, default_token_path, fake_http
+):
+    ignore_untrusted_file_params([])
+    instance = {'possible_prometheus_urls': POSSIBLE_URLS, 'namespace': 'test', 'bearer_token_auth': True}
+    check = AgnosticOpenMetricsCheck('prometheus_check', {}, {}, [instance])
+    check.provider = 'kubernetes'
+
+    with pytest.raises(ConfigurationError, match="bearer_token_path.*not allowed from untrusted provider"):
+        check.run_check_initializations()
+
+    assert fake_http.requests == []

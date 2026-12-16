@@ -4,6 +4,7 @@
 from __future__ import division
 
 import re
+from functools import partial
 
 from datadog_checks.base import AgentCheck
 from datadog_checks.base.checks.kube_leader import KubeLeaderElectionMixin
@@ -184,6 +185,11 @@ class KubeSchedulerCheck(KubeLeaderElectionMixin, SliMetricsScraperMixin, OpenMe
             default_namespace="kube_scheduler",
         )
 
+        # The base check resolves `possible_prometheus_urls` in a check initialization, once the config provider
+        # is known, so `prometheus_url` and the settings derived from it are only available after it.
+        self.check_initializations.append(partial(self._configure_instances, instances))
+
+    def _configure_instances(self, instances):
         if instances is not None:
             for instance in instances:
                 url = instance.get('health_url')

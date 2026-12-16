@@ -1,1 +1,1 @@
-Validate `auth_token` file readers and explicit `bearer_token_path` against the trusted-provider settings for checks that do not load config models.
+Validate `auth_token` file readers and bearer tokens against the trusted-provider settings for checks that do not load config models, and probe `possible_prometheus_urls` only once the config provider is known.

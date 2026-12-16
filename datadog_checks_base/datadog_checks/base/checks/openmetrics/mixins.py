@@ -407,6 +407,7 @@ class OpenMetricsScraperMixin(object):
 
         bearer_token = scraper_config['_bearer_token']
         if bearer_token is not None:
+            self.check_default_bearer_token(scraper_config)
             headers['Authorization'] = 'Bearer {}'.format(bearer_token)
 
         # TODO: Determine if we really need this
@@ -575,7 +576,6 @@ class OpenMetricsScraperMixin(object):
         if not scraper_config['_flush_first_value'] and scraper_config['use_process_start_time']:
             agent_start_time = datadog_agent.get_process_start_time()
 
-        self.check_default_bearer_token(scraper_config)
         if scraper_config['bearer_token_auth']:
             self._refresh_bearer_token(scraper_config)
 
@@ -1223,8 +1223,8 @@ class OpenMetricsScraperMixin(object):
         Raise ConfigurationError if the bearer token file may not be read for this check's config provider.
 
         Covers both the implicit default token path and an explicit `bearer_token_path`: this check has no
-        config models, so neither is gated by the load-time field validation. Call it before sending a
-        request, as the provider is only known after `__init__`.
+        config models, so neither is gated by the load-time field validation. `get_http_handler` calls it
+        before attaching the token, so it must not run before the Agent assigns the provider after `__init__`.
         """
         if not scraper_config['bearer_token_auth']:
             return
