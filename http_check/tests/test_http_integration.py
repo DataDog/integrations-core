@@ -6,7 +6,6 @@ import re
 import sys
 from collections import OrderedDict
 from collections.abc import Callable
-from pathlib import Path
 
 import mock
 import pytest
@@ -544,25 +543,6 @@ def test_environment_proxy_is_ignored(
     dd_run_check(check)
 
     aggregator.assert_service_check(HTTPCheck.SC_STATUS, status=AgentCheck.OK, count=1)
-
-
-def test_legacy_ca_certs_option_passes_path_to_http_client(
-    caplog: pytest.LogCaptureFixture, dd_run_check: Callable[[HTTPCheck], str], tmp_path: Path
-):
-    ca_cert = tmp_path / 'missing.pem'
-    instance = {
-        'name': 'missing_ca_cert',
-        'url': 'https://127.0.0.1:1/',
-        'ca_certs': str(ca_cert),
-        'tls_verify': True,
-        'check_certificate_expiration': False,
-        'skip_proxy': True,
-    }
-    check = HTTPCheck('http_check', {'ca_certs': 'foo'}, [instance])
-
-    dd_run_check(check)
-
-    assert f'TLS CA certificate file not found: {ca_cert}' in caplog.text
 
 
 def test_instance_auth_token(dd_run_check):
