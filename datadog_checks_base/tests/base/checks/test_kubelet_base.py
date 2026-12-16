@@ -34,6 +34,29 @@ def test_retrieve_pod_list_success(monkeypatch, mock_http_response):
     assert json.dumps(retrieved, sort_keys=True) == json.dumps(expected, sort_keys=True)
 
 
+def test_retrieve_pod_list_with_fractional_finished_at(monkeypatch, mock_http_response):
+    # A fractional finishedAt used to raise in parse_rfc3339, causing retrieve_pod_list to return {}.
+    pod = {
+        'metadata': {'name': 'terminated-pod'},
+        'status': {
+            'phase': 'Succeeded',
+            'containerStatuses': [{'state': {'terminated': {'finishedAt': '2019-02-18T16:00:06.123Z'}}}],
+        },
+    }
+    check = KubeletBase('kubelet', {}, [{}])
+    check.pod_list_url = 'dummyurl'
+    monkeypatch.setattr(check, 'perform_kubelet_query', mock_http_response(json.dumps({'items': [pod]})))
+    monkeypatch.setattr(
+        check, 'compute_pod_expiration_datetime', lambda: datetime(2019, 2, 18, 16, 0, 6, tzinfo=timezone.utc)
+    )
+
+    retrieved = check.retrieve_pod_list()
+
+    assert retrieved['items'] == [pod]
+    assert retrieved['expired_count'] == 0
+
+
+
 def test_retrieved_pod_list_failure(monkeypatch):
     def mock_perform_kubelet_query(s, stream=False):
         raise Exception("network error")

@@ -64,6 +64,7 @@ def parse_rfc3339(s):
     for x in range(6):
         dt[x] = int(groups[x])
     if groups[6] is not None:
+        # Truncate on the digit string: float() loses precision and rounding can reach 1000000.
         dt[6] = int(groups[6][1:7].ljust(6, '0'))
     tz = UTC
     if groups[7] is not None and groups[7] != 'Z' and groups[7] != 'z':
