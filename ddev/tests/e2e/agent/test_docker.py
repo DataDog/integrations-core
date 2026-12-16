@@ -11,12 +11,11 @@ import stamina
 
 from ddev.e2e.agent.docker import (
     APT_MIRROR,
-    APT_PORTS_MIRROR,
+    APT_MIRRORLIST_FILE,
     APT_RETRY_ATTEMPTS,
     APT_TRANSIENT_EXIT_CODE,
     CMD_PORT_RANGE,
     DockerAgent,
-    _apt_mirror_reset_script,
     _find_free_cmd_port,
 )
 from ddev.integration.core import Integration
@@ -48,7 +47,7 @@ def apt_mirror_reset_call(mocker, docker_path, container_name):
             container_name,
             'sh',
             '-c',
-            _apt_mirror_reset_script(),
+            f'test -f {APT_MIRRORLIST_FILE} && echo {APT_MIRROR} > {APT_MIRRORLIST_FILE}',
         ],
         shell=False,
         stdout=subprocess.PIPE,
@@ -1603,36 +1602,3 @@ def test_find_free_cmd_port_skips_ports_in_use(mocker):
         mocker.patch('random.sample', return_value=[busy_port, open_port])
 
         assert _find_free_cmd_port() == open_port
-
-
-@pytest.mark.requires_linux
-def test_apt_mirror_reset_script_rewrites_deb822_and_mirrorlist(tmp_path):
-    mirrorlist = tmp_path / 'mirrorlist.main'
-    sources = tmp_path / 'ubuntu.sources'
-    mirrorlist.write_text('http://us-east-1.ec2.archive.ubuntu.com/ubuntu\n')
-    sources.write_text(
-        '# URIs: http://archive.ubuntu.com/ubuntu http://mirror.leaseweb.net/ubuntu\n'
-        'URIs: http://archive.ubuntu.com/ubuntu http://mirror.leaseweb.net/ubuntu\n'
-        'URIs: http://ports.ubuntu.com/ubuntu-ports http://mirror.leaseweb.net/ubuntu-ports\n'
-        'URIs: http://security.ubuntu.com/ubuntu/\n'
-        'URIs: https://packages.example.com/apt\n'
-    )
-
-    script = _apt_mirror_reset_script(mirrorlist_file=str(mirrorlist), deb822_sources_file=str(sources))
-    result = subprocess.run(['sh', '-c', script], check=False, capture_output=True, text=True)
-
-    assert result.returncode == 0, result.stderr
-    assert mirrorlist.read_text() == f'{APT_MIRROR}\n'
-    assert sources.read_text() == (
-        '# URIs: http://archive.ubuntu.com/ubuntu http://mirror.leaseweb.net/ubuntu\n'
-        f'URIs: {APT_MIRROR}\n'
-        f'URIs: {APT_PORTS_MIRROR}\n'
-        f'URIs: {APT_MIRROR}\n'
-        'URIs: https://packages.example.com/apt\n'
-    )
-
-    missing_script = _apt_mirror_reset_script(
-        mirrorlist_file=str(tmp_path / 'missing.main'),
-        deb822_sources_file=str(tmp_path / 'missing.sources'),
-    )
-    assert subprocess.run(['sh', '-c', missing_script], check=False).returncode == 0

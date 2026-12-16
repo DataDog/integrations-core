@@ -1,1 +1,1 @@
-Normalize deb822 `ubuntu.sources` APT mirrors and retry transient APT exit-code-100 failures during Linux E2E Agent container startup.
+Retry transient APT exit-code-100 failures with backoff during Linux E2E Agent container startup.

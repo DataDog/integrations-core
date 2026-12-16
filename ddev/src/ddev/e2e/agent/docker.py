@@ -21,14 +21,11 @@ if TYPE_CHECKING:
 
     from ddev.utils.fs import Path
 
-# Agent images built in CI configure APT with either a legacy mirrorlist (< 24.04) or a deb822
-# `ubuntu.sources` file (>= 24.04) listing multiple space-separated `URIs:`. In deb822, multiple
-# `URIs:` are independent sources rather than failover mirrors, so `apt-get update` fails if any
-# listed mirror is mid-sync or stalls. Normalize both formats to the canonical Ubuntu archive.
+# The Agent image pins its apt mirror to a single cloud region. When the host runs in a different
+# cloud, package downloads crawl (~40 kB/s versus ~8 MB/s in CI), which is slow enough for
+# `start_commands` to exhaust the job timeout. Point apt at the generic archive instead.
 APT_MIRRORLIST_FILE = '/etc/apt/mirrorlist.main'
-APT_DEB822_SOURCES_FILE = '/etc/apt/sources.list.d/ubuntu.sources'
 APT_MIRROR = 'http://archive.ubuntu.com/ubuntu'
-APT_PORTS_MIRROR = 'http://ports.ubuntu.com/ubuntu-ports'
 
 APT_TRANSIENT_EXIT_CODE = 100
 APT_RETRY_ATTEMPTS = 3
@@ -191,12 +188,16 @@ class DockerAgent(AgentInterface):
 
     def _reset_apt_mirror(self) -> None:
         """
-        Normalize the Agent image's APT mirror configuration to the canonical Ubuntu archive.
+        Replace the Agent image's region-pinned apt mirror with the generic Ubuntu archive.
 
-        Handles both legacy mirrorlists (`< 24.04`) and deb822 `ubuntu.sources` (`>= 24.04`).
-        Best effort: missing files are left untouched and failures are ignored.
+        Best effort: images that ship no mirrorlist are left untouched and failures are ignored,
+        since this only affects how fast packages download.
         """
-        self._captured_process(self._format_command(['sh', '-c', _apt_mirror_reset_script()]))
+        self._captured_process(
+            self._format_command(
+                ['sh', '-c', f'test -f {APT_MIRRORLIST_FILE} && echo {APT_MIRROR} > {APT_MIRRORLIST_FILE}']
+            )
+        )
 
     def _show_logs(self, *, check: bool = False) -> None:
         self._run_command(['docker', 'logs', self._container_name], check=check)
@@ -430,21 +431,6 @@ class DockerAgent(AgentInterface):
         process = self._run_command(['docker', 'pull', agent_build])
         if process.returncode:
             raise RuntimeError(f'Could not pull image {agent_build}')
-
-
-def _apt_mirror_reset_script(
-    *,
-    mirrorlist_file: str = APT_MIRRORLIST_FILE,
-    deb822_sources_file: str = APT_DEB822_SOURCES_FILE,
-) -> str:
-    return (
-        f'if [ -f {mirrorlist_file} ]; then echo {APT_MIRROR} > {mirrorlist_file}; fi; '
-        f'if [ -f {deb822_sources_file} ]; then '
-        'sed -i -E '
-        f"-e 's#^(URIs:[[:space:]]+).*ports\\.ubuntu\\.com.*$#\\1{APT_PORTS_MIRROR}#' "
-        f"-e 's#^(URIs:[[:space:]]+).*(archive|security)\\.ubuntu\\.com.*$#\\1{APT_MIRROR}#' "
-        f'{deb822_sources_file}; fi'
-    )
 
 
 @cache
