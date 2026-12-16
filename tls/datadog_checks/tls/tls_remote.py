@@ -66,6 +66,8 @@ class TLSRemoteCheck(object):
         self._ca_cert = instance.get('_tls_context_tls_ca_cert', instance.get('tls_ca_cert', instance.get('ca_cert')))
         # Whether the last handshake verified the peer, read from the context it used.
         self._handshake_verified = False
+        # Why the last handshake failed, for the chain algorithms status.
+        self._handshake_error: str | None = None
         self._client_password = instance.get(
             '_tls_context_tls_private_key_password', instance.get('tls_private_key_password')
         )
@@ -172,9 +174,17 @@ class TLSRemoteCheck(object):
                 self.agent_check.check_chain_algorithms(
                     chain or [cert], public_trust=self._uses_system_trust_store(), served=True
                 )
-        elif sock is not None:
-            # The connection worked but the handshake or parsing failed, so `tls.cert_validation` is CRITICAL.
-            self.agent_check.report_chain_algorithms_unknown()
+        elif sock is None:
+            self.agent_check.report_chain_algorithms_unknown(
+                'could not connect, see `{}`'.format(SERVICE_CHECK_CAN_CONNECT)
+            )
+        else:
+            # The handshake or parsing failed, so `tls.cert_validation` is CRITICAL. With verification on,
+            # this includes OpenSSL rejecting weak keys and digests before this check can assess them.
+            reason = None
+            if self._handshake_error:
+                reason = '{}, see `{}`'.format(self._handshake_error, SERVICE_CHECK_VALIDATION)
+            self.agent_check.report_chain_algorithms_unknown(reason)
 
     def _uses_system_trust_store(self) -> bool:
         """Whether the chain was verified against the system trust store, so it is a public chain.
@@ -190,6 +200,7 @@ class TLSRemoteCheck(object):
         protocol_version = None
         chain_der = []
         self._handshake_verified = False
+        self._handshake_error = None
         if sock is None:
             self.log.debug("Could not validate certificate because there is no connection")
             return cert, protocol_version, chain_der
@@ -205,6 +216,7 @@ class TLSRemoteCheck(object):
                     self.log.debug('Received serialized peer certificate and TLS protocol version %s', protocol_version)
                     chain_der = self._get_chain_der(secure_sock, context, der_cert)
             except ClientCertificateError as e:
+                self._handshake_error = str(e)
                 self.agent_check.service_check(
                     SERVICE_CHECK_VALIDATION, self.agent_check.CRITICAL, tags=self.agent_check._tags, message=str(e)
                 )
@@ -213,6 +225,7 @@ class TLSRemoteCheck(object):
                 # https://docs.python.org/3/library/ssl.html#ssl.SSLCertVerificationError
                 err_code = getattr(e, 'verify_code', None)
                 message = getattr(e, 'verify_message', str(e))
+                self._handshake_error = message
                 self.log.debug('Error occurred while getting cert and TLS version from connection: %s', str(e))
                 self.agent_check.service_check(
                     SERVICE_CHECK_VALIDATION, self.agent_check.CRITICAL, tags=self.agent_check._tags, message=message
@@ -239,6 +252,7 @@ class TLSRemoteCheck(object):
             return cert, protocol_version, chain_der
         except Exception as e:
             self.log.debug('Error while deserializing peer certificate: %s', str(e))
+            self._handshake_error = 'unable to parse the certificate: {}'.format(e)
             self.agent_check.service_check(
                 SERVICE_CHECK_VALIDATION,
                 self.agent_check.CRITICAL,

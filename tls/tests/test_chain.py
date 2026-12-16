@@ -18,7 +18,7 @@ from pytest_mock import MockerFixture
 from datadog_checks.base.stubs.aggregator import AggregatorStub
 from datadog_checks.tls import TLSCheck
 from datadog_checks.tls.chain import assess_chain, describe_chain, summarize_problems
-from datadog_checks.tls.const import SERVICE_CHECK_CHAIN_ALGORITHMS
+from datadog_checks.tls.const import SERVICE_CHECK_CHAIN_ALGORITHMS, SERVICE_CHECK_VALIDATION
 
 pytestmark = pytest.mark.unit
 
@@ -114,19 +114,20 @@ def make_chain(
         pytest.param(
             make_chain(intermediate_key='p256'),
             TLSCheck.WARNING,
-            'intermediate CN=Test Intermediate has an ECDSA P-256 key, which browsers may reject after 2027-03-15',
+            'intermediate CN=Test Intermediate has an ECDSA P-256 key; '
+            'browsers reject P-256 CA keys starting 2027-03-15',
             id='p256-intermediate',
         ),
         pytest.param(
             make_chain(root_key='p256'),
             TLSCheck.WARNING,
-            'root CN=Test Root has an ECDSA P-256 key, which browsers may reject after 2027-03-15',
+            'root CN=Test Root has an ECDSA P-256 key; browsers reject P-256 CA keys starting 2027-03-15',
             id='p256-root',
         ),
         pytest.param(
             [make_certificate('Test Root', 'p256')],
             TLSCheck.WARNING,
-            'root CN=Test Root has an ECDSA P-256 key, which browsers may reject after 2027-03-15',
+            'root CN=Test Root has an ECDSA P-256 key; browsers reject P-256 CA keys starting 2027-03-15',
             id='lone-self-signed-p256-root',
         ),
         *[
@@ -360,6 +361,22 @@ def test_remote_chain_with_unparsable_certificate(mocker: MockerFixture, aggrega
     aggregator.assert_service_check(SERVICE_CHECK_CHAIN_ALGORITHMS, status=TLSCheck.UNKNOWN, tags=check._tags, count=1)
 
 
+def make_server_context(tmp_path: Path, leaf: Credentials, sent: list[x509.Certificate]) -> ssl.SSLContext:
+    """Return a server context presenting `sent`, which starts with the leaf certificate."""
+    chain_path = write_bundle(tmp_path / 'chain.pem', sent)
+    key_path = tmp_path / 'leaf.key'
+    key_path.write_bytes(
+        leaf[1].private_bytes(
+            serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()
+        )
+    )
+    server_context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    # Let the server present weak certificates, so the client side decides what to do with them.
+    server_context.set_ciphers('DEFAULT:@SECLEVEL=0')
+    server_context.load_cert_chain(str(chain_path), str(key_path))
+    return server_context
+
+
 def serve_and_check(check: TLSCheck, server_context: ssl.SSLContext, mocker: MockerFixture) -> None:
     """Run a check against a real TLS server."""
 
@@ -411,15 +428,7 @@ def test_remote_chain(
     trusted_root = root if trusted else make_certificate('Other Root', 'rsa2048')
     root_path = write_bundle(tmp_path / 'root.pem', [trusted_root[0]])
     extras = {None: [], 'root': [root[0]], 'stale': [make_certificate('Stale CA', 'p256')[0]]}[extra]
-    chain_path = write_bundle(tmp_path / 'chain.pem', [leaf[0], intermediate[0], *extras])
-    key_path = tmp_path / 'leaf.key'
-    key_path.write_bytes(
-        leaf[1].private_bytes(
-            serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()
-        )
-    )
-    server_context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-    server_context.load_cert_chain(chain_path, str(key_path))
+    server_context = make_server_context(tmp_path, leaf, [leaf[0], intermediate[0], *extras])
     if trust.startswith('system'):
         # OpenSSL reads the default trust store from this variable.
         monkeypatch.setenv('SSL_CERT_FILE', root_path)
@@ -437,19 +446,60 @@ def test_remote_chain(
     aggregator.assert_service_check(SERVICE_CHECK_CHAIN_ALGORITHMS, status=expected_status, tags=check._tags, count=1)
 
 
+@pytest.mark.parametrize('weak', ['leaf', 'intermediate'])
+@pytest.mark.parametrize(
+    'tls_verify, expected_status',
+    [
+        # OpenSSL rejects the weak key during verification, before this check can assess the chain.
+        pytest.param(True, TLSCheck.UNKNOWN, id='verified'),
+        pytest.param(False, TLSCheck.CRITICAL, id='unverified'),
+    ],
+)
+def test_remote_weak_key(
+    tmp_path: Path,
+    mocker: MockerFixture,
+    aggregator: AggregatorStub,
+    weak: str,
+    tls_verify: bool,
+    expected_status: int,
+):
+    leaf, intermediate, root = make_chain(**{f'{weak}_key': 'rsa1024'})
+    root_path = write_bundle(tmp_path / 'root.pem', [root[0]])
+    server_context = make_server_context(tmp_path, leaf, [leaf[0], intermediate[0]])
+    instance = (
+        {'server': 'localhost', 'tls_ca_cert': root_path}
+        if tls_verify
+        else {'server': 'localhost', 'tls_verify': False}
+    )
+    check = TLSCheck('tls', {}, [instance])
+
+    serve_and_check(check, server_context, mocker)
+
+    aggregator.assert_service_check(SERVICE_CHECK_CHAIN_ALGORITHMS, status=expected_status, tags=check._tags, count=1)
+    [chain_status] = aggregator.service_checks(SERVICE_CHECK_CHAIN_ALGORITHMS)
+    if tls_verify:
+        # The UNKNOWN status carries OpenSSL's reason, and `tls.cert_validation` alerts.
+        assert 'too weak' in chain_status.message
+        aggregator.assert_service_check(SERVICE_CHECK_VALIDATION, status=TLSCheck.CRITICAL, count=1)
+    else:
+        assert '1024-bit RSA key' in chain_status.message
+
+
+def test_remote_connection_failure(mocker: MockerFixture, aggregator: AggregatorStub):
+    # No certificate is retrieved, so the chain status says so rather than going silent.
+    check = TLSCheck('tls', {}, [{'server': 'localhost'}])
+    mocker.patch.object(check.checker, '_get_connection', return_value=None)
+
+    check.check(None)
+
+    aggregator.assert_service_check(SERVICE_CHECK_CHAIN_ALGORITHMS, status=TLSCheck.UNKNOWN, tags=check._tags, count=1)
+
+
 def test_remote_validation_failed_disabled(tmp_path: Path, mocker: MockerFixture, aggregator: AggregatorStub):
     # Disabled, the failed-validation path sends nothing at all, not even UNKNOWN.
     leaf, intermediate, _ = make_chain()
     other_root = write_bundle(tmp_path / 'root.pem', [make_certificate('Other Root', 'rsa2048')[0]])
-    chain_path = write_bundle(tmp_path / 'chain.pem', [leaf[0], intermediate[0]])
-    key_path = tmp_path / 'leaf.key'
-    key_path.write_bytes(
-        leaf[1].private_bytes(
-            serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()
-        )
-    )
-    server_context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-    server_context.load_cert_chain(chain_path, str(key_path))
+    server_context = make_server_context(tmp_path, leaf, [leaf[0], intermediate[0]])
     check = TLSCheck('tls', {}, [{'server': 'localhost', 'tls_ca_cert': other_root, 'check_chain_algorithms': False}])
 
     serve_and_check(check, server_context, mocker)

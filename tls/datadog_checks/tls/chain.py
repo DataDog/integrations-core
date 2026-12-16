@@ -197,8 +197,8 @@ def assess_chain(
         if public_trust and cert.position != LEAF and cert.curve == 'secp256r1':
             status = max(status, ServiceCheck.WARNING)
             problems.append(
-                f'{cert.position} {cert.subject} has an ECDSA P-256 key, which browsers may reject '
-                f'after {P256_CA_CUTOFF_DATE}'
+                f'{cert.position} {cert.subject} has an ECDSA P-256 key; browsers reject P-256 CA keys '
+                f'starting {P256_CA_CUTOFF_DATE}'
             )
 
     return ChainAssessment(status=status, problems=problems)
