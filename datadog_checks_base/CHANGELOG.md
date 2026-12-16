@@ -2,13 +2,47 @@
 
 <!-- towncrier release notes start -->
 
+## 39.1.0 / 2026-12-15
+
+***Security***:
+
+* Validate the default service account token path used by `bearer_token_auth` when `bearer_token_path` is not set. ([#26210](https://github.com/DataDog/integrations-core/pull/26210))
+
+***Deprecated***:
+
+* Deprecate the `get_cookie` method of the backend-neutral HTTP client in favor of `cookies.get`, which reports ambiguous matches. ([#26228](https://github.com/DataDog/integrations-core/pull/26228))
+
+***Added***:
+
+* Add `DatabaseSchemaCollector` and `SchemaObjectCollector` so one schema collection run can send several payload kinds, such as tables and views, while connecting to each database once. ([#25893](https://github.com/DataDog/integrations-core/pull/25893))
+* Add a `cookies` member to the backend-neutral HTTP client to read, set, delete, and clear persisted cookies. ([#26228](https://github.com/DataDog/integrations-core/pull/26228))
+* Use the backend-neutral HTTP client to download intermediate certificates via Authority Information Access (AIA). ([#26276](https://github.com/DataDog/integrations-core/pull/26276))
+* Add cancellation and tag helpers to `DBMAsyncJob` (`JobCancelledError`, `is_cancelled`, `raise_if_cancelled`, `get_tags`), add `DatabaseCheck.get_async_job`, automatically clear `job._check` in `DatabaseCheck.shutdown_async_jobs`, and initialize `DBMAsyncJob._last_run_start` in `__init__`. ([#26321](https://github.com/DataDog/integrations-core/pull/26321))
+* Let backend-neutral HTTP clients distinguish an unavailable peer-certificate lookup from a peer that did not provide a certificate. ([#26345](https://github.com/DataDog/integrations-core/pull/26345))
+
+***Fixed***:
+
+* Use the `counter` type for the generic resource Agent telemetry, which the Agent previously rejected with one warning per submitted resource. ([#26216](https://github.com/DataDog/integrations-core/pull/26216))
+* Bump `ddtrace` to 4.16.5 to support Rust 1.100.0+ during macOS wheel builds. ([#26264](https://github.com/DataDog/integrations-core/pull/26264))
+* Avoid mutating caller row dicts in place when merging duplicate keys in `StatementMetrics`. ([#26319](https://github.com/DataDog/integrations-core/pull/26319))
+
+## 39.0.0 / 2026-12-14
+
+***Removed***:
+
+* Remove `orjson` from the Agent. Custom checks that import `orjson` fail to load until they switch to `meteorjson` or `datadog_checks.base.utils.format.json`. ([#26353](https://github.com/DataDog/integrations-core/pull/26353))
+
+***Security***:
+
+* Use `meteorjson` instead of `orjson` to avoid unpatched `orjson` vulnerabilities. ([#26353](https://github.com/DataDog/integrations-core/pull/26353))
+
 ## 38.12.0 / 2026-12-07
 
 ***Security***:
 
 * Refuse to follow redirects from network URLs to Unix socket URLs. ([#26237](https://github.com/DataDog/integrations-core/pull/26237))
 
-## 38.11.1 / 2026-12-07
+## 38.11.1 / 2026-12-07 / Agent 7.86.1
 
 ***Security***:
 

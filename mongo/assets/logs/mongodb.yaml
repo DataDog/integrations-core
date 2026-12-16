@@ -13,6 +13,11 @@ facets:
     name: Operation Type
     path: db.operation
     source: log
+  - groups:
+      - Database
+    name: User
+    path: db.user
+    source: log
   - facetType: range
     groups:
       - Measure
@@ -47,6 +52,21 @@ facets:
       - Mongo
     name: '[Mongo] Context'
     path: mongo.context
+    source: log
+  - groups:
+      - Mongo
+    name: '[Mongo] Authentication Mechanism'
+    path: mongo.auth.mechanism
+    source: log
+  - groups:
+      - Mongo
+    name: '[Mongo] Driver Name'
+    path: mongo.driver.name
+    source: log
+  - groups:
+      - Mongo
+    name: '[Mongo] Namespace'
+    path: mongo.namespace
     source: log
 pipeline:
   type: pipeline
@@ -164,3 +184,55 @@ pipeline:
       enabled: true
       sources:
         - msg
+    - type: attribute-remapper
+      name: Map `attr.user`, `attr.principalName` to `db.user`
+      enabled: true
+      sources:
+        - attr.user
+        - attr.principalName
+      target: db.user
+      targetType: attribute
+      preserveSource: true
+      overrideOnConflict: false
+      sourceType: attribute
+    - type: attribute-remapper
+      name: Map `attr.db`, `attr.authenticationDatabase` to `db.instance`
+      enabled: true
+      sources:
+        - attr.db
+        - attr.authenticationDatabase
+      target: db.instance
+      targetType: attribute
+      preserveSource: true
+      overrideOnConflict: false
+      sourceType: attribute
+    - type: attribute-remapper
+      name: Map `attr.mechanism` to `mongo.auth.mechanism`
+      enabled: true
+      sources:
+        - attr.mechanism
+      target: mongo.auth.mechanism
+      targetType: attribute
+      preserveSource: true
+      overrideOnConflict: false
+      sourceType: attribute
+    - type: attribute-remapper
+      name: Map `attr.doc.driver.name` to `mongo.driver.name`
+      enabled: true
+      sources:
+        - attr.doc.driver.name
+      target: mongo.driver.name
+      targetType: attribute
+      preserveSource: true
+      overrideOnConflict: false
+      sourceType: attribute
+    - type: attribute-remapper
+      name: Map `attr.namespace` to `mongo.namespace`
+      enabled: true
+      sources:
+        - attr.namespace
+      target: mongo.namespace
+      targetType: attribute
+      preserveSource: true
+      overrideOnConflict: false
+      sourceType: attribute
