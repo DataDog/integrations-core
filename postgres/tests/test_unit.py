@@ -4,7 +4,9 @@
 import copy
 import gc
 import weakref
+from collections.abc import Callable
 from itertools import groupby
+from typing import Any
 
 import mock
 import psycopg
@@ -12,7 +14,7 @@ import pytest
 from pytest import fail
 
 from datadog_checks.postgres import PostgreSql, util
-from datadog_checks.postgres.schemas import PostgresSchemaCollector
+from datadog_checks.postgres.schemas import PostgresSchemaCollector, _strip_indentation
 from datadog_checks.postgres.statements import PostgresStatementMetrics
 from datadog_checks.postgres.statements_v2 import PostgresStatementMetricsV2
 from datadog_checks.postgres.version_utils import PostgresVersion
@@ -335,6 +337,68 @@ def test_get_databases_autodiscovery_uses_parameterized_queries(pg_instance, int
 
     assert all(name in params for name in db_names), "All database names must be present in query parameters"
     assert query.count('%s') == len(params), "Number of placeholders must equal number of parameters"
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    'query, expected',
+    [
+        pytest.param(
+            "    SELECT 1\n        FROM pg_class\n    WHERE oid = 1",
+            "SELECT 1\nFROM pg_class\nWHERE oid = 1",
+            id='strips-leading-indentation',
+        ),
+        pytest.param(
+            "    SELECT nspname FROM pg_namespace\n    WHERE nspowner::regrole::text NOT IN ('team  owner', 'a\tb')",
+            "SELECT nspname FROM pg_namespace\nWHERE nspowner::regrole::text NOT IN ('team  owner', 'a\tb')",
+            id='preserves-internal-whitespace-in-literals',
+        ),
+        pytest.param(
+            "    SELECT 1 -- trailing comment\n    FROM pg_class",
+            "SELECT 1 -- trailing comment\nFROM pg_class",
+            id='preserves-newlines-for-line-comments',
+        ),
+    ],
+)
+def test_strip_indentation(query: str, expected: str):
+    assert _strip_indentation(query) == expected
+
+
+@pytest.mark.unit
+def test_ignore_schemas_owned_by_uses_parameterized_queries(
+    pg_instance: dict[str, Any], integration_check: Callable[..., PostgreSql]
+):
+    """Configured owner names must be bound as parameters so indentation stripping cannot mutate them."""
+    owners = ['rds_superuser', '"team\n  owner"', "x') OR 1=1--"]
+    pg_instance['collect_schemas'] = {'enabled': True}
+    pg_instance['ignore_schemas_owned_by'] = owners
+    check = integration_check(pg_instance)
+    check.version = PostgresVersion(14, 0, 0)
+    collector = PostgresSchemaCollector(check)
+
+    execute_calls = []
+    mock_cursor = mock.MagicMock()
+    mock_cursor.execute.side_effect = lambda q, p=None: execute_calls.append((q, p))
+
+    mock_conn = mock.MagicMock()
+    mock_conn.cursor.return_value.__enter__.return_value = mock_cursor
+    mock_conn.transaction.return_value.__enter__.return_value = None
+
+    conn_cm = mock.MagicMock()
+    conn_cm.__enter__.return_value = mock_conn
+
+    with mock.patch.object(check.db_pool, 'get_connection', return_value=conn_cm):
+        with collector._get_cursor('datadog_test'):
+            pass
+
+    assert len(execute_calls) == 2
+    query, params = execute_calls[1]
+
+    for owner in owners:
+        assert owner not in query, f"Owner {owner!r} must not appear in the SQL string"
+
+    assert params == owners
+    assert query.count('%s') == len(params)
 
 
 @pytest.mark.unit

@@ -5,9 +5,13 @@
 
 from datetime import datetime
 
-from requests.exceptions import ConnectionError, HTTPError, InvalidURL, Timeout
-
 from datadog_checks.base import AgentCheck, ConfigurationError
+from datadog_checks.base.utils.http_exceptions import (
+    HTTPClientConnectionError,
+    HTTPClientInvalidURLError,
+    HTTPClientStatusError,
+    HTTPClientTimeoutError,
+)
 from datadog_checks.nutanix.activity_monitor import ActivityMonitor
 from datadog_checks.nutanix.config_models import ConfigMixin
 from datadog_checks.nutanix.infrastructure_monitor import InfrastructureMonitor
@@ -18,13 +22,13 @@ from datadog_checks.nutanix.utils import retry_on_rate_limit
 class NutanixCheck(AgentCheck, ConfigMixin):
     __NAMESPACE__ = 'nutanix'
     HA_SUPPORTED = True
+    AGNOSTIC_HTTP_CLIENT = True
     HTTP_CONFIG_REMAPPER = {'pc_username': {'name': 'username'}, 'pc_password': {'name': 'password'}}
 
     def __init__(self, name, init_config, instances):
         super().__init__(name, init_config, instances)
-        # Insert after load_configuration_models but before __initialize_persistent_cache_key_prefix
-        # so that ActivityMonitor reads persistent cache with an empty prefix (preserving existing cache keys)
-        self.check_initializations.insert(1, self._initialize_check)
+        # Must run after the base persistent cache prefix setup: `ActivityMonitor` reads its cursors on creation.
+        self.check_initializations.append(self._initialize_check)
 
     def _initialize_check(self):
         self.pc_ip = self.config.pc_ip
@@ -172,7 +176,12 @@ class NutanixCheck(AgentCheck, ConfigMixin):
             response.raise_for_status()
             self.gauge("health.up", 1, tags=self.base_tags)
             return True
-        except (HTTPError, InvalidURL, ConnectionError, Timeout) as e:
+        except (
+            HTTPClientStatusError,
+            HTTPClientInvalidURLError,
+            HTTPClientConnectionError,
+            HTTPClientTimeoutError,
+        ) as e:
             self.log.error("[PC:%s:%s] Failed to connect: %s", self.pc_ip, self.pc_port, str(e))
         except Exception:
             self.log.exception("[PC:%s:%s] Unexpected connection error", self.pc_ip, self.pc_port)
