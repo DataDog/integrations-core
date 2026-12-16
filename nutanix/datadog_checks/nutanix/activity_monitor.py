@@ -75,9 +75,8 @@ class ActivityMonitor:
         last_time = getattr(self, cache_key)
         start_time = last_time
         if not start_time:
-            start_time = (
-                (now - timedelta(seconds=self.check.config.min_collection_interval)).isoformat().replace("+00:00", "Z")
-            )
+            default_start = now - timedelta(seconds=self.check.config.min_collection_interval)
+            start_time = max(default_start, oldest_start).isoformat().replace("+00:00", "Z")
         elif (last_dt := self._parse_iso(last_time)) and last_dt < oldest_start:
             # Bounds the backlog after a long outage or an HA failover to a host with a stale cursor.
             start_time = oldest_start.isoformat().replace("+00:00", "Z")
