@@ -1357,6 +1357,7 @@ class TestStart:
     )
     def test_retries_apt_on_exit_code_100(self, app, temp_dir, get_integration, mocker, command, expected_execs):
         sleep = mocker.patch('ddev.e2e.agent.docker.time.sleep')
+        display_warning = mocker.spy(app, 'display_warning')
         codes = [0, 0, 0, 100, *([0] * (len(expected_execs) - 1)), 0]
         run = mocker.patch('subprocess.run', side_effect=[mocker.MagicMock(returncode=c) for c in codes])
 
@@ -1368,6 +1369,7 @@ class TestStart:
         exec_args = [call.args[0][3:] for call in run.call_args_list if call.args[0][1] == 'exec']
         assert exec_args[1:] == expected_execs
         sleep.assert_called_once_with(5)
+        display_warning.assert_called_once_with('APT exited with code 100, retrying in 5s')
 
     @pytest.mark.parametrize(
         'command, exit_code, expected_attempts',
@@ -1381,6 +1383,7 @@ class TestStart:
         self, app, temp_dir, get_integration, mocker, command, exit_code, expected_attempts
     ):
         mocker.patch('ddev.e2e.agent.docker.time.sleep')
+        display_warning = mocker.spy(app, 'display_warning')
         codes = [0, 0, 0, *([exit_code] * expected_attempts), 0]
         run = mocker.patch('subprocess.run', side_effect=[mocker.MagicMock(returncode=c) for c in codes])
 
@@ -1392,6 +1395,7 @@ class TestStart:
 
         assert sum(call.args[0][1] == 'exec' for call in run.call_args_list) == 1 + expected_attempts
         assert sum(call.args[0][1] == 'logs' for call in run.call_args_list) == 1
+        assert display_warning.call_count == expected_attempts - 1
 
 
 class TestStop:

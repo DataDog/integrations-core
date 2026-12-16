@@ -117,6 +117,10 @@ class DockerAgent(AgentInterface):
         """
         Execute a lifecycle command and display status messages.
 
+        On Linux containers, `apt`/`apt-get` commands that exit with code 100 (APT's generic
+        failure code) get up to 3 attempts with backoff; non-`update` commands run `apt-get update`
+        before each retry to refresh stale package indices.
+
         :param command: The command to execute.
         :param start_message: The message to display before the command starts.
         :param end_message_prefix: The prefix for the message displayed after the command finishes.
@@ -128,10 +132,12 @@ class DockerAgent(AgentInterface):
             token in {'apt', 'apt-get'} for arg in command for token in arg.split()
         )
         return_code = 0
+        # Delay before the next attempt; trailing 0 marks the final attempt.
         for delay in (5, 15, 0):
             return_code = self._run_command(command).returncode
             if return_code != 100 or not delay or not is_apt:
                 break
+            self.app.display_warning(f'APT exited with code 100, retrying in {delay}s')
             time.sleep(delay)
             if 'update' not in command:
                 self._run_command(self._format_command(['apt-get', 'update']))
