@@ -157,6 +157,14 @@ instances:
     #
     # collect_tasks: true
 
+    ## @param min_task_age_seconds - integer - optional
+    ## Optional minimum age, in seconds, before a queued, running, canceling or suspended task
+    ## is reported in the `nutanix.task.age` metric. Lowers the number of per-task series during
+    ## bulk operations, where many short tasks are in flight at once.
+    ## When unset, every such task is reported. Requires `collect_tasks`.
+    #
+    # min_task_age_seconds: <MIN_TASK_AGE_SECONDS>
+
     ## @param collect_audits - boolean - optional - default: true
     ## Whether to collect audit logs from Prism Central.
     ## Default is true.

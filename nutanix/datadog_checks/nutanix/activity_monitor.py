@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import json
 from collections.abc import Callable
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING
@@ -17,6 +18,11 @@ if TYPE_CHECKING:
 
 
 SEVERITY_TO_ALERT_TYPE = {"CRITICAL": "error", "WARNING": "warning", "INFO": "info"}
+
+NON_TERMINAL_TASK_STATUSES = ("QUEUED", "RUNNING", "CANCELING", "SUSPENDED")
+# Prism Central rejects bare string literals for enum fields (HTTP 400); the type-qualified form is required.
+NON_TERMINAL_TASK_FILTER = " or ".join(f"status eq Prism.Config.TaskStatus'{s}'" for s in NON_TERMINAL_TASK_STATUSES)
+TASK_AGE_CACHE_KEY = "pending_task_ages"
 
 
 class _SafeDict(dict):
@@ -47,6 +53,11 @@ class ActivityMonitor:
         self._open_alerts: dict[str, dict] = {}
         # Per-cycle dedup for _get_alert; reset each run so it doesn't grow unbounded.
         self._alert_fetch_cache: dict[str, dict] = {}
+
+        # extId -> {"fingerprint", "last_change", "tags", "emitted"} for non-terminal tasks, persisted across restarts.
+        self._pending_tasks: dict[str, dict] = self._load_pending_tasks()
+        # Flipped off for the check's lifetime if Prism Central rejects the merged task filter.
+        self._task_age_supported = True
 
     def reset_state(self) -> None:
         """Reset in-memory caches and counters for a new collection run."""
@@ -160,22 +171,175 @@ class ActivityMonitor:
         )
 
     def collect_tasks(self) -> None:
-        def _filter_subtasks(tasks: list[dict]) -> list[dict]:
-            if not self.check.config.collect_subtasks:
-                return [t for t in tasks if not t.get("parentTask")]
-            return tasks
+        pending_tasks: list[dict] | None = None
+
+        def _list_tasks(start_time: str) -> list[dict]:
+            nonlocal pending_tasks
+            if not self._task_age_supported:
+                return self._list_activity("api/prism/v4.0/config/tasks", "createdTime", start_time)
+            try:
+                tasks = self._list_activity(
+                    "api/prism/v4.0/config/tasks", "createdTime", start_time, extra_filter=NON_TERMINAL_TASK_FILTER
+                )
+            except HTTPClientStatusError as e:
+                if e.response is None or e.response.status_code != 400:
+                    raise
+                self.check.log.warning(
+                    "[%s] Prism Central rejected the task filter used for task age metrics; "
+                    "falling back to task events only. Error: %s",
+                    self._pc_label,
+                    e,
+                )
+                self._task_age_supported = False
+                self._pending_tasks = {}
+                self._save_pending_tasks()
+                return self._list_activity("api/prism/v4.0/config/tasks", "createdTime", start_time)
+
+            pending_tasks = [t for t in tasks if t.get("status") in NON_TERMINAL_TASK_STATUSES]
+            # Keep task events identical to the unmerged query, including on the first run when there is no cursor.
+            return self._filter_after_time(tasks, start_time, "createdTime")
 
         self.tasks_count = self._safe_collect(
             "task",
             lambda: self._collect(
                 activity_kind="task",
-                list_fn=lambda t: self._list_activity("api/prism/v4.0/config/tasks", "createdTime", t),
+                list_fn=_list_tasks,
                 process_fn=self._process_task,
                 time_field="createdTime",
                 cache_key="last_task_collection_time",
-                pre_filter_fn=_filter_subtasks,
+                pre_filter_fn=self._filter_subtasks,
             ),
         )
+
+        if pending_tasks is not None:
+            self._update_task_ages(pending_tasks)
+        elif self._task_age_supported:
+            # The task request failed: keep per-task monitors fed instead of going silent.
+            self._reemit_task_ages()
+
+    def _filter_subtasks(self, tasks: list[dict]) -> list[dict]:
+        if not self.check.config.collect_subtasks:
+            return [t for t in tasks if not t.get("parentTask")]
+        return tasks
+
+    def _update_task_ages(self, pending_tasks: list[dict]) -> None:
+        """Emit nutanix.task.age for each non-terminal task and close series of tasks that left that set.
+
+        Age is measured from the last change we observed (status, progress or lastUpdatedTime) on the task
+        or any of its unfinished subtasks: Prism Central can leave a parent untouched while its subtasks progress.
+        Subtasks always feed their parent, even when `collect_subtasks` is off.
+        """
+        now = get_timestamp(get_current_datetime())
+        min_age = self.check.config.min_task_age_seconds or 0
+        children: dict[str, list[dict]] = {}
+        for task in pending_tasks:
+            if parent_id := (task.get("parentTask") or {}).get("extId"):
+                children.setdefault(parent_id, []).append(task)
+
+        tracked: dict[str, dict] = {}
+        for task in self._filter_subtasks(pending_tasks):
+            ext_id = task.get("extId")
+            # Task-property filters only scope task events; age follows the cluster, host and VM filters.
+            if not ext_id or not self._item_resources_in_scope(task, "task"):
+                continue
+            family = [task, *self._task_descendants(ext_id, children)]
+            fingerprint = sorted(
+                (
+                    [t.get("extId"), t.get("status"), t.get("progressPercentage"), t.get("lastUpdatedTime")]
+                    for t in family
+                ),
+                key=lambda f: str(f[0]),
+            )
+            tags = self._build_task_age_tags(task)
+            previous = self._pending_tasks.get(ext_id)
+            if previous is None:
+                seen = [self._parse_timestamp_or_none(t.get("lastUpdatedTime") or t.get("createdTime")) for t in family]
+                last_change = max((ts for ts in seen if ts is not None), default=now)
+            elif previous["fingerprint"] != fingerprint:
+                last_change = now
+            else:
+                last_change = previous["last_change"]
+            # Clamp: Agent and Prism Central clocks may disagree.
+            age = max(0.0, now - last_change)
+            emitted = age >= min_age
+            # Entries written before the minimum age option existed were always emitted.
+            if previous is not None and previous.get("emitted", True) and (not emitted or previous["tags"] != tags):
+                self.check.gauge("task.age", 0, tags=previous["tags"])
+            if emitted:
+                self.check.gauge("task.age", age, tags=tags)
+            tracked[ext_id] = {"fingerprint": fingerprint, "last_change": last_change, "tags": tags, "emitted": emitted}
+
+        for ext_id in self._pending_tasks.keys() - tracked.keys():
+            entry = self._pending_tasks[ext_id]
+            if entry.get("emitted", True):
+                self.check.gauge("task.age", 0, tags=entry["tags"])
+
+        if tracked != self._pending_tasks:
+            self._pending_tasks = tracked
+            self._save_pending_tasks()
+
+    @staticmethod
+    def _task_descendants(ext_id: str, children: dict[str, list[dict]]) -> list[dict]:
+        found: list[dict] = []
+        seen = {ext_id}
+        stack = [ext_id]
+        while stack:
+            for child in children.get(stack.pop(), []):
+                child_id = child.get("extId")
+                if child_id in seen:
+                    continue
+                seen.add(child_id)
+                found.append(child)
+                stack.append(child_id)
+        return found
+
+    def _reemit_task_ages(self) -> None:
+        now = get_timestamp(get_current_datetime())
+        for entry in self._pending_tasks.values():
+            if entry.get("emitted", True):
+                self.check.gauge("task.age", max(0.0, now - entry["last_change"]), tags=entry["tags"])
+
+    def _build_task_age_tags(self, task: dict) -> list[str]:
+        # No status tag: the series must survive status changes, and the closing 0 is sent once the
+        # task is no longer returned, when its final status is unknown.
+        tags = self.check.base_tags.copy()
+        tags.append(f"ntnx_task_id:{task.get('extId')}")
+        if operation := task.get("operation"):
+            tags.append(f"ntnx_task_operation:{operation}")
+        for cluster_id in task.get("clusterExtIds", []) or []:
+            self._add_cluster_name_tag(tags, cluster_id)
+        return tags
+
+    def _load_pending_tasks(self) -> dict[str, dict]:
+        # Task age state is best-effort: an unreadable cache (e.g. wrong file ownership) must not fail the check.
+        try:
+            raw = self.check.read_persistent_cache(TASK_AGE_CACHE_KEY)
+        except Exception as e:
+            self.check.log.warning("[%s] Could not read task age cache, starting empty: %s", self._pc_label, e)
+            return {}
+        if not raw:
+            return {}
+        try:
+            state = json.loads(raw)
+        except ValueError:
+            self.check.log.warning("[%s] Ignoring unreadable task age cache.", self._pc_label)
+            return {}
+        if not isinstance(state, dict):
+            self.check.log.warning("[%s] Ignoring malformed task age cache.", self._pc_label)
+            return {}
+        return state
+
+    def _save_pending_tasks(self) -> None:
+        try:
+            self.check.write_persistent_cache(TASK_AGE_CACHE_KEY, json.dumps(self._pending_tasks))
+        except Exception as e:
+            self.check.log.warning("[%s] Could not write task age cache: %s", self._pc_label, e)
+
+    def _parse_timestamp_or_none(self, timestamp_str: str | None) -> float | None:
+        if not timestamp_str:
+            return None
+        dt = self._parse_iso(timestamp_str)
+        return get_timestamp(dt) if dt else None
 
     def collect_audits(self) -> None:
         self.audits_count = self._safe_collect(
@@ -199,6 +363,21 @@ class ActivityMonitor:
     def _submit_state_metric(self, alert: dict, state: str, value: int) -> None:
         """Submit nutanix.alert.<state>=<value> (state encoded in metric name, not tag)."""
         self.check.gauge(f"alert.{state}", value, tags=self._build_alert_tags(alert))
+
+    def _submit_alert_age(self, alert: dict) -> None:
+        """Submit nutanix.alert.age: seconds since the alert was created.
+
+        lastUpdatedTime is not a fallback: Prism Central re-touches it on open alerts, which would reset the age.
+        """
+        created = self._parse_timestamp_or_none(alert.get("creationTime"))
+        if created is None:
+            self.check.log.debug(
+                "[%s] Skipping alert age for %s: missing or invalid creationTime", self._pc_label, alert.get("extId")
+            )
+            return
+        now = get_timestamp(get_current_datetime())
+        # Clamp: Agent and Prism Central clocks may disagree.
+        self.check.gauge("alert.age", max(0.0, now - created), tags=self._build_alert_tags(alert))
 
     def _reconcile_alerts(self) -> int:
         """Reconcile open alerts against the unresolved-alerts API and emit per-state metrics.
@@ -257,6 +436,7 @@ class ActivityMonitor:
         """Keep per-alert monitors firing while the unresolved-alerts API is unavailable."""
         for alert in self._open_alerts.values():
             self._submit_state_metric(alert, self._alert_state(alert), 1)
+            self._submit_alert_age(alert)
 
     def _track_new_alerts(self, new_ids: set[str], api_alerts: dict[str, dict]) -> int:
         for ext_id in new_ids:
@@ -314,11 +494,15 @@ class ActivityMonitor:
             if ext_id not in transitioned:
                 self._process_alert(alert)
             self._submit_state_metric(alert, self._alert_state(alert), 1)
+            self._submit_alert_age(alert)
 
-    def _list_activity(self, endpoint: str, time_field: str, start_time_str: str) -> list[dict]:
-        """Fetch activity items from Prism Central."""
+    def _list_activity(
+        self, endpoint: str, time_field: str, start_time_str: str, extra_filter: str | None = None
+    ) -> list[dict]:
+        """Fetch activity items from Prism Central, optionally OR-ing an extra filter into the time filter."""
+        time_filter = f"{time_field} gt {start_time_str}"
         params = {
-            "$filter": f"{time_field} gt {start_time_str}",
+            "$filter": f"{time_filter} or {extra_filter}" if extra_filter else time_filter,
             "$orderBy": f"{time_field} asc",
         }
         return self.check._get_paginated_request_data(endpoint, params=params)
@@ -592,6 +776,7 @@ class ActivityMonitor:
         )
 
         self.check.gauge(f"alert.{prev_state}", 0, tags=metric_tags)
+        self.check.gauge("alert.age", 0, tags=metric_tags)
         # count, not gauge: alerts can transition resolved -> open with the same extId,
         # and a gauge would stay at 1 indefinitely, falsely indicating "resolved" after reopen.
         self.check.count("alert.resolved", 1, tags=metric_tags)
@@ -800,15 +985,19 @@ class ActivityMonitor:
         resource_filters = self.check.resource_filters
         if not resource_filters:
             return True
-        resources = self._extract_item_resources(item, item_kind)
-        if resources and not all(
+        return self._item_resources_in_scope(item, item_kind) and should_collect_activity(
+            item_kind, item, resource_filters, self.check.log
+        )
+
+    def _item_resources_in_scope(self, item: dict, item_kind: str) -> bool:
+        """Return True if every cluster, host and VM the item references passes resource_filters."""
+        resource_filters = self.check.resource_filters
+        if not resource_filters:
+            return True
+        return all(
             should_collect_resource(resource_type, entity, resource_filters, self.check.log)
-            for resource_type, entity in resources
-        ):
-            return False
-        if not should_collect_activity(item_kind, item, resource_filters, self.check.log):
-            return False
-        return True
+            for resource_type, entity in self._extract_item_resources(item, item_kind)
+        )
 
     def _filter_after_time(self, items: list[dict], last_time_str: str | None, field_name: str) -> list[dict]:
         """Filter items to those strictly after the last submitted time."""
