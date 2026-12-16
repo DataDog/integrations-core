@@ -217,6 +217,17 @@ files:
               type: boolean
               example: false
             fleet_configurable: false
+          - name: max_activity_lookback_seconds
+            description: |
+              The maximum age, in seconds, of events, tasks, and audits collected on a single run.
+              On the first run after an Agent restart, an outage, or an HA failover, items older than
+              this are skipped instead of submitting the whole backlog at once.
+              Default is 3600 seconds (1 hour).
+            value:
+              type: integer
+              example: 3600
+              minimum: 1
+            fleet_configurable: false
           - name: exclude_filtered_resources_from_cluster_capacity
             description: |
               Whether to exclude filtered resources (hosts and VMs excluded by power state or

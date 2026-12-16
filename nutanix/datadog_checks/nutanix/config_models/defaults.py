@@ -80,6 +80,10 @@ def instance_log_requests():
     return False
 
 
+def instance_max_activity_lookback_seconds():
+    return 3600
+
+
 def instance_min_collection_interval():
     return 120
 

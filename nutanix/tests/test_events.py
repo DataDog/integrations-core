@@ -281,3 +281,30 @@ def test_events_filtered_by_activity_filter_type(
     events = [e for e in aggregator.events if "ntnx_type:event" in e.get('tags', [])]
     assert len(events) > 0  # May not have events in test fixture
     assert all(e['msg_title'] == 'PasswordAudit' for e in events)
+
+
+@pytest.mark.parametrize(
+    "lookback, cursor, expected_start",
+    [
+        pytest.param(None, "2025-10-14T09:00:00Z", "2025-10-14T10:15:00Z", id="stale cursor clamped to default"),
+        pytest.param(None, "2025-10-14T11:00:00Z", "2025-10-14T11:00:00Z", id="recent cursor kept"),
+        pytest.param(7200, "2025-10-14T09:00:00Z", "2025-10-14T09:15:00Z", id="custom lookback honored"),
+    ],
+)
+@mock.patch("datadog_checks.nutanix.activity_monitor.get_current_datetime")
+def test_events_cursor_clamped_to_max_lookback(
+    get_current_datetime, dd_run_check, mock_instance, mock_http_get, mocker, lookback, cursor, expected_start
+):
+    instance = mock_instance.copy()
+    instance["collect_events"] = True
+    if lookback is not None:
+        instance["max_activity_lookback_seconds"] = lookback
+    get_current_datetime.return_value = MOCK_DATETIME
+
+    check = NutanixCheck('nutanix', {}, [instance])
+    dd_run_check(check)
+    check.activity_monitor.last_event_collection_time = cursor
+    list_activity = mocker.spy(check.activity_monitor, "_list_activity")
+    dd_run_check(check)
+
+    list_activity.assert_any_call("api/monitoring/v4.0/serviceability/events", "creationTime", expected_start)

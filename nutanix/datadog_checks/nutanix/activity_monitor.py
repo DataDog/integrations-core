@@ -70,12 +70,23 @@ class ActivityMonitor:
         pre_filter_fn: Callable[[list[dict]], list[dict]] | None = None,
     ) -> int:
         """Collect activity items of a given kind from Nutanix Prism Central."""
+        now = get_current_datetime()
+        oldest_start = now - timedelta(seconds=self.check.config.max_activity_lookback_seconds)
         last_time = getattr(self, cache_key)
         start_time = last_time
         if not start_time:
-            now = get_current_datetime()
             start_time = (
                 (now - timedelta(seconds=self.check.config.min_collection_interval)).isoformat().replace("+00:00", "Z")
+            )
+        elif (last_dt := self._parse_iso(last_time)) and last_dt < oldest_start:
+            # Bounds the backlog after a long outage or an HA failover to a host with a stale cursor.
+            start_time = oldest_start.isoformat().replace("+00:00", "Z")
+            self.check.log.debug(
+                "[%s] %s cursor %s is older than max_activity_lookback_seconds, collecting since %s",
+                self._pc_label,
+                activity_kind,
+                last_time,
+                start_time,
             )
 
         self.check.log.debug("[%s] Collecting %ss since: %s", self._pc_label, activity_kind, start_time)
