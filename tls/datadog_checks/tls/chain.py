@@ -82,9 +82,9 @@ def describe_chain(certs: list[x509.Certificate]) -> list[CertificateAlgorithms]
 
 def describe_certificate(cert: x509.Certificate, is_first: bool) -> CertificateAlgorithms:
     self_issued = cert.subject == cert.issuer
-    # A self-signed first certificate is its own trust anchor, so it is judged as a root. This keeps
-    # the verdict for a lone root the same as for that root at the end of a bundle.
-    if self_issued and (not is_first or _is_self_signed(cert)):
+    # A self-signed certificate is a trust anchor, so it is a root wherever it appears. A self-issued
+    # certificate signed by another key, such as a key rollover certificate, is not.
+    if self_issued and _is_self_signed(cert):
         position = ROOT
     elif is_first:
         position = LEAF
@@ -146,10 +146,8 @@ def _names_other_issuer_key(cert: x509.Certificate) -> bool:
 
 
 def _describe_public_key(cert: x509.Certificate) -> tuple[str, int | None, str | None]:
-    try:
-        key = cert.public_key()
-    except Exception:
-        return 'unknown', None, None
+    # A key that cannot be read raises, so the chain is reported UNKNOWN rather than passing unassessed.
+    key = cert.public_key()
 
     if isinstance(key, rsa.RSAPublicKey):
         return 'rsa', key.key_size, None

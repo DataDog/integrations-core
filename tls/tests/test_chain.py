@@ -188,6 +188,19 @@ def test_self_issued_certificate_naming_another_key_is_a_leaf():
     assert [cert.position for cert in describe_chain([rollover])] == ['leaf']
 
 
+def test_rollover_intermediate_signature_is_judged():
+    # A rollover certificate shares the CA's name but is signed by the previous CA key, so it is not a
+    # root and its signature is assessed.
+    old_root = make_certificate('Test Root', 'rsa2048', key_ids=True)
+    rollover = make_certificate('Test Root', 'rsa2048', old_root, signature='sha1', key_ids=True)
+    leaf = make_certificate('localhost', 'rsa2048', rollover, ca=False)
+
+    assessment = assess_chain(describe_chain([leaf[0], rollover[0], old_root[0]]))
+
+    assert assessment.status == TLSCheck.CRITICAL
+    assert assessment.problems == ['intermediate CN=Test Root is signed with sha1WithRSAEncryption']
+
+
 def test_assess_chain_reports_the_most_severe_status():
     chain = make_chain(intermediate_key='p256', leaf_key='rsa1024')
 
@@ -248,6 +261,20 @@ def test_local_bundle_with_unparsable_certificate(tmp_path: Path, aggregator: Ag
         + intermediate[0].public_bytes(serialization.Encoding.PEM)
     )
     check = TLSCheck('tls', {}, [{'local_cert_path': str(path), 'tls_validate_hostname': False}])
+
+    check.check(None)
+
+    aggregator.assert_service_check(SERVICE_CHECK_CHAIN_ALGORITHMS, status=TLSCheck.UNKNOWN, tags=check._tags, count=1)
+
+
+def test_local_bundle_with_unreadable_public_key(tmp_path: Path, aggregator: AggregatorStub):
+    # An unassessed key must not pass as OK. An unknown curve OID makes the key unreadable.
+    leaf, intermediate, _ = make_chain(intermediate_key='p256')
+    secp256r1 = bytes.fromhex('06082a8648ce3d030107')
+    der = intermediate[0].public_bytes(serialization.Encoding.DER).replace(secp256r1, secp256r1[:-1] + b'\x7f')
+    unreadable = x509.load_der_x509_certificate(der)
+    path = write_bundle(tmp_path / 'bundle.pem', [leaf[0], unreadable])
+    check = TLSCheck('tls', {}, [{'local_cert_path': path, 'tls_validate_hostname': False}])
 
     check.check(None)
 
