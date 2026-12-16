@@ -1,14 +1,18 @@
 # (C) Datadog, Inc. 2026-present
 # All rights reserved
 # Licensed under a 3-clause BSD style license (see LICENSE)
+from binascii import hexlify
 from collections.abc import Callable, Iterator
 from concurrent.futures import ThreadPoolExecutor
+from datetime import timedelta
 from typing import Any
 from uuid import uuid4
 
 import ibm_db
 import pytest
 
+from datadog_checks.base.stubs.aggregator import AggregatorStub
+from datadog_checks.base.utils.db.sql import compute_sql_signature
 from datadog_checks.dev import WaitFor
 from datadog_checks.ibm_db2 import IbmDb2Check, activity
 from datadog_checks.ibm_db2.activity import ACTIVITY_MAX_TEXT_BYTES, ActivityWaitReader, read_activity
@@ -136,11 +140,13 @@ def test_wait_readers(
                         assert row['event_object_name'] == row['lock_name']
                         assert row['blocking_handles'] == str(holder)
                     handle = waiters[0]['application_handle']
-                    idle = reader.read_idle_blockers(observer, {holder, handle})
+                    idle = reader.read_idle_blockers(observer, {holder, handle}, waiters[0]['observed_timestamp'])
                     assert [row['application_handle'] for row in idle] == [holder]
                     assert idle[0]['workload_occurrence_state'] == 'UOWWAIT'
                     resolves_to_update = (idle[0].get('stmt_text') or '').startswith(f'UPDATE {table} ')
                     assert resolves_to_update
+                    before_connection = idle[0]['connection_start_time'] - timedelta(microseconds=1)
+                    assert not reader.read_idle_blockers(observer, {holder}, before_connection)
 
                 WaitFor(assert_wait, attempts=40, wait=0.25)()
                 agent_source = 'TABLE(SYSPROC.MON_GET_AGENT(NULL, NULL, NULL, -1))'
@@ -242,3 +248,45 @@ def test_joined_lock_attribution(
                 assert row['blocking_handles'] is None
     finally:
         ibm_db.close(connection)
+
+
+@pytest.mark.e2e
+def test_query_activity_e2e(
+    dd_agent_check: Callable[..., AggregatorStub],
+    instance: dict,
+    locked_table: tuple[str, Any, int, Callable[[], Any]],
+):
+    """The packaged Agent samples a locked query with real obfuscation, comments, timing, and executable identity."""
+    table, admin, _, connect = locked_table
+    query = f"/* ACTIVITY_E2E */ UPDATE {table} SET VALUE='literal' WHERE ID=1"
+    observer = connect()
+    expected = {}
+    try:
+        with ThreadPoolExecutor(max_workers=1) as workers:
+            future = workers.submit(_blocked_update, connect, query)
+            try:
+
+                def assert_active() -> None:
+                    rows, _ = read_activity(observer)
+                    matching = [row for row in rows if row['stmt_text'] == query]
+                    assert len(matching) == 1
+                    expected.update(matching[0])
+
+                WaitFor(assert_active, attempts=40, wait=0.25)()
+                instance.update(dbm=True, query_activity={'enabled': True}, query_metrics={'enabled': False})
+                aggregator = dd_agent_check(instance, env_vars={'DBM_THREADED_JOB_RUN_SYNC': 'true'})
+                events = aggregator.get_event_platform_events('dbm-activity')
+                assert len(events) == 1
+                signature = compute_sql_signature(f'UPDATE {table} SET VALUE = ? WHERE ID = ?')
+                matching = [row for row in events[0]['ibm_db2_activity'] if row['query_signature'] == signature]
+                assert len(matching) == 1
+                row = matching[0]
+                assert row['elapsed_ns'] > 0
+                assert row['executable_id'] == hexlify(expected['executable_id']).decode('ascii')
+                assert row['dd_comments'] == ['/* ACTIVITY_E2E */']
+                assert row['query_truncated'] == 'not_truncated'
+            finally:
+                ibm_db.rollback(admin)
+            future.result(timeout=30)
+    finally:
+        ibm_db.close(observer)

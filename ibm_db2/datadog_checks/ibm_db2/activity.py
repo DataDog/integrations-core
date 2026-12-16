@@ -123,7 +123,8 @@ SELECT C.MEMBER, C.APPLICATION_HANDLE, C.APPLICATION_ID AS APPL_ID, C.SESSION_AU
        C.LAST_REQUEST_TYPE, C.LAST_EXECUTABLE_ID
 FROM REQUESTED AS R,
      TABLE(SYSPROC.MON_GET_CONNECTION(R.APPLICATION_HANDLE, -1, 0)) AS C
-WHERE NOT EXISTS (
+WHERE C.CONNECTION_START_TIME <= CAST(? AS TIMESTAMP)
+  AND NOT EXISTS (
     SELECT 1 FROM TABLE(SYSPROC.MON_GET_ACTIVITY(C.APPLICATION_HANDLE, C.MEMBER)) AS A
 )
 """
@@ -198,7 +199,12 @@ class ActivityWaitReader:
             message = str(error)
             code = match[1] if (match := search(r'\bSQLCODE[=:]\s*(-?\d+)\b', message)) else 'unknown'
             state = match[1] if (match := search(r'\bSQLSTATE[=:]\s*([A-Z0-9]{5})\b', message)) else 'unknown'
-            if state.startswith('08'):
+            disconnected = state.startswith('08')
+            if code == '-1224' and state == '55032':
+                # SQL1224N can also interrupt a request without ending the connection.
+                self._raise_if_cancelled()
+                disconnected = not ibm_db.active(connection)
+            if disconnected:
                 raise Db2ConnectionError(f'{source} failed with SQLSTATE={state} SQLCODE={code}') from None
             self._check.count(
                 'dd.ibm_db2.query_activity.error',
@@ -238,7 +244,10 @@ class ActivityWaitReader:
         return rows, stats
 
     @tracked_method(agent_check_getter=attrgetter('_check'), track_result_length=True)
-    def read_idle_blockers(self, connection: Any, handles: set[int]) -> list[dict[str, Any]]:
+    def read_idle_blockers(
+        self, connection: Any, handles: set[int], observed_timestamp: datetime
+    ) -> list[dict[str, Any]]:
+        """Fetch idle holders that were connected at the snapshot time."""
         if not handles:
             return []
         connections = (
@@ -246,7 +255,7 @@ class ActivityWaitReader:
                 connection,
                 'idle_connections',
                 IDLE_CONNECTIONS_QUERY.format(keys=', '.join(['(CAST(? AS BIGINT))'] * len(handles))),
-                tuple(sorted(handles)),
+                (*sorted(handles), observed_timestamp),
             )
             or []
         )

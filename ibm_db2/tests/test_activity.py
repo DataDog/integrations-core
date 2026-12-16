@@ -432,6 +432,20 @@ def test_query_activity_failed_read_is_not_idle(
     assert aggregator.get_event_platform_events('dbm-activity')[0]['ibm_db2_activity'] == []
 
 
+def test_wait_reader_preserves_activity_after_interrupted_request(
+    instance: dict, activity_row: dict, monkeypatch: pytest.MonkeyPatch
+):
+    """A request-level SQL1224N on a live connection still allows base activity collection."""
+    from datadog_checks.ibm_db2 import IbmDb2Check, activity
+
+    reader = activity.ActivityWaitReader(IbmDb2Check('ibm_db2', {}, [instance]), lambda: None)
+    fetch = Mock(side_effect=[RuntimeError('SQLSTATE=55032 SQLCODE=-1224'), [activity_row]])
+    monkeypatch.setattr(activity, '_fetch_rows', fetch)
+    monkeypatch.setattr(activity.ibm_db, 'active', Mock(return_value=True))
+    rows, _ = reader.read(object())
+    assert rows == [activity_row]
+
+
 @pytest.mark.parametrize('connection_error', [False, True])
 def test_query_activity_error_health(
     instance: dict, aggregator: AggregatorStub, monkeypatch: pytest.MonkeyPatch, connection_error: bool
