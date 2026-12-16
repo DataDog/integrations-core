@@ -169,7 +169,9 @@ class TLSRemoteCheck(object):
                 self.agent_check.report_chain_algorithms_unknown('unable to parse the certificate chain: {}'.format(e))
             else:
                 # The chain is empty when the TLS library cannot return it; assess the leaf alone then.
-                self.agent_check.check_chain_algorithms(chain or [cert], public_trust=self._uses_system_trust_store())
+                self.agent_check.check_chain_algorithms(
+                    chain or [cert], public_trust=self._uses_system_trust_store(), served=True
+                )
         elif sock is not None:
             # The connection worked but the handshake or parsing failed, so `tls.cert_validation` is CRITICAL.
             self.agent_check.report_chain_algorithms_unknown()
@@ -247,20 +249,24 @@ class TLSRemoteCheck(object):
             return cert, protocol_version, chain_der
 
     def _get_chain_der(self, secure_sock: SSLSocket, context: SSLContext, der_cert: bytes) -> list[bytes]:
-        """Return the chain the server sent, followed by any extra certificates of the verified chain.
+        """Return the verified chain when the handshake verified the peer, otherwise the chain the server sent.
 
-        The verified chain adds the trust store root, which servers usually do not send. With verification
-        disabled, OpenSSL returns the unverified chain as the verified one, so it is skipped.
+        The verified chain is the path clients trust, including the trust store root, which servers usually
+        do not send. Extra certificates the server sends off that path, such as stale intermediates, do not
+        affect clients, so they are not assessed. With verification disabled, OpenSSL returns the
+        unverified chain as the verified one, so the sent chain is used directly.
         """
         if not self.agent_check._check_chain_algorithms:
             return []
         try:
-            sent = secure_sock.get_unverified_chain() or [der_cert]
-            verified = secure_sock.get_verified_chain() if context.verify_mode != CERT_NONE else None
+            if context.verify_mode != CERT_NONE:
+                chain = secure_sock.get_verified_chain()
+            else:
+                chain = secure_sock.get_unverified_chain()
         except Exception as e:
             self.log.debug('Could not get the certificate chain, using only the peer certificate: %s', e)
             return [der_cert]
-        return dedupe_der_chain(sent, verified or [])
+        return dedupe_der_chain(chain or [der_cert])
 
     def _get_connection(self):
         try:

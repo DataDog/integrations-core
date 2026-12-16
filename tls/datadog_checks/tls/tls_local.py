@@ -72,7 +72,7 @@ class TLSLocalCheck(object):
             self.agent_check.report_chain_algorithms_unknown('unable to parse the certificate chain: {}'.format(e))
             return
         # A local file is not tied to the system trust store, so the P-256 rule for public chains is skipped.
-        self.agent_check.check_chain_algorithms(chain, public_trust=False)
+        self.agent_check.check_chain_algorithms(chain, public_trust=False, served=False)
 
     @staticmethod
     def _get_local_chain(cert: Certificate, data: bytes) -> list[Certificate]:

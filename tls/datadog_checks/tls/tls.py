@@ -176,12 +176,13 @@ class TLSCheck(AgentCheck):
         self.log.debug('Certificate is valid')
         self.service_check(SERVICE_CHECK_VALIDATION, self.OK, tags=self._tags)
 
-    def check_chain_algorithms(self, chain: list[Certificate], *, public_trust: bool) -> None:
+    def check_chain_algorithms(self, chain: list[Certificate], *, public_trust: bool, served: bool) -> None:
         """Report whether the chain uses key or signature algorithms that browsers reject.
 
         The first certificate of `chain` is the leaf, unless it is self-signed, in which case it is a root.
         `public_trust` says whether the chain was verified against the system trust store, which scopes
-        the browser-only ECDSA P-256 CA rule.
+        the browser-only ECDSA P-256 CA rule. `served` says whether an endpoint presented the chain,
+        as opposed to a local file, which decides whether a self-signed first certificate's signature is judged.
         """
         if not self._check_chain_algorithms or not chain:
             return
@@ -198,7 +199,7 @@ class TLSCheck(AgentCheck):
         for cert in described:
             self.log.debug('Certificate chain algorithms: %s', cert.describe())
 
-        assessment = assess_chain(described, public_trust=public_trust)
+        assessment = assess_chain(described, public_trust=public_trust, served=served)
         if assessment.problems:
             message = 'Certificate chain uses algorithms that browsers reject or will reject: {}'.format(
                 summarize_problems(assessment.problems)

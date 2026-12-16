@@ -64,29 +64,29 @@ class ChainAssessment:
     problems: list[str]
 
 
-def dedupe_der_chain(*chains: list[bytes]) -> list[bytes]:
-    """Concatenate DER chains in order, dropping certificates already seen."""
+def dedupe_der_chain(chain: list[bytes]) -> list[bytes]:
+    """Drop repeated certificates from a DER chain, keeping the first occurrence of each."""
     seen = set()
     result = []
-    for chain in chains:
-        for der in chain:
-            digest = sha256(der).digest()
-            if digest not in seen:
-                seen.add(digest)
-                result.append(der)
+    for der in chain:
+        digest = sha256(der).digest()
+        if digest not in seen:
+            seen.add(digest)
+            result.append(der)
     return result
 
 
 def describe_chain(certs: list[x509.Certificate]) -> list[CertificateAlgorithms]:
     """Describe each certificate. The first certificate is the leaf unless it is self-signed."""
-    return [describe_certificate(cert, index == 0) for index, cert in enumerate(certs)]
+    last = len(certs) - 1
+    return [describe_certificate(cert, index == 0, index == last) for index, cert in enumerate(certs)]
 
 
-def describe_certificate(cert: x509.Certificate, is_first: bool) -> CertificateAlgorithms:
+def describe_certificate(cert: x509.Certificate, is_first: bool, is_last: bool = True) -> CertificateAlgorithms:
     self_issued = cert.subject == cert.issuer
     # A self-signed certificate is a trust anchor, so it is a root wherever it appears. A self-issued
     # certificate signed by another key, such as a key rollover certificate, is not.
-    if self_issued and _is_self_signed(cert):
+    if self_issued and _is_self_signed(cert, is_last):
         position = ROOT
     elif is_first:
         position = LEAF
@@ -117,7 +117,7 @@ def describe_certificate(cert: x509.Certificate, is_first: bool) -> CertificateA
     )
 
 
-def _is_self_signed(cert: x509.Certificate) -> bool:
+def _is_self_signed(cert: x509.Certificate, is_last: bool) -> bool:
     """Return whether a self-issued certificate is signed by its own key, as opposed to a key rollover."""
     try:
         cert.verify_directly_issued_by(cert)
@@ -126,25 +126,29 @@ def _is_self_signed(cert: x509.Certificate) -> bool:
     except Exception:
         # cryptography cannot verify some signature algorithms, notably the weak ones this check flags,
         # so fall back to the key identifiers: a rollover certificate names a different issuing key.
-        return not _names_other_issuer_key(cert)
+        # Without an authority key identifier, only the end of the chain, where a trust anchor sits,
+        # is taken as self-signed, so a weak mid-chain certificate is still judged.
+        names_own_key = _authority_key_matches_subject(cert)
+        return names_own_key if names_own_key is not None else is_last
     return True
 
 
-def _names_other_issuer_key(cert: x509.Certificate) -> bool:
+def _authority_key_matches_subject(cert: x509.Certificate) -> bool | None:
+    """Compare the authority and subject key identifiers, or return None when there is no authority one."""
     try:
         authority_key_id = cert.extensions.get_extension_for_class(x509.AuthorityKeyIdentifier).value.key_identifier
     except x509.ExtensionNotFound:
-        return False
+        return None
     if authority_key_id is None:
-        return False
+        return None
     try:
         subject_key_id = cert.extensions.get_extension_for_class(x509.SubjectKeyIdentifier).value.digest
     except x509.ExtensionNotFound:
         try:
             subject_key_id = x509.SubjectKeyIdentifier.from_public_key(cert.public_key()).digest
         except Exception:
-            return False
-    return authority_key_id != subject_key_id
+            return None
+    return authority_key_id == subject_key_id
 
 
 def _describe_public_key(cert: x509.Certificate) -> tuple[str, int | None, str | None]:
@@ -164,22 +168,25 @@ def _describe_public_key(cert: x509.Certificate) -> tuple[str, int | None, str |
     return 'unknown', None, None
 
 
-def assess_chain(described: list[CertificateAlgorithms], *, public_trust: bool = True) -> ChainAssessment:
+def assess_chain(
+    described: list[CertificateAlgorithms], *, public_trust: bool = True, served: bool = True
+) -> ChainAssessment:
     """Find algorithms that browsers reject or will reject.
 
     The ECDSA P-256 CA rule only applies to publicly trusted chains (`public_trust`): the browser
     policy behind it does not cover private PKIs. The other rules apply to every chain.
 
-    The self-signature of a root behind the first certificate is never judged: trust in it comes from
-    the trust store, not from its self-signature. The first certificate is the one the endpoint
-    presents, so its signature is always judged, even when it is self-signed and classified as a root.
+    A root's self-signature is not judged: trust in it comes from the trust store, not from its
+    self-signature. The exception is a first certificate an endpoint presents (`served`): its
+    signature is what a client verifies, so it is judged even when it is self-signed. A local file
+    is not served, so a lone root there, such as one tracked for expiry, keeps the exemption.
     """
     status = ServiceCheck.OK
     problems = []
 
     for index, cert in enumerate(described):
         weak_signature = cert.signature_hash in WEAK_SIGNATURE_HASHES or cert.signature_oid in WEAK_SIGNATURE_OIDS
-        if weak_signature and not (index > 0 and cert.position == ROOT):
+        if weak_signature and not (cert.position == ROOT and (index > 0 or not served)):
             status = max(status, ServiceCheck.CRITICAL)
             problems.append(f'{cert.position} {cert.subject} is signed with {cert.signature_algorithm}')
 

@@ -188,11 +188,19 @@ def test_self_issued_certificate_naming_another_key_is_a_leaf():
     assert [cert.position for cert in describe_chain([rollover])] == ['leaf']
 
 
-def test_rollover_intermediate_signature_is_judged():
+@pytest.mark.parametrize(
+    'key_ids',
+    [
+        pytest.param(True, id='authority-key-id-names-old-key'),
+        # Without key identifiers, the weak signature cannot be checked either way; mid-chain, it is judged.
+        pytest.param(False, id='no-key-ids'),
+    ],
+)
+def test_rollover_intermediate_signature_is_judged(key_ids: bool):
     # A rollover certificate shares the CA's name but is signed by the previous CA key, so it is not a
     # root and its signature is assessed.
-    old_root = make_certificate('Test Root', 'rsa2048', key_ids=True)
-    rollover = make_certificate('Test Root', 'rsa2048', old_root, signature='sha1', key_ids=True)
+    old_root = make_certificate('Test Root', 'rsa2048', key_ids=key_ids)
+    rollover = make_certificate('Test Root', 'rsa2048', old_root, signature='sha1', key_ids=key_ids)
     leaf = make_certificate('localhost', 'rsa2048', rollover, ca=False)
 
     assessment = assess_chain(describe_chain([leaf[0], rollover[0], old_root[0]]))
@@ -281,9 +289,15 @@ def test_local_unreadable_chain(tmp_path: Path, mocker: MockerFixture, aggregato
     )
 
 
-def test_local_bundle_with_unparsable_certificate(tmp_path: Path, aggregator: AggregatorStub):
-    # A leaf-only verdict would hide the P-256 intermediate after the corrupt block.
-    leaf, intermediate, _ = make_chain(intermediate_key='p256')
+@pytest.mark.parametrize(
+    'enabled, expected_count',
+    [pytest.param(True, 1, id='enabled'), pytest.param(False, 0, id='disabled')],
+)
+def test_local_bundle_with_unparsable_certificate(
+    tmp_path: Path, aggregator: AggregatorStub, enabled: bool, expected_count: int
+):
+    # A leaf-only verdict would hide the SHA-1 intermediate after the corrupt block.
+    leaf, intermediate, _ = make_chain(intermediate_signature='sha1')
     corrupt = b'-----BEGIN CERTIFICATE-----\nbm90IGEgY2VydGlmaWNhdGU=\n-----END CERTIFICATE-----\n'
     path = tmp_path / 'bundle.pem'
     path.write_bytes(
@@ -291,11 +305,29 @@ def test_local_bundle_with_unparsable_certificate(tmp_path: Path, aggregator: Ag
         + corrupt
         + intermediate[0].public_bytes(serialization.Encoding.PEM)
     )
-    check = TLSCheck('tls', {}, [{'local_cert_path': str(path), 'tls_validate_hostname': False}])
+    check = TLSCheck(
+        'tls',
+        {},
+        [{'local_cert_path': str(path), 'tls_validate_hostname': False, 'check_chain_algorithms': enabled}],
+    )
 
     check.check(None)
 
-    aggregator.assert_service_check(SERVICE_CHECK_CHAIN_ALGORITHMS, status=TLSCheck.UNKNOWN, tags=check._tags, count=1)
+    if enabled:
+        aggregator.assert_service_check(SERVICE_CHECK_CHAIN_ALGORITHMS, status=TLSCheck.UNKNOWN, tags=check._tags)
+    # Disabled, the failure path sends nothing at all.
+    aggregator.assert_service_check(SERVICE_CHECK_CHAIN_ALGORITHMS, count=expected_count)
+
+
+def test_local_lone_self_signed_root_signature_is_not_judged(tmp_path: Path, aggregator: AggregatorStub):
+    # A local file pointing at an internal root, for example to track its expiry, is not served to clients.
+    root = make_certificate('Test Root', 'rsa2048', signature='sha1')
+    path = write_bundle(tmp_path / 'root.pem', [root[0]])
+    check = TLSCheck('tls', {}, [{'local_cert_path': path, 'tls_validate_hostname': False}])
+
+    check.check(None)
+
+    aggregator.assert_service_check(SERVICE_CHECK_CHAIN_ALGORITHMS, status=TLSCheck.OK, tags=check._tags, count=1)
 
 
 def test_local_bundle_with_unreadable_public_key(tmp_path: Path, aggregator: AggregatorStub):
@@ -347,18 +379,20 @@ def serve_and_check(check: TLSCheck, server_context: ssl.SSLContext, mocker: Moc
 
 
 @pytest.mark.parametrize(
-    'trust, trusted, send_root, expected_status',
+    'trust, trusted, root_key, extra, expected_status',
     [
         # The P-256 root is only known from the system trust store, through the verified chain.
-        pytest.param('system', True, False, TLSCheck.WARNING, id='verified-system-trust-store'),
+        pytest.param('system', True, 'p256', None, TLSCheck.WARNING, id='verified-system-trust-store'),
         # The handshake honors the higher-priority verification override, and so does the scoping.
-        pytest.param('system-override', True, False, TLSCheck.WARNING, id='verified-tls-context-override'),
+        pytest.param('system-override', True, 'p256', None, TLSCheck.WARNING, id='verified-tls-context-override'),
         # A configured CA certificate is a private PKI, which the browser P-256 rule does not cover.
-        pytest.param('ca_cert', True, False, TLSCheck.OK, id='verified-configured-ca'),
+        pytest.param('ca_cert', True, 'p256', None, TLSCheck.OK, id='verified-configured-ca'),
+        # A stale P-256 CA the server sends off the verified path does not affect clients.
+        pytest.param('system', True, 'rsa2048', 'stale', TLSCheck.OK, id='verified-ignores-stale-extra'),
         # With verification disabled, nothing establishes public trust, so even a sent P-256 root is not flagged.
-        pytest.param('none', True, True, TLSCheck.OK, id='unverified'),
+        pytest.param('none', True, 'p256', 'root', TLSCheck.OK, id='unverified'),
         # A failed validation reports UNKNOWN rather than no data.
-        pytest.param('ca_cert', False, False, TLSCheck.UNKNOWN, id='validation-failed'),
+        pytest.param('ca_cert', False, 'p256', None, TLSCheck.UNKNOWN, id='validation-failed'),
     ],
 )
 def test_remote_chain(
@@ -368,14 +402,16 @@ def test_remote_chain(
     aggregator: AggregatorStub,
     trust: str,
     trusted: bool,
-    send_root: bool,
+    root_key: str,
+    extra: str | None,
     expected_status: int,
 ):
-    leaf, intermediate, root = make_chain(root_key='p256')
+    leaf, intermediate, root = make_chain(root_key=root_key)
     # An unrelated root makes validation fail.
     trusted_root = root if trusted else make_certificate('Other Root', 'rsa2048')
     root_path = write_bundle(tmp_path / 'root.pem', [trusted_root[0]])
-    chain_path = write_bundle(tmp_path / 'chain.pem', [leaf[0], intermediate[0], *([root[0]] if send_root else [])])
+    extras = {None: [], 'root': [root[0]], 'stale': [make_certificate('Stale CA', 'p256')[0]]}[extra]
+    chain_path = write_bundle(tmp_path / 'chain.pem', [leaf[0], intermediate[0], *extras])
     key_path = tmp_path / 'leaf.key'
     key_path.write_bytes(
         leaf[1].private_bytes(
@@ -399,3 +435,23 @@ def test_remote_chain(
     serve_and_check(check, server_context, mocker)
 
     aggregator.assert_service_check(SERVICE_CHECK_CHAIN_ALGORITHMS, status=expected_status, tags=check._tags, count=1)
+
+
+def test_remote_validation_failed_disabled(tmp_path: Path, mocker: MockerFixture, aggregator: AggregatorStub):
+    # Disabled, the failed-validation path sends nothing at all, not even UNKNOWN.
+    leaf, intermediate, _ = make_chain()
+    other_root = write_bundle(tmp_path / 'root.pem', [make_certificate('Other Root', 'rsa2048')[0]])
+    chain_path = write_bundle(tmp_path / 'chain.pem', [leaf[0], intermediate[0]])
+    key_path = tmp_path / 'leaf.key'
+    key_path.write_bytes(
+        leaf[1].private_bytes(
+            serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption()
+        )
+    )
+    server_context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    server_context.load_cert_chain(chain_path, str(key_path))
+    check = TLSCheck('tls', {}, [{'server': 'localhost', 'tls_ca_cert': other_root, 'check_chain_algorithms': False}])
+
+    serve_and_check(check, server_context, mocker)
+
+    aggregator.assert_service_check(SERVICE_CHECK_CHAIN_ALGORITHMS, count=0)
