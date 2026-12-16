@@ -112,12 +112,16 @@ def _make_check(**extra):
     return HTTPCheck('http_check', {'ca_certs': 'foo'}, [instance]), instance
 
 
-def test_http_outcome_tag_absent_by_default(aggregator, fake_http_response):
+def test_http_outcome_tag_absent_by_default(
+    aggregator: AggregatorStub,
+    dd_run_check: Callable[[HTTPCheck], str],
+    fake_http_response: Callable[..., FakeHTTPResponse],
+):
     """Without `enable_http_outcome_tag`, no metric carries an `http_outcome` tag."""
-    check, instance = _make_check()
+    check, _ = _make_check()
     fake_http_response(URL, b'hello', elapsed=timedelta(seconds=0.5))
 
-    check.check(instance)
+    dd_run_check(check)
 
     expected_tags = [URL_TAG, INSTANCE_TAG]
     aggregator.assert_metric('network.http.can_connect', value=1.0, tags=expected_tags, count=1)
@@ -132,12 +136,19 @@ def test_http_outcome_tag_absent_by_default(aggregator, fake_http_response):
         pytest.param(500, 0.0, 1.0, id='non-2xx response'),
     ],
 )
-def test_http_outcome_tag_added_when_enabled(aggregator, fake_http_response, status_code, can_connect, cant_connect):
+def test_http_outcome_tag_added_when_enabled(
+    aggregator: AggregatorStub,
+    dd_run_check: Callable[[HTTPCheck], str],
+    fake_http_response: Callable[..., FakeHTTPResponse],
+    status_code: int,
+    can_connect: float,
+    cant_connect: float,
+):
     """All three metrics carry the numeric status code, including for error responses."""
-    check, instance = _make_check(enable_http_outcome_tag=True)
+    check, _ = _make_check(enable_http_outcome_tag=True)
     fake_http_response(URL, b'hello', status_code=status_code, elapsed=timedelta(seconds=0.5))
 
-    check.check(instance)
+    dd_run_check(check)
 
     expected_tags = [URL_TAG, INSTANCE_TAG, 'http_outcome:{}'.format(status_code)]
     aggregator.assert_metric('network.http.can_connect', value=can_connect, tags=expected_tags, count=1)
@@ -145,12 +156,16 @@ def test_http_outcome_tag_added_when_enabled(aggregator, fake_http_response, sta
     aggregator.assert_metric('network.http.response_time', value=0.5, tags=expected_tags, count=1)
 
 
-def test_http_outcome_tag_reports_status_code_when_content_match_fails(aggregator, fake_http_response):
+def test_http_outcome_tag_reports_status_code_when_content_match_fails(
+    aggregator: AggregatorStub,
+    dd_run_check: Callable[[HTTPCheck], str],
+    fake_http_response: Callable[..., FakeHTTPResponse],
+):
     """`http_outcome` is what HTTP returned, not the verdict: a 200 that fails `content_match` is down."""
-    check, instance = _make_check(enable_http_outcome_tag=True, content_match='not in the body')
+    check, _ = _make_check(enable_http_outcome_tag=True, content_match='not in the body')
     fake_http_response(URL, b'hello', elapsed=timedelta(seconds=0.5))
 
-    check.check(instance)
+    dd_run_check(check)
 
     expected_tags = [URL_TAG, INSTANCE_TAG, 'http_outcome:200']
     aggregator.assert_metric('network.http.can_connect', value=0.0, tags=expected_tags, count=1)
