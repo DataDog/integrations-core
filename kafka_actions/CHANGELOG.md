@@ -2,6 +2,12 @@
 
 <!-- towncrier release notes start -->
 
+## 2.13.0 / 2026-12-14
+
+***Security***:
+
+* Bump `pymongo` to 4.20.3 to address CVE-2026-135146. ([#26382](https://github.com/DataDog/integrations-core/pull/26382))
+
 ## 2.12.0 / 2026-11-16 / Agent 7.86.0
 
 ***Security***:

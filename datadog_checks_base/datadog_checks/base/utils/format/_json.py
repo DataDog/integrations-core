@@ -12,9 +12,11 @@ if TYPE_CHECKING:
 logger = logging.getLogger(__name__)
 
 try:
-    import orjson
+    # meteorjson is the Trail of Bits fork of orjson with the same API. Upstream orjson has unpatched
+    # vulnerabilities: https://blog.trailofbits.com/2026/12/10/unpatched-critical-vulnerabilities-in-orjson/
+    import meteorjson as orjson
 
-    logger.debug('Using JSON implementation from orjson')
+    logger.debug('Using JSON implementation from meteorjson')
 
     def decode(s: str | bytes) -> Any:
         return orjson.loads(s)
