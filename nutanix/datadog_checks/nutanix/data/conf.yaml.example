@@ -176,13 +176,15 @@ instances:
     #
     # collect_subtasks: false
 
-    ## @param max_activity_lookback_seconds - integer - optional - default: 3600
-    ## The maximum age, in seconds, of events, tasks, and audits collected on a single run.
-    ## Older items are skipped, so the first run after an Agent restart, an outage, or an HA
-    ## failover does not submit the whole backlog at once.
-    ## Default is 3600 seconds (1 hour).
+    ## @param max_activity_lookback_seconds - integer - optional
+    ## Optional maximum age, in seconds, of events, tasks, and audits collected on a single run.
+    ## When set, older items are skipped. When unset, collection resumes from the last collected
+    ## item however old it is.
+    ## Recommended for HA deployments, where a standby Agent taking over resumes from its own
+    ## stale cursor and re-sends events, and for long Agent outages, so the first run does not
+    ## submit the whole backlog at once.
     #
-    # max_activity_lookback_seconds: 3600
+    # max_activity_lookback_seconds: <MAX_ACTIVITY_LOOKBACK_SECONDS>
 
     ## @param exclude_filtered_resources_from_cluster_capacity - boolean - optional - default: false
     ## Whether to exclude filtered resources (hosts and VMs excluded by power state or

@@ -307,10 +307,10 @@ def test_events_cursor_survives_restart(get_current_datetime, dd_run_check, aggr
 @pytest.mark.parametrize(
     "lookback, cursor, expected_start",
     [
-        pytest.param(None, "2025-10-14T09:00:00Z", "2025-10-14T10:15:00Z", id="stale cursor clamped to default"),
-        pytest.param(None, "2025-10-14T11:00:00Z", "2025-10-14T11:00:00Z", id="recent cursor kept"),
-        pytest.param(7200, "2025-10-14T09:00:00Z", "2025-10-14T09:15:00Z", id="custom lookback honored"),
-        pytest.param(30, None, "2025-10-14T11:14:30Z", id="no cursor clamped to lookback below default window"),
+        pytest.param(None, "2025-10-14T09:00:00Z", "2025-10-14T09:00:00Z", id="unset keeps stale cursor"),
+        pytest.param(3600, "2025-10-14T09:00:00Z", "2025-10-14T10:15:00Z", id="set clamps stale cursor"),
+        pytest.param(3600, "2025-10-14T11:00:00Z", "2025-10-14T11:00:00Z", id="set keeps recent cursor"),
+        pytest.param(30, None, "2025-10-14T11:14:30Z", id="set clamps no-cursor start below default window"),
     ],
 )
 @mock.patch("datadog_checks.nutanix.activity_monitor.get_current_datetime")

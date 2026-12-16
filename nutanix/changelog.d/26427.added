@@ -1,1 +1,1 @@
-Add the `max_activity_lookback_seconds` option to cap how far back event, task, and audit collection goes after a restart, outage, or HA failover.
+Add the opt-in `max_activity_lookback_seconds` option to cap how far back event, task, and audit collection goes after a restart, outage, or HA failover.

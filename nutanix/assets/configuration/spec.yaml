@@ -219,14 +219,16 @@ files:
             fleet_configurable: false
           - name: max_activity_lookback_seconds
             description: |
-              The maximum age, in seconds, of events, tasks, and audits collected on a single run.
-              Older items are skipped, so the first run after an Agent restart, an outage, or an HA
-              failover does not submit the whole backlog at once.
-              Default is 3600 seconds (1 hour).
+              Optional maximum age, in seconds, of events, tasks, and audits collected on a single run.
+              When set, older items are skipped. When unset, collection resumes from the last collected
+              item however old it is.
+              Recommended for HA deployments, where a standby Agent taking over resumes from its own
+              stale cursor and re-sends events, and for long Agent outages, so the first run does not
+              submit the whole backlog at once.
             value:
               type: integer
-              example: 3600
               minimum: 1
+              display_default: null
             fleet_configurable: false
           - name: exclude_filtered_resources_from_cluster_capacity
             description: |
