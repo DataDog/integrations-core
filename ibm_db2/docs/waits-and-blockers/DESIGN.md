@@ -74,8 +74,11 @@ limit. A readable HADR standby reports local activity.
 The final code passed the standalone Db2 11.1, 11.5.5.1, and 12.1.5.0 suites, both HADR
 takeover and readable-standby suites, and the packaged-Agent activity smoke test on 11.5.5.1.
 Database-backed cases cover blocking chains, both missing-grant cases, and a lock waiter
-whose coordinator reports a different event. SQL fixture cases cover several holders,
-overlapping executions, ambiguous lock names, and both input caps.
+whose coordinator reports a different event. In a Db2 12.1.5.0 probe, three sessions held
+the same lock and `MON_GET_APPL_LOCKWAIT` reported one. After that holder committed, the next
+activity payload showed the same wait and linked to a different holder. SQL fixture cases
+cover several input holder rows, overlapping executions, ambiguous lock names, and both input
+caps.
 
 On the small Db2 12.1 lab workload, median read time was 5.34 ms at idle and
 8.57 ms with 12 blocked sessions. The previous split reads took 2.80 ms

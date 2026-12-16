@@ -45,11 +45,12 @@ later milestones.
   who is waiting and who holds the lock (`DB2W-3`, `DB2W-8`).
 - **`DB2W-3` Lock waits.** A row that waits for a lock also carries the lock name, the lock's
   object type, the mode it requested, and how long it has waited.
-- **`DB2W-4` Blockers.** A row that waits for a lock lists the application handles of all
-  identified holders Db2 reports whose rows are emitted in the same snapshot. A lock can have
-  several holders. A holder that Db2 cannot identify (handle `0` or unknown, for example after
-  a crash or on another member) is not listed. If no holder row is emitted, the list is empty.
-  Rows that do not wait for a lock have no list.
+- **`DB2W-4` Blockers.** A row that waits for a lock lists the holder handles that
+  `MON_GET_APPL_LOCKWAIT` reports and whose rows are emitted in the same snapshot. Db2 can report
+  just one holder when several sessions hold the lock. A later sample of the same wait can report
+  a different holder after the first one releases its lock. A holder that Db2 cannot identify
+  (handle `0` or unknown, for example after a crash or on another member) is not listed. If no
+  holder row is emitted, the list is empty. Rows that do not wait for a lock have no list.
 - **`DB2W-5` One identity namespace.** Blocker handles refer to the `application_handle` of other
   rows in the same snapshot, or of idle-blocker rows (`DB2W-6`).
 - **`DB2W-6` Idle blockers.** A holder named in `DB2W-4` that has no in-flight statement appears as
