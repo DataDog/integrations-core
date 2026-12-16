@@ -168,7 +168,7 @@ def make_chain(
     ],
 )
 def test_assess_chain(chain: list[Credentials], expected_status: int, expected_problem: str | None):
-    assessment = assess_chain(describe_chain([cert for cert, _ in chain]))
+    assessment = assess_chain(describe_chain([cert for cert, _ in chain]), public_trust=True, served=True)
 
     assert assessment.status == expected_status
     assert assessment.problems == ([expected_problem] if expected_problem else [])
@@ -204,7 +204,7 @@ def test_rollover_intermediate_signature_is_judged(key_ids: bool):
     rollover = make_certificate('Test Root', 'rsa2048', old_root, signature='sha1', key_ids=key_ids)
     leaf = make_certificate('localhost', 'rsa2048', rollover, ca=False)
 
-    assessment = assess_chain(describe_chain([leaf[0], rollover[0], old_root[0]]))
+    assessment = assess_chain(describe_chain([leaf[0], rollover[0], old_root[0]]), public_trust=True, served=True)
 
     assert assessment.status == TLSCheck.CRITICAL
     assert assessment.problems == ['intermediate CN=Test Root is signed with sha1WithRSAEncryption']
@@ -214,7 +214,7 @@ def test_p256_ca_rule_only_applies_to_public_trust():
     # Weak signatures and small RSA keys are flagged in a private PKI too; the browser P-256 rule is not.
     chain = [cert for cert, _ in make_chain(intermediate_key='p256', leaf_key='rsa1024')]
 
-    assessment = assess_chain(describe_chain(chain), public_trust=False)
+    assessment = assess_chain(describe_chain(chain), public_trust=False, served=True)
 
     assert assessment.problems == ['leaf CN=localhost has a 1024-bit RSA key']
 
@@ -233,7 +233,7 @@ def test_summarize_problems(count: int, expected: str):
 def test_assess_chain_reports_the_most_severe_status():
     chain = make_chain(intermediate_key='p256', leaf_key='rsa1024')
 
-    assessment = assess_chain(describe_chain([cert for cert, _ in chain]))
+    assessment = assess_chain(describe_chain([cert for cert, _ in chain]), public_trust=True, served=True)
 
     assert assessment.status == TLSCheck.CRITICAL
     assert len(assessment.problems) == 2
@@ -318,6 +318,22 @@ def test_local_bundle_with_unparsable_certificate(
         aggregator.assert_service_check(SERVICE_CHECK_CHAIN_ALGORITHMS, status=TLSCheck.UNKNOWN, tags=check._tags)
     # Disabled, the failure path sends nothing at all.
     aggregator.assert_service_check(SERVICE_CHECK_CHAIN_ALGORITHMS, count=expected_count)
+
+
+@pytest.mark.parametrize(
+    'leaf_key, expected_status',
+    [pytest.param('rsa2048', TLSCheck.OK, id='strong'), pytest.param('rsa1024', TLSCheck.CRITICAL, id='weak')],
+)
+def test_local_der_certificate(tmp_path: Path, aggregator: AggregatorStub, leaf_key: str, expected_status: int):
+    # A DER file holds one certificate, which is assessed on its own rather than parsed as a PEM bundle.
+    leaf = make_chain(leaf_key=leaf_key)[0]
+    path = tmp_path / 'leaf.der'
+    path.write_bytes(leaf[0].public_bytes(serialization.Encoding.DER))
+    check = TLSCheck('tls', {}, [{'local_cert_path': str(path), 'tls_validate_hostname': False}])
+
+    check.check(None)
+
+    aggregator.assert_service_check(SERVICE_CHECK_CHAIN_ALGORITHMS, status=expected_status, tags=check._tags, count=1)
 
 
 def test_local_lone_self_signed_root_signature_is_not_judged(tmp_path: Path, aggregator: AggregatorStub):
@@ -483,6 +499,42 @@ def test_remote_weak_key(
         aggregator.assert_service_check(SERVICE_CHECK_VALIDATION, status=TLSCheck.CRITICAL, count=1)
     else:
         assert '1024-bit RSA key' in chain_status.message
+
+
+def make_sent_chain(case: str) -> tuple[Credentials, list[x509.Certificate]]:
+    if case == 'self-signed-sha1':
+        served = make_certificate('localhost', 'rsa2048', ca=False, signature='sha1')
+        return served, [served[0]]
+    leaf, intermediate, _ = make_chain(intermediate_signature='sha1')
+    return leaf, [leaf[0], intermediate[0], intermediate[0]]
+
+
+@pytest.mark.parametrize(
+    'case, ca_cert',
+    [
+        # A self-signed certificate the endpoint presents is what clients verify, so its signature is judged.
+        pytest.param('self-signed-sha1', False, id='served-self-signed-sha1'),
+        pytest.param('self-signed-sha1', True, id='served-self-signed-sha1-with-ca-cert'),
+        # A certificate the server sends twice is reported once.
+        pytest.param('repeated-weak-intermediate', False, id='repeated-weak-intermediate'),
+    ],
+)
+def test_remote_unverified_sent_chain(
+    tmp_path: Path, mocker: MockerFixture, aggregator: AggregatorStub, case: str, ca_cert: bool
+):
+    # Verification is off so OpenSSL does not reject the weak signature before this check sees it.
+    served, sent = make_sent_chain(case)
+    server_context = make_server_context(tmp_path, served, sent)
+    instance = {'server': 'localhost', 'tls_verify': False}
+    if ca_cert:
+        instance['tls_ca_cert'] = write_bundle(tmp_path / 'ca.pem', [sent[-1]])
+    check = TLSCheck('tls', {}, [instance])
+
+    serve_and_check(check, server_context, mocker)
+
+    aggregator.assert_service_check(SERVICE_CHECK_CHAIN_ALGORITHMS, status=TLSCheck.CRITICAL, tags=check._tags, count=1)
+    [chain_status] = aggregator.service_checks(SERVICE_CHECK_CHAIN_ALGORITHMS)
+    assert chain_status.message.count('sha1WithRSAEncryption') == 1
 
 
 def test_remote_connection_failure(mocker: MockerFixture, aggregator: AggregatorStub):

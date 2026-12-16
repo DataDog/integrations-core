@@ -168,9 +168,7 @@ def _describe_public_key(cert: x509.Certificate) -> tuple[str, int | None, str |
     return 'unknown', None, None
 
 
-def assess_chain(
-    described: list[CertificateAlgorithms], *, public_trust: bool = True, served: bool = True
-) -> ChainAssessment:
+def assess_chain(described: list[CertificateAlgorithms], *, public_trust: bool, served: bool) -> ChainAssessment:
     """Find algorithms that browsers reject or will reject.
 
     The ECDSA P-256 CA rule only applies to publicly trusted chains (`public_trust`): the browser
