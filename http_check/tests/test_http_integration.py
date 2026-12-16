@@ -5,11 +5,14 @@ import os
 import re
 import sys
 from collections import OrderedDict
+from collections.abc import Callable
+from pathlib import Path
 
 import mock
 import pytest
 
 from datadog_checks.base import AgentCheck
+from datadog_checks.base.stubs.aggregator import AggregatorStub
 from datadog_checks.http_check import HTTPCheck
 
 from .common import (
@@ -496,7 +499,13 @@ def test_enable_http_outcome_tag_leaves_ssl_metrics_untagged(aggregator, http_ch
         pytest.param(f'{MOCKBIN_URL}/delay/3', 'timeout', 'Request timed out:', id='timeout'),
     ],
 )
-def test_request_failure_is_reported_as_down(aggregator, dd_run_check, url, expected_outcome, expected_prefix):
+def test_request_failure_is_reported_as_down(
+    aggregator: AggregatorStub,
+    dd_run_check: Callable[[HTTPCheck], str],
+    url: str,
+    expected_outcome: str,
+    expected_prefix: str,
+):
     instance = {
         'name': 'request_failure',
         'url': url,
@@ -522,7 +531,9 @@ def test_request_failure_is_reported_as_down(aggregator, dd_run_check, url, expe
 
 
 @pytest.mark.usefixtures("dd_environment")
-def test_environment_proxy_is_ignored(aggregator, dd_run_check, monkeypatch):
+def test_environment_proxy_is_ignored(
+    aggregator: AggregatorStub, dd_run_check: Callable[[HTTPCheck], str], monkeypatch: pytest.MonkeyPatch
+):
     # Nothing listens on port 1, so the check would fail if it used this proxy.
     monkeypatch.setenv('http_proxy', 'http://127.0.0.1:1')
     for name in ('NO_PROXY', 'no_proxy'):
@@ -535,7 +546,9 @@ def test_environment_proxy_is_ignored(aggregator, dd_run_check, monkeypatch):
     aggregator.assert_service_check(HTTPCheck.SC_STATUS, status=AgentCheck.OK, count=1)
 
 
-def test_legacy_ca_certs_option_passes_path_to_http_client(caplog, dd_run_check, tmp_path):
+def test_legacy_ca_certs_option_passes_path_to_http_client(
+    caplog: pytest.LogCaptureFixture, dd_run_check: Callable[[HTTPCheck], str], tmp_path: Path
+):
     ca_cert = tmp_path / 'missing.pem'
     instance = {
         'name': 'missing_ca_cert',
