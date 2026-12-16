@@ -4,6 +4,7 @@
 
 
 import sys
+import threading
 
 import pytest
 
@@ -206,3 +207,41 @@ def test_factory_builds_the_parent_context_from_the_validated_carrier(monkeypatc
         assert tracing._parent_context.trace_id == int(TRACE_ID)
         assert tracing._parent_context.span_id == int(PARENT_ID)
         assert tracing._parent_context.sampling_priority == 1
+
+
+def test_concurrent_fetch_and_background_upload_attempts_do_not_poison_tracing(delivery):
+    tracing, tracer = make_tracing()
+    tracing.open_root(delivery)
+    barrier = threading.Barrier(2)
+    errors = []
+
+    def uploader():
+        try:
+            barrier.wait(timeout=5)
+            for idx in range(50):
+                attempt = tracing.begin_page_upload_attempt(retry=idx % 5 == 4)
+                assert attempt is not None
+                attempt.finish(error=None, http_status=204)
+                tracing.note_page_acknowledged()
+        except BaseException as exc:
+            errors.append(exc)
+
+    worker = threading.Thread(target=uploader)
+    worker.start()
+    with tracing.phase('encode_and_page_build'):
+        barrier.wait(timeout=5)
+        for _ in range(50):
+            tracing.enter_fetch()
+    worker.join(timeout=5)
+    assert not worker.is_alive()
+    assert errors == []
+
+    tracing.succeed(rq_contract.RemoteQueryRunStats(pages_emitted=50, rows_emitted=50, bytes_emitted=500))
+    tracing.close()
+
+    root = tracer.spans[0]
+    assert root.metrics[rq_tracing.REMOTE_QUERY_SPAN_UPLOAD_ATTEMPT_COUNT_METRIC] == 50
+    assert root.metrics[rq_tracing.REMOTE_QUERY_SPAN_UPLOAD_RETRY_COUNT_METRIC] == 10
+    assert isinstance(root.metrics[rq_tracing.REMOTE_QUERY_SPAN_TIME_TO_FIRST_PAGE_METRIC], int)
+    assert len(tracer.by_name(rq_tracing.REMOTE_QUERY_PAGE_UPLOAD_SPAN_OPERATION)) == 50
+    assert all(span.finished for span in tracer.spans)

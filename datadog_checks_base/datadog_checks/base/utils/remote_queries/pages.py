@@ -10,6 +10,7 @@ from __future__ import annotations
 import logging
 from array import array
 from collections.abc import Callable, Sequence
+from concurrent.futures import Future, ThreadPoolExecutor
 
 from .contract import (
     REMOTE_QUERY_PAGE_CONTRACT_VERSION,
@@ -210,7 +211,8 @@ class NativePageWriter:
 
     Feed the stream in blocks of any size. Records stay in one buffer, so a page keeps its bytes
     for a replayed upload. A page closes once its source bytes plus `row_overhead` per record
-    reach 80% of maxFileBytes.
+    reach 80% of maxFileBytes. Closed pages upload in order on one background thread while the
+    next page fills, keeping at most one upload in flight and two pages buffered.
 
     With `csv`, an LF inside a quoted field does not end a record: quote parity is kept across
     block boundaries, doubled quotes included. Without it every LF ends a record, and an empty
@@ -239,53 +241,101 @@ class NativePageWriter:
         self._buf = bytearray()
         self._record_ends = array('q')
         self._scan_pos = self._record_start = self._quote_parity = 0
+        # Lazily created on the first full page so 0-row and single-page runs stay thread-free.
+        self._executor: ThreadPoolExecutor | None = None
+        self._pending: Future[None] | None = None
 
     def feed(self, block: bytes | bytearray | memoryview) -> None:
-        self._guard()
-        buf = self._buf
-        buf += block
-        pos, start, parity = self._scan_pos, self._record_start, self._quote_parity
-        while True:
-            end = buf.find(b'\n', pos)
-            if end < 0:
-                break
+        try:
+            self._guard()
+            buf = self._buf
+            buf += block
+            pos, start, parity = self._scan_pos, self._record_start, self._quote_parity
+            while True:
+                end = buf.find(b'\n', pos)
+                if end < 0:
+                    break
+                if self._csv:
+                    parity ^= buf.count(b'"', pos, end) & 1
+                elif end == start:
+                    raise RemoteQueryFailure('query_failed', 'The result stream carried an empty line.')
+                pos = end + 1
+                if parity:
+                    continue
+                if pos - start > self._max_row_bytes:
+                    raise RemoteQueryFailure('row_too_large', 'A single native record exceeds maxRowBytes.')
+                self._record_ends.append(pos)
+                start = pos
+                if pos + len(self._record_ends) * self._row_overhead >= self._target:
+                    self._close_page()
+                    buf = self._buf
+                    pos = start = 0
             if self._csv:
-                parity ^= buf.count(b'"', pos, end) & 1
-            elif end == start:
-                raise RemoteQueryFailure('query_failed', 'The result stream carried an empty line.')
-            pos = end + 1
-            if parity:
-                continue
-            if pos - start > self._max_row_bytes:
+                parity ^= buf.count(b'"', pos) & 1
+            self._scan_pos, self._record_start, self._quote_parity = len(buf), start, parity
+            if len(buf) - start > self._max_row_bytes:
                 raise RemoteQueryFailure('row_too_large', 'A single native record exceeds maxRowBytes.')
-            self._record_ends.append(pos)
-            start = pos
-            if pos + len(self._record_ends) * self._row_overhead >= self._target:
-                consumed = self._close_page()
-                pos -= consumed
-                start -= consumed
-        if self._csv:
-            parity ^= buf.count(b'"', pos) & 1
-        self._scan_pos, self._record_start, self._quote_parity = len(buf), start, parity
-        if len(buf) - start > self._max_row_bytes:
-            raise RemoteQueryFailure('row_too_large', 'A single native record exceeds maxRowBytes.')
+        except BaseException:
+            self._shutdown()
+            raise
 
-    def _close_page(self) -> int:
-        count, consumed = self._uploader.upload(self._buf, self._record_ends)
-        del self._buf[:consumed]
-        self._record_ends = array('q', (end - consumed for end in self._record_ends[count:]))
-        return consumed
+    def _upload_all(self, buf: bytearray, record_ends: array) -> None:
+        """Upload every record in one detached page in order, looping when intake splits it."""
+        while record_ends:
+            count, consumed = self._uploader.upload(buf, record_ends)
+            if count == len(record_ends):
+                break
+            del buf[:consumed]
+            record_ends = array('q', (end - consumed for end in record_ends[count:]))
+
+    def _wait_pending(self) -> None:
+        pending = self._pending
+        if pending is None:
+            return
+        self._pending = None
+        pending.result()
+
+    def _shutdown(self) -> None:
+        self._pending = None
+        executor = self._executor
+        if executor is not None:
+            self._executor = None
+            executor.shutdown(wait=True)
+
+    def _close_page(self) -> None:
+        # Pipeline 1 page ahead: wait for the previous upload before handing off the next so
+        # batch_index stays strictly sequential, memory stays bounded to two pages, and
+        # UploadClient is never accessed concurrently.
+        self._wait_pending()
+        if self._uploader.stats.pages_emitted >= self._uploader.delivery.limits.max_pages:
+            raise RemoteQueryFailure('max_pages_exceeded', 'Page count reached maxPages.')
+        page_buf = self._buf
+        page_ends = self._record_ends
+        consumed = page_ends[-1]
+        self._buf = page_buf[consumed:]
+        del page_buf[consumed:]
+        self._record_ends = array('q')
+        if self._executor is None:
+            self._executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix='remote-query-upload')
+        self._pending = self._executor.submit(self._upload_all, page_buf, page_ends)
 
     def finish(self) -> None:
-        if len(self._buf) != self._record_start:
-            raise RemoteQueryFailure('query_failed', 'The stream ended before the open native record was complete.')
-        while self._record_ends:
-            self._close_page()
-        if not self._uploader.stats.pages_emitted:
-            self._uploader.upload(self._buf, ())
-        self._uploader.finalize()
+        try:
+            if len(self._buf) != self._record_start:
+                raise RemoteQueryFailure('query_failed', 'The stream ended before the open native record was complete.')
+            self._wait_pending()
+            if self._record_ends:
+                self._upload_all(self._buf, self._record_ends)
+                self._buf.clear()
+                del self._record_ends[:]
+            elif not self._uploader.stats.pages_emitted:
+                self._uploader.upload(self._buf, ())
+            self._uploader.finalize()
+        finally:
+            self._shutdown()
 
     def discard(self) -> None:
+        self._shutdown()
         self._buf.clear()
         del self._record_ends[:]
         self._scan_pos = self._record_start = self._quote_parity = 0

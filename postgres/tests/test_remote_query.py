@@ -991,20 +991,21 @@ def test_producer_opens_spans_at_each_phase_boundary(monkeypatch):
     events = collect_events(request, make_check(pool=pool), client=fake)
 
     assert_success(events)
-    # The native spans open at exactly the producer's phase boundaries: the root before
-    # the run, setup through the COPY dispatch, encode around the read loop with one fetch
-    # boundary per copy.read, a page acknowledgment per accepted page, and the finalize
-    # span around run finalization — closed by the terminal success and the single close.
-    assert tracing.calls == [
+    # The native spans open at the producer's phase boundaries: the root before the run,
+    # setup through the COPY dispatch, encode around the read loop with one fetch boundary
+    # per copy.read and one page acknowledgment per accepted page (interleaved as 1-page-ahead
+    # pipelining overlaps reads with the in-flight upload), and the finalize span around run
+    # finalization — closed by the terminal success and the single close.
+    assert tracing.calls[:4] == [
         ('factory', None, 'postgres'),
         ('open_root', RUN_ID, UPLOAD_ID),
         ('enter', 'database_setup'),
         ('enter', 'encode_and_page_build'),
-        'fetch',
-        'page_ack',
-        'fetch',
-        'page_ack',
-        'fetch',
+    ]
+    middle = tracing.calls[4:-3]
+    assert middle[0] == 'fetch'
+    assert sorted(middle) == ['fetch', 'fetch', 'fetch', 'page_ack', 'page_ack']
+    assert tracing.calls[-3:] == [
         'finalize',
         ('succeed', 2),
         'close',
