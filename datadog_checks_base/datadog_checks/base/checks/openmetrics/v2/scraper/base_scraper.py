@@ -10,10 +10,11 @@ from itertools import chain
 from math import isinf, isnan
 from typing import List  # noqa: F401
 
+from binary import KIBIBYTE
 from prometheus_client import Metric
 from prometheus_client.openmetrics.parser import text_fd_to_metric_families as parse_openmetrics
 from prometheus_client.parser import text_fd_to_metric_families as parse_prometheus
-from requests.exceptions import ConnectionError
+from requests.exceptions import ConnectionError as RequestsConnectionError
 
 from datadog_checks.base.agent import datadog_agent
 from datadog_checks.base.checks.openmetrics import parser_optimizations
@@ -24,7 +25,13 @@ from datadog_checks.base.config import is_affirmative
 from datadog_checks.base.constants import ServiceCheck
 from datadog_checks.base.errors import ConfigurationError
 from datadog_checks.base.utils.functions import no_op, return_true
-from datadog_checks.base.utils.http import RequestsWrapper
+from datadog_checks.base.utils.http import OPENMETRICS_MAX_LINE_SIZE, limit_line_size
+from datadog_checks.base.utils.http_exceptions import (
+    HTTPClientConnectionError,
+    HTTPClientConnectTimeoutError,
+    HTTPClientReadTimeoutError,
+)
+from datadog_checks.base.utils.models.validation.security import check_default_bearer_token_path
 
 
 class OpenMetricsScraper:
@@ -218,7 +225,8 @@ class OpenMetricsScraper:
 
             self.raw_line_filter = re.compile('|'.join(raw_line_filters))
 
-        self.http = RequestsWrapper(config, self.check.init_config, self.check.HTTP_CONFIG_REMAPPER, self.check.log)
+        self.http = self.check.create_http_client(config)
+        self.http.max_line_size = OPENMETRICS_MAX_LINE_SIZE * KIBIBYTE
 
         self._content_type = ''
         self._use_latest_spec = is_affirmative(config.get('use_latest_spec', False))
@@ -411,17 +419,29 @@ class OpenMetricsScraper:
         """
         Yield the connection line.
         """
+        # Checks with AGNOSTIC_HTTP_CLIENT raise the agnostic types. Checks without it raise requests exceptions.
+        connection_errors = (RequestsConnectionError, HTTPClientConnectionError, HTTPClientConnectTimeoutError)
+        # A read timeout before the response arrives means the endpoint is running but not answering, so it fails
+        # the run. Once the body is streaming, requests reports a read timeout as a connection error, so it is
+        # ignored like one.
         try:
-            with self.get_connection() as connection:
-                # Media type will be used to select parser dynamically
-                self._content_type = connection.headers.get('Content-Type', '')
+            connection = self.get_connection()
+        except connection_errors:
+            if not self.ignore_connection_errors:
+                raise
+            self.log.warning("OpenMetrics endpoint %s is not accessible", self.endpoint)
+            return
+
+        with connection:
+            # Media type will be used to select parser dynamically
+            self._content_type = connection.headers.get('Content-Type', '')
+            try:
                 for line in connection.iter_lines(decode_unicode=True):
                     yield line
-        except ConnectionError as e:
-            if self.ignore_connection_errors:
+            except (*connection_errors, HTTPClientReadTimeoutError):
+                if not self.ignore_connection_errors:
+                    raise
                 self.log.warning("OpenMetrics endpoint %s is not accessible", self.endpoint)
-            else:
-                raise e
 
     def filter_connection_lines(self, line_streamer):
         """
@@ -458,7 +478,11 @@ class OpenMetricsScraper:
                 if response.encoding is None:
                     response.encoding = 'utf-8'
 
-                self.submit_telemetry_endpoint_response_size(response)
+                try:
+                    self.submit_telemetry_endpoint_response_size(response)
+                except Exception:
+                    response.close()
+                    raise
 
                 return response
 
@@ -468,7 +492,10 @@ class OpenMetricsScraper:
         """
 
         kwargs['stream'] = True
-        return self.http.get(self.endpoint, **kwargs)
+        response = self.http.get(self.endpoint, **kwargs)
+        # Also limit reads that do not go through `iter_lines`, such as `response.content` for telemetry
+        limit_line_size(response, self.http.max_line_size)
+        return response
 
     def set_dynamic_tags(self, *tags):
         """
@@ -587,14 +614,14 @@ class OpenMetricsCompatibilityScraper(OpenMetricsScraper):
             metrics.append({metadata_metric_name: {'name': metadata_name, 'type': 'metadata', 'label': label_name}})
 
         bearer_token_auth = new_config.pop('bearer_token_auth', False)
-        bearer_token_path = new_config.pop('bearer_token_path', '/var/run/secrets/kubernetes.io/serviceaccount/token')
-        if bearer_token_auth:
-            new_config.setdefault(
-                'auth_token',
-                {
-                    'reader': {'type': 'file', 'path': bearer_token_path},
-                    'writer': {'type': 'header', 'name': 'Authorization', 'value': 'Bearer <TOKEN>'},
-                },
-            )
+        bearer_token_path = new_config.pop('bearer_token_path', None)
+        if bearer_token_auth and 'auth_token' not in new_config:
+            if bearer_token_path is None:
+                bearer_token_path = '/var/run/secrets/kubernetes.io/serviceaccount/token'
+                check_default_bearer_token_path(bearer_token_path, check.security_config)
+            new_config['auth_token'] = {
+                'reader': {'type': 'file', 'path': bearer_token_path},
+                'writer': {'type': 'header', 'name': 'Authorization', 'value': 'Bearer <TOKEN>'},
+            }
 
         super(OpenMetricsCompatibilityScraper, self).__init__(check, new_config)

@@ -12,7 +12,12 @@ import pytest
 from datadog_checks.sqlserver import SQLServer
 from datadog_checks.sqlserver.const import (
     ENGINE_EDITION_AZURE_MANAGED_INSTANCE,
+    ENGINE_EDITION_AZURE_SYNAPSE_ANALYTICS,
+    ENGINE_EDITION_AZURE_SYNAPSE_SERVERLESS_POOL,
+    ENGINE_EDITION_ENTERPRISE,
+    ENGINE_EDITION_EXPRESS,
     ENGINE_EDITION_SQL_DATABASE,
+    ENGINE_EDITION_STANDARD,
     SQLSERVER_PARAMETER_LIMIT,
     STATIC_INFO_ENGINE_EDITION,
     STATIC_INFO_MAJOR_VERSION,
@@ -23,6 +28,7 @@ from datadog_checks.sqlserver.database_metrics import (
     SqlserverAoMetrics,
     SqlserverAvailabilityGroupsMetrics,
     SqlserverAvailabilityReplicasMetrics,
+    SqlserverCpuMetrics,
     SqlserverDatabaseBackupMetrics,
     SqlserverDatabaseFilesMetrics,
     SqlserverDatabaseReplicationStatsMetrics,
@@ -40,10 +46,12 @@ from datadog_checks.sqlserver.database_metrics import (
     SqlserverTableSizeMetrics,
     SqlserverTempDBFileSpaceUsageMetrics,
 )
+from datadog_checks.sqlserver.sqlserver import KEY_PREFIX
 from datadog_checks.sqlserver.utils import Database
 
 from .common import (
     CHECK_NAME,
+    CPU_METRICS,
     SQLSERVER_ENGINE_EDITION,
     SQLSERVER_MAJOR_VERSION,
     SQLSERVER_YEAR,
@@ -89,6 +97,47 @@ def test_instance_level_database_metrics_stay_within_parameter_limit(
 
     assert all(len(params) <= SQLSERVER_PARAMETER_LIMIT for params in query_params)
     assert [database for params in query_params for database in params] == databases
+
+
+@pytest.mark.integration
+@pytest.mark.usefixtures('dd_environment')
+@pytest.mark.parametrize(
+    'database_metric_class, metric_name',
+    [
+        (SqlserverFileStatsMetrics, 'sqlserver.files.size_on_disk'),
+        (SqlserverDatabaseStatsMetrics, 'sqlserver.database.state'),
+        (SqlserverDatabaseBackupMetrics, 'sqlserver.database.backup_count'),
+    ],
+)
+def test_instance_level_database_metrics_collect_all_batches(
+    aggregator,
+    init_config,
+    instance_docker_metrics,
+    database_metric_class: type,
+    metric_name: str,
+):
+    """SDBM-3131: full batches must execute through the configured SQL Server driver."""
+    # Isolate the parameter limit from the cost of DB_NAME permission checks on large synthetic filters.
+    instance_docker_metrics.update(username='sa', password='Password123')
+    databases = [f'sdbm_3131_missing_{index}' for index in range(2 * SQLSERVER_PARAMETER_LIMIT + 1)]
+    expected_databases = ['master', 'msdb', 'tempdb']
+    for index, database in enumerate(expected_databases):
+        databases[index * SQLSERVER_PARAMETER_LIMIT] = database
+
+    sqlserver_check = SQLServer(CHECK_NAME, init_config, [instance_docker_metrics])
+    database_metrics = database_metric_class(
+        config=sqlserver_check._config,
+        new_query_executor=sqlserver_check._new_query_executor,
+        server_static_info=STATIC_SERVER_INFO,
+        execute_query_handler=sqlserver_check.execute_query_raw,
+        databases=databases,
+    )
+
+    with sqlserver_check.connection.open_managed_default_connection(KEY_PREFIX):
+        database_metrics.execute()
+
+    for database in expected_databases:
+        aggregator.assert_metric_has_tag(metric_name, f'db:{database}')
 
 
 @pytest.mark.integration
@@ -2272,3 +2321,106 @@ def test_database_metric_operation_time_tracks_enabled_collectors(
         hostname=sqlserver_check.resolved_hostname,
         count=0,
     )
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    'dbm, configured, expected',
+    [
+        (True, None, True),
+        (False, None, False),
+        (True, False, False),
+        (False, True, True),
+    ],
+)
+def test_cpu_metrics_enabled_by_default_only_with_dbm(init_config, instance_docker_metrics, dbm, configured, expected):
+    instance_docker_metrics['dbm'] = dbm
+    if configured is not None:
+        instance_docker_metrics['database_metrics'] = {'cpu_metrics': {'enabled': configured}}
+
+    sqlserver_check = SQLServer(CHECK_NAME, init_config, [instance_docker_metrics])
+
+    assert sqlserver_check._config.database_metrics_config['cpu_metrics']['enabled'] is expected
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    'engine_edition, major_version, expected',
+    [
+        (ENGINE_EDITION_STANDARD, 13, True),
+        (ENGINE_EDITION_ENTERPRISE, 16, True),
+        (ENGINE_EDITION_EXPRESS, 15, True),
+        (ENGINE_EDITION_AZURE_MANAGED_INSTANCE, 12, True),
+        (ENGINE_EDITION_ENTERPRISE, 12, False),
+        (ENGINE_EDITION_SQL_DATABASE, 16, False),
+        (ENGINE_EDITION_AZURE_SYNAPSE_ANALYTICS, 16, False),
+        (ENGINE_EDITION_AZURE_SYNAPSE_SERVERLESS_POOL, 16, False),
+        (None, None, False),
+    ],
+)
+def test_cpu_metrics_gating(init_config, instance_docker_metrics, engine_edition, major_version, expected):
+    instance_docker_metrics['database_metrics'] = {'cpu_metrics': {'enabled': True}}
+    sqlserver_check = SQLServer(CHECK_NAME, init_config, [instance_docker_metrics])
+
+    cpu_metrics = SqlserverCpuMetrics(
+        config=sqlserver_check._config,
+        new_query_executor=sqlserver_check._new_query_executor,
+        server_static_info={
+            STATIC_INFO_ENGINE_EDITION: engine_edition,
+            STATIC_INFO_MAJOR_VERSION: major_version,
+        },
+        execute_query_handler=None,
+    )
+
+    assert cpu_metrics.enabled is expected
+
+
+@pytest.mark.unit
+def test_cpu_metrics_emitted_per_instance(aggregator, init_config, instance_docker_metrics):
+    instance_docker_metrics['database_metrics'] = {'cpu_metrics': {'enabled': True}}
+    sqlserver_check = SQLServer(CHECK_NAME, init_config, [instance_docker_metrics])
+
+    def execute_query_handler_mocked(query, db=None):
+        if 'sys.dm_os_schedulers' in query:
+            return [(52000, 340, 8)]
+        return [(910,)]
+
+    cpu_metrics = SqlserverCpuMetrics(
+        config=sqlserver_check._config,
+        new_query_executor=sqlserver_check._new_query_executor,
+        server_static_info=STATIC_SERVER_INFO,
+        execute_query_handler=execute_query_handler_mocked,
+    )
+
+    cpu_metrics.execute()
+
+    tags = sqlserver_check.tag_manager.get_tags()
+    expected = [
+        ('sqlserver.cpu.usage_ms', 52000, aggregator.MONOTONIC_COUNT),
+        ('sqlserver.cpu.scheduler_delay_ms', 340, aggregator.MONOTONIC_COUNT),
+        ('sqlserver.cpu.online_schedulers', 8, aggregator.GAUGE),
+        ('sqlserver.cpu.signal_wait_ms', 910, aggregator.MONOTONIC_COUNT),
+    ]
+    for metric_name, value, metric_type in expected:
+        aggregator.assert_metric(metric_name, value=value, tags=tags, metric_type=metric_type, count=1)
+    aggregator.assert_all_metrics_covered()
+
+
+@pytest.mark.integration
+@pytest.mark.usefixtures('dd_environment')
+def test_cpu_metrics_collected(aggregator, dd_run_check, init_config, instance_docker_metrics):
+    instance_docker_metrics['database_metrics'] = {'cpu_metrics': {'enabled': True}}
+    sqlserver_check = SQLServer(CHECK_NAME, init_config, [instance_docker_metrics])
+
+    dd_run_check(sqlserver_check)
+    dd_run_check(sqlserver_check)
+
+    for metric_name in CPU_METRICS:
+        aggregator.assert_metric(metric_name, count=2)
+
+    usage = [m.value for m in aggregator.metrics('sqlserver.cpu.usage_ms')]
+    assert 0 < usage[0] <= usage[1]
+
+    cpu_count = aggregator.metrics('sqlserver.server.cpu_count')[-1].value
+    online_schedulers = aggregator.metrics('sqlserver.cpu.online_schedulers')[-1].value
+    assert online_schedulers == cpu_count

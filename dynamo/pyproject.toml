@@ -29,9 +29,9 @@ classifiers = [
     "Topic :: System :: Monitoring",
 ]
 dependencies = [
-    # 37.39.0 is the first release with convention-based metrics.yaml discovery for
-    # OpenMetricsBaseCheckV2, which this check relies on to load its metric mappings.
-    "datadog-checks-base>=37.39.0",
+    # 37.39.0: convention-based metrics.yaml discovery, which loads this check's metric mappings.
+    # 38.11.0: backend-neutral HTTP layer, which `AGNOSTIC_HTTP_CLIENT = True` requires.
+    "datadog-checks-base>=38.11.0",
 ]
 dynamic = [
     "version",

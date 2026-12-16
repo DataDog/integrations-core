@@ -23,13 +23,16 @@ from ddev.utils.github_async.models import (
     CheckRun,
     CheckRunConclusion,
     CheckRunStatus,
+    CombinedCommitStatus,
     CommitInfo,
+    CommitStatus,
     ContentType,
     FileCommit,
     FileContent,
     GitHubUser,
     GitObject,
     GitReference,
+    GitTag,
     IssueComment,
     JobStep,
     JobStepStatus,
@@ -48,6 +51,7 @@ from ddev.utils.github_async.models import (
     WorkflowJobsList,
     WorkflowJobStatus,
     WorkflowRun,
+    WorkflowRunsList,
 )
 
 
@@ -155,6 +159,21 @@ def make_git_reference(
     return GitReference(ref=ref, node_id=node_id, url=url, object=object if object is not None else make_git_object())
 
 
+def make_git_tag(
+    *,
+    tag: str = '7.85.0',
+    sha: str = 't' * 40,
+    node_id: str = 'TAG_kwDO',
+    url: str | Unset = UNSET,
+    object: GitObject | None = None,
+) -> GitTag:
+    if url is UNSET:
+        url = f'https://api.github.com/repos/DataDog/integrations-core/git/tags/{sha}'
+    return GitTag(
+        tag=tag, sha=sha, node_id=node_id, url=url, object=object if object is not None else make_git_object()
+    )
+
+
 def make_file_content(
     *,
     type: ContentType = ContentType.FILE,
@@ -194,6 +213,32 @@ def make_check_run(
     if conclusion is UNSET:
         conclusion = CheckRunConclusion.SUCCESS if status is CheckRunStatus.COMPLETED else None
     return CheckRun(id=id, name=name, status=status, conclusion=conclusion, html_url=html_url, head_sha=head_sha)
+
+
+def make_commit_status(
+    *,
+    id: int = 1,
+    state: str = 'success',
+    context: str = 'ci',
+    description: str | None = None,
+    target_url: str | None = None,
+) -> CommitStatus:
+    return CommitStatus(id=id, state=state, context=context, description=description, target_url=target_url)
+
+
+def make_combined_commit_status(
+    statuses: Sequence[CommitStatus] = (),
+    *,
+    state: str = 'pending',
+    sha: str = 'a' * 40,
+    total_count: int | None = None,
+) -> CombinedCommitStatus:
+    return CombinedCommitStatus(
+        state=state,
+        sha=sha,
+        total_count=total_count if total_count is not None else len(statuses),
+        statuses=list(statuses),
+    )
 
 
 def make_pull_request_repo(*, full_name: str = 'DataDog/integrations-core') -> PullRequestRepo:
@@ -308,6 +353,7 @@ def make_pull_request(
     head: PullRequestRef | None = None,
     base: PullRequestRef | None = None,
     changed_files: int = 1,
+    mergeable: bool | None = None,
     merged: bool | None = None,
 ) -> PullRequest:
     simple = make_pull_request_simple(
@@ -335,7 +381,7 @@ def make_pull_request(
         head=head,
         base=base,
     )
-    return PullRequest(**dict(simple), changed_files=changed_files, merged=merged)
+    return PullRequest(**dict(simple), changed_files=changed_files, mergeable=mergeable, merged=merged)
 
 
 def make_workflow_dispatch_result(
@@ -355,12 +401,14 @@ def make_workflow_run(
     *,
     id: int = 123,
     name: str | None = 'test-batch',
+    display_title: str = 'Test Batch',
     status: str | None = 'completed',
     conclusion: str | None | Unset = UNSET,
     html_url: str | Unset = UNSET,
     created_at: str | None = None,
     updated_at: str | None = DEFAULT_COMPLETED_AT,
     run_started_at: str | None = DEFAULT_STARTED_AT,
+    run_attempt: int | None = 1,
 ) -> WorkflowRun:
     if conclusion is UNSET:
         conclusion = 'success' if status == 'completed' else None
@@ -369,12 +417,25 @@ def make_workflow_run(
     return WorkflowRun(
         id=id,
         name=name,
+        display_title=display_title,
         status=status,
         conclusion=conclusion,
         html_url=html_url,
         created_at=created_at,
         updated_at=updated_at,
         run_started_at=run_started_at,
+        run_attempt=run_attempt,
+    )
+
+
+def make_workflow_runs_list(
+    workflow_runs: Sequence[WorkflowRun] = (),
+    *,
+    total_count: int | None = None,
+) -> WorkflowRunsList:
+    return WorkflowRunsList(
+        total_count=total_count if total_count is not None else len(workflow_runs),
+        workflow_runs=list(workflow_runs),
     )
 
 
@@ -394,6 +455,7 @@ def make_workflow_job(
     *,
     id: int = 1,
     run_id: int = 123,
+    run_attempt: int | None = 1,
     name: str = 'test-job',
     status: WorkflowJobStatus = WorkflowJobStatus.COMPLETED,
     conclusion: WorkflowJobConclusion | None | Unset = UNSET,
@@ -421,6 +483,7 @@ def make_workflow_job(
     return WorkflowJob(
         id=id,
         run_id=run_id,
+        run_attempt=run_attempt,
         name=name,
         status=status,
         conclusion=conclusion,

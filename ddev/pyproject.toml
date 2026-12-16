@@ -27,14 +27,17 @@ classifiers = [
 ]
 dependencies = [
     "aiolimiter==1.2.1",
-    "anthropic>=0.18.0",
+    "anthropic==2.1.0",
     "click~=8.1.6",
     "coverage",
     "datadog-api-client==2.20.0",
     "datadog-checks-dev[cli]>=40.0,<42",
     "defusedxml==0.7.1",
     "hatch>=1.13.0",
+    # `ddev release placeholders` invokes hatchling directly; declare it rather than rely on hatch pulling it in.
+    "hatchling>=1.26",
     "httpx",
+    "httpx2",
     "jsonpointer",
     "pluggy",
     "rich>=12.5.1",
@@ -50,6 +53,15 @@ dependencies = [
     "datadog",
 ]
 dynamic = ["version"]
+
+[project.optional-dependencies]
+ai = [
+    "prometheus-client",
+    "python-frontmatter",
+    "pyperclip>=1.11.0",
+    "textual>=8.2.0",
+    "textual-autocomplete>=4.0.0",
+]
 
 [project.urls]
 Source = "https://github.com/DataDog/integrations-core"
@@ -79,7 +91,7 @@ include = ["src"]
 
 [tool.hatch.build.targets.wheel]
 packages = ["src/ddev"]
-artifacts = ["src/ddev/cli/create/templates"]
+artifacts = ["src/ddev/cli/create/templates", "src/ddev/ai/flows", "src/ddev/ai/model_catalog.yaml"]
 
 [tool.hatch.build.targets.binary]
 python-version = "3.13"

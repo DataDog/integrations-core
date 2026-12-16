@@ -29,7 +29,7 @@ classifiers = [
     "Topic :: System :: Monitoring",
 ]
 dependencies = [
-    "datadog-checks-base>=37.33.0",
+    "datadog-checks-base>=38.11.0",
 ]
 dynamic = [
     "version",
@@ -40,7 +40,7 @@ deps = [
     "confluent-kafka==2.13.2",
     "fastavro==1.12.2",
     "protobuf==7.35.1",
-    "pymongo[srv]==4.8.0; python_version >= '3.9'",
+    "pymongo==4.20.3",
 ]
 
 [project.urls]

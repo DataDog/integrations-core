@@ -1,0 +1,1 @@
+Upgrade `pymysql` to 1.2.4. Connections with `tls_verify: true` now fail if the server does not support TLS instead of falling back to plaintext.

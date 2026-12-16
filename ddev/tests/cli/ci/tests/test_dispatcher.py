@@ -38,7 +38,7 @@ from ddev.cli.ci.tests.dispatcher_attributes import (
     message_fields,
     run_fields,
 )
-from ddev.cli.ci.tests.dispatcher_config import DispatcherConfig
+from ddev.cli.ci.tests.dispatcher_config import DispatcherConfig, GitHubRetryConfig, RetryLimitsConfig
 from ddev.cli.ci.tests.execution_metrics import ExecutionOutcome
 from ddev.cli.ci.tests.messages import (
     BatchFinished,
@@ -72,6 +72,15 @@ from ddev.utils.github_async.models import (
     WorkflowRun,
 )
 from ddev.utils.github_async.observer import RequestObserver
+from ddev.utils.github_async.retry import RetryPolicies, RetryPolicy
+from ddev.utils.octo_sts import (
+    ACTIONS_ID_TOKEN_REQUEST_TOKEN_ENV,
+    ACTIONS_ID_TOKEN_REQUEST_URL_ENV,
+    MINTED_AT_ENV,
+    POLICY_ENV,
+    SCOPE_ENV,
+    OctoStsTokenProvider,
+)
 from ddev.utils.rate_limiting import BucketEvent, InstrumentedAsyncLimiter, RateLimitEvent
 from tests.cli.ci.helpers import mock_job_result
 from tests.cli.ci.tests.helpers import (
@@ -254,9 +263,15 @@ def test_dispatcher_assembly_routes_artifact_requests_to_the_artifact_tier(
         rate_limiter: InstrumentedAsyncLimiter,
         logger: logging.Logger | None = None,
         observer: RequestObserver | None = None,
+        **kwargs: Any,
     ) -> AsyncGitHubClient:
         return AsyncGitHubClient(
-            token, rate_limiter=rate_limiter, logger=logger, observer=observer, transport=httpx.MockTransport(handle)
+            token,
+            rate_limiter=rate_limiter,
+            logger=logger,
+            observer=observer,
+            transport=httpx.MockTransport(handle),
+            **kwargs,
         )
 
     monkeypatch.setattr("ddev.utils.github_async.AsyncGitHubClient", make_client)
@@ -282,6 +297,73 @@ def test_dispatcher_assembly_routes_artifact_requests_to_the_artifact_tier(
     assert requests[prefix] == "default"
     # Both tiers report through the Dispatcher: one attempt per request the transport answered.
     assert len(sink.records_named("requests.count")) == sum(requests_sent.values())
+
+
+def test_build_dispatcher_passes_configured_github_retry_policies(
+    client: FakeAsyncGitHubClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+):
+    retries = GitHubRetryConfig(safe=RetryLimitsConfig(attempts=5), mutating=RetryLimitsConfig(attempts=1))
+    captured: list[RetryPolicies | None] = []
+
+    def make_client(token: str, *, retry_policies: RetryPolicies | None = None, **kwargs: Any) -> FakeAsyncGitHubClient:
+        captured.append(retry_policies)
+        return client
+
+    monkeypatch.setattr("ddev.utils.github_async.AsyncGitHubClient", make_client)
+    build_dispatcher(
+        batches=[make_batch(make_job())],
+        run=CONTEXT,
+        config=DispatcherConfig(github_retries=retries),
+        token="static-token",
+        artifacts_path=tmp_path / "artifacts",
+        output_path=tmp_path / "results",
+        monitoring=MonitoringRuntime(),
+    )
+
+    assert captured == [retries.to_policies()]
+
+
+@pytest.mark.parametrize("opted_in", [True, False], ids=["opted_in", "not_opted_in"])
+def test_build_dispatcher_wires_the_opted_in_token_provider(
+    client: FakeAsyncGitHubClient, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, opted_in: bool
+):
+    """The workflow's opt-in must reach the client, or a long run rides a one-hour token."""
+    captured: dict[str, Any] = {}
+
+    def make_client(token: str, *, rate_limiter: Any = None, **kwargs: Any) -> FakeAsyncGitHubClient:
+        captured.update(kwargs)
+        return client
+
+    monkeypatch.setattr("ddev.utils.github_async.AsyncGitHubClient", make_client)
+    for name in (
+        SCOPE_ENV,
+        POLICY_ENV,
+        ACTIONS_ID_TOKEN_REQUEST_URL_ENV,
+        ACTIONS_ID_TOKEN_REQUEST_TOKEN_ENV,
+    ):
+        monkeypatch.delenv(name, raising=False)
+    if opted_in:
+        monkeypatch.setenv(SCOPE_ENV, "DataDog/integrations-core")
+        monkeypatch.setenv(POLICY_ENV, "self.test-dispatch")
+        monkeypatch.setenv(ACTIONS_ID_TOKEN_REQUEST_URL_ENV, "https://actions.example/oidc")
+        monkeypatch.setenv(ACTIONS_ID_TOKEN_REQUEST_TOKEN_ENV, "oidc-bearer")
+        monkeypatch.setenv(MINTED_AT_ENV, str(time.time()))
+
+    build_dispatcher(
+        batches=[make_batch(make_job())],
+        run=CONTEXT,
+        config=DispatcherConfig(grace_period_seconds=0.1, global_timeout_seconds=5),
+        token="static-token",
+        artifacts_path=tmp_path / "artifacts",
+        output_path=tmp_path / "results",
+        monitoring=MonitoringRuntime(),
+    )
+
+    if opted_in:
+        assert isinstance(captured["token_provider"], OctoStsTokenProvider)
+        assert asyncio.run(captured["token_provider"]()) == "static-token"
+    else:
+        assert captured["token_provider"] is None
 
 
 def test_progress_reaches_the_comment_before_artifact_collection_finishes(
@@ -546,8 +628,10 @@ def stop_from_inside_the_run(
     """Request a shutdown once a remote run is tracked."""
     got_workflow_run = client.get_workflow_run
 
-    async def stop_once_a_run_is_in_flight(owner: str, repo: str, run_id: int) -> GitHubResponse[WorkflowRun]:
-        response = await got_workflow_run(owner, repo, run_id)
+    async def stop_once_a_run_is_in_flight(
+        owner: str, repo: str, run_id: int, *, retry: RetryPolicy | None = None
+    ) -> GitHubResponse[WorkflowRun]:
+        response = await got_workflow_run(owner, repo, run_id, retry=retry)
         dispatcher.request_shutdown(request)
         return response
 
@@ -857,6 +941,7 @@ class ObservingGatherer(TaskTestGatherer):
                 'repository_url': 'https://github.com/datadog/integrations-core',
                 'head_sha': 'head-sha',
                 'head_branch': 'a-branch',
+                'head_tag': None,
                 'checkout_sha': 'merge-sha-mmm',
                 'is_fork': False,
                 'pr_number': 42,
@@ -884,6 +969,7 @@ class ObservingGatherer(TaskTestGatherer):
                 'repository_url': 'https://github.com/datadog/integrations-core',
                 'head_sha': 'a-master-sha',
                 'head_branch': 'master',
+                'head_tag': None,
                 'checkout_sha': 'a-master-sha',
                 'pr_number': None,
                 'base_branch': None,
@@ -912,6 +998,7 @@ class ObservingGatherer(TaskTestGatherer):
                 'repository_url': 'https://github.com/datadog/integrations-core',
                 'head_sha': 'head-sha',
                 'head_branch': 'a-branch',
+                'head_tag': None,
                 'checkout_sha': 'merge-sha-mmm',
                 'is_fork': False,
                 'pr_number': 42,
@@ -922,8 +1009,8 @@ class ObservingGatherer(TaskTestGatherer):
             id='caller-tags',
         ),
         pytest.param(
-            CONTEXT.model_copy(update={'pr_number': None}),
-            ('context:release',),
+            CONTEXT.model_copy(update={'pr_number': None, 'context': 'release'}),
+            ('context:sneaky',),
             {
                 'team': 'agent-integrations',
                 'context': 'release',
@@ -931,13 +1018,14 @@ class ObservingGatherer(TaskTestGatherer):
                 'repository_url': 'https://github.com/datadog/integrations-core',
                 'head_sha': 'head-sha',
                 'head_branch': 'a-branch',
+                'head_tag': None,
                 'checkout_sha': 'merge-sha-mmm',
                 'pr_number': None,
                 'is_fork': False,
                 'base_branch': 'master',
                 'base_sha': 'base-sha',
             },
-            id='caller-context',
+            id='run-context',
         ),
     ],
 )
@@ -950,9 +1038,9 @@ def test_non_pr_runtime_events_carry_the_resolved_custom_context():
     monitoring = MonitoringRuntime(protected_fields=PROTECTED_RUN_FIELDS)
     monitoring.add_log_handler(handler)
     monitoring.set_run_fields(pr_number='999', base_branch='caller-base', base_sha='caller-sha')
-    run = CONTEXT.model_copy(update={'pr_number': None, 'base_branch': None, 'base_sha': None})
+    run = CONTEXT.model_copy(update={'pr_number': None, 'base_branch': None, 'base_sha': None, 'context': 'test-agent'})
 
-    monitoring.set_run_fields(**run_fields(run, tags=('context:test-agent',)))
+    monitoring.set_run_fields(**run_fields(run))
     monitoring.component('dispatcher').logger.info('Resolved run')
 
     [event] = handler.events

@@ -4,6 +4,7 @@
 # Licensed under a 3-clause BSD style license (see LICENSE)
 import datetime
 import decimal
+import threading
 import time
 from concurrent.futures.thread import ThreadPoolExecutor
 from ipaddress import IPv4Address
@@ -17,6 +18,7 @@ from datadog_checks.base.utils.db.health import Health, HealthEvent, HealthStatu
 from datadog_checks.base.utils.db.utils import (
     ConstantRateLimiter,
     DBMAsyncJob,
+    JobCancelledError,
     RateLimitingTTLCache,
     TagManager,
     TagType,
@@ -184,7 +186,8 @@ def test_dbm_async_job_unknown_error(aggregator, exception_expected, enable_heal
     if enable_health:
         check.health = Health(check)
     exception = DBExceptionForTests() if exception_expected else UnexpectedExceptionForTests()
-    job = JobForTesting(check, exception=exception)
+    # A long interval makes the loop time out below if a failed run waits for the next period before exiting
+    job = JobForTesting(check, rate_limit=1 / 60, exception=exception)
     try:
         job.run_job_loop(["hello:there"])
         job._job_loop_future.result(timeout=10)
@@ -339,6 +342,7 @@ class JobForTesting(DBMAsyncJob):
         job_execution_time=0,
         max_sleep_chunk_s=5,
         exception=None,
+        run_rate_limit=None,
     ):
         super(JobForTesting, self).__init__(
             check,
@@ -355,12 +359,19 @@ class JobForTesting(DBMAsyncJob):
         )
         self._job_execution_time = job_execution_time
         self.count_executed = 0
+        self.run_start_times = []
+        self.run_ticks = []
         self._exception = exception
+        self._run_rate_limit = run_rate_limit
 
     def test_shutdown(self):
         self._check.count("dbm.async_job_test.shutdown", 1)
 
     def run_job(self):
+        self.run_start_times.append(time.time())
+        self.run_ticks.append(self._rate_limiter.last_event)
+        if self._run_rate_limit is not None:
+            self._set_rate_limit(self._run_rate_limit)
         self._check.count("dbm.async_job_test.run_job", 1)
         self.count_executed += 1
         if self._exception:
@@ -468,11 +479,239 @@ def test_dbm_async_job_rate_limit(aggregator):
     assert max_collections / 2.0 <= len(metrics) <= max_collections
 
 
+@pytest.mark.parametrize(
+    "initial_rate_limit",
+    [
+        pytest.param(1 / 0.2, id='constant-rate'),
+        # Like MySQL statement samples, which set the rate of the collection strategy picked during the run
+        pytest.param(1, id='rate-set-during-run'),
+    ],
+)
+def test_dbm_async_job_waits_a_full_period_after_the_first_run(initial_rate_limit):
+    # Without this wait, every job collects twice back to back at startup, sending duplicate queries and payloads
+    period = 0.2
+    job = JobForTesting(AgentCheck(), rate_limit=initial_rate_limit, run_rate_limit=1 / period)
+    job.run_job_loop([])
+    deadline = time.time() + 5
+    while len(job.run_start_times) < 2 and time.time() < deadline:
+        time.sleep(0.01)
+    job.cancel()
+
+    first, second = job.run_start_times[:2]
+    assert second - first >= period * 0.9
+
+
+def test_dbm_async_job_exposes_the_tick_of_the_first_run():
+    # Jobs such as Postgres metadata schedule their sub-collections from the tick of the run in progress
+    job = JobForTesting(AgentCheck(), rate_limit=1 / 60, max_sleep_chunk_s=0.1)
+    job.run_job_loop([])
+    deadline = time.time() + 5
+    while not job.run_ticks and time.time() < deadline:
+        time.sleep(0.01)
+    job.cancel()
+
+    assert job.run_start_times[0] - 1 <= job.run_ticks[0] <= job.run_start_times[0]
+
+
 def test_dbm_async_job_inactive_stop(aggregator):
     job = JobForTesting(AgentCheck(), rate_limit=10, min_collection_interval=1)
     job.run_job_loop([])
     job._job_loop_future.result()
     aggregator.assert_metric("dd.test-dbms.async_job.inactive_stop", tags=['job:test-job'])
+
+
+def test_dbm_async_job_run_job_loop_before_first_run_does_not_raise():
+    entered_loop = threading.Event()
+    proceed = threading.Event()
+
+    class CheckWithHealth(AgentCheck):
+        def __init__(self):
+            super().__init__()
+            self.health = mock.MagicMock()
+
+        def should_profile_memory(self):
+            entered_loop.set()
+            proceed.wait(timeout=5)
+            return False
+
+    check = CheckWithHealth()
+    job = JobForTesting(check, rate_limit=1)
+    job.run_job_loop([])
+    try:
+        assert entered_loop.wait(timeout=5)
+        # Second call while the worker is running but before _run_job_rate_limited sets _last_run_start
+        job.run_job_loop([])
+        check.health.submit_health_event.assert_not_called()
+    finally:
+        job.cancel()
+        proceed.set()
+        job.wait_for_completion()
+
+
+def test_dbm_async_job_raise_if_cancelled(aggregator):
+    started = threading.Event()
+    proceed = threading.Event()
+
+    class CancellableJob(DBMAsyncJob):
+        def __init__(self, check):
+            super().__init__(check, dbms="test-dbms", job_name="cancellable-job", rate_limit=10)
+
+        def run_job(self):
+            started.set()
+            proceed.wait(timeout=5)
+            self.raise_if_cancelled()
+
+    job = CancellableJob(AgentCheck())
+    assert not job.is_cancelled
+    job.raise_if_cancelled()
+
+    job.run_job_loop(["env:test"])
+    assert started.wait(timeout=5)
+    job.cancel()
+    assert job.is_cancelled
+    with pytest.raises(JobCancelledError):
+        job.raise_if_cancelled()
+
+    proceed.set()
+    job.wait_for_completion()
+
+    aggregator.assert_metric("dd.test-dbms.async_job.cancel", tags=["env:test", "job:cancellable-job"])
+    aggregator.assert_metric("dd.test-dbms.async_job.error", count=0)
+
+
+def test_dbm_async_job_raise_if_cancelled_sync(aggregator):
+    class SyncCancellableJob(DBMAsyncJob):
+        def __init__(self, check):
+            super().__init__(check, dbms="test-dbms", job_name="sync-cancellable-job", rate_limit=10, run_sync=True)
+
+        def run_job(self):
+            self.cancel()
+            self.raise_if_cancelled()
+
+    job = SyncCancellableJob(AgentCheck())
+    job.run_job_loop(["env:test"])
+
+    aggregator.assert_metric("dd.test-dbms.async_job.cancel", tags=["env:test", "job:sync-cancellable-job"])
+    aggregator.assert_metric("dd.test-dbms.async_job.error", count=0)
+
+
+def test_dbm_async_job_run_job_loop_keeps_pending_future():
+    blocker_started = threading.Event()
+    release_blocker = threading.Event()
+
+    def block_worker():
+        blocker_started.set()
+        release_blocker.wait(timeout=5)
+
+    class SimpleJob(DBMAsyncJob):
+        def __init__(self, check):
+            super().__init__(check, dbms="test-dbms", job_name="pending-job", rate_limit=10, max_sleep_chunk_s=0.1)
+
+        def run_job(self):
+            pass
+
+    executor = ThreadPoolExecutor(max_workers=1)
+    job = SimpleJob(AgentCheck())
+    try:
+        with mock.patch.object(DBMAsyncJob, "executor", executor):
+            executor.submit(block_worker)
+            assert blocker_started.wait(timeout=5)
+
+            job.run_job_loop([])
+            first_future = job._job_loop_future
+            assert first_future is not None
+            assert not first_future.running()
+            assert not first_future.done()
+
+            # A second call while the first future is still queued must not submit a duplicate worker.
+            job.run_job_loop([])
+            assert job._job_loop_future is first_future
+    finally:
+        job.cancel()
+        release_blocker.set()
+        job.wait_for_completion()
+        executor.shutdown(wait=True)
+
+
+def test_dbm_async_job_wait_for_completion_clears_future_on_error():
+    def failing_callback():
+        raise RuntimeError("callback boom")
+
+    class CallbackJob(DBMAsyncJob):
+        def __init__(self, check):
+            super().__init__(
+                check,
+                dbms="test-dbms",
+                job_name="failing-callback-job",
+                rate_limit=10,
+                max_sleep_chunk_s=0.1,
+                shutdown_callback=failing_callback,
+            )
+
+        def run_job(self):
+            pass
+
+    job = CallbackJob(AgentCheck())
+    job.run_job_loop([])
+    job.cancel()
+
+    with pytest.raises(RuntimeError, match="callback boom"):
+        job.wait_for_completion()
+
+    assert job._job_loop_future is None
+
+
+@pytest.mark.parametrize(
+    "include_internal, include_db, expected",
+    [
+        pytest.param(
+            True,
+            True,
+            ["env:prod", "db:mydb", "db_host:h1", "dd.internal.resource:pg:1", "keyless"],
+            id="all",
+        ),
+        pytest.param(
+            False,
+            True,
+            ["env:prod", "db:mydb", "db_host:h1", "keyless"],
+            id="exclude-internal",
+        ),
+        pytest.param(
+            True,
+            False,
+            ["env:prod", "db_host:h1", "dd.internal.resource:pg:1", "keyless"],
+            id="exclude-db",
+        ),
+        pytest.param(
+            False,
+            False,
+            ["env:prod", "db_host:h1", "keyless"],
+            id="exclude-internal-and-db",
+        ),
+    ],
+)
+def test_dbm_async_job_get_tags(include_internal, include_db, expected):
+    tags = ["env:prod", "db:mydb", "db_host:h1", "dd.internal.resource:pg:1", "keyless"]
+    job = JobForTesting(AgentCheck(), run_sync=True)
+    job.run_job_loop(tags)
+
+    result = job.get_tags(include_internal=include_internal, include_db=include_db)
+    assert result == expected
+    # Mutating the returned list must not affect the job's stored tags
+    result.append("mutated:tag")
+    assert job.get_tags(include_internal=include_internal, include_db=include_db) == expected
+
+
+def test_dbm_async_job_get_tags_before_run_job_loop():
+    plain_job = JobForTesting(AgentCheck())
+    assert plain_job.get_tags() == []
+
+    check = AgentCheck()
+    check.tag_manager = TagManager()
+    check.tag_manager.set_tags_from_list(["env:prod", "db:mydb", "dd.internal.resource:pg:1"])
+    managed_job = JobForTesting(check)
+    assert managed_job.get_tags(include_internal=False, include_db=False) == ["env:prod"]
+    assert sorted(managed_job.get_tags()) == ["db:mydb", "dd.internal.resource:pg:1", "env:prod"]
 
 
 @pytest.mark.parametrize(

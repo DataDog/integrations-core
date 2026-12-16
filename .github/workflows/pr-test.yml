@@ -7,6 +7,11 @@ on:
         required: true
         type: string
 
+      ddev-version:
+        description: "PyPI ddev version specifier for non-core callers"
+        required: false
+        default: ""
+        type: string
       setup-env-vars:
         required: false
         default: ""
@@ -60,11 +65,12 @@ jobs:
       setup-env-vars: "${{ inputs.setup-env-vars }}"
       python-version: "${{ inputs.python-version }}"
       pytest-args: ${{ inputs.pytest-args }}
+      ddev-version: ${{ inputs.ddev-version }}
     secrets: inherit
     permissions:
       # needed for compute-matrix in test-target.yml
       contents: read
-      # needed for dd-sts in test-target.yml
+      # needed for Datadog WIF in test-target.yml
       id-token: write
 
   test-minimum-base-package:
@@ -96,12 +102,13 @@ jobs:
       setup-env-vars: "${{ inputs.setup-env-vars }}"
       python-version: "${{ inputs.python-version }}"
       pytest-args: ${{ inputs.pytest-args }}
+      ddev-version: ${{ inputs.ddev-version }}
       context: "pr"
     secrets: inherit
     permissions:
       # needed for compute-matrix in test-target.yml
       contents: read
-      # needed for dd-sts in test-target.yml
+      # needed for Datadog WIF in test-target.yml
       id-token: write
 
   save-event:
@@ -123,22 +130,23 @@ jobs:
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      # needed for dd-sts
+      # needed for Datadog WIF
       id-token: write
 
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Get Datadog credentials
-        id: dd-sts
+        id: dd-wif
         # Coverage upload is optional; keep non-blocking so fork PRs and OIDC outages don't fail the job
         continue-on-error: true
-        uses: DataDog/dd-sts-action@2e8187910199bd93129520183c093e19aa585c75 # v1.0.0
+        uses: DataDog/datadog-workload-identity-federation-github-action/intake@c99aa70b13689969f606ae732c7f9eaaeb44cd70 # v1.1.0
         with:
-          policy: integrations-coverage-api-key
+          org_uuid: ${{ secrets.DATADOG_ORG_UUID }}
+          exchange_retries: 5
 
       - name: Download all coverage artifacts
-        uses: actions/download-artifact@70fc10c6e5e1ce46ad2ea6f2b72d43f7d47b13c3 # v8.0.0
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: coverage-*
           path: coverage-reports
@@ -147,9 +155,9 @@ jobs:
       - name: Upload coverage to Datadog
         if: always()
         continue-on-error: true
-        uses: DataDog/coverage-upload-github-action@6c4bd935248daa6f0ef94e3e6ba71ad5ad079998 # v1.0.3
+        uses: DataDog/coverage-upload-github-action@d9548b1c3c4ab639d5d3ab29a1508af188975f77 # v1.0.5
         with:
-          api_key: ${{ steps.dd-sts.outputs.api_key }}
+          api_key: ${{ steps.dd-wif.outputs.api_key }}
           files: coverage-reports
           format: cobertura
 
@@ -166,7 +174,7 @@ jobs:
 
     steps:
       - name: Check status of required jobs
-        uses: re-actors/alls-green@05ac9388f0aebcb5727afa17fcccfecd6f8ec5fe # v1.2.2
+        uses: re-actors/alls-green@b5b5b37504aa4183270bd3d855c52a67f212be35 # v1.3.0
         with:
           jobs: ${{ toJSON(needs) }}
           allowed-skips: test, test-minimum-base-package

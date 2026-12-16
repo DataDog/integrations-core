@@ -22,9 +22,13 @@ from ddev.utils.github_async.models import (
     CheckRun,
     CheckRunConclusion,
     CheckRunStatus,
+    CombinedCommitStatus,
+    CommitStatus,
+    CommitStatusState,
     FileCommit,
     FileContent,
     GitReference,
+    GitTag,
     IssueComment,
     Label,
     PullRequest,
@@ -32,17 +36,21 @@ from ddev.utils.github_async.models import (
     PullRequestReviewComment,
     WorkflowJobsList,
     WorkflowRun,
+    WorkflowRunsList,
 )
-from ddev.utils.github_async.retry import RetryPolicy
+from ddev.utils.github_async.retry import SAFE_RETRY, RetryPolicy
 from ddev.utils.github_errors import GitHubBodyTooLongError, github_body_too_long_message
 from ddev.utils.rate_limiting import InstrumentedAsyncLimiter, RelaxedRateLimits
 
 from .factories import (
     make_artifacts_list,
     make_check_run,
+    make_combined_commit_status,
+    make_commit_status,
     make_file_commit,
     make_file_content,
     make_git_reference,
+    make_git_tag,
     make_issue_comment,
     make_pull_request,
     make_pull_request_review_comment,
@@ -50,6 +58,7 @@ from .factories import (
     make_workflow_dispatch_result,
     make_workflow_jobs_list,
     make_workflow_run,
+    make_workflow_runs_list,
 )
 
 # Stable URL baked into the default `create_workflow_dispatch` response. Exported so tests
@@ -135,6 +144,9 @@ def _default_response_factories() -> dict[str, Callable[[], Any]]:
         ),
         # Default to a completed/successful run so happy-path tests don't have to register one.
         'get_workflow_run': lambda: make_response(make_workflow_run()),
+        'list_workflow_runs': lambda: make_response(make_workflow_runs_list()),
+        'get_combined_commit_status': lambda: make_response(make_combined_commit_status()),
+        'create_commit_status': lambda: make_response(make_commit_status()),
         'create_check_run': lambda: make_response(make_check_run(status=CheckRunStatus.IN_PROGRESS)),
         'update_check_run': lambda: make_response(make_check_run()),
         # An empty page; tests that need artifacts register their own ArtifactsList.
@@ -145,6 +157,7 @@ def _default_response_factories() -> dict[str, Callable[[], Any]]:
         'download_artifact': lambda: None,
         # Git data / contents defaults. Tests that care about specific values register their own.
         'get_ref': lambda: make_response(make_git_reference()),
+        'get_tag': lambda: make_response(make_git_tag()),
         'create_ref': lambda: make_response(make_git_reference(ref='refs/heads/feature')),
         'get_content': lambda: make_response(make_file_content()),
         'create_or_update_file_contents': lambda: make_response(make_file_commit()),
@@ -165,7 +178,8 @@ class FakeAsyncGitHubClient:
     `GitHubResponse(data=value, headers={})`. Full `GitHubResponse` instances pass through.
     """
 
-    def __init__(self) -> None:
+    def __init__(self, *, safe_retry_policy: RetryPolicy = SAFE_RETRY) -> None:
+        self.safe_retry_policy = safe_retry_policy
         self.requests: list[RecordedRequest] = []
         self._oneshot_mocks: dict[str, list[_MockEntry]] = {}
         self._sticky_mocks: dict[str, list[_MockEntry]] = {}
@@ -500,6 +514,7 @@ class FakeAsyncGitHubClient:
             repo=repo,
             run_id=run_id,
             timeout=timeout,
+            retry=retry,
         )
 
     async def cancel_workflow_run(
@@ -521,6 +536,49 @@ class FakeAsyncGitHubClient:
 
     def enter_shutdown_mode(self, *, rate_limits: RelaxedRateLimits | None = None) -> None:
         self._call('enter_shutdown_mode', rate_limits=rate_limits)
+
+    async def get_combined_commit_status(
+        self,
+        owner: str,
+        repo: str,
+        ref: str,
+        per_page: int = 100,
+        timeout: float | None = None,
+        *,
+        retry: RetryPolicy | None = None,
+    ) -> AsyncIterator[GitHubResponse[CombinedCommitStatus]]:
+        kwargs = {'owner': owner, 'repo': repo, 'ref': ref, 'per_page': per_page, 'timeout': timeout}
+        self._record('get_combined_commit_status', **kwargs)
+        response = self._resolve_response('get_combined_commit_status', kwargs)
+        if isinstance(response, BaseException):
+            raise response
+        for page in response if isinstance(response, list) else [response]:
+            yield page if isinstance(page, GitHubResponse) else make_response(page)
+
+    async def create_commit_status(
+        self,
+        owner: str,
+        repo: str,
+        sha: str,
+        *,
+        state: CommitStatusState,
+        context: str | None = None,
+        description: str | None = None,
+        target_url: str | None = None,
+        timeout: float | None = None,
+        retry: RetryPolicy | None = None,
+    ) -> GitHubResponse[CommitStatus]:
+        return self._call(
+            'create_commit_status',
+            owner=owner,
+            repo=repo,
+            sha=sha,
+            state=state,
+            context=context,
+            description=description,
+            target_url=target_url,
+            timeout=timeout,
+        )
 
     async def create_check_run(
         self,
@@ -574,6 +632,40 @@ class FakeAsyncGitHubClient:
             timeout=timeout,
         )
 
+    async def list_workflow_runs(
+        self,
+        owner: str,
+        repo: str,
+        workflow_id: str | int,
+        per_page: int = 30,
+        timeout: float | None = None,
+        *,
+        branch: str | None = None,
+        event: str | None = None,
+        created: str | None = None,
+        retry: RetryPolicy | None = None,
+    ) -> AsyncIterator[GitHubResponse[WorkflowRunsList]]:
+        kwargs = {
+            'owner': owner,
+            'repo': repo,
+            'workflow_id': workflow_id,
+            'per_page': per_page,
+            'timeout': timeout,
+            'branch': branch,
+            'event': event,
+            'created': created,
+        }
+        self._record('list_workflow_runs', **kwargs)
+        response = self._resolve_response('list_workflow_runs', kwargs)
+        if isinstance(response, BaseException):
+            raise response
+        pages = response if isinstance(response, list) else [response]
+        for page in pages:
+            if isinstance(page, GitHubResponse):
+                yield page
+            else:
+                yield GitHubResponse.model_validate({'data': page, 'headers': {}})
+
     async def list_workflow_run_artifacts(
         self,
         owner: str,
@@ -624,6 +716,7 @@ class FakeAsyncGitHubClient:
             run_id=run_id,
             per_page=per_page,
             timeout=timeout,
+            retry=retry,
         )
         response = self._resolve_response(
             'list_workflow_jobs',
@@ -672,6 +765,17 @@ class FakeAsyncGitHubClient:
         retry: RetryPolicy | None = None,
     ) -> GitHubResponse[GitReference]:
         return self._call('get_ref', owner=owner, repo=repo, ref=ref, timeout=timeout)
+
+    async def get_tag(
+        self,
+        owner: str,
+        repo: str,
+        tag_sha: str,
+        timeout: float | None = None,
+        *,
+        retry: RetryPolicy | None = None,
+    ) -> GitHubResponse[GitTag]:
+        return self._call('get_tag', owner=owner, repo=repo, tag_sha=tag_sha, timeout=timeout)
 
     async def create_ref(
         self,

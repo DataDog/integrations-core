@@ -6,6 +6,7 @@ import copy
 import functools
 import os
 from collections import defaultdict
+from collections.abc import Callable
 from time import time
 
 import psycopg
@@ -79,6 +80,7 @@ from .util import (
     STAT_IO_METRICS,
     STAT_SUBSCRIPTION_METRICS,
     STAT_SUBSCRIPTION_STATS_METRICS,
+    STAT_SUBSCRIPTION_STATS_METRICS_LT_19,
     STAT_WAL_METRICS,
     STAT_WAL_METRICS_LT_18,
     SUBSCRIPTION_STATE_METRICS,
@@ -92,7 +94,7 @@ from .util import (
     payload_pg_version,
     warning_with_tags,
 )
-from .version_utils import V9, V9_2, V10, V12, V13, V14, V15, V16, V17, V18, VersionUtils
+from .version_utils import V9, V9_2, V10, V12, V13, V14, V15, V16, V17, V18, V19, PostgresVersion, VersionUtils
 
 try:
     import datadog_agent
@@ -113,7 +115,6 @@ class PostgreSql(DatabaseCheck):
 
     SOURCE_TYPE_NAME = 'postgresql'
     SERVICE_CHECK_NAME = 'postgres.can_connect'
-    METADATA_TRANSFORMERS = {'version': VersionUtils.transform_version}
 
     HA_SUPPORTED = True
 
@@ -317,13 +318,25 @@ class PostgreSql(DatabaseCheck):
         """
         db context manager that yields a healthy connection to the main database
         """
+        if self._db and not self._db.closed:
+            transaction_status = self._db.info.transaction_status
+            if transaction_status == psycopg.pq.TransactionStatus.ACTIVE:
+                # A previous command was interrupted without its result being consumed (for example, a socket
+                # error raised by psycopg while waiting on the server). libpq still considers it in flight and
+                # rejects every new command with "another command is already in progress", so the connection
+                # can't be reused.
+                self.log.warning(
+                    "Connection to the database %s was left with a command in progress, reconnecting",
+                    self._config.dbname,
+                )
+                self._close_db()
+            elif transaction_status in (psycopg.pq.TransactionStatus.INTRANS, psycopg.pq.TransactionStatus.INERROR):
+                self._db.rollback()
         if not self._db or self._db.closed:
             # if the connection is closed, we need to reinitialize the connection
             self._db = self._new_connection(self._config.dbname)
             # once the connection is reinitialized, we need to reload the pg_settings
             self._load_pg_settings(self._db)
-        if self._db.info.status != psycopg.pq.ConnStatus.OK:
-            self._db.rollback()
         try:
             yield self._db
         except (psycopg.InterfaceError, InterruptedError):
@@ -365,22 +378,17 @@ class PostgreSql(DatabaseCheck):
         per_database_queries = []  # queries that need to be run per database, used for autodiscovery
         if self.version >= V9_2:
             q_pg_stat_database = copy.deepcopy(QUERY_PG_STAT_DATABASE)
-            if len(self._config.ignore_databases) > 0:
-                q_pg_stat_database["query"] += " WHERE " + " AND ".join(
-                    "datname not ilike '{}'".format(db) for db in self._config.ignore_databases
-                )
             q_pg_stat_database_conflicts = copy.deepcopy(QUERY_PG_STAT_DATABASE_CONFLICTS)
+            conditions = []
+            if not self._config.dbstrict:
+                conditions.append("NOT datistemplate")
             if len(self._config.ignore_databases) > 0:
-                q_pg_stat_database_conflicts["query"] += " WHERE " + " AND ".join(
-                    "datname not ilike '{}'".format(db) for db in self._config.ignore_databases
-                )
-
-            if self._config.dbstrict and len(self._config.ignore_databases) == 0:
-                q_pg_stat_database["query"] += " WHERE datname in('{}')".format(self._config.dbname)
-                q_pg_stat_database_conflicts["query"] += " WHERE datname in('{}')".format(self._config.dbname)
-            elif self._config.dbstrict and len(self._config.ignore_databases) > 0:
-                q_pg_stat_database["query"] += " AND datname in('{}')".format(self._config.dbname)
-                q_pg_stat_database_conflicts["query"] += " AND datname in('{}')".format(self._config.dbname)
+                conditions.extend("datname not ilike '{}'".format(db) for db in self._config.ignore_databases)
+            if self._config.dbstrict:
+                conditions.append("datname in('{}')".format(self._config.dbname))
+            where_clause = " WHERE " + " AND ".join(conditions)
+            q_pg_stat_database["query"] += where_clause
+            q_pg_stat_database_conflicts["query"] += where_clause
 
             queries.extend(
                 [
@@ -438,7 +446,9 @@ class PostgreSql(DatabaseCheck):
             queries.append(QUERY_PG_REPLICATION_SLOTS_STATS)
             queries.append(SUBSCRIPTION_STATE_METRICS)
         if self.version >= V15:
-            queries.append(STAT_SUBSCRIPTION_STATS_METRICS)
+            queries.append(
+                STAT_SUBSCRIPTION_STATS_METRICS if self.version >= V19 else STAT_SUBSCRIPTION_STATS_METRICS_LT_19
+            )
             queries.append(QUERY_PG_STAT_RECOVERY_PREFETCH)
         if self.version >= V16:
             if self._config.dbm:
@@ -464,7 +474,9 @@ class PostgreSql(DatabaseCheck):
                 per_database_queries.append(query)
 
         if self.autodiscovery:
-            self._collect_dynamic_queries_autodiscovery(per_database_queries)
+            # Executors compiled from previous definitions must not be reused.
+            self._per_database_query_defs = per_database_queries
+            self._per_database_executors = {}
         else:
             queries.extend(per_database_queries)
         self._dynamic_queries.append(self._new_query_executor(queries, db=self.db))
@@ -498,6 +510,8 @@ class PostgreSql(DatabaseCheck):
         self.log.debug("Cleaning state")
         self.metrics_cache.clean_state()
         self._dynamic_queries = []
+        self._per_database_query_defs: list[dict] = []
+        self._per_database_executors: dict[str, QueryExecutor] = {}
 
     def _get_debug_tags(self):
         return ['agent_hostname:{}'.format(self.agent_hostname)]
@@ -572,9 +586,21 @@ class PostgreSql(DatabaseCheck):
                 self.cluster_name = cursor.fetchone()[0]
 
     def load_version(self):
-        self.raw_version = self._version_utils.get_raw_version(self.db())
-        self.version = self._version_utils.parse_version(self.raw_version)
-        self.set_metadata('version', self.raw_version)
+        version_num, raw_version = self._version_utils.get_version_info(self.db())
+        version = PostgresVersion.from_version_num(version_num)
+        self.version = version
+        self.raw_version = raw_version
+        self.set_metadata(
+            'version',
+            self.raw_version,
+            scheme='parts',
+            final_scheme='semver',
+            part_map={
+                'major': str(self.version.major),
+                'minor': str(self.version.minor),
+                'patch': str(self.version.patch),
+            },
+        )
 
     def _initialize_statement_metrics(self):
         if not self._config.dbm:
@@ -833,36 +859,58 @@ class PostgreSql(DatabaseCheck):
 
         self.metrics_cache.table_activity_metrics[db][tablename][metric_name] = value
 
-    def _collect_metric_autodiscovery(self, instance_tags, scope_groups: list[tuple[str, list[dict]]]):
+    def _collect_metric_autodiscovery(self, collectors: list[tuple[str, Callable[[str], None]]]):
         """
         Collect metrics for every autodiscovered database, visiting each database once so its
         connection pool stays warm across all of its queries.
 
-        Each `scope_groups` entry pairs a telemetry scope type with its scopes; time is reported per
-        group. A group that raises for one database does not skip that database's remaining groups.
+        Each `collectors` entry pairs a telemetry scope type with a function that collects that group
+        for one database; time is reported per group. A group that raises for one database does not
+        skip that database's remaining groups.
         """
-        if not self.autodiscovery:
-            return
-
-        groups = [(scope_type, scopes) for scope_type, scopes in scope_groups if scopes]
-        if not groups:
+        if not self.autodiscovery or not collectors:
             return
 
         elapsed_ms_by_scope_type = defaultdict(float)
         databases = self.autodiscovery.get_items()
+        self._prune_per_database_executors(databases)
         for db in databases:
-            for scope_type, scopes in groups:
+            for scope_type, collect in collectors:
                 start_time = time()
                 try:
-                    for scope in scopes:
-                        self._query_scope(scope, instance_tags, False, dbname=db)
+                    collect(db)
                 except Exception as e:
                     self.log.error("Error collecting metrics for database %s %s", db, str(e))
                 finally:
                     elapsed_ms_by_scope_type[scope_type] += (time() - start_time) * 1000
 
-        for scope_type, _ in groups:
+        for scope_type, _ in collectors:
             self._report_autodiscovery_timing(scope_type, elapsed_ms_by_scope_type[scope_type])
+
+    def _collect_scopes(self, scopes: list[dict], instance_tags: list[str], dbname: str) -> None:
+        for scope in scopes:
+            self._query_scope(scope, instance_tags, False, dbname=dbname)
+
+    def _execute_per_database_queries(self, dbname: str) -> None:
+        self._per_database_executor(dbname).execute()
+
+    def _per_database_executor(self, dbname: str) -> QueryExecutor:
+        """
+        Executors are kept per database because each `Query` tracks its own last execution time;
+        a shared executor would run `collection_interval` queries for only the first database.
+        """
+        executor = self._per_database_executors.get(dbname)
+        if executor is None:
+            executor = self._new_query_executor(
+                self._per_database_query_defs, db=functools.partial(self.db_pool.get_connection, dbname)
+            )
+            executor.compile_queries()
+            self._per_database_executors[dbname] = executor
+        return executor
+
+    def _prune_per_database_executors(self, databases: list[str]) -> None:
+        for dbname in self._per_database_executors.keys() - set(databases):
+            del self._per_database_executors[dbname]
 
     def _report_autodiscovery_timing(self, scope_type: str, elapsed_ms: float) -> None:
         self.histogram(
@@ -887,17 +935,24 @@ class PostgreSql(DatabaseCheck):
                 ),
             )
 
-    def _collect_dynamic_queries_autodiscovery(self, queries):
-        if not self.autodiscovery:
-            return
-
-        databases = self.autodiscovery.get_items()
-        for dbname in databases:
-            db = functools.partial(self.db_pool.get_connection, dbname=dbname)
-            self._dynamic_queries.append(self._new_query_executor(queries, db=db))
-
     def _emit_running_metric(self):
         self.gauge("running", 1, tags=self.tags_without_db, hostname=self.reported_hostname)
+
+    def _get_connection_metrics_by_db(self):
+        connection_metrics_by_db = copy.deepcopy(CONNECTION_METRICS_BY_DB)
+        if self._config.dbstrict:
+            escaped_dbname = self._config.dbname.replace("'", "''")
+            conditions = [f"(NOT datistemplate OR datname = '{escaped_dbname}')"]
+        else:
+            conditions = ["NOT datistemplate"]
+        if len(self._config.ignore_databases) > 0:
+            escaped_databases = ["'{}'".format(db.replace("'", "''")) for db in self._config.ignore_databases]
+            conditions.append("datname NOT IN ({})".format(", ".join(escaped_databases)))
+        where_clause = f"WHERE {' AND '.join(conditions)}"
+        # Preserve literal braces through the metric query formatter.
+        where_clause = where_clause.replace("{", "{{").replace("}", "}}")
+        connection_metrics_by_db["query"] = connection_metrics_by_db["query"].format(where_clause=where_clause)
+        return connection_metrics_by_db
 
     def _collect_stats(self, instance_tags):
         """Query pg_stat_* for various metrics
@@ -911,14 +966,7 @@ class PostgreSql(DatabaseCheck):
 
         metric_scope = [CONNECTION_METRICS]
 
-        connection_metrics_by_db = copy.deepcopy(CONNECTION_METRICS_BY_DB)
-        databases_to_ignore = ""
-        if len(self._config.ignore_databases) > 0:
-            escaped_databases = ["'{}'".format(db.replace("'", "''")) for db in self._config.ignore_databases]
-            databases_to_ignore = "AND datname NOT IN ({})".format(", ".join(escaped_databases))
-        connection_metrics_by_db["query"] = connection_metrics_by_db["query"].format(
-            ignore_database_filter=databases_to_ignore
-        )
+        connection_metrics_by_db = self._get_connection_metrics_by_db()
         metric_scope.append(connection_metrics_by_db)
         self.log.debug("Connection Metrics by DB query [%s]", connection_metrics_by_db["query"])
 
@@ -981,16 +1029,30 @@ class PostgreSql(DatabaseCheck):
             activity_metrics = self.metrics_cache.get_activity_metrics(self.version)
             self._query_scope(activity_metrics, instance_tags, False)
 
+        # Must be built before the autodiscovery pass, which uses the per-database query definitions.
+        dynamic_queries = self.dynamic_queries
+
         # With autodiscovery, every per-database scope is collected in a single pass over the
         # database list so that each database is visited once. Without it, continue just with dbname.
         if self.autodiscovery:
-            self._collect_metric_autodiscovery(
-                instance_tags,
-                scope_groups=[
-                    ('_collect_relations_autodiscovery', relations_scopes),
-                    ('_collect_stat_autodiscovery', per_database_metric_scope),
-                ],
-            )
+            collectors = []
+            if relations_scopes:
+                collectors.append(
+                    (
+                        '_collect_relations_autodiscovery',
+                        functools.partial(self._collect_scopes, relations_scopes, instance_tags),
+                    )
+                )
+            if per_database_metric_scope:
+                collectors.append(
+                    (
+                        '_collect_stat_autodiscovery',
+                        functools.partial(self._collect_scopes, per_database_metric_scope, instance_tags),
+                    )
+                )
+            if self._per_database_query_defs:
+                collectors.append(('_collect_dynamic_autodiscovery', self._execute_per_database_queries))
+            self._collect_metric_autodiscovery(collectors)
         elif per_database_metric_scope:
             metric_scope.extend(per_database_metric_scope)
 
@@ -1000,8 +1062,8 @@ class PostgreSql(DatabaseCheck):
         for scope in self._config.custom_metrics:
             self._query_scope(scope, instance_tags, True)
 
-        if self.dynamic_queries:
-            for dynamic_query in self.dynamic_queries:
+        if dynamic_queries:
+            for dynamic_query in dynamic_queries:
                 dynamic_query.execute()
 
     def build_token_provider(self) -> TokenProvider:

@@ -17,9 +17,10 @@ from .conftest import (
     EXTRA_EXPECTED_CONTAINER_METRICS_LINUX,
     EXTRA_NETWORK_METRICS,
     INSTANCE_TAGS,
+    V4_ENDPOINT,
     mocked_get_tags_v4,
     mocked_is_excluded,
-    mocked_requests_get_linux_v4,
+    serve_linux_v4,
 )
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -28,7 +29,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 @pytest.mark.unit
 def test_no_config(aggregator, dd_run_check):
     # Set a dummy url to emulate API v4
-    os.environ['ECS_CONTAINER_METADATA_URI_V4'] = 'http://169.254.170.2/v4/xxx-xxx'
+    os.environ['ECS_CONTAINER_METADATA_URI_V4'] = V4_ENDPOINT
 
     instance = {}
     check = FargateCheck('ecs_fargate', {}, [instance])
@@ -37,17 +38,15 @@ def test_no_config(aggregator, dd_run_check):
 
 
 @pytest.mark.integration
-def test_successful_check_linux_v4(check, aggregator, dd_run_check):
+def test_successful_check_linux_v4(check, aggregator, dd_run_check, fake_http_response):
     """
     Testing successful fargate check on Linux on ECS ENDPOINT API v4.
     """
 
-    with mock.patch(
-        'datadog_checks.ecs_fargate.ecs_fargate.requests.Session.get', side_effect=mocked_requests_get_linux_v4
-    ):
-        with mock.patch("datadog_checks.ecs_fargate.ecs_fargate.get_tags", side_effect=mocked_get_tags_v4):
-            with mock.patch("datadog_checks.ecs_fargate.ecs_fargate.c_is_excluded", side_effect=mocked_is_excluded):
-                dd_run_check(check)
+    serve_linux_v4(fake_http_response)
+    with mock.patch("datadog_checks.ecs_fargate.ecs_fargate.get_tags", side_effect=mocked_get_tags_v4):
+        with mock.patch("datadog_checks.ecs_fargate.ecs_fargate.c_is_excluded", side_effect=mocked_is_excluded):
+            dd_run_check(check)
 
     aggregator.assert_service_check("fargate_check", status=FargateCheck.OK, tags=INSTANCE_TAGS, count=1)
 

@@ -2,6 +2,18 @@
 
 <!-- towncrier release notes start -->
 
+## 10.0.2 / 2026-10-29 / Agent 7.86.0
+
+***Fixed***:
+
+* Bump pyvmomi to 9.0.0.0 so vSAN health metrics can be collected from vCenter 9.0.x. pyvmomi 8.0.3.0.1 declared the result type of `VsanPerfQueryClusterHealth` as the abstract `vmodl.DynamicData[]` rather than `vim.cluster.VsanClusterHealthGroup[]`, so it could only determine the concrete type from an `xsi:type` attribute that vCenter 9.0.x no longer sends. Collection failed with `AttributeError: groupId` while deserializing the response. ([#25676](https://github.com/DataDog/integrations-core/pull/25676))
+
+## 10.0.1 / 2026-10-08 / Agent 7.85.0
+
+***Fixed***:
+
+* Do not stop vSAN collection for an entire vCenter when a single cluster fails, and log the real error instead of the retry failure that masked it. ([#25435](https://github.com/DataDog/integrations-core/pull/25435))
+
 ## 10.0.0 / 2026-10-01
 
 ***Changed***:
