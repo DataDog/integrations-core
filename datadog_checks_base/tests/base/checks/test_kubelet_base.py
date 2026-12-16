@@ -64,7 +64,6 @@ def test_retrieve_pod_list_with_fractional_finished_at(monkeypatch, mock_http_re
     assert retrieved['expired_count'] == 0
 
 
-
 @pytest.mark.parametrize(
     'credentials, expected_options',
     [
