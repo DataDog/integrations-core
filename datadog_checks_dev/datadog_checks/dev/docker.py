@@ -514,7 +514,7 @@ class ComposeFileUp(LazyFunction):
         compose_file: str,
         build: bool = False,
         service_name: str | None = None,
-        capture: str | None = None,
+        capture: bool | str | None = True,
         wait_for_health: bool = True,
     ):
         self.compose_file = compose_file
