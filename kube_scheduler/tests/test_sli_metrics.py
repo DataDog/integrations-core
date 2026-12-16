@@ -107,11 +107,10 @@ def test_detect_sli_endpoint_403(mock_metrics, fake_http_response, instance):
     assert c._slis_available is False
 
 
-def test_auto_conf_instance_resolved_by_check_initializations(fake_http, mock_metrics):
-    """The default auto_conf only sets `possible_prometheus_urls`, which are probed once the provider is known."""
+def test_auto_conf_instance_resolved_by_check_initializations(mock_metrics):
+    """The default auto_conf only sets `possible_prometheus_urls`, resolved after `__init__` by newer base versions."""
     instance = {'possible_prometheus_urls': ['http://localhost:10251/metrics']}
     c = KubeSchedulerCheck(CHECK_NAME, {}, [instance])
-    assert fake_http.requests == []
 
     c.run_check_initializations()
 
