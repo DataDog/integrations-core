@@ -201,3 +201,19 @@ def test_repair_darwin_repairs_external_ddtrace_and_preserves_other_external_whe
         record_rows = list(csv.reader(io.TextIOWrapper(wheel.open(record_path), encoding='utf-8')))
         assert all(row[0] != LIBDDWAF_PATH for row in record_rows)
     assert (external_dir / other_wheel.name).read_bytes() == original_other_contents
+
+
+@pytest.mark.parametrize(
+    'rpath, expected',
+    [
+        pytest.param('$ORIGIN:$ORIGIN/../pkg.libs', ['$ORIGIN', '$ORIGIN/../pkg.libs'], id='origin-relative'),
+        pytest.param('${ORIGIN}/../pkg.libs', ['${ORIGIN}/../pkg.libs'], id='braced-origin'),
+        pytest.param('$ORIGIN:$$ORIGIN', ['$ORIGIN'], id='escaped-origin'),
+        pytest.param('$ORIGIN/../..', [], id='origin-escaping-wheel'),
+        pytest.param('/usr/local/lib:lib::$ORIGIN', ['$ORIGIN'], id='absolute-relative-and-empty'),
+    ],
+)
+def test_rpath_entries_inside_wheel_keeps_only_origin_entries_inside_wheel(
+    tmp_path: Path, rpath: str, expected: list[str]
+):
+    assert repair_wheels.rpath_entries_inside_wheel(rpath, tmp_path / 'pkg', tmp_path) == expected
