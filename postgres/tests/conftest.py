@@ -42,10 +42,7 @@ INSTANCE = {
 
 
 E2E_METADATA = {
-    'start_commands': get_e2e_apt_build_deps_commands(
-        'psycopg-c',
-        ('build-essential', 'python3-dev', 'libpq-dev'),
-    ),
+    'start_commands': get_e2e_apt_build_deps_commands('psycopg-c', 'build-essential', 'python3-dev', 'libpq-dev'),
 }
 
 

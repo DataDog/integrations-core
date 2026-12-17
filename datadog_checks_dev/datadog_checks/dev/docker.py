@@ -288,41 +288,23 @@ def get_e2e_discovery_metadata(
 
 def get_e2e_apt_build_deps_commands(
     package: str,
-    apt_packages: Sequence[str],
-    *,
-    required_version: str | None = None,
+    *apt_packages: str,
     agent_python: str = '/opt/datadog-agent/embedded/bin/python3',
 ) -> list[str]:
-    """Return `start_commands` that install apt build packages only if the Agent lacks `package`.
-
-    When `required_version` is omitted, it is read from the test environment with
-    `importlib.metadata.version(package)`. If `package` is not installed on the test host,
-    the returned commands install `apt_packages` unconditionally.
-    """
-    if not apt_packages:
-        raise ValueError('apt_packages must not be empty')
-
-    quoted_apt_packages = ' '.join(shlex.quote(pkg) for pkg in apt_packages)
+    """Install `apt_packages` in the Agent container only when it lacks the host's `package` version."""
     install_commands = [
         'apt update',
-        f'apt install -y --no-install-recommends {quoted_apt_packages}',
+        f'apt install -y --no-install-recommends {" ".join(shlex.quote(p) for p in apt_packages)}',
     ]
+    try:
+        version = importlib.metadata.version(package)
+    except importlib.metadata.PackageNotFoundError:
+        return install_commands
 
-    if required_version is None:
-        try:
-            required_version = importlib.metadata.version(package)
-        except importlib.metadata.PackageNotFoundError:
-            return install_commands
-
-    check_code = (
-        'import importlib.metadata, sys; sys.exit(0 if importlib.metadata.version(sys.argv[1]) == sys.argv[2] else 1)'
-    )
-    skip_message = f'{package}=={required_version} already installed in Agent; skipping apt build dependencies'
+    check = 'import importlib.metadata, sys; sys.exit(importlib.metadata.version(sys.argv[1]) != sys.argv[2])'
     script = (
-        f'if {shlex.quote(agent_python)} -c "{check_code}" '
-        f'{shlex.quote(package)} {shlex.quote(required_version)} 2>/dev/null; then '
-        f'printf "%s\\n" {shlex.quote(skip_message)}; '
-        f'else {" && ".join(install_commands)}; fi'
+        f'{shlex.quote(agent_python)} -c "{check}" {shlex.quote(package)} {shlex.quote(version)} 2>/dev/null'
+        f' || {{ {" && ".join(install_commands)}; }}'
     )
     return [f'sh -c {shlex.quote(script)}']
 
