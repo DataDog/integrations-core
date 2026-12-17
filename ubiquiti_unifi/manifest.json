@@ -32,6 +32,9 @@
     "sales_email": "info@datadoghq.com"
   },
   "assets": {
+    "dashboards": {
+      "Ubiquiti UniFi overview": "assets/dashboards/ubiquiti_unifi_overview.json"
+    },
     "logs": {
       "source": "ubiquiti_unifi"
     },

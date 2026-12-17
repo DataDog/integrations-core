@@ -1,0 +1,5158 @@
+{
+  "title": "Ubiquiti UniFi overview",
+  "description": "Monitor local Ubiquiti UniFi OS consoles and self-hosted Network Applications across gateways, switches, access points, WAN links, VPN sessions, clients, and live events.",
+  "widgets": [
+    {
+      "id": 1000002,
+      "definition": {
+        "title": "About",
+        "background_color": "white",
+        "show_title": true,
+        "type": "group",
+        "layout_type": "ordered",
+        "widgets": [
+          {
+            "id": 1000001,
+            "definition": {
+              "type": "note",
+              "content": "## Ubiquiti UniFi Overview\n\nMonitor local Ubiquiti UniFi OS consoles and self-hosted Network Applications across gateways, switches, access points, WAN links, VPN sessions, connected clients, and live events.\n\nMetrics are collected via a single local X-API-Key across the Official Integration API and local /stat/{device,health,sta} telemetry endpoints, with automatic fallback when /stat/* is unavailable.\n\n### Quick Navigation\n\n- [NDM Devices](/devices?query=device_vendor%3Aubiquiti)\n- [NDM Topology Map](/devices/maps/topology?cloud-maps__provider=ndm&cloud-maps__query=-Resource%3Andm_unmonitored%20vendor%3Aubiquiti)\n- [UniFi Logs](/logs?query=source%3Aubiquiti_unifi)",
+              "background_color": "white",
+              "font_size": "14",
+              "text_align": "left",
+              "vertical_align": "top",
+              "show_tick": false,
+              "has_padding": true
+            },
+            "layout": {
+              "x": 0,
+              "y": 0,
+              "width": 4,
+              "height": 9
+            }
+          }
+        ]
+      },
+      "layout": {
+        "x": 0,
+        "y": 0,
+        "width": 4,
+        "height": 10
+      }
+    },
+    {
+      "id": 1000015,
+      "definition": {
+        "title": "Executive Summary & Console Health",
+        "background_color": "vivid_blue",
+        "show_title": true,
+        "type": "group",
+        "layout_type": "ordered",
+        "widgets": [
+          {
+            "id": 1000003,
+            "definition": {
+              "title": "Console API reachability",
+              "title_size": "16",
+              "title_align": "left",
+              "type": "query_value",
+              "requests": [
+                {
+                  "response_format": "scalar",
+                  "queries": [
+                    {
+                      "data_source": "metrics",
+                      "name": "q",
+                      "query": "min:ubiquiti_unifi.can_connect{$console_host}",
+                      "aggregator": "last"
+                    }
+                  ],
+                  "formulas": [
+                    {
+                      "formula": "q",
+                      "alias": "Reachable"
+                    }
+                  ],
+                  "conditional_formats": [
+                    {
+                      "comparator": "<",
+                      "palette": "white_on_red",
+                      "value": 1
+                    },
+                    {
+                      "comparator": ">=",
+                      "palette": "white_on_green",
+                      "value": 1
+                    }
+                  ]
+                }
+              ],
+              "autoscale": true,
+              "precision": 0,
+              "timeseries_background": {
+                "type": "area"
+              }
+            },
+            "layout": {
+              "x": 0,
+              "y": 0,
+              "width": 2,
+              "height": 2
+            }
+          },
+          {
+            "id": 1000004,
+            "definition": {
+              "title": "Adopted devices online",
+              "title_size": "16",
+              "title_align": "left",
+              "type": "query_value",
+              "requests": [
+                {
+                  "response_format": "scalar",
+                  "queries": [
+                    {
+                      "data_source": "metrics",
+                      "name": "q",
+                      "query": "sum:ubiquiti_unifi.site.devices{$console_host,$site_name,$device_type,device_state:online}",
+                      "aggregator": "last"
+                    }
+                  ],
+                  "formulas": [
+                    {
+                      "formula": "q",
+                      "alias": "Online"
+                    }
+                  ],
+                  "conditional_formats": [
+                    {
+                      "comparator": ">",
+                      "palette": "green_on_white",
+                      "value": 0
+                    },
+                    {
+                      "comparator": "<=",
+                      "palette": "white_on_red",
+                      "value": 0
+                    }
+                  ]
+                }
+              ],
+              "autoscale": true,
+              "precision": 0,
+              "timeseries_background": {
+                "type": "area"
+              }
+            },
+            "layout": {
+              "x": 2,
+              "y": 0,
+              "width": 2,
+              "height": 2
+            }
+          },
+          {
+            "id": 1000005,
+            "definition": {
+              "title": "Devices not online",
+              "title_size": "16",
+              "title_align": "left",
+              "type": "query_value",
+              "requests": [
+                {
+                  "response_format": "scalar",
+                  "queries": [
+                    {
+                      "data_source": "metrics",
+                      "name": "q",
+                      "query": "sum:ubiquiti_unifi.site.devices{$console_host,$site_name,$device_type,!device_state:online}",
+                      "aggregator": "last"
+                    }
+                  ],
+                  "formulas": [
+                    {
+                      "formula": "default_zero(q)",
+                      "alias": "Not online"
+                    }
+                  ],
+                  "conditional_formats": [
+                    {
+                      "comparator": ">",
+                      "palette": "white_on_red",
+                      "value": 0
+                    },
+                    {
+                      "comparator": "<=",
+                      "palette": "green_on_white",
+                      "value": 0
+                    }
+                  ]
+                }
+              ],
+              "autoscale": true,
+              "precision": 0,
+              "timeseries_background": {
+                "type": "area"
+              }
+            },
+            "layout": {
+              "x": 4,
+              "y": 0,
+              "width": 2,
+              "height": 2
+            }
+          },
+          {
+            "id": 1000006,
+            "definition": {
+              "title": "Pending adoption",
+              "title_size": "16",
+              "title_align": "left",
+              "type": "query_value",
+              "requests": [
+                {
+                  "response_format": "scalar",
+                  "queries": [
+                    {
+                      "data_source": "metrics",
+                      "name": "q",
+                      "query": "max:ubiquiti_unifi.device.pending_adoption.count{$console_host}",
+                      "aggregator": "last"
+                    }
+                  ],
+                  "formulas": [
+                    {
+                      "formula": "q",
+                      "alias": "Pending"
+                    }
+                  ],
+                  "conditional_formats": [
+                    {
+                      "comparator": ">",
+                      "palette": "yellow_on_white",
+                      "value": 0
+                    }
+                  ]
+                }
+              ],
+              "autoscale": true,
+              "precision": 0,
+              "timeseries_background": {
+                "type": "area"
+              }
+            },
+            "layout": {
+              "x": 6,
+              "y": 0,
+              "width": 2,
+              "height": 2
+            }
+          },
+          {
+            "id": 1000007,
+            "definition": {
+              "title": "Firmware updates available",
+              "title_size": "16",
+              "title_align": "left",
+              "type": "query_value",
+              "requests": [
+                {
+                  "response_format": "scalar",
+                  "queries": [
+                    {
+                      "data_source": "metrics",
+                      "name": "q",
+                      "query": "sum:ubiquiti_unifi.device.firmware.updatable{$console_host,$site_name,$device_type,$device_name,$device_id}",
+                      "aggregator": "last"
+                    }
+                  ],
+                  "formulas": [
+                    {
+                      "formula": "q",
+                      "alias": "Updatable"
+                    }
+                  ],
+                  "conditional_formats": [
+                    {
+                      "comparator": ">",
+                      "palette": "yellow_on_white",
+                      "value": 0
+                    }
+                  ]
+                }
+              ],
+              "autoscale": true,
+              "precision": 0,
+              "timeseries_background": {
+                "type": "area"
+              }
+            },
+            "layout": {
+              "x": 0,
+              "y": 2,
+              "width": 2,
+              "height": 2
+            }
+          },
+          {
+            "id": 1000008,
+            "definition": {
+              "title": "Total connected clients",
+              "title_size": "16",
+              "title_align": "left",
+              "type": "query_value",
+              "requests": [
+                {
+                  "response_format": "scalar",
+                  "queries": [
+                    {
+                      "data_source": "metrics",
+                      "name": "q",
+                      "query": "sum:ubiquiti_unifi.site.clients{$console_host,$site_name}",
+                      "aggregator": "last"
+                    }
+                  ],
+                  "formulas": [
+                    {
+                      "formula": "q",
+                      "alias": "Clients"
+                    }
+                  ]
+                }
+              ],
+              "autoscale": true,
+              "precision": 0,
+              "timeseries_background": {
+                "type": "area"
+              }
+            },
+            "layout": {
+              "x": 2,
+              "y": 2,
+              "width": 2,
+              "height": 2
+            }
+          },
+          {
+            "id": 1000009,
+            "definition": {
+              "title": "Configured networks",
+              "title_size": "16",
+              "title_align": "left",
+              "type": "query_value",
+              "requests": [
+                {
+                  "response_format": "scalar",
+                  "queries": [
+                    {
+                      "data_source": "metrics",
+                      "name": "q",
+                      "query": "sum:ubiquiti_unifi.site.networks{$console_host,$site_name}",
+                      "aggregator": "last"
+                    }
+                  ],
+                  "formulas": [
+                    {
+                      "formula": "q",
+                      "alias": "Networks"
+                    }
+                  ]
+                }
+              ],
+              "autoscale": true,
+              "precision": 0,
+              "timeseries_background": {
+                "type": "area"
+              }
+            },
+            "layout": {
+              "x": 4,
+              "y": 2,
+              "width": 2,
+              "height": 2
+            }
+          },
+          {
+            "id": 1000010,
+            "definition": {
+              "title": "Configured WANs",
+              "title_size": "16",
+              "title_align": "left",
+              "type": "query_value",
+              "requests": [
+                {
+                  "response_format": "scalar",
+                  "queries": [
+                    {
+                      "data_source": "metrics",
+                      "name": "q",
+                      "query": "sum:ubiquiti_unifi.site.wans{$console_host,$site_name}",
+                      "aggregator": "last"
+                    }
+                  ],
+                  "formulas": [
+                    {
+                      "formula": "q",
+                      "alias": "WANs"
+                    }
+                  ]
+                }
+              ],
+              "autoscale": true,
+              "precision": 0,
+              "timeseries_background": {
+                "type": "area"
+              }
+            },
+            "layout": {
+              "x": 6,
+              "y": 2,
+              "width": 2,
+              "height": 2
+            }
+          },
+          {
+            "id": 1000011,
+            "definition": {
+              "title": "Wi-Fi SSIDs",
+              "title_size": "16",
+              "title_align": "left",
+              "type": "query_value",
+              "requests": [
+                {
+                  "response_format": "scalar",
+                  "queries": [
+                    {
+                      "data_source": "metrics",
+                      "name": "q",
+                      "query": "sum:ubiquiti_unifi.site.wifi_broadcasts{$console_host,$site_name}",
+                      "aggregator": "last"
+                    }
+                  ],
+                  "formulas": [
+                    {
+                      "formula": "q",
+                      "alias": "SSIDs"
+                    }
+                  ]
+                }
+              ],
+              "autoscale": true,
+              "precision": 0,
+              "timeseries_background": {
+                "type": "area"
+              }
+            },
+            "layout": {
+              "x": 0,
+              "y": 4,
+              "width": 2,
+              "height": 2
+            }
+          },
+          {
+            "id": 1000012,
+            "definition": {
+              "title": "Site-to-site VPN tunnels",
+              "title_size": "16",
+              "title_align": "left",
+              "type": "query_value",
+              "requests": [
+                {
+                  "response_format": "scalar",
+                  "queries": [
+                    {
+                      "data_source": "metrics",
+                      "name": "q",
+                      "query": "sum:ubiquiti_unifi.site.vpn.tunnels{$console_host,$site_name}",
+                      "aggregator": "last"
+                    }
+                  ],
+                  "formulas": [
+                    {
+                      "formula": "q",
+                      "alias": "VPN tunnels"
+                    }
+                  ]
+                }
+              ],
+              "autoscale": true,
+              "precision": 0,
+              "timeseries_background": {
+                "type": "area"
+              }
+            },
+            "layout": {
+              "x": 2,
+              "y": 4,
+              "width": 2,
+              "height": 2
+            }
+          },
+          {
+            "id": 1000013,
+            "definition": {
+              "title": "Connected clients by type",
+              "title_size": "16",
+              "title_align": "left",
+              "type": "toplist",
+              "requests": [
+                {
+                  "response_format": "scalar",
+                  "queries": [
+                    {
+                      "data_source": "metrics",
+                      "name": "q",
+                      "query": "sum:ubiquiti_unifi.site.clients{$console_host,$site_name} by {client_type}",
+                      "aggregator": "last"
+                    }
+                  ],
+                  "formulas": [
+                    {
+                      "alias": "Clients",
+                      "formula": "q"
+                    }
+                  ],
+                  "sort": {
+                    "count": 10,
+                    "order_by": [
+                      {
+                        "type": "formula",
+                        "index": 0,
+                        "order": "desc"
+                      }
+                    ]
+                  }
+                }
+              ],
+              "style": {
+                "display": {
+                  "type": "stacked",
+                  "legend": "automatic"
+                },
+                "palette": "dog_classic"
+              }
+            },
+            "layout": {
+              "x": 4,
+              "y": 4,
+              "width": 4,
+              "height": 2
+            }
+          },
+          {
+            "id": 1000014,
+            "definition": {
+              "title": "Site subsystem health matrix",
+              "title_size": "16",
+              "title_align": "left",
+              "type": "query_table",
+              "has_search_bar": "auto",
+              "requests": [
+                {
+                  "response_format": "scalar",
+                  "queries": [
+                    {
+                      "data_source": "metrics",
+                      "name": "status",
+                      "query": "min:ubiquiti_unifi.site.subsystem.status{$console_host,$site_name} by {site_name,subsystem}",
+                      "aggregator": "last"
+                    },
+                    {
+                      "data_source": "metrics",
+                      "name": "users",
+                      "query": "sum:ubiquiti_unifi.site.subsystem.users{$console_host,$site_name} by {site_name,subsystem}",
+                      "aggregator": "last"
+                    },
+                    {
+                      "data_source": "metrics",
+                      "name": "guests",
+                      "query": "sum:ubiquiti_unifi.site.subsystem.guests{$console_host,$site_name} by {site_name,subsystem}",
+                      "aggregator": "last"
+                    },
+                    {
+                      "data_source": "metrics",
+                      "name": "iot",
+                      "query": "sum:ubiquiti_unifi.site.subsystem.iot{$console_host,$site_name} by {site_name,subsystem}",
+                      "aggregator": "last"
+                    },
+                    {
+                      "data_source": "metrics",
+                      "name": "rx",
+                      "query": "avg:ubiquiti_unifi.site.subsystem.bandwidth.rx.rate{$console_host,$site_name} by {site_name,subsystem}",
+                      "aggregator": "avg"
+                    },
+                    {
+                      "data_source": "metrics",
+                      "name": "tx",
+                      "query": "avg:ubiquiti_unifi.site.subsystem.bandwidth.tx.rate{$console_host,$site_name} by {site_name,subsystem}",
+                      "aggregator": "avg"
+                    }
+                  ],
+                  "formulas": [
+                    {
+                      "formula": "status",
+                      "alias": "Status (1=OK)",
+                      "conditional_formats": [
+                        {
+                          "comparator": "<",
+                          "palette": "white_on_red",
+                          "value": 1
+                        },
+                        {
+                          "comparator": ">=",
+                          "palette": "white_on_green",
+                          "value": 1
+                        }
+                      ]
+                    },
+                    {
+                      "formula": "users",
+                      "alias": "Users"
+                    },
+                    {
+                      "formula": "guests",
+                      "alias": "Guests"
+                    },
+                    {
+                      "formula": "iot",
+                      "alias": "IoT"
+                    },
+                    {
+                      "formula": "rx",
+                      "alias": "RX rate",
+                      "number_format": {
+                        "unit": {
+                          "type": "canonical_unit",
+                          "unit_name": "bit",
+                          "per_unit_name": "second"
+                        }
+                      }
+                    },
+                    {
+                      "formula": "tx",
+                      "alias": "TX rate",
+                      "number_format": {
+                        "unit": {
+                          "type": "canonical_unit",
+                          "unit_name": "bit",
+                          "per_unit_name": "second"
+                        }
+                      }
+                    }
+                  ],
+                  "sort": {
+                    "count": 50,
+                    "order_by": [
+                      {
+                        "type": "formula",
+                        "index": 0,
+                        "order": "asc"
+                      }
+                    ]
+                  }
+                }
+              ]
+            },
+            "layout": {
+              "x": 0,
+              "y": 6,
+              "width": 8,
+              "height": 3
+            }
+          }
+        ]
+      },
+      "layout": {
+        "x": 4,
+        "y": 0,
+        "width": 8,
+        "height": 10
+      }
+    },
+    {
+      "id": 1000026,
+      "definition": {
+        "title": "WAN & Internet Health",
+        "background_color": "vivid_green",
+        "show_title": true,
+        "type": "group",
+        "layout_type": "ordered",
+        "widgets": [
+          {
+            "id": 1000016,
+            "definition": {
+              "title": "WAN link status, availability & latency",
+              "title_size": "16",
+              "title_align": "left",
+              "type": "query_table",
+              "has_search_bar": "auto",
+              "requests": [
+                {
+                  "response_format": "scalar",
+                  "queries": [
+                    {
+                      "data_source": "metrics",
+                      "name": "status",
+                      "query": "min:ubiquiti_unifi.wan.status{$console_host,$site_name,$device_name,$device_id,$wan_interface} by {site_name,wan_interface,isp_name}",
+                      "aggregator": "last"
+                    },
+                    {
+                      "data_source": "metrics",
+                      "name": "avail",
+                      "query": "avg:ubiquiti_unifi.wan.availability{$console_host,$site_name,$device_name,$device_id,$wan_interface} by {site_name,wan_interface,isp_name}",
+                      "aggregator": "last"
+                    },
+                    {
+                      "data_source": "metrics",
+                      "name": "lat",
+                      "query": "avg:ubiquiti_unifi.wan.latency{$console_host,$site_name,$device_name,$device_id,$wan_interface} by {site_name,wan_interface,isp_name}",
+                      "aggregator": "avg"
+                    }
+                  ],
+                  "formulas": [
+                    {
+                      "formula": "status",
+                      "alias": "Status (1=UP)",
+                      "conditional_formats": [
+                        {
+                          "comparator": "<",
+                          "palette": "white_on_red",
+                          "value": 1
+                        },
+                        {
+                          "comparator": ">=",
+                          "palette": "white_on_green",
+                          "value": 1
+                        }
+                      ]
+                    },
+                    {
+                      "formula": "avail",
+                      "alias": "Availability",
+                      "number_format": {
+                        "unit": {
+                          "type": "canonical_unit",
+                          "unit_name": "percent"
+                        }
+                      },
+                      "conditional_formats": [
+                        {
+                          "comparator": "<",
+                          "palette": "white_on_red",
+                          "value": 99
+                        },
+                        {
+                          "comparator": ">=",
+                          "palette": "white_on_green",
+                          "value": 99
+                        }
+                      ]
+                    },
+                    {
+                      "formula": "lat",
+                      "alias": "Latency",
+                      "number_format": {
+                        "unit": {
+                          "type": "canonical_unit",
+                          "unit_name": "millisecond"
+                        }
+                      },
+                      "conditional_formats": [
+                        {
+                          "comparator": ">",
+                          "palette": "white_on_yellow",
+                          "value": 50
+                        }
+                      ]
+                    }
+                  ],
+                  "sort": {
+                    "count": 50,
+                    "order_by": [
+                      {
+                        "type": "formula",
+                        "index": 0,
+                        "order": "asc"
+                      }
+                    ]
+                  }
+                }
+              ]
+            },
+            "layout": {
+              "x": 0,
+              "y": 0,
+              "width": 6,
+              "height": 3
+            }
+          },
+          {
+            "id": 1000017,
+            "definition": {
+              "title": "WAN throughput RX (+) vs TX (-)",
+              "title_size": "16",
+              "title_align": "left",
+              "show_legend": true,
+              "legend_layout": "auto",
+              "legend_columns": [
+                "avg",
+                "min",
+                "max",
+                "value"
+              ],
+              "type": "timeseries",
+              "requests": [
+                {
+                  "response_format": "timeseries",
+                  "queries": [
+                    {
+                      "data_source": "metrics",
+                      "name": "rx",
+                      "query": "avg:ubiquiti_unifi.wan.bandwidth.rx.rate{$console_host,$site_name,$device_name,$device_id,$wan_interface} by {wan_interface,isp_name}"
+                    }
+                  ],
+                  "formulas": [
+                    {
+                      "formula": "rx",
+                      "alias": "RX",
+                      "number_format": {
+                        "unit": {
+                          "type": "canonical_unit",
+                          "unit_name": "bit",
+                          "per_unit_name": "second"
+                        }
+                      }
+                    }
+                  ],
+                  "display_type": "area",
+                  "style": {
+                    "palette": "cool",
+                    "line_type": "solid",
+                    "line_width": "normal"
+                  }
+                },
+                {
+                  "response_format": "timeseries",
+                  "queries": [
+                    {
+                      "data_source": "metrics",
+                      "name": "tx",
+                      "query": "avg:ubiquiti_unifi.wan.bandwidth.tx.rate{$console_host,$site_name,$device_name,$device_id,$wan_interface} by {wan_interface,isp_name}"
+                    }
+                  ],
+                  "formulas": [
+                    {
+                      "formula": "-tx",
+                      "alias": "TX",
+                      "number_format": {
+                        "unit": {
+                          "type": "canonical_unit",
+                          "unit_name": "bit",
+                          "per_unit_name": "second"
+                        }
+                      }
+                    }
+                  ],
+                  "display_type": "area",
+                  "style": {
+                    "palette": "warm",
+                    "line_type": "solid",
+                    "line_width": "normal"
+                  }
+                }
+              ]
+            },
+            "layout": {
+              "x": 6,
+              "y": 0,
+              "width": 6,
+              "height": 3
+            }
+          },
+          {
+            "id": 1000018,
+            "definition": {
+              "title": "WAN latency",
+              "title_size": "16",
+              "title_align": "left",
+              "show_legend": true,
+              "legend_layout": "auto",
+              "legend_columns": [
+                "avg",
+                "min",
+                "max",
+                "value"
+              ],
+              "type": "timeseries",
+              "requests": [
+                {
+                  "response_format": "timeseries",
+                  "queries": [
+                    {
+                      "data_source": "metrics",
+                      "name": "lat",
+                      "query": "avg:ubiquiti_unifi.wan.latency{$console_host,$site_name,$device_name,$device_id,$wan_interface} by {wan_interface,isp_name}"
+                    }
+                  ],
+                  "formulas": [
+                    {
+                      "formula": "lat",
+                      "alias": "Latency",
+                      "number_format": {
+                        "unit": {
+                          "type": "canonical_unit",
+                          "unit_name": "millisecond"
+                        }
+                      }
+                    }
+                  ],
+                  "display_type": "line",
+                  "style": {
+                    "palette": "dog_classic",
+                    "line_type": "solid",
+                    "line_width": "normal"
+                  }
+                }
+              ],
+              "yaxis": {
+                "min": "0",
+                "include_zero": true
+              }
+            },
+            "layout": {
+              "x": 0,
+              "y": 3,
+              "width": 4,
+              "height": 3
+            }
+          },
+          {
+            "id": 1000019,
+            "definition": {
+              "title": "Speedtest download & upload",
+              "title_size": "16",
+              "title_align": "left",
+              "show_legend": true,
+              "legend_layout": "auto",
+              "legend_columns": [
+                "avg",
+                "min",
+                "max",
+                "value"
+              ],
+              "type": "timeseries",
+              "requests": [
+                {
+                  "response_format": "timeseries",
+                  "queries": [
+                    {
+                      "data_source": "metrics",
+                      "name": "dl",
+                      "query": "avg:ubiquiti_unifi.wan.speedtest.download{$console_host,$site_name,$device_name,$device_id} by {isp_name,speedtest_server_provider}"
+                    }
+                  ],
+                  "formulas": [
+                    {
+                      "formula": "dl",
+                      "alias": "Download",
+                      "number_format": {
+                        "unit": {
+                          "type": "canonical_unit",
+                          "unit_name": "megabit",
+                          "per_unit_name": "second"
+                        }
+                      }
+                    }
+                  ],
+                  "display_type": "line",
+                  "style": {
+                    "palette": "cool",
+                    "line_type": "solid",
+                    "line_width": "normal"
+                  }
+                },
+                {
+                  "response_format": "timeseries",
+                  "queries": [
+                    {
+                      "data_source": "metrics",
+                      "name": "ul",
+                      "query": "avg:ubiquiti_unifi.wan.speedtest.upload{$console_host,$site_name,$device_name,$device_id} by {isp_name,speedtest_server_provider}"
+                    }
+                  ],
+                  "formulas": [
+                    {
+                      "formula": "ul",
+                      "alias": "Upload",
+                      "number_format": {
+                        "unit": {
+                          "type": "canonical_unit",
+                          "unit_name": "megabit",
+                          "per_unit_name": "second"
+                        }
+                      }
+                    }
+                  ],
+                  "display_type": "line",
+                  "style": {
+                    "palette": "warm",
+                    "line_type": "solid",
+                    "line_width": "normal"
+                  }
+                }
+              ],
+              "yaxis": {
+                "min": "0",
+                "include_zero": true
+              }
+            },
+            "layout": {
+              "x": 4,
+              "y": 3,
+              "width": 4,
+              "height": 3
+            }
+          },
+          {
+            "id": 1000020,
+            "definition": {
+              "title": "Speedtest ping by destination",
+              "title_size": "16",
+              "title_align": "left",
+              "show_legend": true,
+              "legend_layout": "auto",
+              "legend_columns": [
+                "avg",
+                "min",
+                "max",
+                "value"
+              ],
+              "type": "timeseries",
+              "requests": [
+                {
+                  "response_format": "timeseries",
+                  "queries": [
+                    {
+                      "data_source": "metrics",
+                      "name": "ping",
+                      "query": "avg:ubiquiti_unifi.wan.speedtest.latency{$console_host,$site_name,$device_name,$device_id} by {isp_name,speedtest_server_provider,speedtest_server_city}"
+                    }
+                  ],
+                  "formulas": [
+                    {
+                      "formula": "ping",
+                      "alias": "Ping",
+                      "number_format": {
+                        "unit": {
+                          "type": "canonical_unit",
+                          "unit_name": "millisecond"
+                        }
+                      }
+                    }
+                  ],
+                  "display_type": "line",
+                  "style": {
+                    "palette": "dog_classic",
+                    "line_type": "solid",
+                    "line_width": "normal"
+                  }
+                }
+              ],
+              "yaxis": {
+                "min": "0",
+                "include_zero": true
+              }
+            },
+            "layout": {
+              "x": 8,
+              "y": 3,
+              "width": 4,
+              "height": 3
+            }
+          },
+          {
+            "id": 1000021,
+            "definition": {
+              "title": "Latest speedtest download",
+              "title_size": "16",
+              "title_align": "left",
+              "type": "query_value",
+              "requests": [
+                {
+                  "response_format": "scalar",
+                  "queries": [
+                    {
+                      "data_source": "metrics",
+                      "name": "q",
+                      "query": "avg:ubiquiti_unifi.wan.speedtest.download{$console_host,$site_name,$device_name,$device_id}",
+                      "aggregator": "last"
+                    }
+                  ],
+                  "formulas": [
+                    {
+                      "formula": "q",
+                      "alias": "Download",
+                      "number_format": {
+                        "unit": {
+                          "type": "canonical_unit",
+                          "unit_name": "megabit",
+                          "per_unit_name": "second"
+                        }
+                      }
+                    }
+                  ]
+                }
+              ],
+              "autoscale": true,
+              "precision": 1,
+              "timeseries_background": {
+                "type": "area"
+              }
+            },
+            "layout": {
+              "x": 0,
+              "y": 6,
+              "width": 2,
+              "height": 3
+            }
+          },
+          {
+            "id": 1000022,
+            "definition": {
+              "title": "Latest speedtest upload",
+              "title_size": "16",
+              "title_align": "left",
+              "type": "query_value",
+              "requests": [
+                {
+                  "response_format": "scalar",
+                  "queries": [
+                    {
+                      "data_source": "metrics",
+                      "name": "q",
+                      "query": "avg:ubiquiti_unifi.wan.speedtest.upload{$console_host,$site_name,$device_name,$device_id}",
+                      "aggregator": "last"
+                    }
+                  ],
+                  "formulas": [
+                    {
+                      "formula": "q",
+                      "alias": "Upload",
+                      "number_format": {
+                        "unit": {
+                          "type": "canonical_unit",
+                          "unit_name": "megabit",
+                          "per_unit_name": "second"
+                        }
+                      }
+                    }
+                  ]
+                }
+              ],
+              "autoscale": true,
+              "precision": 1,
+              "timeseries_background": {
+                "type": "area"
+              }
+            },
+            "layout": {
+              "x": 2,
+              "y": 6,
+              "width": 2,
+              "height": 3
+            }
+          },
+          {
+            "id": 1000023,
+            "definition": {
+              "title": "Speedtest summary by destination",
+              "title_size": "16",
+              "title_align": "left",
+              "type": "query_table",
+              "has_search_bar": "auto",
+              "requests": [
+                {
+                  "response_format": "scalar",
+                  "queries": [
+                    {
+                      "data_source": "metrics",
+                      "name": "st",
+                      "query": "min:ubiquiti_unifi.wan.speedtest.status{$console_host,$site_name,$device_name,$device_id} by {isp_name,speedtest_server_provider,speedtest_server_city,speedtest_server_country}",
+                      "aggregator": "last"
+                    },
+                    {
+                      "data_source": "metrics",
+                      "name": "dl",
+                      "query": "avg:ubiquiti_unifi.wan.speedtest.download{$console_host,$site_name,$device_name,$device_id} by {isp_name,speedtest_server_provider,speedtest_server_city,speedtest_server_country}",
+                      "aggregator": "last"
+                    },
+                    {
+                      "data_source": "metrics",
+                      "name": "ul",
+                      "query": "avg:ubiquiti_unifi.wan.speedtest.upload{$console_host,$site_name,$device_name,$device_id} by {isp_name,speedtest_server_provider,speedtest_server_city,speedtest_server_country}",
+                      "aggregator": "last"
+                    },
+                    {
+                      "data_source": "metrics",
+                      "name": "ping",
+                      "query": "avg:ubiquiti_unifi.wan.speedtest.latency{$console_host,$site_name,$device_name,$device_id} by {isp_name,speedtest_server_provider,speedtest_server_city,speedtest_server_country}",
+                      "aggregator": "last"
+                    }
+                  ],
+                  "formulas": [
+                    {
+                      "formula": "st",
+                      "alias": "Status (1=OK)",
+                      "conditional_formats": [
+                        {
+                          "comparator": "<",
+                          "palette": "white_on_red",
+                          "value": 1
+                        },
+                        {
+                          "comparator": ">=",
+                          "palette": "white_on_green",
+                          "value": 1
+                        }
+                      ]
+                    },
+                    {
+                      "formula": "dl",
+                      "alias": "Download",
+                      "number_format": {
+                        "unit": {
+                          "type": "canonical_unit",
+                          "unit_name": "megabit",
+                          "per_unit_name": "second"
+                        }
+                      }
+                    },
+                    {
+                      "formula": "ul",
+                      "alias": "Upload",
+                      "number_format": {
+                        "unit": {
+                          "type": "canonical_unit",
+                          "unit_name": "megabit",
+                          "per_unit_name": "second"
+                        }
+                      }
+                    },
+                    {
+                      "formula": "ping",
+                      "alias": "Ping",
+                      "number_format": {
+                        "unit": {
+                          "type": "canonical_unit",
+                          "unit_name": "millisecond"
+                        }
+                      }
+                    }
+                  ],
+                  "sort": {
+                    "count": 50,
+                    "order_by": [
+                      {
+                        "type": "formula",
+                        "index": 1,
+                        "order": "desc"
+                      }
+                    ]
+                  }
+                }
+              ]
+            },
+            "layout": {
+              "x": 4,
+              "y": 6,
+              "width": 8,
+              "height": 3
+            }
+          },
+          {
+            "id": 1000024,
+            "definition": {
+              "title": "WAN monitor latency by target",
+              "title_size": "16",
+              "title_align": "left",
+              "show_legend": true,
+              "legend_layout": "auto",
+              "legend_columns": [
+                "avg",
+                "min",
+                "max",
+                "value"
+              ],
+              "type": "timeseries",
+              "requests": [
+                {
+                  "response_format": "timeseries",
+                  "queries": [
+                    {
+                      "data_source": "metrics",
+                      "name": "lat",
+                      "query": "avg:ubiquiti_unifi.wan.monitor.latency{$console_host,$site_name,$device_name,$device_id,$wan_interface} by {monitor_target,monitor_type,wan_interface}"
+                    }
+                  ],
+                  "formulas": [
+                    {
+                      "formula": "lat",
+                      "alias": "Latency",
+                      "number_format": {
+                        "unit": {
+                          "type": "canonical_unit",
+                          "unit_name": "millisecond"
+                        }
+                      }
+                    }
+                  ],
+                  "display_type": "line",
+                  "style": {
+                    "palette": "dog_classic",
+                    "line_type": "solid",
+                    "line_width": "normal"
+                  }
+                }
+              ],
+              "yaxis": {
+                "min": "0",
+                "include_zero": true
+              }
+            },
+            "layout": {
+              "x": 0,
+              "y": 9,
+              "width": 6,
+              "height": 3
+            }
+          },
+          {
+            "id": 1000025,
+            "definition": {
+              "title": "WAN monitor health by target",
+              "title_size": "16",
+              "title_align": "left",
+              "type": "query_table",
+              "has_search_bar": "auto",
+              "requests": [
+                {
+                  "response_format": "scalar",
+                  "queries": [
+                    {
+                      "data_source": "metrics",
+                      "name": "avail",
+                      "query": "avg:ubiquiti_unifi.wan.monitor.availability{$console_host,$site_name,$device_name,$device_id,$wan_interface} by {wan_interface,monitor_target,monitor_type}",
+                      "aggregator": "last"
+                    },
+                    {
+                      "data_source": "metrics",
+                      "name": "lat",
+                      "query": "avg:ubiquiti_unifi.wan.monitor.latency{$console_host,$site_name,$device_name,$device_id,$wan_interface} by {wan_interface,monitor_target,monitor_type}",
+                      "aggregator": "avg"
+                    }
+                  ],
+                  "formulas": [
+                    {
+                      "formula": "avail",
+                      "alias": "Availability",
+                      "number_format": {
+                        "unit": {
+                          "type": "canonical_unit",
+                          "unit_name": "percent"
+                        }
+                      },
+                      "conditional_formats": [
+                        {
+                          "comparator": "<",
+                          "palette": "white_on_red",
+                          "value": 99
+                        },
+                        {
+                          "comparator": ">=",
+                          "palette": "white_on_green",
+                          "value": 99
+                        }
+                      ]
+                    },
+                    {
+                      "formula": "lat",
+                      "alias": "Latency",
+                      "number_format": {
+                        "unit": {
+                          "type": "canonical_unit",
+                          "unit_name": "millisecond"
+                        }
+                      },
+                      "conditional_formats": [
+                        {
+                          "comparator": ">",
+                          "palette": "white_on_yellow",
+                          "value": 50
+                        }
+                      ]
+                    }
+                  ],
+                  "sort": {
+                    "count": 50,
+                    "order_by": [
+                      {
+                        "type": "formula",
+                        "index": 0,
+                        "order": "asc"
+                      }
+                    ]
+                  }
+                }
+              ]
+            },
+            "layout": {
+              "x": 6,
+              "y": 9,
+              "width": 6,
+              "height": 3
+            }
+          }
+        ]
+      },
+      "layout": {
+        "x": 0,
+        "y": 10,
+        "width": 12,
+        "height": 13
+      }
+    },
+    {
+      "id": 1000044,
+      "definition": {
+        "title": "Clients",
+        "background_color": "vivid_blue",
+        "show_title": true,
+        "type": "group",
+        "layout_type": "ordered",
+        "widgets": [
+          {
+            "id": 1000027,
+            "definition": {
+              "title": "Total connected clients",
+              "title_size": "16",
+              "title_align": "left",
+              "type": "query_value",
+              "requests": [
+                {
+                  "response_format": "scalar",
+                  "queries": [
+                    {
+                      "data_source": "metrics",
+                      "name": "q",
+                      "query": "sum:ubiquiti_unifi.client.count{$console_host,$site_name,$device_type,$device_name,$device_id}",
+                      "aggregator": "last"
+                    }
+                  ],
+                  "formulas": [
+                    {
+                      "formula": "q",
+                      "alias": "Clients"
+                    }
+                  ]
+                }
+              ],
+              "autoscale": true,
+              "precision": 0,
+              "timeseries_background": {
+                "type": "area"
+              }
+            },
+            "layout": {
+              "x": 0,
+              "y": 0,
+              "width": 3,
+              "height": 2
+            }
+          },
+          {
+            "id": 1000028,
+            "definition": {
+              "title": "Wireless clients",
+              "title_size": "16",
+              "title_align": "left",
+              "type": "query_value",
+              "requests": [
+                {
+                  "response_format": "scalar",
+                  "queries": [
+                    {
+                      "data_source": "metrics",
+                      "name": "q",
+                      "query": "sum:ubiquiti_unifi.client.count{$console_host,$site_name,$device_type,$device_name,$device_id,$radio_band,client_type:wireless}",
+                      "aggregator": "last"
+                    }
+                  ],
+                  "formulas": [
+                    {
+                      "formula": "q",
+                      "alias": "Wireless"
+                    }
+                  ]
+                }
+              ],
+              "autoscale": true,
+              "precision": 0,
+              "timeseries_background": {
+                "type": "area"
+              }
+            },
+            "layout": {
+              "x": 3,
+              "y": 0,
+              "width": 3,
+              "height": 2
+            }
+          },
+          {
+            "id": 1000029,
+            "definition": {
+              "title": "Wired clients",
+              "title_size": "16",
+              "title_align": "left",
+              "type": "query_value",
+              "requests": [
+                {
+                  "response_format": "scalar",
+                  "queries": [
+                    {
+                      "data_source": "metrics",
+                      "name": "q",
+                      "query": "sum:ubiquiti_unifi.client.count{$console_host,$site_name,$device_type,$device_name,$device_id,client_type:wired}",
+                      "aggregator": "last"
+                    }
+                  ],
+                  "formulas": [
+                    {
+                      "formula": "q",
+                      "alias": "Wired"
+                    }
+                  ]
+                }
+              ],
+              "autoscale": true,
+              "precision": 0,
+              "timeseries_background": {
+                "type": "area"
+              }
+            },
+            "layout": {
+              "x": 6,
+              "y": 0,
+              "width": 3,
+              "height": 2
+            }
+          },
+          {
+            "id": 1000030,
+            "definition": {
+              "title": "Average wireless signal",
+              "title_size": "16",
+              "title_align": "left",
+              "type": "query_value",
+              "requests": [
+                {
+                  "response_format": "scalar",
+                  "queries": [
+                    {
+                      "data_source": "metrics",
+                      "name": "q",
+                      "query": "avg:ubiquiti_unifi.client.signal{$console_host,$site_name,$device_type,$device_name,$device_id,$radio_band}",
+                      "aggregator": "avg"
+                    }
+                  ],
+                  "formulas": [
+                    {
+                      "formula": "q",
+                      "alias": "Signal",
+                      "number_format": {
+                        "unit": {
+                          "type": "custom_unit_label",
+                          "label": "dBm"
+                        }
+                      }
+                    }
+                  ],
+                  "conditional_formats": [
+                    {
+                      "comparator": "<",
+                      "palette": "white_on_red",
+                      "value": -75
+                    },
+                    {
+                      "comparator": "<",
+                      "palette": "white_on_yellow",
+                      "value": -65
+                    },
+                    {
+                      "comparator": ">=",
+                      "palette": "white_on_green",
+                      "value": -65
+                    }
+                  ]
+                }
+              ],
+              "autoscale": true,
+              "precision": 1,
+              "timeseries_background": {
+                "type": "area"
+              }
+            },
+            "layout": {
+              "x": 9,
+              "y": 0,
+              "width": 3,
+              "height": 2
+            }
+          },
+          {
+            "id": 1000031,
+            "definition": {
+              "title": "Connected clients over time by type",
+              "title_size": "16",
+              "title_align": "left",
+              "show_legend": true,
+              "legend_layout": "auto",
+              "legend_columns": [
+                "avg",
+                "min",
+                "max",
+                "value"
+              ],
+              "type": "timeseries",
+              "requests": [
+                {
+                  "response_format": "timeseries",
+                  "queries": [
+                    {
+                      "data_source": "metrics",
+                      "name": "c",
+                      "query": "sum:ubiquiti_unifi.site.clients{$console_host,$site_name} by {client_type}"
+                    }
+                  ],
+                  "formulas": [
+                    {
+                      "formula": "c",
+                      "alias": "Clients"
+                    }
+                  ],
+                  "display_type": "area",
+                  "style": {
+                    "palette": "dog_classic",
+                    "line_type": "solid",
+                    "line_width": "normal"
+                  }
+                }
+              ],
+              "yaxis": {
+                "min": "0",
+                "include_zero": true
+              }
+            },
+            "layout": {
+              "x": 0,
+              "y": 2,
+              "width": 4,
+              "height": 3
+            }
+          },
+          {
+            "id": 1000032,
+            "definition": {
+              "title": "Wireless clients by SSID",
+              "title_size": "16",
+              "title_align": "left",
+              "type": "toplist",
+              "requests": [
+                {
+                  "response_format": "scalar",
+                  "queries": [
+                    {
+                      "data_source": "metrics",
+                      "name": "q",
+                      "query": "sum:ubiquiti_unifi.client.count{$console_host,$site_name,$device_type,$device_name,$device_id,$radio_band,client_type:wireless} by {ssid}",
+                      "aggregator": "last"
+                    }
+                  ],
+                  "formulas": [
+                    {
+                      "alias": "Clients",
+                      "formula": "q"
+                    }
+                  ],
+                  "sort": {
+                    "count": 10,
+                    "order_by": [
+                      {
+                        "type": "formula",
+                        "index": 0,
+                        "order": "desc"
+                      }
+                    ]
+                  }
+                }
+              ],
+              "style": {
+                "display": {
+                  "type": "stacked",
+                  "legend": "automatic"
+                },
+                "palette": "dog_classic"
+              }
+            },
+            "layout": {
+              "x": 4,
+              "y": 2,
+              "width": 4,
+              "height": 3
+            }
+          },
+          {
+            "id": 1000033,
+            "definition": {
+              "title": "Connected clients by network & type",
+              "title_size": "16",
+              "title_align": "left",
+              "type": "toplist",
+              "requests": [
+                {
+                  "response_format": "scalar",
+                  "queries": [
+                    {
+                      "data_source": "metrics",
+                      "name": "q",
+                      "query": "sum:ubiquiti_unifi.client.count{$console_host,$site_name,$device_type,$device_name,$device_id} by {network,client_type}",
+                      "aggregator": "last"
+                    }
+                  ],
+                  "formulas": [
+                    {
+                      "alias": "Clients",
+                      "formula": "q"
+                    }
+                  ],
+                  "sort": {
+                    "count": 10,
+                    "order_by": [
+                      {
+                        "type": "formula",
+                        "index": 0,
+                        "order": "desc"
+                      }
+                    ]
+                  }
+                }
+              ],
+              "style": {
+                "display": {
+                  "type": "stacked",
+                  "legend": "automatic"
+                },
+                "palette": "dog_classic"
+              }
+            },
+            "layout": {
+              "x": 8,
+              "y": 2,
+              "width": 4,
+              "height": 3
+            }
+          },
+          {
+            "id": 1000034,
+            "definition": {
+              "title": "Clients per access point by band",
+              "title_size": "16",
+              "title_align": "left",
+              "show_legend": true,
+              "legend_layout": "auto",
+              "legend_columns": [
+                "avg",
+                "min",
+                "max",
+                "value"
+              ],
+              "type": "timeseries",
+              "requests": [
+                {
+                  "response_format": "timeseries",
+                  "queries": [
+                    {
+                      "data_source": "metrics",
+                      "name": "c",
+                      "query": "sum:ubiquiti_unifi.client.count{$console_host,$site_name,$device_type,$device_name,$device_id,$radio_band,device_type:access_point} by {device_name,radio_band}"
+                    }
+                  ],
+                  "formulas": [
+                    {
+                      "formula": "c",
+                      "alias": "Clients"
+                    }
+                  ],
+                  "display_type": "bars",
+                  "style": {
+                    "palette": "dog_classic",
+                    "line_type": "solid",
+                    "line_width": "normal"
+                  }
+                }
+              ],
+              "yaxis": {
+                "min": "0",
+                "include_zero": true
+              }
+            },
+            "layout": {
+              "x": 0,
+              "y": 5,
+              "width": 6,
+              "height": 3
+            }
+          },
+          {
+            "id": 1000035,
+            "definition": {
+              "title": "Average client RSSI per access point",
+              "title_size": "16",
+              "title_align": "left",
+              "show_legend": true,
+              "legend_layout": "auto",
+              "legend_columns": [
+                "avg",
+                "min",
+                "max",
+                "value"
+              ],
+              "type": "timeseries",
+              "requests": [
+                {
+                  "response_format": "timeseries",
+                  "queries": [
+                    {
+                      "data_source": "metrics",
+                      "name": "sig",
+                      "query": "avg:ubiquiti_unifi.client.signal{$console_host,$site_name,$device_type,$device_name,$device_id,$radio_band,device_type:access_point} by {device_name,radio_band}"
+                    }
+                  ],
+                  "formulas": [
+                    {
+                      "formula": "sig",
+                      "alias": "RSSI",
+                      "number_format": {
+                        "unit": {
+                          "type": "custom_unit_label",
+                          "label": "dBm"
+                        }
+                      }
+                    }
+                  ],
+                  "display_type": "line",
+                  "style": {
+                    "palette": "dog_classic",
+                    "line_type": "solid",
+                    "line_width": "normal"
+                  }
+                }
+              ],
+              "markers": [
+                {
+                  "display_type": "warning dashed",
+                  "label": "Poor signal (-70 dBm)",
+                  "value": "y = -70"
+                }
+              ]
+            },
+            "layout": {
+              "x": 6,
+              "y": 5,
+              "width": 6,
+              "height": 3
+            }
+          },
+          {
+            "id": 1000036,
+            "definition": {
+              "title": "Wired clients per switch",
+              "title_size": "16",
+              "title_align": "left",
+              "type": "toplist",
+              "requests": [
+                {
+                  "response_format": "scalar",
+                  "queries": [
+                    {
+                      "data_source": "metrics",
+                      "name": "q",
+                      "query": "sum:ubiquiti_unifi.client.count{$console_host,$site_name,$device_type,$device_name,$device_id,device_type:switch,client_type:wired} by {device_name}",
+                      "aggregator": "last"
+                    }
+                  ],
+                  "formulas": [
+                    {
+                      "alias": "Wired clients",
+                      "formula": "q"
+                    }
+                  ],
+                  "sort": {
+                    "count": 10,
+                    "order_by": [
+                      {
+                        "type": "formula",
+                        "index": 0,
+                        "order": "desc"
+                      }
+                    ]
+                  }
+                }
+              ],
+              "style": {
+                "display": {
+                  "type": "stacked",
+                  "legend": "automatic"
+                },
+                "palette": "dog_classic"
+              }
+            },
+            "layout": {
+              "x": 0,
+              "y": 8,
+              "width": 6,
+              "height": 3
+            }
+          },
+          {
+            "id": 1000037,
+            "definition": {
+              "title": "Poor-signal wireless clients",
+              "title_size": "16",
+              "title_align": "left",
+              "type": "toplist",
+              "requests": [
+                {
+                  "response_format": "scalar",
+                  "queries": [
+                    {
+                      "data_source": "metrics",
+                      "name": "q",
+                      "query": "min:ubiquiti_unifi.client.signal{$console_host,$site_name,$device_type,$device_name,$device_id,$radio_band} by {client_name,device_name,ssid,radio_band}",
+                      "aggregator": "min"
+                    }
+                  ],
+                  "formulas": [
+                    {
+                      "alias": "Signal",
+                      "formula": "q",
+                      "number_format": {
+                        "unit": {
+                          "type": "custom_unit_label",
+                          "label": "dBm"
+                        }
+                      }
+                    }
+                  ],
+                  "sort": {
+                    "count": 10,
+                    "order_by": [
+                      {
+                        "type": "formula",
+                        "index": 0,
+                        "order": "asc"
+                      }
+                    ]
+                  }
+                }
+              ],
+              "style": {
+                "display": {
+                  "type": "stacked",
+                  "legend": "automatic"
+                },
+                "palette": "warm"
+              }
+            },
+            "layout": {
+              "x": 6,
+              "y": 8,
+              "width": 6,
+              "height": 3
+            }
+          },
+          {
+            "id": 1000038,
+            "definition": {
+              "title": "Top download clients",
+              "title_size": "16",
+              "title_align": "left",
+              "type": "toplist",
+              "requests": [
+                {
+                  "response_format": "scalar",
+                  "queries": [
+                    {
+                      "data_source": "metrics",
+                      "name": "q",
+                      "query": "avg:ubiquiti_unifi.client.bandwidth.rx.rate{$console_host,$site_name,$device_type,$device_name,$device_id} by {client_name,client_mac,device_name}",
+                      "aggregator": "avg"
+                    }
+                  ],
+                  "formulas": [
+                    {
+                      "alias": "Download",
+                      "formula": "q",
+                      "number_format": {
+                        "unit": {
+                          "type": "canonical_unit",
+                          "unit_name": "bit",
+                          "per_unit_name": "second"
+                        }
+                      }
+                    }
+                  ],
+                  "sort": {
+                    "count": 10,
+                    "order_by": [
+                      {
+                        "type": "formula",
+                        "index": 0,
+                        "order": "desc"
+                      }
+                    ]
+                  }
+                }
+              ],
+              "style": {
+                "display": {
+                  "type": "stacked",
+                  "legend": "automatic"
+                },
+                "palette": "cool"
+              }
+            },
+            "layout": {
+              "x": 0,
+              "y": 11,
+              "width": 6,
+              "height": 3
+            }
+          },
+          {
+            "id": 1000039,
+            "definition": {
+              "title": "Top upload clients",
+              "title_size": "16",
+              "title_align": "left",
+              "type": "toplist",
+              "requests": [
+                {
+                  "response_format": "scalar",
+                  "queries": [
+                    {
+                      "data_source": "metrics",
+                      "name": "q",
+                      "query": "avg:ubiquiti_unifi.client.bandwidth.tx.rate{$console_host,$site_name,$device_type,$device_name,$device_id} by {client_name,client_mac,device_name}",
+                      "aggregator": "avg"
+                    }
+                  ],
+                  "formulas": [
+                    {
+                      "alias": "Upload",
+                      "formula": "q",
+                      "number_format": {
+                        "unit": {
+                          "type": "canonical_unit",
+                          "unit_name": "bit",
+                          "per_unit_name": "second"
+                        }
+                      }
+                    }
+                  ],
+                  "sort": {
+                    "count": 10,
+                    "order_by": [
+                      {
+                        "type": "formula",
+                        "index": 0,
+                        "order": "desc"
+                      }
+                    ]
+                  }
+                }
+              ],
+              "style": {
+                "display": {
+                  "type": "stacked",
+                  "legend": "automatic"
+                },
+                "palette": "warm"
+              }
+            },
+            "layout": {
+              "x": 6,
+              "y": 11,
+              "width": 6,
+              "height": 3
+            }
+          },
+          {
+            "id": 1000040,
+            "definition": {
+              "title": "Top data consumers",
+              "title_size": "16",
+              "title_align": "left",
+              "type": "query_table",
+              "has_search_bar": "auto",
+              "requests": [
+                {
+                  "response_format": "scalar",
+                  "queries": [
+                    {
+                      "data_source": "metrics",
+                      "name": "rx",
+                      "query": "sum:ubiquiti_unifi.client.bytes.rx{$console_host,$site_name,$device_type,$device_name,$device_id} by {client_name,client_mac,client_type,device_name}.as_count()",
+                      "aggregator": "sum"
+                    },
+                    {
+                      "data_source": "metrics",
+                      "name": "tx",
+                      "query": "sum:ubiquiti_unifi.client.bytes.tx{$console_host,$site_name,$device_type,$device_name,$device_id} by {client_name,client_mac,client_type,device_name}.as_count()",
+                      "aggregator": "sum"
+                    }
+                  ],
+                  "formulas": [
+                    {
+                      "formula": "rx",
+                      "alias": "Downloaded",
+                      "number_format": {
+                        "unit": {
+                          "type": "canonical_unit",
+                          "unit_name": "byte"
+                        }
+                      }
+                    },
+                    {
+                      "formula": "tx",
+                      "alias": "Uploaded",
+                      "number_format": {
+                        "unit": {
+                          "type": "canonical_unit",
+                          "unit_name": "byte"
+                        }
+                      }
+                    },
+                    {
+                      "formula": "rx + tx",
+                      "alias": "Total",
+                      "number_format": {
+                        "unit": {
+                          "type": "canonical_unit",
+                          "unit_name": "byte"
+                        }
+                      }
+                    }
+                  ],
+                  "sort": {
+                    "count": 25,
+                    "order_by": [
+                      {
+                        "type": "formula",
+                        "index": 2,
+                        "order": "desc"
+                      }
+                    ]
+                  }
+                }
+              ]
+            },
+            "layout": {
+              "x": 0,
+              "y": 14,
+              "width": 8,
+              "height": 3
+            }
+          },
+          {
+            "id": 1000041,
+            "definition": {
+              "title": "Most roaming clients",
+              "title_size": "16",
+              "title_align": "left",
+              "type": "toplist",
+              "requests": [
+                {
+                  "response_format": "scalar",
+                  "queries": [
+                    {
+                      "data_source": "metrics",
+                      "name": "q",
+                      "query": "sum:ubiquiti_unifi.client.roam.count{$console_host,$site_name,$device_type,$device_name,$device_id,$radio_band} by {client_name,client_mac,ssid}.as_count()",
+                      "aggregator": "sum"
+                    }
+                  ],
+                  "formulas": [
+                    {
+                      "alias": "Roams",
+                      "formula": "q"
+                    }
+                  ],
+                  "sort": {
+                    "count": 10,
+                    "order_by": [
+                      {
+                        "type": "formula",
+                        "index": 0,
+                        "order": "desc"
+                      }
+                    ]
+                  }
+                }
+              ],
+              "style": {
+                "display": {
+                  "type": "stacked",
+                  "legend": "automatic"
+                },
+                "palette": "dog_classic"
+              }
+            },
+            "layout": {
+              "x": 8,
+              "y": 14,
+              "width": 4,
+              "height": 3
+            }
+          },
+          {
+            "id": 1000042,
+            "definition": {
+              "title": "Connected clients inventory",
+              "title_size": "16",
+              "title_align": "left",
+              "type": "query_table",
+              "has_search_bar": "auto",
+              "requests": [
+                {
+                  "response_format": "scalar",
+                  "queries": [
+                    {
+                      "data_source": "metrics",
+                      "name": "rx",
+                      "query": "avg:ubiquiti_unifi.client.bandwidth.rx.rate{$console_host,$site_name,$device_type,$device_name,$device_id} by {client_name,client_mac,client_type,device_name,uplink_port,ssid,radio_band,network}",
+                      "aggregator": "avg"
+                    },
+                    {
+                      "data_source": "metrics",
+                      "name": "tx",
+                      "query": "avg:ubiquiti_unifi.client.bandwidth.tx.rate{$console_host,$site_name,$device_type,$device_name,$device_id} by {client_name,client_mac,client_type,device_name,uplink_port,ssid,radio_band,network}",
+                      "aggregator": "avg"
+                    },
+                    {
+                      "data_source": "metrics",
+                      "name": "sig",
+                      "query": "avg:ubiquiti_unifi.client.signal{$console_host,$site_name,$device_type,$device_name,$device_id} by {client_name,client_mac,client_type,device_name,uplink_port,ssid,radio_band,network}",
+                      "aggregator": "last"
+                    },
+                    {
+                      "data_source": "metrics",
+                      "name": "snr",
+                      "query": "avg:ubiquiti_unifi.client.snr{$console_host,$site_name,$device_type,$device_name,$device_id} by {client_name,client_mac,client_type,device_name,uplink_port,ssid,radio_band,network}",
+                      "aggregator": "last"
+                    },
+                    {
+                      "data_source": "metrics",
+                      "name": "sat",
+                      "query": "avg:ubiquiti_unifi.client.satisfaction{$console_host,$site_name,$device_type,$device_name,$device_id} by {client_name,client_mac,client_type,device_name,uplink_port,ssid,radio_band,network}",
+                      "aggregator": "last"
+                    },
+                    {
+                      "data_source": "metrics",
+                      "name": "dur",
+                      "query": "max:ubiquiti_unifi.client.connection_duration{$console_host,$site_name,$device_type,$device_name,$device_id} by {client_name,client_mac,client_type,device_name,uplink_port,ssid,radio_band,network}",
+                      "aggregator": "last"
+                    }
+                  ],
+                  "formulas": [
+                    {
+                      "formula": "rx",
+                      "alias": "Download",
+                      "number_format": {
+                        "unit": {
+                          "type": "canonical_unit",
+                          "unit_name": "bit",
+                          "per_unit_name": "second"
+                        }
+                      }
+                    },
+                    {
+                      "formula": "tx",
+                      "alias": "Upload",
+                      "number_format": {
+                        "unit": {
+                          "type": "canonical_unit",
+                          "unit_name": "bit",
+                          "per_unit_name": "second"
+                        }
+                      }
+                    },
+                    {
+                      "formula": "sig",
+                      "alias": "Signal",
+                      "number_format": {
+                        "unit": {
+                          "type": "custom_unit_label",
+                          "label": "dBm"
+                        }
+                      }
+                    },
+                    {
+                      "formula": "snr",
+                      "alias": "SNR",
+                      "number_format": {
+                        "unit": {
+                          "type": "custom_unit_label",
+                          "label": "dB"
+                        }
+                      }
+                    },
+                    {
+                      "formula": "sat",
+                      "alias": "Satisfaction",
+                      "number_format": {
+                        "unit": {
+                          "type": "canonical_unit",
+                          "unit_name": "percent"
+                        }
+                      }
+                    },
+                    {
+                      "formula": "dur",
+                      "alias": "Connected for",
+                      "number_format": {
+                        "unit": {
+                          "type": "canonical_unit",
+                          "unit_name": "second"
+                        }
+                      }
+                    }
+                  ],
+                  "sort": {
+                    "count": 50,
+                    "order_by": [
+                      {
+                        "type": "formula",
+                        "index": 0,
+                        "order": "desc"
+                      }
+                    ]
+                  }
+                }
+              ]
+            },
+            "layout": {
+              "x": 0,
+              "y": 17,
+              "width": 12,
+              "height": 4
+            }
+          },
+          {
+            "id": 1000043,
+            "definition": {
+              "title": "Recent client events",
+              "title_size": "16",
+              "title_align": "left",
+              "type": "list_stream",
+              "requests": [
+                {
+                  "response_format": "event_list",
+                  "query": {
+                    "data_source": "logs_stream",
+                    "query_string": "source:ubiquiti_unifi $console_host $site_name $device_id $device_name (client OR connected OR disconnected OR roamed)",
+                    "indexes": [],
+                    "storage": "hot"
+                  },
+                  "columns": [
+                    {
+                      "field": "status_line",
+                      "width": "auto"
+                    },
+                    {
+                      "field": "timestamp",
+                      "width": "auto"
+                    },
+                    {
+                      "field": "@evt.name",
+                      "width": "auto"
+                    },
+                    {
+                      "field": "@device_id",
+                      "width": "auto"
+                    },
+                    {
+                      "field": "@network.client.ip",
+                      "width": "auto"
+                    },
+                    {
+                      "field": "@ubiquiti_unifi.device_name",
+                      "width": "auto"
+                    },
+                    {
+                      "field": "content",
+                      "width": "compact"
+                    }
+                  ]
+                }
+              ]
+            },
+            "layout": {
+              "x": 0,
+              "y": 21,
+              "width": 12,
+              "height": 4
+            }
+          }
+        ]
+      },
+      "layout": {
+        "x": 0,
+        "y": 23,
+        "width": 12,
+        "height": 26
+      }
+    },
+    {
+      "id": 1000055,
+      "definition": {
+        "title": "Device Fleet Health, Compute & Thermals",
+        "background_color": "vivid_purple",
+        "show_title": true,
+        "type": "group",
+        "layout_type": "ordered",
+        "widgets": [
+          {
+            "id": 1000045,
+            "definition": {
+              "title": "Device inventory & health",
+              "title_size": "16",
+              "title_align": "left",
+              "type": "query_table",
+              "has_search_bar": "auto",
+              "requests": [
+                {
+                  "response_format": "scalar",
+                  "queries": [
+                    {
+                      "data_source": "metrics",
+                      "name": "reach",
+                      "query": "min:ubiquiti_unifi.device.reachability{$console_host,$site_name,$device_type,$device_name,$device_id} by {device_name,device_type,device_model,device_ip,firmware_version}",
+                      "aggregator": "last"
+                    },
+                    {
+                      "data_source": "metrics",
+                      "name": "up",
+                      "query": "max:ubiquiti_unifi.device.uptime{$console_host,$site_name,$device_type,$device_name,$device_id} by {device_name,device_type,device_model,device_ip,firmware_version}",
+                      "aggregator": "last"
+                    },
+                    {
+                      "data_source": "metrics",
+                      "name": "cpu",
+                      "query": "avg:ubiquiti_unifi.device.cpu.usage{$console_host,$site_name,$device_type,$device_name,$device_id} by {device_name,device_type,device_model,device_ip,firmware_version}",
+                      "aggregator": "last"
+                    },
+                    {
+                      "data_source": "metrics",
+                      "name": "mem",
+                      "query": "avg:ubiquiti_unifi.device.memory.usage{$console_host,$site_name,$device_type,$device_name,$device_id} by {device_name,device_type,device_model,device_ip,firmware_version}",
+                      "aggregator": "last"
+                    },
+                    {
+                      "data_source": "metrics",
+                      "name": "hw",
+                      "query": "min:ubiquiti_unifi.device.hardware.status{$console_host,$site_name,$device_type,$device_name,$device_id} by {device_name,device_type,device_model,device_ip,firmware_version}",
+                      "aggregator": "last"
+                    },
+                    {
+                      "data_source": "metrics",
+                      "name": "fw",
+                      "query": "max:ubiquiti_unifi.device.firmware.updatable{$console_host,$site_name,$device_type,$device_name,$device_id} by {device_name,device_type,device_model,device_ip,firmware_version}",
+                      "aggregator": "last"
+                    },
+                    {
+                      "data_source": "metrics",
+                      "name": "hb",
+                      "query": "max:ubiquiti_unifi.device.heartbeat.age{$console_host,$site_name,$device_type,$device_name,$device_id} by {device_name,device_type,device_model,device_ip,firmware_version}",
+                      "aggregator": "last"
+                    }
+                  ],
+                  "formulas": [
+                    {
+                      "formula": "reach",
+                      "alias": "Online (1=UP)",
+                      "conditional_formats": [
+                        {
+                          "comparator": "<",
+                          "palette": "white_on_red",
+                          "value": 1
+                        },
+                        {
+                          "comparator": ">=",
+                          "palette": "white_on_green",
+                          "value": 1
+                        }
+                      ]
+                    },
+                    {
+                      "formula": "up",
+                      "alias": "Uptime",
+                      "number_format": {
+                        "unit": {
+                          "type": "canonical_unit",
+                          "unit_name": "second"
+                        }
+                      }
+                    },
+                    {
+                      "formula": "cpu",
+                      "alias": "CPU",
+                      "number_format": {
+                        "unit": {
+                          "type": "canonical_unit",
+                          "unit_name": "percent"
+                        }
+                      },
+                      "conditional_formats": [
+                        {
+                          "comparator": ">=",
+                          "palette": "white_on_red",
+                          "value": 90
+                        },
+                        {
+                          "comparator": ">=",
+                          "palette": "white_on_yellow",
+                          "value": 75
+                        }
+                      ]
+                    },
+                    {
+                      "formula": "mem",
+                      "alias": "Memory",
+                      "number_format": {
+                        "unit": {
+                          "type": "canonical_unit",
+                          "unit_name": "percent"
+                        }
+                      },
+                      "conditional_formats": [
+                        {
+                          "comparator": ">=",
+                          "palette": "white_on_red",
+                          "value": 90
+                        },
+                        {
+                          "comparator": ">=",
+                          "palette": "white_on_yellow",
+                          "value": 80
+                        }
+                      ]
+                    },
+                    {
+                      "formula": "hw",
+                      "alias": "Thermal (1=OK)",
+                      "conditional_formats": [
+                        {
+                          "comparator": "<",
+                          "palette": "white_on_red",
+                          "value": 1
+                        },
+                        {
+                          "comparator": ">=",
+                          "palette": "white_on_green",
+                          "value": 1
+                        }
+                      ]
+                    },
+                    {
+                      "formula": "fw",
+                      "alias": "Update avail.",
+                      "conditional_formats": [
+                        {
+                          "comparator": ">",
+                          "palette": "white_on_yellow",
+                          "value": 0
+                        }
+                      ]
+                    },
+                    {
+                      "formula": "hb",
+                      "alias": "Heartbeat age",
+                      "number_format": {
+                        "unit": {
+                          "type": "canonical_unit",
+                          "unit_name": "second"
+                        }
+                      },
+                      "conditional_formats": [
+                        {
+                          "comparator": ">",
+                          "palette": "white_on_red",
+                          "value": 120
+                        }
+                      ]
+                    }
+                  ],
+                  "sort": {
+                    "count": 50,
+                    "order_by": [
+                      {
+                        "type": "formula",
+                        "index": 0,
+                        "order": "asc"
+                      }
+                    ]
+                  }
+                }
+              ]
+            },
+            "layout": {
+              "x": 0,
+              "y": 0,
+              "width": 12,
+              "height": 4
+            }
+          },
+          {
+            "id": 1000046,
+            "definition": {
+              "title": "Device state distribution",
+              "title_size": "16",
+              "title_align": "left",
+              "show_legend": true,
+              "legend_layout": "auto",
+              "legend_columns": [
+                "avg",
+                "min",
+                "max",
+                "value"
+              ],
+              "type": "timeseries",
+              "requests": [
+                {
+                  "response_format": "timeseries",
+                  "queries": [
+                    {
+                      "data_source": "metrics",
+                      "name": "st",
+                      "query": "sum:ubiquiti_unifi.device.state{$console_host,$site_name,$device_type,$device_name,$device_id} by {device_state}"
+                    }
+                  ],
+                  "formulas": [
+                    {
+                      "formula": "st",
+                      "alias": "Devices"
+                    }
+                  ],
+                  "display_type": "bars",
+                  "style": {
+                    "palette": "dog_classic",
+                    "line_type": "solid",
+                    "line_width": "normal"
+                  }
+                }
+              ],
+              "yaxis": {
+                "min": "0",
+                "include_zero": true
+              }
+            },
+            "layout": {
+              "x": 0,
+              "y": 4,
+              "width": 4,
+              "height": 3
+            }
+          },
+          {
+            "id": 1000047,
+            "definition": {
+              "title": "CPU utilization",
+              "title_size": "16",
+              "title_align": "left",
+              "show_legend": true,
+              "legend_layout": "auto",
+              "legend_columns": [
+                "avg",
+                "min",
+                "max",
+                "value"
+              ],
+              "type": "timeseries",
+              "requests": [
+                {
+                  "response_format": "timeseries",
+                  "queries": [
+                    {
+                      "data_source": "metrics",
+                      "name": "cpu",
+                      "query": "avg:ubiquiti_unifi.device.cpu.usage{$console_host,$site_name,$device_type,$device_name,$device_id} by {device_name}"
+                    }
+                  ],
+                  "formulas": [
+                    {
+                      "formula": "cpu",
+                      "alias": "CPU",
+                      "number_format": {
+                        "unit": {
+                          "type": "canonical_unit",
+                          "unit_name": "percent"
+                        }
+                      }
+                    }
+                  ],
+                  "display_type": "line",
+                  "style": {
+                    "palette": "dog_classic",
+                    "line_type": "solid",
+                    "line_width": "normal"
+                  }
+                }
+              ],
+              "yaxis": {
+                "min": "0",
+                "max": "100",
+                "include_zero": true
+              },
+              "markers": [
+                {
+                  "display_type": "error dashed",
+                  "label": "High CPU (90%)",
+                  "value": "y = 90"
+                }
+              ]
+            },
+            "layout": {
+              "x": 4,
+              "y": 4,
+              "width": 4,
+              "height": 3
+            }
+          },
+          {
+            "id": 1000048,
+            "definition": {
+              "title": "Memory utilization",
+              "title_size": "16",
+              "title_align": "left",
+              "show_legend": true,
+              "legend_layout": "auto",
+              "legend_columns": [
+                "avg",
+                "min",
+                "max",
+                "value"
+              ],
+              "type": "timeseries",
+              "requests": [
+                {
+                  "response_format": "timeseries",
+                  "queries": [
+                    {
+                      "data_source": "metrics",
+                      "name": "mem",
+                      "query": "avg:ubiquiti_unifi.device.memory.usage{$console_host,$site_name,$device_type,$device_name,$device_id} by {device_name}"
+                    }
+                  ],
+                  "formulas": [
+                    {
+                      "formula": "mem",
+                      "alias": "Memory",
+                      "number_format": {
+                        "unit": {
+                          "type": "canonical_unit",
+                          "unit_name": "percent"
+                        }
+                      }
+                    }
+                  ],
+                  "display_type": "line",
+                  "style": {
+                    "palette": "dog_classic",
+                    "line_type": "solid",
+                    "line_width": "normal"
+                  }
+                }
+              ],
+              "yaxis": {
+                "min": "0",
+                "max": "100",
+                "include_zero": true
+              },
+              "markers": [
+                {
+                  "display_type": "error dashed",
+                  "label": "High memory (90%)",
+                  "value": "y = 90"
+                }
+              ]
+            },
+            "layout": {
+              "x": 8,
+              "y": 4,
+              "width": 4,
+              "height": 3
+            }
+          },
+          {
+            "id": 1000049,
+            "definition": {
+              "title": "System load averages",
+              "title_size": "16",
+              "title_align": "left",
+              "show_legend": true,
+              "legend_layout": "auto",
+              "legend_columns": [
+                "avg",
+                "min",
+                "max",
+                "value"
+              ],
+              "type": "timeseries",
+              "requests": [
+                {
+                  "response_format": "timeseries",
+                  "queries": [
+                    {
+                      "data_source": "metrics",
+                      "name": "l1",
+                      "query": "avg:ubiquiti_unifi.device.load.1m{$console_host,$site_name,$device_type,$device_name,$device_id} by {device_name}"
+                    },
+                    {
+                      "data_source": "metrics",
+                      "name": "l5",
+                      "query": "avg:ubiquiti_unifi.device.load.5m{$console_host,$site_name,$device_type,$device_name,$device_id} by {device_name}"
+                    },
+                    {
+                      "data_source": "metrics",
+                      "name": "l15",
+                      "query": "avg:ubiquiti_unifi.device.load.15m{$console_host,$site_name,$device_type,$device_name,$device_id} by {device_name}"
+                    }
+                  ],
+                  "formulas": [
+                    {
+                      "formula": "l1",
+                      "alias": "Load 1m"
+                    },
+                    {
+                      "formula": "l5",
+                      "alias": "Load 5m"
+                    },
+                    {
+                      "formula": "l15",
+                      "alias": "Load 15m"
+                    }
+                  ],
+                  "display_type": "line",
+                  "style": {
+                    "palette": "dog_classic",
+                    "line_type": "solid",
+                    "line_width": "normal"
+                  }
+                }
+              ],
+              "yaxis": {
+                "min": "0",
+                "include_zero": true
+              }
+            },
+            "layout": {
+              "x": 0,
+              "y": 7,
+              "width": 6,
+              "height": 3
+            }
+          },
+          {
+            "id": 1000050,
+            "definition": {
+              "title": "Device uplink throughput RX (+) vs TX (-)",
+              "title_size": "16",
+              "title_align": "left",
+              "show_legend": true,
+              "legend_layout": "auto",
+              "legend_columns": [
+                "avg",
+                "min",
+                "max",
+                "value"
+              ],
+              "type": "timeseries",
+              "requests": [
+                {
+                  "response_format": "timeseries",
+                  "queries": [
+                    {
+                      "data_source": "metrics",
+                      "name": "rx",
+                      "query": "avg:ubiquiti_unifi.device.uplink.rx.rate{$console_host,$site_name,$device_type,$device_name,$device_id} by {device_name}"
+                    }
+                  ],
+                  "formulas": [
+                    {
+                      "formula": "rx",
+                      "alias": "RX",
+                      "number_format": {
+                        "unit": {
+                          "type": "canonical_unit",
+                          "unit_name": "bit",
+                          "per_unit_name": "second"
+                        }
+                      }
+                    }
+                  ],
+                  "display_type": "line",
+                  "style": {
+                    "palette": "cool",
+                    "line_type": "solid",
+                    "line_width": "normal"
+                  }
+                },
+                {
+                  "response_format": "timeseries",
+                  "queries": [
+                    {
+                      "data_source": "metrics",
+                      "name": "tx",
+                      "query": "avg:ubiquiti_unifi.device.uplink.tx.rate{$console_host,$site_name,$device_type,$device_name,$device_id} by {device_name}"
+                    }
+                  ],
+                  "formulas": [
+                    {
+                      "formula": "-tx",
+                      "alias": "TX",
+                      "number_format": {
+                        "unit": {
+                          "type": "canonical_unit",
+                          "unit_name": "bit",
+                          "per_unit_name": "second"
+                        }
+                      }
+                    }
+                  ],
+                  "display_type": "line",
+                  "style": {
+                    "palette": "warm",
+                    "line_type": "solid",
+                    "line_width": "normal"
+                  }
+                }
+              ]
+            },
+            "layout": {
+              "x": 6,
+              "y": 7,
+              "width": 6,
+              "height": 3
+            }
+          },
+          {
+            "id": 1000051,
+            "definition": {
+              "title": "Sensor temperature",
+              "title_size": "16",
+              "title_align": "left",
+              "show_legend": true,
+              "legend_layout": "auto",
+              "legend_columns": [
+                "avg",
+                "min",
+                "max",
+                "value"
+              ],
+              "type": "timeseries",
+              "requests": [
+                {
+                  "response_format": "timeseries",
+                  "queries": [
+                    {
+                      "data_source": "metrics",
+                      "name": "temp",
+                      "query": "avg:ubiquiti_unifi.device.temperature{$console_host,$site_name,$device_type,$device_name,$device_id} by {device_name,sensor_name,sensor_type}"
+                    }
+                  ],
+                  "formulas": [
+                    {
+                      "formula": "temp",
+                      "alias": "Temperature",
+                      "number_format": {
+                        "unit": {
+                          "type": "canonical_unit",
+                          "unit_name": "degree celsius"
+                        }
+                      }
+                    }
+                  ],
+                  "display_type": "line",
+                  "style": {
+                    "palette": "dog_classic",
+                    "line_type": "solid",
+                    "line_width": "normal"
+                  }
+                }
+              ],
+              "markers": [
+                {
+                  "display_type": "warning dashed",
+                  "label": "Warm (75 C)",
+                  "value": "y = 75"
+                }
+              ]
+            },
+            "layout": {
+              "x": 0,
+              "y": 10,
+              "width": 6,
+              "height": 3
+            }
+          },
+          {
+            "id": 1000052,
+            "definition": {
+              "title": "Fan speed",
+              "title_size": "16",
+              "title_align": "left",
+              "show_legend": true,
+              "legend_layout": "auto",
+              "legend_columns": [
+                "avg",
+                "min",
+                "max",
+                "value"
+              ],
+              "type": "timeseries",
+              "requests": [
+                {
+                  "response_format": "timeseries",
+                  "queries": [
+                    {
+                      "data_source": "metrics",
+                      "name": "fan",
+                      "query": "avg:ubiquiti_unifi.device.fan.level{$console_host,$site_name,$device_type,$device_name,$device_id} by {device_name}"
+                    }
+                  ],
+                  "formulas": [
+                    {
+                      "formula": "fan",
+                      "alias": "Fan speed",
+                      "number_format": {
+                        "unit": {
+                          "type": "canonical_unit",
+                          "unit_name": "percent"
+                        }
+                      }
+                    }
+                  ],
+                  "display_type": "line",
+                  "style": {
+                    "palette": "dog_classic",
+                    "line_type": "solid",
+                    "line_width": "normal"
+                  }
+                }
+              ],
+              "yaxis": {
+                "min": "0",
+                "max": "100",
+                "include_zero": true
+              }
+            },
+            "layout": {
+              "x": 6,
+              "y": 10,
+              "width": 6,
+              "height": 3
+            }
+          },
+          {
+            "id": 1000053,
+            "definition": {
+              "title": "Console storage volumes",
+              "title_size": "16",
+              "title_align": "left",
+              "type": "query_table",
+              "has_search_bar": "auto",
+              "requests": [
+                {
+                  "response_format": "scalar",
+                  "queries": [
+                    {
+                      "data_source": "metrics",
+                      "name": "used",
+                      "query": "avg:ubiquiti_unifi.device.storage.used{$console_host,$site_name,$device_type,$device_name,$device_id} by {device_name,storage_name,mount_point,storage_type}",
+                      "aggregator": "last"
+                    },
+                    {
+                      "data_source": "metrics",
+                      "name": "size",
+                      "query": "avg:ubiquiti_unifi.device.storage.size{$console_host,$site_name,$device_type,$device_name,$device_id} by {device_name,storage_name,mount_point,storage_type}",
+                      "aggregator": "last"
+                    },
+                    {
+                      "data_source": "metrics",
+                      "name": "util",
+                      "query": "avg:ubiquiti_unifi.device.storage.utilization{$console_host,$site_name,$device_type,$device_name,$device_id} by {device_name,storage_name,mount_point,storage_type}",
+                      "aggregator": "last"
+                    }
+                  ],
+                  "formulas": [
+                    {
+                      "formula": "used",
+                      "alias": "Used",
+                      "number_format": {
+                        "unit": {
+                          "type": "canonical_unit",
+                          "unit_name": "byte"
+                        }
+                      }
+                    },
+                    {
+                      "formula": "size",
+                      "alias": "Capacity",
+                      "number_format": {
+                        "unit": {
+                          "type": "canonical_unit",
+                          "unit_name": "byte"
+                        }
+                      }
+                    },
+                    {
+                      "formula": "util",
+                      "alias": "Utilization",
+                      "number_format": {
+                        "unit": {
+                          "type": "canonical_unit",
+                          "unit_name": "percent"
+                        }
+                      },
+                      "conditional_formats": [
+                        {
+                          "comparator": ">=",
+                          "palette": "white_on_red",
+                          "value": 90
+                        },
+                        {
+                          "comparator": ">=",
+                          "palette": "white_on_yellow",
+                          "value": 80
+                        }
+                      ]
+                    }
+                  ],
+                  "sort": {
+                    "count": 50,
+                    "order_by": [
+                      {
+                        "type": "formula",
+                        "index": 2,
+                        "order": "desc"
+                      }
+                    ]
+                  }
+                }
+              ]
+            },
+            "layout": {
+              "x": 0,
+              "y": 13,
+              "width": 6,
+              "height": 3
+            }
+          },
+          {
+            "id": 1000054,
+            "definition": {
+              "title": "Console storage utilization",
+              "title_size": "16",
+              "title_align": "left",
+              "show_legend": true,
+              "legend_layout": "auto",
+              "legend_columns": [
+                "avg",
+                "min",
+                "max",
+                "value"
+              ],
+              "type": "timeseries",
+              "requests": [
+                {
+                  "response_format": "timeseries",
+                  "queries": [
+                    {
+                      "data_source": "metrics",
+                      "name": "util",
+                      "query": "avg:ubiquiti_unifi.device.storage.utilization{$console_host,$site_name,$device_type,$device_name,$device_id} by {device_name,storage_name,mount_point}"
+                    }
+                  ],
+                  "formulas": [
+                    {
+                      "formula": "util",
+                      "alias": "Storage utilization",
+                      "number_format": {
+                        "unit": {
+                          "type": "canonical_unit",
+                          "unit_name": "percent"
+                        }
+                      }
+                    }
+                  ],
+                  "display_type": "line",
+                  "style": {
+                    "palette": "dog_classic",
+                    "line_type": "solid",
+                    "line_width": "normal"
+                  }
+                }
+              ],
+              "yaxis": {
+                "min": "0",
+                "max": "100",
+                "include_zero": true
+              },
+              "markers": [
+                {
+                  "display_type": "warning dashed",
+                  "label": "High usage (85%)",
+                  "value": "y = 85"
+                }
+              ]
+            },
+            "layout": {
+              "x": 6,
+              "y": 13,
+              "width": 6,
+              "height": 3
+            }
+          }
+        ]
+      },
+      "layout": {
+        "x": 0,
+        "y": 49,
+        "width": 12,
+        "height": 17
+      }
+    },
+    {
+      "id": 1000066,
+      "definition": {
+        "title": "Switch & Gateway Ports, Bandwidth, Errors & PoE",
+        "background_color": "vivid_orange",
+        "show_title": true,
+        "type": "group",
+        "layout_type": "ordered",
+        "widgets": [
+          {
+            "id": 1000056,
+            "definition": {
+              "title": "Top ports by bandwidth utilization",
+              "title_size": "16",
+              "title_align": "left",
+              "type": "query_table",
+              "has_search_bar": "auto",
+              "requests": [
+                {
+                  "response_format": "scalar",
+                  "queries": [
+                    {
+                      "data_source": "metrics",
+                      "name": "rx",
+                      "query": "avg:ubiquiti_unifi.interface.utilization.rx{$console_host,$site_name,$device_type,$device_name,$device_id} by {device_name,interface}",
+                      "aggregator": "avg"
+                    },
+                    {
+                      "data_source": "metrics",
+                      "name": "tx",
+                      "query": "avg:ubiquiti_unifi.interface.utilization.tx{$console_host,$site_name,$device_type,$device_name,$device_id} by {device_name,interface}",
+                      "aggregator": "avg"
+                    }
+                  ],
+                  "formulas": [
+                    {
+                      "formula": "rx",
+                      "alias": "RX utilization",
+                      "number_format": {
+                        "unit": {
+                          "type": "canonical_unit",
+                          "unit_name": "percent"
+                        }
+                      },
+                      "conditional_formats": [
+                        {
+                          "comparator": ">=",
+                          "palette": "white_on_red",
+                          "value": 85
+                        },
+                        {
+                          "comparator": ">=",
+                          "palette": "white_on_yellow",
+                          "value": 70
+                        }
+                      ]
+                    },
+                    {
+                      "formula": "tx",
+                      "alias": "TX utilization",
+                      "number_format": {
+                        "unit": {
+                          "type": "canonical_unit",
+                          "unit_name": "percent"
+                        }
+                      },
+                      "conditional_formats": [
+                        {
+                          "comparator": ">=",
+                          "palette": "white_on_red",
+                          "value": 85
+                        },
+                        {
+                          "comparator": ">=",
+                          "palette": "white_on_yellow",
+                          "value": 70
+                        }
+                      ]
+                    }
+                  ],
+                  "sort": {
+                    "count": 25,
+                    "order_by": [
+                      {
+                        "type": "formula",
+                        "index": 0,
+                        "order": "desc"
+                      }
+                    ]
+                  }
+                }
+              ]
+            },
+            "layout": {
+              "x": 0,
+              "y": 0,
+              "width": 6,
+              "height": 3
+            }
+          },
+          {
+            "id": 1000057,
+            "definition": {
+              "title": "Top 10 port throughput RX (+) vs TX (-)",
+              "title_size": "16",
+              "title_align": "left",
+              "show_legend": true,
+              "legend_layout": "auto",
+              "legend_columns": [
+                "avg",
+                "min",
+                "max",
+                "value"
+              ],
+              "type": "timeseries",
+              "requests": [
+                {
+                  "response_format": "timeseries",
+                  "queries": [
+                    {
+                      "data_source": "metrics",
+                      "name": "rx",
+                      "query": "avg:ubiquiti_unifi.interface.bandwidth.rx.rate{$console_host,$site_name,$device_type,$device_name,$device_id} by {device_name,interface}"
+                    }
+                  ],
+                  "formulas": [
+                    {
+                      "formula": "rx",
+                      "alias": "RX",
+                      "number_format": {
+                        "unit": {
+                          "type": "canonical_unit",
+                          "unit_name": "bit",
+                          "per_unit_name": "second"
+                        }
+                      },
+                      "limit": {
+                        "count": 10,
+                        "order": "desc"
+                      }
+                    }
+                  ],
+                  "display_type": "line",
+                  "style": {
+                    "palette": "cool",
+                    "line_type": "solid",
+                    "line_width": "normal"
+                  }
+                },
+                {
+                  "response_format": "timeseries",
+                  "queries": [
+                    {
+                      "data_source": "metrics",
+                      "name": "tx",
+                      "query": "avg:ubiquiti_unifi.interface.bandwidth.tx.rate{$console_host,$site_name,$device_type,$device_name,$device_id} by {device_name,interface}"
+                    }
+                  ],
+                  "formulas": [
+                    {
+                      "formula": "-tx",
+                      "alias": "TX",
+                      "number_format": {
+                        "unit": {
+                          "type": "canonical_unit",
+                          "unit_name": "bit",
+                          "per_unit_name": "second"
+                        }
+                      },
+                      "limit": {
+                        "count": 10,
+                        "order": "desc"
+                      }
+                    }
+                  ],
+                  "display_type": "line",
+                  "style": {
+                    "palette": "warm",
+                    "line_type": "solid",
+                    "line_width": "normal"
+                  }
+                }
+              ]
+            },
+            "layout": {
+              "x": 6,
+              "y": 0,
+              "width": 6,
+              "height": 3
+            }
+          },
+          {
+            "id": 1000058,
+            "definition": {
+              "title": "Top 10 port packet rate",
+              "title_size": "16",
+              "title_align": "left",
+              "show_legend": true,
+              "legend_layout": "auto",
+              "legend_columns": [
+                "avg",
+                "min",
+                "max",
+                "value"
+              ],
+              "type": "timeseries",
+              "requests": [
+                {
+                  "response_format": "timeseries",
+                  "queries": [
+                    {
+                      "data_source": "metrics",
+                      "name": "rxp",
+                      "query": "sum:ubiquiti_unifi.interface.packets.rx.count{$console_host,$site_name,$device_type,$device_name,$device_id} by {device_name,interface}.as_rate()"
+                    }
+                  ],
+                  "formulas": [
+                    {
+                      "formula": "rxp",
+                      "alias": "RX packets",
+                      "number_format": {
+                        "unit": {
+                          "type": "canonical_unit",
+                          "unit_name": "packet",
+                          "per_unit_name": "second"
+                        }
+                      },
+                      "limit": {
+                        "count": 10,
+                        "order": "desc"
+                      }
+                    }
+                  ],
+                  "display_type": "line",
+                  "style": {
+                    "palette": "cool",
+                    "line_type": "solid",
+                    "line_width": "normal"
+                  }
+                },
+                {
+                  "response_format": "timeseries",
+                  "queries": [
+                    {
+                      "data_source": "metrics",
+                      "name": "txp",
+                      "query": "sum:ubiquiti_unifi.interface.packets.tx.count{$console_host,$site_name,$device_type,$device_name,$device_id} by {device_name,interface}.as_rate()"
+                    }
+                  ],
+                  "formulas": [
+                    {
+                      "formula": "-txp",
+                      "alias": "TX packets",
+                      "number_format": {
+                        "unit": {
+                          "type": "canonical_unit",
+                          "unit_name": "packet",
+                          "per_unit_name": "second"
+                        }
+                      },
+                      "limit": {
+                        "count": 10,
+                        "order": "desc"
+                      }
+                    }
+                  ],
+                  "display_type": "line",
+                  "style": {
+                    "palette": "warm",
+                    "line_type": "solid",
+                    "line_width": "normal"
+                  }
+                }
+              ]
+            },
+            "layout": {
+              "x": 0,
+              "y": 3,
+              "width": 6,
+              "height": 3
+            }
+          },
+          {
+            "id": 1000059,
+            "definition": {
+              "title": "Top 10 port errors & drops",
+              "title_size": "16",
+              "title_align": "left",
+              "show_legend": true,
+              "legend_layout": "auto",
+              "legend_columns": [
+                "avg",
+                "min",
+                "max",
+                "value"
+              ],
+              "type": "timeseries",
+              "requests": [
+                {
+                  "response_format": "timeseries",
+                  "queries": [
+                    {
+                      "data_source": "metrics",
+                      "name": "rxe",
+                      "query": "sum:ubiquiti_unifi.interface.errors.rx{$console_host,$site_name,$device_type,$device_name,$device_id} by {device_name,interface}.as_count()"
+                    },
+                    {
+                      "data_source": "metrics",
+                      "name": "txe",
+                      "query": "sum:ubiquiti_unifi.interface.errors.tx{$console_host,$site_name,$device_type,$device_name,$device_id} by {device_name,interface}.as_count()"
+                    },
+                    {
+                      "data_source": "metrics",
+                      "name": "rxd",
+                      "query": "sum:ubiquiti_unifi.interface.drops.rx{$console_host,$site_name,$device_type,$device_name,$device_id} by {device_name,interface}.as_count()"
+                    },
+                    {
+                      "data_source": "metrics",
+                      "name": "txd",
+                      "query": "sum:ubiquiti_unifi.interface.drops.tx{$console_host,$site_name,$device_type,$device_name,$device_id} by {device_name,interface}.as_count()"
+                    }
+                  ],
+                  "formulas": [
+                    {
+                      "formula": "rxe",
+                      "alias": "RX errors",
+                      "limit": {
+                        "count": 10,
+                        "order": "desc"
+                      }
+                    },
+                    {
+                      "formula": "txe",
+                      "alias": "TX errors",
+                      "limit": {
+                        "count": 10,
+                        "order": "desc"
+                      }
+                    },
+                    {
+                      "formula": "rxd",
+                      "alias": "RX drops",
+                      "limit": {
+                        "count": 10,
+                        "order": "desc"
+                      }
+                    },
+                    {
+                      "formula": "txd",
+                      "alias": "TX drops",
+                      "limit": {
+                        "count": 10,
+                        "order": "desc"
+                      }
+                    }
+                  ],
+                  "display_type": "bars",
+                  "style": {
+                    "palette": "warm",
+                    "line_type": "solid",
+                    "line_width": "normal"
+                  }
+                }
+              ],
+              "yaxis": {
+                "min": "0",
+                "include_zero": true
+              }
+            },
+            "layout": {
+              "x": 6,
+              "y": 3,
+              "width": 6,
+              "height": 3
+            }
+          },
+          {
+            "id": 1000060,
+            "definition": {
+              "title": "Port link & administrative status",
+              "title_size": "16",
+              "title_align": "left",
+              "type": "query_table",
+              "has_search_bar": "auto",
+              "requests": [
+                {
+                  "response_format": "scalar",
+                  "queries": [
+                    {
+                      "data_source": "metrics",
+                      "name": "adm",
+                      "query": "min:ubiquiti_unifi.interface.admin.status{$console_host,$site_name,$device_type,$device_name,$device_id} by {device_name,interface,connector}",
+                      "aggregator": "last"
+                    },
+                    {
+                      "data_source": "metrics",
+                      "name": "op",
+                      "query": "min:ubiquiti_unifi.interface.oper.status{$console_host,$site_name,$device_type,$device_name,$device_id} by {device_name,interface,connector}",
+                      "aggregator": "last"
+                    },
+                    {
+                      "data_source": "metrics",
+                      "name": "spd",
+                      "query": "avg:ubiquiti_unifi.interface.speed{$console_host,$site_name,$device_type,$device_name,$device_id} by {device_name,interface,connector}",
+                      "aggregator": "last"
+                    },
+                    {
+                      "data_source": "metrics",
+                      "name": "max",
+                      "query": "avg:ubiquiti_unifi.interface.speed.max{$console_host,$site_name,$device_type,$device_name,$device_id} by {device_name,interface,connector}",
+                      "aggregator": "last"
+                    }
+                  ],
+                  "formulas": [
+                    {
+                      "formula": "adm",
+                      "alias": "Admin (1=EN)"
+                    },
+                    {
+                      "formula": "op",
+                      "alias": "Oper (1=UP)",
+                      "conditional_formats": [
+                        {
+                          "comparator": "<",
+                          "palette": "white_on_yellow",
+                          "value": 1
+                        },
+                        {
+                          "comparator": ">=",
+                          "palette": "white_on_green",
+                          "value": 1
+                        }
+                      ]
+                    },
+                    {
+                      "formula": "spd",
+                      "alias": "Negotiated speed",
+                      "number_format": {
+                        "unit": {
+                          "type": "canonical_unit",
+                          "unit_name": "megabit",
+                          "per_unit_name": "second"
+                        }
+                      }
+                    },
+                    {
+                      "formula": "max",
+                      "alias": "Max speed",
+                      "number_format": {
+                        "unit": {
+                          "type": "canonical_unit",
+                          "unit_name": "megabit",
+                          "per_unit_name": "second"
+                        }
+                      }
+                    },
+                    {
+                      "formula": "spd / max * 100",
+                      "alias": "Speed ratio",
+                      "number_format": {
+                        "unit": {
+                          "type": "canonical_unit",
+                          "unit_name": "percent"
+                        }
+                      }
+                    }
+                  ],
+                  "sort": {
+                    "count": 100,
+                    "order_by": [
+                      {
+                        "type": "formula",
+                        "index": 1,
+                        "order": "desc"
+                      }
+                    ]
+                  }
+                }
+              ]
+            },
+            "layout": {
+              "x": 0,
+              "y": 6,
+              "width": 12,
+              "height": 4
+            }
+          },
+          {
+            "id": 1000061,
+            "definition": {
+              "title": "Total PoE power draw",
+              "title_size": "16",
+              "title_align": "left",
+              "type": "query_value",
+              "requests": [
+                {
+                  "response_format": "scalar",
+                  "queries": [
+                    {
+                      "data_source": "metrics",
+                      "name": "q",
+                      "query": "sum:ubiquiti_unifi.interface.poe.power{$console_host,$site_name,$device_type,$device_name,$device_id}",
+                      "aggregator": "last"
+                    }
+                  ],
+                  "formulas": [
+                    {
+                      "formula": "q",
+                      "alias": "PoE power",
+                      "number_format": {
+                        "unit": {
+                          "type": "canonical_unit",
+                          "unit_name": "watt"
+                        }
+                      }
+                    }
+                  ]
+                }
+              ],
+              "autoscale": true,
+              "precision": 1,
+              "timeseries_background": {
+                "type": "area"
+              }
+            },
+            "layout": {
+              "x": 0,
+              "y": 10,
+              "width": 3,
+              "height": 3
+            }
+          },
+          {
+            "id": 1000062,
+            "definition": {
+              "title": "PoE power draw per switch & port",
+              "title_size": "16",
+              "title_align": "left",
+              "show_legend": true,
+              "legend_layout": "auto",
+              "legend_columns": [
+                "avg",
+                "min",
+                "max",
+                "value"
+              ],
+              "type": "timeseries",
+              "requests": [
+                {
+                  "response_format": "timeseries",
+                  "queries": [
+                    {
+                      "data_source": "metrics",
+                      "name": "poe",
+                      "query": "avg:ubiquiti_unifi.interface.poe.power{$console_host,$site_name,$device_type,$device_name,$device_id} by {device_name,interface}"
+                    }
+                  ],
+                  "formulas": [
+                    {
+                      "formula": "poe",
+                      "alias": "PoE draw",
+                      "number_format": {
+                        "unit": {
+                          "type": "canonical_unit",
+                          "unit_name": "watt"
+                        }
+                      }
+                    }
+                  ],
+                  "display_type": "area",
+                  "style": {
+                    "palette": "dog_classic",
+                    "line_type": "solid",
+                    "line_width": "normal"
+                  }
+                }
+              ],
+              "yaxis": {
+                "min": "0",
+                "include_zero": true
+              }
+            },
+            "layout": {
+              "x": 3,
+              "y": 10,
+              "width": 5,
+              "height": 3
+            }
+          },
+          {
+            "id": 1000063,
+            "definition": {
+              "title": "PoE delivery state by port",
+              "title_size": "16",
+              "title_align": "left",
+              "type": "query_table",
+              "has_search_bar": "auto",
+              "requests": [
+                {
+                  "response_format": "scalar",
+                  "queries": [
+                    {
+                      "data_source": "metrics",
+                      "name": "st",
+                      "query": "min:ubiquiti_unifi.interface.poe.status{$console_host,$site_name,$device_type,$device_name,$device_id} by {device_name,interface,poe_standard,poe_state,poe_enabled}",
+                      "aggregator": "last"
+                    }
+                  ],
+                  "formulas": [
+                    {
+                      "formula": "st",
+                      "alias": "PoE state (1=UP)",
+                      "conditional_formats": [
+                        {
+                          "comparator": ">=",
+                          "palette": "white_on_green",
+                          "value": 1
+                        }
+                      ]
+                    }
+                  ],
+                  "sort": {
+                    "count": 50,
+                    "order_by": [
+                      {
+                        "type": "formula",
+                        "index": 0,
+                        "order": "desc"
+                      }
+                    ]
+                  }
+                }
+              ]
+            },
+            "layout": {
+              "x": 8,
+              "y": 10,
+              "width": 4,
+              "height": 3
+            }
+          },
+          {
+            "id": 1000064,
+            "definition": {
+              "title": "Switch PoE power budget",
+              "title_size": "16",
+              "title_align": "left",
+              "type": "query_table",
+              "has_search_bar": "auto",
+              "requests": [
+                {
+                  "response_format": "scalar",
+                  "queries": [
+                    {
+                      "data_source": "metrics",
+                      "name": "used",
+                      "query": "avg:ubiquiti_unifi.device.poe.used_power{$console_host,$site_name,$device_type,$device_name,$device_id} by {device_name,device_model}",
+                      "aggregator": "last"
+                    },
+                    {
+                      "data_source": "metrics",
+                      "name": "budget",
+                      "query": "avg:ubiquiti_unifi.device.poe.max_power{$console_host,$site_name,$device_type,$device_name,$device_id} by {device_name,device_model}",
+                      "aggregator": "last"
+                    },
+                    {
+                      "data_source": "metrics",
+                      "name": "util",
+                      "query": "avg:ubiquiti_unifi.device.poe.utilization{$console_host,$site_name,$device_type,$device_name,$device_id} by {device_name,device_model}",
+                      "aggregator": "last"
+                    }
+                  ],
+                  "formulas": [
+                    {
+                      "formula": "used",
+                      "alias": "Used power",
+                      "number_format": {
+                        "unit": {
+                          "type": "canonical_unit",
+                          "unit_name": "watt"
+                        }
+                      }
+                    },
+                    {
+                      "formula": "budget",
+                      "alias": "Max budget",
+                      "number_format": {
+                        "unit": {
+                          "type": "canonical_unit",
+                          "unit_name": "watt"
+                        }
+                      }
+                    },
+                    {
+                      "formula": "util",
+                      "alias": "Budget utilization",
+                      "number_format": {
+                        "unit": {
+                          "type": "canonical_unit",
+                          "unit_name": "percent"
+                        }
+                      },
+                      "conditional_formats": [
+                        {
+                          "comparator": ">=",
+                          "palette": "white_on_red",
+                          "value": 90
+                        },
+                        {
+                          "comparator": ">=",
+                          "palette": "white_on_yellow",
+                          "value": 80
+                        }
+                      ]
+                    }
+                  ],
+                  "sort": {
+                    "count": 50,
+                    "order_by": [
+                      {
+                        "type": "formula",
+                        "index": 2,
+                        "order": "desc"
+                      }
+                    ]
+                  }
+                }
+              ]
+            },
+            "layout": {
+              "x": 0,
+              "y": 13,
+              "width": 6,
+              "height": 3
+            }
+          },
+          {
+            "id": 1000065,
+            "definition": {
+              "title": "Switch PoE budget utilization",
+              "title_size": "16",
+              "title_align": "left",
+              "show_legend": true,
+              "legend_layout": "auto",
+              "legend_columns": [
+                "avg",
+                "min",
+                "max",
+                "value"
+              ],
+              "type": "timeseries",
+              "requests": [
+                {
+                  "response_format": "timeseries",
+                  "queries": [
+                    {
+                      "data_source": "metrics",
+                      "name": "util",
+                      "query": "avg:ubiquiti_unifi.device.poe.utilization{$console_host,$site_name,$device_type,$device_name,$device_id} by {device_name}"
+                    }
+                  ],
+                  "formulas": [
+                    {
+                      "formula": "util",
+                      "alias": "PoE utilization",
+                      "number_format": {
+                        "unit": {
+                          "type": "canonical_unit",
+                          "unit_name": "percent"
+                        }
+                      }
+                    }
+                  ],
+                  "display_type": "line",
+                  "style": {
+                    "palette": "dog_classic",
+                    "line_type": "solid",
+                    "line_width": "normal"
+                  }
+                }
+              ],
+              "yaxis": {
+                "min": "0",
+                "max": "100",
+                "include_zero": true
+              },
+              "markers": [
+                {
+                  "display_type": "warning dashed",
+                  "label": "High PoE budget (80%)",
+                  "value": "y = 80"
+                }
+              ]
+            },
+            "layout": {
+              "x": 6,
+              "y": 13,
+              "width": 6,
+              "height": 3
+            }
+          }
+        ]
+      },
+      "layout": {
+        "x": 0,
+        "y": 66,
+        "width": 12,
+        "height": 17
+      }
+    },
+    {
+      "id": 1000074,
+      "definition": {
+        "title": "Wi-Fi & Access Point Radio Performance",
+        "background_color": "vivid_pink",
+        "show_title": true,
+        "type": "group",
+        "layout_type": "ordered",
+        "widgets": [
+          {
+            "id": 1000067,
+            "definition": {
+              "title": "Wireless user & guest clients",
+              "title_size": "16",
+              "title_align": "left",
+              "show_legend": true,
+              "legend_layout": "auto",
+              "legend_columns": [
+                "avg",
+                "min",
+                "max",
+                "value"
+              ],
+              "type": "timeseries",
+              "requests": [
+                {
+                  "response_format": "timeseries",
+                  "queries": [
+                    {
+                      "data_source": "metrics",
+                      "name": "usr",
+                      "query": "sum:ubiquiti_unifi.radio.clients{$console_host,$site_name,$device_type,$device_name,$device_id,$radio_band} by {device_name,radio_band}"
+                    }
+                  ],
+                  "formulas": [
+                    {
+                      "formula": "usr",
+                      "alias": "User clients"
+                    }
+                  ],
+                  "display_type": "area",
+                  "style": {
+                    "palette": "cool",
+                    "line_type": "solid",
+                    "line_width": "normal"
+                  }
+                },
+                {
+                  "response_format": "timeseries",
+                  "queries": [
+                    {
+                      "data_source": "metrics",
+                      "name": "gst",
+                      "query": "sum:ubiquiti_unifi.radio.guest_clients{$console_host,$site_name,$device_type,$device_name,$device_id,$radio_band} by {device_name,radio_band}"
+                    }
+                  ],
+                  "formulas": [
+                    {
+                      "formula": "gst",
+                      "alias": "Guest clients"
+                    }
+                  ],
+                  "display_type": "area",
+                  "style": {
+                    "palette": "warm",
+                    "line_type": "solid",
+                    "line_width": "normal"
+                  }
+                }
+              ],
+              "yaxis": {
+                "min": "0",
+                "include_zero": true
+              }
+            },
+            "layout": {
+              "x": 0,
+              "y": 0,
+              "width": 6,
+              "height": 3
+            }
+          },
+          {
+            "id": 1000068,
+            "definition": {
+              "title": "Wi-Fi client satisfaction",
+              "title_size": "16",
+              "title_align": "left",
+              "show_legend": true,
+              "legend_layout": "auto",
+              "legend_columns": [
+                "avg",
+                "min",
+                "max",
+                "value"
+              ],
+              "type": "timeseries",
+              "requests": [
+                {
+                  "response_format": "timeseries",
+                  "queries": [
+                    {
+                      "data_source": "metrics",
+                      "name": "sat",
+                      "query": "avg:ubiquiti_unifi.client.satisfaction{$console_host,$site_name,$device_type,$device_name,$device_id,$radio_band,client_type:wireless} by {device_name,radio_band}"
+                    }
+                  ],
+                  "formulas": [
+                    {
+                      "formula": "sat",
+                      "alias": "Satisfaction",
+                      "number_format": {
+                        "unit": {
+                          "type": "canonical_unit",
+                          "unit_name": "percent"
+                        }
+                      }
+                    }
+                  ],
+                  "display_type": "line",
+                  "style": {
+                    "palette": "dog_classic",
+                    "line_type": "solid",
+                    "line_width": "normal"
+                  }
+                }
+              ],
+              "yaxis": {
+                "min": "0",
+                "max": "100",
+                "include_zero": true
+              },
+              "markers": [
+                {
+                  "display_type": "warning dashed",
+                  "label": "Degraded experience (80%)",
+                  "value": "y = 80"
+                }
+              ]
+            },
+            "layout": {
+              "x": 6,
+              "y": 0,
+              "width": 6,
+              "height": 3
+            }
+          },
+          {
+            "id": 1000069,
+            "definition": {
+              "title": "Channel utilization & RF interference",
+              "title_size": "16",
+              "title_align": "left",
+              "show_legend": true,
+              "legend_layout": "auto",
+              "legend_columns": [
+                "avg",
+                "min",
+                "max",
+                "value"
+              ],
+              "type": "timeseries",
+              "requests": [
+                {
+                  "response_format": "timeseries",
+                  "queries": [
+                    {
+                      "data_source": "metrics",
+                      "name": "tot",
+                      "query": "avg:ubiquiti_unifi.radio.channel_utilization{$console_host,$site_name,$device_type,$device_name,$device_id,$radio_band} by {device_name,radio_band}"
+                    },
+                    {
+                      "data_source": "metrics",
+                      "name": "intf",
+                      "query": "avg:ubiquiti_unifi.radio.channel_utilization.interference{$console_host,$site_name,$device_type,$device_name,$device_id,$radio_band} by {device_name,radio_band}"
+                    },
+                    {
+                      "data_source": "metrics",
+                      "name": "srx",
+                      "query": "avg:ubiquiti_unifi.radio.channel_utilization.self_rx{$console_host,$site_name,$device_type,$device_name,$device_id,$radio_band} by {device_name,radio_band}"
+                    },
+                    {
+                      "data_source": "metrics",
+                      "name": "stx",
+                      "query": "avg:ubiquiti_unifi.radio.channel_utilization.self_tx{$console_host,$site_name,$device_type,$device_name,$device_id,$radio_band} by {device_name,radio_band}"
+                    }
+                  ],
+                  "formulas": [
+                    {
+                      "formula": "tot",
+                      "alias": "Total utilization",
+                      "number_format": {
+                        "unit": {
+                          "type": "canonical_unit",
+                          "unit_name": "percent"
+                        }
+                      }
+                    },
+                    {
+                      "formula": "intf",
+                      "alias": "Interference",
+                      "number_format": {
+                        "unit": {
+                          "type": "canonical_unit",
+                          "unit_name": "percent"
+                        }
+                      }
+                    },
+                    {
+                      "formula": "srx",
+                      "alias": "Self RX",
+                      "number_format": {
+                        "unit": {
+                          "type": "canonical_unit",
+                          "unit_name": "percent"
+                        }
+                      }
+                    },
+                    {
+                      "formula": "stx",
+                      "alias": "Self TX",
+                      "number_format": {
+                        "unit": {
+                          "type": "canonical_unit",
+                          "unit_name": "percent"
+                        }
+                      }
+                    }
+                  ],
+                  "display_type": "line",
+                  "style": {
+                    "palette": "dog_classic",
+                    "line_type": "solid",
+                    "line_width": "normal"
+                  }
+                }
+              ],
+              "yaxis": {
+                "min": "0",
+                "max": "100",
+                "include_zero": true
+              }
+            },
+            "layout": {
+              "x": 0,
+              "y": 3,
+              "width": 6,
+              "height": 3
+            }
+          },
+          {
+            "id": 1000070,
+            "definition": {
+              "title": "TX retry rate by access point & band",
+              "title_size": "16",
+              "title_align": "left",
+              "show_legend": true,
+              "legend_layout": "auto",
+              "legend_columns": [
+                "avg",
+                "min",
+                "max",
+                "value"
+              ],
+              "type": "timeseries",
+              "requests": [
+                {
+                  "response_format": "timeseries",
+                  "queries": [
+                    {
+                      "data_source": "metrics",
+                      "name": "ret",
+                      "query": "avg:ubiquiti_unifi.radio.tx_retries{$console_host,$site_name,$device_type,$device_name,$device_id,$radio_band} by {device_name,radio_band}"
+                    }
+                  ],
+                  "formulas": [
+                    {
+                      "formula": "ret",
+                      "alias": "TX retries",
+                      "number_format": {
+                        "unit": {
+                          "type": "canonical_unit",
+                          "unit_name": "percent"
+                        }
+                      }
+                    }
+                  ],
+                  "display_type": "line",
+                  "style": {
+                    "palette": "warm",
+                    "line_type": "solid",
+                    "line_width": "normal"
+                  }
+                }
+              ],
+              "yaxis": {
+                "min": "0",
+                "include_zero": true
+              },
+              "markers": [
+                {
+                  "display_type": "warning dashed",
+                  "label": "Elevated retries (20%)",
+                  "value": "y = 20"
+                }
+              ]
+            },
+            "layout": {
+              "x": 6,
+              "y": 3,
+              "width": 6,
+              "height": 3
+            }
+          },
+          {
+            "id": 1000071,
+            "definition": {
+              "title": "Lowest Wi-Fi client satisfaction",
+              "title_size": "16",
+              "title_align": "left",
+              "type": "toplist",
+              "requests": [
+                {
+                  "response_format": "scalar",
+                  "queries": [
+                    {
+                      "data_source": "metrics",
+                      "name": "q",
+                      "query": "min:ubiquiti_unifi.client.satisfaction{$console_host,$site_name,$device_type,$device_name,$device_id,$radio_band,client_type:wireless} by {client_name,device_name,ssid,radio_band}",
+                      "aggregator": "min"
+                    }
+                  ],
+                  "formulas": [
+                    {
+                      "alias": "Satisfaction",
+                      "formula": "q",
+                      "number_format": {
+                        "unit": {
+                          "type": "canonical_unit",
+                          "unit_name": "percent"
+                        }
+                      }
+                    }
+                  ],
+                  "sort": {
+                    "count": 10,
+                    "order_by": [
+                      {
+                        "type": "formula",
+                        "index": 0,
+                        "order": "asc"
+                      }
+                    ]
+                  }
+                }
+              ],
+              "style": {
+                "display": {
+                  "type": "stacked",
+                  "legend": "automatic"
+                },
+                "palette": "warm"
+              }
+            },
+            "layout": {
+              "x": 0,
+              "y": 6,
+              "width": 6,
+              "height": 3
+            }
+          },
+          {
+            "id": 1000072,
+            "definition": {
+              "title": "Highest TX retry rate by radio",
+              "title_size": "16",
+              "title_align": "left",
+              "type": "toplist",
+              "requests": [
+                {
+                  "response_format": "scalar",
+                  "queries": [
+                    {
+                      "data_source": "metrics",
+                      "name": "q",
+                      "query": "avg:ubiquiti_unifi.radio.tx_retries{$console_host,$site_name,$device_type,$device_name,$device_id,$radio_band} by {device_name,radio_band}",
+                      "aggregator": "avg"
+                    }
+                  ],
+                  "formulas": [
+                    {
+                      "alias": "TX retries",
+                      "formula": "q",
+                      "number_format": {
+                        "unit": {
+                          "type": "canonical_unit",
+                          "unit_name": "percent"
+                        }
+                      }
+                    }
+                  ],
+                  "sort": {
+                    "count": 10,
+                    "order_by": [
+                      {
+                        "type": "formula",
+                        "index": 0,
+                        "order": "desc"
+                      }
+                    ]
+                  }
+                }
+              ],
+              "style": {
+                "display": {
+                  "type": "stacked",
+                  "legend": "automatic"
+                },
+                "palette": "warm"
+              }
+            },
+            "layout": {
+              "x": 6,
+              "y": 6,
+              "width": 6,
+              "height": 3
+            }
+          },
+          {
+            "id": 1000073,
+            "definition": {
+              "title": "Radio RF configuration & health",
+              "title_size": "16",
+              "title_align": "left",
+              "type": "query_table",
+              "has_search_bar": "auto",
+              "requests": [
+                {
+                  "response_format": "scalar",
+                  "queries": [
+                    {
+                      "data_source": "metrics",
+                      "name": "ch",
+                      "query": "avg:ubiquiti_unifi.radio.channel{$console_host,$site_name,$device_type,$device_name,$device_id,$radio_band} by {device_name,radio_band,wlan_standard}",
+                      "aggregator": "last"
+                    },
+                    {
+                      "data_source": "metrics",
+                      "name": "cw",
+                      "query": "avg:ubiquiti_unifi.radio.channel_width{$console_host,$site_name,$device_type,$device_name,$device_id,$radio_band} by {device_name,radio_band,wlan_standard}",
+                      "aggregator": "last"
+                    },
+                    {
+                      "data_source": "metrics",
+                      "name": "txp",
+                      "query": "avg:ubiquiti_unifi.radio.tx_power{$console_host,$site_name,$device_type,$device_name,$device_id,$radio_band} by {device_name,radio_band,wlan_standard}",
+                      "aggregator": "last"
+                    },
+                    {
+                      "data_source": "metrics",
+                      "name": "cli",
+                      "query": "sum:ubiquiti_unifi.radio.clients{$console_host,$site_name,$device_type,$device_name,$device_id,$radio_band} by {device_name,radio_band,wlan_standard}",
+                      "aggregator": "last"
+                    },
+                    {
+                      "data_source": "metrics",
+                      "name": "sat",
+                      "query": "avg:ubiquiti_unifi.radio.satisfaction{$console_host,$site_name,$device_type,$device_name,$device_id,$radio_band} by {device_name,radio_band,wlan_standard}",
+                      "aggregator": "last"
+                    }
+                  ],
+                  "formulas": [
+                    {
+                      "formula": "ch",
+                      "alias": "Channel"
+                    },
+                    {
+                      "formula": "cw",
+                      "alias": "Width",
+                      "number_format": {
+                        "unit": {
+                          "type": "canonical_unit",
+                          "unit_name": "megahertz"
+                        }
+                      }
+                    },
+                    {
+                      "formula": "txp",
+                      "alias": "TX power",
+                      "number_format": {
+                        "unit": {
+                          "type": "custom_unit_label",
+                          "label": "dBm"
+                        }
+                      }
+                    },
+                    {
+                      "formula": "cli",
+                      "alias": "Clients"
+                    },
+                    {
+                      "formula": "sat",
+                      "alias": "Satisfaction",
+                      "number_format": {
+                        "unit": {
+                          "type": "canonical_unit",
+                          "unit_name": "percent"
+                        }
+                      },
+                      "conditional_formats": [
+                        {
+                          "comparator": "<",
+                          "palette": "white_on_yellow",
+                          "value": 80
+                        }
+                      ]
+                    }
+                  ],
+                  "sort": {
+                    "count": 50,
+                    "order_by": [
+                      {
+                        "type": "formula",
+                        "index": 3,
+                        "order": "desc"
+                      }
+                    ]
+                  }
+                }
+              ]
+            },
+            "layout": {
+              "x": 0,
+              "y": 9,
+              "width": 12,
+              "height": 4
+            }
+          }
+        ]
+      },
+      "layout": {
+        "x": 0,
+        "y": 83,
+        "width": 12,
+        "height": 14
+      }
+    },
+    {
+      "id": 1000079,
+      "definition": {
+        "title": "VPN & Remote Access",
+        "background_color": "vivid_yellow",
+        "show_title": true,
+        "type": "group",
+        "layout_type": "ordered",
+        "widgets": [
+          {
+            "id": 1000075,
+            "definition": {
+              "title": "Active remote VPN users",
+              "title_size": "16",
+              "title_align": "left",
+              "type": "query_value",
+              "requests": [
+                {
+                  "response_format": "scalar",
+                  "queries": [
+                    {
+                      "data_source": "metrics",
+                      "name": "q",
+                      "query": "sum:ubiquiti_unifi.vpn.remote_users.active{$console_host,$site_name}",
+                      "aggregator": "last"
+                    }
+                  ],
+                  "formulas": [
+                    {
+                      "formula": "q",
+                      "alias": "Active users"
+                    }
+                  ]
+                }
+              ],
+              "autoscale": true,
+              "precision": 0,
+              "timeseries_background": {
+                "type": "area"
+              }
+            },
+            "layout": {
+              "x": 0,
+              "y": 0,
+              "width": 2,
+              "height": 3
+            }
+          },
+          {
+            "id": 1000076,
+            "definition": {
+              "title": "Active remote VPN users over time",
+              "title_size": "16",
+              "title_align": "left",
+              "show_legend": true,
+              "legend_layout": "auto",
+              "legend_columns": [
+                "avg",
+                "min",
+                "max",
+                "value"
+              ],
+              "type": "timeseries",
+              "requests": [
+                {
+                  "response_format": "timeseries",
+                  "queries": [
+                    {
+                      "data_source": "metrics",
+                      "name": "u",
+                      "query": "sum:ubiquiti_unifi.vpn.remote_users.active{$console_host,$site_name} by {site_name}"
+                    }
+                  ],
+                  "formulas": [
+                    {
+                      "formula": "u",
+                      "alias": "Active users"
+                    }
+                  ],
+                  "display_type": "area",
+                  "style": {
+                    "palette": "dog_classic",
+                    "line_type": "solid",
+                    "line_width": "normal"
+                  }
+                }
+              ],
+              "yaxis": {
+                "min": "0",
+                "include_zero": true
+              }
+            },
+            "layout": {
+              "x": 2,
+              "y": 0,
+              "width": 4,
+              "height": 3
+            }
+          },
+          {
+            "id": 1000077,
+            "definition": {
+              "title": "Remote VPN traffic RX (+) vs TX (-)",
+              "title_size": "16",
+              "title_align": "left",
+              "show_legend": true,
+              "legend_layout": "auto",
+              "legend_columns": [
+                "avg",
+                "min",
+                "max",
+                "value"
+              ],
+              "type": "timeseries",
+              "requests": [
+                {
+                  "response_format": "timeseries",
+                  "queries": [
+                    {
+                      "data_source": "metrics",
+                      "name": "rx",
+                      "query": "sum:ubiquiti_unifi.vpn.remote_users.rx.bytes{$console_host,$site_name} by {site_name}.as_rate()"
+                    }
+                  ],
+                  "formulas": [
+                    {
+                      "formula": "rx",
+                      "alias": "RX",
+                      "number_format": {
+                        "unit": {
+                          "type": "canonical_unit",
+                          "unit_name": "byte",
+                          "per_unit_name": "second"
+                        }
+                      }
+                    }
+                  ],
+                  "display_type": "area",
+                  "style": {
+                    "palette": "cool",
+                    "line_type": "solid",
+                    "line_width": "normal"
+                  }
+                },
+                {
+                  "response_format": "timeseries",
+                  "queries": [
+                    {
+                      "data_source": "metrics",
+                      "name": "tx",
+                      "query": "sum:ubiquiti_unifi.vpn.remote_users.tx.bytes{$console_host,$site_name} by {site_name}.as_rate()"
+                    }
+                  ],
+                  "formulas": [
+                    {
+                      "formula": "-tx",
+                      "alias": "TX",
+                      "number_format": {
+                        "unit": {
+                          "type": "canonical_unit",
+                          "unit_name": "byte",
+                          "per_unit_name": "second"
+                        }
+                      }
+                    }
+                  ],
+                  "display_type": "area",
+                  "style": {
+                    "palette": "warm",
+                    "line_type": "solid",
+                    "line_width": "normal"
+                  }
+                }
+              ]
+            },
+            "layout": {
+              "x": 6,
+              "y": 0,
+              "width": 6,
+              "height": 3
+            }
+          },
+          {
+            "id": 1000078,
+            "definition": {
+              "title": "Site-to-site VPN tunnels",
+              "title_size": "16",
+              "title_align": "left",
+              "type": "query_table",
+              "has_search_bar": "auto",
+              "requests": [
+                {
+                  "response_format": "scalar",
+                  "queries": [
+                    {
+                      "data_source": "metrics",
+                      "name": "t",
+                      "query": "sum:ubiquiti_unifi.site.vpn.tunnels{$console_host,$site_name} by {site_name,vpn_type}",
+                      "aggregator": "last"
+                    }
+                  ],
+                  "formulas": [
+                    {
+                      "formula": "t",
+                      "alias": "Configured tunnels"
+                    }
+                  ],
+                  "sort": {
+                    "count": 50,
+                    "order_by": [
+                      {
+                        "type": "formula",
+                        "index": 0,
+                        "order": "desc"
+                      }
+                    ]
+                  }
+                }
+              ]
+            },
+            "layout": {
+              "x": 0,
+              "y": 3,
+              "width": 12,
+              "height": 3
+            }
+          }
+        ]
+      },
+      "layout": {
+        "x": 0,
+        "y": 97,
+        "width": 12,
+        "height": 7
+      }
+    },
+    {
+      "id": 1000084,
+      "definition": {
+        "title": "Live Events, Security & Alarm Manager Logs",
+        "background_color": "gray",
+        "show_title": true,
+        "type": "group",
+        "layout_type": "ordered",
+        "widgets": [
+          {
+            "id": 1000080,
+            "definition": {
+              "title": "Event volume by status",
+              "title_size": "16",
+              "title_align": "left",
+              "show_legend": true,
+              "legend_layout": "auto",
+              "legend_columns": [
+                "avg",
+                "min",
+                "max",
+                "value"
+              ],
+              "type": "timeseries",
+              "requests": [
+                {
+                  "response_format": "timeseries",
+                  "queries": [
+                    {
+                      "name": "q",
+                      "data_source": "logs",
+                      "search": {
+                        "query": "source:ubiquiti_unifi $console_host $site_name $device_id $device_name"
+                      },
+                      "indexes": [
+                        "*"
+                      ],
+                      "group_by": [
+                        {
+                          "facet": "status",
+                          "limit": 10,
+                          "sort": {
+                            "order": "desc",
+                            "aggregation": "count"
+                          }
+                        }
+                      ],
+                      "compute": {
+                        "aggregation": "count"
+                      },
+                      "storage": "hot"
+                    }
+                  ],
+                  "formulas": [
+                    {
+                      "formula": "q",
+                      "alias": "Events"
+                    }
+                  ],
+                  "display_type": "bars",
+                  "style": {
+                    "palette": "semantic",
+                    "line_type": "solid",
+                    "line_width": "normal"
+                  }
+                }
+              ]
+            },
+            "layout": {
+              "x": 0,
+              "y": 0,
+              "width": 4,
+              "height": 3
+            }
+          },
+          {
+            "id": 1000081,
+            "definition": {
+              "title": "Top event types",
+              "title_size": "16",
+              "title_align": "left",
+              "type": "toplist",
+              "requests": [
+                {
+                  "response_format": "scalar",
+                  "queries": [
+                    {
+                      "data_source": "logs",
+                      "name": "q",
+                      "indexes": [
+                        "*"
+                      ],
+                      "compute": {
+                        "aggregation": "count"
+                      },
+                      "group_by": [
+                        {
+                          "facet": "@evt.name",
+                          "limit": 10,
+                          "sort": {
+                            "order": "desc",
+                            "aggregation": "count"
+                          }
+                        }
+                      ],
+                      "search": {
+                        "query": "source:ubiquiti_unifi $console_host $site_name $device_id $device_name"
+                      },
+                      "storage": "hot"
+                    }
+                  ],
+                  "formulas": [
+                    {
+                      "alias": "Events",
+                      "formula": "q",
+                      "limit": {
+                        "count": 10,
+                        "order": "desc"
+                      }
+                    }
+                  ]
+                }
+              ],
+              "style": {
+                "display": {
+                  "type": "stacked",
+                  "legend": "automatic"
+                },
+                "palette": "dog_classic"
+              }
+            },
+            "layout": {
+              "x": 4,
+              "y": 0,
+              "width": 4,
+              "height": 3
+            }
+          },
+          {
+            "id": 1000082,
+            "definition": {
+              "title": "Top devices generating events",
+              "title_size": "16",
+              "title_align": "left",
+              "type": "toplist",
+              "requests": [
+                {
+                  "response_format": "scalar",
+                  "queries": [
+                    {
+                      "data_source": "logs",
+                      "name": "q",
+                      "indexes": [
+                        "*"
+                      ],
+                      "compute": {
+                        "aggregation": "count"
+                      },
+                      "group_by": [
+                        {
+                          "facet": "@ubiquiti_unifi.device_name",
+                          "limit": 10,
+                          "sort": {
+                            "order": "desc",
+                            "aggregation": "count"
+                          }
+                        }
+                      ],
+                      "search": {
+                        "query": "source:ubiquiti_unifi $console_host $site_name $device_id $device_name"
+                      },
+                      "storage": "hot"
+                    }
+                  ],
+                  "formulas": [
+                    {
+                      "alias": "Events",
+                      "formula": "q",
+                      "limit": {
+                        "count": 10,
+                        "order": "desc"
+                      }
+                    }
+                  ]
+                }
+              ],
+              "style": {
+                "display": {
+                  "type": "stacked",
+                  "legend": "automatic"
+                },
+                "palette": "dog_classic"
+              }
+            },
+            "layout": {
+              "x": 8,
+              "y": 0,
+              "width": 4,
+              "height": 3
+            }
+          },
+          {
+            "id": 1000083,
+            "definition": {
+              "title": "Live event & alarm stream",
+              "title_size": "16",
+              "title_align": "left",
+              "type": "list_stream",
+              "requests": [
+                {
+                  "response_format": "event_list",
+                  "query": {
+                    "data_source": "logs_stream",
+                    "query_string": "source:ubiquiti_unifi $console_host $site_name $device_id $device_name",
+                    "indexes": [],
+                    "storage": "hot"
+                  },
+                  "columns": [
+                    {
+                      "field": "status_line",
+                      "width": "auto"
+                    },
+                    {
+                      "field": "timestamp",
+                      "width": "auto"
+                    },
+                    {
+                      "field": "@ubiquiti_unifi.device_name",
+                      "width": "auto"
+                    },
+                    {
+                      "field": "@device_ip",
+                      "width": "auto"
+                    },
+                    {
+                      "field": "@evt.name",
+                      "width": "auto"
+                    },
+                    {
+                      "field": "@network.client.ip",
+                      "width": "auto"
+                    },
+                    {
+                      "field": "@ubiquiti_unifi.device_model",
+                      "width": "auto"
+                    },
+                    {
+                      "field": "content",
+                      "width": "compact"
+                    }
+                  ]
+                }
+              ]
+            },
+            "layout": {
+              "x": 0,
+              "y": 3,
+              "width": 12,
+              "height": 4
+            }
+          }
+        ]
+      },
+      "layout": {
+        "x": 0,
+        "y": 104,
+        "width": 12,
+        "height": 8
+      }
+    }
+  ],
+  "template_variables": [
+    {
+      "name": "console_host",
+      "prefix": "console_host",
+      "available_values": [],
+      "default": "*"
+    },
+    {
+      "name": "site_name",
+      "prefix": "site_name",
+      "available_values": [],
+      "default": "*"
+    },
+    {
+      "name": "device_type",
+      "prefix": "device_type",
+      "available_values": [],
+      "default": "*"
+    },
+    {
+      "name": "device_name",
+      "prefix": "device_name",
+      "available_values": [],
+      "default": "*"
+    },
+    {
+      "name": "radio_band",
+      "prefix": "radio_band",
+      "available_values": [],
+      "default": "*"
+    },
+    {
+      "name": "wan_interface",
+      "prefix": "wan_interface",
+      "available_values": [],
+      "default": "*"
+    },
+    {
+      "name": "device_id",
+      "prefix": "device_id",
+      "available_values": [],
+      "default": "*"
+    }
+  ],
+  "layout_type": "ordered",
+  "notify_list": [],
+  "reflow_type": "fixed",
+  "tags": []
+}
