@@ -327,7 +327,7 @@ def test_non_existent_directory_ignore_missing(aggregator, caplog):
     aggregator.assert_service_check('system.disk.directory.exists', DirectoryCheck.WARNING, tags=expected_tags)
 
     # the missing directory is only logged at debug level, the service check already reports it
-    missing_dir_records = [r for r in caplog.records if '/non-existent/directory' in r.getMessage()]
+    missing_dir_records = [r for r in caplog.records if os.path.abspath(config['directory']) in r.getMessage()]
     assert missing_dir_records
     assert all(r.levelno == logging.DEBUG for r in missing_dir_records)
 
