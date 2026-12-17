@@ -20,11 +20,10 @@ MICROVERSION_ENDPOINT_TYPES = {
     'volume': Component.Types.BLOCK_STORAGE.value,
 }
 
-# Highest microversion openstacksdk 4.18 requests for each resource (its `_max_microversion`). Instances configured with
-# `openstack_config_file_path` went through openstacksdk, which sent this value capped by the server's maximum on each
-# request, overriding any `<service>_microversion` option, so they keep doing so. Resources missing here, such as
-# compute limits, were requested with the configured microversion only.
-OPENSTACKSDK_MICROVERSIONS: dict[MicroversionService, dict[str, Microversion]] = {
+# Preferred microversions for file-based configurations. Cap each preference at the server's maximum and
+# use it to override instance headers only if it is within the server's supported range. Resources without
+# a usable preference, such as compute limits, use the instance headers.
+RESOURCE_MICROVERSIONS: dict[MicroversionService, dict[str, Microversion]] = {
     'compute': {
         'servers': (2, 100),
         'server_diagnostics': (2, 48),
@@ -213,16 +212,16 @@ class ApiRest(Api):
             self.http.options['headers']['OpenStack-API-Version'] = self.config.cinder_microversion
 
     def _microversion_headers(self, service: MicroversionService, resource: str) -> dict[str, str] | None:
-        """Headers requesting `resource` at the microversion openstacksdk would have used, or None."""
-        sdk_max = OPENSTACKSDK_MICROVERSIONS[service].get(resource)
-        if not self.config.negotiate_microversions or sdk_max is None:
+        """Return headers for a supported resource preference, or None to keep the instance headers."""
+        preferred_version = RESOURCE_MICROVERSIONS[service].get(resource)
+        if not self.config.negotiate_microversions or preferred_version is None:
             return None
         version_data = self._service_version(service)
         server_min = parse_microversion(version_data.get('min_version'))
         server_max = parse_microversion(version_data.get('version'))
         if server_min is None or server_max is None:
             return None
-        version = min(sdk_max, server_max)
+        version = min(preferred_version, server_max)
         if version < server_min:
             return None
         version = format_microversion(version)
@@ -626,8 +625,7 @@ class ApiRest(Api):
         )
         if self.config.negotiate_microversions:
             for node in nodes:
-                # Before microversion 1.2, Ironic reports the `available` provision state as null; openstacksdk
-                # reported it as `available`, which `openstack_config_file_path` instances keep.
+                # Before microversion 1.2, a null Ironic provision state means `available`.
                 if node.get('provision_state') is None:
                     node['provision_state'] = 'available'
         return nodes

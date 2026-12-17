@@ -147,5 +147,5 @@ class OpenstackConfig:
                 "must define `auth.username` and `auth.password`."
             )
         self.user_domain = {"name": auth.get('user_domain_name', DEFAULT_DOMAIN_ID)}
-        # These instances went through openstacksdk, which picked a microversion for each resource.
+        # File-based configurations select a microversion per resource.
         self.negotiate_microversions = True

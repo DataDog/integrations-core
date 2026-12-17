@@ -31,7 +31,7 @@ pytestmark = [pytest.mark.unit]
 @pytest.mark.parametrize(
     ('openstack_config_file_path', 'expected_ids'),
     [
-        pytest.param('/etc/openstack/clouds.yaml', ['a', 'b'], id='clouds.yaml follows pages like openstacksdk'),
+        pytest.param('/etc/openstack/clouds.yaml', ['a', 'b'], id='clouds.yaml follows all pages'),
         pytest.param(None, ['a'], id='keystone_server_url reads only the first page'),
     ],
 )
@@ -131,7 +131,7 @@ def headers_sent(http: mock.MagicMock, url: str) -> dict[str, str] | None:
 def test_nova_inventory_pagination(
     resource: str, path: str, negotiated: str, configured_limit: int | None, file_mode: bool
 ):
-    # Only file-mode instances previously followed Nova's next links, without sending paginated_limit.
+    # File-based configurations follow Nova's next links without sending a page-size override.
     url = COMPUTE_ROOT + path
     api, http = make_api({COMPUTE_ROOT: nova_root('2.1', '2.93')}, negotiate=file_mode)
     api.config.paginated_limit = configured_limit
@@ -359,7 +359,7 @@ def test_nova_discovered_resource_url(file_mode: bool, catalog_url: str, adverti
 )
 @pytest.mark.parametrize('file_mode', [True, False], ids=['clouds.yaml', 'direct config'])
 def test_octavia_member_and_healthmonitor_pagination(resource: str, path: str, file_mode: bool):
-    # The SDK followed actual Octavia next links without passing paginated_limit.
+    # Follow Octavia's next links for file-based configurations without sending a page-size override.
     endpoint = 'http://127.0.0.1:9876/octavia'
     url = endpoint + '/v2/lbaas' + path
     api, http = make_api({}, negotiate=file_mode)
@@ -401,28 +401,28 @@ def test_octavia_member_and_healthmonitor_pagination(resource: str, path: str, f
             COMPUTE_ROOT + '/servers/detail',
             {COMPUTE_ROOT: nova_root('2.1', '2.93')},
             {'X-OpenStack-Nova-API-Version': '2.93', 'OpenStack-API-Version': 'compute 2.93'},
-            id='server maximum below the openstacksdk maximum',
+            id='server maximum below the preferred version',
         ),
         pytest.param(
             lambda api: api.get_compute_server_diagnostics('server'),
             COMPUTE_ROOT + '/servers/server/diagnostics',
             {COMPUTE_ROOT: nova_root('2.1', '2.93')},
             {'X-OpenStack-Nova-API-Version': '2.48', 'OpenStack-API-Version': 'compute 2.48'},
-            id='openstacksdk maximum below the server maximum',
+            id='preferred version below the server maximum',
         ),
         pytest.param(
             lambda api: api.get_compute_server_diagnostics('server'),
             COMPUTE_ROOT + '/servers/server/diagnostics',
             {COMPUTE_ROOT: nova_root('2.50', '2.93')},
             None,
-            id='openstacksdk maximum below the server minimum',
+            id='preferred version below the server minimum',
         ),
         pytest.param(
             lambda api: api.get_compute_limits('project'),
             COMPUTE_ROOT + '/limits',
             {COMPUTE_ROOT: nova_root('2.1', '2.93')},
             None,
-            id='resource openstacksdk requests without a microversion',
+            id='resource without a preferred version',
         ),
         pytest.param(
             lambda api: api.get_baremetal_conductors(),
@@ -475,8 +475,8 @@ def test_octavia_member_and_healthmonitor_pagination(resource: str, path: str, f
         ),
     ],
 )
-def test_clouds_yaml_instance_sends_openstacksdk_microversion(request_resource, url, roots, expected):
-    """`openstack_config_file_path` instances used to request each resource at the microversion openstacksdk chose."""
+def test_clouds_yaml_selects_microversion_within_server_range(request_resource, url, roots, expected):
+    """File-based requests use a resource preference when it fits the server's supported range."""
     api, http = make_api(roots)
 
     request_resource(api)
@@ -487,7 +487,7 @@ def test_clouds_yaml_instance_sends_openstacksdk_microversion(request_resource, 
 @pytest.mark.parametrize(
     ('negotiate', 'expected'),
     [
-        # openstacksdk set its own microversion on each request, which took precedence over the configured one.
+        # A supported resource preference overrides the instance header in file-based configurations.
         pytest.param(
             True,
             {'X-OpenStack-Nova-API-Version': '2.93', 'OpenStack-API-Version': 'compute 2.93'},
@@ -513,7 +513,7 @@ def test_configured_microversion(negotiate, expected):
     ],
 )
 def test_null_provision_state(negotiate, expected):
-    """openstacksdk reported Ironic's pre-1.2 null state as `available`; REST instances report the state as returned."""
+    """File-based configurations report Ironic's pre-1.2 null state as `available`; direct configs leave it null."""
     api, http = make_api({}, negotiate=negotiate)
     nodes_url = BAREMETAL_ROOT + '/v1/nodes/detail'
     default_get = http.get.side_effect

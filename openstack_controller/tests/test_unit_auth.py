@@ -81,7 +81,7 @@ def test_auth_ok(check, dd_run_check, caplog):
 def test_clouds_yaml_auth(
     aggregator, dd_run_check, openstack_controller_check, mock_http_post, tmp_path, auth, expected_user_domain
 ):
-    """A `clouds.yaml` cloud authenticates through the check's HTTP client the way keystoneauth would."""
+    """The check authenticates through its HTTP client using the cloud's credentials and user domain name."""
     clouds_yaml = tmp_path / 'clouds.yaml'
     clouds_yaml.write_text(
         yaml.safe_dump({'clouds': {'test_cloud': {'auth': {'username': 'admin', 'password': 'password'} | auth}}})

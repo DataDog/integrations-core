@@ -1135,8 +1135,8 @@ def test_conductors_pagination(
 
 @pytest.mark.parametrize('instance', [configs.SDK])
 @pytest.mark.usefixtures('mock_http_post')
-def test_clouds_yaml_nodes_at_openstacksdk_microversion(aggregator, check, dd_run_check, mock_http_get):
-    """`openstack_config_file_path` instances keep the node data openstacksdk requested at microversion 1.80."""
+def test_clouds_yaml_requests_nodes_at_supported_microversion(aggregator, check, dd_run_check, mock_http_get):
+    """File-based requests cap the preferred Ironic node microversion at the server maximum of 1.80."""
     dd_run_check(check)
 
     nodes_requests = [c for c in mock_http_get.call_args_list if c.args[0].endswith('/baremetal/v1/nodes/detail')]

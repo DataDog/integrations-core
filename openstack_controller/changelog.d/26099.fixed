@@ -1,1 +1,0 @@
-Use REST for `clouds.yaml` configurations while preserving per-resource API version selection and pagination.

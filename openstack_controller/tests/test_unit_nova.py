@@ -2124,15 +2124,15 @@ def test_server_disable_diagnostics(aggregator, check, dd_run_check, mock_http_g
 
 @pytest.mark.parametrize('instance', [configs.SDK])
 @pytest.mark.usefixtures('mock_http_post')
-def test_clouds_yaml_servers_at_openstacksdk_microversion(aggregator, check, dd_run_check, mock_http_get):
-    """`openstack_config_file_path` instances keep the server data openstacksdk requested at microversion 2.93."""
+def test_clouds_yaml_requests_servers_at_supported_microversion(aggregator, check, dd_run_check, mock_http_get):
+    """File-based requests cap the preferred Nova server microversion at the server maximum of 2.93."""
     dd_run_check(check)
 
     servers_requests = [c for c in mock_http_get.call_args_list if c.args[0].endswith('/compute/v2.1/servers/detail')]
     assert servers_requests
     assert all(c.kwargs['headers']['X-OpenStack-Nova-API-Version'] == '2.93' for c in servers_requests)
     aggregator.assert_metric_has_tag('openstack.nova.server.count', 'instance_hostname:demo-2')
-    # From 2.47 the server embeds its flavor by name only; openstacksdk reported that name as both tags.
+    # From 2.47 Nova embeds the flavor name; file-based configurations use it for both flavor tags.
     aggregator.assert_metric_has_tag('openstack.nova.server.flavor.vcpus', 'flavor_name:cirros256')
     aggregator.assert_metric_has_tag('openstack.nova.server.flavor.vcpus', 'flavor_id:cirros256')
 
@@ -2140,7 +2140,7 @@ def test_clouds_yaml_servers_at_openstacksdk_microversion(aggregator, check, dd_
 @pytest.mark.parametrize('instance', [configs.REST_NOVA_MICROVERSION_2_93])
 @pytest.mark.usefixtures('mock_http_get', 'mock_http_post')
 def test_direct_nova_embedded_flavor_tags(aggregator, check, dd_run_check):
-    # Direct-config users must not get new series identities from the SDK compatibility fallback.
+    # Direct configurations do not derive flavor IDs or names from the embedded flavor name.
     dd_run_check(check)
 
     samples = aggregator.metrics('openstack.nova.server.flavor.vcpus')
