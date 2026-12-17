@@ -181,7 +181,8 @@ def _matrix_combinations(value: object) -> Iterator[tuple[str, dict[str, str]]]:
 
     if not isinstance(value, list):
         raise ValueError("envs.default.matrix: expected an array of tables")
-    for index, entry in enumerate(value or [{}]):
+    entries: list[object] = value or [{}]
+    for index, entry in enumerate(entries):
         field = f"envs.default.matrix[{index}]"
         matrix = _table(entry, field)
         if value and not matrix:

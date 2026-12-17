@@ -1,0 +1,1 @@
+Migrate legacy OpenStack to the backend-neutral HTTP client and require `datadog-checks-base` 38.12.0 or later.

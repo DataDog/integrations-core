@@ -195,8 +195,12 @@ corresponding sysfs files, metrics are also tagged with:
 - `netdev` and `gid_type` from `gid_attrs`, for example `netdev:ens5f0` and `gid_type:roce_v2`
 - `firmware_version`, `hca_type`, `board_id`, and `node_type` from device metadata
 
-The check also submits `infiniband.port.rate` from each port's negotiated link
-rate.
+The check also submits `infiniband.port.rate` and `infiniband.port.width.current`
+from each port's negotiated link rate. When the port's maximum supported link
+capabilities can be queried automatically (via `ETHTOOL_GLINKSETTINGS` for
+Ethernet/RoCE ports or `/dev/infiniband/umad*` `PortInfo` MADs for native
+InfiniBand physical functions), it also submits `infiniband.port.width.max`,
+`infiniband.port.rate.max`, and `infiniband.port.degraded`.
 
 ### Events
 

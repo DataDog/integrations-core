@@ -398,7 +398,7 @@ async def test_spawn_subagent_wiring(flow_dir, flow_context, monkeypatch, messag
         run_root=checkpoint_manager.root,
     )
     try:
-        await resources.prepare(lambda _: None, initial_agent=resources.agent_config("writer"))
+        await resources.prepare(lambda _: None)
         phase = AgenticPhase.build(
             phase_id="p1",
             config=PhaseConfig(name="p1", agent="writer", tasks=[TaskConfig(name="t1", prompt="Do the work.")]),
