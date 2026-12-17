@@ -91,6 +91,10 @@ RAY_METRIC_MAP = {
 
 RAY_GPU_METRIC_MAP = {name.replace('vllm:', 'ray_vllm:', 1): metric for name, metric in GPU_METRIC_MAP.items()}
 
+# vLLM 0.11 and later replace the colon in the names they export through Ray: ray_vllm_num_requests_running.
+RAY_METRIC_MAP.update({name.replace(':', '_', 1): metric for name, metric in RAY_METRIC_MAP.items()})
+RAY_GPU_METRIC_MAP.update({name.replace(':', '_', 1): metric for name, metric in RAY_GPU_METRIC_MAP.items()})
+
 RENAME_LABELS_MAP = {
     'version': 'python_version',
 }
