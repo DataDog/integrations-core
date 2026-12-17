@@ -1906,6 +1906,7 @@ def test_overview_dashboard_integrity():
 
     seen_ids: set[int] = set()
     queried_metrics: set[str] = set()
+    checked_widgets: set[str] = set()
     metric_query_re = re.compile(r'(ubiquiti_unifi\.[a-z0-9_.]+)\{([^}]*)\}(?:\s+by\s+\{([^}]*)\})?')
 
     def walk(widgets, group_title=None):
@@ -1917,6 +1918,8 @@ def test_overview_dashboard_integrity():
             if defn.get('type') == 'group':
                 walk(defn['widgets'], group_title=defn.get('title'))
                 continue
+
+            widget_title = defn.get('title')
 
             for req in defn.get('requests', []):
                 req_metric_tags: set[str] = set()
@@ -1931,6 +1934,23 @@ def test_overview_dashboard_integrity():
                         query_str = q['query']
                         if group_title == 'Clients':
                             assert '$console_host' in query_str
+                        if widget_title == 'Site subsystem health matrix':
+                            assert query_str.endswith(' by {console_host,site_name,subsystem}')
+                            checked_widgets.add(widget_title)
+                        elif widget_title == 'WAN link status, availability & latency':
+                            assert query_str.endswith(' by {console_host,site_name,wan_interface,isp_name}')
+                            checked_widgets.add(widget_title)
+                        elif 'ubiquiti_unifi.device.state' in query_str:
+                            assert query_str.endswith('.fill(null)')
+                            checked_widgets.add(widget_title)
+                        elif widget_title == 'PoE delivery state by port':
+                            assert query_str.endswith(' by {device_id,device_name,interface,poe_standard}.fill(null)')
+                            checked_widgets.add(widget_title)
+                        elif widget_title == 'Radio RF configuration & health':
+                            assert query_str.endswith(
+                                ' by {device_id,device_name,radio_band,radio_name,radio_index,wlan_standard}'
+                            )
+                            checked_widgets.add(widget_title)
                         matches = list(metric_query_re.finditer(query_str))
                         assert matches, f'Unparsed metric query: {query_str}'
                         for m in matches:
@@ -1975,3 +1995,10 @@ def test_overview_dashboard_integrity():
 
     walk(dashboard['widgets'])
     assert len(queried_metrics) >= 50
+    assert checked_widgets == {
+        'Site subsystem health matrix',
+        'WAN link status, availability & latency',
+        'Device state distribution',
+        'PoE delivery state by port',
+        'Radio RF configuration & health',
+    }
