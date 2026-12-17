@@ -431,14 +431,14 @@ def pair_device_radios(
     if isinstance(stat_device, dict):
         for entry in stat_device.get('radio_table') or ():
             if isinstance(entry, dict):
-                band = normalize_stat_radio_band(entry.get('radio'))
-                if band:
-                    stat_table_by_band.setdefault(band, []).append(entry)
+                stat_band = normalize_stat_radio_band(entry.get('radio'))
+                if stat_band:
+                    stat_table_by_band.setdefault(stat_band, []).append(entry)
         for entry in stat_device.get('radio_table_stats') or ():
             if isinstance(entry, dict):
-                band = normalize_stat_radio_band(entry.get('radio'))
-                if band:
-                    stat_stats_by_band.setdefault(band, []).append(entry)
+                stat_band = normalize_stat_radio_band(entry.get('radio'))
+                if stat_band:
+                    stat_stats_by_band.setdefault(stat_band, []).append(entry)
         for vap in stat_device.get('vap_table') or ():
             if isinstance(vap, dict):
                 bssid = _clean_mac(vap.get('bssid'))
@@ -447,9 +447,9 @@ def pair_device_radios(
                 vap_name = _clean_radio_name(vap.get('radio_name'))
                 if vap_name and vap_name not in vap_bssid_by_name:
                     vap_bssid_by_name[vap_name] = bssid
-                band = normalize_stat_radio_band(vap.get('radio'))
-                if band and band not in vap_bssid_by_band:
-                    vap_bssid_by_band[band] = bssid
+                vap_band = normalize_stat_radio_band(vap.get('radio'))
+                if vap_band and vap_band not in vap_bssid_by_band:
+                    vap_bssid_by_band[vap_band] = bssid
 
     all_bands = sorted(set(detail_by_band) | set(stats_by_band) | set(stat_table_by_band) | set(stat_stats_by_band))
     paired: list[PairedRadio] = []
