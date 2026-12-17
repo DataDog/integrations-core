@@ -401,6 +401,7 @@ kueue_local_queue_status{replica_role="leader",name="user-queue",namespace="defa
 # HELP kueue_local_queue_unadmitted_workloads The number of unadmitted workloads, per 'name', 'namespace', 'cluster_queue', 'reason', and 'underlying_cause'. This metric is only emitted when UnadmittedWorkloadsObservability feature gate is enabled.
 # TYPE kueue_local_queue_unadmitted_workloads gauge
 kueue_local_queue_unadmitted_workloads{cluster_queue="cluster-queue",name="user-queue",namespace="default",reason="NoReservation",replica_role="leader",underlying_cause="TopologyPlacementFailed"} 2
+kueue_local_queue_unadmitted_workloads{cluster_queue="cluster-queue",name="user-queue",namespace="default",reason="NoReservation",replica_role="leader",underlying_cause="WaitingForQuota"} 1
 
 # HELP kueue_cluster_queue_borrowing_limit Reports the cluster_queue's resource borrowing limit within all the flavors
 # TYPE kueue_cluster_queue_borrowing_limit gauge

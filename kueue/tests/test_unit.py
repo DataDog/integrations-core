@@ -135,6 +135,12 @@ def test_unadmitted_workloads(metric, queue_tags, dd_run_check, aggregator, inst
         tags=[*common_tags, 'underlying_cause:TopologyPlacementFailed'],
         metric_type=aggregator.GAUGE,
     )
+    aggregator.assert_metric(
+        metric,
+        value=1,
+        tags=[*common_tags, 'underlying_cause:WaitingForQuota'],
+        metric_type=aggregator.GAUGE,
+    )
 
 
 def test_queue_tagger_tags_are_scoped(dd_run_check, aggregator, instance, mock_http_response):
