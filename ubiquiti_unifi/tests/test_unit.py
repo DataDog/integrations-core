@@ -1954,12 +1954,22 @@ def test_overview_dashboard_integrity():
                                         f'Group-by tag {tag_key!r} not emitted by {metric_name} in {query_str!r}'
                                     )
                     elif q.get('data_source') == 'logs':
-                        assert 'source:ubiquiti_unifi' in q['search']['query']
+                        log_query = q['search']['query']
+                        assert 'source:ubiquiti_unifi' in log_query
+                        assert '$device_id' in log_query
+                        assert '$device_name' in log_query
+                        assert '$console_host' not in log_query
+                        assert '$site_name' not in log_query
                         for gb in q.get('group_by', []):
                             assert gb['facet'] in valid_log_fields
 
                 if defn.get('type') == 'list_stream':
-                    assert 'source:ubiquiti_unifi' in req['query']['query_string']
+                    stream_query = req['query']['query_string']
+                    assert 'source:ubiquiti_unifi' in stream_query
+                    assert '$device_id' in stream_query
+                    assert '$device_name' in stream_query
+                    assert '$console_host' not in stream_query
+                    assert '$site_name' not in stream_query
                     for col in req.get('columns', []):
                         assert col['field'] in valid_log_fields
 
