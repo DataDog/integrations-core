@@ -3,12 +3,18 @@
 # Licensed under a 3-clause BSD style license (see LICENSE)
 
 import json
+import ssl
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from urllib.parse import parse_qs, urlsplit
 
 import pytest
+from cryptography.hazmat.primitives import hashes, serialization
 
 from datadog_checks.base.stubs.http import FakeHTTPClient, FakeHTTPResponse
 from datadog_checks.base.utils import azure
 from datadog_checks.base.utils.http_exceptions import HTTPClientConnectionError
+
+from .http.test_tls_and_certs import cert_builder, cert_name, private_key, run_server, write_cert
 
 SCOPE = 'https://database.windows.net/.default'
 RESOURCE = 'https://database.windows.net'
@@ -41,8 +47,9 @@ def clean_identity_environment(monkeypatch):
 def http(monkeypatch):
     client = FakeHTTPClient()
 
-    def create_http_client(instance, init_config, remapper, *, agnostic):
+    def create_http_client(instance, init_config, remapper, *, agnostic, tls_server_fingerprint):
         assert agnostic
+        assert tls_server_fingerprint is None
         assert init_config == {'use_agent_proxy': False}
         assert not remapper
         return client
@@ -214,12 +221,93 @@ def test_partial_hosted_environment_does_not_fall_back(http, workload_environmen
     assert not http.requests
 
 
-# Service Fabric must stop before sending its secret or selecting another available identity.
-def test_service_fabric_fails_closed(monkeypatch, workload_environment, caplog):
+# An unverified peer must receive no HTTP bytes, and a verified peer cannot forward the identity secret.
+@pytest.mark.parametrize('scenario', ['match', 'mismatch', 'redirect', 'http'])
+def test_service_fabric_pinned_connection(monkeypatch, workload_environment, caplog, tmp_path, scenario):
+    requests_seen = []
+    request_lines = []
+    handshakes = []
+
+    class TokenHandler(BaseHTTPRequestHandler):
+        def parse_request(self):
+            request_lines.append(self.raw_requestline)
+            return super().parse_request()
+
+        def do_GET(self):
+            requests_seen.append((parse_qs(urlsplit(self.path).query), self.headers.get('Secret')))
+            if scenario == 'redirect':
+                self.send_response(307)
+                self.send_header('Location', '/redirect-destination')
+                self.end_headers()
+            else:
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write(json.dumps(TOKEN_PAYLOAD).encode())
+
+        def log_message(self, *args):
+            pass
+
+    key = private_key()
+    name = cert_name('self-signed Service Fabric fixture')
+    certificate = cert_builder(name, name, key).sign(key, hashes.SHA256())
+    cert_path, key_path = tmp_path / 'certificate.pem', tmp_path / 'key.pem'
+    write_cert(cert_path, certificate)
+    key_path.write_bytes(
+        key.private_bytes(
+            serialization.Encoding.PEM,
+            serialization.PrivateFormat.PKCS8,
+            serialization.NoEncryption(),
+        )
+    )
+    ssl_context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    ssl_context.load_cert_chain(cert_path, key_path)
+    ssl_context.sni_callback = lambda *args: handshakes.append(True)
+    server = ThreadingHTTPServer(('127.0.0.1', 0), TokenHandler)
+    server.socket = ssl_context.wrap_socket(server.socket, server_side=True)
+    host = f'127.0.0.1:{server.server_port}'
+    fingerprint = certificate.fingerprint(hashes.SHA1()).hex().upper()
+    secret = 'synthetic-service-fabric-secret'
     for name, value in {
-        'IDENTITY_ENDPOINT': HOSTED,
+        'IDENTITY_ENDPOINT': f'{"http" if scenario == "http" else "https"}://{host}/token',
+        'IDENTITY_HEADER': secret,
+        'IDENTITY_SERVER_THUMBPRINT': '0' * 40 if scenario == 'mismatch' else fingerprint,
+        'HTTPS_PROXY': 'http://127.0.0.1:1',
+        'NO_PROXY': '',
+    }.items():
+        monkeypatch.setenv(name, value)
+
+    with run_server(server):
+        if scenario == 'match':
+            token = azure.get_azure_access_token(SCOPE)
+            assert (token.token, token.expires_on) == ('synthetic-token', 2000000000)
+        else:
+            with pytest.raises(azure.AzureTokenError) as error:
+                azure.get_azure_access_token(SCOPE)
+            assert secret not in str(error.value)
+    assert secret not in caplog.text
+    if scenario in ('match', 'redirect'):
+        assert requests_seen == [({'api-version': ['2019-07-01-preview'], 'resource': [RESOURCE]}, secret)]
+        assert len(request_lines) == 1
+    else:
+        assert not request_lines
+        assert not requests_seen
+    assert len(handshakes) == (0 if scenario == 'http' else 1)
+
+
+@pytest.mark.parametrize(
+    'client_id,thumbprint,error_text',
+    [
+        (None, 'synthetic-thumbprint', 'fingerprint'),
+        ('configured-client', '1' * 40, 'client ID'),
+    ],
+)
+def test_service_fabric_rejects_invalid_configuration(
+    monkeypatch, workload_environment, caplog, client_id, thumbprint, error_text
+):
+    for name, value in {
+        'IDENTITY_ENDPOINT': 'https://identity.example.test/token',
         'IDENTITY_HEADER': 'synthetic-service-fabric-secret',
-        'IDENTITY_SERVER_THUMBPRINT': 'synthetic-thumbprint',
+        'IDENTITY_SERVER_THUMBPRINT': thumbprint,
         'IMDS_ENDPOINT': ARC,
         'MSI_ENDPOINT': MSI,
         'MSI_SECRET': 'synthetic-ml-secret',
@@ -230,8 +318,8 @@ def test_service_fabric_fails_closed(monkeypatch, workload_environment, caplog):
         pytest.fail('Service Fabric must not construct an HTTP client')
 
     monkeypatch.setattr(azure, 'create_http_client', unexpected_client)
-    with pytest.raises(azure.AzureTokenError, match='Service Fabric managed identity.*certificate pinning') as error:
-        azure.get_azure_access_token(SCOPE)
+    with pytest.raises(azure.AzureTokenError, match=f'Service Fabric.*{error_text}') as error:
+        azure.get_azure_access_token(SCOPE, client_id=client_id)
     assert 'synthetic-service-fabric-secret' not in str(error.value)
     assert 'synthetic-service-fabric-secret' not in caplog.text
 

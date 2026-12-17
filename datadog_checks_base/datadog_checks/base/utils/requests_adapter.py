@@ -322,8 +322,11 @@ class RequestsCookies:
 class SSLContextAdapter(requests.adapters.HTTPAdapter):
     """Use an integration-managed SSL context for requests connections."""
 
-    def __init__(self, ssl_context: ssl.SSLContext, **kwargs: Any) -> None:
+    def __init__(
+        self, ssl_context: ssl.SSLContext, *, tls_server_fingerprint: str | None = None, **kwargs: Any
+    ) -> None:
         self.ssl_context = ssl_context
+        self.tls_server_fingerprint = tls_server_fingerprint
         super().__init__()
 
     def init_poolmanager(self, connections: int, maxsize: int, block: bool = False, **pool_kwargs: Any) -> None:
@@ -342,14 +345,23 @@ class SSLContextAdapter(requests.adapters.HTTPAdapter):
     ) -> tuple[_HostParams, _PoolKwargs]:
         """Include the managed SSL context in requests' connection-pool key."""
         host_params, _ = super().build_connection_pool_key_attributes(request, verify, cert)
-        pool_kwargs = cast('_PoolKwargs', {'ssl_context': self.ssl_context})
-        return host_params, pool_kwargs
+        pool_kwargs: dict[str, Any] = {'ssl_context': self.ssl_context}
+        if self.tls_server_fingerprint is not None:
+            # urllib3 checks the peer of this TLS connection before the HTTP sender can write to it.
+            pool_kwargs['assert_fingerprint'] = self.tls_server_fingerprint
+        return host_params, cast('_PoolKwargs', pool_kwargs)
 
 
 def create_https_adapter(
-    tls_config: Mapping[str, Any], *, use_host_header: bool = False
+    tls_config: Mapping[str, Any], *, use_host_header: bool = False, tls_server_fingerprint: str | None = None
 ) -> requests.adapters.HTTPAdapter:
     """Create a requests adapter for the supplied TLS behavior."""
+    if tls_server_fingerprint is not None:
+        # The provisioned fingerprint, not DNS or a CA chain, authenticates the private endpoint.
+        context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+        context.check_hostname = False
+        context.verify_mode = ssl.CERT_NONE
+        return SSLContextAdapter(context, tls_server_fingerprint=tls_server_fingerprint)
     context = create_ssl_context(tls_config)
     if use_host_header:
 

@@ -54,12 +54,22 @@ def get_azure_access_token(
     if client_id:
         params['client_id'] = client_id
     arc = cloud_shell = False
+    fingerprint = None
     if endpoint:
         if identity_header:
-            if env.get('IDENTITY_SERVER_THUMBPRINT'):
-                raise AzureTokenError('Service Fabric managed identity requires pre-request TLS certificate pinning')
-            params['api-version'] = '2019-08-01'
-            headers['X-IDENTITY-HEADER'] = identity_header
+            if thumbprint := env.get('IDENTITY_SERVER_THUMBPRINT'):
+                if client_id:
+                    raise AzureTokenError('Azure Service Fabric managed identity does not accept a client ID')
+                if not endpoint.startswith('https://'):
+                    raise AzureTokenError('Azure Service Fabric managed identity requires HTTPS')
+                fingerprint = re.sub(r'[:\s]', '', thumbprint)
+                if not re.fullmatch(r'[0-9a-fA-F]{40}', fingerprint):
+                    raise AzureTokenError('Azure Service Fabric managed identity certificate fingerprint is invalid')
+                params['api-version'] = '2019-07-01-preview'
+                headers = {'Secret': identity_header}
+            else:
+                params['api-version'] = '2019-08-01'
+                headers['X-IDENTITY-HEADER'] = identity_header
         elif env.get('IMDS_ENDPOINT'):
             if client_id:
                 raise AzureTokenError('Azure Arc system-assigned identity does not accept a client ID')
@@ -85,7 +95,7 @@ def get_azure_access_token(
         endpoint = f'{authority}/metadata/identity/oauth2/token'
         params['api-version'] = '2018-02-01'
 
-    with closing(_token_client(managed=True)) as http:
+    with closing(_token_client(managed=True, tls_server_fingerprint=fingerprint)) as http:
         try:
             requested_at = int(time())
             if cloud_shell:
@@ -148,9 +158,15 @@ def _workload_token(scope: str, client_id: str | None, tenant_id: str | None) ->
             raise AzureTokenError('Azure workload identity token request could not connect or complete') from None
 
 
-def _token_client(*, managed: bool) -> HTTPClient:
+def _token_client(*, managed: bool, tls_server_fingerprint: str | None = None) -> HTTPClient:
     # Don't inherit integration authentication or the Agent proxy. Keep environment proxies for Entra HTTPS only.
-    http = create_http_client({'skip_proxy': managed}, {'use_agent_proxy': False}, {}, agnostic=True)
+    http = create_http_client(
+        {'skip_proxy': managed},
+        {'use_agent_proxy': False},
+        {},
+        agnostic=True,
+        tls_server_fingerprint=tls_server_fingerprint,
+    )
     http.trust_env = not managed
     http.disable_auth()
     return http
