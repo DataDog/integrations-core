@@ -1,0 +1,164 @@
+{
+  "instance": {
+    "queryopt": 5,
+    "isolation": "CS"
+  },
+  "statement": {
+    "explain_level": "S",
+    "stmtno": 1,
+    "sectno": 4,
+    "total_cost": 13.538857460021973
+  },
+  "operators": [
+    {
+      "operator_id": 1,
+      "operator_type": "RETURN",
+      "total_cost": 13.538857460021973,
+      "first_row_cost": 13.53860855102539
+    },
+    {
+      "operator_id": 2,
+      "operator_type": "FETCH ",
+      "total_cost": 13.538857460021973,
+      "first_row_cost": 13.53860855102539
+    },
+    {
+      "operator_id": 3,
+      "operator_type": "IXSCAN",
+      "total_cost": 6.772457599639893,
+      "first_row_cost": 6.772294998168945
+    }
+  ],
+  "streams": [
+    {
+      "source_type": "D",
+      "source_id": -1,
+      "target_type": "O",
+      "target_id": 3,
+      "object_schema": "DB2INST1",
+      "object_name": "DDPLANSPIKE_IDX",
+      "stream_count": 26404.0
+    },
+    {
+      "source_type": "O",
+      "source_id": 3,
+      "target_type": "O",
+      "target_id": 2,
+      "object_schema": null,
+      "object_name": null,
+      "stream_count": 1.0
+    },
+    {
+      "source_type": "D",
+      "source_id": -1,
+      "target_type": "O",
+      "target_id": 2,
+      "object_schema": "DB2INST1",
+      "object_name": "DB2PLAN_SPIKE",
+      "stream_count": 26404.0
+    },
+    {
+      "source_type": "O",
+      "source_id": 2,
+      "target_type": "O",
+      "target_id": 1,
+      "object_schema": null,
+      "object_name": null,
+      "stream_count": 1.0
+    }
+  ],
+  "arguments": [
+    {
+      "operator_id": 2,
+      "argument_type": "MAXPAGES",
+      "argument_value": "1"
+    },
+    {
+      "operator_id": 2,
+      "argument_type": "PREFETCH",
+      "argument_value": "READAHEAD           "
+    },
+    {
+      "operator_id": 2,
+      "argument_type": "ROWLOCK ",
+      "argument_value": "SHARE (CS/RS)"
+    },
+    {
+      "operator_id": 2,
+      "argument_type": "SPEED   ",
+      "argument_value": "SLOW"
+    },
+    {
+      "operator_id": 2,
+      "argument_type": "TABLOCK ",
+      "argument_value": "INTENT SHARE"
+    },
+    {
+      "operator_id": 2,
+      "argument_type": "TBISOLVL",
+      "argument_value": "CURSOR STABILITY"
+    },
+    {
+      "operator_id": 3,
+      "argument_type": "MAXPAGES",
+      "argument_value": "1"
+    },
+    {
+      "operator_id": 3,
+      "argument_type": "PREFETCH",
+      "argument_value": "READAHEAD           "
+    },
+    {
+      "operator_id": 3,
+      "argument_type": "ROWLOCK ",
+      "argument_value": "SHARE (CS/RS)"
+    },
+    {
+      "operator_id": 3,
+      "argument_type": "SCANDIR ",
+      "argument_value": "FORWARD"
+    },
+    {
+      "operator_id": 3,
+      "argument_type": "TABLOCK ",
+      "argument_value": "INTENT SHARE"
+    },
+    {
+      "operator_id": 3,
+      "argument_type": "TBISOLVL",
+      "argument_value": "CURSOR STABILITY"
+    }
+  ],
+  "predicates": [
+    {
+      "operator_id": 3,
+      "how_applied": "START     ",
+      "relop_type": "EQ",
+      "filter_factor": 3.787305104197003e-05,
+      "predicate_text": null
+    },
+    {
+      "operator_id": 3,
+      "how_applied": "STOP      ",
+      "relop_type": "EQ",
+      "filter_factor": 3.787305104197003e-05,
+      "predicate_text": null
+    }
+  ],
+  "objects": [
+    {
+      "object_schema": "DB2INST1",
+      "object_name": "DB2PLAN_SPIKE",
+      "object_type": "TA",
+      "row_count": 26404,
+      "statistics_time": "2026-12-09 03:59:08.194388"
+    },
+    {
+      "object_schema": "DB2INST1",
+      "object_name": "DDPLANSPIKE_IDX",
+      "object_type": "IX",
+      "row_count": 26404,
+      "statistics_time": "2026-12-09 03:59:08.194388"
+    }
+  ]
+}
