@@ -3,7 +3,10 @@
 # Licensed under a 3-clause BSD style license (see LICENSE)
 from __future__ import annotations
 
+import csv
 import json
+import re
+from pathlib import Path
 
 import pytest
 
@@ -1849,3 +1852,116 @@ def test_device_and_vpn_buckets_zero_on_disappearance_and_skip_on_error(
     )
     dd_run_check(check)
     aggregator.assert_metric('ubiquiti_unifi.site.vpn.tunnels', count=0)
+
+
+def test_overview_dashboard_integrity():
+    integration_root = Path(__file__).resolve().parents[1]
+    dashboard_path = integration_root / 'assets' / 'dashboards' / 'ubiquiti_unifi_overview.json'
+    manifest_path = integration_root / 'manifest.json'
+    metadata_path = integration_root / 'metadata.csv'
+
+    raw_dashboard = dashboard_path.read_text(encoding='utf-8')
+    dashboard = json.loads(raw_dashboard)
+    manifest = json.loads(manifest_path.read_text(encoding='utf-8'))
+
+    assert dashboard['title'] == 'Ubiquiti UniFi overview'
+    assert manifest['assets']['dashboards'] == {
+        'Ubiquiti UniFi overview': 'assets/dashboards/ubiquiti_unifi_overview.json'
+    }
+    assert '192.168.1.1' not in raw_dashboard
+    assert 'client_ip' not in raw_dashboard
+    assert '@device_name' not in raw_dashboard
+    assert '@network.client.mac' not in raw_dashboard
+
+    metadata_tags_by_metric: dict[str, set[str]] = {}
+    all_metadata_tags: set[str] = set()
+    with metadata_path.open(encoding='utf-8') as f:
+        for row in csv.DictReader(f):
+            tags = {t.strip() for t in row['sample_tags'].split(',') if t.strip()}
+            metadata_tags_by_metric[row['metric_name']] = tags
+            all_metadata_tags.update(tags)
+
+    for var in dashboard['template_variables']:
+        assert var['default'] == '*'
+        assert var['available_values'] == []
+        assert var['prefix'] in all_metadata_tags
+
+    valid_log_fields = {
+        'status',
+        'status_line',
+        'timestamp',
+        'content',
+        '@evt.name',
+        '@device_id',
+        '@device_ip',
+        '@network.client.ip',
+        '@ubiquiti_unifi.device_name',
+        '@ubiquiti_unifi.device_model',
+        '@ubiquiti_unifi.device_mac',
+        '@ubiquiti_unifi.firmware_version',
+        '@ubiquiti_unifi.host',
+        '@ubiquiti_unifi.cef.signature_id',
+        '@ubiquiti_unifi.cef.severity',
+    }
+
+    seen_ids: set[int] = set()
+    queried_metrics: set[str] = set()
+    metric_query_re = re.compile(r'(ubiquiti_unifi\.[a-z0-9_.]+)\{([^}]*)\}(?:\s+by\s+\{([^}]*)\})?')
+
+    def walk(widgets, group_title=None):
+        for widget in widgets:
+            widget_id = widget['id']
+            assert widget_id not in seen_ids, f'Duplicate widget id: {widget_id}'
+            seen_ids.add(widget_id)
+            defn = widget['definition']
+            if defn.get('type') == 'group':
+                walk(defn['widgets'], group_title=defn.get('title'))
+                continue
+
+            for req in defn.get('requests', []):
+                req_metric_tags: set[str] = set()
+                for q in req.get('queries', []):
+                    if q.get('data_source') == 'metrics':
+                        for m in metric_query_re.finditer(q['query']):
+                            if m.group(1) in metadata_tags_by_metric:
+                                req_metric_tags.update(metadata_tags_by_metric[m.group(1)])
+
+                for q in req.get('queries', []):
+                    if q.get('data_source') == 'metrics':
+                        query_str = q['query']
+                        if group_title == 'Clients':
+                            assert '$console_host' in query_str
+                        matches = list(metric_query_re.finditer(query_str))
+                        assert matches, f'Unparsed metric query: {query_str}'
+                        for m in matches:
+                            metric_name, scope_str, by_str = m.group(1), m.group(2), m.group(3)
+                            assert metric_name in metadata_tags_by_metric, f'Unknown metric: {metric_name}'
+                            queried_metrics.add(metric_name)
+                            allowed_tags = metadata_tags_by_metric[metric_name]
+                            for token in (t.strip() for t in scope_str.split(',') if t.strip()):
+                                if token.startswith('$'):
+                                    tag_key = token[1:]
+                                else:
+                                    tag_key = token.lstrip('!').split(':', 1)[0]
+                                assert tag_key in allowed_tags, (
+                                    f'Tag {tag_key!r} not emitted by {metric_name} in {query_str!r}'
+                                )
+                            if by_str:
+                                # Multi-query tables outer-join rows on shared group-by tags across sibling queries.
+                                by_allowed = req_metric_tags if defn.get('type') == 'query_table' else allowed_tags
+                                for tag_key in (t.strip() for t in by_str.split(',') if t.strip()):
+                                    assert tag_key in by_allowed, (
+                                        f'Group-by tag {tag_key!r} not emitted by {metric_name} in {query_str!r}'
+                                    )
+                    elif q.get('data_source') == 'logs':
+                        assert 'source:ubiquiti_unifi' in q['search']['query']
+                        for gb in q.get('group_by', []):
+                            assert gb['facet'] in valid_log_fields
+
+                if defn.get('type') == 'list_stream':
+                    assert 'source:ubiquiti_unifi' in req['query']['query_string']
+                    for col in req.get('columns', []):
+                        assert col['field'] in valid_log_fields
+
+    walk(dashboard['widgets'])
+    assert len(queried_metrics) >= 50
