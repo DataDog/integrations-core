@@ -23,6 +23,7 @@ from datadog_checks.base.utils.http_exceptions import (
     HTTPClientReadTimeoutError,
     HTTPClientRequestError,
     HTTPClientSSLError,
+    HTTPClientStatusError,
 )
 from datadog_checks.http_check import HTTPCheck, http_check
 
@@ -197,6 +198,12 @@ def test_http_outcome_tag_reports_status_code_when_content_match_fails(
             'socket_error',
             'Request error: too many redirects',
             id='other_request_error',
+        ),
+        pytest.param(
+            HTTPClientStatusError('401 Unauthorized'),
+            'socket_error',
+            'Request error: 401 Unauthorized',
+            id='auth_token_status_error',
         ),
     ],
 )

@@ -16,7 +16,7 @@ from cryptography import x509
 from datadog_checks.base import AgentCheck, ensure_unicode, is_affirmative
 from datadog_checks.base.utils.http_exceptions import (
     HTTPClientConnectionError,
-    HTTPClientRequestError,
+    HTTPClientError,
     HTTPClientSSLError,
     HTTPClientTimeoutError,
 )
@@ -139,15 +139,15 @@ class HTTPCheck(AgentCheck):
                 json=data if method.upper() in DATA_METHODS and isinstance(data, dict) else None,
                 data=data if method.upper() in DATA_METHODS and isinstance(data, str) else None,
             )
-        except (HTTPClientRequestError, OSError) as e:
+        except (HTTPClientError, OSError) as e:
             if isinstance(e, HTTPClientSSLError):
                 http_outcome, reason = "ssl_error", f"TLS error: {e}"
             elif isinstance(e, (HTTPClientTimeoutError, TimeoutError)):
                 http_outcome, reason = "timeout", f"Request timed out: {e}"
             elif isinstance(e, HTTPClientConnectionError):
                 http_outcome, reason = "connection_error", f"Connection error: {e}"
-            elif isinstance(e, HTTPClientRequestError):
-                # Keep the historical outcome tag for other request failures.
+            elif isinstance(e, HTTPClientError):
+                # Keep the historical outcome tag for other HTTP failures.
                 http_outcome, reason = "socket_error", f"Request error: {e}"
             else:
                 http_outcome, reason = "socket_error", f"Socket error: {e!r}"
