@@ -14,6 +14,7 @@ from textual.widget import Widget
 from textual.widgets import Button, Static
 
 from ddev.ai.config.models import AgentConfig, ResolvedFlow
+from ddev.cli.meta.ai.tui.runs import ai_runs_dir, has_resumable_run
 from ddev.cli.meta.ai.tui.screens.base import TogoScreen
 from ddev.cli.meta.ai.tui.screens.launch_modal import LaunchInputValues
 from ddev.cli.meta.ai.tui.screens.phase_config import PhaseConfigScreen
@@ -86,15 +87,9 @@ class FlowScreen(TogoScreen):
             if config.tools:
                 yield Static(" · ".join(config.tools), classes="flow-agent-tools")
 
-    def on_mount(self) -> None:
-        from ddev.cli.meta.ai.tui.runs import ai_runs_dir, has_resumable_run
-
+    def on_screen_resume(self) -> None:
         runs_dir = self._runs_dir or ai_runs_dir(self.togo_app.ddev_app.repo.path)
-        if has_resumable_run(self.flow, runs_dir):
-            try:
-                self.query_one("#resume").display = True
-            except Exception:
-                pass
+        self.query_one("#resume", Button).display = has_resumable_run(self.flow, runs_dir)
 
     def on_phase_selected(self, event: PhaseSelected) -> None:
         self.app.push_screen(PhaseConfigScreen(self.flow, event.phase_id))

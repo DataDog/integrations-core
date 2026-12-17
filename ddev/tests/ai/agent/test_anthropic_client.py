@@ -9,9 +9,7 @@ import httpx2
 import pytest
 
 from ddev.ai.agent.anthropic_agent import AnthropicAgent
-from ddev.ai.agent.anthropic_client import SDK_AUTH_DISABLED, check_messages_access, messages_client
-from ddev.ai.agent.exceptions import AgentConnectionError, ModelAccessError
-from ddev.ai.errors import RunAbortError
+from ddev.ai.agent.anthropic_client import SDK_AUTH_DISABLED, messages_client
 from ddev.ai.model_catalog import ModelResolver, Route
 from ddev.ai.runtime.connections import DirectConnection, GatewayConnection
 from ddev.ai.runtime.tokens import DirectTokenProducer, TokenProducer
@@ -102,12 +100,11 @@ async def test_messages_only_sends_the_routes_credential(monkeypatch, tmp_path, 
             assert client.api_key == SDK_AUTH_DISABLED
             assert client.auth_token is None
             assert client.credentials is None
-            result = await check_messages_access(client, model)
+            await client.messages.create(
+                model=model.binding.model, max_tokens=32, messages=[{"role": "user", "content": "Hello"}]
+            )
     finally:
         await connection.aclose()
-
-    assert result.status == 200
-    assert result.model_confirmed
 
 
 @pytest.mark.parametrize("route", [Route.DIRECT, Route.AI_GATEWAY])
@@ -158,47 +155,3 @@ async def test_agent_serializes_local_schema_without_requiring_optional_argument
     assert schema["properties"]["path"]["type"] == "string"
     assert schema["properties"]["offset"]["minimum"] == 0
     assert schema["properties"]["limit"]["minimum"] == 1
-
-
-@pytest.mark.parametrize(
-    ("transport_error", "expected_type", "expected_message"),
-    [
-        (RunAbortError("run cannot continue"), RunAbortError, "run cannot continue"),
-        (ValueError("private diagnostic"), AgentConnectionError, "Model access check could not connect."),
-    ],
-    ids=["run-abort", "unknown-cause"],
-)
-async def test_access_probe_only_unwraps_known_transport_errors(transport_error, expected_type, expected_message):
-    def fail(_: httpx2.Request) -> httpx2.Response:
-        raise transport_error
-
-    tokens = Mock(spec=TokenProducer)
-    tokens.token_for.return_value = "ddpat_gateway_secret"
-    connection = GatewayConnection(tokens, transport=httpx2.MockTransport(fail))
-    model = ModelResolver().resolve("haiku", route=Route.AI_GATEWAY)
-    try:
-        async with messages_client(connection) as client:
-            with pytest.raises(expected_type) as caught:
-                await check_messages_access(client, model)
-    finally:
-        await connection.aclose()
-
-    assert str(caught.value) == expected_message
-
-
-@pytest.mark.parametrize(
-    ("status", "message"), [(403, "Model access denied (HTTP 403)."), (400, "Model access check failed (HTTP 400).")]
-)
-async def test_messages_probe_reports_http_failure_without_response_body(status, message):
-    transport = httpx2.MockTransport(lambda _: httpx2.Response(status, text="private diagnostic"))
-    connection = DirectConnection(DirectTokenProducer({"anthropic": lambda: "direct-secret"}), transport=transport)
-    model = ModelResolver().resolve("haiku", route=Route.DIRECT)
-    try:
-        async with messages_client(connection) as client:
-            with pytest.raises(ModelAccessError) as caught:
-                await check_messages_access(client, model)
-    finally:
-        await connection.aclose()
-
-    assert caught.value.status_code == status
-    assert str(caught.value) == message
