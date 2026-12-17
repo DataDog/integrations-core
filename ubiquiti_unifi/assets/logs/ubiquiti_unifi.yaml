@@ -90,16 +90,118 @@ pipeline:
       preserveSource: false
       overrideOnConflict: false
     - type: attribute-remapper
-      name: Map fallback device MAC attributes to `ubiquiti_unifi.device_mac`
+      name: Map connected or last-connected device IP to `device_ip`
       enabled: true
       sources:
-        - UNIFIdeviceMac
-        - parameters.UNIFIdeviceMac
+        - UNIFIconnectedToDeviceIp
+        - parameters.UNIFIconnectedToDeviceIp
+        - UNIFIlastConnectedToDeviceIp
+        - parameters.UNIFIlastConnectedToDeviceIp
       sourceType: attribute
-      target: ubiquiti_unifi.device_mac
+      target: device_ip
       targetType: attribute
       preserveSource: false
       overrideOnConflict: false
+    - type: attribute-remapper
+      name: Map connected or last-connected device name to `ubiquiti_unifi.device_name`
+      enabled: true
+      sources:
+        - UNIFIconnectedToDeviceName
+        - parameters.UNIFIconnectedToDeviceName
+        - UNIFIlastConnectedToDeviceName
+        - parameters.UNIFIlastConnectedToDeviceName
+      sourceType: attribute
+      target: ubiquiti_unifi.device_name
+      targetType: attribute
+      preserveSource: false
+      overrideOnConflict: false
+    - type: attribute-remapper
+      name: Map connected or last-connected device model to `ubiquiti_unifi.device_model`
+      enabled: true
+      sources:
+        - UNIFIconnectedToDeviceModel
+        - parameters.UNIFIconnectedToDeviceModel
+        - UNIFIlastConnectedToDeviceModel
+        - parameters.UNIFIlastConnectedToDeviceModel
+      sourceType: attribute
+      target: ubiquiti_unifi.device_model
+      targetType: attribute
+      preserveSource: false
+      overrideOnConflict: false
+    - type: attribute-remapper
+      name: Map connected or last-connected device firmware to `ubiquiti_unifi.firmware_version`
+      enabled: true
+      sources:
+        - UNIFIconnectedToDeviceVersion
+        - parameters.UNIFIconnectedToDeviceVersion
+        - UNIFIlastConnectedToDeviceVersion
+        - parameters.UNIFIlastConnectedToDeviceVersion
+      sourceType: attribute
+      target: ubiquiti_unifi.firmware_version
+      targetType: attribute
+      preserveSource: false
+      overrideOnConflict: false
+    - type: pipeline
+      name: Map fallback device attributes when no connected or last-connected device is present
+      enabled: true
+      filter:
+        query: "-@ubiquiti_unifi.device_mac:* -@device_ip:* -@ubiquiti_unifi.device_name:* -@ubiquiti_unifi.device_model:* -@ubiquiti_unifi.firmware_version:*"
+      processors:
+        - type: attribute-remapper
+          name: Map fallback device MAC attributes to `ubiquiti_unifi.device_mac`
+          enabled: true
+          sources:
+            - UNIFIdeviceMac
+            - parameters.UNIFIdeviceMac
+          sourceType: attribute
+          target: ubiquiti_unifi.device_mac
+          targetType: attribute
+          preserveSource: false
+          overrideOnConflict: false
+        - type: attribute-remapper
+          name: Map fallback device IP attributes to `device_ip`
+          enabled: true
+          sources:
+            - UNIFIdeviceIp
+            - parameters.UNIFIdeviceIp
+          sourceType: attribute
+          target: device_ip
+          targetType: attribute
+          preserveSource: false
+          overrideOnConflict: false
+        - type: attribute-remapper
+          name: Map fallback device name attributes to `ubiquiti_unifi.device_name`
+          enabled: true
+          sources:
+            - UNIFIdeviceName
+            - parameters.UNIFIdeviceName
+          sourceType: attribute
+          target: ubiquiti_unifi.device_name
+          targetType: attribute
+          preserveSource: false
+          overrideOnConflict: false
+        - type: attribute-remapper
+          name: Map fallback device model attributes to `ubiquiti_unifi.device_model`
+          enabled: true
+          sources:
+            - UNIFIdeviceModel
+            - parameters.UNIFIdeviceModel
+          sourceType: attribute
+          target: ubiquiti_unifi.device_model
+          targetType: attribute
+          preserveSource: false
+          overrideOnConflict: false
+        - type: attribute-remapper
+          name: Map fallback device firmware attributes to `ubiquiti_unifi.firmware_version`
+          enabled: true
+          sources:
+            - UNIFIdeviceVersion
+            - parameters.UNIFIdeviceVersion
+          sourceType: attribute
+          target: ubiquiti_unifi.firmware_version
+          targetType: attribute
+          preserveSource: false
+          overrideOnConflict: false
     - type: grok-parser
       name: Extract uppercase hex octets from `ubiquiti_unifi.device_mac`
       enabled: true
@@ -128,54 +230,6 @@ pipeline:
       preserveSource: false
       overrideOnConflict: false
     - type: attribute-remapper
-      name: Map connected or last-connected device IP to `device_ip`
-      enabled: true
-      sources:
-        - UNIFIconnectedToDeviceIp
-        - parameters.UNIFIconnectedToDeviceIp
-        - UNIFIlastConnectedToDeviceIp
-        - parameters.UNIFIlastConnectedToDeviceIp
-      sourceType: attribute
-      target: device_ip
-      targetType: attribute
-      preserveSource: false
-      overrideOnConflict: false
-    - type: attribute-remapper
-      name: Map fallback device IP attributes to `device_ip`
-      enabled: true
-      sources:
-        - UNIFIdeviceIp
-        - parameters.UNIFIdeviceIp
-      sourceType: attribute
-      target: device_ip
-      targetType: attribute
-      preserveSource: false
-      overrideOnConflict: false
-    - type: attribute-remapper
-      name: Map connected or last-connected device name to `ubiquiti_unifi.device_name`
-      enabled: true
-      sources:
-        - UNIFIconnectedToDeviceName
-        - parameters.UNIFIconnectedToDeviceName
-        - UNIFIlastConnectedToDeviceName
-        - parameters.UNIFIlastConnectedToDeviceName
-      sourceType: attribute
-      target: ubiquiti_unifi.device_name
-      targetType: attribute
-      preserveSource: false
-      overrideOnConflict: false
-    - type: attribute-remapper
-      name: Map fallback device name attributes to `ubiquiti_unifi.device_name`
-      enabled: true
-      sources:
-        - UNIFIdeviceName
-        - parameters.UNIFIdeviceName
-      sourceType: attribute
-      target: ubiquiti_unifi.device_name
-      targetType: attribute
-      preserveSource: false
-      overrideOnConflict: false
-    - type: attribute-remapper
       name: Map attribute `device_id` to tag `device_id`
       enabled: true
       sources:
@@ -194,54 +248,6 @@ pipeline:
       target: device_name
       targetType: tag
       preserveSource: true
-      overrideOnConflict: false
-    - type: attribute-remapper
-      name: Map connected or last-connected device model to `ubiquiti_unifi.device_model`
-      enabled: true
-      sources:
-        - UNIFIconnectedToDeviceModel
-        - parameters.UNIFIconnectedToDeviceModel
-        - UNIFIlastConnectedToDeviceModel
-        - parameters.UNIFIlastConnectedToDeviceModel
-      sourceType: attribute
-      target: ubiquiti_unifi.device_model
-      targetType: attribute
-      preserveSource: false
-      overrideOnConflict: false
-    - type: attribute-remapper
-      name: Map fallback device model attributes to `ubiquiti_unifi.device_model`
-      enabled: true
-      sources:
-        - UNIFIdeviceModel
-        - parameters.UNIFIdeviceModel
-      sourceType: attribute
-      target: ubiquiti_unifi.device_model
-      targetType: attribute
-      preserveSource: false
-      overrideOnConflict: false
-    - type: attribute-remapper
-      name: Map connected or last-connected device firmware to `ubiquiti_unifi.firmware_version`
-      enabled: true
-      sources:
-        - UNIFIconnectedToDeviceVersion
-        - parameters.UNIFIconnectedToDeviceVersion
-        - UNIFIlastConnectedToDeviceVersion
-        - parameters.UNIFIlastConnectedToDeviceVersion
-      sourceType: attribute
-      target: ubiquiti_unifi.firmware_version
-      targetType: attribute
-      preserveSource: false
-      overrideOnConflict: false
-    - type: attribute-remapper
-      name: Map fallback device firmware attributes to `ubiquiti_unifi.firmware_version`
-      enabled: true
-      sources:
-        - UNIFIdeviceVersion
-        - parameters.UNIFIdeviceVersion
-      sourceType: attribute
-      target: ubiquiti_unifi.firmware_version
-      targetType: attribute
-      preserveSource: false
       overrideOnConflict: false
     - type: attribute-remapper
       name: Map host attributes to `ubiquiti_unifi.host`

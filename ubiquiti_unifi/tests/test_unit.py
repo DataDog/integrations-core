@@ -307,7 +307,6 @@ def test_full_check_metrics_and_metadata(
     ap_24ghz_tags = [
         *ap_tags,
         'radio_band:2.4ghz',
-        'radio_name:wifi0',
         'wlan_standard:802.11be',
         'channel_width_mhz:20',
     ]
@@ -325,7 +324,6 @@ def test_full_check_metrics_and_metadata(
     ap_6ghz_tags = [
         *ap_tags,
         'radio_band:6ghz',
-        'radio_name:wifi2',
         'wlan_standard:802.11be',
         'channel_width_mhz:160',
     ]
@@ -1639,17 +1637,18 @@ def test_same_band_multi_radio_metrics_preserved(aggregator, dd_run_check, fake_
     ap_details = load_fixture('device_details_ap.json')
     ap_details['interfaces']['radios'] = [
         {'wlanStandard': '802.11ax', 'frequencyGHz': 5, 'channelWidthMHz': 80, 'channel': 36},
-        {'wlanStandard': '802.11ax', 'frequencyGHz': 5, 'channelWidthMHz': 80, 'channel': 149},
+        {'wlanStandard': '802.11be', 'frequencyGHz': 5, 'channelWidthMHz': 160, 'channel': 149},
     ]
+    # Reversed order across stats_radios and radio_table must pair by name/channel, never position.
     ap_stats = load_fixture('device_stats_ap.json')
     ap_stats['interfaces']['radios'] = [
-        {'frequencyGHz': 5, 'txRetriesPct': 3.5},
-        {'frequencyGHz': 5, 'txRetriesPct': 9.2},
+        {'frequencyGHz': 5, 'channel': 149, 'txRetriesPct': 9.2},
+        {'frequencyGHz': 5, 'channel': 36, 'txRetriesPct': 3.5},
     ]
     stat_devices = load_fixture('stat_device.json')
     stat_devices['data'][2]['radio_table'] = [
+        {'name': 'wifi2', 'radio': 'na', 'channel': 149, 'ht': '160'},
         {'name': 'wifi1', 'radio': 'na', 'channel': 36, 'ht': '80'},
-        {'name': 'wifi2', 'radio': 'na', 'channel': 149, 'ht': '80'},
     ]
     stat_devices['data'][2]['radio_table_stats'] = [
         {'name': 'wifi1', 'radio': 'na', 'state': 'RUN', 'channel': 36, 'tx_power': 20, 'user-num_sta': 6},
@@ -1678,7 +1677,7 @@ def test_same_band_multi_radio_metrics_preserved(aggregator, dd_run_check, fake_
         'unifi_device_tag:floor-1',
     ]
     wifi1_tags = [*ap_tags, 'radio_band:5ghz', 'radio_name:wifi1', 'wlan_standard:802.11ax', 'channel_width_mhz:80']
-    wifi2_tags = [*ap_tags, 'radio_band:5ghz', 'radio_name:wifi2', 'wlan_standard:802.11ax', 'channel_width_mhz:80']
+    wifi2_tags = [*ap_tags, 'radio_band:5ghz', 'radio_name:wifi2', 'wlan_standard:802.11be', 'channel_width_mhz:160']
 
     aggregator.assert_metric('ubiquiti_unifi.radio.channel', value=36.0, tags=wifi1_tags)
     aggregator.assert_metric('ubiquiti_unifi.radio.channel', value=149.0, tags=wifi2_tags)
@@ -1686,3 +1685,122 @@ def test_same_band_multi_radio_metrics_preserved(aggregator, dd_run_check, fake_
     aggregator.assert_metric('ubiquiti_unifi.radio.tx_retries', value=9.2, tags=wifi2_tags)
     aggregator.assert_metric('ubiquiti_unifi.radio.clients', value=6.0, tags=wifi1_tags)
     aggregator.assert_metric('ubiquiti_unifi.radio.clients', value=11.0, tags=wifi2_tags)
+
+    # Ambiguous stats_radios lacking both name and channel are not misattributed onto same-band radios.
+    aggregator.reset()
+    ap_stats['interfaces']['radios'] = [
+        {'frequencyGHz': 5, 'txRetriesPct': 3.5},
+        {'frequencyGHz': 5, 'txRetriesPct': 9.2},
+    ]
+    fake_http_response(f'{BASE_URL}/sites/{SITE_ID}/devices/{AP_ID}/statistics/latest', json_data=ap_stats)
+    dd_run_check(check)
+    aggregator.assert_metric('ubiquiti_unifi.radio.tx_retries', count=0)
+
+
+def test_single_radio_identity_stable_across_stat_fallback(aggregator, dd_run_check, fake_http_response, instance):
+    register_full_site_responses(fake_http_response, include_stat=True)
+    check = UbiquitiUnifiCheck('ubiquiti_unifi', {}, [instance])
+    dd_run_check(check)
+
+    normal_channel_tags = sorted(tuple(sorted(m.tags)) for m in aggregator.metrics('ubiquiti_unifi.radio.channel'))
+    normal_retries_tags = sorted(tuple(sorted(m.tags)) for m in aggregator.metrics('ubiquiti_unifi.radio.tx_retries'))
+    normal_ndm_radios = sorted(
+        (iface['index'], tuple(iface['id_tags']))
+        for event in aggregator.get_event_platform_events('network-devices-metadata')
+        for iface in event.get('interfaces', [])
+        if iface['device_id'] == '020000000003' and iface['index'] >= 100
+    )
+
+    aggregator.reset()
+    check._last_metadata_time = 0.0
+    fake_http_response(f'{ROOT_URL}/api/s/default/stat/device', status_code=500, json_data={'error': 'boom'})
+    dd_run_check(check)
+
+    fallback_channel_tags = sorted(tuple(sorted(m.tags)) for m in aggregator.metrics('ubiquiti_unifi.radio.channel'))
+    fallback_retries_tags = sorted(tuple(sorted(m.tags)) for m in aggregator.metrics('ubiquiti_unifi.radio.tx_retries'))
+    fallback_ndm_radios = sorted(
+        (iface['index'], tuple(iface['id_tags']))
+        for event in aggregator.get_event_platform_events('network-devices-metadata')
+        for iface in event.get('interfaces', [])
+        if iface['device_id'] == '020000000003' and iface['index'] >= 100
+    )
+
+    assert normal_channel_tags == fallback_channel_tags
+    assert normal_retries_tags == fallback_retries_tags
+    assert (
+        normal_ndm_radios
+        == fallback_ndm_radios
+        == [
+            (101, ('radio_band:2.4ghz',)),
+            (102, ('radio_band:5ghz',)),
+            (103, ('radio_band:6ghz',)),
+        ]
+    )
+
+
+def test_device_and_vpn_buckets_zero_on_disappearance_and_skip_on_error(
+    aggregator, dd_run_check, fake_http_response, instance
+):
+    cfg = {**instance, 'collect_stat_metrics': False}
+    register_full_site_responses(fake_http_response, include_stat=False)
+    check = UbiquitiUnifiCheck('ubiquiti_unifi', {}, [cfg])
+    dd_run_check(check)
+
+    site_tags = ['console_host:192.0.2.1', 'site:default', 'site_name:Default']
+    aggregator.assert_metric(
+        'ubiquiti_unifi.site.devices',
+        value=1,
+        tags=[*site_tags, 'device_state:online', 'device_type:access_point'],
+    )
+    aggregator.assert_metric('ubiquiti_unifi.site.vpn.tunnels', value=1, tags=[*site_tags, 'vpn_type:ipsec'])
+
+    # Poll 2: AP goes OFFLINE and last IPSec VPN tunnel is removed -> disappeared buckets zero out.
+    aggregator.reset()
+    updated_page2 = load_fixture('devices_page2.json')
+    updated_page2['data'][0]['state'] = 'OFFLINE'
+    fake_http_response(
+        f'{BASE_URL}/sites/{SITE_ID}/devices',
+        match_options={'params': {'offset': 2, 'limit': 2}},
+        json_data=updated_page2,
+    )
+    fake_http_response(
+        f'{BASE_URL}/sites/{SITE_ID}/vpn/site-to-site-tunnels',
+        json_data={'offset': 0, 'limit': 25, 'count': 0, 'totalCount': 0, 'data': []},
+    )
+    dd_run_check(check)
+
+    aggregator.assert_metric(
+        'ubiquiti_unifi.site.devices',
+        value=0,
+        tags=[*site_tags, 'device_state:online', 'device_type:access_point'],
+    )
+    aggregator.assert_metric(
+        'ubiquiti_unifi.site.devices',
+        value=1,
+        tags=[*site_tags, 'device_state:offline', 'device_type:access_point'],
+    )
+    aggregator.assert_metric('ubiquiti_unifi.site.vpn.tunnels', value=0, tags=[*site_tags, 'vpn_type:ipsec'])
+
+    # Poll 3: Endpoint failures must NOT emit synthetic zeros.
+    aggregator.reset()
+    fake_http_response(
+        f'{BASE_URL}/sites/{SITE_ID}/devices',
+        match_options={'params': {'offset': 0, 'limit': 2}},
+        status_code=500,
+        json_data={'error': 'boom'},
+    )
+    fake_http_response(
+        f'{BASE_URL}/sites/{SITE_ID}/vpn/site-to-site-tunnels', status_code=500, json_data={'error': 'boom'}
+    )
+    dd_run_check(check)
+
+    aggregator.assert_metric('ubiquiti_unifi.site.devices', count=0)
+    aggregator.assert_metric('ubiquiti_unifi.site.vpn.tunnels', count=0)
+
+    # Poll 4: HTTP 404 on optional VPN endpoint must also skip without emitting zeros.
+    aggregator.reset()
+    fake_http_response(
+        f'{BASE_URL}/sites/{SITE_ID}/vpn/site-to-site-tunnels', status_code=404, json_data={'error': 'not found'}
+    )
+    dd_run_check(check)
+    aggregator.assert_metric('ubiquiti_unifi.site.vpn.tunnels', count=0)

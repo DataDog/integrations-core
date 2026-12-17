@@ -10,7 +10,7 @@ from urllib.parse import quote
 from datadog_checks.base.utils.http_exceptions import HTTPClientStatusError
 from datadog_checks.base.utils.http_protocol import HTTPClient
 
-from .constants import API_KEY_HEADER, API_PREFIX, OPTIONAL_ENDPOINT_STATUS_CODES, STAT_API_PREFIX
+from .constants import API_KEY_HEADER, API_PREFIX, STAT_API_PREFIX
 
 
 def build_root_url(host: str, port: int, base_path: str) -> str:
@@ -119,14 +119,6 @@ class UnifiClient:
                 break
             offset += page_count
 
-    def _paginate_optional(self, path: str) -> Iterator[dict[str, Any]]:
-        try:
-            yield from self._paginate(path)
-        except HTTPClientStatusError as e:
-            if e.response is not None and e.response.status_code in OPTIONAL_ENDPOINT_STATUS_CODES:
-                return
-            raise
-
     def get_info(self) -> dict[str, Any]:
         return self._get_json('/info')
 
@@ -157,7 +149,7 @@ class UnifiClient:
         return self._paginate(f'/sites/{quote(site_id, safe="")}/clients')
 
     def iter_vpn_tunnels(self, site_id: str) -> Iterator[dict[str, Any]]:
-        return self._paginate_optional(f'/sites/{quote(site_id, safe="")}/vpn/site-to-site-tunnels')
+        return self._paginate(f'/sites/{quote(site_id, safe="")}/vpn/site-to-site-tunnels')
 
     def iter_wans(self, site_id: str) -> Iterator[dict[str, Any]]:
         return self._paginate(f'/sites/{quote(site_id, safe="")}/wans')

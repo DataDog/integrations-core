@@ -34,6 +34,7 @@ from .ndm_models import (
     normalize_mac_serial,
     normalize_stat_radio_band,
     pair_device_radios,
+    radio_identity_tags,
     resolve_device_serial,
     resolve_device_type,
 )
@@ -239,6 +240,8 @@ class UbiquitiUnifiCheck(AgentCheck, ConfigMixin):
         self._last_app_version: str | None = None
         self._device_tags_by_site: dict[str, dict[str, list[str]]] = {}
         self._device_tags_last_refresh: dict[str, float] = {}
+        self._seen_site_device_buckets: dict[str, set[tuple[str, str]]] = {}
+        self._seen_site_vpn_types: dict[str, set[str]] = {}
         self._seen_site_client_types: dict[str, set[str]] = {}
         self._seen_client_count_buckets: dict[
             str, set[tuple[str | None, str | None, str | None, str, str | None, str | None, str | None]]
@@ -463,24 +466,29 @@ class UbiquitiUnifiCheck(AgentCheck, ConfigMixin):
         site_tags = [*self._base_tags, f'site:{site_ref}', f'site_name:{site_name}']
         namespace = self.config.namespace or 'default'
 
+        devices_collected = False
         try:
             devices = list(client.iter_devices(site_id))
+            devices_collected = True
         except (HTTPClientError, ValueError) as e:
             self.warning('Failed to list devices for site %s: %s', site_ref, e)
             devices = []
 
-        device_counts: Counter[tuple[str, str]] = Counter()
-        for dev in devices:
-            state = str(dev.get('state') or 'unknown').lower()
-            dev_type = resolve_device_type(dev)
-            device_counts[(state, dev_type)] += 1
+        if devices_collected:
+            device_counts: Counter[tuple[str, str]] = Counter()
+            for dev in devices:
+                state = str(dev.get('state') or 'unknown').lower()
+                dev_type = resolve_device_type(dev)
+                device_counts[(state, dev_type)] += 1
 
-        for (state, dev_type), count in device_counts.items():
-            self.gauge(
-                'site.devices',
-                count,
-                tags=[*site_tags, f'device_state:{state}', f'device_type:{dev_type}'],
-            )
+            seen_device_buckets = self._seen_site_device_buckets.setdefault(site_id, set())
+            seen_device_buckets.update(device_counts.keys())
+            for state, dev_type in sorted(seen_device_buckets):
+                self.gauge(
+                    'site.devices',
+                    device_counts.get((state, dev_type), 0),
+                    tags=[*site_tags, f'device_state:{state}', f'device_type:{dev_type}'],
+                )
 
         device_tags_by_id = self._get_site_device_tags(client, site_id, site_ref)
         stat_devices_list, stat_health_list = self._fetch_site_stat_data(client, site_ref)
@@ -1081,11 +1089,7 @@ class UbiquitiUnifiCheck(AgentCheck, ConfigMixin):
             rtable = radio.rtable
             rstat = radio.rstat
 
-            radio_tags = [*dev_tags, f'radio_band:{radio.band}']
-            if radio.radio_name:
-                radio_tags.append(f'radio_name:{radio.radio_name}')
-            elif radio.same_band_count > 1:
-                radio_tags.append(f'radio_index:{radio.ordinal}')
+            radio_tags = [*dev_tags, *radio_identity_tags(radio)]
 
             wlan_std = detail.get('wlanStandard')
             if isinstance(wlan_std, str) and wlan_std:
@@ -1350,8 +1354,6 @@ class UbiquitiUnifiCheck(AgentCheck, ConfigMixin):
                 else:
                     delta = roam_count - prev_roam
                 self.count('client.roam.count', delta, tags=client_tags)
-            else:
-                self.monotonic_count('client.roam.count', roam_count, tags=client_tags)
 
     def _collect_site_vpn_tunnels(self, client: UnifiClient, site_id: str, site_ref: str, site_tags: list[str]) -> None:
         try:
@@ -1359,10 +1361,24 @@ class UbiquitiUnifiCheck(AgentCheck, ConfigMixin):
             for tunnel in client.iter_vpn_tunnels(site_id):
                 vpn_type = str(tunnel.get('type') or 'unknown').lower()
                 tunnel_counts[vpn_type] += 1
-            for vpn_type, count in tunnel_counts.items():
-                self.gauge('site.vpn.tunnels', count, tags=[*site_tags, f'vpn_type:{vpn_type}'])
+        except HTTPClientStatusError as e:
+            if e.response is not None and e.response.status_code in OPTIONAL_ENDPOINT_STATUS_CODES:
+                self.log.debug(
+                    'Endpoint for site-to-site VPN tunnels on site %s returned HTTP %s; skipping site.vpn.tunnels',
+                    site_ref,
+                    e.response.status_code,
+                )
+                return
+            self.warning('Failed to collect site-to-site VPN tunnels for site %s: %s', site_ref, e)
+            return
         except (HTTPClientError, ValueError) as e:
             self.warning('Failed to collect site-to-site VPN tunnels for site %s: %s', site_ref, e)
+            return
+
+        seen_vpn_types = self._seen_site_vpn_types.setdefault(site_id, set())
+        seen_vpn_types.update(tunnel_counts.keys())
+        for vpn_type in sorted(seen_vpn_types):
+            self.gauge('site.vpn.tunnels', tunnel_counts.get(vpn_type, 0), tags=[*site_tags, f'vpn_type:{vpn_type}'])
 
     def _collect_site_inventory_counts(
         self,

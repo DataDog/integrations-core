@@ -404,12 +404,56 @@ def _clean_radio_name(value: Any) -> str:
     return value.strip() if isinstance(value, str) and value.strip() else ''
 
 
+def _extract_radio_channel(entry: dict[str, Any]) -> int | None:
+    raw = entry.get('channel')
+    if isinstance(raw, bool) or raw is None:
+        return None
+    if isinstance(raw, (int, float)):
+        channel = int(raw)
+        return channel if channel > 0 else None
+    if isinstance(raw, str):
+        stripped = raw.strip()
+        if stripped.isdigit():
+            channel = int(stripped)
+            return channel if channel > 0 else None
+    return None
+
+
+def _unique_index_by_key[K](indexed_items: list[tuple[int, K | None]]) -> dict[K, int]:
+    """Return key -> index only for keys that occur exactly once."""
+    counts: dict[K, int] = {}
+    first_idx: dict[K, int] = {}
+    for idx, key in indexed_items:
+        if key is None:
+            continue
+        counts[key] = counts.get(key, 0) + 1
+        if key not in first_idx:
+            first_idx[key] = idx
+    return {key: first_idx[key] for key, cnt in counts.items() if cnt == 1}
+
+
+def radio_identity_tags(radio: PairedRadio) -> list[str]:
+    """Return stable radio identity tags shared by NDM InterfaceMetadata.id_tags and radio.* metrics.
+
+    Single-radio-per-band APs use band-only identity so metrics and metadata remain stable when
+    /stat/device is temporarily unavailable. Multi-radio same-band APs add radio_name (or radio_index
+    when unnamed) to keep each same-band radio distinct.
+    """
+    tags = [f'radio_band:{radio.band}']
+    if radio.same_band_count > 1:
+        if radio.radio_name:
+            tags.append(f'radio_name:{radio.radio_name}')
+        else:
+            tags.append(f'radio_index:{radio.ordinal}')
+    return tags
+
+
 def pair_device_radios(
     detail_radios: Any,
     stats_radios: Any = None,
     stat_device: dict[str, Any] | None = None,
 ) -> list[PairedRadio]:
-    """Pair per-radio entries across Official API and /stat/device while preserving multiple radios per band."""
+    """Pair per-radio entries across Official API and /stat/device without positional cross-association."""
     detail_by_band: dict[str, list[dict[str, Any]]] = {}
     if isinstance(detail_radios, list):
         for radio in detail_radios:
@@ -455,63 +499,205 @@ def pair_device_radios(
     paired: list[PairedRadio] = []
 
     for band in all_bands:
+        d_list = detail_by_band.get(band, [])
+        s_list = stats_by_band.get(band, [])
         tables = stat_table_by_band.get(band, [])
         rstats = stat_stats_by_band.get(band, [])
 
-        # Pair radio_table and radio_table_stats by stable radio name first, then positionally for unnamed entries.
-        rstat_by_name: dict[str, dict[str, Any]] = {}
-        unnamed_rstats: list[dict[str, Any]] = []
-        rstat_name_order: list[str] = []
-        for entry in rstats:
-            name = _clean_radio_name(entry.get('name'))
-            if name and name not in rstat_by_name:
-                rstat_by_name[name] = entry
-                rstat_name_order.append(name)
-            else:
-                unnamed_rstats.append(entry)
+        # Fast path: at most one radio exists in this band across all sources.
+        if max(len(d_list), len(s_list), len(tables), len(rstats)) == 1:
+            detail = d_list[0] if d_list else {}
+            stat = s_list[0] if s_list else {}
+            rtable = tables[0] if tables else {}
+            rstat = rstats[0] if rstats else {}
+            radio_name = (
+                _clean_radio_name(rtable.get('name'))
+                or _clean_radio_name(rstat.get('name'))
+                or _clean_radio_name(detail.get('name'))
+                or _clean_radio_name(stat.get('name'))
+            )
+            vap_bssid = (vap_bssid_by_name.get(radio_name) if radio_name else None) or vap_bssid_by_band.get(band)
+            paired.append(
+                PairedRadio(
+                    band=band,
+                    ordinal=0,
+                    same_band_count=1,
+                    radio_name=radio_name,
+                    detail=detail,
+                    stat=stat,
+                    rtable=rtable,
+                    rstat=rstat,
+                    vap_bssid=vap_bssid,
+                )
+            )
+            continue
 
+        # Multi-radio same-band path: join strictly by unique name or unique channel; never by array index.
+        # 1. Join radio_table and radio_table_stats.
+        table_unique_names = _unique_index_by_key(
+            [(i, _clean_radio_name(e.get('name')) or None) for i, e in enumerate(tables)]
+        )
+        rstat_unique_names = _unique_index_by_key(
+            [(i, _clean_radio_name(e.get('name')) or None) for i, e in enumerate(rstats)]
+        )
+        matched_tables: set[int] = set()
+        matched_rstats: set[int] = set()
         stat_pairs: list[tuple[str, dict[str, Any], dict[str, Any]]] = []
-        matched_rstat_names: set[str] = set()
-        unnamed_rstat_idx = 0
-        for entry in tables:
-            name = _clean_radio_name(entry.get('name'))
-            if name:
-                matched_rstat = rstat_by_name.get(name, {})
-                if name in rstat_by_name:
-                    matched_rstat_names.add(name)
-                stat_pairs.append((name, entry, matched_rstat))
+
+        for name, t_idx in table_unique_names.items():
+            rs_idx = rstat_unique_names.get(name)
+            if rs_idx is not None:
+                matched_tables.add(t_idx)
+                matched_rstats.add(rs_idx)
+                stat_pairs.append((name, tables[t_idx], rstats[rs_idx]))
+
+        unmatched_table_channels = _unique_index_by_key(
+            [(i, _extract_radio_channel(tables[i])) for i in range(len(tables)) if i not in matched_tables]
+        )
+        unmatched_rstat_channels = _unique_index_by_key(
+            [(i, _extract_radio_channel(rstats[i])) for i in range(len(rstats)) if i not in matched_rstats]
+        )
+        for ch, t_idx in unmatched_table_channels.items():
+            rs_idx = unmatched_rstat_channels.get(ch)
+            if rs_idx is None:
+                continue
+            t_name = _clean_radio_name(tables[t_idx].get('name'))
+            rs_name = _clean_radio_name(rstats[rs_idx].get('name'))
+            if t_name and rs_name and t_name != rs_name:
+                continue
+            matched_tables.add(t_idx)
+            matched_rstats.add(rs_idx)
+            stat_pairs.append((t_name or rs_name, tables[t_idx], rstats[rs_idx]))
+
+        for t_idx, entry in enumerate(tables):
+            if t_idx not in matched_tables:
+                stat_pairs.append((_clean_radio_name(entry.get('name')), entry, {}))
+        for rs_idx, entry in enumerate(rstats):
+            if rs_idx not in matched_rstats:
+                stat_pairs.append((_clean_radio_name(entry.get('name')), {}, entry))
+
+        # 2. Join Official detail_radios with stat_pairs by unique name, then unique channel.
+        detail_unique_names = _unique_index_by_key(
+            [(i, _clean_radio_name(e.get('name')) or None) for i, e in enumerate(d_list)]
+        )
+        sp_unique_names = _unique_index_by_key([(i, sp[0] or None) for i, sp in enumerate(stat_pairs)])
+        matched_details: set[int] = set()
+        matched_sps: set[int] = set()
+        # Each record: [radio_name, detail, stat, rtable, rstat]
+        records: list[list[Any]] = []
+
+        for name, d_idx in detail_unique_names.items():
+            sp_idx = sp_unique_names.get(name)
+            if sp_idx is not None:
+                matched_details.add(d_idx)
+                matched_sps.add(sp_idx)
+                _, rtable, rstat = stat_pairs[sp_idx]
+                records.append([name, d_list[d_idx], {}, rtable, rstat])
+
+        unmatched_detail_channels = _unique_index_by_key(
+            [(i, _extract_radio_channel(d_list[i])) for i in range(len(d_list)) if i not in matched_details]
+        )
+        unmatched_sp_channels = _unique_index_by_key(
+            [
+                (i, _extract_radio_channel(stat_pairs[i][2]) or _extract_radio_channel(stat_pairs[i][1]))
+                for i in range(len(stat_pairs))
+                if i not in matched_sps
+            ]
+        )
+        for ch, d_idx in unmatched_detail_channels.items():
+            sp_idx = unmatched_sp_channels.get(ch)
+            if sp_idx is None:
+                continue
+            d_name = _clean_radio_name(d_list[d_idx].get('name'))
+            sp_name, rtable, rstat = stat_pairs[sp_idx]
+            if d_name and sp_name and d_name != sp_name:
+                continue
+            matched_details.add(d_idx)
+            matched_sps.add(sp_idx)
+            records.append([sp_name or d_name, d_list[d_idx], {}, rtable, rstat])
+
+        for d_idx, detail in enumerate(d_list):
+            if d_idx not in matched_details:
+                records.append([_clean_radio_name(detail.get('name')), detail, {}, {}, {}])
+        for sp_idx, (sp_name, rtable, rstat) in enumerate(stat_pairs):
+            if sp_idx not in matched_sps:
+                records.append([sp_name, {}, {}, rtable, rstat])
+
+        # 3. Join Official stats_radios onto records by unique name, then unique channel.
+        # Ambiguous stats entries lacking both unique name and unique channel are not cross-associated.
+        if s_list:
+            if not records:
+                for stat in s_list:
+                    records.append([_clean_radio_name(stat.get('name')), {}, stat, {}, {}])
             else:
-                matched_rstat = unnamed_rstats[unnamed_rstat_idx] if unnamed_rstat_idx < len(unnamed_rstats) else {}
-                unnamed_rstat_idx += 1
-                stat_pairs.append(('', entry, matched_rstat))
+                stat_unique_names = _unique_index_by_key(
+                    [(i, _clean_radio_name(e.get('name')) or None) for i, e in enumerate(s_list)]
+                )
+                rec_unique_names = _unique_index_by_key([(i, rec[0] or None) for i, rec in enumerate(records)])
+                matched_stats: set[int] = set()
+                matched_recs_for_stat: set[int] = set()
 
-        for name in rstat_name_order:
-            if name not in matched_rstat_names:
-                stat_pairs.append((name, {}, rstat_by_name[name]))
-        while unnamed_rstat_idx < len(unnamed_rstats):
-            stat_pairs.append(('', {}, unnamed_rstats[unnamed_rstat_idx]))
-            unnamed_rstat_idx += 1
+                for name, s_idx in stat_unique_names.items():
+                    rec_idx = rec_unique_names.get(name)
+                    if rec_idx is not None:
+                        matched_stats.add(s_idx)
+                        matched_recs_for_stat.add(rec_idx)
+                        records[rec_idx][2] = s_list[s_idx]
 
-        d_list = detail_by_band.get(band, [])
-        s_list = stats_by_band.get(band, [])
-        count = max(len(d_list), len(s_list), len(stat_pairs))
+                unmatched_stat_channels = _unique_index_by_key(
+                    [(i, _extract_radio_channel(s_list[i])) for i in range(len(s_list)) if i not in matched_stats]
+                )
+                unmatched_rec_channels = _unique_index_by_key(
+                    [
+                        (
+                            i,
+                            _extract_radio_channel(records[i][1])
+                            or _extract_radio_channel(records[i][4])
+                            or _extract_radio_channel(records[i][3]),
+                        )
+                        for i in range(len(records))
+                        if i not in matched_recs_for_stat
+                    ]
+                )
+                for ch, s_idx in unmatched_stat_channels.items():
+                    rec_idx = unmatched_rec_channels.get(ch)
+                    if rec_idx is None:
+                        continue
+                    s_name = _clean_radio_name(s_list[s_idx].get('name'))
+                    rec_name = records[rec_idx][0]
+                    if s_name and rec_name and s_name != rec_name:
+                        continue
+                    matched_stats.add(s_idx)
+                    matched_recs_for_stat.add(rec_idx)
+                    records[rec_idx][2] = s_list[s_idx]
+                    if not rec_name and s_name:
+                        records[rec_idx][0] = s_name
 
-        for ordinal in range(count):
-            detail = d_list[ordinal] if ordinal < len(d_list) else {}
-            stat = s_list[ordinal] if ordinal < len(s_list) else {}
-            radio_name, rtable, rstat = stat_pairs[ordinal] if ordinal < len(stat_pairs) else ('', {}, {})
-            if not radio_name:
-                radio_name = _clean_radio_name(detail.get('name')) or _clean_radio_name(stat.get('name'))
+        # 4. Deterministic ordering independent of upstream response order.
+        indexed_records = list(enumerate(records))
+        indexed_records.sort(
+            key=lambda item: (
+                0 if item[1][0] else 1,
+                item[1][0],
+                (
+                    _extract_radio_channel(item[1][1])
+                    or _extract_radio_channel(item[1][4])
+                    or _extract_radio_channel(item[1][3])
+                    or 10**9
+                ),
+                item[0],
+            )
+        )
+        same_band_count = len(indexed_records)
 
+        for ordinal, (_, rec) in enumerate(indexed_records):
+            radio_name, detail, stat, rtable, rstat = rec
             vap_bssid = vap_bssid_by_name.get(radio_name) if radio_name else None
-            if vap_bssid is None and count == 1:
-                vap_bssid = vap_bssid_by_band.get(band)
-
             paired.append(
                 PairedRadio(
                     band=band,
                     ordinal=ordinal,
-                    same_band_count=count,
+                    same_band_count=same_band_count,
                     radio_name=radio_name,
                     detail=detail,
                     stat=stat,
@@ -578,11 +764,7 @@ def create_radio_interface_metadata(
             raw_id = band
             display_name = f'Radio {band}'
 
-        id_tags = [f'radio_band:{band}']
-        if radio_name_str:
-            id_tags.append(f'radio_name:{radio_name_str}')
-        elif radio.same_band_count > 1:
-            id_tags.append(f'radio_index:{radio.ordinal}')
+        id_tags = radio_identity_tags(radio)
 
         desc_parts: list[str] = []
         wlan_std = detail.get('wlanStandard')
