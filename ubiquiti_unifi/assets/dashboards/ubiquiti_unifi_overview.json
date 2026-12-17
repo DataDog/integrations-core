@@ -2370,7 +2370,7 @@
                   "response_format": "event_list",
                   "query": {
                     "data_source": "logs_stream",
-                    "query_string": "source:ubiquiti_unifi $console_host $site_name $device_id $device_name (client OR connected OR disconnected OR roamed)",
+                    "query_string": "source:ubiquiti_unifi $device_id $device_name (client OR connected OR disconnected OR roamed)",
                     "indexes": [],
                     "storage": "hot"
                   },
@@ -4868,7 +4868,7 @@
                       "name": "q",
                       "data_source": "logs",
                       "search": {
-                        "query": "source:ubiquiti_unifi $console_host $site_name $device_id $device_name"
+                        "query": "source:ubiquiti_unifi $device_id $device_name"
                       },
                       "indexes": [
                         "*"
@@ -4942,7 +4942,7 @@
                         }
                       ],
                       "search": {
-                        "query": "source:ubiquiti_unifi $console_host $site_name $device_id $device_name"
+                        "query": "source:ubiquiti_unifi $device_id $device_name"
                       },
                       "storage": "hot"
                     }
@@ -5005,7 +5005,7 @@
                         }
                       ],
                       "search": {
-                        "query": "source:ubiquiti_unifi $console_host $site_name $device_id $device_name"
+                        "query": "source:ubiquiti_unifi $device_id $device_name"
                       },
                       "storage": "hot"
                     }
@@ -5049,7 +5049,7 @@
                   "response_format": "event_list",
                   "query": {
                     "data_source": "logs_stream",
-                    "query_string": "source:ubiquiti_unifi $console_host $site_name $device_id $device_name",
+                    "query_string": "source:ubiquiti_unifi $device_id $device_name",
                     "indexes": [],
                     "storage": "hot"
                   },
