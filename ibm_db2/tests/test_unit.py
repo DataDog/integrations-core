@@ -15,8 +15,7 @@ from datadog_checks.base.stubs.aggregator import AggregatorStub
 from datadog_checks.base.utils.db.health import HealthEvent, HealthStatus
 from datadog_checks.base.utils.db.query_metrics import ObfuscationResult
 from datadog_checks.ibm_db2 import IbmDb2Check, query_metrics
-from datadog_checks.ibm_db2.connection import Db2ConnectionError, get_connection_data
-from datadog_checks.ibm_db2.utils import scrub_connection_string
+from datadog_checks.ibm_db2.connection import Db2Connection, Db2ConnectionError, get_connection_data
 
 pytestmark = pytest.mark.unit
 
@@ -485,21 +484,27 @@ def test_full_query_text_refresh(instance: dict, aggregator: AggregatorStub):
     assert len(aggregator.get_event_platform_events('dbm-samples')) == 2
 
 
-class TestPasswordScrubber:
-    def test_start(self):
-        s = 'pwd=password;...'
+@pytest.mark.parametrize('host', [None, 'db2.example.test'])
+@pytest.mark.parametrize('fails', [False, True])
+def test_connection_logs_omit_credentials(
+    instance: dict, caplog: pytest.LogCaptureFixture, host: str | None, fails: bool
+):
+    # Both connection-string logging and echoed driver diagnostics can expose a partial credential.
+    password = 'db2-log-prefix;db2-log-suffix'
+    check = IbmDb2Check('ibm_db2', {}, [{**instance, 'host': host, 'password': password}])
+    connection = Db2Connection(check, check._config, autocommit=False, query_timeout=10)
+    failure = RuntimeError(f'Authentication diagnostic included {password} SQLSTATE=08001 SQLCODE=-30082')
+    with (
+        caplog.at_level('DEBUG'),
+        mock.patch('ibm_db.connect', return_value=object(), side_effect=failure if fails else None),
+    ):
+        connection.connect()
 
-        assert scrub_connection_string(s) == 'pwd=********;...'
-
-    def test_end(self):
-        s = '...;pwd=password'
-
-        assert scrub_connection_string(s) == '...;pwd=********'
-
-    def test_no_match_within_value(self):
-        s = '...pwd=password;...'
-
-        assert scrub_connection_string(s) == s
+    assert 'Attempting to connect to Db2' in caplog.text
+    assert 'db2-log-prefix' not in caplog.text
+    assert 'db2-log-suffix' not in caplog.text
+    assert (connection.conn is None) is fails
+    assert ('SQLCODE=-30082 SQLSTATE=08001' in caplog.text) is fails
 
 
 def test_retry_connection(aggregator, instance):

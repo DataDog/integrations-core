@@ -3,17 +3,27 @@
 # Licensed under a 3-clause BSD style license (see LICENSE)
 from __future__ import annotations
 
+from re import compile
 from typing import TYPE_CHECKING, Any, Callable, Iterator
 
 import ibm_db
 
 from datadog_checks.base.utils.db.sql_commenter import add_sql_comment
 
-from .utils import scrub_connection_string
-
 if TYPE_CHECKING:
     from .config_models import InstanceConfig
     from .ibm_db2 import IbmDb2Check
+
+
+SQLCODE_PATTERN = compile(r'\bSQLCODE\s*=\s*(-?\d+)')
+SQLSTATE_PATTERN = compile(r'\bSQLSTATE\s*=\s*([0-9A-Z]{5})')
+
+
+def get_sql_diagnostics(error: Exception | None) -> tuple[int | None, str | None]:
+    message = str(error) if error is not None else ''
+    code = SQLCODE_PATTERN.search(message)
+    state = SQLSTATE_PATTERN.search(message)
+    return int(code[1]) if code else None, state[1] if state else None
 
 
 class Db2ConnectionError(Exception):
@@ -49,10 +59,20 @@ def get_connection_data(
 
 
 class Db2Connection:
-    def __init__(self, check: IbmDb2Check, config: InstanceConfig, on_reconnect: Callable[[], None] | None = None):
+    def __init__(
+        self,
+        check: IbmDb2Check,
+        config: InstanceConfig,
+        on_reconnect: Callable[[], None] | None = None,
+        *,
+        autocommit: bool = True,
+        query_timeout: int | None = None,
+    ):
         self._check = check
         self._config = config
         self._on_reconnect = on_reconnect
+        self._autocommit = autocommit
+        self._query_timeout = query_timeout
         self.conn = None
 
     def connect(self) -> None:
@@ -70,15 +90,25 @@ class Db2Connection:
 
         # Get column names in lower case
         connection_options = {ibm_db.ATTR_CASE: ibm_db.CASE_LOWER}
+        if not self._autocommit:
+            connection_options[ibm_db.SQL_ATTR_AUTOCOMMIT] = ibm_db.SQL_AUTOCOMMIT_OFF
+        if self._query_timeout is not None:
+            # callproc prepares and executes internally. Set its timeout before it allocates the statement.
+            target = (
+                f'{target.rstrip(";")};QueryTimeout={self._query_timeout};'
+                if self._config.host
+                else (f'dsn={target};uid={username};pwd={password};QueryTimeout={self._query_timeout};')
+            )
+            username = password = ''
 
+        mode = 'hosted' if self._config.host else 'cataloged'
+        self._check.log.debug('Attempting to connect to Db2 (%s)', mode)
         try:
-            self._check.log.debug("Attempting to connect to Db2 with `%s`...", scrub_connection_string(target))
             self.conn = ibm_db.connect(target, username, password, connection_options)
-        except Exception as e:
-            if self._config.host:
-                self._check.log.error('Unable to connect with `%s`: %s', scrub_connection_string(target), e)
-            else:  # no cov
-                self._check.log.error('Unable to connect to database `%s` as user `%s`: %s', target, username, e)
+        except Exception as error:
+            code, state = get_sql_diagnostics(error)
+            # The target and driver message can both contain credentials.
+            self._check.log.error('Unable to connect to Db2 (%s): SQLCODE=%s SQLSTATE=%s', mode, code, state)
             self.conn = None
 
     def ensure_connected(self) -> Any:
@@ -130,6 +160,7 @@ class Db2Connection:
             return
         try:
             ibm_db.close(self.conn)
-        except Exception as e:
-            self._check.log.debug("Error closing Db2 connection: %s", e)
+        except Exception as error:
+            code, state = get_sql_diagnostics(error)
+            self._check.log.debug('Error closing Db2 connection: SQLCODE=%s SQLSTATE=%s', code, state)
         self.conn = None
