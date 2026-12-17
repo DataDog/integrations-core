@@ -482,6 +482,46 @@ def jwt(expiry):
     return f'e30.{payload}.signature'
 
 
+@pytest.mark.parametrize('from_file', [False, True], ids=['inline', 'file'])
+@pytest.mark.parametrize(
+    'provider_config',
+    [
+        {},
+        None,
+        {'id-token': None},
+        {
+            'idp-issuer-url': OIDC_ISSUER,
+            'client-id': 'test-client',
+            'client-secret': 'test-secret',
+            'refresh-token': 'test-refresh',
+        },
+    ],
+    ids=['empty-config', 'null-config', 'null-token', 'missing-token-with-refresh-credentials'],
+)
+def test_oidc_config_missing_id_token_fails_before_request(http, tmp_path, from_file, provider_config):
+    config = kubeconfig({'auth-provider': {'name': 'oidc', 'config': provider_config}})
+    http.register_response('GET', SERVER + '/api/v1/pods', FakeHTTPResponse(json_result={'items': []}))
+    if from_file:
+        path = tmp_path / 'kubeconfig.yaml'
+        path.write_text(yaml.safe_dump(config))
+        client = KubernetesClient(kubeconfig_path=path)
+    else:
+        client = KubernetesClient(kubeconfig=config)
+    with client, pytest.raises(KubernetesConfigError, match=r'^Kubernetes OIDC config requires an id-token$'):
+        client.list('pods')
+    assert not http.requests
+
+
+@pytest.mark.parametrize('provider', [{}, {'config': {'id-token': 'eyJhbGciOiJ'}}], ids=['absent-config', 'truncated'])
+def test_oidc_falls_back_without_config_or_with_truncated_token(http, provider):
+    config = kubeconfig({'auth-provider': {'name': 'oidc', **provider}, 'token': 'fallback-token'})
+    http.register_response('GET', SERVER + '/api/v1/pods', FakeHTTPResponse(json_result={'items': []}))
+    with KubernetesClient(kubeconfig=config) as client:
+        client.list('pods')
+    (request,) = http.requests
+    assert request.options['headers']['Authorization'] == 'Bearer fallback-token'
+
+
 def test_oidc_refresh_discovers_endpoint_and_keeps_rotated_refresh_token(http, monkeypatch):
     now = int(datetime(2026, 1, 1, tzinfo=timezone.utc).timestamp())
     initial_token, short_token = jwt(now + 30), jwt(now + 270)

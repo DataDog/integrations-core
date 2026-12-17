@@ -629,6 +629,7 @@ class LegacyAuth:
 
     def __init__(self, provider: dict, base: Path, source: Path | None, user: str) -> None:
         self._name = provider['name']
+        self._has_config = 'config' in provider
         self._config: dict = dict(provider.get('config') or {})
         self._disk_config = self._config
         self._base = base
@@ -736,7 +737,11 @@ class LegacyAuth:
         return credential, {'access-token': result['access_token'], 'expires-on': str(result['expires_on'])}
 
     def _oidc(self, *, can_write: bool) -> tuple[Credential | None, dict]:
-        current = _oidc_credential(self._config.get('id-token'))
+        token = self._config.get('id-token')
+        # SDK 35.0.0 permits an omitted config but requires an ID token when config is present.
+        if self._has_config and token is None:
+            raise ProviderConfigurationError('Kubernetes OIDC config requires an id-token')
+        current = _oidc_credential(token)
         if current is None or not current.expired():
             return current, {}
         if not can_write:
@@ -797,11 +802,11 @@ class LegacyAuth:
         self._config = refreshed
 
     def _reload_credentials(self, contents: bytes) -> None:
-        _, _, latest = self._file_credentials(yaml.safe_load(contents))
+        _, _, latest, self._has_config = self._file_credentials(yaml.safe_load(contents))
         if latest != self._disk_config:
             self._disk_config = self._config = latest
 
-    def _file_credentials(self, config: dict) -> tuple[list[dict], int, dict]:
+    def _file_credentials(self, config: dict) -> tuple[list[dict], int, dict, bool]:
         users = config['users']
         index = next((i for i, entry in enumerate(users) if entry['name'] == self._user), None)
         if index is None:
@@ -813,13 +818,13 @@ class LegacyAuth:
         latest_settings = {key: value for key, value in latest.items() if key not in fields}
         if provider['name'] != self._name or latest_settings != settings:
             raise KubernetesConfigError('Kubeconfig provider settings changed; recreate the client')
-        return users, index, latest
+        return users, index, latest, 'config' in provider
 
     def _write_config(self, stream: BinaryIO, original: bytes, refreshed: dict) -> None:
         assert self._source is not None
         for attempt in range(2):
             config = yaml.safe_load(original)
-            users, index, _ = self._file_credentials(config)
+            users, index, _, _ = self._file_credentials(config)
             entry = users[index]
             user = entry['user']
             provider = user['auth-provider']
@@ -838,7 +843,7 @@ class LegacyAuth:
                 raise KubernetesConfigError('Kubeconfig was replaced during refresh')
             if current == original:
                 break
-            _, _, latest = self._file_credentials(yaml.safe_load(current))
+            _, _, latest, _ = self._file_credentials(yaml.safe_load(current))
             if latest != self._disk_config:
                 self._disk_config = self._config = latest
                 raise KubernetesConfigError('Kubeconfig credentials changed during refresh')
