@@ -94,7 +94,7 @@ UniFi Alarm Manager can send structured JSON alarm events directly to Datadog Lo
    https://http-intake.logs.<DATADOG_SITE>/api/v2/logs?ddsource=ubiquiti_unifi&service=ubiquiti_unifi&ddtags=console_host:<CONSOLE_HOST>,site_name:<SITE_NAME>
    ```
 
-   The optional `ddtags` parameter tags direct webhook logs with `console_host` and `site_name` (and optionally `host`) so they align with your integration metric tags and dashboard template variables.
+   The optional `ddtags` parameter tags direct webhook logs with `console_host` and `site_name` (and optionally `host`) so they align with your integration metric tags and dashboard template variables. URL-encode tag values that contain spaces or reserved URL characters such as `&` or `,` (for example, `site_name:HQ%20Main`).
 
 3. Configure the following custom HTTP headers on the webhook:
    - Header `DD-API-KEY`: `<DATADOG_API_KEY>`
@@ -134,7 +134,7 @@ See [metadata.csv][7] for a list of metrics provided by this integration.
 
 Note: The official UniFi Network Integration API v1 exposes configured site-to-site VPN tunnel inventory (`ubiquiti_unifi.site.vpn.tunnels`) and does not include a live per-tunnel operational status field.
 
-Note: On `ubiquiti_unifi.client.*` metrics, the `device_id`, `device_name`, and `device_type` tags identify the uplink UniFi AP or switch the client is connected to, allowing dashboard template variables to filter device and client metrics together.
+Note: On `ubiquiti_unifi.client.*` metrics, the `device_id`, `device_name`, and `device_type` tags identify the connected uplink UniFi AP or switch, fall back to the site gateway for VPN and Teleport clients when no direct uplink device is reported, and are omitted when no uplink device can be resolved.
 
 ### Events
 
