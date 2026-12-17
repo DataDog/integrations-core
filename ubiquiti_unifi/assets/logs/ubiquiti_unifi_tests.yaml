@@ -35,6 +35,8 @@ tests:
       status: "info"
       tags:
         - "source:LOGS_SOURCE"
+        - "device_id:020000000001"
+        - "device_name:gateway-01"
       timestamp: 1797141861830
   - sample: 'Dec 13 06:04:09 UDM-Pro CEF:0|Ubiquiti|UniFi OS|6.0.19|1005|Admin Made Config Changes|2|UNIFIhost=Gateway-01 UNIFIdeviceName=Gateway-01 UNIFIdeviceModel=UDMPRO UNIFIdeviceIp=192.0.2.1 UNIFIdeviceMac=02:00:00:00:00:01 UNIFIdeviceVersion=6.0.19 UNIFIutcTime=2026-12-13T06:04:09.737Z msg=Admin user changed Syslog Settings External Server setting from "null:null" to "192.0.2.10:5514". Source IP: 192.0.2.36'
     result:
@@ -74,6 +76,8 @@ tests:
       status: "info"
       tags:
         - "source:LOGS_SOURCE"
+        - "device_id:020000000001"
+        - "device_name:gateway-01"
       timestamp: 1797141849737
   - sample: 'Dec 13 06:04:21 UDM-Pro CEF:0|Ubiquiti|UniFi OS|6.0.19|2001|Gateway WAN Down|8|UNIFIhost=Gateway-01 UNIFIdeviceName=Gateway-01 UNIFIdeviceModel=UDMPRO UNIFIdeviceIp=192.0.2.1 UNIFIdeviceMac=02:aa:bb:cc:dd:ee UNIFIdeviceVersion=6.0.19 UNIFIutcTime=2026-12-13T06:04:21.830Z msg=Primary WAN interface went offline'
     result:
@@ -110,6 +114,8 @@ tests:
       status: "error"
       tags:
         - "source:LOGS_SOURCE"
+        - "device_id:02aabbccddee"
+        - "device_name:gateway-01"
       timestamp: 1797141861830
   - sample: |-
       {
@@ -182,6 +188,8 @@ tests:
       status: "info"
       tags:
         - "source:LOGS_SOURCE"
+        - "device_id:020000000003"
+        - "device_name:ap-01"
       timestamp: 1797141912450
   - sample: |-
       {
@@ -236,6 +244,8 @@ tests:
       status: "warn"
       tags:
         - "source:LOGS_SOURCE"
+        - "device_id:020000000003"
+        - "device_name:ap-01"
       timestamp: 1797141990120
   - sample: |-
       {
@@ -299,10 +309,13 @@ tests:
       status: "info"
       tags:
         - "source:LOGS_SOURCE"
+        - "device_id:020000000003"
+        - "device_name:ap-01"
       timestamp: 1797141990120
-  - sample: 'Dec 13 06:04:09 Lab Gateway Pro CEF:0|Ubiquiti|UniFi OS|6.0.19|1001|Admin Accessed UniFi OS|1|UNIFIcategory=System UNIFIsubCategory=Admin UNIFIhost=Lab Gateway Pro UNIFIdeviceName=Lab Gateway Pro UNIFIdeviceModel=UDMPRO UNIFIdeviceIp=192.0.2.1 UNIFIdeviceMac=02:00:00:00:00:01 UNIFIdeviceVersion=6.0.19 UNIFIadmin=Admin User UNIFIutcTime=2026-12-13T06:04:09.737Z msg=Admin User accessed the UniFi OS using the console''s IP. Source IP: 192.0.2.94'
+  - sample: 'Dec 13 06:04:09 Lab Gateway Pro CEF:0|Ubiquiti|UniFi OS|6.0.19|1001|Admin Accessed UniFi OS|1|UNIFIcategory=System UNIFIsubCategory=Admin UNIFIhost=Lab Gateway Pro UNIFIdeviceName=Lab Gateway Pro UNIFIdeviceModel=UDMPRO UNIFIdeviceIp=192.0.2.1 UNIFIdeviceMac=02:00:00:00:00:01 UNIFIdeviceVersion=6.0.19 UNIFIadmin=Admin User UNIFIaccessMethod=the console''s IP UNIFIutcTime=2026-12-13T06:04:09.737Z msg=Admin User accessed the UniFi OS using the console''s IP. Source IP: 192.0.2.94'
     result:
       custom:
+        UNIFIaccessMethod: "the console's IP"
         UNIFIadmin: "Admin User"
         UNIFIcategory: "System"
         UNIFIsubCategory: "Admin"
@@ -341,6 +354,8 @@ tests:
       status: "info"
       tags:
         - "source:LOGS_SOURCE"
+        - "device_id:020000000001"
+        - "device_name:lab_gateway_pro"
       timestamp: 1797141849737
   - sample: 'Dec 13 06:07:12 Lab Gateway Pro CEF:0|Ubiquiti|UniFi Network|11.1.61|302|Access Point Connected|2|UNIFIcategory=System UNIFIhost=Lab Gateway Pro UNIFIdeviceName=Office AP - Floor 2 UNIFIdeviceModel=U6PRO UNIFIdeviceIp=192.0.2.21 UNIFIdeviceMac=02:00:00:00:00:03 UNIFIdeviceVersion=7.0.95 UNIFIutcTime=2026-12-13T06:07:12.500Z msg=Office AP - Floor 2 was connected'
     result:
@@ -378,4 +393,6 @@ tests:
       status: "info"
       tags:
         - "source:LOGS_SOURCE"
+        - "device_id:020000000003"
+        - "device_name:office_ap_-_floor_2"
       timestamp: 1797142032500

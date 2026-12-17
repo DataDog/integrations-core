@@ -88,16 +88,18 @@ UniFi OS consoles can forward firewall, IDS/IPS, and system logs in Common Event
 UniFi Alarm Manager can send structured JSON alarm events directly to Datadog Logs HTTP intake without requiring syslog forwarding:
 
 1. In the UniFi Network UI, open **Alarm Manager** and create or edit an alarm rule.
-2. Add a **Custom Webhook** action targeting the Datadog Logs intake URL for your [Datadog site][10]:
+2. Add a **Custom Webhook** action targeting the Datadog Logs intake URL for your [Datadog site][10] (optionally appending `ddtags` to match metric tags and dashboard template variables):
 
    ```text
-   https://http-intake.logs.<DATADOG_SITE>/api/v2/logs?ddsource=ubiquiti_unifi&service=ubiquiti_unifi
+   https://http-intake.logs.<DATADOG_SITE>/api/v2/logs?ddsource=ubiquiti_unifi&service=ubiquiti_unifi&ddtags=console_host:<CONSOLE_HOST>,site_name:<SITE_NAME>
    ```
+
+   The optional `ddtags` parameter tags direct webhook logs with `console_host` and `site_name` (and optionally `host`) so they align with your integration metric tags and dashboard template variables.
 
 3. Configure the following custom HTTP headers on the webhook:
    - Header `DD-API-KEY`: `<DATADOG_API_KEY>`
    - Header `Content-Type`: `application/json`
-4. Save the alarm rule and confirm events appear in Datadog Log Explorer under `source:ubiquiti_unifi` with `device_id`, `device_ip`, `ubiquiti_unifi.device_name`, and `evt.name` populated.
+4. Save the alarm rule and confirm events appear in Datadog Log Explorer under `source:ubiquiti_unifi` with `device_id`, `device_ip`, `ubiquiti_unifi.device_name`, and `evt.name` populated. The UniFi log pipeline also tags CEF syslog and webhook logs with `device_id` and `device_name` for metric-to-log correlation.
 
 ### NetFlow / IPFIX collection (Optional)
 
@@ -131,6 +133,8 @@ UniFi gateways that support NetFlow/IPFIX export can send flow telemetry directl
 See [metadata.csv][7] for a list of metrics provided by this integration.
 
 Note: The official UniFi Network Integration API v1 exposes configured site-to-site VPN tunnel inventory (`ubiquiti_unifi.site.vpn.tunnels`) and does not include a live per-tunnel operational status field.
+
+Note: On `ubiquiti_unifi.client.*` metrics, the `device_id`, `device_name`, and `device_type` tags identify the uplink UniFi AP or switch the client is connected to, allowing dashboard template variables to filter device and client metrics together.
 
 ### Events
 
