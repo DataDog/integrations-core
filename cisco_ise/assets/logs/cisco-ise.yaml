@@ -1360,6 +1360,13 @@ pipeline:
           targetType: attribute
           preserveSource: true
           overrideOnConflict: false
+    # The OCSF pipelines have no date remapper of their own: this one covers them for the
+    # date-remapper check. The base sub-pipelines each define theirs.
+    - type: date-remapper
+      name: Define timestamp
+      enabled: true
+      sources:
+        - timestamp
     - type: pipeline
       name: OCSF pre transformations
       enabled: true
@@ -1368,11 +1375,6 @@ pipeline:
       filter:
         query: "@cisco_ise.segment.number:0 @cisco_ise.message_code:* -@cisco_ise.message_code:(12* OR 22* OR 24* OR 61025 OR 61026 OR 70000 OR 70001 OR 70002 OR 70010 OR 70011)"
       processors:
-        - type: date-remapper
-          name: Define timestamp
-          enabled: true
-          sources:
-            - timestamp
         - type: string-builder-processor
           name: Add product name
           enabled: true
@@ -1444,11 +1446,6 @@ pipeline:
       filter:
         query: "@cisco_ise.segment.number:0 @cisco_ise.message_code:(5200 OR 5201 OR 5203 OR 5231 OR 5232 OR 5233 OR 5234 OR 5236 OR 5237 OR 5400 OR 5401 OR 5403 OR 5404 OR 5405 OR 5406 OR 5407 OR 5409 OR 5410 OR 5411 OR 5412 OR 5418 OR 5419 OR 5420 OR 5421 OR 5422 OR 5423)"
       processors:
-        - type: date-remapper
-          name: Define timestamp
-          enabled: true
-          sources:
-            - timestamp
         - type: category-processor
           name: ocsf.user.name
           enabled: true
@@ -2064,11 +2061,6 @@ pipeline:
       filter:
         query: "@cisco_ise.segment.number:0 @cisco_ise.message_code:(51000 OR 51001 OR 51002 OR 51003 OR 51004 OR 51005 OR 51006 OR 51007 OR 51008 OR 51009 OR 51020 OR 51021 OR 51022 OR 51025 OR 60075 OR 60076 OR 60077 OR 60078 OR 60080 OR 60081 OR 60082 OR 60115 OR 60116 OR 60124 OR 60184 OR 60185 OR 60186)"
       processors:
-        - type: date-remapper
-          name: Define timestamp
-          enabled: true
-          sources:
-            - timestamp
         - type: category-processor
           name: ocsf.user.name
           enabled: true
@@ -2429,11 +2421,6 @@ pipeline:
       filter:
         query: "@cisco_ise.segment.number:0 @cisco_ise.message_code:(3000 OR 3001 OR 3002)"
       processors:
-        - type: date-remapper
-          name: Define timestamp
-          enabled: true
-          sources:
-            - timestamp
         - type: grok-parser
           name: Parse `cisco_ise.attributes.UserName` to `ocsf.src_endpoint.owner.name`
           enabled: true
@@ -2809,11 +2796,6 @@ pipeline:
       filter:
         query: "@cisco_ise.segment.number:0 @cisco_ise.message_code:3300 @cisco_ise.attributes.CmdSet:*"
       processors:
-        - type: date-remapper
-          name: Define timestamp
-          enabled: true
-          sources:
-            - timestamp
         - type: grok-parser
           name: Parse `cisco_ise.attributes.Remote-Address` to `ocsf.src_endpoint.ip`, `ocsf.src_endpoint.name`
           enabled: true
@@ -3081,11 +3063,6 @@ pipeline:
       filter:
         query: "@cisco_ise.segment.number:0 @cisco_ise.message_code:(5202 OR 5402 OR 5408) @cisco_ise.attributes.CmdSet:*"
       processors:
-        - type: date-remapper
-          name: Define timestamp
-          enabled: true
-          sources:
-            - timestamp
         - type: grok-parser
           name: Parse `cisco_ise.attributes.Remote-Address` to `ocsf.src_endpoint.ip`, `ocsf.src_endpoint.name`
           enabled: true
@@ -3431,11 +3408,6 @@ pipeline:
       filter:
         query: "@cisco_ise.segment.number:0 @cisco_ise.message_code:* -@ocsf.class_uid:* -@cisco_ise.message_code:(12* OR 22* OR 24* OR 61025 OR 61026 OR 70000 OR 70001 OR 70002 OR 70010 OR 70011)"
       processors:
-        - type: date-remapper
-          name: Define timestamp
-          enabled: true
-          sources:
-            - timestamp
         - type: schema-processor
           name: Apply OCSF schema for 0
           enabled: true
