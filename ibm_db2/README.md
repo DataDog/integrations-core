@@ -291,8 +291,30 @@ GRANT EXECUTE ON FUNCTION SYSPROC.MON_GET_CONNECTION TO USER <DATADOG_USER>;
 GRANT EXECUTE ON FUNCTION SYSPROC.MON_GET_APPLICATION_HANDLE TO USER <DATADOG_USER>;
 ```
 
-Each collection reports up to 1,000 in-flight statements, oldest first. Statements longer
-than 16 KiB are truncated and marked `query_truncated: truncated`.
+Query activity also collects coordinator wait state, lock details, and blocker application
+handles. Db2 may report only one of several holders of a lock. After that holder releases the
+lock, a later sample can report a different holder while the query is still waiting.
+
+The Agent can include an idle blocker's most recent obfuscated statement when it is still in the
+package cache. Collecting this optional text requires `EXECUTE` on `SYSPROC.MON_GET_PKG_CACHE_STMT`
+even when query metrics are disabled. See [Database permissions](#database-permissions) for the grant.
+
+Wait and blocker collection supports single-member Db2 databases. Grant these additional
+privileges to collect waits and blockers:
+
+```sql
+GRANT EXECUTE ON FUNCTION SYSPROC.MON_GET_AGENT TO USER <DATADOG_USER>;
+GRANT EXECUTE ON FUNCTION SYSPROC.MON_GET_APPL_LOCKWAIT TO USER <DATADOG_USER>;
+```
+
+If either privilege is missing, waits and blockers are disabled. Apply both grants above to
+enable them. Base query activity continues, and the Agent retries wait and blocker collection
+on the next sample after a five-minute cooldown.
+
+Each collection reports up to 1,000 in-flight statements, oldest first, followed by idle
+blockers. Statements longer than 16 KiB are truncated and marked `query_truncated: truncated`.
+If either activity or lock waits exceed 1,000 rows, the Agent reports sampled query activity
+and available coordinator events and omits lock details and blocker links for that sample.
 
 #### Disable automatic client reroute
 
@@ -371,7 +393,7 @@ See [service_checks.json][11] for a list of service checks provided by this inte
 If you encounter an issue that produces error logs like the following:
 
 ```
-2023-08-10 23:34:47 UTC | CORE | ERROR | (pkg/collector/python/datadog_agent.go:129 in LogMessage) | ibm_db2:c051131490335a94 | (ibm_db2.py:563) | Unable to connect to database `datadog` as user `db2inst1`: [IBM][CLI Driver] SQL1531N  The connection failed because the name specified with the DSN connection string keyword could not be found in either the db2dsdriver.cfg configuration file or the db2cli.ini configuration file.  Data source name specified in the connection string: "DATADOG". SQLCODE=-1531
+Unable to connect to Db2 (cataloged): SQLCODE=-1531
 ```
 
 Then it's most likely caused by one of the following scenarios:

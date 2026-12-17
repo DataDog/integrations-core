@@ -33,6 +33,14 @@
       "gcp_gpu_cost_overview": "assets/dashboards/gcp_gpu_cost_overview.json",
       "k8s_gpu_cost_overview": "assets/dashboards/k8s_gpu_cost_overview.json"
     },
+    "monitors": {
+      "GPU reported a hardware XID error": "assets/monitors/gpu_hardware_xid.json",
+      "GPUs are unallocatable on a live Kubernetes node": "assets/monitors/gpu_unallocatable_live_node.json",
+      "GPU memory row remapping failed": "assets/monitors/gpu_row_remap_failed.json",
+      "GPU memory row remapping is pending": "assets/monitors/gpu_row_remap_pending.json",
+      "GPU requires a recovery action": "assets/monitors/gpu_device_needs_recovery.json",
+      "NVLink port is degraded on a Blackwell GPU": "assets/monitors/gpu_nvlink_port_degraded_corroborated.json"
+    },
     "integration": {
       "source_type_name": "GPU",
       "configuration": {},

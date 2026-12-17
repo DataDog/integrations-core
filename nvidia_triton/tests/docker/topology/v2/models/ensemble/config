@@ -1,0 +1,32 @@
+{
+  "name": "ensemble",
+  "platform": "ensemble",
+  "backend": "",
+  "version_policy": {"latest": {"num_versions": 1}},
+  "max_batch_size": 64,
+  "input": [{"name": "text_input", "data_type": "TYPE_STRING", "dims": [1]}],
+  "output": [{"name": "text_output", "data_type": "TYPE_STRING", "dims": [-1]}],
+  "ensemble_scheduling": {
+    "step": [
+      {
+        "model_name": "preprocessing",
+        "model_version": -1,
+        "input_map": {"QUERY": "text_input"},
+        "output_map": {"INPUT_ID": "_INPUT_ID"}
+      },
+      {
+        "model_name": "tensorrt_llm",
+        "model_version": -1,
+        "input_map": {"input_ids": "_INPUT_ID"},
+        "output_map": {"output_ids": "_TOKENS_BATCH"}
+      },
+      {
+        "model_name": "postprocessing",
+        "model_version": -1,
+        "input_map": {"TOKENS_BATCH": "_TOKENS_BATCH"},
+        "output_map": {"OUTPUT": "text_output"}
+      }
+    ]
+  },
+  "parameters": {}
+}

@@ -1,0 +1,1 @@
+Apply `empty_default_hostname` to vSphere events that use the default transformation, such as `ExtendedEvent`.
