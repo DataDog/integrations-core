@@ -1,0 +1,1 @@
+Fix a mypy `var-annotated` error in Hatch matrix discovery that failed the ddev lint job.
