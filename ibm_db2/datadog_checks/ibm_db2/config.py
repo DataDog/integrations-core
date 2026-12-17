@@ -49,6 +49,15 @@ def build_config(check: IbmDb2Check) -> InstanceConfig:
             **{key: value for key, value in query_activity.items() if value is not None},
         }
 
+    execution_plans = instance.get('execution_plans')
+    if execution_plans is None:
+        execution_plans = {}
+    if isinstance(execution_plans, Mapping):
+        args['execution_plans'] = {
+            'enabled': False,
+            **{key: value for key, value in execution_plans.items() if value is not None},
+        }
+
     custom_queries = list(instance.get('custom_queries', []))
     use_global_custom_queries = instance.get('use_global_custom_queries', True)
     if use_global_custom_queries == 'extend':
@@ -73,6 +82,8 @@ def build_config(check: IbmDb2Check) -> InstanceConfig:
     config = check.load_configuration_model(
         CONFIG_MODELS_PACKAGE, 'InstanceConfig', args, check._get_config_model_context(args)
     )
+    if config.execution_plans.enabled and not config.query_metrics.enabled:
+        check.log.warning('Db2 execution plans require query metrics. Enable query_metrics.enabled to collect plans.')
     # The Agent ignores nonpositive intervals; background jobs need its effective cadence to stay alive.
     if config.min_collection_interval is None or config.min_collection_interval <= 0:
         config = config.model_copy(update={'min_collection_interval': defaults.instance_min_collection_interval()})
