@@ -2,7 +2,9 @@
 # All rights reserved
 # Licensed under a 3-clause BSD style license (see LICENSE)
 
+import re
 from typing import Any, Literal
+from urllib.parse import urljoin, urlsplit, urlunsplit
 
 import requests
 
@@ -11,8 +13,12 @@ from datadog_checks.openstack_controller.api.catalog import Catalog
 from datadog_checks.openstack_controller.components.component import Component
 
 Microversion = tuple[int, int]
-MicroversionRange = tuple[Microversion, Microversion]
 MicroversionService = Literal['compute', 'baremetal', 'volume']
+MICROVERSION_ENDPOINT_TYPES = {
+    'compute': Component.Types.COMPUTE.value,
+    'baremetal': Component.Types.BAREMETAL.value,
+    'volume': Component.Types.BLOCK_STORAGE.value,
+}
 
 # Highest microversion openstacksdk 4.18 requests for each resource (its `_max_microversion`). Instances configured with
 # `openstack_config_file_path` went through openstacksdk, which sent this value capped by the server's maximum on each
@@ -59,22 +65,22 @@ def format_microversion(version: Microversion) -> str:
     return f'{version[0]}.{version[1]}'
 
 
-def microversion_range(document: Any) -> MicroversionRange | None:
-    """(min, max) microversion from a service version document, or None when it has none or an unexpected shape."""
+def service_version(document: Any, service: MicroversionService) -> dict[str, Any]:
     if not isinstance(document, dict):
-        return None
+        return {}
     # Nova answers with `version`, Ironic with `default_version`, Cinder with a `versions` list.
     version = document.get('version') or document.get('default_version')
-    if not isinstance(version, dict):
-        versions = document.get('versions')
-        if not isinstance(versions, list):
-            return None
-        versions = [v for v in versions if isinstance(v, dict)]
-        version = next((v for v in versions if v.get('status') == 'CURRENT'), versions[0] if versions else {})
-    server_min, server_max = parse_microversion(version.get('min_version')), parse_microversion(version.get('version'))
-    if server_min is None or server_max is None:
-        return None
-    return server_min, server_max
+    if isinstance(version, dict):
+        return version
+    versions = document.get('versions')
+    if not isinstance(versions, list):
+        return {}
+    candidates = [entry for entry in versions if isinstance(entry, dict)]
+    if service == 'volume':
+        candidates = [entry for entry in candidates if str(entry.get('id', '')).split('.', 1)[0] == 'v3']
+    return next(
+        (entry for entry in candidates if entry.get('status') == 'CURRENT'), candidates[0] if candidates else {}
+    )
 
 
 class ApiRest(Api):
@@ -89,7 +95,7 @@ class ApiRest(Api):
         self._region_id = self.config.endpoint_region_id
         self._catalog = None
         self._current_project_id = None
-        self._server_microversions = {}
+        self._service_versions: dict[tuple[MicroversionService, str], dict[str, Any]] = {}
 
     def auth_url(self):
         return self.config.auth_url
@@ -136,8 +142,8 @@ class ApiRest(Api):
         self.http.options['headers']['X-Auth-Type'] = "unscoped"
         self._authorize_data(data)
         self._current_project_id = None
-        # Each check run starts here; discover the server microversions again in case the cloud was upgraded.
-        self._server_microversions = {}
+        # Each check run starts here; discover versions again in case the cloud was upgraded.
+        self._service_versions.clear()
 
     def authorize_system(self):
         data = {
@@ -186,7 +192,6 @@ class ApiRest(Api):
         response = self.http.post('{}/v3/auth/tokens'.format(self.config.keystone_server_url), json=data)
         response.raise_for_status()
         response_json = response.json()
-        self.log.debug("response: %s", response_json)
         self._catalog = Catalog(
             response_json.get('token', {}).get('catalog', []),
             self._interface,
@@ -212,10 +217,11 @@ class ApiRest(Api):
         sdk_max = OPENSTACKSDK_MICROVERSIONS[service].get(resource)
         if not self.config.negotiate_microversions or sdk_max is None:
             return None
-        server_range = self._server_microversion_range(service)
-        if server_range is None:
+        version_data = self._service_version(service)
+        server_min = parse_microversion(version_data.get('min_version'))
+        server_max = parse_microversion(version_data.get('version'))
+        if server_min is None or server_max is None:
             return None
-        server_min, server_max = server_range
         version = min(sdk_max, server_max)
         if version < server_min:
             return None
@@ -227,41 +233,74 @@ class ApiRest(Api):
             headers['X-OpenStack-Ironic-API-Version'] = version
         return headers
 
-    def _server_microversion_range(self, service: MicroversionService) -> MicroversionRange | None:
-        """(min, max) microversion of the service, from its version document; None when it cannot be read."""
-        if service not in self._server_microversions:
-            self._server_microversions[service] = self._discover_microversion_range(service)
-        return self._server_microversions[service]
-
-    def _discover_microversion_range(self, service: MicroversionService) -> MicroversionRange | None:
-        endpoint_types = {
-            'compute': Component.Types.COMPUTE.value,
-            'baremetal': Component.Types.BAREMETAL.value,
-            'volume': Component.Types.BLOCK_STORAGE.value,
-        }[service]
-        endpoint = self._catalog.get_endpoint_by_type(endpoint_types)
+    def _discovery_endpoint(self, endpoint: str) -> str:
+        # Cinder and some Nova catalogs append the project ID to a shared discovery URL.
         if self._current_project_id:
-            # Cinder and some Nova catalogs end the endpoint with the project ID; the version document is at the root.
-            endpoint = endpoint.replace(self._current_project_id, '')
-        try:
-            response = self.http.get(endpoint)
-            response.raise_for_status()
-            document = response.json()
-        except (requests.exceptions.RequestException, ValueError) as e:
-            # Without a microversion the server answers at its minimum, which changes the emitted tags and metrics.
-            self.log.warning(
-                "Cannot read the %s version document at `%s`, sending no microversion: %s", service, endpoint, e
-            )
-            return None
-        server_range = microversion_range(document)
-        if server_range is None:
-            self.log.debug("No microversion range in the %s version document at `%s`: %s", service, endpoint, document)
-            return None
-        server_min, server_max = server_range
-        self.log.debug(
-            "%s supports microversions %s to %s", service, *map(format_microversion, (server_min, server_max))
-        )
-        return server_min, server_max
+            url = urlsplit(endpoint)
+            path = url.path.rstrip('/')
+            if path.endswith(f'/{self._current_project_id}'):
+                return urlunsplit(
+                    (url.scheme, url.netloc, path.removesuffix(self._current_project_id), url.query, url.fragment)
+                )
+        return endpoint
+
+    def _service_version(self, service: MicroversionService) -> dict[str, Any]:
+        endpoint = self._discovery_endpoint(self._catalog.get_endpoint_by_type(MICROVERSION_ENDPOINT_TYPES[service]))
+        key = (service, endpoint.rstrip('/'))
+        if key not in self._service_versions:
+            try:
+                response = self.http.get(endpoint)
+                response.raise_for_status()
+                self._service_versions[key] = service_version(response.json(), service)
+            except (requests.exceptions.RequestException, ValueError) as e:
+                # Without a microversion the server answers at its minimum, changing the emitted tags and metrics.
+                self.log.warning(
+                    "Cannot read the %s version document at `%s`, sending no microversion: %s", service, endpoint, e
+                )
+                self._service_versions[key] = {}
+        return self._service_versions[key]
+
+    def _volume_endpoint(self) -> str:
+        endpoint = self._catalog.get_endpoint_by_type(Component.Types.BLOCK_STORAGE.value)
+        if not self.config.openstack_config_file_path:
+            return endpoint
+        source = urlsplit(endpoint)
+        if any(re.fullmatch(r'v[0-9]+(?:\.[0-9]+)?', part) for part in source.path.split('/')):
+            return endpoint
+
+        discovery_endpoint = self._discovery_endpoint(endpoint).rstrip('/')
+        project_suffix = source.path.rstrip('/').removeprefix(urlsplit(discovery_endpoint).path.rstrip('/'))
+        version = self._service_version('volume')
+        links = version.get('links')
+        if not isinstance(links, list) or str(version.get('id', '')).split('.', 1)[0] != 'v3':
+            return endpoint
+        for link in links:
+            if not isinstance(link, dict) or link.get('rel') != 'self':
+                continue
+            href = link.get('href')
+            if not isinstance(href, str) or '\\' in href or any(ord(char) <= 32 or ord(char) == 127 for char in href):
+                continue
+            try:
+                target = urlsplit(urljoin(discovery_endpoint + '/', href))
+                default_port = 443 if source.scheme == 'https' else 80
+                if (
+                    source.scheme in ('http', 'https')
+                    and target.scheme == source.scheme
+                    and target.hostname == source.hostname
+                    and (target.port if target.port is not None else default_port)
+                    == (source.port if source.port is not None else default_port)
+                    and source.username is None
+                    and target.username is None
+                    and not target.query
+                    and not target.fragment
+                    and target.path.rstrip('/').endswith('/v3')
+                ):
+                    # Only take the path from discovery; keep the catalog authority and project scope.
+                    path = target.path.rstrip('/') + project_suffix
+                    return urlunsplit((source.scheme, source.netloc, path, '', ''))
+            except ValueError:
+                continue
+        return endpoint
 
     def _identity_endpoint(self) -> str:
         # Catalogs often register Keystone with its `/v3` suffix, which the identity request paths already include.
@@ -314,7 +353,7 @@ class ApiRest(Api):
 
     def get_block_storage_volumes(self, project_id):
         return self.make_paginated_request(
-            '{}/volumes/detail'.format(self._catalog.get_endpoint_by_type(Component.Types.BLOCK_STORAGE.value)),
+            f'{self._volume_endpoint()}/volumes/detail',
             'volumes',
             'id',
             next_signifier='volumes_links',
@@ -323,9 +362,7 @@ class ApiRest(Api):
 
     def get_block_storage_transfers(self, project_id):
         response = self.http.get(
-            '{}/os-volume-transfer/detail'.format(
-                self._catalog.get_endpoint_by_type(Component.Types.BLOCK_STORAGE.value)
-            ),
+            f'{self._volume_endpoint()}/os-volume-transfer/detail',
             extra_headers=self._microversion_headers('volume', 'transfers'),
         )
         response.raise_for_status()
@@ -333,7 +370,7 @@ class ApiRest(Api):
 
     def get_block_storage_snapshots(self, project_id):
         return self.make_paginated_request(
-            '{}/snapshots/detail'.format(self._catalog.get_endpoint_by_type(Component.Types.BLOCK_STORAGE.value)),
+            f'{self._volume_endpoint()}/snapshots/detail',
             'snapshots',
             'id',
             next_signifier='snapshots_links',
@@ -341,17 +378,13 @@ class ApiRest(Api):
         )
 
     def get_block_storage_pools(self, project_id):
-        response = self.http.get(
-            '{}/scheduler-stats/get_pools'.format(
-                self._catalog.get_endpoint_by_type(Component.Types.BLOCK_STORAGE.value)
-            )
-        )
+        response = self.http.get(f'{self._volume_endpoint()}/scheduler-stats/get_pools')
         response.raise_for_status()
         return response.json().get('pools', {})
 
     def get_block_storage_clusters(self, project_id):
         response = self.http.get(
-            '{}/clusters/detail'.format(self._catalog.get_endpoint_by_type(Component.Types.BLOCK_STORAGE.value)),
+            f'{self._volume_endpoint()}/clusters/detail',
             extra_headers=self._microversion_headers('volume', 'clusters'),
         )
         response.raise_for_status()
@@ -430,20 +463,24 @@ class ApiRest(Api):
         return response.json().get('services', [])
 
     def get_compute_flavors(self):
-        response = self.http.get(
+        return self.make_paginated_request(
             '{}/flavors/detail'.format(self._catalog.get_endpoint_by_type(Component.Types.COMPUTE.value)),
+            'flavors',
+            'id',
+            next_signifier='flavors_links',
             extra_headers=self._microversion_headers('compute', 'flavors'),
+            use_configured_limit=False,
         )
-        response.raise_for_status()
-        return response.json().get('flavors', [])
 
     def get_compute_hypervisors(self):
-        response = self.http.get(
+        return self.make_paginated_request(
             '{}/os-hypervisors/detail'.format(self._catalog.get_endpoint_by_type(Component.Types.COMPUTE.value)),
+            'hypervisors',
+            'id',
+            next_signifier='hypervisors_links',
             extra_headers=self._microversion_headers('compute', 'hypervisors'),
+            use_configured_limit=False,
         )
-        response.raise_for_status()
-        return response.json().get('hypervisors', [])
 
     def get_compute_hypervisor_uptime(self, hypervisor_id):
         response = self.http.get(
@@ -479,7 +516,15 @@ class ApiRest(Api):
         return response.json().get('quota', [])
 
     def make_paginated_request(
-        self, url, resource_name, marker_name, next_signifier='next', params=None, extra_headers=None
+        self,
+        url,
+        resource_name,
+        marker_name,
+        next_signifier='next',
+        params=None,
+        extra_headers=None,
+        *,
+        use_configured_limit: bool = True,
     ):
         def make_request(url, params):
             resp = self.http.get(url, params=params, extra_headers=extra_headers)
@@ -491,17 +536,17 @@ class ApiRest(Api):
         item_list = []
         params = {} if params is None else params
 
-        if self.config.paginated_limit is not None:
-            params['limit'] = self.config.paginated_limit
+        limit = self.config.paginated_limit if use_configured_limit else None
+        if limit is not None:
+            params['limit'] = limit
         elif not self.config.openstack_config_file_path:
-            # Without `paginated_limit`, `keystone_server_url` instances have always read a single page, while
-            # openstacksdk followed every page of the server's default size.
+            # Direct config reads one page unless the endpoint honors the configured limit.
             response_json = make_request(url, params)
             return response_json if resource_name is None else response_json.get(resource_name, [])
         while True:
             self.log.debug(
                 "making paginated request [limit=%s, marker=%s]",
-                self.config.paginated_limit,
+                limit,
                 marker,
             )
             if marker is not None:

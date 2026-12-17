@@ -102,7 +102,13 @@ def make_api(roots: dict[str, dict], negotiate: bool = True, **microversions: st
 
     http = mock.MagicMock()
     http.get.side_effect = get
-    config = mock.MagicMock(paginated_limit=None, negotiate_microversions=negotiate)
+    config = mock.MagicMock(
+        paginated_limit=None,
+        negotiate_microversions=negotiate,
+        openstack_config_file_path='/etc/openstack/clouds.yaml' if negotiate else None,
+        endpoint_interface='public',
+        endpoint_region_id=None,
+    )
     for service in ('nova', 'ironic', 'cinder'):
         setattr(config, f'{service}_microversion', microversions.get(service))
     api = ApiRest(config, mock.MagicMock(), http)
@@ -114,6 +120,135 @@ def make_api(roots: dict[str, dict], negotiate: bool = True, **microversions: st
 def headers_sent(http: mock.MagicMock, url: str) -> dict[str, str] | None:
     (call,) = [c for c in http.get.call_args_list if c.args[0] == url]
     return call.kwargs.get('extra_headers')
+
+
+@pytest.mark.parametrize(
+    ('resource', 'path', 'negotiated'),
+    [('hypervisors', '/os-hypervisors/detail', '2.88'), ('flavors', '/flavors/detail', '2.61')],
+)
+@pytest.mark.parametrize('configured_limit', [None, 1])
+@pytest.mark.parametrize('file_mode', [True, False], ids=['clouds.yaml', 'direct config'])
+def test_nova_inventory_pagination(
+    resource: str, path: str, negotiated: str, configured_limit: int | None, file_mode: bool
+):
+    # Only file-mode instances previously followed Nova's next links, without sending paginated_limit.
+    url = COMPUTE_ROOT + path
+    api, http = make_api({COMPUTE_ROOT: nova_root('2.1', '2.93')}, negotiate=file_mode)
+    api.config.paginated_limit = configured_limit
+    requests = []
+    discover = http.get.side_effect
+
+    def get(url_: str, *, params=None, extra_headers=None) -> MockResponse:
+        if url_ != url:
+            return discover(url_)
+        query = dict(params or {})
+        requests.append((query, extra_headers))
+        if query.get('marker') == 'first':
+            return MockResponse(json_data={resource: [{'id': 'second'}]})
+        return MockResponse(
+            json_data={
+                resource: [{'id': 'first'}],
+                f'{resource}_links': [{'rel': 'next', 'href': f'{url}?marker=first'}],
+            }
+        )
+
+    http.get.side_effect = get
+
+    items = (api.get_compute_hypervisors if resource == 'hypervisors' else api.get_compute_flavors)()
+
+    if file_mode:
+        headers = {'OpenStack-API-Version': f'compute {negotiated}', 'X-OpenStack-Nova-API-Version': negotiated}
+        assert requests == [({}, headers), ({'marker': 'first'}, headers)]
+        assert [item['id'] for item in items] == ['first', 'second']
+    else:
+        assert requests == [({}, None)]
+        assert [item['id'] for item in items] == ['first']
+
+
+def test_nova_hypervisors_before_pagination_support():
+    # Nova before 2.33 has no hypervisor pagination parameters or next links.
+    url = COMPUTE_ROOT + '/os-hypervisors/detail'
+    api, http = make_api({COMPUTE_ROOT: nova_root('2.1', '2.32'), url: {'hypervisors': [{'id': 1}]}})
+    api.config.paginated_limit = 1
+
+    assert api.get_compute_hypervisors() == [{'id': 1}]
+    (request,) = [c for c in http.get.call_args_list if c.args[0] == url]
+    assert not request.kwargs.get('params')
+    assert request.kwargs['extra_headers']['OpenStack-API-Version'] == 'compute 2.32'
+
+
+def test_microversion_discovery_uses_each_project_endpoint():
+    # A new project catalog can select a different Nova server; the earlier version must not carry over.
+    first = COMPUTE_ROOT
+    second = 'http://127.0.0.1:8775/compute/v2.1'
+    api, http = make_api({first + '/': nova_root('2.1', '2.93'), second: nova_root('2.1', '2.60')})
+    catalogs = [
+        [{'type': 'compute', 'endpoints': [{'interface': 'public', 'url': endpoint}]}]
+        for endpoint in (first + '/project', second, second + '/other')
+    ]
+    http.post.side_effect = [
+        MockResponse(json_data={'token': {'catalog': catalog}}, headers={'X-Subject-Token': 'test'})
+        for catalog in catalogs
+    ]
+    for project_id in ('project', 'next', 'other'):
+        api.authorize_project(project_id)
+        api.get_compute_servers(project_id)
+
+    assert [c.args[0].rstrip('/') for c in http.get.call_args_list if not c.args[0].endswith('/servers/detail')] == [
+        first,
+        second,
+    ]
+    assert [
+        c.kwargs['extra_headers']['OpenStack-API-Version']
+        for c in http.get.call_args_list
+        if c.args[0].endswith('/servers/detail')
+    ] == ['compute 2.93', 'compute 2.60', 'compute 2.60']
+
+
+CINDER_ROOT = VOLUME_ROOT.removesuffix('/v3/')
+
+
+@pytest.mark.parametrize(
+    ('catalog_url', 'advertised_url', 'file_mode', 'resource_root'),
+    [
+        pytest.param(CINDER_ROOT, VOLUME_ROOT, True, VOLUME_ROOT.rstrip('/'), id='unversioned catalog'),
+        pytest.param(CINDER_ROOT, '/volume/v3/', True, VOLUME_ROOT.rstrip('/'), id='relative version link'),
+        pytest.param(CINDER_ROOT + '/project', 'v3/', True, VOLUME_ROOT + 'project', id='unversioned project URL'),
+        pytest.param(VOLUME_ROOT + 'project', VOLUME_ROOT, True, VOLUME_ROOT + 'project', id='versioned project URL'),
+        pytest.param(CINDER_ROOT, VOLUME_ROOT, False, CINDER_ROOT, id='direct config unchanged'),
+        pytest.param(CINDER_ROOT, 'http://other.example/v3/', True, CINDER_ROOT, id='different host ignored'),
+        pytest.param(CINDER_ROOT, 'http://127.0.0.1:8777/v3/', True, CINDER_ROOT, id='different port ignored'),
+        pytest.param(CINDER_ROOT, 'http://[invalid', True, CINDER_ROOT, id='malformed link ignored'),
+        pytest.param(CINDER_ROOT, None, True, CINDER_ROOT, id='missing link ignored'),
+    ],
+)
+def test_cinder_discovered_resource_url(
+    catalog_url: str, advertised_url: str | None, file_mode: bool, resource_root: str
+):
+    discovery = catalog_url.removesuffix('project') if catalog_url.endswith('/project') else CINDER_ROOT
+    version = {'id': 'v3.0', 'status': 'CURRENT', 'min_version': '3.0', 'version': '3.70'}
+    if advertised_url is not None:
+        version['links'] = [{'rel': 'self', 'href': advertised_url}]
+    api, http = make_api(
+        {
+            discovery: {'versions': [version]},
+            resource_root + '/volumes/detail': {'volumes': [{'id': 'volume'}]},
+            resource_root + '/snapshots/detail': {'snapshots': [{'id': 'snapshot'}]},
+        },
+        negotiate=file_mode,
+    )
+    api._catalog = Catalog(
+        [{'type': 'block-storage', 'endpoints': [{'interface': 'public', 'url': catalog_url}]}], 'public', None
+    )
+
+    assert api.get_block_storage_volumes('project') == [{'id': 'volume'}]
+    assert api.get_block_storage_snapshots('project') == [{'id': 'snapshot'}]
+    assert [call.args[0] for call in http.get.call_args_list] == (
+        ([discovery] if file_mode else []) + [resource_root + '/volumes/detail', resource_root + '/snapshots/detail']
+    )
+    assert headers_sent(http, resource_root + '/volumes/detail') == (
+        {'OpenStack-API-Version': 'volume 3.70'} if file_mode else None
+    )
 
 
 @pytest.mark.parametrize(

@@ -2135,3 +2135,14 @@ def test_clouds_yaml_servers_at_openstacksdk_microversion(aggregator, check, dd_
     # From 2.47 the server embeds its flavor by name only; openstacksdk reported that name as both tags.
     aggregator.assert_metric_has_tag('openstack.nova.server.flavor.vcpus', 'flavor_name:cirros256')
     aggregator.assert_metric_has_tag('openstack.nova.server.flavor.vcpus', 'flavor_id:cirros256')
+
+
+@pytest.mark.parametrize('instance', [configs.REST_NOVA_MICROVERSION_2_93])
+@pytest.mark.usefixtures('mock_http_get', 'mock_http_post')
+def test_direct_nova_embedded_flavor_tags(aggregator, check, dd_run_check):
+    # Direct-config users must not get new series identities from the SDK compatibility fallback.
+    dd_run_check(check)
+
+    samples = aggregator.metrics('openstack.nova.server.flavor.vcpus')
+    assert samples
+    assert all(not tag.startswith(('flavor_id:', 'flavor_name:')) for sample in samples for tag in sample.tags)
