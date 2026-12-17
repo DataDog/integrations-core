@@ -30,3 +30,15 @@ def instance_mysql_db():
 
 def instance_mysql_port():
     return 3306
+
+
+def instance_mysql_use_tls():
+    return False
+
+
+def instance_tls_validate_hostname():
+    return True
+
+
+def instance_tls_verify():
+    return True

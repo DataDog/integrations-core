@@ -9,12 +9,11 @@ from abc import ABC, abstractmethod
 from types import get_original_bases
 from typing import Any
 
-from anthropic.types import ToolParam
 from pydantic import BaseModel, ConfigDict, ValidationError
 
 from ddev.ai.errors import RunAbortError
 
-from .types import ToolResult
+from .types import ToolDefinition, ToolResult
 from .validation import format_validation_error
 
 logger = logging.getLogger(__name__)
@@ -110,13 +109,8 @@ class BaseTool[TInput: BaseToolInput](ABC):
         return _get_input_type(type(self)).to_input_schema()
 
     @property
-    def definition(self) -> ToolParam:
-        """Build the Anthropic SDK ToolParam from this tool's metadata."""
-        return {
-            "name": self.name,
-            "description": self.description,
-            "input_schema": self.input_schema,
-        }
+    def definition(self) -> ToolDefinition:
+        return ToolDefinition(name=self.name, description=self.description, input_schema=self.input_schema)
 
     async def run(self, raw: dict[str, object]) -> ToolResult:
         """Coerce raw dict to the typed Input class and delegate to __call__."""

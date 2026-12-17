@@ -4,6 +4,7 @@
 import glob
 import os
 import re
+import time
 from collections.abc import Iterator
 from typing import Any  # noqa: F401
 
@@ -17,6 +18,7 @@ from datadog_checks.base.errors import SkipInstanceError
 
 from . import ethtool
 from .metrics import BER_COUNTERS, IB_COUNTERS, PHY_HEALTH_COUNTERS, RDMA_COUNTERS, STATUS_COUNTERS
+from .port_capabilities import TransientLookupError, query_port_max_capabilities
 
 DEVICE_TAG_FILES = (
     ("fw_ver", "firmware_version", False),
@@ -39,8 +41,26 @@ COUNTER_MULTIPLIERS = {
     "port_rcv_data": 4,
     "port_xmit_data": 4,
 }
+DEFAULT_INFINIBAND_PATH = '/sys/class/infiniband'
+HOST_INFINIBAND_PATH = '/host/sys/class/infiniband'
 TAG_VALUE_RE = re.compile(r'[^a-z0-9_.-]+')
-RATE_RE = re.compile(r'^\s*(?P<value>\d+(?:\.\d+)?)\s*(?P<prefix>[kmg]?)b/sec\b', re.IGNORECASE)
+# Kernel rate_show() format: "400 Gb/sec (4X NDR)" -- negotiated rate, then the
+# active lane count and generation. The parenthetical is optional in the regex
+# because the rate alone is still meaningful when it cannot be parsed.
+RATE_RE = re.compile(
+    r'^\s*(?P<value>\d+(?:\.\d+)?)\s*(?P<prefix>[kmg]?)b/sec\b(?:\s*\((?P<width>\d+)\s*X)?',
+    re.IGNORECASE,
+)
+# Port state numeric values, from the kernel's state table in sysfs.c. Only an
+# ACTIVE port reports a negotiated rate and width worth comparing.
+PORT_STATE_ACTIVE = '4'
+# Backoff for port capability lookups that may succeed later (driver, umad or
+# netdev still appearing). It doubles per failure up to the maximum.
+CAPABILITY_RETRY_INITIAL_SECONDS = 60
+CAPABILITY_RETRY_MAX_SECONDS = 3600
+# Successful capability lookups are refreshed periodically so a transceiver swap
+# that changes ethtool's supported link modes does not stay stale until restart.
+CAPABILITY_CACHE_TTL_SECONDS = 3600
 
 
 class InfinibandCheck(AgentCheck):
@@ -56,7 +76,12 @@ class InfinibandCheck(AgentCheck):
 
         super(InfinibandCheck, self).__init__(name, init_config, instances)
         self.tags = self.instance.get('tags', [])
-        self.base_path = self.instance.get('infiniband_path', '/sys/class/infiniband')
+        self.base_path = self.instance.get('infiniband_path')
+        # With no configured path, the check picks one itself, and picks again on every run: on
+        # Kubernetes GPU nodes a driver DaemonSet can load the RDMA driver after the Agent starts.
+        self.auto_path = self.base_path is None
+        if self.auto_path:
+            self.base_path = self._choose_base_path()
 
         # Allow for additional counters to be collected if configured
         self.additional_counters = set(self.instance.get('additional_counters', []))
@@ -75,22 +100,66 @@ class InfinibandCheck(AgentCheck):
         if self.collection_type not in ['gauge', 'monotonic_count', 'both']:
             raise Exception("collection_type must be one of: 'gauge', 'monotonic_count', 'both'")
 
-        # Test to see if the path exist. In containerized environments it's customary to mount it to /host
-        if not os.path.exists(self.base_path):
-            alternative_path = os.path.join('/host', self.base_path.lstrip('/'))
-            if os.path.exists(alternative_path):
-                self.base_path = alternative_path
-            else:
-                raise Exception(f"Path {self.base_path} and {alternative_path} does not exist")
-
-        self.log.info("Using InfiniBand path: %s", self.base_path)
+        # Cache per-port hardware capabilities as (capabilities, expires_at_monotonic).
+        # Permanent misses (None, None) use expires_at=None (never retried); successful
+        # lookups expire after CAPABILITY_CACHE_TTL_SECONDS so media/transceiver swaps
+        # refresh. Transient failures are tracked separately with exponential backoff.
+        self._port_capabilities_cache: dict[
+            tuple[str, str, str], tuple[tuple[float | None, int | None], float | None]
+        ] = {}
+        self._port_capabilities_retry: dict[tuple[str, str, str], tuple[float, float]] = {}
 
         # Last ethtool PHY counter sample per (device, port), storing
         # (netdev, ifindex, counters) so the BER baseline resets if the port switches to
         # a different netdev or if the interface is rebound with the same name.
         self._phy_samples: dict[tuple[str, str], tuple[str, str | None, dict[str, int]]] = {}
 
+        # Test to see if the path exist. In containerized environments it's customary to mount it to /host
+        if not self.auto_path and not os.path.exists(self.base_path):
+            alternative_path = os.path.join('/host', self.base_path.lstrip('/'))
+            if os.path.exists(alternative_path):
+                self.base_path = alternative_path
+            else:
+                raise Exception(f"Path {self.base_path} and {alternative_path} does not exist")
+
+        if self.base_path is not None:
+            self.log.info("Using InfiniBand path: %s", self.base_path)
+
+    def _choose_base_path(self) -> str | None:
+        # A containerized Agent sees /sys/class/infiniband through its own network namespace,
+        # where the kernel exposes each RDMA device as a compat device. Compat devices have the
+        # ports but not their counters and hw_counters groups (setup_port() in
+        # drivers/infiniband/core/sysfs.c creates both only on the full device), so every
+        # traffic counter would be missing. The host's sysfs, mounted at /host/sys, has them.
+        # In exclusive netns mode the container sees no devices at all, and the host path helps too.
+        # Neither path exists until the RDMA core module loads, which a driver DaemonSet can do after
+        # the Agent starts. Return None then, so check() reports it on each run until a path appears.
+        if self._has_readable_device(HOST_INFINIBAND_PATH):
+            return HOST_INFINIBAND_PATH
+        for path in (DEFAULT_INFINIBAND_PATH, HOST_INFINIBAND_PATH):
+            if os.path.exists(path):
+                return path
+        return None
+
+    @staticmethod
+    def _has_readable_device(path: str) -> bool:
+        # The device entries are relative symlinks into ../../devices, so they resolve only when the
+        # whole host /sys is mounted. A partial mount of just the class directory lists devices whose
+        # ports can't be read; don't prefer such a path over /sys/class/infiniband.
+        try:
+            return any(os.path.isdir(os.path.join(path, device, "ports")) for device in os.listdir(path))
+        except OSError:
+            return False
+
     def check(self, _):
+        if self.auto_path:
+            base_path = self._choose_base_path()
+            if base_path is None:
+                raise Exception(f"Path {DEFAULT_INFINIBAND_PATH} and {HOST_INFINIBAND_PATH} does not exist")
+            if base_path != self.base_path:
+                self.log.info("Using InfiniBand path: %s", base_path)
+                self.base_path = base_path
+
         for device in os.listdir(self.base_path):
             # Skip excluded devices
             if device in self.exclude_devices:
@@ -112,9 +181,13 @@ class InfinibandCheck(AgentCheck):
         link_layer_tag = self._get_link_layer_tag(port_path)
         if link_layer_tag:
             tags.append(link_layer_tag)
-        tags.extend(self._get_gid_attr_tags(port_path))
+        gid_tags = self._get_gid_attr_tags(port_path)
+        tags.extend(gid_tags)
 
-        self._collect_port_rate(port_path, tags)
+        link_layer = link_layer_tag.split(":", 1)[1] if link_layer_tag else None
+        netdev = self._get_port_netdev(port_path)
+
+        self._collect_port_rate(device, port, port_path, tags, link_layer, netdev)
         self._collect_counter_metrics(port_path, tags)
         self._collect_hw_counter_metrics(port_path, tags)
         self._collect_status_metrics(port_path, tags)
@@ -168,26 +241,129 @@ class InfinibandCheck(AgentCheck):
             self._append_tag(tags, self._get_file_tag(os.path.join(gid_attrs_path, "types", gid_index), "gid_type"))
         return tags
 
-    def _parse_rate_bits_per_second(self, rate):
+    def _get_port_netdev(self, port_path):
+        # Interface names can contain characters the netdev tag normalizes away
+        # (for example upper case), and SIOCETHTOOL needs the real kernel name,
+        # so read the raw value instead of recovering it from the tag.
+        gid_attrs_path = os.path.join(port_path, "gid_attrs")
+        for ndev_path in sorted(glob.glob(os.path.join(gid_attrs_path, "ndevs", "*"))):
+            value = self._read_sysfs_file(ndev_path)
+            if value:
+                return value
+        return None
+
+    def _parse_port_rate(self, rate: str) -> tuple[float | None, int | None]:
+        """Parse a `rate` sysfs file into (bits per second, active lane count).
+
+        The lane count is `None` when the parenthetical width is missing or
+        unparsable; the rate is still returned.
+        """
         match = RATE_RE.match(rate)
         if not match:
-            return None
+            return None, None
 
-        value = float(match.group("value"))
-        multiplier = RATE_MULTIPLIERS[match.group("prefix").lower()]
-        return value * multiplier
+        value = float(match.group("value")) * RATE_MULTIPLIERS[match.group("prefix").lower()]
+        width = match.group("width")
+        return value, int(width) if width is not None else None
 
-    def _collect_port_rate(self, port_path, tags):
+    def _get_port_max_capabilities(
+        self, device: str, port: str, link_layer: str | None, netdev: str | None
+    ) -> tuple[float | None, int | None]:
+        # Derive the sysfs class root (for example /sys/class) from the base path
+        # so a containerized Agent reading /host/sys/class/infiniband also finds
+        # /host/sys/class/infiniband_mad, not the container's own view.
+        sysfs_class_root = os.path.dirname(self.base_path.rstrip("/"))
+        key = (sysfs_class_root, device, port)
+        now = time.monotonic()
+        cached = self._port_capabilities_cache.get(key)
+        if cached is not None:
+            cached_caps, expires_at = cached
+            if expires_at is None or now < expires_at:
+                return cached_caps
+
+        retry = self._port_capabilities_retry.get(key)
+        if retry is not None and now < retry[0]:
+            return cached[0] if cached is not None else (None, None)
+
+        try:
+            capabilities = query_port_max_capabilities(device, port, link_layer, netdev, sysfs_class_root)
+            if (
+                cached is not None
+                and capabilities == (None, None)
+                and cached[1] is not None
+                and now < cached[1] + CAPABILITY_CACHE_TTL_SECONDS
+            ):
+                raise TransientLookupError("capability refresh returned no data")
+        except TransientLookupError as e:
+            delay = (
+                min(retry[1] * 2, CAPABILITY_RETRY_MAX_SECONDS)
+                if retry is not None
+                else CAPABILITY_RETRY_INITIAL_SECONDS
+            )
+            self._port_capabilities_retry[key] = (now + delay, delay)
+            self.log.debug(
+                "Max link capabilities of %s port %s not available yet (%s), retrying in %ds", device, port, e, delay
+            )
+            return cached[0] if cached is not None else (None, None)
+
+        self._port_capabilities_retry.pop(key, None)
+        is_miss = capabilities == (None, None)
+        expires_at = None if is_miss else now + CAPABILITY_CACHE_TTL_SECONDS
+        self._port_capabilities_cache[key] = (capabilities, expires_at)
+        return capabilities
+
+    def _collect_port_rate(
+        self,
+        device: str,
+        port: str,
+        port_path: str,
+        tags: list[str],
+        link_layer: str | None,
+        netdev: str | None,
+    ) -> None:
         rate = self._read_sysfs_file(os.path.join(port_path, "rate"))
         if rate is None:
             return
 
-        value = self._parse_rate_bits_per_second(rate)
+        value, width = self._parse_port_rate(rate)
         if value is None:
             self.log.debug("Failed to parse port rate from %s: %s", port_path, rate)
             return
 
         self.gauge("port.rate", value, tags)
+        if width is not None:
+            self.gauge("port.width.current", width, tags)
+
+        rate_max, width_max = self._get_port_max_capabilities(device, port, link_layer, netdev)
+        if rate_max is None and width_max is not None and value and width:
+            rate_max = value / width * width_max
+        if width_max is None and rate_max is None:
+            return
+
+        if width_max is not None:
+            self.gauge("port.width.max", width_max, tags)
+        if rate_max is not None:
+            self.gauge("port.rate.max", rate_max, tags)
+
+        # A non-ACTIVE port reports fallback width and rate values, and a link that
+        # is down is already covered by the port_state monitor; only a link that is
+        # up counts as degraded bandwidth.
+        state = self._read_sysfs_file(os.path.join(port_path, "state"))
+        is_active = state is not None and state.split(":", 1)[0].strip() == PORT_STATE_ACTIVE
+
+        # On Ethernet/RoCE, mlx5 can report a full-rate 2-lane link (e.g. 50G CR2) as
+        # "50 Gb/sec (1X HDR)" in RDMA sysfs, and a port may also support multiple lane
+        # counts at its top rate (e.g. 100G CR2 and CR4). When a RoCE port reaches its
+        # max supported rate, do not flag it as degraded on width alone.
+        rate_degraded = rate_max is not None and value < rate_max
+        width_degraded = (
+            width is not None
+            and width_max is not None
+            and width < width_max
+            and not (link_layer == "ethernet" and rate_max is not None and value >= rate_max)
+        )
+        degraded = is_active and (rate_degraded or width_degraded)
+        self.gauge("port.degraded", 1.0 if degraded else 0.0, tags)
 
     def _log_absent_counters(
         self, counters_path: str, found: set[str], configured: set[str], additional: set[str]

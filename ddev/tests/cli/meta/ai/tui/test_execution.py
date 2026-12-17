@@ -12,9 +12,10 @@ from typing import Any
 
 import pytest
 from textual.app import ComposeResult
+from textual.pilot import Pilot
 from textual.screen import Screen
 from textual.widget import Widget
-from textual.widgets import Input
+from textual.widgets import Button, Input
 
 from ddev.ai.agent.registry import AgentProviderRegistry
 from ddev.ai.config.models import (
@@ -1265,7 +1266,7 @@ async def test_output_contains_agent_start_header():
 
 
 async def test_execution_finishes_phases_before_reporting_success() -> None:
-    """All-green phases show finishing until the orchestrator returns cleanly."""
+    """The flow stays cancellable while finishing, but not once it completes."""
     import asyncio
 
     from ddev.cli.meta.ai.tui.screens.execution import ExecutionScreen
@@ -1294,11 +1295,13 @@ async def test_execution_finishes_phases_before_reporting_success() -> None:
 
         badge = screen.query_one(ExecutionStatusBadge)
         assert str(badge.render()) == "◌ finishing"
+        assert screen.query_one("#btn-cancel-run", Button).display
 
         release.set()
         await pilot.pause()
 
         assert str(badge.render()) == "✓ completed"
+        assert not screen.query_one("#btn-cancel-run", Button).display
 
 
 async def test_execution_failure_during_finalization_never_reports_success() -> None:
@@ -1341,6 +1344,7 @@ async def test_execution_failure_during_finalization_never_reports_success() -> 
         error = screen.query_one("#execution-error", Static)
         assert str(badge.render()) == "✕ failed"
         assert "finalization failed" in str(error.render())
+        assert not screen.query_one("#btn-cancel-run", Button).display
 
 
 async def test_phase_log_header_keeps_running_status() -> None:
@@ -1423,6 +1427,58 @@ async def test_cancel_stops_worker_without_crash():
         assert pilot.app.is_running
         assert cancelled.is_set()
         assert str(screen.query_one(ExecutionStatusBadge).render()) == ""
+        assert not screen.query_one("#btn-cancel-run", Button).display
+
+
+@pytest.mark.parametrize("activate_with", ["click", "enter"])
+async def test_cancel_run_button_confirms_before_stopping_active_run(activate_with: str):
+    """The visible control works with a mouse or keyboard and cancels only on confirmation."""
+    from ddev.cli.meta.ai.tui.screens.cancel_run_modal import CancelRunModal
+    from ddev.cli.meta.ai.tui.screens.execution import ExecutionScreen
+    from ddev.cli.meta.ai.tui.screens.main import MainScreen
+
+    cancelled = asyncio.Event()
+
+    class RunningOrchestrator:
+        failed_phase = None
+
+        async def run_async(self) -> None:
+            try:
+                await asyncio.Future()
+            except asyncio.CancelledError:
+                cancelled.set()
+                raise
+
+    flow = _make_flow()
+    app = _app(flow)
+    app.animation_level = "none"
+    async with app.run_test() as pilot:
+        screen = ExecutionScreen(flow, orchestrator_builder=lambda _events: RunningOrchestrator())
+        await app.push_screen(screen)
+        await pilot.pause()
+
+        cancel_button = screen.query_one("#btn-cancel-run", Button)
+        assert cancel_button.display
+        assert str(cancel_button.label) == "X Cancel run"
+        if activate_with == "click":
+            await pilot.click(cancel_button)
+        else:
+            cancel_button.focus()
+            await pilot.press("enter")
+        await pilot.pause()
+        assert isinstance(app.screen, CancelRunModal)
+
+        await pilot.click("#btn-keep-running")
+        await pilot.pause()
+        assert app.screen is screen
+        assert not cancelled.is_set()
+
+        await pilot.click(cancel_button)
+        await pilot.pause()
+        await pilot.click("#btn-cancel-flow")
+        await pilot.pause()
+        assert isinstance(app.screen, MainScreen)
+        assert cancelled.is_set()
 
 
 async def test_execution_ctrl_c_copies_selection_before_cancelling(monkeypatch):
@@ -1482,8 +1538,9 @@ async def test_unmount_cancels_worker():
         assert pilot.app.is_running
 
 
-async def test_escape_requires_confirmation_before_cancelling_active_run():
-    """Escape keeps an active run alive until the destructive action is confirmed."""
+@pytest.mark.parametrize("queued_cancel", [False, True], ids=["escape-only", "escape-with-queued-button"])
+async def test_escape_requires_confirmation_before_cancelling_active_run(queued_cancel: bool):
+    """Escape opens one confirmation even if a button press is already queued."""
     import asyncio
 
     from ddev.cli.meta.ai.tui.screens.cancel_run_modal import CancelRunModal
@@ -1516,7 +1573,13 @@ async def test_escape_requires_confirmation_before_cancelling_active_run():
         assert isinstance(app.screen, CancelRunModal)
         assert not cancelled.is_set()
 
-        await pilot.press("escape")
+        if queued_cancel:
+            # Deliver input queued by the execution screen before the modal took focus.
+            screen.post_message(Button.Pressed(screen.query_one("#btn-cancel-run", Button)))
+            await pilot.pause()
+            await pilot.click("#btn-keep-running")
+        else:
+            await pilot.press("escape")
         await pilot.pause()
         assert app.screen is screen
         assert not cancelled.is_set()
@@ -1757,15 +1820,16 @@ async def test_gateway_login_recovery_renders_instructions_and_actions(cause, re
         assert app.screen is screen
 
 
-async def test_route_notice_shows_the_route_banner():
+@pytest.mark.parametrize("warning", [None, "Catalog request timed out."])
+async def test_gateway_preflight_result_is_visible_with_the_route(warning):
     from textual.widgets import Static
 
     from ddev.ai.model_catalog import Route
-    from ddev.ai.runtime.notices import RouteSelected
-    from ddev.ai.runtime.resources import RunRoute
+    from ddev.ai.runtime.connections import RunRoute
+    from ddev.ai.runtime.notices import GatewayPreflightFinished, RouteSelected
     from ddev.cli.meta.ai.tui.screens.execution import ExecutionScreen
 
-    route = RunRoute(Route.AI_GATEWAY, Route.DIRECT, "dd-auth was not found on PATH.")
+    route = RunRoute(Route.AI_GATEWAY, Route.AI_GATEWAY)
 
     class RouteRun:
         failed_phase = None
@@ -1775,6 +1839,7 @@ async def test_route_notice_shows_the_route_banner():
 
         async def run_async(self) -> None:
             await self.events.notify(RouteSelected(route))
+            await self.events.notify(GatewayPreflightFinished(warning))
 
     flow = _make_flow()
     app = _app(flow)
@@ -1785,7 +1850,80 @@ async def test_route_notice_shows_the_route_banner():
 
         banner = screen.query_one("#execution-route", Static)
         assert banner.display
-        assert "dd-auth was not found on PATH" in str(banner.render())
+        rendered = str(banner.render())
+        assert "effective route: ai-gateway" in rendered
+        assert (warning or "all selected models are advertised") in rendered
+
+
+async def _wait_for_painted_text(app: TogoApp, pilot: Pilot[None], *expected: str) -> None:
+    # Textual's CPU-idle check can return before pending repaints on Windows.
+    async with asyncio.timeout(5):
+        while True:
+            await pilot.pause()
+            screenshot = export_screenshot_text(app)
+            if all(text in screenshot for text in expected):
+                return
+
+
+async def test_cancel_button_leaves_phase_logs_accessible_in_short_terminal():
+    """With the route banner and Cancel run visible, phase nodes remain clickable at 80×20."""
+    from ddev.ai.model_catalog import Route
+    from ddev.ai.runtime.notices import RouteSelected
+    from ddev.ai.runtime.resources import RunRoute
+    from ddev.cli.meta.ai.tui.screens.execution import ExecutionScreen
+    from ddev.cli.meta.ai.tui.screens.phase_log import PhaseLogScreen
+    from ddev.cli.meta.ai.tui.widgets.pipeline_graph import PhaseNode
+
+    class RunningOrchestrator:
+        failed_phase = None
+
+        def __init__(self, events: RunEvents) -> None:
+            self.events = events
+
+        async def run_async(self) -> None:
+            await self.events.notify(RouteSelected(RunRoute(Route.AI_GATEWAY, Route.DIRECT, "dd-auth unavailable.")))
+            await self.events.notify(phase_notices.PhaseStarted("phase_1"))
+            await asyncio.Future()
+
+    flow = _make_flow(phases=[("phase_1", ["task_one"])])
+    app = _app(flow)
+    app.animation_level = "none"
+    async with app.run_test(size=(80, 20)) as pilot:
+        screen = ExecutionScreen(flow, orchestrator_builder=RunningOrchestrator)
+        await app.push_screen(screen)
+        await _wait_for_painted_text(app, pilot, "X Cancel run", "dd-auth unavailable.", "phase_1")
+        await pilot.click(PhaseNode, offset=(1, 1))
+        await pilot.pause()
+        assert isinstance(app.screen, PhaseLogScreen)
+        assert app.screen.phase_id == "phase_1"
+
+
+@pytest.mark.parametrize("finishing", [False, True], ids=["running", "finishing"])
+async def test_cancel_button_keeps_header_summary_readable_in_narrow_terminal(finishing: bool):
+    """At 40 columns the header keeps the full label and a usable summary beside the button."""
+    from ddev.cli.meta.ai.tui.screens.execution import ExecutionScreen
+
+    class ActiveOrchestrator:
+        failed_phase = None
+
+        def __init__(self, events: RunEvents) -> None:
+            self.events = events
+
+        async def run_async(self) -> None:
+            if finishing:
+                for phase_id, _ in DEMO_PHASES:
+                    await self.events.notify(phase_notices.PhaseFinished(phase_id))
+            await asyncio.Future()
+
+    flow = _make_flow()
+    app = _app(flow)
+    app.animation_level = "none"
+    async with app.run_test(size=(40, 24)) as pilot:
+        screen = ExecutionScreen(flow, orchestrator_builder=ActiveOrchestrator)
+        await app.push_screen(screen)
+        expected_badge = "◌ finishing" if finishing else "● running"
+        await _wait_for_painted_text(app, pilot, expected_badge, "X Cancel run")
+        assert screen.query_one("#header-info").region.width >= 8
 
 
 async def test_gateway_login_prompt_closes_on_outer_cancellation():
