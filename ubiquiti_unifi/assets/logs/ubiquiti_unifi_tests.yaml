@@ -300,7 +300,7 @@ tests:
       tags:
         - "source:LOGS_SOURCE"
       timestamp: 1797141990120
-  - sample: 'Dec 13 06:04:09 Home Dream Machine Pro CEF:0|Ubiquiti|UniFi OS|6.0.19|1001|Admin Accessed UniFi OS|1|UNIFIcategory=System UNIFIsubCategory=Admin UNIFIhost=Home Dream Machine Pro UNIFIdeviceName=Home Dream Machine Pro UNIFIdeviceModel=UDMPRO UNIFIdeviceIp=192.0.2.1 UNIFIdeviceMac=02:00:00:00:00:01 UNIFIdeviceVersion=6.0.19 UNIFIadmin=Admin User UNIFIutcTime=2026-12-13T06:04:09.737Z msg=Admin User accessed the UniFi OS using the console''s IP. Source IP: 192.0.2.94'
+  - sample: 'Dec 13 06:04:09 Lab Gateway Pro CEF:0|Ubiquiti|UniFi OS|6.0.19|1001|Admin Accessed UniFi OS|1|UNIFIcategory=System UNIFIsubCategory=Admin UNIFIhost=Lab Gateway Pro UNIFIdeviceName=Lab Gateway Pro UNIFIdeviceModel=UDMPRO UNIFIdeviceIp=192.0.2.1 UNIFIdeviceMac=02:00:00:00:00:01 UNIFIdeviceVersion=6.0.19 UNIFIadmin=Admin User UNIFIutcTime=2026-12-13T06:04:09.737Z msg=Admin User accessed the UniFi OS using the console''s IP. Source IP: 192.0.2.94'
     result:
       custom:
         UNIFIadmin: "Admin User"
@@ -316,7 +316,7 @@ tests:
             ip: "192.0.2.94"
         severity: "info"
         syslog:
-          hostname: "Home Dream Machine Pro"
+          hostname: "Lab Gateway Pro"
         ubiquiti_unifi:
           cef:
             device_product: "UniFi OS"
@@ -327,9 +327,9 @@ tests:
             version: 0
           device_mac: "02:00:00:00:00:01"
           device_model: "UDMPRO"
-          device_name: "Home Dream Machine Pro"
+          device_name: "Lab Gateway Pro"
           firmware_version: "6.0.19"
-          host: "Home Dream Machine Pro"
+          host: "Lab Gateway Pro"
           mac:
             o1: "02"
             o2: "00"
@@ -342,7 +342,7 @@ tests:
       tags:
         - "source:LOGS_SOURCE"
       timestamp: 1797141849737
-  - sample: 'Dec 13 06:07:12 Home Dream Machine Pro CEF:0|Ubiquiti|UniFi Network|11.1.61|302|Access Point Connected|2|UNIFIcategory=System UNIFIhost=Home Dream Machine Pro UNIFIdeviceName=First Floor - U7 Pro XG UNIFIdeviceModel=U7PROXG UNIFIdeviceIp=192.0.2.21 UNIFIdeviceMac=02:00:00:00:00:03 UNIFIdeviceVersion=7.0.95 UNIFIutcTime=2026-12-13T06:07:12.500Z msg=First Floor - U7 Pro XG was connected'
+  - sample: 'Dec 13 06:07:12 Lab Gateway Pro CEF:0|Ubiquiti|UniFi Network|11.1.61|302|Access Point Connected|2|UNIFIcategory=System UNIFIhost=Lab Gateway Pro UNIFIdeviceName=Office AP - Floor 2 UNIFIdeviceModel=U6PRO UNIFIdeviceIp=192.0.2.21 UNIFIdeviceMac=02:00:00:00:00:03 UNIFIdeviceVersion=7.0.95 UNIFIutcTime=2026-12-13T06:07:12.500Z msg=Office AP - Floor 2 was connected'
     result:
       custom:
         UNIFIcategory: "System"
@@ -353,7 +353,7 @@ tests:
           name: "Access Point Connected"
         severity: "info"
         syslog:
-          hostname: "Home Dream Machine Pro"
+          hostname: "Lab Gateway Pro"
         ubiquiti_unifi:
           cef:
             device_product: "UniFi Network"
@@ -363,10 +363,10 @@ tests:
             signature_id: "302"
             version: 0
           device_mac: "02:00:00:00:00:03"
-          device_model: "U7PROXG"
-          device_name: "First Floor - U7 Pro XG"
+          device_model: "U6PRO"
+          device_name: "Office AP - Floor 2"
           firmware_version: "7.0.95"
-          host: "Home Dream Machine Pro"
+          host: "Lab Gateway Pro"
           mac:
             o1: "02"
             o2: "00"
@@ -374,7 +374,7 @@ tests:
             o4: "00"
             o5: "00"
             o6: "03"
-      message: "First Floor - U7 Pro XG was connected"
+      message: "Office AP - Floor 2 was connected"
       status: "info"
       tags:
         - "source:LOGS_SOURCE"
