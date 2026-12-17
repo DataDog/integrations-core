@@ -115,12 +115,75 @@ def _copy_inline_config(value: Any) -> Any:
     return value
 
 
-def _named_entries(configs: list[tuple[dict, Path | None]], section: str) -> dict[str, tuple[dict, Path | None]]:
+KubeconfigEntry = tuple[dict, Path | None]
+
+
+def _load_kubeconfigs(
+    paths: tuple[Path, ...], *, locked_config: tuple[Path, dict] | None = None
+) -> list[KubeconfigEntry]:
+    configs = []
+    for path in paths:
+        try:
+            if locked_config is None:
+                with _open_kubeconfig(path) as stream:
+                    config = yaml.safe_load(stream.read())
+            elif path == locked_config[0]:
+                config = locked_config[1]
+            else:
+                # The user file is already locked. Do not take a second lock in caller-specific path order.
+                config = yaml.safe_load(path.read_bytes())
+        except FileNotFoundError:
+            continue
+        if not isinstance(config, dict):
+            raise KubernetesConfigError('Kubernetes kubeconfig file is empty or not a mapping')
+        configs.append((config, path))
+    return configs
+
+
+def _named_entries(configs: list[KubeconfigEntry], section: str) -> dict[str, KubeconfigEntry]:
     entries = {}
     for config, source in configs:
         for entry in config.get(section) or ():
             entries.setdefault(entry['name'], (entry, source))
     return entries
+
+
+def _select_kubeconfig(configs: list[KubeconfigEntry]) -> tuple[KubeconfigEntry, KubeconfigEntry]:
+    current = next((config['current-context'] for config, _ in reversed(configs) if 'current-context' in config), None)
+    if current is None or current == '':
+        raise KubernetesConfigError('Kubernetes kubeconfig does not set current-context')
+    contexts = _named_entries(configs, 'contexts')
+    if current not in contexts:
+        raise KubernetesConfigError('Kubernetes kubeconfig current-context does not name a context')
+    context = contexts[current][0]['context']
+    clusters = _named_entries(configs, 'clusters')
+    cluster_name = context.get('cluster')
+    if not cluster_name or cluster_name not in clusters:
+        raise KubernetesConfigError('Kubernetes kubeconfig context does not name a cluster')
+    return clusters[cluster_name], _named_entries(configs, 'users').get(context.get('user'), ({}, None))
+
+
+def _kubeconfig_binding(cluster_entry: KubeconfigEntry, user_entry: KubeconfigEntry) -> tuple[object, ...]:
+    cluster, cluster_path = cluster_entry
+    user, user_path = user_entry
+    settings = cluster['cluster']
+    server = settings['server'].rstrip('/')
+    binding = (cluster['name'], cluster_path, user.get('name'), user_path, server, settings.get('tls-server-name'))
+    if not server.startswith('https://'):
+        return binding
+    verify = not settings.get('insecure-skip-tls-verify', False)
+    user_settings = user.get('user') or {}
+    files = ((user_settings, 'client-certificate'), (user_settings, 'client-key'))
+    if verify:
+        files += ((settings, 'certificate-authority'),)
+    # Match the configured TLS sources, not their contents: mounted files can rotate in place.
+    tls_sources = []
+    for config, key in files:
+        if data := config.get(key + '-data'):
+            tls_sources.append((''.join(data.split()), None))
+        else:
+            tls_sources.append((None, config.get(key) or None))
+    return (*binding, verify, tuple(tls_sources))
 
 
 def _new_http(instance: dict, *, tls_server_name: str | None = None) -> HTTPClient:
@@ -263,37 +326,19 @@ class KubernetesClient:
             raise KubernetesConfigError('Cannot load Kubernetes kubeconfig or service account configuration') from None
 
     def _configure(self, inline: Mapping[str, Any] | None, path: str | os.PathLike[str] | None) -> None:
-        configs = []
         if path is None:
-            configs.append((_copy_inline_config(inline or {}), None))
+            paths: tuple[Path, ...] = ()
+            configs = [(_copy_inline_config(inline or {}), None)]
         else:
-            for filename in dict.fromkeys(os.fsdecode(path).split(os.pathsep)):
-                if not filename:
-                    continue
-                source = Path(filename).expanduser().absolute()
-                try:
-                    with _open_kubeconfig(source) as stream:
-                        payload = yaml.safe_load(stream.read())
-                except FileNotFoundError:
-                    continue
-                if not isinstance(payload, dict):
-                    raise KubernetesConfigError('Kubernetes kubeconfig file is empty or not a mapping')
-                configs.append((payload, source))
-        current = next(
-            (config['current-context'] for config, _ in reversed(configs) if 'current-context' in config), None
-        )
-        if current is None or current == '':
-            raise KubernetesConfigError('Kubernetes kubeconfig does not set current-context')
-        contexts = _named_entries(configs, 'contexts')
-        if current not in contexts:
-            raise KubernetesConfigError('Kubernetes kubeconfig current-context does not name a context')
-        context = contexts[current][0]['context']
-        clusters = _named_entries(configs, 'clusters')
-        cluster_name = context.get('cluster')
-        if not cluster_name or cluster_name not in clusters:
-            raise KubernetesConfigError('Kubernetes kubeconfig context does not name a cluster')
-        cluster, cluster_file = clusters[cluster_name]
-        user, user_file = _named_entries(configs, 'users').get(context.get('user'), ({}, None))
+            paths = tuple(
+                Path(filename).expanduser().absolute()
+                for filename in dict.fromkeys(os.fsdecode(path).split(os.pathsep))
+                if filename
+            )
+            configs = _load_kubeconfigs(paths)
+        cluster_entry, user_entry = _select_kubeconfig(configs)
+        cluster, cluster_file = cluster_entry
+        user, user_file = user_entry
         self._cluster = cluster['cluster']
         self._user = user.get('user') or {}
         self._cluster_base = cluster_file.parent if cluster_file else Path.cwd()
@@ -303,7 +348,7 @@ class KubernetesClient:
         self._exec = self._user.get('exec') or {}
         provider = self._user.get('auth-provider') or {}
         if provider.get('name') in ('azure', 'gcp', 'oidc'):
-            self._auth = LegacyAuth(provider, self._user_base, user_file, context['user'])
+            self._auth = LegacyAuth(provider, cluster_entry, user_entry, paths)
         if self._user.get('tokenFile') and 'token' not in self._user:
             self._token_file = _file(self._user_base, self._user['tokenFile'])
         if self._server.startswith('https://'):
@@ -630,14 +675,19 @@ class LegacyAuth:
         'oidc': {'id-token', 'refresh-token'},
     }
 
-    def __init__(self, provider: dict, base: Path, source: Path | None, user: str) -> None:
+    def __init__(
+        self, provider: dict, cluster_entry: KubeconfigEntry, user_entry: KubeconfigEntry, paths: tuple[Path, ...]
+    ) -> None:
+        user, source = user_entry
         self._name = provider['name']
         self._has_config = 'config' in provider
         self._config: dict = dict(provider.get('config') or {})
         self._disk_config = self._config
-        self._base = base
+        self._base = source.parent if source is not None else Path.cwd()
         self._source = source
-        self._user = user
+        self._user = user['name']
+        self._paths = paths
+        self._binding = _kubeconfig_binding(cluster_entry, user_entry) if source is not None else None
         self._cached: Credential | None = None
 
     def credential(self) -> Credential | None:
@@ -804,8 +854,19 @@ class LegacyAuth:
                 self._disk_config = refreshed
         self._config = refreshed
 
+    def _bound_config(self, contents: bytes) -> dict:
+        assert self._source is not None
+        try:
+            config = yaml.safe_load(contents)
+            configs = _load_kubeconfigs(self._paths, locked_config=(self._source, config))
+            if _kubeconfig_binding(*_select_kubeconfig(configs)) == self._binding:
+                return config
+        except (OSError, ValueError, TypeError, KeyError, AttributeError, yaml.YAMLError):
+            pass
+        raise ProviderConfigurationError('Kubeconfig cluster binding changed or cannot be verified') from None
+
     def _reload_credentials(self, contents: bytes) -> None:
-        _, _, latest, self._has_config = self._file_credentials(yaml.safe_load(contents))
+        _, _, latest, self._has_config = self._file_credentials(self._bound_config(contents))
         if latest != self._disk_config:
             self._disk_config = self._config = latest
 
@@ -844,9 +905,10 @@ class LegacyAuth:
                 raise KubernetesConfigError('Cannot verify kubeconfig before write-back') from None
             if not same_file:
                 raise KubernetesConfigError('Kubeconfig was replaced during refresh')
+            current_config = self._bound_config(current)
             if current == original:
                 break
-            _, _, latest, _ = self._file_credentials(yaml.safe_load(current))
+            _, _, latest, _ = self._file_credentials(current_config)
             if latest != self._disk_config:
                 self._disk_config = self._config = latest
                 raise KubernetesConfigError('Kubeconfig credentials changed during refresh')

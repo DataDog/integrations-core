@@ -717,6 +717,58 @@ def test_oidc_untrusted_discovery_stops_before_token_exchange(http):
     assert http.created_clients[0].instance.get('tls_verify', True)
 
 
+@pytest.mark.parametrize('split', [False, True], ids=['single-file', 'split-files'])
+@pytest.mark.parametrize('during_refresh', [False, True], ids=['before-adoption', 'before-write-back'])
+def test_file_oidc_rejects_changed_cluster_binding(http, tmp_path, split, during_refresh):
+    provider = {
+        'id-token': jwt(0),
+        'refresh-token': 'old',
+        'idp-issuer-url': OIDC_ISSUER,
+        'client-id': 'test-client',
+        'client-secret': 'test-secret',
+    }
+    config = kubeconfig({'auth-provider': {'name': 'oidc', 'config': provider}})
+    cluster_file = tmp_path / 'config.yaml'
+    user_file = cluster_file
+    path = str(cluster_file)
+    if split:
+        user_file = tmp_path / 'users.yaml'
+        user_file.write_text(yaml.safe_dump({'users': config.pop('users')}))
+        path += f'{os.pathsep}{user_file}'
+    cluster_file.write_text(yaml.safe_dump(config))
+    discovery_url = OIDC_ISSUER + '/.well-known/openid-configuration'
+    token_url = OIDC_ISSUER + '/token'
+    expected_requests = []
+    with KubernetesClient(kubeconfig_path=path) as client:
+        if during_refresh:
+            http.register_response(
+                'GET', discovery_url, FakeHTTPResponse(json_result={'issuer': OIDC_ISSUER, 'token_endpoint': token_url})
+            )
+            reply = FakeHTTPResponse(json_result={'id_token': jwt(4070908800), 'refresh_token': 'new'})
+            decode = reply.json
+
+            def change_trust():
+                config['clusters'][0]['cluster']['tls-server-name'] = 'other.example.test'
+                cluster_file.write_text(yaml.safe_dump(config))
+                return decode()
+
+            reply.json = change_trust
+            http.register_response('POST', token_url, reply)
+            expected_requests = [discovery_url, token_url]
+        else:
+            config['clusters'][0]['cluster']['server'] = 'https://other.example.test'
+            provider['id-token'] = jwt(4070908800)
+            if split:
+                users = yaml.safe_load(user_file.read_bytes())
+                users['users'][0]['user']['auth-provider']['config'] = provider
+                user_file.write_text(yaml.safe_dump(users))
+            cluster_file.write_text(yaml.safe_dump(config))
+        with pytest.raises(KubernetesConfigError, match=r'^Kubeconfig cluster binding changed or cannot be verified$'):
+            client.list('pods')
+    assert [r.url for r in http.requests] == expected_requests
+    assert yaml.safe_load(user_file.read_bytes())['users'][0]['user']['auth-provider']['config'] == provider
+
+
 @pytest.mark.parametrize(
     'mode',
     [
@@ -779,6 +831,8 @@ def test_oidc_refresh_writes_selected_user_for_next_client(http, tmp_path, monke
             competing_config = yaml.safe_load(users_file.read_bytes())
             if mode == 'unrelated-edit':
                 competing_config['users'][1]['user']['token'] = 'updated-by-editor'
+                config['contexts'][1]['context']['namespace'] = 'updated-by-editor'
+                config_file.write_text(yaml.safe_dump(config))
             else:
                 competing_config['users'][0]['user']['auth-provider']['config'] = expected
             if mode == 'replaced-file':
