@@ -24,7 +24,7 @@ The [SPEC](SPEC.md) defines the rollout and event contract.
   generated the explain rows when the reader applies its cap. Collection and rollback still
   share the metrics worker. Overhead on larger customer workloads remains unverified.
 - **Identity and scope.** Cross-member and cross-Agent plan identity are unverified. Other
-  unmarked monitoring SQL may qualify. Whether to tag all built-in reads is an open question.
+  unmarked monitoring SQL may qualify.
 - **Deferred.** An Agent-level Db2 plan obfuscator, MCP, plan-specific health events, and
   multi-member or standby plans need separate work.
 
@@ -33,6 +33,8 @@ The [SPEC](SPEC.md) defines the rollout and event contract.
 1. Reuse the metrics job's package-cache deltas and obfuscated text lookup. Try the highest
    elapsed-time eligible sections first. Use the shared TTL cache to suppress successful
    query-signature and `PLANID` pairs for 15 minutes.
+   The check tags its built-in `MON_GET_*` metric queries with `DDIGNORE` to exclude them
+   from DBM query metrics and plans.
 2. Explain the executable ID and member on a dedicated connection. The reader checks that
    autocommit is off before calling the procedure. It uses the returned key and section number
    to read seven explain tables. The procedure
@@ -54,7 +56,8 @@ event retains the existing query signature, native plan signature, and Db2 ident
 [Payload example](https://github.com/DataDog/integrations-core/blob/965ec4abce242d36fab8ab0bfe6ae1c6ada5595d/ibm_db2/docs/execution-plans/DESIGN.md#plan-event-contract)
 
 Setup errors and read-enabled standby stop the plan batch and back off for five minutes.
-A canceled Db2 statement or a plan above either size limit backs off that section for five
-minutes. Cancellation of the collector and expiration of its deadline leave the section
-eligible the next time its counters advance. Setup and failure telemetry uses Db2 diagnostics
-and fixed descriptions so connection credentials and raw predicates stay out of logs.
+Canceled Db2 statements, plans above either size limit, and unexpected per-section failures
+back off that section for five minutes. Cancellation of the collector and expiration of its
+deadline leave the section eligible the next time its counters advance. Setup and failure
+telemetry uses Db2 diagnostics and fixed descriptions so connection credentials and raw
+predicates stay out of logs.

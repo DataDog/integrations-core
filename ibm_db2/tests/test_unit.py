@@ -523,7 +523,7 @@ def test_retry_connection(aggregator, instance):
         assert ibmdb2._connection.conn != conn1
     assert execute.call_count == 2
     for call in execute.call_args_list:
-        assert call.args[1].startswith("/* service='datadog-agent' */ SELECT ")
+        assert call.args[1].startswith("/* DDIGNORE */ /* service='datadog-agent' */ SELECT ")
     aggregator.assert_service_check(IbmDb2Check.SERVICE_CHECK_CONNECT, IbmDb2Check.OK)
 
 

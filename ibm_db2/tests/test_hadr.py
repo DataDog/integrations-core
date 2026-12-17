@@ -123,6 +123,68 @@ def hadr_hosts(tmp_path_factory: pytest.TempPathFactory) -> Iterator[list[str]]:
             yield hosts
 
 
+@pytest.mark.usefixtures('supported_plan_agent')
+def test_execution_plans_back_off_on_readable_standby(
+    instance: dict, aggregator: AggregatorStub, hadr_hosts: list[str], caplog: pytest.LogCaptureFixture
+):
+    table = f'DBM_PLAN_HADR_{uuid4().hex.upper()}'
+    query = f'SELECT ID FROM {table} WITH UR'
+
+    def execute(connection: Db2Connection, sql: str) -> None:
+        cursor = ibm_db.exec_immediate(connection.ensure_connected(), sql)
+        ibm_db.free_stmt(cursor)
+
+    with ExitStack() as cleanup:
+        connections = []
+        for host in hadr_hosts:
+            config = {
+                **instance,
+                'dbm': True,
+                'host': host,
+                'port': 50000,
+                'execution_plans': {'enabled': True, 'explain_schema': 'DDHADR'},
+            }
+            check = IbmDb2Check('ibm_db2', {}, [config])
+            connection = Db2Connection(check, check._config)
+            cleanup.callback(connection.close)
+            cleanup.callback(check._query_metrics.shutdown)
+            connections.append(connection)
+        primary, standby = connections
+        if re.search(r'HADR_ROLE\s*=\s*STANDBY', _db2('primary', 'db2pd -db datadog -hadr')):
+            primary, standby = standby, primary
+        execute(primary, "CALL SYSPROC.SYSINSTALLOBJECTS('EXPLAIN', 'C', CAST(NULL AS VARCHAR(128)), 'DDHADR')")
+        execute(primary, f'CREATE TABLE {table} (ID INTEGER)')
+        execute(primary, f'INSERT INTO {table} VALUES (1)')
+        for attempt in range(30):
+            try:
+                execute(standby, query)
+                break
+            except Exception:
+                if attempt == 29:
+                    raise
+                sleep(1)
+
+        job = standby._check._query_metrics
+        job.run_job()
+        for _ in range(2):
+            execute(standby, query)
+            job.run_job()
+        warnings = [record.message for record in caplog.records if 'execution plans are unavailable' in record.message]
+        assert len(warnings) == 1 and 'SQLCODE=-1773' in warnings[0]
+        assert not [
+            event for event in aggregator.get_event_platform_events('dbm-samples') if event['dbm_type'] == 'plan'
+        ]
+        assert (
+            sum(
+                row['count']
+                for payload in aggregator.get_event_platform_events('dbm-metrics')
+                for row in payload['ibm_db2_rows']
+                if table in row['query']
+            )
+            == 2
+        )
+
+
 def test_fixed_server_takeover(instance: dict, aggregator: AggregatorStub, hadr_hosts: list[str]):
     """Each server emits only its own executions, with stable identity across reconnect and takeover."""
     table = f'DBM_HADR_{uuid4().hex.upper()}'
