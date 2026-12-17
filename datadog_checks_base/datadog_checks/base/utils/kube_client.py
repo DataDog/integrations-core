@@ -14,7 +14,7 @@ import subprocess
 import sys
 import time
 from collections.abc import Iterator, Mapping
-from contextlib import contextmanager, nullcontext
+from contextlib import ExitStack, contextmanager, nullcontext
 from dataclasses import dataclass
 from datetime import datetime, timezone
 from importlib import import_module
@@ -118,25 +118,21 @@ def _copy_inline_config(value: Any) -> Any:
 KubeconfigEntry = tuple[dict, Path | None]
 
 
-def _load_kubeconfigs(
-    paths: tuple[Path, ...], *, locked_config: tuple[Path, dict] | None = None
-) -> list[KubeconfigEntry]:
+def _parse_kubeconfig(contents: bytes) -> dict:
+    config = yaml.safe_load(contents)
+    if not isinstance(config, dict):
+        raise KubernetesConfigError('Kubernetes kubeconfig file is empty or not a mapping')
+    return config
+
+
+def _load_kubeconfigs(paths: tuple[Path, ...]) -> list[KubeconfigEntry]:
     configs = []
     for path in paths:
         try:
-            if locked_config is None:
-                with _open_kubeconfig(path) as stream:
-                    config = yaml.safe_load(stream.read())
-            elif path == locked_config[0]:
-                config = locked_config[1]
-            else:
-                # The user file is already locked. Do not take a second lock in caller-specific path order.
-                config = yaml.safe_load(path.read_bytes())
+            with _open_kubeconfig(path) as stream:
+                configs.append((_parse_kubeconfig(stream.read()), path))
         except FileNotFoundError:
             continue
-        if not isinstance(config, dict):
-            raise KubernetesConfigError('Kubernetes kubeconfig file is empty or not a mapping')
-        configs.append((config, path))
     return configs
 
 
@@ -615,57 +611,90 @@ class KubernetesClient:
         self.close()
 
 
+def _open_kubeconfig_file(path: Path, *, writable: bool) -> BinaryIO:
+    if writable:
+        try:
+            return path.open('r+b', buffering=0)
+        except OSError as exc:
+            if not isinstance(exc, PermissionError) and exc.errno != errno.EROFS:
+                raise
+    return path.open('rb', buffering=0)
+
+
+@contextmanager
+def _lock_kubeconfig(stream: BinaryIO, deadline: float) -> Iterator[None]:
+    fd = stream.fileno()
+    if os.name == 'nt':
+        import msvcrt
+
+        # Lock a byte beyond the file contents; Windows byte-range locks also affect ordinary reads.
+        lock_offset = 1 << 31
+        stream.seek(lock_offset)
+
+        def lock() -> None:
+            msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+
+        def unlock() -> None:
+            stream.seek(lock_offset)
+            msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
+    else:
+        import fcntl
+
+        mode = fcntl.LOCK_EX if stream.writable() else fcntl.LOCK_SH
+
+        def lock() -> None:
+            fcntl.flock(fd, mode | fcntl.LOCK_NB)
+
+        def unlock() -> None:
+            fcntl.flock(fd, fcntl.LOCK_UN)
+
+    while True:
+        try:
+            lock()
+            break
+        except OSError as exc:
+            if exc.errno not in {errno.EACCES, errno.EAGAIN, errno.EWOULDBLOCK, errno.EDEADLK}:
+                raise
+            if time.monotonic() >= deadline:
+                raise KubernetesConfigError('Timed out waiting to refresh the Kubernetes kubeconfig') from None
+            time.sleep(0.05)
+    try:
+        stream.seek(0)
+        yield
+    finally:
+        unlock()
+
+
 @contextmanager
 def _open_kubeconfig(path: Path) -> Iterator[BinaryIO]:
-    try:
-        stream = path.open('r+b', buffering=0)
-    except OSError as exc:
-        if not isinstance(exc, PermissionError) and exc.errno != errno.EROFS:
-            raise
-        stream = path.open('rb', buffering=0)
+    stream = _open_kubeconfig_file(path, writable=True)
+    with stream, _lock_kubeconfig(stream, time.monotonic() + CREDENTIAL_TIMEOUT):
+        yield stream
 
-    with stream:
-        fd = stream.fileno()
-        if os.name == 'nt':
-            import msvcrt
 
-            # Lock a byte beyond the file contents; Windows byte-range locks also affect ordinary reads.
-            lock_offset = 1 << 31
-            stream.seek(lock_offset)
-
-            def lock() -> None:
-                msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
-
-            def unlock() -> None:
-                stream.seek(lock_offset)
-                msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
-        else:
-            import fcntl
-
-            mode = fcntl.LOCK_EX if stream.writable() else fcntl.LOCK_SH
-
-            def lock() -> None:
-                fcntl.flock(fd, mode | fcntl.LOCK_NB)
-
-            def unlock() -> None:
-                fcntl.flock(fd, fcntl.LOCK_UN)
-
-        deadline = time.monotonic() + CREDENTIAL_TIMEOUT
-        while True:
+@contextmanager
+def _lock_kubeconfig_files(paths: tuple[Path, ...], user_path: Path) -> Iterator[dict[Path, BinaryIO]]:
+    by_identity: dict[tuple[int, int], BinaryIO] = {}
+    by_path: dict[Path, BinaryIO] = {}
+    with ExitStack() as stack:
+        # Open the user file first so its descriptor supplies the lock mode for all of its aliases.
+        for path in dict.fromkeys((user_path, *paths)):
             try:
-                lock()
-                break
-            except OSError as exc:
-                if exc.errno not in {errno.EACCES, errno.EAGAIN, errno.EWOULDBLOCK, errno.EDEADLK}:
+                stream = _open_kubeconfig_file(path, writable=path == user_path)
+            except FileNotFoundError:
+                if path == user_path:
                     raise
-                if time.monotonic() >= deadline:
-                    raise KubernetesConfigError('Timed out waiting to refresh the Kubernetes kubeconfig') from None
-                time.sleep(0.05)
-        try:
-            stream.seek(0)
-            yield stream
-        finally:
-            unlock()
+                continue
+            stack.enter_context(stream)
+            stat = os.fstat(stream.fileno())
+            if not stat.st_ino:
+                raise ProviderConfigurationError('Cannot verify kubeconfig file identity')
+            by_path[path] = by_identity.setdefault((stat.st_dev, stat.st_ino), stream)
+        # Cooperating refreshes lock by physical identity, independent of kubeconfig merge precedence.
+        deadline = time.monotonic() + CREDENTIAL_TIMEOUT
+        for identity in sorted(by_identity):
+            stack.enter_context(_lock_kubeconfig(by_identity[identity], deadline))
+        yield by_path
 
 
 class LegacyAuth:
@@ -695,14 +724,14 @@ class LegacyAuth:
         if self._cached is not None and not self._cached.expired(skew):
             return self._cached
         try:
-            source = _open_kubeconfig(self._source) if self._source is not None else nullcontext(None)
-            with source as stream:
+            locked_files = (
+                _lock_kubeconfig_files(self._paths, self._source) if self._source is not None else nullcontext({})
+            )
+            with locked_files as files:
+                stream = files[self._source] if self._source is not None else None
                 original = stream.read() if stream is not None else b''
                 if stream is not None:
-                    assert self._source is not None
-                    if not os.path.samestat(os.fstat(stream.fileno()), self._source.stat()):
-                        raise KubernetesConfigError('Kubeconfig file was replaced before refresh')
-                    self._reload_credentials(original)
+                    self._reload_credentials(original, files)
                 can_write = stream is None or stream.writable()
                 if self._name == 'gcp':
                     credential, updates = self._gcp()
@@ -711,7 +740,7 @@ class LegacyAuth:
                 else:
                     credential, updates = self._oidc(can_write=can_write)
                 if updates:
-                    self._update(updates, stream, original)
+                    self._update(updates, files, original)
                 self._cached = credential
         except ProviderConfigurationError:
             raise
@@ -843,30 +872,47 @@ class LegacyAuth:
             updates['refresh-token'] = result['refresh_token']
         return credential, updates
 
-    def _update(self, updates: dict, stream: BinaryIO | None, original: bytes) -> None:
+    def _update(self, updates: dict, files: dict[Path, BinaryIO], original: bytes) -> None:
         refreshed = {**self._config, **updates}
-        if stream is not None:
+        if self._source is not None:
             try:
-                self._write_config(stream, original, refreshed)
+                self._write_config(files, original, refreshed)
             except OSError:
                 LOGGER.warning('Could not persist refreshed Kubernetes %s credentials', self._name)
             else:
                 self._disk_config = refreshed
         self._config = refreshed
 
-    def _bound_config(self, contents: bytes) -> dict:
+    def _bound_config(self, contents: bytes, files: dict[Path, BinaryIO]) -> dict:
         assert self._source is not None
+        error = 'Kubeconfig cluster binding changed or cannot be verified'
         try:
-            config = yaml.safe_load(contents)
-            configs = _load_kubeconfigs(self._paths, locked_config=(self._source, config))
+            config = _parse_kubeconfig(contents)
+            parsed = {files[self._source]: config}
+            configs: list[KubeconfigEntry] = []
+            for path in self._paths:
+                stream = files.get(path)
+                try:
+                    info = path.stat()
+                except FileNotFoundError:
+                    if stream is None:
+                        continue
+                    raise
+                # A path may have appeared or been replaced by an editor that ignores the locks.
+                if stream is None or not os.path.samestat(os.fstat(stream.fileno()), info):
+                    raise ProviderConfigurationError(error)
+                if stream not in parsed:
+                    stream.seek(0)
+                    parsed[stream] = _parse_kubeconfig(stream.read())
+                configs.append((parsed[stream], path))
             if _kubeconfig_binding(*_select_kubeconfig(configs)) == self._binding:
                 return config
         except (OSError, ValueError, TypeError, KeyError, AttributeError, yaml.YAMLError):
             pass
-        raise ProviderConfigurationError('Kubeconfig cluster binding changed or cannot be verified') from None
+        raise ProviderConfigurationError(error) from None
 
-    def _reload_credentials(self, contents: bytes) -> None:
-        _, _, latest, self._has_config = self._file_credentials(self._bound_config(contents))
+    def _reload_credentials(self, contents: bytes, files: dict[Path, BinaryIO]) -> None:
+        _, _, latest, self._has_config = self._file_credentials(self._bound_config(contents, files))
         if latest != self._disk_config:
             self._disk_config = self._config = latest
 
@@ -884,8 +930,9 @@ class LegacyAuth:
             raise KubernetesConfigError('Kubeconfig provider settings changed; recreate the client')
         return users, index, latest, 'config' in provider
 
-    def _write_config(self, stream: BinaryIO, original: bytes, refreshed: dict) -> None:
+    def _write_config(self, files: dict[Path, BinaryIO], original: bytes, refreshed: dict) -> None:
         assert self._source is not None
+        stream = files[self._source]
         for attempt in range(2):
             config = yaml.safe_load(original)
             users, index, _, _ = self._file_credentials(config)
@@ -905,7 +952,7 @@ class LegacyAuth:
                 raise KubernetesConfigError('Cannot verify kubeconfig before write-back') from None
             if not same_file:
                 raise KubernetesConfigError('Kubeconfig was replaced during refresh')
-            current_config = self._bound_config(current)
+            current_config = self._bound_config(current, files)
             if current == original:
                 break
             _, _, latest, _ = self._file_credentials(current_config)

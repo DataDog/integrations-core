@@ -1040,6 +1040,90 @@ def test_read_only_kubeconfig_waits_for_a_complete_snapshot(http, tmp_path, monk
     ]
 
 
+def test_overlapping_kubeconfigs_wait_for_secondary_writer(http, tmp_path, monkeypatch):
+    writer_path, reader_path = tmp_path / 'writer.yaml', tmp_path / 'reader.yaml'
+    for path in (writer_path, reader_path):
+        issuer = f'{OIDC_ISSUER}/{path.stem}'
+        provider = {
+            'id-token': jwt(0),
+            'refresh-token': 'old',
+            'idp-issuer-url': issuer,
+            'client-id': path.stem,
+            'client-secret': 'test',
+        }
+        config = kubeconfig({'auth-provider': {'name': 'oidc', 'config': provider}})
+        config['users'][0]['name'] = path.stem
+        context = config['contexts'][-1]
+        context['name'] = config['current-context'] = path.stem
+        context['context']['user'] = path.stem
+        path.write_text(yaml.safe_dump(config))
+        token_url = issuer + '/token'
+        http.register_response(
+            'GET',
+            issuer + '/.well-known/openid-configuration',
+            FakeHTTPResponse(json_result={'issuer': issuer, 'token_endpoint': token_url}),
+        )
+        http.register_response(
+            'POST', token_url, FakeHTTPResponse(json_result={'id_token': jwt(4070908800), 'refresh_token': path.stem})
+        )
+    http.register_response('GET', SERVER + '/api/v1/pods', FakeHTTPResponse(json_result={'items': []}))
+    alias = tmp_path / 'writer-alias.yaml'
+    alias.hardlink_to(writer_path)
+    writer_config = os.pathsep.join(map(str, (reader_path, writer_path, alias)))
+    reader_config = os.pathsep.join(map(str, (writer_path, reader_path)))
+    partial_write, finish_write, reader_opened = (Event() for _ in range(3))
+    reader_thread = None
+    real_open = Path.open
+
+    def open_config(path, mode='r', *args, **kwargs):
+        stream = real_open(path, mode, *args, **kwargs)
+        if path != writer_path:
+            return stream
+        if current_thread() is reader_thread:
+            reader_opened.set()
+            return stream
+        if mode != 'r+b':
+            return stream
+        wrapper = MagicMock(wraps=stream)
+        wrapper.__exit__.side_effect = stream.__exit__
+
+        def pause_after_partial_write(payload):
+            written = stream.write(payload[:7])
+            stream.truncate()
+            partial_write.set()
+            assert finish_write.wait(5), 'test did not release the writer'
+            return written + stream.write(payload[written:])
+
+        wrapper.write.side_effect = pause_after_partial_write
+        return wrapper
+
+    def collect(reader):
+        nonlocal reader_thread
+        reader_thread = current_thread()
+        return reader.list('pods')
+
+    with (
+        KubernetesClient(kubeconfig_path=writer_config) as writer,
+        KubernetesClient(kubeconfig_path=reader_config) as reader,
+        ThreadPoolExecutor(max_workers=2) as pool,
+    ):
+        monkeypatch.setattr(Path, 'open', open_config)
+        writing = pool.submit(writer.list, 'pods')
+        try:
+            assert partial_write.wait(5)
+            reading = pool.submit(collect, reader)
+            assert reader_opened.wait(5)
+            with pytest.raises(TimeoutError):
+                reading.result(timeout=0.3)
+            assert [r.url for r in http.requests if r.method == 'POST'] == [f'{OIDC_ISSUER}/writer/token']
+        finally:
+            finish_write.set()
+        assert writing.result(timeout=5) == reading.result(timeout=5) == []
+    for path in (writer_path, reader_path):
+        saved = yaml.safe_load(path.read_bytes())['users'][0]['user']['auth-provider']['config']
+        assert saved['refresh-token'] == path.stem
+
+
 def test_overlapping_refreshes_preserve_both_users(http, tmp_path):
     first_refresh = Event()
     finish_first = Event()
