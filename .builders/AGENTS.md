@@ -11,10 +11,14 @@ file.
 - On Windows, fetch with `Get-RemoteFile -Uri ... -Path ... -Hash '<sha256>'`
   (see `images/helpers.ps1`). The hash is mandatory for these downloads.
 - On Linux, verify with `echo "<sha256>  <file>" | sha256sum --check` (or the
-  `SHA256=` argument to `install-from-source.sh`). Scripts that also run on
-  macOS (`install-from-source.sh` and everything under `images/macos/`) must
-  use `sha256sum -c -` instead: the `sha256sum` that macOS 15 ships rejects
-  GNU's `--check`, and `-c -` works with both.
+  `SHA256=` argument to `install-from-source.sh`).
+- On macOS (everything under `images/macos/`, and the macOS branch of
+  `install-from-source.sh`), verify with `echo "<sha256>  <file>" | shasum -a 256 -c -`.
+  The `sha256sum` that macOS ships exits 0 when its input is empty or
+  malformed, so an empty hash would pass. The macOS jobs install no Homebrew
+  packages: Homebrew has no bottles for Intel macOS, and building them from
+  source depends on downloads that time out from GitHub runners. Use only
+  commands macOS ships, such as `getconf _NPROCESSORS_ONLN` instead of `nproc`.
 
 Existing entries (7-Zip, Git, Rust, Python, OpenSSL, NASM, Perl, PostgreSQL,
 etc.) all follow this pattern; match it for anything new.
