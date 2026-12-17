@@ -215,7 +215,7 @@ def test_plan_error_retry(
         assert load.call_count == 2
 
 
-@pytest.mark.parametrize('failure_kind', ['result-bytes', 'read-rows', 'timeout'])
+@pytest.mark.parametrize('failure_kind', ['result-bytes', 'read-rows', 'timeout', 'unexpected'])
 def test_plan_retries_short_section_failures(
     collector: execution_plans.ExecutionPlanCollector,
     aggregator: AggregatorStub,
@@ -227,6 +227,7 @@ def test_plan_retries_short_section_failures(
         'result-bytes': ({'predicate_text': 'é' * (execution_plans.MAX_PLAN_EVENT_BYTES // 2)}, 'plan-too-large'),
         'read-rows': (execution_plans.PlanTooLarge(), 'plan-too-large'),
         'timeout': (execution_plans.PlanReadError('EXPLAIN_OPERATOR', RuntimeError('SQLCODE=-952')), 'load-plan--952'),
+        'unexpected': (RuntimeError('unexpected plan failure'), 'load-plan-unknown'),
     }
     failure, error = failures[failure_kind]
     small = {'operators': [{'operator_type': 'TBSCAN'}]}

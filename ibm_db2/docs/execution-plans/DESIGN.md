@@ -56,7 +56,8 @@ event retains the existing query signature, native plan signature, and Db2 ident
 [Payload example](https://github.com/DataDog/integrations-core/blob/965ec4abce242d36fab8ab0bfe6ae1c6ada5595d/ibm_db2/docs/execution-plans/DESIGN.md#plan-event-contract)
 
 Setup errors and read-enabled standby stop the plan batch and back off for five minutes.
-A canceled Db2 statement or a plan above either size limit backs off that section for five
-minutes. Cancellation of the collector and expiration of its deadline leave the section
-eligible the next time its counters advance. Setup and failure telemetry uses Db2 diagnostics
-and fixed descriptions so connection credentials and raw predicates stay out of logs.
+Canceled Db2 statements, plans above either size limit, and unexpected per-section failures
+back off that section for five minutes. Cancellation of the collector and expiration of its
+deadline leave the section eligible the next time its counters advance. Setup and failure
+telemetry uses Db2 diagnostics and fixed descriptions so connection credentials and raw
+predicates stay out of logs.

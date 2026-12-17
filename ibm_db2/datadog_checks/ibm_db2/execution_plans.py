@@ -193,6 +193,7 @@ class ExecutionPlanCollector:
                     break
                 except Exception:
                     self._count_error('load-plan-unknown')
+                    self._section_errors[section] = PLAN_RETRY_INTERVAL
                 else:
                     self._seen_plans.acquire(pair)
                     submitted += 1
