@@ -28,38 +28,34 @@ def ai_runs_dir(repo_root: str | Path) -> Path:
     return Path(repo_root) / ".ddev" / TOGO_EXECUTIONS_DIR
 
 
-def has_resumable_run(flow: ResolvedFlow, runs_dir: Path) -> bool:
-    """Return True if an incomplete run exists for *flow*.
+def flow_resume_state(flow: ResolvedFlow, runs_dir: Path) -> tuple[bool, set[str]]:
+    """Return resume availability and the phases whose saved results can be reused.
 
-    A run is resumable when ``checkpoints.yaml`` exists inside the flow's run
-    directory, is non-empty, and ``resolve_resume_state`` (the same logic the
-    orchestrator uses to resume) finds at least one scheduled phase that
-    hasn't reached a dependency-closed success.
-
-    Args:
-        flow: The flow to check.
-        runs_dir: Base directory that contains per-flow run sub-directories.
+    A run is resumable if its checkpoint is non-empty and the orchestrator's
+    resume logic finds that not all scheduled phases are complete.
     """
-    checkpoints_path = runs_dir / flow_slug(flow) / "checkpoints.yaml"
-    if not checkpoints_path.exists():
-        return False
-
-    manager = CheckpointManager(checkpoints_path)
+    manager = CheckpointManager(runs_dir / flow_slug(flow) / "checkpoints.yaml")
     try:
         checkpoints = manager.read()
     except Exception:
-        return False
+        return False, set()
 
     if not checkpoints:
-        return False
+        return False, set()
 
     try:
         completed, _frontier = resolve_resume_state(flow, manager)
     except ConfigError:
-        return False
+        return False, set()
 
     scheduled = {entry.phase for entry in flow.flow}
-    return completed != scheduled
+    return completed != scheduled, completed
+
+
+def has_resumable_run(flow: ResolvedFlow, runs_dir: Path) -> bool:
+    """Return whether an incomplete run exists for the flow."""
+    resumable, _completed = flow_resume_state(flow, runs_dir)
+    return resumable
 
 
 def resume_completed_phases(flow: ResolvedFlow, runs_dir: Path) -> set[str]:
