@@ -251,6 +251,148 @@ def test_cinder_discovered_resource_url(
     )
 
 
+@pytest.mark.parametrize('file_mode', [True, False], ids=['clouds.yaml', 'direct config'])
+@pytest.mark.parametrize('suffix', ['', '/'], ids=['bare version', 'trailing slash'])
+def test_versioned_glance_and_ironic_catalogs(file_mode: bool, suffix: str):
+    # A versioned catalog must preserve the proxy prefix and the negotiated Ironic range.
+    glance = 'http://127.0.0.1:9292/proxy/image/v2'
+    ironic = 'http://127.0.0.1:6385/proxy/baremetal/v1'
+    image_root = glance if file_mode else f'{glance}{suffix}/v2'
+    baremetal_root = ironic if file_mode else f'{ironic}{suffix}/v1'
+    api, http = make_api(
+        {
+            ironic + suffix: {'version': {'id': 'v1', 'min_version': '1.1', 'version': '1.80'}},
+            image_root + '/images': {'images': [{'id': 'image'}]},
+            image_root + '/images/image/members': {'members': [{'member_id': 'member'}]},
+            baremetal_root + '/nodes/detail': {'nodes': [{'uuid': 'node', 'provision_state': 'active'}]},
+            baremetal_root + '/ports/detail': {'ports': [{'uuid': 'port'}]},
+        },
+        negotiate=file_mode,
+    )
+    api._catalog = Catalog(
+        [
+            {'type': service, 'endpoints': [{'interface': 'public', 'url': url + suffix}]}
+            for service, url in [('image', glance), ('baremetal', ironic)]
+        ],
+        'public',
+        None,
+    )
+
+    assert api.get_glance_images() == [{'id': 'image'}]
+    assert api.get_glance_members('image') == [{'member_id': 'member'}]
+    assert api.get_baremetal_nodes() == [{'uuid': 'node', 'provision_state': 'active'}]
+    assert api.get_baremetal_ports() == [{'uuid': 'port'}]
+    assert [call.args[0] for call in http.get.call_args_list].count(ironic + suffix) == int(file_mode)
+    assert headers_sent(http, baremetal_root + '/nodes/detail') == (
+        {'OpenStack-API-Version': 'baremetal 1.80', 'X-OpenStack-Ironic-API-Version': '1.80'} if file_mode else None
+    )
+
+
+@pytest.mark.parametrize(
+    ('file_mode', 'catalog_url', 'advertised_url', 'resource_root'),
+    [
+        pytest.param(
+            True,
+            COMPUTE_ROOT.removesuffix('/v2.1') + '/project',
+            'v2.1/',
+            COMPUTE_ROOT + '/project',
+            id='unversioned project URL',
+        ),
+        pytest.param(
+            True, COMPUTE_ROOT.removesuffix('/v2.1'), COMPUTE_ROOT + '/', COMPUTE_ROOT, id='unversioned catalog'
+        ),
+        pytest.param(
+            True, COMPUTE_ROOT + '/project', COMPUTE_ROOT + '/', COMPUTE_ROOT + '/project', id='versioned project URL'
+        ),
+        pytest.param(
+            False,
+            COMPUTE_ROOT.removesuffix('/v2.1'),
+            COMPUTE_ROOT + '/',
+            COMPUTE_ROOT.removesuffix('/v2.1'),
+            id='direct unchanged',
+        ),
+        pytest.param(
+            True,
+            COMPUTE_ROOT.removesuffix('/v2.1'),
+            'http://other.example/v2.1/',
+            COMPUTE_ROOT.removesuffix('/v2.1'),
+            id='different origin ignored',
+        ),
+        pytest.param(
+            True,
+            COMPUTE_ROOT.removesuffix('/v2.1'),
+            'http://[invalid',
+            COMPUTE_ROOT.removesuffix('/v2.1'),
+            id='malformed link ignored',
+        ),
+    ],
+)
+def test_nova_discovered_resource_url(file_mode: bool, catalog_url: str, advertised_url: str, resource_root: str):
+    # Unversioned file-mode catalogs need the same vetted version path for all Nova requests in a scope.
+    discovery = catalog_url.removesuffix('project')
+    version = nova_root('2.1', '2.93')['version']
+    version['links'] = [{'rel': 'self', 'href': advertised_url}]
+    api, http = make_api(
+        {
+            discovery: {'versions': [version]},
+            resource_root + '/limits': {'limits': {'absolute': {'maxTotalInstances': 10}}},
+            resource_root + '/servers/detail': {'servers': [{'id': 'server'}]},
+        },
+        negotiate=file_mode,
+    )
+    api._catalog = Catalog(
+        [{'type': 'compute', 'endpoints': [{'interface': 'public', 'url': catalog_url}]}], 'public', None
+    )
+
+    assert api.get_compute_limits('project') == {'absolute': {'maxTotalInstances': 10}}
+    assert api.get_compute_servers('project') == [{'id': 'server'}]
+    urls = [call.args[0] for call in http.get.call_args_list]
+    assert urls.count(discovery) == int(file_mode)
+    assert [url for url in urls if url != discovery] == [resource_root + '/limits', resource_root + '/servers/detail']
+    assert headers_sent(http, resource_root + '/servers/detail') == (
+        {'OpenStack-API-Version': 'compute 2.93', 'X-OpenStack-Nova-API-Version': '2.93'} if file_mode else None
+    )
+
+
+@pytest.mark.parametrize(
+    ('resource', 'path'), [('members', '/pools/pool/members'), ('healthmonitors', '/healthmonitors')]
+)
+@pytest.mark.parametrize('file_mode', [True, False], ids=['clouds.yaml', 'direct config'])
+def test_octavia_member_and_healthmonitor_pagination(resource: str, path: str, file_mode: bool):
+    # The SDK followed actual Octavia next links without passing paginated_limit.
+    endpoint = 'http://127.0.0.1:9876/octavia'
+    url = endpoint + '/v2/lbaas' + path
+    api, http = make_api({}, negotiate=file_mode)
+    api._catalog = Catalog(
+        [{'type': 'load-balancer', 'endpoints': [{'interface': 'public', 'url': endpoint}]}], 'public', None
+    )
+    api.config.paginated_limit = 1
+    queries = []
+
+    def get(url_: str, *, params: dict[str, str], **kwargs) -> MockResponse:
+        assert url_ == url
+        queries.append(dict(params))
+        if params.get('marker') == 'first':
+            return MockResponse(json_data={resource: [{'id': 'second'}]})
+        return MockResponse(
+            json_data={
+                resource: [{'id': 'first'}],
+                f'{resource}_links': [{'rel': 'next', 'href': f'{url}?marker=first'}],
+            }
+        )
+
+    http.get.side_effect = get
+    if resource == 'members':
+        rows = api.get_load_balancer_pool_members('pool', 'project')
+    else:
+        rows = api.get_load_balancer_healthmonitors('project')
+
+    assert [row['id'] for row in rows] == (['first', 'second'] if file_mode else ['first'])
+    assert queries == [{'project_id': 'project'}] + (
+        [{'project_id': 'project', 'marker': 'first'}] if file_mode else []
+    )
+
+
 @pytest.mark.parametrize(
     ('request_resource', 'url', 'roots', 'expected'),
     [
