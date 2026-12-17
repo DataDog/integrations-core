@@ -11,7 +11,7 @@
 # Hash inputs are defined in .builders/inputs_hash.py (SHARED_INPUTS,
 # RESOLUTION_INPUTS).
 [resolution]
-hash = "89306462a3a4dc451589e5a00ce272c49a431e886afc657cf7eaf3586b2c7dba"
+hash = "12dad80477856b03417b2d940be6ebfadb9c5316e9433f299af3bc2e34933636"
 
 [images]
 linux-aarch64 = "88d2157193502e623331f55738c7a2308d3abce9194c5dfb35c0435a6dc6d43c"
