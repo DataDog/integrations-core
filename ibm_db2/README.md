@@ -341,7 +341,7 @@ monitoring user permission to explain cached sections and read the resulting row
 ```sql
 CALL SYSPROC.SYSINSTALLOBJECTS('EXPLAIN', 'C', CAST(NULL AS VARCHAR(128)), 'DATADOG');
 GRANT EXECUTE ON PROCEDURE SYSPROC.EXPLAIN_FROM_SECTION TO USER <DATADOG_USER>;
--- Repeat for each table created by SYSINSTALLOBJECTS in DATADOG:
+-- Repeat for each table that SELECT TABNAME FROM SYSCAT.TABLES WHERE TABSCHEMA = 'DATADOG' returns:
 GRANT INSERT ON TABLE DATADOG.<EXPLAIN_TABLE> TO USER <DATADOG_USER>;
 
 -- Grant SELECT on the seven tables the Agent reads:
