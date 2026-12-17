@@ -1,0 +1,1 @@
+Collect the metrics that vLLM 0.11 and later export through Ray with the `ray_vllm_` prefix.
