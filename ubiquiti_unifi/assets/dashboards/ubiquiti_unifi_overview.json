@@ -554,37 +554,37 @@
                     {
                       "data_source": "metrics",
                       "name": "status",
-                      "query": "min:ubiquiti_unifi.site.subsystem.status{$console_host,$site_name} by {site_name,subsystem}",
+                      "query": "min:ubiquiti_unifi.site.subsystem.status{$console_host,$site_name} by {console_host,site_name,subsystem}",
                       "aggregator": "last"
                     },
                     {
                       "data_source": "metrics",
                       "name": "users",
-                      "query": "sum:ubiquiti_unifi.site.subsystem.users{$console_host,$site_name} by {site_name,subsystem}",
+                      "query": "sum:ubiquiti_unifi.site.subsystem.users{$console_host,$site_name} by {console_host,site_name,subsystem}",
                       "aggregator": "last"
                     },
                     {
                       "data_source": "metrics",
                       "name": "guests",
-                      "query": "sum:ubiquiti_unifi.site.subsystem.guests{$console_host,$site_name} by {site_name,subsystem}",
+                      "query": "sum:ubiquiti_unifi.site.subsystem.guests{$console_host,$site_name} by {console_host,site_name,subsystem}",
                       "aggregator": "last"
                     },
                     {
                       "data_source": "metrics",
                       "name": "iot",
-                      "query": "sum:ubiquiti_unifi.site.subsystem.iot{$console_host,$site_name} by {site_name,subsystem}",
+                      "query": "sum:ubiquiti_unifi.site.subsystem.iot{$console_host,$site_name} by {console_host,site_name,subsystem}",
                       "aggregator": "last"
                     },
                     {
                       "data_source": "metrics",
                       "name": "rx",
-                      "query": "avg:ubiquiti_unifi.site.subsystem.bandwidth.rx.rate{$console_host,$site_name} by {site_name,subsystem}",
+                      "query": "avg:ubiquiti_unifi.site.subsystem.bandwidth.rx.rate{$console_host,$site_name} by {console_host,site_name,subsystem}",
                       "aggregator": "avg"
                     },
                     {
                       "data_source": "metrics",
                       "name": "tx",
-                      "query": "avg:ubiquiti_unifi.site.subsystem.bandwidth.tx.rate{$console_host,$site_name} by {site_name,subsystem}",
+                      "query": "avg:ubiquiti_unifi.site.subsystem.bandwidth.tx.rate{$console_host,$site_name} by {console_host,site_name,subsystem}",
                       "aggregator": "avg"
                     }
                   ],
@@ -693,19 +693,19 @@
                     {
                       "data_source": "metrics",
                       "name": "status",
-                      "query": "min:ubiquiti_unifi.wan.status{$console_host,$site_name,$device_name,$device_id,$wan_interface} by {site_name,wan_interface,isp_name}",
+                      "query": "min:ubiquiti_unifi.wan.status{$console_host,$site_name,$device_name,$device_id,$wan_interface} by {console_host,site_name,wan_interface,isp_name}",
                       "aggregator": "last"
                     },
                     {
                       "data_source": "metrics",
                       "name": "avail",
-                      "query": "avg:ubiquiti_unifi.wan.availability{$console_host,$site_name,$device_name,$device_id,$wan_interface} by {site_name,wan_interface,isp_name}",
+                      "query": "avg:ubiquiti_unifi.wan.availability{$console_host,$site_name,$device_name,$device_id,$wan_interface} by {console_host,site_name,wan_interface,isp_name}",
                       "aggregator": "last"
                     },
                     {
                       "data_source": "metrics",
                       "name": "lat",
-                      "query": "avg:ubiquiti_unifi.wan.latency{$console_host,$site_name,$device_name,$device_id,$wan_interface} by {site_name,wan_interface,isp_name}",
+                      "query": "avg:ubiquiti_unifi.wan.latency{$console_host,$site_name,$device_name,$device_id,$wan_interface} by {console_host,site_name,wan_interface,isp_name}",
                       "aggregator": "avg"
                     }
                   ],
@@ -2645,7 +2645,7 @@
                     {
                       "data_source": "metrics",
                       "name": "st",
-                      "query": "sum:ubiquiti_unifi.device.state{$console_host,$site_name,$device_type,$device_name,$device_id} by {device_state}"
+                      "query": "sum:ubiquiti_unifi.device.state{$console_host,$site_name,$device_type,$device_name,$device_id} by {device_state}.fill(null)"
                     }
                   ],
                   "formulas": [
@@ -3847,7 +3847,7 @@
                     {
                       "data_source": "metrics",
                       "name": "st",
-                      "query": "min:ubiquiti_unifi.interface.poe.status{$console_host,$site_name,$device_type,$device_name,$device_id} by {device_name,interface,poe_standard,poe_state,poe_enabled}",
+                      "query": "min:ubiquiti_unifi.interface.poe.status{$console_host,$site_name,$device_type,$device_name,$device_id} by {device_id,device_name,interface,poe_standard}.fill(null)",
                       "aggregator": "last"
                     }
                   ],
@@ -4496,31 +4496,31 @@
                     {
                       "data_source": "metrics",
                       "name": "ch",
-                      "query": "avg:ubiquiti_unifi.radio.channel{$console_host,$site_name,$device_type,$device_name,$device_id,$radio_band} by {device_name,radio_band,wlan_standard}",
+                      "query": "avg:ubiquiti_unifi.radio.channel{$console_host,$site_name,$device_type,$device_name,$device_id,$radio_band} by {device_id,device_name,radio_band,radio_name,radio_index,wlan_standard}",
                       "aggregator": "last"
                     },
                     {
                       "data_source": "metrics",
                       "name": "cw",
-                      "query": "avg:ubiquiti_unifi.radio.channel_width{$console_host,$site_name,$device_type,$device_name,$device_id,$radio_band} by {device_name,radio_band,wlan_standard}",
+                      "query": "avg:ubiquiti_unifi.radio.channel_width{$console_host,$site_name,$device_type,$device_name,$device_id,$radio_band} by {device_id,device_name,radio_band,radio_name,radio_index,wlan_standard}",
                       "aggregator": "last"
                     },
                     {
                       "data_source": "metrics",
                       "name": "txp",
-                      "query": "avg:ubiquiti_unifi.radio.tx_power{$console_host,$site_name,$device_type,$device_name,$device_id,$radio_band} by {device_name,radio_band,wlan_standard}",
+                      "query": "avg:ubiquiti_unifi.radio.tx_power{$console_host,$site_name,$device_type,$device_name,$device_id,$radio_band} by {device_id,device_name,radio_band,radio_name,radio_index,wlan_standard}",
                       "aggregator": "last"
                     },
                     {
                       "data_source": "metrics",
                       "name": "cli",
-                      "query": "sum:ubiquiti_unifi.radio.clients{$console_host,$site_name,$device_type,$device_name,$device_id,$radio_band} by {device_name,radio_band,wlan_standard}",
+                      "query": "sum:ubiquiti_unifi.radio.clients{$console_host,$site_name,$device_type,$device_name,$device_id,$radio_band} by {device_id,device_name,radio_band,radio_name,radio_index,wlan_standard}",
                       "aggregator": "last"
                     },
                     {
                       "data_source": "metrics",
                       "name": "sat",
-                      "query": "avg:ubiquiti_unifi.radio.satisfaction{$console_host,$site_name,$device_type,$device_name,$device_id,$radio_band} by {device_name,radio_band,wlan_standard}",
+                      "query": "avg:ubiquiti_unifi.radio.satisfaction{$console_host,$site_name,$device_type,$device_name,$device_id,$radio_band} by {device_id,device_name,radio_band,radio_name,radio_index,wlan_standard}",
                       "aggregator": "last"
                     }
                   ],
