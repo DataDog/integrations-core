@@ -113,6 +113,7 @@ files:
         value.example:
           - proxyv2
           - proxyv2-rhel8
+          - istio-proxyv2
     - template: init_config
       options: []
     - template: instances
