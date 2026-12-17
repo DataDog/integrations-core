@@ -318,12 +318,12 @@ and available coordinator events and omits lock details and blocker links for th
 
 #### Enable execution plan collection
 
-Execution plan collection is opt-in during Preview. It requires Agent 7.86.0 or later,
-DBM, and query metrics.
+Execution plan collection is opt-in for single-member Db2 LUW databases. It requires
+Agent 7.86.0 or later, DBM, and query metrics.
+
 The Agent samples the plans Db2 used for statements in the package cache and reports
 the optimizer's estimated rows and costs. It attempts up to five explains per query metrics
-run and skips plans that exceed its read or event size limits. The DBM UI does not yet
-display these plans.
+run and skips plans that exceed its read or event size limits.
 
 A cached section is eligible only if its execution count increases after the Agent first
 observes it, so collection can miss queries that run only once.
