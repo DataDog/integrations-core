@@ -17,8 +17,11 @@ file.
   The `sha256sum` that macOS ships exits 0 when its input is empty or
   malformed, so an empty hash would pass. The macOS jobs install no Homebrew
   packages: Homebrew has no bottles for Intel macOS, and building them from
-  source depends on downloads that time out from GitHub runners. Use only
-  commands macOS ships, such as `getconf _NPROCESSORS_ONLN` instead of `nproc`.
+  source depends on downloads that time out from GitHub runners. Scripts under
+  `images/macos/` use only commands macOS ships. A script shared with Linux may
+  call a Linux-only command if it falls back to one macOS ships, as
+  `install-from-source.sh` does with `nproc || getconf _NPROCESSORS_ONLN`:
+  `nproc` respects the container's CPU affinity on Linux, `getconf` does not.
 
 Existing entries (7-Zip, Git, Rust, Python, OpenSSL, NASM, Perl, PostgreSQL,
 etc.) all follow this pattern; match it for anything new.
