@@ -2,18 +2,12 @@
 # All rights reserved
 # Licensed under a 3-clause BSD style license (see LICENSE)
 
-import asyncio
-
 import anthropic
 import httpx2
 
-from ddev.ai.agent.exceptions import AgentConnectionError, AgentError, ModelAccessError
-from ddev.ai.agent.provider import ModelAccessCheck
-from ddev.ai.errors import RunAbortError
 from ddev.ai.model_catalog import ANTHROPIC, ANTHROPIC_MESSAGES, ResolvedModel
 from ddev.ai.runtime.connections import DirectAuthScheme, RouteConnection
 
-CHECK_TIMEOUT = 15
 DIRECT_AUTH = DirectAuthScheme("Authorization", "Bearer ")
 # Skip SDK credential discovery and satisfy header validation before the transport runs.
 SDK_AUTH_DISABLED = "togo-transport-auth"
@@ -45,32 +39,3 @@ def messages_headers(client: anthropic.AsyncAnthropic, model: ResolvedModel) -> 
         flags = f"{defaults.get('anthropic-beta', '')},{headers['anthropic-beta']}".split(",")
         headers["anthropic-beta"] = ",".join(dict.fromkeys(flag.strip() for flag in flags if flag.strip()))
     return dict(headers)
-
-
-async def check_messages_access(client: anthropic.AsyncAnthropic, model: ResolvedModel) -> ModelAccessCheck:
-    """Verify Messages access with a one-token request and report failures without response bodies."""
-    requested_model = model.binding.model
-    try:
-        async with asyncio.timeout(CHECK_TIMEOUT):
-            response = await client.messages.with_raw_response.create(
-                model=requested_model,
-                max_tokens=1,
-                messages=[{"role": "user", "content": "Hi"}],
-                extra_headers=messages_headers(client, model),
-            )
-            message = await response.parse()
-    except (TimeoutError, anthropic.APITimeoutError):
-        raise AgentConnectionError("Model access check timed out.", timed_out=True) from None
-    except anthropic.APIConnectionError as error:
-        if isinstance(error.__cause__, (AgentError, RunAbortError)):
-            raise error.__cause__ from None
-        raise AgentConnectionError("Model access check could not connect.") from None
-    except anthropic.APIStatusError as error:
-        raise ModelAccessError(error.status_code) from None
-    except anthropic.APIError:
-        raise ModelAccessError() from None
-    return ModelAccessCheck(
-        response.status_code,
-        requested_model,
-        message.model in (requested_model, requested_model.partition("/")[2]),
-    )
