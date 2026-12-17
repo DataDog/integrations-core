@@ -5,13 +5,21 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
 from dataclasses import replace
 from pathlib import Path
+from types import SimpleNamespace
+from typing import TYPE_CHECKING
 
+import pytest
 from rich.text import Text
 
 from ddev.ai.config.errors import ErrorKind, FlowError
 from ddev.ai.config.models import ConfigStatus, FlowResult
+
+if TYPE_CHECKING:
+    from ddev.ai.config.models import ResolvedFlow
+    from ddev.cli.meta.ai.tui.app import TogoApp
 
 # ---------------------------------------------------------------------------
 # TogoApp: screen stack after mount
@@ -283,7 +291,6 @@ async def test_flow_card_keeps_resumable_footer_with_long_description(make_flow,
         await pilot.pause()
         card = app.screen.query_one("FlowCard")
         card.resumable = True
-        await card.recompose()
         await pilot.pause()
 
         footer = card.query_one(".flow-card-footer")
@@ -348,7 +355,7 @@ async def test_main_screen_empty_provider_no_cards(make_togo_app):
 
 async def test_resume_discovery_uses_repository_root_when_cwd_differs(tmp_path, monkeypatch, make_flow, make_togo_app):
     """Dashboard and flow details discover runs below the configured repository."""
-    from textual.widgets import Button
+    from textual.widgets import Button, Static
 
     from ddev.cli.meta.ai.tui.runs import flow_slug
     from ddev.cli.meta.ai.tui.screens.flow import FlowScreen
@@ -379,8 +386,111 @@ async def test_resume_discovery_uses_repository_root_when_cwd_differs(tmp_path, 
     async with app.run_test(size=(120, 50)) as pilot:
         await pilot.pause()
         card = app.screen.query_one(FlowCard)
-        assert card.resumable
+        assert "resumable run available" in str(card.query_one(".flow-card-footer", Static).render())
         card.action_select()
         await pilot.pause()
         assert isinstance(app.screen, FlowScreen)
         assert app.screen.query_one("#resume", Button).display
+
+
+@pytest.mark.parametrize("complete_run", [True, False], ids=["completed", "cleared"])
+async def test_resume_controls_follow_checkpoint_changes(
+    tmp_path: Path,
+    make_flow: Callable[..., ResolvedFlow],
+    make_togo_app: Callable[[list[ResolvedFlow]], TogoApp],
+    complete_run: bool,
+):
+    """Returning from execution must not leave either resume control showing stale state."""
+    from textual.widgets import Button, Static
+
+    from ddev.ai.runtime.checkpoints import CheckpointManager, CheckpointTokenInfo, FailedCheckpoint, SuccessCheckpoint
+    from ddev.cli.meta.ai.tui.runs import ai_runs_dir, flow_slug
+    from ddev.cli.meta.ai.tui.screens.execution import ExecutionScreen
+    from ddev.cli.meta.ai.tui.screens.flow import FlowScreen
+    from ddev.cli.meta.ai.tui.screens.main import MainScreen
+    from ddev.cli.meta.ai.tui.status import ExecutionStatus
+
+    flow = make_flow(n_phases=1)
+    phase_id = flow.flow[0].phase
+    app = make_togo_app([flow])
+    app.ddev_app.repo.path = str(tmp_path)
+    runs_dir = ai_runs_dir(tmp_path)
+    path = runs_dir / flow_slug(flow) / "checkpoints.yaml"
+    manager = CheckpointManager(path)
+    tokens = CheckpointTokenInfo(total_input=0, total_output=0)
+    started_at = "2024-01-01T00:00:00"
+    finished_at = "2024-01-01T00:01:00"
+
+    async def fail_run() -> None:
+        manager.write_phase_checkpoint(
+            phase_id,
+            FailedCheckpoint(started_at=started_at, finished_at=finished_at, error="Run failed", tokens=tokens),
+        )
+        raise RuntimeError("Run failed")
+
+    async def finish_or_clear_run() -> None:
+        if complete_run:
+            manager.write_phase_checkpoint(
+                phase_id,
+                SuccessCheckpoint(
+                    started_at=started_at, finished_at=finished_at, tokens=tokens, memory_path="memory.md"
+                ),
+            )
+        else:
+            path.unlink()
+
+    async with app.run_test(size=(120, 50)) as pilot:
+        await pilot.pause()
+        grid = app.screen
+        assert isinstance(grid, MainScreen)
+        assert "resumable run available" not in str(grid.query_one(".flow-card-footer", Static).render())
+
+        await pilot.press("enter")
+        await pilot.pause()
+        details = app.screen
+        assert isinstance(details, FlowScreen)
+        assert not details.query_one("#resume", Button).display
+
+        await app.push_screen(
+            ExecutionScreen(
+                flow,
+                runs_dir=runs_dir,
+                orchestrator_builder=lambda _: SimpleNamespace(run_async=fail_run, failed_phase=None),
+            )
+        )
+        await app.workers.wait_for_complete()
+        await pilot.pause()
+        assert app.execution_status is ExecutionStatus.FAILED
+        await pilot.press("escape")
+        await pilot.pause()
+        assert app.screen is details
+        assert details.query_one("#resume", Button).display
+        await pilot.press("escape")
+        await pilot.pause()
+        assert app.screen is grid
+        assert "resumable run available" in str(grid.query_one(".flow-card-footer", Static).render())
+
+        await pilot.press("enter")
+        await pilot.pause()
+        details = app.screen
+        assert isinstance(details, FlowScreen)
+        assert details.query_one("#resume", Button).display
+        await app.push_screen(
+            ExecutionScreen(
+                flow,
+                resume=complete_run,
+                runs_dir=runs_dir,
+                orchestrator_builder=lambda _: SimpleNamespace(run_async=finish_or_clear_run, failed_phase=None),
+            )
+        )
+        await app.workers.wait_for_complete()
+        await pilot.pause()
+        assert app.execution_status is ExecutionStatus.COMPLETED
+        await pilot.press("escape")
+        await pilot.pause()
+        assert app.screen is details
+        assert not details.query_one("#resume", Button).display
+        await pilot.press("escape")
+        await pilot.pause()
+        assert app.screen is grid
+        assert "resumable run available" not in str(grid.query_one(".flow-card-footer", Static).render())
