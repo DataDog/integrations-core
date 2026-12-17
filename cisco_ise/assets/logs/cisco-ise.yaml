@@ -1373,7 +1373,7 @@ pipeline:
       ocsf:
         isOcsf: true
       filter:
-        query: "@cisco_ise.segment.number:0 @cisco_ise.message_code:* -@cisco_ise.message_code:(12* OR 22* OR 24* OR 61025 OR 61026 OR 70000 OR 70001 OR 70002 OR 70010 OR 70011)"
+        query: "@cisco_ise.segment.number:0 @cisco_ise.message_code:*"
       processors:
         - type: string-builder-processor
           name: Add product name
@@ -1535,7 +1535,7 @@ pipeline:
           enabled: true
           categories:
             - filter:
-                query: "@cisco_ise.message_code:(5232 OR 5233 OR 5234 OR 5419 OR 5420 OR 5421) OR @cisco_ise.attributes.Service-Type:\"Call Check\" OR @cisco_ise.attributes.UserType:Host OR @cisco_ise.attributes.UserName:host\\/* OR (@cisco_ise.attributes.User-Name:host\\/* -@cisco_ise.attributes.UserName:*@*) OR @cisco_ise.attributes.User-Name:\"CTS client\""
+                query: "@cisco_ise.message_code:(5232 OR 5233 OR 5234 OR 5419 OR 5420 OR 5421) OR @cisco_ise.attributes.Service-Type:\"Call Check\" OR @cisco_ise.attributes.UserType:Host"
               name: "-"
           target: ocsf.tmp_actor
         - type: attribute-remapper
@@ -1775,13 +1775,17 @@ pipeline:
               name: ocsf.actor.user.type_id
               categories:
                 - filter:
-                    query: "@ocsf.actor.user.name:* -@cisco_ise.attributes.Privilege-Level:15"
+                    query: "@ocsf.actor.user.name:* -@cisco_ise.attributes.Privilege-Level:15 -(@cisco_ise.attributes.UserName:host\\/* OR (@cisco_ise.attributes.User-Name:host\\/* -@cisco_ise.attributes.UserName:*@*) OR @cisco_ise.attributes.User-Name:\"CTS client\")"
                   name: User
                   id: 1
                 - filter:
-                    query: "@ocsf.actor.user.name:* @cisco_ise.attributes.Privilege-Level:15"
+                    query: "@ocsf.actor.user.name:* @cisco_ise.attributes.Privilege-Level:15 -(@cisco_ise.attributes.UserName:host\\/* OR (@cisco_ise.attributes.User-Name:host\\/* -@cisco_ise.attributes.UserName:*@*) OR @cisco_ise.attributes.User-Name:\"CTS client\")"
                   name: Admin
                   id: 2
+                - filter:
+                    query: "@ocsf.actor.user.name:* (@cisco_ise.attributes.UserName:host\\/* OR (@cisco_ise.attributes.User-Name:host\\/* -@cisco_ise.attributes.UserName:*@*) OR @cisco_ise.attributes.User-Name:\"CTS client\")"
+                  name: System
+                  id: 3
               targets:
                 name: ocsf.actor.user.type
                 id: ocsf.actor.user.type_id
@@ -3406,7 +3410,7 @@ pipeline:
       ocsf:
         isOcsf: true
       filter:
-        query: "@cisco_ise.segment.number:0 @cisco_ise.message_code:* -@ocsf.class_uid:* -@cisco_ise.message_code:(12* OR 22* OR 24* OR 61025 OR 61026 OR 70000 OR 70001 OR 70002 OR 70010 OR 70011)"
+        query: "@cisco_ise.segment.number:0 @cisco_ise.message_code:* -@ocsf.class_uid:*"
       processors:
         - type: schema-processor
           name: Apply OCSF schema for 0

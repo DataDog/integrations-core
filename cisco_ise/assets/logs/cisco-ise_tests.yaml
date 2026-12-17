@@ -5273,6 +5273,32 @@ tests:
           severity: "NOTICE"
         evt:
           name: "EAP-TLS"
+        ocsf:
+          activity_id: 99
+          activity_name: "EAP-TLS"
+          category_uid: 0
+          class_name: "Base Event"
+          class_uid: 0
+          device:
+            hostname: "ise-1"
+            type: "Server"
+            type_id: 1
+          message: "Open secure connection with TLS peer"
+          metadata:
+            correlation_uid: "ise-1/0000000029"
+            event_code: "61025"
+            log_name: "Administrative_and_Operational_Audit"
+            product:
+              name: "Identity Services Engine"
+              vendor_name: "Cisco"
+            profiles:
+              - "host"
+            version: "1.5.0"
+          severity: "Informational"
+          severity_id: 1
+          status: "Unknown"
+          status_id: 0
+          time: 1794328974242
         syslog:
           priority: 181
           severity: "notice"
@@ -9059,6 +9085,11 @@ tests:
           action_id: 2
           activity_id: 1
           activity_name: "Logon"
+          actor:
+            user:
+              name: "host/HOST-17.corp04.example.com"
+              type: "System"
+              type_id: 3
           auth_protocol: "EAP"
           auth_protocol_id: 9
           category_name: "Identity & Access Management"
@@ -9418,6 +9449,32 @@ tests:
           severity: "NOTICE"
         evt:
           name: "System-Stats"
+        ocsf:
+          activity_id: 99
+          activity_name: "System-Stats"
+          category_uid: 0
+          class_name: "Base Event"
+          class_uid: 0
+          device:
+            hostname: "ISE-NODE-24"
+            type: "Server"
+            type_id: 1
+          message: "ISE Utilization"
+          metadata:
+            correlation_uid: "ISE-NODE-24/0003415383"
+            event_code: "70000"
+            log_name: "System_Statistics"
+            product:
+              name: "Identity Services Engine"
+              vendor_name: "Cisco"
+            profiles:
+              - "host"
+            version: "1.5.0"
+          severity: "Informational"
+          severity_id: 1
+          status: "Unknown"
+          status_id: 0
+          time: 1797025989346
         syslog:
           priority: 133
           severity: "notice"
@@ -9777,6 +9834,11 @@ tests:
           action_id: 2
           activity_id: 1
           activity_name: "Logon"
+          actor:
+            user:
+              name: "CTS client"
+              type: "System"
+              type_id: 3
           auth_protocol: "Unknown"
           auth_protocol_id: 0
           category_name: "Identity & Access Management"
