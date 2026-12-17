@@ -532,146 +532,80 @@ def pair_device_radios(
             )
             continue
 
-        # Multi-radio same-band path: join strictly by unique name or unique channel; never by array index.
-        # 1. Join radio_table and radio_table_stats.
-        table_unique_names = _unique_index_by_key(
-            [(i, _clean_radio_name(e.get('name')) or None) for i, e in enumerate(tables)]
-        )
-        rstat_unique_names = _unique_index_by_key(
-            [(i, _clean_radio_name(e.get('name')) or None) for i, e in enumerate(rstats)]
-        )
-        matched_tables: set[int] = set()
-        matched_rstats: set[int] = set()
-        stat_pairs: list[tuple[str, dict[str, Any], dict[str, Any]]] = []
-
-        for name, t_idx in table_unique_names.items():
-            rs_idx = rstat_unique_names.get(name)
-            if rs_idx is not None:
-                matched_tables.add(t_idx)
-                matched_rstats.add(rs_idx)
-                stat_pairs.append((name, tables[t_idx], rstats[rs_idx]))
-
-        unmatched_table_channels = _unique_index_by_key(
-            [(i, _extract_radio_channel(tables[i])) for i in range(len(tables)) if i not in matched_tables]
-        )
-        unmatched_rstat_channels = _unique_index_by_key(
-            [(i, _extract_radio_channel(rstats[i])) for i in range(len(rstats)) if i not in matched_rstats]
-        )
-        for ch, t_idx in unmatched_table_channels.items():
-            rs_idx = unmatched_rstat_channels.get(ch)
-            if rs_idx is None:
-                continue
-            t_name = _clean_radio_name(tables[t_idx].get('name'))
-            rs_name = _clean_radio_name(rstats[rs_idx].get('name'))
-            if t_name and rs_name and t_name != rs_name:
-                continue
-            matched_tables.add(t_idx)
-            matched_rstats.add(rs_idx)
-            stat_pairs.append((t_name or rs_name, tables[t_idx], rstats[rs_idx]))
-
-        for t_idx, entry in enumerate(tables):
-            if t_idx not in matched_tables:
-                stat_pairs.append((_clean_radio_name(entry.get('name')), entry, {}))
-        for rs_idx, entry in enumerate(rstats):
-            if rs_idx not in matched_rstats:
-                stat_pairs.append((_clean_radio_name(entry.get('name')), {}, entry))
-
-        # 2. Join Official detail_radios with stat_pairs by unique name, then unique channel.
-        detail_unique_names = _unique_index_by_key(
-            [(i, _clean_radio_name(e.get('name')) or None) for i, e in enumerate(d_list)]
-        )
-        sp_unique_names = _unique_index_by_key([(i, sp[0] or None) for i, sp in enumerate(stat_pairs)])
-        matched_details: set[int] = set()
-        matched_sps: set[int] = set()
+        # Multi-radio same-band path: seed from ONE authoritative inventory source
+        # (radio_table > detail_radios > radio_table_stats > stats_radios) and enrich
+        # only unambiguous matches (unique name or unique channel). Never append
+        # unmatched secondary entries as phantom extra radios.
         # Each record: [radio_name, detail, stat, rtable, rstat]
         records: list[list[Any]] = []
+        secondary_sources: list[tuple[int, list[dict[str, Any]]]]
+        if tables:
+            records = [[_clean_radio_name(e.get('name')), {}, {}, e, {}] for e in tables]
+            secondary_sources = [(4, rstats), (1, d_list), (2, s_list)]
+        elif d_list:
+            records = [[_clean_radio_name(e.get('name')), e, {}, {}, {}] for e in d_list]
+            secondary_sources = [(4, rstats), (2, s_list)]
+        elif rstats:
+            records = [[_clean_radio_name(e.get('name')), {}, {}, {}, e] for e in rstats]
+            secondary_sources = [(2, s_list)]
+        else:
+            records = [[_clean_radio_name(e.get('name')), {}, e, {}, {}] for e in s_list]
+            secondary_sources = []
 
-        for name, d_idx in detail_unique_names.items():
-            sp_idx = sp_unique_names.get(name)
-            if sp_idx is not None:
-                matched_details.add(d_idx)
-                matched_sps.add(sp_idx)
-                _, rtable, rstat = stat_pairs[sp_idx]
-                records.append([name, d_list[d_idx], {}, rtable, rstat])
-
-        unmatched_detail_channels = _unique_index_by_key(
-            [(i, _extract_radio_channel(d_list[i])) for i in range(len(d_list)) if i not in matched_details]
-        )
-        unmatched_sp_channels = _unique_index_by_key(
-            [
-                (i, _extract_radio_channel(stat_pairs[i][2]) or _extract_radio_channel(stat_pairs[i][1]))
-                for i in range(len(stat_pairs))
-                if i not in matched_sps
-            ]
-        )
-        for ch, d_idx in unmatched_detail_channels.items():
-            sp_idx = unmatched_sp_channels.get(ch)
-            if sp_idx is None:
+        for slot, entries in secondary_sources:
+            if not entries:
                 continue
-            d_name = _clean_radio_name(d_list[d_idx].get('name'))
-            sp_name, rtable, rstat = stat_pairs[sp_idx]
-            if d_name and sp_name and d_name != sp_name:
+            if len(records) == 1 and len(entries) == 1:
+                e_name = _clean_radio_name(entries[0].get('name'))
+                rec_name = records[0][0]
+                if not (e_name and rec_name and e_name != rec_name):
+                    records[0][slot] = entries[0]
+                    if not rec_name and e_name:
+                        records[0][0] = e_name
                 continue
-            matched_details.add(d_idx)
-            matched_sps.add(sp_idx)
-            records.append([sp_name or d_name, d_list[d_idx], {}, rtable, rstat])
 
-        for d_idx, detail in enumerate(d_list):
-            if d_idx not in matched_details:
-                records.append([_clean_radio_name(detail.get('name')), detail, {}, {}, {}])
-        for sp_idx, (sp_name, rtable, rstat) in enumerate(stat_pairs):
-            if sp_idx not in matched_sps:
-                records.append([sp_name, {}, {}, rtable, rstat])
+            entry_unique_names = _unique_index_by_key(
+                [(i, _clean_radio_name(e.get('name')) or None) for i, e in enumerate(entries)]
+            )
+            rec_unique_names = _unique_index_by_key([(i, rec[0] or None) for i, rec in enumerate(records)])
+            matched_entries: set[int] = set()
+            matched_recs: set[int] = set()
 
-        # 3. Join Official stats_radios onto records by unique name, then unique channel.
-        # Ambiguous stats entries lacking both unique name and unique channel are not cross-associated.
-        if s_list:
-            if not records:
-                for stat in s_list:
-                    records.append([_clean_radio_name(stat.get('name')), {}, stat, {}, {}])
-            else:
-                stat_unique_names = _unique_index_by_key(
-                    [(i, _clean_radio_name(e.get('name')) or None) for i, e in enumerate(s_list)]
-                )
-                rec_unique_names = _unique_index_by_key([(i, rec[0] or None) for i, rec in enumerate(records)])
-                matched_stats: set[int] = set()
-                matched_recs_for_stat: set[int] = set()
+            for name, e_idx in entry_unique_names.items():
+                rec_idx = rec_unique_names.get(name)
+                if rec_idx is not None:
+                    matched_entries.add(e_idx)
+                    matched_recs.add(rec_idx)
+                    records[rec_idx][slot] = entries[e_idx]
 
-                for name, s_idx in stat_unique_names.items():
-                    rec_idx = rec_unique_names.get(name)
-                    if rec_idx is not None:
-                        matched_stats.add(s_idx)
-                        matched_recs_for_stat.add(rec_idx)
-                        records[rec_idx][2] = s_list[s_idx]
-
-                unmatched_stat_channels = _unique_index_by_key(
-                    [(i, _extract_radio_channel(s_list[i])) for i in range(len(s_list)) if i not in matched_stats]
-                )
-                unmatched_rec_channels = _unique_index_by_key(
-                    [
-                        (
-                            i,
-                            _extract_radio_channel(records[i][1])
-                            or _extract_radio_channel(records[i][4])
-                            or _extract_radio_channel(records[i][3]),
-                        )
-                        for i in range(len(records))
-                        if i not in matched_recs_for_stat
-                    ]
-                )
-                for ch, s_idx in unmatched_stat_channels.items():
-                    rec_idx = unmatched_rec_channels.get(ch)
-                    if rec_idx is None:
-                        continue
-                    s_name = _clean_radio_name(s_list[s_idx].get('name'))
-                    rec_name = records[rec_idx][0]
-                    if s_name and rec_name and s_name != rec_name:
-                        continue
-                    matched_stats.add(s_idx)
-                    matched_recs_for_stat.add(rec_idx)
-                    records[rec_idx][2] = s_list[s_idx]
-                    if not rec_name and s_name:
-                        records[rec_idx][0] = s_name
+            unmatched_entry_channels = _unique_index_by_key(
+                [(i, _extract_radio_channel(entries[i])) for i in range(len(entries)) if i not in matched_entries]
+            )
+            unmatched_rec_channels = _unique_index_by_key(
+                [
+                    (
+                        i,
+                        _extract_radio_channel(records[i][4])
+                        or _extract_radio_channel(records[i][3])
+                        or _extract_radio_channel(records[i][1]),
+                    )
+                    for i in range(len(records))
+                    if i not in matched_recs
+                ]
+            )
+            for ch, e_idx in unmatched_entry_channels.items():
+                rec_idx = unmatched_rec_channels.get(ch)
+                if rec_idx is None:
+                    continue
+                e_name = _clean_radio_name(entries[e_idx].get('name'))
+                rec_name = records[rec_idx][0]
+                if e_name and rec_name and e_name != rec_name:
+                    continue
+                matched_entries.add(e_idx)
+                matched_recs.add(rec_idx)
+                records[rec_idx][slot] = entries[e_idx]
+                if not rec_name and e_name:
+                    records[rec_idx][0] = e_name
 
         # 4. Deterministic ordering independent of upstream response order.
         indexed_records = list(enumerate(records))

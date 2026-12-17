@@ -350,7 +350,9 @@ def test_ndm_same_band_multi_radio_interfaces_distinct():
     ]
     assert [i.mac_address for i in named_ifaces] == ['02:00:00:00:09:51', '02:00:00:00:09:52']
 
-    # Ambiguous duplicate channels across detail_radios and stat_device must not cross-associate.
+    # Ambiguous duplicate channels across detail_radios and stat_device must keep ONLY the
+    # authoritative radio_table inventory (2 interfaces, no phantom 5ghz:2/5ghz:3 duplicates)
+    # and must not cross-associate uncertain detail_radios metadata.
     ambiguous_ifaces = create_radio_interface_metadata(
         '020000000009',
         detail_radios=[
@@ -369,8 +371,14 @@ def test_ndm_same_band_multi_radio_interfaces_distinct():
         },
         is_device_online=True,
     )
+    assert len(ambiguous_ifaces) == 2
+    assert [i.raw_id for i in ambiguous_ifaces] == ['wifi1', 'wifi2']
+    assert [i.index for i in ambiguous_ifaces] == [102, 104]
+    assert [i.id_tags for i in ambiguous_ifaces] == [
+        ['radio_band:5ghz', 'radio_name:wifi1'],
+        ['radio_band:5ghz', 'radio_name:wifi2'],
+    ]
     by_raw = {i.raw_id: i for i in ambiguous_ifaces}
-    assert 'wifi1' in by_raw and 'wifi2' in by_raw
     assert '802.11ax' not in (by_raw['wifi1'].description or '')
     assert '802.11be' not in (by_raw['wifi2'].description or '')
 

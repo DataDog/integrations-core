@@ -1696,6 +1696,51 @@ def test_same_band_multi_radio_metrics_preserved(aggregator, dd_run_check, fake_
     dd_run_check(check)
     aggregator.assert_metric('ubiquiti_unifi.radio.tx_retries', count=0)
 
+    # Ambiguous duplicate-channel multi-radio AP: strictly 2 radio series (wifi1, wifi2),
+    # no phantom radio_index series, and no duplicate NDM radio interfaces.
+    aggregator.reset()
+    check._last_metadata_time = 0.0
+    ap_details['interfaces']['radios'] = [
+        {'wlanStandard': '802.11ax', 'frequencyGHz': 5, 'channelWidthMHz': 80, 'channel': 36},
+        {'wlanStandard': '802.11be', 'frequencyGHz': 5, 'channelWidthMHz': 160, 'channel': 36},
+    ]
+    ap_stats['interfaces']['radios'] = [
+        {'frequencyGHz': 5, 'channel': 36, 'txRetriesPct': 3.5},
+        {'frequencyGHz': 5, 'channel': 36, 'txRetriesPct': 9.2},
+    ]
+    stat_devices['data'][2]['radio_table'] = [
+        {'name': 'wifi1', 'radio': 'na', 'channel': 36, 'ht': '80'},
+        {'name': 'wifi2', 'radio': 'na', 'channel': 36, 'ht': '80'},
+    ]
+    stat_devices['data'][2]['radio_table_stats'] = [
+        {'name': 'wifi1', 'radio': 'na', 'state': 'RUN', 'channel': 36, 'tx_power': 20, 'user-num_sta': 6},
+        {'name': 'wifi2', 'radio': 'na', 'state': 'RUN', 'channel': 36, 'tx_power': 24, 'user-num_sta': 11},
+    ]
+    fake_http_response(f'{BASE_URL}/sites/{SITE_ID}/devices/{AP_ID}', json_data=ap_details)
+    fake_http_response(f'{BASE_URL}/sites/{SITE_ID}/devices/{AP_ID}/statistics/latest', json_data=ap_stats)
+    fake_http_response(f'{ROOT_URL}/api/s/default/stat/device', json_data=stat_devices)
+    dd_run_check(check)
+
+    channel_metrics = aggregator.metrics('ubiquiti_unifi.radio.channel')
+    assert len(channel_metrics) == 2
+    assert sorted(next(t for t in m.tags if t.startswith('radio_name:')) for m in channel_metrics) == [
+        'radio_name:wifi1',
+        'radio_name:wifi2',
+    ]
+    assert all(not any(t.startswith('radio_index:') for t in m.tags) for m in channel_metrics)
+    aggregator.assert_metric('ubiquiti_unifi.radio.tx_retries', count=0)
+
+    ndm_radios = sorted(
+        (iface['raw_id'], iface['index'], tuple(iface['id_tags']))
+        for event in aggregator.get_event_platform_events('network-devices-metadata')
+        for iface in event.get('interfaces', [])
+        if iface['device_id'] == '020000000003' and iface['index'] >= 100
+    )
+    assert ndm_radios == [
+        ('wifi1', 102, ('radio_band:5ghz', 'radio_name:wifi1')),
+        ('wifi2', 104, ('radio_band:5ghz', 'radio_name:wifi2')),
+    ]
+
 
 def test_single_radio_identity_stable_across_stat_fallback(aggregator, dd_run_check, fake_http_response, instance):
     register_full_site_responses(fake_http_response, include_stat=True)
