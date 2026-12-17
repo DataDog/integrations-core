@@ -19,6 +19,7 @@ from datadog_checks.ubiquiti_unifi.constants import (
 from datadog_checks.ubiquiti_unifi.ndm_models import (
     DeviceMetadata,
     batch_payloads,
+    create_radio_interface_metadata,
     resolve_device_serial,
 )
 
@@ -137,17 +138,20 @@ def test_ndm_devices_interfaces_and_topology(aggregator, dd_run_check, fake_http
     ap_radio_24 = interfaces[('020000000003', 101)]
     assert ap_radio_24['raw_id'] == 'wifi0'
     assert ap_radio_24['raw_id_type'] == 'radio'
-    assert ap_radio_24['id_tags'] == ['radio_band:2.4ghz']
+    assert ap_radio_24['id_tags'] == ['radio_band:2.4ghz', 'radio_name:wifi0']
     assert ap_radio_24['mac_address'] == '02:00:00:00:03:24'
     assert ap_radio_24['description'] == '802.11be ch 11 20MHz'
     assert ap_radio_24['oper_status'] == OPER_STATUS_UP
+    assert 'admin_status' not in ap_radio_24
 
     ap_radio_5 = interfaces[('020000000003', 102)]
-    assert ap_radio_5['id_tags'] == ['radio_band:5ghz']
+    assert ap_radio_5['id_tags'] == ['radio_band:5ghz', 'radio_name:wifi1']
+    assert 'admin_status' not in ap_radio_5
 
     ap_radio_6 = interfaces[('020000000003', 103)]
-    assert ap_radio_6['id_tags'] == ['radio_band:6ghz']
+    assert ap_radio_6['id_tags'] == ['radio_band:6ghz', 'radio_name:wifi2']
     assert ap_radio_6['description'] == '802.11be ch 37 160MHz'
+    assert 'admin_status' not in ap_radio_6
 
     # Port-to-port LLDP topology links: switch:17 -> gateway:11, AP:1 -> switch:11
     links = {link['id']: link for link in payload['links']}
@@ -309,3 +313,104 @@ def test_ndm_payload_batching_splits_at_100():
     assert len(batches) == 2
     assert len(batches[0].devices) == 100
     assert len(batches[1].devices) == 5
+
+
+def test_ndm_same_band_multi_radio_interfaces_distinct():
+    named_ifaces = create_radio_interface_metadata(
+        '020000000009',
+        detail_radios=[
+            {'wlanStandard': '802.11ax', 'frequencyGHz': 5, 'channelWidthMHz': 80, 'channel': 36},
+            {'wlanStandard': '802.11ax', 'frequencyGHz': 5, 'channelWidthMHz': 80, 'channel': 149},
+        ],
+        stat_device={
+            'radio_table': [
+                {'name': 'wifi1', 'radio': 'na', 'channel': 36, 'ht': '80'},
+                {'name': 'wifi2', 'radio': 'na', 'channel': 149, 'ht': '80'},
+            ],
+            'radio_table_stats': [
+                {'name': 'wifi1', 'radio': 'na', 'state': 'RUN', 'channel': 36},
+                {'name': 'wifi2', 'radio': 'na', 'state': 'RUN', 'channel': 149},
+            ],
+            'vap_table': [
+                {'radio': 'na', 'radio_name': 'wifi1', 'bssid': '02:00:00:00:09:51'},
+                {'radio': 'na', 'radio_name': 'wifi2', 'bssid': '02:00:00:00:09:52'},
+            ],
+        },
+        is_device_online=True,
+    )
+    assert len(named_ifaces) == 2
+    assert [i.index for i in named_ifaces] == [102, 104]
+    assert [i.raw_id for i in named_ifaces] == ['wifi1', 'wifi2']
+    assert [i.name for i in named_ifaces] == ['wifi1 (5ghz)', 'wifi2 (5ghz)']
+    assert [i.id_tags for i in named_ifaces] == [
+        ['radio_band:5ghz', 'radio_name:wifi1'],
+        ['radio_band:5ghz', 'radio_name:wifi2'],
+    ]
+    assert [i.mac_address for i in named_ifaces] == ['02:00:00:00:09:51', '02:00:00:00:09:52']
+
+    unnamed_ifaces = create_radio_interface_metadata(
+        '020000000009',
+        detail_radios=[
+            {'wlanStandard': '802.11ax', 'frequencyGHz': 5, 'channel': 36},
+            {'wlanStandard': '802.11ax', 'frequencyGHz': 5, 'channel': 149},
+        ],
+        stat_device=None,
+        is_device_online=True,
+    )
+    assert len(unnamed_ifaces) == 2
+    assert [i.index for i in unnamed_ifaces] == [102, 104]
+    assert [i.raw_id for i in unnamed_ifaces] == ['5ghz:0', '5ghz:1']
+    assert [i.id_tags for i in unnamed_ifaces] == [
+        ['radio_band:5ghz', 'radio_index:0'],
+        ['radio_band:5ghz', 'radio_index:1'],
+    ]
+
+
+def test_ndm_radio_admin_status_separate_from_oper_status():
+    # Offline AP with no explicit enable field: oper_status=DOWN, admin_status=None
+    offline_radios = create_radio_interface_metadata(
+        '020000000003',
+        detail_radios=[{'wlanStandard': '802.11ax', 'frequencyGHz': 5, 'channel': 149}],
+        stat_device={'radio_table_stats': [{'name': 'wifi1', 'radio': 'na', 'state': 'RUN'}]},
+        is_device_online=False,
+    )
+    assert len(offline_radios) == 1
+    assert offline_radios[0].oper_status == OPER_STATUS_DOWN
+    assert offline_radios[0].admin_status is None
+
+    # Online AP with non-RUN radio state and no explicit admin config: oper_status=DOWN, admin_status=None
+    non_run_radios = create_radio_interface_metadata(
+        '020000000003',
+        detail_radios=[{'wlanStandard': '802.11ax', 'frequencyGHz': 5, 'channel': 149}],
+        stat_device={'radio_table_stats': [{'name': 'wifi1', 'radio': 'na', 'state': 'SCAN'}]},
+        is_device_online=True,
+    )
+    assert len(non_run_radios) == 1
+    assert non_run_radios[0].oper_status == OPER_STATUS_DOWN
+    assert non_run_radios[0].admin_status is None
+
+    # Explicit administrative enable/disable flags are mapped independently of runtime oper_status
+    explicit_radios = create_radio_interface_metadata(
+        '020000000003',
+        detail_radios=[],
+        stat_device={
+            'radio_table': [
+                {'name': 'wifi0', 'radio': 'ng', 'enabled': True},
+                {'name': 'wifi1', 'radio': 'na', 'enabled': False},
+                {'name': 'wifi2', 'radio': '6e', 'radio_disabled': True},
+            ],
+            'radio_table_stats': [
+                {'name': 'wifi0', 'radio': 'ng', 'state': 'SCAN'},
+                {'name': 'wifi1', 'radio': 'na', 'state': 'RUN'},
+                {'name': 'wifi2', 'radio': '6e', 'state': 'RUN'},
+            ],
+        },
+        is_device_online=True,
+    )
+    by_name = {i.raw_id: i for i in explicit_radios}
+    assert by_name['wifi0'].oper_status == OPER_STATUS_DOWN
+    assert by_name['wifi0'].admin_status == ADMIN_STATUS_UP
+    assert by_name['wifi1'].oper_status == OPER_STATUS_UP
+    assert by_name['wifi1'].admin_status == ADMIN_STATUS_DOWN
+    assert by_name['wifi2'].oper_status == OPER_STATUS_UP
+    assert by_name['wifi2'].admin_status == ADMIN_STATUS_DOWN

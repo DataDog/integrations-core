@@ -396,3 +396,46 @@ tests:
         - "device_id:020000000003"
         - "device_name:office_ap_-_floor_2"
       timestamp: 1797142032500
+  - sample: 'Dec 13 06:08:45 Lab Gateway Pro CEF:0|Ubiquiti|UniFi Network|11.1.61|402|WiFi Client Disconnected|1|UNIFIcategory=Client UNIFIhost=Lab Gateway Pro UNIFIdeviceName=Lab Gateway Pro UNIFIdeviceModel=UDMPRO UNIFIdeviceIp=192.0.2.1 UNIFIdeviceMac=02:00:00:00:00:01 UNIFIdeviceVersion=6.0.19 UNIFIlastConnectedToDeviceName=Office AP - Floor 2 UNIFIlastConnectedToDeviceIp=192.0.2.21 UNIFIlastConnectedToDeviceMac=02:00:00:00:00:03 UNIFIclientIp=192.0.2.55 UNIFIclientMac=02:00:00:00:00:98 UNIFIutcTime=2026-12-13T06:08:45.250Z msg=client-03 disconnected from Corp-WiFi on Office AP - Floor 2'
+    result:
+      custom:
+        UNIFIcategory: "Client"
+        UNIFIclientMac: "02:00:00:00:00:98"
+        UNIFIutcTime: "2026-12-13T06:08:45.250Z"
+        device_id: "020000000003"
+        device_ip: "192.0.2.21"
+        evt:
+          name: "WiFi Client Disconnected"
+        network:
+          client:
+            ip: "192.0.2.55"
+        severity: "info"
+        syslog:
+          hostname: "Lab Gateway Pro"
+        ubiquiti_unifi:
+          cef:
+            device_product: "UniFi Network"
+            device_vendor: "Ubiquiti"
+            device_version: "11.1.61"
+            severity: 1
+            signature_id: "402"
+            version: 0
+          device_mac: "02:00:00:00:00:03"
+          device_model: "UDMPRO"
+          device_name: "Office AP - Floor 2"
+          firmware_version: "6.0.19"
+          host: "Lab Gateway Pro"
+          mac:
+            o1: "02"
+            o2: "00"
+            o3: "00"
+            o4: "00"
+            o5: "00"
+            o6: "03"
+      message: "client-03 disconnected from Corp-WiFi on Office AP - Floor 2"
+      status: "info"
+      tags:
+        - "source:LOGS_SOURCE"
+        - "device_id:020000000003"
+        - "device_name:office_ap_-_floor_2"
+      timestamp: 1797142125250

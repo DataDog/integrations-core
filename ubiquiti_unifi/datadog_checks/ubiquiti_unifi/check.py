@@ -31,9 +31,9 @@ from .ndm_models import (
     create_interface_metadata,
     create_radio_interface_metadata,
     create_topology_link_metadata,
-    format_frequency_band,
     normalize_mac_serial,
     normalize_stat_radio_band,
+    pair_device_radios,
     resolve_device_serial,
     resolve_device_type,
 )
@@ -239,6 +239,11 @@ class UbiquitiUnifiCheck(AgentCheck, ConfigMixin):
         self._last_app_version: str | None = None
         self._device_tags_by_site: dict[str, dict[str, list[str]]] = {}
         self._device_tags_last_refresh: dict[str, float] = {}
+        self._seen_site_client_types: dict[str, set[str]] = {}
+        self._seen_client_count_buckets: dict[
+            str, set[tuple[str | None, str | None, str | None, str, str | None, str | None, str | None]]
+        ] = {}
+        self._last_client_roam_counts: dict[tuple[str, str], float] = {}
         self.check_initializations.append(self._parse_config)
 
     def _parse_config(self) -> None:
@@ -1070,40 +1075,17 @@ class UbiquitiUnifiCheck(AgentCheck, ConfigMixin):
         stat_device: dict[str, Any] | None,
         dev_tags: list[str],
     ) -> None:
-        detail_by_band: dict[str, dict[str, Any]] = {}
-        if isinstance(detail_radios, list):
-            for radio in detail_radios:
-                if isinstance(radio, dict) and radio.get('frequencyGHz') is not None:
-                    detail_by_band[format_frequency_band(radio['frequencyGHz'])] = radio
+        for radio in pair_device_radios(detail_radios, stats_radios, stat_device):
+            detail = radio.detail
+            stat = radio.stat
+            rtable = radio.rtable
+            rstat = radio.rstat
 
-        stats_by_band: dict[str, dict[str, Any]] = {}
-        if isinstance(stats_radios, list):
-            for radio in stats_radios:
-                if isinstance(radio, dict) and radio.get('frequencyGHz') is not None:
-                    stats_by_band[format_frequency_band(radio['frequencyGHz'])] = radio
-
-        stat_table_by_band: dict[str, dict[str, Any]] = {}
-        stat_stats_by_band: dict[str, dict[str, Any]] = {}
-        if isinstance(stat_device, dict):
-            for entry in stat_device.get('radio_table') or ():
-                if isinstance(entry, dict):
-                    band = normalize_stat_radio_band(entry.get('radio'))
-                    if band:
-                        stat_table_by_band[band] = entry
-            for entry in stat_device.get('radio_table_stats') or ():
-                if isinstance(entry, dict):
-                    band = normalize_stat_radio_band(entry.get('radio'))
-                    if band:
-                        stat_stats_by_band[band] = entry
-
-        all_bands = sorted(set(detail_by_band) | set(stats_by_band) | set(stat_table_by_band) | set(stat_stats_by_band))
-        for band in all_bands:
-            detail = detail_by_band.get(band, {})
-            stat = stats_by_band.get(band, {})
-            rtable = stat_table_by_band.get(band, {})
-            rstat = stat_stats_by_band.get(band, {})
-
-            radio_tags = [*dev_tags, f'radio_band:{band}']
+            radio_tags = [*dev_tags, f'radio_band:{radio.band}']
+            if radio.radio_name:
+                radio_tags.append(f'radio_name:{radio.radio_name}')
+            elif radio.same_band_count > 1:
+                radio_tags.append(f'radio_index:{radio.ordinal}')
 
             wlan_std = detail.get('wlanStandard')
             if isinstance(wlan_std, str) and wlan_std:
@@ -1252,9 +1234,18 @@ class UbiquitiUnifiCheck(AgentCheck, ConfigMixin):
                     self.gauge('client.connection_duration', max(0.0, now_ts - connected_ts), tags=client_tags)
 
                 if sta is not None:
-                    self._submit_client_stat_metrics(sta, cli_type, client_tags)
+                    client_key = mac_key or (raw_id.strip() if isinstance(raw_id, str) and raw_id.strip() else None)
+                    self._submit_client_stat_metrics(
+                        sta,
+                        cli_type,
+                        client_tags,
+                        site_id=site_id,
+                        client_key=client_key,
+                    )
 
-            for (dev_serial, dev_name, dev_type, cli_type, radio_band, essid, network), count in grouped_counts.items():
+            seen_buckets = self._seen_client_count_buckets.setdefault(site_id, set())
+            for bucket in seen_buckets | set(grouped_counts.keys()):
+                dev_serial, dev_name, dev_type, cli_type, radio_band, essid, network = bucket
                 bucket_tags = [*base_client_tags]
                 if dev_serial:
                     bucket_tags.append(f'device_id:{dev_serial}')
@@ -1269,10 +1260,13 @@ class UbiquitiUnifiCheck(AgentCheck, ConfigMixin):
                     bucket_tags.append(f'ssid:{essid}')
                 if network:
                     bucket_tags.append(f'network:{network}')
-                self.gauge('client.count', count, tags=bucket_tags)
+                self.gauge('client.count', grouped_counts.get(bucket, 0), tags=bucket_tags)
+            seen_buckets.update(grouped_counts.keys())
 
-            for cli_type, count in client_counts.items():
-                self.gauge('site.clients', count, tags=[*site_tags, f'client_type:{cli_type}'])
+            seen_types = self._seen_site_client_types.setdefault(site_id, set())
+            for cli_type in seen_types | set(client_counts.keys()):
+                self.gauge('site.clients', client_counts.get(cli_type, 0), tags=[*site_tags, f'client_type:{cli_type}'])
+            seen_types.update(client_counts.keys())
         except (HTTPClientError, ValueError) as e:
             self.warning('Failed to collect clients for site %s: %s', site_ref, e)
 
@@ -1281,6 +1275,9 @@ class UbiquitiUnifiCheck(AgentCheck, ConfigMixin):
         sta: dict[str, Any],
         cli_type: str,
         client_tags: list[str],
+        *,
+        site_id: str,
+        client_key: str | None,
     ) -> None:
         # Wireless signal quality and PHY rates (UniFi reports tx_rate/rx_rate in kbps -> bit/s).
         # client.rx_rate and client.tx_rate remain raw AP-radio PHY link rates as reported by /stat/sta.
@@ -1343,7 +1340,18 @@ class UbiquitiUnifiCheck(AgentCheck, ConfigMixin):
 
         roam_count = _coerce_float(sta.get('roam_count'))
         if roam_count is not None and roam_count >= 0:
-            self.monotonic_count('client.roam.count', roam_count, tags=client_tags)
+            resolved_client_key = client_key or normalize_mac_serial(sta.get('mac'))
+            if resolved_client_key:
+                roam_state_key = (site_id, resolved_client_key)
+                prev_roam = self._last_client_roam_counts.get(roam_state_key)
+                self._last_client_roam_counts[roam_state_key] = roam_count
+                if prev_roam is None or roam_count < prev_roam:
+                    delta = 0.0
+                else:
+                    delta = roam_count - prev_roam
+                self.count('client.roam.count', delta, tags=client_tags)
+            else:
+                self.monotonic_count('client.roam.count', roam_count, tags=client_tags)
 
     def _collect_site_vpn_tunnels(self, client: UnifiClient, site_id: str, site_ref: str, site_tags: list[str]) -> None:
         try:
@@ -1371,6 +1379,17 @@ class UbiquitiUnifiCheck(AgentCheck, ConfigMixin):
             try:
                 count = sum(1 for _ in iterator_fn(site_id))
                 self.gauge(metric, count, tags=site_tags)
+            except HTTPClientStatusError as e:
+                if e.response is not None and e.response.status_code in OPTIONAL_ENDPOINT_STATUS_CODES:
+                    self.log.debug(
+                        'Endpoint for %s on site %s returned HTTP %s; omitting %s',
+                        label,
+                        site_ref,
+                        e.response.status_code,
+                        metric,
+                    )
+                    continue
+                self.warning('Failed to collect %s for site %s: %s', label, site_ref, e)
             except (HTTPClientError, ValueError) as e:
                 self.warning('Failed to collect %s for site %s: %s', label, site_ref, e)
 

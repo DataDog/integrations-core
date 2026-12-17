@@ -14,6 +14,7 @@ from datadog_checks.ubiquiti_unifi import UbiquitiUnifiCheck
 from datadog_checks.ubiquiti_unifi.constants import DEVICE_TAGS_REFRESH_INTERVAL
 
 from .common import (
+    AP_ID,
     BASE_URL,
     GATEWAY_ID,
     ROOT_URL,
@@ -182,7 +183,7 @@ def test_full_check_metrics_and_metadata(
     aggregator.assert_metric('ubiquiti_unifi.client.bytes.tx', value=2400000.0, tags=laptop_tags)
     aggregator.assert_metric('ubiquiti_unifi.client.bandwidth.rx.rate', value=16000 * 8.0, tags=laptop_tags)
     aggregator.assert_metric('ubiquiti_unifi.client.bandwidth.tx.rate', value=4000 * 8.0, tags=laptop_tags)
-    aggregator.assert_metric('ubiquiti_unifi.client.roam.count', value=3.0, tags=laptop_tags)
+    aggregator.assert_metric('ubiquiti_unifi.client.roam.count', value=0.0, tags=laptop_tags)
     aggregator.assert_metric('ubiquiti_unifi.client.satisfaction', count=0, tags=phone_tags)
     aggregator.assert_metric('ubiquiti_unifi.site.vpn.tunnels', value=1, tags=[*site_tags, 'vpn_type:ipsec'])
     aggregator.assert_metric('ubiquiti_unifi.site.wans', value=2, tags=site_tags)
@@ -303,7 +304,13 @@ def test_full_check_metrics_and_metadata(
     aggregator.assert_metric('ubiquiti_unifi.interface.drops.rx', value=2.0, tags=ap_eth_tags)
 
     # Tri-band AP radio metrics (including interference calculation and -1 satisfaction guard)
-    ap_24ghz_tags = [*ap_tags, 'radio_band:2.4ghz', 'wlan_standard:802.11be', 'channel_width_mhz:20']
+    ap_24ghz_tags = [
+        *ap_tags,
+        'radio_band:2.4ghz',
+        'radio_name:wifi0',
+        'wlan_standard:802.11be',
+        'channel_width_mhz:20',
+    ]
     aggregator.assert_metric('ubiquiti_unifi.radio.channel_width', value=20.0, tags=ap_24ghz_tags)
     aggregator.assert_metric('ubiquiti_unifi.radio.clients', value=5.0, tags=ap_24ghz_tags)
     aggregator.assert_metric('ubiquiti_unifi.radio.guest_clients', value=1.0, tags=ap_24ghz_tags)
@@ -315,7 +322,13 @@ def test_full_check_metrics_and_metadata(
     # 2.4ghz fixture has satisfaction == -1 sentinel -> must not emit
     aggregator.assert_metric('ubiquiti_unifi.radio.satisfaction', count=0, tags=ap_24ghz_tags)
 
-    ap_6ghz_tags = [*ap_tags, 'radio_band:6ghz', 'wlan_standard:802.11be', 'channel_width_mhz:160']
+    ap_6ghz_tags = [
+        *ap_tags,
+        'radio_band:6ghz',
+        'radio_name:wifi2',
+        'wlan_standard:802.11be',
+        'channel_width_mhz:160',
+    ]
     aggregator.assert_metric('ubiquiti_unifi.radio.channel', value=37.0, tags=ap_6ghz_tags)
     aggregator.assert_metric('ubiquiti_unifi.radio.tx_retries', value=11.4, tags=ap_6ghz_tags)
     aggregator.assert_metric('ubiquiti_unifi.radio.satisfaction', value=98.0, tags=ap_6ghz_tags)
@@ -445,6 +458,7 @@ def test_full_check_metrics_and_metadata(
 
     assert fake_http.requests
     assert all(req.options.get('headers', {}).get('X-API-Key') == 'test-unifi-api-key' for req in fake_http.requests)
+    assert all(req.options.get('allow_redirects') is False for req in fake_http.requests)
 
 
 def test_core_device_metrics_fallback_to_stat_device(aggregator, dd_run_check, fake_http_response, instance):
@@ -1439,3 +1453,236 @@ def test_config_validation_rejects_invalid_values(dd_run_check, instance, overri
     check = UbiquitiUnifiCheck('ubiquiti_unifi', {}, [instance])
     with pytest.raises(Exception, match=rf'ConfigurationError[\s\S]*{expected_error}'):
         dd_run_check(check)
+
+
+@pytest.mark.parametrize(
+    ('status_code', 'location'),
+    [
+        (302, 'https://untrusted.example/steal?token=secret'),
+        (301, 'http://192.0.2.1/proxy/network/integration/v1/info'),
+    ],
+)
+def test_authenticated_requests_disable_and_reject_redirects(
+    aggregator, dd_run_check, fake_http, fake_http_response, instance, status_code, location
+):
+    fake_http_response(
+        f'{BASE_URL}/info',
+        status_code=status_code,
+        headers={'Location': location},
+        text='',
+    )
+    check = UbiquitiUnifiCheck('ubiquiti_unifi', {}, [instance])
+    with pytest.raises(Exception, match=r'HTTPClientStatusError.*redirects are disabled') as exc_info:
+        dd_run_check(check)
+
+    assert 'test-unifi-api-key' not in str(exc_info.value)
+    assert 'token=secret' not in str(exc_info.value)
+    assert len(fake_http.requests) == 1
+    assert fake_http.requests[0].options.get('allow_redirects') is False
+    aggregator.assert_metric('ubiquiti_unifi.can_connect', value=0, tags=['console_host:192.0.2.1'])
+
+
+def test_site_inventory_unsupported_omits_metric_while_empty_emits_zero(
+    aggregator, dd_run_check, fake_http_response, instance
+):
+    register_full_site_responses(fake_http_response)
+    fake_http_response(f'{BASE_URL}/sites/{SITE_ID}/wans', status_code=404, text='Not Found')
+    fake_http_response(f'{BASE_URL}/sites/{SITE_ID}/networks', status_code=501, text='Not Implemented')
+    fake_http_response(
+        f'{BASE_URL}/sites/{SITE_ID}/wifi/broadcasts',
+        json_data={'offset': 0, 'limit': 200, 'count': 0, 'totalCount': 0, 'data': []},
+    )
+
+    check = UbiquitiUnifiCheck('ubiquiti_unifi', {}, [instance])
+    dd_run_check(check)
+
+    site_tags = ['console_host:192.0.2.1', 'site:default', 'site_name:Default']
+    aggregator.assert_metric('ubiquiti_unifi.site.wans', count=0)
+    aggregator.assert_metric('ubiquiti_unifi.site.networks', count=0)
+    aggregator.assert_metric('ubiquiti_unifi.site.wifi_broadcasts', value=0, tags=site_tags)
+
+
+@pytest.mark.parametrize('collect_client_metrics', [True, False])
+def test_client_buckets_zero_on_empty_poll_and_skip_on_error(
+    aggregator, dd_run_check, fake_http_response, instance, collect_client_metrics
+):
+    instance['collect_client_metrics'] = collect_client_metrics
+    register_full_site_responses(fake_http_response)
+
+    check = UbiquitiUnifiCheck('ubiquiti_unifi', {}, [instance])
+    dd_run_check(check)
+
+    expected_buckets = 3 if collect_client_metrics else 2
+    site_tags = ['console_host:192.0.2.1', 'site:default', 'site_name:Default']
+    aggregator.assert_metric('ubiquiti_unifi.site.clients', value=1, tags=[*site_tags, 'client_type:wired'])
+    aggregator.assert_metric('ubiquiti_unifi.site.clients', value=2, tags=[*site_tags, 'client_type:wireless'])
+    aggregator.assert_metric('ubiquiti_unifi.client.count', count=expected_buckets)
+
+    # Poll 2: successful empty client response zeroes all previously observed buckets
+    aggregator.reset()
+    fake_http_response(
+        f'{BASE_URL}/sites/{SITE_ID}/clients',
+        json_data={'offset': 0, 'limit': 200, 'count': 0, 'totalCount': 0, 'data': []},
+    )
+    dd_run_check(check)
+
+    aggregator.assert_metric('ubiquiti_unifi.site.clients', value=0, tags=[*site_tags, 'client_type:wired'])
+    aggregator.assert_metric('ubiquiti_unifi.site.clients', value=0, tags=[*site_tags, 'client_type:wireless'])
+    client_count_metrics = aggregator.metrics('ubiquiti_unifi.client.count')
+    assert len(client_count_metrics) == expected_buckets
+    assert all(m.value == 0 for m in client_count_metrics)
+
+    # Poll 3: failed client request emits no zero gauges
+    aggregator.reset()
+    fake_http_response(f'{BASE_URL}/sites/{SITE_ID}/clients', status_code=500, text='Internal Server Error')
+    dd_run_check(check)
+
+    aggregator.assert_metric('ubiquiti_unifi.site.clients', count=0)
+    aggregator.assert_metric('ubiquiti_unifi.client.count', count=0)
+
+
+def test_client_roam_count_preserves_increment_across_ap_roaming(
+    aggregator, dd_run_check, fake_http_response, instance
+):
+    register_full_site_responses(fake_http_response)
+
+    ap1_client = {
+        'id': 'cccccccc-cccc-4ccc-8ccc-ccccccccccc1',
+        'name': 'Roaming Laptop',
+        'connectedAt': '2026-04-01T12:00:00Z',
+        'ipAddress': '192.0.2.50',
+        'type': 'WIRELESS',
+        'macAddress': '02:00:00:00:00:b1',
+        'uplinkDeviceId': AP_ID,
+        'access': {'type': 'DEFAULT'},
+    }
+    ap1_sta = {
+        'mac': '02:00:00:00:00:b1',
+        'is_wired': False,
+        'essid': 'Corp-WiFi',
+        'network': 'Corporate',
+        'radio': 'na',
+        'roam_count': 1,
+    }
+    fake_http_response(
+        f'{BASE_URL}/sites/{SITE_ID}/clients',
+        json_data={'offset': 0, 'limit': 200, 'count': 1, 'totalCount': 1, 'data': [ap1_client]},
+    )
+    fake_http_response(f'{ROOT_URL}/api/s/default/stat/sta', json_data={'meta': {'rc': 'ok'}, 'data': [ap1_sta]})
+
+    check = UbiquitiUnifiCheck('ubiquiti_unifi', {}, [instance])
+    dd_run_check(check)
+
+    base_roam_tags = [
+        'console_host:192.0.2.1',
+        'site:default',
+        'site_name:Default',
+        f'site_id:{SITE_ID}',
+        'device_namespace:default',
+        'client_id:cccccccc-cccc-4ccc-8ccc-ccccccccccc1',
+        'client_mac:02:00:00:00:00:b1',
+        'client_name:Roaming Laptop',
+        'client_type:wireless',
+        'client_access:default',
+        'ssid:Corp-WiFi',
+        'network:Corporate',
+        'radio_band:5ghz',
+    ]
+    ap1_tags = [
+        *base_roam_tags,
+        'device_id:020000000003',
+        'device_name:Office AP Pro',
+        'device_type:access_point',
+    ]
+    # First observation establishes baseline without spiking
+    aggregator.assert_metric('ubiquiti_unifi.client.roam.count', value=0.0, tags=ap1_tags)
+
+    # Poll 2: client roams to another device (switch/second AP) and roam_count increments 1 -> 2
+    aggregator.reset()
+    ap2_client = {**ap1_client, 'uplinkDeviceId': SWITCH_ID}
+    ap2_sta = {**ap1_sta, 'roam_count': 2}
+    fake_http_response(
+        f'{BASE_URL}/sites/{SITE_ID}/clients',
+        json_data={'offset': 0, 'limit': 200, 'count': 1, 'totalCount': 1, 'data': [ap2_client]},
+    )
+    fake_http_response(f'{ROOT_URL}/api/s/default/stat/sta', json_data={'meta': {'rc': 'ok'}, 'data': [ap2_sta]})
+    dd_run_check(check)
+
+    ap2_tags = [
+        *base_roam_tags,
+        'device_id:020000000002',
+        'device_name:Core Switch 24 PoE',
+        'device_type:switch',
+    ]
+    aggregator.assert_metric('ubiquiti_unifi.client.roam.count', value=1.0, tags=ap2_tags)
+
+    # Poll 3: counter reset (2 -> 0) resets baseline with 0 delta; Poll 4 (0 -> 1) emits 1.0
+    aggregator.reset()
+    fake_http_response(
+        f'{ROOT_URL}/api/s/default/stat/sta',
+        json_data={'meta': {'rc': 'ok'}, 'data': [{**ap2_sta, 'roam_count': 0}]},
+    )
+    dd_run_check(check)
+    aggregator.assert_metric('ubiquiti_unifi.client.roam.count', value=0.0, tags=ap2_tags)
+
+    aggregator.reset()
+    fake_http_response(
+        f'{ROOT_URL}/api/s/default/stat/sta',
+        json_data={'meta': {'rc': 'ok'}, 'data': [{**ap2_sta, 'roam_count': 1}]},
+    )
+    dd_run_check(check)
+    aggregator.assert_metric('ubiquiti_unifi.client.roam.count', value=1.0, tags=ap2_tags)
+
+
+def test_same_band_multi_radio_metrics_preserved(aggregator, dd_run_check, fake_http_response, instance):
+    register_full_site_responses(fake_http_response, include_stat=False)
+    ap_details = load_fixture('device_details_ap.json')
+    ap_details['interfaces']['radios'] = [
+        {'wlanStandard': '802.11ax', 'frequencyGHz': 5, 'channelWidthMHz': 80, 'channel': 36},
+        {'wlanStandard': '802.11ax', 'frequencyGHz': 5, 'channelWidthMHz': 80, 'channel': 149},
+    ]
+    ap_stats = load_fixture('device_stats_ap.json')
+    ap_stats['interfaces']['radios'] = [
+        {'frequencyGHz': 5, 'txRetriesPct': 3.5},
+        {'frequencyGHz': 5, 'txRetriesPct': 9.2},
+    ]
+    stat_devices = load_fixture('stat_device.json')
+    stat_devices['data'][2]['radio_table'] = [
+        {'name': 'wifi1', 'radio': 'na', 'channel': 36, 'ht': '80'},
+        {'name': 'wifi2', 'radio': 'na', 'channel': 149, 'ht': '80'},
+    ]
+    stat_devices['data'][2]['radio_table_stats'] = [
+        {'name': 'wifi1', 'radio': 'na', 'state': 'RUN', 'channel': 36, 'tx_power': 20, 'user-num_sta': 6},
+        {'name': 'wifi2', 'radio': 'na', 'state': 'RUN', 'channel': 149, 'tx_power': 24, 'user-num_sta': 11},
+    ]
+    fake_http_response(f'{BASE_URL}/sites/{SITE_ID}/devices/{AP_ID}', json_data=ap_details)
+    fake_http_response(f'{BASE_URL}/sites/{SITE_ID}/devices/{AP_ID}/statistics/latest', json_data=ap_stats)
+    fake_http_response(f'{ROOT_URL}/api/s/default/stat/device', json_data=stat_devices)
+    fake_http_response(f'{ROOT_URL}/api/s/default/stat/health', json_data=load_fixture('stat_health.json'))
+    fake_http_response(f'{ROOT_URL}/api/s/default/stat/sta', json_data=load_fixture('stat_sta.json'))
+
+    check = UbiquitiUnifiCheck('ubiquiti_unifi', {}, [instance])
+    dd_run_check(check)
+
+    ap_tags = [
+        'console_host:192.0.2.1',
+        'site:default',
+        'site_name:Default',
+        'device_namespace:default',
+        'device_id:020000000003',
+        'device_name:Office AP Pro',
+        'device_type:access_point',
+        'device_model:U7 Pro XG',
+        'device_ip:192.0.2.3',
+        'firmware_version:8.8.14',
+        'unifi_device_tag:floor-1',
+    ]
+    wifi1_tags = [*ap_tags, 'radio_band:5ghz', 'radio_name:wifi1', 'wlan_standard:802.11ax', 'channel_width_mhz:80']
+    wifi2_tags = [*ap_tags, 'radio_band:5ghz', 'radio_name:wifi2', 'wlan_standard:802.11ax', 'channel_width_mhz:80']
+
+    aggregator.assert_metric('ubiquiti_unifi.radio.channel', value=36.0, tags=wifi1_tags)
+    aggregator.assert_metric('ubiquiti_unifi.radio.channel', value=149.0, tags=wifi2_tags)
+    aggregator.assert_metric('ubiquiti_unifi.radio.tx_retries', value=3.5, tags=wifi1_tags)
+    aggregator.assert_metric('ubiquiti_unifi.radio.tx_retries', value=9.2, tags=wifi2_tags)
+    aggregator.assert_metric('ubiquiti_unifi.radio.clients', value=6.0, tags=wifi1_tags)
+    aggregator.assert_metric('ubiquiti_unifi.radio.clients', value=11.0, tags=wifi2_tags)
