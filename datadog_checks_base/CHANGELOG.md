@@ -2,6 +2,16 @@
 
 <!-- towncrier release notes start -->
 
+## 38.11.2 / 2026-12-17
+
+***Removed***:
+
+* Remove `orjson` from the Agent. Custom checks that import `orjson` fail to load until they switch to `meteorjson` or `datadog_checks.base.utils.format.json`. ([#26353](https://github.com/DataDog/integrations-core/pull/26353))
+
+***Security***:
+
+* Use `meteorjson` instead of `orjson` to avoid unpatched `orjson` vulnerabilities. ([#26353](https://github.com/DataDog/integrations-core/pull/26353))
+
 ## 38.11.1 / 2026-12-07
 
 ***Fixed***:
