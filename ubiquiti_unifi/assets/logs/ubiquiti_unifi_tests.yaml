@@ -300,3 +300,82 @@ tests:
       tags:
         - "source:LOGS_SOURCE"
       timestamp: 1797141990120
+  - sample: 'Dec 13 06:04:09 Home Dream Machine Pro CEF:0|Ubiquiti|UniFi OS|6.0.19|1001|Admin Accessed UniFi OS|1|UNIFIcategory=System UNIFIsubCategory=Admin UNIFIhost=Home Dream Machine Pro UNIFIdeviceName=Home Dream Machine Pro UNIFIdeviceModel=UDMPRO UNIFIdeviceIp=192.0.2.1 UNIFIdeviceMac=02:00:00:00:00:01 UNIFIdeviceVersion=6.0.19 UNIFIadmin=Admin User UNIFIutcTime=2026-12-13T06:04:09.737Z msg=Admin User accessed the UniFi OS using the console''s IP. Source IP: 192.0.2.94'
+    result:
+      custom:
+        UNIFIadmin: "Admin User"
+        UNIFIcategory: "System"
+        UNIFIsubCategory: "Admin"
+        UNIFIutcTime: "2026-12-13T06:04:09.737Z"
+        device_id: "020000000001"
+        device_ip: "192.0.2.1"
+        evt:
+          name: "Admin Accessed UniFi OS"
+        network:
+          client:
+            ip: "192.0.2.94"
+        severity: "info"
+        syslog:
+          hostname: "Home Dream Machine Pro"
+        ubiquiti_unifi:
+          cef:
+            device_product: "UniFi OS"
+            device_vendor: "Ubiquiti"
+            device_version: "6.0.19"
+            severity: 1
+            signature_id: "1001"
+            version: 0
+          device_mac: "02:00:00:00:00:01"
+          device_model: "UDMPRO"
+          device_name: "Home Dream Machine Pro"
+          firmware_version: "6.0.19"
+          host: "Home Dream Machine Pro"
+          mac:
+            o1: "02"
+            o2: "00"
+            o3: "00"
+            o4: "00"
+            o5: "00"
+            o6: "01"
+      message: "Admin User accessed the UniFi OS using the console's IP. Source IP: 192.0.2.94"
+      status: "info"
+      tags:
+        - "source:LOGS_SOURCE"
+      timestamp: 1797141849737
+  - sample: 'Dec 13 06:07:12 Home Dream Machine Pro CEF:0|Ubiquiti|UniFi Network|11.1.61|302|Access Point Connected|2|UNIFIcategory=System UNIFIhost=Home Dream Machine Pro UNIFIdeviceName=First Floor - U7 Pro XG UNIFIdeviceModel=U7PROXG UNIFIdeviceIp=192.0.2.21 UNIFIdeviceMac=02:00:00:00:00:03 UNIFIdeviceVersion=7.0.95 UNIFIutcTime=2026-12-13T06:07:12.500Z msg=First Floor - U7 Pro XG was connected'
+    result:
+      custom:
+        UNIFIcategory: "System"
+        UNIFIutcTime: "2026-12-13T06:07:12.500Z"
+        device_id: "020000000003"
+        device_ip: "192.0.2.21"
+        evt:
+          name: "Access Point Connected"
+        severity: "info"
+        syslog:
+          hostname: "Home Dream Machine Pro"
+        ubiquiti_unifi:
+          cef:
+            device_product: "UniFi Network"
+            device_vendor: "Ubiquiti"
+            device_version: "11.1.61"
+            severity: 2
+            signature_id: "302"
+            version: 0
+          device_mac: "02:00:00:00:00:03"
+          device_model: "U7PROXG"
+          device_name: "First Floor - U7 Pro XG"
+          firmware_version: "7.0.95"
+          host: "Home Dream Machine Pro"
+          mac:
+            o1: "02"
+            o2: "00"
+            o3: "00"
+            o4: "00"
+            o5: "00"
+            o6: "03"
+      message: "First Floor - U7 Pro XG was connected"
+      status: "info"
+      tags:
+        - "source:LOGS_SOURCE"
+      timestamp: 1797142032500

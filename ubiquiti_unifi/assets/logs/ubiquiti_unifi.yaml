@@ -59,12 +59,13 @@ pipeline:
       samples:
         - 'Dec 13 06:04:21 UDM-Pro CEF:0|Ubiquiti|UniFi OS|6.0.19|1|Test Syslog|1|UNIFIhost=Gateway-01 UNIFIdeviceName=Gateway-01 UNIFIdeviceModel=UDMPRO UNIFIdeviceIp=192.0.2.1 UNIFIdeviceMac=02:00:00:00:00:01 UNIFIdeviceVersion=6.0.19 UNIFIutcTime=2026-12-13T06:04:21.830Z msg=Test Syslog'
         - 'Dec 13 06:04:09 UDM-Pro CEF:0|Ubiquiti|UniFi OS|6.0.19|1005|Admin Made Config Changes|2|UNIFIhost=Gateway-01 UNIFIdeviceName=Gateway-01 UNIFIdeviceModel=UDMPRO UNIFIdeviceIp=192.0.2.1 UNIFIdeviceMac=02:00:00:00:00:01 UNIFIdeviceVersion=6.0.19 UNIFIutcTime=2026-12-13T06:04:09.737Z msg=Admin user changed Syslog Settings External Server setting from "null:null" to "192.0.2.10:5514". Source IP: 192.0.2.36'
+        - 'Dec 13 06:04:09 Home Dream Machine Pro CEF:0|Ubiquiti|UniFi OS|6.0.19|1001|Admin Accessed UniFi OS|1|UNIFIcategory=System UNIFIsubCategory=Admin UNIFIhost=Home Dream Machine Pro UNIFIdeviceName=Home Dream Machine Pro UNIFIdeviceModel=UDMPRO UNIFIdeviceIp=192.0.2.1 UNIFIdeviceMac=02:00:00:00:00:01 UNIFIdeviceVersion=6.0.19 UNIFIadmin=Admin User UNIFIutcTime=2026-12-13T06:04:09.737Z msg=Admin User accessed the UniFi OS using the console''s IP. Source IP: 192.0.2.94'
       grok:
         supportRules: |-
-          _syslog_prefix (?:<\d+>)?(?:[A-Z][a-z]{2}\s+\d{1,2}\s+\d{2}:\d{2}:\d{2}|\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})) %{notSpace:syslog.hostname}
+          _syslog_prefix (?:<\d+>)?(?:[A-Z][a-z]{2}\s+\d{1,2}\s+\d{2}:\d{2}:\d{2}|\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})) %{regex("[^\\r\\n]+?(?=\\s+CEF:)"):syslog.hostname}
           _cef_field %{regex("[^|]*")}
         matchRules: |-
-          unifi_cef (?:%{_syslog_prefix} )?CEF:%{integer:ubiquiti_unifi.cef.version}\|%{_cef_field:ubiquiti_unifi.cef.device_vendor}\|%{_cef_field:ubiquiti_unifi.cef.device_product}\|%{_cef_field:ubiquiti_unifi.cef.device_version}\|%{_cef_field:ubiquiti_unifi.cef.signature_id}\|%{_cef_field:evt.name}\|%{integer:ubiquiti_unifi.cef.severity}\|(?:%{regex(".*?(?=\\s+msg=)")::keyvalue("=",".:/-_")} msg=%{data:msg}|%{data::keyvalue("=",".:/-_")})
+          unifi_cef (?:%{_syslog_prefix}\s+)?CEF:%{integer:ubiquiti_unifi.cef.version}\|%{_cef_field:ubiquiti_unifi.cef.device_vendor}\|%{_cef_field:ubiquiti_unifi.cef.device_product}\|%{_cef_field:ubiquiti_unifi.cef.device_version}\|%{_cef_field:ubiquiti_unifi.cef.signature_id}\|%{_cef_field:evt.name}\|%{integer:ubiquiti_unifi.cef.severity}\|(?:%{regex(".*?(?=\\s+msg=)")::keyvalue("="," .:/_,'#&+@!~()\\[\\]-")} msg=%{data:msg}|%{data::keyvalue("="," .:/_,'#&+@!~()\\[\\]-")})
     - type: grok-parser
       name: Extract client Source IP from `msg`
       enabled: true
