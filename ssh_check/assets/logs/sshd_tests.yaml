@@ -5,7 +5,7 @@ tests:
     {
       "journald": {
         "_HOSTNAME": "ssh-server",
-        "_SOURCE_REALTIME_TIMESTAMP": 1768399940641849
+        "_SOURCE_REALTIME_TIMESTAMP": "1768399940641849"
       },
       "message": "pam_unix(sshd:session): session closed for user marc.szalkiewicz"
     }
@@ -13,7 +13,7 @@ tests:
     custom:
       journald:
         _HOSTNAME: "ssh-server"
-        _SOURCE_REALTIME_TIMESTAMP: 1768399940641849
+        _SOURCE_REALTIME_TIMESTAMP: "1768399940641849"
       ocsf:
         activity_id: 2
         activity_name: "Logoff"
