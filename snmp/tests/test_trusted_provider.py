@@ -125,3 +125,18 @@ def test_malformed_extends_skips_only_that_profile(ignore_untrusted_file_params,
     check = SnmpCheck('snmp', init_config, [common.generate_instance_config(common.SUPPORTED_METRIC_TYPES)])
     check.provider = 'file'
     assert set(check.profiles) == {'good'}
+
+
+def test_refused_base_profile_leaves_inline_definition_unchanged(ignore_untrusted_file_params, layout):
+    """Loading retries on every run until fixed, so a refused base must not leave earlier bases merged in."""
+    ignore_untrusted_file_params([])
+    with open(os.path.join(layout['user_root'], 'base.yaml'), 'w') as f:
+        f.write('metrics: [{OID: 1.3.6.1.2.1.1.3.0, name: sysUpTime}]\n')
+    definition = {'extends': ['base.yaml', os.path.join(layout['outside'], 'custom.yaml')]}
+    init_config = {'profiles': {'p': {'definition': definition}}}
+    check = SnmpCheck('snmp', init_config, [common.generate_instance_config(common.SUPPORTED_METRIC_TYPES)])
+    check.provider = 'kubernetes'
+    for _ in range(2):
+        with pytest.raises(ConfigurationError, match='extends.*not allowed from untrusted provider'):
+            _ = check.profiles
+    assert definition == {'extends': ['base.yaml', os.path.join(layout['outside'], 'custom.yaml')]}

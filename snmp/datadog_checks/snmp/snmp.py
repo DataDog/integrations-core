@@ -164,7 +164,9 @@ class SnmpCheck(AgentCheck):
 
         for name, profile in configured_profiles.items():
             try:
-                definition = get_profile_definition(profile, self._check_trusted_profile_file)
+                # Expansion edits the definition in place; copy it so a failed load, retried on the next run,
+                # does not merge base profiles into the configuration again.
+                definition = copy.deepcopy(get_profile_definition(profile, self._check_trusted_profile_file))
             except Exception as exc:
                 raise ConfigurationError("Couldn't read profile '{}': {}".format(name, exc))
 
