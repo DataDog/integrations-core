@@ -36,6 +36,7 @@ from datadog_checks.sqlserver.const import (
 from datadog_checks.sqlserver.statements import (
     PLAN_LOOKUP_QUERY,
     SQL_SERVER_QUERY_METRICS_COLUMNS,
+    STATEMENT_METRICS_QUERY_AZURE_SQL_DATABASE,
     obfuscate_xml_plan,
 )
 
@@ -127,6 +128,26 @@ def test_get_statement_metrics_query_cached(aggregator, dbm_instance, caplog):
         if r.message.startswith("found available sys.dm_exec_query_stats columns"):
             times_columns_loaded += 1
     assert times_columns_loaded == 1, "columns should have been loaded only once"
+
+
+@pytest.mark.parametrize(
+    "engine_edition,disable_secondary_tags,expected_function",
+    [
+        pytest.param(ENGINE_EDITION_SQL_DATABASE, False, "getutcdate", id="azure_sql_database"),
+        pytest.param(ENGINE_EDITION_SQL_DATABASE, True, "getutcdate", id="azure_sql_database_no_aggregates"),
+        pytest.param(ENGINE_EDITION_STANDARD, False, "getdate", id="standard"),
+        pytest.param(ENGINE_EDITION_STANDARD, True, "getdate", id="standard_no_aggregates"),
+    ],
+)
+def test_statement_metrics_query_time_filter(dbm_instance, engine_edition, disable_secondary_tags, expected_function):
+    dbm_instance['query_metrics']['disable_secondary_tags'] = disable_secondary_tags
+    check = SQLServer(CHECK_NAME, {}, [dbm_instance])
+    check.static_info_cache[STATIC_INFO_ENGINE_EDITION] = engine_edition
+    with mock.patch.object(
+        check.statement_metrics, '_get_available_query_metrics_columns', return_value=['execution_count']
+    ):
+        query = check.statement_metrics._get_statement_metrics_query_cached(mock.MagicMock())
+    assert re.search(r"dateadd\(second, -\?, {}\(\)\)".format(expected_function), query)
 
 
 test_statement_metrics_and_plans_parameterized = (
@@ -1402,10 +1423,17 @@ def test_statement_with_metrics_azure_sql_filtered_to_configured_database(
     dd_run_check,
     dbm_instance,
     bob_conn,
+    monkeypatch,
     configured_database,
     engine_edition,
     filter_to_configured_database,
 ):
+    # Azure SQL Database stamps the DMVs in UTC, but the SQL Server under test uses its local time zone,
+    # so filter the emulated Azure query on the server clock.
+    monkeypatch.setattr(
+        'datadog_checks.sqlserver.statements.STATEMENT_METRICS_QUERY_AZURE_SQL_DATABASE',
+        STATEMENT_METRICS_QUERY_AZURE_SQL_DATABASE.replace("getutcdate()", "getdate()"),
+    )
     if configured_database:
         dbm_instance['database'] = configured_database
     check = SQLServer(CHECK_NAME, {}, [dbm_instance])
