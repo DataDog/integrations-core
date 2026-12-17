@@ -27,7 +27,7 @@ from datadog_checks.base.utils.db.utils import DBMAsyncJob, default_json_event_e
 from datadog_checks.base.utils.serialization import json
 from datadog_checks.base.utils.tracking import tracked_method
 
-from .connection import Db2Connection, Db2ConnectionError
+from .connection import DDIGNORE_COMMENT, Db2Connection, Db2ConnectionError
 from .execution_plans import ExecutionPlanCollector
 from .utils import OBFUSCATION_OPTIONS
 
@@ -71,7 +71,7 @@ def statement_key(row: dict) -> StatementKey:
 
 
 def classify_statement_text(text: str) -> TextKind:
-    return TextKind.EXCLUDED if text.lstrip().startswith('/* DDIGNORE */') else TextKind.STATEMENT
+    return TextKind.EXCLUDED if text.lstrip().startswith(DDIGNORE_COMMENT) else TextKind.STATEMENT
 
 
 def _agent_supports_execution_plans(version: str) -> bool:

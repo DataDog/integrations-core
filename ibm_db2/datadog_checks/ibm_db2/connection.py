@@ -17,6 +17,7 @@ if TYPE_CHECKING:
 
 SQLCODE_PATTERN = compile(r'\bSQLCODE\s*=\s*(-?\d+)')
 SQLSTATE_PATTERN = compile(r'\bSQLSTATE\s*=\s*([0-9A-Z]{5})')
+DDIGNORE_COMMENT = '/* DDIGNORE */'
 
 
 def get_sql_diagnostics(error: Exception | None) -> tuple[int | None, str | None]:
@@ -124,14 +125,19 @@ class Db2Connection:
             self._on_reconnect()
         return self.conn
 
-    def iter_rows(self, query: str, method: Callable[[Any], Any]) -> Iterator[Any]:
+    def iter_rows(
+        self, query: str, method: Callable[[Any], Any], *, ignore_query_metric: bool = False
+    ) -> Iterator[Any]:
         """
         Execute `query` and yield rows fetched with `method` (an `ibm_db` fetch function).
 
+        Set `ignore_query_metric` for check-owned SQL to keep it out of DBM query collection.
         If execution fails, reconnects once, calls `on_reconnect`, and retries. Raises
         `Db2ConnectionError` if the reconnect fails.
         """
         query = add_sql_comment(query, service='datadog-agent')
+        if ignore_query_metric:
+            query = f'{DDIGNORE_COMMENT} {query}'
         # https://github.com/ibmdb/python-ibmdb/wiki/APIs
         try:
             cursor = ibm_db.exec_immediate(self.conn, query)

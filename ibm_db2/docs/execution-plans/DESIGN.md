@@ -24,7 +24,7 @@ The [SPEC](SPEC.md) defines the rollout and event contract.
   generated the explain rows when the reader applies its cap. Collection and rollback still
   share the metrics worker. Overhead on larger customer workloads remains unverified.
 - **Identity and scope.** Cross-member and cross-Agent plan identity are unverified. Other
-  unmarked monitoring SQL may qualify. Whether to tag all built-in reads is an open question.
+  unmarked monitoring SQL may qualify.
 - **Deferred.** An Agent-level Db2 plan obfuscator, MCP, plan-specific health events, and
   multi-member or standby plans need separate work.
 
@@ -33,6 +33,8 @@ The [SPEC](SPEC.md) defines the rollout and event contract.
 1. Reuse the metrics job's package-cache deltas and obfuscated text lookup. Try the highest
    elapsed-time eligible sections first. Use the shared TTL cache to suppress successful
    query-signature and `PLANID` pairs for 15 minutes.
+   The check tags its built-in `MON_GET_*` metric queries with `DDIGNORE` to exclude them
+   from DBM query metrics and plans.
 2. Explain the executable ID and member on a dedicated connection. The reader checks that
    autocommit is off before calling the procedure. It uses the returned key and section number
    to read seven explain tables. The procedure

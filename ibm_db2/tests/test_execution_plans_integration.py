@@ -267,6 +267,38 @@ def test_restricted_user_collects_cached_plan(
         job.shutdown()
 
 
+@pytest.mark.usefixtures('supported_plan_agent', 'plan_db')
+def test_internal_metrics_leave_plan_attempts_for_custom_sql(instance: dict, aggregator: AggregatorStub):
+    check = IbmDb2Check(
+        'ibm_db2', {}, [{**instance, 'dbm': True, 'execution_plans': {'enabled': True, 'explain_schema': SCHEMA}}]
+    )
+    job = check._query_metrics
+    custom_query = 'SELECT TOTAL_CONNECTIONS AS CUSTOM_CONNECTION_COUNT FROM TABLE(MON_GET_INSTANCE(-1))'
+    try:
+        check._connection.ensure_connected()
+        for _ in range(2):
+            for collect in check._query_methods:
+                collect()
+            assert list(check._connection.iter_rows(custom_query, ibm_db.fetch_tuple))
+            job.run_job()
+
+        (metric_query,) = (
+            row['query']
+            for event in aggregator.get_event_platform_events('dbm-metrics')
+            for row in event['ibm_db2_rows']
+            if 'MON_GET_' in row['query'].upper()
+        )
+        assert 'CUSTOM_CONNECTION_COUNT' in metric_query.upper()
+        assert [
+            event['db']['statement']
+            for event in aggregator.get_event_platform_events('dbm-samples')
+            if event['dbm_type'] == 'plan'
+        ] == [metric_query]
+    finally:
+        check.shutdown()
+        job.shutdown()
+
+
 @pytest.mark.usefixtures('supported_plan_agent')
 @pytest.mark.parametrize('missing', ['tables', 'execute'])
 def test_plan_setup_errors_keep_metrics_running(
