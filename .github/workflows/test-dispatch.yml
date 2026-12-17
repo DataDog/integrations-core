@@ -72,6 +72,10 @@ on:
         required: false
         default: true
         type: boolean
+    secrets:
+      DATADOG_ORG_UUID:
+        description: "Datadog organization UUID for Workload Identity Federation"
+        required: false
 
 permissions: {}
 
@@ -202,7 +206,7 @@ jobs:
 
       - name: Get a scoped token
         id: octo-sts
-        uses: DataDog/dd-octo-sts-action@96a25462dbcb10ebf0bfd6e2ccc917d2ab235b9a # v1.0.4
+        uses: DataDog/dd-octo-sts-action@c85802a58e202b7e764b5441e4378c76043c8108 # v1.0.5
         with:
           scope: ${{ env.OCTO_STS_SCOPE }}
           policy: ${{ env.OCTO_STS_POLICY }}
@@ -229,7 +233,7 @@ jobs:
             --jq '"posted \(.context) as \(.state), pointing at \(.target_url)"'
 
       - name: Set up Python
-        uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.13"
 
@@ -246,17 +250,22 @@ jobs:
           ddev config override
 
       - name: Get Datadog credentials
-        id: dd-sts
-        uses: DataDog/dd-sts-action@2e8187910199bd93129520183c093e19aa585c75 # v1.0.0
+        id: dd-wif
+        # Release refs whose test-agent.yml predates WIF call this file at @master without forwarding
+        # DATADOG_ORG_UUID; the key is optional telemetry, so a failed exchange must not block dispatch.
+        continue-on-error: true
+        uses: DataDog/datadog-workload-identity-federation-github-action/intake@c99aa70b13689969f606ae732c7f9eaaeb44cd70 # v1.1.0
         with:
-          policy: integrations-dispatcher-api-key
+          org_uuid: ${{ secrets.DATADOG_ORG_UUID }}
+          exchange_retries: 5
 
       - name: Configure Datadog
+        if: steps.dd-wif.outcome == 'success'
         env:
-          DD_API_KEY: ${{ steps.dd-sts.outputs.api_key }}
+          DD_API_KEY: ${{ steps.dd-wif.outputs.api_key }}
         run: |
           set -euo pipefail
-          # The key and site are stored for future Dispatcher monitoring; dispatching does not use them.
+          # The Dispatcher sends its logs and metrics with this key, and skips both when it is unset.
           ddev config set orgs.default.api_key "$DD_API_KEY"
           ddev config set orgs.default.site datadoghq.com
 
@@ -444,7 +453,7 @@ jobs:
       - name: Get a fresh scoped token for settling
         id: octo-sts-settle
         if: always()
-        uses: DataDog/dd-octo-sts-action@96a25462dbcb10ebf0bfd6e2ccc917d2ab235b9a # v1.0.4
+        uses: DataDog/dd-octo-sts-action@c85802a58e202b7e764b5441e4378c76043c8108 # v1.0.5
         with:
           scope: ${{ env.OCTO_STS_SCOPE }}
           policy: ${{ env.OCTO_STS_POLICY }}
@@ -480,9 +489,15 @@ jobs:
             no-op)
               state=success
               description="Nothing to test"
-              if [[ "$NO_OP_REASON" == 'no open pull request matches the requested revision' ]]; then
-                description="Not tested: superseded by a newer commit"
-              fi
+              case "$NO_OP_REASON" in
+                'no open pull request matches the requested revision')
+                  description="Not tested: superseded by a newer commit"
+                  ;;
+                'the pull request has merge conflicts')
+                  state=failure
+                  description="Not tested: merge conflict"
+                  ;;
+              esac
               ;;
             cancelled)
               state=failure
@@ -526,9 +541,9 @@ jobs:
           echo "available=true" >> "$GITHUB_OUTPUT"
 
       - name: Upload coverage to Datadog
-        if: always() && steps.coverage.outputs.available == 'true'
+        if: always() && steps.coverage.outputs.available == 'true' && steps.dd-wif.outcome == 'success'
         continue-on-error: true
-        uses: DataDog/coverage-upload-github-action@6c4bd935248daa6f0ef94e3e6ba71ad5ad079998 # v1.0.3
+        uses: DataDog/coverage-upload-github-action@d9548b1c3c4ab639d5d3ab29a1508af188975f77 # v1.0.5
         env:
           DD_GIT_REPOSITORY_URL: ${{ github.server_url }}/${{ github.repository }}.git
           DD_GIT_COMMIT_SHA: ${{ steps.resolved.outputs.checkout_sha }}
@@ -538,7 +553,7 @@ jobs:
           DD_GIT_PULL_REQUEST_BASE_BRANCH_SHA: ${{ steps.resolved.outputs.base_sha }}
           DD_PR_NUMBER: ${{ steps.resolved.outputs.pr_number }}
         with:
-          api_key: ${{ steps.dd-sts.outputs.api_key }}
+          api_key: ${{ steps.dd-wif.outputs.api_key }}
           files: dispatcher-output/results/coverage
           format: cobertura
 
@@ -553,7 +568,7 @@ jobs:
 
       - name: Upload the run's output
         if: always()
-        uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: dispatcher-output
           path: dispatcher-output

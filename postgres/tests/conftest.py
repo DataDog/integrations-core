@@ -8,7 +8,6 @@ from typing import Optional
 
 import psycopg
 import pytest
-from semver import VersionInfo
 
 from datadog_checks.dev import WaitFor, docker_run
 from datadog_checks.postgres import PostgreSql
@@ -101,9 +100,7 @@ def skip_env(request):
 
 @pytest.fixture
 def check():
-    c = PostgreSql('postgres', {}, [{'dbname': 'dbname', 'host': 'localhost', 'port': '5432', 'username': USER}])
-    c._version = VersionInfo(9, 2, 0)
-    return c
+    return PostgreSql('postgres', {}, [{'dbname': 'dbname', 'host': 'localhost', 'port': '5432', 'username': USER}])
 
 
 @pytest.fixture(scope="function")

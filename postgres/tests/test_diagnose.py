@@ -192,10 +192,16 @@ def _assert_all_succeed(diagnoses, codes):
 
 
 def _happy_server_responses(
-    *, server_version='14.5', spl='pg_stat_statements, pgaudit', track_query_size=4096, track_io='on', pgss_max=10000
+    *,
+    server_version_num='140005',
+    server_version='14.5',
+    spl='pg_stat_statements, pgaudit',
+    track_query_size=4096,
+    track_io='on',
+    pgss_max=10000,
 ):
     return [
-        ('SHOW SERVER_VERSION', [(server_version,)]),
+        ("current_setting('server_version_num')", [(server_version_num, server_version)]),
         (_setting('shared_preload_libraries'), [(spl,)]),
         (_setting('track_activity_query_size'), [(str(track_query_size),)]),
         (_setting('track_io_timing'), [(track_io,)]),
@@ -401,7 +407,7 @@ def test_dbm_guc_warning(integration_check, pg_instance, kwarg, value, code, ass
 
 def test_unsupported_postgres_version_fails(integration_check, pg_instance):
     check = integration_check(pg_instance)
-    diagnoses = _run(check, _happy_server_responses(server_version='9.5.1'))
+    diagnoses = _run(check, _happy_server_responses(server_version_num='90501', server_version='9.5.1'))
     entry = _by_name(diagnoses, DatabaseConfigurationError.postgres_version_unsupported.value)[0]
     assert entry['result'] == Diagnosis.DIAGNOSIS_FAIL
     assert '9.5' in entry['diagnosis']
@@ -413,7 +419,7 @@ def test_version_probe_psycopg_error_surfaces_underlying_message(integration_che
     check = integration_check(pg_instance)
     responses = _override(
         _happy_server_responses(),
-        'SHOW SERVER_VERSION',
+        "current_setting('server_version_num')",
         psycopg.OperationalError('server closed the connection unexpectedly'),
     )
     diagnoses = _run(check, responses)
@@ -424,15 +430,25 @@ def test_version_probe_psycopg_error_surfaces_underlying_message(integration_che
 
 
 def test_version_probe_no_rows_fails_clearly(integration_check, pg_instance):
-    """An empty result from SHOW SERVER_VERSION should fail with a clear message rather than
+    """An empty result from the server_version_num query should fail with a clear message rather than
     crash on None subscripting."""
     check = integration_check(pg_instance)
-    responses = _override(_happy_server_responses(), 'SHOW SERVER_VERSION', [])
+    responses = _override(_happy_server_responses(), "current_setting('server_version_num')", [])
     diagnoses = _run(check, responses)
     entry = _by_name(diagnoses, DatabaseConfigurationError.postgres_version_unsupported.value)[0]
     assert entry['result'] == Diagnosis.DIAGNOSIS_FAIL
     assert 'NoneType' not in entry['diagnosis']
-    assert 'SHOW SERVER_VERSION' in entry['diagnosis']
+    assert 'server_version_num' in entry['diagnosis']
+
+
+@pytest.mark.parametrize('bad_version_num', ['abc', '0'])
+def test_version_probe_invalid_version_num_fails_clearly(integration_check, pg_instance, bad_version_num):
+    """A non-numeric or non-positive server_version_num should surface the invalid value in the diagnosis."""
+    check = integration_check(pg_instance)
+    diagnoses = _run(check, _happy_server_responses(server_version_num=bad_version_num, server_version='16.2'))
+    entry = _by_name(diagnoses, DatabaseConfigurationError.postgres_version_unsupported.value)[0]
+    assert entry['result'] == Diagnosis.DIAGNOSIS_FAIL
+    assert bad_version_num in entry['diagnosis']
 
 
 # -- Privilege diagnostics ----------------------------------------------------

@@ -4,15 +4,14 @@
 import datetime as dt
 import json
 import os
-import re
 
 from mock import MagicMock
 from pyVmomi import vim
-from requests import Response
 
+from datadog_checks.base.stubs.http import FakeHTTPClient, FakeHTTPResponse
 from datadog_checks.vsphere.api import VersionInfo
 from datadog_checks.vsphere.constants import CPU_COUNT_PROPERTY_BY_RESOURCE_TYPE
-from tests.common import HERE, VSPHERE_VERSION
+from tests.common import HERE, VSPHERE_URL, VSPHERE_VERSION
 
 
 class MockedCounter(object):
@@ -188,115 +187,85 @@ class MockedAPI(object):
         return self.vsan_metrics_data
 
 
-class MockResponse(Response):
-    def __init__(self, json_data, status_code):
-        super(MockResponse, self).__init__()
-        self.json_data = json_data
-        self.status_code = status_code
-
-    def json(self):
-        return self.json_data
+REST_API_V7_BASE_URL = 'https://{}/api/'.format(VSPHERE_URL)
+REST_API_V6_BASE_URL = 'https://{}/rest/com/vmware/cis/'.format(VSPHERE_URL)
+REST_API_TAG_NUMBERS = (1, 2)
+JSON_REQUEST_OPTIONS = {'extra_headers': {'Content-Type': 'application/json'}}
 
 
-def mock_http_rest_api_v6(self, method, url, **kwargs):
-    if '/api/' in url:
-        return MockResponse({}, 404)
-    if method.lower() == 'get':
-        if re.match(r'.*/category/id:.*$', url):
-            parts = url.split('_')
-            num = parts[len(parts) - 1]
-            return MockResponse(
-                {
-                    "value": {
-                        "name": "my_cat_name_{}".format(num),
-                        "description": "",
-                        "id": "cat_id_{}".format(num),
-                        "used_by": [],
-                        "cardinality": "SINGLE",
-                    }
-                },
-                200,
-            )
-        elif re.match(r'.*/tagging/tag/id:.*$', url):
-            parts = url.split('_')
-            num = parts[len(parts) - 1]
-            return MockResponse(
-                {
-                    "value": {
-                        "category_id": "cat_id_{}".format(num),
-                        "name": "my_tag_name_{}".format(num),
-                        "description": "",
-                        "id": "xxx",
-                        "used_by": [],
-                    }
-                },
-                200,
-            )
-    elif method.lower() == 'post':
-        assert kwargs['headers']['Content-Type'] == 'application/json'
-        if re.match(r'.*/session$', url):
-            return MockResponse(
-                {"value": "dummy-token"},
-                200,
-            )
-        elif re.match(r'.*/tagging/tag-association\?~action=list-attached-tags-on-objects$', url):
-            return MockResponse(
-                {
-                    "value": [
-                        {"object_id": {"id": "VM4-4-1", "type": "VirtualMachine"}, "tag_ids": ["tag_id_1", "tag_id_2"]},
-                        {"object_id": {"id": "10.0.0.104-1", "type": "HostSystem"}, "tag_ids": ["tag_id_2"]},
-                        {"object_id": {"id": "NFS-Share-1", "type": "Datastore"}, "tag_ids": ["tag_id_2"]},
-                    ]
-                },
-                200,
-            )
-    raise Exception("Rest api mock request not matched: method={}, url={}".format(method, url))
+# A vSphere 7 check falls back to the deprecated API when the current one fails, so failing a session takes both.
+REST_API_SESSION_URLS = (REST_API_V7_BASE_URL + 'session', REST_API_V6_BASE_URL + 'session')
 
 
-def mock_http_rest_api_v7(self, method, url, **kwargs):
-    if method.lower() == 'get':
-        if re.match(r'.*/category/.*$', url):
-            parts = url.split('_')
-            num = parts[len(parts) - 1]
-            return MockResponse(
-                {
-                    'name': 'my_cat_name_{}'.format(num),
-                    'description': 'VM category description',
-                    'id': 'cat_id_{}'.format(num),
-                    'used_by': [],
-                    'cardinality': 'SINGLE',
-                },
-                200,
-            )
+def fail_rest_api_sessions(fake_http: FakeHTTPClient):
+    for url in REST_API_SESSION_URLS:
+        fake_http.register_response('POST', url, Exception())
 
-        elif re.match(r'.*/tagging/tag/.*$', url):
-            parts = url.split('_')
-            num = parts[len(parts) - 1]
-            return MockResponse(
-                {
-                    'category_id': 'cat_id_{}'.format(num),
-                    'name': 'my_tag_name_{}'.format(num),
-                    'description': '',
-                    'id': 'tag_id_{}'.format(num),
-                    'used_by': [],
-                },
-                200,
-            )
-    elif method.lower() == 'post':
-        assert kwargs['headers']['Content-Type'] == 'application/json'
-        if re.match(r'.*/session$', url):
-            return MockResponse(
-                "dummy-token",
-                200,
-            )
-        elif re.match(r'.*/tagging/tag-association\?action=list-attached-tags-on-objects$', url):
-            return MockResponse(
-                [
-                    {'tag_ids': ['tag_id_1', 'tag_id_2'], 'object_id': {'id': 'VM4-4-1', 'type': 'VirtualMachine'}},
-                    {'tag_ids': ['tag_id_2'], 'object_id': {'id': 'NFS-Share-1', 'type': 'Datastore'}},
-                    {'tag_ids': ['tag_id_2'], 'object_id': {'id': '10.0.0.104-1', 'type': 'HostSystem'}},
-                ],
-                200,
-            )
 
-    raise Exception("Rest api mock request not matched: method={}, url={}".format(method, url))
+def rest_api_tag_association_url() -> str:
+    if VSPHERE_VERSION.startswith('7.'):
+        return REST_API_V7_BASE_URL + 'cis/tagging/tag-association?action=list-attached-tags-on-objects'
+    return REST_API_V6_BASE_URL + 'tagging/tag-association?~action=list-attached-tags-on-objects'
+
+
+def register_rest_api(fake_http: FakeHTTPClient, vm_id: str, host_id: str, datastore_id: str):
+    """Answer the vSphere REST API calls of the tested version: tags tag_id_1 and tag_id_2 in cat_id_1 and cat_id_2."""
+    vm_tags = {'object_id': {'id': vm_id, 'type': 'VirtualMachine'}, 'tag_ids': ['tag_id_1', 'tag_id_2']}
+    host_tags = {'object_id': {'id': host_id, 'type': 'HostSystem'}, 'tag_ids': ['tag_id_2']}
+    datastore_tags = {'object_id': {'id': datastore_id, 'type': 'Datastore'}, 'tag_ids': ['tag_id_2']}
+
+    if VSPHERE_VERSION.startswith('7.'):
+        responses = [
+            ('POST', REST_API_V7_BASE_URL + 'session', 'dummy-token'),
+            ('POST', rest_api_tag_association_url(), [vm_tags, datastore_tags, host_tags]),
+        ]
+        for num in REST_API_TAG_NUMBERS:
+            category = {
+                'name': 'my_cat_name_{}'.format(num),
+                'description': 'VM category description',
+                'id': 'cat_id_{}'.format(num),
+                'used_by': [],
+                'cardinality': 'SINGLE',
+            }
+            tag = {
+                'category_id': 'cat_id_{}'.format(num),
+                'name': 'my_tag_name_{}'.format(num),
+                'description': '',
+                'id': 'tag_id_{}'.format(num),
+                'used_by': [],
+            }
+            responses.append(('GET', REST_API_V7_BASE_URL + 'cis/tagging/category/cat_id_{}'.format(num), category))
+            responses.append(('GET', REST_API_V7_BASE_URL + 'cis/tagging/tag/tag_id_{}'.format(num), tag))
+    else:
+        responses = [
+            ('POST', REST_API_V6_BASE_URL + 'session', {'value': 'dummy-token'}),
+            ('POST', rest_api_tag_association_url(), {'value': [vm_tags, host_tags, datastore_tags]}),
+        ]
+        for num in REST_API_TAG_NUMBERS:
+            category = {
+                'name': 'my_cat_name_{}'.format(num),
+                'description': '',
+                'id': 'cat_id_{}'.format(num),
+                'used_by': [],
+                'cardinality': 'SINGLE',
+            }
+            tag = {
+                'category_id': 'cat_id_{}'.format(num),
+                'name': 'my_tag_name_{}'.format(num),
+                'description': '',
+                'id': 'xxx',
+                'used_by': [],
+            }
+            responses.append(
+                ('GET', REST_API_V6_BASE_URL + 'tagging/category/id:cat_id_{}'.format(num), {'value': category})
+            )
+            responses.append(('GET', REST_API_V6_BASE_URL + 'tagging/tag/id:tag_id_{}'.format(num), {'value': tag}))
+
+    for method, url, json_result in responses:
+        fake_http.register_response(
+            method,
+            url,
+            FakeHTTPResponse(json_result=json_result),
+            # POST bodies are JSON and must be declared as such.
+            match_options=JSON_REQUEST_OPTIONS if method == 'POST' else None,
+        )

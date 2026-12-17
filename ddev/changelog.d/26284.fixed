@@ -1,0 +1,1 @@
+Report when Dispatcher counts a batch as passed despite a failed or timed-out teardown and settle its commit status.

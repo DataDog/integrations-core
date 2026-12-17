@@ -61,6 +61,8 @@ class KubernetesState(OpenMetricsBaseCheck):
     See https://github.com/kubernetes/kube-state-metrics
     """
 
+    AGNOSTIC_HTTP_CLIENT = True
+
     class CronJobCount:
         def __init__(self):
             self.count = 0

@@ -7,6 +7,7 @@ import calendar
 import datetime
 import json
 import logging
+from contextlib import contextmanager
 from copy import deepcopy
 from unittest.mock import MagicMock, call, patch
 
@@ -97,13 +98,30 @@ def _create_check(instance_basic, queries=None, config_id='test-config-123'):
     return check
 
 
+def _set_do_conn(check, conn):
+    check._connection_manager._create = MagicMock(return_value=conn)
+
+
+def _mock_do_connections(outcomes):
+    iterator = iter(outcomes)
+
+    @contextmanager
+    def _get_connection():
+        outcome = next(iterator)
+        if isinstance(outcome, Exception):
+            raise outcome
+        yield outcome
+
+    return _get_connection
+
+
 def _setup_and_run(instance_basic, queries=None, config_id='test-config-123', mock_conn=None):
     if mock_conn is None:
         mock_conn, mock_cursor = _make_mock_conn()
     else:
         mock_cursor = mock_conn.query_cursor
     check = _create_check(instance_basic, queries=queries, config_id=config_id)
-    check.data_observability._db = mock_conn
+    _set_do_conn(check, mock_conn)
     check.data_observability.run_job()
     return check, mock_conn, mock_cursor
 
@@ -114,11 +132,11 @@ def _get_do_event_calls(mock_epe):
 
 def test_no_queries_does_nothing(aggregator, instance_basic):
     check = _create_check(instance_basic, queries=[])
-    check.data_observability._connection_args_provider = MagicMock()
+    check._connection_manager._create = MagicMock()
 
     check.data_observability.run_job()
 
-    check.data_observability._connection_args_provider.assert_not_called()
+    check._connection_manager._create.assert_not_called()
     assert not aggregator.metrics('dd.mysql.data_observability.query_executions')
 
 
@@ -162,7 +180,7 @@ def test_queries_are_sorted_to_minimize_database_and_timeout_changes(instance_ba
     ]
     check, conn, cursor = _setup_and_run(instance_basic, queries=queries)
 
-    assert check.data_observability._db is conn
+    assert check._connection_manager.has_connection('data-observability')
     assert [call.args[0] for call in cursor.execute.call_args_list] == [
         'USE `analytics`',
         'SELECT analytics_20_a',
@@ -214,9 +232,7 @@ def test_query_failure_database_error(aggregator, instance_basic):
 
 def test_connection_failure_propagates(instance_basic):
     check = _create_check(instance_basic)
-    check.data_observability._connection_args_provider = MagicMock(
-        side_effect=pymysql.err.OperationalError('Connection refused')
-    )
+    check._connection_manager._create = MagicMock(side_effect=pymysql.err.OperationalError('Connection refused'))
 
     with pytest.raises(pymysql.err.OperationalError, match='Connection refused'):
         check.data_observability.run_job()
@@ -226,12 +242,12 @@ def test_interface_error_propagates(instance_basic):
     mock_conn, cursor = _make_mock_conn()
     cursor.execute.side_effect = pymysql.err.InterfaceError('connection closed')
     check = _create_check(instance_basic)
-    check.data_observability._db = mock_conn
+    _set_do_conn(check, mock_conn)
 
     with pytest.raises(pymysql.err.InterfaceError, match='connection closed'):
         check.data_observability.run_job()
 
-    assert check.data_observability._db is None
+    assert not check._connection_manager.has_connection('data-observability')
     assert check.data_observability._current_dbname is None
     assert check.data_observability._current_query_timeout_ms is None
 
@@ -242,15 +258,15 @@ def test_closed_connection_propagates_and_cron_query_is_retried(instance_basic, 
     failed_conn, failed_cursor = _make_mock_conn(open=False)
     failed_cursor.execute.side_effect = pymysql.err.OperationalError('server closed the connection')
     check = _make_cron_check(instance_basic)
-    check.data_observability._db = failed_conn
+    _set_do_conn(check, failed_conn)
 
     with pytest.raises(pymysql.err.OperationalError, match='server closed'):
         check.data_observability.run_job()
 
-    assert check.data_observability._db is None
+    assert not check._connection_manager.has_connection('data-observability')
 
     recovered_conn, recovered_cursor = _make_mock_conn()
-    check.data_observability._db = recovered_conn
+    _set_do_conn(check, recovered_conn)
     check.data_observability.run_job()
 
     assert len(aggregator.metrics('dd.mysql.data_observability.query_executions')) == 2
@@ -302,7 +318,7 @@ def test_query_timeout_is_applied(instance_basic, is_mariadb, variable, configur
     mock_conn, _ = _make_mock_conn()
     check = _create_check(instance_basic)
     check.is_mariadb = is_mariadb
-    check.data_observability._db = mock_conn
+    _set_do_conn(check, mock_conn)
 
     check.data_observability.run_job()
 
@@ -315,7 +331,7 @@ def test_mysql_56_executes_query_without_unsupported_session_timeout(instance_ba
     mock_conn, cursor = _make_mock_conn()
     check = _create_check(instance_basic)
     check.version = MySQLVersion('5.6.51', 'MySQL', '')
-    check.data_observability._db = mock_conn
+    _set_do_conn(check, mock_conn)
 
     check.data_observability.run_job()
 
@@ -402,7 +418,7 @@ def test_per_query_interval_tracking(aggregator, instance_basic, monkeypatch):
     monkeypatch.setattr('datadog_checks.mysql.data_observability.time.time', lambda: current_time[0])
     mock_conn, _ = _make_mock_conn()
     check = _create_check(instance_basic)
-    check.data_observability._db = mock_conn
+    _set_do_conn(check, mock_conn)
 
     check.data_observability.run_job()
     assert len(aggregator.metrics('dd.mysql.data_observability.query_executions')) == 1
@@ -421,7 +437,7 @@ def test_failed_query_updates_last_execution(aggregator, instance_basic):
     mock_conn, cursor = _make_mock_conn()
     cursor.execute.side_effect = [None, pymysql.err.ProgrammingError('syntax error')]
     check = _create_check(instance_basic)
-    check.data_observability._db = mock_conn
+    _set_do_conn(check, mock_conn)
 
     check.data_observability.run_job()
     assert check.data_observability._scheduled_queries[0].last_execution > 0
@@ -443,7 +459,7 @@ def test_schedule_query_does_not_fire_before_tick(instance_basic, monkeypatch):
     monkeypatch.setattr('datadog_checks.mysql.data_observability.time.time', lambda: current_time[0])
     mock_conn, cursor = _make_mock_conn()
     check = _make_cron_check(instance_basic)
-    check.data_observability._db = mock_conn
+    _set_do_conn(check, mock_conn)
 
     check.data_observability.run_job()
 
@@ -455,7 +471,7 @@ def test_schedule_query_fires_at_cron_tick(instance_basic, aggregator, monkeypat
     monkeypatch.setattr('datadog_checks.mysql.data_observability.time.time', lambda: current_time[0])
     mock_conn, _ = _make_mock_conn()
     check = _make_cron_check(instance_basic)
-    check.data_observability._db = mock_conn
+    _set_do_conn(check, mock_conn)
 
     check.data_observability.run_job()
     current_time[0] = _BASE_EPOCH + 65
@@ -469,7 +485,7 @@ def test_first_poll_exactly_at_cron_tick_fires(instance_basic, aggregator, monke
     monkeypatch.setattr('datadog_checks.mysql.data_observability.time.time', lambda: tick_time)
     mock_conn, _ = _make_mock_conn()
     check = _make_cron_check(instance_basic)
-    check.data_observability._db = mock_conn
+    _set_do_conn(check, mock_conn)
 
     check.data_observability.run_job()
 
@@ -482,7 +498,7 @@ def test_schedule_takes_precedence_over_interval(instance_basic, aggregator, mon
     monkeypatch.setattr('datadog_checks.mysql.data_observability.time.time', lambda: current_time[0])
     mock_conn, _ = _make_mock_conn()
     check = _create_check(instance_basic, queries=[query])
-    check.data_observability._db = mock_conn
+    _set_do_conn(check, mock_conn)
 
     check.data_observability.run_job()
     current_time[0] += 10
@@ -521,7 +537,7 @@ def test_invalid_cron_filtered_at_init(instance_basic, aggregator, caplog):
     assert any('invalid cron schedule' in record.message for record in caplog.records)
 
     mock_conn, _ = _make_mock_conn()
-    check.data_observability._db = mock_conn
+    _set_do_conn(check, mock_conn)
     check.data_observability.run_job()
     assert len(aggregator.metrics('dd.mysql.data_observability.query_executions')) == 1
 
@@ -541,7 +557,7 @@ def test_lateness_metric_for_cron(instance_basic, aggregator, monkeypatch):
     monkeypatch.setattr('datadog_checks.mysql.data_observability.time.time', lambda: current_time[0])
     mock_conn, _ = _make_mock_conn()
     check = _make_cron_check(instance_basic)
-    check.data_observability._db = mock_conn
+    _set_do_conn(check, mock_conn)
     check.data_observability.run_job()
     scheduled_tick = check.data_observability._scheduled_queries[0].scheduler.next_tick
 
@@ -558,7 +574,7 @@ def test_lateness_metric_for_interval(instance_basic, aggregator, monkeypatch):
     monkeypatch.setattr('datadog_checks.mysql.data_observability.time.time', lambda: current_time[0])
     mock_conn, _ = _make_mock_conn()
     check = _create_check(instance_basic)
-    check.data_observability._db = mock_conn
+    _set_do_conn(check, mock_conn)
 
     check.data_observability.run_job()
     first = aggregator.metrics('dd.mysql.data_observability.query_fire_lateness_seconds')[0]
@@ -579,7 +595,7 @@ def test_lateness_clamped_at_zero(instance_basic, aggregator, monkeypatch):
     monkeypatch.setattr('datadog_checks.mysql.data_observability.time.time', lambda: current_time[0])
     mock_conn, _ = _make_mock_conn()
     check = _make_cron_check(instance_basic)
-    check.data_observability._db = mock_conn
+    _set_do_conn(check, mock_conn)
     scheduled_query = check.data_observability._scheduled_queries[0]
 
     with patch.object(
@@ -603,7 +619,7 @@ def test_cron_startup_lookback(instance_basic, aggregator, monkeypatch, window_s
     monkeypatch.setattr('datadog_checks.mysql.data_observability.time.time', lambda: current_time[0])
     mock_conn, _ = _make_mock_conn()
     check = _make_cron_check(instance_basic, window_seconds=window_seconds, monkeypatch=monkeypatch)
-    check.data_observability._db = mock_conn
+    _set_do_conn(check, mock_conn)
 
     check.data_observability.run_job()
 
@@ -615,7 +631,7 @@ def test_cron_startup_lookback_does_not_double_fire(instance_basic, aggregator, 
     monkeypatch.setattr('datadog_checks.mysql.data_observability.time.time', lambda: current_time[0])
     mock_conn, _ = _make_mock_conn()
     check = _make_cron_check(instance_basic)
-    check.data_observability._db = mock_conn
+    _set_do_conn(check, mock_conn)
 
     check.data_observability.run_job()
     assert len(aggregator.metrics('dd.mysql.data_observability.query_executions')) == 1
@@ -632,7 +648,7 @@ def test_failed_cron_query_advances_scheduler(instance_basic, aggregator, monkey
     mock_conn, cursor = _make_mock_conn()
     cursor.execute.side_effect = [None, pymysql.err.ProgrammingError('missing table')]
     check = _make_cron_check(instance_basic)
-    check.data_observability._db = mock_conn
+    _set_do_conn(check, mock_conn)
 
     check.data_observability.run_job()
     scheduler = check.data_observability._scheduled_queries[0].scheduler
@@ -649,8 +665,8 @@ def test_cron_query_is_retried_after_connection_failure(instance_basic, aggregat
     monkeypatch.setattr('datadog_checks.mysql.data_observability.time.time', lambda: current_time[0])
     mock_conn, cursor = _make_mock_conn()
     check = _make_cron_check(instance_basic)
-    check.data_observability._get_db_connection = MagicMock(
-        side_effect=[pymysql.err.OperationalError('Connection refused'), mock_conn]
+    check.data_observability._get_connection = _mock_do_connections(
+        [pymysql.err.OperationalError('Connection refused'), mock_conn]
     )
 
     with pytest.raises(pymysql.err.OperationalError, match='Connection refused'):
@@ -674,8 +690,8 @@ def test_cron_queries_with_same_monitor_id_are_retried_independently(instance_ba
     )
     mock_conn, cursor = _make_mock_conn()
     check = _create_check(instance_basic, queries=queries)
-    check.data_observability._get_db_connection = MagicMock(
-        side_effect=[pymysql.err.OperationalError('Connection refused'), mock_conn]
+    check.data_observability._get_connection = _mock_do_connections(
+        [pymysql.err.OperationalError('Connection refused'), mock_conn]
     )
 
     with pytest.raises(pymysql.err.OperationalError, match='Connection refused'):
@@ -704,7 +720,7 @@ def test_non_positive_collection_interval_uses_default(instance_basic, collectio
 def test_emit_failure_metric(instance_basic, aggregator, monkeypatch):
     mock_conn, _ = _make_mock_conn()
     check = _create_check(instance_basic)
-    check.data_observability._db = mock_conn
+    _set_do_conn(check, mock_conn)
 
     def boom(*args, **kwargs):
         raise json.JSONDecodeError('boom', 'doc', 0)
@@ -756,7 +772,7 @@ def _run_attempts(check, monkeypatch, attempts):
     """Run the job once per (elapsed seconds, connection or error) attempt and return the event payloads."""
     current_time = [1000.0]
     monkeypatch.setattr('datadog_checks.mysql.data_observability.time.time', lambda: current_time[0])
-    check.data_observability._get_db_connection = MagicMock(side_effect=[outcome for _, outcome in attempts])
+    check.data_observability._get_connection = _mock_do_connections([outcome for _, outcome in attempts])
     with patch.object(MySql, 'event_platform_event') as events:
         for elapsed, outcome in attempts:
             current_time[0] = 1000.0 + elapsed
@@ -817,7 +833,7 @@ def test_one_outage_is_reported_once_per_query_whatever_the_message(instance_bas
         # Same code, different OS error.
         pymysql.err.OperationalError(2003, "Can't connect to MySQL server (99)"),
     ]
-    check.data_observability._get_db_connection = MagicMock(side_effect=attempts)
+    check.data_observability._get_connection = _mock_do_connections(attempts)
     with patch.object(MySql, 'event_platform_event') as events:
         for elapsed in range(len(attempts)):
             current_time[0] = 1000.0 + elapsed * 10
@@ -837,7 +853,9 @@ def test_connection_error_is_reported_again_after_a_failed_send(instance_basic, 
     current_time = [1000.0]
     monkeypatch.setattr('datadog_checks.mysql.data_observability.time.time', lambda: current_time[0])
     check = _create_check(instance_basic, queries=deepcopy(MULTI_QUERIES))
-    check.data_observability._get_db_connection = MagicMock(side_effect=pymysql.err.OperationalError(2003, 'refused'))
+    check.data_observability._get_connection = _mock_do_connections(
+        [pymysql.err.OperationalError(2003, 'refused'), pymysql.err.OperationalError(2003, 'refused')]
+    )
     with patch.object(MySql, 'event_platform_event', side_effect=[RuntimeError('intake'), None, None]) as events:
         for elapsed in (0, 10):
             current_time[0] = 1000.0 + elapsed
@@ -849,34 +867,64 @@ def test_connection_error_is_reported_again_after_a_failed_send(instance_basic, 
 
 
 @pytest.mark.parametrize(
-    'error, code',
+    'error, code, conn_open',
     [
-        (pymysql.err.OperationalError(2013, 'lost connection'), '2013'),
-        (pymysql.err.OperationalError('server closed the connection'), None),
-        (pymysql.err.OperationalError(1205, 'Lock wait timeout exceeded'), '1205'),
+        (pymysql.err.OperationalError(2013, 'lost connection'), '2013', False),
+        (pymysql.err.OperationalError('server closed the connection'), None, False),
+        (pymysql.err.OperationalError(1205, 'Lock wait timeout exceeded'), '1205', False),
         # pymysql's error for a socket that is already closed.
-        (pymysql.err.InterfaceError(0, ''), None),
+        (pymysql.err.InterfaceError(0, ''), None, False),
+        # Commands out of sync and proxy-returned disconnect packets can leave conn.open True.
+        (pymysql.err.OperationalError(2014, 'Commands out of sync'), '2014', True),
+        (pymysql.err.OperationalError(2006, 'MySQL server has gone away'), '2006', True),
     ],
-    ids=['connection_code', 'no_code', 'lock_timeout_code', 'closed_socket'],
+    ids=[
+        'connection_code',
+        'no_code',
+        'lock_timeout_code',
+        'closed_socket',
+        'out_of_sync_open_socket',
+        'proxy_gone_away_open_socket',
+    ],
 )
-def test_lost_connection_reports_failed_and_unstarted_queries(instance_basic, aggregator, error, code):
+def test_lost_connection_reports_failed_and_unstarted_queries(instance_basic, aggregator, error, code, conn_open):
     check = _create_check(instance_basic, queries=deepcopy(MULTI_QUERIES))
-    conn, cursor = _make_mock_conn(open=False)
+    conn, cursor = _make_mock_conn(open=conn_open)
     cursor.execute.side_effect = [None, error]
-    check.data_observability._db = conn
+    _set_do_conn(check, conn)
     with patch.object(MySql, 'event_platform_event') as events:
         with pytest.raises(type(error)):
             check.data_observability.run_job()
+    assert not check._connection_manager.has_connection('data-observability')
+    conn.close.assert_called_once()
     payloads = [json.loads(c.args[0]) for c in _get_do_event_calls(events)]
     assert [p['error'].startswith('Query not executed:') for p in payloads] == [False, True]
     assert all(p['error_kind'] == 'connection_error' for p in payloads)
     assert all(p['error_code'] == code for p in payloads)
     assert len(aggregator.metrics('dd.mysql.data_observability.query_executions')) == 1
     recovered, recovered_cursor = _make_mock_conn()
-    check.data_observability._db = recovered
+    _set_do_conn(check, recovered)
     check.data_observability.run_job()
     assert [c.args[0] for c in recovered_cursor.execute.call_args_list] == [
         'USE `test_db`',
         MULTI_QUERIES[0]['query'],
         MULTI_QUERIES[1]['query'],
     ]
+
+
+def test_transparent_reconnect_resets_session_state(instance_basic, monkeypatch):
+    """When the connection manager silently replaces a dead connection, DO must re-apply USE and timeout."""
+    current_time = [1000.0]
+    monkeypatch.setattr('datadog_checks.mysql.data_observability.time.time', lambda: current_time[0])
+    first_conn, first_cursor = _make_mock_conn()
+    second_conn, second_cursor = _make_mock_conn()
+    check = _create_check(instance_basic)
+    check.data_observability._get_connection = _mock_do_connections([first_conn, second_conn])
+
+    check.data_observability.run_job()
+    current_time[0] += BASE_QUERY['interval_seconds']
+    check.data_observability.run_job()
+
+    assert [c.args[0] for c in first_cursor.execute.call_args_list] == ['USE `test_db`', BASE_QUERY['query']]
+    assert [c.args[0] for c in second_cursor.execute.call_args_list] == ['USE `test_db`', BASE_QUERY['query']]
+    assert second_conn.timeout_cursor.execute.call_args_list == [call('SET SESSION max_execution_time = %s', (30_000,))]

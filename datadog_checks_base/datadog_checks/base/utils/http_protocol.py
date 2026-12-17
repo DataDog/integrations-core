@@ -94,8 +94,15 @@ class HTTPResponse(Protocol):
     def json(self, **kwargs: Any) -> Any: ...
     def raise_for_status(self) -> None: ...
     def close(self) -> None: ...
-    def get_peer_cert(self, binary_form: bool = False) -> bytes | dict | None:
-        """Return None for plain HTTP or a released connection."""
+    def get_peer_cert(self, binary_form: bool = False, *, raise_if_unavailable: bool = False) -> bytes | dict | None:
+        """Return the peer certificate, or `None` if the lookup finds none.
+
+        Request with `stream=True` and call before reading the response body or closing
+        the response; otherwise the backend may already have released the connection.
+        If the connection has no certificate lookup, return `None` by default or
+        raise `HTTPClientPeerCertUnavailableError` when `raise_if_unavailable=True`.
+        Errors from the lookup itself propagate. Reading the certificate does not verify it.
+        """
         ...
 
     def iter_content(self, chunk_size: int | None = None, decode_unicode: bool = False) -> Iterator[bytes | str]: ...
@@ -106,6 +113,41 @@ class HTTPResponse(Protocol):
     def __enter__(self) -> HTTPResponse: ...
     def __exit__(self, exc_type: Any, exc_val: Any, exc_tb: Any) -> bool | None: ...
     def __iter__(self) -> Iterator[bytes | str]: ...
+
+
+class HTTPCookies(Protocol):
+    """Cookies the client persists and sends with matching persistent requests.
+
+    A cookie is identified by its name, domain, and path. Names and paths match exactly; domains match
+    case-insensitively. A cookie received with `Domain=example.com` is stored with the domain `.example.com`, so
+    pass that spelling to select it.
+    """
+
+    def get(
+        self, name: str, default: str | None = None, *, domain: str | None = None, path: str | None = None
+    ) -> str | None:
+        """Return the value of the one matching cookie, or default if none match.
+
+        Omit `domain` or `path` to match any value. Raise `HTTPCookieConflictError` if more than one cookie matches.
+        """
+        ...
+
+    def set(self, name: str, value: str, *, domain: str = '', path: str = '/') -> None:
+        """Set the value of the cookie with this name, domain, and path, creating it if needed.
+
+        Updating an unexpired cookie keeps its other attributes. A new cookie is not restricted to HTTPS.
+        A domain makes it reach that host and its subdomains. An empty domain makes it reach every host, including
+        redirect targets, so pass `domain` for credentials.
+        """
+        ...
+
+    def delete(self, name: str, *, domain: str | None = None, path: str | None = None) -> None:
+        """Delete every cookie with this name that matches `domain` and `path`, as in `get`."""
+        ...
+
+    def clear(self) -> None:
+        """Delete every persisted cookie."""
+        ...
 
 
 class HTTPRequestOptions(TypedDict, total=False):
@@ -213,10 +255,20 @@ class HTTPClient(Protocol):
         """
         ...
 
-    def close(self) -> None: ...
+    def close(self) -> None:
+        """Close connections and discard persisted cookies."""
+        ...
+
+    @property
+    def cookies(self) -> HTTPCookies:
+        """Persisted cookies, which only persistent requests send. See `persist` in `HTTPRequestOptions`."""
+        ...
 
     def get_cookie(self, name: str, default: str | None = None) -> str | None:
-        """Return default for missing or ambiguous persisted cookies."""
+        """Deprecated: use `cookies.get`, which reports ambiguous matches.
+
+        Return the persisted cookie, or default if it is missing or several cookies match.
+        """
         ...
 
     def should_bypass_proxy(self, url: str) -> bool: ...

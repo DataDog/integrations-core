@@ -19,7 +19,7 @@ from datadog_checks.base.utils.models import validation
 from . import defaults, validators
 
 
-SECURE_FIELD_NAMES = frozenset(['rrd_path', 'rrd_whitelist'])
+SECURE_FIELD_NAMES = frozenset(['rrd_path', 'rrd_whitelist', 'tls_ca_cert', 'tls_cert', 'tls_private_key'])
 
 
 class MetricPatterns(BaseModel):
@@ -47,11 +47,19 @@ class InstanceConfig(BaseModel):
     mysql_host: str
     mysql_password: Optional[str] = None
     mysql_port: Optional[int] = None
+    mysql_use_tls: Optional[bool] = None
     mysql_user: str
     rrd_path: str
     rrd_whitelist: Optional[str] = None
     service: Optional[str] = None
     tags: Optional[tuple[str, ...]] = None
+    tls_ca_cert: Optional[str] = None
+    tls_cert: Optional[str] = None
+    tls_ciphers: Optional[tuple[str, ...]] = None
+    tls_private_key: Optional[str] = None
+    tls_private_key_password: Optional[str] = None
+    tls_validate_hostname: Optional[bool] = None
+    tls_verify: Optional[bool] = None
 
     @model_validator(mode='before')
     def _initial_validation(cls, values):
