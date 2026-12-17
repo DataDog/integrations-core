@@ -104,8 +104,11 @@ Explicit per-request authentication still overrides client configuration.
 
 ## Reading Kubernetes resources
 
-Use `KubernetesClient` to read resources without the Kubernetes SDK. It uses the pod's service account unless you pass
-`kubeconfig` or `kubeconfig_path`. Reuse one client per check. Use `with` or call `close()` when done.
+Use `KubernetesClient` to read resources without the Kubernetes SDK. With no `kubeconfig_path`, omitting `kubeconfig`
+or passing an empty inline mapping (`{}`) uses the pod's service account. A supplied `kubeconfig_path` selects kubeconfig
+validation, even if the path is an empty string. An invalid path does not fall back to the pod's service account.
+
+Reuse one client per check. Use `with` or call `close()` when done.
 
 ```python
 from datadog_checks.base.utils.kube_client import KubernetesClient

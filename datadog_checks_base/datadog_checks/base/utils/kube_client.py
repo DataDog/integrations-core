@@ -216,6 +216,9 @@ def _command(args: list[str], *, cwd: Path | None = None, env: dict[str, str] | 
 class KubernetesClient:
     """Read Kubernetes resources as JSON using a trusted kubeconfig or a mounted service account.
 
+    With no `kubeconfig_path`, omitting `kubeconfig` or passing an empty mapping uses the mounted service account.
+    A supplied `kubeconfig_path`, even an empty string, selects kubeconfig validation and never falls back.
+
     A kubeconfig can run credential plugins and reference local files. Only use configurations supplied by a trusted
     administrator. Reuse this client across requests to retain refreshed credentials. Close it to release its HTTP
     connections and any temporary TLS files. Use one client per check, not concurrently across threads.
