@@ -3,7 +3,8 @@
 # Licensed under a 3-clause BSD style license (see LICENSE)
 
 import json
-from datetime import datetime
+from datetime import datetime, timezone
+from typing import Any
 
 
 class ElectionRecord(object):
@@ -25,8 +26,20 @@ class ElectionRecord(object):
         return "Leader: {} since {}, next renew {}".format(self.leader_name, self.acquire_time, self.renew_time)
 
 
-# Import lazily to reduce memory footprint
-parse_rfc3339 = None
+def _parse_timestamp(value: str | None) -> datetime | None:
+    if not isinstance(value, str):
+        return None
+    value = value.strip()
+    if len(value) < 19 or value[13:14] != ':' or value[16:17] != ':':
+        return None
+    if value.endswith('z'):
+        value = value[:-1] + 'Z'
+    try:
+        stamp = datetime.fromisoformat(value)
+    except ValueError:
+        return None
+    return stamp if stamp.tzinfo is not None else stamp.replace(tzinfo=timezone.utc)
+
 
 # If these fields are missing or empty, the service check
 # will fail inconditionnaly. Fields taken from
@@ -70,25 +83,11 @@ class ElectionRecordAnnotation(ElectionRecord):
 
     @property
     def renew_time(self):
-        global parse_rfc3339
-        if parse_rfc3339 is None:
-            from kubernetes.config.dateutil import parse_rfc3339  # noqa F401
-
-        try:
-            return parse_rfc3339(self._record.get("renewTime"))
-        except Exception:
-            return None
+        return _parse_timestamp(self._record.get("renewTime"))
 
     @property
     def acquire_time(self):
-        global parse_rfc3339
-        if parse_rfc3339 is None:
-            from kubernetes.config.dateutil import parse_rfc3339  # noqa F401
-
-        try:
-            return parse_rfc3339(self._record.get("acquireTime"))
-        except Exception:
-            return None
+        return _parse_timestamp(self._record.get("acquireTime"))
 
     @property
     def transitions(self):
@@ -100,34 +99,32 @@ class ElectionRecordAnnotation(ElectionRecord):
 
 
 class ElectionRecordLease(ElectionRecord):
-    def __init__(self, lease):
+    def __init__(self, lease: dict[str, Any]):
         super(ElectionRecordLease, self).__init__()
-        self._lease = lease.spec
+        self._lease = lease.get('spec')
 
     def validate(self):
-        from kubernetes.client.models.v1_lease_spec import V1LeaseSpec  # noqa F401
-
-        return isinstance(self._lease, V1LeaseSpec), None
+        return isinstance(self._lease, dict), None
 
     @property
     def leader_name(self):
-        return self._lease.holder_identity
+        return self._lease.get('holderIdentity')
 
     @property
     def lease_duration(self):
-        return self._lease.lease_duration_seconds
+        return self._lease.get('leaseDurationSeconds')
 
     @property
     def renew_time(self):
-        return self._lease.renew_time
+        return _parse_timestamp(self._lease.get('renewTime'))
 
     @property
     def acquire_time(self):
-        return self._lease.acquire_time
+        return _parse_timestamp(self._lease.get('acquireTime'))
 
     @property
     def transitions(self):
-        return self._lease.lease_transitions
+        return self._lease.get('leaseTransitions')
 
     @property
     def kind(self):

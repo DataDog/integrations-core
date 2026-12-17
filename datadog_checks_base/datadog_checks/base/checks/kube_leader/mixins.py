@@ -1,13 +1,18 @@
 # (C) Datadog, Inc. 2018-present
 # All rights reserved
 # Licensed under a 3-clause BSD style license (see LICENSE)
+from __future__ import annotations
+
+from typing import TYPE_CHECKING
+
 from datadog_checks.base.agent import datadog_agent
 from datadog_checks.base.checks import AgentCheck
+from datadog_checks.base.utils.http_exceptions import HTTPClientStatusError
 
-from .record import ElectionRecordAnnotation, ElectionRecordLease
+from .record import ElectionRecord, ElectionRecordAnnotation, ElectionRecordLease
 
-# Import lazily to reduce memory footprint
-client = config = None
+if TYPE_CHECKING:
+    from datadog_checks.base.utils.kube_client import KubernetesClient
 
 # Known names of the leader election annotation,
 # will be tried in the order of the list
@@ -49,61 +54,47 @@ class KubeLeaderElectionMixin(object):
             self.warning("Cannot retrieve leader election record %s: %s", config.get("record_name", ""), e)
 
     @staticmethod
-    def _get_record(kind, name, namespace):
-        global client, config
-        if client is config is None:
-            from kubernetes import client, config  # noqa F401
+    def _get_record(kind: str, name: str, namespace: str) -> ElectionRecord:
+        # Checks that don't monitor leader election don't need to load the Kubernetes client.
+        from datadog_checks.base.utils.kube_client import KubernetesClient
 
         kubeconfig_path = datadog_agent.get_config('kubernetes_kubeconfig_path')
-        if kubeconfig_path:
-            config.load_kube_config(config_file=kubeconfig_path)
-        else:
-            config.load_incluster_config()
+        with KubernetesClient(kubeconfig_path=kubeconfig_path or None, timeout=K8S_REQUEST_TIMEOUT) as client:
+            if kind.lower() in ('auto', 'lease', 'leases'):
+                try:
+                    obj = client.read('leases', name, namespace=namespace, group='coordination.k8s.io')
+                except HTTPClientStatusError:
+                    if kind.lower() != 'auto':
+                        raise
+                    kind = 'endpoints'
+                else:
+                    return ElectionRecordLease(obj)
 
-        if kind.lower() == "auto":
-            # Try lease object
-            try:
-                return KubeLeaderElectionMixin._get_record_from_lease(client, name, namespace)
-            except client.exceptions.ApiException:
-                pass
-
-            # Default to endpoints object
-            return KubeLeaderElectionMixin._get_record_from_annotation(client, "endpoints", name, namespace)
-
-        elif kind.lower() in ["leases", "lease"]:
-            return KubeLeaderElectionMixin._get_record_from_lease(client, name, namespace)
-        else:
             return KubeLeaderElectionMixin._get_record_from_annotation(client, kind, name, namespace)
 
     @staticmethod
-    def _get_record_from_lease(client, name, namespace):
-        coordination_v1 = client.CoordinationV1Api()
-        obj = coordination_v1.read_namespaced_lease(name, namespace, _request_timeout=K8S_REQUEST_TIMEOUT)
-
-        return ElectionRecordLease(obj)
-
-    @staticmethod
-    def _get_record_from_annotation(client, kind, name, namespace):
-        v1 = client.CoreV1Api()
-
+    def _get_record_from_annotation(
+        client: KubernetesClient, kind: str, name: str, namespace: str
+    ) -> ElectionRecordAnnotation:
         if kind.lower() in ["endpoints", "endpoint", "ep"]:
-            obj = v1.read_namespaced_endpoints(name, namespace, _request_timeout=K8S_REQUEST_TIMEOUT)
+            resource = 'endpoints'
         elif kind.lower() in ["configmap", "cm"]:
-            obj = v1.read_namespaced_config_map(name, namespace, _request_timeout=K8S_REQUEST_TIMEOUT)
+            resource = 'configmaps'
         else:
             raise ValueError("Unknown kind {}".format(kind))
 
+        obj = client.read(resource, name, namespace=namespace)
         if not obj:
             raise ValueError("Empty input object")
 
-        try:
-            annotations = obj.metadata.annotations
-        except AttributeError:
+        metadata = obj.get('metadata')
+        if not isinstance(metadata, dict):
             raise ValueError("Invalid input object type")
+        annotations = metadata.get('annotations') or {}
 
-        for name in ELECTION_ANNOTATION_NAMES:
-            if name in annotations:
-                return ElectionRecordAnnotation(kind, annotations[name])
+        for annotation in ELECTION_ANNOTATION_NAMES:
+            if annotation in annotations:
+                return ElectionRecordAnnotation(kind, annotations[annotation])
 
         # Could not find annotation
         raise ValueError("Object has no leader election annotation")

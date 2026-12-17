@@ -9,6 +9,8 @@ from datetime import datetime, timezone
 from functools import cached_property
 from typing import TYPE_CHECKING, Any, NamedTuple
 
+from datadog_checks.base.utils.http_exceptions import HTTPClientStatusError
+
 from .kube_client import KubernetesAPIClient
 
 if TYPE_CHECKING:
@@ -290,7 +292,12 @@ class PodGroupEventCollector:
         self, error: Exception, previous: tuple[str, int | None] | None, message: str
     ) -> tuple[str, int | None]:
         # A missing RBAC permission or CRD fails every run, so only a new kind of failure is logged as a warning.
-        kind = (type(error).__name__, getattr(error, 'status', None))
+        status = (
+            error.response.status_code
+            if isinstance(error, HTTPClientStatusError) and error.response is not None
+            else None
+        )
+        kind = (type(error).__name__, status)
         log = self.check.log.debug if kind == previous else self.check.log.warning
         log(message, error)
         return kind

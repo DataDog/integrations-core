@@ -374,7 +374,7 @@ def test_local_base(ddev, helpers, local_repo, data_dir, write_result_file, mock
     start.assert_called_once_with(
         agent_build='registry.datadoghq.com/agent-dev:master-py3',
         local_packages={
-            local_repo / 'datadog_checks_base': '[db,deps,http,json,kube]',
+            local_repo / 'datadog_checks_base': '[db,deps,http,json]',
             local_repo / integration: '[deps]',
         },
         env_vars={'DD_DD_URL': 'https://app.datadoghq.com', 'DD_SITE': 'datadoghq.com'},

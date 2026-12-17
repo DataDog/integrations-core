@@ -2,48 +2,27 @@
 # All rights reserved
 # Licensed under a 3-clause BSD style license (see LICENSE)
 
-from kubernetes import client, config
+from collections.abc import Mapping
+from logging import Logger
+from typing import Any
+
+from datadog_checks.base.utils.kube_client import KubernetesClient
 
 
 class KubernetesAPIClient:
-    def __init__(self, log=None, kube_config_dict=None):
-        self.log = log
+    def __init__(self, log: Logger | None = None, kube_config_dict: Mapping[str, Any] | None = None):
+        if log:
+            if kube_config_dict:
+                log.debug('Using kube_config_dict to configure the Kubernetes client')
+            else:
+                log.debug('Using in-cluster configuration for the Kubernetes client')
+        self.api_client = KubernetesClient(kubeconfig=kube_config_dict, timeout=None)
 
-        if kube_config_dict:
-            self.log.debug("Using kube_config_dict to configure the kube client")
-            api_client = config.new_client_from_config_dict(kube_config_dict)
-            self.custom_obj_client = client.CustomObjectsApi(api_client=api_client)
-        else:
-            self.log.debug("Using load_incluster_config to configure the kube client")
-            config.load_incluster_config()
-            self.custom_obj_client = client.CustomObjectsApi()
+    def get_vms(self, namespace: str | None = None) -> list[dict]:
+        return self.api_client.list('virtualmachines', group='kubevirt.io', namespace=namespace or None)
 
-    def get_vms(self, namespace=None):
-        if namespace:
-            return self.custom_obj_client.list_namespaced_custom_object(
-                group="kubevirt.io",
-                version="v1",
-                namespace=namespace,
-                plural="virtualmachines",
-            )["items"]
+    def get_vmis(self, namespace: str | None = None) -> list[dict]:
+        return self.api_client.list('virtualmachineinstances', group='kubevirt.io', namespace=namespace or None)
 
-        return self.custom_obj_client.list_cluster_custom_object(
-            group="kubevirt.io",
-            version="v1",
-            plural="virtualmachines",
-        )["items"]
-
-    def get_vmis(self, namespace=None):
-        if namespace:
-            return self.custom_obj_client.list_namespaced_custom_object(
-                group="kubevirt.io",
-                version="v1",
-                namespace=namespace,
-                plural="virtualmachineinstances",
-            )["items"]
-
-        return self.custom_obj_client.list_cluster_custom_object(
-            group="kubevirt.io",
-            version="v1",
-            plural="virtualmachineinstances",
-        )["items"]
+    def close(self) -> None:
+        self.api_client.close()

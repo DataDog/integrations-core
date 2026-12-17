@@ -34,8 +34,11 @@ class KubeVirtApiCheck(OpenMetricsBaseCheckV2, ConfigMixin):
 
         self._setup_kube_client()
 
-        self._report_vm_metrics()
-        self._report_vmis_metrics()
+        try:
+            self._report_vm_metrics()
+            self._report_vmis_metrics()
+        finally:
+            self.kube_client.close()
 
         super().check(_)
 
