@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import importlib.resources
+import ipaddress
 import json
 import logging
 import posixpath
@@ -15,12 +16,17 @@ import re
 import tempfile
 from collections.abc import Mapping
 from pathlib import Path
+from typing import Any
+from urllib.parse import unquote, urljoin, urlsplit
 
 import tuf
 from tuf.ngclient import Updater, Urllib3Fetcher
 from tuf.ngclient._internal.proxy import ProxyEnvironment
 from tuf.ngclient.config import UpdaterConfig
+from urllib3 import BaseHTTPResponse, PoolManager, ProxyManager, make_headers
+from urllib3.util import parse_url
 from urllib3.util.retry import Retry
+from urllib3.util.url import Url
 
 from .exceptions import (
     DigestMismatch,
@@ -53,15 +59,81 @@ RETRY = Retry(
 )
 
 
+class DownloaderProxyEnvironment(ProxyEnvironment):
+    def _proxy_for_url(self, url: Url) -> str | None:
+        proxy = self._get_proxy(url.scheme, url.host)
+        if proxy is None or url.host is None:
+            return proxy
+
+        try:
+            address = ipaddress.IPv4Address(url.host)
+        except ipaddress.AddressValueError:
+            address = None
+        for rule in self._no_proxy_hosts:
+            if address is not None and '/' in rule:
+                try:
+                    if address in ipaddress.IPv4Network(rule):
+                        return None
+                except ValueError:
+                    continue
+            elif address is None and url.port is not None:
+                host, sep, port = rule.rpartition(':')
+                if sep and port == str(url.port) and (url.host == host or url.host.endswith(f'.{host}')):
+                    return None
+        return proxy
+
+    def _manager_for_url(self, url: Url) -> PoolManager:
+        proxy = self._proxy_for_url(url)
+        if proxy not in self._pool_managers:
+            if proxy is None:
+                self._pool_managers[proxy] = PoolManager(**self._kw_args)
+            else:
+                parsed = urlsplit(proxy)
+                headers = None
+                if parsed.username:
+                    auth = f'{unquote(parsed.username)}:{unquote(parsed.password or "")}'
+                    headers = make_headers(proxy_basic_auth=auth)
+                proxy_url = parsed._replace(netloc=parsed.netloc.rsplit('@', 1)[-1]).geturl()
+                self._pool_managers[proxy] = ProxyManager(proxy_url, proxy_headers=headers, **self._kw_args)
+        return self._pool_managers[proxy]
+
+    def request(self, method: str, url: str, **request_kw: Any) -> BaseHTTPResponse:  # noqa: ANN401
+        retries = RETRY
+        while True:
+            parsed = parse_url(url)
+            manager = self._manager_for_url(parsed)
+            response = manager.request(method, url, redirect=False, retries=retries, **request_kw)
+            location = response.get_redirect_location()
+            if not location:
+                return response
+
+            # Keep the budget remaining after any connection and status retries inside the pool.
+            try:
+                retries = (response.retries or retries).increment(method, url, response=response)
+                next_url = urljoin(url, location)
+                target = parse_url(next_url)
+                if (parsed.scheme, parsed.host, parsed.port) != (target.scheme, target.host, target.port):
+                    headers = request_kw.get('headers', {})
+                    if headers:
+                        request_kw['headers'] = {
+                            key: value
+                            for key, value in headers.items()
+                            if key.lower() not in retries.remove_headers_on_redirect
+                        }
+                url = next_url
+            finally:
+                response.close()
+                response.release_conn()
+
+
 class RetryingUrllib3Fetcher(Urllib3Fetcher):
     """Urllib3Fetcher that retries transient 429/5xx and network errors."""
 
     def __init__(self, socket_timeout: int = 30):
         super().__init__(socket_timeout=socket_timeout)
-        # Urllib3Fetcher exposes no retry option. ProxyEnvironment passes its keyword arguments to every pool
-        # manager it creates, so this keeps upstream's proxy environment handling and User-Agent and adds RETRY.
-        # tuf is pinned, so a change to these internals fails the retry tests instead of reaching users.
-        self._proxy_env = ProxyEnvironment(headers={'User-Agent': f'python-tuf/{tuf.__version__}'}, retries=RETRY)
+        # TUF has no retry or proxy-routing options. Extend its pinned proxy environment
+        # without replacing the fetcher's TLS, timeout or streaming behavior.
+        self._proxy_env = DownloaderProxyEnvironment(headers={'User-Agent': f'python-tuf/{tuf.__version__}'})
 
 
 class TUFPointerDownloader:
