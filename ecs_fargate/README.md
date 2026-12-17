@@ -282,7 +282,7 @@ Lastly, include your other application containers within the `ContainerDefinitio
 
 - The Terraform module uses `js` for Node.js and `dotnet` for .NET, unlike the Datadog CLI, which uses `nodejs` and `csharp`.
 - Single Step Instrumentation supports Java, Node.js, .NET, Python, Ruby, and PHP applications on Linux tasks. For other setups, such as Go applications or Windows tasks, install the SDK manually in the [Trace collection](#trace-collection) section.
-- If the task definition has more than one application container, set `container_name` to the container you want to instrument.
+- If the task definition has more than one application container, set `container_name` in `dd_apm_instrumentation` to the container you want to instrument.
 - To enable Datadog log collection, set `dd_log_collection.enabled = true`. `dd_log_collection` replaces each container's existing log configuration.
 
 For more information on the Terraform module, see the [Datadog ECS Fargate Terraform documentation][74].
