@@ -38,7 +38,7 @@ def test_plan_definition_preserves_graph_without_raw_explain_text(explain_rows: 
     root, fetch, index = plan['operators']
     assert (plan['explain_level'], plan['queryopt'], plan['isolation']) == ('S', 5, 'CS')
     assert plan['total_cost'] == pytest.approx(13.5388574600)
-    assert [op['operator_type'].strip() for op in plan['operators']] == ['RETURN', 'FETCH', 'IXSCAN']
+    assert [op['operator_type'] for op in plan['operators']] == ['RETURN', 'FETCH', 'IXSCAN']
     assert root['inputs'] == [{'source_type': 'O', 'source_id': 2, 'stream_count': 1.0}]
     assert fetch['inputs'] == [
         {'source_type': 'O', 'source_id': 3, 'stream_count': 1.0},

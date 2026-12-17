@@ -92,7 +92,7 @@ def _runstats(conn: Db2Connection) -> None:
 
 
 def _operator_types(plan: dict) -> list[str]:
-    return [operator['operator_type'].strip() for operator in plan['operators']]
+    return [operator['operator_type'] for operator in plan['operators']]
 
 
 def test_read_section_plan_uses_cached_plan_and_rolls_back(plan_db: tuple[Db2Connection, Db2Connection]):

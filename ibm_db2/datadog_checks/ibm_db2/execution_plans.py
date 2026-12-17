@@ -405,7 +405,8 @@ def build_plan_definition(
     """Project the explain tables onto the plan event schema and obfuscate all predicate text."""
     operators_by_id = {
         row['operator_id']: {
-            **_fields(row, 'operator_id', 'operator_type', 'total_cost', 'first_row_cost'),
+            **_fields(row, 'operator_id', 'total_cost', 'first_row_cost'),
+            'operator_type': row['operator_type'].rstrip(),
             'inputs': [],
             'arguments': [],
             'predicates': [],
