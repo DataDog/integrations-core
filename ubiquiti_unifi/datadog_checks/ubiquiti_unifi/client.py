@@ -57,7 +57,16 @@ class UnifiClient:
         client: HTTPClient | None = None,
     ) -> dict[str, Any]:
         http = client if client is not None else self._http
-        response = http.get(url, params=params, headers=self._headers)
+        response = http.get(url, params=params, headers=self._headers, allow_redirects=False)
+        if 300 <= response.status_code < 400:
+            location = response.headers.get('location') or response.headers.get('Location') or ''
+            safe_location = location.split('?', 1)[0]
+            detail = f' to {safe_location}' if safe_location else ''
+            raise HTTPClientStatusError(
+                f'Unexpected HTTP {response.status_code} redirect from {url}{detail}; '
+                'redirects are disabled for authenticated requests',
+                response=response,
+            )
         response.raise_for_status()
         payload = response.json()
         if not isinstance(payload, dict):
@@ -151,13 +160,13 @@ class UnifiClient:
         return self._paginate_optional(f'/sites/{quote(site_id, safe="")}/vpn/site-to-site-tunnels')
 
     def iter_wans(self, site_id: str) -> Iterator[dict[str, Any]]:
-        return self._paginate_optional(f'/sites/{quote(site_id, safe="")}/wans')
+        return self._paginate(f'/sites/{quote(site_id, safe="")}/wans')
 
     def iter_networks(self, site_id: str) -> Iterator[dict[str, Any]]:
-        return self._paginate_optional(f'/sites/{quote(site_id, safe="")}/networks')
+        return self._paginate(f'/sites/{quote(site_id, safe="")}/networks')
 
     def iter_wifi_broadcasts(self, site_id: str) -> Iterator[dict[str, Any]]:
-        return self._paginate_optional(f'/sites/{quote(site_id, safe="")}/wifi/broadcasts')
+        return self._paginate(f'/sites/{quote(site_id, safe="")}/wifi/broadcasts')
 
     def get_device_tags(self, site_id: str) -> list[dict[str, Any]]:
         return list(self._paginate(f'/sites/{quote(site_id, safe="")}/device-tags'))

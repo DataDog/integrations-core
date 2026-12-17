@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import time
 from collections.abc import Iterable, Iterator
+from dataclasses import dataclass
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict, Field
@@ -384,6 +385,159 @@ def create_ap_uplink_interface_metadata(
     )
 
 
+@dataclass(frozen=True)
+class PairedRadio:
+    """Normalized radio entry pairing Official API and /stat/device data without collapsing same-band radios."""
+
+    band: str
+    ordinal: int
+    same_band_count: int
+    radio_name: str
+    detail: dict[str, Any]
+    stat: dict[str, Any]
+    rtable: dict[str, Any]
+    rstat: dict[str, Any]
+    vap_bssid: str | None
+
+
+def _clean_radio_name(value: Any) -> str:
+    return value.strip() if isinstance(value, str) and value.strip() else ''
+
+
+def pair_device_radios(
+    detail_radios: Any,
+    stats_radios: Any = None,
+    stat_device: dict[str, Any] | None = None,
+) -> list[PairedRadio]:
+    """Pair per-radio entries across Official API and /stat/device while preserving multiple radios per band."""
+    detail_by_band: dict[str, list[dict[str, Any]]] = {}
+    if isinstance(detail_radios, list):
+        for radio in detail_radios:
+            if isinstance(radio, dict) and radio.get('frequencyGHz') is not None:
+                band = format_frequency_band(radio['frequencyGHz'])
+                detail_by_band.setdefault(band, []).append(radio)
+
+    stats_by_band: dict[str, list[dict[str, Any]]] = {}
+    if isinstance(stats_radios, list):
+        for radio in stats_radios:
+            if isinstance(radio, dict) and radio.get('frequencyGHz') is not None:
+                band = format_frequency_band(radio['frequencyGHz'])
+                stats_by_band.setdefault(band, []).append(radio)
+
+    stat_table_by_band: dict[str, list[dict[str, Any]]] = {}
+    stat_stats_by_band: dict[str, list[dict[str, Any]]] = {}
+    vap_bssid_by_name: dict[str, str] = {}
+    vap_bssid_by_band: dict[str, str] = {}
+    if isinstance(stat_device, dict):
+        for entry in stat_device.get('radio_table') or ():
+            if isinstance(entry, dict):
+                band = normalize_stat_radio_band(entry.get('radio'))
+                if band:
+                    stat_table_by_band.setdefault(band, []).append(entry)
+        for entry in stat_device.get('radio_table_stats') or ():
+            if isinstance(entry, dict):
+                band = normalize_stat_radio_band(entry.get('radio'))
+                if band:
+                    stat_stats_by_band.setdefault(band, []).append(entry)
+        for vap in stat_device.get('vap_table') or ():
+            if isinstance(vap, dict):
+                bssid = _clean_mac(vap.get('bssid'))
+                if not bssid:
+                    continue
+                vap_name = _clean_radio_name(vap.get('radio_name'))
+                if vap_name and vap_name not in vap_bssid_by_name:
+                    vap_bssid_by_name[vap_name] = bssid
+                band = normalize_stat_radio_band(vap.get('radio'))
+                if band and band not in vap_bssid_by_band:
+                    vap_bssid_by_band[band] = bssid
+
+    all_bands = sorted(set(detail_by_band) | set(stats_by_band) | set(stat_table_by_band) | set(stat_stats_by_band))
+    paired: list[PairedRadio] = []
+
+    for band in all_bands:
+        tables = stat_table_by_band.get(band, [])
+        rstats = stat_stats_by_band.get(band, [])
+
+        # Pair radio_table and radio_table_stats by stable radio name first, then positionally for unnamed entries.
+        rstat_by_name: dict[str, dict[str, Any]] = {}
+        unnamed_rstats: list[dict[str, Any]] = []
+        rstat_name_order: list[str] = []
+        for entry in rstats:
+            name = _clean_radio_name(entry.get('name'))
+            if name and name not in rstat_by_name:
+                rstat_by_name[name] = entry
+                rstat_name_order.append(name)
+            else:
+                unnamed_rstats.append(entry)
+
+        stat_pairs: list[tuple[str, dict[str, Any], dict[str, Any]]] = []
+        matched_rstat_names: set[str] = set()
+        unnamed_rstat_idx = 0
+        for entry in tables:
+            name = _clean_radio_name(entry.get('name'))
+            if name:
+                matched_rstat = rstat_by_name.get(name, {})
+                if name in rstat_by_name:
+                    matched_rstat_names.add(name)
+                stat_pairs.append((name, entry, matched_rstat))
+            else:
+                matched_rstat = unnamed_rstats[unnamed_rstat_idx] if unnamed_rstat_idx < len(unnamed_rstats) else {}
+                unnamed_rstat_idx += 1
+                stat_pairs.append(('', entry, matched_rstat))
+
+        for name in rstat_name_order:
+            if name not in matched_rstat_names:
+                stat_pairs.append((name, {}, rstat_by_name[name]))
+        while unnamed_rstat_idx < len(unnamed_rstats):
+            stat_pairs.append(('', {}, unnamed_rstats[unnamed_rstat_idx]))
+            unnamed_rstat_idx += 1
+
+        d_list = detail_by_band.get(band, [])
+        s_list = stats_by_band.get(band, [])
+        count = max(len(d_list), len(s_list), len(stat_pairs))
+
+        for ordinal in range(count):
+            detail = d_list[ordinal] if ordinal < len(d_list) else {}
+            stat = s_list[ordinal] if ordinal < len(s_list) else {}
+            radio_name, rtable, rstat = stat_pairs[ordinal] if ordinal < len(stat_pairs) else ('', {}, {})
+            if not radio_name:
+                radio_name = _clean_radio_name(detail.get('name')) or _clean_radio_name(stat.get('name'))
+
+            vap_bssid = vap_bssid_by_name.get(radio_name) if radio_name else None
+            if vap_bssid is None and count == 1:
+                vap_bssid = vap_bssid_by_band.get(band)
+
+            paired.append(
+                PairedRadio(
+                    band=band,
+                    ordinal=ordinal,
+                    same_band_count=count,
+                    radio_name=radio_name,
+                    detail=detail,
+                    stat=stat,
+                    rtable=rtable,
+                    rstat=rstat,
+                    vap_bssid=vap_bssid,
+                )
+            )
+
+    return paired
+
+
+def _resolve_radio_admin_status(rtable: dict[str, Any], detail: dict[str, Any]) -> int | None:
+    """Derive radio admin_status only from explicit enable/disable configuration fields."""
+    for source in (rtable, detail):
+        for enable_key in ('enabled', 'enable'):
+            val = source.get(enable_key)
+            if isinstance(val, bool):
+                return ADMIN_STATUS_UP if val else ADMIN_STATUS_DOWN
+        for disable_key in ('radio_disabled', 'disabled'):
+            val = source.get(disable_key)
+            if isinstance(val, bool):
+                return ADMIN_STATUS_DOWN if val else ADMIN_STATUS_UP
+    return None
+
+
 def create_radio_interface_metadata(
     device_serial: str,
     *,
@@ -392,51 +546,43 @@ def create_radio_interface_metadata(
     is_device_online: bool,
 ) -> list[InterfaceMetadata]:
     """Create deterministic InterfaceMetadata entries for wireless radios on an AP."""
-    detail_by_band: dict[str, dict[str, Any]] = {}
-    if isinstance(detail_radios, list):
-        for radio in detail_radios:
-            if isinstance(radio, dict) and radio.get('frequencyGHz') is not None:
-                detail_by_band[format_frequency_band(radio['frequencyGHz'])] = radio
-
-    stat_table_by_band: dict[str, dict[str, Any]] = {}
-    stat_stats_by_band: dict[str, dict[str, Any]] = {}
-    vap_bssid_by_band: dict[str, str] = {}
-    if isinstance(stat_device, dict):
-        for entry in stat_device.get('radio_table') or ():
-            if isinstance(entry, dict):
-                band = normalize_stat_radio_band(entry.get('radio'))
-                if band:
-                    stat_table_by_band[band] = entry
-        for entry in stat_device.get('radio_table_stats') or ():
-            if isinstance(entry, dict):
-                band = normalize_stat_radio_band(entry.get('radio'))
-                if band:
-                    stat_stats_by_band[band] = entry
-        for vap in stat_device.get('vap_table') or ():
-            if isinstance(vap, dict):
-                band = normalize_stat_radio_band(vap.get('radio'))
-                bssid = _clean_mac(vap.get('bssid'))
-                if band and bssid and band not in vap_bssid_by_band:
-                    vap_bssid_by_band[band] = bssid
-
-    all_bands = sorted(set(detail_by_band) | set(stat_table_by_band) | set(stat_stats_by_band))
+    paired_radios = pair_device_radios(detail_radios, stat_device=stat_device)
+    used_indices: set[int] = set()
     next_fallback_idx = RADIO_INTERFACE_INDEX_FALLBACK_START
     interfaces: list[InterfaceMetadata] = []
 
-    for band in all_bands:
-        detail = detail_by_band.get(band, {})
-        rtable = stat_table_by_band.get(band, {})
-        rstat = stat_stats_by_band.get(band, {})
+    for radio in paired_radios:
+        band = radio.band
+        detail = radio.detail
+        rtable = radio.rtable
+        rstat = radio.rstat
 
-        idx = RADIO_INTERFACE_INDEX_MAP.get(band)
-        if idx is None:
+        preferred_idx = RADIO_INTERFACE_INDEX_MAP.get(band) if radio.ordinal == 0 else None
+        if preferred_idx is not None and preferred_idx not in used_indices:
+            idx = preferred_idx
+        else:
+            while next_fallback_idx in used_indices:
+                next_fallback_idx += 1
             idx = next_fallback_idx
             next_fallback_idx += 1
+        used_indices.add(idx)
 
-        radio_name = rstat.get('name') or rtable.get('name')
-        radio_name_str = radio_name.strip() if isinstance(radio_name, str) and radio_name.strip() else ''
-        raw_id = radio_name_str or band
-        display_name = f'{radio_name_str} ({band})' if radio_name_str else f'Radio {band}'
+        radio_name_str = radio.radio_name
+        if radio_name_str:
+            raw_id = radio_name_str
+            display_name = f'{radio_name_str} ({band})'
+        elif radio.same_band_count > 1:
+            raw_id = f'{band}:{radio.ordinal}'
+            display_name = f'Radio {band} #{radio.ordinal + 1}'
+        else:
+            raw_id = band
+            display_name = f'Radio {band}'
+
+        id_tags = [f'radio_band:{band}']
+        if radio_name_str:
+            id_tags.append(f'radio_name:{radio_name_str}')
+        elif radio.same_band_count > 1:
+            id_tags.append(f'radio_index:{radio.ordinal}')
 
         desc_parts: list[str] = []
         wlan_std = detail.get('wlanStandard')
@@ -456,7 +602,7 @@ def create_radio_interface_metadata(
             desc_parts.append(f'{int(width)}MHz')
         description = ' '.join(desc_parts) if desc_parts else None
 
-        mac_address = _clean_mac(rtable.get('mac')) or vap_bssid_by_band.get(band)
+        mac_address = _clean_mac(rtable.get('mac')) or radio.vap_bssid
 
         if not is_device_online:
             oper_status = OPER_STATUS_DOWN
@@ -466,14 +612,14 @@ def create_radio_interface_metadata(
                 oper_status = OPER_STATUS_UP if rstate.strip().upper() == 'RUN' else OPER_STATUS_DOWN
             else:
                 oper_status = OPER_STATUS_UP
-        admin_status = ADMIN_STATUS_UP if oper_status == OPER_STATUS_UP else ADMIN_STATUS_DOWN
+        admin_status = _resolve_radio_admin_status(rtable, detail)
 
         interfaces.append(
             InterfaceMetadata(
                 device_id=device_serial,
                 raw_id=raw_id,
                 raw_id_type='radio',
-                id_tags=[f'radio_band:{band}'],
+                id_tags=id_tags,
                 name=display_name,
                 description=description,
                 mac_address=mac_address,

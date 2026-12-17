@@ -77,10 +77,13 @@ pipeline:
         matchRules: |-
           extract_source_ip .*?Source IP:\s*%{ipv4:network.client.ip}.*
     - type: attribute-remapper
-      name: Map Alarm Manager connected device MAC to `ubiquiti_unifi.device_mac`
+      name: Map connected or last-connected device MAC to `ubiquiti_unifi.device_mac`
       enabled: true
       sources:
+        - UNIFIconnectedToDeviceMac
         - parameters.UNIFIconnectedToDeviceMac
+        - UNIFIlastConnectedToDeviceMac
+        - parameters.UNIFIlastConnectedToDeviceMac
       sourceType: attribute
       target: ubiquiti_unifi.device_mac
       targetType: attribute
@@ -125,10 +128,13 @@ pipeline:
       preserveSource: false
       overrideOnConflict: false
     - type: attribute-remapper
-      name: Map Alarm Manager connected device IP to `device_ip`
+      name: Map connected or last-connected device IP to `device_ip`
       enabled: true
       sources:
+        - UNIFIconnectedToDeviceIp
         - parameters.UNIFIconnectedToDeviceIp
+        - UNIFIlastConnectedToDeviceIp
+        - parameters.UNIFIlastConnectedToDeviceIp
       sourceType: attribute
       target: device_ip
       targetType: attribute
@@ -146,10 +152,13 @@ pipeline:
       preserveSource: false
       overrideOnConflict: false
     - type: attribute-remapper
-      name: Map Alarm Manager connected device name to `ubiquiti_unifi.device_name`
+      name: Map connected or last-connected device name to `ubiquiti_unifi.device_name`
       enabled: true
       sources:
+        - UNIFIconnectedToDeviceName
         - parameters.UNIFIconnectedToDeviceName
+        - UNIFIlastConnectedToDeviceName
+        - parameters.UNIFIlastConnectedToDeviceName
       sourceType: attribute
       target: ubiquiti_unifi.device_name
       targetType: attribute
@@ -187,10 +196,13 @@ pipeline:
       preserveSource: true
       overrideOnConflict: false
     - type: attribute-remapper
-      name: Map Alarm Manager connected device model to `ubiquiti_unifi.device_model`
+      name: Map connected or last-connected device model to `ubiquiti_unifi.device_model`
       enabled: true
       sources:
+        - UNIFIconnectedToDeviceModel
         - parameters.UNIFIconnectedToDeviceModel
+        - UNIFIlastConnectedToDeviceModel
+        - parameters.UNIFIlastConnectedToDeviceModel
       sourceType: attribute
       target: ubiquiti_unifi.device_model
       targetType: attribute
@@ -208,10 +220,13 @@ pipeline:
       preserveSource: false
       overrideOnConflict: false
     - type: attribute-remapper
-      name: Map Alarm Manager connected device firmware to `ubiquiti_unifi.firmware_version`
+      name: Map connected or last-connected device firmware to `ubiquiti_unifi.firmware_version`
       enabled: true
       sources:
+        - UNIFIconnectedToDeviceVersion
         - parameters.UNIFIconnectedToDeviceVersion
+        - UNIFIlastConnectedToDeviceVersion
+        - parameters.UNIFIlastConnectedToDeviceVersion
       sourceType: attribute
       target: ubiquiti_unifi.firmware_version
       targetType: attribute
@@ -240,10 +255,13 @@ pipeline:
       preserveSource: false
       overrideOnConflict: false
     - type: attribute-remapper
-      name: Map Alarm Manager `parameters.UNIFIclientIp` to `network.client.ip`
+      name: Map client IP attributes to `network.client.ip`
       enabled: true
       sources:
+        - UNIFIclientIp
+        - UNIFIclientIP
         - parameters.UNIFIclientIp
+        - parameters.UNIFIclientIP
       sourceType: attribute
       target: network.client.ip
       targetType: attribute
