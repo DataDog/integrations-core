@@ -17,7 +17,7 @@ import tempfile
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
-from urllib.parse import unquote, urljoin, urlsplit
+from urllib.parse import SplitResult, unquote, urljoin, urlsplit
 
 import tuf
 from tuf.ngclient import Updater, Urllib3Fetcher
@@ -59,26 +59,60 @@ RETRY = Retry(
 )
 
 
+def _without_userinfo(url: SplitResult) -> str:
+    if url.username is not None:
+        return url._replace(netloc=url.netloc.rsplit('@', 1)[-1]).geturl()
+    return url.geturl()
+
+
+def split_repository_url(url: str) -> tuple[str, str | None]:
+    """Separate authentication before passing repository URLs to TUF or logging them."""
+    parsed = urlsplit(url)
+    if parsed.username is None:
+        return url, None
+    credentials = f'{unquote(parsed.username)}:{unquote(parsed.password or "")}'
+    return _without_userinfo(parsed), make_headers(basic_auth=credentials)['authorization']
+
+
+def _origin(url: Url) -> tuple[str | None, str | None, int | None]:
+    default_port = {'http': 80, 'https': 443}.get(url.scheme)
+    return url.scheme, url.host, url.port if url.port is not None else default_port
+
+
+def _bypass_host(host: str) -> str:
+    if host.startswith('[') and host.endswith(']'):
+        host = host[1:-1]
+    return host.lower()
+
+
 class DownloaderProxyEnvironment(ProxyEnvironment):
+    def __init__(self, user_agent: str, repository_url: str | None, origin_authorization: str | None):
+        super().__init__(headers={'User-Agent': user_agent})
+        self._no_proxy_hosts = [_bypass_host(rule) for rule in self._no_proxy_hosts]
+        self._repository_origin = _origin(parse_url(repository_url)) if repository_url is not None else None
+        self._origin_authorization = origin_authorization
+
     def _proxy_for_url(self, url: Url) -> str | None:
-        proxy = self._get_proxy(url.scheme, url.host)
-        if proxy is None or url.host is None:
+        hostname = _bypass_host(url.host) if url.host is not None else None
+        proxy = self._get_proxy(url.scheme, hostname)
+        if proxy is None or hostname is None:
             return proxy
 
         try:
-            address = ipaddress.IPv4Address(url.host)
+            address = ipaddress.IPv4Address(hostname)
         except ipaddress.AddressValueError:
             address = None
         for rule in self._no_proxy_hosts:
             if address is not None and '/' in rule:
+                _, _, prefix = rule.partition('/')
                 try:
-                    if address in ipaddress.IPv4Network(rule):
+                    if address in ipaddress.IPv4Network(rule, strict=not (prefix.isascii() and prefix.isdecimal())):
                         return None
                 except ValueError:
                     continue
-            elif address is None and url.port is not None:
+            elif address is None and ':' not in hostname and url.port is not None:
                 host, sep, port = rule.rpartition(':')
-                if sep and port == str(url.port) and (url.host == host or url.host.endswith(f'.{host}')):
+                if sep and port == str(url.port) and (hostname == host or hostname.endswith(f'.{host}')):
                     return None
         return proxy
 
@@ -88,19 +122,26 @@ class DownloaderProxyEnvironment(ProxyEnvironment):
             if proxy is None:
                 self._pool_managers[proxy] = PoolManager(**self._kw_args)
             else:
-                parsed = urlsplit(proxy)
+                parsed = urlsplit(proxy if '://' in proxy else f'http://{proxy}')
                 headers = None
                 if parsed.username:
                     auth = f'{unquote(parsed.username)}:{unquote(parsed.password or "")}'
                     headers = make_headers(proxy_basic_auth=auth)
-                proxy_url = parsed._replace(netloc=parsed.netloc.rsplit('@', 1)[-1]).geturl()
-                self._pool_managers[proxy] = ProxyManager(proxy_url, proxy_headers=headers, **self._kw_args)
+                self._pool_managers[proxy] = ProxyManager(
+                    _without_userinfo(parsed), proxy_headers=headers, **self._kw_args
+                )
         return self._pool_managers[proxy]
 
     def request(self, method: str, url: str, **request_kw: Any) -> BaseHTTPResponse:  # noqa: ANN401
         retries = RETRY
+        parsed = parse_url(url)
+        if self._origin_authorization is not None and _origin(parsed) == self._repository_origin:
+            request_kw['headers'] = {
+                **self._kw_args['headers'],
+                **request_kw.get('headers', {}),
+                'Authorization': self._origin_authorization,
+            }
         while True:
-            parsed = parse_url(url)
             manager = self._manager_for_url(parsed)
             response = manager.request(method, url, redirect=False, retries=retries, **request_kw)
             location = response.get_redirect_location()
@@ -110,9 +151,10 @@ class DownloaderProxyEnvironment(ProxyEnvironment):
             # Keep the budget remaining after any connection and status retries inside the pool.
             try:
                 retries = (response.retries or retries).increment(method, url, response=response)
-                next_url = urljoin(url, location)
+                # Only the original configured repository can supply credentials; ignore redirect userinfo.
+                next_url = _without_userinfo(urlsplit(urljoin(url, location)))
                 target = parse_url(next_url)
-                if (parsed.scheme, parsed.host, parsed.port) != (target.scheme, target.host, target.port):
+                if _origin(parsed) != _origin(target):
                     headers = request_kw.get('headers', {})
                     if headers:
                         request_kw['headers'] = {
@@ -120,7 +162,7 @@ class DownloaderProxyEnvironment(ProxyEnvironment):
                             for key, value in headers.items()
                             if key.lower() not in retries.remove_headers_on_redirect
                         }
-                url = next_url
+                url, parsed = next_url, target
             finally:
                 response.close()
                 response.release_conn()
@@ -129,18 +171,22 @@ class DownloaderProxyEnvironment(ProxyEnvironment):
 class RetryingUrllib3Fetcher(Urllib3Fetcher):
     """Urllib3Fetcher that retries transient 429/5xx and network errors."""
 
-    def __init__(self, socket_timeout: int = 30):
+    def __init__(
+        self, socket_timeout: int = 30, *, repository_url: str | None = None, origin_authorization: str | None = None
+    ):
         super().__init__(socket_timeout=socket_timeout)
         # TUF has no retry or proxy-routing options. Extend its pinned proxy environment
         # without replacing the fetcher's TLS, timeout or streaming behavior.
-        self._proxy_env = DownloaderProxyEnvironment(headers={'User-Agent': f'python-tuf/{tuf.__version__}'})
+        self._proxy_env = DownloaderProxyEnvironment(
+            f'python-tuf/{tuf.__version__}', repository_url, origin_authorization
+        )
 
 
 class TUFPointerDownloader:
     """Downloads Datadog integration wheels from a v2 TUF repository."""
 
     def __init__(self, repository_url: str, disable_verification: bool = False):
-        self._repository_url = repository_url.rstrip('/')
+        self._repository_url, self._origin_authorization = split_repository_url(repository_url.rstrip('/'))
         self._disable_verification = disable_verification
 
         if disable_verification:
@@ -158,7 +204,9 @@ class TUFPointerDownloader:
             target_base_url=f'{self._repository_url}/targets/',
             target_dir=str(target_dir),
             config=UpdaterConfig(prefix_targets_with_hash=True),
-            fetcher=RetryingUrllib3Fetcher(),
+            fetcher=RetryingUrllib3Fetcher(
+                repository_url=self._repository_url, origin_authorization=self._origin_authorization
+            ),
             # Use the root.json that _bootstrap_metadata_dir copied from the packaged data into metadata_dir.
             bootstrap=None,
         )
@@ -249,7 +297,12 @@ class TUFPointerDownloader:
         dest = (dest_dir or Path(tempfile.mkdtemp())) / wheel_filename
 
         logger.info('Downloading wheel from %s', wheel_url)
-        content = b''.join(RetryingUrllib3Fetcher(socket_timeout=WHEEL_FETCH_TIMEOUT_SECONDS).fetch(wheel_url))
+        fetcher = RetryingUrllib3Fetcher(
+            socket_timeout=WHEEL_FETCH_TIMEOUT_SECONDS,
+            repository_url=self._repository_url,
+            origin_authorization=self._origin_authorization,
+        )
+        content = b''.join(fetcher.fetch(wheel_url))
 
         if pointer is not None:
             self._verify_content(project, content, pointer)

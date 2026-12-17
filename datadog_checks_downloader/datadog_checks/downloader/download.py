@@ -25,7 +25,7 @@ from securesystemslib.formats import encode_canonical
 from securesystemslib.signer import SSlibKey
 from tuf.ngclient import Updater
 
-from .download_v2 import RetryingUrllib3Fetcher
+from .download_v2 import RetryingUrllib3Fetcher, split_repository_url
 from .exceptions import (
     DuplicatePackage,
     InconsistentSimpleIndex,
@@ -129,12 +129,15 @@ class TUFDownloader:
         # respectively.
         # NOTE: This updater will store files under:
         # os.path.join(REPOSITORIES_DIR, REPOSITORY_DIR)
+        repository_url_prefix, origin_authorization = split_repository_url(repository_url_prefix)
         self.__updater = Updater(
             metadata_dir=os.path.join(REPOSITORIES_DIR, REPOSITORY_DIR, 'metadata'),
             metadata_base_url=f'{repository_url_prefix}/metadata.staged/',
             target_base_url=f'{repository_url_prefix}/targets/',
             target_dir=self.__targets_dir,
-            fetcher=RetryingUrllib3Fetcher(socket_timeout=60),
+            fetcher=RetryingUrllib3Fetcher(
+                socket_timeout=60, repository_url=repository_url_prefix, origin_authorization=origin_authorization
+            ),
             # Use the root.json already cached in metadata_dir, which persists the latest trusted root across runs.
             bootstrap=None,
         )

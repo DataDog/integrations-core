@@ -2,7 +2,10 @@
 # All rights reserved
 # Licensed under a 3-clause BSD style license (see LICENSE)
 
+import errno
+import hashlib
 import ipaddress
+import logging
 import select
 import socket
 import ssl
@@ -22,23 +25,41 @@ from cryptography.x509.oid import NameOID
 from tuf.api.exceptions import DownloadError, DownloadHTTPError
 from urllib3.exceptions import MaxRetryError, ResponseError
 
-from datadog_checks.downloader.download_v2 import RetryingUrllib3Fetcher
+from datadog_checks.downloader import download
+from datadog_checks.downloader.download_v2 import RetryingUrllib3Fetcher, TUFPointerDownloader
 
 pytestmark = pytest.mark.offline
 
 CONTENT = b'downloader test response'
 PROXY_AUTH = 'Basic dGVzdDp0ZXN0'
+REPOSITORY_AUTH = 'Basic dGVzdDpvcmlnaW4='
 
 
 @contextmanager
-def serve(handler: type[BaseHTTPRequestHandler], tls: ssl.SSLContext | None = None) -> Iterator[str]:
-    with ThreadingHTTPServer(('127.0.0.1', 0), handler) as server:
+def serve(
+    handler: type[BaseHTTPRequestHandler], tls: ssl.SSLContext | None = None, *, ipv6: bool = False
+) -> Iterator[str]:
+    if ipv6:
+
+        class IPv6Server(ThreadingHTTPServer):
+            address_family = socket.AF_INET6
+
+        try:
+            server = IPv6Server(('::1', 0), handler)
+        except OSError as exc:
+            if exc.errno in (errno.EAFNOSUPPORT, errno.EPROTONOSUPPORT, errno.EADDRNOTAVAIL):
+                pytest.skip('IPv6 loopback unavailable')
+            raise
+    else:
+        server = ThreadingHTTPServer(('127.0.0.1', 0), handler)
+    with server:
         if tls is not None:
             server.socket = tls.wrap_socket(server.socket, server_side=True)
         thread = Thread(target=server.serve_forever, daemon=True)
         thread.start()
         try:
-            yield f'{"https" if tls else "http"}://127.0.0.1:{server.server_port}'
+            host = '[::1]' if ipv6 else '127.0.0.1'
+            yield f'{"https" if tls else "http"}://{host}:{server.server_port}'
         finally:
             server.shutdown()
             thread.join()
@@ -93,8 +114,9 @@ class Handler(BaseHTTPRequestHandler):
 
 
 @pytest.mark.parametrize('scheme', ['http', 'https'])
+@pytest.mark.parametrize('include_proxy_scheme', [True, False])
 def test_proxy_url_credentials_are_sent_only_to_proxy(
-    scheme: str, tls: ssl.SSLContext, monkeypatch: pytest.MonkeyPatch
+    scheme: str, include_proxy_scheme: bool, tls: ssl.SSLContext, monkeypatch: pytest.MonkeyPatch
 ):
     proxy_headers: list[str | None] = []
     origin_headers: list[str | None] = []
@@ -135,7 +157,10 @@ def test_proxy_url_credentials_are_sent_only_to_proxy(
                             peers[source].sendall(data)
 
         with serve(Proxy) as proxy:
-            monkeypatch.setenv(f'{scheme}_proxy', proxy.replace('://', '://test:t%65st@'))
+            proxy_url = proxy.replace('://', '://test:t%65st@')
+            if not include_proxy_scheme:
+                proxy_url = proxy_url.removeprefix('http://')
+            monkeypatch.setenv(f'{scheme}_proxy', proxy_url)
             assert b''.join(RetryingUrllib3Fetcher(socket_timeout=3).fetch(f'{origin}/wheel')) == CONTENT
 
     assert proxy_headers == [PROXY_AUTH]
@@ -149,8 +174,12 @@ def test_proxy_url_credentials_are_sent_only_to_proxy(
         ('cidr-match', True),
         ('cidr-other', False),
         ('cidr-hostname', False),
+        ('cidr-host-bits-match', True),
+        ('cidr-host-bits-other', False),
         ('port-match', True),
         ('port-other', False),
+        ('hostname-case', True),
+        ('ipv6-literal', True),
     ],
 )
 def test_no_proxy_routes_only_matching_literal_destination(rule: str, bypass: bool, monkeypatch: pytest.MonkeyPatch):
@@ -162,14 +191,20 @@ def test_no_proxy_routes_only_matching_literal_destination(rule: str, bypass: bo
         def do_GET(self) -> None:
             self.respond(body=b'proxy')
 
-    with serve(Origin) as origin, serve(Proxy) as proxy:
+    with serve(Origin, ipv6=rule == 'ipv6-literal') as origin, serve(Proxy) as proxy:
         if rule.startswith('cidr'):
             url = origin.replace('127.0.0.1', 'localhost') if rule == 'cidr-hostname' else origin
-            no_proxy = '10.0.0.0/8' if rule == 'cidr-other' else '127.0.0.0/8'
+            no_proxy = {
+                'cidr-other': '10.0.0.0/8',
+                'cidr-host-bits-match': '127.1.2.3/8',
+                'cidr-host-bits-other': '10.1.2.3/8',
+            }.get(rule, '127.0.0.0/8')
+        elif rule == 'ipv6-literal':
+            url, no_proxy = origin, '::1'
         else:
             url = origin.replace('127.0.0.1', 'localhost')
             port = urlsplit(origin).port
-            no_proxy = f'localhost:{port if bypass else port - 1}'
+            no_proxy = 'LOCALHOST' if rule == 'hostname-case' else f'localhost:{port if bypass else port - 1}'
         monkeypatch.setenv('http_proxy', proxy)
         monkeypatch.setenv('no_proxy', no_proxy)
         assert b''.join(RetryingUrllib3Fetcher(socket_timeout=3).fetch(f'{url}/wheel')) == (
@@ -246,3 +281,63 @@ def test_redirect_budget_exhaustion(monkeypatch: pytest.MonkeyPatch):
     assert isinstance(exc.value.__cause__, MaxRetryError)
     assert isinstance(exc.value.__cause__.reason, ResponseError)
     assert requests == ['/0', '/1', '/2', '/3']
+
+
+def test_repository_url_auth_stays_with_the_original_origin(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, caplog: pytest.LogCaptureFixture
+):
+    visits: list[tuple[str, str | None]] = []
+    pointer = {'digest': hashlib.sha256(CONTENT).hexdigest(), 'length': len(CONTENT), 'wheel_path': '/wheel'}
+    monkeypatch.setattr(TUFPointerDownloader, 'get_pointer', lambda *args: pointer)
+
+    class Repository(Handler):
+        def do_GET(self) -> None:
+            visits.append((self.path, self.headers.get('Authorization')))
+            if self.path == '/wheel':
+                self.redirect('/same-origin')
+            elif self.path == '/same-origin':
+                self.redirect(f'{other.replace("://", "://injected:credential@")}/other-origin')
+            else:
+                self.respond()
+
+    class OtherOrigin(Handler):
+        def do_GET(self) -> None:
+            visits.append((self.path, self.headers.get('Authorization')))
+            self.redirect(f'{repo}/back-to-repository')
+
+    with serve(Repository) as repo, serve(OtherOrigin) as other, caplog.at_level(logging.DEBUG):
+        downloader = TUFPointerDownloader(repo.replace('://', '://test:ori%67in@'))
+        assert downloader.download('demo', '1.0', tmp_path).read_bytes() == CONTENT
+
+    assert visits == [
+        ('/wheel', REPOSITORY_AUTH),
+        ('/same-origin', REPOSITORY_AUTH),
+        ('/other-origin', None),
+        ('/back-to-repository', None),
+    ]
+    assert 'test:ori%67in@' not in caplog.text
+    assert 'test:origin@' not in caplog.text
+    assert 'injected:credential@' not in caplog.text
+
+
+@pytest.mark.parametrize('metadata_path', ['v1', 'v2'])
+def test_repository_userinfo_not_logged_when_tuf_metadata_fetch_fails(
+    metadata_path: str, caplog: pytest.LogCaptureFixture
+):
+    seen: list[str | None] = []
+
+    class Repository(Handler):
+        def do_GET(self) -> None:
+            seen.append(self.headers.get('Authorization'))
+            self.respond(401, b'')
+
+    with serve(Repository) as repo, caplog.at_level(logging.DEBUG), pytest.raises(DownloadError) as exc:
+        url = repo.replace('://', '://test:ori%67in@')
+        if metadata_path == 'v1':
+            download.TUFDownloader(url)
+        else:
+            TUFPointerDownloader(url).get_pointer('demo', '1.0')
+
+    assert seen == [REPOSITORY_AUTH]
+    assert 'test:ori%67in@' not in caplog.text + str(exc.value)
+    assert 'test:origin@' not in caplog.text + str(exc.value)
