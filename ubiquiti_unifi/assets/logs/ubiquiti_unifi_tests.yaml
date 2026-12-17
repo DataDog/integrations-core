@@ -286,6 +286,11 @@ tests:
             ip: "192.0.2.51"
         parameters:
           UNIFIcategory: "Client"
+          UNIFIdeviceIp: "192.0.2.1"
+          UNIFIdeviceMac: "02:00:00:00:00:01"
+          UNIFIdeviceModel: "UDMPRO"
+          UNIFIdeviceName: "Gateway-01"
+          UNIFIdeviceVersion: "6.0.19"
           UNIFIutcTime: "2026-12-13T06:06:30.120Z"
         severity: "info"
         ubiquiti_unifi:
@@ -401,6 +406,11 @@ tests:
       custom:
         UNIFIcategory: "Client"
         UNIFIclientMac: "02:00:00:00:00:98"
+        UNIFIdeviceIp: "192.0.2.1"
+        UNIFIdeviceMac: "02:00:00:00:00:01"
+        UNIFIdeviceModel: "UDMPRO"
+        UNIFIdeviceName: "Lab Gateway Pro"
+        UNIFIdeviceVersion: "6.0.19"
         UNIFIutcTime: "2026-12-13T06:08:45.250Z"
         device_id: "020000000003"
         device_ip: "192.0.2.21"
@@ -421,9 +431,7 @@ tests:
             signature_id: "402"
             version: 0
           device_mac: "02:00:00:00:00:03"
-          device_model: "UDMPRO"
           device_name: "Office AP - Floor 2"
-          firmware_version: "6.0.19"
           host: "Lab Gateway Pro"
           mac:
             o1: "02"
