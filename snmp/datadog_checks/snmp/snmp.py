@@ -83,9 +83,9 @@ class SnmpCheck(AgentCheck):
         # assigns only after construction, so profiles and the instance config are then built on first use.
         # Read the setting directly: `security_config` caches the provider, which is not assigned yet.
         self._validate_files = bool(datadog_agent.get_config('integration_ignore_untrusted_file_params'))
-        self._profiles = None  # type: Optional[Dict[str, Dict[str, Any]]]
-        self._profiles_by_oid = None  # type: Optional[Dict[str, str]]
-        self._instance_config = None  # type: Optional[InstanceConfig]
+        self._profiles: dict[str, dict[str, Any]] | None = None
+        self._profiles_by_oid: dict[str, str] | None = None
+        self._instance_config: InstanceConfig | None = None
         if not self._validate_files:
             self._instance_config = self._build_config(self.instance)
 
@@ -94,33 +94,28 @@ class SnmpCheck(AgentCheck):
         self._submitted_metrics = 0
 
     @property
-    def profiles(self):
-        # type: () -> Dict[str, Dict[str, Any]]
+    def profiles(self) -> dict[str, dict[str, Any]]:
         if self._profiles is None:
             self._profiles = self._load_profiles()
         return self._profiles
 
     @property
-    def profiles_by_oid(self):
-        # type: () -> Dict[str, str]
+    def profiles_by_oid(self) -> dict[str, str]:
         if self._profiles_by_oid is None:
             self._profiles_by_oid = self._get_profiles_mapping()
         return self._profiles_by_oid
 
     @property
-    def _config(self):
-        # type: () -> InstanceConfig
+    def _config(self) -> InstanceConfig:
         if self._instance_config is None:
             self._instance_config = self._build_config(self.instance)
         return self._instance_config
 
     @_config.setter
-    def _config(self, config):
-        # type: (InstanceConfig) -> None
+    def _config(self, config: InstanceConfig) -> None:
         self._instance_config = config
 
-    def _check_trusted_file(self, option, path):
-        # type: (str, str) -> None
+    def _check_trusted_file(self, option: str, path: str) -> None:
         """Reject a config-supplied file from an untrusted provider unless it is allowlisted."""
         if not self._validate_files:
             return
@@ -129,8 +124,7 @@ class SnmpCheck(AgentCheck):
         except ValueError as e:
             raise ConfigurationError(str(e)) from None
 
-    def _check_trusted_profile_file(self, option, path):
-        # type: (str, str) -> None
+    def _check_trusted_profile_file(self, option: str, path: str) -> None:
         # Called by the profile loader right before it opens a file, with the path it resolved.
         if not is_managed_profile_path(path):
             self._check_trusted_file(option, path)
@@ -162,16 +156,25 @@ class SnmpCheck(AgentCheck):
 
         profiles = {}
 
+        # With enforcement off, pass no callback so the loader does exactly what it did before.
+        validate = self._check_trusted_profile_file if self._validate_files else None
+
         for name, profile in configured_profiles.items():
             try:
                 # Expansion edits the definition in place; copy it so a failed load, retried on the next run,
                 # does not merge base profiles into the configuration again.
-                definition = copy.deepcopy(get_profile_definition(profile, self._check_trusted_profile_file))
+                definition = copy.deepcopy(get_profile_definition(profile, validate))
             except Exception as exc:
                 raise ConfigurationError("Couldn't read profile '{}': {}".format(name, exc))
 
+            # The references inside a managed profile file were not chosen by the configuration.
+            definition_file = profile.get('definition_file')
+            validate_base = validate
+            if validate is not None and isinstance(definition_file, str) and is_managed_profile_path(definition_file):
+                validate_base = None
+
             try:
-                recursively_expand_base_profiles(definition, self._check_trusted_profile_file)
+                recursively_expand_base_profiles(definition, validate_base)
             except ConfigurationError:
                 # A refused base profile fails the check rather than only skipping this profile.
                 raise

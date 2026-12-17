@@ -140,3 +140,29 @@ def test_refused_base_profile_leaves_inline_definition_unchanged(ignore_untruste
         with pytest.raises(ConfigurationError, match='extends.*not allowed from untrusted provider'):
             _ = check.profiles
     assert definition == {'extends': ['base.yaml', os.path.join(layout['outside'], 'custom.yaml')]}
+
+
+@pytest.mark.parametrize(
+    'profile',
+    [
+        pytest.param({'definition_file': 'managed_extends.yaml'}, id='managed definition_file'),
+        pytest.param({'definition': {'extends': ['managed_extends.yaml']}}, id='inline extends of a managed file'),
+    ],
+)
+def test_references_inside_managed_file_not_validated(ignore_untrusted_file_params, layout, profile):
+    """A managed file's own `extends` were written by its administrator, not chosen by the configuration."""
+    ignore_untrusted_file_params([])
+    with open(os.path.join(layout['user_root'], 'managed_extends.yaml'), 'w') as f:
+        f.write('extends: [{}]\n'.format(os.path.join(layout['outside'], 'custom.yaml')))
+    build_from_provider({'profiles': {'p': profile}}, 'kubernetes')
+
+
+def test_references_inside_unmanaged_file_still_validated(ignore_untrusted_file_params, layout):
+    allowed_dir = os.path.join(layout['outside'], 'allowed')
+    mkdir_p(allowed_dir)
+    allowed_file = os.path.join(allowed_dir, 'allowed.yaml')
+    with open(allowed_file, 'w') as f:
+        f.write('extends: [{}]\n'.format(os.path.join(layout['outside'], 'custom.yaml')))
+    ignore_untrusted_file_params([allowed_dir])
+    with pytest.raises(ConfigurationError, match='extends.*not allowed from untrusted provider'):
+        build_from_provider({'profiles': {'p': {'definition_file': allowed_file}}}, 'kubernetes')

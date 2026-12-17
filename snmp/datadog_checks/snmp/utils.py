@@ -91,15 +91,14 @@ def _resolve_definition_file(definition_file):
     return os.path.join(_get_profiles_site_root(), definition_file)
 
 
-def is_managed_profile_path(path):
-    # type: (str) -> bool
+def is_managed_profile_path(definition_file: str) -> bool:
     """
-    Return whether a resolved profile file is inside the Agent-managed profile directories.
+    Return whether a profile file, resolved as the loader does, is inside the Agent-managed profile directories.
 
     Files there are installed by the Agent or the administrator. The real path is compared, so a symlink that
     leaves the directories is not managed.
     """
-    real = os.path.realpath(path)
+    real = os.path.realpath(_resolve_definition_file(definition_file))
     roots = (_get_profiles_confd_user_root(), _get_profiles_confd_default_root(), _get_profiles_site_root())
     return any(real == root or real.startswith(root + os.sep) for root in map(os.path.realpath, roots))
 
@@ -129,7 +128,10 @@ def recursively_expand_base_profiles(definition, validate_file=None):
 
     for filename in extends:
         base_definition = _read_profile_definition(filename, 'extends', validate_file)
-        recursively_expand_base_profiles(base_definition, validate_file)
+        # A managed file's own references were written by whoever manages the profile directories, not chosen
+        # by the configuration, so they are not validated.
+        child_validate = validate_file if validate_file is not None and not is_managed_profile_path(filename) else None
+        recursively_expand_base_profiles(base_definition, child_validate)
 
         base_metrics = base_definition.get('metrics', [])
         existing_metrics = definition.get('metrics', [])
