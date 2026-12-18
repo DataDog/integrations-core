@@ -1,6 +1,8 @@
 # (C) Datadog, Inc. 2023-present
 # All rights reserved
 # Licensed under a 3-clause BSD style license (see LICENSE)
+import urllib.error
+
 import pytest
 import requests
 from in_toto.exceptions import LinkNotFoundError
@@ -59,6 +61,18 @@ def test_missing_in_toto_root_layout_is_a_verification_failure(mocker):
 
     with pytest.raises(NoInTotoRootLayoutFound):
         downloader._TUFDownloader__download_in_toto_root_layout()
+
+
+@pytest.mark.parametrize('status, raised', [(404, TargetNotFoundError), (503, urllib.error.HTTPError)])
+def test_unverified_v1_download_reports_a_missing_file_as_not_found(mocker, status, raised):
+    mocker.patch('datadog_checks.downloader.download.Updater')
+    downloader = TUFDownloader(disable_verification=True)
+    downloader._TUFDownloader__updater._target_base_url = 'https://example.com/targets'
+    error = urllib.error.HTTPError('u', status, 'error', {}, None)
+    mocker.patch('urllib.request.urlopen', side_effect=error)
+
+    with pytest.raises(raised):
+        downloader._download_without_tuf_in_toto('simple/datadog-x/index.html')
 
 
 def test_non_official_wheel_filter(mocker):

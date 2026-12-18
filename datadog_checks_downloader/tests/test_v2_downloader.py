@@ -283,11 +283,12 @@ class TestMalformedPointer:
 
 
 class TestNetworkErrorMidDownload:
-    def test_http_error_propagates(self, mock_get, mock_updater_cls, tmp_path):
-        mock_get.return_value = _mock_error_response(404)
+    @pytest.mark.parametrize('status, raised', [(404, TargetNotFoundError), (503, requests.exceptions.HTTPError)])
+    def test_http_error_propagates(self, mock_get, mock_updater_cls, tmp_path, status, raised):
+        mock_get.return_value = _mock_error_response(status)
 
         downloader = TUFPointerDownloader(repository_url=REPO_URL)
-        with pytest.raises(requests.exceptions.HTTPError):
+        with pytest.raises(raised):
             downloader.download(PROJECT, version=VERSION, dest_dir=tmp_path)
 
     def test_connection_error_propagates(self, mock_get, mock_updater_cls, tmp_path):
@@ -340,7 +341,7 @@ class TestWheelFetchRetry:
 def test_wheel_path_is_known_when_fetching_the_wheel_fails(mock_get, mock_updater_cls, tmp_path, disable_verification):
     republished = f'/wheels/{PROJECT}/republished/{WHEEL_NAME}'
     mock_updater_cls.return_value = _mock_tuf_updater({**POINTER, 'wheel_path': republished})
-    mock_get.return_value = _mock_error_response(404)
+    mock_get.return_value = _mock_error_response(503)
     downloader = TUFPointerDownloader(repository_url=REPO_URL, disable_verification=disable_verification)
 
     with pytest.raises(requests.exceptions.HTTPError):

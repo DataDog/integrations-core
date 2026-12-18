@@ -186,6 +186,8 @@ class TUFPointerDownloader:
         with requests.Session() as session:
             _mount_retry_adapter(session)
             response = session.get(wheel_url, timeout=WHEEL_FETCH_TIMEOUT_SECONDS)
+            if response.status_code == 404:
+                raise TargetNotFoundError(f'No wheel at {wheel_url}')
             response.raise_for_status()
             content = response.content
 

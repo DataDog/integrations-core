@@ -145,6 +145,8 @@ class TUFDownloader:
                     dest.write(resp.read())
         except urllib.error.HTTPError as err:
             logger.error('GET %s: %s', full_url, err)
+            if err.code == 404:
+                raise TargetNotFoundError(f'Target at {tuf_target_path} not found') from err
             raise
 
         return target_abspath
