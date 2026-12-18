@@ -39,7 +39,7 @@ from .ndm_models import (
     normalize_stat_radio_band,
     pair_device_radios,
     radio_identity_tags,
-    resolve_device_serial,
+    resolve_device_key,
     resolve_device_type,
 )
 
@@ -88,9 +88,9 @@ def _parse_iso_timestamp(value: Any) -> float | None:
 def _index_stat_devices(stat_devices: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
     indexed: dict[str, dict[str, Any]] = {}
     for item in stat_devices:
-        serial = resolve_device_serial(item)
-        if serial:
-            indexed[serial.upper()] = item
+        device_key = resolve_device_key(item)
+        if device_key:
+            indexed[device_key.upper()] = item
         mac_serial = normalize_mac_serial(item.get('mac') or item.get('macAddress'))
         if mac_serial:
             indexed[mac_serial] = item
@@ -103,9 +103,9 @@ def _lookup_stat_device(
 ) -> dict[str, Any] | None:
     if not stat_by_serial:
         return None
-    serial = resolve_device_serial(device)
-    if serial and serial.upper() in stat_by_serial:
-        return stat_by_serial[serial.upper()]
+    device_key = resolve_device_key(device)
+    if device_key and device_key.upper() in stat_by_serial:
+        return stat_by_serial[device_key.upper()]
     mac_serial = normalize_mac_serial(device.get('macAddress') or device.get('mac'))
     if mac_serial and mac_serial in stat_by_serial:
         return stat_by_serial[mac_serial]
@@ -207,10 +207,10 @@ def _resolve_site_gateway_info(
     for dev in stat_devices:
         dev_mac = normalize_mac_serial(dev.get('mac'))
         if (gw_mac and dev_mac == gw_mac) or isinstance(dev.get('wan1'), dict) or isinstance(dev.get('wan2'), dict):
-            serial = resolve_device_serial(dev)
-            if serial and serial.upper() in device_info_by_serial:
-                return device_info_by_serial[serial.upper()]
-            return (serial, _sanitize_tag_value(dev.get('name')), 'router')
+            device_key = dev_mac or resolve_device_key(dev)
+            if device_key and device_key.upper() in device_info_by_serial:
+                return device_info_by_serial[device_key.upper()]
+            return (device_key, _sanitize_tag_value(dev.get('name')), 'router')
     return None
 
 
@@ -320,7 +320,11 @@ class UbiquitiUnifiCheck(AgentCheck, ConfigMixin):
 
         self._collect_pending_devices(client)
 
-        sites = [site for site in client.iter_sites() if self._matches_site(site)]
+        try:
+            sites = [site for site in client.iter_sites() if self._matches_site(site)]
+        except (HTTPClientError, ValueError) as e:
+            self.warning('Failed to list sites for UniFi console %s: %s', self.config.host, e)
+            return
         active_site_ids: set[str] = set()
         polled_roam_sites: set[str] = set()
         ndm_items: list[MetadataItem] = []
@@ -535,7 +539,7 @@ class UbiquitiUnifiCheck(AgentCheck, ConfigMixin):
             stat_device = _lookup_stat_device(merged, stat_by_serial)
             merged_with_stat.append((merged, stat_device))
 
-            serial = resolve_device_serial(merged)
+            serial = resolve_device_key(merged)
             dev_identity: DeviceIdentity = (
                 serial,
                 _sanitize_tag_value(merged.get('name')),
@@ -576,6 +580,7 @@ class UbiquitiUnifiCheck(AgentCheck, ConfigMixin):
                         dev_uuid or merged.get('name') or 'unknown',
                     )
                 else:
+                    raw_stat_serial = stat_device.get('serial') if isinstance(stat_device, dict) else None
                     dev_meta = create_device_metadata(
                         merged,
                         site_id=site_id,
@@ -586,6 +591,7 @@ class UbiquitiUnifiCheck(AgentCheck, ConfigMixin):
                         console_host=self.config.host,
                         network_version=self._last_app_version,
                         device_tags=dev_custom_tags,
+                        real_serial=raw_stat_serial if isinstance(raw_stat_serial, str) else None,
                     )
                     ndm_items.append(dev_meta)
 
@@ -766,7 +772,7 @@ class UbiquitiUnifiCheck(AgentCheck, ConfigMixin):
         now_ts: float,
         device_tags: list[str] | None = None,
     ) -> None:
-        serial = resolve_device_serial(device)
+        serial = resolve_device_key(device)
         name = str(device.get('name') or serial or device.get('id') or 'unknown')
         model = str(device.get('model') or '')
         ip_address = str(device.get('ipAddress') or '')
@@ -1599,11 +1605,11 @@ class UbiquitiUnifiCheck(AgentCheck, ConfigMixin):
                 mac_key = normalize_mac_serial(stat_dev.get('mac'))
                 if mac_key and mac_key in device_info_by_serial:
                     return device_info_by_serial[mac_key]
-                serial = resolve_device_serial(stat_dev)
-                if serial and serial.upper() in device_info_by_serial:
-                    return device_info_by_serial[serial.upper()]
-                if serial:
-                    return (serial, _sanitize_tag_value(stat_dev.get('name')), 'router')
+                device_key = mac_key or resolve_device_key(stat_dev)
+                if device_key and device_key.upper() in device_info_by_serial:
+                    return device_info_by_serial[device_key.upper()]
+                if device_key:
+                    return (device_key, _sanitize_tag_value(stat_dev.get('name')), 'router')
             return site_gateway_info
 
         for dev in stat_devices:

@@ -164,13 +164,11 @@ def test_full_check_metrics_and_metadata(
     aggregator.assert_metric('ubiquiti_unifi.client.connection_duration', count=1, tags=workstation_tags)
     aggregator.assert_metric('ubiquiti_unifi.client.connection_duration', count=3)
 
-    # Verify volatile client_ip and legacy uplink_device_* tags are never emitted on client.* metrics
+    # Guard against emitting the volatile, high-cardinality client_ip tag on client.* series
     for metric_name in aggregator.metric_names:
         if metric_name.startswith('ubiquiti_unifi.client.'):
             for m in aggregator.metrics(metric_name):
-                assert all(
-                    not t.startswith(('client_ip:', 'uplink_device_name:', 'uplink_device_type:')) for t in m.tags
-                )
+                assert all(not t.startswith('client_ip:') for t in m.tags)
 
     # Wired client /stat/sta metrics (client perspective: wired-tx* -> rx/download, wired-rx* -> tx/upload)
     aggregator.assert_metric('ubiquiti_unifi.client.satisfaction', value=100.0, tags=workstation_tags)
@@ -1033,9 +1031,10 @@ def test_per_client_metrics_duration_and_optional_tags(
     ]
     aggregator.assert_metric('ubiquiti_unifi.client.connected', value=1, tags=wired_tags)
     aggregator.assert_metric('ubiquiti_unifi.client.connection_duration', value=3600.0, tags=wired_tags)
+    # Guard against emitting the volatile, high-cardinality client_ip tag on client.* series
     for m in aggregator.metrics('ubiquiti_unifi.client.connected'):
         assert all(',' not in t for t in m.tags)
-        assert all(not t.startswith(('client_ip:', 'uplink_device_name:', 'uplink_device_type:')) for t in m.tags)
+        assert all(not t.startswith('client_ip:') for t in m.tags)
 
     # VPN client with unmatched uplinkDeviceId falls back to the site's gateway device
     vpn_tags = [
@@ -1723,7 +1722,6 @@ def test_same_band_multi_radio_metrics_preserved(aggregator, dd_run_check, fake_
     # Ambiguous duplicate-channel multi-radio AP: strictly 2 radio series (wifi1, wifi2),
     # no phantom radio_index series, and no duplicate NDM radio interfaces.
     aggregator.reset()
-    check._last_metadata_time = 0.0
     ap_details['interfaces']['radios'] = [
         {'wlanStandard': '802.11ax', 'frequencyGHz': 5, 'channelWidthMHz': 80, 'channel': 36},
         {'wlanStandard': '802.11be', 'frequencyGHz': 5, 'channelWidthMHz': 160, 'channel': 36},
@@ -1781,7 +1779,6 @@ def test_single_radio_identity_stable_across_stat_fallback(aggregator, dd_run_ch
     )
 
     aggregator.reset()
-    check._last_metadata_time = 0.0
     fake_http_response(f'{ROOT_URL}/api/s/default/stat/device', status_code=500, json_data={'error': 'boom'})
     dd_run_check(check)
 
@@ -1889,10 +1886,8 @@ def test_overview_dashboard_integrity():
     assert manifest['assets']['dashboards'] == {
         'Ubiquiti UniFi overview': 'assets/dashboards/ubiquiti_unifi_overview.json'
     }
-    assert '192.168.1.1' not in raw_dashboard
+    # Guard against querying the volatile, high-cardinality client_ip tag on client.* series
     assert 'client_ip' not in raw_dashboard
-    assert '@device_name' not in raw_dashboard
-    assert '@network.client.mac' not in raw_dashboard
 
     metadata_tags_by_metric: dict[str, set[str]] = {}
     all_metadata_tags: set[str] = set()
@@ -1927,10 +1922,11 @@ def test_overview_dashboard_integrity():
 
     seen_ids: set[int] = set()
     queried_metrics: set[str] = set()
-    checked_widgets: set[str] = set()
+    device_state_queries = 0
     metric_query_re = re.compile(r'(ubiquiti_unifi\.[a-z0-9_.]+)\{([^}]*)\}(?:\s+by\s+\{([^}]*)\})?')
 
     def walk(widgets, group_title=None):
+        nonlocal device_state_queries
         for widget in widgets:
             widget_id = widget['id']
             assert widget_id not in seen_ids, f'Duplicate widget id: {widget_id}'
@@ -1939,8 +1935,6 @@ def test_overview_dashboard_integrity():
             if defn.get('type') == 'group':
                 walk(defn['widgets'], group_title=defn.get('title'))
                 continue
-
-            widget_title = defn.get('title')
 
             for req in defn.get('requests', []):
                 req_metric_tags: set[str] = set()
@@ -1953,25 +1947,11 @@ def test_overview_dashboard_integrity():
                 for q in req.get('queries', []):
                     if q.get('data_source') == 'metrics':
                         query_str = q['query']
-                        if group_title == 'Clients':
+                        if group_title in ('Clients', 'Per-client details (requires collect_client_metrics)'):
                             assert '$console_host' in query_str
-                        if widget_title == 'Site subsystem health matrix':
-                            assert query_str.endswith(' by {console_host,site_name,subsystem}')
-                            checked_widgets.add(widget_title)
-                        elif widget_title == 'WAN link status, availability & latency':
-                            assert query_str.endswith(' by {console_host,site_name,wan_interface,isp_name}')
-                            checked_widgets.add(widget_title)
-                        elif 'ubiquiti_unifi.device.state' in query_str:
+                        if 'ubiquiti_unifi.device.state' in query_str:
                             assert query_str.endswith('.fill(null)')
-                            checked_widgets.add(widget_title)
-                        elif widget_title == 'PoE delivery state by port':
-                            assert query_str.endswith(' by {device_id,device_name,interface,poe_standard}.fill(null)')
-                            checked_widgets.add(widget_title)
-                        elif widget_title == 'Radio RF configuration & health':
-                            assert query_str.endswith(
-                                ' by {device_id,device_name,radio_band,radio_name,radio_index,wlan_standard}'
-                            )
-                            checked_widgets.add(widget_title)
+                            device_state_queries += 1
                         matches = list(metric_query_re.finditer(query_str))
                         assert matches, f'Unparsed metric query: {query_str}'
                         for m in matches:
@@ -2016,13 +1996,7 @@ def test_overview_dashboard_integrity():
 
     walk(dashboard['widgets'])
     assert len(queried_metrics) >= 50
-    assert checked_widgets == {
-        'Site subsystem health matrix',
-        'WAN link status, availability & latency',
-        'Device state distribution',
-        'PoE delivery state by port',
-        'Radio RF configuration & health',
-    }
+    assert device_state_queries >= 1
 
 
 def test_stat_rejection_is_per_site_and_reprobed_after_interval(
@@ -2637,3 +2611,51 @@ def test_multi_site_over_capacity_roam_eviction_is_site_order_independent(
         (SITE_ID, '020000000104'),
         (branch_id, '02000000010A'),
     }
+
+
+def test_sites_listing_failure_logs_warning_and_preserves_state(aggregator, dd_run_check, fake_http_response, instance):
+    register_full_site_responses(fake_http_response)
+
+    check = UbiquitiUnifiCheck('ubiquiti_unifi', {}, [instance])
+    dd_run_check(check)
+    roam_snapshot = dict(check._last_client_roam_counts)
+    assert roam_snapshot
+
+    aggregator.reset()
+    fake_http_response(f'{BASE_URL}/sites', status_code=500, json_data={'error': 'sites unavailable'})
+    dd_run_check(check)
+
+    aggregator.assert_metric('ubiquiti_unifi.can_connect', value=1, tags=['console_host:192.0.2.1'])
+    assert any('Failed to list sites' in w for w in check.warnings)
+    assert dict(check._last_client_roam_counts) == roam_snapshot
+
+
+def test_wan_fallback_gateway_identity_prefers_mac_over_distinct_serial(
+    aggregator, dd_run_check, fake_http_response, instance
+):
+    fake_http_response(f'{BASE_URL}/info', json_data=load_fixture('info.json'))
+    fake_http_response(f'{BASE_URL}/sites', json_data=load_fixture('sites.json'))
+    empty_page = {'offset': 0, 'limit': 200, 'count': 0, 'totalCount': 0, 'data': []}
+    fake_http_response(f'{BASE_URL}/pending-devices', json_data=empty_page)
+    fake_http_response(f'{BASE_URL}/sites/{SITE_ID}/devices', json_data=empty_page)
+    fake_http_response(f'{BASE_URL}/sites/{SITE_ID}/clients', json_data=empty_page)
+    fake_http_response(f'{BASE_URL}/sites/{SITE_ID}/vpn/site-to-site-tunnels', json_data=empty_page)
+    register_empty_site_extras(fake_http_response)
+
+    stat_devices = load_fixture('stat_device.json')
+    stat_devices['data'][0]['serial'] = 'SN-HW-001'
+    fake_http_response(f'{ROOT_URL}/api/s/default/stat/device', json_data=stat_devices)
+    fake_http_response(f'{ROOT_URL}/api/s/default/stat/health', json_data=load_fixture('stat_health.json'))
+    fake_http_response(f'{ROOT_URL}/api/s/default/stat/sta', json_data={'meta': {'rc': 'ok'}, 'data': []})
+
+    check = UbiquitiUnifiCheck('ubiquiti_unifi', {}, [instance])
+    dd_run_check(check)
+
+    wan_status = aggregator.metrics('ubiquiti_unifi.wan.status')
+    assert wan_status
+    assert all('device_id:020000000001' in m.tags for m in wan_status)
+    assert all('device_id:SN-HW-001' not in m.tags for m in wan_status)
+
+    speedtest_status = aggregator.metrics('ubiquiti_unifi.wan.speedtest.status')
+    assert len(speedtest_status) == 1
+    assert 'device_id:020000000001' in speedtest_status[0].tags

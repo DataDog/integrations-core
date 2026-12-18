@@ -41,7 +41,7 @@ class DeviceMetadata(BaseModel):
     status: int
     name: str
     vendor: str = VENDOR
-    serial_number: str
+    serial_number: str | None = None
     location: str
     version: str
     product_name: str
@@ -154,8 +154,8 @@ def normalize_stat_radio_band(radio: Any) -> str | None:
     return RADIO_BAND_MAP.get(key, key)
 
 
-def resolve_device_serial(device: dict[str, Any]) -> str | None:
-    """Return the device serial number, falling back to colon/hyphen-stripped uppercase MAC, or None."""
+def resolve_device_key(device: dict[str, Any]) -> str | None:
+    """Return the bare uppercase device key (serial if present, otherwise separator-stripped MAC), or None."""
     serial = device.get('serial')
     if isinstance(serial, str) and serial.strip():
         return serial.strip()
@@ -201,12 +201,15 @@ def create_device_metadata(
     console_host: str = '',
     network_version: str | None = None,
     device_tags: list[str] | None = None,
+    real_serial: str | None = None,
 ) -> DeviceMetadata:
-    serial = resolve_device_serial(device)
-    if serial is None:
+    device_key = resolve_device_key(device)
+    if device_key is None:
         raise ValueError('Cannot build DeviceMetadata without serial or macAddress')
+    raw_serial = real_serial if real_serial is not None else device.get('serial')
+    serial_number = raw_serial.strip() if isinstance(raw_serial, str) and raw_serial.strip() else None
     ip_address = str(device.get('ipAddress') or '')
-    name = str(device.get('name') or serial)
+    name = str(device.get('name') or device_key)
     model = str(device.get('model') or '')
     version = str(device.get('firmwareVersion') or '')
     device_type = resolve_device_type(device)
@@ -217,12 +220,11 @@ def create_device_metadata(
     tags = [
         *base_tags,
         f'device_namespace:{namespace}',
-        f'device_id:{serial}',
+        f'device_id:{device_key}',
         f'device_hostname:{name}',
         f'device_vendor:{VENDOR}',
         f'source:{INTEGRATION}',
         f'integration:{INTEGRATION}',
-        f'device_serial:{serial}',
         f'device_state:{state_lower}',
         f'os_name:{OS_NAME}',
         f'site:{site_ref}',
@@ -231,6 +233,8 @@ def create_device_metadata(
         f'site_name:{site_name}',
         f'device_type:{device_type}',
     ]
+    if serial_number:
+        tags.append(f'device_serial:{serial_number}')
     if ip_address:
         tags.append(f'device_ip:{ip_address}')
     if model:
@@ -260,13 +264,13 @@ def create_device_metadata(
     deduped_tags = list(dict.fromkeys(tags))
 
     return DeviceMetadata(
-        id=serial,
-        id_tags=[f'device_namespace:{namespace}', f'device_id:{serial}'],
+        id=device_key,
+        id_tags=[f'device_namespace:{namespace}', f'device_id:{device_key}'],
         tags=deduped_tags,
         ip_address=ip_address,
         status=STATUS_REACHABLE if is_online else STATUS_UNREACHABLE,
         name=name,
-        serial_number=serial,
+        serial_number=serial_number,
         location=site_name,
         version=version,
         product_name=model,
@@ -771,7 +775,7 @@ def create_topology_link_metadata(
     assert isinstance(local_port_idx, int)
     assert isinstance(remote_port_idx, int)
 
-    local_serial = resolve_device_serial(device)
+    local_serial = resolve_device_key(device)
     if not local_serial:
         return None
 
@@ -788,7 +792,7 @@ def create_topology_link_metadata(
     if parent is None:
         return None
 
-    remote_serial = resolve_device_serial(parent)
+    remote_serial = resolve_device_key(parent)
     if not remote_serial or local_serial == remote_serial:
         return None
 

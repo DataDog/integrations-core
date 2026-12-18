@@ -1548,68 +1548,6 @@
             }
           },
           {
-            "id": 1000030,
-            "definition": {
-              "title": "Average wireless signal",
-              "title_size": "16",
-              "title_align": "left",
-              "type": "query_value",
-              "requests": [
-                {
-                  "response_format": "scalar",
-                  "queries": [
-                    {
-                      "data_source": "metrics",
-                      "name": "q",
-                      "query": "avg:ubiquiti_unifi.client.signal{$console_host,$site_name,$device_type,$device_name,$device_id,$radio_band}",
-                      "aggregator": "avg"
-                    }
-                  ],
-                  "formulas": [
-                    {
-                      "formula": "q",
-                      "alias": "Signal",
-                      "number_format": {
-                        "unit": {
-                          "type": "custom_unit_label",
-                          "label": "dBm"
-                        }
-                      }
-                    }
-                  ],
-                  "conditional_formats": [
-                    {
-                      "comparator": "<",
-                      "palette": "white_on_red",
-                      "value": -75
-                    },
-                    {
-                      "comparator": "<",
-                      "palette": "white_on_yellow",
-                      "value": -65
-                    },
-                    {
-                      "comparator": ">=",
-                      "palette": "white_on_green",
-                      "value": -65
-                    }
-                  ]
-                }
-              ],
-              "autoscale": true,
-              "precision": 1,
-              "timeseries_background": {
-                "type": "area"
-              }
-            },
-            "layout": {
-              "x": 9,
-              "y": 0,
-              "width": 3,
-              "height": 2
-            }
-          },
-          {
             "id": 1000031,
             "definition": {
               "title": "Connected clients over time by type",
@@ -1814,6 +1752,206 @@
             }
           },
           {
+            "id": 1000036,
+            "definition": {
+              "title": "Wired clients per switch",
+              "title_size": "16",
+              "title_align": "left",
+              "type": "toplist",
+              "requests": [
+                {
+                  "response_format": "scalar",
+                  "queries": [
+                    {
+                      "data_source": "metrics",
+                      "name": "q",
+                      "query": "sum:ubiquiti_unifi.client.count{$console_host,$site_name,$device_type,$device_name,$device_id,device_type:switch,client_type:wired} by {device_name}",
+                      "aggregator": "last"
+                    }
+                  ],
+                  "formulas": [
+                    {
+                      "alias": "Wired clients",
+                      "formula": "q"
+                    }
+                  ],
+                  "sort": {
+                    "count": 10,
+                    "order_by": [
+                      {
+                        "type": "formula",
+                        "index": 0,
+                        "order": "desc"
+                      }
+                    ]
+                  }
+                }
+              ],
+              "style": {
+                "display": {
+                  "type": "stacked",
+                  "legend": "automatic"
+                },
+                "palette": "dog_classic"
+              }
+            },
+            "layout": {
+              "x": 0,
+              "y": 8,
+              "width": 6,
+              "height": 3
+            }
+          },
+          {
+            "id": 1000043,
+            "definition": {
+              "title": "Recent client events",
+              "title_size": "16",
+              "title_align": "left",
+              "type": "list_stream",
+              "requests": [
+                {
+                  "response_format": "event_list",
+                  "query": {
+                    "data_source": "logs_stream",
+                    "query_string": "source:ubiquiti_unifi $device_id $device_name (client OR connected OR disconnected OR roamed)",
+                    "indexes": [],
+                    "storage": "hot"
+                  },
+                  "columns": [
+                    {
+                      "field": "status_line",
+                      "width": "auto"
+                    },
+                    {
+                      "field": "timestamp",
+                      "width": "auto"
+                    },
+                    {
+                      "field": "@evt.name",
+                      "width": "auto"
+                    },
+                    {
+                      "field": "@device_id",
+                      "width": "auto"
+                    },
+                    {
+                      "field": "@network.client.ip",
+                      "width": "auto"
+                    },
+                    {
+                      "field": "@ubiquiti_unifi.device_name",
+                      "width": "auto"
+                    },
+                    {
+                      "field": "content",
+                      "width": "compact"
+                    }
+                  ]
+                }
+              ]
+            },
+            "layout": {
+              "x": 0,
+              "y": 21,
+              "width": 12,
+              "height": 4
+            }
+          }
+        ]
+      },
+      "layout": {
+        "x": 0,
+        "y": 23,
+        "width": 12,
+        "height": 26
+      }
+    },
+    {
+      "id": 1000086,
+      "definition": {
+        "type": "group",
+        "layout_type": "ordered",
+        "title": "Per-client details (requires collect_client_metrics)",
+        "show_title": true,
+        "background_color": "vivid_blue",
+        "widgets": [
+          {
+            "id": 1000085,
+            "definition": {
+              "type": "note",
+              "content": "**Optional per-client telemetry**: These widgets populate when `collect_client_metrics: true` is enabled in `ubiquiti_unifi.d/conf.yaml`. Disabled by default because per-client metric cardinality scales with the number of connected clients.",
+              "background_color": "vivid_blue",
+              "font_size": "14",
+              "text_align": "left",
+              "vertical_align": "center",
+              "show_tick": false,
+              "has_padding": true
+            }
+          },
+          {
+            "id": 1000030,
+            "definition": {
+              "title": "Average wireless signal",
+              "title_size": "16",
+              "title_align": "left",
+              "type": "query_value",
+              "requests": [
+                {
+                  "response_format": "scalar",
+                  "queries": [
+                    {
+                      "data_source": "metrics",
+                      "name": "q",
+                      "query": "avg:ubiquiti_unifi.client.signal{$console_host,$site_name,$device_type,$device_name,$device_id,$radio_band}",
+                      "aggregator": "avg"
+                    }
+                  ],
+                  "formulas": [
+                    {
+                      "formula": "q",
+                      "alias": "Signal",
+                      "number_format": {
+                        "unit": {
+                          "type": "custom_unit_label",
+                          "label": "dBm"
+                        }
+                      }
+                    }
+                  ],
+                  "conditional_formats": [
+                    {
+                      "comparator": "<",
+                      "palette": "white_on_red",
+                      "value": -75
+                    },
+                    {
+                      "comparator": "<",
+                      "palette": "white_on_yellow",
+                      "value": -65
+                    },
+                    {
+                      "comparator": ">=",
+                      "palette": "white_on_green",
+                      "value": -65
+                    }
+                  ]
+                }
+              ],
+              "autoscale": true,
+              "precision": 1,
+              "timeseries_background": {
+                "type": "area"
+              }
+            },
+            "layout": {
+              "x": 9,
+              "y": 0,
+              "width": 3,
+              "height": 2
+            }
+          },
+          {
             "id": 1000035,
             "definition": {
               "title": "Average client RSSI per access point",
@@ -1869,57 +2007,6 @@
             "layout": {
               "x": 6,
               "y": 5,
-              "width": 6,
-              "height": 3
-            }
-          },
-          {
-            "id": 1000036,
-            "definition": {
-              "title": "Wired clients per switch",
-              "title_size": "16",
-              "title_align": "left",
-              "type": "toplist",
-              "requests": [
-                {
-                  "response_format": "scalar",
-                  "queries": [
-                    {
-                      "data_source": "metrics",
-                      "name": "q",
-                      "query": "sum:ubiquiti_unifi.client.count{$console_host,$site_name,$device_type,$device_name,$device_id,device_type:switch,client_type:wired} by {device_name}",
-                      "aggregator": "last"
-                    }
-                  ],
-                  "formulas": [
-                    {
-                      "alias": "Wired clients",
-                      "formula": "q"
-                    }
-                  ],
-                  "sort": {
-                    "count": 10,
-                    "order_by": [
-                      {
-                        "type": "formula",
-                        "index": 0,
-                        "order": "desc"
-                      }
-                    ]
-                  }
-                }
-              ],
-              "style": {
-                "display": {
-                  "type": "stacked",
-                  "legend": "automatic"
-                },
-                "palette": "dog_classic"
-              }
-            },
-            "layout": {
-              "x": 0,
-              "y": 8,
               "width": 6,
               "height": 3
             }
@@ -2226,6 +2313,63 @@
             }
           },
           {
+            "id": 1000071,
+            "definition": {
+              "title": "Lowest Wi-Fi client satisfaction",
+              "title_size": "16",
+              "title_align": "left",
+              "type": "toplist",
+              "requests": [
+                {
+                  "response_format": "scalar",
+                  "queries": [
+                    {
+                      "data_source": "metrics",
+                      "name": "q",
+                      "query": "min:ubiquiti_unifi.client.satisfaction{$console_host,$site_name,$device_type,$device_name,$device_id,$radio_band,client_type:wireless} by {client_name,device_name,ssid,radio_band}",
+                      "aggregator": "min"
+                    }
+                  ],
+                  "formulas": [
+                    {
+                      "alias": "Satisfaction",
+                      "formula": "q",
+                      "number_format": {
+                        "unit": {
+                          "type": "canonical_unit",
+                          "unit_name": "percent"
+                        }
+                      }
+                    }
+                  ],
+                  "sort": {
+                    "count": 10,
+                    "order_by": [
+                      {
+                        "type": "formula",
+                        "index": 0,
+                        "order": "asc"
+                      }
+                    ]
+                  }
+                }
+              ],
+              "style": {
+                "display": {
+                  "type": "stacked",
+                  "legend": "automatic"
+                },
+                "palette": "warm"
+              }
+            },
+            "layout": {
+              "x": 0,
+              "y": 6,
+              "width": 6,
+              "height": 3
+            }
+          },
+          {
             "id": 1000042,
             "definition": {
               "title": "Connected clients inventory",
@@ -2357,70 +2501,8 @@
               "width": 12,
               "height": 4
             }
-          },
-          {
-            "id": 1000043,
-            "definition": {
-              "title": "Recent client events",
-              "title_size": "16",
-              "title_align": "left",
-              "type": "list_stream",
-              "requests": [
-                {
-                  "response_format": "event_list",
-                  "query": {
-                    "data_source": "logs_stream",
-                    "query_string": "source:ubiquiti_unifi $device_id $device_name (client OR connected OR disconnected OR roamed)",
-                    "indexes": [],
-                    "storage": "hot"
-                  },
-                  "columns": [
-                    {
-                      "field": "status_line",
-                      "width": "auto"
-                    },
-                    {
-                      "field": "timestamp",
-                      "width": "auto"
-                    },
-                    {
-                      "field": "@evt.name",
-                      "width": "auto"
-                    },
-                    {
-                      "field": "@device_id",
-                      "width": "auto"
-                    },
-                    {
-                      "field": "@network.client.ip",
-                      "width": "auto"
-                    },
-                    {
-                      "field": "@ubiquiti_unifi.device_name",
-                      "width": "auto"
-                    },
-                    {
-                      "field": "content",
-                      "width": "compact"
-                    }
-                  ]
-                }
-              ]
-            },
-            "layout": {
-              "x": 0,
-              "y": 21,
-              "width": 12,
-              "height": 4
-            }
           }
         ]
-      },
-      "layout": {
-        "x": 0,
-        "y": 23,
-        "width": 12,
-        "height": 26
       }
     },
     {
@@ -4138,7 +4220,7 @@
           {
             "id": 1000068,
             "definition": {
-              "title": "Wi-Fi client satisfaction",
+              "title": "Wi-Fi radio satisfaction",
               "title_size": "16",
               "title_align": "left",
               "show_legend": true,
@@ -4157,7 +4239,7 @@
                     {
                       "data_source": "metrics",
                       "name": "sat",
-                      "query": "avg:ubiquiti_unifi.client.satisfaction{$console_host,$site_name,$device_type,$device_name,$device_id,$radio_band,client_type:wireless} by {device_name,radio_band}"
+                      "query": "avg:ubiquiti_unifi.radio.satisfaction{$console_host,$site_name,$device_type,$device_name,$device_id,$radio_band} by {device_name,radio_band}"
                     }
                   ],
                   "formulas": [
@@ -4363,63 +4445,6 @@
             "layout": {
               "x": 6,
               "y": 3,
-              "width": 6,
-              "height": 3
-            }
-          },
-          {
-            "id": 1000071,
-            "definition": {
-              "title": "Lowest Wi-Fi client satisfaction",
-              "title_size": "16",
-              "title_align": "left",
-              "type": "toplist",
-              "requests": [
-                {
-                  "response_format": "scalar",
-                  "queries": [
-                    {
-                      "data_source": "metrics",
-                      "name": "q",
-                      "query": "min:ubiquiti_unifi.client.satisfaction{$console_host,$site_name,$device_type,$device_name,$device_id,$radio_band,client_type:wireless} by {client_name,device_name,ssid,radio_band}",
-                      "aggregator": "min"
-                    }
-                  ],
-                  "formulas": [
-                    {
-                      "alias": "Satisfaction",
-                      "formula": "q",
-                      "number_format": {
-                        "unit": {
-                          "type": "canonical_unit",
-                          "unit_name": "percent"
-                        }
-                      }
-                    }
-                  ],
-                  "sort": {
-                    "count": 10,
-                    "order_by": [
-                      {
-                        "type": "formula",
-                        "index": 0,
-                        "order": "asc"
-                      }
-                    ]
-                  }
-                }
-              ],
-              "style": {
-                "display": {
-                  "type": "stacked",
-                  "legend": "automatic"
-                },
-                "palette": "warm"
-              }
-            },
-            "layout": {
-              "x": 0,
-              "y": 6,
               "width": 6,
               "height": 3
             }

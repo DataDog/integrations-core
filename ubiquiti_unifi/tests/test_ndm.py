@@ -20,7 +20,7 @@ from datadog_checks.ubiquiti_unifi.ndm_models import (
     DeviceMetadata,
     batch_payloads,
     create_radio_interface_metadata,
-    resolve_device_serial,
+    resolve_device_key,
 )
 
 from .common import (
@@ -212,7 +212,44 @@ def test_ndm_skips_topology_links_when_ports_unknown(aggregator, dd_run_check, f
     ],
 )
 def test_ndm_serial_resolution(device, expected):
-    assert resolve_device_serial(device) == expected
+    assert resolve_device_key(device) == expected
+
+
+def test_ndm_serial_number_from_stat_device_and_omitted_when_absent(
+    aggregator, dd_run_check, fake_http_response, instance
+):
+    # With /stat/device providing a distinct hardware serial, DeviceMetadata.id stays the MAC key
+    # while serial_number and device_serial reflect the real /stat/device serial.
+    register_full_site_responses(fake_http_response, include_stat=False)
+    stat_devices = load_fixture('stat_device.json')
+    stat_devices['data'][0]['serial'] = 'SN-HW-001'
+    fake_http_response(f'{ROOT_URL}/api/s/default/stat/device', json_data=stat_devices)
+    fake_http_response(f'{ROOT_URL}/api/s/default/stat/health', json_data=load_fixture('stat_health.json'))
+    fake_http_response(f'{ROOT_URL}/api/s/default/stat/sta', json_data={'meta': {'rc': 'ok'}, 'data': []})
+
+    check = UbiquitiUnifiCheck('ubiquiti_unifi', {}, [instance])
+    dd_run_check(check)
+
+    payloads = _decode_ndm_events(aggregator)
+    assert len(payloads) == 1
+    gw = next(d for d in payloads[0]['devices'] if d['id'] == '020000000001')
+    assert gw['id_tags'] == ['device_namespace:default', 'device_id:020000000001']
+    assert gw['serial_number'] == 'SN-HW-001'
+    assert 'device_serial:SN-HW-001' in gw['tags']
+
+    # When /stat/device is disabled and Official /devices omits serial, DeviceMetadata.id and id_tags
+    # still use the MAC key while serial_number and device_serial are omitted instead of fabricated.
+    aggregator.reset()
+    no_stat_instance = {**instance, 'collect_stat_metrics': False}
+    check_no_stat = UbiquitiUnifiCheck('ubiquiti_unifi', {}, [no_stat_instance])
+    dd_run_check(check_no_stat)
+
+    payloads_no_stat = _decode_ndm_events(aggregator)
+    assert len(payloads_no_stat) == 1
+    gw_no_stat = next(d for d in payloads_no_stat[0]['devices'] if d['id'] == '020000000001')
+    assert gw_no_stat['id_tags'] == ['device_namespace:default', 'device_id:020000000001']
+    assert 'serial_number' not in gw_no_stat
+    assert not any(tag.startswith('device_serial:') for tag in gw_no_stat['tags'])
 
 
 def test_ndm_skips_device_without_serial_or_mac(aggregator, dd_run_check, fake_http_response, instance):
