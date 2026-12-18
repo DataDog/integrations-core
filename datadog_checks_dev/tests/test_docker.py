@@ -82,6 +82,16 @@ class TestDockerRun:
 
         assert '--wait' not in set_up.command
 
+    def test_capture_default(self):
+        set_up = self.get_set_up()
+
+        assert set_up.capture is True
+
+    def test_capture_explicit_disable(self):
+        set_up = self.get_set_up(capture=False)
+
+        assert set_up.capture is False
+
     def test_wait_for_health_typo_rejected(self):
         compose_file = os.path.join(DOCKER_DIR, 'test_default.yaml')
 

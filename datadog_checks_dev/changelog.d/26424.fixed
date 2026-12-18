@@ -1,1 +1,1 @@
-Capture `docker compose up` output by default in `ComposeFileUp` so failure tracebacks include the command error.
+Capture `docker compose up` output by default in `docker_run` and `ComposeFileUp` so failure tracebacks include the command error. Output is buffered until `docker compose up` exits instead of streaming live (including under `ddev env start`); pass `capture=False` to stream output live.

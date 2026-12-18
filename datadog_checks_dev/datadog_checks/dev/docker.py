@@ -375,7 +375,7 @@ def docker_run(
     wrappers=None,
     attempts=None,
     attempts_wait=1,
-    capture=None,
+    capture=True,
 ):
     """
     A convenient context manager for safely setting up and tearing down Docker environments.
@@ -421,6 +421,10 @@ def docker_run(
             Number of attempts to run `up` and the `conditions` successfully. Defaults to 2 in CI
         attempts_wait (int):
             Time to wait between attempts
+        capture (bool | str):
+            Output capture mode for `docker compose up` when `compose_file` is provided. Defaults to `True`
+            (captures stdout and stderr so failures include command output, buffering output until exit).
+            Pass `False` to stream output live, or `'out'`/`'err'`/`'both'` for `run_command` capture modes.
     """
     if compose_file and up:
         raise TypeError('You must select either a compose file or a custom setup callable, not both.')
@@ -435,11 +439,13 @@ def docker_run(
             # An extra level deep because of the context manager
             env_vars['COMPOSE_PROJECT_NAME'] = docker_metadata.get('project_name') or get_current_check_name(depth=2)
 
-        composeFileArgs = {'compose_file': compose_file, 'build': build, 'service_name': service_name}
-        if capture is not None:
-            composeFileArgs['capture'] = capture
-        composeFileArgs['wait_for_health'] = wait_for_health
-        set_up = ComposeFileUp(**composeFileArgs)
+        set_up = ComposeFileUp(
+            compose_file=compose_file,
+            build=build,
+            service_name=service_name,
+            capture=capture,
+            wait_for_health=wait_for_health,
+        )
         if down is not None:
             tear_down = down
         else:
@@ -514,7 +520,7 @@ class ComposeFileUp(LazyFunction):
         compose_file: str,
         build: bool = False,
         service_name: str | None = None,
-        capture: bool | str | None = True,
+        capture: bool | str = True,
         wait_for_health: bool = True,
     ):
         self.compose_file = compose_file
@@ -534,12 +540,9 @@ class ComposeFileUp(LazyFunction):
             self.command.append(self.service_name)
 
     def __call__(self) -> None:
-        args = {'check': True}
-        if self.capture is not None:
-            args['capture'] = self.capture
         # `environment_run` stores the setup result in `os.environ`, and captured image pulls can exceed the
         # size limit for an environment variable, which breaks every later subprocess.
-        run_command(self.command, **args)
+        run_command(self.command, check=True, capture=self.capture)
 
 
 class ComposeFileLogs(LazyFunction):
