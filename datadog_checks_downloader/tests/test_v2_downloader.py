@@ -194,6 +194,8 @@ class TestMalformedPointer:
         [
             pytest.param(b'["digest", "length", "wheel_path"]', id='list'),
             pytest.param(b'"not an object"', id='string'),
+            pytest.param(b'{"digest": ', id='not-json'),
+            pytest.param(b'\xff', id='not-utf-8'),
         ],
     )
     def test_raises_when_pointer_payload_is_not_object(self, mock_get, mock_updater_cls, tmp_path, pointer_bytes):

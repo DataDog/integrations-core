@@ -160,7 +160,11 @@ class TUFPointerDownloader:
             pointer_path.parent.mkdir(parents=True, exist_ok=True)
             updater.download_target(target_info, pointer_path)
 
-            return json.loads(pointer_path.read_text(encoding='utf-8'))
+            try:
+                return json.loads(pointer_path.read_text(encoding='utf-8'))
+            except ValueError:
+                # TUF verified the file, so content that isn't JSON was published that way.
+                raise MalformedPointerError(project, 'pointer') from None
 
     def download(self, project: str, version: str | None = None, dest_dir: Path | None = None) -> Path:
         """Download and verify the wheel for *project* at *version*; return its path."""
