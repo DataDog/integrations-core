@@ -28,7 +28,7 @@ No additional installation is needed on your server.
 
 1. Generate a local Integration API key in your UniFi Network UI:
    - Open your local UniFi console and navigate to **Settings > Control Plane > Integrations**.
-   - Create a new API key and copy its value.
+   - Create a new API key and copy its value. UniFi API keys inherit the permissions of the user who creates them; a dedicated local **View Only** (read-only) admin is recommended for official `/integration/v1` endpoints and `/device-tags`, and if `/stat/*` returns HTTP 401 or 403 under a restricted role, the check automatically falls back to `/integration/v1`.
 
 2. Configure TLS for your local UniFi console:
    - UniFi OS consoles serve HTTPS with a self-signed certificate by default, and `tls_verify` defaults to `true`.
@@ -53,6 +53,7 @@ No additional installation is needed on your server.
        api_key: <YOUR_UNIFI_API_KEY>
        tls_ca_cert: /etc/datadog-agent/certs/unifi-console.pem
        namespace: default
+       min_collection_interval: 60
        # Enabled by default; falls back automatically to /integration/v1 if rejected (HTTP 401/403/404).
        collect_stat_metrics: true
    ```
@@ -99,7 +100,7 @@ UniFi Alarm Manager can send structured JSON alarm events directly to Datadog Lo
 3. Configure the following custom HTTP headers on the webhook:
    - Header `DD-API-KEY`: `<DATADOG_API_KEY>`
    - Header `Content-Type`: `application/json`
-4. Save the alarm rule and confirm events appear in Datadog Log Explorer under `source:ubiquiti_unifi` with `device_id`, `device_ip`, `ubiquiti_unifi.device_name`, and `evt.name` populated. The UniFi log pipeline also tags CEF syslog and webhook logs with `device_id` and `device_name` for metric-to-log correlation.
+4. Save the alarm rule and confirm events appear in Datadog Log Explorer under `source:ubiquiti_unifi` with `evt.name` populated; `device_id`, `device_ip`, and `ubiquiti_unifi.device_name` are also populated when the alarm payload includes device metadata (not all Alarm Manager webhook payloads include device MAC or IP). The UniFi log pipeline also tags CEF syslog and webhook logs with `device_id` and `device_name` for metric-to-log correlation when device metadata is present.
 
 ### NetFlow / IPFIX collection (Optional)
 

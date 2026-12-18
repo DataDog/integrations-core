@@ -90,7 +90,7 @@ class InstanceConfig(BaseModel):
     min_collection_interval: Optional[float] = None
     namespace: Optional[str] = None
     ntlm_domain: Optional[str] = None
-    page_size: Optional[int] = Field(None, ge=1, le=1000)
+    page_size: Optional[int] = Field(None, ge=1, le=200)
     password: Optional[str] = None
     persist_connections: Optional[bool] = None
     port: Optional[int] = Field(None, ge=1, le=65535)

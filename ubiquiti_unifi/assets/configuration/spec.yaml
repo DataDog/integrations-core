@@ -114,7 +114,7 @@ files:
       value:
         type: integer
         minimum: 1
-        maximum: 1000
+        maximum: 200
         default: 200
         example: 200
     - template: instances/http
@@ -141,5 +141,11 @@ files:
         auth_token.hidden: true
     - template: instances/default
       overrides:
+        min_collection_interval.enabled: true
         min_collection_interval.value.example: 60
-        min_collection_interval.value.display_default: 60
+  - template: logs
+    example:
+    - type: udp
+      port: 5140
+      source: ubiquiti_unifi
+      service: <SERVICE_NAME>
