@@ -9,7 +9,7 @@ from typing import Optional
 import psycopg
 import pytest
 
-from datadog_checks.dev import WaitFor, docker_run
+from datadog_checks.dev import WaitFor, docker_run, get_e2e_apt_build_deps_commands
 from datadog_checks.postgres import PostgreSql
 from datadog_checks.postgres.config import build_config
 from datadog_checks.postgres.metrics_cache import PostgresMetricsCache
@@ -42,10 +42,7 @@ INSTANCE = {
 
 
 E2E_METADATA = {
-    'start_commands': [
-        'apt update',
-        'apt install -y --no-install-recommends build-essential python3-dev libpq-dev',
-    ],
+    'start_commands': get_e2e_apt_build_deps_commands('psycopg-c', 'build-essential', 'python3-dev', 'libpq-dev'),
 }
 
 
