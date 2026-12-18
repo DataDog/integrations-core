@@ -940,3 +940,54 @@ def test_reused_session_recovers_after_broken_keep_alive_connection(monkeypatch,
             put_page_to(intake, client, payload=b'null\n', batch_index=2)
     assert intake.connections == 2
     assert intake.requests == (3 if mode == 'closed_while_idle' else 4)
+
+
+def test_https_proxy_connect_keeps_connect_timeout_instead_of_write_timeout():
+    """Proxy CONNECT tunneling runs inside HTTPSConnection.connect() via self.send().
+
+    StallBoundedConnection.send() must not overwrite the connect timeout with write_timeout
+    while connect() is still establishing the tunnel and TLS handshake.
+    """
+    import requests
+
+    connect_seen = threading.Event()
+    release = threading.Event()
+
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as listener:
+        listener.bind(('127.0.0.1', 0))
+        listener.listen(1)
+        port = listener.getsockname()[1]
+
+        def serve_stalling_proxy():
+            conn, _ = listener.accept()
+            with conn:
+                conn.settimeout(5)
+                buf = b''
+                while b'\r\n\r\n' not in buf:
+                    chunk = conn.recv(4096)
+                    if not chunk:
+                        break
+                    buf += chunk
+                connect_seen.set()
+                release.wait(5)
+
+        thread = threading.Thread(target=serve_stalling_proxy, daemon=True)
+        thread.start()
+        try:
+            with rq_upload._new_upload_session(write_timeout=5.0) as session:
+                with rq_upload._attempt_send_bounds(5.0, None):
+                    started = time.monotonic()
+                    with pytest.raises(requests.exceptions.Timeout):
+                        session.put(
+                            'https://127.0.0.1:443/upload',
+                            data=b'x',
+                            timeout=(0.3, 5.0),
+                            proxies={'https': f'http://127.0.0.1:{port}'},
+                        )
+                    elapsed = time.monotonic() - started
+        finally:
+            release.set()
+            thread.join(timeout=5)
+
+    assert connect_seen.is_set()
+    assert elapsed < 2.0

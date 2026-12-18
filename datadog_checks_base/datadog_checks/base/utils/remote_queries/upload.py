@@ -238,12 +238,18 @@ def stall_bounded_pool_classes(write_timeout: float, deadline: float | None = No
             self.sock.settimeout(timeout)
 
         def connect(self) -> None:
-            super().connect()
+            self._connecting = True
+            try:
+                super().connect()
+            finally:
+                self._connecting = False
             self._bound_send_timeout()
 
         def send(self, data: Any) -> None:
             # A reused connection is reset to the connect timeout before each request.
-            if self.sock is not None:
+            # Skip during connect() so HTTPS proxy CONNECT tunneling and the TLS handshake
+            # keep the connect timeout instead of inheriting write_timeout.
+            if self.sock is not None and not getattr(self, '_connecting', False):
                 self._bound_send_timeout()
             try:
                 super().send(data)
