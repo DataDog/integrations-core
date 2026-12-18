@@ -651,6 +651,17 @@ ModalScreen {
     max-height: 70%;
 }
 
+#dialog.dd-auth, #dialog.preflight-error {
+    width: 96;
+    min-height: 0;
+    max-height: 70%;
+    overflow-y: auto;
+}
+
+#dialog.preflight-error {
+    border: round $error;
+}
+
 #phase-error-details {
     height: auto;
     max-height: 24;
@@ -660,7 +671,7 @@ ModalScreen {
     padding: 1 2;
 }
 
-#phase-error-message, #credential-refresh-message {
+#phase-error-message, #credential-refresh-message, #dd-auth-missing-message, #preflight-error-message {
     height: auto;
 }
 

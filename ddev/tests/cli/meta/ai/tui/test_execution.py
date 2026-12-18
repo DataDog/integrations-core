@@ -1820,8 +1820,7 @@ async def test_gateway_login_recovery_renders_instructions_and_actions(cause, re
         assert app.screen is screen
 
 
-@pytest.mark.parametrize("warning", [None, "Catalog request timed out."])
-async def test_gateway_preflight_only_shows_warnings(warning: str | None):
+async def test_preflight_outcomes_never_reach_the_execution_screen():
     from textual.widgets import Static
 
     from ddev.ai.model_catalog import Route
@@ -1829,7 +1828,7 @@ async def test_gateway_preflight_only_shows_warnings(warning: str | None):
     from ddev.ai.runtime.notices import GatewayPreflightFinished, RouteSelected
     from ddev.cli.meta.ai.tui.screens.execution import ExecutionScreen
 
-    route = RunRoute(Route.AI_GATEWAY, Route.AI_GATEWAY)
+    route = RunRoute(Route.AI_GATEWAY, Route.DIRECT, "dd-auth was not found on PATH.")
 
     class RouteRun:
         failed_phase = None
@@ -1839,7 +1838,7 @@ async def test_gateway_preflight_only_shows_warnings(warning: str | None):
 
         async def run_async(self) -> None:
             await self.events.notify(RouteSelected(route))
-            await self.events.notify(GatewayPreflightFinished(warning))
+            await self.events.notify(GatewayPreflightFinished("Catalog request timed out."))
 
     flow = _make_flow()
     app = _app(flow)
@@ -1848,10 +1847,183 @@ async def test_gateway_preflight_only_shows_warnings(warning: str | None):
         await app.push_screen(screen)
         await pilot.pause()
 
-        banner = screen.query_one("#execution-startup-diagnostic", Static)
-        assert banner.display is (warning is not None)
-        if warning is not None:
-            assert warning in str(banner.render())
+        assert not screen.query_one("#execution-error", Static).display
+        assert app.screen is screen
+        rendered = export_screenshot_text(app)
+        assert "dd-auth was not found on PATH." not in rendered
+        assert "Using direct access" not in rendered
+        assert "Catalog request timed out." not in rendered
+
+
+async def test_preflight_failure_shows_its_message_once_without_the_run_failed_banner():
+    from textual.widgets import Static
+
+    from ddev.ai.errors import RunAbortError
+    from ddev.ai.runtime.notices import PreflightFailed
+    from ddev.cli.meta.ai.tui.screens.execution import ExecutionScreen
+    from ddev.cli.meta.ai.tui.screens.preflight_error_modal import PreflightErrorModal
+
+    message = "AI Gateway does not advertise the models selected for: 'writer' (anthropic/claude-sonnet-5)."
+
+    class FailingRun:
+        failed_phase = None
+
+        def __init__(self, events: RunEvents) -> None:
+            self.events = events
+
+        async def run_async(self) -> None:
+            await self.events.notify(PreflightFailed(message))
+            raise RunAbortError(message)
+
+    flow = _make_flow()
+    app = _app(flow)
+    async with app.run_test() as pilot, asyncio.timeout(3):
+        screen = ExecutionScreen(flow, orchestrator_builder=FailingRun)
+        await app.push_screen(screen)
+        await pilot.pause()
+
+        assert isinstance(app.screen, PreflightErrorModal)
+        shown = str(app.screen.query_one("#preflight-error-message", Static).render())
+        assert shown == message
+        assert "on_initialize" not in shown
+
+        await pilot.click("#btn-close")
+        await pilot.pause()
+        assert app.screen is screen
+        banner = screen.query_one("#execution-error", Static)
+        assert not banner.display
+        assert "Run failed" not in export_screenshot_text(app)
+
+
+@pytest.mark.parametrize(
+    "fallback_unavailable",
+    [None, "Model 'direct-only' has no 'direct' binding; available routes: ai-gateway"],
+    ids=["api-key", "no-api-key"],
+)
+async def test_dd_auth_missing_modal_offers_the_answers_it_has(fallback_unavailable):
+    from textual.widgets import Button, Static
+
+    from ddev.ai.run_events import Answered, NotAnswered
+    from ddev.ai.runtime.notices import DdAuthAction, DdAuthMissing
+    from ddev.cli.meta.ai.tui.screens.dd_auth_modal import DdAuthMissingModal
+    from ddev.cli.meta.ai.tui.screens.execution import ExecutionScreen
+
+    answer: asyncio.Future[Answered[DdAuthAction] | NotAnswered] = asyncio.get_running_loop().create_future()
+    asked = asyncio.Event()
+
+    class MissingDdAuthRun:
+        failed_phase = None
+
+        def __init__(self, events: RunEvents) -> None:
+            self.events = events
+
+        async def run_async(self) -> None:
+            asked.set()
+            answer.set_result(await self.events.ask(DdAuthMissing(fallback_unavailable), timeout=3))
+
+    flow = _make_flow()
+    app = _app(flow)
+    async with app.run_test() as pilot, asyncio.timeout(3):
+        screen = ExecutionScreen(flow, orchestrator_builder=MissingDdAuthRun)
+        await app.push_screen(screen)
+        await asked.wait()
+        await pilot.pause()
+
+        assert isinstance(app.screen, DdAuthMissingModal)
+        assert str(app.screen.query_one("#dialog").border_title) == "dd-auth is not installed"
+        message = str(app.screen.query_one("#dd-auth-missing-message", Static).render())
+        assert "ddev is configured to authenticate through AI Gateway" in message
+        assert "Install dd-auth, then choose Retry" in message
+        if fallback_unavailable is None:
+            assert "billed to those keys' accounts" in message
+            assert "keeps using your API keys every time it continues" in message
+            assert app.screen.query_one("#btn-use-api-key", Button)
+        else:
+            assert f"There's no API key fallback for this run: {fallback_unavailable}" in message
+            assert "billed to those keys' accounts" not in message
+            assert not app.screen.query("#btn-use-api-key")
+
+        button = "#btn-use-api-key" if fallback_unavailable is None else "#btn-retry"
+        expected = DdAuthAction.USE_API_KEY if fallback_unavailable is None else DdAuthAction.RETRY
+        app.screen.query_one(button, Button).press()
+        assert await answer == Answered(expected)
+        assert app.screen is screen
+
+
+@pytest.mark.parametrize("action", ["escape", "cancel"], ids=["escape", "cancel-button"])
+async def test_dd_auth_missing_modal_answers_cancel_when_dismissed(action):
+    from textual.widgets import Button
+
+    from ddev.ai.run_events import Answered
+    from ddev.ai.runtime.notices import DdAuthAction, DdAuthMissing
+    from ddev.cli.meta.ai.tui.screens.dd_auth_modal import DdAuthMissingModal
+    from ddev.cli.meta.ai.tui.screens.execution import ExecutionScreen
+
+    answer: asyncio.Future = asyncio.get_running_loop().create_future()
+    asked = asyncio.Event()
+
+    class MissingDdAuthRun:
+        failed_phase = None
+
+        def __init__(self, events: RunEvents) -> None:
+            self.events = events
+
+        async def run_async(self) -> None:
+            asked.set()
+            answer.set_result(await self.events.ask(DdAuthMissing(), timeout=3))
+
+    flow = _make_flow()
+    app = _app(flow)
+    async with app.run_test() as pilot, asyncio.timeout(3):
+        screen = ExecutionScreen(flow, orchestrator_builder=MissingDdAuthRun)
+        await app.push_screen(screen)
+        await asked.wait()
+        await pilot.pause()
+
+        assert isinstance(app.screen, DdAuthMissingModal)
+        if action == "escape":
+            await pilot.press("escape")
+        else:
+            app.screen.query_one("#btn-cancel", Button).press()
+
+        assert await answer == Answered(DdAuthAction.CANCEL)
+        assert app.screen is screen
+
+
+async def test_cancelled_dd_auth_question_leaves_the_execution_view_idle():
+    from textual.widgets import Button, Static
+
+    from ddev.ai.run_events import Answered
+    from ddev.ai.runtime.notices import DdAuthAction, DdAuthMissing
+    from ddev.cli.meta.ai.tui.screens.dd_auth_modal import DdAuthMissingModal
+    from ddev.cli.meta.ai.tui.screens.execution import ExecutionScreen
+    from ddev.cli.meta.ai.tui.status import ExecutionStatus
+
+    class CancelledRun:
+        failed_phase = None
+
+        def __init__(self, events: RunEvents) -> None:
+            self.events = events
+
+        async def run_async(self) -> None:
+            assert await self.events.ask(DdAuthMissing(), timeout=3) == Answered(DdAuthAction.CANCEL)
+            raise asyncio.CancelledError
+
+    flow = _make_flow()
+    app = _app(flow)
+    async with app.run_test() as pilot, asyncio.timeout(3):
+        screen = ExecutionScreen(flow, orchestrator_builder=CancelledRun)
+        await app.push_screen(screen)
+        await pilot.pause()
+
+        assert isinstance(app.screen, DdAuthMissingModal)
+        app.screen.query_one("#btn-cancel", Button).press()
+        await pilot.pause()
+
+        assert app.screen is screen
+        assert app.execution_status is ExecutionStatus.IDLE
+        assert not screen.query_one("#execution-error", Static).display
+        assert all(status is RunStatus.PENDING for status in screen._phase_statuses.values())
 
 
 async def _wait_for_painted_text(app: TogoApp, pilot: Pilot[None], *expected: str) -> None:
@@ -1865,7 +2037,7 @@ async def _wait_for_painted_text(app: TogoApp, pilot: Pilot[None], *expected: st
 
 
 async def test_cancel_button_leaves_phase_logs_accessible_in_short_terminal():
-    """With a fallback warning and Cancel run visible, phase nodes remain clickable at 80×20."""
+    """With Cancel run visible, phase nodes remain clickable at 80×20."""
     from ddev.ai.model_catalog import Route
     from ddev.ai.runtime.notices import RouteSelected
     from ddev.ai.runtime.resources import RunRoute
@@ -1890,7 +2062,7 @@ async def test_cancel_button_leaves_phase_logs_accessible_in_short_terminal():
     async with app.run_test(size=(80, 20)) as pilot:
         screen = ExecutionScreen(flow, orchestrator_builder=RunningOrchestrator)
         await app.push_screen(screen)
-        await _wait_for_painted_text(app, pilot, "X Cancel run", "Using direct access. dd-auth unavailable.", "phase_1")
+        await _wait_for_painted_text(app, pilot, "X Cancel run", "phase_1")
         await pilot.click(PhaseNode, offset=(1, 1))
         await pilot.pause()
         assert isinstance(app.screen, PhaseLogScreen)

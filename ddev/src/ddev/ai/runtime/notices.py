@@ -33,6 +33,13 @@ class GatewayPreflightFinished(Notice):
 
 
 @dataclass(frozen=True)
+class PreflightFailed(Notice):
+    """A run could not prepare its route and stops before any phase starts."""
+
+    message: str
+
+
+@dataclass(frozen=True)
 class ModelsSelected(Notice):
     """Resume successfully loaded the saved models."""
 
@@ -62,6 +69,23 @@ class LoginAction(StrEnum):
 class GatewayLoginFailed(Question[LoginAction]):
     cause: RefreshFailureCause
     rejected: bool
+
+
+class DdAuthAction(StrEnum):
+    USE_API_KEY = auto()
+    RETRY = auto()
+    CANCEL = auto()
+
+
+@dataclass(frozen=True)
+class DdAuthMissing(Question[DdAuthAction]):
+    """AI Gateway is the configured route and its executable is not installed.
+
+    ``fallback_unavailable`` is the reason the configured API keys cannot carry
+    every selected model, so the observer offers that fallback only when it works.
+    """
+
+    fallback_unavailable: str | None = None
 
 
 class RunErrored(Notice):
