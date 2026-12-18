@@ -541,14 +541,14 @@ class ActiveDirectoryDirectoryCheck(AgentCheck):
                 entry,
                 guid_by_dn,
                 privileged_groups,
-                netbios_name,
-                privileged_by_primary_rid,
-                privileged_by_group_dn,
-                domain_sid,
+                domain_netbios_name=netbios_name,
+                privileged_by_primary_rid=privileged_by_primary_rid,
+                privileged_by_group_dn=privileged_by_group_dn,
+                domain_sid=domain_sid,
             )
 
         def build_computer(entry: Entry) -> dict:
-            return build_computer_record(entry, netbios_name, domain_sid)
+            return build_computer_record(entry, domain_netbios_name=netbios_name, domain_sid=domain_sid)
 
         users = directory.search(domain_dn, USER_FILTER, USER_ATTRIBUTES)
         sent_users = self._submit_all(USER_TYPE, users, build_user, now, expire_at)
