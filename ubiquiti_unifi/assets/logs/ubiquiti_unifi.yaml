@@ -30,11 +30,13 @@ facets:
     name: Destination Port
     path: network.destination.port
     source: log
-  - groups:
+  - facetType: list
+    groups:
       - Network
     name: Network Protocol
     path: network.protocol
     source: log
+    type: string
   - groups:
       - Ubiquiti UniFi
     name: Device ID

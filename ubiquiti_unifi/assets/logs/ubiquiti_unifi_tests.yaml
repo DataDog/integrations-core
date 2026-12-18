@@ -460,10 +460,10 @@ tests:
         network:
           client:
             ip: "192.0.2.50"
-            port: 54321
+            port: "54321"
           destination:
             ip: "198.51.100.25"
-            port: 443
+            port: "443"
           protocol: "TCP"
         severity: "warn"
         syslog:
@@ -508,10 +508,10 @@ tests:
         network:
           client:
             ip: "192.0.2.60"
-            port: 49152
+            port: "49152"
           destination:
             ip: "203.0.113.10"
-            port: 53
+            port: "53"
           protocol: "UDP"
         severity: "error"
         syslog:
