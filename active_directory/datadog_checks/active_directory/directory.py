@@ -264,6 +264,7 @@ def build_user_record(
     domain_netbios_name: str | None = None,
     privileged_by_primary_rid: dict[int, set[str]] | None = None,
     privileged_by_group_dn: dict[str, set[str]] | None = None,
+    domain_sid: str | None = None,
 ) -> dict:
     dn = _first(entry, 'distinguishedName')
     user_id = guid_to_str(_first(entry, 'objectGUID'))
@@ -286,6 +287,7 @@ def build_user_record(
         'full_display_name': _first(entry, 'displayName'),
         'domain': domain_from_dn(dn),
         'domain_netbios_name': domain_netbios_name,
+        'domain_sid': domain_sid,
         'ou_path': ou_path_from_dn(dn),
         'account': {
             'enabled': not uac & UAC_ACCOUNTDISABLE,
@@ -318,7 +320,7 @@ def build_user_record(
     }
 
 
-def build_computer_record(entry: Entry, domain_netbios_name: str | None = None) -> dict:
+def build_computer_record(entry: Entry, domain_netbios_name: str | None = None, domain_sid: str | None = None) -> dict:
     dn = _first(entry, 'distinguishedName')
     uac = _first(entry, 'userAccountControl')
     if uac & UAC_SERVER_TRUST_ACCOUNT:
@@ -337,6 +339,7 @@ def build_computer_record(entry: Entry, domain_netbios_name: str | None = None) 
         'hostname': _first(entry, 'dNSHostName'),
         'domain': domain_from_dn(dn),
         'domain_netbios_name': domain_netbios_name,
+        'domain_sid': domain_sid,
         'ou_path': ou_path_from_dn(dn),
         'role': role,
         'created_at': datetime_to_iso(_first(entry, 'whenCreated')),
@@ -535,11 +538,17 @@ class ActiveDirectoryDirectoryCheck(AgentCheck):
 
         def build_user(entry: Entry) -> dict:
             return build_user_record(
-                entry, guid_by_dn, privileged_groups, netbios_name, privileged_by_primary_rid, privileged_by_group_dn
+                entry,
+                guid_by_dn,
+                privileged_groups,
+                netbios_name,
+                privileged_by_primary_rid,
+                privileged_by_group_dn,
+                domain_sid,
             )
 
         def build_computer(entry: Entry) -> dict:
-            return build_computer_record(entry, netbios_name)
+            return build_computer_record(entry, netbios_name, domain_sid)
 
         users = directory.search(domain_dn, USER_FILTER, USER_ATTRIBUTES)
         sent_users = self._submit_all(USER_TYPE, users, build_user, now, expire_at)
