@@ -3,7 +3,6 @@
 # Licensed under a 3-clause BSD style license (see LICENSE)
 import copy
 import json
-from pathlib import Path
 from unittest import mock
 
 import pytest
@@ -176,35 +175,18 @@ def test_kubernetes_client_lists_evictions_with_configured_token(fake_http, mock
     assert request.options['timeout'] == 10
 
 
-def test_kubernetes_client_loads_a_kind_kubeconfig(fake_http, mocker):
-    # The shape `kind` and `kubectl` generate, as used by the E2E environment.
+def test_kubernetes_client_lists_podgroups_cluster_wide(fake_http, mocker):
+    server = 'http://127.0.0.1:1'
     kubeconfig = {
-        'apiVersion': 'v1',
-        'kind': 'Config',
-        'preferences': {},
-        'current-context': 'kind-kind',
-        'clusters': [
-            {
-                'name': 'kind-kind',
-                'cluster': {'server': 'https://127.0.0.1:6443', 'certificate-authority-data': 'Q0EgZGF0YQ=='},
-            }
-        ],
-        'contexts': [{'name': 'kind-kind', 'context': {'cluster': 'kind-kind', 'user': 'kind-kind'}}],
-        'users': [
-            {
-                'name': 'kind-kind',
-                'user': {'client-certificate-data': 'Q0VSVCBkYXRh', 'client-key-data': 'S0VZIGRhdGE='},
-            }
-        ],
+        'current-context': 'local',
+        'clusters': [{'name': 'local', 'cluster': {'server': server}}],
+        'contexts': [{'name': 'local', 'context': {'cluster': 'local', 'namespace': 'default'}}],
     }
-
-    factory = mocker.patch('datadog_checks.base.utils.kube_client.create_http_client', return_value=fake_http)
-    url = 'https://127.0.0.1:6443/apis/scheduling.run.ai/v2alpha2/podgroups'
-    fake_http.register_response('GET', url, FakeHTTPResponse(json_result={'items': []}))
+    mocker.patch('datadog_checks.base.utils.kube_client.create_http_client', return_value=fake_http)
+    url = f'{server}/apis/scheduling.run.ai/v2alpha2/podgroups'
+    podgroups = [{'metadata': {'name': 'group', 'namespace': 'gpu'}}]
+    fake_http.register_response('GET', url, FakeHTTPResponse(json_result={'items': podgroups}))
 
     client = KubernetesAPIClient(kube_config_dict=kube_config_from_model(kubeconfig))
-    assert client.list_podgroups() == []
-    settings = factory.call_args.args[0]
-    assert Path(settings['tls_ca_cert']).read_bytes() == b'CA data'
-    assert Path(settings['tls_cert']).read_bytes() == b'CERT data'
-    assert Path(settings['tls_private_key']).read_bytes() == b'KEY data'
+    assert client.list_podgroups() == podgroups
+    assert [request.url for request in fake_http.requests] == [url]

@@ -1,1 +1,1 @@
-Remove the `kube` extra and migrate leader election to the shared Kubernetes API client.
+Remove the `kube` extra and migrate leader election to the shared Kubernetes API client; `ElectionRecordLease` now accepts a Lease JSON object instead of an SDK `V1Lease`.

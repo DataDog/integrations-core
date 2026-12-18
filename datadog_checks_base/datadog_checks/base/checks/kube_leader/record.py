@@ -27,6 +27,10 @@ class ElectionRecord(object):
 
 
 def _parse_timestamp(value: str | None) -> datetime | None:
+    """Return `None` for missing or invalid timestamps and treat a missing offset as UTC.
+
+    Require hours, minutes, and seconds; `fromisoformat` also accepts dates and shorter or compact times.
+    """
     if not isinstance(value, str):
         return None
     value = value.strip()
