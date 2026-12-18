@@ -176,6 +176,18 @@ instances:
     #
     # collect_subtasks: false
 
+    ## @param max_activity_lookback_seconds - integer - optional
+    ## Optional maximum age, in seconds, of events, tasks, and audits collected on a single run.
+    ## Older items are skipped. Must be between 1 and 64800 (18 hours).
+    ## When unset, collection resumes from the last collected item, up to 18 hours back, because
+    ## Datadog does not accept events older than 18 hours
+    ## (https://docs.datadoghq.com/api/latest/events/post-an-event/).
+    ## Recommended for HA deployments, where a standby Agent taking over resumes from its own
+    ## stale cursor and re-sends events, and for long Agent outages, so the first run does not
+    ## submit the whole backlog at once.
+    #
+    # max_activity_lookback_seconds: <MAX_ACTIVITY_LOOKBACK_SECONDS>
+
     ## @param exclude_filtered_resources_from_cluster_capacity - boolean - optional - default: false
     ## Whether to exclude filtered resources (hosts and VMs excluded by power state or
     ## resource_filters) from cluster-level capacity metrics.
