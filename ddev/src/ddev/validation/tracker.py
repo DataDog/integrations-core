@@ -92,7 +92,12 @@ class ValidationTracker:
 
             branches = branches[leaf]
 
-        leaf.label = Text(leaf.name, style=style)
+        if not leaf.has_messages:
+            leaf.label = Text(leaf.name, style=style)
+            leaf.has_messages = True
+        elif style == self.__error_style:
+            leaf.label.stylize(style, 0, len(leaf.name))
+
         leaf.label.append('\n\n')
         leaf.label.append_text(Text(message, style=style))
 
@@ -116,6 +121,7 @@ class ValidationNode:
     def __init__(self, name: str):
         self.name = name
         self.label = Text(name)
+        self.has_messages = False
 
     def __hash__(self):
         return hash(self.name)

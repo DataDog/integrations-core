@@ -20,6 +20,8 @@ _OP_SPLIT = re.compile(r'\s*(?:(?<!-)\b(?:AND|OR)\b(?!-)|/|\+|\band/or\b)\s*', r
 _ID = re.compile(r"(DocumentRef-[A-Za-z0-9.+-]+:)?LicenseRef-[A-Za-z0-9.+-]+|[A-Za-z0-9.+-]+")
 
 DOWNLOAD_RETRIES = 2
+GITHUB_PROBE_RETRIES = 2
+RETRYABLE_GITHUB_STATUS_CODES = frozenset((500, 502, 503, 504))
 
 
 def format_attribution_line(package_name, license_id, package_copyright):
@@ -35,16 +37,15 @@ def update_copyrights(package_name, license_id, data, app):
     """
     from ddev.cli.validate import licenses_utils
 
-    package_repo_overrides = app.repo.config.get('/overrides/dependencies/repo', {})
-    gh_repo_url = package_repo_overrides.get(package_name) or data['home_page']
-    created_date = '' if gh_repo_url is None else probe_github(gh_repo_url, app)
-
     url = collect_source_url(data)
     cp = scrape_copyright_data(url)
     if cp:
         data['copyright'][license_id] = cp
 
     if data['author'] and not data['copyright'].get(license_id):
+        package_repo_overrides = app.repo.config.get('/overrides/dependencies/repo', {})
+        gh_repo_url = package_repo_overrides.get(package_name) or data['home_page']
+        created_date = probe_github(gh_repo_url, app) if gh_repo_url else ''
         cp = 'Copyright {}{}'.format(created_date, data['author'])
         if license_id in licenses_utils.COPYRIGHT_ATTR_TEMPLATES:
             cp = licenses_utils.COPYRIGHT_ATTR_TEMPLATES[license_id].format(
@@ -186,9 +187,15 @@ def parse_license_path(tar_file_name):
     return None
 
 
-def probe_github(url, app):
-    """Probe GitHub API for package's repo creation date."""
+def probe_github(url: str, app: Application) -> str:
+    """Probe GitHub API for package's repo creation date.
+
+    Returns an empty string for non-GitHub URLs or missing repositories (HTTP 404).
+    Retries transient transport and 5xx errors and raises if the lookup still fails,
+    so network or API failures do not silently omit copyright years.
+    """
     import re
+    import time
 
     import httpx
 
@@ -198,13 +205,25 @@ def probe_github(url, app):
         return ''
     owner_repo = re.sub(r'.*github.com/', '', url)
     repo_api_url = f'https://api.github.com/repos/{owner_repo}'
-    try:
-        resp = app.github.client.get(repo_api_url, auth=get_auth_info(app), follow_redirects=True)
-        resp.raise_for_status()
-        created_date = resp.json().get('created_at', '')
-    except httpx.HTTPError:
-        created_date = ''
-    return created_date[:4] + ' ' if created_date else created_date
+
+    attempt = 0
+    while True:
+        try:
+            resp = app.github.client.get(repo_api_url, auth=get_auth_info(app), follow_redirects=True)
+            if resp.status_code == 404:
+                return ''
+            if resp.status_code in RETRYABLE_GITHUB_STATUS_CODES and attempt < GITHUB_PROBE_RETRIES:
+                time.sleep(2**attempt)
+                attempt += 1
+                continue
+            resp.raise_for_status()
+            created_date = resp.json().get('created_at', '')
+            return created_date[:4] + ' ' if created_date else ''
+        except httpx.TransportError:
+            if attempt == GITHUB_PROBE_RETRIES:
+                raise
+            time.sleep(2**attempt)
+            attempt += 1
 
 
 def get_auth_info(config=None):
@@ -546,10 +565,8 @@ def licenses(app: Application, sync: bool):
         validation_tracker.display()
         app.abort()
     elif read_file_lines(license_attribution_file) != sorted_lines:
-        warning_message = 'Found diff between current file vs expected file:\n'
         difference = difflib.unified_diff(read_file_lines(license_attribution_file), sorted_lines)
-        for item in difference:
-            warning_message += item + '\n'
+        warning_message = 'Found diff between current file vs expected file:\n' + ''.join(difference).rstrip('\n')
 
         validation_tracker.warning(validation_branch, message=warning_message)
         validation_tracker.error(validation_branch, message='Out of sync, run again with the --sync flag')

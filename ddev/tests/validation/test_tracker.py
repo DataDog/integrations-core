@@ -188,3 +188,30 @@ def test_shared_leaf(helpers):
         Warnings: 1
         """
     )
+
+
+def test_multiple_messages_same_branch(helpers):
+    tracker = get_tracker()
+    tracker.warning(('a', 'b'), message='First warning')
+    tracker.error(('a', 'b'), message='Then error')
+    tracker.error(('a', 'b'), message='Second error')
+
+    assert tracker.passed == 0
+    assert tracker.errors == 2
+    assert tracker.warnings == 1
+    assert helpers.remove_trailing_spaces(tracker.render()) == helpers.dedent(
+        """
+        validate test
+        └── a
+            └── b
+
+                First warning
+
+                Then error
+
+                Second error
+
+        Errors: 2
+        Warnings: 1
+        """
+    )
