@@ -13,6 +13,10 @@ API_KEY_HEADER = 'X-API-Key'
 
 PAYLOAD_METADATA_BATCH_SIZE = 100
 DEVICE_TAGS_REFRESH_INTERVAL = 300
+# Seconds before a site whose /stat/* endpoints were rejected is probed again.
+STAT_REPROBE_INTERVAL = 3600
+# Seconds a client or client.count bucket may go unseen before its state is dropped.
+CLIENT_STATE_TTL = 3600
 
 STATUS_REACHABLE = 1
 STATUS_UNREACHABLE = 2

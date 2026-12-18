@@ -23,6 +23,7 @@ BASE_INSTANCE: dict[str, Any] = {
     'api_key': 'test-unifi-api-key',
     'page_size': 2,
     'max_concurrency': 2,
+    'collect_client_metrics': True,
 }
 
 
