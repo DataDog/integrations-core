@@ -7,6 +7,7 @@ python = ["3.13"]
 e2e-env = false
 dependencies = [
   "freezegun==1.5.5",
+  "pysocks==1.7.1",
 ]
 
 [envs.test-data]

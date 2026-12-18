@@ -6,11 +6,11 @@
 
 import hashlib
 import json
+import socket
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
 import pytest
-import requests
 from tuf.api.exceptions import DownloadError, DownloadHTTPError
 
 from datadog_checks.downloader import cli
@@ -29,7 +29,13 @@ from datadog_checks.downloader.exceptions import (
     TargetNotFoundError,
 )
 
-from ._v2_synth_repo import build_delegated_repo, serve_directory, serve_flaky_directory
+from ._v2_synth_repo import (
+    build_delegated_repo,
+    serve_directory,
+    serve_flaky_directory,
+    serve_proxy,
+    serve_truncated_body,
+)
 
 pytestmark = pytest.mark.offline
 
@@ -67,24 +73,10 @@ def _mock_tuf_updater_with_pointer_bytes(pointer_bytes: bytes) -> MagicMock:
     return mock_updater
 
 
-def _mock_response(content: bytes) -> MagicMock:
-    response = MagicMock()
-    response.content = content
-    response.raise_for_status = MagicMock()
-    return response
-
-
-def _mock_error_response(status_code: int) -> MagicMock:
-    response = MagicMock()
-    response.status_code = status_code
-    response.raise_for_status.side_effect = requests.exceptions.HTTPError(response=response)
-    return response
-
-
 @pytest.fixture
 def mock_get():
-    with patch('datadog_checks.downloader.download_v2.requests.Session.get') as mock:
-        mock.return_value = _mock_response(WHEEL_CONTENT)
+    with patch('datadog_checks.downloader.download_v2.RetryingUrllib3Fetcher.fetch') as mock:
+        mock.return_value = [WHEEL_CONTENT]
         yield mock
 
 
@@ -127,10 +119,7 @@ class TestHappyPath:
         downloader = TUFPointerDownloader(repository_url=REPO_URL)
         downloader.download(PROJECT, version=VERSION, dest_dir=tmp_path)
 
-        mock_get.assert_called_once_with(
-            f'{REPO_URL}/wheels/{PROJECT}/{WHEEL_NAME}',
-            timeout=60,
-        )
+        mock_get.assert_called_once_with(f'{REPO_URL}/wheels/{PROJECT}/{WHEEL_NAME}')
 
 
 class TestTargetNotFound:
@@ -147,7 +136,7 @@ class TestTargetNotFound:
 class TestDigestMismatch:
     def test_raises_on_corrupted_wheel(self, mock_get, mock_updater_cls, tmp_path):
         tampered = b'tampered bytes that match the pointer length'[:WHEEL_LENGTH]
-        mock_get.return_value = _mock_response(tampered)
+        mock_get.return_value = [tampered]
 
         downloader = TUFPointerDownloader(repository_url=REPO_URL)
         with pytest.raises(DigestMismatch, match=PROJECT):
@@ -271,7 +260,7 @@ class TestMalformedPointer:
         empty_digest = hashlib.sha256(b'').hexdigest()
         empty_pointer = {**POINTER, 'digest': empty_digest, 'length': 0}
         mock_updater_cls.return_value = _mock_tuf_updater(empty_pointer)
-        mock_get.return_value = _mock_response(b'')
+        mock_get.return_value = [b'']
 
         downloader = TUFPointerDownloader(repository_url=REPO_URL)
         wheel_path = downloader.download(PROJECT, version=VERSION, dest_dir=tmp_path)
@@ -279,26 +268,38 @@ class TestMalformedPointer:
 
 
 class TestNetworkErrorMidDownload:
-    def test_http_error_propagates(self, mock_get, mock_updater_cls, tmp_path):
-        mock_get.return_value = _mock_error_response(404)
+    """Wheel GET failures surface as tuf DownloadError subclasses, which cli.download() falls back to v1 on."""
 
-        downloader = TUFPointerDownloader(repository_url=REPO_URL)
-        with pytest.raises(requests.exceptions.HTTPError):
+    def test_http_error_raises_download_http_error(self, mock_updater_cls, tmp_path):
+        with serve_directory(tmp_path) as url:
+            downloader = TUFPointerDownloader(repository_url=url)
+            with pytest.raises(DownloadHTTPError) as exc_info:
+                downloader.download(PROJECT, version=VERSION, dest_dir=tmp_path)
+
+        assert exc_info.value.status_code == 404
+
+    def test_connection_error_raises_download_error(self, mock_updater_cls, tmp_path):
+        with socket.socket() as sock:
+            sock.bind(('127.0.0.1', 0))
+            closed_port = sock.getsockname()[1]
+
+        downloader = TUFPointerDownloader(repository_url=f'http://127.0.0.1:{closed_port}')
+        with pytest.raises(DownloadError):
             downloader.download(PROJECT, version=VERSION, dest_dir=tmp_path)
 
-    def test_connection_error_propagates(self, mock_get, mock_updater_cls, tmp_path):
-        mock_get.side_effect = requests.exceptions.ConnectionError('unreachable')
-
-        downloader = TUFPointerDownloader(repository_url=REPO_URL)
-        with pytest.raises(requests.exceptions.ConnectionError):
-            downloader.download(PROJECT, version=VERSION, dest_dir=tmp_path)
+    def test_connection_dropped_mid_body_raises_a_v1_fallback_error(self, mock_updater_cls, tmp_path):
+        # tuf wraps only errors raised before the body streams, so this one is a raw urllib3 error.
+        with serve_truncated_body(WHEEL_CONTENT) as url:
+            downloader = TUFPointerDownloader(repository_url=url)
+            with pytest.raises(cli.V2_FALLBACK_ERRORS):
+                downloader.download(PROJECT, version=VERSION, dest_dir=tmp_path)
 
 
 class TestWheelFetchRetry:
     """The v2 downloader retries transient 5xx errors on the wheel GET too, not just metadata.
 
-    Exercised against a real local server, not a mock: retries happen inside requests/urllib3's
-    own HTTPAdapter, invisible to anything that mocks Session.get itself.
+    Exercised against a real local server, not a mock: retries happen inside urllib3's own pool
+    manager, invisible to anything that mocks the fetcher itself.
     """
 
     def _repo_with_wheel(self, tmp_path: Path) -> Path:
@@ -327,24 +328,36 @@ class TestWheelFetchRetry:
             repo, fail_path=f'/wheels/{PROJECT}/{WHEEL_NAME}', fail_count=10, fail_status=504
         ) as url:
             downloader = TUFPointerDownloader(repository_url=url)
-            with pytest.raises(requests.exceptions.HTTPError) as exc_info:
+            with pytest.raises(DownloadHTTPError) as exc_info:
                 downloader.download(PROJECT, version=VERSION, dest_dir=tmp_path)
 
-        assert exc_info.value.response.status_code == 504
+        assert exc_info.value.status_code == 504
+
+
+class TestProxy:
+    def test_wheel_fetch_goes_through_http_proxy_from_environment(self, monkeypatch, tmp_path):
+        repo_url = 'http://wheels.example.invalid'
+        for name in ('NO_PROXY', 'no_proxy', 'HTTP_PROXY'):
+            monkeypatch.delenv(name, raising=False)
+
+        with serve_proxy(WHEEL_CONTENT) as (proxy_url, requested_urls):
+            monkeypatch.setenv('http_proxy', proxy_url)
+            downloader = TUFPointerDownloader(repository_url=repo_url, disable_verification=True)
+            wheel_path = downloader.download(PROJECT, version=VERSION, dest_dir=tmp_path)
+
+        assert requested_urls == [f'{repo_url}/wheels/{PROJECT}/{WHEEL_NAME}']
+        assert wheel_path.read_bytes() == WHEEL_CONTENT
 
 
 class TestDisableVerification:
     def test_directly_downloads_wheel_without_tuf_or_digest_checks(self, mock_get, mock_updater_cls, tmp_path):
         content = b'bytes not matching any signed pointer'
-        mock_get.return_value = _mock_response(content)
+        mock_get.return_value = [content]
 
         downloader = TUFPointerDownloader(repository_url=REPO_URL, disable_verification=True)
         wheel_path = downloader.download(PROJECT, version=VERSION, dest_dir=tmp_path)
 
-        mock_get.assert_called_once_with(
-            f'{REPO_URL}/wheels/{PROJECT}/{WHEEL_NAME}',
-            timeout=60,
-        )
+        mock_get.assert_called_once_with(f'{REPO_URL}/wheels/{PROJECT}/{WHEEL_NAME}')
         assert wheel_path.name == WHEEL_NAME
         assert wheel_path.read_bytes() == content
         mock_updater_cls.assert_not_called()
@@ -548,7 +561,6 @@ class TestCliDownloadFallback:
             pytest.param(TargetNotFoundError('missing'), id='target-not-found'),
             pytest.param(DownloadError('unreachable'), id='download-error'),
             pytest.param(TimeoutError('slow'), id='timeout-error'),
-            pytest.param(requests.exceptions.ConnectionError('unreachable'), id='connection-error'),
         ],
     )
     def test_default_falls_back_to_v1_on_expected_v2_failures(self, monkeypatch, fallback_exc):
