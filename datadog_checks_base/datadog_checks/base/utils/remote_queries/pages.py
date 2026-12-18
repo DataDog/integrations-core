@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import logging
+import threading
 from array import array
 from collections.abc import Callable, Sequence
 from concurrent.futures import Future, ThreadPoolExecutor
@@ -244,6 +245,7 @@ class NativePageWriter:
         # Lazily created on the first full page so 0-row and single-page runs stay thread-free.
         self._executor: ThreadPoolExecutor | None = None
         self._pending: Future[None] | None = None
+        self._stopped = threading.Event()
 
     def feed(self, block: bytes | bytearray | memoryview) -> None:
         try:
@@ -281,7 +283,7 @@ class NativePageWriter:
 
     def _upload_all(self, buf: bytearray, record_ends: array) -> None:
         """Upload every record in one detached page in order, looping when intake splits it."""
-        while record_ends:
+        while record_ends and not self._stopped.is_set():
             count, consumed = self._uploader.upload(buf, record_ends)
             if count == len(record_ends):
                 break
@@ -296,6 +298,7 @@ class NativePageWriter:
         pending.result()
 
     def _shutdown(self) -> None:
+        self._stopped.set()
         self._pending = None
         executor = self._executor
         if executor is not None:
@@ -306,6 +309,7 @@ class NativePageWriter:
         # Pipeline 1 page ahead: wait for the previous upload before handing off the next so
         # batch_index stays strictly sequential, memory stays bounded to two pages, and
         # UploadClient is never accessed concurrently.
+        self._uploader.tracing.exit_fetch()
         self._wait_pending()
         if self._uploader.stats.pages_emitted >= self._uploader.delivery.limits.max_pages:
             raise RemoteQueryFailure('max_pages_exceeded', 'Page count reached maxPages.')

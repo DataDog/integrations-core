@@ -513,3 +513,35 @@ def test_worker_thread_lifecycle_across_single_page_finish_and_discard(delivery,
     assert upload_done.is_set()
     assert discard_errors == []
     assert _upload_worker_threads() == []
+
+
+def test_discard_stops_remaining_result_file_too_large_splits(delivery, creds):
+    first_split_started = threading.Event()
+    release_first_split = threading.Event()
+
+    class SplittingGatedUploads(Uploads):
+        def put_source_page(self, creds, page, body):
+            if page.rows > 1:
+                raise rq_contract.RemoteQueryFailure('result_file_too_large', 'too large')
+            first_split_started.set()
+            assert release_first_split.wait(timeout=5), 'split upload was not released'
+            return super().put_source_page(creds, page, body)
+
+    uploads = SplittingGatedUploads()
+    # Target fits 4 rows in page 0; SplittingGatedUploads splits them down to 1-row uploads.
+    writer = make_writer(delivery, creds, uploads, row_overhead=250)
+    writer.feed(LINE * 4)
+    assert first_split_started.wait(timeout=5)
+
+    discard_thread = threading.Thread(target=writer.discard)
+    discard_thread.start()
+    # Give discard() a moment to enter _shutdown() and set _stopped before releasing split 0.
+    while not writer._stopped.is_set():
+        pass
+    release_first_split.set()
+    discard_thread.join(timeout=5)
+
+    assert not discard_thread.is_alive()
+    # Only the in-flight first split finished; the remaining 3 rows were not uploaded.
+    assert len(uploads.pages) == 1
+    assert _upload_worker_threads() == []

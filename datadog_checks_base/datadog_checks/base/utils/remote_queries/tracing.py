@@ -160,9 +160,9 @@ class RemoteQueryProducerTracing:
         self._root_started_at: float | None = None
         # The open phase spans, outermost first; the root itself is never on the stack.
         self._spans: list[Any] = []
-        # The open database-fetch region span: reads open one lazily and the next
-        # page-upload attempt closes it, so the fetch span count stays bounded by
-        # maxPages where a span per read would not be.
+        # The open database-fetch region span: reads open one lazily and page closure (or
+        # phase exit) closes it on the main thread, so the fetch span count stays bounded by
+        # maxPages without background uploads or retries fracturing the next page's reads.
         self._fetch_span: Any = None
         # The open finalize/abort span whose context those upload requests inject.
         self._request_span: Any = None
@@ -177,10 +177,12 @@ class RemoteQueryProducerTracing:
     def _current_parent(self) -> Any:
         return self._spans[-1] if self._spans else self._root
 
-    def _start_child_span(self, operation: str) -> Any:
-        """Start one child span on the current parent; None (run poisoned) on failure."""
+    def _start_child_span(self, operation: str, *, parent: Any = None) -> Any:
+        """Start one child span on `parent` (default: current parent); None (run poisoned) on failure."""
         try:
-            return self._tracer.start_span(operation, child_of=self._current_parent(), activate=False)
+            return self._tracer.start_span(
+                operation, child_of=self._current_parent() if parent is None else parent, activate=False
+            )
         except Exception:
             LOGGER.debug('Native remote query producer span creation failed')
             self._disable()
@@ -330,17 +332,26 @@ class RemoteQueryProducerTracing:
         """Keep one database-fetch region span open across the result-stream reads.
 
         One span covers one page's worth of reads: the region opens lazily on the first
-        read after the previous page upload (or phase entry) and closes when the next
-        page-upload attempt starts or its enclosing phase exits.
+        read after the previous page closed (or phase entry) and closes when ``exit_fetch``
+        runs on page closure or when its enclosing phase exits.
         """
         with self._lock:
             if self._failed or self._root is None or self._fetch_span is not None:
                 return
             self._fetch_span = self._start_child_span(REMOTE_QUERY_DATABASE_FETCH_SPAN_OPERATION)
 
-    def begin_page_upload_attempt(self, *, retry: bool) -> Any:
-        """Start one page-upload attempt span and answer its handle, or None when inert.
+    def exit_fetch(self) -> None:
+        """Close the current database-fetch region span at a page boundary on the main thread."""
+        with self._lock:
+            if self._failed:
+                return
+            self._close_fetch_region()
 
+    def begin_page_upload_attempt(self, *, retry: bool) -> Any:
+        """Start one page-upload attempt span on the producer root and answer its handle.
+
+        Parenting on ``self._root`` keeps upload spans valid while ``encode_and_page_build``
+        exits before background uploads finish and matches finalize/abort/trailing uploads.
         The attempt and retry counters feed the root span's metrics: one count per HTTP page
         upload attempt, a retry being any attempt beyond a page's first.
         """
@@ -350,9 +361,7 @@ class RemoteQueryProducerTracing:
             self._upload_attempts += 1
             if retry:
                 self._upload_retries += 1
-            # The upload ends the fetch region it interrupted.
-            self._close_fetch_region()
-            span = self._start_child_span(REMOTE_QUERY_PAGE_UPLOAD_SPAN_OPERATION)
+            span = self._start_child_span(REMOTE_QUERY_PAGE_UPLOAD_SPAN_OPERATION, parent=self._root)
             if span is None:
                 return None
             try:
@@ -506,6 +515,9 @@ class NullRemoteQueryProducerTracing(RemoteQueryProducerTracing):
         pass
 
     def enter_fetch(self) -> None:
+        pass
+
+    def exit_fetch(self) -> None:
         pass
 
     def begin_page_upload_attempt(self, *, retry: bool) -> Any:

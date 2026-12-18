@@ -98,6 +98,7 @@ def test_phase_spans_follow_real_execution_order_and_close_before_the_root(deliv
         tracing.enter_fetch()
     with tracing.phase('encode_and_page_build'):
         tracing.enter_fetch()
+        tracing.exit_fetch()
         tracing.begin_page_upload_attempt(retry=False).finish(error=None, http_status=204)
         tracing.enter_fetch()
     with tracing.finalize_span():
@@ -116,11 +117,11 @@ def test_phase_spans_follow_real_execution_order_and_close_before_the_root(deliv
         'remote_queries.finalize',
     ]
     root, _setup, header_fetch, encode, _fetch, upload, _tail_fetch, finalize = tracer.spans
-    # Phase spans are the root's children; fetch regions and the upload attempt are
-    # children of the phase they run inside — the producer's own nesting.
+    # Phase spans and upload attempts are children of the producer root; fetch regions stay
+    # children of the phase they run inside so background uploads never outlive encode_and_page_build.
     assert header_fetch.child_of.name == 'remote_queries.database_setup'
     assert encode.child_of is root
-    assert upload.child_of is encode
+    assert upload.child_of is root
     assert finalize.child_of is root
     # One fetch region span per page window, never one per read.
     assert len(tracer.by_name('remote_queries.database_fetch')) == 3
@@ -243,5 +244,9 @@ def test_concurrent_fetch_and_background_upload_attempts_do_not_poison_tracing(d
     assert root.metrics[rq_tracing.REMOTE_QUERY_SPAN_UPLOAD_ATTEMPT_COUNT_METRIC] == 50
     assert root.metrics[rq_tracing.REMOTE_QUERY_SPAN_UPLOAD_RETRY_COUNT_METRIC] == 10
     assert isinstance(root.metrics[rq_tracing.REMOTE_QUERY_SPAN_TIME_TO_FIRST_PAGE_METRIC], int)
-    assert len(tracer.by_name(rq_tracing.REMOTE_QUERY_PAGE_UPLOAD_SPAN_OPERATION)) == 50
+    uploads = tracer.by_name(rq_tracing.REMOTE_QUERY_PAGE_UPLOAD_SPAN_OPERATION)
+    assert len(uploads) == 50
+    assert all(span.child_of is root for span in uploads)
+    # Background page uploads must not close or fracture the main thread's fetch span.
+    assert len(tracer.by_name(rq_tracing.REMOTE_QUERY_DATABASE_FETCH_SPAN_OPERATION)) == 1
     assert all(span.finished for span in tracer.spans)
