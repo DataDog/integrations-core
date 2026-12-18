@@ -14,7 +14,7 @@ from textual.widget import Widget
 from textual.widgets import Button, Static
 
 from ddev.ai.config.models import AgentConfig, ResolvedFlow
-from ddev.cli.meta.ai.tui.runs import ai_runs_dir, has_resumable_run
+from ddev.cli.meta.ai.tui.runs import ai_runs_dir, flow_resume_state
 from ddev.cli.meta.ai.tui.screens.base import TogoScreen
 from ddev.cli.meta.ai.tui.screens.launch_modal import LaunchInputValues
 from ddev.cli.meta.ai.tui.screens.phase_config import PhaseConfigScreen
@@ -89,7 +89,10 @@ class FlowScreen(TogoScreen):
 
     def on_screen_resume(self) -> None:
         runs_dir = self._runs_dir or ai_runs_dir(self.togo_app.ddev_app.repo.path)
-        self.query_one("#resume", Button).display = has_resumable_run(self.flow, runs_dir)
+        resumable, completed = flow_resume_state(self.flow, runs_dir)
+        self.query_one("#resume", Button).display = resumable
+        graph = self.query_one("#flow-pipeline", PipelineGraph)
+        graph.update_statuses(dict.fromkeys(completed, RunStatus.CHECKPOINTED))
 
     def on_phase_selected(self, event: PhaseSelected) -> None:
         self.app.push_screen(PhaseConfigScreen(self.flow, event.phase_id))

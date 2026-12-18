@@ -394,13 +394,13 @@ async def test_resume_discovery_uses_repository_root_when_cwd_differs(tmp_path, 
 
 
 @pytest.mark.parametrize("complete_run", [True, False], ids=["completed", "cleared"])
-async def test_resume_controls_follow_checkpoint_changes(
+async def test_resume_controls_and_preview_follow_checkpoint_changes(
     tmp_path: Path,
     make_flow: Callable[..., ResolvedFlow],
     make_togo_app: Callable[[list[ResolvedFlow]], TogoApp],
     complete_run: bool,
 ):
-    """Returning from execution must not leave either resume control showing stale state."""
+    """Returning from execution refreshes both resume controls and the preview."""
     from textual.widgets import Button, Static
 
     from ddev.ai.runtime.checkpoints import CheckpointManager, CheckpointTokenInfo, FailedCheckpoint, SuccessCheckpoint
@@ -409,9 +409,10 @@ async def test_resume_controls_follow_checkpoint_changes(
     from ddev.cli.meta.ai.tui.screens.flow import FlowScreen
     from ddev.cli.meta.ai.tui.screens.main import MainScreen
     from ddev.cli.meta.ai.tui.status import ExecutionStatus
+    from ddev.cli.meta.ai.tui.widgets.pipeline_graph import PhaseNode
 
-    flow = make_flow(n_phases=1)
-    phase_id = flow.flow[0].phase
+    flow = make_flow(n_phases=2)
+    first_phase, last_phase = (entry.phase for entry in flow.flow)
     app = make_togo_app([flow])
     app.ddev_app.repo.path = str(tmp_path)
     runs_dir = ai_runs_dir(tmp_path)
@@ -421,23 +422,24 @@ async def test_resume_controls_follow_checkpoint_changes(
     started_at = "2024-01-01T00:00:00"
     finished_at = "2024-01-01T00:01:00"
 
+    success = SuccessCheckpoint(started_at=started_at, finished_at=finished_at, tokens=tokens, memory_path="memory.md")
+
     async def fail_run() -> None:
+        manager.write_phase_checkpoint(first_phase, success)
         manager.write_phase_checkpoint(
-            phase_id,
+            last_phase,
             FailedCheckpoint(started_at=started_at, finished_at=finished_at, error="Run failed", tokens=tokens),
         )
         raise RuntimeError("Run failed")
 
     async def finish_or_clear_run() -> None:
         if complete_run:
-            manager.write_phase_checkpoint(
-                phase_id,
-                SuccessCheckpoint(
-                    started_at=started_at, finished_at=finished_at, tokens=tokens, memory_path="memory.md"
-                ),
-            )
+            manager.write_phase_checkpoint(last_phase, success)
         else:
             path.unlink()
+
+    def preview_nodes(screen: FlowScreen) -> list[PhaseNode]:
+        return list(screen.query_one("#flow-pipeline").query(PhaseNode))
 
     async with app.run_test(size=(120, 50)) as pilot:
         await pilot.pause()
@@ -450,6 +452,7 @@ async def test_resume_controls_follow_checkpoint_changes(
         details = app.screen
         assert isinstance(details, FlowScreen)
         assert not details.query_one("#resume", Button).display
+        assert [node.render().strip() for node in preview_nodes(details)] == [f"● {first_phase}", f"● {last_phase}"]
 
         await app.push_screen(
             ExecutionScreen(
@@ -465,6 +468,10 @@ async def test_resume_controls_follow_checkpoint_changes(
         await pilot.pause()
         assert app.screen is details
         assert details.query_one("#resume", Button).display
+        checkpointed, pending = preview_nodes(details)
+        assert checkpointed.render().strip() == f"◇ {first_phase}"
+        assert pending.render().strip() == f"● {last_phase}"
+        assert checkpointed.styles.color != pending.styles.color
         await pilot.press("escape")
         await pilot.pause()
         assert app.screen is grid
@@ -475,6 +482,7 @@ async def test_resume_controls_follow_checkpoint_changes(
         details = app.screen
         assert isinstance(details, FlowScreen)
         assert details.query_one("#resume", Button).display
+        assert [node.render().strip() for node in preview_nodes(details)] == [f"◇ {first_phase}", f"● {last_phase}"]
         await app.push_screen(
             ExecutionScreen(
                 flow,
@@ -490,6 +498,7 @@ async def test_resume_controls_follow_checkpoint_changes(
         await pilot.pause()
         assert app.screen is details
         assert not details.query_one("#resume", Button).display
+        assert [node.render().strip() for node in preview_nodes(details)] == [f"● {first_phase}", f"● {last_phase}"]
         await pilot.press("escape")
         await pilot.pause()
         assert app.screen is grid

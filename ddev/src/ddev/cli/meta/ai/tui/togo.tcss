@@ -564,6 +564,11 @@ MarkdownH3 {
     color: $status-done;
 }
 
+.phase-node.status-checkpointed {
+    border: round $secondary;
+    color: $secondary;
+}
+
 .phase-node.status-failed {
     border: round $status-failed;
     color: $status-failed;

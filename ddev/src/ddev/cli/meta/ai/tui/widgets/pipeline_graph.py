@@ -19,7 +19,14 @@ from textual.widget import Widget
 from textual.widgets import Static
 
 from ddev.ai.config.models import ResolvedFlow
-from ddev.cli.meta.ai.palette import STATUS_CONNECTOR, STATUS_DONE, STATUS_FAILED, STATUS_PENDING, STATUS_RUNNING
+from ddev.cli.meta.ai.palette import (
+    SECONDARY,
+    STATUS_CONNECTOR,
+    STATUS_DONE,
+    STATUS_FAILED,
+    STATUS_PENDING,
+    STATUS_RUNNING,
+)
 from ddev.cli.meta.ai.tui.status import RunStatus
 
 COLOR_DONE = STATUS_DONE
@@ -41,6 +48,7 @@ class WidgetKwargs(TypedDict, total=False):
 
 
 NODE_GLYPHS: dict[RunStatus, tuple[str, str]] = {
+    RunStatus.CHECKPOINTED: ("◇", SECONDARY),
     RunStatus.DONE: ("○", COLOR_DONE),
     RunStatus.RUNNING: ("◉", COLOR_RUNNING),
     RunStatus.FAILED: ("✕", COLOR_FAILED),

@@ -24,9 +24,10 @@ class ExecutionStatus(StrEnum):
 
 
 class RunStatus(StrEnum):
-    """Finite phase/task execution states shown in the TUI."""
+    """Phase and task states shown in the TUI."""
 
     PENDING = auto()
+    CHECKPOINTED = auto()
     RUNNING = auto()
     DONE = auto()
     FAILED = auto()
