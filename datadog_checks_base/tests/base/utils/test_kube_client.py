@@ -482,6 +482,46 @@ def jwt(expiry):
     return f'e30.{payload}.signature'
 
 
+@pytest.mark.parametrize('from_file', [False, True], ids=['inline', 'file'])
+@pytest.mark.parametrize(
+    'provider_config',
+    [
+        {},
+        None,
+        {'id-token': None},
+        {
+            'idp-issuer-url': OIDC_ISSUER,
+            'client-id': 'test-client',
+            'client-secret': 'test-secret',
+            'refresh-token': 'test-refresh',
+        },
+    ],
+    ids=['empty-config', 'null-config', 'null-token', 'missing-token-with-refresh-credentials'],
+)
+def test_oidc_config_missing_id_token_fails_before_request(http, tmp_path, from_file, provider_config):
+    config = kubeconfig({'auth-provider': {'name': 'oidc', 'config': provider_config}})
+    http.register_response('GET', SERVER + '/api/v1/pods', FakeHTTPResponse(json_result={'items': []}))
+    if from_file:
+        path = tmp_path / 'kubeconfig.yaml'
+        path.write_text(yaml.safe_dump(config))
+        client = KubernetesClient(kubeconfig_path=path)
+    else:
+        client = KubernetesClient(kubeconfig=config)
+    with client, pytest.raises(KubernetesConfigError, match=r'^Kubernetes OIDC config requires an id-token$'):
+        client.list('pods')
+    assert not http.requests
+
+
+@pytest.mark.parametrize('provider', [{}, {'config': {'id-token': 'eyJhbGciOiJ'}}], ids=['absent-config', 'truncated'])
+def test_oidc_falls_back_without_config_or_with_truncated_token(http, provider):
+    config = kubeconfig({'auth-provider': {'name': 'oidc', **provider}, 'token': 'fallback-token'})
+    http.register_response('GET', SERVER + '/api/v1/pods', FakeHTTPResponse(json_result={'items': []}))
+    with KubernetesClient(kubeconfig=config) as client:
+        client.list('pods')
+    (request,) = http.requests
+    assert request.options['headers']['Authorization'] == 'Bearer fallback-token'
+
+
 def test_oidc_refresh_discovers_endpoint_and_keeps_rotated_refresh_token(http, monkeypatch):
     now = int(datetime(2026, 1, 1, tzinfo=timezone.utc).timestamp())
     initial_token, short_token = jwt(now + 30), jwt(now + 270)
@@ -677,6 +717,58 @@ def test_oidc_untrusted_discovery_stops_before_token_exchange(http):
     assert http.created_clients[0].instance.get('tls_verify', True)
 
 
+@pytest.mark.parametrize('split', [False, True], ids=['single-file', 'split-files'])
+@pytest.mark.parametrize('during_refresh', [False, True], ids=['before-adoption', 'before-write-back'])
+def test_file_oidc_rejects_changed_cluster_binding(http, tmp_path, split, during_refresh):
+    provider = {
+        'id-token': jwt(0),
+        'refresh-token': 'old',
+        'idp-issuer-url': OIDC_ISSUER,
+        'client-id': 'test-client',
+        'client-secret': 'test-secret',
+    }
+    config = kubeconfig({'auth-provider': {'name': 'oidc', 'config': provider}})
+    cluster_file = tmp_path / 'config.yaml'
+    user_file = cluster_file
+    path = str(cluster_file)
+    if split:
+        user_file = tmp_path / 'users.yaml'
+        user_file.write_text(yaml.safe_dump({'users': config.pop('users')}))
+        path += f'{os.pathsep}{user_file}'
+    cluster_file.write_text(yaml.safe_dump(config))
+    discovery_url = OIDC_ISSUER + '/.well-known/openid-configuration'
+    token_url = OIDC_ISSUER + '/token'
+    expected_requests = []
+    with KubernetesClient(kubeconfig_path=path) as client:
+        if during_refresh:
+            http.register_response(
+                'GET', discovery_url, FakeHTTPResponse(json_result={'issuer': OIDC_ISSUER, 'token_endpoint': token_url})
+            )
+            reply = FakeHTTPResponse(json_result={'id_token': jwt(4070908800), 'refresh_token': 'new'})
+            decode = reply.json
+
+            def change_trust():
+                config['clusters'][0]['cluster']['tls-server-name'] = 'other.example.test'
+                cluster_file.write_text(yaml.safe_dump(config))
+                return decode()
+
+            reply.json = change_trust
+            http.register_response('POST', token_url, reply)
+            expected_requests = [discovery_url, token_url]
+        else:
+            config['clusters'][0]['cluster']['server'] = 'https://other.example.test'
+            provider['id-token'] = jwt(4070908800)
+            if split:
+                users = yaml.safe_load(user_file.read_bytes())
+                users['users'][0]['user']['auth-provider']['config'] = provider
+                user_file.write_text(yaml.safe_dump(users))
+            cluster_file.write_text(yaml.safe_dump(config))
+        with pytest.raises(KubernetesConfigError, match=r'^Kubeconfig cluster binding changed or cannot be verified$'):
+            client.list('pods')
+    assert [r.url for r in http.requests] == expected_requests
+    assert yaml.safe_load(user_file.read_bytes())['users'][0]['user']['auth-provider']['config'] == provider
+
+
 @pytest.mark.parametrize(
     'mode',
     [
@@ -739,6 +831,8 @@ def test_oidc_refresh_writes_selected_user_for_next_client(http, tmp_path, monke
             competing_config = yaml.safe_load(users_file.read_bytes())
             if mode == 'unrelated-edit':
                 competing_config['users'][1]['user']['token'] = 'updated-by-editor'
+                config['contexts'][1]['context']['namespace'] = 'updated-by-editor'
+                config_file.write_text(yaml.safe_dump(config))
             else:
                 competing_config['users'][0]['user']['auth-provider']['config'] = expected
             if mode == 'replaced-file':
@@ -944,6 +1038,90 @@ def test_read_only_kubeconfig_waits_for_a_complete_snapshot(http, tmp_path, monk
         f'Bearer {new_token}',
         f'Bearer {new_token}',
     ]
+
+
+def test_overlapping_kubeconfigs_wait_for_secondary_writer(http, tmp_path, monkeypatch):
+    writer_path, reader_path = tmp_path / 'writer.yaml', tmp_path / 'reader.yaml'
+    for path in (writer_path, reader_path):
+        issuer = f'{OIDC_ISSUER}/{path.stem}'
+        provider = {
+            'id-token': jwt(0),
+            'refresh-token': 'old',
+            'idp-issuer-url': issuer,
+            'client-id': path.stem,
+            'client-secret': 'test',
+        }
+        config = kubeconfig({'auth-provider': {'name': 'oidc', 'config': provider}})
+        config['users'][0]['name'] = path.stem
+        context = config['contexts'][-1]
+        context['name'] = config['current-context'] = path.stem
+        context['context']['user'] = path.stem
+        path.write_text(yaml.safe_dump(config))
+        token_url = issuer + '/token'
+        http.register_response(
+            'GET',
+            issuer + '/.well-known/openid-configuration',
+            FakeHTTPResponse(json_result={'issuer': issuer, 'token_endpoint': token_url}),
+        )
+        http.register_response(
+            'POST', token_url, FakeHTTPResponse(json_result={'id_token': jwt(4070908800), 'refresh_token': path.stem})
+        )
+    http.register_response('GET', SERVER + '/api/v1/pods', FakeHTTPResponse(json_result={'items': []}))
+    alias = tmp_path / 'writer-alias.yaml'
+    alias.hardlink_to(writer_path)
+    writer_config = os.pathsep.join(map(str, (reader_path, writer_path, alias)))
+    reader_config = os.pathsep.join(map(str, (writer_path, reader_path)))
+    partial_write, finish_write, reader_opened = (Event() for _ in range(3))
+    reader_thread = None
+    real_open = Path.open
+
+    def open_config(path, mode='r', *args, **kwargs):
+        stream = real_open(path, mode, *args, **kwargs)
+        if path != writer_path:
+            return stream
+        if current_thread() is reader_thread:
+            reader_opened.set()
+            return stream
+        if mode != 'r+b':
+            return stream
+        wrapper = MagicMock(wraps=stream)
+        wrapper.__exit__.side_effect = stream.__exit__
+
+        def pause_after_partial_write(payload):
+            written = stream.write(payload[:7])
+            stream.truncate()
+            partial_write.set()
+            assert finish_write.wait(5), 'test did not release the writer'
+            return written + stream.write(payload[written:])
+
+        wrapper.write.side_effect = pause_after_partial_write
+        return wrapper
+
+    def collect(reader):
+        nonlocal reader_thread
+        reader_thread = current_thread()
+        return reader.list('pods')
+
+    with (
+        KubernetesClient(kubeconfig_path=writer_config) as writer,
+        KubernetesClient(kubeconfig_path=reader_config) as reader,
+        ThreadPoolExecutor(max_workers=2) as pool,
+    ):
+        monkeypatch.setattr(Path, 'open', open_config)
+        writing = pool.submit(writer.list, 'pods')
+        try:
+            assert partial_write.wait(5)
+            reading = pool.submit(collect, reader)
+            assert reader_opened.wait(5)
+            with pytest.raises(TimeoutError):
+                reading.result(timeout=0.3)
+            assert [r.url for r in http.requests if r.method == 'POST'] == [f'{OIDC_ISSUER}/writer/token']
+        finally:
+            finish_write.set()
+        assert writing.result(timeout=5) == reading.result(timeout=5) == []
+    for path in (writer_path, reader_path):
+        saved = yaml.safe_load(path.read_bytes())['users'][0]['user']['auth-provider']['config']
+        assert saved['refresh-token'] == path.stem
 
 
 def test_overlapping_refreshes_preserve_both_users(http, tmp_path):

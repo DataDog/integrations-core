@@ -1,7 +1,7 @@
 {
   "version": 2,
   "created_at": "2026-12-01",
-  "last_updated_at": "2026-12-01",
+  "last_updated_at": "2026-12-14",
   "title": "GPU memory row remapping failed",
   "description": "Notifies when a GPU reports a failed memory row remap for 15 minutes. A failed remap means the GPU has no spare memory rows left to replace faulty ones, and the GPU usually needs to be replaced.",
   "tags": [
@@ -24,13 +24,19 @@
       }
     },
     "priority": null,
-    "query": "min(last_15m):max:gpu.remapped_rows.failed{gpu_host:true,!gpu_uuid:mig-*,!gpu_virtualization_mode:vgpu,!gpu_slicing_mode:mig*} by {host,gpu_uuid} >= 1",
+    "query": "min(last_15m):max:gpu.remapped_rows.failed{gpu_host:true,!gpu_uuid:mig-*,!gpu_virtualization_mode:vgpu,!gpu_slicing_mode:mig*,gpu_device:*} by {host,gpu_uuid,gpu_device,gpu_vendor} >= 1",
     "tags": [
       "integration:gpu",
       "gpu_availability:unavailable",
       "gpu_state:unhealthy",
       "gpu_issue:row_remap_failed",
+      "gpu_cause:gpu_memory",
+      "gpu_health_category:gpu_memory",
+      "gpu_health_status:unhealthy",
+      "gpu_health_reason:faulty",
       "gpu_monitor_id:gpu_row_remap_failed",
+      "product:gpu-monitoring",
+      "team:gpu-monitoring",
       "template_version:1"
     ],
     "type": "query alert"

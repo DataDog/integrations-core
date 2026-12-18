@@ -26,6 +26,12 @@
 * Bump `ddtrace` to 4.16.5 to support Rust 1.100.0+ during macOS wheel builds. ([#26264](https://github.com/DataDog/integrations-core/pull/26264))
 * Avoid mutating caller row dicts in place when merging duplicate keys in `StatementMetrics`. ([#26319](https://github.com/DataDog/integrations-core/pull/26319))
 
+## 39.0.1 / 2026-12-17
+
+***Fixed***:
+
+* Fix Windows performance counters dropping every instance of a counter when its last instance (usually `_Total`) has a negative delta, and skipping the remaining `include_fast` patterns when one of them fails. ([#26002](https://github.com/DataDog/integrations-core/pull/26002))
+
 ## 39.0.0 / 2026-12-14
 
 ***Removed***:
