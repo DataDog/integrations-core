@@ -1158,13 +1158,8 @@ def create_http_client(
 ) -> HTTPClient:
     """Construct the HTTP client, using the backend-neutral contract when agnostic is set.
 
-    Set `aia_chasing_max_depth` to `0` to disable Authority Information Access (AIA) issuer lookups after a TLS error.
-    `tls_server_name` overrides the origin's TLS name unless Host-header mode is in use. `tls_verify_proxy` verifies
-    HTTPS proxies separately using system trust. `tls_client_cert_error`, if given, classifies local client
-    certificate and key loading failures without changing handshake or request errors.
-    For a private endpoint with a provisioned certificate, `tls_server_fingerprint` replaces CA and hostname checks
-    with mandatory SHA-1 leaf certificate verification before sending HTTP. This mode only sends direct HTTPS
-    requests and disables redirects, connection reuse, and AIA fallback.
+    See [Advanced TLS options](https://datadoghq.dev/integrations-core/developer/base/http/#advanced-tls-options)
+    for TLS verification, certificate pinning, and issuer lookup settings.
     """
     return RequestsWrapper(
         instance or {},

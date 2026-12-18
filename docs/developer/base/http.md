@@ -88,6 +88,22 @@ Some options can be set globally in `init_config` (with `instances` taking prece
 For complete documentation of every option, see the associated configuration templates for the
 [instances][config-spec-template-instances-http] and [init_config][config-spec-template-init-config-http] sections.
 
+### Advanced TLS options
+
+Pass these keyword arguments to the module-level `datadog_checks.base.utils.http.create_http_client` factory. They are not
+instance YAML settings.
+
+- **`aia_chasing_max_depth`**: Limits how far the client follows Authority Information Access (AIA) issuer links after a
+  TLS error. Set it to `0` to disable issuer lookups.
+- **`tls_server_name`**: Overrides the origin's TLS name unless Host-header mode is in use.
+- **`tls_verify_proxy`**: Verifies HTTPS proxies separately from the origin, using system trust.
+- **`tls_client_cert_error`**: Uses the supplied exception type for local client certificate or key loading failures.
+  Does not change handshake or request errors.
+- **`tls_server_fingerprint`**: Pins a provisioned SHA-1 leaf certificate fingerprint (40 hexadecimal digits) for a
+  private endpoint. The pin replaces CA and hostname verification: the client checks the peer certificate on the actual
+  TLS connection before sending any HTTP bytes. A mismatch fails closed without sending the request. This mode requires
+  direct HTTPS and does not use proxies, redirects, connection reuse, or AIA fallback.
+
 ## Disabling authentication
 
 Call `self.http.disable_auth()` to suppress the client's configured `auth` (such as Basic credentials) and automatic `.netrc`
