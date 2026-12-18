@@ -178,6 +178,9 @@ def test_object_metrics(aggregator, instance, dd_run_check, table_enabled: bool)
         execute(f'SELECT PAYLOAD FROM {table} ORDER BY PAYLOAD')
         dd_run_check(check)
 
+        for metric in metrics.DATABASE_RESOURCES:
+            aggregator.assert_metric(metric, tags=check.tags)
+
         tags = check.tags + [
             f'schema:{instance["username"].upper()}',
             f'table:{table}',
