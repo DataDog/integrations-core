@@ -90,8 +90,18 @@ For complete documentation of every option, see the associated configuration tem
 
 ### Advanced TLS options
 
-Pass these keyword arguments to the module-level `datadog_checks.base.utils.http.create_http_client` factory. They are not
-instance YAML settings.
+These keyword arguments are for base utilities that call the module-level
+`datadog_checks.base.utils.http.create_http_client` factory. They are not instance YAML settings, and
+`AgentCheck.create_http_client()` does not accept them. Pass `agnostic=True` to use the backend-neutral contract:
+
+```python
+from datadog_checks.base.utils.http import create_http_client
+
+client = create_http_client({}, {}, agnostic=True, aia_chasing_max_depth=0)
+```
+
+The `fake_http` fixture does not patch the module-level factory. Tests for a base utility that calls it directly should
+patch that utility's factory reference or exercise the real client.
 
 - **`aia_chasing_max_depth`**: Limits how far the client follows Authority Information Access (AIA) issuer links after a
   TLS error. Set it to `0` to disable issuer lookups.

@@ -4,6 +4,7 @@
 
 import json
 import ssl
+import sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from urllib.parse import parse_qs, urlsplit
 
@@ -12,14 +13,13 @@ from cryptography.hazmat.primitives import hashes, serialization
 
 from datadog_checks.base.stubs.http import FakeHTTPClient, FakeHTTPResponse
 from datadog_checks.base.utils import azure
-from datadog_checks.base.utils.http import create_http_client
 from datadog_checks.base.utils.http_exceptions import (
     HTTPClientConnectionError,
     HTTPClientConnectTimeoutError,
     HTTPClientSSLError,
 )
 
-from .http.test_tls_and_certs import cert_builder, cert_name, private_key, run_server, write_cert
+from .http.common import cert_builder, cert_name, private_key, run_server, write_cert
 
 SCOPE = 'https://database.windows.net/.default'
 RESOURCE = 'https://database.windows.net'
@@ -268,28 +268,17 @@ def test_hosted_identity_does_not_retry_transient_status(http, monkeypatch):
     assert len(http.requests) == 1
 
 
-# An unverified peer must receive no HTTP bytes, and a verified peer cannot forward the identity secret.
-@pytest.mark.parametrize('scenario', ['match', 'mismatch', 'redirect'])
-def test_pinned_connection(monkeypatch, workload_environment, caplog, tmp_path, scenario):
+# The real Azure helper must pass the normalized pin and the identity request to the shared client.
+def test_service_fabric_token_exchange(monkeypatch, workload_environment, caplog, tmp_path):
     requests_seen = []
-    request_lines = []
     handshakes = []
 
     class TokenHandler(BaseHTTPRequestHandler):
-        def parse_request(self):
-            request_lines.append(self.raw_requestline)
-            return super().parse_request()
-
         def do_GET(self):
             requests_seen.append((parse_qs(urlsplit(self.path).query), self.headers.get('Secret')))
-            if scenario == 'redirect':
-                self.send_response(307)
-                self.send_header('Location', '/redirect-destination')
-                self.end_headers()
-            else:
-                self.send_response(200)
-                self.end_headers()
-                self.wfile.write(json.dumps(TOKEN_PAYLOAD).encode())
+            self.send_response(200)
+            self.end_headers()
+            self.wfile.write(json.dumps(TOKEN_PAYLOAD).encode())
 
         def log_message(self, *args):
             pass
@@ -314,42 +303,17 @@ def test_pinned_connection(monkeypatch, workload_environment, caplog, tmp_path, 
     host = f'127.0.0.1:{server.server_port}'
     fingerprint = certificate.fingerprint(hashes.SHA1()).hex().upper()
     secret = 'synthetic-service-fabric-secret'
-    for name, value in {
-        'IDENTITY_ENDPOINT': f'https://{host}/token',
-        'IDENTITY_HEADER': secret,
-        'IDENTITY_SERVER_THUMBPRINT': ':'.join(fingerprint[i : i + 2] for i in range(0, len(fingerprint), 2)),
-        'HTTPS_PROXY': 'http://127.0.0.1:1',
-        'NO_PROXY': '',
-    }.items():
-        monkeypatch.setenv(name, value)
-
+    monkeypatch.setenv('IDENTITY_ENDPOINT', f'https://{host}/token')
+    monkeypatch.setenv('IDENTITY_HEADER', secret)
+    monkeypatch.setenv(
+        'IDENTITY_SERVER_THUMBPRINT', ':'.join(fingerprint[i : i + 2] for i in range(0, len(fingerprint), 2))
+    )
     with run_server(server):
-        if scenario == 'match':
-            token = azure.get_azure_access_token(SCOPE)
-            assert (token.token, token.expires_on) == ('synthetic-token', 2000000000)
-        else:
-            pin = '0' * 40 if scenario == 'mismatch' else fingerprint
-            client = create_http_client({}, {}, agnostic=True, tls_server_fingerprint=pin)
-            try:
-                if scenario == 'mismatch':
-                    with pytest.raises(HTTPClientSSLError):
-                        client.get(f'https://{host}/token', headers={'Secret': secret})
-                else:
-                    with client.get(
-                        f'https://{host}/token', headers={'Secret': secret}, allow_redirects=True
-                    ) as response:
-                        assert response.status_code == 307
-            finally:
-                client.close()
-    assert secret not in caplog.text
-    if scenario == 'match':
-        assert requests_seen == [({'api-version': ['2019-07-01-preview'], 'resource': [RESOURCE]}, secret)]
-    elif scenario == 'redirect':
-        assert requests_seen == [({}, secret)]
-    else:
-        assert not requests_seen
-    assert len(request_lines) == len(requests_seen)
+        token = azure.get_azure_access_token(SCOPE)
+    assert (token.token, token.expires_on) == ('synthetic-token', 2000000000)
+    assert requests_seen == [({'api-version': ['2019-07-01-preview'], 'resource': [RESOURCE]}, secret)]
     assert len(handshakes) == 1
+    assert secret not in caplog.text
 
 
 @pytest.mark.parametrize(
@@ -447,6 +411,42 @@ def test_arc_challenge(http, monkeypatch, tmp_path, workload_environment, challe
         assert len(http.requests) == 2
     else:
         with pytest.raises(azure.AzureTokenError, match='HIMDS challenge'):
+            azure.get_azure_access_token(SCOPE)
+        assert len(http.requests) == 1
+    http.assert_all_responses_consumed()
+
+
+@pytest.mark.skipif(sys.platform != 'win32', reason='Exercises the native Windows HIMDS key directory')
+@pytest.mark.parametrize('programdata_configured', [True, False], ids=['configured', 'missing'])
+def test_arc_windows_himds_directory(http, monkeypatch, tmp_path, programdata_configured):
+    monkeypatch.setenv('IDENTITY_ENDPOINT', ARC)
+    monkeypatch.setenv('IMDS_ENDPOINT', 'http://localhost:40342')
+    if programdata_configured:
+        monkeypatch.setenv('PROGRAMDATA', str(tmp_path))
+    else:
+        monkeypatch.delenv('PROGRAMDATA', raising=False)
+    key = tmp_path / 'AzureConnectedMachineAgent' / 'Tokens' / 'challenge.key'
+    key.parent.mkdir(parents=True)
+    key.write_text('synthetic-key', encoding='utf-8')
+    http.register_response(
+        'GET',
+        ARC,
+        FakeHTTPResponse(status_code=401, headers={'www-authenticate': f'Basic realm={key}'}),
+        match_options={'headers': {'Metadata': 'true'}},
+        once=True,
+    )
+    if programdata_configured:
+        http.register_response(
+            'GET',
+            ARC,
+            FakeHTTPResponse(json_result=TOKEN_PAYLOAD),
+            match_options={'headers': {'Metadata': 'true', 'Authorization': 'Basic synthetic-key'}},
+            once=True,
+        )
+        assert azure.get_azure_access_token(SCOPE).token == 'synthetic-token'
+        assert len(http.requests) == 2
+    else:
+        with pytest.raises(azure.AzureTokenError, match='HIMDS challenge directory is not configured'):
             azure.get_azure_access_token(SCOPE)
         assert len(http.requests) == 1
     http.assert_all_responses_consumed()

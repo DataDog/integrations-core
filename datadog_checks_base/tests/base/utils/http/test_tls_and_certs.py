@@ -7,10 +7,8 @@ import json
 import logging
 import ssl
 import subprocess
-from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from threading import Thread
 
 import mock
 import pytest
@@ -31,6 +29,8 @@ from datadog_checks.base.utils.kube_client import KubernetesClient, KubernetesCo
 from datadog_checks.base.utils.requests_adapter import HTTPSProxyTLSAdapter
 from datadog_checks.base.utils.tls import TlsConfig
 from datadog_checks.dev.utils import ON_WINDOWS
+
+from .common import cert_builder, cert_name, private_key, run_server, write_cert
 
 pytestmark = [pytest.mark.unit]
 
@@ -70,25 +70,66 @@ def test_http_client_rejects_incompatible_pin_options(monkeypatch, url, instance
         client.close()
 
 
-def private_key():
-    return rsa.generate_private_key(public_exponent=65537, key_size=2048)
+# Fingerprint failure must precede HTTP parsing; even an explicit redirect opt-in must not forward the request.
+@pytest.mark.parametrize('scenario', ['mismatch', 'redirect'])
+def test_http_client_pinned_connection(monkeypatch, caplog, tmp_path, scenario):
+    requests_seen = []
+    request_lines = []
+    handshakes = []
 
+    class TokenHandler(BaseHTTPRequestHandler):
+        def parse_request(self):
+            request_lines.append(self.raw_requestline)
+            return super().parse_request()
 
-def cert_name(common_name):
-    return x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, common_name)])
+        def do_GET(self):
+            requests_seen.append((self.path, self.headers.get('Secret')))
+            self.send_response(307)
+            self.send_header('Location', '/redirect-destination')
+            self.end_headers()
 
+        def log_message(self, *args):
+            pass
 
-def cert_builder(subject, issuer, key):
-    now = datetime.datetime.now(datetime.timezone.utc)
-    return (
-        x509.CertificateBuilder()
-        .subject_name(subject)
-        .issuer_name(issuer)
-        .public_key(key.public_key())
-        .serial_number(x509.random_serial_number())
-        .not_valid_before(now - datetime.timedelta(days=1))
-        .not_valid_after(now + datetime.timedelta(days=30))
+    key = private_key()
+    name = cert_name('self-signed Service Fabric fixture')
+    certificate = cert_builder(name, name, key).sign(key, hashes.SHA256())
+    cert_path, key_path = tmp_path / 'certificate.pem', tmp_path / 'key.pem'
+    write_cert(cert_path, certificate)
+    key_path.write_bytes(
+        key.private_bytes(
+            serialization.Encoding.PEM,
+            serialization.PrivateFormat.PKCS8,
+            serialization.NoEncryption(),
+        )
     )
+    ssl_context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    ssl_context.load_cert_chain(cert_path, key_path)
+    ssl_context.sni_callback = lambda *args: handshakes.append(True)
+    server = ThreadingHTTPServer(('127.0.0.1', 0), TokenHandler)
+    server.socket = ssl_context.wrap_socket(server.socket, server_side=True)
+    host = f'127.0.0.1:{server.server_port}'
+    fingerprint = certificate.fingerprint(hashes.SHA1()).hex().upper()
+    secret = 'synthetic-service-fabric-secret'
+    monkeypatch.setenv('HTTPS_PROXY', 'http://127.0.0.1:1')
+    monkeypatch.setenv('NO_PROXY', '')
+    pin = '0' * 40 if scenario == 'mismatch' else fingerprint
+    client = create_http_client({}, {}, agnostic=True, tls_server_fingerprint=pin)
+    with run_server(server):
+        try:
+            if scenario == 'mismatch':
+                with pytest.raises(HTTPClientSSLError) as error:
+                    client.get(f'https://{host}/token', headers={'Secret': secret})
+                assert secret not in str(error.value)
+            else:
+                with client.get(f'https://{host}/token', headers={'Secret': secret}, allow_redirects=True) as response:
+                    assert response.status_code == 307
+        finally:
+            client.close()
+    assert secret not in caplog.text
+    assert requests_seen == ([] if scenario == 'mismatch' else [('/token', secret)])
+    assert len(request_lines) == len(requests_seen)
+    assert len(handshakes) == 1
 
 
 def aia_extension(uri):
@@ -142,23 +183,6 @@ class RecordingHandler(BaseHTTPRequestHandler):
 
     def log_message(self, *args):
         pass
-
-
-@contextmanager
-def run_server(server):
-    thread = Thread(target=server.serve_forever)
-    thread.daemon = True
-    thread.start()
-    try:
-        yield server
-    finally:
-        server.shutdown()
-        thread.join()
-        server.server_close()
-
-
-def write_cert(path, cert):
-    path.write_bytes(cert.public_bytes(serialization.Encoding.PEM))
 
 
 def aia_response(content):
