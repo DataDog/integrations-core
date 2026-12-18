@@ -11,10 +11,12 @@ import importlib.resources
 import ipaddress
 import json
 import logging
+import os
 import posixpath
 import re
 import tempfile
 from collections.abc import Mapping
+from netrc import NetrcParseError, netrc
 from pathlib import Path
 from typing import Any
 from urllib.parse import SplitResult, unquote, urljoin, urlsplit
@@ -68,10 +70,26 @@ def _without_userinfo(url: SplitResult) -> str:
 def split_repository_url(url: str) -> tuple[str, str | None]:
     """Separate authentication before passing repository URLs to TUF or logging them."""
     parsed = urlsplit(url)
-    if parsed.username is None:
-        return url, None
-    credentials = f'{unquote(parsed.username)}:{unquote(parsed.password or "")}'
-    return _without_userinfo(parsed), make_headers(basic_auth=credentials)['authorization']
+    if parsed.username is not None:
+        credentials = f'{unquote(parsed.username)}:{unquote(parsed.password or "")}'
+        return _without_userinfo(parsed), make_headers(basic_auth=credentials)['authorization']
+
+    if parsed.hostname is not None:
+        configured = os.environ.get('NETRC')
+        paths = (configured,) if configured else ('~/.netrc', '~/_netrc')
+        for path in paths:
+            try:
+                hosts = netrc(os.path.expanduser(path)).hosts
+            except FileNotFoundError:
+                continue
+            except (OSError, NetrcParseError, UnicodeError):
+                break
+            # Look up the configured host, not the netrc default entry or any redirect destination.
+            if parsed.hostname in hosts:
+                login, account, password = hosts[parsed.hostname]
+                return url, make_headers(basic_auth=f'{login or account}:{password}')['authorization']
+            break
+    return url, None
 
 
 def _origin(url: Url) -> tuple[str | None, str | None, int | None]:
@@ -123,13 +141,19 @@ class DownloaderProxyEnvironment(ProxyEnvironment):
                 self._pool_managers[proxy] = PoolManager(**self._kw_args)
             else:
                 parsed = urlsplit(proxy if '://' in proxy else f'http://{proxy}')
-                headers = None
-                if parsed.username:
-                    auth = f'{unquote(parsed.username)}:{unquote(parsed.password or "")}'
-                    headers = make_headers(proxy_basic_auth=auth)
-                self._pool_managers[proxy] = ProxyManager(
-                    _without_userinfo(parsed), proxy_headers=headers, **self._kw_args
-                )
+                proxy_url = _without_userinfo(parsed)
+                username = unquote(parsed.username) if parsed.username is not None else None
+                password = unquote(parsed.password or '') if username is not None else None
+                if parsed.scheme in {'socks4', 'socks4a', 'socks5', 'socks5h'}:
+                    # PySocks is installed in the Agent but is optional for direct and HTTP downloads.
+                    from urllib3.contrib.socks import SOCKSProxyManager
+
+                    self._pool_managers[proxy] = SOCKSProxyManager(
+                        proxy_url, username=username, password=password, **self._kw_args
+                    )
+                else:
+                    headers = make_headers(proxy_basic_auth=f'{username}:{password}') if username else None
+                    self._pool_managers[proxy] = ProxyManager(proxy_url, proxy_headers=headers, **self._kw_args)
         return self._pool_managers[proxy]
 
     def request(self, method: str, url: str, **request_kw: Any) -> BaseHTTPResponse:  # noqa: ANN401

@@ -14,6 +14,7 @@ from contextlib import contextmanager
 from datetime import datetime, timedelta, timezone
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from socketserver import StreamRequestHandler, TCPServer
 from threading import Thread
 from urllib.parse import urlsplit
 
@@ -93,7 +94,10 @@ def tls(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> ssl.SSLContext:
 
 
 @pytest.fixture(autouse=True)
-def clean_proxies(monkeypatch: pytest.MonkeyPatch) -> None:
+def clean_proxy_environment(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    monkeypatch.delenv('NETRC', raising=False)
+    monkeypatch.setenv('HOME', str(tmp_path))
+    monkeypatch.setenv('USERPROFILE', str(tmp_path))
     for key in ('http_proxy', 'https_proxy', 'all_proxy', 'no_proxy'):
         monkeypatch.delenv(key, raising=False)
         monkeypatch.delenv(key.upper(), raising=False)
@@ -283,9 +287,16 @@ def test_redirect_budget_exhaustion(monkeypatch: pytest.MonkeyPatch):
     assert requests == ['/0', '/1', '/2', '/3']
 
 
-def test_repository_url_auth_stays_with_the_original_origin(
-    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, caplog: pytest.LogCaptureFixture
+@pytest.mark.parametrize('auth_source', ['url', 'netrc'])
+def test_repository_auth_stays_with_the_original_origin(
+    auth_source: str, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, caplog: pytest.LogCaptureFixture
 ):
+    netrc_file = tmp_path / 'synthetic.netrc'
+    netrc_file.write_text(
+        'machine 127.0.0.1 login test password origin\nmachine localhost login other password secret\n'
+    )
+    netrc_file.chmod(0o600)
+    monkeypatch.setenv('NETRC', str(netrc_file))
     visits: list[tuple[str, str | None]] = []
     pointer = {'digest': hashlib.sha256(CONTENT).hexdigest(), 'length': len(CONTENT), 'wheel_path': '/wheel'}
     monkeypatch.setattr(TUFPointerDownloader, 'get_pointer', lambda *args: pointer)
@@ -296,7 +307,7 @@ def test_repository_url_auth_stays_with_the_original_origin(
             if self.path == '/wheel':
                 self.redirect('/same-origin')
             elif self.path == '/same-origin':
-                self.redirect(f'{other.replace("://", "://injected:credential@")}/other-origin')
+                self.redirect(f'{other.replace("127.0.0.1", "injected:credential@localhost")}/other-origin')
             else:
                 self.respond()
 
@@ -306,7 +317,10 @@ def test_repository_url_auth_stays_with_the_original_origin(
             self.redirect(f'{repo}/back-to-repository')
 
     with serve(Repository) as repo, serve(OtherOrigin) as other, caplog.at_level(logging.DEBUG):
-        downloader = TUFPointerDownloader(repo.replace('://', '://test:ori%67in@'))
+        url = repo.replace('://', '://test:ori%67in@') if auth_source == 'url' else repo
+        if auth_source == 'url':
+            netrc_file.write_text('machine 127.0.0.1 login wrong password wrong\n')
+        downloader = TUFPointerDownloader(url)
         assert downloader.download('demo', '1.0', tmp_path).read_bytes() == CONTENT
 
     assert visits == [
@@ -341,3 +355,64 @@ def test_repository_userinfo_not_logged_when_tuf_metadata_fetch_fails(
     assert seen == [REPOSITORY_AUTH]
     assert 'test:ori%67in@' not in caplog.text + str(exc.value)
     assert 'test:origin@' not in caplog.text + str(exc.value)
+
+
+@pytest.mark.parametrize('contents', ['default login other password secret\n', 'machine', None])
+def test_repository_ignores_netrc_without_a_valid_host_entry(
+    contents: str | None, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+):
+    rc_file = tmp_path / 'synthetic.netrc'
+    monkeypatch.setenv('NETRC', str(rc_file))
+    if contents is not None:
+        rc_file.write_text(contents)
+        rc_file.chmod(0o600)
+    seen: list[str | None] = []
+
+    class Repository(Handler):
+        def do_GET(self) -> None:
+            seen.append(self.headers.get('Authorization'))
+            self.respond(401, b'')
+
+    with serve(Repository) as repo, pytest.raises(DownloadHTTPError) as exc:
+        TUFPointerDownloader(repo).get_pointer('demo', '1.0')
+
+    assert exc.value.status_code == 401
+    assert seen == [None]
+
+
+def test_socks5h_passes_repository_hostname_to_proxy(monkeypatch: pytest.MonkeyPatch):
+    visits: list[tuple[bytes, bytes]] = []
+
+    class SocksFixture(StreamRequestHandler):
+        def handle(self) -> None:
+            # Answer locally rather than forwarding traffic or resolving the repository hostname.
+            self.connection.settimeout(3)
+            version, method_count = self.rfile.read(2)
+            assert version == 5 and 2 in self.rfile.read(method_count)
+            self.wfile.write(b'\x05\x02')
+            assert self.rfile.read(2) == b'\x01\x04' and self.rfile.read(4) == b'test'
+            assert self.rfile.read(1) == b'\x04' and self.rfile.read(4) == b'test'
+            self.wfile.write(b'\x01\x00')
+            assert self.rfile.read(4) == b'\x05\x01\x00\x03'
+            host = self.rfile.read(self.rfile.read(1)[0])
+            port = self.rfile.read(2)
+            visits.append((host, port))
+            self.wfile.write(b'\x05\x00\x00\x01\x7f\x00\x00\x01\x00\x50')
+            assert self.rfile.readline().startswith(b'GET /wheel HTTP/')
+            while line := self.rfile.readline().strip():
+                assert not line.lower().startswith(b'proxy-authorization:')
+            self.wfile.write(b'HTTP/1.1 200 OK\r\nContent-Length: 4\r\nConnection: close\r\n\r\nokay')
+
+    with TCPServer(('127.0.0.1', 0), SocksFixture) as server:
+        thread = Thread(target=server.serve_forever, daemon=True)
+        thread.start()
+        try:
+            monkeypatch.setenv('http_proxy', f'socks5h://test:t%65st@127.0.0.1:{server.server_address[1]}')
+            assert b''.join(RetryingUrllib3Fetcher(socket_timeout=3).fetch('http://mirror.example.invalid/wheel')) == (
+                b'okay'
+            )
+        finally:
+            server.shutdown()
+            thread.join()
+
+    assert visits == [(b'mirror.example.invalid', b'\x00\x50')]
