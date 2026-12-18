@@ -643,6 +643,16 @@ instances:
     #
     # server_port: <SERVER_PORT>
 
+    ## @param collect_model_topology - boolean - optional - default: true
+    ## Whether to tag metrics with `triton_model_role:entry` or `triton_model_role:internal`, based on the
+    ## ensemble and TensorRT-LLM BLS models of the server. The topology is read from the Nvidia Triton API
+    ## endpoints `/v2/repository/index` and `/v2/models/<MODEL_NAME>/config`.
+    ## If the server restricts these endpoints with `--http-restricted-api`, set the required header with the
+    ## `headers` option.
+    ## This will be ignored if `collect_server_info` is false.
+    #
+    # collect_model_topology: true
+
 ## Log Section
 ##
 ## type - required - Type of log input source (tcp / udp / file / windows_event).

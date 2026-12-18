@@ -37,6 +37,7 @@ from ddev.ai.runtime.gateway_auth import LOGIN_INTERRUPTED_NOTE
 from ddev.ai.runtime.notices import (
     GatewayLoginInterrupted,
     GatewayLoginPending,
+    GatewayPreflightFinished,
     RouteSelected,
     RunErrored,
     RunTimedOut,
@@ -70,8 +71,8 @@ from ddev.cli.meta.ai.tui.widgets.pipeline_graph import PhaseSelected, PipelineG
 
 if TYPE_CHECKING:
     from ddev.ai.agent.types import ToolCall
+    from ddev.ai.runtime.connections import RunRoute
     from ddev.ai.runtime.orchestrator import PhaseOrchestrator
-    from ddev.ai.runtime.resources import RunRoute
 
 
 OrchestratorBuilder = Callable[[RunEvents], OrchestratorLike]
@@ -416,6 +417,9 @@ class ExecutionScreen(TogoScreen):
                 self._login_interrupted = True
             case RouteSelected(route):
                 self._show_route(route)
+            case GatewayPreflightFinished() as result:
+                widget = self.query_one("#execution-route", Static)
+                widget.update(f"{widget.content}\n{result.describe()}")
             case RunTimedOut(error):
                 self.togo_app.execution_status = ExecutionStatus.FAILED
                 detail = f"{error}\n\n{LOGIN_INTERRUPTED_NOTE}" if self._login_interrupted else str(error)

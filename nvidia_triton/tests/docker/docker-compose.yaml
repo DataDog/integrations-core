@@ -11,3 +11,4 @@ services:
       - ./Caddyfile:/etc/caddy/Caddyfile
       - ./metrics:/metrics
       - ./info:/v2
+      - ./topology:/topology

@@ -1,0 +1,1 @@
+Read cached Db2 section plans in a rolled-back transaction and omit credentials from connection logs.

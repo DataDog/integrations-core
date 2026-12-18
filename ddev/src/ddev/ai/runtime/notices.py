@@ -12,7 +12,7 @@ from ddev.ai.run_events import Notice, Question
 from ddev.ai.runtime.errors import RefreshFailureCause
 
 if TYPE_CHECKING:
-    from ddev.ai.runtime.resources import RunRoute
+    from ddev.ai.runtime.connections import RunRoute
 
 
 @dataclass(frozen=True)
@@ -20,6 +20,16 @@ class RouteSelected(Notice):
     """The run fixed its model route at startup."""
 
     route: RunRoute
+
+
+@dataclass(frozen=True)
+class GatewayPreflightFinished(Notice):
+    warning: str | None = None
+
+    def describe(self) -> str:
+        if self.warning is not None:
+            return f"AI Gateway preflight could not check model availability. Continuing. {self.warning}"
+        return "AI Gateway preflight: all selected models are advertised."
 
 
 @dataclass(frozen=True)
