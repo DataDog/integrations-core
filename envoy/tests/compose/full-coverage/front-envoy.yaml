@@ -1,5 +1,7 @@
 # Front proxy for the envoy-full evalya fixture. Every non-default piece below
-# exists to drive a dashboard or monitor metric; see ../../README.md.
+# exists to drive a dashboard or monitor metric, or a stat the semantic-core FTF
+# rig compares (the /retry, /flaky, /trytimeout and /direct routes); see
+# ../../README.md.
 node:
   cluster: e2e-test-cluster
   id: e2e-test-id

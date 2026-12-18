@@ -58,17 +58,26 @@ All defined in `compose/full-coverage.compose`:
 | `http.no_route`, `http.no_cluster` | an unmatched path, and a `cluster_header` route naming an unknown cluster |
 | `http.downstream_cx_protocol_error` | a malformed request line sent with `nc` |
 | `http.downstream_rq_timeout` | a body uploaded slower than the `request_timeout` of `2s` |
-| `http.downstream_cx_http{1,2}_active`, `*_rq_active` | long-held HTTP/1.1 and HTTP/2 requests to `/slow`, stepped through plateaus |
-| `cluster.upstream_rq_retry`, `_retry_limit_exceeded`, `_retry_backoff_exponential` | `/retry`: a 5xx retry policy in front of a route that always answers 503 |
-| `cluster.upstream_rq_retry_success` | `/flaky`: a 5xx retry policy in front of a backend that fails every other request |
-| `cluster.upstream_rq_per_try_timeout` | `/trytimeout`: a `per_try_timeout` of `0.1s` in front of a slow response |
-| `http.rq_direct_response` | `/direct`, a route answered by Envoy itself |
-| `cluster_manager.cluster_added`, `_removed`, `active_clusters` | every other plateau adds the `extra` cluster (`compose/full-coverage/cds-extra.yaml`) to the re-published file CDS |
+| `http.downstream_cx_http{1,2}_active`, `*_rq_active` | long-held HTTP/1.1 and HTTP/2 requests to `/slow` |
 | `listener.downstream_cx_overflow` | the `limited` listener allows one connection (runtime `connection_limit`) |
 | `listener.downstream_cx_overload_reject` | the workload briefly trips the overload manager's injected resource |
 | `runtime.load_success`, `runtime.load_error` | `/runtime_modify` reloads, with the too-deep disk layer parked on alternate reloads |
 | `runtime.admin_overrides_active` | a key set in the admin runtime layer |
 | `runtime.deprecated_feature_use` | the file CDS uses the deprecated `http2_protocol_options` and is re-published |
+
+### Stats for the semantic-core FTF rig
+
+The semantic-core FTF rig (ddoghq/semantic-core) compares the check's metrics with the OTel Collector's scrape of
+this fixture. These stats are in no dashboard or monitor; the fixture drives them only for that comparison:
+
+| Metric | Mechanism |
+|---|---|
+| `cluster.upstream_rq_retry`, `_retry_limit_exceeded`, `_retry_backoff_exponential` | `/retry`: a 5xx retry policy in front of a route that always answers 503 |
+| `cluster.upstream_rq_retry_success` | `/flaky`: a 5xx retry policy in front of a backend that fails every other request |
+| `cluster.upstream_rq_per_try_timeout` | `/trytimeout`: a `per_try_timeout` of `0.1s` in front of a slow response |
+| `http.rq_direct_response` | `/direct`, a route answered by Envoy itself |
+| `cluster_manager.cluster_added`, `_removed`, `active_clusters` | every other plateau adds the `extra` cluster (`compose/full-coverage/cds-extra.yaml`) to the re-published file CDS |
+| `http.downstream_cx_http{1,2}_active`, `*_rq_active` (changing, not just non-zero) | the held requests step through 90-second plateaus, so a constant cannot pass as a match |
 
 ### Inputs
 
