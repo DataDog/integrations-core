@@ -5,7 +5,7 @@
 
 ## Purpose and scope
 
-Close gaps in database activity and object monitoring in the Db2 Agent check. Collect database
+Close gaps in database activity and object monitoring for Db2 instances with `dbm: true`. Collect database
 throughput and resource pressure, index and table activity, and estimates of object size and
 table row count. Use the same collection defaults and options as the other Datadog database
 integrations where they fit the Db2 measurement. IBM's own tooling collects the same sort and
@@ -14,9 +14,9 @@ hash join counters and the same table activity signals.
 
 ## Decisions
 
-- **`DB2M-1` Database counters, always on.** Postgres collects commits, rollbacks, and block
-  I/O time on every check run with no option. Db2 does the same by adding these columns to the
-  check's existing `MON_GET_DATABASE` query with the current grant. Submit commits, rollbacks,
+- **`DB2M-1` Database counters, on with DBM.** Collect the counters at the regular check cadence
+  with a separate `MON_GET_DATABASE` query using the existing grant. The separate query lets the
+  standard metrics and status check report if the resource query fails. Submit commits, rollbacks,
   and overflow counters as rates. Use `monotonic_count` for the remaining measurements. Retain
   Db2's native units. The MySQL overflow references measure related pressure with different counters.
 
@@ -38,7 +38,7 @@ hash join counters and the same table activity signals.
 
 - **`DB2M-2` Index metrics, on by default.** MySQL `index_metrics` and SQL Server
   `index_usage_metrics` are on by default. Db2 uses MySQL's `index_metrics` options and
-  defaults. Collection is enabled by default with a 300-second interval and a limit of 1,000
+  defaults. With `dbm: true`, collection defaults to a 300-second interval and a limit of 1,000
   indexes per poll, ranked by estimated leaf-page bytes. The `collection_interval` option is
   hidden. With one set of instance tags, a full poll can emit up to 4,000 series across the four metrics.
   Each series carries `schema`, `table`, `index`, and `index_schema` tags.
@@ -50,7 +50,7 @@ hash join counters and the same table activity signals.
   | `ibm_db2.index.key_updates` | `MON_GET_INDEX.key_updates` | count | `mysql.index.updates`, `sqlserver.index.user_updates` |
   | `ibm_db2.index.size` | see `DB2M-6` | gauge (byte) | `mysql.index.size` |
 
-- **`DB2M-3` Table metrics, opt-in.** Every peer makes per-table metrics opt-in: Postgres
+- **`DB2M-3` Table metrics, opt-in with DBM.** Every peer makes per-table metrics opt-in: Postgres
   `relations`, SQL Server `table_size_metrics`, ClickHouse `schema_metrics`. Db2 adds a
   `table_metrics` block with the same shape as `index_metrics`: `enabled` (default `false`),
   hidden `collection_interval` (default `300`), and `limit` (default `300`, Postgres
@@ -70,7 +70,7 @@ hash join counters and the same table activity signals.
   | `ibm_db2.table.size` | see `DB2M-6` | gauge (byte) | `sqlserver.table.total_size`, `clickhouse.table.bytes` |
 
 - **`DB2M-4` Collection.** Index and table metrics run on the normal Agent check connection
-  when their collection interval elapses, including when `dbm` is disabled. Db2 reports activity
+  when their collection interval elapses and `dbm: true` is set. Db2 reports activity
   for objects accessed since database activation. The check aggregates data partitions by
   object, excludes system schemas (`SYS%`, `NULLID`, `SQLJ`), and limits table metrics
   to user tables.
@@ -80,7 +80,8 @@ hash join counters and the same table activity signals.
   `MON_GET_TABLESPACE` and `SYSCAT.TABLES`. If index size collection fails, the usage
   fallback attempts to collect the most-scanned indexes up to the same limit. The check logs one
   warning for that poll. Table activity continues when table storage collection fails. Failed
-  collections are eligible again at the next interval. The README lists the grants.
+  collections are eligible again at the next interval. A failed database resource query logs a
+  warning and uses the existing connection on the next check. The README lists the grants.
 - **`DB2M-6` Sizes and row counts.** Index size estimates leaf-page bytes from
   `MON_GET_INDEX.NLEAF` and the tablespace page size for the index. Table size estimates logical
   bytes for the storage objects and partitions reported by `MON_GET_TABLE`. Both gauges

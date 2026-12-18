@@ -4,17 +4,18 @@
 
 ## Collection
 
-The 13 database counters extend the existing `MON_GET_DATABASE(-1)` projection and use the
-same check connection, tags, and cadence. All 13 columns must be available for the query
-to return legacy and new database metrics. The live matrix below exercised the expanded
-projection on Db2 11.1.4.4, 11.5.5.1, and 12.1.5.0. `query_database`
-submits commits, rollbacks, sort overflows, and hash join overflows as rates. It submits
+With `dbm: true`, the check runs a separate `MON_GET_DATABASE(-1)` statement for the 13
+resource counters using the main check connection, tags, and cadence. `query_database`
+uses its original projection, so it can still report standard metrics and status if the
+resource statement fails. The check logs a warning and skips the immediate reconnect on a
+resource statement error. `query_database_resources` submits commits, rollbacks, sort overflows,
+and hash join overflows as rates. It submits
 the remaining additions as monotonic counts. CPU time uses microseconds. Request, wait, and
 I/O time use milliseconds. Commits and rollbacks count application activity. Sort and hash join
 overflows measure sort heap exhaustion.
 [Db2 monitor element reference](https://www.ibm.com/docs/en/db2/11.1.0?topic=reference-t) · [IBM overflow definitions](https://ibm.github.io/dmctop-wiki/Overview/db_overview/)
 
-Index and table queries run on that same connection during the normal check. Each query is
+Index and table queries also require `dbm: true` and use the same connection. Each query is
 eligible on the first check and is gated thereafter by elapsed time since its last attempt.
 The check's cadence determines when the next eligible run occurs. Each statement carries the
 `DDIGNORE` comment used for check-owned SQL. The queries use member `-1` and aggregate data
@@ -52,7 +53,7 @@ immediate retry and can run again on the next eligible check.
 | `index_metrics` | `true` | `300` seconds, hidden | `1000` |
 | `table_metrics` | `false` | `300` seconds, hidden | `300` |
 
-The two blocks use the MySQL option shape. The interval is a number in seconds, truncated to a
+The two blocks require `dbm: true` and use the MySQL option shape. The interval is a number in seconds, truncated to a
 whole second as in MySQL. The minimum is one second. A limit is a positive integer. Blank
 options receive the block defaults. The README lists the database privileges.
 
@@ -80,10 +81,16 @@ The follow-up unit run passed 190 tests in each standalone environment, includin
 index authorization fallback outcomes. A synthetic partition check verified that the
 size estimate is omitted when a returned partition's bytes are unavailable.
 
+After the DBM gate and database query split, 192 unit tests passed in each standalone
+environment. The regression cases cover the standard check with both object options
+enabled and verify that an unsupported resource column leaves standard database
+metrics and status reporting available.
+
 ### Live test matrix
 
-The initial activity and storage implementation passed all five live environments. The follow-up
-storage guard and warning changes were verified with unit tests and synthetic partition rows.
+The activity and storage implementation passed all five live environments before the DBM gate
+and separate database query were added. The storage guard and warning changes were verified
+with unit tests and synthetic partition rows.
 
 | Environment | Result |
 | --- | --- |
