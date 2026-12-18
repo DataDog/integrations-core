@@ -339,6 +339,16 @@ class TestWheelFetchRetry:
         assert exc_info.value.response.status_code == 504
 
 
+def test_wheel_path_is_unknown_when_a_reused_downloader_fails_before_resolving_it(mock_updater_cls, tmp_path):
+    mock_updater_cls.return_value = _mock_tuf_updater_with_pointer_bytes(b'not json')
+    downloader = TUFPointerDownloader(repository_url=REPO_URL)
+    downloader.wheel_path = '/wheels/from/an/earlier/download.whl'
+
+    with pytest.raises(MalformedPointerError):
+        downloader.download(PROJECT, version=VERSION, dest_dir=tmp_path)
+    assert downloader.wheel_path is None
+
+
 def test_wheel_path_is_known_when_fetching_the_wheel_fails(mock_get, mock_updater_cls, tmp_path, disable_verification):
     republished = f'/wheels/{PROJECT}/republished/{WHEEL_NAME}'
     mock_updater_cls.return_value = _mock_tuf_updater({**POINTER, 'wheel_path': republished})

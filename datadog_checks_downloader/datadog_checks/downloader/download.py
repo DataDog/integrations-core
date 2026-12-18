@@ -362,6 +362,7 @@ class TUFDownloader:
             If download over TUF is successful, this function will return the
             latest known version of the Datadog integration.
         """
+        self.wheel_path = None
         wheels = self.__get_versions(standard_distribution_name)
 
         if not wheels:

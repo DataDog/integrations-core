@@ -168,6 +168,7 @@ class TUFPointerDownloader:
 
     def download(self, project: str, version: str | None = None, dest_dir: Path | None = None) -> Path:
         """Download and verify the wheel for *project* at *version*; return its path."""
+        self.wheel_path = None
         if self._disable_verification:
             if version is None:
                 raise MissingVersion('unsafe-disable-verification requires an explicit --version')
