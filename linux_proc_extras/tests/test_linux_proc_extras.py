@@ -110,3 +110,34 @@ def test_fips_info_unparseable(aggregator: AggregatorStub, check: MoreUnixCheck)
         check.get_fips_info()
 
     aggregator.assert_metric('system.crypto.fips_enabled', count=0)
+
+
+def test_hung_task_info(aggregator: AggregatorStub, check: MoreUnixCheck) -> None:
+    m = mock_open(read_data='3\n')
+    with patch('datadog_checks.linux_proc_extras.linux_proc_extras.open', m):
+        check.get_hung_task_info()
+
+    m.assert_called_once_with('/proc/sys/kernel/hung_task_detect_count', 'r')
+    aggregator.assert_metric(
+        'system.linux.hung_task_detect_count',
+        value=3,
+        count=1,
+        tags=[common.EXPECTED_TAG],
+        metric_type=aggregator.MONOTONIC_COUNT,
+    )
+    aggregator.assert_all_metrics_covered()
+
+
+@pytest.mark.parametrize(
+    'open_patch',
+    [
+        pytest.param({'side_effect': FileNotFoundError}, id='kernel without the counter'),
+        pytest.param({'side_effect': PermissionError}, id='unreadable'),
+        pytest.param({'new': mock_open(read_data='not a number\n')}, id='unparseable'),
+    ],
+)
+def test_hung_task_info_unavailable(aggregator: AggregatorStub, check: MoreUnixCheck, open_patch: dict) -> None:
+    with patch('datadog_checks.linux_proc_extras.linux_proc_extras.open', **open_patch):
+        check.get_hung_task_info()
+
+    aggregator.assert_metric('system.linux.hung_task_detect_count', count=0)
