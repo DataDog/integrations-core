@@ -8,6 +8,7 @@ import logging
 import ssl
 import subprocess
 from contextlib import contextmanager
+from functools import partial
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from threading import Thread
@@ -443,7 +444,8 @@ class TestIgnoreTLSWarning:
             raise AssertionError('Expected DEBUG log with message `{}`'.format(expected_message))
 
 
-def test_tls_server_name_overrides_sni_and_verification_without_changing_host(tmp_path):
+@pytest.mark.parametrize('backend', ['requests', 'httpx2'])
+def test_tls_server_name_overrides_sni_and_verification_without_changing_host(tmp_path, backend):
     root, intermediate, leaf, leaf_key = build_chain('http://127.0.0.1:1/unused')
     root_path = tmp_path / 'root.pem'
     chain_path = tmp_path / 'chain.pem'
@@ -454,7 +456,14 @@ def test_tls_server_name_overrides_sni_and_verification_without_changing_host(tm
     )
     write_key(leaf_key_path, leaf_key)
 
-    server = ThreadingHTTPServer(('127.0.0.1', 0), RecordingHandler)
+    class KeepAliveHandler(RecordingHandler):
+        protocol_version = 'HTTP/1.1'
+
+        def end_headers(self) -> None:
+            self.send_header('Content-Length', '2')
+            super().end_headers()
+
+    server = ThreadingHTTPServer(('127.0.0.1', 0), KeepAliveHandler)
     server.headers = []
     server.body = b'ok'
     handshakes = []
@@ -463,9 +472,22 @@ def test_tls_server_name_overrides_sni_and_verification_without_changing_host(tm
     context.set_servername_callback(lambda socket, name, context: handshakes.append(name))
     server.socket = context.wrap_socket(server.socket, server_side=True)
     with run_server(server):
-        http = create_http_client({'tls_ca_cert': str(root_path), 'skip_proxy': True}, {}, tls_server_name='localhost')
-        http.trust_env = False
-        assert http.get(f'https://127.0.0.1:{server.server_port}').text == 'ok'
+        http = create_http_client(
+            {'tls_ca_cert': str(root_path), 'skip_proxy': True},
+            {},
+            agnostic=True,
+            backend=backend,
+            tls_server_name='localhost',
+        )
+        try:
+            http.trust_env = False
+            with http.get(f'https://127.0.0.1:{server.server_port}', stream=True) as response:
+                assert response.get_peer_cert(binary_form=True, raise_if_unavailable=True) == leaf.public_bytes(
+                    serialization.Encoding.DER
+                )
+                assert response.text == 'ok'
+        finally:
+            http.close()
     assert handshakes == ['localhost']
     assert server.headers[0]['Host'] == f'127.0.0.1:{server.server_port}'
 
@@ -508,11 +530,16 @@ def test_https_proxy_verification_still_applies_after_http_redirect(monkeypatch)
 
 
 @pytest.mark.parametrize('origin_scheme', ['http', 'https'])
+@pytest.mark.parametrize('backend', ['requests', 'httpx2'])
 def test_kubernetes_rejects_untrusted_https_proxy_even_when_skipping_origin_verification(
     tmp_path,
     monkeypatch,
+    mocker,
     origin_scheme,
+    backend,
 ):
+    monkeypatch.setattr(kube_client, 'create_http_client', partial(create_http_client, backend=backend))
+    origin_tls_probe = mocker.patch.object(http_module, 'create_socket_connection')
     _, intermediate, leaf, leaf_key = build_chain('http://127.0.0.1:1/unused')
     chain = tmp_path / 'proxy.pem'
     key = tmp_path / 'proxy.key'
@@ -558,6 +585,7 @@ def test_kubernetes_rejects_untrusted_https_proxy_even_when_skipping_origin_veri
         ):
             client.list('pods')
     assert proxy_requests == []
+    origin_tls_probe.assert_not_called()
 
 
 def test_kubernetes_uses_rotated_file_backed_client_certificate(tmp_path, monkeypatch, mocker):
@@ -904,7 +932,15 @@ class TestAIAChasing:
 
         mock_create_socket_connection.assert_called_with('localhost', port)
 
-    def test_aia_chasing_fetches_issuer_without_configured_auth_headers(self, tmp_path):
+    @pytest.mark.parametrize('backend', ['requests', 'httpx2'])
+    def test_aia_chasing_fetches_issuer_without_configured_auth_headers(self, tmp_path, monkeypatch, backend):
+        if backend == 'httpx2':
+
+            def fail_requests_transport(*args: object, **kwargs: object) -> None:
+                pytest.fail('AIA recovery used the Requests transport')
+
+            monkeypatch.setattr(HTTPAdapter, 'send', fail_requests_transport)
+
         issuer_server = ThreadingHTTPServer(('127.0.0.1', 0), RecordingHandler)
         issuer_server.headers = []
         issuer_server.body = b''
@@ -931,19 +967,23 @@ class TestAIAChasing:
             error = None
             response = None
             with run_server(service_server):
-                http = RequestsWrapper(
+                http = create_http_client(
                     {'headers': {'Authorization': 'Bearer token'}, 'tls_ca_cert': str(root_path), 'skip_proxy': True},
                     {},
+                    agnostic=True,
+                    backend=backend,
                 )
                 try:
                     response = http.get('https://localhost:{}'.format(service_server.server_port))
                 except Exception as e:
                     error = e
+                finally:
+                    http.close()
 
-        assert issuer_server.headers
-        assert all('Authorization' not in headers for headers in issuer_server.headers)
         if error:
             raise error
+        assert issuer_server.headers
+        assert all('Authorization' not in headers for headers in issuer_server.headers)
         assert response.status_code == 200
 
     def test_load_intermediate_certs_uses_sanitized_tls_settings(self):

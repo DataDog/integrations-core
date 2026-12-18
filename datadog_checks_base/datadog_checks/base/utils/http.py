@@ -396,6 +396,8 @@ def fetch_intermediate_cert(
     logger: logging.Logger | logging.LoggerAdapter,
     tls_config: Mapping[str, object] | None = None,
     request_options: Mapping[str, object] | None = None,
+    *,
+    backend: str = 'requests',
 ) -> bytes | None:
     if not _is_safe_aia_url(uri, logger):
         return None
@@ -410,7 +412,7 @@ def fetch_intermediate_cert(
         options['timeout'] = cast('float | tuple[float, float] | None', request_options['timeout'])
 
     def fetch(tls_verify: bool) -> bytes | None:
-        with closing(_aia_fetch_session(tls_config, tls_verify, logger)) as client:
+        with closing(_aia_fetch_session(tls_config, tls_verify, logger, backend=backend)) as client:
             return _fetch_aia_content(client, uri, options, logger, allow_redirects=allow_redirects)
 
     # Verified attempt first; only retry without verification on TLS failures.
@@ -433,10 +435,17 @@ def _aia_fetch_session(
     tls_config: Mapping[str, object] | None,
     tls_verify: bool,
     logger: logging.Logger | logging.LoggerAdapter,
+    *,
+    backend: str,
 ) -> HTTPClient:
     # An issuer download must not start its own issuer lookup.
     return create_http_client(
-        _get_aia_tls_config(tls_config, tls_verify), {}, logger=logger, agnostic=True, aia_chasing_max_depth=0
+        _get_aia_tls_config(tls_config, tls_verify),
+        {},
+        logger=logger,
+        agnostic=True,
+        backend=backend,
+        aia_chasing_max_depth=0,
     )
 
 
@@ -509,6 +518,8 @@ def _refuse_uds_redirects(session: requests.Session) -> None:
 
 
 class RequestsWrapper(object):
+    _backend = 'requests'
+
     __slots__ = (
         '_agnostic',
         '_session',
@@ -1038,7 +1049,9 @@ class RequestsWrapper(object):
                 continue
 
             uri = access_description.access_location.value
-            intermediate_certs = fetch_intermediate_cert(uri, self.logger, self.tls_config, self.options)
+            intermediate_certs = fetch_intermediate_cert(
+                uri, self.logger, self.tls_config, self.options, backend=self._backend
+            )
             if intermediate_certs is None:
                 continue
 
@@ -1071,14 +1084,9 @@ class RequestsWrapper(object):
         Callers can override the HTTPS adapter to apply origin TLS settings.
         """
         session = requests.Session()
-        if self._tls_verify_proxy:
-            session.mount('http://', requests_adapter.HTTPSProxyTLSAdapter())
-            session.mount('https://', requests_adapter.HTTPSProxyTLSAdapter())
+        self._configure_adapters(session)
         if self.options['auth'] is suppress_default_auth:
             _suppress_netrc_auth(session)
-        # Enable Unix Domain Socket (UDS) support.
-        # See: https://github.com/msabramo/requests-unixsocket
-        session.mount('{}://'.format(UDS_SCHEME), requests_unixsocket.UnixAdapter())
         _refuse_uds_redirects(session)
 
         # Options cannot be passed to the requests.Session init method
@@ -1087,6 +1095,13 @@ class RequestsWrapper(object):
             setattr(session, option, value)
         session.trust_env = self._trust_env
         return session
+
+    def _configure_adapters(self, session: requests.Session) -> None:
+        if self._tls_verify_proxy:
+            session.mount('http://', requests_adapter.HTTPSProxyTLSAdapter())
+            session.mount('https://', requests_adapter.HTTPSProxyTLSAdapter())
+        # See: https://github.com/msabramo/requests-unixsocket
+        session.mount(f'{UDS_SCHEME}://', requests_unixsocket.UnixAdapter())
 
     @property
     def session(self):
@@ -1113,15 +1128,18 @@ class RequestsWrapper(object):
         # Reuse existing adapter if it matches the TLS config
         tls_config_key = TlsConfig(**tls_config)
         if tls_config_key not in self._https_adapters:
-            self._https_adapters[tls_config_key] = requests_adapter.create_https_adapter(
-                tls_config,
-                use_host_header=self.tls_use_host_header,
-                server_name=self._tls_server_name,
-                verify_proxy=self._tls_verify_proxy,
-                client_cert_error=self._tls_client_cert_error,
-            )
+            self._https_adapters[tls_config_key] = self._create_https_adapter(tls_config)
 
         session.mount('https://', self._https_adapters[tls_config_key])
+
+    def _create_https_adapter(self, tls_config: Mapping[str, Any]) -> requests.adapters.HTTPAdapter:
+        return requests_adapter.create_https_adapter(
+            tls_config,
+            use_host_header=self.tls_use_host_header,
+            server_name=self._tls_server_name,
+            verify_proxy=self._tls_verify_proxy,
+            client_cert_error=self._tls_client_cert_error,
+        )
 
 
 def create_http_client(
@@ -1131,6 +1149,7 @@ def create_http_client(
     logger: logging.Logger | logging.LoggerAdapter | None = None,
     *,
     agnostic: bool = False,
+    backend: object = 'requests',
     aia_chasing_max_depth: int = DEFAULT_AIA_CHASING_MAX_DEPTH,
     tls_server_name: str | None = None,
     tls_verify_proxy: bool = False,
@@ -1143,7 +1162,21 @@ def create_http_client(
     HTTPS proxies separately using system trust. `tls_client_cert_error`, if given, classifies local client
     certificate and key loading failures without changing handshake or request errors.
     """
-    return RequestsWrapper(
+    wrapper = RequestsWrapper
+    if agnostic and backend != 'requests':
+        if backend != 'httpx2':
+            raise ConfigurationError('http_backend must be either requests or httpx2')
+
+        try:
+            from .httpx2_adapter import HTTPX2Wrapper
+        except ModuleNotFoundError as exc:
+            raise ConfigurationError(
+                'http_backend is set to httpx2, but httpx2 or a dependency is not installed'
+            ) from exc
+
+        wrapper = HTTPX2Wrapper
+
+    return wrapper(
         instance or {},
         init_config,
         remapper,
@@ -1432,7 +1465,12 @@ class AuthTokenOAuthReader(object):
         if self._token is None or get_timestamp() >= self._expiration or 'error' in request:
             client = _http_utils.oauth2.BackendApplicationClient(client_id=self._client_id)
             oauth = requests_oauthlib.OAuth2Session(client=client)
-            response = oauth.fetch_token(**self._fetch_options)
+            if configure_session := request.get('configure_token_session'):
+                with closing(oauth):
+                    configure_session(oauth)
+                    response = oauth.fetch_token(**self._fetch_options)
+            else:
+                response = oauth.fetch_token(**self._fetch_options)
 
             # https://www.rfc-editor.org/rfc/rfc6749#section-5.2
             if 'error' in response:
@@ -1495,12 +1533,18 @@ class DCOSAuthTokenReader(object):
                 encoded = jwt.encode({'uid': self._service_account, 'exp': exp}, serialized_private, algorithm='RS256')
 
                 headers = {'Content-type': 'application/json'}
-                r = requests.post(
-                    url=self._login_url,
-                    json={'uid': self._service_account, 'token': encoded, 'exp': exp},
-                    headers=headers,
-                    verify=False,
-                )
+                options = {
+                    'url': self._login_url,
+                    'json': {'uid': self._service_account, 'token': encoded, 'exp': exp},
+                    'headers': headers,
+                    'verify': False,
+                }
+                if configure_session := request.get('configure_token_session'):
+                    with requests.Session() as session:
+                        configure_session(session)
+                        r = session.post(**options)
+                else:
+                    r = requests.post(**options)
                 r.raise_for_status()
 
                 self._token = r.json().get('token')
