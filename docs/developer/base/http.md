@@ -102,7 +102,9 @@ instance YAML settings.
 - **`tls_server_fingerprint`**: Pins a provisioned SHA-1 leaf certificate fingerprint (40 hexadecimal digits) for a
   private endpoint. The pin replaces CA and hostname verification: the client checks the peer certificate on the actual
   TLS connection before sending any HTTP bytes. A mismatch fails closed without sending the request. This mode requires
-  direct HTTPS and does not use proxies, redirects, connection reuse, or AIA fallback.
+  direct HTTPS and does not use proxies, redirects, connection reuse, or AIA fallback. Requests that configure a client
+  certificate, private key, or separate auth-token handler are rejected. CA and hostname settings, TLS name overrides
+  (including Host-header mode), and custom cipher and protocol settings do not apply to the pinned connection.
 
 ## Disabling authentication
 

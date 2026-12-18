@@ -840,6 +840,11 @@ class RequestsWrapper(object):
                 raise HTTPClientInvalidURLError('A pinned TLS request requires HTTPS')
             if self.auth_token_handler is not None:
                 raise HTTPClientRequestError('A pinned TLS request cannot use a separate auth token handler')
+            if options.get('cert') is not None or any(
+                self.tls_config.get(key) is not None
+                for key in ('tls_cert', 'tls_private_key', 'tls_private_key_password')
+            ):
+                raise HTTPClientRequestError('A pinned TLS request cannot use a client certificate or private key')
             # Keep credential-bearing requests on the direct pinned connection only.
             options.update(allow_redirects=False, proxies={}, persist=False)
         if self.log_requests:

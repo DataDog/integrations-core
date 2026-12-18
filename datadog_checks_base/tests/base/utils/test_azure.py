@@ -12,7 +12,12 @@ from cryptography.hazmat.primitives import hashes, serialization
 
 from datadog_checks.base.stubs.http import FakeHTTPClient, FakeHTTPResponse
 from datadog_checks.base.utils import azure
-from datadog_checks.base.utils.http_exceptions import HTTPClientConnectionError
+from datadog_checks.base.utils.http import create_http_client
+from datadog_checks.base.utils.http_exceptions import (
+    HTTPClientConnectionError,
+    HTTPClientConnectTimeoutError,
+    HTTPClientSSLError,
+)
 
 from .http.test_tls_and_certs import cert_builder, cert_name, private_key, run_server, write_cert
 
@@ -221,9 +226,51 @@ def test_partial_hosted_environment_does_not_fall_back(http, workload_environmen
     assert not http.requests
 
 
+# IMDS retries transient statuses on the same endpoint, with a separate connect and read timeout.
+@pytest.mark.parametrize(
+    'statuses,delays',
+    [
+        ([404, 429, 503, 200], [1.6, 3.2]),
+        ([410, 410, 410, 410, 410, 410], [5, 10, 20, 40]),
+        ([503, 403], []),
+    ],
+    ids=['transient-recovery', 'extended-410-and-limit', 'terminal'],
+)
+def test_imds_retry_policy(http, monkeypatch, statuses, delays):
+    waits = []
+    monkeypatch.setattr(azure, 'sleep', waits.append, raising=False)
+    for status in statuses:
+        http.register_response('GET', IMDS, FakeHTTPResponse(status_code=status, json_result=TOKEN_PAYLOAD), once=True)
+    if statuses[-1] == 200:
+        assert azure.get_azure_access_token(SCOPE).token == 'synthetic-token'
+    else:
+        with pytest.raises(azure.AzureTokenError, match=str(statuses[-1])):
+            azure.get_azure_access_token(SCOPE)
+    assert len(http.requests) == len(statuses)
+    assert all(request.options['timeout'] == (2, 10) for request in http.requests)
+    assert waits == delays
+
+
+@pytest.mark.parametrize('error', [HTTPClientConnectTimeoutError('connect timeout'), HTTPClientSSLError('TLS error')])
+def test_imds_does_not_retry_transport_failures(http, error):
+    http.register_response('GET', IMDS, error)
+    with pytest.raises(azure.AzureTokenError, match='could not connect or complete'):
+        azure.get_azure_access_token(SCOPE)
+    assert len(http.requests) == 1
+
+
+def test_hosted_identity_does_not_retry_transient_status(http, monkeypatch):
+    monkeypatch.setenv('IDENTITY_ENDPOINT', HOSTED)
+    monkeypatch.setenv('IDENTITY_HEADER', 'synthetic-header')
+    http.register_response('GET', HOSTED, FakeHTTPResponse(status_code=503))
+    with pytest.raises(azure.AzureTokenError, match='503'):
+        azure.get_azure_access_token(SCOPE)
+    assert len(http.requests) == 1
+
+
 # An unverified peer must receive no HTTP bytes, and a verified peer cannot forward the identity secret.
-@pytest.mark.parametrize('scenario', ['match', 'mismatch', 'redirect', 'http'])
-def test_service_fabric_pinned_connection(monkeypatch, workload_environment, caplog, tmp_path, scenario):
+@pytest.mark.parametrize('scenario', ['match', 'mismatch', 'redirect'])
+def test_pinned_connection(monkeypatch, workload_environment, caplog, tmp_path, scenario):
     requests_seen = []
     request_lines = []
     handshakes = []
@@ -268,9 +315,9 @@ def test_service_fabric_pinned_connection(monkeypatch, workload_environment, cap
     fingerprint = certificate.fingerprint(hashes.SHA1()).hex().upper()
     secret = 'synthetic-service-fabric-secret'
     for name, value in {
-        'IDENTITY_ENDPOINT': f'{"http" if scenario == "http" else "https"}://{host}/token',
+        'IDENTITY_ENDPOINT': f'https://{host}/token',
         'IDENTITY_HEADER': secret,
-        'IDENTITY_SERVER_THUMBPRINT': '0' * 40 if scenario == 'mismatch' else fingerprint,
+        'IDENTITY_SERVER_THUMBPRINT': ':'.join(fingerprint[i : i + 2] for i in range(0, len(fingerprint), 2)),
         'HTTPS_PROXY': 'http://127.0.0.1:1',
         'NO_PROXY': '',
     }.items():
@@ -281,17 +328,28 @@ def test_service_fabric_pinned_connection(monkeypatch, workload_environment, cap
             token = azure.get_azure_access_token(SCOPE)
             assert (token.token, token.expires_on) == ('synthetic-token', 2000000000)
         else:
-            with pytest.raises(azure.AzureTokenError) as error:
-                azure.get_azure_access_token(SCOPE)
-            assert secret not in str(error.value)
+            pin = '0' * 40 if scenario == 'mismatch' else fingerprint
+            client = create_http_client({}, {}, agnostic=True, tls_server_fingerprint=pin)
+            try:
+                if scenario == 'mismatch':
+                    with pytest.raises(HTTPClientSSLError):
+                        client.get(f'https://{host}/token', headers={'Secret': secret})
+                else:
+                    with client.get(
+                        f'https://{host}/token', headers={'Secret': secret}, allow_redirects=True
+                    ) as response:
+                        assert response.status_code == 307
+            finally:
+                client.close()
     assert secret not in caplog.text
-    if scenario in ('match', 'redirect'):
+    if scenario == 'match':
         assert requests_seen == [({'api-version': ['2019-07-01-preview'], 'resource': [RESOURCE]}, secret)]
-        assert len(request_lines) == 1
+    elif scenario == 'redirect':
+        assert requests_seen == [({}, secret)]
     else:
-        assert not request_lines
         assert not requests_seen
-    assert len(handshakes) == (0 if scenario == 'http' else 1)
+    assert len(request_lines) == len(requests_seen)
+    assert len(handshakes) == 1
 
 
 @pytest.mark.parametrize(

@@ -45,6 +45,31 @@ AIA_GET_KWARGS = {
 }
 
 
+def test_http_client_rejects_malformed_pin():
+    with pytest.raises(ValueError, match='40 hexadecimal digits'):
+        create_http_client({}, {}, agnostic=True, tls_server_fingerprint='not-a-pin')
+
+
+@pytest.mark.parametrize(
+    'url,instance,options,error',
+    [
+        ('http://127.0.0.1:1', {}, {}, 'requires HTTPS'),
+        ('https://127.0.0.1:1', {'auth_token': {}}, {}, 'auth token handler'),
+        ('https://127.0.0.1:1', {'tls_cert': 'synthetic.pem'}, {}, 'client certificate'),
+        ('https://127.0.0.1:1', {}, {'cert': ('synthetic.pem', 'synthetic.key')}, 'client certificate'),
+    ],
+    ids=['http', 'auth-token', 'configured-client-cert', 'request-client-cert'],
+)
+def test_http_client_rejects_incompatible_pin_options(monkeypatch, url, instance, options, error):
+    monkeypatch.setattr(http_module, 'create_auth_token_handler', lambda config: object())
+    client = create_http_client(instance, {}, agnostic=True, tls_server_fingerprint='0' * 40)
+    try:
+        with pytest.raises(HTTPClientRequestError, match=error):
+            client.get(url, **options)
+    finally:
+        client.close()
+
+
 def private_key():
     return rsa.generate_private_key(public_exponent=65537, key_size=2048)
 

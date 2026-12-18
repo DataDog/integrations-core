@@ -9,7 +9,7 @@ from contextlib import closing
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
-from time import time
+from time import sleep, time
 from urllib.parse import urlsplit
 
 from datadog_checks.base.utils.http import create_http_client
@@ -35,9 +35,16 @@ def get_azure_access_token(
     """Acquire a fresh Azure access token for a single scope.
 
     With `workload_identity=True`, use the federated token file and allow explicit client and tenant IDs to override the
-    environment. Otherwise, select managed or workload identity based on the Azure hosting environment. The caller owns
-    its database scope default and any token caching. Endpoint and credential-file settings come from the trusted Agent
-    process environment, not integration configuration.
+    environment. Otherwise, select managed or workload identity based on the Azure hosting environment. Service Fabric,
+    Azure Arc, and Cloud Shell reject an explicit `client_id`. Callers supply the scope and own token caching. Endpoint
+    and credential-file settings come from the trusted Agent process environment, not integration configuration.
+
+    Only VM IMDS retries HTTP 404, 410, 429, and 5xx, at most five times on the selected endpoint. Its per-request
+    connect and read timeouts are 2 and 10 seconds, respectively. Retries start immediately, then wait 1.6, 3.2, 6.4,
+    and 12.8 seconds (5, 10, 20, and 40 seconds when the preceding response is 410). Transport failures do not retry.
+
+    Raises `AzureTokenError` on invalid configuration, request failure, or an unusable response. Error messages exclude
+    credential and response contents.
     """
     if not scope:
         raise AzureTokenError('An Azure token scope is required')
@@ -54,7 +61,7 @@ def get_azure_access_token(
     params = {'resource': scope.removesuffix('/.default')}
     if client_id:
         params['client_id'] = client_id
-    arc = cloud_shell = False
+    arc = cloud_shell = imds = False
     fingerprint = None
     if endpoint:
         if identity_header:
@@ -95,9 +102,12 @@ def get_azure_access_token(
         authority = env.get('AZURE_POD_IDENTITY_AUTHORITY_HOST', 'http://169.254.169.254').rstrip('/')
         endpoint = f'{authority}/metadata/identity/oauth2/token'
         params['api-version'] = '2018-02-01'
+        imds = True
 
     with closing(_token_client(managed=True, tls_server_fingerprint=fingerprint)) as http:
         try:
+            if imds:
+                return _imds_token(http, endpoint, params, headers)
             requested_at = int(time())
             if cloud_shell:
                 with http.post(endpoint, data=params, headers=headers, allow_redirects=False) as response:
@@ -112,6 +122,19 @@ def get_azure_access_token(
                 return _access_token(response, requested_at)
         except HTTPClientError:
             raise AzureTokenError('Azure managed identity token request could not connect or complete') from None
+
+
+def _imds_token(http: HTTPClient, endpoint: str, params: dict[str, str], headers: dict[str, str]) -> AzureAccessToken:
+    delays = iter(((0, 0), (1.6, 5), (3.2, 10), (6.4, 20), (12.8, 40)))
+    while True:
+        requested_at = int(time())
+        with http.get(endpoint, params=params, headers=headers, allow_redirects=False, timeout=(2, 10)) as response:
+            status = response.status_code
+            if not (status in (404, 410, 429) or 500 <= status <= 599) or (waits := next(delays, None)) is None:
+                return _access_token(response, requested_at)
+        delay = waits[1] if status == 410 else waits[0]
+        if delay:
+            sleep(delay)
 
 
 def _workload_token(scope: str, client_id: str | None, tenant_id: str | None) -> AzureAccessToken:
