@@ -20,7 +20,9 @@ from .config_models import ConfigMixin
 from .constants import (
     CLIENT_STATE_TTL,
     DEVICE_TAGS_REFRESH_INTERVAL,
+    MAX_ROAM_STATE_ENTRIES,
     OPTIONAL_ENDPOINT_STATUS_CODES,
+    ROAM_STATE_GRACE_POLLS,
     STAT_FALLBACK_STATUS_CODES,
     STAT_REPROBE_INTERVAL,
 )
@@ -134,8 +136,10 @@ DeviceIdentity = tuple[str | None, str | None, str]
 ClientCountBucket = tuple[str | None, str | None, str | None, str, str | None, str | None, str | None]
 
 GATEWAY_FALLBACK_CLIENT_TYPES = frozenset({'vpn', 'teleport'})
-ROAM_STATE_GRACE_POLLS = 2
-MAX_ROAM_STATE_ENTRIES = 10_000
+
+
+def _is_enriched_client_bucket(bucket: ClientCountBucket) -> bool:
+    return bucket[4] is not None or bucket[5] is not None or bucket[6] is not None
 
 
 def _device_identity_tags(namespace: str, info: DeviceIdentity | None) -> list[str]:
@@ -249,8 +253,8 @@ class UbiquitiUnifiCheck(AgentCheck, ConfigMixin):
         self._seen_site_device_buckets: dict[str, set[tuple[str, str]]] = {}
         self._seen_site_vpn_types: dict[str, set[str]] = {}
         self._seen_site_client_types: dict[str, set[str]] = {}
-        # site_id -> bucket -> monotonic time the bucket last had clients.
-        self._seen_client_count_buckets: dict[str, dict[ClientCountBucket, float]] = {}
+        # site_id -> bucket -> (monotonic time last had clients, whether a transition zero was emitted).
+        self._seen_client_count_buckets: dict[str, dict[ClientCountBucket, tuple[float, bool]]] = {}
         # (site_id, client_key) -> (last roam_count, consecutive missed polls).
         self._last_client_roam_counts: OrderedDict[tuple[str, str], tuple[float, int]] = OrderedDict()
         self.check_initializations.append(self._parse_config)
@@ -317,6 +321,7 @@ class UbiquitiUnifiCheck(AgentCheck, ConfigMixin):
 
         sites = [site for site in client.iter_sites() if self._matches_site(site)]
         active_site_ids: set[str] = set()
+        polled_roam_sites: set[str] = set()
         ndm_items: list[MetadataItem] = []
 
         for site in sites:
@@ -326,11 +331,14 @@ class UbiquitiUnifiCheck(AgentCheck, ConfigMixin):
             active_site_ids.add(site_id)
             site_ref = str(site.get('internalReference') or site_id)
             site_name = str(site.get('name') or site_ref)
-            self._collect_site(client, site_id, site_ref, site_name, ndm_items)
+            if self._collect_site(client, site_id, site_ref, site_name, ndm_items):
+                polled_roam_sites.add(site_id)
 
         for roam_key in list(self._last_client_roam_counts):
             if roam_key[0] not in active_site_ids:
                 del self._last_client_roam_counts[roam_key]
+
+        self._enforce_roam_state_cap(polled_roam_sites)
 
         if self.config.send_ndm_metadata and ndm_items:
             namespace = self.config.namespace or 'default'
@@ -479,7 +487,7 @@ class UbiquitiUnifiCheck(AgentCheck, ConfigMixin):
         site_ref: str,
         site_name: str,
         ndm_items: list[MetadataItem],
-    ) -> None:
+    ) -> bool:
         site_tags = [*self._base_tags, f'site:{site_ref}', f'site_name:{site_name}']
         namespace = self.config.namespace or 'default'
 
@@ -645,7 +653,7 @@ class UbiquitiUnifiCheck(AgentCheck, ConfigMixin):
 
         stat_sta = self._fetch_site_stat_sta(client, site_ref)
         stat_sta_by_mac = _index_stat_sta(stat_sta) if stat_sta is not None else {}
-        self._collect_site_clients(
+        roam_polled = self._collect_site_clients(
             client,
             site_id,
             site_ref,
@@ -669,6 +677,8 @@ class UbiquitiUnifiCheck(AgentCheck, ConfigMixin):
                 device_info_by_serial=device_info_by_serial,
                 site_gateway_info=site_gateway_info,
             )
+
+        return roam_polled
 
     def _fetch_devices_data(
         self,
@@ -1161,6 +1171,29 @@ class UbiquitiUnifiCheck(AgentCheck, ConfigMixin):
                 if tx_power is not None:
                     self.gauge('radio.tx_power', tx_power, tags=radio_tags)
 
+    def _emit_client_count(
+        self,
+        bucket: ClientCountBucket,
+        count: int,
+        base_client_tags: list[str],
+    ) -> None:
+        dev_serial, dev_name, dev_type, cli_type, radio_band, essid, network = bucket
+        bucket_tags = [*base_client_tags]
+        if dev_serial:
+            bucket_tags.append(f'device_id:{dev_serial}')
+        if dev_name:
+            bucket_tags.append(f'device_name:{dev_name}')
+        if dev_type:
+            bucket_tags.append(f'device_type:{dev_type}')
+        bucket_tags.append(f'client_type:{cli_type}')
+        if radio_band:
+            bucket_tags.append(f'radio_band:{radio_band}')
+        if essid:
+            bucket_tags.append(f'ssid:{essid}')
+        if network:
+            bucket_tags.append(f'network:{network}')
+        self.gauge('client.count', count, tags=bucket_tags)
+
     def _collect_site_clients(
         self,
         client: UnifiClient,
@@ -1174,134 +1207,136 @@ class UbiquitiUnifiCheck(AgentCheck, ConfigMixin):
         stat_sta_by_mac: dict[str, dict[str, Any]],
         stat_sta_available: bool,
         now_ts: float,
-    ) -> None:
+    ) -> bool:
         try:
-            client_counts: Counter[str] = Counter()
-            grouped_counts: Counter[ClientCountBucket] = Counter()
-            seen_roam_keys: set[tuple[str, str]] = set()
-            base_client_tags = [*site_tags, f'site_id:{site_id}', f'device_namespace:{namespace}']
-            collect_client_metrics = bool(self.config.collect_client_metrics)
-            for cli in client.iter_clients(site_id):
-                raw_type = cli.get('type')
-                cli_type = raw_type.strip().lower() if isinstance(raw_type, str) and raw_type.strip() else 'unknown'
-                client_counts[cli_type] += 1
-
-                uplink_id = cli.get('uplinkDeviceId')
-                dev_info: DeviceIdentity | None = (
-                    device_info_by_id.get(uplink_id) if isinstance(uplink_id, str) else None
-                )
-                if dev_info is None and cli_type in GATEWAY_FALLBACK_CLIENT_TYPES:
-                    dev_info = site_gateway_info
-
-                dev_serial = dev_info[0] if dev_info is not None else None
-                dev_name = dev_info[1] if dev_info is not None else None
-                dev_type = dev_info[2] if dev_info is not None else None
-
-                raw_mac = cli.get('macAddress')
-                mac_key = normalize_mac_serial(raw_mac)
-                sta = stat_sta_by_mac.get(mac_key) if mac_key else None
-
-                essid = _sanitize_tag_value(sta.get('essid')) if sta is not None else None
-                network = _sanitize_tag_value(sta.get('network')) if sta is not None else None
-                radio_band = normalize_stat_radio_band(sta.get('radio')) if sta is not None else None
-
-                grouped_counts[(dev_serial, dev_name, dev_type, cli_type, radio_band, essid, network)] += 1
-
-                if not collect_client_metrics:
-                    continue
-
-                client_tags = [*base_client_tags]
-                if dev_serial:
-                    client_tags.append(f'device_id:{dev_serial}')
-                if dev_name:
-                    client_tags.append(f'device_name:{dev_name}')
-                if dev_type:
-                    client_tags.append(f'device_type:{dev_type}')
-
-                raw_id = cli.get('id')
-                if isinstance(raw_id, str) and raw_id.strip():
-                    client_tags.append(f'client_id:{raw_id.strip()}')
-
-                if isinstance(raw_mac, str) and raw_mac.strip():
-                    client_tags.append(f'client_mac:{raw_mac.strip().lower()}')
-
-                sanitized_name = _sanitize_tag_value(cli.get('name'))
-                if sanitized_name:
-                    client_tags.append(f'client_name:{sanitized_name}')
-
-                client_tags.append(f'client_type:{cli_type}')
-
-                access = cli.get('access')
-                if isinstance(access, dict):
-                    raw_access_type = access.get('type')
-                    if isinstance(raw_access_type, str) and raw_access_type.strip():
-                        client_tags.append(f'client_access:{raw_access_type.strip().lower()}')
-
-                if sta is not None:
-                    sw_port = sta.get('sw_port')
-                    if isinstance(sw_port, int) and not isinstance(sw_port, bool) and sw_port > 0:
-                        client_tags.append(f'uplink_port:{sw_port}')
-                    elif isinstance(sw_port, str) and sw_port.strip():
-                        client_tags.append(f'uplink_port:{sw_port.strip()}')
-
-                    if essid:
-                        client_tags.append(f'ssid:{essid}')
-                    if network:
-                        client_tags.append(f'network:{network}')
-                    if radio_band:
-                        client_tags.append(f'radio_band:{radio_band}')
-
-                self.gauge('client.connected', 1, tags=client_tags)
-                connected_ts = _parse_iso_timestamp(cli.get('connectedAt'))
-                if connected_ts is not None:
-                    self.gauge('client.connection_duration', max(0.0, now_ts - connected_ts), tags=client_tags)
-
-                if sta is not None:
-                    client_key = mac_key or (raw_id.strip() if isinstance(raw_id, str) and raw_id.strip() else None)
-                    self._submit_client_stat_metrics(
-                        sta,
-                        cli_type,
-                        client_tags,
-                        site_id=site_id,
-                        client_key=client_key,
-                        seen_roam_keys=seen_roam_keys,
-                    )
-
-            # Zero out recently seen buckets that emptied; forget buckets unseen for CLIENT_STATE_TTL.
-            now = time.monotonic()
-            seen_buckets = self._seen_client_count_buckets.setdefault(site_id, {})
-            for bucket in grouped_counts:
-                seen_buckets[bucket] = now
-            for bucket, last_seen in list(seen_buckets.items()):
-                if now - last_seen >= CLIENT_STATE_TTL:
-                    del seen_buckets[bucket]
-            for bucket in seen_buckets:
-                dev_serial, dev_name, dev_type, cli_type, radio_band, essid, network = bucket
-                bucket_tags = [*base_client_tags]
-                if dev_serial:
-                    bucket_tags.append(f'device_id:{dev_serial}')
-                if dev_name:
-                    bucket_tags.append(f'device_name:{dev_name}')
-                if dev_type:
-                    bucket_tags.append(f'device_type:{dev_type}')
-                bucket_tags.append(f'client_type:{cli_type}')
-                if radio_band:
-                    bucket_tags.append(f'radio_band:{radio_band}')
-                if essid:
-                    bucket_tags.append(f'ssid:{essid}')
-                if network:
-                    bucket_tags.append(f'network:{network}')
-                self.gauge('client.count', grouped_counts.get(bucket, 0), tags=bucket_tags)
-
-            seen_types = self._seen_site_client_types.setdefault(site_id, set())
-            for cli_type in seen_types | set(client_counts.keys()):
-                self.gauge('site.clients', client_counts.get(cli_type, 0), tags=[*site_tags, f'client_type:{cli_type}'])
-            seen_types.update(client_counts.keys())
-
-            if collect_client_metrics and stat_sta_available:
-                self._prune_site_roam_counts(site_id, seen_roam_keys)
+            clients = list(client.iter_clients(site_id))
         except (HTTPClientError, ValueError) as e:
             self.warning('Failed to collect clients for site %s: %s', site_ref, e)
+            return False
+
+        client_counts: Counter[str] = Counter()
+        grouped_counts: Counter[ClientCountBucket] = Counter()
+        seen_roam_keys: set[tuple[str, str]] = set()
+        base_client_tags = [*site_tags, f'site_id:{site_id}', f'device_namespace:{namespace}']
+        collect_client_metrics = bool(self.config.collect_client_metrics)
+        for cli in clients:
+            raw_type = cli.get('type')
+            cli_type = raw_type.strip().lower() if isinstance(raw_type, str) and raw_type.strip() else 'unknown'
+            client_counts[cli_type] += 1
+
+            uplink_id = cli.get('uplinkDeviceId')
+            dev_info: DeviceIdentity | None = device_info_by_id.get(uplink_id) if isinstance(uplink_id, str) else None
+            if dev_info is None and cli_type in GATEWAY_FALLBACK_CLIENT_TYPES:
+                dev_info = site_gateway_info
+
+            dev_serial = dev_info[0] if dev_info is not None else None
+            dev_name = dev_info[1] if dev_info is not None else None
+            dev_type = dev_info[2] if dev_info is not None else None
+
+            raw_mac = cli.get('macAddress')
+            mac_key = normalize_mac_serial(raw_mac)
+            sta = stat_sta_by_mac.get(mac_key) if mac_key else None
+
+            essid = _sanitize_tag_value(sta.get('essid')) if sta is not None else None
+            network = _sanitize_tag_value(sta.get('network')) if sta is not None else None
+            radio_band = normalize_stat_radio_band(sta.get('radio')) if sta is not None else None
+
+            grouped_counts[(dev_serial, dev_name, dev_type, cli_type, radio_band, essid, network)] += 1
+
+            if not collect_client_metrics:
+                continue
+
+            client_tags = [*base_client_tags]
+            if dev_serial:
+                client_tags.append(f'device_id:{dev_serial}')
+            if dev_name:
+                client_tags.append(f'device_name:{dev_name}')
+            if dev_type:
+                client_tags.append(f'device_type:{dev_type}')
+
+            raw_id = cli.get('id')
+            if isinstance(raw_id, str) and raw_id.strip():
+                client_tags.append(f'client_id:{raw_id.strip()}')
+
+            if isinstance(raw_mac, str) and raw_mac.strip():
+                client_tags.append(f'client_mac:{raw_mac.strip().lower()}')
+
+            sanitized_name = _sanitize_tag_value(cli.get('name'))
+            if sanitized_name:
+                client_tags.append(f'client_name:{sanitized_name}')
+
+            client_tags.append(f'client_type:{cli_type}')
+
+            access = cli.get('access')
+            if isinstance(access, dict):
+                raw_access_type = access.get('type')
+                if isinstance(raw_access_type, str) and raw_access_type.strip():
+                    client_tags.append(f'client_access:{raw_access_type.strip().lower()}')
+
+            if sta is not None:
+                sw_port = sta.get('sw_port')
+                if isinstance(sw_port, int) and not isinstance(sw_port, bool) and sw_port > 0:
+                    client_tags.append(f'uplink_port:{sw_port}')
+                elif isinstance(sw_port, str) and sw_port.strip():
+                    client_tags.append(f'uplink_port:{sw_port.strip()}')
+
+                if essid:
+                    client_tags.append(f'ssid:{essid}')
+                if network:
+                    client_tags.append(f'network:{network}')
+                if radio_band:
+                    client_tags.append(f'radio_band:{radio_band}')
+
+            self.gauge('client.connected', 1, tags=client_tags)
+            connected_ts = _parse_iso_timestamp(cli.get('connectedAt'))
+            if connected_ts is not None:
+                self.gauge('client.connection_duration', max(0.0, now_ts - connected_ts), tags=client_tags)
+
+            if sta is not None:
+                client_key = mac_key or (raw_id.strip() if isinstance(raw_id, str) and raw_id.strip() else None)
+                self._submit_client_stat_metrics(
+                    sta,
+                    cli_type,
+                    client_tags,
+                    site_id=site_id,
+                    client_key=client_key,
+                    seen_roam_keys=seen_roam_keys,
+                )
+
+        # Zero out recently seen buckets that emptied; forget buckets unseen for CLIENT_STATE_TTL
+        # after emitting at least one transition zero. When /stat/sta is unavailable, leave enriched
+        # buckets untouched rather than emitting false zeros.
+        now = time.monotonic()
+        seen_buckets = self._seen_client_count_buckets.setdefault(site_id, {})
+        for bucket, count in grouped_counts.items():
+            seen_buckets[bucket] = (now, False)
+            self._emit_client_count(bucket, count, base_client_tags)
+        for bucket, (last_seen, zero_emitted) in list(seen_buckets.items()):
+            if bucket in grouped_counts:
+                continue
+            if not stat_sta_available and _is_enriched_client_bucket(bucket):
+                continue
+            expired = now - last_seen >= CLIENT_STATE_TTL
+            if not zero_emitted:
+                self._emit_client_count(bucket, 0, base_client_tags)
+                if expired:
+                    del seen_buckets[bucket]
+                else:
+                    seen_buckets[bucket] = (last_seen, True)
+            elif expired:
+                del seen_buckets[bucket]
+            else:
+                self._emit_client_count(bucket, 0, base_client_tags)
+
+        seen_types = self._seen_site_client_types.setdefault(site_id, set())
+        for cli_type in seen_types | set(client_counts.keys()):
+            self.gauge('site.clients', client_counts.get(cli_type, 0), tags=[*site_tags, f'client_type:{cli_type}'])
+        seen_types.update(client_counts.keys())
+
+        if collect_client_metrics and stat_sta_available:
+            self._prune_site_roam_counts(site_id, seen_roam_keys)
+            return True
+        return False
 
     def _prune_site_roam_counts(self, site_id: str, seen_roam_keys: set[tuple[str, str]]) -> None:
         for roam_key in list(self._last_client_roam_counts):
@@ -1314,12 +1349,21 @@ class UbiquitiUnifiCheck(AgentCheck, ConfigMixin):
             else:
                 self._last_client_roam_counts[roam_key] = (prev_roam, next_missed)
 
-        if len(self._last_client_roam_counts) > MAX_ROAM_STATE_ENTRIES:
-            for roam_key in list(self._last_client_roam_counts):
-                if len(self._last_client_roam_counts) <= MAX_ROAM_STATE_ENTRIES:
-                    break
-                if self._last_client_roam_counts[roam_key][1] > 0:
-                    del self._last_client_roam_counts[roam_key]
+    def _enforce_roam_state_cap(self, polled_sites: set[str]) -> None:
+        if len(self._last_client_roam_counts) <= MAX_ROAM_STATE_ENTRIES:
+            return
+        # Prefer evicting inactive entries from sites that completed a sweep this cycle first,
+        # preserving baselines on sites whose poll failed this cycle when possible.
+        for roam_key in list(self._last_client_roam_counts):
+            if len(self._last_client_roam_counts) <= MAX_ROAM_STATE_ENTRIES:
+                return
+            if roam_key[0] in polled_sites and self._last_client_roam_counts[roam_key][1] > 0:
+                del self._last_client_roam_counts[roam_key]
+        for roam_key in list(self._last_client_roam_counts):
+            if len(self._last_client_roam_counts) <= MAX_ROAM_STATE_ENTRIES:
+                return
+            if self._last_client_roam_counts[roam_key][1] > 0:
+                del self._last_client_roam_counts[roam_key]
 
     def _submit_client_stat_metrics(
         self,
