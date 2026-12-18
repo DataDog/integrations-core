@@ -29,7 +29,17 @@ No additional installation is needed on your server.
 
 ### Configuration
 
-Follow the [Crossplane metrics guide][9] to expose metrics on the Crossplane core pod and on provider pods.
+#### Metric collection
+
+Follow the [Crossplane metrics guide][9] to expose metrics on the Crossplane core pod and on provider pods. The core pod (container `crossplane`) and provider pods (container `package-runtime`), including Upjet-based providers, serve Prometheus-format metrics at `/metrics` on port `8080` by default.
+
+See the [Autodiscovery Integration Templates][3] for guidance on applying the parameters below. On the core pod, set the annotation through the Crossplane Helm chart's `customAnnotations` value. On provider pods, set it in a `DeploymentRuntimeConfig` referenced by the provider's `runtimeConfigRef`.
+
+| Parameter            | Value                                                      |
+| -------------------- | ---------------------------------------------------------- |
+| `<INTEGRATION_NAME>` | `crossplane`                                               |
+| `<INIT_CONFIG>`      | blank or `{}`                                              |
+| `<INSTANCE_CONFIG>`  | `{"openmetrics_endpoint": "http://%%host%%:8080/metrics"}` |
 
 Every provider exposes the same metric names, so map the `pkg.crossplane.io/provider` pod label to a `crossplane_provider` tag to tell providers apart. See [Kubernetes tag extraction][10] for how to map pod labels to tags.
 
@@ -80,5 +90,5 @@ Need help? Contact [Datadog support][7].
 [8]: https://github.com/DataDog/integrations-core/blob/master/crossplane/assets/service_checks.json
 [9]: https://docs.crossplane.io/latest/guides/metrics/
 [10]: https://docs.datadoghq.com/containers/kubernetes/tag/
-[11]: https://docs.datadoghq.com/containers/kubernetes/configuration/#event-collection
+[11]: https://docs.datadoghq.com/containers/kubernetes/configuration/#enable-kubernetes-event-collection
 [12]: https://docs.datadoghq.com/agent/kubernetes/log/
