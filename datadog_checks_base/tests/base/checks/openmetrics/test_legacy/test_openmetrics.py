@@ -2660,8 +2660,9 @@ def test_possible_urls_fall_back_for_root_http_client_errors():
     with mock.patch.object(
         OpenMetricsBaseCheck, 'send_request', side_effect=HTTPClientError('transport failed')
     ) as send_request:
+        check = OpenMetricsBaseCheck('openmetrics_check', {}, [instance])
         with pytest.raises(CheckException, match='could not connect to any'):
-            OpenMetricsBaseCheck('openmetrics_check', {}, [instance])
+            check.run_check_initializations()
 
     assert send_request.call_count == 2
 
