@@ -1,3 +1,5 @@
+# bypass-global-grok-parser-count-per-pipeline-checks
+# bypass-global-missing-date-remapper-checks
 id: cisco-ise
 metric_id: cisco-ise
 backend_only: false
@@ -295,6 +297,280 @@ facets:
     unit:
       family: time
       name: millisecond
+  - groups:
+      - OCSF
+    name: Actor Session Terminal
+    path: ocsf.actor.session.terminal
+    source: log
+  - groups:
+      - OCSF
+    name: Name
+    path: ocsf.actor.user.name
+    source: log
+  - groups:
+      - OCSF
+    name: API Operation
+    path: ocsf.api.operation
+    source: log
+  - groups:
+      - OCSF
+    name: API Request Elements Unique ID
+    path: ocsf.api.request.uid
+    source: log
+  - groups:
+      - OCSF
+    name: API Service Name
+    path: ocsf.api.service.name
+    source: log
+  - groups:
+      - OCSF
+    name: Certificate Issuer Details
+    path: ocsf.certificate.issuer
+    source: log
+  - groups:
+      - OCSF
+    name: Certificate Serial Number
+    path: ocsf.certificate.serial_number
+    source: log
+  - groups:
+      - OCSF
+    name: Certificate Subject Details
+    path: ocsf.certificate.subject
+    source: log
+  - groups:
+      - OCSF
+    name: Connection Info Session Unique ID
+    path: ocsf.connection_info.session.uid
+    source: log
+  - groups:
+      - OCSF
+    name: Connection Info UID
+    path: ocsf.connection_info.uid
+    source: log
+  - groups:
+      - OCSF
+    name: Device Hostname
+    path: ocsf.device.hostname
+    source: log
+  - groups:
+      - OCSF
+    name: Device Network Interface Name
+    path: ocsf.device.interface_name
+    source: log
+  - groups:
+      - OCSF
+    name: Device IP
+    path: ocsf.device.ip
+    source: log
+  - groups:
+      - OCSF
+    name: Device Name
+    path: ocsf.device.name
+    source: log
+  - groups:
+      - OCSF
+    name: Dst Endpoint Hostname
+    path: ocsf.dst_endpoint.hostname
+    source: log
+  - groups:
+      - OCSF
+    name: Destination Endpoint Network Interface Name
+    path: ocsf.dst_endpoint.interface_name
+    source: log
+  - groups:
+      - OCSF
+    name: Destination IP Address
+    path: ocsf.dst_endpoint.ip
+    source: log
+  - groups:
+      - OCSF
+    name: Destination Endpoint Name
+    path: ocsf.dst_endpoint.name
+    source: log
+  - facetType: range
+    groups:
+      - OCSF
+    name: Dst Endpoint Port
+    path: ocsf.dst_endpoint.port
+    source: log
+    type: integer
+  - facetType: range
+    groups:
+      - OCSF
+    name: Duration Milliseconds
+    path: ocsf.duration
+    source: log
+    type: integer
+  - groups:
+      - OCSF
+    name: Remote
+    path: ocsf.is_remote
+    source: log
+    type: boolean
+  - groups:
+      - OCSF
+    name: Message
+    path: ocsf.message
+    source: log
+  - groups:
+      - OCSF
+    name: Metadata Correlation UID
+    path: ocsf.metadata.correlation_uid
+    source: log
+  - groups:
+      - OCSF
+    name: Event Code
+    path: ocsf.metadata.event_code
+    source: log
+  - groups:
+      - OCSF
+    name: Metadata Log Name
+    path: ocsf.metadata.log_name
+    source: log
+  - groups:
+      - OCSF
+    name: Product Name
+    path: ocsf.metadata.product.name
+    source: log
+  - groups:
+      - OCSF
+    name: Vendor Name
+    path: ocsf.metadata.product.vendor_name
+    source: log
+  - groups:
+      - OCSF
+    name: Policy Name
+    path: ocsf.policy.name
+    source: log
+  - groups:
+      - OCSF
+    name: Service Name
+    path: ocsf.service.name
+    source: log
+  - groups:
+      - OCSF
+    name: Session Terminal
+    path: ocsf.session.terminal
+    source: log
+  - groups:
+      - OCSF
+    name: Session Unique ID
+    path: ocsf.session.uid
+    source: log
+  - groups:
+      - OCSF
+    name: Source Endpoint Hostname
+    path: ocsf.src_endpoint.hostname
+    source: log
+  - groups:
+      - OCSF
+    name: Source IP Address
+    path: ocsf.src_endpoint.ip
+    source: log
+  - groups:
+      - OCSF
+    name: Source Endpoint MAC Address
+    path: ocsf.src_endpoint.mac
+    source: log
+  - groups:
+      - OCSF
+    name: Source Endpoint Name
+    path: ocsf.src_endpoint.name
+    source: log
+  - groups:
+      - OCSF
+    name: Source Endpoint Owner Name
+    path: ocsf.src_endpoint.owner.name
+    source: log
+  - facetType: range
+    groups:
+      - OCSF
+    name: Src Endpoint Port
+    path: ocsf.src_endpoint.port
+    source: log
+    type: integer
+  - groups:
+      - OCSF
+    name: Source Endpoint Unique ID
+    path: ocsf.src_endpoint.uid
+    source: log
+  - groups:
+      - OCSF
+    name: Source Endpoint VLAN
+    path: ocsf.src_endpoint.vlan_uid
+    source: log
+  - groups:
+      - OCSF
+    name: Status Code
+    path: ocsf.status_code
+    source: log
+  - groups:
+      - OCSF
+    name: Status Detail
+    path: ocsf.status_detail
+    source: log
+  - facetType: range
+    groups:
+      - OCSF
+    name: Event Time
+    path: ocsf.time
+    source: log
+    type: integer
+  - groups:
+      - OCSF
+    name: Traffic Bytes In
+    path: ocsf.traffic.bytes_in
+    source: log
+  - groups:
+      - OCSF
+    name: Traffic Bytes Out
+    path: ocsf.traffic.bytes_out
+    source: log
+  - groups:
+      - OCSF
+    name: Traffic Packets In
+    path: ocsf.traffic.packets_in
+    source: log
+  - groups:
+      - OCSF
+    name: Traffic Packets Out
+    path: ocsf.traffic.packets_out
+    source: log
+  - groups:
+      - OCSF
+    name: User Domain
+    path: ocsf.user.domain
+    source: log
+  - groups:
+      - OCSF
+    name: Target Email Address
+    path: ocsf.user.email_addr
+    source: log
+  - groups:
+      - OCSF
+    name: User Full Name
+    path: ocsf.user.full_name
+    source: log
+  - groups:
+      - OCSF
+    name: Target Name
+    path: ocsf.user.name
+    source: log
+  - groups:
+      - OCSF
+    name: User Organization Name
+    path: ocsf.user.org.name
+    source: log
+  - groups:
+      - OCSF
+    name: User Phone Number
+    path: ocsf.user.phone_number
+    source: log
+  - groups:
+      - OCSF
+    name: Target Unique ID
+    path: ocsf.user.uid
+    source: log
 pipeline:
   type: pipeline
   name: Cisco ISE
@@ -873,7 +1149,7 @@ pipeline:
           sourceType: attribute
           target: network.client.ip
           targetType: attribute
-          preserveSource: false
+          preserveSource: true
           overrideOnConflict: false
         - type: attribute-remapper
           name: Map message class to evt.name
@@ -883,7 +1159,7 @@ pipeline:
           sourceType: attribute
           target: evt.name
           targetType: attribute
-          preserveSource: false
+          preserveSource: true
           overrideOnConflict: false
     - type: pipeline
       name: ISE authorization and access
@@ -1083,5 +1359,2202 @@ pipeline:
           sourceType: attribute
           target: usr.name
           targetType: attribute
-          preserveSource: false
+          preserveSource: true
           overrideOnConflict: false
+    - type: pipeline
+      name: OCSF pre transformations
+      enabled: true
+      ocsf:
+        isOcsf: true
+      filter:
+        query: "@cisco_ise.segment.number:0 @cisco_ise.message_code:*"
+      processors:
+        - type: string-builder-processor
+          name: Add product name
+          enabled: true
+          template: "Identity Services Engine"
+          target: ocsf.metadata.product.name
+          replaceMissing: false
+        - type: string-builder-processor
+          name: Add product vendor
+          enabled: true
+          template: "Cisco"
+          target: ocsf.metadata.product.vendor_name
+          replaceMissing: false
+        - type: attribute-remapper
+          name: Map `cisco_ise.message_code` to `ocsf.metadata.event_code`
+          enabled: true
+          sources:
+            - cisco_ise.message_code
+          sourceType: attribute
+          target: ocsf.metadata.event_code
+          targetType: attribute
+          preserveSource: true
+          overrideOnConflict: false
+        - type: attribute-remapper
+          name: Map `cisco_ise.category` to `ocsf.metadata.log_name`
+          enabled: true
+          sources:
+            - cisco_ise.category
+          sourceType: attribute
+          target: ocsf.metadata.log_name
+          targetType: attribute
+          preserveSource: true
+          overrideOnConflict: false
+        - type: attribute-remapper
+          name: Map `timestamp` to `ocsf.time`
+          enabled: true
+          sources:
+            - timestamp
+          sourceType: attribute
+          target: ocsf.time
+          targetType: attribute
+          preserveSource: true
+          overrideOnConflict: false
+        - type: attribute-remapper
+          name: Map `cisco_ise.message_text` to `ocsf.message`
+          enabled: true
+          sources:
+            - cisco_ise.message_text
+          sourceType: attribute
+          target: ocsf.message
+          targetType: attribute
+          preserveSource: true
+          overrideOnConflict: false
+        - type: string-builder-processor
+          name: Add correlation UID
+          enabled: true
+          template: "%{cisco_ise.node}/%{cisco_ise.message_id}"
+          target: ocsf.metadata.correlation_uid
+          replaceMissing: false
+    # Sibling of the Authentication [3002] (ISE administrator and portal login) sub-pipeline. This one covers
+    # RADIUS and TACACS+ AAA requests: the network access device goes on `device`, the ISE node on
+    # `dst_endpoint`/`service`, and it adds the security_control profile. Keep the shared parts (hoisted
+    # self-maps, severity, `user.name` placeholder, the `ocsf.tmp_actor` steps that fill
+    # `actor.user` from real identities only) in sync with the sibling.
+    - type: pipeline
+      name: OCSF sub pipeline for class Authentication [3002] (RADIUS and TACACS+)
+      enabled: true
+      ocsf:
+        isOcsf: true
+      filter:
+        query: "@cisco_ise.segment.number:0 @cisco_ise.message_code:(5200 OR 5201 OR 5203 OR 5231 OR 5232 OR 5233 OR 5234 OR 5236 OR 5237 OR 5400 OR 5401 OR 5403 OR 5404 OR 5405 OR 5406 OR 5407 OR 5409 OR 5410 OR 5411 OR 5412 OR 5418 OR 5419 OR 5420 OR 5421 OR 5422 OR 5423)"
+      processors:
+        - type: category-processor
+          name: ocsf.user.name
+          enabled: true
+          categories:
+            - filter:
+                query: "@cisco_ise.attributes.UserName:INVALID OR @cisco_ise.attributes.User:INVALID OR @cisco_ise.attributes.User-Name:INVALID OR (-@cisco_ise.attributes.UserName:* -@cisco_ise.attributes.User:* -@cisco_ise.attributes.User-Name:*)"
+              name: "Unknown"
+          target: ocsf.user.name
+        - type: grok-parser
+          name: Parse `cisco_ise.attributes.User-Name` to `ocsf.src_endpoint.hostname`
+          enabled: true
+          source: cisco_ise.attributes.User-Name
+          samples:
+            - "host/HOST-17.corp04.example.com"
+          grok:
+            supportRules: ""
+            matchRules: |
+              machine_identity host/%{notSpace:ocsf.src_endpoint.hostname}
+        - type: grok-parser
+          name: Parse `cisco_ise.attributes.Remote-Address` to `ocsf.src_endpoint.ip`, `ocsf.src_endpoint.name`
+          enabled: true
+          source: cisco_ise.attributes.Remote-Address
+          samples:
+            - "10.10.0.63"
+            - "Console"
+          grok:
+            supportRules: ""
+            matchRules: |
+              remote_ip %{ip:ocsf.src_endpoint.ip}
+              remote_name %{regex("[^\\n]+"):ocsf.src_endpoint.name}
+        - type: grok-parser
+          name: Parse `cisco_ise.attributes.FailureReason` to `ocsf.status_code`
+          enabled: true
+          source: cisco_ise.attributes.FailureReason
+          samples:
+            - "13011 Invalid TACACS+ request packet - possibly mismatched Shared Secrets"
+            - "22056 Subject not found in the applicable identity store(s)"
+          grok:
+            supportRules: ""
+            matchRules: |
+              reason_code %{regex("[0-9]+"):ocsf.status_code}%{data}
+        - type: grok-parser
+          name: Parse `message` to `ocsf.certificate.serial_number`
+          enabled: true
+          source: message
+          samples:
+            - "2026-11-10 16:42:55.383 +00:00 0000000753 5200 NOTICE Passed-Authentication: Authentication succeeded, EapAuthentication=EAP-TLS, Serial Number=4E E8 FD D7 81 2B 3F DA 9C 23 75 A4 2D E1 A7 1D 1F 0A 68 0D, Subject - Common Name=luis_tls_01,"
+          grok:
+            supportRules: ""
+            matchRules: |
+              cert_serial \d{4}-%{regex("[^\\n]*?")}, Serial Number=%{regex("[^,]+"):ocsf.certificate.serial_number},%{data}
+        - type: string-builder-processor
+          name: Add guest full name
+          enabled: true
+          template: "%{cisco_ise.attributes.Firstname} %{cisco_ise.attributes.Lastname}"
+          target: ocsf.user.full_name
+          replaceMissing: false
+        - type: grok-parser
+          name: Parse `cisco_ise.endpoint.mac_raw` to `ocsf.tmp_mac`
+          enabled: true
+          source: cisco_ise.endpoint.mac_raw
+          samples:
+            - "00005e00531e"
+            - "00005E00530F"
+          grok:
+            supportRules: |
+              _o1 %{regex("[0-9A-Fa-f]{2}"):ocsf.tmp_mac.o1:lowercase}
+              _o2 %{regex("[0-9A-Fa-f]{2}"):ocsf.tmp_mac.o2:lowercase}
+              _o3 %{regex("[0-9A-Fa-f]{2}"):ocsf.tmp_mac.o3:lowercase}
+              _o4 %{regex("[0-9A-Fa-f]{2}"):ocsf.tmp_mac.o4:lowercase}
+              _o5 %{regex("[0-9A-Fa-f]{2}"):ocsf.tmp_mac.o5:lowercase}
+              _o6 %{regex("[0-9A-Fa-f]{2}"):ocsf.tmp_mac.o6:lowercase}
+            matchRules: |
+              mac_bare %{_o1}%{_o2}%{_o3}%{_o4}%{_o5}%{_o6}
+        - type: string-builder-processor
+          name: Add colon-separated MAC from bare hex
+          enabled: true
+          template: "%{ocsf.tmp_mac.o1}:%{ocsf.tmp_mac.o2}:%{ocsf.tmp_mac.o3}:%{ocsf.tmp_mac.o4}:%{ocsf.tmp_mac.o5}:%{ocsf.tmp_mac.o6}"
+          target: ocsf.src_endpoint.mac
+          replaceMissing: false
+        - type: exclude-attribute
+          name: Remove intermediate `ocsf.tmp_mac`
+          enabled: true
+          attributeToExclude: ocsf.tmp_mac
+        - type: category-processor
+          name: ocsf.tmp_actor
+          enabled: true
+          categories:
+            - filter:
+                query: "@cisco_ise.message_code:(5232 OR 5233 OR 5234 OR 5419 OR 5420 OR 5421) OR @cisco_ise.attributes.Service-Type:\"Call Check\" OR @cisco_ise.attributes.UserType:Host"
+              name: "-"
+          target: ocsf.tmp_actor
+        - type: attribute-remapper
+          name: Map `ocsf.tmp_actor`, `cisco_ise.attributes.UserName`, `cisco_ise.attributes.User`, `cisco_ise.attributes.User-Name` to `ocsf.tmp_actor`
+          enabled: true
+          sources:
+            - ocsf.tmp_actor
+            - cisco_ise.attributes.UserName
+            - cisco_ise.attributes.User
+            - cisco_ise.attributes.User-Name
+          sourceType: attribute
+          target: ocsf.tmp_actor
+          targetType: attribute
+          preserveSource: true
+          overrideOnConflict: false
+        - type: grok-parser
+          name: Parse `ocsf.tmp_actor` to `ocsf.actor.user.name`
+          enabled: true
+          source: ocsf.tmp_actor
+          samples:
+            - "svc-user-01"
+            - "guest-01"
+          grok:
+            supportRules: ""
+            matchRules: |
+              actor %{regex("(?!(-|INVALID|([0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}|[0-9A-Fa-f]{12}|([0-9A-Fa-f]{4}\\.){2}[0-9A-Fa-f]{4})$)[^\\n]+"):ocsf.actor.user.name}
+        - type: exclude-attribute
+          name: Remove intermediate `ocsf.tmp_actor`
+          enabled: true
+          attributeToExclude: ocsf.tmp_actor
+        - type: schema-processor
+          name: Apply OCSF schema for 3002
+          enabled: true
+          mappers:
+            - type: schema-category-mapper
+              name: ocsf.activity_id
+              categories:
+                - filter:
+                    query: "@cisco_ise.message_code:(5200 OR 5201 OR 5231 OR 5237 OR 5400 OR 5401 OR 5405 OR 5406 OR 5411 OR 5412 OR 5418 OR 5423)"
+                  name: Logon
+                  id: 1
+                - filter:
+                    query: "@cisco_ise.message_code:*"
+                  name: Other
+                  id: 99
+              targets:
+                name: ocsf.activity_name
+                id: ocsf.activity_id
+              fallback:
+                values:
+                  ocsf.activity_name: Other
+                  ocsf.activity_id: "99"
+                sources:
+                  ocsf.activity_name:
+                    - cisco_ise.message_text
+            - type: schema-category-mapper
+              name: ocsf.severity_id
+              categories:
+                - filter:
+                    query: "@cisco_ise.severity:(DEBUG OR INFO OR NOTICE)"
+                  name: Informational
+                  id: 1
+                - filter:
+                    query: "@cisco_ise.severity:(WARN OR WARNING)"
+                  name: Low
+                  id: 2
+                - filter:
+                    query: "@cisco_ise.severity:ERROR"
+                  name: Medium
+                  id: 3
+                - filter:
+                    query: "@cisco_ise.severity:FATAL"
+                  name: Fatal
+                  id: 6
+                - filter:
+                    query: "@cisco_ise.severity:*"
+                  name: Other
+                  id: 99
+              targets:
+                name: ocsf.severity
+                id: ocsf.severity_id
+              fallback:
+                values:
+                  ocsf.severity: Other
+                  ocsf.severity_id: "99"
+                sources:
+                  ocsf.severity:
+                    - cisco_ise.severity
+            - type: schema-category-mapper
+              name: ocsf.status_id
+              categories:
+                - filter:
+                    query: "@cisco_ise.message_code:52*"
+                  name: Success
+                  id: 1
+                - filter:
+                    query: "@cisco_ise.message_code:54*"
+                  name: Failure
+                  id: 2
+              targets:
+                name: ocsf.status
+                id: ocsf.status_id
+            - type: schema-category-mapper
+              name: ocsf.auth_protocol_id
+              categories:
+                - filter:
+                    query: "-@cisco_ise.attributes.AuthenticationMethod:* -@cisco_ise.attributes.EapAuthentication:* -@cisco_ise.attributes.EapTunnel:* -@cisco_ise.attributes.cisco-av-pair\\=method:*"
+                  name: Unknown
+                  id: 0
+                - filter:
+                    query: "@cisco_ise.attributes.AuthenticationMethod:(PAP_ASCII OR PAP) @cisco_ise.attributes.Protocol:Radius -@cisco_ise.attributes.EapAuthentication:* -@cisco_ise.attributes.EapTunnel:* -@cisco_ise.attributes.cisco-av-pair\\=method:dot1x"
+                  name: PAP
+                  id: 7
+                - filter:
+                    query: "@cisco_ise.attributes.AuthenticationMethod:CHAP @cisco_ise.attributes.Protocol:Radius -@cisco_ise.attributes.EapAuthentication:* -@cisco_ise.attributes.EapTunnel:* -@cisco_ise.attributes.cisco-av-pair\\=method:dot1x"
+                  name: CHAP
+                  id: 8
+                - filter:
+                    query: "@cisco_ise.attributes.EapAuthentication:* OR @cisco_ise.attributes.EapTunnel:* OR @cisco_ise.attributes.AuthenticationMethod:(x509_PKI OR dot1x OR \"EAP-MD5\") OR @cisco_ise.attributes.cisco-av-pair\\=method:dot1x"
+                  name: EAP
+                  id: 9
+                - filter:
+                    query: "(@cisco_ise.attributes.AuthenticationMethod:Lookup @cisco_ise.attributes.Protocol:Radius) OR @cisco_ise.attributes.cisco-av-pair\\=method:mab"
+                  name: RADIUS
+                  id: 10
+                - filter:
+                    query: "@cisco_ise.attributes.AuthenticationMethod:* OR @cisco_ise.attributes.cisco-av-pair\\=method:*"
+                  name: Other
+                  id: 99
+              targets:
+                name: ocsf.auth_protocol
+                id: ocsf.auth_protocol_id
+              fallback:
+                values:
+                  ocsf.auth_protocol: Other
+                  ocsf.auth_protocol_id: "99"
+                sources:
+                  ocsf.auth_protocol:
+                    - cisco_ise.attributes.AuthenticationMethod
+                    - cisco_ise.attributes.cisco-av-pair=method
+            - type: schema-category-mapper
+              name: ocsf.user.type_id
+              categories:
+                - filter:
+                    query: "@cisco_ise.attributes.UserName:INVALID OR @cisco_ise.attributes.User:INVALID OR @cisco_ise.attributes.User-Name:INVALID OR (-@cisco_ise.attributes.UserName:* -@cisco_ise.attributes.User:* -@cisco_ise.attributes.User-Name:*)"
+                  name: Unknown
+                  id: 0
+                - filter:
+                    query: "-@cisco_ise.attributes.Privilege-Level:15 -(@cisco_ise.message_code:(5232 OR 5233 OR 5234 OR 5419 OR 5420 OR 5421) OR @cisco_ise.attributes.Service-Type:\"Call Check\" OR @cisco_ise.attributes.UserType:Host OR @cisco_ise.attributes.UserName:host\\/* OR (@cisco_ise.attributes.User-Name:host\\/* -@cisco_ise.attributes.UserName:*@*) OR @cisco_ise.attributes.User-Name:\"CTS client\")"
+                  name: User
+                  id: 1
+                - filter:
+                    query: "@cisco_ise.attributes.Privilege-Level:15 -(@cisco_ise.message_code:(5232 OR 5233 OR 5234 OR 5419 OR 5420 OR 5421) OR @cisco_ise.attributes.Service-Type:\"Call Check\" OR @cisco_ise.attributes.UserType:Host OR @cisco_ise.attributes.UserName:host\\/* OR (@cisco_ise.attributes.User-Name:host\\/* -@cisco_ise.attributes.UserName:*@*) OR @cisco_ise.attributes.User-Name:\"CTS client\")"
+                  name: Admin
+                  id: 2
+                - filter:
+                    query: "@cisco_ise.message_code:(5232 OR 5233 OR 5234 OR 5419 OR 5420 OR 5421) OR @cisco_ise.attributes.Service-Type:\"Call Check\" OR @cisco_ise.attributes.UserType:Host OR @cisco_ise.attributes.UserName:host\\/* OR (@cisco_ise.attributes.User-Name:host\\/* -@cisco_ise.attributes.UserName:*@*) OR @cisco_ise.attributes.User-Name:\"CTS client\""
+                  name: System
+                  id: 3
+              targets:
+                name: ocsf.user.type
+                id: ocsf.user.type_id
+            - type: schema-category-mapper
+              name: ocsf.dst_endpoint.type_id
+              categories:
+                - filter:
+                    query: "@cisco_ise.node:*"
+                  name: Server
+                  id: 1
+              targets:
+                name: ocsf.dst_endpoint.type
+                id: ocsf.dst_endpoint.type_id
+            - type: schema-category-mapper
+              name: ocsf.device.type_id
+              categories:
+                - filter:
+                    query: "@cisco_ise.attributes.DeviceIPAddress:* OR @cisco_ise.attributes.NAS-IP-Address:* OR @cisco_ise.attributes.NADAddress:* OR @cisco_ise.attributes.NetworkDeviceName:* OR @cisco_ise.attributes.NAS-Port-Id:*"
+                  name: Unknown
+                  id: 0
+              targets:
+                name: ocsf.device.type
+                id: ocsf.device.type_id
+            - type: schema-category-mapper
+              name: ocsf.action_id
+              categories:
+                - filter:
+                    query: "@cisco_ise.message_code:52*"
+                  name: Allowed
+                  id: 1
+                - filter:
+                    query: "@cisco_ise.message_code:54*"
+                  name: Denied
+                  id: 2
+              targets:
+                name: ocsf.action
+                id: ocsf.action_id
+            - type: schema-category-mapper
+              name: ocsf.disposition_id
+              categories:
+                - filter:
+                    query: "@cisco_ise.message_code:52*"
+                  name: Allowed
+                  id: 1
+                - filter:
+                    query: "@cisco_ise.message_code:(5400 OR 5401 OR 5405 OR 5406 OR 5418 OR 5419 OR 5420 OR 5421 OR 5423)"
+                  name: Blocked
+                  id: 2
+                - filter:
+                    query: "@cisco_ise.message_code:(5403 OR 5404 OR 5407 OR 5422)"
+                  name: Unauthorized
+                  id: 26
+                - filter:
+                    query: "@cisco_ise.message_code:(5409 OR 5410 OR 5411 OR 5412)"
+                  name: Error
+                  id: 27
+              targets:
+                name: ocsf.disposition
+                id: ocsf.disposition_id
+            - type: schema-remapper
+              name: Map `ocsf.user.name`, `cisco_ise.attributes.UserName`, `cisco_ise.attributes.User`, `cisco_ise.attributes.User-Name` to `ocsf.user.name`
+              sources:
+                - ocsf.user.name
+                - cisco_ise.attributes.UserName
+                - cisco_ise.attributes.User
+                - cisco_ise.attributes.User-Name
+              target: ocsf.user.name
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `ocsf.actor.user.name` to `ocsf.actor.user.name`
+              sources:
+                - ocsf.actor.user.name
+              target: ocsf.actor.user.name
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-category-mapper
+              name: ocsf.actor.user.type_id
+              categories:
+                - filter:
+                    query: "@ocsf.actor.user.name:* -@cisco_ise.attributes.Privilege-Level:15 -(@cisco_ise.attributes.UserName:host\\/* OR (@cisco_ise.attributes.User-Name:host\\/* -@cisco_ise.attributes.UserName:*@*) OR @cisco_ise.attributes.User-Name:\"CTS client\")"
+                  name: User
+                  id: 1
+                - filter:
+                    query: "@ocsf.actor.user.name:* @cisco_ise.attributes.Privilege-Level:15 -(@cisco_ise.attributes.UserName:host\\/* OR (@cisco_ise.attributes.User-Name:host\\/* -@cisco_ise.attributes.UserName:*@*) OR @cisco_ise.attributes.User-Name:\"CTS client\")"
+                  name: Admin
+                  id: 2
+                - filter:
+                    query: "@ocsf.actor.user.name:* (@cisco_ise.attributes.UserName:host\\/* OR (@cisco_ise.attributes.User-Name:host\\/* -@cisco_ise.attributes.UserName:*@*) OR @cisco_ise.attributes.User-Name:\"CTS client\")"
+                  name: System
+                  id: 3
+              targets:
+                name: ocsf.actor.user.type
+                id: ocsf.actor.user.type_id
+            - type: schema-remapper
+              name: Map `cisco_ise.attributes.cisco-av-pair=UniqueSubjectID` to `ocsf.user.uid`
+              sources:
+                - cisco_ise.attributes.cisco-av-pair=UniqueSubjectID
+              target: ocsf.user.uid
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `cisco_ise.attributes.AD-User-DNS-Domain` to `ocsf.user.domain`
+              sources:
+                - cisco_ise.attributes.AD-User-DNS-Domain
+              target: ocsf.user.domain
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `cisco_ise.attributes.EmailAddress` to `ocsf.user.email_addr`
+              sources:
+                - cisco_ise.attributes.EmailAddress
+              target: ocsf.user.email_addr
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `ocsf.user.full_name` to `ocsf.user.full_name`
+              sources:
+                - ocsf.user.full_name
+              target: ocsf.user.full_name
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `cisco_ise.attributes.Companyname` to `ocsf.user.org.name`
+              sources:
+                - cisco_ise.attributes.Companyname
+              target: ocsf.user.org.name
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `cisco_ise.attributes.PhoneNumber` to `ocsf.user.phone_number`
+              sources:
+                - cisco_ise.attributes.PhoneNumber
+              target: ocsf.user.phone_number
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `cisco_ise.endpoint.mac`, `ocsf.src_endpoint.mac`, `cisco_ise.endpoint.mac_raw` to `ocsf.src_endpoint.uid`
+              sources:
+                - cisco_ise.endpoint.mac
+                - ocsf.src_endpoint.mac
+                - cisco_ise.endpoint.mac_raw
+              target: ocsf.src_endpoint.uid
+              targetFormat: string
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `cisco_ise.endpoint.mac`, `ocsf.src_endpoint.mac` to `ocsf.src_endpoint.mac`
+              sources:
+                - cisco_ise.endpoint.mac
+                - ocsf.src_endpoint.mac
+              target: ocsf.src_endpoint.mac
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `ocsf.src_endpoint.ip`, `cisco_ise.attributes.Framed-IP-Address`, `cisco_ise.attributes.IpAddress` to `ocsf.src_endpoint.ip`
+              sources:
+                - ocsf.src_endpoint.ip
+                - cisco_ise.attributes.Framed-IP-Address
+                - cisco_ise.attributes.IpAddress
+              target: ocsf.src_endpoint.ip
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `ocsf.src_endpoint.name` to `ocsf.src_endpoint.name`
+              sources:
+                - ocsf.src_endpoint.name
+              target: ocsf.src_endpoint.name
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `ocsf.src_endpoint.hostname` to `ocsf.src_endpoint.hostname`
+              sources:
+                - ocsf.src_endpoint.hostname
+              target: ocsf.src_endpoint.hostname
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `cisco_ise.attributes.cisco-av-pair=vlan-id` to `ocsf.src_endpoint.vlan_uid`
+              sources:
+                - cisco_ise.attributes.cisco-av-pair=vlan-id
+              target: ocsf.src_endpoint.vlan_uid
+              targetFormat: string
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `cisco_ise.node` to `ocsf.dst_endpoint.hostname`
+              sources:
+                - cisco_ise.node
+              target: ocsf.dst_endpoint.hostname
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `cisco_ise.attributes.DestinationIPAddress` to `ocsf.dst_endpoint.ip`
+              sources:
+                - cisco_ise.attributes.DestinationIPAddress
+              target: ocsf.dst_endpoint.ip
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `cisco_ise.attributes.DestinationPort` to `ocsf.dst_endpoint.port`
+              sources:
+                - cisco_ise.attributes.DestinationPort
+              target: ocsf.dst_endpoint.port
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `cisco_ise.attributes.SelectedAccessService`, `cisco_ise.attributes.PortalName` to `ocsf.service.name`
+              sources:
+                - cisco_ise.attributes.SelectedAccessService
+                - cisco_ise.attributes.PortalName
+              target: ocsf.service.name
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `cisco_ise.attributes.cisco-av-pair=audit-session-id`, `cisco_ise.attributes.CPMSessionID` to `ocsf.session.uid`
+              sources:
+                - cisco_ise.attributes.cisco-av-pair=audit-session-id
+                - cisco_ise.attributes.CPMSessionID
+              target: ocsf.session.uid
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `cisco_ise.attributes.Port` to `ocsf.session.terminal`
+              sources:
+                - cisco_ise.attributes.Port
+              target: ocsf.session.terminal
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `cisco_ise.attributes.TotalAuthenLatency` to `ocsf.duration`
+              sources:
+                - cisco_ise.attributes.TotalAuthenLatency
+              target: ocsf.duration
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `cisco_ise.attributes.NetworkDeviceName` to `ocsf.device.name`
+              sources:
+                - cisco_ise.attributes.NetworkDeviceName
+              target: ocsf.device.name
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `cisco_ise.attributes.DeviceIPAddress`, `cisco_ise.attributes.NAS-IP-Address`, `cisco_ise.attributes.NADAddress` to `ocsf.device.ip`
+              sources:
+                - cisco_ise.attributes.DeviceIPAddress
+                - cisco_ise.attributes.NAS-IP-Address
+                - cisco_ise.attributes.NADAddress
+              target: ocsf.device.ip
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `cisco_ise.attributes.NAS-Port-Id` to `ocsf.device.interface_name`
+              sources:
+                - cisco_ise.attributes.NAS-Port-Id
+              target: ocsf.device.interface_name
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `ocsf.certificate.serial_number` to `ocsf.certificate.serial_number`
+              sources:
+                - ocsf.certificate.serial_number
+              target: ocsf.certificate.serial_number
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `cisco_ise.attributes.Issuer` to `ocsf.certificate.issuer`
+              sources:
+                - cisco_ise.attributes.Issuer
+              target: ocsf.certificate.issuer
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `cisco_ise.attributes.Subject` to `ocsf.certificate.subject`
+              sources:
+                - cisco_ise.attributes.Subject
+              target: ocsf.certificate.subject
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `cisco_ise.attributes.AuthorizationPolicyMatchedRule` to `ocsf.policy.name`
+              sources:
+                - cisco_ise.attributes.AuthorizationPolicyMatchedRule
+              target: ocsf.policy.name
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `ocsf.status_code` to `ocsf.status_code`
+              sources:
+                - ocsf.status_code
+              target: ocsf.status_code
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `cisco_ise.attributes.FailureReason` to `ocsf.status_detail`
+              sources:
+                - cisco_ise.attributes.FailureReason
+              target: ocsf.status_detail
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `ocsf.metadata.product.name` to `ocsf.metadata.product.name`
+              sources:
+                - ocsf.metadata.product.name
+              target: ocsf.metadata.product.name
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `ocsf.metadata.product.vendor_name` to `ocsf.metadata.product.vendor_name`
+              sources:
+                - ocsf.metadata.product.vendor_name
+              target: ocsf.metadata.product.vendor_name
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `ocsf.metadata.event_code` to `ocsf.metadata.event_code`
+              sources:
+                - ocsf.metadata.event_code
+              target: ocsf.metadata.event_code
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `ocsf.metadata.log_name` to `ocsf.metadata.log_name`
+              sources:
+                - ocsf.metadata.log_name
+              target: ocsf.metadata.log_name
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `ocsf.metadata.correlation_uid` to `ocsf.metadata.correlation_uid`
+              sources:
+                - ocsf.metadata.correlation_uid
+              target: ocsf.metadata.correlation_uid
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `ocsf.time` to `ocsf.time`
+              sources:
+                - ocsf.time
+              target: ocsf.time
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `ocsf.message` to `ocsf.message`
+              sources:
+                - ocsf.message
+              target: ocsf.message
+              preserveSource: true
+              overrideOnConflict: true
+          schema:
+            schemaType: ocsf
+            version: 1.5.0
+            className: Authentication
+            classUid: 3002
+            extensions: []
+            profiles: [host, security_control]
+    # Sibling of the Authentication [3002] (RADIUS and TACACS+) sub-pipeline. This one covers logons to ISE
+    # itself (admin GUI/ERS/CLI/SSH/console, sponsor and MyDevices portals): the ISE node goes on `device`
+    # and `dst_endpoint`, there is no network access device and no security_control profile. Keep the
+    # shared parts (hoisted self-maps, severity, `user.name` placeholder, the `ocsf.tmp_actor` steps that fill
+    # `actor.user` from real identities only) in sync with the sibling.
+    - type: pipeline
+      name: OCSF sub pipeline for class Authentication [3002] (ISE administrator and portal login)
+      enabled: true
+      ocsf:
+        isOcsf: true
+      filter:
+        query: "@cisco_ise.segment.number:0 @cisco_ise.message_code:(51000 OR 51001 OR 51002 OR 51003 OR 51004 OR 51005 OR 51006 OR 51007 OR 51008 OR 51009 OR 51020 OR 51021 OR 51022 OR 51025 OR 60075 OR 60076 OR 60077 OR 60078 OR 60080 OR 60081 OR 60082 OR 60115 OR 60116 OR 60124 OR 60184 OR 60185 OR 60186)"
+      processors:
+        - type: category-processor
+          name: ocsf.user.name
+          enabled: true
+          categories:
+            - filter:
+                query: "(-@cisco_ise.attributes.UserName:* -@cisco_ise.attributes.AdminName:*) OR @cisco_ise.attributes.AdminName:Masked\\(* OR @cisco_ise.attributes.UserName:INVALID"
+              name: "Unknown"
+          target: ocsf.user.name
+        - type: category-processor
+          name: ocsf.status_detail
+          enabled: true
+          categories:
+            - filter:
+                query: "@cisco_ise.message_code:(51008 OR 60082 OR 60186)"
+              name: "Account locked out"
+          target: ocsf.status_detail
+        - type: category-processor
+          name: ocsf.is_remote
+          enabled: true
+          categories:
+            - filter:
+                query: "@cisco_ise.message_code:(60184 OR 60185 OR 60186)"
+              name: "false"
+            - filter:
+                query: "@cisco_ise.attributes.AdminInterface:(GUI OR ERS) OR @cisco_ise.message_code:(60075 OR 60076 OR 60077 OR 60078 OR 60080 OR 60081 OR 60082 OR 60115 OR 60116)"
+              name: "true"
+          target: ocsf.is_remote
+        - type: grok-parser
+          name: Parse `ocsf.is_remote` to boolean
+          enabled: true
+          source: ocsf.is_remote
+          samples:
+            - "true"
+            - "false"
+          grok:
+            supportRules: ""
+            matchRules: |
+              to_bool %{boolean("true","false"):ocsf.is_remote}
+        - type: grok-parser
+          name: Parse `cisco_ise.attributes.OperationMessageText` to `ocsf.src_endpoint.port`
+          enabled: true
+          source: cisco_ise.attributes.OperationMessageText
+          samples:
+            - "Failed password for invalid user Masked(xxxxx) from 10.10.0.88 port 60538 ssh2"
+            - "Accepted password for admin from 192.168.254.11 port 52243 ssh2"
+          grok:
+            supportRules: ""
+            matchRules: |
+              ssh_port (Accepted|Failed) %{notSpace} for %{data} from %{ip} port %{integer:ocsf.src_endpoint.port} %{notSpace}
+        - type: category-processor
+          name: ocsf.tmp_actor
+          enabled: true
+          categories:
+            - filter:
+                query: "(-@cisco_ise.attributes.UserName:* -@cisco_ise.attributes.AdminName:*) OR @cisco_ise.attributes.AdminName:Masked\\(* OR @cisco_ise.attributes.UserName:INVALID OR @cisco_ise.message_code:51020"
+              name: "-"
+          target: ocsf.tmp_actor
+        - type: attribute-remapper
+          name: Map `ocsf.tmp_actor`, `cisco_ise.attributes.UserName`, `cisco_ise.attributes.AdminName` to `ocsf.tmp_actor`
+          enabled: true
+          sources:
+            - ocsf.tmp_actor
+            - cisco_ise.attributes.UserName
+            - cisco_ise.attributes.AdminName
+          sourceType: attribute
+          target: ocsf.tmp_actor
+          targetType: attribute
+          preserveSource: true
+          overrideOnConflict: false
+        - type: grok-parser
+          name: Parse `ocsf.tmp_actor` to `ocsf.actor.user.name`
+          enabled: true
+          source: ocsf.tmp_actor
+          samples:
+            - "admin"
+            - "root"
+          grok:
+            supportRules: ""
+            matchRules: |
+              actor %{regex("(?!(-)$)[^\\n]+"):ocsf.actor.user.name}
+        - type: exclude-attribute
+          name: Remove intermediate `ocsf.tmp_actor`
+          enabled: true
+          attributeToExclude: ocsf.tmp_actor
+        - type: schema-processor
+          name: Apply OCSF schema for 3002
+          enabled: true
+          mappers:
+            - type: schema-category-mapper
+              name: ocsf.activity_id
+              categories:
+                - filter:
+                    query: "@cisco_ise.message_code:(51000 OR 51001 OR 51004 OR 51005 OR 51006 OR 51007 OR 51008 OR 51009 OR 51020 OR 51021 OR 51022 OR 51025 OR 60075 OR 60076 OR 60077 OR 60078 OR 60080 OR 60081 OR 60082 OR 60115 OR 60124 OR 60184 OR 60185 OR 60186)"
+                  name: Logon
+                  id: 1
+                - filter:
+                    query: "@cisco_ise.message_code:(51002 OR 51003 OR 60116)"
+                  name: Logoff
+                  id: 2
+              targets:
+                name: ocsf.activity_name
+                id: ocsf.activity_id
+            - type: schema-category-mapper
+              name: ocsf.severity_id
+              categories:
+                - filter:
+                    query: "@cisco_ise.severity:(DEBUG OR INFO OR NOTICE)"
+                  name: Informational
+                  id: 1
+                - filter:
+                    query: "@cisco_ise.severity:(WARN OR WARNING)"
+                  name: Low
+                  id: 2
+                - filter:
+                    query: "@cisco_ise.severity:ERROR"
+                  name: Medium
+                  id: 3
+                - filter:
+                    query: "@cisco_ise.severity:FATAL"
+                  name: Fatal
+                  id: 6
+                - filter:
+                    query: "@cisco_ise.severity:*"
+                  name: Other
+                  id: 99
+              targets:
+                name: ocsf.severity
+                id: ocsf.severity_id
+              fallback:
+                values:
+                  ocsf.severity: Other
+                  ocsf.severity_id: "99"
+                sources:
+                  ocsf.severity:
+                    - cisco_ise.severity
+            - type: schema-category-mapper
+              name: ocsf.status_id
+              categories:
+                - filter:
+                    query: "@cisco_ise.message_code:(51001 OR 51002 OR 51003 OR 60075 OR 60078 OR 60080 OR 60115 OR 60116 OR 60184)"
+                  name: Success
+                  id: 1
+                - filter:
+                    query: "@cisco_ise.message_code:(51000 OR 51004 OR 51005 OR 51006 OR 51007 OR 51008 OR 51009 OR 51020 OR 51021 OR 51022 OR 51025 OR 60076 OR 60077 OR 60081 OR 60082 OR 60124 OR 60185 OR 60186)"
+                  name: Failure
+                  id: 2
+              targets:
+                name: ocsf.status
+                id: ocsf.status_id
+            - type: schema-category-mapper
+              name: ocsf.user.type_id
+              categories:
+                - filter:
+                    query: "@ocsf.user.name:Unknown OR @cisco_ise.message_code:51020"
+                  name: Unknown
+                  id: 0
+                - filter:
+                    query: "@cisco_ise.message_code:(60075 OR 60076 OR 60077 OR 60078)"
+                  name: User
+                  id: 1
+                - filter:
+                    query: "@cisco_ise.message_code:(51000 OR 51001 OR 51002 OR 51003 OR 51004 OR 51005 OR 51006 OR 51007 OR 51008 OR 51009 OR 51021 OR 51022 OR 51025 OR 60080 OR 60081 OR 60082 OR 60115 OR 60116 OR 60124 OR 60184 OR 60185 OR 60186)"
+                  name: Admin
+                  id: 2
+              targets:
+                name: ocsf.user.type
+                id: ocsf.user.type_id
+            - type: schema-category-mapper
+              name: ocsf.logon_type_id
+              categories:
+                - filter:
+                    query: "-@cisco_ise.message_code:(60075 OR 60076 OR 60077 OR 60078 OR 60080 OR 60081 OR 60082 OR 60115 OR 60116 OR 60184 OR 60185 OR 60186) -@cisco_ise.attributes.AdminInterface:(GUI OR ERS)"
+                  name: Unknown
+                  id: 0
+                - filter:
+                    query: "@cisco_ise.message_code:(60184 OR 60185 OR 60186)"
+                  name: Interactive
+                  id: 2
+                - filter:
+                    query: "@cisco_ise.attributes.AdminInterface:(GUI OR ERS) OR @cisco_ise.message_code:(60075 OR 60076 OR 60077 OR 60078)"
+                  name: Network
+                  id: 3
+                - filter:
+                    query: "@cisco_ise.message_code:(60080 OR 60081 OR 60082 OR 60115 OR 60116)"
+                  name: Remote Interactive
+                  id: 10
+              targets:
+                name: ocsf.logon_type
+                id: ocsf.logon_type_id
+            - type: schema-category-mapper
+              name: ocsf.auth_protocol_id
+              categories:
+                - filter:
+                    query: "-@cisco_ise.attributes.AdminInterface:ERS"
+                  name: Unknown
+                  id: 0
+                - filter:
+                    query: "@cisco_ise.attributes.AdminInterface:ERS"
+                  name: Basic Authentication
+                  id: 11
+              targets:
+                name: ocsf.auth_protocol
+                id: ocsf.auth_protocol_id
+            - type: schema-category-mapper
+              name: ocsf.device.type_id
+              categories:
+                - filter:
+                    query: "@cisco_ise.node:*"
+                  name: Server
+                  id: 1
+              targets:
+                name: ocsf.device.type
+                id: ocsf.device.type_id
+            - type: schema-remapper
+              name: Map `cisco_ise.node` to `ocsf.device.hostname`
+              sources:
+                - cisco_ise.node
+              target: ocsf.device.hostname
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `ocsf.user.name`, `cisco_ise.attributes.UserName`, `cisco_ise.attributes.AdminName` to `ocsf.user.name`
+              sources:
+                - ocsf.user.name
+                - cisco_ise.attributes.UserName
+                - cisco_ise.attributes.AdminName
+              target: ocsf.user.name
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `ocsf.actor.user.name` to `ocsf.actor.user.name`
+              sources:
+                - ocsf.actor.user.name
+              target: ocsf.actor.user.name
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-category-mapper
+              name: ocsf.actor.user.type_id
+              categories:
+                - filter:
+                    query: "@ocsf.actor.user.name:* @cisco_ise.message_code:(60075 OR 60076 OR 60077 OR 60078)"
+                  name: User
+                  id: 1
+                - filter:
+                    query: "@ocsf.actor.user.name:*"
+                  name: Admin
+                  id: 2
+              targets:
+                name: ocsf.actor.user.type
+                id: ocsf.actor.user.type_id
+            - type: schema-remapper
+              name: Map `ocsf.status_detail`, `cisco_ise.attributes.FailureReason`, `cisco_ise.attributes.OperationMessageText` to `ocsf.status_detail`
+              sources:
+                - ocsf.status_detail
+                - cisco_ise.attributes.FailureReason
+                - cisco_ise.attributes.OperationMessageText
+              target: ocsf.status_detail
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `cisco_ise.attributes.AdminIPAddress`, `cisco_ise.attributes.IpAddress` to `ocsf.src_endpoint.ip`
+              sources:
+                - cisco_ise.attributes.AdminIPAddress
+                - cisco_ise.attributes.IpAddress
+              target: ocsf.src_endpoint.ip
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `ocsf.src_endpoint.port` to `ocsf.src_endpoint.port`
+              sources:
+                - ocsf.src_endpoint.port
+              target: ocsf.src_endpoint.port
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `cisco_ise.node` to `ocsf.dst_endpoint.hostname`
+              sources:
+                - cisco_ise.node
+              target: ocsf.dst_endpoint.hostname
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `cisco_ise.attributes.PortalName`, `cisco_ise.attributes.AdminInterface` to `ocsf.service.name`
+              sources:
+                - cisco_ise.attributes.PortalName
+                - cisco_ise.attributes.AdminInterface
+              target: ocsf.service.name
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `ocsf.is_remote` to `ocsf.is_remote`
+              sources:
+                - ocsf.is_remote
+              target: ocsf.is_remote
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `ocsf.metadata.product.name` to `ocsf.metadata.product.name`
+              sources:
+                - ocsf.metadata.product.name
+              target: ocsf.metadata.product.name
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `ocsf.metadata.product.vendor_name` to `ocsf.metadata.product.vendor_name`
+              sources:
+                - ocsf.metadata.product.vendor_name
+              target: ocsf.metadata.product.vendor_name
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `ocsf.metadata.event_code` to `ocsf.metadata.event_code`
+              sources:
+                - ocsf.metadata.event_code
+              target: ocsf.metadata.event_code
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `ocsf.metadata.log_name` to `ocsf.metadata.log_name`
+              sources:
+                - ocsf.metadata.log_name
+              target: ocsf.metadata.log_name
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `ocsf.metadata.correlation_uid` to `ocsf.metadata.correlation_uid`
+              sources:
+                - ocsf.metadata.correlation_uid
+              target: ocsf.metadata.correlation_uid
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `ocsf.time` to `ocsf.time`
+              sources:
+                - ocsf.time
+              target: ocsf.time
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `ocsf.message` to `ocsf.message`
+              sources:
+                - ocsf.message
+              target: ocsf.message
+              preserveSource: true
+              overrideOnConflict: true
+          schema:
+            schemaType: ocsf
+            version: 1.5.0
+            className: Authentication
+            classUid: 3002
+            extensions: []
+            profiles: [host]
+    - type: pipeline
+      name: OCSF sub pipeline for class Network Activity [4001]
+      enabled: true
+      ocsf:
+        isOcsf: true
+      filter:
+        query: "@cisco_ise.segment.number:0 @cisco_ise.message_code:(3000 OR 3001 OR 3002)"
+      processors:
+        - type: grok-parser
+          name: Parse `cisco_ise.attributes.UserName` to `ocsf.src_endpoint.owner.name`
+          enabled: true
+          source: cisco_ise.attributes.UserName
+          samples:
+            - "AutoP-Device01.corp03.example.com"
+            - "luis_test"
+          grok:
+            supportRules: ""
+            matchRules: |
+              owner %{regex("(?!(([0-9A-Fa-f]{2}[:-]){5}[0-9A-Fa-f]{2}|[0-9A-Fa-f]{12}|([0-9A-Fa-f]{4}\\.){2}[0-9A-Fa-f]{4})$)[^\\n]+"):ocsf.src_endpoint.owner.name}
+        - type: string-builder-processor
+          name: Add duration
+          enabled: true
+          template: "%{cisco_ise.attributes.Acct-Session-Time}000"
+          target: ocsf.duration
+          replaceMissing: false
+        - type: string-builder-processor
+          name: Add octet counters with gigawords
+          enabled: true
+          template: "%{cisco_ise.attributes.Acct-Input-Gigawords}:%{cisco_ise.attributes.Acct-Input-Octets}/%{cisco_ise.attributes.Acct-Output-Gigawords}:%{cisco_ise.attributes.Acct-Output-Octets}"
+          target: ocsf.tmp_octets
+          replaceMissing: true
+        - type: grok-parser
+          name: Parse `ocsf.tmp_octets` to `ocsf.traffic.bytes_out`, `ocsf.traffic.bytes_in`
+          enabled: true
+          source: ocsf.tmp_octets
+          samples:
+            - "0:202195472/0:969228762"
+            - "1:202195472/0:969228762"
+            - "0:202195472/1:969228762"
+            - ":202195472/:969228762"
+          grok:
+            supportRules: |
+              _other %{regex("[0-9]*:[0-9]*")}
+            matchRules: |
+              both_unwrapped (0|):%{integer:ocsf.traffic.bytes_out}/(0|):%{integer:ocsf.traffic.bytes_in}
+              input_unwrapped (0|):%{integer:ocsf.traffic.bytes_out}/%{_other}
+              output_unwrapped %{_other}/(0|):%{integer:ocsf.traffic.bytes_in}
+        - type: exclude-attribute
+          name: Remove intermediate `ocsf.tmp_octets`
+          enabled: true
+          attributeToExclude: ocsf.tmp_octets
+        - type: grok-parser
+          name: Parse `cisco_ise.endpoint.mac_raw` to `ocsf.tmp_mac`
+          enabled: true
+          source: cisco_ise.endpoint.mac_raw
+          samples:
+            - "00005e00531e"
+            - "00005E00530F"
+          grok:
+            supportRules: |
+              _o1 %{regex("[0-9A-Fa-f]{2}"):ocsf.tmp_mac.o1:lowercase}
+              _o2 %{regex("[0-9A-Fa-f]{2}"):ocsf.tmp_mac.o2:lowercase}
+              _o3 %{regex("[0-9A-Fa-f]{2}"):ocsf.tmp_mac.o3:lowercase}
+              _o4 %{regex("[0-9A-Fa-f]{2}"):ocsf.tmp_mac.o4:lowercase}
+              _o5 %{regex("[0-9A-Fa-f]{2}"):ocsf.tmp_mac.o5:lowercase}
+              _o6 %{regex("[0-9A-Fa-f]{2}"):ocsf.tmp_mac.o6:lowercase}
+            matchRules: |
+              mac_bare %{_o1}%{_o2}%{_o3}%{_o4}%{_o5}%{_o6}
+        - type: string-builder-processor
+          name: Add colon-separated MAC from bare hex
+          enabled: true
+          template: "%{ocsf.tmp_mac.o1}:%{ocsf.tmp_mac.o2}:%{ocsf.tmp_mac.o3}:%{ocsf.tmp_mac.o4}:%{ocsf.tmp_mac.o5}:%{ocsf.tmp_mac.o6}"
+          target: ocsf.src_endpoint.mac
+          replaceMissing: false
+        - type: exclude-attribute
+          name: Remove intermediate `ocsf.tmp_mac`
+          enabled: true
+          attributeToExclude: ocsf.tmp_mac
+        - type: schema-processor
+          name: Apply OCSF schema for 4001
+          enabled: true
+          mappers:
+            - type: schema-category-mapper
+              name: ocsf.activity_id
+              categories:
+                - filter:
+                    query: "@cisco_ise.message_code:3000"
+                  name: Open
+                  id: 1
+                - filter:
+                    query: "@cisco_ise.message_code:3001"
+                  name: Close
+                  id: 2
+                - filter:
+                    query: "@cisco_ise.message_code:3002"
+                  name: Traffic
+                  id: 6
+              targets:
+                name: ocsf.activity_name
+                id: ocsf.activity_id
+            - type: schema-category-mapper
+              name: ocsf.severity_id
+              categories:
+                - filter:
+                    query: "@cisco_ise.severity:(DEBUG OR INFO OR NOTICE)"
+                  name: Informational
+                  id: 1
+                - filter:
+                    query: "@cisco_ise.severity:(WARN OR WARNING)"
+                  name: Low
+                  id: 2
+                - filter:
+                    query: "@cisco_ise.severity:ERROR"
+                  name: Medium
+                  id: 3
+                - filter:
+                    query: "@cisco_ise.severity:FATAL"
+                  name: Fatal
+                  id: 6
+                - filter:
+                    query: "@cisco_ise.severity:*"
+                  name: Other
+                  id: 99
+              targets:
+                name: ocsf.severity
+                id: ocsf.severity_id
+              fallback:
+                values:
+                  ocsf.severity: Other
+                  ocsf.severity_id: "99"
+                sources:
+                  ocsf.severity:
+                    - cisco_ise.severity
+            - type: schema-category-mapper
+              name: ocsf.status_id
+              categories:
+                - filter:
+                    query: "@cisco_ise.message_code:(3000 OR 3001 OR 3002)"
+                  name: Success
+                  id: 1
+              targets:
+                name: ocsf.status
+                id: ocsf.status_id
+            - type: schema-category-mapper
+              name: ocsf.connection_info.direction_id
+              categories:
+                - filter:
+                    query: "*"
+                  name: Unknown
+                  id: 0
+              targets:
+                name: ocsf.connection_info.direction
+                id: ocsf.connection_info.direction_id
+            - type: schema-category-mapper
+              name: ocsf.device.type_id
+              categories:
+                - filter:
+                    query: "@cisco_ise.node:*"
+                  name: Server
+                  id: 1
+              targets:
+                name: ocsf.device.type
+                id: ocsf.device.type_id
+            - type: schema-remapper
+              name: Map `cisco_ise.node` to `ocsf.device.hostname`
+              sources:
+                - cisco_ise.node
+              target: ocsf.device.hostname
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `ocsf.src_endpoint.owner.name` to `ocsf.src_endpoint.owner.name`
+              sources:
+                - ocsf.src_endpoint.owner.name
+              target: ocsf.src_endpoint.owner.name
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-category-mapper
+              name: ocsf.src_endpoint.owner.type_id
+              categories:
+                - filter:
+                    query: "@ocsf.src_endpoint.owner.name:* -@ocsf.src_endpoint.owner.name:host\\/*"
+                  name: Unknown
+                  id: 0
+                - filter:
+                    query: "@ocsf.src_endpoint.owner.name:host\\/*"
+                  name: System
+                  id: 3
+              targets:
+                name: ocsf.src_endpoint.owner.type
+                id: ocsf.src_endpoint.owner.type_id
+            - type: schema-remapper
+              name: Map `cisco_ise.attributes.Acct-Terminate-Cause` to `ocsf.status_detail`
+              sources:
+                - cisco_ise.attributes.Acct-Terminate-Cause
+              target: ocsf.status_detail
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `ocsf.duration` to `ocsf.duration`
+              sources:
+                - ocsf.duration
+              target: ocsf.duration
+              targetFormat: integer
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `cisco_ise.attributes.Framed-IP-Address`, `cisco_ise.attributes.Framed-IPv6-Address` to `ocsf.src_endpoint.ip`
+              sources:
+                - cisco_ise.attributes.Framed-IP-Address
+                - cisco_ise.attributes.Framed-IPv6-Address
+              target: ocsf.src_endpoint.ip
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `cisco_ise.endpoint.mac`, `ocsf.src_endpoint.mac`, `cisco_ise.endpoint.mac_raw` to `ocsf.src_endpoint.uid`
+              sources:
+                - cisco_ise.endpoint.mac
+                - ocsf.src_endpoint.mac
+                - cisco_ise.endpoint.mac_raw
+              target: ocsf.src_endpoint.uid
+              targetFormat: string
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `cisco_ise.endpoint.mac`, `ocsf.src_endpoint.mac` to `ocsf.src_endpoint.mac`
+              sources:
+                - cisco_ise.endpoint.mac
+                - ocsf.src_endpoint.mac
+              target: ocsf.src_endpoint.mac
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `cisco_ise.attributes.cisco-av-pair=vlan-id`, `cisco_ise.attributes.Aruba-User-Vlan` to `ocsf.src_endpoint.vlan_uid`
+              sources:
+                - cisco_ise.attributes.cisco-av-pair=vlan-id
+                - cisco_ise.attributes.Aruba-User-Vlan
+              target: ocsf.src_endpoint.vlan_uid
+              targetFormat: string
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `cisco_ise.attributes.NAS-IP-Address`, `cisco_ise.attributes.DeviceIPAddress` to `ocsf.dst_endpoint.ip`
+              sources:
+                - cisco_ise.attributes.NAS-IP-Address
+                - cisco_ise.attributes.DeviceIPAddress
+              target: ocsf.dst_endpoint.ip
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `cisco_ise.attributes.NetworkDeviceName` to `ocsf.dst_endpoint.name`
+              sources:
+                - cisco_ise.attributes.NetworkDeviceName
+              target: ocsf.dst_endpoint.name
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `cisco_ise.attributes.NAS-Identifier` to `ocsf.dst_endpoint.hostname`
+              sources:
+                - cisco_ise.attributes.NAS-Identifier
+              target: ocsf.dst_endpoint.hostname
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `cisco_ise.attributes.NAS-Port-Id` to `ocsf.dst_endpoint.interface_name`
+              sources:
+                - cisco_ise.attributes.NAS-Port-Id
+              target: ocsf.dst_endpoint.interface_name
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `cisco_ise.attributes.Acct-Session-Id` to `ocsf.connection_info.uid`
+              sources:
+                - cisco_ise.attributes.Acct-Session-Id
+              target: ocsf.connection_info.uid
+              targetFormat: string
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `cisco_ise.attributes.cisco-av-pair=audit-session-id`, `cisco_ise.attributes.CPMSessionID` to `ocsf.connection_info.session.uid`
+              sources:
+                - cisco_ise.attributes.cisco-av-pair=audit-session-id
+                - cisco_ise.attributes.CPMSessionID
+              target: ocsf.connection_info.session.uid
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `ocsf.traffic.bytes_out` to `ocsf.traffic.bytes_out`
+              sources:
+                - ocsf.traffic.bytes_out
+              target: ocsf.traffic.bytes_out
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `ocsf.traffic.bytes_in` to `ocsf.traffic.bytes_in`
+              sources:
+                - ocsf.traffic.bytes_in
+              target: ocsf.traffic.bytes_in
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `cisco_ise.attributes.Acct-Input-Packets` to `ocsf.traffic.packets_out`
+              sources:
+                - cisco_ise.attributes.Acct-Input-Packets
+              target: ocsf.traffic.packets_out
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `cisco_ise.attributes.Acct-Output-Packets` to `ocsf.traffic.packets_in`
+              sources:
+                - cisco_ise.attributes.Acct-Output-Packets
+              target: ocsf.traffic.packets_in
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `ocsf.metadata.product.name` to `ocsf.metadata.product.name`
+              sources:
+                - ocsf.metadata.product.name
+              target: ocsf.metadata.product.name
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `ocsf.metadata.product.vendor_name` to `ocsf.metadata.product.vendor_name`
+              sources:
+                - ocsf.metadata.product.vendor_name
+              target: ocsf.metadata.product.vendor_name
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `ocsf.metadata.event_code` to `ocsf.metadata.event_code`
+              sources:
+                - ocsf.metadata.event_code
+              target: ocsf.metadata.event_code
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `ocsf.metadata.log_name` to `ocsf.metadata.log_name`
+              sources:
+                - ocsf.metadata.log_name
+              target: ocsf.metadata.log_name
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `ocsf.metadata.correlation_uid` to `ocsf.metadata.correlation_uid`
+              sources:
+                - ocsf.metadata.correlation_uid
+              target: ocsf.metadata.correlation_uid
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `ocsf.time` to `ocsf.time`
+              sources:
+                - ocsf.time
+              target: ocsf.time
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `ocsf.message` to `ocsf.message`
+              sources:
+                - ocsf.message
+              target: ocsf.message
+              preserveSource: true
+              overrideOnConflict: true
+          schema:
+            schemaType: ocsf
+            version: 1.5.0
+            className: Network Activity
+            classUid: 4001
+            extensions: []
+            profiles: [host]
+    # Sibling of the API Activity [6003] (TACACS+ command authorization) sub-pipeline. This one covers 3300
+    # accounting records (the command after it ran): host profile only, status Unknown (an accounting record
+    # shows that ISE stored it, not that the command succeeded) and `status_code` from `AcctReply-Status`.
+    # Keep the shared parts (`Remote-Address` grok and placeholder, activity table, actor, api, endpoints,
+    # device, severity, hoisted self-maps) in sync with the sibling.
+    - type: pipeline
+      name: OCSF sub pipeline for class API Activity [6003] (TACACS+ command accounting)
+      enabled: true
+      ocsf:
+        isOcsf: true
+      filter:
+        query: "@cisco_ise.segment.number:0 @cisco_ise.message_code:3300 @cisco_ise.attributes.CmdSet:*"
+      processors:
+        - type: grok-parser
+          name: Parse `cisco_ise.attributes.Remote-Address` to `ocsf.src_endpoint.ip`, `ocsf.src_endpoint.name`
+          enabled: true
+          source: cisco_ise.attributes.Remote-Address
+          samples:
+            - "10.10.0.54"
+            - "Console"
+          grok:
+            supportRules: ""
+            matchRules: |
+              remote_ip %{ip:ocsf.src_endpoint.ip}
+              remote_name %{regex("[^\\n]+"):ocsf.src_endpoint.name}
+        - type: category-processor
+          name: ocsf.src_endpoint.name
+          enabled: true
+          categories:
+            - filter:
+                query: "-@cisco_ise.attributes.Remote-Address:*"
+              name: "Unknown"
+          target: ocsf.src_endpoint.name
+        - type: category-processor
+          name: ocsf.actor.user.name
+          enabled: true
+          categories:
+            - filter:
+                query: "-@cisco_ise.attributes.User:* -@cisco_ise.attributes.UserName:* -@cisco_ise.attributes.Port:*"
+              name: "Unknown"
+          target: ocsf.actor.user.name
+        - type: schema-processor
+          name: Apply OCSF schema for 6003
+          enabled: true
+          mappers:
+            - type: schema-category-mapper
+              name: ocsf.activity_id
+              categories:
+                - filter:
+                    query: "@cisco_ise.tacacs.command_name:(show OR dir OR verify)"
+                  name: Read
+                  id: 2
+                - filter:
+                    query: "@cisco_ise.tacacs.command_name:(description OR shutdown OR switchport OR spanning-tree OR mab OR default-router OR dns-server OR network OR lease OR domain-name OR vlan-id OR vlan-name OR native-vlan-id OR arp-caching OR local-auth OR policy-tag OR site-tag OR rf-tag)"
+                  name: Update
+                  id: 3
+                - filter:
+                    query: "@cisco_ise.tacacs.command_name:*"
+                  name: Other
+                  id: 99
+              targets:
+                name: ocsf.activity_name
+                id: ocsf.activity_id
+              fallback:
+                values:
+                  ocsf.activity_name: Other
+                  ocsf.activity_id: "99"
+                sources:
+                  ocsf.activity_name:
+                    - cisco_ise.tacacs.command_name
+            - type: schema-category-mapper
+              name: ocsf.severity_id
+              categories:
+                - filter:
+                    query: "@cisco_ise.severity:(DEBUG OR INFO OR NOTICE)"
+                  name: Informational
+                  id: 1
+                - filter:
+                    query: "@cisco_ise.severity:(WARN OR WARNING)"
+                  name: Low
+                  id: 2
+                - filter:
+                    query: "@cisco_ise.severity:ERROR"
+                  name: Medium
+                  id: 3
+                - filter:
+                    query: "@cisco_ise.severity:FATAL"
+                  name: Fatal
+                  id: 6
+                - filter:
+                    query: "@cisco_ise.severity:*"
+                  name: Other
+                  id: 99
+              targets:
+                name: ocsf.severity
+                id: ocsf.severity_id
+              fallback:
+                values:
+                  ocsf.severity: Other
+                  ocsf.severity_id: "99"
+                sources:
+                  ocsf.severity:
+                    - cisco_ise.severity
+            - type: schema-category-mapper
+              name: ocsf.status_id
+              categories:
+                - filter:
+                    query: "@cisco_ise.message_code:3300"
+                  name: Unknown
+                  id: 0
+              targets:
+                name: ocsf.status
+                id: ocsf.status_id
+            - type: schema-category-mapper
+              name: ocsf.device.type_id
+              categories:
+                - filter:
+                    query: "@cisco_ise.node:*"
+                  name: Server
+                  id: 1
+              targets:
+                name: ocsf.device.type
+                id: ocsf.device.type_id
+            - type: schema-remapper
+              name: Map `cisco_ise.node` to `ocsf.device.hostname`
+              sources:
+                - cisco_ise.node
+              target: ocsf.device.hostname
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `cisco_ise.tacacs.command_name` to `ocsf.api.operation`
+              sources:
+                - cisco_ise.tacacs.command_name
+              target: ocsf.api.operation
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `cisco_ise.attributes.Service-Argument` to `ocsf.api.service.name`
+              sources:
+                - cisco_ise.attributes.Service-Argument
+              target: ocsf.api.service.name
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `cisco_ise.attributes.AcsSessionID` to `ocsf.api.request.uid`
+              sources:
+                - cisco_ise.attributes.AcsSessionID
+              target: ocsf.api.request.uid
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `ocsf.actor.user.name`, `cisco_ise.attributes.User`, `cisco_ise.attributes.UserName` to `ocsf.actor.user.name`
+              sources:
+                - ocsf.actor.user.name
+                - cisco_ise.attributes.User
+                - cisco_ise.attributes.UserName
+              target: ocsf.actor.user.name
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-category-mapper
+              name: ocsf.actor.user.type_id
+              categories:
+                - filter:
+                    query: "@cisco_ise.attributes.Privilege-Level:15 (@cisco_ise.attributes.User:* OR @cisco_ise.attributes.UserName:*)"
+                  name: Admin
+                  id: 2
+              targets:
+                name: ocsf.actor.user.type
+                id: ocsf.actor.user.type_id
+            - type: schema-remapper
+              name: Map `cisco_ise.attributes.Port` to `ocsf.actor.session.terminal`
+              sources:
+                - cisco_ise.attributes.Port
+              target: ocsf.actor.session.terminal
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `ocsf.src_endpoint.ip` to `ocsf.src_endpoint.ip`
+              sources:
+                - ocsf.src_endpoint.ip
+              target: ocsf.src_endpoint.ip
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `ocsf.src_endpoint.name` to `ocsf.src_endpoint.name`
+              sources:
+                - ocsf.src_endpoint.name
+              target: ocsf.src_endpoint.name
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `cisco_ise.attributes.DeviceIPAddress` to `ocsf.dst_endpoint.ip`
+              sources:
+                - cisco_ise.attributes.DeviceIPAddress
+              target: ocsf.dst_endpoint.ip
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `cisco_ise.attributes.NetworkDeviceName` to `ocsf.dst_endpoint.name`
+              sources:
+                - cisco_ise.attributes.NetworkDeviceName
+              target: ocsf.dst_endpoint.name
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `cisco_ise.response.AcctReply-Status` to `ocsf.status_code`
+              sources:
+                - cisco_ise.response.AcctReply-Status
+              target: ocsf.status_code
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `ocsf.metadata.product.name` to `ocsf.metadata.product.name`
+              sources:
+                - ocsf.metadata.product.name
+              target: ocsf.metadata.product.name
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `ocsf.metadata.product.vendor_name` to `ocsf.metadata.product.vendor_name`
+              sources:
+                - ocsf.metadata.product.vendor_name
+              target: ocsf.metadata.product.vendor_name
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `ocsf.metadata.event_code` to `ocsf.metadata.event_code`
+              sources:
+                - ocsf.metadata.event_code
+              target: ocsf.metadata.event_code
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `ocsf.metadata.log_name` to `ocsf.metadata.log_name`
+              sources:
+                - ocsf.metadata.log_name
+              target: ocsf.metadata.log_name
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `ocsf.metadata.correlation_uid` to `ocsf.metadata.correlation_uid`
+              sources:
+                - ocsf.metadata.correlation_uid
+              target: ocsf.metadata.correlation_uid
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `ocsf.time` to `ocsf.time`
+              sources:
+                - ocsf.time
+              target: ocsf.time
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `ocsf.message` to `ocsf.message`
+              sources:
+                - ocsf.message
+              target: ocsf.message
+              preserveSource: true
+              overrideOnConflict: true
+          schema:
+            schemaType: ocsf
+            version: 1.5.0
+            className: API Activity
+            classUid: 6003
+            extensions: []
+            profiles: [host]
+    # Sibling of the API Activity [6003] (TACACS+ command accounting) sub-pipeline. This one covers ISE's
+    # permit/deny decision on a command (5202/5402/5408): it adds the security_control profile (action,
+    # disposition, `policy.name`), `status_detail`, `device.ip`, `actor.user.groups`, and reads `status_code`
+    # from `Author-Reply-Status`. Keep the shared parts in sync with the sibling.
+    - type: pipeline
+      name: OCSF sub pipeline for class API Activity [6003] (TACACS+ command authorization)
+      enabled: true
+      ocsf:
+        isOcsf: true
+      filter:
+        query: "@cisco_ise.segment.number:0 @cisco_ise.message_code:(5202 OR 5402 OR 5408) @cisco_ise.attributes.CmdSet:*"
+      processors:
+        - type: grok-parser
+          name: Parse `cisco_ise.attributes.Remote-Address` to `ocsf.src_endpoint.ip`, `ocsf.src_endpoint.name`
+          enabled: true
+          source: cisco_ise.attributes.Remote-Address
+          samples:
+            - "10.10.0.54"
+            - "Console"
+          grok:
+            supportRules: ""
+            matchRules: |
+              remote_ip %{ip:ocsf.src_endpoint.ip}
+              remote_name %{regex("[^\\n]+"):ocsf.src_endpoint.name}
+        - type: category-processor
+          name: ocsf.src_endpoint.name
+          enabled: true
+          categories:
+            - filter:
+                query: "-@cisco_ise.attributes.Remote-Address:*"
+              name: "Unknown"
+          target: ocsf.src_endpoint.name
+        - type: category-processor
+          name: ocsf.actor.user.name
+          enabled: true
+          categories:
+            - filter:
+                query: "-@cisco_ise.attributes.User:* -@cisco_ise.attributes.UserName:* -@cisco_ise.attributes.Port:*"
+              name: "Unknown"
+          target: ocsf.actor.user.name
+        - type: attribute-remapper
+          name: Map `cisco_ise.attributes.IdentityGroup` to `ocsf.tmp_user_group.name`
+          enabled: true
+          sources:
+            - cisco_ise.attributes.IdentityGroup
+          sourceType: attribute
+          target: ocsf.tmp_user_group.name
+          targetType: attribute
+          preserveSource: true
+          overrideOnConflict: false
+        - type: array-processor
+          name: Move attributes into groups array
+          enabled: true
+          operation:
+            source: ocsf.tmp_user_group
+            target: ocsf.actor.user.groups
+            preserveSource: false
+            type: append
+        - type: schema-processor
+          name: Apply OCSF schema for 6003
+          enabled: true
+          mappers:
+            - type: schema-category-mapper
+              name: ocsf.activity_id
+              categories:
+                - filter:
+                    query: "@cisco_ise.tacacs.command_name:(show OR dir OR verify)"
+                  name: Read
+                  id: 2
+                - filter:
+                    query: "@cisco_ise.tacacs.command_name:(description OR shutdown OR switchport OR spanning-tree OR mab OR default-router OR dns-server OR network OR lease OR domain-name OR vlan-id OR vlan-name OR native-vlan-id OR arp-caching OR local-auth OR policy-tag OR site-tag OR rf-tag)"
+                  name: Update
+                  id: 3
+                - filter:
+                    query: "@cisco_ise.tacacs.command_name:*"
+                  name: Other
+                  id: 99
+              targets:
+                name: ocsf.activity_name
+                id: ocsf.activity_id
+              fallback:
+                values:
+                  ocsf.activity_name: Other
+                  ocsf.activity_id: "99"
+                sources:
+                  ocsf.activity_name:
+                    - cisco_ise.tacacs.command_name
+            - type: schema-category-mapper
+              name: ocsf.severity_id
+              categories:
+                - filter:
+                    query: "@cisco_ise.severity:(DEBUG OR INFO OR NOTICE)"
+                  name: Informational
+                  id: 1
+                - filter:
+                    query: "@cisco_ise.severity:(WARN OR WARNING)"
+                  name: Low
+                  id: 2
+                - filter:
+                    query: "@cisco_ise.severity:ERROR"
+                  name: Medium
+                  id: 3
+                - filter:
+                    query: "@cisco_ise.severity:FATAL"
+                  name: Fatal
+                  id: 6
+                - filter:
+                    query: "@cisco_ise.severity:*"
+                  name: Other
+                  id: 99
+              targets:
+                name: ocsf.severity
+                id: ocsf.severity_id
+              fallback:
+                values:
+                  ocsf.severity: Other
+                  ocsf.severity_id: "99"
+                sources:
+                  ocsf.severity:
+                    - cisco_ise.severity
+            - type: schema-category-mapper
+              name: ocsf.status_id
+              categories:
+                - filter:
+                    query: "@cisco_ise.message_code:5202"
+                  name: Success
+                  id: 1
+                - filter:
+                    query: "@cisco_ise.message_code:(5402 OR 5408)"
+                  name: Failure
+                  id: 2
+              targets:
+                name: ocsf.status
+                id: ocsf.status_id
+            - type: schema-category-mapper
+              name: ocsf.action_id
+              categories:
+                - filter:
+                    query: "@cisco_ise.message_code:5202"
+                  name: Allowed
+                  id: 1
+                - filter:
+                    query: "@cisco_ise.message_code:5402"
+                  name: Denied
+                  id: 2
+              targets:
+                name: ocsf.action
+                id: ocsf.action_id
+            - type: schema-category-mapper
+              name: ocsf.disposition_id
+              categories:
+                - filter:
+                    query: "@cisco_ise.message_code:5202"
+                  name: Allowed
+                  id: 1
+                - filter:
+                    query: "@cisco_ise.message_code:5402"
+                  name: Unauthorized
+                  id: 26
+                - filter:
+                    query: "@cisco_ise.message_code:5408"
+                  name: Error
+                  id: 27
+              targets:
+                name: ocsf.disposition
+                id: ocsf.disposition_id
+            - type: schema-category-mapper
+              name: ocsf.device.type_id
+              categories:
+                - filter:
+                    query: "@cisco_ise.node:*"
+                  name: Server
+                  id: 1
+              targets:
+                name: ocsf.device.type
+                id: ocsf.device.type_id
+            - type: schema-remapper
+              name: Map `cisco_ise.node` to `ocsf.device.hostname`
+              sources:
+                - cisco_ise.node
+              target: ocsf.device.hostname
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `cisco_ise.attributes.DestinationIPAddress` to `ocsf.device.ip`
+              sources:
+                - cisco_ise.attributes.DestinationIPAddress
+              target: ocsf.device.ip
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `cisco_ise.tacacs.command_name` to `ocsf.api.operation`
+              sources:
+                - cisco_ise.tacacs.command_name
+              target: ocsf.api.operation
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `cisco_ise.attributes.Service-Argument` to `ocsf.api.service.name`
+              sources:
+                - cisco_ise.attributes.Service-Argument
+              target: ocsf.api.service.name
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `cisco_ise.attributes.AcsSessionID` to `ocsf.api.request.uid`
+              sources:
+                - cisco_ise.attributes.AcsSessionID
+              target: ocsf.api.request.uid
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `ocsf.actor.user.name`, `cisco_ise.attributes.User`, `cisco_ise.attributes.UserName` to `ocsf.actor.user.name`
+              sources:
+                - ocsf.actor.user.name
+                - cisco_ise.attributes.User
+                - cisco_ise.attributes.UserName
+              target: ocsf.actor.user.name
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-category-mapper
+              name: ocsf.actor.user.type_id
+              categories:
+                - filter:
+                    query: "@cisco_ise.attributes.Privilege-Level:15 (@cisco_ise.attributes.User:* OR @cisco_ise.attributes.UserName:*)"
+                  name: Admin
+                  id: 2
+              targets:
+                name: ocsf.actor.user.type
+                id: ocsf.actor.user.type_id
+            - type: schema-remapper
+              name: Map `cisco_ise.attributes.Port` to `ocsf.actor.session.terminal`
+              sources:
+                - cisco_ise.attributes.Port
+              target: ocsf.actor.session.terminal
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `ocsf.src_endpoint.ip` to `ocsf.src_endpoint.ip`
+              sources:
+                - ocsf.src_endpoint.ip
+              target: ocsf.src_endpoint.ip
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `ocsf.src_endpoint.name` to `ocsf.src_endpoint.name`
+              sources:
+                - ocsf.src_endpoint.name
+              target: ocsf.src_endpoint.name
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `cisco_ise.attributes.DeviceIPAddress` to `ocsf.dst_endpoint.ip`
+              sources:
+                - cisco_ise.attributes.DeviceIPAddress
+              target: ocsf.dst_endpoint.ip
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `cisco_ise.attributes.NetworkDeviceName` to `ocsf.dst_endpoint.name`
+              sources:
+                - cisco_ise.attributes.NetworkDeviceName
+              target: ocsf.dst_endpoint.name
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `ocsf.actor.user.groups` to `ocsf.actor.user.groups`
+              sources:
+                - ocsf.actor.user.groups
+              target: ocsf.actor.user.groups
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `cisco_ise.attributes.SelectedCommandSet` to `ocsf.policy.name`
+              sources:
+                - cisco_ise.attributes.SelectedCommandSet
+              target: ocsf.policy.name
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `cisco_ise.response.Author-Reply-Status` to `ocsf.status_code`
+              sources:
+                - cisco_ise.response.Author-Reply-Status
+              target: ocsf.status_code
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `cisco_ise.attributes.FailureReason` to `ocsf.status_detail`
+              sources:
+                - cisco_ise.attributes.FailureReason
+              target: ocsf.status_detail
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `ocsf.metadata.product.name` to `ocsf.metadata.product.name`
+              sources:
+                - ocsf.metadata.product.name
+              target: ocsf.metadata.product.name
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `ocsf.metadata.product.vendor_name` to `ocsf.metadata.product.vendor_name`
+              sources:
+                - ocsf.metadata.product.vendor_name
+              target: ocsf.metadata.product.vendor_name
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `ocsf.metadata.event_code` to `ocsf.metadata.event_code`
+              sources:
+                - ocsf.metadata.event_code
+              target: ocsf.metadata.event_code
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `ocsf.metadata.log_name` to `ocsf.metadata.log_name`
+              sources:
+                - ocsf.metadata.log_name
+              target: ocsf.metadata.log_name
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `ocsf.metadata.correlation_uid` to `ocsf.metadata.correlation_uid`
+              sources:
+                - ocsf.metadata.correlation_uid
+              target: ocsf.metadata.correlation_uid
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `ocsf.time` to `ocsf.time`
+              sources:
+                - ocsf.time
+              target: ocsf.time
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `ocsf.message` to `ocsf.message`
+              sources:
+                - ocsf.message
+              target: ocsf.message
+              preserveSource: true
+              overrideOnConflict: true
+          schema:
+            schemaType: ocsf
+            version: 1.5.0
+            className: API Activity
+            classUid: 6003
+            extensions: []
+            profiles: [host, security_control]
+    - type: pipeline
+      name: OCSF sub pipeline for class Base Event [0]
+      enabled: true
+      ocsf:
+        isOcsf: true
+      filter:
+        query: "@cisco_ise.segment.number:0 @cisco_ise.message_code:* -@ocsf.class_uid:*"
+      processors:
+        - type: schema-processor
+          name: Apply OCSF schema for 0
+          enabled: true
+          mappers:
+            - type: schema-category-mapper
+              name: ocsf.activity_id
+              categories:
+                - filter:
+                    query: "@cisco_ise.message_code:*"
+                  name: Other
+                  id: 99
+              targets:
+                name: ocsf.activity_name
+                id: ocsf.activity_id
+              fallback:
+                values:
+                  ocsf.activity_name: Other
+                  ocsf.activity_id: "99"
+                sources:
+                  ocsf.activity_name:
+                    - cisco_ise.message_class
+            - type: schema-category-mapper
+              name: ocsf.severity_id
+              categories:
+                - filter:
+                    query: "@cisco_ise.severity:(DEBUG OR INFO OR NOTICE)"
+                  name: Informational
+                  id: 1
+                - filter:
+                    query: "@cisco_ise.severity:(WARN OR WARNING)"
+                  name: Low
+                  id: 2
+                - filter:
+                    query: "@cisco_ise.severity:ERROR"
+                  name: Medium
+                  id: 3
+                - filter:
+                    query: "@cisco_ise.severity:FATAL"
+                  name: Fatal
+                  id: 6
+                - filter:
+                    query: "@cisco_ise.severity:*"
+                  name: Other
+                  id: 99
+              targets:
+                name: ocsf.severity
+                id: ocsf.severity_id
+              fallback:
+                values:
+                  ocsf.severity: Other
+                  ocsf.severity_id: "99"
+                sources:
+                  ocsf.severity:
+                    - cisco_ise.severity
+            - type: schema-category-mapper
+              name: ocsf.status_id
+              categories:
+                - filter:
+                    query: "-@cisco_ise.category:(Passed_Authentications OR Failed_Attempts)"
+                  name: Unknown
+                  id: 0
+                - filter:
+                    query: "@cisco_ise.category:Passed_Authentications"
+                  name: Success
+                  id: 1
+                - filter:
+                    query: "@cisco_ise.category:Failed_Attempts"
+                  name: Failure
+                  id: 2
+              targets:
+                name: ocsf.status
+                id: ocsf.status_id
+            - type: schema-category-mapper
+              name: ocsf.device.type_id
+              categories:
+                - filter:
+                    query: "@cisco_ise.node:*"
+                  name: Server
+                  id: 1
+              targets:
+                name: ocsf.device.type
+                id: ocsf.device.type_id
+            - type: schema-remapper
+              name: Map `cisco_ise.node` to `ocsf.device.hostname`
+              sources:
+                - cisco_ise.node
+              target: ocsf.device.hostname
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `cisco_ise.attributes.FailureReason` to `ocsf.status_detail`
+              sources:
+                - cisco_ise.attributes.FailureReason
+              target: ocsf.status_detail
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `ocsf.metadata.product.name` to `ocsf.metadata.product.name`
+              sources:
+                - ocsf.metadata.product.name
+              target: ocsf.metadata.product.name
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `ocsf.metadata.product.vendor_name` to `ocsf.metadata.product.vendor_name`
+              sources:
+                - ocsf.metadata.product.vendor_name
+              target: ocsf.metadata.product.vendor_name
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `ocsf.metadata.event_code` to `ocsf.metadata.event_code`
+              sources:
+                - ocsf.metadata.event_code
+              target: ocsf.metadata.event_code
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `ocsf.metadata.log_name` to `ocsf.metadata.log_name`
+              sources:
+                - ocsf.metadata.log_name
+              target: ocsf.metadata.log_name
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `ocsf.metadata.correlation_uid` to `ocsf.metadata.correlation_uid`
+              sources:
+                - ocsf.metadata.correlation_uid
+              target: ocsf.metadata.correlation_uid
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `ocsf.time` to `ocsf.time`
+              sources:
+                - ocsf.time
+              target: ocsf.time
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `ocsf.message` to `ocsf.message`
+              sources:
+                - ocsf.message
+              target: ocsf.message
+              preserveSource: true
+              overrideOnConflict: true
+          schema:
+            schemaType: ocsf
+            version: 1.5.0
+            className: Base Event
+            classUid: 0
+            extensions: []
+            profiles: [host]
