@@ -63,14 +63,32 @@ class AWSTokenProvider(TokenProvider):
         self.username = username
         self.region = region
         self.role_arn = role_arn
+        # The RDS client is created on first use and reused for every refresh.
+        # Creating a new boto3 session and client on each refresh leaks memory.
+        self._rds_client = None
 
     def _fetch_token(self) -> Tuple[str, float]:
         # Import aws only when this method is called
-        from .aws import generate_rds_iam_token
+        from .aws import create_rds_client, generate_rds_iam_token
 
-        token = generate_rds_iam_token(
-            host=self.host, port=self.port, username=self.username, region=self.region, role_arn=self.role_arn
-        )
+        # _fetch_token is only called while holding self._lock, so the client is created at most once.
+        if self._rds_client is None:
+            self._rds_client = create_rds_client(self.region, role_arn=self.role_arn)
+
+        try:
+            token = generate_rds_iam_token(
+                host=self.host,
+                port=self.port,
+                username=self.username,
+                region=self.region,
+                role_arn=self.role_arn,
+                client=self._rds_client,
+            )
+        except Exception:
+            # Drop the client so the next refresh re-resolves credentials, e.g. when none were
+            # available at creation time or static credentials were rotated.
+            self._rds_client = None
+            raise
         return token, time.time() + self.TOKEN_TTL_SECONDS
 
 
