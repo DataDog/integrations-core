@@ -807,45 +807,39 @@ def test_schema_connection_retry(instance: dict, aggregator: AggregatorStub):
     assert len(aggregator.get_event_platform_events('dbm-metadata')) == 1
 
 
-def test_index_metrics_retry_on_next_interval(aggregator, instance, monkeypatch, caplog):
+def test_index_metrics_fall_back_to_usage_until_next_interval(aggregator, instance, monkeypatch, caplog):
     check = IbmDb2Check('ibm_db2', {}, [instance])
     check._connection.conn = mock.Mock()
     check._connection.connect = mock.Mock()
     now = 10.0
     monkeypatch.setattr('datadog_checks.ibm_db2.metrics.monotonic', lambda: now)
-    execute = mock.Mock(side_effect=Exception('SQLCODE=-551 SQLSTATE=42501'))
+    execute = mock.Mock(side_effect=[Exception('SQLCODE=-551 SQLSTATE=42501'), object(), object()])
     monkeypatch.setattr('ibm_db.exec_immediate', execute)
+    usage = {
+        'table_schema': 'S ',
+        'table_name': 'T ',
+        'index_schema': 'I ',
+        'index_name': 'T_IDX ',
+        'scans': 21,
+        'only_scans': 8,
+        'key_updates': 3,
+    }
+    monkeypatch.setattr('ibm_db.fetch_assoc', mock.Mock(side_effect=[usage, False, {**usage, 'size': 4096}, False]))
+    tags = check.tags + ['schema:S', 'table:T', 'index_schema:I', 'index:T_IDX']
 
     check._metrics.query_indexes()
-    assert execute.call_count == 1
-    assert 'EXECUTE on SYSPROC.MON_GET_INDEX and SELECT on SYSCAT.INDEXES' in caplog.text
+    aggregator.assert_metric('ibm_db2.index.scans', value=21, tags=tags, count=1)
+    aggregator.assert_metric('ibm_db2.index.only_scans', value=8, tags=tags, count=1)
+    aggregator.assert_metric('ibm_db2.index.key_updates', value=3, tags=tags, count=1)
+    aggregator.assert_metric('ibm_db2.index.size', count=0)
+    assert 'SELECT on SYSCAT.DATAPARTITIONS' in caplog.text
     check._connection.connect.assert_not_called()
 
     now += 299
     check._metrics.query_indexes()
-    assert execute.call_count == 1
+    aggregator.assert_metric('ibm_db2.index.scans', tags=tags, count=1)
 
     now += 1
-    execute.side_effect = None
-    monkeypatch.setattr(
-        'ibm_db.fetch_assoc',
-        mock.Mock(
-            side_effect=[
-                {
-                    'schema': 'S ',
-                    'table_name': 'T ',
-                    'index_schema': 'I ',
-                    'index_name': 'T_IDX ',
-                    'scans': 21,
-                    'only_scans': 8,
-                    'key_updates': 3,
-                },
-                False,
-            ]
-        ),
-    )
     check._metrics.query_indexes()
-    tags = check.tags + ['schema:S', 'table:T', 'index_schema:I', 'index:T_IDX']
-    aggregator.assert_metric('ibm_db2.index.scans', value=21, tags=tags, count=1)
-    aggregator.assert_metric('ibm_db2.index.only_scans', value=8, tags=tags, count=1)
-    aggregator.assert_metric('ibm_db2.index.key_updates', value=3, tags=tags, count=1)
+    aggregator.assert_metric('ibm_db2.index.scans', tags=tags, count=2)
+    aggregator.assert_metric('ibm_db2.index.size', value=4096, tags=tags, count=1)

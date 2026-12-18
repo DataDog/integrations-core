@@ -175,6 +175,8 @@ def test_object_metrics(aggregator, instance, dd_run_check, table_enabled: bool)
         execute(f'UPDATE {table} SET ID = 3 WHERE ID = 2')
         execute(f'DELETE FROM {table} WHERE ID = 3')
         execute(f'SELECT PAYLOAD FROM {table} ORDER BY PAYLOAD')
+        if table_enabled:
+            execute(f"CALL SYSPROC.ADMIN_CMD('RUNSTATS ON TABLE {instance['username'].upper()}.{table}')")
         dd_run_check(check)
 
         tags = check.tags + [
@@ -183,7 +185,7 @@ def test_object_metrics(aggregator, instance, dd_run_check, table_enabled: bool)
             f'index_schema:{instance["username"].upper()}',
             f'index:{index}',
         ]
-        for metric in ('scans', 'only_scans', 'key_updates'):
+        for metric in ('scans', 'only_scans', 'key_updates', 'size'):
             aggregator.assert_metric(f'ibm_db2.index.{metric}', tags=tags)
         table_tags = check.tags + [f'schema:{instance["username"].upper()}', f'table:{table}']
         for metric in ('rows_read', 'rows_inserted', 'rows_updated', 'rows_deleted', 'scans', 'overflow_accesses'):
@@ -191,6 +193,12 @@ def test_object_metrics(aggregator, instance, dd_run_check, table_enabled: bool)
                 aggregator.assert_metric(f'ibm_db2.table.{metric}', tags=table_tags)
             else:
                 aggregator.assert_metric(f'ibm_db2.table.{metric}', count=0)
+        if table_enabled:
+            aggregator.assert_metric('ibm_db2.table.row_count', value=1, tags=table_tags)
+            aggregator.assert_metric('ibm_db2.table.size', tags=table_tags)
+        else:
+            aggregator.assert_metric('ibm_db2.table.row_count', count=0)
+            aggregator.assert_metric('ibm_db2.table.size', count=0)
         aggregator.assert_metrics_using_metadata(get_metadata_metrics(), check_submission_type=True)
     finally:
         execute(f'DROP TABLE {table}')
