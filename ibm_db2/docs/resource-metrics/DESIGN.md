@@ -4,8 +4,10 @@
 
 ## Collection
 
-The database counters extend the existing `MON_GET_DATABASE(-1)` projection and use the
-same check connection, tags, and cadence as the other database metrics. `query_database`
+The 13 database counters extend the existing `MON_GET_DATABASE(-1)` projection and use the
+same check connection, tags, and cadence. All 13 columns must be available for the query
+to return legacy and new database metrics. The live matrix below exercised the expanded
+projection on Db2 11.1.4.4, 11.5.5.1, and 12.1.5.0. `query_database`
 submits commits, rollbacks, sort overflows, and hash join overflows as rates. It submits
 the remaining additions as monotonic counts. CPU time uses microseconds. Request, wait, and
 I/O time use milliseconds. Commits and rollbacks count application activity. Sort and hash join
@@ -56,8 +58,9 @@ options receive the block defaults. The README lists the database privileges.
 
 ## Delivery
 
-The first pull request adds database counters and index and table activity. The second builds
-on those collectors to add object size and estimated table cardinality.
+The first pull request adds database counters and index and table activity, ranking indexes by
+scan count. The second adds object size and estimated table cardinality, and ranks indexes
+by estimated size when the size query succeeds.
 [Activity metrics #26468](https://github.com/DataDog/integrations-core/pull/26468) · [Storage metrics #26469](https://github.com/DataDog/integrations-core/pull/26469)
 
 ## Verification
@@ -79,7 +82,8 @@ size estimate is omitted when a returned partition's bytes are unavailable.
 
 ### Live test matrix
 
-All five `ddev --no-interactive test ibm_db2 --envs <env>` commands exited zero.
+The initial activity and storage implementation passed all five live environments. The follow-up
+storage guard and warning changes were verified with unit tests and synthetic partition rows.
 
 | Environment | Result |
 | --- | --- |

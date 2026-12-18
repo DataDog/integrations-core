@@ -17,8 +17,8 @@ hash join counters and the same table activity signals.
 - **`DB2M-1` Database counters, always on.** Postgres collects commits, rollbacks, and block
   I/O time on every check run with no option. Db2 does the same by adding these columns to the
   check's existing `MON_GET_DATABASE` query with the current grant. Submit commits, rollbacks,
-  and overflow counters as rates. Use `monotonic_count` for the remaining measurements. Retain Db2's native units. The MySQL overflow
-  references measure related pressure with different counters.
+  and overflow counters as rates. Use `monotonic_count` for the remaining measurements. Retain
+  Db2's native units. The MySQL overflow references measure related pressure with different counters.
 
   | Metric | Db2 element | Submission | Unit | Peer |
   | --- | --- | --- | --- | --- |
@@ -37,10 +37,11 @@ hash join counters and the same table activity signals.
   | `ibm_db2.log.disk_wait_time` | `log_disk_wait_time` | `monotonic_count` | millisecond | |
 
 - **`DB2M-2` Index metrics, on by default.** MySQL `index_metrics` and SQL Server
-  `index_usage_metrics` are on by default. Db2 adds an `index_metrics` block with MySQL's exact
-  options: `enabled` (default `true`), hidden `collection_interval` (default `300`), and `limit`
-  (default `1000`, the largest indexes by estimated leaf-page bytes). Series are
-  tagged `schema`, `table`, `index`, and `index_schema`.
+  `index_usage_metrics` are on by default. Db2 uses MySQL's `index_metrics` options and
+  defaults. Collection is enabled by default with a 300-second interval and a limit of 1,000
+  indexes per poll, ranked by estimated leaf-page bytes. The `collection_interval` option is
+  hidden. With one set of instance tags, a full poll can emit up to 4,000 series across the four metrics.
+  Each series carries `schema`, `table`, `index`, and `index_schema` tags.
 
   | Metric | Db2 source | Type | Peer |
   | --- | --- | --- | --- |
@@ -68,24 +69,25 @@ hash join counters and the same table activity signals.
   | `ibm_db2.table.row_count` | see `DB2M-6` | gauge (row) | `sqlserver.table.row_count`, `clickhouse.table.rows` |
   | `ibm_db2.table.size` | see `DB2M-6` | gauge (byte) | `sqlserver.table.total_size`, `clickhouse.table.bytes` |
 
-- **`DB2M-4` Collection.** Index and table metrics run inside the normal check run, gated by
-  `collection_interval`, like MySQL index metrics and SQL Server database metrics. Partitioned
-  objects are summed across partitions. System schemas (`SYS%`, `NULLID`, `SQLJ`) and temporary
-  tables are excluded, as in Db2 schema collection. Counters come from Db2 and cover objects
-  accessed since database activation. The selected size sources have the same coverage.
+- **`DB2M-4` Collection.** Index and table metrics run on the normal Agent check connection
+  when their collection interval elapses, including when `dbm` is disabled. Db2 reports activity
+  for objects accessed since database activation. The check aggregates data partitions by
+  object, excludes system schemas (`SYS%`, `NULLID`, `SQLJ`), and limits table metrics
+  to user tables.
 - **`DB2M-5` Privileges and errors.** Index usage needs `MON_GET_INDEX` and `SYSCAT.INDEXES`.
   Index size also uses `SYSCAT.DATAPARTITIONS` and the existing `MON_GET_TABLESPACE` grant.
   Table activity needs `MON_GET_TABLE`. Table size and estimated row count also use
-  `MON_GET_TABLESPACE` and `SYSCAT.TABLES`. A privilege error logs the grants for the statement
-  and collection retries at the next interval. When the index size statement fails, the usage
-  query can still collect the most-scanned indexes. Table activity has its own query and
-  continues when the storage query fails. The README lists the grants.
+  `MON_GET_TABLESPACE` and `SYSCAT.TABLES`. If index size collection fails, the usage
+  fallback attempts to collect the most-scanned indexes up to the same limit. The check logs one
+  warning for that poll. Table activity continues when table storage collection fails. Failed
+  collections are eligible again at the next interval. The README lists the grants.
 - **`DB2M-6` Sizes and row counts.** Index size estimates leaf-page bytes from
   `MON_GET_INDEX.NLEAF` and the tablespace page size for the index. Table size estimates logical
   bytes for the storage objects and partitions reported by `MON_GET_TABLE`. Both gauges
   depend on objects appearing in the monitor since database activation. Table row count
   reflects the latest `SYSCAT.TABLES.CARD` estimate for a selected table and can lag writes.
-  The check omits it when Db2 has no statistics. See the [candidate measurements](DESIGN.md#size-and-row-count-measurements).
+  If bytes are unavailable for any returned partition, the check omits the size and can still
+  emit the catalog row count when known. See the [candidate measurements](DESIGN.md#size-and-row-count-measurements).
 - **`DB2M-7` Versions and topologies.** Db2 LUW 11.1, 11.5, and 12.1, single-member databases,
   matching the existing Preview scope. Counters are for the connected member, like existing
   metrics. In HADR deployments each monitored server reports its own counters.
