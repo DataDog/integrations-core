@@ -20,3 +20,6 @@ def test_check_nvidia_triton(dd_agent_check, instance):
 
     aggregator.assert_metrics_using_metadata(get_metadata_metrics())
     aggregator.assert_all_metrics_covered()
+    assert common.get_model_roles(aggregator) == {
+        model: {f'triton_model_role:{role}'} for model, role in common.ENSEMBLE_MODEL_ROLES.items()
+    }

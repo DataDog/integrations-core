@@ -20,11 +20,12 @@ from ddev.ai.agent.registry import AgentProviderRegistry
 from ddev.ai.phases.registry import PhaseRegistry
 from ddev.cli.meta.ai.palette import STATUS_DONE, STATUS_FAILED, STATUS_PENDING, STATUS_RUNNING
 from ddev.cli.meta.ai.tui.messages import NoticeMessage
+from ddev.cli.meta.ai.tui.runs import resume_directory
 from ddev.cli.meta.ai.tui.status import ExecutionStatus
 from ddev.cli.meta.ai.tui.theme import togo_markdown_theme, togo_theme
 
 if TYPE_CHECKING:
-    from ddev.ai.config.engine import ConfigurationEngine
+    from ddev.ai.config.engine import ConfigurationEngine, ResumeConfiguration
     from ddev.cli.application import Application
 
 
@@ -78,6 +79,9 @@ class TogoApp(App):
         self.bridge_target: MessagePump = self
         self.ddev_app: Application = ddev_app
         self.console.push_theme(togo_markdown_theme)
+
+    def resolve_resume(self, name: str, runs_dir: Path) -> ResumeConfiguration:
+        return self.engine.resolve_resume(name, resume_directory(runs_dir, name), self.ddev_app.config.ai)
 
     def get_theme_variable_defaults(self) -> dict[str, str]:
         """Provide parse-time defaults for status variables so $status-* resolves in CSS."""

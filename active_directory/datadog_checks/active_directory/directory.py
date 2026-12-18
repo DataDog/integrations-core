@@ -21,7 +21,14 @@ from typing import Protocol
 from datadog_checks.base import AgentCheck
 from datadog_checks.base.utils.genresources import INCLUDE_ALL
 
+try:
+    import datadog_agent
+except ImportError:
+    from datadog_checks.base.stubs import datadog_agent
+
 DEFAULT_CRAWL_INTERVAL = 3600
+# The Agent's default for `genresources.input_chan_size`.
+DEFAULT_INPUT_CHAN_SIZE = 100
 MIN_CRAWL_INTERVAL = 1800
 EXPIRY_INTERVALS = 3
 PAGE_SIZE = 1000
@@ -105,6 +112,9 @@ PRIVILEGED_BUILTIN_SIDS = ('S-1-5-32-544', 'S-1-5-32-548', 'S-1-5-32-549', 'S-1-
 
 # LDAP_MATCHING_RULE_IN_CHAIN: the server resolves nested group membership.
 IN_CHAIN_RULE = '1.2.840.113556.1.4.1941'
+# A DC drops the connection on a request past its MaxReceiveBuffer, 10 MB by default; this stays well below it.
+# https://learn.microsoft.com/en-us/openspecs/windows_protocols/ms-adts/3f0137a1-63df-400c-bf97-e1040f055a99
+MAX_FILTER_BYTES = 256 * 1024
 
 # FILETIME values AD uses to mean "never".
 FILETIME_NEVER = (0, 0x7FFFFFFFFFFFFFFF)
@@ -209,8 +219,27 @@ def nested_members_filter(group_dn: str) -> str:
     return f'(&{USER_FILTER}(memberOf:{IN_CHAIN_RULE}:={escape_filter_value(group_dn)}))'
 
 
-def nested_groups_filter(group_dn: str) -> str:
-    return f'(&(objectCategory=group)(memberOf:{IN_CHAIN_RULE}:={escape_filter_value(group_dn)}))'
+def nested_groups_filter(*group_dns: str) -> str:
+    """Match groups nested at any depth in any of `group_dns`."""
+    clauses = ''.join(f'(memberOf:{IN_CHAIN_RULE}:={escape_filter_value(dn)})' for dn in group_dns)
+    if len(group_dns) > 1:
+        clauses = f'(|{clauses})'
+    return f'(&(objectCategory=group){clauses})'
+
+
+def nested_groups_filters(group_dns: list[str]) -> Iterator[str]:
+    """Split `nested_groups_filter` over `group_dns` into filters that each encode to at most `MAX_FILTER_BYTES`."""
+    overhead = len('(&(objectCategory=group)(|))')
+    batch, size = [], overhead
+    for dn in group_dns:
+        clause = len(f'(memberOf:{IN_CHAIN_RULE}:={escape_filter_value(dn)})'.encode())
+        if batch and size + clause > MAX_FILTER_BYTES:
+            yield nested_groups_filter(*batch)
+            batch, size = [], overhead
+        batch.append(dn)
+        size += clause
+    if batch:
+        yield nested_groups_filter(*batch)
 
 
 def crossref_filter(domain_dn: str) -> str:
@@ -234,11 +263,14 @@ def build_user_record(
     privileged_groups: dict[str, set[str]],
     domain_netbios_name: str | None = None,
     privileged_by_primary_rid: dict[int, set[str]] | None = None,
+    privileged_by_group_dn: dict[str, set[str]] | None = None,
 ) -> dict:
     dn = _first(entry, 'distinguishedName')
     user_id = guid_to_str(_first(entry, 'objectGUID'))
     primary_groups = (privileged_by_primary_rid or {}).get(_first(entry, 'primaryGroupID'), set())
-    groups = sorted(privileged_groups.get(user_id, set()) | primary_groups)
+    by_dn = privileged_by_group_dn or {}
+    member_of_groups = set().union(*(by_dn.get(group.lower(), ()) for group in entry.get('memberOf', [])))
+    groups = sorted(privileged_groups.get(user_id, set()) | primary_groups | member_of_groups)
     manager = _first(entry, 'manager')
     uac = _first(entry, 'userAccountControl')
     object_classes = {value.lower() for value in entry.get('objectClass', [])}
@@ -380,9 +412,14 @@ class AdsiDirectory:
                     entry.setdefault(attribute, []).extend(column_values(values))
                     if value_range and not value_range.endswith('*'):
                         next_range[attribute] = int(value_range.rsplit('-', 1)[1]) + 1
-                for attribute, start in next_range.items():
+                # A follow-up read is a base search on the object, so its DN is known even when the response omits
+                # it. A subtree row without a readable DN can't be read further. The partial entry is still yielded:
+                # the record builders reject entries without a DN, so its partial values are never sent.
+                dn = _first(entry, 'distinguishedName')
+                if not dn and scope == adsicon.ADS_SCOPE_BASE:
+                    dn = base_dn
+                for attribute, start in next_range.items() if dn else ():
                     # Also read the DN, so a follow-up that is itself partial can read the next range.
-                    dn = entry['distinguishedName'][0]
                     rest = self.read_object(dn, ['distinguishedName', f'{attribute};range={start}-*'], global_catalog)
                     entry[attribute].extend(rest.get(attribute, []))
                 yield entry
@@ -485,7 +522,9 @@ class ActiveDirectoryDirectoryCheck(AgentCheck):
         crossref = next(directory.search(f'CN=Partitions,{config_dn}', crossref_filter(domain_dn), ['nETBIOSName']), {})
         netbios_name = _first(crossref, 'nETBIOSName')
 
-        privileged_groups, privileged_by_primary_rid = self._privileged_groups(directory, domain_dn, domain_sid)
+        privileged_groups, privileged_by_primary_rid, privileged_by_group_dn = self._privileged_groups(
+            directory, domain_dn, domain_sid
+        )
 
         # A light first pass maps every user DN to its GUID, so managers resolve without holding full entries.
         guid_by_dn = {}
@@ -495,7 +534,9 @@ class ActiveDirectoryDirectoryCheck(AgentCheck):
                 guid_by_dn[dn.lower()] = guid_to_str(object_guid)
 
         def build_user(entry: Entry) -> dict:
-            return build_user_record(entry, guid_by_dn, privileged_groups, netbios_name, privileged_by_primary_rid)
+            return build_user_record(
+                entry, guid_by_dn, privileged_groups, netbios_name, privileged_by_primary_rid, privileged_by_group_dn
+            )
 
         def build_computer(entry: Entry) -> dict:
             return build_computer_record(entry, netbios_name)
@@ -508,20 +549,37 @@ class ActiveDirectoryDirectoryCheck(AgentCheck):
         self._crawl_gauge('directory.records', sent_users, tags + [f'record_type:{USER_TYPE}'])
         self._crawl_gauge('directory.records', sent_computers, tags + [f'record_type:{COMPUTER_TYPE}'])
 
+        # The Agent drops records that don't fit its genresources buffer, and the check can't see those drops.
+        # The Agent never uses fewer slots than its default, whatever lower value is configured.
+        chan_size = max(int(datadog_agent.get_config('genresources.input_chan_size') or 0), DEFAULT_INPUT_CHAN_SIZE)
+        if (sent := sent_users + sent_computers) > chan_size:
+            self._crawl_warning(
+                f'Sent {sent} records, more than genresources.input_chan_size ({chan_size}); the Agent may drop '
+                'some. Set genresources.input_chan_size in datadog.yaml above the number of users and computers.'
+            )
+
     def _privileged_groups(
         self, directory: Directory, domain_dn: str, domain_sid: str
-    ) -> tuple[defaultdict[str, set[str]], defaultdict[int, set[str]]]:
-        """Return the privileged groups of each user GUID, and of each primary group RID.
+    ) -> tuple[defaultdict[str, set[str]], defaultdict[int, set[str]], defaultdict[str, set[str]]]:
+        """Return the privileged groups of each user GUID, of each primary group RID, and of each group DN.
 
-        Primary group memberships are absent from memberOf, so the RID of each privileged group, and of every
-        group nested in it, maps to the privileged group; users are then matched on primaryGroupID.
+        This domain's privileged groups, and every group nested in them, are mapped by DN and matched against users'
+        memberOf. Primary group memberships are absent from memberOf, so the same groups also map by RID and users are
+        matched on primaryGroupID. Forest root groups are resolved to user GUIDs through the Global Catalog.
         """
         privileged_groups = defaultdict(set)
         privileged_by_primary_rid = defaultdict(set)
+        privileged_by_group_dn = defaultdict(set)
         attributes = ['distinguishedName', 'sAMAccountName', 'objectSid']
         for group in directory.search(domain_dn, privileged_group_filter(domain_sid), attributes):
             self._add_group_members(
-                directory, domain_dn, domain_sid, group, privileged_groups, privileged_by_primary_rid
+                directory,
+                domain_dn,
+                domain_sid,
+                group,
+                privileged_groups,
+                privileged_by_primary_rid,
+                privileged_by_group_dn,
             )
 
         root_dn = directory.read_root_dse('rootDomainNamingContext')
@@ -543,6 +601,7 @@ class ActiveDirectoryDirectoryCheck(AgentCheck):
                         group,
                         privileged_groups,
                         privileged_by_primary_rid,
+                        privileged_by_group_dn,
                         global_catalog=True,
                     )
             except Exception as e:
@@ -551,7 +610,7 @@ class ActiveDirectoryDirectoryCheck(AgentCheck):
                     f'and Enterprise Admins are not marked privileged: {e}'
                 )
                 self.log.debug('Global Catalog lookup failed', exc_info=True)
-        return privileged_groups, privileged_by_primary_rid
+        return privileged_groups, privileged_by_primary_rid, privileged_by_group_dn
 
     def _add_group_members(
         self,
@@ -561,38 +620,96 @@ class ActiveDirectoryDirectoryCheck(AgentCheck):
         group: Entry,
         privileged_groups: defaultdict[str, set[str]],
         privileged_by_primary_rid: defaultdict[int, set[str]],
+        privileged_by_group_dn: defaultdict[str, set[str]],
         global_catalog: bool = False,
     ) -> None:
-        """Record this domain's users in a privileged group, directly or through nested groups."""
+        """Record how this domain's users reach a privileged group, directly or through nested groups."""
         group_dn = _first(group, 'distinguishedName')
         group_name = _first(group, 'sAMAccountName')
         if not group_dn or not group_name:
             self.log.warning('Cannot read privileged group %s; its members are not marked privileged', group_dn)
             return
-        members = directory.search(domain_dn, nested_members_filter(group_dn), ['objectGUID'], global_catalog)
-        for member in members:
-            # A member without a readable GUID has no record either, so skipping it loses nothing.
-            if object_guid := _first(member, 'objectGUID'):
-                privileged_groups[guid_to_str(object_guid)].add(group_name)
+        if global_catalog:
+            # Universal group memberships are complete in every Global Catalog, and this domain's DC may not hold
+            # them, so users reaching the root group through universal groups are found here. Read before the
+            # nested-group search, so a failure there doesn't lose the direct members.
+            self._add_chain_members(directory, domain_dn, group_dn, group_name, privileged_groups, global_catalog)
         nested = list(
             directory.search(
                 domain_dn, nested_groups_filter(group_dn), ['distinguishedName', 'objectSid'], global_catalog
             )
         )
-        # primaryGroupID is a group of the user's own domain, never a forest root group.
-        for group_with_rid in nested if global_catalog else [group, *nested]:
-            if not (sid := _first(group_with_rid, 'objectSid')):
-                self.log.warning(
-                    'Cannot read the SID of %s; its primary-group members are not marked privileged',
-                    _first(group_with_rid, 'distinguishedName'),
-                )
+        if global_catalog:
+            # A Global Catalog outside this domain holds no members of its global groups, so this domain's groups
+            # nested in the root group are expanded on the local DC and matched against users' memberOf.
+            local_groups = []
+            for nested_group in nested:
+                if not (sid := _first(nested_group, 'objectSid')):
+                    self._warn_unreadable_sid(nested_group)
+                    continue
+                # The Global Catalog also returns groups of the domains below this one; they mean nothing here.
+                if sid_to_str(sid).rsplit('-', 1)[0] == domain_sid:
+                    local_groups.append(nested_group)
+            # One search for all of them: the Global Catalog already returns every depth, so searches per group
+            # would repeat the deeper groups. A group without a readable DN still counts for its RID.
+            expand = list(dict.fromkeys(dn for g in local_groups if (dn := _first(g, 'distinguishedName'))))
+            found = set(expand)
+            for ldap_filter in nested_groups_filters(expand):
+                # A failed batch only loses the groups it would have found, not those already collected.
+                try:
+                    for local_group in directory.search(domain_dn, ldap_filter, ['distinguishedName', 'objectSid']):
+                        dn = _first(local_group, 'distinguishedName')
+                        if dn not in found:
+                            local_groups.append(local_group)
+                        # Several batches can return the same deeper group; one without a DN still counts for its RID.
+                        if dn:
+                            found.add(dn)
+                except Exception as e:
+                    self._crawl_warning(
+                        f'Cannot expand the groups nested in {group_name} on the local domain controller; members of '
+                        f'some of them are not marked privileged: {e}'
+                    )
+                    self.log.debug('Local expansion failed', exc_info=True)
+        else:
+            local_groups = [group, *nested]
+            if any(not _first(nested_group, 'distinguishedName') for nested_group in nested):
+                # memberOf can't be matched to a nested group whose DN an ACL hides, so its members are found by
+                # following the membership links instead. This costs a domain-wide search on every crawl while the
+                # ACL stays. A group whose objectCategory is hidden isn't returned at all and is still missed.
+                self.log.debug('A group nested in %s has no readable DN; searching its members in chain', group_name)
+                self._add_chain_members(directory, domain_dn, group_dn, group_name, privileged_groups)
+        # memberOf lists only direct groups, so the group and every group nested in it map to it.
+        for local_group in local_groups:
+            if dn := _first(local_group, 'distinguishedName'):
+                privileged_by_group_dn[dn.lower()].add(group_name)
+        # primaryGroupID holds only a RID of the user's own domain, so only this domain's groups map by RID.
+        for local_group in local_groups:
+            if not (sid := _first(local_group, 'objectSid')):
+                self._warn_unreadable_sid(local_group)
                 continue
-            group_domain_sid, rid = sid_to_str(sid).rsplit('-', 1)
-            # The Global Catalog also returns groups of the domains below this one. Their RIDs would match
-            # unrelated groups here, since primaryGroupID holds only the RID.
-            if global_catalog and group_domain_sid != domain_sid:
-                continue
-            privileged_by_primary_rid[int(rid)].add(group_name)
+            privileged_by_primary_rid[int(sid_to_str(sid).rsplit('-', 1)[1])].add(group_name)
+
+    def _add_chain_members(
+        self,
+        directory: Directory,
+        domain_dn: str,
+        group_dn: str,
+        group_name: str,
+        privileged_groups: defaultdict[str, set[str]],
+        global_catalog: bool = False,
+    ) -> None:
+        """Record this domain's users in `group_dn` at any depth, resolved by the server."""
+        members = directory.search(domain_dn, nested_members_filter(group_dn), ['objectGUID'], global_catalog)
+        for member in members:
+            # A member without a readable GUID has no record either, so skipping it loses nothing.
+            if object_guid := _first(member, 'objectGUID'):
+                privileged_groups[guid_to_str(object_guid)].add(group_name)
+
+    def _warn_unreadable_sid(self, group: Entry) -> None:
+        self.log.warning(
+            'Cannot read the SID of %s; its primary-group members are not marked privileged',
+            _first(group, 'distinguishedName'),
+        )
 
     def _crawl_gauge(self, name: str, value: int, tags: list[str]) -> None:
         self._crawl_metrics.append((name, value, tags))
