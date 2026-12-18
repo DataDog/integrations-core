@@ -108,7 +108,7 @@ class ProbeApp(dict):
 
 
 @pytest.fixture
-def probe_app(fake_repo, terminal):
+def probe_app(fake_repo, terminal) -> Iterator[ProbeApp]:
     github = GitHubManager(fake_repo, user='', token='', status=terminal.status)
     try:
         yield ProbeApp(github)
@@ -479,8 +479,6 @@ def test_validate_licenses_probes_github_only_on_copyright_fallback(
             return httpx.Response(200, content=build_tar_gz(archive_files))
         elif url == GITHUB_API_URL:
             github_calls += 1
-            if expected_github_calls == 0:
-                raise AssertionError('GitHub API should not be called when archive already provides a copyright')
             return github_repo_response('2013-08-07T18:25:15Z')
         raise AssertionError(f'Unexpected HTTP request in test: {url}')
 
@@ -490,6 +488,41 @@ def test_validate_licenses_probes_github_only_on_copyright_fallback(
 
     assert result.exit_code == 0, result.output
     assert github_calls == expected_github_calls
+
+
+def test_validate_licenses_aborts_with_context_on_github_error(
+    ddev,
+    fake_repo,
+    helpers,
+    monkeypatch: pytest.MonkeyPatch,
+    mock_http: MagicMock,
+):
+    write_requirements(fake_repo.path)
+    (fake_repo.path / 'LICENSE-3rdparty.csv').write_text(EXPECTED_CSV, encoding='utf-8')
+    monkeypatch.setattr(licenses_utils, 'ADDITIONAL_LICENSES', set())
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        url = str(request.url)
+        if url == PYPI_URL:
+            return pypi_response(author='Fake Author', home_page=GITHUB_REPO_URL)
+        elif url == SPDX_URL:
+            return spdx_response()
+        elif url == TARBALL_URL:
+            return httpx.Response(200, content=build_tar_gz({f'{PACKAGE_NAME}-{PACKAGE_VERSION}/LICENSE': b'MIT\n'}))
+        elif url == GITHUB_API_URL:
+            return httpx.Response(403, text='API rate limit exceeded')
+        raise AssertionError(f'Unexpected HTTP request in test: {url}')
+
+    mock_http.side_effect = respond
+
+    result = ddev('validate', 'licenses')
+    output = helpers.remove_trailing_spaces(result.output)
+
+    assert result.exit_code == 1, output
+    assert PACKAGE_NAME in output
+    assert GITHUB_REPO_URL in output
+    assert 'DD_GITHUB_USER and DD_GITHUB_TOKEN' in output
+    assert 'Out of sync' not in output
 
 
 def test_validate_licenses_out_of_sync_shows_diff(

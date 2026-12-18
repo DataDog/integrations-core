@@ -35,6 +35,8 @@ def update_copyrights(package_name, license_id, data, app):
     """
     Update package data with scraped copyright attributions.
     """
+    import httpx
+
     from ddev.cli.validate import licenses_utils
 
     url = collect_source_url(data)
@@ -45,7 +47,13 @@ def update_copyrights(package_name, license_id, data, app):
     if data['author'] and not data['copyright'].get(license_id):
         package_repo_overrides = app.repo.config.get('/overrides/dependencies/repo', {})
         gh_repo_url = package_repo_overrides.get(package_name) or data['home_page']
-        created_date = probe_github(gh_repo_url, app) if gh_repo_url else ''
+        try:
+            created_date = probe_github(gh_repo_url, app) if gh_repo_url else ''
+        except httpx.HTTPError as e:
+            app.abort(
+                f'Could not determine the copyright year for {package_name} from {gh_repo_url}: {e}\n'
+                'Set DD_GITHUB_USER and DD_GITHUB_TOKEN if this is a GitHub rate limit.'
+            )
         cp = 'Copyright {}{}'.format(created_date, data['author'])
         if license_id in licenses_utils.COPYRIGHT_ATTR_TEMPLATES:
             cp = licenses_utils.COPYRIGHT_ATTR_TEMPLATES[license_id].format(
@@ -206,24 +214,22 @@ def probe_github(url: str, app: Application) -> str:
     owner_repo = re.sub(r'.*github.com/', '', url)
     repo_api_url = f'https://api.github.com/repos/{owner_repo}'
 
-    attempt = 0
-    while True:
+    for attempt in range(GITHUB_PROBE_RETRIES + 1):
         try:
             resp = app.github.client.get(repo_api_url, auth=get_auth_info(app), follow_redirects=True)
-            if resp.status_code == 404:
-                return ''
-            if resp.status_code in RETRYABLE_GITHUB_STATUS_CODES and attempt < GITHUB_PROBE_RETRIES:
-                time.sleep(2**attempt)
-                attempt += 1
-                continue
-            resp.raise_for_status()
-            created_date = resp.json().get('created_at', '')
-            return created_date[:4] + ' ' if created_date else ''
         except httpx.TransportError:
             if attempt == GITHUB_PROBE_RETRIES:
                 raise
-            time.sleep(2**attempt)
-            attempt += 1
+        else:
+            if resp.status_code == 404:
+                return ''
+            if resp.status_code not in RETRYABLE_GITHUB_STATUS_CODES or attempt == GITHUB_PROBE_RETRIES:
+                resp.raise_for_status()
+                created_date = resp.json().get('created_at', '')
+                return created_date[:4] + ' ' if created_date else ''
+        time.sleep(2**attempt)
+
+    return ''
 
 
 def get_auth_info(config=None):
@@ -566,7 +572,9 @@ def licenses(app: Application, sync: bool):
         app.abort()
     elif read_file_lines(license_attribution_file) != sorted_lines:
         difference = difflib.unified_diff(read_file_lines(license_attribution_file), sorted_lines)
-        warning_message = 'Found diff between current file vs expected file:\n' + ''.join(difference).rstrip('\n')
+        warning_message = 'Found diff between current file vs expected file:\n' + '\n'.join(
+            line.rstrip('\n') for line in difference
+        )
 
         validation_tracker.warning(validation_branch, message=warning_message)
         validation_tracker.error(validation_branch, message='Out of sync, run again with the --sync flag')

@@ -96,6 +96,7 @@ class ValidationTracker:
             leaf.label = Text(leaf.name, style=style)
             leaf.has_messages = True
         elif style == self.__error_style:
+            # The branch name takes the first message's style, upgraded to error style if any later message is an error.
             leaf.label.stylize(style, 0, len(leaf.name))
 
         leaf.label.append('\n\n')
