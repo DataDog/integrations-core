@@ -77,6 +77,7 @@ class TUFDownloader:
         assert level in range(10, 70, 10), level
         logging.basicConfig(format='%(levelname)-8s: %(message)s', level=level)
 
+        self.wheel_path = None
         self.__root_layout_type = root_layout_type
         self.__root_layout = ROOT_LAYOUTS[self.__root_layout_type]
 
@@ -143,6 +144,8 @@ class TUFDownloader:
                     dest.write(resp.read())
         except urllib.error.HTTPError as err:
             logger.error('GET %s: %s', full_url, err)
+            if err.code == 404:
+                raise TargetNotFoundError(f'Target at {tuf_target_path} not found') from err
             raise
 
         return target_abspath
@@ -359,6 +362,7 @@ class TUFDownloader:
             If download over TUF is successful, this function will return the
             latest known version of the Datadog integration.
         """
+        self.wheel_path = None
         wheels = self.__get_versions(standard_distribution_name)
 
         if not wheels:
@@ -388,4 +392,6 @@ class TUFDownloader:
             else:
                 raise PythonVersionMismatch(standard_distribution_name, version, this_python, python_tags)
 
-        return 'simple/{}/{}'.format(standard_distribution_name, href)
+        wheel_relpath = 'simple/{}/{}'.format(standard_distribution_name, href)
+        self.wheel_path = f'/targets/{wheel_relpath}'
+        return wheel_relpath
