@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import logging
 import os
+import threading
 import time
 from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
@@ -159,9 +160,9 @@ class RemoteQueryProducerTracing:
         self._root_started_at: float | None = None
         # The open phase spans, outermost first; the root itself is never on the stack.
         self._spans: list[Any] = []
-        # The open database-fetch region span: reads open one lazily and the next
-        # page-upload attempt closes it, so the fetch span count stays bounded by
-        # maxPages where a span per read would not be.
+        # The open database-fetch region span: reads open one lazily and page closure (or
+        # phase exit) closes it on the main thread, so the fetch span count stays bounded by
+        # maxPages without background uploads or retries fracturing the next page's reads.
         self._fetch_span: Any = None
         # The open finalize/abort span whose context those upload requests inject.
         self._request_span: Any = None
@@ -169,14 +170,19 @@ class RemoteQueryProducerTracing:
         self._upload_retries = 0
         self._first_page_ms: int | None = None
         self._failed = False
+        # Guards span stack, fetch/request span refs, counters, and fail-open state when
+        # NativePageWriter uploads pages on its background thread while reads continue.
+        self._lock = threading.RLock()
 
     def _current_parent(self) -> Any:
         return self._spans[-1] if self._spans else self._root
 
-    def _start_child_span(self, operation: str) -> Any:
-        """Start one child span on the current parent; None (run poisoned) on failure."""
+    def _start_child_span(self, operation: str, *, parent: Any = None) -> Any:
+        """Start one child span on `parent` (default: current parent); None (run poisoned) on failure."""
         try:
-            return self._tracer.start_span(operation, child_of=self._current_parent(), activate=False)
+            return self._tracer.start_span(
+                operation, child_of=self._current_parent() if parent is None else parent, activate=False
+            )
         except Exception:
             LOGGER.debug('Native remote query producer span creation failed')
             self._disable()
@@ -189,16 +195,17 @@ class RemoteQueryProducerTracing:
         aggregator holds a trace until every one of its spans has finished — and
         everything after this point is inert.
         """
-        self._failed = True
-        for span in (self._fetch_span, self._request_span, *reversed(self._spans)):
-            if span is not None:
-                try:
-                    span.finish()
-                except Exception:
-                    pass
-        self._spans = []
-        self._fetch_span = None
-        self._request_span = None
+        with self._lock:
+            self._failed = True
+            for span in (self._fetch_span, self._request_span, *reversed(self._spans)):
+                if span is not None:
+                    try:
+                        span.finish()
+                    except Exception:
+                        pass
+            self._spans = []
+            self._fetch_span = None
+            self._request_span = None
 
     def open_root(self, delivery: RemoteQueryResultDelivery) -> None:
         """Start the run's root span on the request's trace context, a local root when absent.
@@ -210,49 +217,51 @@ class RemoteQueryProducerTracing:
         ids plus the integration; the terminal status, the counters, and any failure
         classification arrive with ``succeed`` or ``fail``.
         """
-        if self._failed or self._root is not None:
-            return
-        try:
-            span = self._tracer.start_span(
-                REMOTE_QUERY_PRODUCER_ROOT_SPAN_OPERATION,
-                child_of=self._parent_context,
-                service=REMOTE_QUERY_PRODUCER_SPAN_SERVICE,
-                resource=self._integration,
-                activate=False,
-            )
-            self._root = span
-            self._root_started_at = time.monotonic()
-            span.set_tag(REMOTE_QUERY_SPAN_RUN_ID_TAG, delivery.run_id)
-            span.set_tag(REMOTE_QUERY_SPAN_TASK_ID_TAG, delivery.task_id)
-            span.set_tag(REMOTE_QUERY_SPAN_UPLOAD_ID_TAG, delivery.upload_id)
-            span.set_tag(REMOTE_QUERY_SPAN_ORIGIN_TAG, INTEGRATION_TRACING_SERVICE_NAME)
-            if self._integration is not None:
-                span.set_tag(REMOTE_QUERY_SPAN_INTEGRATION_TAG, self._integration)
-        except Exception:
-            LOGGER.debug('Native remote query producer span creation failed')
-            self._disable()
+        with self._lock:
+            if self._failed or self._root is not None:
+                return
+            try:
+                span = self._tracer.start_span(
+                    REMOTE_QUERY_PRODUCER_ROOT_SPAN_OPERATION,
+                    child_of=self._parent_context,
+                    service=REMOTE_QUERY_PRODUCER_SPAN_SERVICE,
+                    resource=self._integration,
+                    activate=False,
+                )
+                self._root = span
+                self._root_started_at = time.monotonic()
+                span.set_tag(REMOTE_QUERY_SPAN_RUN_ID_TAG, delivery.run_id)
+                span.set_tag(REMOTE_QUERY_SPAN_TASK_ID_TAG, delivery.task_id)
+                span.set_tag(REMOTE_QUERY_SPAN_UPLOAD_ID_TAG, delivery.upload_id)
+                span.set_tag(REMOTE_QUERY_SPAN_ORIGIN_TAG, INTEGRATION_TRACING_SERVICE_NAME)
+                if self._integration is not None:
+                    span.set_tag(REMOTE_QUERY_SPAN_INTEGRATION_TAG, self._integration)
+            except Exception:
+                LOGGER.debug('Native remote query producer span creation failed')
+                self._disable()
 
     def _terminal(self, *, status: str, error_code: str | None, stats: RemoteQueryRunStats) -> None:
-        span = self._root
-        if span is None or self._root_finished:
-            return
-        try:
-            span.set_tag(REMOTE_QUERY_SPAN_STATUS_TAG, status)
-            if error_code is not None:
-                span.error = 1
-                span.set_tag(REMOTE_QUERY_SPAN_ERROR_TYPE_TAG, error_code)
-            span.set_metric(REMOTE_QUERY_SPAN_PAGE_COUNT_METRIC, stats.pages_emitted)
-            span.set_metric(REMOTE_QUERY_SPAN_ROW_COUNT_METRIC, stats.rows_emitted)
-            span.set_metric(REMOTE_QUERY_SPAN_BYTE_COUNT_METRIC, stats.bytes_emitted)
-            span.set_metric(REMOTE_QUERY_SPAN_UPLOAD_ATTEMPT_COUNT_METRIC, self._upload_attempts)
-            span.set_metric(REMOTE_QUERY_SPAN_UPLOAD_RETRY_COUNT_METRIC, self._upload_retries)
-            if self._first_page_ms is not None:
-                span.set_metric(REMOTE_QUERY_SPAN_TIME_TO_FIRST_PAGE_METRIC, self._first_page_ms)
-            span.finish()
-            self._root_finished = True
-        except Exception:
-            LOGGER.debug('Native remote query producer span termination failed')
-            self._disable()
+        with self._lock:
+            span = self._root
+            if span is None or self._root_finished:
+                return
+            try:
+                span.set_tag(REMOTE_QUERY_SPAN_STATUS_TAG, status)
+                if error_code is not None:
+                    span.error = 1
+                    span.set_tag(REMOTE_QUERY_SPAN_ERROR_TYPE_TAG, error_code)
+                span.set_metric(REMOTE_QUERY_SPAN_PAGE_COUNT_METRIC, stats.pages_emitted)
+                span.set_metric(REMOTE_QUERY_SPAN_ROW_COUNT_METRIC, stats.rows_emitted)
+                span.set_metric(REMOTE_QUERY_SPAN_BYTE_COUNT_METRIC, stats.bytes_emitted)
+                span.set_metric(REMOTE_QUERY_SPAN_UPLOAD_ATTEMPT_COUNT_METRIC, self._upload_attempts)
+                span.set_metric(REMOTE_QUERY_SPAN_UPLOAD_RETRY_COUNT_METRIC, self._upload_retries)
+                if self._first_page_ms is not None:
+                    span.set_metric(REMOTE_QUERY_SPAN_TIME_TO_FIRST_PAGE_METRIC, self._first_page_ms)
+                span.finish()
+                self._root_finished = True
+            except Exception:
+                LOGGER.debug('Native remote query producer span termination failed')
+                self._disable()
 
     def succeed(self, stats: RemoteQueryRunStats) -> None:
         """Finish the root as SUCCEEDED with the producer's acknowledged-page counters."""
@@ -278,16 +287,17 @@ class RemoteQueryProducerTracing:
         span, so a vocabulary drift degrades to a missing span instead of poisoning the
         run's tracing.
         """
-        if self._failed or self._root is None:
-            return None
-        operation = PRODUCER_SPAN_OPERATIONS.get(name)
-        if operation is None:
-            return None
-        span = self._start_child_span(operation)
-        if span is None:
-            return None
-        self._spans.append(span)
-        return span
+        with self._lock:
+            if self._failed or self._root is None:
+                return None
+            operation = PRODUCER_SPAN_OPERATIONS.get(name)
+            if operation is None:
+                return None
+            span = self._start_child_span(operation)
+            if span is None:
+                return None
+            self._spans.append(span)
+            return span
 
     def exit_phase(self, phase: Any) -> None:
         """Close one entered phase span; a no-op unless it is still the innermost open span.
@@ -295,16 +305,17 @@ class RemoteQueryProducerTracing:
         Idempotent, so a phase spanning nested ``with`` blocks can be exited inline and
         then again from its spanning ``finally``.
         """
-        if self._failed or phase is None or not self._spans or self._spans[-1] is not phase:
-            return
-        self._spans.pop()
-        # Children first: an open fetch region closes before its enclosing phase span.
-        self._close_fetch_region()
-        try:
-            phase.finish()
-        except Exception:
-            LOGGER.debug('Native remote query producer span finishing failed')
-            self._disable()
+        with self._lock:
+            if self._failed or phase is None or not self._spans or self._spans[-1] is not phase:
+                return
+            self._spans.pop()
+            # Children first: an open fetch region closes before its enclosing phase span.
+            self._close_fetch_region()
+            try:
+                phase.finish()
+            except Exception:
+                LOGGER.debug('Native remote query producer span finishing failed')
+                self._disable()
 
     def _close_fetch_region(self) -> None:
         span = self._fetch_span
@@ -321,36 +332,45 @@ class RemoteQueryProducerTracing:
         """Keep one database-fetch region span open across the result-stream reads.
 
         One span covers one page's worth of reads: the region opens lazily on the first
-        read after the previous page upload (or phase entry) and closes when the next
-        page-upload attempt starts or its enclosing phase exits.
+        read after the previous page closed (or phase entry) and closes when ``exit_fetch``
+        runs on page closure or when its enclosing phase exits.
         """
-        if self._failed or self._root is None or self._fetch_span is not None:
-            return
-        self._fetch_span = self._start_child_span(REMOTE_QUERY_DATABASE_FETCH_SPAN_OPERATION)
+        with self._lock:
+            if self._failed or self._root is None or self._fetch_span is not None:
+                return
+            self._fetch_span = self._start_child_span(REMOTE_QUERY_DATABASE_FETCH_SPAN_OPERATION)
+
+    def exit_fetch(self) -> None:
+        """Close the current database-fetch region span at a page boundary on the main thread."""
+        with self._lock:
+            if self._failed:
+                return
+            self._close_fetch_region()
 
     def begin_page_upload_attempt(self, *, retry: bool) -> Any:
-        """Start one page-upload attempt span and answer its handle, or None when inert.
+        """Start one page-upload attempt span on the producer root and answer its handle.
 
+        Parenting on ``self._root`` keeps upload spans valid while ``encode_and_page_build``
+        exits before background uploads finish and matches finalize/abort/trailing uploads.
         The attempt and retry counters feed the root span's metrics: one count per HTTP page
         upload attempt, a retry being any attempt beyond a page's first.
         """
-        if self._failed or self._root is None:
-            return None
-        self._upload_attempts += 1
-        if retry:
-            self._upload_retries += 1
-        # The upload ends the fetch region it interrupted.
-        self._close_fetch_region()
-        span = self._start_child_span(REMOTE_QUERY_PAGE_UPLOAD_SPAN_OPERATION)
-        if span is None:
-            return None
-        try:
-            span.set_tag(REMOTE_QUERY_SPAN_RETRY_TAG, 'true' if retry else 'false')
-        except Exception:
-            LOGGER.debug('Native remote query producer span tagging failed')
-            self._disable()
-            return None
-        return _PageUploadAttempt(self, self._propagator, span)
+        with self._lock:
+            if self._failed or self._root is None:
+                return None
+            self._upload_attempts += 1
+            if retry:
+                self._upload_retries += 1
+            span = self._start_child_span(REMOTE_QUERY_PAGE_UPLOAD_SPAN_OPERATION, parent=self._root)
+            if span is None:
+                return None
+            try:
+                span.set_tag(REMOTE_QUERY_SPAN_RETRY_TAG, 'true' if retry else 'false')
+            except Exception:
+                LOGGER.debug('Native remote query producer span tagging failed')
+                self._disable()
+                return None
+            return _PageUploadAttempt(self, self._propagator, span)
 
     def inject_request_headers(self, headers: Mapping[str, str]) -> dict[str, str]:
         """One finalize/abort request's headers: the open request span's injected context.
@@ -358,28 +378,31 @@ class RemoteQueryProducerTracing:
         With no open request span — the writer never opened its finalize span, or the
         tracing degraded — the manual trace-context headers stand unchanged.
         """
-        if self._failed or self._request_span is None:
-            return dict(headers)
-        return _inject_span_context(self._propagator, self._request_span, headers)
+        with self._lock:
+            if self._failed or self._request_span is None:
+                return dict(headers)
+            return _inject_span_context(self._propagator, self._request_span, headers)
 
     def _open_request_span(self, operation: str) -> Any:
-        if self._failed or self._root is None:
-            return None
-        span = self._start_child_span(operation)
-        if span is None:
-            return None
-        self._request_span = span
-        return span
+        with self._lock:
+            if self._failed or self._root is None:
+                return None
+            span = self._start_child_span(operation)
+            if span is None:
+                return None
+            self._request_span = span
+            return span
 
     def _close_request_span(self, span: Any) -> None:
-        if span is None or self._request_span is not span:
-            return
-        self._request_span = None
-        try:
-            span.finish()
-        except Exception:
-            LOGGER.debug('Native remote query producer span finishing failed')
-            self._disable()
+        with self._lock:
+            if span is None or self._request_span is not span:
+                return
+            self._request_span = None
+            try:
+                span.finish()
+            except Exception:
+                LOGGER.debug('Native remote query producer span finishing failed')
+                self._disable()
 
     @contextmanager
     def finalize_span(self) -> Iterator[None]:
@@ -405,9 +428,10 @@ class RemoteQueryProducerTracing:
         The root span's metric counts to the first acknowledged, counted page —
         the same boundary an operator would time by hand.
         """
-        if self._first_page_ms is not None or self._root_started_at is None:
-            return
-        self._first_page_ms = max(0, int((time.monotonic() - self._root_started_at) * 1000))
+        with self._lock:
+            if self._first_page_ms is not None or self._root_started_at is None:
+                return
+            self._first_page_ms = max(0, int((time.monotonic() - self._root_started_at) * 1000))
 
     def close(self) -> None:
         """Finish the root span (defensively, if no terminal call did) and flush once.
@@ -416,13 +440,14 @@ class RemoteQueryProducerTracing:
         or an unreachable socket is swallowed after a fixed-text debug log. The singleton
         is never shut down — other check activity may share it.
         """
-        span = self._root
-        if span is not None and not self._root_finished:
-            try:
-                span.finish()
-                self._root_finished = True
-            except Exception:
-                LOGGER.debug('Native remote query producer span finishing failed')
+        with self._lock:
+            span = self._root
+            if span is not None and not self._root_finished:
+                try:
+                    span.finish()
+                    self._root_finished = True
+                except Exception:
+                    LOGGER.debug('Native remote query producer span finishing failed')
         try:
             self._tracer.flush()
         except Exception:
@@ -490,6 +515,9 @@ class NullRemoteQueryProducerTracing(RemoteQueryProducerTracing):
         pass
 
     def enter_fetch(self) -> None:
+        pass
+
+    def exit_fetch(self) -> None:
         pass
 
     def begin_page_upload_attempt(self, *, retry: bool) -> Any:

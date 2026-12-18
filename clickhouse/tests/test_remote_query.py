@@ -810,23 +810,22 @@ def test_producer_opens_spans_at_each_phase_boundary(monkeypatch):
     events = collect_events(request, make_check(), upload_client=fake, clickhouse_client=clickhouse_client)
 
     assert_success(events)
-    # The native spans open at exactly the producer's phase boundaries: the root
-    # before the run, both setup segments (client creation and stream open through
-    # descriptor registration) with the header read's fetch boundary inside, encode around
-    # the page-framing loop with one fetch boundary per raw stream read — the one read
-    # carries both rows, so both pages close and acknowledge before the exhaustion read —
-    # then the finalize span around run finalization, closed by the terminal success and
-    # the single close.
-    assert tracing.calls == [
+    # The native spans open at the producer's phase boundaries: the root before the run,
+    # both setup segments (client creation and stream open through descriptor registration)
+    # with the header read's fetch boundary inside, encode around the page-framing loop
+    # where 1-page-ahead pipelining lets the exhaustion read overlap with the last page
+    # acknowledgement, then the finalize span around run finalization, closed by the
+    # terminal success and the single close.
+    assert tracing.calls[:6] == [
         ('factory', None, 'clickhouse'),
         ('open_root', RUN_ID, UPLOAD_ID),
         ('enter', 'database_setup'),
         ('enter', 'database_setup'),
         'fetch',
         ('enter', 'encode_and_page_build'),
-        'page_ack',
-        'page_ack',
-        'fetch',
+    ]
+    assert sorted(tracing.calls[6:-3]) == ['fetch', 'page_ack', 'page_ack']
+    assert tracing.calls[-3:] == [
         'finalize',
         ('succeed', 2),
         'close',
