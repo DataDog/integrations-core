@@ -316,6 +316,52 @@ blockers. Statements longer than 16 KiB are truncated and marked `query_truncate
 If either activity or lock waits exceed 1,000 rows, the Agent reports sampled query activity
 and available coordinator events and omits lock details and blocker links for that sample.
 
+#### Enable execution plan collection
+
+Execution plan collection is opt-in for single-member Db2 LUW databases. It requires
+Agent 7.86.0 or later, DBM, and query metrics.
+
+The Agent samples the plans Db2 used for statements in the package cache and reports
+the optimizer's estimated rows and costs. It attempts up to five explains per query metrics
+run and skips plans that exceed its read or event size limits.
+
+A cached section is eligible only if its execution count increases after the Agent first
+observes it, so collection can miss queries that run only once.
+
+```yaml
+dbm: true
+execution_plans:
+  enabled: true
+  explain_schema: DATADOG
+```
+
+Using a DBA account, create the explain tables in each monitored database. Then grant the
+monitoring user permission to explain cached sections and read the resulting rows:
+
+```sql
+CALL SYSPROC.SYSINSTALLOBJECTS('EXPLAIN', 'C', CAST(NULL AS VARCHAR(128)), 'DATADOG');
+GRANT EXECUTE ON PROCEDURE SYSPROC.EXPLAIN_FROM_SECTION TO USER <DATADOG_USER>;
+-- Repeat for each table that SELECT TABNAME FROM SYSCAT.TABLES WHERE TABSCHEMA = 'DATADOG' returns:
+GRANT INSERT ON TABLE DATADOG.<EXPLAIN_TABLE> TO USER <DATADOG_USER>;
+
+-- Grant SELECT on the seven tables the Agent reads:
+GRANT SELECT ON TABLE DATADOG.EXPLAIN_INSTANCE TO USER <DATADOG_USER>;
+GRANT SELECT ON TABLE DATADOG.EXPLAIN_STATEMENT TO USER <DATADOG_USER>;
+GRANT SELECT ON TABLE DATADOG.EXPLAIN_OPERATOR TO USER <DATADOG_USER>;
+GRANT SELECT ON TABLE DATADOG.EXPLAIN_STREAM TO USER <DATADOG_USER>;
+GRANT SELECT ON TABLE DATADOG.EXPLAIN_ARGUMENT TO USER <DATADOG_USER>;
+GRANT SELECT ON TABLE DATADOG.EXPLAIN_PREDICATE TO USER <DATADOG_USER>;
+GRANT SELECT ON TABLE DATADOG.EXPLAIN_OBJECT TO USER <DATADOG_USER>;
+```
+
+Keep the existing query metrics permissions. Plan collection needs no privileges on
+application tables. If you omit `explain_schema`, Db2 looks in the monitoring user's
+schema and then in `SYSTOOLS`. The Agent rolls back each explain request after reading it.
+
+The Agent collects plans only from primary databases. On a read-enabled HADR standby, or when
+the explain tables are incompatible or required tables or permissions are missing, the Agent
+logs a warning and retries after five minutes. Query metrics collection continues in the meantime.
+
 #### Disable automatic client reroute
 
 A direct address alone does not prevent the IBM driver from using an alternate server.
