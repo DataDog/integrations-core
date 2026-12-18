@@ -5,19 +5,19 @@
 import json
 import os
 import re
+from datetime import timedelta
 from pathlib import Path
 from urllib.parse import urlparse
 
 import mock
 import pytest
-import requests
 import yaml
 
 import tests.configs as configs
+from datadog_checks.base.stubs.http import FakeHTTPClient, FakeHTTPResponse
 from datadog_checks.dev import docker_run
 from datadog_checks.dev.conditions import CheckDockerLogs
 from datadog_checks.dev.fs import get_here
-from datadog_checks.dev.http import MockResponse
 from datadog_checks.openstack_controller import OpenStackControllerCheck
 
 from .endpoints import IRONIC_ENDPOINTS, NOVA_ENDPOINTS
@@ -161,79 +161,71 @@ def mock_responses():
     yield method
 
 
-@pytest.fixture
-def mock_http_call(mock_responses):
-    def call(method, url, file='response', headers=None, params=None):
-        response = mock_responses(method, url, file=file, headers=headers, params=params)
-        if response is not None:
-            return response
-        http_response = requests.models.Response()
-        http_response.status_code = 404
-        http_response.reason = "Not Found"
-        http_response.url = url
-        raise requests.exceptions.HTTPError(response=http_response)
-
-    yield call
-
-
 def get_url_path(url):
     parsed_url = urlparse(url)
     return parsed_url.path + "?" + parsed_url.query if parsed_url.query else parsed_url.path
 
 
 @pytest.fixture
-def mock_http_get(request, monkeypatch, mock_http_call):
-    param = request.param if hasattr(request, 'param') and request.param is not None else {}
-    http_error = param.pop('http_error', {})
-    data = param.pop('mock_data', {})
-    elapsed_total_seconds = param.pop('elapsed_total_seconds', {})
+def mock_http_get(request, fake_http, mocker, mock_responses):
+    param = getattr(request, 'param', None) or {}
+    http_error = param.get('http_error', {})
+    data = param.get('mock_data', {})
+    elapsed_total_seconds = param.get('elapsed_total_seconds', {})
 
-    def get(url, *args, **kwargs):
-        method = 'GET'
-        url = get_url_path(url)
-        if http_error and url in http_error:
-            return http_error[url]
-        if data and url in data:
-            return MockResponse(json_data=data[url], status_code=200)
-        headers = kwargs.get('headers')
-        params = kwargs.get('params')
-        mock_elapsed = mock.MagicMock(total_seconds=mock.MagicMock(return_value=elapsed_total_seconds.get(url, 0.0)))
-        mock_json = mock.MagicMock(return_value=mock_http_call(method, url, headers=headers, params=params))
-        mock_status_code = mock.MagicMock(return_value=200)
-        return mock.MagicMock(elapsed=mock_elapsed, json=mock_json, status_code=mock_status_code)
+    def get(url, *, headers, params=None, **options):
+        path = get_url_path(url)
+        if path in http_error:
+            return http_error[path]
+        if path in data:
+            return FakeHTTPResponse(json_result=data[path])
+        result = mock_responses('GET', path, headers=headers, params=params)
+        if result is None:
+            return FakeHTTPResponse(status_code=404, url=url)
+        return FakeHTTPResponse(json_result=result, elapsed=timedelta(seconds=elapsed_total_seconds.get(path, 0)))
 
     mock_get = mock.MagicMock(side_effect=get)
-    monkeypatch.setattr('requests.Session.get', mock_get)
+
+    def answer(client, url, *, params=None, extra_headers=None, **options):
+        # Snapshot headers and parameters at the request boundary before auth or pagination changes them.
+        headers = {**client.options['headers'], **(extra_headers or {})}
+        if params is not None:
+            options['params'] = dict(params)
+        return mock_get(url, headers=headers, **options)
+
+    mocker.patch.object(FakeHTTPClient, 'get', autospec=True, side_effect=answer)
     return mock_get
 
 
 @pytest.fixture
-def mock_http_post(request, monkeypatch, mock_http_call):
-    param = request.param if hasattr(request, 'param') and request.param is not None else {}
-    replace = param.get('replace')
-    http_error = param.get('http_error')
+def mock_http_post(request, fake_http, mocker, mock_responses):
+    param = getattr(request, 'param', None) or {}
+    replace = param.get('replace', {})
+    http_error = param.get('http_error', {})
 
-    def post(url, *args, **kwargs):
-        method = 'POST'
-        url = get_url_path(url)
-        if http_error and url in http_error:
-            return http_error[url]
-        if url == '/identity/v3/auth/tokens':
-            data = kwargs['json']
-            file = data.get('auth', {}).get('scope', 'unscoped')
+    def post(url, **options):
+        path = get_url_path(url)
+        if path in http_error:
+            return http_error[path]
+        headers = {}
+        if path == '/identity/v3/auth/tokens':
+            file = options['json'].get('auth', {}).get('scope', 'unscoped')
             if isinstance(file, dict):
-                if 'system' in file:
-                    file = 'system'
-                else:
-                    file = file.get('project', {}).get('id')
-            json_data = mock_http_call(method, url, file, headers=kwargs.get('headers'))
+                file = 'system' if 'system' in file else file.get('project', {}).get('id')
+            result = mock_responses('POST', path, file)
             headers = {'X-Subject-Token': f'token_{file}'}
         else:
-            json_data = mock_http_call(method, url)
-        if replace and url in replace:
-            json_data = replace[url](json_data)
-        return MockResponse(json_data=json_data, status_code=200, headers=headers)
+            result = mock_responses('POST', path)
+        if result is None:
+            return FakeHTTPResponse(status_code=404, url=url)
+        if path in replace:
+            result = replace[path](result)
+        return FakeHTTPResponse(json_result=result, headers=headers)
 
     mock_post = mock.MagicMock(side_effect=post)
-    monkeypatch.setattr('requests.Session.post', mock_post)
+
+    def answer(client, url, **options):
+        return mock_post(url, headers=dict(client.options['headers']), **options)
+
+    mocker.patch.object(FakeHTTPClient, 'post', autospec=True, side_effect=answer)
     return mock_post

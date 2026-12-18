@@ -10,7 +10,7 @@ import pytest
 
 import tests.configs as configs
 from datadog_checks.base import AgentCheck
-from datadog_checks.dev.http import MockResponse
+from datadog_checks.base.stubs.http import FakeHTTPResponse
 from tests.common import remove_service_from_catalog
 from tests.metrics import (
     ALLOCATIONS_METRICS_IRONIC_MICROVERSION_1_80,
@@ -575,13 +575,13 @@ def test_not_in_catalog(aggregator, check, dd_run_check, caplog, mock_http_post)
     ('mock_http_get', 'instance', 'root_requests'),
     [
         pytest.param(
-            {'http_error': {'/baremetal': MockResponse(status_code=500)}},
+            {'http_error': {'/baremetal': FakeHTTPResponse(status_code=500)}},
             configs.REST,
             2,
             id='api rest',
         ),
         pytest.param(
-            {'http_error': {'/baremetal': MockResponse(status_code=500)}},
+            {'http_error': {'/baremetal': FakeHTTPResponse(status_code=500)}},
             configs.SDK,
             3,
             id='clouds.yaml',
@@ -660,7 +660,7 @@ def test_response_time(aggregator, check, dd_run_check, mock_http_get, root_requ
     ('mock_http_get', 'instance'),
     [
         pytest.param(
-            {'http_error': {'/baremetal/v1/nodes/detail': MockResponse(status_code=500)}},
+            {'http_error': {'/baremetal/v1/nodes/detail': FakeHTTPResponse(status_code=500)}},
             configs.REST,
             id='api rest',
         ),
@@ -1007,7 +1007,7 @@ def test_pagination_invalid_no_exception(aggregator, openstack_controller_check,
     ('mock_http_get', 'instance'),
     [
         pytest.param(
-            {'http_error': {'/baremetal/v1/conductors': MockResponse(status_code=500)}},
+            {'http_error': {'/baremetal/v1/conductors': FakeHTTPResponse(status_code=500)}},
             configs.REST,
             id='api rest',
         ),
