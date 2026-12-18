@@ -2,6 +2,7 @@
 # All rights reserved
 # Licensed under a 3-clause BSD style license (see LICENSE)
 import errno
+import os
 import struct
 
 import mock
@@ -34,6 +35,7 @@ from .common import (
     MOCK_DEVICE,
     MOCK_IB_COUNTER_DATA,
     MOCK_IB_UNSCALED_COUNTER_DATA,
+    MOCK_PHY_ETHTOOL_STATS,
     MOCK_PORT,
     MOCK_RDMA_COUNTER_DATA,
     MOCK_STATUS_DATA,
@@ -998,6 +1000,373 @@ def test_configured_counters_absent_from_sysfs_are_logged(aggregator, instance, 
 
     assert "configured but not found" in caplog.text
     assert "symbol_error" in caplog.text
+
+
+def test_phy_health_metrics(aggregator, mock_fs):
+    # The PHY health metrics come from the ethtool stats of the netdev backing the port
+    # (SIOCETHTOOL), not from sysfs, because the mlx5 FEC/BER counters are only exposed
+    # there. Bit error ratios need the delta between two collections, so the first run
+    # must submit only the counters.
+    instance = {'tags': ['custom:tag'], 'collection_type': 'both'}
+    check = InfinibandCheck('infiniband', {}, [instance])
+    check.check({})
+
+    tags = _base_tags()
+    aggregator.assert_metric(
+        'infiniband.phy.fec.corrected', metric_type=aggregator.GAUGE, value=100, tags=tags, count=1
+    )
+    aggregator.assert_metric(
+        'infiniband.phy.fec.corrected.count', metric_type=aggregator.MONOTONIC_COUNT, value=100, tags=tags, count=1
+    )
+    aggregator.assert_metric(
+        'infiniband.phy.fec.uncorrected', metric_type=aggregator.GAUGE, value=5, tags=tags, count=1
+    )
+    aggregator.assert_metric(
+        'infiniband.phy.fec.uncorrected.count', metric_type=aggregator.MONOTONIC_COUNT, value=5, tags=tags, count=1
+    )
+    aggregator.assert_metric(
+        'infiniband.phy.link_down_events', metric_type=aggregator.GAUGE, value=2, tags=tags, count=1
+    )
+    aggregator.assert_metric(
+        'infiniband.phy.link_down_events.count', metric_type=aggregator.MONOTONIC_COUNT, value=2, tags=tags, count=1
+    )
+    aggregator.assert_metric('infiniband.phy.ber.raw', count=0)
+    aggregator.assert_metric('infiniband.phy.ber.effective', count=0)
+
+
+def test_phy_ber_ratios(aggregator, instance, mock_fs):
+    # The raw (pre-FEC) ratio is the corrected-bit delta over the received-bit delta and
+    # the effective (post-FEC) one the PCS symbol error delta over the received-bit
+    # delta, per the kernel's mlx5 counter documentation.
+    first_sample = dict(MOCK_PHY_ETHTOOL_STATS)
+    second_sample = {
+        'rx_bits_phy': 2_000_000,
+        'rx_corrected_bits_phy': 250,
+        'rx_pcs_symbol_err_phy': 9,
+        'link_down_events_phy': 3,
+    }
+
+    with mock.patch('datadog_checks.infiniband.ethtool.get_ethtool_stats', side_effect=[first_sample, second_sample]):
+        check = InfinibandCheck('infiniband', {}, [instance])
+        check.check({})
+        check.check({})
+
+    tags = _base_tags()
+    aggregator.assert_metric(
+        'infiniband.phy.ber.raw',
+        metric_type=aggregator.GAUGE,
+        value=(250 - 100) / (2_000_000 - 1_000_000),
+        tags=tags,
+        count=1,
+    )
+    aggregator.assert_metric(
+        'infiniband.phy.ber.effective',
+        metric_type=aggregator.GAUGE,
+        value=(9 - 5) / (2_000_000 - 1_000_000),
+        tags=tags,
+        count=1,
+    )
+
+
+def test_phy_ber_ratios_skipped_after_counter_reset(aggregator, instance, mock_fs):
+    # The ethtool counters reset with the adapter (driver reload, firmware reset), so a
+    # counter going backwards must drop the ratio of that interval instead of producing a
+    # negative or wildly wrong error rate. The sample is still kept, so the next interval
+    # computes a ratio again.
+    first_sample = dict(MOCK_PHY_ETHTOOL_STATS)
+    reset_sample = {
+        'rx_bits_phy': 100,
+        'rx_corrected_bits_phy': 1,
+        'rx_pcs_symbol_err_phy': 0,
+        'link_down_events_phy': 0,
+    }
+    third_sample = {
+        'rx_bits_phy': 1_000,
+        'rx_corrected_bits_phy': 3,
+        'rx_pcs_symbol_err_phy': 1,
+        'link_down_events_phy': 0,
+    }
+
+    with mock.patch(
+        'datadog_checks.infiniband.ethtool.get_ethtool_stats',
+        side_effect=[first_sample, reset_sample, third_sample],
+    ):
+        check = InfinibandCheck('infiniband', {}, [instance])
+        check.check({})
+        check.check({})
+        check.check({})
+
+    tags = _base_tags()
+    aggregator.assert_metric(
+        'infiniband.phy.ber.raw',
+        metric_type=aggregator.GAUGE,
+        value=(3 - 1) / (1_000 - 100),
+        tags=tags,
+        count=1,
+    )
+    aggregator.assert_metric(
+        'infiniband.phy.ber.effective',
+        metric_type=aggregator.GAUGE,
+        value=(1 - 0) / (1_000 - 100),
+        tags=tags,
+        count=1,
+    )
+
+
+def test_phy_health_metrics_on_bonded_roce_port(aggregator, instance, mock_fs):
+    # On bonded RoCE ports the GID netdev is the bond, which does not pass ethtool stats
+    # through, and the kernel associates the RDMA device with its own PF netdev under
+    # device/net. The check must resolve the counters through the PF netdev, not the bond.
+    gid_attrs = {'0': {'netdev': 'intranet', 'type': 'RoCE v2'}}
+    bond_member_stats = dict(MOCK_PHY_ETHTOOL_STATS)
+
+    with (
+        mock.patch('tests.conftest.MOCK_GID_ATTRS', gid_attrs),
+        mock.patch('tests.conftest.MOCK_DEVICE_NETDEVS', ['enP22p3s0f0np0']),
+        mock.patch(
+            'datadog_checks.infiniband.ethtool.get_ethtool_stats',
+            side_effect=lambda iface: {} if iface == 'intranet' else bond_member_stats,
+        ),
+    ):
+        check = InfinibandCheck('infiniband', {}, [instance])
+        check.check({})
+
+    tags = [t if t != 'netdev:ens5f0' else 'netdev:intranet' for t in _base_tags()]
+    aggregator.assert_metric(
+        'infiniband.phy.fec.corrected', metric_type=aggregator.GAUGE, value=100, tags=tags, count=1
+    )
+    aggregator.assert_metric(
+        'infiniband.phy.fec.uncorrected', metric_type=aggregator.GAUGE, value=5, tags=tags, count=1
+    )
+    aggregator.assert_metric(
+        'infiniband.phy.link_down_events', metric_type=aggregator.GAUGE, value=2, tags=tags, count=1
+    )
+
+
+def test_phy_health_multi_netdev_function_selects_matching_dev_port(aggregator, instance, mock_fs):
+    # A PCI function can own several netdevs (dual-port HCAs, switchdev representors):
+    # only the netdev whose dev_port matches this IB port carries its counters. The
+    # wrong-port netdev ('a_port2_netdev') sorts before the matching one ('z_port1_netdev'),
+    # and the GID fallback returns empty stats, so the test fails if dev_port filtering is
+    # removed or if device/net candidates are skipped.
+    other_port_stats = {
+        'rx_bits_phy': 1_000_000,
+        'rx_corrected_bits_phy': 777,
+        'rx_pcs_symbol_err_phy': 0,
+        'link_down_events_phy': 9,
+    }
+
+    def _stats_for(iface):
+        if iface == 'a_port2_netdev':
+            return other_port_stats
+        if iface == 'z_port1_netdev':
+            return dict(MOCK_PHY_ETHTOOL_STATS)
+        return {}
+
+    with (
+        mock.patch('tests.conftest.MOCK_DEVICE_NETDEVS', ['a_port2_netdev', 'z_port1_netdev']),
+        mock.patch('tests.conftest.MOCK_NETDEV_DEV_PORTS', {'z_port1_netdev': '0', 'a_port2_netdev': '1'}),
+        mock.patch('datadog_checks.infiniband.ethtool.get_ethtool_stats', side_effect=_stats_for),
+    ):
+        check = InfinibandCheck('infiniband', {}, [instance])
+        check.check({})
+
+    tags = _base_tags()
+    aggregator.assert_metric(
+        'infiniband.phy.fec.corrected', metric_type=aggregator.GAUGE, value=100, tags=tags, count=1
+    )
+    aggregator.assert_metric(
+        'infiniband.phy.link_down_events', metric_type=aggregator.GAUGE, value=2, tags=tags, count=1
+    )
+
+
+def test_phy_health_sole_parent_netdev_with_wrong_dev_port_falls_back_to_gid(aggregator, instance, mock_fs):
+    # On a multiport RDMA device whose parent device/net lists a single netdev for another
+    # port, dev_port mismatches and the check must fall back to the port's GID netdev.
+    other_port_stats = {
+        'rx_bits_phy': 1_000_000,
+        'rx_corrected_bits_phy': 777,
+        'rx_pcs_symbol_err_phy': 0,
+        'link_down_events_phy': 9,
+    }
+
+    with (
+        mock.patch('tests.conftest.MOCK_DEVICE_NETDEVS', ['port2_netdev']),
+        mock.patch('tests.conftest.MOCK_NETDEV_DEV_PORTS', {'port2_netdev': '1'}),
+        mock.patch(
+            'datadog_checks.infiniband.ethtool.get_ethtool_stats',
+            side_effect=lambda iface: other_port_stats if iface == 'port2_netdev' else dict(MOCK_PHY_ETHTOOL_STATS),
+        ),
+    ):
+        check = InfinibandCheck('infiniband', {}, [instance])
+        check.check({})
+
+    tags = _base_tags()
+    aggregator.assert_metric(
+        'infiniband.phy.fec.corrected', metric_type=aggregator.GAUGE, value=100, tags=tags, count=1
+    )
+
+
+def test_phy_ber_resets_when_netdev_changes(aggregator, instance, mock_fs):
+    # If the backing netdev for (device, port) changes between scrapes, the previous
+    # netdev's totals must not be subtracted from the new netdev's totals.
+    second_netdev_stats = {
+        'rx_bits_phy': 2_000_000,
+        'rx_corrected_bits_phy': 500_000,
+        'rx_pcs_symbol_err_phy': 10,
+        'link_down_events_phy': 2,
+    }
+
+    with mock.patch('tests.conftest.MOCK_NETDEV_DEV_PORTS', {'ens5f0': '0', 'ens5f1': '0'}):
+        check = InfinibandCheck('infiniband', {}, [instance])
+        check.check({})
+        with (
+            mock.patch('tests.conftest.MOCK_DEVICE_NETDEVS', ['ens5f1']),
+            mock.patch('datadog_checks.infiniband.ethtool.get_ethtool_stats', return_value=second_netdev_stats),
+        ):
+            check.check({})
+
+    aggregator.assert_metric('infiniband.phy.ber.raw', count=0)
+    aggregator.assert_metric('infiniband.phy.ber.effective', count=0)
+
+
+def test_phy_health_unverified_sole_netdev_skipped_on_multiport_device(aggregator, instance, mock_fs):
+    # If dev_port/dev_id are unreadable on a sole device/net entry, only single-port RDMA
+    # devices may use it unverified; a multiport device must fall back to each port's GID.
+    parent_stats = {
+        'rx_bits_phy': 1_000_000,
+        'rx_corrected_bits_phy': 777,
+        'rx_pcs_symbol_err_phy': 0,
+        'link_down_events_phy': 9,
+    }
+    real_listdir = os.listdir
+
+    def _listdir(path):
+        if path.endswith('ports'):
+            return ['1', '2']
+        return real_listdir(path)
+
+    with (
+        mock.patch('os.listdir', side_effect=_listdir),
+        mock.patch('tests.conftest.MOCK_DEVICE_NETDEVS', ['parent_netdev']),
+        mock.patch('tests.conftest.MOCK_NETDEV_DEV_PORTS', {}),
+        mock.patch.object(InfinibandCheck, '_get_netdev_dev_port', return_value=None),
+        mock.patch(
+            'datadog_checks.infiniband.ethtool.get_ethtool_stats',
+            side_effect=lambda iface: parent_stats if iface == 'parent_netdev' else dict(MOCK_PHY_ETHTOOL_STATS),
+        ),
+    ):
+        check = InfinibandCheck('infiniband', {}, [instance])
+        check.check({})
+
+    for port in ('1', '2'):
+        tags = [t if t != 'port:1' else f'port:{port}' for t in _base_tags()]
+        aggregator.assert_metric(
+            'infiniband.phy.fec.corrected', metric_type=aggregator.GAUGE, value=100, tags=tags, count=1
+        )
+
+
+def test_phy_ber_resets_when_ifindex_changes_or_source_disappears(aggregator, instance, mock_fs):
+    # Rebinding an interface with the same name changes its ifindex; the previous
+    # instance's totals must not be subtracted from the replacement's totals.
+    replacement_stats = {
+        'rx_bits_phy': 1_100_000,
+        'rx_corrected_bits_phy': 900_100,
+        'rx_pcs_symbol_err_phy': 10,
+        'link_down_events_phy': 2,
+    }
+
+    with mock.patch.object(InfinibandCheck, '_get_netdev_ifindex', side_effect=['10', '11']):
+        check = InfinibandCheck('infiniband', {}, [instance])
+        check.check({})
+        with mock.patch('datadog_checks.infiniband.ethtool.get_ethtool_stats', return_value=replacement_stats):
+            check.check({})
+
+    aggregator.assert_metric('infiniband.phy.ber.raw', count=0)
+    aggregator.assert_metric('infiniband.phy.ber.effective', count=0)
+
+
+def test_phy_health_skipped_when_host_netdev_mismatches_pod_netns(aggregator, mock_fs):
+    # When host sysfs is read via /host without hostNetwork, a colliding interface name in
+    # the pod's network namespace has a different ifindex/address and must not be queried.
+    instance = {'tags': ['custom:tag'], 'infiniband_path': '/host/sys/class/infiniband'}
+
+    def _read_sysfs(self, path):
+        if path == '/host/sys/class/net/ens5f0/address':
+            return 'aa:bb:cc:dd:ee:01'
+        if path == '/sys/class/net/ens5f0/address':
+            return '02:42:ac:11:00:02'
+        return orig_read(self, path)
+
+    orig_read = InfinibandCheck._read_sysfs_file
+    with mock.patch.object(InfinibandCheck, '_read_sysfs_file', _read_sysfs):
+        check = InfinibandCheck('infiniband', {}, [instance])
+        check.check({})
+
+    aggregator.assert_metric('infiniband.phy.fec.corrected', count=0)
+    aggregator.assert_metric('infiniband.phy.ber.raw', count=0)
+
+
+def test_phy_health_continues_when_device_net_disappears(aggregator, instance, mock_fs):
+    # If device/net vanishes between isdir() and listdir(), the check must fall back to
+    # GID netdevs rather than aborting the scrape.
+    real_listdir = os.listdir
+
+    def _listdir(path):
+        if path.endswith('device/net'):
+            raise FileNotFoundError(path)
+        return real_listdir(path)
+
+    with mock.patch('os.listdir', side_effect=_listdir):
+        check = InfinibandCheck('infiniband', {}, [instance])
+        check.check({})
+
+    aggregator.assert_metric(
+        'infiniband.phy.fec.corrected', metric_type=aggregator.GAUGE, value=100, tags=_base_tags(), count=1
+    )
+
+
+def test_phy_health_multi_netdev_without_dev_port_match_falls_back_to_gid(aggregator, instance, mock_fs):
+    # When none of the function's netdevs matches the port's dev_port, the netdevs
+    # cannot be attributed to the port; the check falls back to the GID netdevs instead
+    # of guessing from the sorted order.
+    other_port_stats = {
+        'rx_bits_phy': 1_000_000,
+        'rx_corrected_bits_phy': 777,
+        'rx_pcs_symbol_err_phy': 0,
+        'link_down_events_phy': 9,
+    }
+
+    with (
+        mock.patch('tests.conftest.MOCK_DEVICE_NETDEVS', ['port2_netdev', 'port3_netdev']),
+        mock.patch('tests.conftest.MOCK_NETDEV_DEV_PORTS', {'port2_netdev': '1', 'port3_netdev': '2'}),
+        mock.patch(
+            'datadog_checks.infiniband.ethtool.get_ethtool_stats',
+            side_effect=lambda iface: other_port_stats if iface != 'ens5f0' else dict(MOCK_PHY_ETHTOOL_STATS),
+        ),
+    ):
+        check = InfinibandCheck('infiniband', {}, [instance])
+        check.check({})
+
+    tags = _base_tags()
+    aggregator.assert_metric(
+        'infiniband.phy.fec.corrected', metric_type=aggregator.GAUGE, value=100, tags=tags, count=1
+    )
+
+
+def test_phy_health_skipped_without_netdev(aggregator, instance, caplog, mock_fs):
+    # Ports with an InfiniBand link layer and no netdev of their own (no IPoIB, empty
+    # device/net and empty GID netdevs) cannot emit PHY health metrics at all.
+    with (
+        mock.patch('tests.conftest.MOCK_GID_ATTRS', {}),
+        mock.patch('tests.conftest.MOCK_DEVICE_NETDEVS', []),
+    ):
+        check = InfinibandCheck('infiniband', {}, [instance])
+        check.check({})
+
+    aggregator.assert_metric('infiniband.phy.fec.corrected', count=0)
+    aggregator.assert_metric('infiniband.phy.ber.raw', count=0)
+    assert 'no netdev exposes them' in caplog.text
 
 
 def test_check_skipped_when_gpu_monitoring_disabled(instance, mock_fs):
