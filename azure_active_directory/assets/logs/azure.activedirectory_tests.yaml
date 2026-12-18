@@ -1475,7 +1475,6 @@ tests:
         level: "Informational"
         ocsf:
           activity_id: 99
-          activity_name: "Export"
           actor:
             user:
               name: "Azure AD Provisioning Service"
@@ -1496,9 +1495,7 @@ tests:
             version: "1.5.0"
           severity: "Informational"
           severity_id: 1
-          status: "Success"
           status_code: "success"
-          status_id: 1
           time: 1797436454736
           type_uid: 99
         operationName: "Export"
