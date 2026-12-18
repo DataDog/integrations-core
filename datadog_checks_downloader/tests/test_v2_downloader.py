@@ -6,6 +6,7 @@
 
 import hashlib
 import json
+import os
 from contextlib import nullcontext
 from pathlib import Path
 from unittest.mock import MagicMock, patch
@@ -686,11 +687,18 @@ class TestDownloadResultFile:
 
         assert json.loads(path.read_text()) == {'report_version': 1, 'downloader_version': __version__, **expected}
 
-    def test_invalid_arguments_skip_both_repositories(self, monkeypatch, tmp_path):
+    @pytest.mark.parametrize(
+        'args, raised',
+        [
+            pytest.param(['requests'], NonDatadogPackage, id='non-datadog-package'),
+            pytest.param([PROJECT, '--version'], SystemExit, id='unparsable'),
+        ],
+    )
+    def test_invalid_arguments_skip_both_repositories(self, monkeypatch, tmp_path, args, raised):
         path = tmp_path / 'result.json'
-        monkeypatch.setattr('sys.argv', ['downloader', 'requests', '--result-file', str(path)])
+        monkeypatch.setattr('sys.argv', ['downloader', '--result-file', str(path), *args])
 
-        with pytest.raises(NonDatadogPackage):
+        with pytest.raises(raised):
             cli.download()
 
         assert json.loads(path.read_text()) == {
@@ -701,6 +709,16 @@ class TestDownloadResultFile:
             'v2': SKIPPED,
             'v1': SKIPPED,
         }
+
+    def test_relative_result_file_is_written_where_the_download_started(self, monkeypatch, tmp_path):
+        # v1's in-toto verification changes the working directory.
+        monkeypatch.chdir(tmp_path)
+        monkeypatch.setattr('sys.argv', ['downloader', PROJECT, '--result-file', 'result.json'])
+        monkeypatch.setattr(cli, 'run_v2_downloader', MagicMock(side_effect=lambda *_: os.chdir(tmp_path.parent)))
+
+        cli.download()
+
+        assert (tmp_path / 'result.json').exists()
 
     def test_unwritable_result_file_does_not_change_the_download(self, monkeypatch, tmp_path, capsys):
         result_file = str(tmp_path / 'missing-dir' / 'result.json')

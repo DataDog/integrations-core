@@ -187,8 +187,12 @@ def run_downloader(tuf_downloader, standard_distribution_name, version, ignore_p
 
 
 def download() -> None:
-    # Read up front so that the result is written even when validating the other arguments fails.
-    result_file = _v2_parser().parse_args().result_file
+    # Read on its own, so that the result is written even when parsing the other arguments fails, and made
+    # absolute, since v1's in-toto verification changes the working directory.
+    result_parser = argparse.ArgumentParser(add_help=False)
+    result_parser.add_argument('--result-file')
+    result_file = result_parser.parse_known_args()[0].result_file
+    result_file = result_file and os.path.abspath(result_file)
     result: dict = {
         'report_version': 1,  # Increased only on breaking changes to this format.
         'downloader_version': __version__,
