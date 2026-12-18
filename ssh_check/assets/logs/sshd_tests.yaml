@@ -5,7 +5,7 @@ tests:
     {
       "journald": {
         "_HOSTNAME": "ssh-server",
-        "_SOURCE_REALTIME_TIMESTAMP": 1768399940641849
+        "_SOURCE_REALTIME_TIMESTAMP": "1768399940641849"
       },
       "message": "pam_unix(sshd:session): session closed for user marc.szalkiewicz"
     }
@@ -13,7 +13,7 @@ tests:
     custom:
       journald:
         _HOSTNAME: "ssh-server"
-        _SOURCE_REALTIME_TIMESTAMP: 1768399940641849
+        _SOURCE_REALTIME_TIMESTAMP: "1768399940641849"
       ocsf:
         activity_id: 2
         activity_name: "Logoff"
@@ -36,7 +36,7 @@ tests:
         severity_id: 1
         status: "Success"
         status_id: 1
-        time: 1768399940641849
+        time: 1768399940641
         user:
           name: "marc.szalkiewicz"
       system:
@@ -88,7 +88,7 @@ tests:
           port: 58599
         status: "Success"
         status_id: 1
-        time: 1768399940641849
+        time: 1768399940641
         user:
           name: "topdog"
       system:
@@ -166,7 +166,7 @@ tests:
           port: 22334
         status: "Failure"
         status_id: 2
-        time: 1768399940641849
+        time: 1768399940641
         user:
           name: "admin"
       system:
@@ -219,7 +219,7 @@ tests:
           port: 49630
         status: "Success"
         status_id: 1
-        time: 1768399940641849
+        time: 1768399940641
         user:
           name: "ubuntu"
       system:
@@ -274,7 +274,7 @@ tests:
           port: 49630
         status: "Success"
         status_id: 1
-        time: 1768399940641849
+        time: 1768399940641
         user:
           name: "ubuntu"
       system:
