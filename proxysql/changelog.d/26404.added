@@ -1,0 +1,1 @@
+Add a `protocol` option to collect statistics for ProxySQL 3.x instances that proxy PostgreSQL.

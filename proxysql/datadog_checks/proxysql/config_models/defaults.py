@@ -28,6 +28,10 @@ def instance_min_collection_interval():
     return 15
 
 
+def instance_protocol():
+    return 'mysql'
+
+
 def instance_tls_validate_hostname():
     return True
 

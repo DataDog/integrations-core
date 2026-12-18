@@ -7,15 +7,35 @@ from datadog_checks.base import AgentCheck
 
 from .common import (
     ALL_BACKENDS_METRICS,
+    ALL_METRICS,
+    BACKEND_PORT,
     BACKENDS_METRICS,
     COMMANDS_COUNTERS_METRICS,
     CONNECTION_POOL_METRICS,
     GLOBAL_METRICS,
     MEMORY_METRICS,
+    PROTOCOL_CONFIG,
+    PROTOCOL_TAGS,
+    PROXYSQL_VERSION,
     QUERY_RULES_TAGS_METRICS,
     USER_TAGS_METRICS,
 )
 from .conftest import _assert_all_metrics, _assert_metadata, get_check
+
+
+@pytest.fixture
+def instance_basic(instance_basic):
+    return {**instance_basic, **PROTOCOL_CONFIG}
+
+
+@pytest.fixture
+def instance_all_metrics(instance_all_metrics):
+    return {**instance_all_metrics, **PROTOCOL_CONFIG}
+
+
+@pytest.fixture
+def instance_stats_user(instance_stats_user):
+    return {**instance_stats_user, **PROTOCOL_CONFIG}
 
 
 @pytest.mark.integration
@@ -29,7 +49,7 @@ def test_service_checks_ok(aggregator, instance_basic, dd_run_check):
     aggregator.assert_service_check(
         'proxysql.can_connect',
         AgentCheck.OK,
-        tags=['proxysql_server:localhost', 'proxysql_port:6032', 'application:test'],
+        tags=['proxysql_server:localhost', 'proxysql_port:6032', 'application:test'] + PROTOCOL_TAGS,
     )
     aggregator.assert_service_check(
         'proxysql.backend.status',
@@ -40,8 +60,9 @@ def test_service_checks_ok(aggregator, instance_basic, dd_run_check):
             'application:test',
             'hostgroup:0',
             'srv_host:db',
-            'srv_port:3306',
-        ],
+            'srv_port:{}'.format(BACKEND_PORT),
+        ]
+        + PROTOCOL_TAGS,
     )
 
 
@@ -112,6 +133,26 @@ def test_all_metrics(aggregator, instance_all_metrics, dd_run_check):
 @pytest.mark.integration
 @pytest.mark.usefixtures('dd_environment')
 def test_all_metrics_stats_user(aggregator, instance_stats_user, dd_run_check):
+    metrics = ALL_METRICS
+    if PROXYSQL_VERSION.startswith('3'):
+        instance_stats_user['additional_metrics'].remove('all_backends_metrics')
+        metrics = tuple(m for m in ALL_METRICS if m not in ALL_BACKENDS_METRICS)
     check = get_check(instance_stats_user)
     dd_run_check(check)
-    _assert_all_metrics(aggregator)
+    _assert_all_metrics(aggregator, metrics)
+
+
+@pytest.mark.integration
+@pytest.mark.usefixtures('dd_environment')
+@pytest.mark.xfail(
+    PROXYSQL_VERSION.startswith('3'),
+    reason="ProxySQL 3.x rejects the all_backends query for stats users: 'ambiguous column name: hostgroup'",
+    strict=True,
+)
+def test_all_backends_metrics_stats_user(aggregator, instance_stats_user, dd_run_check):
+    instance_stats_user['additional_metrics'] = ['all_backends_metrics']
+    check = get_check(instance_stats_user)
+    check._query_manager.queries.pop(0)
+    dd_run_check(check)
+    for metric in ALL_BACKENDS_METRICS:
+        aggregator.assert_metric(metric)

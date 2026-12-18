@@ -7,7 +7,9 @@ from datadog_checks.base import AgentCheck
 from datadog_checks.base.utils.db import QueryManager
 from datadog_checks.dev import get_docker_hostname
 
-GLOBAL_METRICS = (
+PROXYSQL_PROTOCOL = os.environ.get('PROXYSQL_PROTOCOL', 'mysql')
+
+MYSQL_GLOBAL_METRICS = (
     'proxysql.active_transactions',
     'proxysql.query_processor_time_pct',
     'proxysql.questions',
@@ -44,6 +46,51 @@ GLOBAL_METRICS = (
     'proxysql.query_cache.get.count',
     'proxysql.query_cache.get_ok.count',
     'proxysql.query_cache.set.count',
+)
+
+PGSQL_GLOBAL_METRICS = (
+    'proxysql.active_transactions',
+    'proxysql.uptime',
+    'proxysql.memory.sqlite3_memory_bytes',
+    'proxysql.client.connections_aborted',
+    'proxysql.client.connections_connected',
+    'proxysql.client.connections_created',
+    'proxysql.client.connections_non_idle',
+    'proxysql.server.connections_aborted',
+    'proxysql.server.connections_connected',
+    'proxysql.server.connections_created',
+    'proxysql.pool.memory_bytes',
+    'proxysql.client.statements.active_total',
+    'proxysql.client.statements.active_unique',
+    'proxysql.server.statements.active_total',
+    'proxysql.server.statements.active_unique',
+    'proxysql.statements.cached',
+    'proxysql.query_cache.entries',
+    'proxysql.query_cache.memory_bytes',
+    'proxysql.query_cache.purged',
+    'proxysql.query_cache.bytes_in',
+    'proxysql.query_cache.bytes_out',
+    'proxysql.query_cache.get.count',
+    'proxysql.query_cache.get_ok.count',
+    'proxysql.query_cache.set.count',
+    'proxysql.access_denied.max_connections',
+    'proxysql.access_denied.max_user_connections',
+    'proxysql.access_denied.wrong_password',
+    'proxysql.pgsql.backend_buffers_bytes',
+    'proxysql.pgsql.commit',
+    'proxysql.pgsql.connpool.destroy',
+    'proxysql.pgsql.connpool.get',
+    'proxysql.pgsql.connpool.get_ok',
+    'proxysql.pgsql.connpool.push',
+    'proxysql.pgsql.connpool.reset',
+    'proxysql.pgsql.frontend_buffers_bytes',
+    'proxysql.pgsql.monitor.connect_check_err',
+    'proxysql.pgsql.monitor.connect_check_ok',
+    'proxysql.pgsql.monitor.ping_check_err',
+    'proxysql.pgsql.monitor.ping_check_ok',
+    'proxysql.pgsql.rollback',
+    'proxysql.pgsql.session_internal_bytes',
+    'proxysql.pgsql.thread_workers',
 )
 
 COMMANDS_COUNTERS_METRICS = (
@@ -100,6 +147,18 @@ BACKENDS_METRICS = ('proxysql.backends.count',)
 ALL_BACKENDS_METRICS = ('proxysql.all_backends.count',)
 QUERY_RULES_TAGS_METRICS = ('proxysql.query_rules.rule_hits',)
 
+if PROXYSQL_PROTOCOL == 'pgsql':
+    GLOBAL_METRICS = PGSQL_GLOBAL_METRICS
+    # ProxySQL 3.x reports query_digest_memory per protocol, as mysql_/pgsql_query_digest_memory.
+    MEMORY_METRICS = tuple(m for m in MEMORY_METRICS if m != 'proxysql.memory.query_digest_memory')
+    BACKEND_PORT = 5432
+    PROTOCOL_CONFIG = {'protocol': 'pgsql'}
+    PROTOCOL_TAGS = ['protocol:pgsql']
+else:
+    GLOBAL_METRICS = MYSQL_GLOBAL_METRICS
+    BACKEND_PORT = 3306
+    PROTOCOL_CONFIG = {}
+    PROTOCOL_TAGS = []
 
 ALL_METRICS = (
     GLOBAL_METRICS
@@ -125,6 +184,9 @@ PROXY_STATS_PASS = 'proxystats'
 MYSQL_DATABASE = 'test'
 PROXY_MAIN_DATABASE = 'main'
 PROXYSQL_VERSION = os.environ['PROXYSQL_VERSION']
+PGSQL_USER = 'proxysql'
+PGSQL_PASS = 'pass'
+PGSQL_DATABASE = 'test'
 
 BASIC_INSTANCE = {
     'host': DOCKER_HOST,

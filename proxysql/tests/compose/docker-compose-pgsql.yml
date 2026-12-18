@@ -1,0 +1,19 @@
+services:
+  proxysql:
+    image: proxysql/proxysql:${PROXYSQL_VERSION}
+    container_name: proxysql
+    depends_on:
+      - db
+    volumes:
+      - ./proxysql-pgsql.cnf:/etc/proxysql.cnf
+      - ${TMP_DATA_DIR}:/var/lib/proxysql/
+    ports:
+      - "${PROXY_ADMIN_PORT}:6032"
+
+  db:
+    image: postgres:16
+    container_name: db
+    environment:
+      POSTGRES_DB: ${PGSQL_DATABASE}
+      POSTGRES_USER: ${PGSQL_USER}
+      POSTGRES_PASSWORD: ${PGSQL_PASS}

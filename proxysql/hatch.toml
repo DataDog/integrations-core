@@ -4,8 +4,17 @@
 python = ["3.13"]
 version = ["1.4", "2.0"]
 
+[[envs.default.matrix]]
+python = ["3.13"]
+version = ["3.0"]
+protocol = ["pgsql"]
+
+[envs.default.env-vars]
+PROXYSQL_PROTOCOL = "{matrix:protocol:mysql}"
+
 [envs.default.overrides]
 matrix.version.env-vars = [
   { key = "PROXYSQL_VERSION", value = "1.4.10", if = ["1.4"] },
   { key = "PROXYSQL_VERSION", value = "2.0.8", if = ["2.0"] },
+  { key = "PROXYSQL_VERSION", value = "3.0.13", if = ["3.0"] },
 ]
