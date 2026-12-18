@@ -217,6 +217,56 @@ async def test_preflight_rejects_later_agent_without_gateway_binding_before_run_
     assert not (tmp_path / "phase").exists()
 
 
+async def test_preflight_rejects_undeclared_native_tool_before_phases_start(tmp_path, monkeypatch):
+    catalog = tmp_path / "catalog.yaml"
+    catalog.write_text(
+        yaml.safe_dump(
+            {
+                "models": {
+                    "search-only": {
+                        "provider": "anthropic",
+                        "context_window": 100_000,
+                        "native_tools": ["web_search"],
+                        "bindings": {
+                            "ai-gateway": {"protocol": "anthropic-messages", "model": "anthropic/search-only"},
+                        },
+                    }
+                }
+            }
+        ),
+        encoding="utf-8",
+    )
+    agent = AgentConfig.model_construct(
+        provider="anthropic",
+        model="search-only",
+        tools=["read_file", "web_search", "web_fetch"],
+    )
+    flow = ResolvedFlow(
+        name="demo",
+        agents={"researcher": agent},
+        flow=[FlowEntry(phase="research")],
+        phases={
+            "research": PhaseConfig(name="research", agent="researcher", tasks=[TaskConfig(name="t", prompt="go")])
+        },
+        variables={},
+    )
+    transport = TrackingTransport(
+        Mock(side_effect=AssertionError("Preflight should fail before requesting the catalog"))
+    )
+    orchestrator = _orchestrator(tmp_path, transport, monkeypatch, flow=flow, catalog=catalog)
+    checkpoint = tmp_path / "checkpoints.yaml"
+    checkpoint.write_text("existing run")
+
+    with pytest.raises(
+        FatalProcessingError,
+        match=r"Agent 'researcher'.*Unsupported native tools for model 'search-only': web_fetch",
+    ):
+        await orchestrator.run_async()
+
+    assert checkpoint.read_text() == "existing run"
+    assert not (tmp_path / "phase").exists()
+
+
 def _catalog_response(*models: str) -> httpx2.Response:
     return httpx2.Response(200, json={"data": [{"id": model} for model in models]})
 
@@ -279,6 +329,7 @@ async def test_gateway_streams_research_and_local_tools_with_binding_headers(tmp
             "provider": "anthropic",
             "context_window": 100_000,
             "max_output_tokens": 8192,
+            "native_tools": ["web_search", "web_fetch"] if name == "wide" else [],
             "bindings": {
                 "ai-gateway": {"protocol": "anthropic-messages", "model": f"anthropic/{name}", "headers": headers}
             },
