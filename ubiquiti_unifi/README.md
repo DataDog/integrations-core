@@ -128,6 +128,10 @@ UniFi gateways that support NetFlow/IPFIX export can send flow telemetry directl
 
 ## Data Collected
 
+### Logs
+
+The Ubiquiti UniFi log pipeline (`source:ubiquiti_unifi`) collects both CEF syslog logs forwarded through the Datadog Agent and structured JSON alarm webhooks sent from UniFi Alarm Manager. Collected logs cover firewall and IDS/IPS events, device and client connection and roaming transitions, WAN failover, and administrative or system activity, and correlate with Network Device Monitoring devices and metrics through `device_id` and `device_name` tags.
+
 ### Metrics
 
 See [metadata.csv][7] for a list of metrics provided by this integration.
