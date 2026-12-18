@@ -32,7 +32,8 @@ def flow_resume_state(flow: ResolvedFlow, runs_dir: Path) -> tuple[bool, set[str
     """Return resume availability and the phases whose saved results can be reused.
 
     A run is resumable if its checkpoint is non-empty and the orchestrator's
-    resume logic finds that not all scheduled phases are complete.
+    resume logic finds that not all scheduled phases are complete. A finished
+    run has no results that a fresh launch can reuse.
     """
     manager = CheckpointManager(runs_dir / flow_slug(flow) / "checkpoints.yaml")
     try:
@@ -49,7 +50,9 @@ def flow_resume_state(flow: ResolvedFlow, runs_dir: Path) -> tuple[bool, set[str
         return False, set()
 
     scheduled = {entry.phase for entry in flow.flow}
-    return completed != scheduled, completed
+    if completed == scheduled:
+        return False, set()
+    return True, completed
 
 
 def has_resumable_run(flow: ResolvedFlow, runs_dir: Path) -> bool:

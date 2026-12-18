@@ -498,11 +498,7 @@ async def test_resume_controls_and_preview_follow_checkpoint_changes(
         await pilot.pause()
         assert app.screen is details
         assert not details.query_one("#resume", Button).display
-        glyph = "◇" if complete_run else "●"
-        assert [node.render().strip() for node in preview_nodes(details)] == [
-            f"{glyph} {first_phase}",
-            f"{glyph} {last_phase}",
-        ]
+        assert [node.render().strip() for node in preview_nodes(details)] == [f"● {first_phase}", f"● {last_phase}"]
         await pilot.press("escape")
         await pilot.pause()
         assert app.screen is grid
