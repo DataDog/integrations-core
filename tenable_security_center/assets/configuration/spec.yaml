@@ -1,0 +1,121 @@
+name: Tenable Security Center
+fleet_configurable: true
+files:
+- name: tenable_security_center.yaml
+  options:
+  - template: init_config
+    options:
+    - template: init_config/default
+  - template: instances
+    options:
+    - name: url
+      description: The base URL of the Tenable Security Center instance.
+      required: true
+      fleet_configurable: true
+      value:
+        type: string
+        format: uri
+        example: https://tenable-sc.example.com
+    - name: access_key
+      description: The Tenable Security Center API access key.
+      required: true
+      secret: true
+      fleet_configurable: true
+      value:
+        type: string
+    - name: secret_key
+      description: The Tenable Security Center API secret key.
+      required: true
+      secret: true
+      fleet_configurable: true
+      value:
+        type: string
+    - name: repositories
+      description: Repository IDs to query. Leave empty to query all accessible repositories.
+      fleet_configurable: true
+      value:
+        type: array
+        items:
+          type: integer
+        default: []
+        example: [1, 2]
+    - name: plugin_types
+      description: Tenable plugin types to collect.
+      fleet_configurable: true
+      value:
+        type: array
+        items:
+          type: string
+          enum: [active, passive, compliance]
+        default: [active, passive, compliance]
+    - name: severities
+      description: Numeric Tenable severity IDs to collect.
+      fleet_configurable: true
+      value:
+        type: array
+        items:
+          type: integer
+          minimum: 0
+          maximum: 4
+        default: [1, 2, 3, 4]
+    - name: lookback_days
+      description: Maximum number of days queried on the first and incremental runs.
+      fleet_configurable: true
+      value:
+        type: integer
+        minimum: 1
+        default: 30
+    - name: overlap_days
+      description: Extra whole days added to incremental windows to cover late imports.
+      fleet_configurable: true
+      value:
+        type: integer
+        minimum: 0
+        default: 2
+    - name: finding_ttl_days
+      description: Number of days after the finding timestamp that the resource expires.
+      fleet_configurable: true
+      value:
+        type: integer
+        minimum: 1
+        default: 30
+    - name: page_size
+      description: Number of findings requested per analysis page.
+      fleet_configurable: true
+      value:
+        type: integer
+        minimum: 1
+        maximum: 10000
+        default: 1000
+    - name: max_findings_per_run
+      description: Maximum unique findings submitted in one check run.
+      fleet_configurable: true
+      value:
+        type: integer
+        minimum: 1
+        default: 200000
+    - name: include_plugin_output
+      description: Include pluginText in resources, truncated to 64 KiB.
+      fleet_configurable: true
+      value:
+        type: boolean
+        default: false
+        example: false
+    - name: collect_mitigated
+      description: Collect patched findings using the lastMitigated window.
+      fleet_configurable: true
+      value:
+        type: boolean
+        default: true
+        example: true
+    - name: full_resync_interval_hours
+      description: Hours between full TTL-window refreshes.
+      fleet_configurable: true
+      value:
+        type: integer
+        minimum: 1
+        default: 24
+    - template: instances/http
+    - template: instances/default
+      overrides:
+        min_collection_interval.value.default: 3600
