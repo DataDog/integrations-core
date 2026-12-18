@@ -383,9 +383,7 @@ class AgentConfig(BaseModel):
     @field_validator("tools", mode="after")
     @classmethod
     def tools_must_be_known(cls, tools: list[str]) -> list[str]:
-        unknown = set(tools) - set(ToolRegistry.available_tool_names())
-        if unknown:
-            raise ValueError(f"Unknown tool names: {sorted(unknown)}")
+        ToolRegistry.validate_names(tools)
         return tools
 
     @model_validator(mode="before")
