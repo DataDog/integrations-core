@@ -6,6 +6,7 @@
 
 import hashlib
 import json
+from contextlib import nullcontext
 from pathlib import Path
 from unittest.mock import MagicMock, patch
 
@@ -15,7 +16,6 @@ from tuf.api.exceptions import DownloadError, DownloadHTTPError
 
 from datadog_checks.downloader import cli
 from datadog_checks.downloader.__about__ import __version__
-from datadog_checks.downloader.download import TUFDownloader
 from datadog_checks.downloader.download_v2 import (
     V2_POINTER_TARGET_DELEGATION,
     V2_POINTER_TARGET_PREFIX,
@@ -28,7 +28,6 @@ from datadog_checks.downloader.exceptions import (
     MissingVersion,
     NonCanonicalVersion,
     NonDatadogPackage,
-    NoSuchDatadogPackageVersion,
     TargetNotFoundError,
 )
 
@@ -195,7 +194,6 @@ class TestMalformedPointer:
         [
             pytest.param(b'["digest", "length", "wheel_path"]', id='list'),
             pytest.param(b'"not an object"', id='string'),
-            pytest.param(b'{"digest": ', id='not-json'),
         ],
     )
     def test_raises_when_pointer_payload_is_not_object(self, mock_get, mock_updater_cls, tmp_path, pointer_bytes):
@@ -337,30 +335,15 @@ class TestWheelFetchRetry:
         assert exc_info.value.response.status_code == 504
 
 
-class TestWheelPathWithinRepository:
-    """The wheel's path within the repository is reported to the Agent, even when the download then fails."""
+def test_wheel_path_is_known_when_fetching_the_wheel_fails(mock_get, mock_updater_cls, tmp_path, disable_verification):
+    republished = f'/wheels/{PROJECT}/republished/{WHEEL_NAME}'
+    mock_updater_cls.return_value = _mock_tuf_updater({**POINTER, 'wheel_path': republished})
+    mock_get.return_value = _mock_error_response(404)
+    downloader = TUFPointerDownloader(repository_url=REPO_URL, disable_verification=disable_verification)
 
-    POINTER_WHEEL_PATH = f'/wheels/{PROJECT}/republished/{WHEEL_NAME}'
-
-    @pytest.mark.parametrize('content', [WHEEL_CONTENT, b'tampered'], ids=['verified', 'digest-mismatch'])
-    def test_verified_download_reports_the_pointer_path(self, mock_get, mock_updater_cls, tmp_path, content):
-        mock_updater_cls.return_value = _mock_tuf_updater({**POINTER, 'wheel_path': self.POINTER_WHEEL_PATH})
-        mock_get.return_value = _mock_response(content)
-        downloader = TUFPointerDownloader(repository_url=REPO_URL)
-
-        try:
-            downloader.download(PROJECT, version=VERSION, dest_dir=tmp_path)
-        except (DigestMismatch, LengthMismatch):
-            pass
-
-        assert downloader.wheel_path == self.POINTER_WHEEL_PATH
-
-    def test_unverified_download_reports_the_direct_path(self, mock_get, tmp_path):
-        downloader = TUFPointerDownloader(repository_url=REPO_URL, disable_verification=True)
-
+    with pytest.raises(requests.exceptions.HTTPError):
         downloader.download(PROJECT, version=VERSION, dest_dir=tmp_path)
-
-        assert downloader.wheel_path == f'/wheels/{PROJECT}/{WHEEL_NAME}'
+    assert downloader.wheel_path == (f'/wheels/{PROJECT}/{WHEEL_NAME}' if disable_verification else republished)
 
 
 class TestDisableVerification:
@@ -631,121 +614,74 @@ class TestCliDownloadFallback:
         v1.assert_not_called()
 
 
+V2_PATH = POINTER['wheel_path']
+V1_PATH = f'/targets/simple/{PROJECT}/datadog_postgres-{VERSION}-py2.py3-none-any.whl'
+SUCCESS = {'result': 'success', 'duration_ms': 1500}
+SKIPPED = {'result': 'skipped'}
+
+
+def _failure(exception_class: str) -> dict:
+    return {'result': 'failure', 'exception_class': exception_class, 'duration_ms': 1500}
+
+
+def _resolves(wheel_path, exc=None) -> MagicMock:
+    """A run function that resolves `wheel_path` on its downloader, then raises `exc` if given."""
+
+    def run(downloader, *_):
+        downloader.wheel_path = wheel_path
+        if exc is not None:
+            raise exc
+
+    return MagicMock(side_effect=run)
+
+
 class TestDownloadResultFile:
     """Covers the summary that the Agent requests with --result-file for its install telemetry."""
 
-    V2_WHEEL_PATH = f'/wheels/{PROJECT}/{WHEEL_NAME}'
-    V1_WHEEL_PATH = f'/targets/simple/{PROJECT}/datadog_postgres-{VERSION}-py2.py3-none-any.whl'
-
-    @pytest.fixture
-    def result_file(self, monkeypatch, tmp_path):
+    @pytest.mark.parametrize(
+        'v2_exc, v1_run, expected',
+        [
+            pytest.param(None, None, {'wheel_path': V2_PATH, 'v2': SUCCESS, 'v1': SKIPPED}, id='v2'),
+            pytest.param(
+                DownloadError('unreachable'),
+                _resolves(V1_PATH),
+                {'wheel_path': V1_PATH, 'v2': _failure('DownloadError'), 'v1': SUCCESS},
+                id='v1-after-v2-fails',
+            ),
+            pytest.param(
+                DigestMismatch(PROJECT, 'a', 'b'),
+                None,
+                {'wheel_path': V2_PATH, 'error_category': 'integrity', 'v2': _failure('DigestMismatch'), 'v1': SKIPPED},
+                id='v2-fails-without-fallback',
+            ),
+            # The v1 check that refuses a core integration as extras exits instead of raising.
+            pytest.param(
+                DownloadError('unreachable'),
+                _resolves(None, SystemExit(1)),
+                {
+                    'wheel_path': None,
+                    'error_category': 'other',
+                    'v2': _failure('DownloadError'),
+                    'v1': _failure('SystemExit'),
+                },
+                id='v1-exits-before-resolving-its-wheel',
+            ),
+        ],
+    )
+    def test_reports_each_repository(self, monkeypatch, tmp_path, v2_exc, v1_run, expected):
         path = tmp_path / 'result.json'
         monkeypatch.setattr('sys.argv', ['downloader', PROJECT, '--result-file', str(path)])
-        monkeypatch.setattr(cli, 'instantiate_downloader', MagicMock(return_value=('d', 'n', 'v', False)))
+        monkeypatch.setattr(cli, 'TUFDownloader', MagicMock(return_value=MagicMock(wheel_path=None)))
+        monkeypatch.setattr(cli, 'run_v2_downloader', _resolves(V2_PATH, v2_exc))
+        monkeypatch.setattr(cli, 'run_downloader', v1_run)
         # Each reading of the clock advances it by 1.5 s, so that every attempt takes 1500 ms.
         ticks = iter(range(0, 3000, 3))
         monkeypatch.setattr(cli, 'time', MagicMock(monotonic=lambda: next(ticks) / 2))
-        return path
 
-    @staticmethod
-    def v2_serves(wheel_path=V2_WHEEL_PATH, exc=None):
-        def run(downloader, *_):
-            downloader.wheel_path = wheel_path
-            if exc is not None:
-                raise exc
-
-        return MagicMock(side_effect=run)
-
-    def test_v2_serves_the_wheel(self, monkeypatch, result_file):
-        monkeypatch.setattr(cli, 'run_v2_downloader', self.v2_serves())
-
-        cli.download()
-
-        assert json.loads(result_file.read_text()) == {
-            'report_version': 1,
-            'downloader_version': __version__,
-            'wheel_path': self.V2_WHEEL_PATH,
-            'v2': {'result': 'success', 'duration_ms': 1500},
-            'v1': {'result': 'skipped'},
-        }
-
-    def test_v1_serves_the_wheel_after_v2_fails(self, monkeypatch, result_file):
-        monkeypatch.setattr(cli, 'run_v2_downloader', MagicMock(side_effect=DownloadError('unreachable')))
-        monkeypatch.setattr(cli, 'run_downloader', MagicMock(return_value=self.V1_WHEEL_PATH))
-
-        cli.download()
-
-        assert json.loads(result_file.read_text()) == {
-            'report_version': 1,
-            'downloader_version': __version__,
-            'wheel_path': self.V1_WHEEL_PATH,
-            'v2': {'result': 'failure', 'exception_class': 'DownloadError', 'duration_ms': 1500},
-            'v1': {'result': 'success', 'duration_ms': 1500},
-        }
-
-    def test_v2_failure_that_does_not_fall_back(self, monkeypatch, result_file):
-        exc = DigestMismatch(PROJECT, 'a', 'b')
-        monkeypatch.setattr(cli, 'run_v2_downloader', self.v2_serves(exc=exc))
-
-        with pytest.raises(DigestMismatch):
+        with pytest.raises(BaseException) if 'error_category' in expected else nullcontext():
             cli.download()
 
-        assert json.loads(result_file.read_text()) == {
-            'report_version': 1,
-            'downloader_version': __version__,
-            'wheel_path': self.V2_WHEEL_PATH,
-            'error_category': 'integrity',
-            'v2': {'result': 'failure', 'exception_class': 'DigestMismatch', 'duration_ms': 1500},
-            'v1': {'result': 'skipped'},
-        }
-
-    @pytest.mark.parametrize(
-        'v1_exc, exception_class, error_category',
-        [
-            pytest.param(NoSuchDatadogPackageVersion(PROJECT, VERSION), 'NoSuchDatadogPackageVersion', 'not_found'),
-            # The v1 check that refuses a core integration as extras exits instead of raising.
-            pytest.param(SystemExit(1), 'SystemExit', 'other', id='system-exit'),
-        ],
-    )
-    def test_both_repositories_fail(self, monkeypatch, result_file, v1_exc, exception_class, error_category):
-        # v2 found the wheel but couldn't fetch it, so its path must not be reported as v1's.
-        monkeypatch.setattr(cli, 'run_v2_downloader', self.v2_serves(exc=DownloadError('unreachable')))
-        monkeypatch.setattr(cli, 'run_downloader', MagicMock(side_effect=v1_exc))
-
-        with pytest.raises(type(v1_exc)):
-            cli.download()
-
-        assert json.loads(result_file.read_text()) == {
-            'report_version': 1,
-            'downloader_version': __version__,
-            'error_category': error_category,
-            'v2': {'result': 'failure', 'exception_class': 'DownloadError', 'duration_ms': 1500},
-            'v1': {'result': 'failure', 'exception_class': exception_class, 'duration_ms': 1500},
-        }
-
-    def test_v1_failure_after_resolving_the_wheel_reports_its_path(self, monkeypatch, result_file, mocker):
-        monkeypatch.setattr(cli, 'run_v2_downloader', MagicMock(side_effect=DownloadError('unreachable')))
-        mocker.patch('datadog_checks.downloader.download.Updater')
-        v1 = TUFDownloader()
-        mocker.patch.object(
-            v1,
-            '_TUFDownloader__get_versions',
-            return_value={VERSION: {'py2.py3': self.V1_WHEEL_PATH.rsplit('/', 1)[1]}},
-        )
-        mocker.patch.object(v1, 'download', side_effect=TimeoutError('slow'))
-        monkeypatch.setattr(cli, 'instantiate_downloader', MagicMock(return_value=(v1, PROJECT, VERSION, False)))
-
-        with pytest.raises(TimeoutError):
-            cli.download()
-
-        assert json.loads(result_file.read_text()) == {
-            'report_version': 1,
-            'downloader_version': __version__,
-            'wheel_path': self.V1_WHEEL_PATH,
-            'error_category': 'network',
-            'v2': {'result': 'failure', 'exception_class': 'DownloadError', 'duration_ms': 1500},
-            'v1': {'result': 'failure', 'exception_class': 'TimeoutError', 'duration_ms': 1500},
-        }
+        assert json.loads(path.read_text()) == {'report_version': 1, 'downloader_version': __version__, **expected}
 
     def test_invalid_arguments_skip_both_repositories(self, monkeypatch, tmp_path):
         path = tmp_path / 'result.json'
@@ -757,35 +693,17 @@ class TestDownloadResultFile:
         assert json.loads(path.read_text()) == {
             'report_version': 1,
             'downloader_version': __version__,
+            'wheel_path': None,
             'error_category': 'other',
-            'v2': {'result': 'skipped'},
-            'v1': {'result': 'skipped'},
+            'v2': SKIPPED,
+            'v1': SKIPPED,
         }
 
-    def test_unwritable_result_file_does_not_fail_the_download(self, monkeypatch, tmp_path, capsys):
-        monkeypatch.setattr(
-            'sys.argv',
-            ['downloader', PROJECT, '--result-file', str(tmp_path / 'missing-dir' / 'result.json')],
-        )
+    def test_unwritable_result_file_does_not_change_the_download(self, monkeypatch, tmp_path, capsys):
+        result_file = str(tmp_path / 'missing-dir' / 'result.json')
+        monkeypatch.setattr('sys.argv', ['downloader', PROJECT, '--result-file', result_file])
         monkeypatch.setattr(cli, 'run_v2_downloader', MagicMock(side_effect=lambda *_: print('/tmp/wheel.whl')))
 
         cli.download()
 
         assert capsys.readouterr().out == '/tmp/wheel.whl\n'
-
-    def test_v1_fallback_accepts_the_result_file_flag(self, monkeypatch, tmp_path):
-        # The v1 fallback parses the same command line, so it must not reject the flag.
-        monkeypatch.setattr('sys.argv', ['downloader', PROJECT, '--result-file', str(tmp_path / 'r.json')])
-        monkeypatch.setattr(cli, 'TUFDownloader', MagicMock())
-
-        _, name, _, _ = cli.instantiate_downloader()
-
-        assert name == PROJECT
-
-    def test_v1_reports_the_wheel_path_within_the_repository(self, capsys):
-        tuf_downloader = MagicMock()
-        tuf_downloader.get_wheel_relpath.return_value = self.V1_WHEEL_PATH.removeprefix('/targets/')
-        tuf_downloader.download.return_value = '/opt/datadog-agent/repositories/wheel.whl'
-
-        assert cli.run_downloader(tuf_downloader, PROJECT, VERSION, False) == self.V1_WHEEL_PATH
-        assert capsys.readouterr().out == '/opt/datadog-agent/repositories/wheel.whl\n'

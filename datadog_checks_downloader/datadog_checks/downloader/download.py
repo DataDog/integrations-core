@@ -29,7 +29,6 @@ from .exceptions import (
     IncorrectRootLayoutType,
     MissingVersions,
     NoInTotoLinkMetadataFound,
-    NoInTotoRootLayoutFound,
     NoInTotoRootLayoutPublicKeysFound,
     NoSuchDatadogPackage,
     NoSuchDatadogPackageVersion,
@@ -177,11 +176,7 @@ class TUFDownloader:
         # can introduce new parameters w/o breaking old downloaders that don't
         # know how to substitute them.
         target_relpath = f'{IN_TOTO_METADATA_DIR}/{self.__root_layout}'
-        try:
-            return self._download_with_tuf(target_relpath)
-        except TargetNotFoundError:
-            # Unlike a wheel, the root layout always exists, so its absence is a verification failure.
-            raise NoInTotoRootLayoutFound(target_relpath) from None
+        return self._download_with_tuf(target_relpath)
 
     def __download_custom(self, target, extension):
         # A set to collect where in-toto pubkeys / links live.
@@ -395,6 +390,5 @@ class TUFDownloader:
                 raise PythonVersionMismatch(standard_distribution_name, version, this_python, python_tags)
 
         wheel_relpath = 'simple/{}/{}'.format(standard_distribution_name, href)
-        # Its path within the repository, which the install telemetry reports even if the download fails.
         self.wheel_path = f'/targets/{wheel_relpath}'
         return wheel_relpath
