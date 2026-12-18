@@ -20,6 +20,7 @@ from datadog_checks.dev.docker import (
     compose_file_active,
     docker_run,
 )
+from datadog_checks.dev.errors import SubprocessError
 from datadog_checks.dev.structures import EnvVars
 from datadog_checks.dev.subprocess import SubprocessResult, run_command
 
@@ -80,6 +81,16 @@ class TestDockerRun:
         set_up = self.get_set_up(wait_for_health=False)
 
         assert '--wait' not in set_up.command
+
+    def test_capture_default(self):
+        set_up = self.get_set_up()
+
+        assert set_up.capture is True
+
+    def test_capture_explicit_disable(self):
+        set_up = self.get_set_up(capture=False)
+
+        assert set_up.capture is False
 
     def test_wait_for_health_typo_rejected(self):
         compose_file = os.path.join(DOCKER_DIR, 'test_default.yaml')
@@ -187,6 +198,28 @@ class TestComposeFileUp:
 
         with pytest.raises(TypeError, match='unexpected keyword argument'):
             ComposeFileUp(compose_file, waith_for_health=False)
+
+    @pytest.mark.parametrize(
+        'kwargs, expected_in_error',
+        [
+            pytest.param({}, True, id='default-captures'),
+            pytest.param({'capture': False}, False, id='explicit-opt-out'),
+        ],
+    )
+    def test_failure_includes_captured_output_by_default(self, kwargs, expected_in_error):
+        compose_file = os.path.join(DOCKER_DIR, 'test_default.yaml')
+        compose_file_up = ComposeFileUp(compose_file, **kwargs)
+        compose_file_up.command = [
+            sys.executable,
+            '-c',
+            "import sys; sys.stderr.write('port already in use\\n'); sys.exit(1)",
+        ]
+
+        with pytest.raises(SubprocessError) as exc_info:
+            compose_file_up()
+
+        captured_output = str(exc_info.value).split('Captured Output: ', 1)[1]
+        assert ('port already in use' in captured_output) is expected_in_error
 
 
 def test_assert_all_discovery_candidates_stable_generates_and_runs_candidates():
