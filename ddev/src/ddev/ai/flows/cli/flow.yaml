@@ -1,0 +1,20 @@
+type: flow
+config:
+  name: cli
+  description: >-
+    Draft an integration whose check runs a product's command-line tool, from a PRD and a lab, for human review.
+  inputs:
+    - name: integration
+      label: Integration display name
+      type: string
+      required: true
+    - name: lab_path
+      label: Lab folder (Docker Compose)
+      type: path
+      required: true
+  flow:
+    - phase: cli_design
+    - phase: cli_implement
+      dependencies: [cli_design]
+    - phase: cli_readme
+      dependencies: [cli_implement]
