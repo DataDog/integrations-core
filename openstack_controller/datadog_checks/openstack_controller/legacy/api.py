@@ -6,8 +6,13 @@ import copy
 from os import environ
 from urllib.parse import urljoin
 
-import requests
 from openstack import connection
+
+from datadog_checks.base.utils.http_exceptions import (
+    HTTPClientConnectionError,
+    HTTPClientStatusError,
+    HTTPClientTimeoutError,
+)
 
 from .exceptions import (
     AuthenticationNeeded,
@@ -276,27 +281,27 @@ class SimpleApi(AbstractApi):
         self.logger.debug("Neutron Url: %s", credentials.neutron_endpoint)
         self.neutron_endpoint = credentials.neutron_endpoint
         self.auth_token = credentials.auth_token
-        self.http.options['headers']['X-Auth-Token'] = credentials.auth_token
+        self.http.set_header('X-Auth-Token', credentials.auth_token)
 
     def _make_request(self, url, params=None):
         """
         Generic request handler for OpenStack API requests
         Raises specialized Exceptions for commonly encountered error codes
         """
-        self.logger.debug("Request URL, Headers and Params: %s, %s, %s", url, self.http.options['headers'], params)
+        self.logger.debug('Request URL and params: %s, %s', url, params)
 
         try:
             resp = self.http.get(url, params=params)
             resp.raise_for_status()
-        except requests.exceptions.HTTPError as e:
-            self.logger.debug("Error contacting openstack endpoint: %s", e)
-            if resp.status_code == 401:
+        except HTTPClientStatusError as e:
+            self.logger.debug('Error contacting openstack endpoint: %s', e)
+            status = e.response.status_code if e.response is not None else None
+            if status == 401:
                 self.logger.info('Need to reauthenticate before next check')
-                raise AuthenticationNeeded()
-            elif resp.status_code == 409:
-                raise InstancePowerOffFailure()
-            else:
-                raise e
+                raise AuthenticationNeeded() from e
+            if status == 409:
+                raise InstancePowerOffFailure() from e
+            raise
         except Exception:
             self.logger.exception("Unexpected error contacting openstack endpoint %s", url)
             raise
@@ -371,7 +376,7 @@ class SimpleApi(AbstractApi):
                 try:
                     resp = self._make_request(url, params=query_params)
                     break
-                except requests.exceptions.HTTPError as e:
+                except HTTPClientStatusError as e:
                     # Only catch HTTPErrors to enable the retry mechanism.
                     # Other exceptions raised by _make_request (e.g. AuthenticationNeeded) should be caught downstream
                     self.logger.debug(
@@ -434,7 +439,7 @@ class Authenticator(object):
         )
         keystone_auth_token = post_auth_token_resp.headers.get('X-Subject-Token')
         # List all projects using retrieved auth token
-        requests_wrapper.options['headers']['X-Auth-Token'] = keystone_auth_token
+        requests_wrapper.set_header('X-Auth-Token', keystone_auth_token)
         projects = cls._get_auth_projects(logger, keystone_endpoint, requests_wrapper)
 
         # For each project, we create an OpenStackProject object that we add to the `project_scopes` dict
@@ -500,7 +505,7 @@ class Authenticator(object):
             logger.debug("url: %s || response: %s", auth_url, resp.json())
             return resp
 
-        except (requests.exceptions.HTTPError, requests.exceptions.Timeout, requests.exceptions.ConnectionError):
+        except (HTTPClientStatusError, HTTPClientTimeoutError, HTTPClientConnectionError):
             safe_identity = copy.deepcopy(identity)
             safe_identity['password']['user']['password'] = '********'
             msg = "Failed Keystone auth with identity:{identity} scope:{scope} @{url}".format(
@@ -520,7 +525,7 @@ class Authenticator(object):
             logger.debug("url: %s || response: %s", auth_url, jresp)
             projects = jresp.get('projects')
             return projects
-        except (requests.exceptions.HTTPError, requests.exceptions.Timeout, requests.exceptions.ConnectionError) as e:
+        except (HTTPClientStatusError, HTTPClientTimeoutError, HTTPClientConnectionError) as e:
             msg = "unable to retrieve project list from Keystone auth with identity: @{url}: {ex}".format(
                 url=auth_url, ex=e
             )
