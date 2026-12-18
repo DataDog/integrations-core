@@ -511,7 +511,7 @@ MarkdownH3 {
     margin: 0 0 1 0;
 }
 
-#execution-route {
+#execution-startup-diagnostic {
     height: auto;
     margin: 0 0 1 0;
 }
