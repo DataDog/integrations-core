@@ -3,6 +3,7 @@
 # Licensed under a 3-clause BSD style license (see LICENSE)
 from copy import deepcopy
 from functools import partial
+from typing import Any
 
 from datadog_checks.base.checks import AgentCheck
 from datadog_checks.base.errors import CheckException
@@ -124,7 +125,7 @@ class OpenMetricsBaseCheck(OpenMetricsScraperMixin, AgentCheck):
                 else:
                     self.get_scraper_config(instance)
 
-    def _resolve_prometheus_url(self, instance, possible_urls):
+    def _resolve_prometheus_url(self, instance: dict[str, Any], possible_urls: list[str]) -> None:
         for url in possible_urls:
             try:
                 new_instance = deepcopy(instance)

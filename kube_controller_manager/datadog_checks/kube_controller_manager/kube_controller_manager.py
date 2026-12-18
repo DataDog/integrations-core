@@ -4,6 +4,7 @@
 
 import re
 from functools import partial
+from typing import Any
 
 from datadog_checks.base import AgentCheck
 from datadog_checks.base.checks.kube_leader import KubeLeaderElectionMixin
@@ -143,7 +144,7 @@ class KubeControllerManagerCheck(KubeLeaderElectionMixin, SliMetricsScraperMixin
         # is known, so `prometheus_url` and the settings derived from it are only available after it.
         self.check_initializations.append(partial(self._configure_instances, instances))
 
-    def _configure_instances(self, instances):
+    def _configure_instances(self, instances: list[dict[str, Any]] | None) -> None:
         if instances is not None:
             for instance in instances:
                 url = instance.get('health_url')
