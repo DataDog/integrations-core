@@ -12,7 +12,9 @@ from textual.containers import VerticalScroll
 from textual.widget import Widget
 from textual.widgets import Static
 
-from ddev.cli.meta.ai.tui.runs import ai_runs_dir, has_resumable_run
+from ddev.ai.config.errors import ConfigError
+from ddev.ai.runtime.model_selection import MODEL_SELECTION_NAME, SavedSelectionError
+from ddev.cli.meta.ai.tui.runs import ai_runs_dir, has_resumable_run, resume_directory
 from ddev.cli.meta.ai.tui.screens.base import TogoScreen
 from ddev.cli.meta.ai.tui.widgets.flow_card import FlowCard
 
@@ -46,7 +48,23 @@ class MainScreen(TogoScreen):
             from ddev.cli.meta.ai.tui.screens.flow import FlowScreen
 
             self.app.push_screen(FlowScreen(event.result.resolved, runs_dir=self.runs_dir))
-        else:
-            from ddev.cli.meta.ai.tui.screens.diagnostics_modal import FlowDiagnosticsModal
+            return
+        from ddev.cli.meta.ai.tui.screens.diagnostics_modal import FlowDiagnosticsModal
+        from ddev.cli.meta.ai.tui.screens.flow import FlowScreen
 
-            self.app.push_screen(FlowDiagnosticsModal(event.result))
+        try:
+            run_dir = resume_directory(self.runs_dir, event.result.name)
+            resume = (
+                self.togo_app.resolve_resume(event.result.name, self.runs_dir)
+                if (run_dir / MODEL_SELECTION_NAME).is_file()
+                else None
+            )
+        except (ConfigError, SavedSelectionError):
+            pass
+        else:
+            if resume is not None and has_resumable_run(resume.flow, self.runs_dir):
+                self.app.push_screen(
+                    FlowScreen(resume.flow, runs_dir=self.runs_dir, broken_result=event.result, resume_config=resume)
+                )
+                return
+        self.app.push_screen(FlowDiagnosticsModal(event.result))

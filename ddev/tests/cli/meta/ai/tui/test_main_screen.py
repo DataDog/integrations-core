@@ -113,6 +113,76 @@ async def test_broken_flow_keyboard_opens_grouped_diagnostics(make_flow, make_to
         assert app.screen.__class__.__name__ == "MainScreen"
 
 
+async def test_saved_run_remains_resumable_when_its_alias_is_removed(tmp_path: Path):
+    from textual.widgets import Button
+
+    from ddev.ai.agent.registry import build_agent_provider_registry
+    from ddev.ai.config.engine import ConfigurationEngine
+    from ddev.ai.model_catalog import Route
+    from ddev.ai.phases.agentic_phase import AgenticPhase
+    from ddev.ai.phases.registry import PhaseRegistry
+    from ddev.ai.runtime.checkpoints import CheckpointManager, CheckpointTokenInfo, FailedCheckpoint
+    from ddev.ai.runtime.connections import RunRoute
+    from ddev.ai.runtime.model_selection import ModelSelection, RunModelSelection
+    from ddev.cli.meta.ai.tui.app import TogoApp
+    from ddev.cli.meta.ai.tui.runs import ai_runs_dir, flow_name_slug
+    from ddev.cli.meta.ai.tui.screens.diagnostics_modal import FlowDiagnosticsModal
+    from ddev.cli.meta.ai.tui.screens.flow import FlowScreen
+
+    core = tmp_path / "core"
+    core.mkdir()
+    (core / "writer.md").write_text("---\ntype: agent\nname: writer\nmodel: retired-alias\n---\nWrite.")
+    (core / "demo.yaml").write_text(
+        "- type: phase\n  config:\n    name: generate\n    agent: writer\n"
+        "    tasks:\n      - name: write\n        prompt: Write it\n"
+        "- type: flow\n  config:\n    name: demo\n    flow:\n      - phase: generate\n"
+    )
+    config = SimpleNamespace(anthropic_api_key=None, use_ai_gateway=True, models_catalog=None)
+    registry = build_agent_provider_registry(config)
+    phases = PhaseRegistry()
+    phases.register("AgenticPhase", AgenticPhase)
+    engine = ConfigurationEngine(core_dir=core, user_dirs=[], phase_registry=phases, provider_registry=registry)
+    model = registry.model_resolver.resolve("haiku", route=Route.AI_GATEWAY)
+    run_dir = ai_runs_dir(tmp_path) / flow_name_slug("demo")
+    RunModelSelection(
+        route=RunRoute(Route.AI_GATEWAY, Route.AI_GATEWAY),
+        agents={"writer": ModelSelection.capture("retired-alias", model)},
+    ).write(run_dir)
+    CheckpointManager(run_dir / "checkpoints.yaml").write_phase_checkpoint(
+        "generate",
+        FailedCheckpoint(
+            started_at=None,
+            finished_at="2026-01-01T00:00:00Z",
+            error="Generation failed",
+            tokens=CheckpointTokenInfo(total_input=0, total_output=0),
+        ),
+    )
+    app = TogoApp(
+        engine=engine,
+        phase_registry=phases,
+        provider_registry=registry,
+        ddev_app=SimpleNamespace(repo=SimpleNamespace(path=tmp_path), config=SimpleNamespace(ai=config)),
+    )
+
+    async with app.run_test(size=(80, 24)) as pilot:
+        await pilot.pause()
+        app.screen.query_one("FlowCard").on_click()
+        await pilot.pause()
+        assert isinstance(app.screen, FlowScreen)
+        assert app.screen.query_one("#launch-btn", Button).disabled
+        assert app.screen.query_one("#resume", Button).display
+
+        await pilot.click("#diagnostics")
+        await pilot.pause()
+        assert isinstance(app.screen, FlowDiagnosticsModal)
+        errors = " ".join(str(widget.render()) for widget in app.screen.query(".diagnostic-error"))
+        assert "retired-alias" in errors
+        await pilot.press("escape")
+        await pilot.pause()
+        assert isinstance(app.screen, FlowScreen)
+        assert app.screen.query_one("#resume", Button).display
+
+
 async def test_diagnostics_display_complete_error_report(make_togo_app):
     validation_message = (
         "Input should be a valid string "
