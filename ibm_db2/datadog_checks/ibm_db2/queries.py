@@ -55,10 +55,12 @@ DATABASE_TABLE_COLUMNS = (
     'rows_read',
     'rows_returned',
     'total_cons',
-    *DATABASE_RESOURCE_RATES,
-    *DATABASE_RESOURCE_COUNTS,
 )
 DATABASE_TABLE = 'SELECT {} FROM TABLE(MON_GET_DATABASE(-1))'.format(', '.join(DATABASE_TABLE_COLUMNS))
+
+DATABASE_RESOURCES = 'SELECT {} FROM TABLE(MON_GET_DATABASE(-1))'.format(
+    ', '.join((*DATABASE_RESOURCE_RATES, *DATABASE_RESOURCE_COUNTS))
+)
 
 
 # https://www.ibm.com/support/knowledgecenter/SSEPGG_11.1.0/com.ibm.db2.luw.sql.rtn.doc/doc/r0053942.html

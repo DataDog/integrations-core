@@ -2,6 +2,7 @@
 # All rights reserved
 # Licensed under a 3-clause BSD style license (see LICENSE)
 import json as stdlib_json
+from collections.abc import Iterator
 from datetime import datetime
 from threading import Event
 
@@ -14,7 +15,7 @@ from datadog_checks.base import ConfigurationError
 from datadog_checks.base.stubs.aggregator import AggregatorStub
 from datadog_checks.base.utils.db.health import HealthEvent, HealthStatus
 from datadog_checks.base.utils.db.query_metrics import ObfuscationResult
-from datadog_checks.ibm_db2 import IbmDb2Check, query_metrics
+from datadog_checks.ibm_db2 import IbmDb2Check, queries, query_metrics
 from datadog_checks.ibm_db2.connection import Db2Connection, Db2ConnectionError, get_connection_data
 
 pytestmark = pytest.mark.unit
@@ -805,6 +806,40 @@ def test_schema_connection_retry(instance: dict, aggregator: AggregatorStub):
         assert not aggregator.get_event_platform_events('dbm-metadata')
         job.run_job()
     assert len(aggregator.get_event_platform_events('dbm-metadata')) == 1
+
+
+@pytest.mark.parametrize('dbm', [False, True])
+def test_resource_queries_require_dbm_and_preserve_baseline_on_failure(
+    instance: dict, aggregator: AggregatorStub, monkeypatch: pytest.MonkeyPatch, dbm: bool
+):
+    instance.update(dbm=dbm, index_metrics={'enabled': True}, table_metrics={'enabled': True})
+    check = IbmDb2Check('ibm_db2', {}, [instance])
+    monkeypatch.setattr(check._connection, 'conn', object())
+    reconnect = mock.Mock()
+    monkeypatch.setattr(check._connection, 'connect', reconnect)
+    monkeypatch.setattr(check, 'collect_metadata', lambda: None)
+    monkeypatch.setattr(check, 'run_async_jobs', lambda _: None)
+    baseline = dict.fromkeys(queries.DATABASE_TABLE_COLUMNS, 0)
+    baseline.update(db_status='ACTIVE', appls_cur_cons=3)
+
+    def execute(_connection: object, query: str) -> Iterator[dict[str, object]]:
+        if 'total_cpu_time' in query:
+            raise RuntimeError('SQLCODE=-206 SQLSTATE=42703')
+        return iter([baseline] if 'MON_GET_DATABASE' in query else [])
+
+    execute_sql = mock.Mock(side_effect=execute)
+    monkeypatch.setattr('ibm_db.exec_immediate', execute_sql)
+    monkeypatch.setattr('ibm_db.fetch_assoc', lambda cursor: next(cursor, False))
+
+    check.check(instance)
+
+    statements = [call.args[1] for call in execute_sql.call_args_list]
+    for marker in ('total_cpu_time', 'MON_GET_INDEX', 'MON_GET_TABLE('):
+        assert any(marker in statement for statement in statements) == dbm
+    reconnect.assert_not_called()
+    aggregator.assert_metric('ibm_db2.application.active', value=3, count=1)
+    aggregator.assert_metric('ibm_db2.cpu.time', count=0)
+    aggregator.assert_service_check(check.SERVICE_CHECK_STATUS, status=check.OK, count=1)
 
 
 def test_index_metrics_retry_on_next_interval(aggregator, instance, monkeypatch, caplog):

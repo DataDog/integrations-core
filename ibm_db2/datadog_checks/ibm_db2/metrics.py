@@ -96,6 +96,10 @@ class MetricsCollector:
             # https://www.ibm.com/support/knowledgecenter/SSEPGG_11.1.0/com.ibm.db2.luw.admin.mon.doc/doc/r0051569.html
             self._check.monotonic_count('row.returned.total', db['rows_returned'], tags=self._check.tags)
 
+    def query_database_resources(self) -> None:
+        for db in self._connection.iter_rows(
+            queries.DATABASE_RESOURCES, ibm_db.fetch_assoc, ignore_query_metric=True, retry_on_error=False
+        ):
             for column, metric in queries.DATABASE_RESOURCE_RATES.items():
                 self._check.rate(metric, db[column], tags=self._check.tags)
 
