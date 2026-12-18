@@ -9,4 +9,4 @@ ci:
   testStage: validate
   publishStage: release
   publishMeta: true
-  evalyaTag: v0.35.0
+  evalyaTag: v0.43.0
