@@ -1924,6 +1924,31 @@ def test_overview_dashboard_integrity():
     queried_metrics: set[str] = set()
     device_state_queries = 0
     metric_query_re = re.compile(r'(ubiquiti_unifi\.[a-z0-9_.]+)\{([^}]*)\}(?:\s+by\s+\{([^}]*)\})?')
+    is_fixed_reflow = dashboard.get('reflow_type') == 'fixed'
+
+    def validate_container_layouts(widgets, max_width: int, container_name: str):
+        placed: list[tuple[int, int, int, int, int]] = []
+        for widget in widgets:
+            wid = widget['id']
+            layout = widget.get('layout')
+            assert isinstance(layout, dict), f'Missing layout on widget {wid} in {container_name}'
+            for key in ('x', 'y', 'width', 'height'):
+                val = layout.get(key)
+                assert isinstance(val, int) and not isinstance(val, bool), (
+                    f'Invalid layout.{key}={val!r} on widget {wid} in {container_name}'
+                )
+            x, y, width, height = layout['x'], layout['y'], layout['width'], layout['height']
+            assert 0 <= x and 1 <= width and x + width <= max_width, (
+                f'Out-of-bounds horizontal layout {layout} on widget {wid} in {container_name} (max_width={max_width})'
+            )
+            assert 0 <= y and 1 <= height, f'Out-of-bounds vertical layout {layout} on widget {wid} in {container_name}'
+            for other_id, ox, oy, ow, oh in placed:
+                overlaps = x < ox + ow and ox < x + width and y < oy + oh and oy < y + height
+                assert not overlaps, f'Overlapping widgets {wid} {layout} and {other_id} in {container_name}'
+            placed.append((wid, x, y, width, height))
+
+    if is_fixed_reflow:
+        validate_container_layouts(dashboard['widgets'], 12, 'dashboard')
 
     def walk(widgets, group_title=None):
         nonlocal device_state_queries
@@ -1933,6 +1958,12 @@ def test_overview_dashboard_integrity():
             seen_ids.add(widget_id)
             defn = widget['definition']
             if defn.get('type') == 'group':
+                if is_fixed_reflow:
+                    validate_container_layouts(
+                        defn['widgets'],
+                        widget['layout']['width'],
+                        f'group {widget_id} ({defn.get("title")})',
+                    )
                 walk(defn['widgets'], group_title=defn.get('title'))
                 continue
 
@@ -2335,93 +2366,137 @@ def test_clients_later_page_pagination_failure_preserves_roam_state(
     aggregator.assert_metric('ubiquiti_unifi.client.roam.count', value=2.0, count=1)
 
 
-def test_stat_sta_failure_suppresses_overlapping_fallback_and_recovers(
+def _has_enrichment_tags(tags: list[str]) -> bool:
+    return any(t.startswith(('ssid:', 'radio_band:', 'network:')) for t in tags)
+
+
+def test_stat_sta_404_cooldown_handoff_keeps_live_counts_and_recovers(
     aggregator, dd_run_check, fake_http_response, instance, monkeypatch
 ):
     clock = [1000.0]
     monkeypatch.setattr(check_module.time, 'monotonic', lambda: clock[0])
     register_full_site_responses(fake_http_response)
     base_clients = load_fixture('clients.json')['data']
-    vpn_client = {
-        'type': 'VPN',
+    extra_wireless = {
+        **base_clients[1],
         'id': '33333333-3333-4333-8333-333333333399',
-        'name': 'VPN-User',
-        'connectedAt': '2026-01-15T08:10:00Z',
+        'name': 'Guest-Phone',
         'macAddress': '02:00:00:00:01:99',
     }
-    teleport_client = {
-        'type': 'TELEPORT',
-        'id': '33333333-3333-4333-8333-333333333398',
-        'name': 'Teleport-User',
-        'connectedAt': '2026-01-15T08:10:00Z',
-        'macAddress': '02:00:00:00:01:98',
-    }
     clients_url = f'{BASE_URL}/sites/{SITE_ID}/clients'
-    fake_http_response(
-        clients_url,
-        json_data={
-            'offset': 0,
-            'limit': 25,
-            'count': 5,
-            'totalCount': 5,
-            'data': [*base_clients, vpn_client, teleport_client],
-        },
-    )
+    sta_url = f'{ROOT_URL}/api/s/default/stat/sta'
     agg_instance = {**instance, 'collect_client_metrics': False}
 
+    # Poll 1: healthy enriched poll emits 3 enriched buckets totaling 3.
     check = UbiquitiUnifiCheck('ubiquiti_unifi', {}, [agg_instance])
     dd_run_check(check)
-    enriched_before = [
-        m
-        for m in aggregator.metrics('ubiquiti_unifi.client.count')
-        if any(t.startswith(('ssid:', 'radio_band:', 'network:')) for t in m.tags)
-    ]
-    assert len(enriched_before) == 3
-    assert all(m.value == 1 for m in enriched_before)
+    poll1 = aggregator.metrics('ubiquiti_unifi.client.count')
+    assert len(poll1) == 3
+    assert all(_has_enrichment_tags(m.tags) and m.value == 1 for m in poll1)
 
-    # Poll 2: /stat/sta fails transiently while Official /clients still returns wired, wireless,
-    # and teleport clients, and the unenriched VPN client disconnects.
+    # Poll 2: /stat/sta returns HTTP 404 (entering STAT_REPROBE_INTERVAL cooldown). Enriched buckets
+    # immediately transition to 0 while unenriched fallback emits live counts from /clients (sum == 3).
     clock[0] += 30
     aggregator.reset()
-    fake_http_response(f'{ROOT_URL}/api/s/default/stat/sta', status_code=500, content='Server Error')
+    fake_http_response(sta_url, status_code=404, content='Not Found')
+    dd_run_check(check)
+    poll2 = aggregator.metrics('ubiquiti_unifi.client.count')
+    poll2_enriched = [m for m in poll2 if _has_enrichment_tags(m.tags)]
+    poll2_fallback = [m for m in poll2 if not _has_enrichment_tags(m.tags)]
+    assert len(poll2_enriched) == 3 and all(m.value == 0 for m in poll2_enriched)
+    assert sum(m.value for m in poll2_fallback) == 3
+    assert sum(m.value for m in poll2) == 3
+
+    # Poll 3: still inside 404 cooldown, a 4th client connects on /clients -> fallback immediately
+    # reflects 4 live clients with no observability gap while enriched buckets stay at 0 (sum == 4).
+    clock[0] += 30
+    aggregator.reset()
     fake_http_response(
         clients_url,
-        json_data={'offset': 0, 'limit': 25, 'count': 4, 'totalCount': 4, 'data': [*base_clients, teleport_client]},
+        json_data={'offset': 0, 'limit': 25, 'count': 4, 'totalCount': 4, 'data': [*base_clients, extra_wireless]},
     )
     dd_run_check(check)
+    poll3 = aggregator.metrics('ubiquiti_unifi.client.count')
+    poll3_enriched = [m for m in poll3 if _has_enrichment_tags(m.tags)]
+    poll3_fallback = [m for m in poll3 if not _has_enrichment_tags(m.tags)]
+    assert len(poll3_enriched) == 3 and all(m.value == 0 for m in poll3_enriched)
+    assert sum(m.value for m in poll3_fallback) == 4
+    assert sum(m.value for m in poll3) == 4
 
-    # No false zeros for enriched buckets AND no overlapping unenriched fallback for prefixes with
-    # active enriched buckets (avoiding double-counting under gauge interpolation).
-    during_failure = aggregator.metrics('ubiquiti_unifi.client.count')
-    assert not any('client_type:wired' in m.tags or 'client_type:wireless' in m.tags for m in during_failure)
-    # Unenriched-only prefixes continue reporting accurately (teleport=1, vpn=0).
-    vpn_buckets = [m for m in during_failure if 'client_type:vpn' in m.tags]
-    teleport_buckets = [m for m in during_failure if 'client_type:teleport' in m.tags]
-    assert len(vpn_buckets) == 1 and vpn_buckets[0].value == 0
-    assert len(teleport_buckets) == 1 and teleport_buckets[0].value == 1
-    # Official site.clients totals remain accurate across all client types.
-    site_base = ['console_host:192.0.2.1', 'site:default', 'site_name:Default']
-    aggregator.assert_metric('ubiquiti_unifi.site.clients', value=1, tags=[*site_base, 'client_type:wired'])
-    aggregator.assert_metric('ubiquiti_unifi.site.clients', value=2, tags=[*site_base, 'client_type:wireless'])
-    aggregator.assert_metric('ubiquiti_unifi.site.clients', value=1, tags=[*site_base, 'client_type:teleport'])
-    aggregator.assert_metric('ubiquiti_unifi.site.clients', value=0, tags=[*site_base, 'client_type:vpn'])
+    # Poll 4: cooldown expires and /stat/sta recovers -> enriched buckets resume emitting 3 while
+    # fallback buckets transition cleanly to 0 (sum == 3, zero double-counting).
+    clock[0] += STAT_REPROBE_INTERVAL + 10
+    aggregator.reset()
+    fake_http_response(clients_url, json_data=load_fixture('clients.json'))
+    fake_http_response(sta_url, json_data=load_fixture('stat_sta.json'))
+    dd_run_check(check)
+    poll4 = aggregator.metrics('ubiquiti_unifi.client.count')
+    poll4_enriched = [m for m in poll4 if _has_enrichment_tags(m.tags)]
+    poll4_fallback = [m for m in poll4 if not _has_enrichment_tags(m.tags)]
+    assert len(poll4_enriched) == 3 and all(m.value == 1 for m in poll4_enriched)
+    assert len(poll4_fallback) == 2 and all(m.value == 0 for m in poll4_fallback)
+    assert sum(m.value for m in poll4) == 3
 
-    # Poll 3: /stat/sta recovers -> enriched buckets resume emitting 1 cleanly with zero leftover fallback series.
+
+def test_stat_sta_zeroed_enriched_bucket_reconnect_during_outage_and_recovery(
+    aggregator, dd_run_check, fake_http_response, instance, monkeypatch
+):
+    clock = [1000.0]
+    monkeypatch.setattr(check_module.time, 'monotonic', lambda: clock[0])
+    register_full_site_responses(fake_http_response)
+    wireless_client = load_fixture('clients.json')['data'][1]
+    wireless_sta = load_fixture('stat_sta.json')['data'][1]
+    clients_url = f'{BASE_URL}/sites/{SITE_ID}/clients'
+    sta_url = f'{ROOT_URL}/api/s/default/stat/sta'
+
+    # Poll 1: 1 wireless client connected with /stat/sta healthy -> enriched=1 (total 1).
+    fake_http_response(
+        clients_url,
+        json_data={'offset': 0, 'limit': 25, 'count': 1, 'totalCount': 1, 'data': [wireless_client]},
+    )
+    fake_http_response(sta_url, json_data={'meta': {'rc': 'ok'}, 'data': [wireless_sta]})
+    check = UbiquitiUnifiCheck('ubiquiti_unifi', {}, [instance])
+    dd_run_check(check)
+    poll1 = aggregator.metrics('ubiquiti_unifi.client.count')
+    assert len(poll1) == 1 and _has_enrichment_tags(poll1[0].tags) and poll1[0].value == 1
+
+    # Poll 2: client disconnects while /stat/sta is healthy -> enriched zeroes to 0 (total 0).
     clock[0] += 30
     aggregator.reset()
-    fake_http_response(f'{ROOT_URL}/api/s/default/stat/sta', json_data=load_fixture('stat_sta.json'))
+    fake_http_response(clients_url, json_data={'offset': 0, 'limit': 25, 'count': 0, 'totalCount': 0, 'data': []})
+    fake_http_response(sta_url, json_data={'meta': {'rc': 'ok'}, 'data': []})
     dd_run_check(check)
-    after_recovery = aggregator.metrics('ubiquiti_unifi.client.count')
-    enriched_after = [
-        m for m in after_recovery if any(t.startswith(('ssid:', 'radio_band:', 'network:')) for t in m.tags)
-    ]
-    assert len(enriched_after) == 3
-    assert all(m.value == 1 for m in enriched_after)
-    assert not any(
-        ('client_type:wired' in m.tags or 'client_type:wireless' in m.tags)
-        and not any(t.startswith(('ssid:', 'radio_band:', 'network:')) for t in m.tags)
-        for m in after_recovery
+    poll2 = aggregator.metrics('ubiquiti_unifi.client.count')
+    assert len(poll2) == 1 and _has_enrichment_tags(poll2[0].tags) and poll2[0].value == 0
+
+    # Poll 3: client reconnects during /stat/sta outage -> fallback emits 1 AND already-zeroed
+    # enriched bucket continues emitting 0 (no missing-sample gap for linear interpolation), total == 1.
+    clock[0] += 30
+    aggregator.reset()
+    fake_http_response(
+        clients_url,
+        json_data={'offset': 0, 'limit': 25, 'count': 1, 'totalCount': 1, 'data': [wireless_client]},
     )
+    fake_http_response(sta_url, status_code=500, content='Server Error')
+    dd_run_check(check)
+    poll3 = aggregator.metrics('ubiquiti_unifi.client.count')
+    poll3_enriched = [m for m in poll3 if _has_enrichment_tags(m.tags)]
+    poll3_fallback = [m for m in poll3 if not _has_enrichment_tags(m.tags)]
+    assert len(poll3_enriched) == 1 and poll3_enriched[0].value == 0
+    assert len(poll3_fallback) == 1 and poll3_fallback[0].value == 1
+    assert sum(m.value for m in poll3) == 1
+
+    # Poll 4: /stat/sta recovers -> enriched emits 1 (directly after 0 at Poll 3), fallback emits 0, total == 1.
+    clock[0] += 30
+    aggregator.reset()
+    fake_http_response(sta_url, json_data={'meta': {'rc': 'ok'}, 'data': [wireless_sta]})
+    dd_run_check(check)
+    poll4 = aggregator.metrics('ubiquiti_unifi.client.count')
+    poll4_enriched = [m for m in poll4 if _has_enrichment_tags(m.tags)]
+    poll4_fallback = [m for m in poll4 if not _has_enrichment_tags(m.tags)]
+    assert len(poll4_enriched) == 1 and poll4_enriched[0].value == 1
+    assert len(poll4_fallback) == 1 and poll4_fallback[0].value == 0
+    assert sum(m.value for m in poll4) == 1
 
 
 def test_sustained_stat_sta_failure_retires_stale_enriched_buckets_after_ttl(
@@ -2441,61 +2516,22 @@ def test_sustained_stat_sta_failure_retires_stale_enriched_buckets_after_ttl(
     fake_http_response(f'{ROOT_URL}/api/s/default/stat/sta', status_code=500, content='Server Error')
     dd_run_check(check)
 
-    # Stale enriched buckets retire silently (no false zeros) and unenriched fallback takes over cleanly.
+    # Stale enriched buckets emit one transition 0 and retire; unenriched fallback carries the live total.
     metrics = aggregator.metrics('ubiquiti_unifi.client.count')
-    assert not any(any(t.startswith(('ssid:', 'radio_band:', 'network:')) for t in m.tags) for m in metrics)
+    enriched = [m for m in metrics if _has_enrichment_tags(m.tags)]
+    fallback = [m for m in metrics if not _has_enrichment_tags(m.tags)]
+    assert len(enriched) == 3 and all(m.value == 0 for m in enriched)
+    assert len(fallback) == 2 and sum(m.value for m in fallback) == 3
     assert sum(m.value for m in metrics) == 3
-    assert len(metrics) == 2
-    assert all(not check_module._is_enriched_client_bucket(b) for b in check._seen_client_count_buckets[SITE_ID])
+    assert len(check._seen_client_count_buckets[SITE_ID]) == 2
 
-
-def test_stat_sta_unavailable_emits_transition_zero_when_official_clients_proves_absence(
-    aggregator, dd_run_check, fake_http_response, instance, monkeypatch
-):
-    clock = [1000.0]
-    monkeypatch.setattr(check_module.time, 'monotonic', lambda: clock[0])
-    register_full_site_responses(fake_http_response)
-    wired_only = [load_fixture('clients.json')['data'][0]]
-    clients_url = f'{BASE_URL}/sites/{SITE_ID}/clients'
-
-    check = UbiquitiUnifiCheck('ubiquiti_unifi', {}, [instance])
-    dd_run_check(check)
-    aggregator.assert_metric('ubiquiti_unifi.client.count', count=3)
-
-    # Poll 2: /stat/sta fails, wireless clients all disconnect (wired stays connected).
+    # Next poll during outage emits only unenriched fallback buckets.
     clock[0] += 30
     aggregator.reset()
-    fake_http_response(f'{ROOT_URL}/api/s/default/stat/sta', status_code=500, content='Server Error')
-    fake_http_response(
-        clients_url,
-        json_data={'offset': 0, 'limit': 25, 'count': 1, 'totalCount': 1, 'data': wired_only},
-    )
     dd_run_check(check)
-
-    # Provably empty wireless enriched buckets emit transition 0; wired enriched bucket is preserved with no overlap.
-    poll2_metrics = aggregator.metrics('ubiquiti_unifi.client.count')
-    assert len(poll2_metrics) == 2
-    assert all('client_type:wireless' in m.tags and m.value == 0 for m in poll2_metrics)
-    assert all(any(t.startswith('ssid:') for t in m.tags) for m in poll2_metrics)
-
-    # Poll 3: Official /clients becomes empty while /stat/sta is still down -> wired bucket zeroes too.
-    clock[0] += 30
-    aggregator.reset()
-    fake_http_response(
-        clients_url,
-        json_data={'offset': 0, 'limit': 25, 'count': 0, 'totalCount': 0, 'data': []},
-    )
-    dd_run_check(check)
-    poll3_metrics = aggregator.metrics('ubiquiti_unifi.client.count')
-    assert len(poll3_metrics) == 3
-    assert all(m.value == 0 for m in poll3_metrics)
-
-    # Poll 4: After CLIENT_STATE_TTL elapses with empty /clients and /stat/sta still down, all buckets retire.
-    clock[0] += CLIENT_STATE_TTL + 10
-    aggregator.reset()
-    dd_run_check(check)
-    aggregator.assert_metric('ubiquiti_unifi.client.count', count=0)
-    assert check._seen_client_count_buckets[SITE_ID] == {}
+    next_metrics = aggregator.metrics('ubiquiti_unifi.client.count')
+    assert not any(_has_enrichment_tags(m.tags) for m in next_metrics)
+    assert len(next_metrics) == 2 and sum(m.value for m in next_metrics) == 3
 
 
 def test_client_count_emits_transition_zero_after_ttl_outage_before_deleting(

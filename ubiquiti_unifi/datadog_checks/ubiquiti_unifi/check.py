@@ -133,14 +133,9 @@ def _build_device_tags_by_id(raw_tags: list[dict[str, Any]]) -> dict[str, list[s
 
 
 DeviceIdentity = tuple[str | None, str | None, str]
-ClientCountPrefix = tuple[str | None, str | None, str | None, str]
 ClientCountBucket = tuple[str | None, str | None, str | None, str, str | None, str | None, str | None]
 
 GATEWAY_FALLBACK_CLIENT_TYPES = frozenset({'vpn', 'teleport'})
-
-
-def _is_enriched_client_bucket(bucket: ClientCountBucket) -> bool:
-    return bucket[4] is not None or bucket[5] is not None or bucket[6] is not None
 
 
 def _device_identity_tags(namespace: str, info: DeviceIdentity | None) -> list[str]:
@@ -1310,41 +1305,19 @@ class UbiquitiUnifiCheck(AgentCheck, ConfigMixin):
                     seen_roam_keys=seen_roam_keys,
                 )
 
-        # Zero out recently seen buckets that emptied; forget buckets unseen for CLIENT_STATE_TTL
-        # after emitting at least one transition zero. When /stat/sta is unavailable, preserve active
-        # enriched buckets while Official /clients still shows clients on the same (device, client_type)
-        # prefix and suppress overlapping unenriched fallback series until CLIENT_STATE_TTL elapses.
+        # Always emit current buckets (enriched when /stat/sta is available, unenriched fallback
+        # from Official /clients otherwise) and emit 0 for every previously seen inactive bucket on
+        # every poll until CLIENT_STATE_TTL elapses (guaranteeing at least one transition zero before
+        # deletion). This avoids both observability gaps during /stat/sta outages/cooldowns and
+        # linear-interpolation overlap when transitioning between enriched and fallback series.
         now = time.monotonic()
         seen_buckets = self._seen_client_count_buckets.setdefault(site_id, {})
-        official_prefix_counts: Counter[ClientCountPrefix] = Counter()
         for bucket, count in grouped_counts.items():
-            official_prefix_counts[bucket[:4]] += count
-
-        active_enriched_prefixes: set[ClientCountPrefix] = set()
-        if not stat_sta_available:
-            for bucket, (last_seen, zero_emitted) in list(seen_buckets.items()):
-                if not _is_enriched_client_bucket(bucket):
-                    continue
-                if official_prefix_counts[bucket[:4]] > 0:
-                    if now - last_seen >= CLIENT_STATE_TTL:
-                        del seen_buckets[bucket]
-                    elif not zero_emitted:
-                        active_enriched_prefixes.add(bucket[:4])
-
-        for bucket, count in grouped_counts.items():
-            if (
-                not stat_sta_available
-                and not _is_enriched_client_bucket(bucket)
-                and bucket[:4] in active_enriched_prefixes
-            ):
-                continue
             seen_buckets[bucket] = (now, False)
             self._emit_client_count(bucket, count, base_client_tags)
 
         for bucket, (last_seen, zero_emitted) in list(seen_buckets.items()):
             if bucket in grouped_counts:
-                continue
-            if not stat_sta_available and _is_enriched_client_bucket(bucket) and official_prefix_counts[bucket[:4]] > 0:
                 continue
             expired = now - last_seen >= CLIENT_STATE_TTL
             if not zero_emitted:
