@@ -39,6 +39,7 @@ class InstanceConfig(BaseModel):
         frozen=True,
     )
     allowed_versions: Optional[tuple[str, ...]] = None
+    check_chain_algorithms: Optional[bool] = None
     days_critical: Optional[float] = None
     days_warning: Optional[float] = None
     disable_generic_tags: Optional[bool] = None
