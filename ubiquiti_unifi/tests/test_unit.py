@@ -14,7 +14,11 @@ import datadog_checks.ubiquiti_unifi.check as check_module
 from datadog_checks.base.utils.http_exceptions import HTTPClientConnectionError, HTTPClientStatusError
 from datadog_checks.dev.utils import get_metadata_metrics
 from datadog_checks.ubiquiti_unifi import UbiquitiUnifiCheck
-from datadog_checks.ubiquiti_unifi.constants import DEVICE_TAGS_REFRESH_INTERVAL
+from datadog_checks.ubiquiti_unifi.constants import (
+    CLIENT_STATE_TTL,
+    DEVICE_TAGS_REFRESH_INTERVAL,
+    STAT_REPROBE_INTERVAL,
+)
 
 from .common import (
     AP_ID,
@@ -1113,50 +1117,66 @@ def test_per_client_metrics_duration_and_optional_tags(
     aggregator.assert_metric('ubiquiti_unifi.client.connection_duration', count=0, tags=bad_ts_tags)
 
 
-def test_collect_client_metrics_disabled_emits_only_site_counts(
-    aggregator, dd_run_check, fake_http, fake_http_response, instance
+ENRICHED_CLIENT_COUNT_BUCKETS = [
+    [
+        'device_id:020000000002',
+        'device_name:Core Switch 24 PoE',
+        'device_type:switch',
+        'client_type:wired',
+        'network:LAN',
+    ],
+    [
+        'device_id:020000000003',
+        'device_name:Office AP Pro',
+        'device_type:access_point',
+        'client_type:wireless',
+        'radio_band:5ghz',
+        'ssid:Guest-WiFi',
+        'network:Guest',
+    ],
+    [
+        'device_id:020000000003',
+        'device_name:Office AP Pro',
+        'device_type:access_point',
+        'client_type:wireless',
+        'radio_band:6ghz',
+        'ssid:Corp-WiFi',
+        'network:LAN',
+    ],
+]
+
+
+@pytest.mark.parametrize('explicit', [True, False], ids=['explicit_false', 'default'])
+def test_collect_client_metrics_disabled_emits_only_aggregate_counts(
+    aggregator, dd_run_check, fake_http, fake_http_response, instance, explicit
 ):
-    instance['collect_client_metrics'] = False
+    if explicit:
+        instance['collect_client_metrics'] = False
+    else:
+        instance.pop('collect_client_metrics')
     register_full_site_responses(fake_http_response)
 
     check = UbiquitiUnifiCheck('ubiquiti_unifi', {}, [instance])
     dd_run_check(check)
 
-    assert not any('/stat/sta' in req.url for req in fake_http.requests)
+    # /stat/sta is still fetched so client.count keeps its SSID, band, and network breakdown.
+    assert any('/stat/sta' in req.url for req in fake_http.requests)
     site_tags = ['console_host:192.0.2.1', 'site:default', 'site_name:Default']
     aggregator.assert_metric('ubiquiti_unifi.site.clients', value=1, tags=[*site_tags, 'client_type:wired'])
     aggregator.assert_metric('ubiquiti_unifi.site.clients', value=2, tags=[*site_tags, 'client_type:wireless'])
-    aggregator.assert_metric(
-        'ubiquiti_unifi.client.count',
-        value=1,
-        tags=[
-            *site_tags,
-            f'site_id:{SITE_ID}',
-            'device_namespace:default',
-            'device_id:020000000002',
-            'device_name:Core Switch 24 PoE',
-            'device_type:switch',
-            'client_type:wired',
-        ],
-    )
-    aggregator.assert_metric(
-        'ubiquiti_unifi.client.count',
-        value=2,
-        tags=[
-            *site_tags,
-            f'site_id:{SITE_ID}',
-            'device_namespace:default',
-            'device_id:020000000003',
-            'device_name:Office AP Pro',
-            'device_type:access_point',
-            'client_type:wireless',
-        ],
-    )
-    aggregator.assert_metric('ubiquiti_unifi.client.count', count=2)
+    for bucket_tags in ENRICHED_CLIENT_COUNT_BUCKETS:
+        aggregator.assert_metric(
+            'ubiquiti_unifi.client.count',
+            value=1,
+            tags=[*site_tags, f'site_id:{SITE_ID}', 'device_namespace:default', *bucket_tags],
+        )
+    aggregator.assert_metric('ubiquiti_unifi.client.count', count=3)
     aggregator.assert_metric('ubiquiti_unifi.client.connected', count=0)
     aggregator.assert_metric('ubiquiti_unifi.client.connection_duration', count=0)
     aggregator.assert_metric('ubiquiti_unifi.client.bytes.rx', count=0)
     aggregator.assert_metric('ubiquiti_unifi.client.signal', count=0)
+    aggregator.assert_metric('ubiquiti_unifi.client.roam.count', count=0)
+    assert check._last_client_roam_counts == {}
 
 
 @pytest.mark.parametrize('mode', ['stat_sta_404', 'collect_stat_metrics_false'])
@@ -1513,7 +1533,7 @@ def test_client_buckets_zero_on_empty_poll_and_skip_on_error(
     check = UbiquitiUnifiCheck('ubiquiti_unifi', {}, [instance])
     dd_run_check(check)
 
-    expected_buckets = 3 if collect_client_metrics else 2
+    expected_buckets = 3
     site_tags = ['console_host:192.0.2.1', 'site:default', 'site_name:Default']
     aggregator.assert_metric('ubiquiti_unifi.site.clients', value=1, tags=[*site_tags, 'client_type:wired'])
     aggregator.assert_metric('ubiquiti_unifi.site.clients', value=2, tags=[*site_tags, 'client_type:wireless'])
@@ -2002,3 +2022,283 @@ def test_overview_dashboard_integrity():
         'PoE delivery state by port',
         'Radio RF configuration & health',
     }
+
+
+def test_stat_rejection_is_per_site_and_reprobed_after_interval(
+    aggregator, dd_run_check, fake_http, fake_http_response, instance, monkeypatch
+):
+    clock = [1000.0]
+    monkeypatch.setattr(check_module.time, 'monotonic', lambda: clock[0])
+
+    branch_id = '99999999-9999-4999-8999-999999999999'
+    register_full_site_responses(fake_http_response)
+    # A site with no internalReference falls back to its UUID, which the legacy /api/s/ route rejects.
+    fake_http_response(
+        f'{BASE_URL}/sites',
+        json_data={
+            'offset': 0,
+            'limit': 2,
+            'count': 2,
+            'totalCount': 2,
+            'data': [
+                {'id': branch_id, 'name': 'Branch'},
+                {'id': SITE_ID, 'internalReference': 'default', 'name': 'Default'},
+            ],
+        },
+    )
+    empty_page = {'offset': 0, 'limit': 2, 'count': 0, 'totalCount': 0, 'data': []}
+    fake_http_response(f'{BASE_URL}/sites/{branch_id}/devices', json_data=empty_page)
+    fake_http_response(f'{BASE_URL}/sites/{branch_id}/clients', json_data=empty_page)
+    fake_http_response(f'{BASE_URL}/sites/{branch_id}/vpn/site-to-site-tunnels', json_data=empty_page)
+    register_empty_site_extras(fake_http_response, site_id=branch_id, site_ref=branch_id, include_stat=False)
+    fake_http_response(f'{ROOT_URL}/api/s/{branch_id}/stat/device', status_code=404, content='Not Found')
+
+    def branch_stat_calls() -> int:
+        return sum(1 for req in fake_http.requests if f'/api/s/{branch_id}/' in req.url)
+
+    check = UbiquitiUnifiCheck('ubiquiti_unifi', {}, [instance])
+
+    # Run 1: branch is rejected first, but the default site still collects /stat/* metrics.
+    dd_run_check(check)
+    assert len(check.warnings) == 1
+    assert branch_id in check.warnings[0]
+    assert branch_stat_calls() == 1
+    aggregator.assert_metric('ubiquiti_unifi.wan.status', count=2)
+    aggregator.assert_metric('ubiquiti_unifi.client.signal', at_least=1)
+
+    # Run 2: within the re-probe interval the branch is skipped without warning.
+    aggregator.reset()
+    check.warnings.clear()
+    clock[0] += STAT_REPROBE_INTERVAL - 1
+    dd_run_check(check)
+    assert branch_stat_calls() == 1
+    assert check.warnings == []
+    aggregator.assert_metric('ubiquiti_unifi.wan.status', count=2)
+
+    # Run 3: once the interval elapses the branch is probed again.
+    aggregator.reset()
+    clock[0] += 2
+    dd_run_check(check)
+    assert branch_stat_calls() == 2
+    assert len(check.warnings) == 1
+
+
+def test_client_state_pruned_after_ttl(aggregator, dd_run_check, fake_http_response, instance, monkeypatch):
+    clock = [1000.0]
+    monkeypatch.setattr(check_module.time, 'monotonic', lambda: clock[0])
+    register_full_site_responses(fake_http_response)
+
+    check = UbiquitiUnifiCheck('ubiquiti_unifi', {}, [instance])
+    dd_run_check(check)
+    aggregator.assert_metric('ubiquiti_unifi.client.count', count=3)
+
+    # Clients disappear: previously seen buckets are zeroed while within the TTL.
+    fake_http_response(
+        f'{BASE_URL}/sites/{SITE_ID}/clients',
+        json_data={'offset': 0, 'limit': 200, 'count': 0, 'totalCount': 0, 'data': []},
+    )
+    fake_http_response(f'{ROOT_URL}/api/s/default/stat/sta', json_data={'meta': {'rc': 'ok'}, 'data': []})
+    aggregator.reset()
+    clock[0] += CLIENT_STATE_TTL - 1
+    dd_run_check(check)
+    client_count_metrics = aggregator.metrics('ubiquiti_unifi.client.count')
+    assert len(client_count_metrics) == 3
+    assert all(m.value == 0 for m in client_count_metrics)
+
+    # Past the TTL the client.count buckets are forgotten.
+    aggregator.reset()
+    clock[0] += 2
+    dd_run_check(check)
+    aggregator.assert_metric('ubiquiti_unifi.client.count', count=0)
+    assert check._seen_client_count_buckets[SITE_ID] == {}
+
+
+def _make_roaming_client(idx: int, roam_count: int) -> tuple[dict[str, object], dict[str, object]]:
+    mac = f'02:00:00:00:01:{idx:02x}'
+    cli: dict[str, object] = {
+        'id': f'cccccccc-cccc-4ccc-8ccc-ccccccccc{idx:03d}',
+        'name': f'Client {idx}',
+        'connectedAt': '2026-04-01T12:00:00Z',
+        'ipAddress': f'192.0.2.{100 + idx}',
+        'type': 'WIRELESS',
+        'macAddress': mac,
+        'uplinkDeviceId': AP_ID,
+        'access': {'type': 'DEFAULT'},
+    }
+    sta: dict[str, object] = {
+        'mac': mac,
+        'is_wired': False,
+        'essid': 'Corp-WiFi',
+        'network': 'Corporate',
+        'radio': 'na',
+        'roam_count': roam_count,
+    }
+    return cli, sta
+
+
+def test_client_roam_count_survives_brief_gap_and_expires_after_grace_polls(
+    aggregator, dd_run_check, fake_http_response, instance
+):
+    register_full_site_responses(fake_http_response)
+    cli, sta = _make_roaming_client(1, roam_count=2)
+    empty_clients = {'offset': 0, 'limit': 200, 'count': 0, 'totalCount': 0, 'data': []}
+    empty_sta = {'meta': {'rc': 'ok'}, 'data': []}
+
+    fake_http_response(
+        f'{BASE_URL}/sites/{SITE_ID}/clients',
+        json_data={'offset': 0, 'limit': 200, 'count': 1, 'totalCount': 1, 'data': [cli]},
+    )
+    fake_http_response(f'{ROOT_URL}/api/s/default/stat/sta', json_data={'meta': {'rc': 'ok'}, 'data': [sta]})
+
+    check = UbiquitiUnifiCheck('ubiquiti_unifi', {}, [instance])
+    dd_run_check(check)
+    aggregator.assert_metric('ubiquiti_unifi.client.roam.count', value=0.0, count=1)
+
+    # Absent for ROAM_STATE_GRACE_POLLS (2) polls during a brief roaming gap: baseline is retained.
+    fake_http_response(f'{BASE_URL}/sites/{SITE_ID}/clients', json_data=empty_clients)
+    fake_http_response(f'{ROOT_URL}/api/s/default/stat/sta', json_data=empty_sta)
+    for _ in range(check_module.ROAM_STATE_GRACE_POLLS):
+        aggregator.reset()
+        dd_run_check(check)
+        aggregator.assert_metric('ubiquiti_unifi.client.roam.count', count=0)
+        assert (SITE_ID, '020000000101') in check._last_client_roam_counts
+
+    # Client returns with incremented roam_count (2 -> 5): delta is preserved accurately.
+    aggregator.reset()
+    fake_http_response(
+        f'{BASE_URL}/sites/{SITE_ID}/clients',
+        json_data={'offset': 0, 'limit': 200, 'count': 1, 'totalCount': 1, 'data': [cli]},
+    )
+    fake_http_response(
+        f'{ROOT_URL}/api/s/default/stat/sta',
+        json_data={'meta': {'rc': 'ok'}, 'data': [{**sta, 'roam_count': 5}]},
+    )
+    dd_run_check(check)
+    aggregator.assert_metric('ubiquiti_unifi.client.roam.count', value=3.0, count=1)
+
+    # Disconnected past ROAM_STATE_GRACE_POLLS empty polls: cache expires cleanly to empty.
+    fake_http_response(f'{BASE_URL}/sites/{SITE_ID}/clients', json_data=empty_clients)
+    fake_http_response(f'{ROOT_URL}/api/s/default/stat/sta', json_data=empty_sta)
+    for _ in range(check_module.ROAM_STATE_GRACE_POLLS + 1):
+        aggregator.reset()
+        dd_run_check(check)
+    assert check._last_client_roam_counts == {}
+
+    # Reconnecting after expiry establishes a fresh baseline without emitting a stale delta.
+    aggregator.reset()
+    fake_http_response(
+        f'{BASE_URL}/sites/{SITE_ID}/clients',
+        json_data={'offset': 0, 'limit': 200, 'count': 1, 'totalCount': 1, 'data': [cli]},
+    )
+    fake_http_response(
+        f'{ROOT_URL}/api/s/default/stat/sta',
+        json_data={'meta': {'rc': 'ok'}, 'data': [{**sta, 'roam_count': 8}]},
+    )
+    dd_run_check(check)
+    aggregator.assert_metric('ubiquiti_unifi.client.roam.count', value=0.0, count=1)
+
+
+def test_client_roam_count_bounds_high_churn_inactive_entries(
+    aggregator, dd_run_check, fake_http_response, instance, monkeypatch
+):
+    monkeypatch.setattr(check_module, 'MAX_ROAM_STATE_ENTRIES', 3)
+    register_full_site_responses(fake_http_response)
+
+    pairs = [_make_roaming_client(i, roam_count=1) for i in range(5)]
+    fake_http_response(
+        f'{BASE_URL}/sites/{SITE_ID}/clients',
+        json_data={'offset': 0, 'limit': 200, 'count': 5, 'totalCount': 5, 'data': [c for c, _ in pairs]},
+    )
+    fake_http_response(
+        f'{ROOT_URL}/api/s/default/stat/sta',
+        json_data={'meta': {'rc': 'ok'}, 'data': [s for _, s in pairs]},
+    )
+
+    check = UbiquitiUnifiCheck('ubiquiti_unifi', {}, [instance])
+    dd_run_check(check)
+    # All 5 clients are currently connected (active), so none are evicted during the active poll.
+    assert len(check._last_client_roam_counts) == 5
+
+    # 4 clients disconnect while client 4 stays connected: oldest inactive entries are evicted to cap=3.
+    aggregator.reset()
+    active_cli, active_sta = pairs[4]
+    fake_http_response(
+        f'{BASE_URL}/sites/{SITE_ID}/clients',
+        json_data={'offset': 0, 'limit': 200, 'count': 1, 'totalCount': 1, 'data': [active_cli]},
+    )
+    fake_http_response(
+        f'{ROOT_URL}/api/s/default/stat/sta',
+        json_data={'meta': {'rc': 'ok'}, 'data': [{**active_sta, 'roam_count': 2}]},
+    )
+    dd_run_check(check)
+    aggregator.assert_metric('ubiquiti_unifi.client.roam.count', value=1.0, count=1)
+    assert len(check._last_client_roam_counts) == 3
+    assert (SITE_ID, '020000000104') in check._last_client_roam_counts
+    assert (SITE_ID, '020000000100') not in check._last_client_roam_counts
+    assert (SITE_ID, '020000000101') not in check._last_client_roam_counts
+
+    # On a full empty poll, high-churn inactive entries remain bounded immediately.
+    aggregator.reset()
+    fake_http_response(
+        f'{BASE_URL}/sites/{SITE_ID}/clients',
+        json_data={'offset': 0, 'limit': 200, 'count': 0, 'totalCount': 0, 'data': []},
+    )
+    fake_http_response(f'{ROOT_URL}/api/s/default/stat/sta', json_data={'meta': {'rc': 'ok'}, 'data': []})
+    dd_run_check(check)
+    assert len(check._last_client_roam_counts) <= 3
+
+
+def test_client_roam_count_preserved_on_failed_polls_and_pruned_on_removed_site(
+    aggregator, dd_run_check, fake_http, fake_http_response, instance
+):
+    register_full_site_responses(fake_http_response)
+    cli, sta = _make_roaming_client(1, roam_count=1)
+    fake_http_response(
+        f'{BASE_URL}/sites/{SITE_ID}/clients',
+        json_data={'offset': 0, 'limit': 200, 'count': 1, 'totalCount': 1, 'data': [cli]},
+    )
+    fake_http_response(f'{ROOT_URL}/api/s/default/stat/sta', json_data={'meta': {'rc': 'ok'}, 'data': [sta]})
+
+    check = UbiquitiUnifiCheck('ubiquiti_unifi', {}, [instance])
+    dd_run_check(check)
+    aggregator.assert_metric('ubiquiti_unifi.client.roam.count', value=0.0, count=1)
+
+    # Repeated /clients failures must never evict roam baselines.
+    fake_http.register_response(
+        'GET',
+        f'{BASE_URL}/sites/{SITE_ID}/clients',
+        HTTPClientConnectionError('clients unreachable'),
+    )
+    for _ in range(check_module.ROAM_STATE_GRACE_POLLS + 2):
+        aggregator.reset()
+        dd_run_check(check)
+    assert (SITE_ID, '020000000101') in check._last_client_roam_counts
+
+    # Repeated /stat/sta failures must also preserve roam baselines.
+    fake_http_response(
+        f'{BASE_URL}/sites/{SITE_ID}/clients',
+        json_data={'offset': 0, 'limit': 200, 'count': 1, 'totalCount': 1, 'data': [cli]},
+    )
+    fake_http_response(f'{ROOT_URL}/api/s/default/stat/sta', status_code=500, content='Server Error')
+    for _ in range(check_module.ROAM_STATE_GRACE_POLLS + 2):
+        aggregator.reset()
+        dd_run_check(check)
+    assert (SITE_ID, '020000000101') in check._last_client_roam_counts
+
+    # Once both endpoints recover, the original baseline produces the exact delta (1 -> 4 = 3.0).
+    aggregator.reset()
+    fake_http_response(
+        f'{ROOT_URL}/api/s/default/stat/sta',
+        json_data={'meta': {'rc': 'ok'}, 'data': [{**sta, 'roam_count': 4}]},
+    )
+    dd_run_check(check)
+    aggregator.assert_metric('ubiquiti_unifi.client.roam.count', value=3.0, count=1)
+
+    # When the site disappears from active site enumeration, its cached roam entries are pruned.
+    aggregator.reset()
+    fake_http_response(
+        f'{BASE_URL}/sites',
+        json_data={'offset': 0, 'limit': 200, 'count': 0, 'totalCount': 0, 'data': []},
+    )
+    dd_run_check(check)
+    assert check._last_client_roam_counts == {}

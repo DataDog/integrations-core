@@ -29,7 +29,7 @@ def instance_base_path():
 
 
 def instance_collect_client_metrics():
-    return True
+    return False
 
 
 def instance_collect_stat_metrics():

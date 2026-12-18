@@ -83,13 +83,15 @@ instances:
     #
     # collect_stat_metrics: true
 
-    ## @param collect_client_metrics - boolean - optional - default: true
-    ## Whether to emit per-client `ubiquiti_unifi.client.connected` and
-    ## `ubiquiti_unifi.client.connection_duration` metrics for every connected client endpoint.
-    ## Per-client metric volume scales with the number of connected clients; set to `false` on
-    ## large sites to collect only aggregate `ubiquiti_unifi.site.clients` counts.
+    ## @param collect_client_metrics - boolean - optional - default: false
+    ## Whether to emit per-client `ubiquiti_unifi.client.*` metrics for every connected client endpoint,
+    ## tagged with `client_id`, `client_mac`, and `client_name`. This includes connectivity, connection
+    ## duration, and, when `collect_stat_metrics` is enabled, signal, SNR, PHY rates, satisfaction,
+    ## throughput, bytes, and roaming metrics from `/stat/sta`.
+    ## Per-client metric volume scales with the number of connected clients, so this is disabled by default.
+    ## Aggregate `ubiquiti_unifi.site.clients` and `ubiquiti_unifi.client.count` metrics are always collected.
     #
-    # collect_client_metrics: true
+    # collect_client_metrics: false
 
     ## @param send_ndm_metadata - boolean - optional - default: true
     ## Whether to emit Network Device Monitoring (NDM) device, interface, and uplink topology metadata.

@@ -6,7 +6,7 @@ from __future__ import annotations
 import math
 import threading
 import time
-from collections import Counter
+from collections import Counter, OrderedDict
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import datetime, timezone
 from typing import Any
@@ -18,9 +18,11 @@ from datadog_checks.base.utils.http_protocol import HTTPClient
 from .client import UnifiClient, build_base_url, build_root_url
 from .config_models import ConfigMixin
 from .constants import (
+    CLIENT_STATE_TTL,
     DEVICE_TAGS_REFRESH_INTERVAL,
     OPTIONAL_ENDPOINT_STATUS_CODES,
     STAT_FALLBACK_STATUS_CODES,
+    STAT_REPROBE_INTERVAL,
 )
 from .ndm_models import (
     InterfaceMetadata,
@@ -129,8 +131,11 @@ def _build_device_tags_by_id(raw_tags: list[dict[str, Any]]) -> dict[str, list[s
 
 
 DeviceIdentity = tuple[str | None, str | None, str]
+ClientCountBucket = tuple[str | None, str | None, str | None, str, str | None, str | None, str | None]
 
 GATEWAY_FALLBACK_CLIENT_TYPES = frozenset({'vpn', 'teleport'})
+ROAM_STATE_GRACE_POLLS = 2
+MAX_ROAM_STATE_ENTRIES = 10_000
 
 
 def _device_identity_tags(namespace: str, info: DeviceIdentity | None) -> list[str]:
@@ -235,18 +240,19 @@ class UbiquitiUnifiCheck(AgentCheck, ConfigMixin):
         self._base_tags: list[str] = []
         self._client: UnifiClient | None = None
         self._site_filter: set[str] | None = None
-        self._stat_api_supported: bool | None = None
-        self._stat_sta_supported: bool | None = None
+        # site_ref -> monotonic time its /stat/* endpoints were rejected; re-probed after STAT_REPROBE_INTERVAL.
+        self._stat_unsupported_since: dict[str, float] = {}
+        self._stat_sta_unsupported_since: dict[str, float] = {}
         self._last_app_version: str | None = None
         self._device_tags_by_site: dict[str, dict[str, list[str]]] = {}
         self._device_tags_last_refresh: dict[str, float] = {}
         self._seen_site_device_buckets: dict[str, set[tuple[str, str]]] = {}
         self._seen_site_vpn_types: dict[str, set[str]] = {}
         self._seen_site_client_types: dict[str, set[str]] = {}
-        self._seen_client_count_buckets: dict[
-            str, set[tuple[str | None, str | None, str | None, str, str | None, str | None, str | None]]
-        ] = {}
-        self._last_client_roam_counts: dict[tuple[str, str], float] = {}
+        # site_id -> bucket -> monotonic time the bucket last had clients.
+        self._seen_client_count_buckets: dict[str, dict[ClientCountBucket, float]] = {}
+        # (site_id, client_key) -> (last roam_count, consecutive missed polls).
+        self._last_client_roam_counts: OrderedDict[tuple[str, str], tuple[float, int]] = OrderedDict()
         self.check_initializations.append(self._parse_config)
 
     def _parse_config(self) -> None:
@@ -303,22 +309,28 @@ class UbiquitiUnifiCheck(AgentCheck, ConfigMixin):
         # Re-probe /stat/* support whenever the console applicationVersion changes.
         if app_version != self._last_app_version:
             if self._last_app_version is not None:
-                self._stat_api_supported = None
-                self._stat_sta_supported = None
+                self._stat_unsupported_since.clear()
+                self._stat_sta_unsupported_since.clear()
             self._last_app_version = app_version
 
         self._collect_pending_devices(client)
 
         sites = [site for site in client.iter_sites() if self._matches_site(site)]
+        active_site_ids: set[str] = set()
         ndm_items: list[MetadataItem] = []
 
         for site in sites:
             site_id = str(site.get('id') or '')
             if not site_id:
                 continue
+            active_site_ids.add(site_id)
             site_ref = str(site.get('internalReference') or site_id)
             site_name = str(site.get('name') or site_ref)
             self._collect_site(client, site_id, site_ref, site_name, ndm_items)
+
+        for roam_key in list(self._last_client_roam_counts):
+            if roam_key[0] not in active_site_ids:
+                del self._last_client_roam_counts[roam_key]
 
         if self.config.send_ndm_metadata and ndm_items:
             namespace = self.config.namespace or 'default'
@@ -333,12 +345,34 @@ class UbiquitiUnifiCheck(AgentCheck, ConfigMixin):
         except (HTTPClientError, ValueError) as e:
             self.warning('Failed to collect pending devices from %s: %s', self.config.host, e)
 
+    @staticmethod
+    def _stat_rejected(unsupported_since: dict[str, float], site_ref: str) -> bool:
+        rejected_at = unsupported_since.get(site_ref)
+        if rejected_at is None:
+            return False
+        if time.monotonic() - rejected_at < STAT_REPROBE_INTERVAL:
+            return True
+        del unsupported_since[site_ref]
+        return False
+
+    def _warn_stat_rejected(self, site_ref: str, endpoint: str, status_code: int, fallback: str) -> None:
+        self.warning(
+            'UniFi console %s rejected /api/s/%s/stat/%s with HTTP %s; %s for this site. '
+            'Retrying in %s seconds or when applicationVersion changes.',
+            self.config.host,
+            site_ref,
+            endpoint,
+            status_code,
+            fallback,
+            STAT_REPROBE_INTERVAL,
+        )
+
     def _fetch_site_stat_data(
         self,
         client: UnifiClient,
         site_ref: str,
     ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
-        if not self.config.collect_stat_metrics or self._stat_api_supported is False:
+        if not self.config.collect_stat_metrics or self._stat_rejected(self._stat_unsupported_since, site_ref):
             return [], []
 
         stat_devices: list[dict[str, Any]] = []
@@ -348,13 +382,9 @@ class UbiquitiUnifiCheck(AgentCheck, ConfigMixin):
             stat_devices = client.get_stat_devices(site_ref)
         except HTTPClientStatusError as e:
             if e.response is not None and e.response.status_code in STAT_FALLBACK_STATUS_CODES:
-                self._stat_api_supported = False
-                self.warning(
-                    'UniFi console %s rejected /api/s/%s/stat/device with HTTP %s; '
-                    'falling back to Official Integration API until applicationVersion changes.',
-                    self.config.host,
-                    site_ref,
-                    e.response.status_code,
+                self._stat_unsupported_since[site_ref] = time.monotonic()
+                self._warn_stat_rejected(
+                    site_ref, 'device', e.response.status_code, 'falling back to Official Integration API'
                 )
                 return [], []
             self.warning('Failed to fetch /stat/device for site %s: %s', site_ref, e)
@@ -365,21 +395,14 @@ class UbiquitiUnifiCheck(AgentCheck, ConfigMixin):
             stat_health = client.get_stat_health(site_ref)
         except HTTPClientStatusError as e:
             if e.response is not None and e.response.status_code in STAT_FALLBACK_STATUS_CODES:
-                self._stat_api_supported = False
-                self.warning(
-                    'UniFi console %s rejected /api/s/%s/stat/health with HTTP %s; '
-                    'falling back to Official Integration API until applicationVersion changes.',
-                    self.config.host,
-                    site_ref,
-                    e.response.status_code,
+                self._stat_unsupported_since[site_ref] = time.monotonic()
+                self._warn_stat_rejected(
+                    site_ref, 'health', e.response.status_code, 'falling back to Official Integration API'
                 )
                 return stat_devices, []
             self.warning('Failed to fetch /stat/health for site %s: %s', site_ref, e)
         except (HTTPClientError, ValueError) as e:
             self.warning('Failed to fetch /stat/health for site %s: %s', site_ref, e)
-
-        if stat_devices or stat_health:
-            self._stat_api_supported = True
 
         return stat_devices, stat_health
 
@@ -387,36 +410,30 @@ class UbiquitiUnifiCheck(AgentCheck, ConfigMixin):
         self,
         client: UnifiClient,
         site_ref: str,
-    ) -> list[dict[str, Any]]:
+    ) -> list[dict[str, Any]] | None:
+        # Fetched whenever /stat/* is enabled: client.count uses it for SSID, band, and network buckets
+        # even when per-client metrics are disabled.
         if (
-            not self.config.collect_client_metrics
-            or not self.config.collect_stat_metrics
-            or self._stat_api_supported is False
-            or self._stat_sta_supported is False
+            not self.config.collect_stat_metrics
+            or self._stat_rejected(self._stat_unsupported_since, site_ref)
+            or self._stat_rejected(self._stat_sta_unsupported_since, site_ref)
         ):
-            return []
+            return None
 
         try:
-            stat_sta = client.get_stat_sta(site_ref)
+            return client.get_stat_sta(site_ref)
         except HTTPClientStatusError as e:
             if e.response is not None and e.response.status_code in STAT_FALLBACK_STATUS_CODES:
-                self._stat_sta_supported = False
-                self.warning(
-                    'UniFi console %s rejected /api/s/%s/stat/sta with HTTP %s; '
-                    'skipping enriched client stat metrics until applicationVersion changes.',
-                    self.config.host,
-                    site_ref,
-                    e.response.status_code,
+                self._stat_sta_unsupported_since[site_ref] = time.monotonic()
+                self._warn_stat_rejected(
+                    site_ref, 'sta', e.response.status_code, 'skipping enriched client stat metrics'
                 )
-                return []
+                return None
             self.warning('Failed to fetch /stat/sta for site %s: %s', site_ref, e)
-            return []
+            return None
         except (HTTPClientError, ValueError) as e:
             self.warning('Failed to fetch /stat/sta for site %s: %s', site_ref, e)
-            return []
-
-        self._stat_sta_supported = True
-        return stat_sta
+            return None
 
     def _get_site_device_tags(
         self,
@@ -626,7 +643,8 @@ class UbiquitiUnifiCheck(AgentCheck, ConfigMixin):
             health_gw_mac,
         )
 
-        stat_sta_by_mac = _index_stat_sta(self._fetch_site_stat_sta(client, site_ref))
+        stat_sta = self._fetch_site_stat_sta(client, site_ref)
+        stat_sta_by_mac = _index_stat_sta(stat_sta) if stat_sta is not None else {}
         self._collect_site_clients(
             client,
             site_id,
@@ -636,6 +654,7 @@ class UbiquitiUnifiCheck(AgentCheck, ConfigMixin):
             device_info_by_id=device_info_by_id,
             site_gateway_info=site_gateway_info,
             stat_sta_by_mac=stat_sta_by_mac,
+            stat_sta_available=stat_sta is not None,
             now_ts=now_ts,
         )
         self._collect_site_vpn_tunnels(client, site_id, site_ref, site_tags)
@@ -1153,13 +1172,13 @@ class UbiquitiUnifiCheck(AgentCheck, ConfigMixin):
         device_info_by_id: dict[str, DeviceIdentity],
         site_gateway_info: DeviceIdentity | None,
         stat_sta_by_mac: dict[str, dict[str, Any]],
+        stat_sta_available: bool,
         now_ts: float,
     ) -> None:
         try:
             client_counts: Counter[str] = Counter()
-            grouped_counts: Counter[
-                tuple[str | None, str | None, str | None, str, str | None, str | None, str | None]
-            ] = Counter()
+            grouped_counts: Counter[ClientCountBucket] = Counter()
+            seen_roam_keys: set[tuple[str, str]] = set()
             base_client_tags = [*site_tags, f'site_id:{site_id}', f'device_namespace:{namespace}']
             collect_client_metrics = bool(self.config.collect_client_metrics)
             for cli in client.iter_clients(site_id):
@@ -1245,10 +1264,18 @@ class UbiquitiUnifiCheck(AgentCheck, ConfigMixin):
                         client_tags,
                         site_id=site_id,
                         client_key=client_key,
+                        seen_roam_keys=seen_roam_keys,
                     )
 
-            seen_buckets = self._seen_client_count_buckets.setdefault(site_id, set())
-            for bucket in seen_buckets | set(grouped_counts.keys()):
+            # Zero out recently seen buckets that emptied; forget buckets unseen for CLIENT_STATE_TTL.
+            now = time.monotonic()
+            seen_buckets = self._seen_client_count_buckets.setdefault(site_id, {})
+            for bucket in grouped_counts:
+                seen_buckets[bucket] = now
+            for bucket, last_seen in list(seen_buckets.items()):
+                if now - last_seen >= CLIENT_STATE_TTL:
+                    del seen_buckets[bucket]
+            for bucket in seen_buckets:
                 dev_serial, dev_name, dev_type, cli_type, radio_band, essid, network = bucket
                 bucket_tags = [*base_client_tags]
                 if dev_serial:
@@ -1265,14 +1292,34 @@ class UbiquitiUnifiCheck(AgentCheck, ConfigMixin):
                 if network:
                     bucket_tags.append(f'network:{network}')
                 self.gauge('client.count', grouped_counts.get(bucket, 0), tags=bucket_tags)
-            seen_buckets.update(grouped_counts.keys())
 
             seen_types = self._seen_site_client_types.setdefault(site_id, set())
             for cli_type in seen_types | set(client_counts.keys()):
                 self.gauge('site.clients', client_counts.get(cli_type, 0), tags=[*site_tags, f'client_type:{cli_type}'])
             seen_types.update(client_counts.keys())
+
+            if collect_client_metrics and stat_sta_available:
+                self._prune_site_roam_counts(site_id, seen_roam_keys)
         except (HTTPClientError, ValueError) as e:
             self.warning('Failed to collect clients for site %s: %s', site_ref, e)
+
+    def _prune_site_roam_counts(self, site_id: str, seen_roam_keys: set[tuple[str, str]]) -> None:
+        for roam_key in list(self._last_client_roam_counts):
+            if roam_key[0] != site_id or roam_key in seen_roam_keys:
+                continue
+            prev_roam, missed_polls = self._last_client_roam_counts[roam_key]
+            next_missed = missed_polls + 1
+            if next_missed > ROAM_STATE_GRACE_POLLS:
+                del self._last_client_roam_counts[roam_key]
+            else:
+                self._last_client_roam_counts[roam_key] = (prev_roam, next_missed)
+
+        if len(self._last_client_roam_counts) > MAX_ROAM_STATE_ENTRIES:
+            for roam_key in list(self._last_client_roam_counts):
+                if len(self._last_client_roam_counts) <= MAX_ROAM_STATE_ENTRIES:
+                    break
+                if self._last_client_roam_counts[roam_key][1] > 0:
+                    del self._last_client_roam_counts[roam_key]
 
     def _submit_client_stat_metrics(
         self,
@@ -1282,6 +1329,7 @@ class UbiquitiUnifiCheck(AgentCheck, ConfigMixin):
         *,
         site_id: str,
         client_key: str | None,
+        seen_roam_keys: set[tuple[str, str]] | None = None,
     ) -> None:
         # Wireless signal quality and PHY rates (UniFi reports tx_rate/rx_rate in kbps -> bit/s).
         # client.rx_rate and client.tx_rate remain raw AP-radio PHY link rates as reported by /stat/sta.
@@ -1347,8 +1395,12 @@ class UbiquitiUnifiCheck(AgentCheck, ConfigMixin):
             resolved_client_key = client_key or normalize_mac_serial(sta.get('mac'))
             if resolved_client_key:
                 roam_state_key = (site_id, resolved_client_key)
-                prev_roam = self._last_client_roam_counts.get(roam_state_key)
-                self._last_client_roam_counts[roam_state_key] = roam_count
+                prev_state = self._last_client_roam_counts.get(roam_state_key)
+                prev_roam = prev_state[0] if prev_state is not None else None
+                self._last_client_roam_counts[roam_state_key] = (roam_count, 0)
+                self._last_client_roam_counts.move_to_end(roam_state_key)
+                if seen_roam_keys is not None:
+                    seen_roam_keys.add(roam_state_key)
                 if prev_roam is None or roam_count < prev_roam:
                     delta = 0.0
                 else:
