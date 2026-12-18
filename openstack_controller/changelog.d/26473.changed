@@ -1,0 +1,1 @@
+Require datadog-checks-base 38.11.0 or later to use the backend-neutral HTTP client for OpenStack Controller REST requests.
