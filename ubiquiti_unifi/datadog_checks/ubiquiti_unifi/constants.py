@@ -15,8 +15,12 @@ PAYLOAD_METADATA_BATCH_SIZE = 100
 DEVICE_TAGS_REFRESH_INTERVAL = 300
 # Seconds before a site whose /stat/* endpoints were rejected is probed again.
 STAT_REPROBE_INTERVAL = 3600
-# Seconds a client or client.count bucket may go unseen before its state is dropped.
+# Seconds a client.count bucket may go unseen before its state is dropped.
 CLIENT_STATE_TTL = 3600
+# Consecutive missed polls a wireless client's roaming baseline survives before expiring.
+ROAM_STATE_GRACE_POLLS = 2
+# Maximum cached client roaming baselines before oldest inactive entries are evicted.
+MAX_ROAM_STATE_ENTRIES = 10_000
 
 STATUS_REACHABLE = 1
 STATUS_UNREACHABLE = 2
