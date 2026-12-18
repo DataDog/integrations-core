@@ -105,6 +105,7 @@ def mock_fs():
         mock.patch('os.listdir') as mock_counter_dir,
         mock.patch('glob.glob') as mock_glob,
         mock.patch('builtins.open') as mock_open,
+        mock.patch('datadog_checks.infiniband.check.query_port_max_capabilities', return_value=(None, None)),
     ):
         mock_ib_dir.return_value = True
         mock_ib_sub_dir.side_effect = _is_valid_directory
