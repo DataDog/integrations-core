@@ -165,10 +165,6 @@ class NoInTotoLinkMetadataFound(TUFInTotoError):
     pass
 
 
-class NoInTotoRootLayoutFound(TUFInTotoError):
-    pass
-
-
 class NoInTotoRootLayoutPublicKeysFound(TUFInTotoError):
     pass
 

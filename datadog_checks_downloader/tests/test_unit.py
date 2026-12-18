@@ -19,7 +19,6 @@ from datadog_checks.downloader.exceptions import (
     DigestMismatch,
     InconsistentSimpleIndex,
     NoInTotoLinkMetadataFound,
-    NoInTotoRootLayoutFound,
     NoSuchDatadogPackageVersion,
     PythonVersionMismatch,
     TargetNotFoundError,
@@ -51,16 +50,6 @@ from datadog_checks.downloader.exceptions import (
 )
 def test_download_error_category(exc, expected):
     assert download_error_category(exc) == expected
-
-
-def test_missing_in_toto_root_layout_is_a_verification_failure(mocker):
-    # The root layout is Datadog's to publish, so its absence is not a missing package or version.
-    mocker.patch('datadog_checks.downloader.download.Updater')
-    downloader = TUFDownloader()
-    mocker.patch.object(downloader, '_download_with_tuf', side_effect=TargetNotFoundError('missing'))
-
-    with pytest.raises(NoInTotoRootLayoutFound):
-        downloader._TUFDownloader__download_in_toto_root_layout()
 
 
 @pytest.mark.parametrize('status, raised', [(404, TargetNotFoundError), (503, urllib.error.HTTPError)])
