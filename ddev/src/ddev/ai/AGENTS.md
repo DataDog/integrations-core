@@ -64,7 +64,7 @@ Keep these layers separate:
 
 - **Orchestration**: everything under `ddev/src/ddev/ai/` outside the adapters, plus the CLI and TUI in
   `ddev/src/ddev/cli/meta/ai/`, uses provider-neutral contracts.
-- **Adapters**: provider and protocol implementations in `agent/` own SDK clients, model resolution, access probes,
+- **Adapters**: provider and protocol implementations in `agent/` own SDK clients, model resolution,
   request and response translation, and history formats behind `AgentProvider` and `BaseAgent`. Keep history opaque
   above the boundary. Inspect or change it through neutral operations or within the adapter.
 

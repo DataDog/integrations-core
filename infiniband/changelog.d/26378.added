@@ -1,0 +1,1 @@
+Add `infiniband.port.width.current`, `infiniband.port.width.max`, `infiniband.port.rate.max`, and `infiniband.port.degraded` metrics using automatic port capability discovery.

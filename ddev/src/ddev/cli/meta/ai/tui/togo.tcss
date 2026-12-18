@@ -119,9 +119,35 @@ TogoHeader {
     color: $text-muted;
 }
 
+#header-right-column {
+    width: auto;
+    height: auto;
+    align-horizontal: right;
+}
+
+#btn-cancel-run {
+    height: 1;
+    margin-top: 3;
+    padding: 0;
+    border: none;
+    background: transparent;
+    color: $error;
+}
+
+#btn-cancel-run:hover,
+#btn-cancel-run:focus {
+    background: $panel-lighten-1;
+    text-style: underline;
+}
+
 #header-right {
     width: auto;
     text-style: bold;
+}
+
+.cancel-run-available #header-right {
+    width: 100%;
+    text-align: center;
 }
 
 #header-right.status-idle {
@@ -536,6 +562,11 @@ MarkdownH3 {
 .phase-node.status-done {
     border: round $status-done;
     color: $status-done;
+}
+
+.phase-node.status-checkpointed {
+    border: round $secondary;
+    color: $secondary;
 }
 
 .phase-node.status-failed {

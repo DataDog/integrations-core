@@ -17,7 +17,6 @@ import pytest
 import yaml
 
 from ddev.ai.agent.exceptions import AgentError
-from ddev.ai.agent.provider import AgentProvider, ModelAccessCheck
 from ddev.ai.agent.registry import AgentProviderRegistry, build_agent_provider_registry
 from ddev.ai.agent.scope import AgentRole
 from ddev.ai.config.models import AgentConfig, FlowEntry, PhaseConfig, ResolvedFlow, TaskConfig
@@ -30,7 +29,7 @@ from ddev.ai.runtime import gateway_auth
 from ddev.ai.runtime.checkpoints import CheckpointManager, CheckpointStatus
 from ddev.ai.runtime.connections import DirectConnection, GatewayConnection
 from ddev.ai.runtime.errors import CredentialRefreshError, RefreshFailureCause
-from ddev.ai.runtime.gateway_auth import LOGIN_HELP, GatewayAuthError, GatewayTokenProducer, gateway_refresh_error
+from ddev.ai.runtime.gateway_auth import GatewayAuthError, GatewayTokenProducer, gateway_refresh_error
 from ddev.ai.runtime.notices import (
     GatewayLoginFailed,
     GatewayLoginInterrupted,
@@ -110,50 +109,20 @@ async def test_missing_dd_auth_uses_direct_only_when_all_selected_models_can_run
     routes = []
     try:
         if missing is None:
-            assert await resources.prepare(routes.append, initial_agent=agents["default"]) is None
+            assert await resources.prepare(routes.append) is None
             (route,) = routes
             assert [notice.route for notice in notices] == [route]
             assert route.requested is Route.AI_GATEWAY
             assert route.effective is Route.DIRECT
             assert "dd-auth was not found on PATH" in route.describe()
-            assert "AI Gateway access was not checked" in route.describe()
+            assert "AI Gateway model availability was not checked" in route.describe()
         else:
             reason = "no 'direct' binding" if missing == "binding" else "No direct credential"
             with pytest.raises(GatewayAuthError, match=rf"Direct fallback unavailable: .*{reason}"):
-                await resources.prepare(routes.append, initial_agent=agents["default"])
+                await resources.prepare(routes.append)
             assert not routes
             assert not notices
         acquire_pat.assert_not_awaited()
-    finally:
-        await resources.close()
-
-
-async def test_gateway_startup_probes_the_adapter_for_the_initial_agent(tmp_path, monkeypatch):
-    acquire_pat = _stub_dd_auth(monkeypatch)
-    registry = AgentProviderRegistry(requested_route=Route.AI_GATEWAY)
-    agents = {}
-    bound_adapters = {}
-    for name in ("provider-a", "provider-b"):
-        configured = Mock(spec=AgentProvider)
-        bound = Mock(spec=AgentProvider)
-        configured.supported_models.return_value = bound.supported_models.return_value = frozenset({name})
-        configured.for_run.return_value = bound
-        registry.register(name, configured)
-        agents[name] = _agent(registry, name)
-        bound_adapters[name] = bound
-    expected = ModelAccessCheck(200, "provider-b/binding", True)
-
-    async def check_access(config: AgentConfig) -> ModelAccessCheck:
-        acquire_pat.assert_awaited_once()
-        return expected
-
-    bound_adapters["provider-b"].check_access.side_effect = check_access
-    resources = RunResources(registry, FileAccessPolicy(tmp_path, "demo"), agents, RunEvents(), run_root=tmp_path)
-
-    try:
-        assert await resources.prepare(lambda _: None, initial_agent=agents["provider-b"]) == expected
-        bound_adapters["provider-a"].check_access.assert_not_awaited()
-        bound_adapters["provider-b"].check_access.assert_awaited_once_with(agents["provider-b"])
     finally:
         await resources.close()
 
@@ -172,8 +141,8 @@ def _orchestrator(
     catalog: Path | None = None,
 ) -> PhaseOrchestrator:
     _stub_dd_auth(monkeypatch, available=has_dd_auth)
-    monkeypatch.setattr("ddev.ai.runtime.resources.GatewayConnection", partial(GatewayConnection, transport=transport))
-    monkeypatch.setattr("ddev.ai.runtime.resources.DirectConnection", partial(DirectConnection, transport=transport))
+    monkeypatch.setattr("ddev.ai.runtime.preflight.GatewayConnection", partial(GatewayConnection, transport=transport))
+    monkeypatch.setattr("ddev.ai.runtime.preflight.DirectConnection", partial(DirectConnection, transport=transport))
     registry = _gateway_registry("direct-secret" if has_direct_key else None, catalog)
     phases = PhaseRegistry()
     phases.register("AgenticPhase", AgenticPhase)
@@ -197,6 +166,59 @@ def _orchestrator(
         grace_period=0,
         resume=resume,
     )
+
+
+async def test_preflight_rejects_later_agent_without_gateway_binding_before_run_state_changes(tmp_path, monkeypatch):
+    catalog = tmp_path / "catalog.yaml"
+    catalog.write_text(
+        yaml.safe_dump(
+            {
+                "models": {
+                    "gateway": {
+                        "provider": "anthropic",
+                        "context_window": 100_000,
+                        "bindings": {
+                            "ai-gateway": {"protocol": "anthropic-messages", "model": "anthropic/gateway"},
+                        },
+                    },
+                    "direct": {
+                        "provider": "anthropic",
+                        "context_window": 100_000,
+                        "bindings": {
+                            "direct": {"protocol": "anthropic-messages", "model": "direct"},
+                        },
+                    },
+                }
+            }
+        )
+    )
+    registry = _gateway_registry(catalog=catalog)
+    flow = ResolvedFlow(
+        name="demo",
+        agents={"first": _agent(registry, "gateway"), "later": _agent(registry, "direct")},
+        flow=[FlowEntry(phase="first"), FlowEntry(phase="later", dependencies=["first"])],
+        phases={
+            name: PhaseConfig(name=name, agent=name, tasks=[TaskConfig(name="task", prompt="Run task")])
+            for name in ("first", "later")
+        },
+        variables={},
+    )
+    transport = TrackingTransport(
+        Mock(side_effect=AssertionError("Preflight should fail before requesting the catalog"))
+    )
+    orchestrator = _orchestrator(tmp_path, transport, monkeypatch, flow=flow, catalog=catalog)
+    checkpoint = tmp_path / "checkpoints.yaml"
+    checkpoint.write_text("existing run")
+
+    with pytest.raises(FatalProcessingError, match=r"Agent 'later'.*no 'ai-gateway' binding"):
+        await orchestrator.run_async()
+
+    assert checkpoint.read_text() == "existing run"
+    assert not (tmp_path / "phase").exists()
+
+
+def _catalog_response(*models: str) -> httpx2.Response:
+    return httpx2.Response(200, json={"data": [{"id": model} for model in models]})
 
 
 def _message(model: str) -> dict:
@@ -318,7 +340,6 @@ async def test_gateway_streams_research_and_local_tools_with_binding_headers(tmp
     message = _message("wide")
     replies = iter(
         [
-            httpx2.Response(200, json=message),
             _stream_message(message, blocks=search_blocks, stop_reason="pause_turn"),
             _stream_message(
                 message, blocks=fetch_blocks, tool_call={"name": "read_file", "input": {"path": str(source)}}
@@ -334,8 +355,15 @@ async def test_gateway_streams_research_and_local_tools_with_binding_headers(tmp
         ]
     )
     bodies = []
+    catalog_requests = []
 
     def handle(request: httpx2.Request) -> httpx2.Response:
+        if request.method == "GET":
+            assert not bodies
+            assert request.url.path == "/ai/v1/models"
+            assert request.headers["authorization"] == "Bearer ddpat_testing_secret"
+            catalog_requests.append(request.url)
+            return _catalog_response("anthropic/wide", "anthropic/plain")
         assert request.method == "POST"
         assert request.url == "https://ai-gateway.datadoghq.com/ai/v1/messages"
         assert request.headers["ml-app-id"] == "togo"
@@ -349,15 +377,15 @@ async def test_gateway_streams_research_and_local_tools_with_binding_headers(tmp
     orchestrator = _orchestrator(tmp_path, transport, monkeypatch, has_direct_key=False, flow=flow, catalog=catalog)
     await orchestrator.run_async()
 
+    assert len(catalog_requests) == 1
     requests, beta_headers = zip(*bodies, strict=True)
-    probe, initial, continued, tool_result, compact, after_compact, _, plain, _ = requests
-    assert not probe.get("stream")
-    assert all(body["stream"] for body in requests[1:])
-    assert [body["model"] for body in requests] == ["anthropic/wide"] * 7 + ["anthropic/plain"] * 2
+    initial, continued, tool_result, compact, after_compact, _, plain, _ = requests
+    assert all(body["stream"] for body in requests)
+    assert [body["model"] for body in requests] == ["anthropic/wide"] * 6 + ["anthropic/plain"] * 2
     expected_flags = ["feature-a", "shared"]
     assert [[flag.strip() for flag in header.split(",")] for header in beta_headers] == [
         [*expected_flags, "context-1m-2025-08-07"],
-    ] * 7 + [expected_flags] * 2
+    ] * 6 + [expected_flags] * 2
     assert all(body["max_tokens"] == 2048 for body in (initial, continued, tool_result, compact, after_compact))
     assert {tool["name"]: tool["type"] for tool in initial["tools"] if "type" in tool} == {
         "web_search": "web_search_20250305",
@@ -387,27 +415,25 @@ async def test_gateway_streams_research_and_local_tools_with_binding_headers(tmp
 
 @pytest.mark.parametrize("has_dd_auth", [True, False], ids=["gateway", "direct-fallback"])
 async def test_phase_keeps_startup_route_and_model_across_credential_refresh(tmp_path, monkeypatch, has_dd_auth):
-    requests = []
-    model = "claude-haiku-4-5-20251001"
-    message = _message(model)
+    methods = []
+    wire_id = "anthropic/claude-haiku-4-5-20251001"
     clock = SimpleNamespace(now=100.0)
     monkeypatch.setattr(gateway_auth, "time", SimpleNamespace(time=lambda: clock.now))
 
     def handle(request: httpx2.Request) -> httpx2.Response:
+        methods.append(request.method)
+        if request.method == "GET":
+            assert has_dd_auth
+            assert request.headers["authorization"] == "Bearer ddpat_testing_secret"
+            clock.now += gateway_auth.TOKEN_USE_WINDOW
+            return _catalog_response(wire_id)
+        expected_model = wire_id if has_dd_auth else "claude-haiku-4-5"
+        expected_token = "ddpat_refreshed" if has_dd_auth else "direct-secret"
         body = json.loads(request.content)
-        expected_model = f"anthropic/{model}" if has_dd_auth else "claude-haiku-4-5"
-        stream_request = body.get("stream", False)
-        expected_token = "direct-secret"
-        if has_dd_auth:
-            expected_token = "ddpat_refreshed" if stream_request else "ddpat_testing_secret"
+        assert body["stream"]
         assert body["model"] == expected_model
         assert request.headers["authorization"] == f"Bearer {expected_token}"
-        requests.append(stream_request)
-        if not stream_request:
-            clock.now += gateway_auth.TOKEN_USE_WINDOW
-            return httpx2.Response(200, json=message)
-
-        return _stream_message(message)
+        return _stream_message(_message(wire_id.removeprefix("anthropic/")))
 
     transport = TrackingTransport(handle)
     orchestrator = _orchestrator(
@@ -417,10 +443,8 @@ async def test_phase_keeps_startup_route_and_model_across_credential_refresh(tmp
     monkeypatch.setattr(dd_auth, "acquire_datadog_pat", acquire_pat)
     await orchestrator.run_async()
 
-    if has_dd_auth:
-        assert requests[0] is False
-        requests = requests[1:]
-    assert requests and all(requests)
+    assert "POST" in methods
+    assert methods.count("GET") == int(has_dd_auth)
     assert acquire_pat.await_count == (2 if has_dd_auth else 0)
     assert CheckpointManager(tmp_path / "checkpoints.yaml").read()["run"].status is CheckpointStatus.SUCCESS
     assert transport.closed
@@ -467,14 +491,13 @@ async def test_subagent_gateway_denial_ends_run_and_keeps_completed_phase_checkp
 
     producer = Mock(spec=GatewayTokenProducer, available=True)
     producer.token_for.side_effect = token_for
-    producer.token_for_probe.return_value = "ddpat_testing_secret"
-    monkeypatch.setattr("ddev.ai.runtime.resources.GatewayTokenProducer", lambda _events: producer)
+    monkeypatch.setattr("ddev.ai.runtime.preflight.GatewayTokenProducer", lambda _events: producer)
     message = _message("claude-haiku-4-5-20251001")
 
     def handle(request: httpx2.Request) -> httpx2.Response:
         nonlocal completed_checkpoint
-        if not json.loads(request.content).get("stream"):
-            return httpx2.Response(200, json=message)
+        if request.method == "GET":
+            return _catalog_response("anthropic/claude-haiku-4-5-20251001")
         if completed_checkpoint is None and (completed_checkpoint := checkpoints.read().get("plan")) is not None:
             return _stream_message(
                 message,
@@ -501,133 +524,121 @@ async def test_subagent_gateway_denial_ends_run_and_keeps_completed_phase_checkp
 
 
 @pytest.mark.parametrize(
-    ("status", "replacement", "attempts", "message"),
-    [
-        (401, "ddpat_testing_secret", 1, "returned the same unusable credential"),
-        (401, "ddpat_replacement", 2, r"rejected the replacement credential \(HTTP 401\)"),
-        (403, "ddpat_replacement", 1, r"denied access \(HTTP 403\)"),
-    ],
-    ids=["same-pat", "replacement-denied", "forbidden"],
+    ("failure", "catalog_attempts"),
+    [(403, 1), (502, 3), (httpx2.ConnectError, 3), (httpx2.ReadTimeout, 3)],
 )
-async def test_gateway_denial_stops_startup_and_does_not_expose_tokens(
-    tmp_path, monkeypatch, caplog, status, replacement, attempts, message
+async def test_gateway_catalog_failure_warns_and_starts_phases(
+    tmp_path, monkeypatch, caplog, failure, catalog_attempts
 ):
-    run_dir = tmp_path / "run"
-    run_dir.mkdir()
-    checkpoint = run_dir / "checkpoints.yaml"
-    checkpoint.write_text("previous run")
-    handle = AsyncMock(side_effect=lambda _: httpx2.Response(status, text="ddpat_testing_secret"))
+    wire_id = "anthropic/claude-haiku-4-5-20251001"
+    catalog_requests = []
+
+    def handle(request: httpx2.Request) -> httpx2.Response:
+        if request.method == "GET":
+            catalog_requests.append(request.url)
+            if isinstance(failure, int):
+                return httpx2.Response(failure, text="private gateway diagnostic")
+            raise failure("private gateway diagnostic")
+        assert json.loads(request.content)["model"] == wire_id
+        return _stream_message(_message(wire_id.removeprefix("anthropic/")))
+
     transport = TrackingTransport(handle)
-    orchestrator = _orchestrator(run_dir, transport, monkeypatch)
-    acquire = AsyncMock(side_effect=["ddpat_testing_secret", replacement])
+    orchestrator = _orchestrator(tmp_path, transport, monkeypatch)
+    monkeypatch.setattr("ddev.ai.runtime.gateway_transport.sleep", AsyncMock())
+    await orchestrator.run_async()
+
+    assert "preflight could not check model availability. Continuing." in caplog.text
+    assert "private gateway diagnostic" not in caplog.text
+    assert len(catalog_requests) == catalog_attempts
+    assert CheckpointManager(tmp_path / "checkpoints.yaml").successful_phases() == {"run"}
+
+
+async def test_catalog_reauthentication_can_outlast_network_timeout(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+    network_timeout = 0.01
+    monkeypatch.setattr("ddev.ai.runtime.gateway_catalog.CATALOG_TIMEOUT", network_timeout)
+    sleep = AsyncMock()
+    monkeypatch.setattr("ddev.ai.runtime.gateway_transport.sleep", sleep)
+    handle = Mock(
+        side_effect=[
+            httpx2.Response(401),
+            httpx2.Response(429, headers={"Retry-After": "60"}),
+            _catalog_response("anthropic/claude-haiku-4-5-20251001"),
+        ]
+    )
+    transport = TrackingTransport(handle)
+    _stub_dd_auth(monkeypatch)
+    monkeypatch.setattr("ddev.ai.runtime.preflight.GatewayConnection", partial(GatewayConnection, transport=transport))
+
+    async def acquire(_: str, *, rejected_pat: str | None, **kwargs: object) -> str:
+        if rejected_pat is None:
+            return "ddpat_testing_secret"
+        await asyncio.sleep(2 * network_timeout)
+        return "ddpat_replacement"
+
     monkeypatch.setattr(dd_auth, "acquire_datadog_pat", acquire)
-    with pytest.raises(FatalProcessingError, match=message) as caught:
-        await orchestrator.run_async()
+    registry = _gateway_registry()
+    resources = RunResources(
+        registry,
+        FileAccessPolicy(tmp_path, "demo"),
+        {"writer": _agent(registry, "haiku")},
+        RunEvents(),
+        run_root=tmp_path,
+    )
+    try:
+        preflight = await resources.prepare(lambda _: None)
+    finally:
+        await resources.close()
 
-    assert "ddpat_testing_secret" not in str(caught.value) + caplog.text
-    if status == 401:
-        assert "dd-auth --no-cache" in str(caught.value)
-    assert list(run_dir.iterdir()) == [checkpoint]
-    assert checkpoint.read_text() == "previous run"
-    assert handle.await_count == attempts
-    assert acquire.await_count == (2 if status == 401 else 1)
-    assert transport.closed
+    assert preflight is not None and preflight.warning is None
+    sleep.assert_awaited_once_with(1.0)
 
 
-@pytest.mark.parametrize("rejected", [False, True], ids=["initial-acquisition", "probe-reacquisition"])
-async def test_startup_login_failure_guides_user_to_retry_original_action(tmp_path, monkeypatch, rejected):
-    handle = AsyncMock(return_value=httpx2.Response(401))
+async def test_cancelled_catalog_credential_refresh_preserves_previous_checkpoint(tmp_path, monkeypatch):
+    checkpoint = tmp_path / "checkpoints.yaml"
+    checkpoint.write_text("previous run")
     events = RunEvents()
     events.respond(GatewayLoginFailed.answered_by(AsyncMock(return_value=LoginAction.CANCEL)))
+    methods = []
+
+    def handle(request: httpx2.Request) -> httpx2.Response:
+        methods.append(request.method)
+        return httpx2.Response(401)
+
     orchestrator = _orchestrator(tmp_path, TrackingTransport(handle), monkeypatch, events=events)
-    problem = dd_auth.DdAuthNoBrowserError()
-    acquire = AsyncMock(side_effect=["ddpat_old", problem] if rejected else [problem])
+    acquire = AsyncMock(side_effect=["ddpat_testing_secret", dd_auth.DdAuthNoBrowserError()])
     monkeypatch.setattr(dd_auth, "acquire_datadog_pat", acquire)
 
     with pytest.raises(CredentialRefreshError) as caught:
         await orchestrator.run_async()
 
     assert caught.value.login_cancelled
-    command = "dd-auth --no-cache -- true" if rejected else "dd-auth -- true"
-    assert f"Run {command} in a terminal" in str(caught.value)
     assert "choose the same action as before (Launch or Resume)" in str(caught.value)
-    assert not (tmp_path / "checkpoints.yaml").exists()
-    assert handle.await_count == int(rejected)
+    assert checkpoint.read_text() == "previous run"
+    assert methods == ["GET"]
 
 
-async def test_startup_probe_reacquires_outside_probe_before_retry(tmp_path, monkeypatch):
-    acquire = _stub_dd_auth(monkeypatch)
-    acquire.side_effect = ["ddpat_old", dd_auth.DdAuthNoBrowserError(), "ddpat_new"]
-    tokens_sent = []
-    model = "claude-haiku-4-5-20251001"
-
-    def handle(request: httpx2.Request) -> httpx2.Response:
-        tokens_sent.append(request.headers["Authorization"])
-        return httpx2.Response(401) if len(tokens_sent) == 1 else httpx2.Response(200, json=_message(model))
-
-    transport = TrackingTransport(handle)
-    monkeypatch.setattr("ddev.ai.runtime.resources.GatewayConnection", partial(GatewayConnection, transport=transport))
-    registry = _gateway_registry()
-    agent = _agent(registry, "haiku")
-    check_access = AgentProviderRegistry.check_access
-    inside_probe = False
-
-    async def probe(registry: AgentProviderRegistry, config: AgentConfig) -> ModelAccessCheck:
-        nonlocal inside_probe
-        inside_probe = True
-        try:
-            return await check_access(registry, config)
-        finally:
-            inside_probe = False
-
-    async def retry(_: GatewayLoginFailed) -> LoginAction:
-        assert not inside_probe
-        return LoginAction.RETRY
-
-    monkeypatch.setattr(AgentProviderRegistry, "check_access", probe)
+async def test_startup_login_failure_guides_user_to_retry_original_action(tmp_path, monkeypatch):
+    handle = AsyncMock()
     events = RunEvents()
-    respond = AsyncMock(side_effect=retry)
-    events.respond(GatewayLoginFailed.answered_by(respond))
-    resources = RunResources(registry, FileAccessPolicy(tmp_path, "demo"), {"agent": agent}, events, run_root=tmp_path)
-    try:
-        check = await resources.prepare(lambda _: None, initial_agent=agent)
-    finally:
-        await resources.close()
+    events.respond(GatewayLoginFailed.answered_by(AsyncMock(return_value=LoginAction.CANCEL)))
+    orchestrator = _orchestrator(tmp_path, TrackingTransport(handle), monkeypatch, events=events)
+    monkeypatch.setattr(dd_auth, "acquire_datadog_pat", AsyncMock(side_effect=dd_auth.DdAuthNoBrowserError()))
 
-    assert check is not None and check.status == 200
-    assert tokens_sent == ["Bearer ddpat_old", "Bearer ddpat_new"]
-    assert [call.kwargs["rejected_pat"] for call in acquire.await_args_list] == [None, "ddpat_old", "ddpat_old"]
-    respond.assert_awaited_once()
-
-
-@pytest.mark.parametrize(
-    ("network_error", "message"),
-    [
-        (httpx2.ConnectError, "AI Gateway startup connection failed."),
-        (httpx2.ReadTimeout, "AI Gateway startup check timed out."),
-    ],
-)
-async def test_gateway_startup_reports_network_failure_without_transport_details(
-    tmp_path, monkeypatch, network_error, message
-):
-    handle = AsyncMock(side_effect=network_error("private transport detail"))
-    orchestrator = _orchestrator(tmp_path, TrackingTransport(handle), monkeypatch)
-
-    with pytest.raises(FatalProcessingError) as caught:
+    with pytest.raises(CredentialRefreshError) as caught:
         await orchestrator.run_async()
 
-    assert f"{message} Retry the run. {LOGIN_HELP}" in str(caught.value)
-    assert "private transport detail" not in str(caught.value)
-    handle.assert_awaited_once()
+    assert caught.value.login_cancelled
+    assert "Run dd-auth -- true in a terminal" in str(caught.value)
+    assert "choose the same action as before (Launch or Resume)" in str(caught.value)
+    assert not (tmp_path / "checkpoints.yaml").exists()
+    handle.assert_not_awaited()
 
 
-@pytest.mark.parametrize("resume", [False, True], ids=["fresh", "resume"])
-async def test_gateway_probes_first_pending_agent_in_dependency_order(tmp_path, monkeypatch, resume):
+async def test_gateway_preflight_rejects_an_unadvertised_later_model_without_changing_run_state(tmp_path, monkeypatch):
     registry = _gateway_registry()
-    agents = {"writer": _agent(registry, "sonnet"), "reader": _agent(registry, "haiku")}
     flow = ResolvedFlow(
         name="demo",
-        agents=dict(reversed(agents.items())) if resume else agents,
+        agents={"writer": _agent(registry, "sonnet"), "reader": _agent(registry, "haiku")},
         flow=[FlowEntry(phase="read"), FlowEntry(phase="write", dependencies=["read"])],
         phases={
             "write": PhaseConfig(name="write", agent="writer", tasks=[TaskConfig(name="write", prompt="Write")]),
@@ -636,28 +647,67 @@ async def test_gateway_probes_first_pending_agent_in_dependency_order(tmp_path, 
         variables={},
     )
     checkpoint = tmp_path / "checkpoints.yaml"
-    CheckpointManager(checkpoint).write_phase_checkpoint("read", make_success_checkpoint())
-    previous_state = checkpoint.read_text()
-    denied_model = "claude-sonnet-5" if resume else "claude-haiku-4-5-20251001"
-    requested_models = []
+    checkpoint.write_text("previous run")
 
-    def handle(request: httpx2.Request) -> httpx2.Response:
-        binding = json.loads(request.content)["model"]
-        requested_models.append(binding)
-        _, _, model = binding.partition("/")
-        if model == denied_model:
-            return httpx2.Response(403)
-        return httpx2.Response(200, json=_message(model))
+    async def handle(request: httpx2.Request) -> httpx2.Response:
+        assert request.method == "GET"
+        acquire.assert_awaited_once()
+        return _catalog_response("anthropic/claude-haiku-4-5-20251001", "claude-sonnet-5")
 
-    orchestrator = _orchestrator(tmp_path, TrackingTransport(handle), monkeypatch, flow=flow, resume=resume)
-    with pytest.raises(FatalProcessingError, match=r"denied access \(HTTP 403\)"):
+    gateway = AsyncMock(side_effect=handle)
+    orchestrator = _orchestrator(tmp_path, TrackingTransport(gateway), monkeypatch, flow=flow)
+    acquire = _stub_dd_auth(monkeypatch)
+
+    with pytest.raises(FatalProcessingError, match=r"does not advertise.*'writer' \(anthropic/claude-sonnet-5\)"):
         await orchestrator.run_async()
 
-    assert requested_models == [f"anthropic/{denied_model}"]
-    assert checkpoint.read_text() == previous_state
+    gateway.assert_awaited_once()
+    assert checkpoint.read_text() == "previous run"
+    assert not (tmp_path / "phase").exists()
 
 
-@pytest.mark.parametrize("cancel_at", ["acquisition", "probe", "refresh"])
+@pytest.mark.parametrize("needed_is_advertised", [True, False], ids=["completed-only-delisted", "needed-delisted"])
+async def test_resume_checks_gateway_availability_for_remaining_phases(tmp_path, monkeypatch, needed_is_advertised):
+    registry = _gateway_registry()
+    flow = ResolvedFlow(
+        name="demo",
+        agents={"reader": _agent(registry, "haiku"), "writer": _agent(registry, "sonnet")},
+        flow=[FlowEntry(phase="read"), FlowEntry(phase="write", dependencies=["read"])],
+        phases={
+            "read": PhaseConfig(name="read", agent="reader", tasks=[TaskConfig(name="read", prompt="Read")]),
+            "write": PhaseConfig(name="write", agent="writer", tasks=[TaskConfig(name="write", prompt="Write")]),
+        },
+        variables={},
+    )
+    checkpoints = CheckpointManager(tmp_path / "checkpoints.yaml")
+    original = make_success_checkpoint()
+    checkpoints.write_phase_checkpoint("read", original)
+    needed_id = "anthropic/claude-sonnet-5"
+    available_id = needed_id if needed_is_advertised else "anthropic/claude-haiku-4-5-20251001"
+    methods = []
+
+    def handle(request: httpx2.Request) -> httpx2.Response:
+        methods.append(request.method)
+        if request.method == "GET":
+            return _catalog_response(available_id)
+        assert json.loads(request.content)["model"] == needed_id
+        return _stream_message(_message("claude-sonnet-5"))
+
+    orchestrator = _orchestrator(tmp_path, TrackingTransport(handle), monkeypatch, flow=flow, resume=True)
+
+    if needed_is_advertised:
+        await orchestrator.run_async()
+        assert checkpoints.successful_phases() == {"read", "write"}
+        assert methods[0] == "GET" and methods.count("GET") == 1
+    else:
+        with pytest.raises(FatalProcessingError, match=r"does not advertise.*'writer'"):
+            await orchestrator.run_async()
+        assert checkpoints.successful_phases() == {"read"}
+        assert methods == ["GET"]
+    assert checkpoints.read()["read"] == original
+
+
+@pytest.mark.parametrize("cancel_at", ["acquisition", "catalog"])
 async def test_gateway_startup_cancellation_leaves_run_state_untouched(tmp_path, monkeypatch, caplog, cancel_at):
     caplog.set_level("INFO")
     started = asyncio.Event()
@@ -674,16 +724,6 @@ async def test_gateway_startup_cancellation_leaves_run_state_untouched(tmp_path,
     orchestrator = _orchestrator(tmp_path, transport, monkeypatch)
     if cancel_at == "acquisition":
         monkeypatch.setattr(dd_auth, "acquire_datadog_pat", wait_until_cancelled)
-    elif cancel_at == "refresh":
-        handle.side_effect = None
-        handle.return_value = httpx2.Response(401)
-
-        async def acquire_pat(_: str, **kwargs: object) -> str:
-            if not handle.await_count:
-                return "ddpat_old"
-            return await wait_until_cancelled(None)
-
-        monkeypatch.setattr(dd_auth, "acquire_datadog_pat", acquire_pat)
     run = asyncio.create_task(orchestrator.run_async())
     async with asyncio.timeout(1):
         await started.wait()
@@ -692,9 +732,8 @@ async def test_gateway_startup_cancellation_leaves_run_state_untouched(tmp_path,
             await run
 
     assert checkpoint.read_text() == "previous run"
-    if cancel_at in {"acquisition", "refresh"}:
-        assert "choose the same action as before (Launch or Resume)" in caplog.text
     if cancel_at == "acquisition":
+        assert "choose the same action as before (Launch or Resume)" in caplog.text
         handle.assert_not_awaited()
     else:
         assert transport.closed
@@ -705,10 +744,11 @@ async def test_gateway_login_does_not_extend_run_timeout(tmp_path, monkeypatch):
     prompt_closed = asyncio.Event()
     now = 0.0
 
-    def startup_check(_: httpx2.Request) -> httpx2.Response:
+    def startup_check(request: httpx2.Request) -> httpx2.Response:
         nonlocal now
+        assert request.method == "GET"
         now += gateway_auth.TOKEN_USE_WINDOW
-        return httpx2.Response(200, json=_message("claude-haiku-4-5-20251001"))
+        return _catalog_response("anthropic/claude-haiku-4-5-20251001")
 
     async def resolve(_: GatewayLoginFailed) -> LoginAction:
         prompt_open.set()
@@ -754,8 +794,8 @@ async def test_gateway_redacts_error_events_from_a_successful_http_stream(tmp_pa
     message = _message("claude-haiku-4-5-20251001")
 
     def handle(request: httpx2.Request) -> httpx2.Response:
-        if not json.loads(request.content).get("stream"):
-            return httpx2.Response(200, json=message)
+        if request.method == "GET":
+            return _catalog_response("anthropic/claude-haiku-4-5-20251001")
         return _event_stream(
             [
                 ("message_start", {"message": {**message, "stop_reason": None}}),
@@ -788,16 +828,15 @@ async def test_gateway_stream_failure_closes_connection_without_replaying_genera
             raise httpx2.ReadError("connection interrupted")
 
     def handle(request: httpx2.Request) -> httpx2.Response:
-        stream = json.loads(request.content).get("stream", False)
-        requests.append(stream)
-        if stream:
-            return httpx2.Response(200, stream=InterruptedStream(), headers={"content-type": "text/event-stream"})
-        return httpx2.Response(200, json=message)
+        requests.append(request.method)
+        if request.method == "GET":
+            return _catalog_response(f"anthropic/{model}")
+        return httpx2.Response(200, stream=InterruptedStream(), headers={"content-type": "text/event-stream"})
 
     transport = TrackingTransport(handle)
     orchestrator = _orchestrator(tmp_path, transport, monkeypatch)
     with pytest.raises(httpx2.ReadError, match="connection interrupted"):
         await orchestrator.run_async()
 
-    assert requests == [False, True]
+    assert requests == ["GET", "POST"]
     assert transport.closed
