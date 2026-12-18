@@ -333,8 +333,14 @@ def test_http_handler_with_bearer_token_blocked_for_untrusted_provider(
 POSSIBLE_URLS = ['https://first.example/metrics', 'https://second.example/metrics']
 
 
-def test_possible_urls_probed_only_after_provider_is_assigned(default_token_path, fake_http):
-    """The probe sends the configured credentials, which can only be validated once the provider is known."""
+def test_possible_urls_probed_only_after_provider_is_assigned(
+    ignore_untrusted_file_params, default_token_path, fake_http
+):
+    """The probe sends the configured credentials, which can only be validated once the provider is known.
+
+    Under enforcement, a trusted provider must not be rejected for a token path outside the allowlist.
+    """
+    ignore_untrusted_file_params([])
     instance = {'possible_prometheus_urls': POSSIBLE_URLS, 'namespace': 'test', 'bearer_token_auth': True}
     fake_http.register_response('GET', POSSIBLE_URLS[0], FakeHTTPResponse(status_code=404))
     fake_http.register_response('GET', POSSIBLE_URLS[1], FakeHTTPResponse(content=b''))
