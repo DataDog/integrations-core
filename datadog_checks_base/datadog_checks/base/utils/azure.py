@@ -7,6 +7,7 @@ import re
 import sys
 from contextlib import closing
 from dataclasses import dataclass, field
+from datetime import datetime, timezone
 from pathlib import Path
 from time import time
 from urllib.parse import urlsplit
@@ -103,7 +104,7 @@ def get_azure_access_token(
                     return _access_token(response, requested_at)
             with http.get(endpoint, params=params, headers=headers, allow_redirects=False) as response:
                 if not arc or response.status_code != 401:
-                    return _access_token(response, requested_at)
+                    return _access_token(response, requested_at, legacy_msi=params['api-version'] == '2017-09-01')
                 challenge = response.headers.get('WWW-Authenticate', '')
             headers['Authorization'] = f'Basic {_arc_secret(challenge)}'
             requested_at = int(time())
@@ -172,7 +173,7 @@ def _token_client(*, managed: bool, tls_server_fingerprint: str | None = None) -
     return http
 
 
-def _access_token(response: HTTPResponse, requested_at: int) -> AzureAccessToken:
+def _access_token(response: HTTPResponse, requested_at: int, *, legacy_msi: bool = False) -> AzureAccessToken:
     if response.status_code != 200:
         raise AzureTokenError(f'Azure token endpoint returned HTTP {response.status_code}')
     try:
@@ -183,7 +184,23 @@ def _access_token(response: HTTPResponse, requested_at: int) -> AzureAccessToken
         raise AzureTokenError('Azure token endpoint did not return an access token')
     try:
         if 'expires_on' in payload:
-            expires_on = int(payload['expires_on'])
+            expiration = payload['expires_on']
+            try:
+                expires_on = int(expiration)
+            except ValueError:
+                if not legacy_msi or not isinstance(expiration, str):
+                    raise
+                # The legacy MSI endpoint can return platform-specific UTC timestamps instead of epoch seconds.
+                for format_string in ('%m/%d/%Y %H:%M:%S +00:00', '%m/%d/%Y %I:%M:%S %p +00:00'):
+                    try:
+                        expires_on = int(
+                            datetime.strptime(expiration, format_string).replace(tzinfo=timezone.utc).timestamp()
+                        )
+                        break
+                    except ValueError:
+                        continue
+                else:
+                    raise
         else:
             expires_on = requested_at + int(payload['expires_in'])
     except (KeyError, TypeError, ValueError, OverflowError):

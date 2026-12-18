@@ -416,6 +416,54 @@ def test_sanitized_token_failure(http, response, caplog):
     assert error.value.__cause__ is None
 
 
+@pytest.mark.parametrize(
+    'expires_on,expected',
+    [
+        ('2000000000', 2000000000),
+        ('06/20/2019 02:57:58 +00:00', 1560999478),
+        ('1/16/2020 5:24:12 AM +00:00', 1579152252),
+        ('synthetic-response-detail', None),
+    ],
+    ids=['numeric', 'linux-utc', 'windows-utc', 'invalid'],
+)
+def test_legacy_msi_expiration(http, monkeypatch, caplog, expires_on, expected):
+    monkeypatch.setenv('MSI_ENDPOINT', MSI)
+    monkeypatch.setenv('MSI_SECRET', 'synthetic-msi-secret')
+    http.register_response(
+        'GET',
+        MSI,
+        FakeHTTPResponse(json_result={'access_token': 'synthetic-token', 'expires_on': expires_on}),
+        match_options={'params': {'api-version': '2017-09-01', 'resource': RESOURCE}},
+        once=True,
+    )
+
+    if expected is None:
+        with pytest.raises(azure.AzureTokenError, match='invalid or missing expiration') as error:
+            azure.get_azure_access_token(SCOPE)
+        for secret in (expires_on, 'synthetic-token', 'synthetic-msi-secret'):
+            assert secret not in str(error.value)
+            assert secret not in caplog.text
+    else:
+        token = azure.get_azure_access_token(SCOPE)
+        assert (token.token, token.expires_on) == ('synthetic-token', expected)
+    http.assert_all_responses_consumed()
+
+
+def test_nonlegacy_msi_rejects_legacy_expiration(http, monkeypatch):
+    monkeypatch.setenv('IDENTITY_ENDPOINT', HOSTED)
+    monkeypatch.setenv('IDENTITY_HEADER', 'synthetic-header')
+    http.register_response(
+        'GET',
+        HOSTED,
+        FakeHTTPResponse(json_result={'access_token': 'synthetic-token', 'expires_on': '06/20/2019 02:57:58 +00:00'}),
+        match_options={'params': {'api-version': '2019-08-01', 'resource': RESOURCE}},
+        once=True,
+    )
+    with pytest.raises(azure.AzureTokenError, match='invalid or missing expiration'):
+        azure.get_azure_access_token(SCOPE)
+    http.assert_all_responses_consumed()
+
+
 def test_workload_identity_rejects_insecure_authority_before_sending_assertion(http, workload_environment, monkeypatch):
     monkeypatch.setenv('AZURE_AUTHORITY_HOST', 'http://authority.example.test')
     with pytest.raises(azure.AzureTokenError, match='HTTPS'):
