@@ -1,0 +1,1 @@
+Limit configuration discovery to hinted ports across supported base package versions. Require datadog-checks-base 38.0.0 or newer for explicit fallback control.

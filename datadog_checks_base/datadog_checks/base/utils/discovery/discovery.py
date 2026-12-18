@@ -65,10 +65,10 @@ class Discovery:
         return self._filter.get_items(items)
 
 
-def candidate_ports(service: Service, hints: Iterable[int], *, fallback: bool = True) -> Iterator[Port]:
-    """Yield hinted ports first, then remaining service ports.
+def candidate_ports(service: Service, hints: Iterable[int], *, fallback: bool = False) -> Iterator[Port]:
+    """Yield only hinted service ports by default.
 
-    Set `fallback` to false to yield only hinted service ports.
+    Set `fallback` to true to also yield remaining service ports after the hints.
     """
     by_number = {port.number: port for port in service.ports}
     seen: set[int] = set()

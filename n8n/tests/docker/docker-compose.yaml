@@ -79,7 +79,7 @@ services:
     container_name: n8n-test-worker
     command: ["worker"]
     ports:
-      - "${N8N_WORKER_HOST_PORT:-5680}:5680"
+      - "${N8N_WORKER_HOST_PORT:-5680}:5678"
     environment:
       - EXECUTIONS_MODE=queue
       - QUEUE_BULL_REDIS_HOST=redis
@@ -103,7 +103,7 @@ services:
       - N8N_METRICS_INCLUDE_WORKFLOW_ID_LABEL=true
       - N8N_METRICS_INCLUDE_WORKFLOW_STATISTICS=true
       - QUEUE_HEALTH_CHECK_ACTIVE=true
-      - QUEUE_HEALTH_CHECK_PORT=5680
+      - QUEUE_HEALTH_CHECK_PORT=5678
     depends_on:
       n8n:
         condition: service_healthy

@@ -2,7 +2,7 @@
 
 A long-running n8n simulation that pushes real metrics to a Datadog org so you can iterate on dashboards, monitors, and customer reports against live data.
 
-It uses a dedicated docker-compose (`tests/lab/docker-compose.yaml`) that pulls the integration test stack — queue mode, a worker, redis, the Datadog Agent — and bind-mounts both the test workflows and the lab workflows into `/workflows/`. `tests/conftest.py` (gated on the `N8N_IS_LAB` env var that the `lab` hatch env sets) imports and activates everything it finds there as part of `ddev env start`. Ports are hardcoded to `5678` (main) and `5680` (worker) since the lab owns the host.
+It uses a dedicated docker-compose (`tests/lab/docker-compose.yaml`) that pulls the integration test stack — queue mode, a worker, redis, the Datadog Agent — and bind-mounts both the test workflows and the lab workflows into `/workflows/`. `tests/conftest.py` (gated on the `N8N_IS_LAB` env var that the `lab` hatch env sets) imports and activates everything it finds there as part of `ddev env start`. Both containers expose metrics on internal port `5678`; the lab maps them to host ports `5678` (main) and `5680` (worker).
 
 On top you get:
 

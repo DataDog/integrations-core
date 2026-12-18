@@ -17,8 +17,8 @@ from .registry import Input, strategy
 def from_ports(stanza: dict[str, Any]) -> list[str]:
     """Open a loop over candidate ports and bind a `ctx` exposing the current `port`."""
     port_hints = stanza.get('port_hints', [])
-    fallback = stanza.get('fallback', True)
-    fallback_argument = ', fallback=False' if not fallback else ''
+    fallback = stanza.get('fallback', False)
+    fallback_argument = f', fallback={fallback!r}' if 'fallback' in stanza else ''
 
     return [
         f'    for port in candidate_ports(service, {port_hints!r}{fallback_argument}):',
