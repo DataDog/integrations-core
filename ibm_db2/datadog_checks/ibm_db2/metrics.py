@@ -3,12 +3,15 @@
 # Licensed under a 3-clause BSD style license (see LICENSE)
 from __future__ import annotations
 
+from time import monotonic
 from time import time as timestamp
 from typing import TYPE_CHECKING
 
 import ibm_db
 
 from . import queries
+from .connection import get_sql_diagnostics
+from .schemas import SYSTEM_SCHEMAS_FILTER
 from .utils import status_to_service_check
 
 if TYPE_CHECKING:
@@ -21,6 +24,7 @@ class MetricsCollector:
         self._check = check
         self._connection = connection
         self._table_space_states = {}
+        self._last_object_collection: dict[str, float] = {}
 
     def query_instance(self):
         # Only 1 instance
@@ -91,6 +95,91 @@ class MetricsCollector:
 
             # https://www.ibm.com/support/knowledgecenter/SSEPGG_11.1.0/com.ibm.db2.luw.admin.mon.doc/doc/r0051569.html
             self._check.monotonic_count('row.returned.total', db['rows_returned'], tags=self._check.tags)
+
+            for column, metric in queries.DATABASE_RESOURCE_RATES.items():
+                self._check.rate(metric, db[column], tags=self._check.tags)
+
+            for column, metric in queries.DATABASE_RESOURCE_COUNTS.items():
+                self._check.monotonic_count(metric, db[column], tags=self._check.tags)
+
+    def query_indexes(self) -> None:
+        config = self._check._config.index_metrics
+        if not config.enabled:
+            return
+
+        self._collect_object_metrics(
+            'index',
+            int(config.collection_interval),
+            queries.INDEX_METRICS.format(
+                schema_filter=SYSTEM_SCHEMAS_FILTER.format(column='m.TABSCHEMA'), limit=config.limit
+            ),
+            'EXECUTE on SYSPROC.MON_GET_INDEX and SELECT on SYSCAT.INDEXES',
+            {'schema': 'schema', 'table': 'table_name', 'index_schema': 'index_schema', 'index': 'index_name'},
+            {'scans': 'monotonic_count', 'only_scans': 'monotonic_count', 'key_updates': 'monotonic_count'},
+        )
+
+    def query_tables(self) -> None:
+        config = self._check._config.table_metrics
+        if not config.enabled:
+            return
+
+        self._collect_object_metrics(
+            'table',
+            int(config.collection_interval),
+            queries.TABLE_METRICS.format(
+                schema_filter=SYSTEM_SCHEMAS_FILTER.format(column='m.TABSCHEMA'), limit=config.limit
+            ),
+            'EXECUTE on SYSPROC.MON_GET_TABLE',
+            {'schema': 'schema', 'table': 'table_name'},
+            {
+                'rows_read': 'monotonic_count',
+                'rows_inserted': 'rate',
+                'rows_updated': 'rate',
+                'rows_deleted': 'rate',
+                'scans': 'rate',
+                'overflow_accesses': 'monotonic_count',
+            },
+        )
+
+    def _collect_object_metrics(
+        self,
+        object_type: str,
+        interval: int,
+        query: str,
+        grants: str,
+        tag_columns: dict[str, str],
+        metric_methods: dict[str, str],
+    ) -> None:
+        now = monotonic()
+        last_collection = self._last_object_collection.get(object_type)
+        if last_collection is not None and now - last_collection < interval:
+            return
+        self._last_object_collection[object_type] = now
+
+        try:
+            rows = list(
+                self._connection.iter_rows(query, ibm_db.fetch_assoc, ignore_query_metric=True, retry_on_error=False)
+            )
+        except Exception as error:
+            code, state = get_sql_diagnostics(error)
+            if state == '42501' or code in (-440, -551):
+                self._check.log.warning(
+                    'Unable to collect Db2 %s metrics (SQLCODE=%s SQLSTATE=%s). Verify %s.',
+                    object_type,
+                    code,
+                    state,
+                    grants,
+                )
+            else:
+                self._check.log.warning(
+                    'Unable to collect Db2 %s metrics (SQLCODE=%s SQLSTATE=%s).', object_type, code, state
+                )
+            return
+
+        for row in rows:
+            tags = self._check.tags + [f'{tag}:{row[column].rstrip()}' for tag, column in tag_columns.items()]
+            for metric, method in metric_methods.items():
+                getattr(self._check, method)(f'{object_type}.{metric}', row[metric], tags=tags)
 
     def query_buffer_pool(self):
         # Hit ratio formulas:

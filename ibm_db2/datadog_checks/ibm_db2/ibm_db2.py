@@ -63,6 +63,8 @@ class IbmDb2Check(DatabaseCheck):
             self._metrics.query_buffer_pool,
             self._metrics.query_table_space,
             self._metrics.query_transaction_log,
+            self._metrics.query_indexes,
+            self._metrics.query_tables,
         )
         self._custom_metrics = self.register_async_job(CustomMetricsCollector(self, self._config))
         if self._config.dbm:

@@ -83,6 +83,66 @@ files:
           type: boolean
           example: false
           display_default: false
+      - name: index_metrics
+        display_priority: 0
+        description: |
+          Configure collection of per-index metrics for scans, index-only scans, and key updates.
+          See the integration documentation for the required grants.
+        options:
+          - name: enabled
+            description: Enable collection of index metrics.
+            value:
+              type: boolean
+              example: true
+              display_default: true
+            fleet_configurable: false
+          - name: collection_interval
+            hidden: true
+            description: Set the index metrics collection interval in seconds. Defaults to 5 minutes.
+            value:
+              type: number
+              minimum: 1
+              example: 300
+              display_default: 300
+            fleet_configurable: false
+          - name: limit
+            description: Set the maximum number of indexes to collect. Defaults to 1000.
+            value:
+              type: integer
+              exclusiveMinimum: 0
+              example: 1000
+              display_default: 1000
+            fleet_configurable: false
+      - name: table_metrics
+        display_priority: 0
+        description: |
+          Configure collection of per-table activity metrics.
+          See the integration documentation for the required grants.
+        options:
+          - name: enabled
+            description: Enable collection of table metrics.
+            value:
+              type: boolean
+              example: false
+              display_default: false
+            fleet_configurable: false
+          - name: collection_interval
+            hidden: true
+            description: Set the table metrics collection interval in seconds. Defaults to 5 minutes.
+            value:
+              type: number
+              minimum: 1
+              example: 300
+              display_default: 300
+            fleet_configurable: false
+          - name: limit
+            description: Set the maximum number of tables to collect. Defaults to 300.
+            value:
+              type: integer
+              exclusiveMinimum: 0
+              example: 300
+              display_default: 300
+            fleet_configurable: false
       - name: collect_schemas
         fleet_configurable: true
         description: |

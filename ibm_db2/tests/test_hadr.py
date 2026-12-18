@@ -336,3 +336,17 @@ def test_standby_query_activity(
     finally:
         job.shutdown()
         worker.close()
+
+
+def test_database_resource_metrics_on_both_servers(instance: dict, aggregator: AggregatorStub, hadr_hosts: list[str]):
+    for host in hadr_hosts:
+        aggregator.reset()
+        config = {**instance, 'host': host, 'port': 50000}
+        check = IbmDb2Check('ibm_db2', {}, [config])
+        try:
+            check.check(config)
+            aggregator.assert_service_check(check.SERVICE_CHECK_CONNECT, status=check.OK)
+            aggregator.assert_metric('ibm_db2.transaction.commits', tags=check.tags)
+            aggregator.assert_metric('ibm_db2.cpu.time', tags=check.tags)
+        finally:
+            check.cancel()

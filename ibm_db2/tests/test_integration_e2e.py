@@ -7,6 +7,7 @@ import pytest
 
 from datadog_checks.base import AgentCheck
 from datadog_checks.base.stubs.aggregator import AggregatorStub
+from datadog_checks.dev.utils import get_metadata_metrics
 from datadog_checks.ibm_db2 import IbmDb2Check
 
 from . import metrics
@@ -15,14 +16,17 @@ from . import metrics
 @pytest.mark.integration
 @pytest.mark.usefixtures('dd_environment')
 def test_standard(aggregator, instance):
+    instance['index_metrics'] = {'enabled': False}
     check = IbmDb2Check('ibm_db2', {}, [instance])
     check.check(instance)
 
     _assert_standard(aggregator)
+    aggregator.assert_metrics_using_metadata(get_metadata_metrics(), check_submission_type=True)
 
 
 @pytest.mark.e2e
 def test_e2e(dd_agent_check, instance):
+    instance['index_metrics'] = {'enabled': False}
     aggregator = dd_agent_check(instance, rate=True)
 
     _assert_standard(aggregator)
