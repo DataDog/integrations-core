@@ -512,12 +512,18 @@ class AgentCheck(object):
         # See Performance Optimizations in this package's README.md.
         from datadog_checks.base.utils.http import create_http_client
 
+        backend = 'requests'
+        if self.AGNOSTIC_HTTP_CLIENT:
+            backend = (self.instance or {}).get(
+                'http_backend', (self.init_config or {}).get('http_backend', 'requests')
+            )
         return create_http_client(
             self.instance if instance is None else instance,
             self.init_config if init_config is None else init_config,
             self.HTTP_CONFIG_REMAPPER if remapper is None else remapper,
             self.log,
             agnostic=self.AGNOSTIC_HTTP_CLIENT,
+            backend=backend,
         )
 
     @property

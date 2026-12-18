@@ -1,0 +1,297 @@
+# (C) Datadog, Inc. 2026-present
+# All rights reserved
+# Licensed under a 3-clause BSD style license (see LICENSE)
+import json
+import sys
+from collections.abc import Iterator
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from threading import Event, Thread
+
+import pytest
+import requests
+
+from datadog_checks.base import AgentCheck
+from datadog_checks.base.errors import ConfigurationError
+from datadog_checks.base.utils.http_exceptions import (
+    HTTPClientInvalidURLError,
+    HTTPClientLineTooLongError,
+    HTTPClientReadTimeoutError,
+    HTTPClientStatusError,
+)
+from datadog_checks.base.utils.http_protocol import HTTPClient
+
+pytestmark = pytest.mark.unit
+
+
+class NeutralCheck(AgentCheck):
+    AGNOSTIC_HTTP_CLIENT = True
+
+
+class ContractHandler(BaseHTTPRequestHandler):
+    protocol_version = 'HTTP/1.1'
+    release_body: Event
+
+    def do_GET(self) -> None:
+        if self.path == '/redirect':
+            self.respond(302, Location='/final', **{'Set-Cookie': 'redirected=1; Path=/'})
+        elif self.path == '/missing':
+            self.respond(404, b'not found')
+        elif self.path == '/stream':
+            self.respond(200, 'café\nsecond\nlast'.encode(), **{'Content-Type': 'text/plain; charset=utf-8'})
+        elif self.path == '/stall':
+            self.send_response(200)
+            self.send_header('Content-Length', '1')
+            self.end_headers()
+            self.release_body.wait(5)
+        elif self.path == '/digest' and not self.headers.get('Authorization', '').startswith('Digest '):
+            challenge = 'Digest realm="contract", nonce="abcdef", qop="auth", algorithm=MD5'
+            self.respond(401, **{'WWW-Authenticate': challenge})
+        elif self.path.startswith('http://'):
+            self.respond(200, self.path.encode())
+        else:
+            self.respond(200, json.dumps(dict(self.headers.items())).encode(), **{'Content-Type': 'application/json'})
+
+    def do_POST(self) -> None:
+        body = self.rfile.read(int(self.headers['Content-Length']))
+        if self.path == '/token':
+            self.respond(200, b'{"access_token":"test-token"}', **{'Content-Type': 'application/json'})
+        else:
+            self.respond(201, body, **{'Content-Type': self.headers['Content-Type']})
+
+    def respond(self, status: int, body: bytes = b'', **headers: str) -> None:
+        self.send_response(status)
+        for name, value in headers.items():
+            self.send_header(name, value)
+        self.send_header('Content-Length', str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+
+@pytest.fixture
+def endpoint() -> Iterator[str]:
+    class Handler(ContractHandler):
+        release_body = Event()
+
+    with ThreadingHTTPServer(('127.0.0.1', 0), Handler) as server:
+        thread = Thread(target=server.serve_forever, kwargs={'poll_interval': 0.01}, daemon=True)
+        thread.start()
+        try:
+            yield f'http://127.0.0.1:{server.server_port}'
+        finally:
+            Handler.release_body.set()
+            server.shutdown()
+            thread.join()
+
+
+@pytest.fixture(params=['requests', 'httpx2'])
+def client(request: pytest.FixtureRequest) -> Iterator[HTTPClient]:
+    check = NeutralCheck('test', {}, [{'http_backend': request.param, 'skip_proxy': True}])
+    try:
+        yield check.http
+    finally:
+        check.http.close()
+
+
+def test_selected_backend_is_used_by_secondary_client(endpoint, monkeypatch):
+    # Creating clients with separate scraper settings must not drop the check's backend selection.
+    def fail_requests_transport(*args: object, **kwargs: object) -> None:
+        pytest.fail('This request selected httpx2 but used the Requests transport')
+
+    monkeypatch.setattr(requests.adapters.HTTPAdapter, 'send', fail_requests_transport)
+    check = NeutralCheck('test', {'http_backend': 'httpx2'}, [{}])
+    client = check.create_http_client(instance={'skip_proxy': True}, init_config={})
+    try:
+        assert client.get(endpoint).status_code == 200
+    finally:
+        client.close()
+
+
+@pytest.mark.parametrize('instance', [{'http_backend': 'requests'}, {}], ids=['instance-over-init', 'unset'])
+def test_neutral_requests_path_needs_no_httpx2(endpoint, monkeypatch, instance):
+    monkeypatch.setitem(sys.modules, 'httpx2', None)
+    init_config = {'http_backend': 'httpx2'} if instance else {}
+    check = NeutralCheck('test', init_config, [{'skip_proxy': True, **instance}])
+    try:
+        response = check.http.get(f'{endpoint}/missing')
+        with pytest.raises(HTTPClientStatusError):
+            response.raise_for_status()
+    finally:
+        check.http.close()
+
+
+def test_missing_selected_backend_fails_instead_of_falling_back(monkeypatch):
+    monkeypatch.delitem(sys.modules, 'datadog_checks.base.utils.httpx2_adapter', raising=False)
+    monkeypatch.setitem(sys.modules, 'httpx2', None)
+    check = NeutralCheck('test', {}, [{'http_backend': 'httpx2'}])
+
+    with pytest.raises(ConfigurationError, match='httpx2'):
+        check.create_http_client()
+
+
+def test_unknown_backend_fails_instead_of_falling_back():
+    check = NeutralCheck('test', {}, [{'http_backend': 'unknown'}])
+
+    with pytest.raises(ConfigurationError, match='http_backend'):
+        check.create_http_client()
+
+
+@pytest.mark.parametrize('configuration', [{}, {'http_backend': 'httpx2'}], ids=['default', 'legacy-ignores-selection'])
+def test_legacy_contract_remains_requests(endpoint, configuration):
+    check = AgentCheck('test', {}, [{'skip_proxy': True, **configuration}])
+    try:
+        response = check.http.get(f'{endpoint}/missing')
+        assert isinstance(response, requests.Response)
+        with pytest.raises(requests.HTTPError) as exc:
+            response.raise_for_status()
+        assert not isinstance(exc.value, HTTPClientStatusError)
+    finally:
+        check.http.close()
+
+
+def test_json_round_trip(client, endpoint):
+    response = client.post(endpoint, json={'metric': 7})
+
+    assert response.status_code == 201
+    assert response.headers['content-type'] == 'application/json'
+    assert response.json() == {'metric': 7}
+
+
+def test_redirect_preserves_history_and_persistent_cookie(client, endpoint):
+    client.set_header('X-Default', 'configured')
+    response = client.get(f'{endpoint}/redirect', extra_headers={'X-Default': 'override'}, persist=True)
+
+    assert response.url == f'{endpoint}/final'
+    assert [hop.status_code for hop in response.history] == [302]
+    assert response.json()['X-Default'] == 'override'
+    assert client.cookies.get('redirected') == '1'
+    assert client.get(f'{endpoint}/final', persist=True).json()['Cookie'] == 'redirected=1'
+    assert 'Cookie' not in client.get(f'{endpoint}/final', persist=False).json()
+
+
+def test_stream_decodes_split_utf8(client, endpoint):
+    with client.get(f'{endpoint}/stream', stream=True) as response:
+        assert list(response.iter_lines(chunk_size=2, decode_unicode=True)) == ['café', 'second', 'last']
+
+
+def test_stream_enforces_line_limit(client, endpoint):
+    client.max_line_size = 5
+    with client.get(f'{endpoint}/stream', stream=True) as response:
+        with pytest.raises(HTTPClientLineTooLongError):
+            list(response.iter_lines())
+
+
+def test_status_error_exposes_neutral_request_and_response(client, endpoint):
+    url = f'{endpoint}/missing'
+    response = client.get(url)
+
+    with pytest.raises(HTTPClientStatusError) as exc:
+        response.raise_for_status()
+    assert exc.value.response is response
+    assert exc.value.request.method == 'GET'
+    assert exc.value.request.url == url
+
+
+def test_invalid_url_raises_neutral_request_error(client):
+    with pytest.raises(HTTPClientInvalidURLError):
+        client.get('no-scheme.test')
+
+
+def test_reads_translate_timeout_after_response_headers(client, endpoint):
+    with client.get(f'{endpoint}/stall', stream=True, timeout=(1, 0.2)) as response:
+        assert response.status_code == 200
+        with pytest.raises(HTTPClientReadTimeoutError):
+            next(response.iter_content(1))
+
+
+def test_proxy_override_routes_to_explicit_proxy(client, endpoint):
+    target = 'http://origin.test/through-proxy'
+
+    assert client.get(target, proxies={'http': endpoint}).text == target
+
+
+@pytest.mark.parametrize('scheme', ['socks4', 'socks4a', 'socks5'])
+def test_unsupported_proxy_fails_before_connecting(scheme, monkeypatch):
+    def no_transport(*args: object, **kwargs: object) -> None:
+        pytest.fail('The backend tried to send via an unsupported proxy')
+
+    monkeypatch.setattr(requests.adapters.HTTPAdapter, 'send', no_transport)
+    monkeypatch.setattr('httpx2.HTTPTransport.handle_request', no_transport)
+    check = NeutralCheck('test', {}, [{'http_backend': 'httpx2'}])
+    try:
+        with pytest.raises(ConfigurationError, match='httpx2.*proxy') as exc:
+            check.http.get('http://origin.test', proxies={'http': f'{scheme}://user:secret@proxy.test:1080'})
+        assert 'secret' not in str(exc.value)
+    finally:
+        check.http.close()
+
+
+def test_host_header_tls_override_fails_before_connecting(monkeypatch):
+    def no_transport(*args: object, **kwargs: object) -> None:
+        pytest.fail('The backend tried to send with an unsupported TLS identity override')
+
+    monkeypatch.setattr(requests.adapters.HTTPAdapter, 'send', no_transport)
+    monkeypatch.setattr('httpx2.HTTPTransport.handle_request', no_transport)
+    check = NeutralCheck(
+        'test',
+        {},
+        [
+            {
+                'http_backend': 'httpx2',
+                'tls_use_host_header': True,
+                'headers': {'Host': 'other.test'},
+            }
+        ],
+    )
+    try:
+        with pytest.raises(ConfigurationError, match='tls_use_host_header'):
+            check.http.get('https://origin.test?api_key=test-key')
+    finally:
+        check.http.close()
+
+
+def test_auth_retry_uses_selected_transport(endpoint, monkeypatch):
+    def fail_requests_transport(*args: object, **kwargs: object) -> None:
+        pytest.fail('Digest retry did not use the selected httpx2 transport')
+
+    monkeypatch.setattr(requests.adapters.HTTPAdapter, 'send', fail_requests_transport)
+    check = NeutralCheck(
+        'test', {}, [{'http_backend': 'httpx2', 'auth_type': 'digest', 'username': 'user', 'password': 'pass'}]
+    )
+    try:
+        response = check.http.get(f'{endpoint}/digest', proxies={'http': ''})
+        assert response.status_code == 200
+        assert response.history[0].status_code == 401
+        assert response.json()['Authorization'].startswith('Digest username="user", realm="contract",')
+    finally:
+        check.http.close()
+
+
+def test_oauth_token_fetch_uses_selected_transport(endpoint, monkeypatch):
+    def fail_requests_transport(*args: object, **kwargs: object) -> None:
+        pytest.fail('Token fetch did not use the selected httpx2 transport')
+
+    monkeypatch.setattr(requests.adapters.HTTPAdapter, 'send', fail_requests_transport)
+    monkeypatch.setenv('OAUTHLIB_INSECURE_TRANSPORT', '1')
+    check = NeutralCheck(
+        'test',
+        {},
+        [
+            {
+                'http_backend': 'httpx2',
+                'skip_proxy': True,
+                'auth_token': {
+                    'reader': {
+                        'type': 'oauth',
+                        'url': f'{endpoint}/token',
+                        'client_id': 'client',
+                        'client_secret': 'secret',
+                    },
+                    'writer': {'type': 'header', 'name': 'Authorization', 'value': 'Bearer <TOKEN>'},
+                },
+            }
+        ],
+    )
+    try:
+        assert check.http.get(endpoint).json()['Authorization'] == 'Bearer test-token'
+    finally:
+        check.http.close()

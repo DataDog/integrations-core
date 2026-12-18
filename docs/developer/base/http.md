@@ -59,6 +59,19 @@ OpenMetrics and Prometheus scrapers build, returns responses that expose only th
 errors listed under [Errors](#errors). The `fake_http` test fixture requires it. Without it, clients return `requests`
 responses and raise `requests` exceptions unchanged.
 
+### Selecting the experimental httpx2 backend
+
+For a check already in backend-neutral mode, set `http_backend: httpx2` in an instance to try the optional transport without
+changing check code. Set it in `init_config` to select it for all instances of that check unless an instance overrides it.
+The selection also applies to clients the check creates for its scrapers. Requests remains the default. Checks that have not
+enabled backend-neutral mode ignore this setting. An invalid selection or a missing httpx2 installation raises a configuration
+error rather than falling back.
+
+The opt-in uses httpx2 for HTTP transport and keeps Requests request preparation, authentication handlers, cookies, and
+redirect handling. It does not switch all Agent traffic to httpx2 or make Requests removable. The experimental transport
+rejects effective `tls_use_host_header` identity overrides, SOCKS4/4a proxies, and `socks5://` proxies that require local DNS
+resolution. It supports `socks5h://` for proxy-side DNS; use Requests for configurations that need the unsupported modes.
+
 ### Testing configuration
 
 The `fake_http` fixture records the configuration each client is created with, but does not apply it: every client it
