@@ -112,11 +112,15 @@ class AgentProviderRegistry:
         )
 
 
-def build_agent_provider_registry(config: AgentProviderConfig) -> AgentProviderRegistry:
+def build_agent_provider_registry(
+    config: AgentProviderConfig, *, resolver: ModelResolver | None = None, route: Route | None = None
+) -> AgentProviderRegistry:
     """Build the provider registry from ddev app configuration."""
     # Captured here so later config or file edits cannot reroute agents from this registry.
-    route = Route.AI_GATEWAY if config.use_ai_gateway else Route.DIRECT
-    resolver = ModelResolver(config.models_catalog) if config.models_catalog else ModelResolver()
+    if route is None:
+        route = Route.AI_GATEWAY if config.use_ai_gateway else Route.DIRECT
+    if resolver is None:
+        resolver = ModelResolver(config.models_catalog) if config.models_catalog else ModelResolver()
     registry = AgentProviderRegistry(
         requested_route=route,
         make_direct_tokens=lambda: DirectTokenProducer({ANTHROPIC: lambda: config.anthropic_api_key}),

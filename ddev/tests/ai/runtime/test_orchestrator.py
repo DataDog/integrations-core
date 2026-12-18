@@ -4,6 +4,7 @@
 
 import logging
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock
 
@@ -93,7 +94,15 @@ def make_orchestrator(file_access_policy, provider_registry, tmp_path):
             provider_registry=provider_registry,
         )
         resolved = engine.get_flow(flow_name)
+        resume = None
+        if overrides.pop("resume", False):
+            resume = engine.resolve_resume(
+                flow_name,
+                tmp_path,
+                SimpleNamespace(anthropic_api_key="test", use_ai_gateway=False, models_catalog=None),
+            )
         kwargs: dict[str, Any] = {
+            "resume": resume,
             "resolved_flow": resolved,
             "phase_registry": registry,
             "checkpoint_path": tmp_path / "checkpoints.yaml",
