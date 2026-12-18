@@ -541,13 +541,9 @@ class RequestsWrapper(object):
         *,
         agnostic=False,
         aia_chasing_max_depth: int = DEFAULT_AIA_CHASING_MAX_DEPTH,
-        auth_token_validator: Callable[[], None] | None = None,
+        auth_token_validator: Callable[[Any], None] | None = None,
     ):
         self._agnostic = agnostic
-        # Runs right before the auth token is first read: by then the Agent has assigned the check's config
-        # provider, which is not yet known when the client is built in `__init__`. Cleared only after it
-        # passes, so a rejected token is validated again, never read, on the next request.
-        self._auth_token_validator = auth_token_validator
         self.logger = logger or LOGGER
         default_fields = dict(STANDARD_FIELDS)
 
@@ -738,6 +734,15 @@ class RequestsWrapper(object):
             self.auth_token_handler = create_auth_token_handler(config['auth_token'])
         else:
             self.auth_token_handler = None
+
+        # Runs right before the auth token is first read: by then the Agent has assigned the check's config
+        # provider, which is not yet known when the client is built in `__init__`. Cleared only after it
+        # passes, so a rejected token is validated again, never read, on the next request. It receives the
+        # resolved value, which a remapper can supply from another field or a default.
+        if auth_token_validator is not None and config['auth_token'] is not None:
+            self._auth_token_validator = partial(auth_token_validator, config['auth_token'])
+        else:
+            self._auth_token_validator = None
 
         # Context managers that should wrap all requests
         self.request_hooks = []
@@ -1126,12 +1131,12 @@ def create_http_client(
     *,
     agnostic: bool = False,
     aia_chasing_max_depth: int = DEFAULT_AIA_CHASING_MAX_DEPTH,
-    auth_token_validator: Callable[[], None] | None = None,
+    auth_token_validator: Callable[[Any], None] | None = None,
 ) -> HTTPClient:
     """Construct the HTTP client, using the backend-neutral contract when agnostic is set.
 
     Set `aia_chasing_max_depth` to `0` to disable Authority Information Access (AIA) issuer lookups after a TLS error.
-    `auth_token_validator` is called once before the configured auth token is first read.
+    `auth_token_validator` is called with the resolved `auth_token` before the token is first read.
     """
     return RequestsWrapper(
         instance or {},

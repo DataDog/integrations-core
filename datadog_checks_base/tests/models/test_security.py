@@ -536,14 +536,29 @@ def test_create_http_client_tolerates_check_without_instance():
     check.create_http_client()
 
 
-def test_auth_token_file_reader_blocked_from_untrusted_provider_without_config_models(token_file):
-    """The generic OpenMetrics check never loads config models, so auth_token must be gated before it is read."""
-    instance = {'auth_token': auth_token_file_reader(token_file)}
+@pytest.mark.parametrize(
+    'field, remapper',
+    [
+        pytest.param('auth_token', None, id='auth_token'),
+        pytest.param('token', {'token': {'name': 'auth_token'}}, id='remapped from another field'),
+    ],
+)
+def test_auth_token_file_reader_blocked_from_untrusted_provider_without_config_models(token_file, field, remapper):
+    """The generic OpenMetrics check never loads config models, so auth_token must be gated before it is read.
+
+    A rejection must hold for every later request on the same client, never falling back to reading the token.
+    """
+    instance = {field: auth_token_file_reader(token_file)}
     security_config = SecurityConfig(check_name='test', provider='kubernetes', ignore_untrusted_file_params=True)
     check = ModelLessCheck('test', {}, [instance], security_config=security_config)
+    check.HTTP_CONFIG_REMAPPER = remapper
+    http = check.create_http_client()
 
-    with pytest.raises(ConfigurationError, match="auth_token.*not allowed from untrusted provider"):
-        read_auth_token(check)
+    for _ in range(2):
+        with pytest.raises(ConfigurationError, match="auth_token.*not allowed from untrusted provider"):
+            http.handle_auth_token(method='get', url='http://localhost', default_options=http.options)
+
+    assert 'Authorization' not in http.options['headers']
 
 
 @pytest.mark.parametrize(

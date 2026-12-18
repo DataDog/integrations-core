@@ -520,10 +520,10 @@ class AgentCheck(object):
             self.HTTP_CONFIG_REMAPPER if remapper is None else remapper,
             self.log,
             agnostic=self.AGNOSTIC_HTTP_CLIENT,
-            auth_token_validator=functools.partial(self._ensure_auth_token_trusted, effective_instance),
+            auth_token_validator=self._ensure_auth_token_trusted,
         )
 
-    def _ensure_auth_token_trusted(self, instance: dict | None) -> None:
+    def _ensure_auth_token_trusted(self, auth_token: Any) -> None:
         """Gate the `auth_token` file reader against the trusted-provider policy before the token is first read.
 
         This is the point-of-use check for checks that never load config models (e.g. the generic
@@ -534,9 +534,7 @@ class AgentCheck(object):
         A request sent from `__init__` is still judged against the empty provider, so under enforcement a
         file reader from a trusted provider is rejected unless its path is allowlisted.
         """
-        auth_token = (instance or {}).get('auth_token')
-        if auth_token is not None:
-            validation.security.ensure_field_trusted_provider('auth_token', auth_token, self.security_config)
+        validation.security.ensure_field_trusted_provider('auth_token', auth_token, self.security_config)
 
     @property
     def logs_enabled(self):
