@@ -96,12 +96,11 @@ class MetricsCollector:
             # https://www.ibm.com/support/knowledgecenter/SSEPGG_11.1.0/com.ibm.db2.luw.admin.mon.doc/doc/r0051569.html
             self._check.monotonic_count('row.returned.total', db['rows_returned'], tags=self._check.tags)
 
-            tags = self._check.tags
             for column, metric in queries.DATABASE_RESOURCE_RATES.items():
-                self._check.rate(metric, db[column], tags=tags)
+                self._check.rate(metric, db[column], tags=self._check.tags)
 
             for column, metric in queries.DATABASE_RESOURCE_COUNTS.items():
-                self._check.monotonic_count(metric, db[column], tags=tags)
+                self._check.monotonic_count(metric, db[column], tags=self._check.tags)
 
     def query_indexes(self) -> None:
         config = self._check._config.index_metrics
@@ -117,12 +116,7 @@ class MetricsCollector:
             'index',
             'index',
             int(config.collection_interval),
-            queries.INDEX_METRICS.format(
-                **query_params,
-                size_column=queries.INDEX_SIZE_COLUMN,
-                size_joins=queries.INDEX_SIZE_JOINS,
-                size_order='CASE WHEN size IS NULL THEN 1 ELSE 0 END, size DESC,',
-            ),
+            queries.INDEX_USAGE_AND_SIZE.format(**query_params),
             f'{usage_grants}, SELECT on SYSCAT.DATAPARTITIONS, and EXECUTE on SYSPROC.MON_GET_TABLESPACE',
             {'schema': 'table_schema', 'table': 'table_name', 'index_schema': 'index_schema', 'index': 'index_name'},
             {
@@ -131,10 +125,7 @@ class MetricsCollector:
                 'key_updates': 'monotonic_count',
                 'size': 'gauge',
             },
-            fallback=(
-                queries.INDEX_METRICS.format(**query_params, size_column='', size_joins='', size_order=''),
-                usage_grants,
-            ),
+            fallback=(queries.INDEX_USAGE.format(**query_params), usage_grants),
         )
 
     def query_tables(self) -> None:
@@ -193,37 +184,38 @@ class MetricsCollector:
             return
         self._last_object_collection[collection] = now
 
-        rows = self._read_object_metrics(collection, query, grants)
-        if rows is None and fallback is not None:
-            rows = self._read_object_metrics(collection, *fallback)
+        try:
+            rows = self._read_object_metrics(query)
+        except Exception as error:
+            if fallback is None:
+                self._log_object_metrics_error(collection, grants, error)
+                return
+            fallback_query, fallback_grants = fallback
+            try:
+                rows = self._read_object_metrics(fallback_query)
+            except Exception as fallback_error:
+                self._log_object_metrics_error(collection, fallback_grants, fallback_error)
+                return
+            self._log_object_metrics_error(f'{collection} size', grants, error)
 
         base_tags = self._check.tags
-        for row in rows or ():
+        for row in rows:
             tags = base_tags + [f'{tag}:{row[column].rstrip()}' for tag, column in tag_columns.items()]
             for metric, method in metric_methods.items():
                 if (value := row.get(metric)) is not None:
                     getattr(self._check, method)(f'{metric_prefix}.{metric}', value, tags=tags)
 
-    def _read_object_metrics(self, collection: str, query: str, grants: str) -> list[dict] | None:
-        try:
-            return list(
-                self._connection.iter_rows(query, ibm_db.fetch_assoc, ignore_query_metric=True, retry_on_error=False)
-            )
-        except Exception as error:
-            code, state = get_sql_diagnostics(error)
-            if state == '42501' or code in (-440, -551):
-                self._check.log.warning(
-                    'Unable to collect Db2 %s metrics (SQLCODE=%s SQLSTATE=%s). Verify %s.',
-                    collection,
-                    code,
-                    state,
-                    grants,
-                )
-            else:
-                self._check.log.warning(
-                    'Unable to collect Db2 %s metrics (SQLCODE=%s SQLSTATE=%s).', collection, code, state
-                )
-            return None
+    def _read_object_metrics(self, query: str) -> list[dict]:
+        return list(
+            self._connection.iter_rows(query, ibm_db.fetch_assoc, ignore_query_metric=True, retry_on_error=False)
+        )
+
+    def _log_object_metrics_error(self, collection: str, grants: str, error: Exception) -> None:
+        code, state = get_sql_diagnostics(error)
+        hint = f' Verify {grants}.' if state == '42501' or code in (-440, -551) else ''
+        self._check.log.warning(
+            'Unable to collect Db2 %s metrics (SQLCODE=%s SQLSTATE=%s).%s', collection, code, state, hint
+        )
 
     def query_buffer_pool(self):
         # Hit ratio formulas:

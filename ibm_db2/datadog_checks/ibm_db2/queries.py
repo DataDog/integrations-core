@@ -119,7 +119,7 @@ TRANSACTION_LOG_TABLE = 'SELECT {} FROM TABLE(MON_GET_TRANSACTION_LOG(-1))'.form
 )
 
 
-INDEX_METRICS = """
+INDEX_METRICS_TEMPLATE = """
 WITH index_usage AS (
     SELECT m.TABSCHEMA AS table_schema, m.TABNAME AS table_name, i.INDSCHEMA AS index_schema, i.INDNAME AS index_name,
            SUM(m.INDEX_SCANS) AS scans, SUM(m.INDEX_ONLY_SCANS) AS only_scans, SUM(m.KEY_UPDATES) AS key_updates
@@ -148,6 +148,17 @@ LEFT JOIN TABLE(SYSPROC.MON_GET_TABLESPACE(NULL, -1)) s
        ON s.TBSP_ID = COALESCE(NULLIF(p.INDEX_TBSPACEID, -1), p.TBSPACEID, i.TBSPACEID)
 """
 
+INDEX_USAGE_AND_SIZE = INDEX_METRICS_TEMPLATE.format(
+    schema_filter='{schema_filter}',
+    limit='{limit}',
+    size_column=INDEX_SIZE_COLUMN,
+    size_joins=INDEX_SIZE_JOINS,
+    size_order='CASE WHEN size IS NULL THEN 1 ELSE 0 END, size DESC,',
+)
+INDEX_USAGE = INDEX_METRICS_TEMPLATE.format(
+    schema_filter='{schema_filter}', limit='{limit}', size_column='', size_joins='', size_order=''
+)
+
 
 TABLE_METRICS = """
 SELECT m.TABSCHEMA AS table_schema, m.TABNAME AS table_name,
@@ -165,20 +176,25 @@ TABLE_STORAGE = """
 WITH spaces AS (
     SELECT TBSP_ID, BIGINT(TBSP_PAGE_SIZE) AS page_size
     FROM TABLE(SYSPROC.MON_GET_TABLESPACE(NULL, -1))
-)
-SELECT m.TABSCHEMA AS table_schema, m.TABNAME AS table_name,
-       CASE WHEN MAX(c.CARD) >= 0 THEN MAX(c.CARD) END AS row_count,
-       SUM((m.DATA_OBJECT_L_PAGES + COALESCE(m.COL_OBJECT_L_PAGES, 0)) * d.page_size +
+),
+partition_storage AS (
+    SELECT m.TABSCHEMA AS table_schema, m.TABNAME AS table_name, c.CARD AS row_count,
+           (m.DATA_OBJECT_L_PAGES + COALESCE(m.COL_OBJECT_L_PAGES, 0)) * d.page_size +
            COALESCE(m.INDEX_OBJECT_L_PAGES, 0) * i.page_size +
            (COALESCE(m.LONG_OBJECT_L_PAGES, 0) + COALESCE(m.LOB_OBJECT_L_PAGES, 0) +
-            COALESCE(m.XDA_OBJECT_L_PAGES, 0)) * l.page_size) AS size
-FROM TABLE(SYSPROC.MON_GET_TABLE(NULL, NULL, -1)) m
-LEFT JOIN SYSCAT.TABLES c ON c.TABSCHEMA = m.TABSCHEMA AND c.TABNAME = m.TABNAME
-LEFT JOIN spaces d ON d.TBSP_ID = m.TBSP_ID
-LEFT JOIN spaces i ON i.TBSP_ID = COALESCE(NULLIF(m.INDEX_TBSP_ID, -1), m.TBSP_ID)
-LEFT JOIN spaces l ON l.TBSP_ID = COALESCE(NULLIF(m.LONG_TBSP_ID, -1), m.TBSP_ID)
-WHERE m.TAB_TYPE = 'USER_TABLE' AND {schema_filter}
-GROUP BY m.TABSCHEMA, m.TABNAME
-ORDER BY m.TABSCHEMA, m.TABNAME
+            COALESCE(m.XDA_OBJECT_L_PAGES, 0)) * l.page_size AS partition_bytes
+    FROM TABLE(SYSPROC.MON_GET_TABLE(NULL, NULL, -1)) m
+    LEFT JOIN SYSCAT.TABLES c ON c.TABSCHEMA = m.TABSCHEMA AND c.TABNAME = m.TABNAME
+    LEFT JOIN spaces d ON d.TBSP_ID = m.TBSP_ID
+    LEFT JOIN spaces i ON i.TBSP_ID = COALESCE(NULLIF(m.INDEX_TBSP_ID, -1), m.TBSP_ID)
+    LEFT JOIN spaces l ON l.TBSP_ID = COALESCE(NULLIF(m.LONG_TBSP_ID, -1), m.TBSP_ID)
+    WHERE m.TAB_TYPE = 'USER_TABLE' AND {schema_filter}
+)
+SELECT table_schema, table_name,
+       CASE WHEN MAX(row_count) >= 0 THEN MAX(row_count) END AS row_count,
+       CASE WHEN COUNT(*) = COUNT(partition_bytes) THEN SUM(partition_bytes) END AS size
+FROM partition_storage
+GROUP BY table_schema, table_name
+ORDER BY table_schema, table_name
 FETCH FIRST {limit} ROWS ONLY
 """
