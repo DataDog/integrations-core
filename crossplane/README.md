@@ -33,7 +33,7 @@ No additional installation is needed on your server.
 
 Follow the [Crossplane metrics guide][9] to expose metrics on the Crossplane core pod and on provider pods. The core pod (container `crossplane`) and provider pods (container `package-runtime`), including Upjet-based providers, serve Prometheus-format metrics at `/metrics` on port `8080` by default.
 
-Configure the check with [Autodiscovery annotations][3]. On the core pod, set the annotation through the Crossplane Helm chart's `customAnnotations` value:
+Configure the check with [Autodiscovery annotations][3]. The Crossplane Helm chart applies its `customAnnotations` value to both the core and RBAC manager pods, which both serve metrics on port `8080`, so the check collects from both. The `kube_deployment` tag tells them apart. Set the annotation for both pods in `customAnnotations`:
 
 ```yaml
 customAnnotations:
@@ -77,13 +77,27 @@ See the [sample crossplane.d/conf.yaml][4] for all available configuration optio
 
 #### Log collection
 
-Crossplane logs can be collected from the Crossplane core pod (container `crossplane`) and from provider pods (container `package-runtime`) through Kubernetes. Collecting logs is disabled by default in the Datadog Agent. To enable it, see [Kubernetes Log Collection][12].
+Crossplane logs can be collected from the Crossplane core and RBAC manager pods (container `crossplane`) and from provider pods (container `package-runtime`) through Kubernetes. Collecting logs is disabled by default in the Datadog Agent. To enable it, see [Kubernetes Log Collection][12].
 
-See the [Autodiscovery Integration Templates][3] for guidance on applying the parameters below. On the core pod, set the annotation through the Crossplane Helm chart's `customAnnotations` value. On provider pods, set it in a `DeploymentRuntimeConfig` referenced by the provider's `runtimeConfigRef`.
+Add a logs annotation next to the check annotation from [Metric collection](#metric-collection). In the Crossplane Helm chart's `customAnnotations` value:
 
-| Parameter      | Value                                                    |
-| -------------- | -------------------------------------------------------- |
-| `<LOG_CONFIG>` | `{"source": "crossplane", "service": "<SERVICE_NAME>"}` |
+```yaml
+customAnnotations:
+  ad.datadoghq.com/crossplane.logs: '[{"source": "crossplane", "service": "<SERVICE_NAME>"}]'
+```
+
+In the provider `DeploymentRuntimeConfig`:
+
+```yaml
+spec:
+  deploymentTemplate:
+    spec:
+      selector: {}
+      template:
+        metadata:
+          annotations:
+            ad.datadoghq.com/package-runtime.logs: '[{"source": "crossplane", "service": "<SERVICE_NAME>"}]'
+```
 
 ### Validation
 
