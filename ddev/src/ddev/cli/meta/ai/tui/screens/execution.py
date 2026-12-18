@@ -34,9 +34,13 @@ from ddev.ai.react.process import TOOL_RESULTS_SENTINEL
 from ddev.ai.run_events import RunEvents
 from ddev.ai.runtime.errors import CredentialRefreshError
 from ddev.ai.runtime.gateway_auth import LOGIN_INTERRUPTED_NOTE
+from ddev.ai.runtime.model_selection import SavedSelectionError
 from ddev.ai.runtime.notices import (
     GatewayLoginInterrupted,
     GatewayLoginPending,
+    GatewayPreflightFinished,
+    ModelSelectionWarning,
+    ModelsSelected,
     RouteSelected,
     RunErrored,
     RunTimedOut,
@@ -70,8 +74,8 @@ from ddev.cli.meta.ai.tui.widgets.pipeline_graph import PhaseSelected, PipelineG
 
 if TYPE_CHECKING:
     from ddev.ai.agent.types import ToolCall
+    from ddev.ai.config.engine import ResumeConfiguration
     from ddev.ai.runtime.orchestrator import PhaseOrchestrator
-    from ddev.ai.runtime.resources import RunRoute
 
 
 OrchestratorBuilder = Callable[[RunEvents], OrchestratorLike]
@@ -100,11 +104,14 @@ class ExecutionScreen(TogoScreen):
         resume: bool = False,
         runs_dir: Path | None = None,
         orchestrator_builder: OrchestratorBuilder | None = None,
+        *,
+        resume_config: ResumeConfiguration | None = None,
     ) -> None:
         super().__init__()
         self.flow = flow
         self.runtime_variables = runtime_variables
         self.resume = resume
+        self._resume_config = resume_config
         self._runs_dir = runs_dir
         self._orchestrator_builder = orchestrator_builder
         self._togo_title = flow.name or "Execution"
@@ -127,12 +134,12 @@ class ExecutionScreen(TogoScreen):
         self._output_write_count: int = 0
 
     def compose_body(self) -> Iterator[Widget]:
-        error = Static("", id="execution-error")
+        error = Static("", id="execution-error", markup=False)
         error.display = False
         yield error
-        route = Static("", id="execution-route", markup=False)
-        route.display = False
-        yield route
+        startup_diagnostic = Static("", id="execution-startup-diagnostic", markup=False)
+        startup_diagnostic.display = False
+        yield startup_diagnostic
         pipeline = PipelineGraph(self.flow, self._phase_statuses, id="pipeline")
         pipeline.border_title = "Pipeline"
         yield pipeline
@@ -256,6 +263,8 @@ class ExecutionScreen(TogoScreen):
         if not run_root.resolve().is_relative_to(write_root.resolve()):
             raise ValueError(f"Refusing to use AI run directory outside repository: {run_root}")
         run_dir = run_root / flow_slug(self.flow)
+        if self.resume and not run_dir.resolve().is_relative_to(run_root.resolve()):
+            raise ValueError(f"Refusing to resume from outside the AI run directory: {run_dir}")
 
         def prepare_run_directory() -> None:
             if not run_root.resolve().is_relative_to(write_root.resolve()):
@@ -274,6 +283,9 @@ class ExecutionScreen(TogoScreen):
                 f"Flow {self.flow.name!r} must declare a required 'integration' input; got {integration!r}"
             )
 
+        resume_config = self._resume_config
+        if self.resume and resume_config is None:
+            resume_config = self.togo_app.resolve_resume(self.flow.name, run_root)
         return PhaseOrchestrator(
             resolved_flow=self.flow,
             phase_registry=self.togo_app.phase_registry,
@@ -282,13 +294,13 @@ class ExecutionScreen(TogoScreen):
             provider_registry=self.togo_app.provider_registry,
             file_access_policy=FileAccessPolicy(write_root=write_root, integration_name=integration),
             events=events,
-            resume=self.resume,
+            resume=resume_config,
             prepare_run_directory=prepare_run_directory,
         )
 
-    def _show_route(self, route: RunRoute) -> None:
-        widget = self.query_one("#execution-route", Static)
-        widget.update(route.describe())
+    def _show_startup_diagnostic(self, text: str) -> None:
+        widget = self.query_one("#execution-startup-diagnostic", Static)
+        widget.update(text)
         widget.display = True
 
     # ── Display helpers ──────────────────────────────────────────────────
@@ -414,8 +426,16 @@ class ExecutionScreen(TogoScreen):
                     self._login_interrupted = False
             case GatewayLoginInterrupted():
                 self._login_interrupted = True
-            case RouteSelected(route):
-                self._show_route(route)
+            case RouteSelected(route) if route.fallback_reason:
+                self._show_startup_diagnostic(
+                    f"Using direct access. {route.fallback_reason} AI Gateway model availability was not checked."
+                )
+            case GatewayPreflightFinished(warning=warning) as result if warning is not None:
+                self._show_startup_diagnostic(result.describe())
+            case ModelsSelected(saved_models):
+                self.notify(f"Loaded saved model selection: {', '.join(saved_models)}", timeout=4, markup=False)
+            case ModelSelectionWarning(text):
+                self.notify(text, severity="warning", timeout=4, markup=False)
             case RunTimedOut(error):
                 self.togo_app.execution_status = ExecutionStatus.FAILED
                 detail = f"{error}\n\n{LOGIN_INTERRUPTED_NOTE}" if self._login_interrupted else str(error)
@@ -477,6 +497,9 @@ class ExecutionScreen(TogoScreen):
 
     def on_execution_failed(self, msg: ExecutionFailed) -> None:
         self.togo_app.execution_status = ExecutionStatus.FAILED
+        if isinstance(msg.error, SavedSelectionError):
+            self._show_error_banner(str(msg.error))
+            return
         if isinstance(msg.error, CredentialRefreshError):
             if msg.error.login_cancelled:
                 self._show_error_banner(str(msg.error))

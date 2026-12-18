@@ -1,0 +1,1 @@
+Add a shared Kubernetes API client for read and list operations without the Python Kubernetes SDK.

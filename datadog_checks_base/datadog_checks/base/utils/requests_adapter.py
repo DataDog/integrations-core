@@ -319,13 +319,31 @@ class RequestsCookies:
         self._get_jar().clear()
 
 
-class SSLContextAdapter(requests.adapters.HTTPAdapter):
+class HTTPSProxyTLSAdapter(requests.adapters.HTTPAdapter):
+    """Verify HTTPS proxy connections independently of the origin's TLS settings."""
+
+    verify_proxy = True
+
+    def proxy_manager_for(self, proxy: str, **proxy_kwargs: Any) -> Any:
+        if self.verify_proxy and proxy.lower().startswith('https://') and proxy not in self.proxy_manager:
+            proxy_kwargs['proxy_ssl_context'] = create_ssl_context({'tls_verify': True})
+        return super().proxy_manager_for(proxy, **proxy_kwargs)
+
+
+class SSLContextAdapter(HTTPSProxyTLSAdapter):
     """Use an integration-managed SSL context for requests connections."""
 
     def __init__(
-        self, ssl_context: ssl.SSLContext, *, tls_server_fingerprint: str | None = None, **kwargs: Any
+        self,
+        ssl_context: ssl.SSLContext,
+        *,
+        server_name: str | None = None,
+        verify_proxy: bool = False,
+        tls_server_fingerprint: str | None = None,
     ) -> None:
         self.ssl_context = ssl_context
+        self.server_name = server_name
+        self.verify_proxy = verify_proxy
         self.tls_server_fingerprint = tls_server_fingerprint
         super().__init__()
 
@@ -345,15 +363,24 @@ class SSLContextAdapter(requests.adapters.HTTPAdapter):
     ) -> tuple[_HostParams, _PoolKwargs]:
         """Include the managed SSL context in requests' connection-pool key."""
         host_params, _ = super().build_connection_pool_key_attributes(request, verify, cert)
-        pool_kwargs: dict[str, Any] = {'ssl_context': self.ssl_context}
+        pool_options: dict[str, Any] = {'ssl_context': self.ssl_context}
+        if self.server_name:
+            pool_options['server_hostname'] = self.server_name
         if self.tls_server_fingerprint is not None:
             # urllib3 checks the peer of this TLS connection before the HTTP sender can write to it.
-            pool_kwargs['assert_fingerprint'] = self.tls_server_fingerprint
-        return host_params, cast('_PoolKwargs', pool_kwargs)
+            pool_options['assert_fingerprint'] = self.tls_server_fingerprint
+        pool_kwargs = cast('_PoolKwargs', pool_options)
+        return host_params, pool_kwargs
 
 
 def create_https_adapter(
-    tls_config: Mapping[str, Any], *, use_host_header: bool = False, tls_server_fingerprint: str | None = None
+    tls_config: Mapping[str, Any],
+    *,
+    use_host_header: bool = False,
+    server_name: str | None = None,
+    verify_proxy: bool = False,
+    client_cert_error: type[Exception] | None = None,
+    tls_server_fingerprint: str | None = None,
 ) -> requests.adapters.HTTPAdapter:
     """Create a requests adapter for the supplied TLS behavior."""
     if tls_server_fingerprint is not None:
@@ -362,12 +389,12 @@ def create_https_adapter(
         context.check_hostname = False
         context.verify_mode = ssl.CERT_NONE
         return SSLContextAdapter(context, tls_server_fingerprint=tls_server_fingerprint)
-    context = create_ssl_context(tls_config)
+    context = create_ssl_context(tls_config, client_cert_error=client_cert_error)
     if use_host_header:
 
         class SSLContextHostHeaderAdapter(SSLContextAdapter, _http_utils.HostHeaderSSLAdapter):
             def __init__(self, ssl_context: ssl.SSLContext, **kwargs: Any) -> None:
-                SSLContextAdapter.__init__(self, ssl_context, **kwargs)
+                SSLContextAdapter.__init__(self, ssl_context, verify_proxy=verify_proxy)
                 _http_utils.HostHeaderSSLAdapter.__init__(self, **kwargs)
 
             def init_poolmanager(self, connections: int, maxsize: int, block: bool = False, **pool_kwargs: Any) -> None:
@@ -378,7 +405,7 @@ def create_https_adapter(
 
         return SSLContextHostHeaderAdapter(context)
 
-    return SSLContextAdapter(context)
+    return SSLContextAdapter(context, server_name=server_name, verify_proxy=verify_proxy)
 
 
 if TYPE_CHECKING:

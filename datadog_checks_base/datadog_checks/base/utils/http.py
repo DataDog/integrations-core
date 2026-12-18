@@ -515,6 +515,9 @@ class RequestsWrapper(object):
         '_session',
         '_trust_env',
         '_https_adapters',
+        '_tls_server_name',
+        '_tls_verify_proxy',
+        '_tls_client_cert_error',
         '_tls_server_fingerprint',
         'tls_use_host_header',
         'ignore_tls_warning',
@@ -542,12 +545,18 @@ class RequestsWrapper(object):
         *,
         agnostic=False,
         aia_chasing_max_depth: int = DEFAULT_AIA_CHASING_MAX_DEPTH,
+        tls_server_name: str | None = None,
+        tls_verify_proxy: bool = False,
+        tls_client_cert_error: type[Exception] | None = None,
         tls_server_fingerprint: str | None = None,
     ):
         if tls_server_fingerprint is not None and not re.fullmatch(r'[0-9a-fA-F]{40}', tls_server_fingerprint):
             raise ValueError('TLS server fingerprint must contain 40 hexadecimal digits')
         self._tls_server_fingerprint = tls_server_fingerprint
         self._agnostic = agnostic
+        self._tls_server_name = tls_server_name
+        self._tls_verify_proxy = tls_verify_proxy
+        self._tls_client_cert_error = tls_client_cert_error
         self.logger = logger or LOGGER
         default_fields = dict(STANDARD_FIELDS)
 
@@ -1077,9 +1086,12 @@ class RequestsWrapper(object):
         """
         Initializes requests.Session and configures it with a UDS Adapter and options coming from user's config.
 
-        We leave it to callers to mount any HTTPS adapters if necessary.
+        Callers can override the HTTPS adapter to apply origin TLS settings.
         """
         session = requests.Session()
+        if self._tls_verify_proxy:
+            session.mount('http://', requests_adapter.HTTPSProxyTLSAdapter())
+            session.mount('https://', requests_adapter.HTTPSProxyTLSAdapter())
         if self.options['auth'] is suppress_default_auth:
             _suppress_netrc_auth(session)
         # Enable Unix Domain Socket (UDS) support.
@@ -1122,6 +1134,9 @@ class RequestsWrapper(object):
             self._https_adapters[tls_config_key] = requests_adapter.create_https_adapter(
                 tls_config,
                 use_host_header=self.tls_use_host_header,
+                server_name=self._tls_server_name,
+                verify_proxy=self._tls_verify_proxy,
+                client_cert_error=self._tls_client_cert_error,
                 tls_server_fingerprint=self._tls_server_fingerprint,
             )
 
@@ -1136,11 +1151,17 @@ def create_http_client(
     *,
     agnostic: bool = False,
     aia_chasing_max_depth: int = DEFAULT_AIA_CHASING_MAX_DEPTH,
+    tls_server_name: str | None = None,
+    tls_verify_proxy: bool = False,
+    tls_client_cert_error: type[Exception] | None = None,
     tls_server_fingerprint: str | None = None,
 ) -> HTTPClient:
     """Construct the HTTP client, using the backend-neutral contract when agnostic is set.
 
     Set `aia_chasing_max_depth` to `0` to disable Authority Information Access (AIA) issuer lookups after a TLS error.
+    `tls_server_name` overrides the origin's TLS name unless Host-header mode is in use. `tls_verify_proxy` verifies
+    HTTPS proxies separately using system trust. `tls_client_cert_error`, if given, classifies local client
+    certificate and key loading failures without changing handshake or request errors.
     For a private endpoint with a provisioned certificate, `tls_server_fingerprint` replaces CA and hostname checks
     with mandatory SHA-1 leaf certificate verification before sending HTTP. This mode only sends direct HTTPS
     requests and disables redirects, connection reuse, and AIA fallback.
@@ -1152,6 +1173,9 @@ def create_http_client(
         logger,
         agnostic=agnostic,
         aia_chasing_max_depth=aia_chasing_max_depth,
+        tls_server_name=tls_server_name,
+        tls_verify_proxy=tls_verify_proxy,
+        tls_client_cert_error=tls_client_cert_error,
         tls_server_fingerprint=tls_server_fingerprint,
     )
 

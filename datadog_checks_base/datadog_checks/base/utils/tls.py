@@ -117,7 +117,7 @@ def _load_ca_certs(context, config):
             )
 
 
-def create_ssl_context(config):
+def create_ssl_context(config, *, client_cert_error: type[Exception] | None = None):
     # https://docs.python.org/3/library/ssl.html#ssl.SSLContext
     # https://docs.python.org/3/library/ssl.html#ssl.PROTOCOL_TLS_CLIENT
     context = ssl.SSLContext(protocol=ssl.PROTOCOL_TLS)
@@ -153,7 +153,11 @@ def create_ssl_context(config):
         if client_cert:
             client_cert = os.path.expanduser(client_cert)
             context.load_cert_chain(client_cert, keyfile=client_key, password=client_key_pass)
-    except FileNotFoundError:
+    except (OSError, ValueError) as exc:
+        if client_cert_error is not None:
+            raise client_cert_error('Cannot load TLS client certificate or key') from None
+        if not isinstance(exc, FileNotFoundError):
+            raise
         LOGGER.warning(
             'TLS client certificate file not found: %s. Please check the `tls_cert` configuration option.',
             client_cert,

@@ -9,6 +9,7 @@ from rich.text import Text
 from textual.app import ComposeResult
 from textual.binding import Binding
 from textual.message import Message
+from textual.reactive import reactive
 from textual.widget import Widget
 from textual.widgets import Static
 
@@ -46,6 +47,7 @@ class FlowCard(Widget):
     can_focus = True
 
     BINDINGS = [Binding("enter", "select", "Select")]
+    resumable = reactive(False, init=False, repaint=False)
 
     class Selected(Message):
         """Posted when the card is activated (Enter or click)."""
@@ -54,13 +56,12 @@ class FlowCard(Widget):
             super().__init__()
             self.result = result
 
-    def __init__(self, result: FlowResult, index: int, *, resumable: bool = False) -> None:
+    def __init__(self, result: FlowResult, index: int) -> None:
         classes = "broken" if result.status is ConfigStatus.BROKEN else "valid"
         super().__init__(classes=classes)
         self.result = result
         self.flow = result.resolved
         self.index = index
-        self.resumable = resumable
 
     @property
     def phase_count(self) -> int:
@@ -77,6 +78,9 @@ class FlowCard(Widget):
         if desc:
             yield FlowCardDescription(desc)
         yield Static(self._render_footer(), classes="flow-card-footer")
+
+    def watch_resumable(self) -> None:
+        self.query_one(".flow-card-footer", Static).update(self._render_footer())
 
     def _render_footer(self) -> Text:
         content = Text()

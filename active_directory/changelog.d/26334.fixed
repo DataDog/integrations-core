@@ -1,0 +1,1 @@
+Read Active Directory privileged group membership from `memberOf` instead of a search per group, falling back to that search when an ACL hides the DN of a nested group, skip records whose DN the Agent cannot read instead of failing the crawl, and warn when a crawl sends more records than `genresources.input_chan_size`.
