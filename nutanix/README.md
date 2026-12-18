@@ -119,9 +119,9 @@ See [Filtering resources](#filtering-resources) for the full filter syntax.
 
 ### Infrastructure Basic
 
-If your plan includes Infrastructure Basic, set `infrastructure_mode: basic` under each instance in `nutanix.d/conf.yaml` to report Nutanix hosts and VMs as Infrastructure Basic hosts. The integration collects the same metrics in both modes.
+If your plan includes Infrastructure Basic, set `infrastructure_mode: basic` under each instance in `nutanix.d/conf.yaml` to report Nutanix hosts and VMs as Infrastructure Basic hosts. The integration collects the same metrics in both modes. If your plan does not include Infrastructure Basic, hosts and VMs reported in basic mode are billed as standard infrastructure hosts.
 
-This setting applies only to the hosts and VMs that the integration reports. A VM that also runs the Agent with a matching hostname is billed as an Agent host, based on the Agent's own configuration.
+This setting applies only to the hosts and VMs that the integration reports. A VM that also runs the Agent with a matching hostname is billed as an Agent host, based on the Agent's own configuration. See [Configure basic mode for virtualization integrations][9] for how the Agent's mode takes precedence.
 
 ## Troubleshooting
 
@@ -199,3 +199,4 @@ Need help? Contact [Datadog support][7].
 [6]: https://github.com/DataDog/integrations-core/blob/master/nutanix/metadata.csv
 [7]: https://docs.datadoghq.com/help/
 [8]: mailto:success@datadoghq.com
+[9]: https://docs.datadoghq.com/agent/configuration/infrastructure-modes/#configure-basic-mode-for-virtualization-integrations
