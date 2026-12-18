@@ -180,6 +180,9 @@ def test_object_metrics(aggregator, instance, dd_run_check, table_enabled: bool)
             execute(f"CALL SYSPROC.ADMIN_CMD('RUNSTATS ON TABLE {instance['username'].upper()}.{table}')")
         dd_run_check(check)
 
+        for metric in metrics.DATABASE_RESOURCES:
+            aggregator.assert_metric(metric, tags=check.tags)
+
         tags = check.tags + [
             f'schema:{instance["username"].upper()}',
             f'table:{table}',

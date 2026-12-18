@@ -16,7 +16,6 @@ from . import metrics
 @pytest.mark.integration
 @pytest.mark.usefixtures('dd_environment')
 def test_standard(aggregator, instance):
-    instance['index_metrics'] = {'enabled': False}
     check = IbmDb2Check('ibm_db2', {}, [instance])
     check.check(instance)
 
@@ -26,7 +25,6 @@ def test_standard(aggregator, instance):
 
 @pytest.mark.e2e
 def test_e2e(dd_agent_check, instance):
-    instance['index_metrics'] = {'enabled': False}
     aggregator = dd_agent_check(instance, rate=True)
 
     _assert_standard(aggregator)
