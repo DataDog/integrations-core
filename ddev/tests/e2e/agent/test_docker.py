@@ -1,14 +1,24 @@
 # (C) Datadog, Inc. 2023-present
 # All rights reserved
 # Licensed under a 3-clause BSD style license (see LICENSE)
+import itertools
 import os
+import shlex
 import socket
 import subprocess
 from contextlib import ExitStack
 
 import pytest
 
-from ddev.e2e.agent.docker import APT_MIRROR, APT_MIRRORLIST_FILE, CMD_PORT_RANGE, DockerAgent, _find_free_cmd_port
+from ddev.e2e.agent.docker import (
+    APT_FAILURE_CODE,
+    APT_MIRROR,
+    APT_MIRRORLIST_FILE,
+    APT_RETRY_DELAYS,
+    CMD_PORT_RANGE,
+    DockerAgent,
+    _find_free_cmd_port,
+)
 from ddev.integration.core import Integration
 from ddev.repo.config import RepositoryConfig
 from ddev.utils.fs import Path
@@ -1340,6 +1350,30 @@ class TestStart:
 
         assert apt_mirror_reset_call(mocker, docker_path, f'dd_{integration}_{environment}') not in run.call_args_list
 
+    @staticmethod
+    def _make_apt_retry_agent(app, temp_dir, get_integration, command, *, metadata=None):
+        agent_metadata = {'start_commands': [command], **(metadata or {})}
+        return DockerAgent(app, get_integration('postgres'), 'py3.13', agent_metadata, temp_dir / 'c.yaml')
+
+    @staticmethod
+    def _patch_exec_results(mocker, container_name, results_by_cmd):
+        mirror_reset_cmd = ['sh', '-c', f'test -f {APT_MIRRORLIST_FILE} && echo {APT_MIRROR} > {APT_MIRRORLIST_FILE}']
+        queues = {tuple(cmd): iter(codes) for cmd, codes in results_by_cmd.items()}
+        recorded_execs: list[list[str]] = []
+
+        def fake_run(argv, **_kwargs):
+            if len(argv) >= 2 and argv[1] == 'exec' and container_name in argv:
+                inner = argv[argv.index(container_name) + 1 :]
+                if inner != mirror_reset_cmd:
+                    recorded_execs.append(inner)
+                    queue = queues.get(tuple(inner))
+                    if queue is not None:
+                        return mocker.MagicMock(returncode=next(queue))
+            return mocker.MagicMock(returncode=0)
+
+        run = mocker.patch('subprocess.run', side_effect=fake_run)
+        return run, recorded_execs
+
     @pytest.mark.parametrize(
         'command, expected_execs',
         [
@@ -1353,48 +1387,89 @@ class TestStart:
                 ],
                 id='install refreshes index',
             ),
+            pytest.param(
+                'bash -c "apt-get update && apt-get install -y docker.io"',
+                [
+                    ['bash', '-c', 'apt-get update && apt-get install -y docker.io'],
+                    ['bash', '-c', 'apt-get update && apt-get install -y docker.io'],
+                ],
+                id='shell command already updates index',
+            ),
         ],
     )
     def test_retries_apt_on_exit_code_100(self, app, temp_dir, get_integration, mocker, command, expected_execs):
         sleep = mocker.patch('ddev.e2e.agent.docker.time.sleep')
         display_warning = mocker.spy(app, 'display_warning')
-        codes = [0, 0, 0, 100, *([0] * (len(expected_execs) - 1)), 0]
-        run = mocker.patch('subprocess.run', side_effect=[mocker.MagicMock(returncode=c) for c in codes])
-
-        agent = DockerAgent(
-            app, get_integration('postgres'), 'py3.13', {'start_commands': [command]}, temp_dir / 'c.yaml'
+        agent = self._make_apt_retry_agent(app, temp_dir, get_integration, command)
+        _, recorded_execs = self._patch_exec_results(
+            mocker, agent.get_id(), {tuple(shlex.split(command)): [APT_FAILURE_CODE, 0]}
         )
+
         agent.start(agent_build='', local_packages={}, env_vars={})
 
-        exec_args = [call.args[0][3:] for call in run.call_args_list if call.args[0][1] == 'exec']
-        assert exec_args[1:] == expected_execs
-        sleep.assert_called_once_with(5)
-        display_warning.assert_called_once_with('APT exited with code 100, retrying in 5s')
+        assert recorded_execs == expected_execs
+        sleep.assert_called_once_with(APT_RETRY_DELAYS[0])
+        display_warning.assert_called_once_with(
+            f'APT exited with code {APT_FAILURE_CODE} (generic APT failure, may not be transient); '
+            f'retrying in {APT_RETRY_DELAYS[0]}s'
+        )
+
+    def test_warns_when_pre_retry_apt_update_fails(self, app, temp_dir, get_integration, mocker):
+        sleep = mocker.patch('ddev.e2e.agent.docker.time.sleep')
+        display_warning = mocker.spy(app, 'display_warning')
+        command = 'apt-get install -y docker.io'
+        agent = self._make_apt_retry_agent(app, temp_dir, get_integration, command)
+        _, recorded_execs = self._patch_exec_results(
+            mocker,
+            agent.get_id(),
+            {
+                tuple(shlex.split(command)): [APT_FAILURE_CODE, 0],
+                ('apt-get', 'update'): [APT_FAILURE_CODE],
+            },
+        )
+
+        agent.start(agent_build='', local_packages={}, env_vars={})
+
+        assert recorded_execs == [
+            ['apt-get', 'install', '-y', 'docker.io'],
+            ['apt-get', 'update'],
+            ['apt-get', 'install', '-y', 'docker.io'],
+        ]
+        sleep.assert_called_once_with(APT_RETRY_DELAYS[0])
+        assert display_warning.call_args_list == [
+            mocker.call(
+                f'APT exited with code {APT_FAILURE_CODE} (generic APT failure, may not be transient); '
+                f'retrying in {APT_RETRY_DELAYS[0]}s'
+            ),
+            mocker.call(f'apt-get update before retry failed (code: {APT_FAILURE_CODE})'),
+        ]
 
     @pytest.mark.parametrize(
-        'command, exit_code, expected_attempts',
+        'command, metadata, exit_code, expected_attempts',
         [
-            pytest.param('apt-get update', 100, 3, id='exhausted'),
-            pytest.param('apt-get update', 2, 1, id='non-100'),
-            pytest.param('echo "hello"', 100, 1, id='non-apt'),
+            pytest.param('apt-get update', None, APT_FAILURE_CODE, 1 + len(APT_RETRY_DELAYS), id='exhausted'),
+            pytest.param('apt-get update', None, 2, 1, id='non-100'),
+            pytest.param('echo "hello"', None, APT_FAILURE_CODE, 1, id='non-apt'),
+            pytest.param('apt-get update', {'docker_platform': 'windows'}, APT_FAILURE_CODE, 1, id='windows'),
         ],
     )
     def test_apt_retry_failure_paths(
-        self, app, temp_dir, get_integration, mocker, command, exit_code, expected_attempts
+        self, app, temp_dir, get_integration, mocker, command, metadata, exit_code, expected_attempts
     ):
-        mocker.patch('ddev.e2e.agent.docker.time.sleep')
+        sleep = mocker.patch('ddev.e2e.agent.docker.time.sleep')
         display_warning = mocker.spy(app, 'display_warning')
-        codes = [0, 0, 0, *([exit_code] * expected_attempts), 0]
-        run = mocker.patch('subprocess.run', side_effect=[mocker.MagicMock(returncode=c) for c in codes])
-
-        agent = DockerAgent(
-            app, get_integration('postgres'), 'py3.13', {'start_commands': [command]}, temp_dir / 'c.yaml'
+        agent = self._make_apt_retry_agent(app, temp_dir, get_integration, command, metadata=metadata)
+        target_argv = shlex.split(command)
+        run, recorded_execs = self._patch_exec_results(
+            mocker, agent.get_id(), {tuple(target_argv): itertools.repeat(exit_code)}
         )
+
         with pytest.raises(RuntimeError, match='Unable to run start-up command'):
             agent.start(agent_build='', local_packages={}, env_vars={})
 
-        assert sum(call.args[0][1] == 'exec' for call in run.call_args_list) == 1 + expected_attempts
+        assert recorded_execs == [target_argv] * expected_attempts
         assert sum(call.args[0][1] == 'logs' for call in run.call_args_list) == 1
+        assert sleep.call_args_list == [mocker.call(d) for d in APT_RETRY_DELAYS[: expected_attempts - 1]]
         assert display_warning.call_count == expected_attempts - 1
 
 
