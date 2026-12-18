@@ -1,0 +1,28 @@
+{
+  "offset": 0,
+  "limit": 2,
+  "count": 1,
+  "totalCount": 1,
+  "data": [
+    {
+      "id": "66666666-6666-4666-8666-666666666601",
+      "name": "Lab-WiFi",
+      "type": "STANDARD",
+      "enabled": true,
+      "broadcastingFrequenciesGHz": [
+        2.4,
+        5,
+        6
+      ],
+      "network": {
+        "type": "NATIVE"
+      },
+      "securityConfiguration": {
+        "type": "WPA2_WPA3_PERSONAL"
+      },
+      "metadata": {
+        "origin": "USER_DEFINED"
+      }
+    }
+  ]
+}

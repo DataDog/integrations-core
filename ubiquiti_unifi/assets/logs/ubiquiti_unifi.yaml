@@ -1,0 +1,392 @@
+# bypass-global-facets-path-checks
+# Top-level `device_id` and `device_ip` facets are required for cross-product
+# Datadog NDM device log correlation (matching NDM device metadata attributes).
+id: ubiquiti_unifi
+metric_id: ubiquiti-unifi
+backend_only: false
+facets:
+  - groups:
+      - Event
+    name: Event Name
+    path: evt.name
+    source: log
+  - groups:
+      - Web Access
+    name: Client IP
+    path: network.client.ip
+    source: log
+  - groups:
+      - Web Access
+    name: Client Port
+    path: network.client.port
+    source: log
+  - groups:
+      - Web Access
+    name: Destination IP
+    path: network.destination.ip
+    source: log
+  - groups:
+      - Web Access
+    name: Destination Port
+    path: network.destination.port
+    source: log
+  - facetType: list
+    groups:
+      - Network
+    name: Network Protocol
+    path: network.protocol
+    source: log
+    type: string
+  - groups:
+      - Ubiquiti UniFi
+    name: Device ID
+    path: device_id
+    source: log
+  - groups:
+      - Ubiquiti UniFi
+    name: Device IP
+    path: device_ip
+    source: log
+  - groups:
+      - Ubiquiti UniFi
+    name: Device Name
+    path: ubiquiti_unifi.device_name
+    source: log
+  - groups:
+      - Ubiquiti UniFi
+    name: Device Model
+    path: ubiquiti_unifi.device_model
+    source: log
+  - groups:
+      - Ubiquiti UniFi
+    name: Firmware Version
+    path: ubiquiti_unifi.firmware_version
+    source: log
+  - groups:
+      - Ubiquiti UniFi
+    name: CEF Signature ID
+    path: ubiquiti_unifi.cef.signature_id
+    source: log
+pipeline:
+  type: pipeline
+  name: Ubiquiti UniFi
+  enabled: true
+  filter:
+    query: source:ubiquiti_unifi
+  processors:
+    - type: grok-parser
+      name: Parse UniFi CEF syslog message
+      enabled: true
+      source: message
+      samples:
+        - 'Dec 13 06:04:21 UDM-Pro CEF:0|Ubiquiti|UniFi OS|6.0.19|1|Test Syslog|1|UNIFIhost=Gateway-01 UNIFIdeviceName=Gateway-01 UNIFIdeviceModel=UDMPRO UNIFIdeviceIp=192.0.2.1 UNIFIdeviceMac=02:00:00:00:00:01 UNIFIdeviceVersion=6.0.19 UNIFIutcTime=2026-12-13T06:04:21.830Z msg=Test Syslog'
+        - 'Dec 13 06:04:09 UDM-Pro CEF:0|Ubiquiti|UniFi OS|6.0.19|1005|Admin Made Config Changes|2|UNIFIhost=Gateway-01 UNIFIdeviceName=Gateway-01 UNIFIdeviceModel=UDMPRO UNIFIdeviceIp=192.0.2.1 UNIFIdeviceMac=02:00:00:00:00:01 UNIFIdeviceVersion=6.0.19 UNIFIutcTime=2026-12-13T06:04:09.737Z msg=Admin user changed Syslog Settings External Server setting from "null:null" to "192.0.2.10:5514". Source IP: 192.0.2.36'
+        - 'Dec 13 06:04:09 Lab Gateway Pro CEF:0|Ubiquiti|UniFi OS|6.0.19|1001|Admin Accessed UniFi OS|1|UNIFIcategory=System UNIFIsubCategory=Admin UNIFIhost=Lab Gateway Pro UNIFIdeviceName=Lab Gateway Pro UNIFIdeviceModel=UDMPRO UNIFIdeviceIp=192.0.2.1 UNIFIdeviceMac=02:00:00:00:00:01 UNIFIdeviceVersion=6.0.19 UNIFIadmin=Admin User UNIFIaccessMethod=the console''s IP UNIFIutcTime=2026-12-13T06:04:09.737Z msg=Admin User accessed the UniFi OS using the console''s IP. Source IP: 192.0.2.94'
+      grok:
+        supportRules: |-
+          _syslog_prefix (?:<\d+>)?(?:[A-Z][a-z]{2}\s+\d{1,2}\s+\d{2}:\d{2}:\d{2}|\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})) %{regex("[^\\r\\n]+?(?=\\s+CEF:)"):syslog.hostname}
+          _cef_field %{regex("[^|]*")}
+        matchRules: |-
+          unifi_cef (?:%{_syslog_prefix}\s+)?CEF:%{integer:ubiquiti_unifi.cef.version}\|%{_cef_field:ubiquiti_unifi.cef.device_vendor}\|%{_cef_field:ubiquiti_unifi.cef.device_product}\|%{_cef_field:ubiquiti_unifi.cef.device_version}\|%{_cef_field:ubiquiti_unifi.cef.signature_id}\|%{_cef_field:evt.name}\|%{integer:ubiquiti_unifi.cef.severity}\|(?:%{regex(".*?(?=\\s+msg=)")::keyvalue("="," .:/_,'#&+@!~()\\[\\]-","\"\"")} msg=%{data:msg}|%{data::keyvalue("="," .:/_,'#&+@!~()\\[\\]-","\"\"")})
+    - type: grok-parser
+      name: Extract client Source IP from `message`
+      enabled: true
+      source: message
+      samples:
+        - 'Dec 13 06:04:09 UDM-Pro CEF:0|Ubiquiti|UniFi OS|6.0.19|1005|Admin Made Config Changes|2|UNIFIhost=Gateway-01 UNIFIdeviceName=Gateway-01 UNIFIdeviceModel=UDMPRO UNIFIdeviceIp=192.0.2.1 UNIFIdeviceMac=02:00:00:00:00:01 UNIFIdeviceVersion=6.0.19 UNIFIutcTime=2026-12-13T06:04:09.737Z msg=Admin user changed Syslog Settings External Server setting from "null:null" to "192.0.2.10:5514". Source IP: 192.0.2.36'
+        - 'Admin User accessed the UniFi OS. Source IP: 2001:db8::10'
+      grok:
+        supportRules: ""
+        matchRules: |-
+          extract_source_ip .*?Source IP:\s*%{ip:network.client.ip}.*
+    - type: attribute-remapper
+      name: Map connected or last-connected device MAC to `ubiquiti_unifi.device_mac`
+      enabled: true
+      sources:
+        - UNIFIconnectedToDeviceMac
+        - parameters.UNIFIconnectedToDeviceMac
+        - UNIFIlastConnectedToDeviceMac
+        - parameters.UNIFIlastConnectedToDeviceMac
+      sourceType: attribute
+      target: ubiquiti_unifi.device_mac
+      targetType: attribute
+      preserveSource: false
+      overrideOnConflict: false
+    - type: attribute-remapper
+      name: Map connected or last-connected device IP to `device_ip`
+      enabled: true
+      sources:
+        - UNIFIconnectedToDeviceIp
+        - parameters.UNIFIconnectedToDeviceIp
+        - UNIFIlastConnectedToDeviceIp
+        - parameters.UNIFIlastConnectedToDeviceIp
+      sourceType: attribute
+      target: device_ip
+      targetType: attribute
+      preserveSource: false
+      overrideOnConflict: false
+    - type: attribute-remapper
+      name: Map connected or last-connected device name to `ubiquiti_unifi.device_name`
+      enabled: true
+      sources:
+        - UNIFIconnectedToDeviceName
+        - parameters.UNIFIconnectedToDeviceName
+        - UNIFIlastConnectedToDeviceName
+        - parameters.UNIFIlastConnectedToDeviceName
+      sourceType: attribute
+      target: ubiquiti_unifi.device_name
+      targetType: attribute
+      preserveSource: false
+      overrideOnConflict: false
+    - type: attribute-remapper
+      name: Map connected or last-connected device model to `ubiquiti_unifi.device_model`
+      enabled: true
+      sources:
+        - UNIFIconnectedToDeviceModel
+        - parameters.UNIFIconnectedToDeviceModel
+        - UNIFIlastConnectedToDeviceModel
+        - parameters.UNIFIlastConnectedToDeviceModel
+      sourceType: attribute
+      target: ubiquiti_unifi.device_model
+      targetType: attribute
+      preserveSource: false
+      overrideOnConflict: false
+    - type: attribute-remapper
+      name: Map connected or last-connected device firmware to `ubiquiti_unifi.firmware_version`
+      enabled: true
+      sources:
+        - UNIFIconnectedToDeviceVersion
+        - parameters.UNIFIconnectedToDeviceVersion
+        - UNIFIlastConnectedToDeviceVersion
+        - parameters.UNIFIlastConnectedToDeviceVersion
+      sourceType: attribute
+      target: ubiquiti_unifi.firmware_version
+      targetType: attribute
+      preserveSource: false
+      overrideOnConflict: false
+    - type: pipeline
+      name: Map fallback device attributes when no connected or last-connected device is present
+      enabled: true
+      filter:
+        query: "-@ubiquiti_unifi.device_mac:* -@device_ip:* -@ubiquiti_unifi.device_name:* -@ubiquiti_unifi.device_model:* -@ubiquiti_unifi.firmware_version:*"
+      processors:
+        - type: attribute-remapper
+          name: Map fallback device MAC attributes to `ubiquiti_unifi.device_mac`
+          enabled: true
+          sources:
+            - UNIFIdeviceMac
+            - parameters.UNIFIdeviceMac
+          sourceType: attribute
+          target: ubiquiti_unifi.device_mac
+          targetType: attribute
+          preserveSource: false
+          overrideOnConflict: false
+        - type: attribute-remapper
+          name: Map fallback device IP attributes to `device_ip`
+          enabled: true
+          sources:
+            - UNIFIdeviceIp
+            - parameters.UNIFIdeviceIp
+          sourceType: attribute
+          target: device_ip
+          targetType: attribute
+          preserveSource: false
+          overrideOnConflict: false
+        - type: attribute-remapper
+          name: Map fallback device name attributes to `ubiquiti_unifi.device_name`
+          enabled: true
+          sources:
+            - UNIFIdeviceName
+            - parameters.UNIFIdeviceName
+          sourceType: attribute
+          target: ubiquiti_unifi.device_name
+          targetType: attribute
+          preserveSource: false
+          overrideOnConflict: false
+        - type: attribute-remapper
+          name: Map fallback device model attributes to `ubiquiti_unifi.device_model`
+          enabled: true
+          sources:
+            - UNIFIdeviceModel
+            - parameters.UNIFIdeviceModel
+          sourceType: attribute
+          target: ubiquiti_unifi.device_model
+          targetType: attribute
+          preserveSource: false
+          overrideOnConflict: false
+        - type: attribute-remapper
+          name: Map fallback device firmware attributes to `ubiquiti_unifi.firmware_version`
+          enabled: true
+          sources:
+            - UNIFIdeviceVersion
+            - parameters.UNIFIdeviceVersion
+          sourceType: attribute
+          target: ubiquiti_unifi.firmware_version
+          targetType: attribute
+          preserveSource: false
+          overrideOnConflict: false
+    - type: grok-parser
+      name: Extract uppercase hex octets from `ubiquiti_unifi.device_mac`
+      enabled: true
+      source: ubiquiti_unifi.device_mac
+      samples:
+        - "02:00:00:00:00:01"
+        - "02:00:00:00:00:03"
+      grok:
+        supportRules: ""
+        matchRules: |-
+          extract_mac_octets %{regex("[0-9A-Fa-f]{2}"):ubiquiti_unifi.mac.o1:uppercase}[:-]%{regex("[0-9A-Fa-f]{2}"):ubiquiti_unifi.mac.o2:uppercase}[:-]%{regex("[0-9A-Fa-f]{2}"):ubiquiti_unifi.mac.o3:uppercase}[:-]%{regex("[0-9A-Fa-f]{2}"):ubiquiti_unifi.mac.o4:uppercase}[:-]%{regex("[0-9A-Fa-f]{2}"):ubiquiti_unifi.mac.o5:uppercase}[:-]%{regex("[0-9A-Fa-f]{2}"):ubiquiti_unifi.mac.o6:uppercase}
+    - type: string-builder-processor
+      name: Build colon-stripped uppercase `device_id` for NDM log linking
+      enabled: true
+      template: "%{ubiquiti_unifi.mac.o1}%{ubiquiti_unifi.mac.o2}%{ubiquiti_unifi.mac.o3}%{ubiquiti_unifi.mac.o4}%{ubiquiti_unifi.mac.o5}%{ubiquiti_unifi.mac.o6}"
+      target: device_id
+      replaceMissing: false
+    - type: attribute-remapper
+      name: Map Alarm Manager `name` to `evt.name`
+      enabled: true
+      sources:
+        - name
+      sourceType: attribute
+      target: evt.name
+      targetType: attribute
+      preserveSource: false
+      overrideOnConflict: false
+    - type: attribute-remapper
+      name: Map attribute `device_id` to tag `device_id`
+      enabled: true
+      sources:
+        - device_id
+      sourceType: attribute
+      target: device_id
+      targetType: tag
+      preserveSource: true
+      overrideOnConflict: false
+    - type: attribute-remapper
+      name: Map attribute `ubiquiti_unifi.device_name` to tag `device_name`
+      enabled: true
+      sources:
+        - ubiquiti_unifi.device_name
+      sourceType: attribute
+      target: device_name
+      targetType: tag
+      preserveSource: true
+      overrideOnConflict: false
+    - type: attribute-remapper
+      name: Map host attributes to `ubiquiti_unifi.host`
+      enabled: true
+      sources:
+        - UNIFIhost
+        - parameters.UNIFIhost
+      sourceType: attribute
+      target: ubiquiti_unifi.host
+      targetType: attribute
+      preserveSource: false
+      overrideOnConflict: false
+    - type: attribute-remapper
+      name: Map client IP attributes to `network.client.ip`
+      enabled: true
+      sources:
+        - UNIFIclientIp
+        - UNIFIclientIP
+        - parameters.UNIFIclientIp
+        - parameters.UNIFIclientIP
+        - src
+      sourceType: attribute
+      target: network.client.ip
+      targetType: attribute
+      preserveSource: false
+      overrideOnConflict: false
+    - type: attribute-remapper
+      name: Map CEF `spt` to `network.client.port`
+      enabled: true
+      sources:
+        - spt
+      sourceType: attribute
+      target: network.client.port
+      targetType: attribute
+      preserveSource: false
+      overrideOnConflict: false
+    - type: attribute-remapper
+      name: Map CEF `dst` to `network.destination.ip`
+      enabled: true
+      sources:
+        - dst
+      sourceType: attribute
+      target: network.destination.ip
+      targetType: attribute
+      preserveSource: false
+      overrideOnConflict: false
+    - type: attribute-remapper
+      name: Map CEF `dpt` to `network.destination.port`
+      enabled: true
+      sources:
+        - dpt
+      sourceType: attribute
+      target: network.destination.port
+      targetType: attribute
+      preserveSource: false
+      overrideOnConflict: false
+    - type: attribute-remapper
+      name: Map CEF `proto` to `network.protocol`
+      enabled: true
+      sources:
+        - proto
+      sourceType: attribute
+      target: network.protocol
+      targetType: attribute
+      preserveSource: false
+      overrideOnConflict: false
+    - type: attribute-remapper
+      name: Map Alarm Manager `deviceEventClassId` to `ubiquiti_unifi.cef.signature_id`
+      enabled: true
+      sources:
+        - deviceEventClassId
+      sourceType: attribute
+      target: ubiquiti_unifi.cef.signature_id
+      targetType: attribute
+      preserveSource: false
+      overrideOnConflict: false
+    - type: attribute-remapper
+      name: Map Alarm Manager numeric `severity` to `ubiquiti_unifi.cef.severity`
+      enabled: true
+      sources:
+        - severity
+      sourceType: attribute
+      target: ubiquiti_unifi.cef.severity
+      targetType: attribute
+      preserveSource: false
+      overrideOnConflict: false
+    - type: date-remapper
+      name: Define `UNIFIutcTime` as the official date of the log
+      enabled: true
+      sources:
+        - UNIFIutcTime
+        - parameters.UNIFIutcTime
+    - type: message-remapper
+      name: Define `msg` as the official message of the log
+      enabled: true
+      sources:
+        - msg
+    - type: category-processor
+      name: Map CEF severity to log status
+      enabled: true
+      categories:
+        - filter:
+            query: "@ubiquiti_unifi.cef.severity:[0 TO 3]"
+          name: info
+        - filter:
+            query: "@ubiquiti_unifi.cef.severity:[4 TO 6]"
+          name: warn
+        - filter:
+            query: "@ubiquiti_unifi.cef.severity:[7 TO 8]"
+          name: error
+        - filter:
+            query: "@ubiquiti_unifi.cef.severity:[9 TO 10]"
+          name: critical
+      target: severity
+    - type: status-remapper
+      name: Define `severity` as the official status of the log
+      enabled: true
+      sources:
+        - severity

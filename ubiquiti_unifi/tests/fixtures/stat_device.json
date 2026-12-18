@@ -1,0 +1,408 @@
+{
+  "meta": {
+    "rc": "ok"
+  },
+  "data": [
+    {
+      "type": "udm",
+      "model": "UDMPRO",
+      "mac": "02:00:00:00:00:01",
+      "serial": "020000000001",
+      "name": "Lab Gateway Pro",
+      "ip": "192.0.2.1",
+      "state": 1,
+      "uptime": 1200540,
+      "system-stats": {
+        "cpu": "16.7",
+        "mem": "53.3",
+        "uptime": "1200540"
+      },
+      "temperatures": [
+        {
+          "name": "CPU",
+          "type": "cpu",
+          "value": 38
+        },
+        {
+          "name": "Local",
+          "type": "board",
+          "value": 36.75
+        }
+      ],
+      "fan_level": 35,
+      "overheating": false,
+      "storage": [
+        {
+          "mount_point": "/persistent",
+          "name": "Backup",
+          "size": 2000000000,
+          "type": "eMMC",
+          "used": 400000000
+        }
+      ],
+      "uplink": {
+        "port_idx": 9,
+        "name": "eth8",
+        "type": "wire",
+        "rx_bytes": 2495533457257,
+        "tx_bytes": 801184022400,
+        "rx_rate": 396704,
+        "tx_rate": 686360,
+        "latency": 5,
+        "up": true,
+        "speed": 1000,
+        "max_speed": 1000
+      },
+      "port_table": [
+        {
+          "port_idx": 9,
+          "name": "Port 9",
+          "mac": "02:00:00:00:01:09",
+          "media": "GE",
+          "enable": true,
+          "up": true,
+          "speed": 1000,
+          "max_speed": 1000,
+          "port_poe": false,
+          "poe_enable": false,
+          "poe_power": "0.00",
+          "rx_bytes": 2495533457257,
+          "tx_bytes": 801184022400,
+          "rx_bytes-r": 49588,
+          "tx_bytes-r": 85795,
+          "rx_packets": 2232129641,
+          "tx_packets": 1215033373,
+          "rx_errors": 0,
+          "tx_errors": 0,
+          "rx_dropped": 0,
+          "tx_dropped": 0
+        },
+        {
+          "port_idx": 11,
+          "name": "SFP+ 2",
+          "mac": "02:00:00:00:01:0b",
+          "media": "SFP+",
+          "enable": true,
+          "up": true,
+          "speed": 1000,
+          "max_speed": 10000,
+          "port_poe": false,
+          "poe_enable": false,
+          "poe_power": "0.00",
+          "rx_bytes": 809163459020,
+          "tx_bytes": 2505248413332,
+          "rx_bytes-r": 125000,
+          "tx_bytes-r": 250000,
+          "rx_packets": 1238621251,
+          "tx_packets": 2234975488,
+          "rx_errors": 1,
+          "tx_errors": 0,
+          "rx_dropped": 2,
+          "tx_dropped": 0
+        }
+      ],
+      "wan1": {
+        "ifname": "eth8",
+        "name": "eth8",
+        "port_idx": 9,
+        "enable": true,
+        "up": true,
+        "speed": 1000,
+        "max_speed": 10000,
+        "latency": 6,
+        "availability": 100,
+        "rx_bytes-r": 49588,
+        "tx_bytes-r": 85795
+      },
+      "wan2": {
+        "ifname": "eth9",
+        "name": "eth9",
+        "port_idx": 10,
+        "enable": true,
+        "up": false,
+        "speed": 10,
+        "max_speed": 10000,
+        "rx_bytes-r": 0,
+        "tx_bytes-r": 0
+      },
+      "uptime_stats": {
+        "WAN": {
+          "availability": 100,
+          "latency_average": 6,
+          "monitors": [
+            {
+              "target": "ping.ui.com",
+              "type": "icmp",
+              "availability": 100,
+              "latency_average": 5.2
+            },
+            {
+              "target": "1.1.1.1",
+              "type": "icmp",
+              "availability": 100,
+              "latency_average": 4.1
+            },
+            {
+              "target": "1.1.1.1",
+              "type": "dns",
+              "availability": 99.5,
+              "latency_average": 8.3
+            }
+          ],
+          "alerting_monitors": [
+            {
+              "target": "ping.ui.com",
+              "type": "icmp",
+              "availability": 95,
+              "latency_average": 9.9
+            },
+            {
+              "target": "8.8.8.8",
+              "type": "icmp",
+              "availability": 99.8,
+              "latency_average": 6.4
+            }
+          ]
+        },
+        "WAN2": {
+          "availability": 0,
+          "monitors": [
+            {
+              "target": "ping.ui.com",
+              "type": "icmp",
+              "availability": 0
+            }
+          ]
+        }
+      },
+      "speedtest-status": {
+        "latency": 6,
+        "rundate": 1700000000,
+        "xput_download": 942.5,
+        "xput_upload": 881.2,
+        "server": {
+          "provider": "Example Networks",
+          "city": "New York",
+          "cc": "US",
+          "country": "United States"
+        }
+      }
+    },
+    {
+      "type": "usw",
+      "model": "USL24PB",
+      "mac": "02:00:00:00:00:02",
+      "serial": "020000000002",
+      "name": "Core Switch 24 PoE",
+      "ip": "192.0.2.2",
+      "state": 1,
+      "uptime": 1623206,
+      "system-stats": {
+        "cpu": " 17.3",
+        "mem": " 41.3",
+        "uptime": "1623206"
+      },
+      "general_temperature": 42,
+      "overheating": false,
+      "total_max_power": 95,
+      "uplink": {
+        "port_idx": 17,
+        "name": "eth0",
+        "mac": "02:00:00:00:00:02",
+        "uplink_mac": "02:00:00:00:00:01",
+        "uplink_remote_port": 11,
+        "uplink_source": "lldp_uplink",
+        "type": "wire",
+        "up": true,
+        "speed": 1000,
+        "rx_bytes-r": 119335,
+        "tx_bytes-r": 44132
+      },
+      "port_table": [
+        {
+          "port_idx": 1,
+          "name": "Port 1",
+          "media": "GE",
+          "enable": false,
+          "up": false,
+          "speed": 0,
+          "port_poe": true,
+          "poe_enable": true,
+          "poe_power": "0.00",
+          "rx_bytes": 0,
+          "tx_bytes": 0,
+          "rx_bytes-r": 0,
+          "tx_bytes-r": 0,
+          "rx_packets": 0,
+          "tx_packets": 0,
+          "rx_errors": 0,
+          "tx_errors": 0,
+          "rx_dropped": 0,
+          "tx_dropped": 0
+        },
+        {
+          "port_idx": 11,
+          "name": "Office AP Uplink",
+          "media": "GE",
+          "enable": true,
+          "up": true,
+          "speed": 1000,
+          "port_poe": true,
+          "poe_enable": true,
+          "poe_good": true,
+          "poe_power": "8.83",
+          "rx_bytes": 81684444051,
+          "tx_bytes": 310434040718,
+          "rx_bytes-r": 12500,
+          "tx_bytes-r": 25000,
+          "rx_packets": 135407622,
+          "tx_packets": 296283260,
+          "rx_errors": 0,
+          "tx_errors": 0,
+          "rx_dropped": 0,
+          "tx_dropped": 0
+        },
+        {
+          "port_idx": 17,
+          "name": "Gateway Uplink",
+          "media": "GE",
+          "enable": true,
+          "up": true,
+          "speed": 1000,
+          "port_poe": false,
+          "poe_enable": false,
+          "poe_power": "0.00",
+          "rx_bytes": 258372998907,
+          "tx_bytes": 330202208403,
+          "rx_bytes-r": 119335,
+          "tx_bytes-r": 44132,
+          "rx_packets": 361979974,
+          "tx_packets": 427538727,
+          "rx_errors": 0,
+          "tx_errors": 1,
+          "rx_dropped": 0,
+          "tx_dropped": 3
+        }
+      ]
+    },
+    {
+      "type": "uap",
+      "model": "UAPA6A9",
+      "mac": "02:00:00:00:00:03",
+      "serial": "020000000003",
+      "name": "Office AP Pro",
+      "ip": "192.0.2.3",
+      "state": 1,
+      "uptime": 2055312,
+      "system-stats": {
+        "cpu": "3.0",
+        "mem": "39.9",
+        "uptime": "2055312"
+      },
+      "port_table": [],
+      "uplink": {
+        "port_idx": 1,
+        "name": "eth0",
+        "mac": "02:00:00:00:00:03",
+        "uplink_mac": "02:00:00:00:00:02",
+        "uplink_remote_port": 11,
+        "uplink_source": "lldp_uplink",
+        "type": "wire",
+        "up": true,
+        "speed": 1000,
+        "max_speed": 10000,
+        "rx_bytes": 55967386405,
+        "tx_bytes": 22740584436,
+        "rx_bytes-r": 2496,
+        "tx_bytes-r": 1787,
+        "rx_packets": 44768760,
+        "tx_packets": 23765178,
+        "rx_errors": 0,
+        "tx_errors": 1,
+        "rx_dropped": 2,
+        "tx_dropped": 0
+      },
+      "radio_table": [
+        {
+          "name": "wifi0",
+          "radio": "ng",
+          "channel": 11,
+          "ht": "20",
+          "max_txpower": 23
+        },
+        {
+          "name": "wifi1",
+          "radio": "na",
+          "channel": 149,
+          "ht": "80",
+          "max_txpower": 26
+        },
+        {
+          "name": "wifi2",
+          "radio": "6e",
+          "channel": 37,
+          "ht": "160",
+          "max_txpower": 26
+        }
+      ],
+      "radio_table_stats": [
+        {
+          "name": "wifi0",
+          "radio": "ng",
+          "state": "RUN",
+          "channel": 11,
+          "tx_power": 23,
+          "user-num_sta": 5,
+          "guest-num_sta": 1,
+          "cu_total": 45,
+          "cu_self_rx": 20,
+          "cu_self_tx": 13,
+          "satisfaction": -1
+        },
+        {
+          "name": "wifi1",
+          "radio": "na",
+          "state": "RUN",
+          "channel": 149,
+          "tx_power": 26,
+          "user-num_sta": 4,
+          "guest-num_sta": 0,
+          "cu_total": 10,
+          "cu_self_rx": 2,
+          "cu_self_tx": 3,
+          "satisfaction": 96
+        },
+        {
+          "name": "wifi2",
+          "radio": "6e",
+          "state": "RUN",
+          "channel": 37,
+          "tx_power": 22,
+          "user-num_sta": 3,
+          "guest-num_sta": 0,
+          "cu_total": 12,
+          "cu_self_rx": 3,
+          "cu_self_tx": 6,
+          "satisfaction": 98
+        }
+      ],
+      "vap_table": [
+        {
+          "radio": "ng",
+          "radio_name": "wifi0",
+          "bssid": "02:00:00:00:03:24"
+        },
+        {
+          "radio": "na",
+          "radio_name": "wifi1",
+          "bssid": "02:00:00:00:03:50"
+        },
+        {
+          "radio": "6e",
+          "radio_name": "wifi2",
+          "bssid": "02:00:00:00:03:60"
+        }
+      ]
+    }
+  ]
+}

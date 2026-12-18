@@ -1,0 +1,68 @@
+{
+  "meta": {
+    "rc": "ok"
+  },
+  "data": [
+    {
+      "subsystem": "wan",
+      "status": "ok",
+      "num_gw": 1,
+      "num_adopted": 1,
+      "num_sta": 15,
+      "rx_bytes-r": 49588,
+      "tx_bytes-r": 85795,
+      "isp_name": "Example ISP",
+      "uptime_stats": {
+        "WAN": {
+          "availability": 100,
+          "latency_average": 6
+        },
+        "WAN2": {
+          "availability": 0
+        }
+      }
+    },
+    {
+      "subsystem": "www",
+      "status": "ok",
+      "rx_bytes-r": 49588,
+      "tx_bytes-r": 85795,
+      "latency": 6,
+      "uptime": 1200540,
+      "drops": 0,
+      "xput_down": 942.5,
+      "xput_up": 881.2,
+      "speedtest_ping": 6,
+      "speedtest_lastrun": 1700000000,
+      "speedtest_status": "Idle"
+    },
+    {
+      "subsystem": "lan",
+      "status": "ok",
+      "num_user": 4,
+      "num_guest": 0,
+      "num_iot": 1,
+      "rx_bytes-r": 119335,
+      "tx_bytes-r": 44132
+    },
+    {
+      "subsystem": "wlan",
+      "status": "ok",
+      "num_user": 12,
+      "num_guest": 1,
+      "num_iot": 3,
+      "rx_bytes-r": 18500,
+      "tx_bytes-r": 24100
+    },
+    {
+      "subsystem": "vpn",
+      "status": "ok",
+      "remote_user_enabled": true,
+      "remote_user_num_active": 2,
+      "remote_user_num_inactive": 1,
+      "remote_user_rx_bytes": 1048576,
+      "remote_user_tx_bytes": 524288,
+      "site_to_site_enabled": true
+    }
+  ]
+}

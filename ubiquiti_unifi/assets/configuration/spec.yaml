@@ -1,0 +1,151 @@
+name: Ubiquiti UniFi
+fleet_configurable: true
+files:
+- name: ubiquiti_unifi.yaml
+  options:
+  - template: init_config
+    options:
+    - template: init_config/http
+    - template: init_config/default
+  - template: instances
+    options:
+    - name: host
+      required: true
+      fleet_configurable: true
+      description: |
+        Hostname or IP address of the local Ubiquiti UniFi OS console or self-hosted UniFi Network Application.
+      value:
+        type: string
+        example: 192.0.2.1
+    - name: port
+      fleet_configurable: true
+      description: |
+        HTTPS port of the UniFi console or Network Application. Defaults to `443` for UniFi OS consoles
+        (set to `8443` for self-hosted Network Applications).
+      value:
+        type: integer
+        minimum: 1
+        maximum: 65535
+        default: 443
+        example: 443
+    - name: base_path
+      fleet_configurable: true
+      description: |
+        URL path prefix before `/integration/v1`. Defaults to `/proxy/network` for UniFi OS consoles.
+        Set to an empty string (`""`) for self-hosted UniFi Network Applications.
+      value:
+        type: string
+        default: /proxy/network
+        example: /proxy/network
+    - name: api_key
+      required: true
+      secret: true
+      fleet_configurable: true
+      description: |
+        UniFi Network Integration API key sent in the `X-API-Key` header.
+        Generate a key in the UniFi Network UI under **Settings > Control Plane > Integrations**.
+      value:
+        type: string
+        example: <YOUR_UNIFI_API_KEY>
+    - name: sites
+      fleet_configurable: true
+      description: |
+        Optional list of UniFi site identifiers to monitor. Each entry matches a site's `internalReference`,
+        `name`, or UUID `id`. When omitted or empty, all sites returned by the console are monitored.
+      value:
+        type: array
+        items:
+          type: string
+        example:
+        - default
+    - name: collect_stat_metrics
+      fleet_configurable: true
+      description: |
+        Whether to collect additional device, port, radio, WAN, VPN, and subsystem metrics from the
+        local `/api/s/{siteRef}/stat/device` and `/api/s/{siteRef}/stat/health` endpoints using
+        the configured `X-API-Key`. If the console rejects those endpoints with HTTP 401, 403, or 404,
+        the check automatically falls back to the Official Integration API.
+      value:
+        type: boolean
+        default: true
+        example: true
+    - name: collect_client_metrics
+      fleet_configurable: true
+      description: |
+        Whether to emit per-client `ubiquiti_unifi.client.*` metrics for every connected client endpoint,
+        tagged with `client_id`, `client_mac`, and `client_name`. This includes connectivity, connection
+        duration, and, when `collect_stat_metrics` is enabled, signal, SNR, PHY rates, satisfaction,
+        throughput, bytes, and roaming metrics from `/stat/sta`.
+        Per-client metric volume scales with the number of connected clients, so this is disabled by default.
+        Aggregate `ubiquiti_unifi.site.clients` and `ubiquiti_unifi.client.count` metrics are always collected.
+      value:
+        type: boolean
+        default: false
+        example: false
+    - name: send_ndm_metadata
+      fleet_configurable: true
+      description: |
+        Whether to emit Network Device Monitoring (NDM) device, interface, and uplink topology metadata.
+      value:
+        type: boolean
+        default: true
+        example: true
+    - name: namespace
+      fleet_configurable: true
+      description: |
+        Namespace for Network Device Monitoring (NDM) device metadata and `device_namespace` tags.
+      value:
+        type: string
+        default: default
+        example: default
+    - name: max_concurrency
+      fleet_configurable: true
+      description: |
+        Maximum number of concurrent worker threads used to fetch per-device details and statistics.
+      value:
+        type: integer
+        minimum: 1
+        default: 10
+        example: 10
+    - name: page_size
+      fleet_configurable: true
+      description: |
+        Number of items requested per page for paginated UniFi Integration API endpoints.
+      value:
+        type: integer
+        minimum: 1
+        maximum: 200
+        default: 200
+        example: 200
+    - template: instances/http
+      overrides:
+        persist_connections.value.default: true
+        persist_connections.value.example: true
+        tls_verify.value.default: true
+        tls_verify.description: |
+          Instructs the check to validate the TLS certificate of the UniFi console.
+          UniFi OS consoles ship with a self-signed certificate by default. Either export the console's
+          certificate and configure `tls_ca_cert`, or set this to `false` on a trusted LAN.
+        auth_type.hidden: true
+        use_legacy_auth_encoding.hidden: true
+        username.hidden: true
+        password.hidden: true
+        ntlm_domain.hidden: true
+        kerberos_auth.hidden: true
+        kerberos_cache.hidden: true
+        kerberos_delegate.hidden: true
+        kerberos_force_initiate.hidden: true
+        kerberos_hostname.hidden: true
+        kerberos_principal.hidden: true
+        kerberos_keytab.hidden: true
+        auth_token.hidden: true
+    - template: instances/default
+      overrides:
+        min_collection_interval.enabled: true
+        min_collection_interval.value.example: 60
+  - template: logs
+    example:
+    - type: udp
+      port: 5140
+      source: ubiquiti_unifi
+      service: <SERVICE_NAME>
