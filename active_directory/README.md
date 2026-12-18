@@ -123,8 +123,8 @@ The Netlogon and Security metrics help address several monitoring scenarios:
 
 When [directory collection](#directory-collection) is enabled, the integration sends a record for each user and computer in the domain. User and Entity Behavior Analytics (UEBA) uses these records to compare activity with a baseline for each user or machine and detect risky behavior, such as a compromised account, lateral movement, or data exfiltration.
 
-- **Users** (`active_directory_user`): account and logon names, security ID, UPN, email, employee ID, names, domain and organizational unit, account state (enabled, locked, expiry, password and pre-authentication flags), creation, last logon and password change dates, group memberships, privileged groups, service accounts, and department, title, office, and manager.
-- **Computers** (`active_directory_computer`): account and computer names, security ID, hostname, domain and organizational unit, role (domain controller or member), creation and last logon dates, operating system, and delegation settings.
+- **Users** (`active_directory_user`): account and logon names, security ID, UPN, email, employee ID, names, domain and its security ID, organizational unit, account state (enabled, locked, expiry, password and pre-authentication flags), creation, last logon and password change dates, group memberships, privileged groups, service accounts, and department, title, office, and manager.
+- **Computers** (`active_directory_computer`): account and computer names, security ID, hostname, domain and its security ID, organizational unit, role (domain controller or member), creation and last logon dates, operating system, and delegation settings.
 
 Each crawl sends every record again. A record that is not sent for three crawl intervals expires, which is how deleted objects drop out.
 

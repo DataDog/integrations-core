@@ -477,7 +477,11 @@ def test_build_user_record_full():
         lastLogon=[134380845000000000],
     )
     record = build_user_record(
-        entry, {BOSS_DN.lower(): guid_str(2)}, {guid_str(1): {'Domain Admins'}}, domain_netbios_name=NETBIOS_NAME
+        entry,
+        {BOSS_DN.lower(): guid_str(2)},
+        {guid_str(1): {'Domain Admins'}},
+        domain_netbios_name=NETBIOS_NAME,
+        domain_sid=DOMAIN_SID,
     )
 
     assert record == {
@@ -492,6 +496,7 @@ def test_build_user_record_full():
         'full_display_name': 'John Doe',
         'domain': 'corp.example.com',
         'domain_netbios_name': NETBIOS_NAME,
+        'domain_sid': DOMAIN_SID,
         'ou_path': 'Users/Engineering',
         'account': {
             'enabled': True,
@@ -652,7 +657,7 @@ def test_build_computer_record_full():
         userAccountControl=[4096 | 0x80000],
         **{'msDS-AllowedToDelegateTo': ['cifs/fs1.corp.example.com']},
     )
-    assert build_computer_record(entry, domain_netbios_name=NETBIOS_NAME) == {
+    assert build_computer_record(entry, domain_netbios_name=NETBIOS_NAME, domain_sid=DOMAIN_SID) == {
         'id': guid_str(3),
         'sid': f'{DOMAIN_SID}-2003',
         'account_name': 'WEB1$',
@@ -660,6 +665,7 @@ def test_build_computer_record_full():
         'hostname': 'web1.corp.example.com',
         'domain': 'corp.example.com',
         'domain_netbios_name': NETBIOS_NAME,
+        'domain_sid': DOMAIN_SID,
         'ou_path': 'Computers',
         'role': 'member',
         'created_at': '2026-10-30T08:12:44Z',
@@ -756,6 +762,7 @@ def test_pdc_sends_all_users_and_computers(aggregator, dd_run_check, fake_direct
     boss = json.loads(resources[guid_str(2)].fields_json)
     web1 = json.loads(resources[guid_str(3)].fields_json)
     assert jdoe['domain_netbios_name'] == web1['domain_netbios_name'] == NETBIOS_NAME
+    assert jdoe['domain_sid'] == web1['domain_sid'] == DOMAIN_SID
     assert jdoe['account_name'] == 'jdoe'
     assert jdoe['organization']['manager_id'] == guid_str(2)
     assert jdoe['privilege']['is_privileged'] is False
