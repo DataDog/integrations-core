@@ -38,10 +38,9 @@ from ddev.ai.runtime.model_selection import SavedSelectionError
 from ddev.ai.runtime.notices import (
     GatewayLoginInterrupted,
     GatewayLoginPending,
-    GatewayPreflightFinished,
     ModelSelectionWarning,
     ModelsSelected,
-    RouteSelected,
+    PreflightFailed,
     RunErrored,
     RunTimedOut,
 )
@@ -69,6 +68,7 @@ from ddev.cli.meta.ai.tui.screens.credential_refresh_modal import CredentialRefr
 from ddev.cli.meta.ai.tui.screens.phase_config import PhaseConfigScreen
 from ddev.cli.meta.ai.tui.screens.phase_error_modal import PhaseErrorModal
 from ddev.cli.meta.ai.tui.screens.phase_log import Activity, PhaseLogEntry, PhaseLogScreen
+from ddev.cli.meta.ai.tui.screens.preflight_error_modal import PreflightErrorModal
 from ddev.cli.meta.ai.tui.status import ExecutionStatus, RunStatus
 from ddev.cli.meta.ai.tui.widgets.pipeline_graph import PhaseSelected, PipelineGraph
 
@@ -128,6 +128,8 @@ class ExecutionScreen(TogoScreen):
         self._orchestrator: OrchestratorLike | None = None
         self._run_worker: Worker[None] | None = None
         self._phase_errors: dict[str, BaseException] = {}
+        # Set once the run reports why preflight stopped it, so no generic banner follows.
+        self._preflight_failed = False
         # Records every renderable produced by the run — used by tests and to
         # populate phase log screens opened after the fact.
         self._output_renders: list[PhaseLogEntry] = []
@@ -137,9 +139,6 @@ class ExecutionScreen(TogoScreen):
         error = Static("", id="execution-error", markup=False)
         error.display = False
         yield error
-        startup_diagnostic = Static("", id="execution-startup-diagnostic", markup=False)
-        startup_diagnostic.display = False
-        yield startup_diagnostic
         pipeline = PipelineGraph(self.flow, self._phase_statuses, id="pipeline")
         pipeline.border_title = "Pipeline"
         yield pipeline
@@ -298,11 +297,6 @@ class ExecutionScreen(TogoScreen):
             prepare_run_directory=prepare_run_directory,
         )
 
-    def _show_startup_diagnostic(self, text: str) -> None:
-        widget = self.query_one("#execution-startup-diagnostic", Static)
-        widget.update(text)
-        widget.display = True
-
     # ── Display helpers ──────────────────────────────────────────────────
 
     def _update_display(self) -> None:
@@ -426,12 +420,9 @@ class ExecutionScreen(TogoScreen):
                     self._login_interrupted = False
             case GatewayLoginInterrupted():
                 self._login_interrupted = True
-            case RouteSelected(route) if route.fallback_reason:
-                self._show_startup_diagnostic(
-                    f"Using direct access. {route.fallback_reason} AI Gateway model availability was not checked."
-                )
-            case GatewayPreflightFinished(warning=warning) as result if warning is not None:
-                self._show_startup_diagnostic(result.describe())
+            case PreflightFailed(text):
+                self._preflight_failed = True
+                self.app.push_screen(PreflightErrorModal(text))
             case ModelsSelected(saved_models):
                 self.notify(f"Loaded saved model selection: {', '.join(saved_models)}", timeout=4, markup=False)
             case ModelSelectionWarning(text):
@@ -497,6 +488,8 @@ class ExecutionScreen(TogoScreen):
 
     def on_execution_failed(self, msg: ExecutionFailed) -> None:
         self.togo_app.execution_status = ExecutionStatus.FAILED
+        if self._preflight_failed:
+            return
         if isinstance(msg.error, SavedSelectionError):
             self._show_error_banner(str(msg.error))
             return
