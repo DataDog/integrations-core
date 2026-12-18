@@ -32,14 +32,16 @@ adds the existing instance and database tags.
   sums base and column data pages with the data page size, index pages with the index page
   size, and long, LOB, and XML pages with the long data page size. IBM's dmctop uses the
   same logical-page approach for table utilization. `MON_GET_TABLE` reports accessed tables
-  and returns `NULL` for index pages on range-partitioned tables. If a returned partition has
-  a `NULL` byte expression, `SUM` skips it and can report only part of the table. The query takes
-  catalog cardinality once per table, so a known row count can appear when size is unavailable.
+  and returns `NULL` for index pages on range-partitioned tables. If the bytes for any returned
+  partition cannot be computed, the check omits the table size. The query takes catalog cardinality
+  once per table, so a known row count can still appear.
   [IBM table utilization](https://ibm.github.io/dmctop-wiki/Storage/table_utilization/) · [Db2 index page semantics](https://www.ibm.com/docs/en/db2/11.1.0?topic=reference-i)
 
-An object statement failure logs its SQLCODE and SQLSTATE. For authorization errors the warning
-includes the grants for that statement. Object queries skip the connection's immediate retry:
-the next eligible check can retry the object query while the other statements continue.
+An object collection failure logs its SQLCODE and SQLSTATE. For authorization errors the warning
+includes the grants for the failed collection. When the index size query fails, the usage fallback
+determines which warning is logged. If it succeeds, the check warns about missing size metrics.
+If both queries fail, it warns once about the usage failure. Object queries skip the connection's
+immediate retry and can run again on the next eligible check.
 
 ## Configuration
 
@@ -70,6 +72,10 @@ in the repository's x86-64 test environments.
 | Db2 11.1 partition fixture | The cached Taskana 11.1 image returned `SQLCODE=-8027` for range partitioning because its license does not include that feature. |
 | Local unit tests | `ddev --no-interactive test ibm_db2:py3.13-11.1,py3.13-11.5.5.1,py3.13-12.1.5.0 -- -m 'not integration and not e2e'` passed in all three environments. Each collected 189 passing tests, one skip, and 56 deselections. These ran without a Db2 server. |
 | Local format, lint, and metadata | `ddev test -fs ibm_db2`, `ddev test --lint ibm_db2`, `ddev validate config -s ibm_db2`, `ddev validate models -s ibm_db2`, and `ddev validate metadata ibm_db2` passed. |
+
+The follow-up unit run passed 190 tests in each standalone environment, including both
+index authorization fallback outcomes. A synthetic partition check verified that the
+size estimate is omitted when a returned partition's bytes are unavailable.
 
 ### Live test matrix
 
