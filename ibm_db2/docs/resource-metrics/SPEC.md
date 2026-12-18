@@ -5,19 +5,20 @@
 
 ## Purpose and scope
 
-Fill the metric gaps between the Db2 check and the Postgres, MySQL, SQL Server, and ClickHouse
-integrations. Match their defaults, option shape, and collection behavior where Db2 exposes
-equivalent data. The scope is the Agent integration.
+Close gaps in database activity and object monitoring in the Db2 Agent check. Collect database
+throughput and resource pressure, index and table activity, and estimates of object size and
+table row count. Use the same collection defaults and options as the other Datadog database
+integrations where they fit the Db2 measurement. IBM's own tooling collects the same sort and
+hash join counters and the same table activity signals.
+[IBM database metrics](https://ibm.github.io/dmctop-wiki/Overview/db_overview/) · [IBM table metrics](https://ibm.github.io/dmctop-wiki/IO/table/)
 
 ## Decisions
 
-Each decision names the peer behavior it copies.
-
 - **`DB2M-1` Database counters, always on.** Postgres collects commits, rollbacks, and block
   I/O time on every check run with no option. Db2 does the same by adding these columns to the
-  check's existing `MON_GET_DATABASE` query. No option, no new grant. Submit the Postgres
-  transaction and MySQL overflow equivalents as rates. Use `monotonic_count` for I/O times and the remaining
-  cumulative measurements. Retain Db2's native units:
+  check's existing `MON_GET_DATABASE` query with the current grant. Submit commits, rollbacks,
+  and overflow counters as rates. Use `monotonic_count` for the remaining measurements. Retain Db2's native units. The MySQL overflow
+  references measure related pressure with different counters.
 
   | Metric | Db2 element | Submission | Unit | Peer |
   | --- | --- | --- | --- | --- |
@@ -79,19 +80,24 @@ Each decision names the peer behavior it copies.
   and collection retries at the next interval. When the index size statement fails, the usage
   query can still collect the most-scanned indexes. Table activity has its own query and
   continues when the storage query fails. The README lists the grants.
-- **`DB2M-6` Sizes and row counts.** Estimate index size from `MON_GET_INDEX.NLEAF` and
-  the index table space page size. This measures per-index leaf pages. Estimate table size
-  from the logical page counts and their respective table space page sizes in `MON_GET_TABLE`.
-  This covers the storage objects that the table function reports. Row count is the
-  `SYSCAT.TABLES.CARD` statistic and is omitted when Db2 has no value. See the
-  [candidate measurements](DESIGN.md#size-and-row-count-measurements).
+- **`DB2M-6` Sizes and row counts.** Index size estimates leaf-page bytes from
+  `MON_GET_INDEX.NLEAF` and the tablespace page size for the index. Table size estimates logical
+  bytes for the storage objects and partitions reported by `MON_GET_TABLE`. Both gauges
+  depend on objects appearing in the monitor since database activation. Table row count
+  reflects the latest `SYSCAT.TABLES.CARD` estimate for a selected table and can lag writes.
+  The check omits it when Db2 has no statistics. See the [candidate measurements](DESIGN.md#size-and-row-count-measurements).
 - **`DB2M-7` Versions and topologies.** Db2 LUW 11.1, 11.5, and 12.1, single-member databases,
   matching the existing Preview scope. Counters are for the connected member, like existing
   metrics. In HADR deployments each monitored server reports its own counters.
 
 ## Deferred
 
-- Dashboard widgets and recommended monitors for the new metrics.
-- Unused-index detection for indexes never accessed since activation (`SYSCAT.INDEXES.LASTUSED`).
-- Memory pools, cache hit ratios, HADR, configuration, and historical deadlocks.
-- pureScale and DPF aggregation, Db2 for z/OS, and Db2 for i.
+1. Add physical buffer-pool writes, logger write time and I/O count, completed requests,
+   lock wait count and time, and log disk wait count using existing monitor queries. These
+   counters distinguish more work from slower operations.
+2. Add HADR role, state, connection status, and log shipping and replay gaps as a separate
+   milestone.
+
+Other deferred work includes dashboard widgets and recommended monitors, unused-index detection
+(`SYSCAT.INDEXES.LASTUSED`), memory pools, cache hit ratios, configuration, historical deadlocks,
+pureScale and DPF aggregation, Db2 for z/OS, and Db2 for i.

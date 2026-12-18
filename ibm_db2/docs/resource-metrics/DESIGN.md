@@ -7,8 +7,10 @@
 The database counters extend the existing `MON_GET_DATABASE(-1)` projection and use the
 same check connection, tags, and cadence as the other database metrics. `query_database`
 submits commits, rollbacks, sort overflows, and hash join overflows as rates. It submits
-the remaining additions as monotonic counts. The values retain the units in the
-[Db2 monitor element reference](https://www.ibm.com/docs/en/db2/11.1.0?topic=reference-t).
+the remaining additions as monotonic counts. CPU time uses microseconds. Request, wait, and
+I/O time use milliseconds. Commits and rollbacks count application activity. Sort and hash join
+overflows measure sort heap exhaustion.
+[Db2 monitor element reference](https://www.ibm.com/docs/en/db2/11.1.0?topic=reference-t) · [IBM overflow definitions](https://ibm.github.io/dmctop-wiki/Overview/db_overview/)
 
 Index and table queries run on that same connection during the normal check. Each query is
 eligible on the first check and is gated thereafter by elapsed time since its last attempt.
@@ -28,10 +30,12 @@ adds the existing instance and database tags.
   table schema and name before applying the limit. That gives a stable set when table activity
   changes. The separate storage statement applies the same filter, order, and limit. It
   sums base and column data pages with the data page size, index pages with the index page
-  size, and long, LOB, and XML pages with the long data page size. The size is an estimate
-  of reported logical storage, including only the objects and partitions the monitor
-  reports. Table cardinality is taken once per table from the catalog. Temporary table
-  rows reported by the monitor are excluded.
+  size, and long, LOB, and XML pages with the long data page size. IBM's dmctop uses the
+  same logical-page approach for table utilization. `MON_GET_TABLE` reports accessed tables
+  and returns `NULL` for index pages on range-partitioned tables. If a returned partition has
+  a `NULL` byte expression, `SUM` skips it and can report only part of the table. The query takes
+  catalog cardinality once per table, so a known row count can appear when size is unavailable.
+  [IBM table utilization](https://ibm.github.io/dmctop-wiki/Storage/table_utilization/) · [Db2 index page semantics](https://www.ibm.com/docs/en/db2/11.1.0?topic=reference-i)
 
 An object statement failure logs its SQLCODE and SQLSTATE. For authorization errors the warning
 includes the grants for that statement. Object queries skip the connection's immediate retry:
@@ -50,8 +54,9 @@ options receive the block defaults. The README lists the database privileges.
 
 ## Delivery
 
-The activity layer collects database counters and index and table activity. The second
-layer adds object sizes and estimated table cardinality using that collection setup.
+The first pull request adds database counters and index and table activity. The second builds
+on those collectors to add object size and estimated table cardinality.
+[Activity metrics #26468](https://github.com/DataDog/integrations-core/pull/26468) · [Storage metrics #26469](https://github.com/DataDog/integrations-core/pull/26469)
 
 ## Verification
 
@@ -120,9 +125,8 @@ allocation of the shared index object. The monitor reported 4,096 leaf-page byte
 index. Ranking by leaf bytes selects per-index estimates and avoids attributing the
 shared allocation to each index. The bounded physical table-size call took close to a
 full 15-second check interval at p95, so the table gauge uses the faster logical
-estimate. The table monitor can omit storage objects on partitioned tables, and index
-size covers monitored leaf pages. Neither estimate includes free physical allocation.
-IBM documents the administrative size meanings and the table-space placement rules.
+estimate. Tablespace metrics remain the capacity signal for allocated storage.
+IBM documents the administrative size meanings and the tablespace placement rules.
 [Administrative index information](https://www.ibm.com/docs/en/db2/11.5.x?topic=aracp-admin-get-index-info-table-function-return-index-information)
 [Administrative table information](https://www.ibm.com/docs/en/db2/11.1.0?topic=aracp-admin-get-tab-info-retrieve-table-size-state-information)
 [Data, index and long data placement](https://www.ibm.com/docs/en/db2/12.1.x?topic=tables-placement-partitions)
