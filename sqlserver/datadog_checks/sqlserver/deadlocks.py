@@ -27,7 +27,7 @@ from datadog_checks.sqlserver.utils import is_azure_sql_database, raise_if_cance
 
 DEFAULT_COLLECTION_INTERVAL = 600
 MAX_DEADLOCKS = 100
-MAX_PAYLOAD_BYTES = 19e6
+MAX_PAYLOAD_BYTES = 19_000_000
 
 PAYLOAD_TIMESTAMP = "deadlock_timestamp"
 PAYLOAD_QUERY_SIGNATURE = "query_signatures"
@@ -258,27 +258,29 @@ class Deadlocks(DBMAsyncJob):
     @tracked_method(agent_check_getter=agent_check_getter)
     def collect_deadlocks(self):
         rows = self._create_deadlock_rows()
-        for batch in self._split_deadlock_rows(rows):
-            payload = _serialize(self._create_deadlock_event(batch))
+        if not rows:
+            return
+        # The same envelope is measured and sent, so its size can't change between the two.
+        event = self._create_deadlock_event([])
+        for batch in self._split_deadlock_rows(rows, len(_serialize(event))):
+            payload = _serialize({**event, "sqlserver_deadlocks": batch})
             self._log.debug("Deadlocks payload: %s", str(payload))
             self._check.database_monitoring_query_activity(payload)
 
-    def _split_deadlock_rows(self, rows: list[dict]) -> list[list[dict]]:
+    def _split_deadlock_rows(self, rows: list[dict], envelope_bytes: int) -> list[list[dict]]:
         """Split the deadlock rows into batches whose serialized payloads fit in the max payload size.
 
-        A deadlock too large to fit in a payload on its own is dropped. No batch is returned for no rows,
-        so no empty payload is sent.
+        `envelope_bytes` is the size of the serialized event with no deadlocks. A deadlock too large to fit
+        in a payload on its own is dropped.
         """
-        if not rows:
-            return []
         max_bytes = self._deadlock_payload_max_bytes
-        envelope_bytes = len(_serialize(self._create_deadlock_event([])))
+        # The JSON implementations separate list items with "," or ", ".
+        separator_bytes = len(_serialize([0, 0])) - len(_serialize([0])) - 1
         batches = []
         batch = []
         batch_bytes = envelope_bytes
         for row in rows:
-            # One more byte for the comma separating the row from the previous one.
-            row_bytes = len(_serialize(row)) + 1
+            row_bytes = len(_serialize(row))
             if envelope_bytes + row_bytes > max_bytes:
                 self._log.warning(
                     "Dropped the deadlock from %s: its payload of %s bytes exceeds the max of %s bytes",
@@ -287,10 +289,12 @@ class Deadlocks(DBMAsyncJob):
                     max_bytes,
                 )
                 continue
-            if batch and batch_bytes + row_bytes > max_bytes:
+            if batch and batch_bytes + separator_bytes + row_bytes > max_bytes:
                 batches.append(batch)
                 batch = []
                 batch_bytes = envelope_bytes
+            if batch:
+                batch_bytes += separator_bytes
             batch.append(row)
             batch_bytes += row_bytes
         if batch:
@@ -319,7 +323,7 @@ class Deadlocks(DBMAsyncJob):
         self.collect_deadlocks()
 
 
-def _serialize(data: dict) -> str | bytes:
+def _serialize(data: dict | list) -> str | bytes:
     """Serialize a payload as sent, so its length is its size in bytes: the JSON is either bytes or ASCII."""
     return json.dumps(data, default=default_json_event_encoding)
 

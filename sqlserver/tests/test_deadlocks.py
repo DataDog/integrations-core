@@ -313,6 +313,35 @@ def test_deadlock_payloads_fit_in_max_payload_size(deadlocks_collection_instance
     assert sent_timestamps == [row[PAYLOAD_TIMESTAMP] for row in rows if row is not oversized_row]
 
 
+@pytest.mark.unit
+@pytest.mark.parametrize('json_impl', ['default', 'stdlib'])
+def test_deadlock_payload_split_at_exact_size(deadlocks_collection_instance, json_impl):
+    deadlocks_obj = _get_deadlock_obj(deadlocks_collection_instance)
+    rows = [
+        {PAYLOAD_TIMESTAMP: f'2024-09-20T12:07:0{i}', PAYLOAD_XML: 'é' * 100, PAYLOAD_QUERY_SIGNATURE: []}
+        for i in range(3)
+    ]
+
+    def send_payloads(max_bytes):
+        deadlocks_obj._deadlock_payload_max_bytes = max_bytes
+        with (
+            patch.object(deadlocks_obj, '_create_deadlock_rows', return_value=rows),
+            patch.object(deadlocks_obj._check, 'database_monitoring_query_activity') as submit,
+            patch('datadog_checks.sqlserver.deadlocks.time', return_value=1726834036.647),
+        ):
+            if json_impl == 'stdlib':
+                with patch('datadog_checks.sqlserver.deadlocks.json', json):
+                    deadlocks_obj.collect_deadlocks()
+            else:
+                deadlocks_obj.collect_deadlocks()
+        return [call.args[0] for call in submit.call_args_list]
+
+    (payload,) = send_payloads(10**6)
+    exact_bytes = len(payload)
+    assert len(send_payloads(exact_bytes)) == 1
+    assert len(send_payloads(exact_bytes - 1)) == 2
+
+
 def test_deadlock_xml_bad_format(deadlocks_collection_instance):
     test_xml = """
     <event name="xml_deadlock_report" package="sqlserver" timestamp="2024-08-20T08:30:35.762Z">
