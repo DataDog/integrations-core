@@ -12,10 +12,10 @@ agnostic to which transport is in use.
 """
 
 import json
-from typing import Callable, List, Optional, Union
+from typing import List, Optional, Union
 from urllib.parse import urljoin
 
-import requests
+from datadog_checks.base.utils.http_protocol import HTTPClient
 
 from .client import VoltDBError
 
@@ -60,14 +60,21 @@ class HttpClient(object):
     def __init__(
         self,
         url: str,
-        http_get: Callable[..., requests.Response],
+        http: HTTPClient,
         username: str,
         password: str,
         password_hashed: bool = False,
     ) -> None:
         self._api_url = urljoin(url, '/api/1.0/')
-        self._auth = VoltDBAuth(username, password, password_hashed)
-        self._http_get = http_get
+        # See: https://docs.voltdb.com/UsingVoltDB/ProgLangJson.php
+        self._credentials = {
+            'User': username,
+            'Hashedpassword' if password_hashed else 'Password': password,
+        }
+        # VoltDB reads credentials from the query string. Without this, the client would also send
+        # the instance `username` and `password` as a Basic `Authorization` header.
+        http.disable_auth()
+        self._http = http
 
     def call_procedure(self, procedure: str, params: Union[str, list, None] = None) -> HttpResponse:
         if params is None:
@@ -80,8 +87,9 @@ class HttpClient(object):
         query = {'Procedure': procedure}
         if parameters:
             query['Parameters'] = parameters
+        query.update(self._credentials)
 
-        response = self._http_get(self._api_url, auth=self._auth, params=query)  # SKIP_HTTP_VALIDATION
+        response = self._http.get(self._api_url, params=query)  # SKIP_HTTP_VALIDATION
         response.raise_for_status()
         return HttpResponse(response.json())
 
@@ -90,21 +98,5 @@ class HttpClient(object):
             raise VoltDBError(response.status, response.statusString)
 
     def close(self) -> None:
-        # Connection pooling is handled by the underlying requests Session.
+        # Connection pooling is handled by the underlying HTTP client.
         return None
-
-
-class VoltDBAuth(requests.auth.AuthBase):
-    def __init__(self, username: str, password: str, password_hashed: bool) -> None:
-        self._username = username
-        self._password = password
-        self._password_hashed = password_hashed
-
-    def __call__(self, r: requests.PreparedRequest) -> requests.PreparedRequest:
-        # See: https://docs.voltdb.com/UsingVoltDB/ProgLangJson.php
-        params = {
-            'User': self._username,
-            'Hashedpassword' if self._password_hashed else 'Password': self._password,
-        }
-        r.prepare_url(r.url, params)
-        return r

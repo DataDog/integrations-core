@@ -21,7 +21,11 @@ workdir="/tmp/build-${archive_name}"
 mkdir -p "${workdir}"
 
 curl "${url}" -Lo "${workdir}/${archive_name}"
-echo "${SHA256}  ${workdir}/${archive_name}" | sha256sum --check
+if [[ "$(uname -s)" == "Darwin" ]]; then
+    echo "${SHA256}  ${workdir}/${archive_name}" | shasum -a 256 -c -
+else
+    echo "${SHA256}  ${workdir}/${archive_name}" | sha256sum -c -
+fi
 tar -C "${workdir}" -xf "${workdir}/${archive_name}"
 pushd "${workdir}/${relative_path}"
 
@@ -30,7 +34,8 @@ for p in ${PATCHES:-}; do
 done
 
 ${CONFIGURE_SCRIPT:-./configure} "$@"
-make -j $(nproc)
+# macOS has no `nproc`
+make -j "$(nproc 2>/dev/null || getconf _NPROCESSORS_ONLN)"
 ${INSTALL_COMMAND:-make install}
 popd
 rm -rf "${workdir}"

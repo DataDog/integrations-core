@@ -225,12 +225,13 @@ def test_cert_expired(aggregator, instance_remote_cert_expired):
     aggregator.assert_all_metrics_covered()
 
 
-def test_load_intermediate_certs_uses_shared_fetch_and_uri_cache(instance_remote_ok):
+def test_load_intermediate_certs_uses_shared_fetch_and_uri_cache(instance_remote_ok, mocker, fake_http):
     c = TLSCheck('tls', {}, [instance_remote_ok])
-    c.get_tls_context = MagicMock(return_value=MagicMock())
-    c._http = MagicMock(
-        tls_config={'tls_ca_cert': '/path/to/ca.pem'}, options={'proxies': {'https': 'http://proxy:3128'}}
-    )
+    validation_context = mocker.patch('datadog_checks.tls.tls_remote.SSLContext').return_value
+    tls_config = {'tls_ca_cert': '/path/to/ca.pem'}
+    options = {'proxies': {'https': 'http://proxy:3128'}}
+    c.http.tls_config = tls_config
+    c.http.options = options
     uri = 'http://issuer.test/ca.der'
     access_description = MagicMock(
         access_method=AuthorityInformationAccessOID.CA_ISSUERS,
@@ -239,15 +240,20 @@ def test_load_intermediate_certs_uses_shared_fetch_and_uri_cache(instance_remote
     cert = MagicMock()
     cert.extensions.get_extension_for_oid.return_value = MagicMock(value=[access_description])
 
+    fetch = mocker.patch(
+        'datadog_checks.tls.tls_remote.fetch_intermediate_cert', autospec=True, return_value=b'intermediate'
+    )
     with patch('datadog_checks.tls.tls_remote.load_der_x509_certificate', return_value=cert):
-        with patch('datadog_checks.tls.tls_remote.fetch_intermediate_cert', return_value=b'intermediate') as fetch:
-            c.checker.load_intermediate_certs(b'leaf')
-            c.checker.load_intermediate_certs(b'leaf')
+        c.checker.load_intermediate_certs(b'leaf')
+        c.checker.load_intermediate_certs(b'leaf')
 
     fetch.assert_called_once_with(
-        uri, c.checker.log, {'tls_ca_cert': '/path/to/ca.pem'}, {'proxies': {'https': 'http://proxy:3128'}}
+        uri,
+        c.checker.log,
+        {'tls_ca_cert': '/path/to/ca.pem'},
+        {'proxies': {'https': 'http://proxy:3128'}},
     )
-    c.get_tls_context.return_value.load_verify_locations.assert_called_once_with(cadata=b'intermediate')
+    validation_context.load_verify_locations.assert_called_once_with(cadata=b'intermediate')
 
 
 def test_load_intermediate_certs_skips_when_shared_fetch_is_unavailable(instance_remote_ok):

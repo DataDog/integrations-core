@@ -16,16 +16,20 @@ import httpx
 from aiolimiter import AsyncLimiter
 
 from ddev.utils.github_async import AsyncGitHubClient, GitHubResponse
+from ddev.utils.github_async.models import CommitStatusState
 from ddev.utils.github_async.observer import RequestAttempt, RequestFailure
 from ddev.utils.rate_limiting import RATE_LIMIT_TIME_PERIOD, BudgetGovernor, InstrumentedAsyncLimiter
 from tests.helpers.clock import FakeClock
 from tests.utils.github_async.payloads import (
     artifact,
     check_run_payload,
+    combined_commit_status_payload,
+    commit_status_payload,
     file_commit_payload,
     file_content_payload,
     full_pull_request_payload,
     git_ref_payload,
+    git_tag_payload,
     issue_comment_payload,
     pr_review_comment_payload,
     pull_request_file_payload,
@@ -89,6 +93,7 @@ def governed_client(
     on_event: Any = None,
     max_rate_limit_retries: int = 2,
     observer: RecordingObserver | None = None,
+    token_provider: Callable[[], Awaitable[str]] | None = None,
 ) -> AsyncGitHubClient:
     """Client whose governor runs on *clock*, so retry waits are deterministic under a fake sleep."""
     governor = BudgetGovernor(now=clock, on_event=on_event)
@@ -104,6 +109,7 @@ def governed_client(
         transport=transport,
         max_rate_limit_retries=max_rate_limit_retries,
         observer=observer,
+        token_provider=token_provider,
     )
 
 
@@ -150,6 +156,12 @@ ENDPOINT_CALLS = [
         "get_workflow_run",
         lambda c: c.get_workflow_run("o", "r", 42),
         lambda: json_response(workflow_run_payload()),
+        default_retry="safe",
+    ),
+    EndpointCase(
+        "list_workflow_runs",
+        lambda c: first_page(c.list_workflow_runs("o", "r", "test-batch.yml")),
+        lambda: json_response({"total_count": 1, "workflow_runs": [workflow_run_payload()]}),
         default_retry="safe",
     ),
     EndpointCase(
@@ -225,6 +237,18 @@ ENDPOINT_CALLS = [
         default_retry="mutating",
     ),
     EndpointCase(
+        "get_combined_commit_status",
+        lambda c: first_page(c.get_combined_commit_status("o", "r", "abc")),
+        lambda: json_response(combined_commit_status_payload()),
+        default_retry="safe",
+    ),
+    EndpointCase(
+        "create_commit_status",
+        lambda c: c.create_commit_status("o", "r", "abc", state=CommitStatusState.SUCCESS),
+        lambda: json_response(commit_status_payload(), status_code=201),
+        default_retry="mutating",
+    ),
+    EndpointCase(
         "create_check_run",
         lambda c: c.create_check_run("o", "r", "ck", "abc", "in_progress"),
         lambda: json_response(check_run_payload()),
@@ -240,6 +264,12 @@ ENDPOINT_CALLS = [
         "get_ref",
         lambda c: c.get_ref("o", "r", "heads/main"),
         lambda: json_response(git_ref_payload()),
+        default_retry="safe",
+    ),
+    EndpointCase(
+        "get_tag",
+        lambda c: c.get_tag("o", "r", "t" * 40),
+        lambda: json_response(git_tag_payload()),
         default_retry="safe",
     ),
     EndpointCase(

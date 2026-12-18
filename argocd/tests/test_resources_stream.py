@@ -19,6 +19,7 @@ from datadog_checks.argocd.resources_constants import (
     GENRESOURCES_STREAM_UP_METRIC,
 )
 from datadog_checks.argocd.stream_listener import ArgocdApplicationStreamListener
+from datadog_checks.base.stubs.http import RecordedClient
 from datadog_checks.dev.utils import get_metadata_metrics
 
 from .common import GENRESOURCES_ENDPOINT, build_check
@@ -186,7 +187,7 @@ def test_collect_with_streaming_on_starts_listener_and_rescrapes_all_types():
     assert collect_type.call_count == 3  # the first full rescrape covers all three types
 
 
-def test_ensure_listener_gives_the_listener_its_own_http_session():
+def test_ensure_listener_gives_the_listener_its_own_http_session(fake_http):
     check = build_check(genresources_stream_applications_enabled=True)
     collector = check._resource_collector
 
@@ -196,7 +197,10 @@ def test_ensure_listener_gives_the_listener_its_own_http_session():
 
     http = listener_cls.call_args.kwargs["http"]
     assert http is not None
-    assert http is not check.http  # a dedicated RequestsWrapper, not the check's shared session
+    # built from the check's own HTTP configuration, so the stream inherits its auth and TLS settings;
+    # checked before reading check.http, which lazily records the shared client as well
+    assert fake_http.created_clients == [RecordedClient(instance=check.instance, init_config=check.init_config)]
+    assert http is not check.http  # a dedicated client, not the check's shared session
 
 
 def test_ensure_listener_passes_the_configured_read_timeout():

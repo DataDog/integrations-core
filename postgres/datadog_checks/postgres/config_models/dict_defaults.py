@@ -11,8 +11,6 @@ from . import instance
 # These are system databases or cloud provider admin databases that are not accessible to users.
 # This list should match the default value for `ignore_databases` in spec.yaml.
 DEFAULT_EXCLUDED_DATABASES = [
-    "template0",
-    "template1",
     "rdsadmin",
     "azure_maintenance",
     "cloudsqladmin",
@@ -110,6 +108,16 @@ def instance_collect_schemas():
         include_tables=[],
         exclude_tables=[],
         max_query_duration=60,
+    )
+
+
+def instance_collect_roles():
+    return instance.CollectRoles(
+        enabled=False,
+        collection_interval=600,
+        max_query_duration=60,
+        include_databases=[],
+        exclude_databases=list(DEFAULT_EXCLUDED_DATABASES),
     )
 
 

@@ -15,12 +15,12 @@ from datadog_checks.base.log import get_check_logger
 from datadog_checks.base.utils.common import to_native_string
 from datadog_checks.base.utils.db.sql import compute_sql_signature
 from datadog_checks.base.utils.db.statement_metrics import StatementMetrics
-from datadog_checks.base.utils.db.utils import DBMAsyncJob, default_json_event_encoding, obfuscate_sql_with_metadata
+from datadog_checks.base.utils.db.utils import default_json_event_encoding, obfuscate_sql_with_metadata
 from datadog_checks.base.utils.serialization import json
 from datadog_checks.base.utils.tracking import tracked_method
 from datadog_checks.mysql.cursor import CommenterDictCursor
 
-from .util import DatabaseConfigurationError, ManagedAuthConnectionMixin, warning_with_tags
+from .util import DatabaseConfigurationError, MySQLAsyncJob, warning_with_tags
 
 PyMysqlRow = Dict[str, Any]
 Row = Dict[str, Any]
@@ -73,7 +73,8 @@ def _row_state_key(row):
         # `object_instance_begin` is a reusable address, so key on the signature too.
         return PREPARED_STATEMENT_SOURCE, row['schema_name'], row['_dd_statement_id'], row['query_signature']
 
-    return DIGEST_STATEMENT_SOURCE, row['schema_name'], row['digest']
+    # Include `query_signature` so rows in separate `_statement_rows` buckets never share a state key.
+    return DIGEST_STATEMENT_SOURCE, row['schema_name'], row['digest'], row['query_signature']
 
 
 def _strip_internal_columns(row):
@@ -94,13 +95,13 @@ def _merge_rows_by_query_signature(rows):
     return list(merged_rows.values())
 
 
-class MySQLStatementMetrics(ManagedAuthConnectionMixin, DBMAsyncJob):
+class MySQLStatementMetrics(MySQLAsyncJob):
     """
     MySQLStatementMetrics collects database metrics per normalized MySQL statement
     """
 
-    def __init__(self, check, config, connection_args_provider, uses_managed_auth=False):
-        # (MySql, MySQLConfig, Callable, bool) -> None
+    def __init__(self, check, config):
+        # (MySql, MySQLConfig) -> None
         collection_interval = float(config.statement_metrics_config.get('collection_interval', 10))
         if collection_interval <= 0:
             collection_interval = 10
@@ -118,10 +119,6 @@ class MySQLStatementMetrics(ManagedAuthConnectionMixin, DBMAsyncJob):
         self._check = check
         self._collect_prepared_statements = None
         self._metric_collection_interval = collection_interval
-        self._connection_args_provider = connection_args_provider
-        self._uses_managed_auth = uses_managed_auth
-        self._db_created_at = 0
-        self._db = None
         self._config = config
         self.log = get_check_logger()
         self._state = StatementMetrics()
@@ -145,16 +142,6 @@ class MySQLStatementMetrics(ManagedAuthConnectionMixin, DBMAsyncJob):
     def shutdown(self) -> None:
         self._close_db_conn()
         self._check = None
-        self._connection_args_provider = None
-
-    def _close_db_conn(self):
-        if self._db:
-            try:
-                self._db.close()
-            except Exception:
-                self._log.debug("Failed to close db connection", exc_info=1)
-            finally:
-                self._db = None
 
     def run_job(self):
         start = time.time()
@@ -237,7 +224,7 @@ class MySQLStatementMetrics(ManagedAuthConnectionMixin, DBMAsyncJob):
 
     def _get_statement_count(self, tags):
         self._raise_if_cancelled()
-        with closing(self._get_db_connection().cursor(CommenterDictCursor)) as cursor:
+        with self._get_connection() as db, closing(db.cursor(CommenterDictCursor)) as cursor:
             cursor.execute("SELECT count(*) AS count from performance_schema.events_statements_summary_by_digest")
 
             rows = cursor.fetchall() or []  # type: ignore
@@ -345,7 +332,7 @@ class MySQLStatementMetrics(ManagedAuthConnectionMixin, DBMAsyncJob):
                 """
 
         self._raise_if_cancelled()
-        with closing(self._get_db_connection().cursor(CommenterDictCursor)) as cursor:
+        with self._get_connection() as db, closing(db.cursor(CommenterDictCursor)) as cursor:
             args = [self._last_seen] if only_query_recent_statements else None
             cursor.execute(sql_statement_summary, args)
 
@@ -359,10 +346,16 @@ class MySQLStatementMetrics(ManagedAuthConnectionMixin, DBMAsyncJob):
     def _filter_query_rows(self, rows):
         # type: (List[PyMysqlRow]) -> List[PyMysqlRow]
         """
-        Filter out rows that are EXPLAIN statements
+        Filter out EXPLAIN statements and torn digest-table rows (null `digest` with non-null `digest_text`)
+        that MySQL can return when a lockless scan of `events_statements_summary_by_digest` races with TRUNCATE.
         """
         return [
-            row for row in rows if row['digest_text'] is None or not row['digest_text'].lower().startswith('explain')
+            row
+            for row in rows
+            if (row['digest_text'] is None or not row['digest_text'].lower().startswith('explain'))
+            and not (
+                row.get('_dd_statement_id') is None and row.get('digest') is None and row['digest_text'] is not None
+            )
         ]
 
     def _normalize_queries(self, rows):
@@ -402,7 +395,24 @@ class MySQLStatementMetrics(ManagedAuthConnectionMixin, DBMAsyncJob):
             digest_rows[_row_state_key(row)] = row
             self._statement_rows[key] = digest_rows
 
+        self._drop_deallocated_prepared_statements(rows)
+
         return [row for statement_row in self._statement_rows.values() for row in statement_row.values()]
+
+    def _drop_deallocated_prepared_statements(self, rows: list[Row]) -> None:
+        """
+        `prepared_statements_instances` is read in full on each run, so an instance missing from `rows` has normally
+        been deallocated and will not report again. Writing to a signature refreshes the cache TTL, so without this the
+        rows of an active signature would accumulate forever. An allocated instance dropped by the query LIMIT loses
+        only its baseline: if it returns, it is baselined again rather than reported as a large delta.
+        """
+        current_keys = {_row_state_key(row) for row in rows}
+        for key, digest_rows in list(self._statement_rows.items()):
+            for state_key in list(digest_rows):
+                if state_key[0] == PREPARED_STATEMENT_SOURCE and state_key not in current_keys:
+                    del digest_rows[state_key]
+            if not digest_rows:
+                del self._statement_rows[key]
 
     def _rows_to_fqt_events(self, rows, tags):
         for row in rows:

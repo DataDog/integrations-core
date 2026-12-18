@@ -1,0 +1,10 @@
+{
+  "interface_type": "api",
+  "source_type_id": 96333497,
+  "source_type_name": "Kong AI Gateway API",
+  "interface_title": "AI usage and costs",
+  "is_primary": false,
+  "auto_install": false,
+  "creates_events": false,
+  "supports_ddr_coordinated_failover": false
+}

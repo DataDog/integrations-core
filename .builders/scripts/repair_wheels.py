@@ -6,6 +6,7 @@ import io
 import os
 import re
 import shutil
+import subprocess
 import sys
 import tempfile
 from fnmatch import fnmatch
@@ -13,10 +14,11 @@ from pathlib import Path
 from typing import NamedTuple
 from zipfile import ZipFile
 
-from utils import iter_wheels
+from utils import iter_wheels, wheel_supports_macos
 
 
 MACOS_DDTRACE_LIBDDWAF_PATTERN = 'ddtrace/appsec/_ddwaf/libddwaf/*/lib/libddwaf.dylib'
+ORIGIN_RPATH_ENTRY = re.compile(r'\$(?:ORIGIN|\{ORIGIN\})(?P<subdir>/.*)?')
 
 
 def find_patterns_in_wheel(wheel: Path, patterns: list[str]) -> list[str]:
@@ -113,6 +115,55 @@ def check_unacceptable_files(
         sys.exit(1)
 
 
+def rpath_entries_inside_wheel(rpath: str, elf_dir: Path, wheel_root: Path) -> list[str]:
+    """Return the entries of `rpath` that resolve to a directory inside the wheel.
+
+    Only `$ORIGIN`-relative entries qualify. Absolute entries point at the build host, and the loader resolves
+    anything else, such as `$$ORIGIN` or an empty entry, relative to the working directory.
+    """
+    kept = []
+    for entry in rpath.split(':'):
+        match = ORIGIN_RPATH_ENTRY.fullmatch(entry)
+        if match and Path(os.path.normpath(f'{elf_dir}{match["subdir"] or ""}')).is_relative_to(wheel_root):
+            kept.append(entry)
+    return kept
+
+
+def remove_rpaths_outside_wheel(wheel: Path, patcher) -> dict[str, tuple[str, str]]:
+    """Rewrite `wheel` in place so that the RPATH of every ELF file only points inside the wheel.
+
+    auditwheel already drops other entries from the files it patches, but leaves untouched the files that link
+    no library it bundles. Returns the old and new RPATH of every file that changed, keyed by its path in the wheel.
+    """
+    from auditwheel.elfutils import elf_file_filter
+    from auditwheel.wheeltools import InWheelCtx
+
+    wheel = wheel.resolve()
+    changed: dict[str, tuple[str, str]] = {}
+    with InWheelCtx(str(wheel)) as ctx:
+        wheel_root = Path(ctx.path)
+        for name, _ in elf_file_filter(ctx.iter_files()):
+            path = wheel_root / name
+            rpath = patcher.get_rpath(str(path))
+            if not rpath:
+                continue
+
+            kept = ':'.join(rpath_entries_inside_wheel(rpath, path.parent, wheel_root))
+            if kept == rpath:
+                continue
+
+            if kept:
+                patcher.set_rpath(str(path), kept)
+            else:
+                subprocess.check_call(['patchelf', '--remove-rpath', str(path)])
+            changed[name] = (rpath, kept)
+
+        if changed:
+            ctx.out_wheel = str(wheel)
+
+    return changed
+
+
 def repair_linux(source_built_dir: str, source_external_dir: str, built_dir: str, external_dir: str) -> None:
     from auditwheel.patcher import Patchelf
     from auditwheel.policy import WheelPolicies
@@ -152,17 +203,18 @@ def repair_linux(source_built_dir: str, source_external_dir: str, built_dir: str
         shutil.move(wheel, external_dir)
         continue
 
+    patcher = Patchelf()
     for wheel in iter_wheels(source_built_dir):
         print(f'--> {wheel.name}')
         try:
-            repair_wheel(
+            repaired_wheel = repair_wheel(
                 policies,
                 str(wheel),
                 abis=abis,
                 lib_sdir='.libs',
                 out_dir=built_dir,
                 update_tags=True,
-                patcher=Patchelf(),
+                patcher=patcher,
                 exclude=exclusions,
             )
         except NonPlatformWheel:
@@ -174,10 +226,12 @@ def repair_linux(source_built_dir: str, source_external_dir: str, built_dir: str
         else:
             print('Repaired wheel')
 
+        if repaired_wheel is not None:
+            for name, (old_rpath, new_rpath) in remove_rpaths_outside_wheel(Path(repaired_wheel), patcher).items():
+                print(f'Removed RPATH entries outside the wheel from {name}: {old_rpath!r} -> {new_rpath!r}')
+
 
 def repair_windows(source_built_dir: str, source_external_dir: str, built_dir: str, external_dir: str) -> None:
-    import subprocess
-
     exclusions = ['mqic.dll']
 
     external_invalid_file_patterns = [
@@ -266,6 +320,8 @@ def repair_darwin(source_built_dir: str, source_external_dir: str, built_dir: st
         return not any(excl.search(libname) for excl in exclusions)
 
     min_macos_version = Version(os.environ["MACOSX_DEPLOYMENT_TARGET"])
+    macos_target = (min_macos_version.major, min_macos_version.minor)
+    arch = os.uname().machine
 
     for wheel in iter_wheels(source_external_dir):
         print(f'--> {wheel.name}')
@@ -273,6 +329,14 @@ def repair_darwin(source_built_dir: str, source_external_dir: str, built_dir: st
         if wheel_name.name == 'ddtrace' and find_patterns_in_wheel(wheel, [MACOS_DDTRACE_LIBDDWAF_PATTERN]):
             shutil.move(wheel, Path(source_built_dir) / wheel.name)
             continue
+        # build_wheels.py already swapped incompatible wheels for compatible ones of the same release where one
+        # exists. Built wheels get this check from delocate below; external wheels only get it here.
+        if not wheel_supports_macos(wheel.name, macos_target, arch):
+            raise RuntimeError(
+                f'External wheel {wheel.name} does not support macOS {min_macos_version} on {arch} and no wheel '
+                'of the same release that does could be downloaded; build it from source by adding it to '
+                '`always_build` in images/macos/extra_build.sh'
+            )
         print('Using existing wheel')
         shutil.move(wheel, external_dir)
 

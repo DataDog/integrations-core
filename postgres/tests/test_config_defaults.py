@@ -56,8 +56,6 @@ EXPECTED_DEFAULTS = {
     'max_relations': 300,
     # === Database filtering ===
     'ignore_databases': [
-        'template0',
-        'template1',
         'rdsadmin',
         'azure_maintenance',
         'cloudsqladmin',
@@ -133,8 +131,6 @@ EXPECTED_DEFAULTS = {
         'max_query_duration': 60,
         'include_databases': [],
         'exclude_databases': [
-            'template0',
-            'template1',
             'rdsadmin',
             'azure_maintenance',
             'cloudsqladmin',
@@ -145,6 +141,20 @@ EXPECTED_DEFAULTS = {
         'exclude_schemas': [],
         'include_tables': [],
         'exclude_tables': [],
+    },
+    # === DBM: Role collection ===
+    'collect_roles': {
+        'enabled': False,
+        'collection_interval': 600,
+        'max_query_duration': 60,
+        'include_databases': [],
+        'exclude_databases': [
+            'rdsadmin',
+            'azure_maintenance',
+            'cloudsqladmin',
+            'alloydbadmin',
+            'alloydbmetadata',
+        ],
     },
     # === DBM: Obfuscator options ===
     'obfuscator_options': {
@@ -171,8 +181,6 @@ EXPECTED_DEFAULTS = {
         'max_databases': 100,
         'refresh': 600,
         'exclude': [
-            'template0',
-            'template1',
             'rdsadmin',
             'azure_maintenance',
             'cloudsqladmin',

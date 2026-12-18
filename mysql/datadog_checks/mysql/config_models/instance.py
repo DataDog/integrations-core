@@ -13,6 +13,7 @@ from types import MappingProxyType
 from typing import Any, Optional
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from typing_extensions import Literal
 
 from datadog_checks.base.utils.functions import identity
 from datadog_checks.base.utils.models import validation
@@ -49,6 +50,14 @@ class Azure(BaseModel):
     )
     deployment_type: Optional[str] = None
     fully_qualified_domain_name: Optional[str] = None
+
+
+class CollectRawQueryStatement(BaseModel):
+    model_config = ConfigDict(
+        arbitrary_types_allowed=True,
+        frozen=True,
+    )
+    enabled: Optional[bool] = None
 
 
 class CollectSchemas(BaseModel):
@@ -275,6 +284,7 @@ class Ssl(BaseModel):
     cert: Optional[str] = None
     check_hostname: Optional[bool] = None
     key: Optional[str] = None
+    mode: Optional[Literal['disabled', 'preferred', 'required', 'verify_ca', 'verify_identity']] = None
 
 
 class InstanceConfig(BaseModel):
@@ -288,6 +298,7 @@ class InstanceConfig(BaseModel):
     aws: Optional[Aws] = None
     azure: Optional[Azure] = None
     charset: Optional[str] = None
+    collect_raw_query_statement: Optional[CollectRawQueryStatement] = None
     collect_schemas: Optional[CollectSchemas] = None
     collect_settings: Optional[CollectSettings] = None
     connect_timeout: Optional[float] = None

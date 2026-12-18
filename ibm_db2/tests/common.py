@@ -9,11 +9,12 @@ HERE = get_here()
 COMPOSE_FILE = os.path.join(HERE, 'docker', 'docker-compose.yaml')
 
 HOST = get_docker_hostname()
-PORT = '50000'
+PORT = os.getenv('DB2_PORT', '50000')
 DB = 'datadog'
 USERNAME = 'db2inst1'
 PASSWORD = 'db2inst1-pwd'
 DB2_VERSION = os.getenv('DB2_VERSION')
+DB2_CONTAINER_NAME = os.getenv('DB2_CONTAINER_NAME') or 'ibm_db2'
 
 CONFIG = {
     'db': DB,
