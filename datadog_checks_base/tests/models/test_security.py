@@ -5,12 +5,160 @@
 Tests for security validation of configuration fields marked with `require_trusted_provider: true`.
 """
 
+from typing import Any
+
 import pytest
 
 from datadog_checks.base import AgentCheck
-from datadog_checks.base.utils.models.validation.security import SecurityConfig
+from datadog_checks.base.utils.models.validation.security import (
+    SecurityConfig,
+    check_secure_field_paths,
+    validate_require_trusted_provider,
+)
+from datadog_checks.base.utils.models.validation.utils import make_immutable
 
 from .config_models import ConfigMixin
+
+
+def untrusted_security_config(**kwargs: Any) -> SecurityConfig:
+    return SecurityConfig(check_name='test', provider='kubernetes', ignore_untrusted_file_params=True, **kwargs)
+
+
+def test_check_secure_field_paths_blocks_nested_field_from_untrusted_provider():
+    """A nested secure field addressed by a dotted path is blocked from an untrusted provider."""
+    config = {'ssl': {'ca': '/etc/ssl/ca.pem'}}
+    with pytest.raises(ValueError, match="ssl.ca.*not allowed from untrusted provider"):
+        check_secure_field_paths(config, frozenset(['ssl.ca']), untrusted_security_config())
+
+
+@pytest.mark.parametrize(
+    'config',
+    [
+        pytest.param({}, id='absent parent'),
+        pytest.param({'ssl': {}}, id='absent key'),
+        # The config model rejects this shape; the helper only validates paths that resolve.
+        pytest.param({'ssl': '/etc/certs'}, id='scalar parent'),
+        pytest.param({'ssl': {'ca': None}}, id='explicit null'),
+    ],
+)
+def test_check_secure_field_paths_skips_unresolved_or_null_values(config):
+    check_secure_field_paths(config, frozenset(['ssl.ca']), untrusted_security_config())
+
+
+@pytest.mark.parametrize(
+    'value, allowed',
+    [
+        pytest.param(['/etc/allowed/a.pem', '/etc/allowed/b.pem'], True, id='every item allowlisted'),
+        pytest.param(['/etc/allowed/a.pem', '/etc/other/b.pem'], False, id='one item outside'),
+        pytest.param(None, True, id='null'),
+    ],
+)
+def test_list_and_null_values_follow_the_same_rule_nested_and_top_level(value, allowed):
+    """A list passes only if every item does, and null names no file, for nested and top-level fields alike."""
+    security_config = untrusted_security_config(file_paths_allowlist=['/etc/allowed'])
+    assert validate_require_trusted_provider('custom_jar_paths', value, security_config) is allowed
+    nested = lambda: check_secure_field_paths({'ssl': {'ca': value}}, frozenset(['ssl.ca']), security_config)  # noqa: E731
+    if allowed:
+        nested()
+    else:
+        with pytest.raises(ValueError, match="ssl.ca"):
+            nested()
+
+
+@pytest.mark.parametrize(
+    'value',
+    [
+        pytest.param([], id='empty'),
+        pytest.param(['/etc/allowed/query.sql'], id='allowlisted strings'),
+        pytest.param([{'query': 'SELECT 1'}], id='query'),
+    ],
+)
+@pytest.mark.parametrize('field_name', ['custom_queries', 'options.custom_queries'])
+def test_query_fields_have_no_allowlist_escape(field_name, value):
+    """Raw SQL cannot be judged by a path allowlist, so any non-null value is refused, nested or not."""
+    security_config = untrusted_security_config(file_paths_allowlist=['/etc/allowed'])
+    assert not validate_require_trusted_provider(field_name, value, security_config)
+
+
+def test_check_secure_field_paths_reports_every_violation_in_path_order():
+    config = {'tls': {'cert': '/etc/a.pem'}, 'ssl': {'ca': '/etc/b.pem', 'key': '/etc/c.pem'}}
+    paths = frozenset(['tls.cert', 'ssl.key', 'ssl.ca'])
+    with pytest.raises(ValueError) as e:
+        check_secure_field_paths(config, paths, untrusted_security_config())
+    reported = [message.split("'")[1] for message in str(e.value).split('; ')]
+    assert reported == ['ssl.ca', 'ssl.key', 'tls.cert']
+
+
+def test_check_secure_field_paths_allows_via_allowlist():
+    """A nested field whose path is in the allowlist is allowed."""
+    config = {'ssl': {'ca': '/etc/ssl/ca.pem'}}
+    check_secure_field_paths(
+        config, frozenset(['ssl.ca']), untrusted_security_config(file_paths_allowlist=['/etc/ssl'])
+    )
+
+
+def test_check_secure_field_paths_allows_from_trusted_provider():
+    """A nested field from a trusted provider is allowed."""
+    config = {'ssl': {'ca': '/etc/ssl/ca.pem'}}
+    security_config = SecurityConfig(check_name='test', provider='file', ignore_untrusted_file_params=True)
+    check_secure_field_paths(config, frozenset(['ssl.ca']), security_config)
+
+
+def test_check_secure_field_paths_descends_into_lists():
+    """A path crossing a list of objects is validated for every item."""
+    # The first item is allowlisted, so the error can only come from validating the second.
+    config = {'profiles': [{'definition_file': '/etc/allowed/a.yaml'}, {'definition_file': '/etc/b.yaml'}]}
+    with pytest.raises(ValueError, match="profiles.definition_file.*not allowed from untrusted provider"):
+        check_secure_field_paths(
+            config,
+            frozenset(['profiles.definition_file']),
+            untrusted_security_config(file_paths_allowlist=['/etc/allowed']),
+        )
+
+
+def test_check_secure_field_paths_validates_immutable_config():
+    """An immutable config view is traversed instead of being skipped as if nothing were configured."""
+    config = make_immutable({'ssl': {'ca': '/etc/ssl/ca.pem'}})
+    with pytest.raises(ValueError, match="ssl.ca.*not allowed from untrusted provider"):
+        check_secure_field_paths(config, frozenset(['ssl.ca']), untrusted_security_config())
+
+
+def auth_token_config(reader: dict[str, str], wrap: str) -> Any:
+    token = {'reader': reader}
+    if wrap == 'immutable':
+        token = make_immutable(token)
+    elif wrap == 'immutable_reader':
+        token = {'reader': make_immutable(reader)}
+    return {'rest_api_options': {'auth_token': token}}
+
+
+AUTH_TOKEN_WRAPS = pytest.mark.parametrize('wrap', ['dict', 'immutable', 'immutable_reader'])
+
+
+@AUTH_TOKEN_WRAPS
+def test_check_secure_field_paths_blocks_nested_auth_token_file_reader(wrap):
+    """A nested auth_token with a file reader is validated like a top-level auth_token, mutable or not."""
+    config = auth_token_config({'type': 'file', 'path': '/var/secret'}, wrap)
+    with pytest.raises(ValueError, match="rest_api_options.auth_token.*not allowed from untrusted provider"):
+        check_secure_field_paths(config, frozenset(['rest_api_options.auth_token']), untrusted_security_config())
+
+
+@AUTH_TOKEN_WRAPS
+def test_check_secure_field_paths_allows_nested_auth_token_file_reader_via_allowlist(wrap):
+    """A nested auth_token file reader whose path is allowlisted is allowed, mutable or not."""
+    config = auth_token_config({'type': 'file', 'path': '/var/secret'}, wrap)
+    check_secure_field_paths(
+        config,
+        frozenset(['rest_api_options.auth_token']),
+        untrusted_security_config(file_paths_allowlist=['/var']),
+    )
+
+
+@AUTH_TOKEN_WRAPS
+def test_check_secure_field_paths_allows_nested_auth_token_without_file_reader(wrap):
+    """A nested auth_token with a non-file reader has no local path and is allowed, mutable or not."""
+    config = auth_token_config({'type': 'oauth', 'url': 'https://example.com'}, wrap)
+    check_secure_field_paths(config, frozenset(['rest_api_options.auth_token']), untrusted_security_config())
 
 
 class Check(AgentCheck, ConfigMixin):

@@ -34,7 +34,7 @@ datadog-ceph==4.5.1; sys_platform != 'win32'
 datadog-cert-manager==6.4.2
 datadog-checkpoint-harmony-endpoint==1.2.0
 datadog-checkpoint-quantum-firewall==1.3.0
-datadog-checks-base==38.12.0
+datadog-checks-base==39.1.0
 datadog-checks-dependency-provider==3.2.0
 datadog-checks-downloader==9.4.1
 datadog-cilium==8.0.0
@@ -123,7 +123,7 @@ datadog-ivanti-connect-secure==1.2.0
 datadog-jboss-wildfly==3.4.0
 datadog-journald==3.2.0
 datadog-juniper-srx-firewall==1.3.0
-datadog-kafka-actions==2.12.0
+datadog-kafka-actions==2.13.0
 datadog-kafka-consumer==10.0.0
 datadog-kafka==4.6.0
 datadog-kai-scheduler==1.2.0; sys_platform == 'linux2'
@@ -167,7 +167,7 @@ datadog-mesos-slave==6.4.0; sys_platform != 'win32'
 datadog-microsoft-dns==1.2.0; sys_platform == 'win32'
 datadog-microsoft-sysmon==1.2.0; sys_platform == 'win32'
 datadog-milvus==3.0.0
-datadog-mongo==11.2.0
+datadog-mongo==11.3.0
 datadog-mysql==15.25.0
 datadog-n8n==2.1.2
 datadog-nagios==3.4.0

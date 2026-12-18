@@ -4,6 +4,7 @@
 
 import logging
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock
 
@@ -21,6 +22,7 @@ from ddev.ai.run_events import RunEvents
 from ddev.ai.runtime.checkpoints import CheckpointManager, CheckpointStatus
 from ddev.ai.runtime.notices import RunErrored
 from ddev.ai.runtime.orchestrator import PhaseOrchestrator
+from ddev.ai.runtime.tokens import DirectTokenProducer
 from ddev.ai.tools.fs.file_access_policy import FileAccessPolicy
 from ddev.event_bus.exceptions import FatalProcessingError, HookName, OrchestratorHookError
 
@@ -39,7 +41,7 @@ def file_access_policy(tmp_path) -> FileAccessPolicy:
 
 @pytest.fixture
 def provider_registry() -> AgentProviderRegistry:
-    registry = AgentProviderRegistry()
+    registry = AgentProviderRegistry(make_direct_tokens=lambda: DirectTokenProducer({"anthropic": lambda: "test"}))
     provider = MagicMock()
     provider.default_model.return_value = DEFAULT_MODEL
     provider.supported_models.return_value = frozenset({DEFAULT_MODEL})
@@ -92,7 +94,15 @@ def make_orchestrator(file_access_policy, provider_registry, tmp_path):
             provider_registry=provider_registry,
         )
         resolved = engine.get_flow(flow_name)
+        resume = None
+        if overrides.pop("resume", False):
+            resume = engine.resolve_resume(
+                flow_name,
+                tmp_path,
+                SimpleNamespace(anthropic_api_key="test", use_ai_gateway=False, models_catalog=None),
+            )
         kwargs: dict[str, Any] = {
+            "resume": resume,
             "resolved_flow": resolved,
             "phase_registry": registry,
             "checkpoint_path": tmp_path / "checkpoints.yaml",

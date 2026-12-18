@@ -7,18 +7,23 @@ from __future__ import annotations
 
 from collections.abc import Iterator
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from textual.binding import Binding
 from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.widget import Widget
 from textual.widgets import Button, Static
 
-from ddev.ai.config.models import AgentConfig, ResolvedFlow
+from ddev.ai.config.models import AgentConfig, FlowResult, ResolvedFlow
+from ddev.cli.meta.ai.tui.runs import ai_runs_dir, flow_resume_state
 from ddev.cli.meta.ai.tui.screens.base import TogoScreen
 from ddev.cli.meta.ai.tui.screens.launch_modal import LaunchInputValues
 from ddev.cli.meta.ai.tui.screens.phase_config import PhaseConfigScreen
 from ddev.cli.meta.ai.tui.status import RunStatus
 from ddev.cli.meta.ai.tui.widgets.pipeline_graph import PhaseSelected, PipelineGraph
+
+if TYPE_CHECKING:
+    from ddev.ai.config.engine import ResumeConfiguration
 
 
 class FlowScreen(TogoScreen):
@@ -34,10 +39,15 @@ class FlowScreen(TogoScreen):
         self,
         flow: ResolvedFlow,
         runs_dir: Path | None = None,
+        *,
+        broken_result: FlowResult | None = None,
+        resume_config: ResumeConfiguration | None = None,
     ) -> None:
         super().__init__()
         self.flow = flow
         self._runs_dir = runs_dir
+        self._broken_result = broken_result
+        self._resume_config = resume_config
         self._togo_title = flow.name or "Flow"
 
     def compose_body(self) -> Iterator[Widget]:
@@ -54,7 +64,9 @@ class FlowScreen(TogoScreen):
 
         with Horizontal(id="actions"):
             yield Button("Back", id="back")
-            yield Button("Launch ▶", id="launch-btn", variant="primary")
+            yield Button("Launch ▶", id="launch-btn", variant="primary", disabled=self._broken_result is not None)
+            if self._broken_result is not None:
+                yield Button("Diagnostics", id="diagnostics")
             resume_btn = Button("Resume", id="resume", variant="warning")
             resume_btn.display = False
             yield resume_btn
@@ -65,6 +77,8 @@ class FlowScreen(TogoScreen):
         with overview:
             if self.flow.description:
                 yield Static(self.flow.description, id="flow-description", classes="desc")
+            if self._broken_result is not None:
+                yield Static("Fix the current flow configuration before launching a new run.", markup=False)
 
             if self.flow.agents:
                 yield Static("AGENTS", classes="eyebrow")
@@ -86,15 +100,12 @@ class FlowScreen(TogoScreen):
             if config.tools:
                 yield Static(" · ".join(config.tools), classes="flow-agent-tools")
 
-    def on_mount(self) -> None:
-        from ddev.cli.meta.ai.tui.runs import ai_runs_dir, has_resumable_run
-
+    def on_screen_resume(self) -> None:
         runs_dir = self._runs_dir or ai_runs_dir(self.togo_app.ddev_app.repo.path)
-        if has_resumable_run(self.flow, runs_dir):
-            try:
-                self.query_one("#resume").display = True
-            except Exception:
-                pass
+        resumable, completed = flow_resume_state(self.flow, runs_dir)
+        self.query_one("#resume", Button).display = resumable
+        graph = self.query_one("#flow-pipeline", PipelineGraph)
+        graph.update_statuses(dict.fromkeys(completed, RunStatus.CHECKPOINTED))
 
     def on_phase_selected(self, event: PhaseSelected) -> None:
         self.app.push_screen(PhaseConfigScreen(self.flow, event.phase_id))
@@ -107,8 +118,14 @@ class FlowScreen(TogoScreen):
                 self.action_launch()
             case "resume":
                 self._do_resume()
+            case "diagnostics" if self._broken_result is not None:
+                from ddev.cli.meta.ai.tui.screens.diagnostics_modal import FlowDiagnosticsModal
+
+                self.app.push_screen(FlowDiagnosticsModal(self._broken_result))
 
     def action_launch(self) -> None:
+        if self._broken_result is not None:
+            return
         from ddev.cli.meta.ai.tui.screens.execution import ExecutionScreen
         from ddev.cli.meta.ai.tui.screens.launch_modal import LaunchModal
 
@@ -130,6 +147,7 @@ class FlowScreen(TogoScreen):
                         runtime_variables=values,
                         resume=True,
                         runs_dir=self._runs_dir,
+                        resume_config=self._resume_config,
                     )
                 )
 
