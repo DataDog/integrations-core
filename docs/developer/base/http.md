@@ -68,9 +68,13 @@ enabled backend-neutral mode ignore this setting. An invalid selection or a miss
 error rather than falling back.
 
 The opt-in uses httpx2 for HTTP transport and keeps Requests request preparation, authentication handlers, cookies, and
-redirect handling. It does not switch all Agent traffic to httpx2 or make Requests removable. The experimental transport
-rejects effective `tls_use_host_header` identity overrides, SOCKS4/4a proxies, and `socks5://` proxies that require local DNS
-resolution. It supports `socks5h://` for proxy-side DNS; use Requests for configurations that need the unsupported modes.
+redirect handling. It does not switch all Agent traffic to httpx2 or make Requests removable.
+
+The httpx2 backend does not support SOCKS4 or SOCKS4a. It also rejects any selected `socks5://` proxy before connecting,
+regardless of the destination, without bypassing the proxy or falling back to Requests. Keep the default Requests backend
+if you need Agent-side DNS. Use `socks5h://` with httpx2 only if the proxy can resolve your destinations: the proxy performs
+DNS resolution in that mode, not the Agent. The httpx2 backend also rejects `tls_use_host_header` when it would override the
+certificate verification name independently of SNI; keep Requests for that configuration.
 
 ### Testing configuration
 
