@@ -30,7 +30,7 @@ from datadog_checks.base.utils.requests_adapter import HTTPSProxyTLSAdapter
 from datadog_checks.base.utils.tls import TlsConfig
 from datadog_checks.dev.utils import ON_WINDOWS
 
-from .common import cert_builder, cert_name, private_key, run_server, write_cert
+from .common import cert_builder, cert_name, private_key, run_server, self_signed_tls_server, write_cert
 
 pytestmark = [pytest.mark.unit]
 
@@ -75,7 +75,6 @@ def test_http_client_rejects_incompatible_pin_options(monkeypatch, url, instance
 def test_http_client_pinned_connection(monkeypatch, caplog, tmp_path, scenario):
     requests_seen = []
     request_lines = []
-    handshakes = []
 
     class TokenHandler(BaseHTTPRequestHandler):
         def parse_request(self):
@@ -91,25 +90,8 @@ def test_http_client_pinned_connection(monkeypatch, caplog, tmp_path, scenario):
         def log_message(self, *args):
             pass
 
-    key = private_key()
-    name = cert_name('self-signed Service Fabric fixture')
-    certificate = cert_builder(name, name, key).sign(key, hashes.SHA256())
-    cert_path, key_path = tmp_path / 'certificate.pem', tmp_path / 'key.pem'
-    write_cert(cert_path, certificate)
-    key_path.write_bytes(
-        key.private_bytes(
-            serialization.Encoding.PEM,
-            serialization.PrivateFormat.PKCS8,
-            serialization.NoEncryption(),
-        )
-    )
-    ssl_context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-    ssl_context.load_cert_chain(cert_path, key_path)
-    ssl_context.sni_callback = lambda *args: handshakes.append(True)
-    server = ThreadingHTTPServer(('127.0.0.1', 0), TokenHandler)
-    server.socket = ssl_context.wrap_socket(server.socket, server_side=True)
+    server, fingerprint, handshakes = self_signed_tls_server(tmp_path, TokenHandler)
     host = f'127.0.0.1:{server.server_port}'
-    fingerprint = certificate.fingerprint(hashes.SHA1()).hex().upper()
     secret = 'synthetic-service-fabric-secret'
     monkeypatch.setenv('HTTPS_PROXY', 'http://127.0.0.1:1')
     monkeypatch.setenv('NO_PROXY', '')

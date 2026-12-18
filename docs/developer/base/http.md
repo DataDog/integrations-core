@@ -103,14 +103,15 @@ client = create_http_client({}, {}, agnostic=True, aia_chasing_max_depth=0)
 The `fake_http` fixture does not patch the module-level factory. Tests for a base utility that calls it directly should
 patch that utility's factory reference or exercise the real client.
 
-- **`aia_chasing_max_depth`**: Limits how far the client follows Authority Information Access (AIA) issuer links after a
-  TLS error. Set it to `0` to disable issuer lookups.
-- **`tls_server_name`**: Overrides the origin's TLS name unless Host-header mode is in use.
-- **`tls_verify_proxy`**: Verifies HTTPS proxies separately from the origin, using system trust.
-- **`tls_client_cert_error`**: Uses the supplied exception type for local client certificate or key loading failures.
-  Does not change handshake or request errors.
-- **`tls_server_fingerprint`**: Pins a provisioned SHA-1 leaf certificate fingerprint (40 hexadecimal digits) for a
-  private endpoint. The pin replaces CA and hostname verification: the client checks the peer certificate on the actual
+- **Issuer lookup depth.** `aia_chasing_max_depth` limits how far the client follows Authority Information Access (AIA)
+  issuer links after a TLS error. Set it to `0` to disable issuer lookups.
+- **Origin TLS name.** `tls_server_name` overrides the origin's TLS name unless Host-header mode is in use.
+- **Proxy verification.** `tls_verify_proxy` verifies HTTPS proxies separately from the origin, using system trust.
+- **Client certificate errors.** `tls_client_cert_error` uses the supplied exception type for local client certificate
+  or key loading failures. It does not change handshake or request errors.
+- **Endpoint certificate pinning.** `tls_server_fingerprint` pins a provisioned SHA-1 leaf certificate fingerprint
+  (40 hexadecimal digits) for a private endpoint. The pin replaces CA and hostname verification: the client checks the
+  peer certificate on the actual
   TLS connection before sending any HTTP bytes. A mismatch fails closed without sending the request. This mode requires
   direct HTTPS and does not use proxies, redirects, connection reuse, or AIA fallback. Requests that configure a client
   certificate, private key, or separate auth-token handler are rejected. CA and hostname settings, TLS name overrides

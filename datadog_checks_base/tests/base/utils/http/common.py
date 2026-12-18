@@ -4,16 +4,19 @@
 
 import datetime
 import os
+import ssl
 from collections import OrderedDict, deque
 from collections.abc import Iterable, Iterator, Mapping
 from contextlib import contextmanager
 from http.client import responses as http_reasons
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 from threading import Thread
 from typing import Any
 
 import requests
 from cryptography import x509
-from cryptography.hazmat.primitives import serialization
+from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 from cryptography.x509.oid import NameOID
 from requests.adapters import HTTPAdapter
@@ -193,3 +196,29 @@ def run_server(server):
 
 def write_cert(path, cert):
     path.write_bytes(cert.public_bytes(serialization.Encoding.PEM))
+
+
+def self_signed_tls_server(
+    tmp_path: Path, handler: type[BaseHTTPRequestHandler]
+) -> tuple[ThreadingHTTPServer, str, list[bool]]:
+    """Create a loopback TLS listener and return its leaf fingerprint and handshake observations."""
+    handshakes: list[bool] = []
+    key = private_key()
+    name = cert_name('self-signed TLS fixture')
+    certificate = cert_builder(name, name, key).sign(key, hashes.SHA256())
+    cert_path, key_path = tmp_path / 'certificate.pem', tmp_path / 'key.pem'
+    write_cert(cert_path, certificate)
+    key_path.write_bytes(
+        key.private_bytes(
+            serialization.Encoding.PEM,
+            serialization.PrivateFormat.PKCS8,
+            serialization.NoEncryption(),
+        )
+    )
+    ssl_context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    ssl_context.load_cert_chain(cert_path, key_path)
+    ssl_context.sni_callback = lambda *args: handshakes.append(True)
+    server = ThreadingHTTPServer(('127.0.0.1', 0), handler)
+    server.socket = ssl_context.wrap_socket(server.socket, server_side=True)
+    fingerprint = certificate.fingerprint(hashes.SHA1()).hex().upper()
+    return server, fingerprint, handshakes

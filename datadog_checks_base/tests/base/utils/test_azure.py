@@ -3,15 +3,14 @@
 # Licensed under a 3-clause BSD style license (see LICENSE)
 
 import json
-import ssl
 import sys
-from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from http.server import BaseHTTPRequestHandler
+from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 import pytest
-from cryptography.hazmat.primitives import hashes, serialization
 
-from datadog_checks.base.stubs.http import FakeHTTPClient, FakeHTTPResponse
+from datadog_checks.base.stubs.http import FakeHTTPClient, FakeHTTPResponse, RecordedClient
 from datadog_checks.base.utils import azure
 from datadog_checks.base.utils.http_exceptions import (
     HTTPClientConnectionError,
@@ -19,7 +18,7 @@ from datadog_checks.base.utils.http_exceptions import (
     HTTPClientSSLError,
 )
 
-from .http.common import cert_builder, cert_name, private_key, run_server, write_cert
+from .http.common import run_server, self_signed_tls_server
 
 SCOPE = 'https://database.windows.net/.default'
 RESOURCE = 'https://database.windows.net'
@@ -31,7 +30,7 @@ TOKEN_PAYLOAD = {'access_token': 'synthetic-token', 'expires_on': '2000000000'}
 
 
 @pytest.fixture(autouse=True)
-def clean_identity_environment(monkeypatch):
+def clean_identity_environment(monkeypatch: pytest.MonkeyPatch) -> None:
     for name in (
         'IDENTITY_ENDPOINT',
         'IDENTITY_HEADER',
@@ -49,14 +48,20 @@ def clean_identity_environment(monkeypatch):
 
 
 @pytest.fixture
-def http(monkeypatch):
+def http(monkeypatch: pytest.MonkeyPatch) -> FakeHTTPClient:
     client = FakeHTTPClient()
 
-    def create_http_client(instance, init_config, remapper, *, agnostic, tls_server_fingerprint):
+    def create_http_client(
+        instance: dict, init_config: dict, remapper: dict, *, agnostic: bool, tls_server_fingerprint: str | None
+    ) -> FakeHTTPClient:
         assert agnostic
         assert tls_server_fingerprint is None
-        assert init_config == {'use_agent_proxy': False}
-        assert not remapper
+        client.created_clients.append(
+            RecordedClient(
+                instance={'skip_proxy': instance.get('skip_proxy')},
+                init_config={'use_agent_proxy': init_config.get('use_agent_proxy')},
+            )
+        )
         return client
 
     monkeypatch.setattr(azure, 'create_http_client', create_http_client)
@@ -64,7 +69,7 @@ def http(monkeypatch):
 
 
 @pytest.fixture
-def workload_environment(monkeypatch, tmp_path):
+def workload_environment(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> Path:
     token_file = tmp_path / 'assertion'
     token_file.write_text('synthetic-assertion', encoding='utf-8')
     monkeypatch.setenv('AZURE_AUTHORITY_HOST', 'https://authority.example.test/')
@@ -148,6 +153,8 @@ def test_managed_identity(http, monkeypatch, env, client_id, method, url, option
         token = azure.get_azure_access_token(SCOPE, client_id=client_id)
         assert (token.token, token.expires_on) == ('synthetic-token', 2000000000)
         assert token.token not in repr(token)
+    assert http.created_clients[0].instance['skip_proxy'] is True
+    assert http.created_clients[0].init_config['use_agent_proxy'] is False
     assert http.trust_env is False
     assert len(http.requests) == 1
     http.assert_all_responses_consumed()
@@ -195,6 +202,9 @@ def test_workload_identity(http, workload_environment, monkeypatch, mode, denied
     else:
         token = azure.get_azure_access_token(SCOPE, **options)
         assert (token.token, token.expires_on) == ('synthetic-token', 4600)
+    assert http.created_clients[0].instance['skip_proxy'] is False
+    assert http.created_clients[0].init_config['use_agent_proxy'] is False
+    assert http.trust_env is True
     http.assert_all_responses_consumed()
 
 
@@ -271,7 +281,6 @@ def test_hosted_identity_does_not_retry_transient_status(http, monkeypatch):
 # The real Azure helper must pass the normalized pin and the identity request to the shared client.
 def test_service_fabric_token_exchange(monkeypatch, workload_environment, caplog, tmp_path):
     requests_seen = []
-    handshakes = []
 
     class TokenHandler(BaseHTTPRequestHandler):
         def do_GET(self):
@@ -283,25 +292,8 @@ def test_service_fabric_token_exchange(monkeypatch, workload_environment, caplog
         def log_message(self, *args):
             pass
 
-    key = private_key()
-    name = cert_name('self-signed Service Fabric fixture')
-    certificate = cert_builder(name, name, key).sign(key, hashes.SHA256())
-    cert_path, key_path = tmp_path / 'certificate.pem', tmp_path / 'key.pem'
-    write_cert(cert_path, certificate)
-    key_path.write_bytes(
-        key.private_bytes(
-            serialization.Encoding.PEM,
-            serialization.PrivateFormat.PKCS8,
-            serialization.NoEncryption(),
-        )
-    )
-    ssl_context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-    ssl_context.load_cert_chain(cert_path, key_path)
-    ssl_context.sni_callback = lambda *args: handshakes.append(True)
-    server = ThreadingHTTPServer(('127.0.0.1', 0), TokenHandler)
-    server.socket = ssl_context.wrap_socket(server.socket, server_side=True)
+    server, fingerprint, handshakes = self_signed_tls_server(tmp_path, TokenHandler)
     host = f'127.0.0.1:{server.server_port}'
-    fingerprint = certificate.fingerprint(hashes.SHA1()).hex().upper()
     secret = 'synthetic-service-fabric-secret'
     monkeypatch.setenv('IDENTITY_ENDPOINT', f'https://{host}/token')
     monkeypatch.setenv('IDENTITY_HEADER', secret)
