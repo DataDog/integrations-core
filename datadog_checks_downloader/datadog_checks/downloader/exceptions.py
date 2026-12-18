@@ -8,7 +8,13 @@ import urllib.error
 from requests.exceptions import RequestException
 from securesystemslib.exceptions import Error as SecureSystemsLibError
 from securesystemslib.exceptions import StorageError, UnsupportedLibraryError
-from tuf.api.exceptions import DownloadError, DownloadLengthMismatchError, LengthOrHashMismatchError, RepositoryError
+from tuf.api.exceptions import (
+    DownloadError,
+    DownloadHTTPError,
+    DownloadLengthMismatchError,
+    LengthOrHashMismatchError,
+    RepositoryError,
+)
 
 # Exceptions for the CLI module.
 
@@ -200,6 +206,9 @@ ERROR_CATEGORIES: dict[str, tuple[type[Exception], ...]] = {
 
 
 def download_error_category(exc: BaseException) -> str:
+    # A file that TUF lists but that isn't uploaded yet, as can happen while a release is published.
+    if isinstance(exc, DownloadHTTPError) and exc.status_code == 404:
+        return 'not_found'
     for category, errors in ERROR_CATEGORIES.items():
         if isinstance(exc, errors):
             return category

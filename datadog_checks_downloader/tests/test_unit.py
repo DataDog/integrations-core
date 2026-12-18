@@ -9,6 +9,7 @@ from in_toto.exceptions import LinkNotFoundError
 from securesystemslib.exceptions import StorageError
 from tuf.api.exceptions import (
     DownloadError,
+    DownloadHTTPError,
     DownloadLengthMismatchError,
     ExpiredMetadataError,
     LengthOrHashMismatchError,
@@ -33,6 +34,9 @@ from datadog_checks.downloader.exceptions import (
         pytest.param(NoSuchDatadogPackageVersion('datadog-x', '1.0.0'), 'not_found', id='v1-no-such-version'),
         pytest.param(requests.exceptions.ConnectionError('timeout'), 'network', id='network-connectionerror'),
         pytest.param(DownloadError('boom'), 'network', id='network-downloaderror'),
+        # A file that TUF lists but that isn't uploaded yet.
+        pytest.param(DownloadHTTPError('missing', 404), 'not_found', id='tuf-http-404'),
+        pytest.param(DownloadHTTPError('unavailable', 503), 'network', id='tuf-http-503'),
         pytest.param(TimeoutError('slow'), 'network', id='network-timeout'),
         pytest.param(DigestMismatch('datadog-x', 'a', 'b'), 'integrity', id='digest-mismatch'),
         # TUF's integrity errors subclass its metadata and download errors.
