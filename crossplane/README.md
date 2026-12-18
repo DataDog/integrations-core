@@ -33,13 +33,41 @@ No additional installation is needed on your server.
 
 Follow the [Crossplane metrics guide][9] to expose metrics on the Crossplane core pod and on provider pods. The core pod (container `crossplane`) and provider pods (container `package-runtime`), including Upjet-based providers, serve Prometheus-format metrics at `/metrics` on port `8080` by default.
 
-See the [Autodiscovery Integration Templates][3] for guidance on applying the parameters below. On the core pod, set the annotation through the Crossplane Helm chart's `customAnnotations` value. On provider pods, set it in a `DeploymentRuntimeConfig` referenced by the provider's `runtimeConfigRef`.
+Configure the check with [Autodiscovery annotations][3]. On the core pod, set the annotation through the Crossplane Helm chart's `customAnnotations` value:
 
-| Parameter            | Value                                                      |
-| -------------------- | ---------------------------------------------------------- |
-| `<INTEGRATION_NAME>` | `crossplane`                                               |
-| `<INIT_CONFIG>`      | blank or `{}`                                              |
-| `<INSTANCE_CONFIG>`  | `{"openmetrics_endpoint": "http://%%host%%:8080/metrics"}` |
+```yaml
+customAnnotations:
+  ad.datadoghq.com/crossplane.checks: |
+    {
+      "crossplane": {
+        "init_config": {},
+        "instances": [{"openmetrics_endpoint": "http://%%host%%:8080/metrics"}]
+      }
+    }
+```
+
+On provider pods, set it in a `DeploymentRuntimeConfig` and reference it from each provider's `runtimeConfigRef`:
+
+```yaml
+apiVersion: pkg.crossplane.io/v1beta1
+kind: DeploymentRuntimeConfig
+metadata:
+  name: datadog
+spec:
+  deploymentTemplate:
+    spec:
+      selector: {}
+      template:
+        metadata:
+          annotations:
+            ad.datadoghq.com/package-runtime.checks: |
+              {
+                "crossplane": {
+                  "init_config": {},
+                  "instances": [{"openmetrics_endpoint": "http://%%host%%:8080/metrics"}]
+                }
+              }
+```
 
 Every provider exposes the same metric names, so map the `pkg.crossplane.io/provider` pod label to a `crossplane_provider` tag to tell providers apart. See [Kubernetes tag extraction][10] for how to map pod labels to tags.
 
