@@ -177,6 +177,26 @@ def test_nova_hypervisors_before_pagination_support():
     assert request.kwargs['extra_headers']['OpenStack-API-Version'] == 'compute 2.32'
 
 
+@pytest.mark.parametrize('max_version', ['2.53', '2.87'])
+def test_clouds_yaml_requests_uuid_hypervisor_uptime(max_version: str):
+    # The uptime endpoint accepts UUIDs only at microversion 2.53 or later.
+    hypervisor = {'id': 'f010080b-ad13-4f38-a6e0-22140e2bcd74', 'uptime': 'up 1 day, load average: 0.29, 0.36, 0.35'}
+    url = f"{COMPUTE_ROOT}/os-hypervisors/{hypervisor['id']}/uptime"
+    api, http = make_api({COMPUTE_ROOT: nova_root('2.1', max_version)})
+    discover = http.get.side_effect
+
+    def get(request_url: str, *, extra_headers: dict[str, str] | None = None) -> MockResponse:
+        if request_url != url:
+            return discover(request_url)
+        if (extra_headers or {}).get('OpenStack-API-Version') != f'compute {max_version}':
+            return MockResponse(status_code=404)
+        return MockResponse(json_data={'hypervisor': hypervisor})
+
+    http.get.side_effect = get
+
+    assert api.get_compute_hypervisor_uptime(hypervisor['id']) == hypervisor
+
+
 def test_microversion_discovery_uses_each_project_endpoint():
     # A new project catalog can select a different Nova server; the earlier version must not carry over.
     first = COMPUTE_ROOT

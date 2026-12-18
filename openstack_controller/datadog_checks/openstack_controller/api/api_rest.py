@@ -28,6 +28,7 @@ RESOURCE_MICROVERSIONS: dict[MicroversionService, dict[str, Microversion]] = {
         'servers': (2, 100),
         'server_diagnostics': (2, 48),
         'hypervisors': (2, 88),
+        'hypervisor_uptime': (2, 87),
         'quota_sets': (2, 56),
         'services': (2, 69),
         'flavors': (2, 61),
@@ -492,7 +493,10 @@ class ApiRest(Api):
         )
 
     def get_compute_hypervisor_uptime(self, hypervisor_id):
-        response = self.http.get(f"{self._versioned_endpoint('compute')}/os-hypervisors/{hypervisor_id}/uptime")
+        response = self.http.get(
+            f"{self._versioned_endpoint('compute')}/os-hypervisors/{hypervisor_id}/uptime",
+            extra_headers=self._microversion_headers('compute', 'hypervisor_uptime'),
+        )
         response.raise_for_status()
         return response.json().get('hypervisor', {})
 
