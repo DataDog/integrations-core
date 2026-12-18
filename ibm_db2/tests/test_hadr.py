@@ -14,6 +14,7 @@ import re
 import subprocess
 import sys
 from collections.abc import Iterator
+from concurrent.futures import ThreadPoolExecutor
 from contextlib import ExitStack
 from pathlib import Path
 from time import sleep
@@ -122,6 +123,68 @@ def hadr_hosts(tmp_path_factory: pytest.TempPathFactory) -> Iterator[list[str]]:
             yield hosts
 
 
+@pytest.mark.usefixtures('supported_plan_agent')
+def test_execution_plans_back_off_on_readable_standby(
+    instance: dict, aggregator: AggregatorStub, hadr_hosts: list[str], caplog: pytest.LogCaptureFixture
+):
+    table = f'DBM_PLAN_HADR_{uuid4().hex.upper()}'
+    query = f'SELECT ID FROM {table} WITH UR'
+
+    def execute(connection: Db2Connection, sql: str) -> None:
+        cursor = ibm_db.exec_immediate(connection.ensure_connected(), sql)
+        ibm_db.free_stmt(cursor)
+
+    with ExitStack() as cleanup:
+        connections = []
+        for host in hadr_hosts:
+            config = {
+                **instance,
+                'dbm': True,
+                'host': host,
+                'port': 50000,
+                'execution_plans': {'enabled': True, 'explain_schema': 'DDHADR'},
+            }
+            check = IbmDb2Check('ibm_db2', {}, [config])
+            connection = Db2Connection(check, check._config)
+            cleanup.callback(connection.close)
+            cleanup.callback(check._query_metrics.shutdown)
+            connections.append(connection)
+        primary, standby = connections
+        if re.search(r'HADR_ROLE\s*=\s*STANDBY', _db2('primary', 'db2pd -db datadog -hadr')):
+            primary, standby = standby, primary
+        execute(primary, "CALL SYSPROC.SYSINSTALLOBJECTS('EXPLAIN', 'C', CAST(NULL AS VARCHAR(128)), 'DDHADR')")
+        execute(primary, f'CREATE TABLE {table} (ID INTEGER)')
+        execute(primary, f'INSERT INTO {table} VALUES (1)')
+        for attempt in range(30):
+            try:
+                execute(standby, query)
+                break
+            except Exception:
+                if attempt == 29:
+                    raise
+                sleep(1)
+
+        job = standby._check._query_metrics
+        job.run_job()
+        for _ in range(2):
+            execute(standby, query)
+            job.run_job()
+        warnings = [record.message for record in caplog.records if 'execution plans are unavailable' in record.message]
+        assert len(warnings) == 1 and 'SQLCODE=-1773' in warnings[0]
+        assert not [
+            event for event in aggregator.get_event_platform_events('dbm-samples') if event['dbm_type'] == 'plan'
+        ]
+        assert (
+            sum(
+                row['count']
+                for payload in aggregator.get_event_platform_events('dbm-metrics')
+                for row in payload['ibm_db2_rows']
+                if table in row['query']
+            )
+            == 2
+        )
+
+
 def test_fixed_server_takeover(instance: dict, aggregator: AggregatorStub, hadr_hosts: list[str]):
     """Each server emits only its own executions, with stable identity across reconnect and takeover."""
     table = f'DBM_HADR_{uuid4().hex.upper()}'
@@ -216,3 +279,60 @@ def test_fixed_server_takeover(instance: dict, aggregator: AggregatorStub, hadr_
         for job in jobs:
             job.shutdown()
         execute(standby, f'DROP TABLE {table}')
+
+
+def test_standby_query_activity(
+    instance: dict, aggregator: AggregatorStub, hadr_hosts: list[str], monkeypatch: pytest.MonkeyPatch
+):
+    """A readable standby emits an activity snapshot while it processes a local query."""
+    # Discover the current standby since the takeover test can swap the roles.
+    standby = next(
+        host
+        for service, host in zip(('primary', 'standby'), hadr_hosts)
+        if re.search(r'HADR_ROLE\s*=\s*STANDBY', _db2(service, 'db2pd -db datadog -hadr'))
+    )
+    config = {**instance, 'dbm': True, 'host': standby, 'port': 50000, 'query_activity': {'enabled': True}}
+    check = IbmDb2Check('ibm_db2', {}, [config])
+    job = check._query_samples
+    worker = Db2Connection(check, check._config)
+    # Consume a result from a recursive query so it is visible in several polling intervals.
+    sql = """/* DBM_STANDBY_ACTIVITY */
+        WITH ITERATIONS (N, RUNNING) AS (
+            SELECT 1, BIGINT(1) FROM SYSIBM.SYSDUMMY1
+            UNION ALL
+            SELECT N + 1, MOD(RUNNING + N, 8191) FROM ITERATIONS WHERE N < 4000000
+        )
+        SELECT SUM(RUNNING) FROM ITERATIONS
+    """
+    monkeypatch.setattr(
+        'datadog_checks.base.utils.db.query_metrics.obfuscation.obfuscate_sql_with_metadata',
+        lambda query, *_: {'query': 'SELECT ?', 'metadata': {'comments': ['DBM_STANDBY_ACTIVITY']}}
+        if query.startswith('/* DBM_STANDBY_ACTIVITY */')
+        else {'query': 'SELECT ?', 'metadata': {}},
+    )
+
+    def run_query() -> None:
+        cursor = ibm_db.prepare(worker.ensure_connected(), sql, {ibm_db.SQL_ATTR_QUERY_TIMEOUT: 60})
+        try:
+            ibm_db.execute(cursor)
+            ibm_db.fetch_tuple(cursor)
+        finally:
+            ibm_db.free_stmt(cursor)
+
+    def assert_activity() -> None:
+        aggregator.reset()
+        job.run_job()
+        (payload,) = aggregator.get_event_platform_events('dbm-activity')
+        assert payload['database_instance'] == check.database_identifier
+        rows = payload['ibm_db2_activity']
+        assert any(row.get('dd_comments') == ['DBM_STANDBY_ACTIVITY'] and 'activity_id' in row for row in rows)
+        assert not any('blocking_application_handles' in row for row in rows)
+
+    try:
+        with ThreadPoolExecutor(max_workers=1) as pool:
+            future = pool.submit(run_query)
+            WaitFor(assert_activity, attempts=40, wait=0.25)()
+            future.result(timeout=60)
+    finally:
+        job.shutdown()
+        worker.close()

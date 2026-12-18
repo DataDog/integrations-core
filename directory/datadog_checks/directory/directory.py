@@ -59,7 +59,9 @@ class DirectoryCheck(AgentCheck):
             if not self._config.ignore_missing:
                 raise CheckException(msg)
 
-            self.log.warning(msg)
+            # the service check above already reports the missing directory,
+            # so only log at debug level to avoid a warning on every run
+            self.log.debug(msg)
 
             # return gracefully, nothing to look for
             return

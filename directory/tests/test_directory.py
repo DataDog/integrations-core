@@ -317,13 +317,19 @@ def test_missing_directory_config():
         DirectoryCheck('directory', {}, [{}])
 
 
-def test_non_existent_directory_ignore_missing(aggregator):
+def test_non_existent_directory_ignore_missing(aggregator, caplog):
+    caplog.set_level(logging.DEBUG)
     config = {'directory': '/non-existent/directory', 'ignore_missing': True, 'tags': ['foo:bar']}
     check = DirectoryCheck('directory', {}, [config])
     check.check(config)
 
     expected_tags = ['dir_name:/non-existent/directory', 'foo:bar']
     aggregator.assert_service_check('system.disk.directory.exists', DirectoryCheck.WARNING, tags=expected_tags)
+
+    # the missing directory is only logged at debug level, the service check already reports it
+    missing_dir_records = [r for r in caplog.records if os.path.abspath(config['directory']) in r.getMessage()]
+    assert missing_dir_records
+    assert all(r.levelno == logging.DEBUG for r in missing_dir_records)
 
 
 def test_os_error_mid_walk_emits_error_and_continues(aggregator, caplog):

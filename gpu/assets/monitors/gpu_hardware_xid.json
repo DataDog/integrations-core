@@ -1,7 +1,7 @@
 {
   "version": 2,
   "created_at": "2026-12-01",
-  "last_updated_at": "2026-12-01",
+  "last_updated_at": "2026-12-14",
   "title": "GPU reported a hardware XID error",
   "description": "Notifies when a GPU reports an NVIDIA XID error that indicates a hardware fault. XID codes caused by applications or normal teardown (13, 31, 43, 44, 45, 109 and 145) are excluded. Each GPU alerts at most once per 24 hours, and MIG and vGPU devices are excluded.",
   "tags": [
@@ -29,7 +29,13 @@
       "gpu_availability:unavailable",
       "gpu_state:unhealthy",
       "gpu_issue:hardware_xid",
+      "gpu_cause:gpu_device",
+      "gpu_health_category:gpu_device",
+      "gpu_health_status:unhealthy",
+      "gpu_health_reason:faulty",
       "gpu_monitor_id:gpu_hardware_xid",
+      "product:gpu-monitoring",
+      "team:gpu-monitoring",
       "template_version:1"
     ],
     "type": "query alert"

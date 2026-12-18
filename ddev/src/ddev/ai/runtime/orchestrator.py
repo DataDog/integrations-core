@@ -15,9 +15,10 @@ from ddev.ai.phases.registry import PhaseRegistry
 from ddev.ai.run_events import RunEvents
 from ddev.ai.runtime.agent_log import AgentLogger
 from ddev.ai.runtime.checkpoints import CheckpointManager, resolve_resume_state
+from ddev.ai.runtime.connections import RunRoute
 from ddev.ai.runtime.errors import CredentialRefreshError
 from ddev.ai.runtime.notices import RunErrored, RunTimedOut
-from ddev.ai.runtime.resources import RunResources, RunRoute
+from ddev.ai.runtime.resources import RunResources
 from ddev.ai.tools.fs.file_access_policy import FileAccessPolicy
 from ddev.event_bus.exceptions import FatalProcessingError, OrchestratorHookError
 from ddev.event_bus.orchestrator import BaseMessage, EventBusOrchestrator
@@ -97,14 +98,6 @@ class PhaseOrchestrator(EventBusOrchestrator):
         completed, frontier = (
             resolve_resume_state(self._resolved_flow, checkpoint_manager) if self._resume else (set(), set())
         )
-        initial_agent = next(
-            (
-                self._resolved_flow.agents[agent]
-                for entry in self._resolved_flow.flow
-                if entry.phase not in completed and (agent := self._resolved_flow.phases[entry.phase].agent) is not None
-            ),
-            None,
-        )
         self._agent_logger = AgentLogger(checkpoint_manager.root)
         self._agent_logger.subscribe(self._events)
         self._resources = RunResources(
@@ -114,19 +107,24 @@ class PhaseOrchestrator(EventBusOrchestrator):
             events=self._events,
             run_root=checkpoint_manager.root,
         )
+        pending_agents = (
+            {
+                agent
+                for entry in self._resolved_flow.flow
+                if entry.phase not in completed and (agent := self._resolved_flow.phases[entry.phase].agent) is not None
+            }
+            if self._resume
+            else self._resolved_flow.agents.keys()
+        )
         try:
-            check = await self._resources.prepare(self._announce_route, initial_agent=initial_agent)
+            preflight = await self._resources.prepare(self._announce_route, pending_agents=pending_agents)
         except asyncio.CancelledError as error:
             for note in getattr(error, "__notes__", ()):
                 self._logger.info("%s", note)
             raise
-        if check is not None:
-            self._logger.info(
-                "AI Gateway startup check: HTTP %s for %s (response model matched: %s)",
-                check.status,
-                check.requested_model,
-                check.model_confirmed,
-            )
+        if preflight is not None:
+            log = self._logger.warning if preflight.warning else self._logger.info
+            log("%s", preflight.describe())
         if self._prepare_run_directory is not None:
             self._prepare_run_directory()
 
