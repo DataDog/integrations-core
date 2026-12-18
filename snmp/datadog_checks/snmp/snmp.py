@@ -164,6 +164,9 @@ class SnmpCheck(AgentCheck):
                 # Expansion edits the definition in place; copy it so a failed load, retried on the next run,
                 # does not merge base profiles into the configuration again.
                 definition = copy.deepcopy(get_profile_definition(profile, validate))
+            except ConfigurationError:
+                # A trusted-provider refusal surfaces as is, like the one raised while expanding base profiles.
+                raise
             except Exception as exc:
                 raise ConfigurationError("Couldn't read profile '{}': {}".format(name, exc))
 

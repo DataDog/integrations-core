@@ -92,7 +92,7 @@ def test_untrusted_file_blocked_from_untrusted_provider(
     ignore_untrusted_file_params, layout, build_init_config, option
 ):
     ignore_untrusted_file_params([])
-    with pytest.raises(ConfigurationError, match="{}.*not allowed from untrusted provider".format(option)):
+    with pytest.raises(ConfigurationError, match="^Field '{}' is not allowed from untrusted provider".format(option)):
         build_from_provider(build_init_config(layout['outside']), 'kubernetes')
 
 
@@ -137,7 +137,7 @@ def test_refused_base_profile_leaves_inline_definition_unchanged(ignore_untruste
     check = SnmpCheck('snmp', init_config, [common.generate_instance_config(common.SUPPORTED_METRIC_TYPES)])
     check.provider = 'kubernetes'
     for _ in range(2):
-        with pytest.raises(ConfigurationError, match='extends.*not allowed from untrusted provider'):
+        with pytest.raises(ConfigurationError, match="^Field 'extends' is not allowed from untrusted provider"):
             _ = check.profiles
     assert definition == {'extends': ['base.yaml', os.path.join(layout['outside'], 'custom.yaml')]}
 
@@ -164,5 +164,5 @@ def test_references_inside_unmanaged_file_still_validated(ignore_untrusted_file_
     with open(allowed_file, 'w') as f:
         f.write('extends: [{}]\n'.format(os.path.join(layout['outside'], 'custom.yaml')))
     ignore_untrusted_file_params([allowed_dir])
-    with pytest.raises(ConfigurationError, match='extends.*not allowed from untrusted provider'):
+    with pytest.raises(ConfigurationError, match="^Field 'extends' is not allowed from untrusted provider"):
         build_from_provider({'profiles': {'p': {'definition_file': allowed_file}}}, 'kubernetes')
