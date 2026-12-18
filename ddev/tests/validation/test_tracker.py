@@ -188,3 +188,53 @@ def test_shared_leaf(helpers):
         Warnings: 1
         """
     )
+
+
+def test_multiple_messages_same_branch(helpers):
+    tracker = get_tracker()
+    tracker.warning(('a', 'b'), message='First warning')
+    tracker.error(('a', 'b'), message='Then error')
+    tracker.error(('a', 'b'), message='Second error')
+
+    assert tracker.passed == 0
+    assert tracker.errors == 2
+    assert tracker.warnings == 1
+    assert helpers.remove_trailing_spaces(tracker.render()) == helpers.dedent(
+        """
+        validate test
+        └── a
+            └── b
+
+                First warning
+
+                Then error
+
+                Second error
+
+        Errors: 2
+        Warnings: 1
+        """
+    )
+
+
+def test_branch_name_upgrades_to_error_style():
+    def render_colored(messages: list[tuple[str, str]]) -> str:
+        tracker = ValidationTracker(
+            Console(no_color=False, force_terminal=True, color_system='standard', legacy_windows=True),
+            Tree('validate test', style=Style.parse('bold')),
+            success_style=Style.parse('bold cyan'),
+            error_style=Style.parse('bold red'),
+            warning_style=Style.parse('bold yellow'),
+        )
+        for kind, msg in messages:
+            getattr(tracker, kind)(('a', 'b'), message=msg)
+        return tracker.render()
+
+    warning_only = render_colored([('warning', 'warn msg')])
+    warning_then_error = render_colored([('warning', 'warn msg'), ('error', 'err msg')])
+    error_then_warning = render_colored([('error', 'err msg'), ('warning', 'warn msg')])
+
+    # ANSI codes for bold yellow (warning) and bold red (error).
+    assert '└── \x1b[1;33mb\x1b[0m' in warning_only
+    assert '└── \x1b[1;31mb\x1b[0m' in warning_then_error
+    assert '└── \x1b[1;31mb\x1b[0m' in error_then_warning
