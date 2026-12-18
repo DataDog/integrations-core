@@ -2361,9 +2361,11 @@ def test_clients_later_page_pagination_failure_preserves_roam_state(
     aggregator.assert_metric('ubiquiti_unifi.client.roam.count', value=2.0, count=1)
 
 
-def test_stat_sta_failure_preserves_enriched_client_count_buckets(
-    aggregator, dd_run_check, fake_http_response, instance
+def test_stat_sta_failure_suppresses_overlapping_fallback_and_recovers(
+    aggregator, dd_run_check, fake_http_response, instance, monkeypatch
 ):
+    clock = [1000.0]
+    monkeypatch.setattr(check_module.time, 'monotonic', lambda: clock[0])
     register_full_site_responses(fake_http_response)
     base_clients = load_fixture('clients.json')['data']
     vpn_client = {
@@ -2373,10 +2375,23 @@ def test_stat_sta_failure_preserves_enriched_client_count_buckets(
         'connectedAt': '2026-01-15T08:10:00Z',
         'macAddress': '02:00:00:00:01:99',
     }
+    teleport_client = {
+        'type': 'TELEPORT',
+        'id': '33333333-3333-4333-8333-333333333398',
+        'name': 'Teleport-User',
+        'connectedAt': '2026-01-15T08:10:00Z',
+        'macAddress': '02:00:00:00:01:98',
+    }
     clients_url = f'{BASE_URL}/sites/{SITE_ID}/clients'
     fake_http_response(
         clients_url,
-        json_data={'offset': 0, 'limit': 25, 'count': 4, 'totalCount': 4, 'data': [*base_clients, vpn_client]},
+        json_data={
+            'offset': 0,
+            'limit': 25,
+            'count': 5,
+            'totalCount': 5,
+            'data': [*base_clients, vpn_client, teleport_client],
+        },
     )
     agg_instance = {**instance, 'collect_client_metrics': False}
 
@@ -2390,45 +2405,123 @@ def test_stat_sta_failure_preserves_enriched_client_count_buckets(
     assert len(enriched_before) == 3
     assert all(m.value == 1 for m in enriched_before)
 
-    # Poll 2: /stat/sta fails transiently while Official /clients still returns the 3 wired/wireless clients
-    # and the unenriched VPN client disconnects.
+    # Poll 2: /stat/sta fails transiently while Official /clients still returns wired, wireless,
+    # and teleport clients, and the unenriched VPN client disconnects.
+    clock[0] += 30
     aggregator.reset()
     fake_http_response(f'{ROOT_URL}/api/s/default/stat/sta', status_code=500, content='Server Error')
     fake_http_response(
         clients_url,
-        json_data={'offset': 0, 'limit': 25, 'count': 3, 'totalCount': 3, 'data': base_clients},
+        json_data={'offset': 0, 'limit': 25, 'count': 4, 'totalCount': 4, 'data': [*base_clients, teleport_client]},
     )
     dd_run_check(check)
 
-    # Enriched buckets must NOT emit false zeros and must remain cached.
-    enriched_during_failure = [
-        m
-        for m in aggregator.metrics('ubiquiti_unifi.client.count')
-        if any(t.startswith(('ssid:', 'radio_band:', 'network:')) for t in m.tags)
-    ]
-    assert enriched_during_failure == []
-    # Official site.clients totals, unenriched active totals, and unenriched VPN zeroing report accurately.
+    # No false zeros for enriched buckets AND no overlapping unenriched fallback for prefixes with
+    # active enriched buckets (avoiding double-counting under gauge interpolation).
+    during_failure = aggregator.metrics('ubiquiti_unifi.client.count')
+    assert not any('client_type:wired' in m.tags or 'client_type:wireless' in m.tags for m in during_failure)
+    # Unenriched-only prefixes continue reporting accurately (teleport=1, vpn=0).
+    vpn_buckets = [m for m in during_failure if 'client_type:vpn' in m.tags]
+    teleport_buckets = [m for m in during_failure if 'client_type:teleport' in m.tags]
+    assert len(vpn_buckets) == 1 and vpn_buckets[0].value == 0
+    assert len(teleport_buckets) == 1 and teleport_buckets[0].value == 1
+    # Official site.clients totals remain accurate across all client types.
     site_base = ['console_host:192.0.2.1', 'site:default', 'site_name:Default']
     aggregator.assert_metric('ubiquiti_unifi.site.clients', value=1, tags=[*site_base, 'client_type:wired'])
     aggregator.assert_metric('ubiquiti_unifi.site.clients', value=2, tags=[*site_base, 'client_type:wireless'])
+    aggregator.assert_metric('ubiquiti_unifi.site.clients', value=1, tags=[*site_base, 'client_type:teleport'])
     aggregator.assert_metric('ubiquiti_unifi.site.clients', value=0, tags=[*site_base, 'client_type:vpn'])
-    unenriched_during_failure = aggregator.metrics('ubiquiti_unifi.client.count')
-    assert sum(m.value for m in unenriched_during_failure) == 3
-    vpn_zero_buckets = [m for m in unenriched_during_failure if 'client_type:vpn' in m.tags]
-    assert len(vpn_zero_buckets) == 1
-    assert vpn_zero_buckets[0].value == 0
 
-    # Poll 3: /stat/sta recovers -> enriched buckets resume emitting 1 cleanly.
+    # Poll 3: /stat/sta recovers -> enriched buckets resume emitting 1 cleanly with zero leftover fallback series.
+    clock[0] += 30
     aggregator.reset()
     fake_http_response(f'{ROOT_URL}/api/s/default/stat/sta', json_data=load_fixture('stat_sta.json'))
     dd_run_check(check)
+    after_recovery = aggregator.metrics('ubiquiti_unifi.client.count')
     enriched_after = [
-        m
-        for m in aggregator.metrics('ubiquiti_unifi.client.count')
-        if any(t.startswith(('ssid:', 'radio_band:', 'network:')) for t in m.tags)
+        m for m in after_recovery if any(t.startswith(('ssid:', 'radio_band:', 'network:')) for t in m.tags)
     ]
     assert len(enriched_after) == 3
     assert all(m.value == 1 for m in enriched_after)
+    assert not any(
+        ('client_type:wired' in m.tags or 'client_type:wireless' in m.tags)
+        and not any(t.startswith(('ssid:', 'radio_band:', 'network:')) for t in m.tags)
+        for m in after_recovery
+    )
+
+
+def test_sustained_stat_sta_failure_retires_stale_enriched_buckets_after_ttl(
+    aggregator, dd_run_check, fake_http_response, instance, monkeypatch
+):
+    clock = [1000.0]
+    monkeypatch.setattr(check_module.time, 'monotonic', lambda: clock[0])
+    register_full_site_responses(fake_http_response)
+
+    check = UbiquitiUnifiCheck('ubiquiti_unifi', {}, [instance])
+    dd_run_check(check)
+    assert len(check._seen_client_count_buckets[SITE_ID]) == 3
+
+    # /stat/sta stays unavailable past CLIENT_STATE_TTL while clients remain connected.
+    clock[0] += CLIENT_STATE_TTL + 10
+    aggregator.reset()
+    fake_http_response(f'{ROOT_URL}/api/s/default/stat/sta', status_code=500, content='Server Error')
+    dd_run_check(check)
+
+    # Stale enriched buckets retire silently (no false zeros) and unenriched fallback takes over cleanly.
+    metrics = aggregator.metrics('ubiquiti_unifi.client.count')
+    assert not any(any(t.startswith(('ssid:', 'radio_band:', 'network:')) for t in m.tags) for m in metrics)
+    assert sum(m.value for m in metrics) == 3
+    assert len(metrics) == 2
+    assert all(not check_module._is_enriched_client_bucket(b) for b in check._seen_client_count_buckets[SITE_ID])
+
+
+def test_stat_sta_unavailable_emits_transition_zero_when_official_clients_proves_absence(
+    aggregator, dd_run_check, fake_http_response, instance, monkeypatch
+):
+    clock = [1000.0]
+    monkeypatch.setattr(check_module.time, 'monotonic', lambda: clock[0])
+    register_full_site_responses(fake_http_response)
+    wired_only = [load_fixture('clients.json')['data'][0]]
+    clients_url = f'{BASE_URL}/sites/{SITE_ID}/clients'
+
+    check = UbiquitiUnifiCheck('ubiquiti_unifi', {}, [instance])
+    dd_run_check(check)
+    aggregator.assert_metric('ubiquiti_unifi.client.count', count=3)
+
+    # Poll 2: /stat/sta fails, wireless clients all disconnect (wired stays connected).
+    clock[0] += 30
+    aggregator.reset()
+    fake_http_response(f'{ROOT_URL}/api/s/default/stat/sta', status_code=500, content='Server Error')
+    fake_http_response(
+        clients_url,
+        json_data={'offset': 0, 'limit': 25, 'count': 1, 'totalCount': 1, 'data': wired_only},
+    )
+    dd_run_check(check)
+
+    # Provably empty wireless enriched buckets emit transition 0; wired enriched bucket is preserved with no overlap.
+    poll2_metrics = aggregator.metrics('ubiquiti_unifi.client.count')
+    assert len(poll2_metrics) == 2
+    assert all('client_type:wireless' in m.tags and m.value == 0 for m in poll2_metrics)
+    assert all(any(t.startswith('ssid:') for t in m.tags) for m in poll2_metrics)
+
+    # Poll 3: Official /clients becomes empty while /stat/sta is still down -> wired bucket zeroes too.
+    clock[0] += 30
+    aggregator.reset()
+    fake_http_response(
+        clients_url,
+        json_data={'offset': 0, 'limit': 25, 'count': 0, 'totalCount': 0, 'data': []},
+    )
+    dd_run_check(check)
+    poll3_metrics = aggregator.metrics('ubiquiti_unifi.client.count')
+    assert len(poll3_metrics) == 3
+    assert all(m.value == 0 for m in poll3_metrics)
+
+    # Poll 4: After CLIENT_STATE_TTL elapses with empty /clients and /stat/sta still down, all buckets retire.
+    clock[0] += CLIENT_STATE_TTL + 10
+    aggregator.reset()
+    dd_run_check(check)
+    aggregator.assert_metric('ubiquiti_unifi.client.count', count=0)
+    assert check._seen_client_count_buckets[SITE_ID] == {}
 
 
 def test_client_count_emits_transition_zero_after_ttl_outage_before_deleting(
