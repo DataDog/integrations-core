@@ -537,6 +537,26 @@ def test_remote_unverified_sent_chain(
     assert chain_status.message.count('sha1WithRSAEncryption') == 1
 
 
+def test_remote_chain_retrieval_failure(tmp_path: Path, mocker: MockerFixture, aggregator: AggregatorStub):
+    # A leaf-only verdict would report OK and hide the SHA-1 intermediate the server sent.
+    leaf, intermediate, _ = make_chain(intermediate_signature='sha1')
+    server_context = make_server_context(tmp_path, leaf, [leaf[0], intermediate[0]])
+    mocker.patch.object(ssl.SSLSocket, 'get_unverified_chain', side_effect=AttributeError('get_unverified_chain'))
+    check = TLSCheck('tls', {}, [{'server': 'localhost', 'tls_verify': False}])
+
+    serve_and_check(check, server_context, mocker)
+
+    aggregator.assert_service_check(
+        SERVICE_CHECK_CHAIN_ALGORITHMS,
+        status=TLSCheck.UNKNOWN,
+        tags=check._tags,
+        message=(
+            'Could not assess the certificate chain: unable to retrieve the certificate chain: get_unverified_chain'
+        ),
+        count=1,
+    )
+
+
 def test_remote_connection_failure(mocker: MockerFixture, aggregator: AggregatorStub):
     # No certificate is retrieved, so the chain status says so rather than going silent.
     check = TLSCheck('tls', {}, [{'server': 'localhost'}])

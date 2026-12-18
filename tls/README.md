@@ -67,7 +67,21 @@ TLS does not include any events.
 
 See [service_checks.json][8] for a list of service checks provided by this integration.
 
-The `tls.cert_chain_algorithms` service check helps find endpoints whose certificate chains browsers reject or will reject. It sends `CRITICAL` for SHA-1 or MD-family (MD2, MD4, MD5) signatures and RSA keys under 2048 bits, and `WARNING` when a CA certificate in the chain has an ECDSA P-256 key, which Chrome, Edge, Firefox, and Apple platforms reject in public chains starting 2027-03-15. When the handshake verifies the server, only the verified chain is assessed, so extra certificates the server sends off that path are ignored. Because the P-256 policy only covers public chains, the P-256 check applies only to remote endpoints verified against the system trust store: it is skipped when `tls_ca_cert` is set, when `tls_verify` is `false`, and for `local_cert_path`. Roots added to the operating system trust store, for example by group policy, still count as public. A root's own self-signature is not judged, except for a self-signed certificate a remote endpoint presents first. In remote mode with verification on, OpenSSL usually rejects weak keys and digests during the handshake first: this check then sends `UNKNOWN` with OpenSSL's reason, and `tls.cert_validation` sends `CRITICAL`. A remote `CRITICAL` from this check appears with `tls_verify` set to `false`. It sends `UNKNOWN` when the chain cannot be assessed: the remote handshake fails verification, no certificate is retrieved, or a certificate in the chain cannot be parsed. The status message lists the first five problems. Set `check_chain_algorithms` to `false` to disable it.
+The `tls.cert_chain_algorithms` service check helps find endpoints whose certificate chains browsers reject or plan to reject. To disable it, set `check_chain_algorithms` to `false`.
+
+The service check returns:
+
+- `CRITICAL` when a certificate in the chain is signed with SHA-1 or an MD-family algorithm (MD2, MD4, or MD5), or has an RSA key under 2048 bits. A root's own self-signature isn't assessed, except for a self-signed certificate that a remote endpoint presents first.
+- `WARNING` when a CA certificate in the chain has an ECDSA P-256 key. Chrome, Edge, Firefox, and Apple platforms reject these keys in public chains starting March 15, 2027.
+- `UNKNOWN` when the chain can't be assessed: the remote handshake fails verification, no certificate is retrieved, the remote chain can't be retrieved, or a certificate in the chain can't be parsed.
+
+The status message lists the first five problems.
+
+How the check assesses the chain:
+
+- When the handshake verifies the server, only the verified chain is assessed. Extra certificates that the server sends outside that path are ignored.
+- The P-256 policy covers only public chains, so the P-256 check applies only to remote endpoints verified against the system trust store. It's skipped when `tls_ca_cert` is set, when `tls_verify` is `false`, and for `local_cert_path`. Roots added to the operating system trust store, for example by group policy, still count as public.
+- In remote mode with verification on, OpenSSL usually rejects weak keys and digests during the handshake. In that case, this check returns `UNKNOWN` with OpenSSL's reason, and `tls.cert_validation` returns `CRITICAL`. A remote `CRITICAL` from this check appears when `tls_verify` is `false`.
 
 ## Troubleshooting
 

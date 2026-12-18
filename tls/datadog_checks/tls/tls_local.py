@@ -64,6 +64,8 @@ class TLSLocalCheck(object):
         if cert is None:
             self.agent_check.report_chain_algorithms_unknown()
             return
+        if not self.agent_check._check_chain_algorithms:
+            return
         try:
             chain = self._get_local_chain(cert, data)
         except Exception as e:

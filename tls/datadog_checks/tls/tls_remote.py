@@ -68,6 +68,8 @@ class TLSRemoteCheck(object):
         self._handshake_verified = False
         # Why the last handshake failed, for the chain algorithms status.
         self._handshake_error: str | None = None
+        # Why the last handshake's certificate chain could not be retrieved.
+        self._chain_error: str | None = None
         self._client_password = instance.get(
             '_tls_context_tls_private_key_password', instance.get('tls_private_key_password')
         )
@@ -170,10 +172,13 @@ class TLSRemoteCheck(object):
                 self.log.debug('Error while deserializing the certificate chain: %s', e)
                 self.agent_check.report_chain_algorithms_unknown('unable to parse the certificate chain: {}'.format(e))
             else:
-                # The chain is empty when the TLS library cannot return it; assess the leaf alone then.
-                self.agent_check.check_chain_algorithms(
-                    chain or [cert], public_trust=self._uses_system_trust_store(), served=True
-                )
+                if self._chain_error:
+                    # As with parse failures, a leaf-only verdict would hide the rest of the chain.
+                    self.agent_check.report_chain_algorithms_unknown(self._chain_error)
+                else:
+                    self.agent_check.check_chain_algorithms(
+                        chain, public_trust=self._uses_system_trust_store(), served=True
+                    )
         elif sock is None:
             self.agent_check.report_chain_algorithms_unknown(
                 'could not connect, see `{}`'.format(SERVICE_CHECK_CAN_CONNECT)
@@ -201,6 +206,7 @@ class TLSRemoteCheck(object):
         chain_der = []
         self._handshake_verified = False
         self._handshake_error = None
+        self._chain_error = None
         if sock is None:
             self.log.debug("Could not validate certificate because there is no connection")
             return cert, protocol_version, chain_der
@@ -278,8 +284,9 @@ class TLSRemoteCheck(object):
             else:
                 chain = secure_sock.get_unverified_chain()
         except Exception as e:
-            self.log.debug('Could not get the certificate chain, using only the peer certificate: %s', e)
-            return [der_cert]
+            self.log.debug('Could not get the certificate chain: %s', e)
+            self._chain_error = 'unable to retrieve the certificate chain: {}'.format(e)
+            return []
         return dedupe_der_chain(chain or [der_cert])
 
     def _get_connection(self):

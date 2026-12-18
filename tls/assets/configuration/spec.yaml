@@ -107,10 +107,10 @@ files:
       fleet_configurable: true
       description: |
         Whether or not to send the service check `tls.cert_chain_algorithms`, which reports key
-        and signature algorithms in the certificate chain that browsers reject or will reject.
+        and signature algorithms in the certificate chain that browsers reject or plan to reject.
 
         When the handshake verifies the server, the check reads the verified chain, which
-        includes the root from the trust store; extra certificates the server sends off that
+        includes the root from the trust store. Extra certificates the server sends off that
         path are ignored. With `tls_verify` set to false, it reads the chain the server sends.
         For `local_cert_path`, it reads every certificate in a PEM file and treats the first one
         as the leaf.
@@ -126,15 +126,16 @@ files:
 
         It sends WARNING when a CA certificate (intermediate, root, or cross-signed) has an
         ECDSA P-256 key, because Chrome, Edge, Firefox, and Apple platforms reject such public
-        chains starting 2027-03-15. Leaf keys are exempt from this rule. Because the policy only
-        covers public chains, the rule applies only to remote endpoints verified against the
+        chains starting March 15, 2027. Leaf keys are exempt from this rule. Because the policy
+        covers only public chains, the rule applies only to remote endpoints verified against the
         system trust store: it is skipped when `tls_ca_cert` is set, when `tls_verify` is false,
         and for `local_cert_path`. Roots added to the operating system trust store, for example
         by group policy, still count as public.
 
         It sends UNKNOWN when the chain cannot be assessed: the remote handshake fails
-        verification, no certificate is retrieved, or a certificate in the chain cannot be
-        parsed. The status message lists the first five problems.
+        verification, no certificate is retrieved, the remote chain cannot be retrieved, or a
+        certificate in the chain cannot be parsed. The status message lists the first five
+        problems.
       value:
         example: true
         type: boolean
