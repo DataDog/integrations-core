@@ -79,7 +79,7 @@ instances:
     # index_metrics:
 
         ## @param enabled - boolean - optional - default: true
-        ## Enable collection of index metrics.
+        ## Enable collection of index metrics. Requires `dbm: true`.
         #
         # enabled: true
 
@@ -94,7 +94,7 @@ instances:
     # table_metrics:
 
         ## @param enabled - boolean - optional - default: false
-        ## Enable collection of table metrics.
+        ## Enable collection of table metrics. Requires `dbm: true`.
         #
         # enabled: false
 
