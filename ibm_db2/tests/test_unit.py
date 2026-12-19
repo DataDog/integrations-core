@@ -808,11 +808,10 @@ def test_schema_connection_retry(instance: dict, aggregator: AggregatorStub):
     assert len(aggregator.get_event_platform_events('dbm-metadata')) == 1
 
 
-@pytest.mark.parametrize('dbm', [False, True])
-def test_resource_queries_require_dbm_and_preserve_baseline_on_failure(
-    instance: dict, aggregator: AggregatorStub, monkeypatch: pytest.MonkeyPatch, dbm: bool
+def test_database_resource_query_failure_preserves_baseline_and_objects(
+    instance: dict, aggregator: AggregatorStub, monkeypatch: pytest.MonkeyPatch
 ):
-    instance.update(dbm=dbm, index_metrics={'enabled': True}, table_metrics={'enabled': True})
+    instance['table_metrics'] = {'enabled': True}
     check = IbmDb2Check('ibm_db2', {}, [instance])
     monkeypatch.setattr(check._connection, 'conn', object())
     reconnect = mock.Mock()
@@ -835,7 +834,7 @@ def test_resource_queries_require_dbm_and_preserve_baseline_on_failure(
 
     statements = [call.args[1] for call in execute_sql.call_args_list]
     for marker in ('total_cpu_time', 'MON_GET_INDEX', 'MON_GET_TABLE('):
-        assert any(marker in statement for statement in statements) == dbm
+        assert any(marker in statement for statement in statements)
     reconnect.assert_not_called()
     aggregator.assert_metric('ibm_db2.application.active', value=3, count=1)
     aggregator.assert_metric('ibm_db2.cpu.time', count=0)

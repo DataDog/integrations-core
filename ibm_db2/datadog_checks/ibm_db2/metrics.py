@@ -155,7 +155,7 @@ class MetricsCollector:
                 'rows_inserted': 'rate',
                 'rows_updated': 'rate',
                 'rows_deleted': 'rate',
-                'scans': 'rate',
+                'scans': 'monotonic_count',
                 'overflow_accesses': 'monotonic_count',
             },
         )

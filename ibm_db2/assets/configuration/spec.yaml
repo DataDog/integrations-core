@@ -90,7 +90,7 @@ files:
           See the integration documentation for the required grants.
         options:
           - name: enabled
-            description: 'Enable collection of index metrics. Requires `dbm: true`.'
+            description: Enable collection of index metrics.
             value:
               type: boolean
               example: true
@@ -120,7 +120,7 @@ files:
           See the integration documentation for the required grants.
         options:
           - name: enabled
-            description: 'Enable collection of table metrics. Requires `dbm: true`.'
+            description: Enable collection of table metrics.
             value:
               type: boolean
               example: false
