@@ -7,6 +7,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
+from datadog_checks.base.stubs.http import FakeHTTPClient, FakeHTTPResponse
 from datadog_checks.dev.utils import get_metadata_metrics
 from datadog_checks.kubevirt_api import KubeVirtApiCheck
 
@@ -19,15 +20,25 @@ pytestmark = [pytest.mark.unit]
 
 def test_check_collects_all_metrics(dd_run_check, aggregator, instance, mocker):
     mocker.patch("requests.Session.get", wraps=mock_http_responses)
+    fake_http = FakeHTTPClient()
+    mocker.patch('datadog_checks.base.utils.kube_client.create_http_client', return_value=fake_http)
+    server = 'http://127.0.0.1:1'
+    instance['kube_config_dict'] = {
+        'current-context': 'local',
+        'contexts': [{'name': 'local', 'context': {'cluster': 'local'}}],
+        'clusters': [{'name': 'local', 'cluster': {'server': server}}],
+    }
+    for resource, response in [('virtualmachines', GET_VMS_RESPONSE), ('virtualmachineinstances', GET_VMIS_RESPONSE)]:
+        fake_http.register_response(
+            'GET', f'{server}/apis/kubevirt.io/v1/{resource}', FakeHTTPResponse(json_result=response)
+        )
 
     check = KubeVirtApiCheck("kubevirt_api", {}, [instance])
-
-    check._setup_kube_client = lambda: None
-    check.kube_client = MagicMock()
-    check.kube_client.get_vms.return_value = GET_VMS_RESPONSE["items"]
-    check.kube_client.get_vmis.return_value = GET_VMIS_RESPONSE["items"]
-
     dd_run_check(check)
+    assert [request.url for request in fake_http.requests] == [
+        f'{server}/apis/kubevirt.io/v1/virtualmachines',
+        f'{server}/apis/kubevirt.io/v1/virtualmachineinstances',
+    ]
 
     aggregator.assert_metric(
         "kubevirt_api.can_connect",

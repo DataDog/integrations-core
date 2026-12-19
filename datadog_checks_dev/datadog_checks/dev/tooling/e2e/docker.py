@@ -282,7 +282,7 @@ class DockerInterface(object):
     def update_base_package(self):
         command = ['docker', 'exec', self.container_name]
         command.extend(get_pip_exe(self.python_version, platform=self.container_platform))
-        command.extend(('install', '-e', f'{self.base_mount_dir}[db,deps,http,json,kube]'))
+        command.extend(('install', '-e', f'{self.base_mount_dir}[db,deps,http,json]'))
         run_command(command, capture=True, check=True)
 
     def update_agent(self):

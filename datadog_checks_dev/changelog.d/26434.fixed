@@ -1,0 +1,1 @@
+Stop requesting the removed `kube` extra when installing checks base for end-to-end tests.

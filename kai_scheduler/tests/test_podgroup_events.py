@@ -7,8 +7,9 @@ import logging
 from datetime import datetime
 
 import pytest
-from kubernetes.client.exceptions import ApiException
 
+from datadog_checks.base.stubs.http import FakeHTTPResponse
+from datadog_checks.base.utils.http_exceptions import HTTPClientStatusError
 from datadog_checks.kai_scheduler import KaiSchedulerCheck
 from datadog_checks.kai_scheduler.podgroup_events import PodGroupEventCollector
 
@@ -238,8 +239,8 @@ def test_failed_podgroup_keeps_previous_state(aggregator, instance):
 
 def test_repeated_poll_failure_warns_once_per_cause(instance, caplog):
     # Without the RBAC permission on PodGroups, every run fails the same way until the cause changes or a run succeeds.
-    forbidden = ApiException(status=403)
-    not_found = ApiException(status=404)
+    forbidden = HTTPClientStatusError('Forbidden', response=FakeHTTPResponse(status_code=403))
+    not_found = HTTPClientStatusError('Not found', response=FakeHTTPResponse(status_code=404))
     collector = make_collector(instance, forbidden, forbidden, not_found, [], not_found)
     caplog.set_level(logging.DEBUG)
     collect(collector, 5)
