@@ -121,25 +121,82 @@ TRANSACTION_LOG_TABLE = 'SELECT {} FROM TABLE(MON_GET_TRANSACTION_LOG(-1))'.form
 )
 
 
-INDEX_METRICS = """
-SELECT m.TABSCHEMA AS schema, m.TABNAME AS table_name, i.INDSCHEMA AS index_schema, i.INDNAME AS index_name,
-       SUM(m.INDEX_SCANS) AS scans, SUM(m.INDEX_ONLY_SCANS) AS only_scans, SUM(m.KEY_UPDATES) AS key_updates
-FROM TABLE(SYSPROC.MON_GET_INDEX(NULL, NULL, -1)) m
-JOIN SYSCAT.INDEXES i ON i.TABSCHEMA = m.TABSCHEMA AND i.TABNAME = m.TABNAME AND i.IID = m.IID
-WHERE {schema_filter}
-GROUP BY m.TABSCHEMA, m.TABNAME, i.INDSCHEMA, i.INDNAME
-ORDER BY scans DESC, i.INDSCHEMA, i.INDNAME
+INDEX_METRICS_TEMPLATE = """
+WITH index_usage AS (
+    SELECT m.TABSCHEMA AS table_schema, m.TABNAME AS table_name, i.INDSCHEMA AS index_schema, i.INDNAME AS index_name,
+           SUM(m.INDEX_SCANS) AS scans, SUM(m.INDEX_ONLY_SCANS) AS only_scans, SUM(m.KEY_UPDATES) AS key_updates
+           {size_column}
+    FROM TABLE(SYSPROC.MON_GET_INDEX(NULL, NULL, -1)) m
+    JOIN SYSCAT.INDEXES i ON i.TABSCHEMA = m.TABSCHEMA AND i.TABNAME = m.TABNAME AND i.IID = m.IID
+    {size_joins}
+    WHERE {schema_filter}
+    GROUP BY m.TABSCHEMA, m.TABNAME, i.INDSCHEMA, i.INDNAME
+)
+SELECT * FROM index_usage
+ORDER BY {size_order} scans DESC, index_schema, index_name
 FETCH FIRST {limit} ROWS ONLY
 """
 
+# Db2 shares the physical index object across indexes on ordinary tables. Leaf pages are
+# reported per index. Partitioned indexes can have a different page size in each data partition.
+INDEX_SIZE_COLUMN = """
+, CASE WHEN COUNT(*) = COUNT(CASE WHEN m.NLEAF >= 0 THEN s.TBSP_PAGE_SIZE END)
+       THEN SUM(m.NLEAF * BIGINT(s.TBSP_PAGE_SIZE)) END AS size
+"""
+INDEX_SIZE_JOINS = """
+LEFT JOIN SYSCAT.DATAPARTITIONS p ON p.TABSCHEMA = m.TABSCHEMA AND p.TABNAME = m.TABNAME
+                                 AND p.DATAPARTITIONID = m.DATA_PARTITION_ID
+LEFT JOIN TABLE(SYSPROC.MON_GET_TABLESPACE(NULL, -1)) s
+       ON s.TBSP_ID = COALESCE(NULLIF(p.INDEX_TBSPACEID, -1), p.TBSPACEID, i.TBSPACEID)
+"""
+
+INDEX_USAGE_AND_SIZE = INDEX_METRICS_TEMPLATE.format(
+    schema_filter='{schema_filter}',
+    limit='{limit}',
+    size_column=INDEX_SIZE_COLUMN,
+    size_joins=INDEX_SIZE_JOINS,
+    size_order='CASE WHEN size IS NULL THEN 1 ELSE 0 END, size DESC,',
+)
+INDEX_USAGE = INDEX_METRICS_TEMPLATE.format(
+    schema_filter='{schema_filter}', limit='{limit}', size_column='', size_joins='', size_order=''
+)
+
 
 TABLE_METRICS = """
-SELECT m.TABSCHEMA AS schema, m.TABNAME AS table_name,
+SELECT m.TABSCHEMA AS table_schema, m.TABNAME AS table_name,
        SUM(m.ROWS_READ) AS rows_read, SUM(m.ROWS_INSERTED) AS rows_inserted, SUM(m.ROWS_UPDATED) AS rows_updated,
        SUM(m.ROWS_DELETED) AS rows_deleted, SUM(m.TABLE_SCANS) AS scans, SUM(m.OVERFLOW_ACCESSES) AS overflow_accesses
 FROM TABLE(SYSPROC.MON_GET_TABLE(NULL, NULL, -1)) m
 WHERE m.TAB_TYPE = 'USER_TABLE' AND {schema_filter}
 GROUP BY m.TABSCHEMA, m.TABNAME
 ORDER BY m.TABSCHEMA, m.TABNAME
+FETCH FIRST {limit} ROWS ONLY
+"""
+
+
+TABLE_STORAGE = """
+WITH spaces AS (
+    SELECT TBSP_ID, BIGINT(TBSP_PAGE_SIZE) AS page_size
+    FROM TABLE(SYSPROC.MON_GET_TABLESPACE(NULL, -1))
+),
+partition_storage AS (
+    SELECT m.TABSCHEMA AS table_schema, m.TABNAME AS table_name, c.CARD AS row_count,
+           (m.DATA_OBJECT_L_PAGES + COALESCE(m.COL_OBJECT_L_PAGES, 0)) * d.page_size +
+           COALESCE(m.INDEX_OBJECT_L_PAGES, 0) * i.page_size +
+           (COALESCE(m.LONG_OBJECT_L_PAGES, 0) + COALESCE(m.LOB_OBJECT_L_PAGES, 0) +
+            COALESCE(m.XDA_OBJECT_L_PAGES, 0)) * l.page_size AS partition_bytes
+    FROM TABLE(SYSPROC.MON_GET_TABLE(NULL, NULL, -1)) m
+    LEFT JOIN SYSCAT.TABLES c ON c.TABSCHEMA = m.TABSCHEMA AND c.TABNAME = m.TABNAME
+    LEFT JOIN spaces d ON d.TBSP_ID = m.TBSP_ID
+    LEFT JOIN spaces i ON i.TBSP_ID = COALESCE(NULLIF(m.INDEX_TBSP_ID, -1), m.TBSP_ID)
+    LEFT JOIN spaces l ON l.TBSP_ID = COALESCE(NULLIF(m.LONG_TBSP_ID, -1), m.TBSP_ID)
+    WHERE m.TAB_TYPE = 'USER_TABLE' AND {schema_filter}
+)
+SELECT table_schema, table_name,
+       CASE WHEN MAX(row_count) >= 0 THEN MAX(row_count) END AS row_count,
+       CASE WHEN COUNT(*) = COUNT(partition_bytes) THEN SUM(partition_bytes) END AS size
+FROM partition_storage
+GROUP BY table_schema, table_name
+ORDER BY table_schema, table_name
 FETCH FIRST {limit} ROWS ONLY
 """
