@@ -73,6 +73,36 @@ instances:
     #
     # dbm: false
 
+    ## Configure collection of per-index metrics for scans, index-only scans, and key updates.
+    ## See the integration documentation for the required grants.
+    #
+    # index_metrics:
+
+        ## @param enabled - boolean - optional - default: true
+        ## Enable collection of index metrics.
+        #
+        # enabled: true
+
+        ## @param limit - integer - optional - default: 1000
+        ## Set the maximum number of indexes to collect. Defaults to 1000.
+        #
+        # limit: 1000
+
+    ## Configure collection of per-table activity metrics.
+    ## See the integration documentation for the required grants.
+    #
+    # table_metrics:
+
+        ## @param enabled - boolean - optional - default: false
+        ## Enable collection of table metrics.
+        #
+        # enabled: false
+
+        ## @param limit - integer - optional - default: 300
+        ## Set the maximum number of tables to collect. Defaults to 300.
+        #
+        # limit: 300
+
     ## Enable collection of database schemas for the database set in `db`.
     ## System schemas (`SYS*`, `NULLID`, and `SQLJ`) are always excluded.
     ## Requires Db2 11.1.4.4 or later and a UTF-8 database (code page 1208).

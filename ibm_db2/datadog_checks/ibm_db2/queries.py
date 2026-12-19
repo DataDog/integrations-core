@@ -18,6 +18,25 @@ INSTANCE_TABLE = 'SELECT {} FROM TABLE(MON_GET_INSTANCE(-1))'.format(', '.join(I
 
 
 # https://www.ibm.com/support/knowledgecenter/SSEPGG_11.1.0/com.ibm.db2.luw.sql.rtn.doc/doc/r0060769.html
+DATABASE_RESOURCE_RATES = {
+    'total_app_commits': 'transaction.commits',
+    'total_app_rollbacks': 'transaction.rollbacks',
+}
+
+DATABASE_RESOURCE_COUNTS = {
+    'total_sorts': 'sort.total',
+    'sort_overflows': 'sort.overflows',
+    'total_hash_joins': 'hash_join.total',
+    'hash_join_overflows': 'hash_join.overflows',
+    'lock_escals': 'lock.escalations',
+    'total_cpu_time': 'cpu.time',
+    'total_rqst_time': 'request.time',
+    'total_wait_time': 'wait.time',
+    'pool_read_time': 'io.pool_read_time',
+    'pool_write_time': 'io.pool_write_time',
+    'log_disk_wait_time': 'log.disk_wait_time',
+}
+
 DATABASE_TABLE_COLUMNS = (
     'appls_cur_cons',
     'appls_in_db2',
@@ -38,6 +57,10 @@ DATABASE_TABLE_COLUMNS = (
     'total_cons',
 )
 DATABASE_TABLE = 'SELECT {} FROM TABLE(MON_GET_DATABASE(-1))'.format(', '.join(DATABASE_TABLE_COLUMNS))
+
+DATABASE_RESOURCES = 'SELECT {} FROM TABLE(MON_GET_DATABASE(-1))'.format(
+    ', '.join((*DATABASE_RESOURCE_RATES, *DATABASE_RESOURCE_COUNTS))
+)
 
 
 # https://www.ibm.com/support/knowledgecenter/SSEPGG_11.1.0/com.ibm.db2.luw.sql.rtn.doc/doc/r0053942.html
@@ -96,3 +119,27 @@ TRANSACTION_LOG_TABLE_COLUMNS = ('log_reads', 'log_writes', 'total_log_available
 TRANSACTION_LOG_TABLE = 'SELECT {} FROM TABLE(MON_GET_TRANSACTION_LOG(-1))'.format(
     ', '.join(TRANSACTION_LOG_TABLE_COLUMNS)
 )
+
+
+INDEX_METRICS = """
+SELECT m.TABSCHEMA AS schema, m.TABNAME AS table_name, i.INDSCHEMA AS index_schema, i.INDNAME AS index_name,
+       SUM(m.INDEX_SCANS) AS scans, SUM(m.INDEX_ONLY_SCANS) AS only_scans, SUM(m.KEY_UPDATES) AS key_updates
+FROM TABLE(SYSPROC.MON_GET_INDEX(NULL, NULL, -1)) m
+JOIN SYSCAT.INDEXES i ON i.TABSCHEMA = m.TABSCHEMA AND i.TABNAME = m.TABNAME AND i.IID = m.IID
+WHERE {schema_filter}
+GROUP BY m.TABSCHEMA, m.TABNAME, i.INDSCHEMA, i.INDNAME
+ORDER BY scans DESC, i.INDSCHEMA, i.INDNAME
+FETCH FIRST {limit} ROWS ONLY
+"""
+
+
+TABLE_METRICS = """
+SELECT m.TABSCHEMA AS schema, m.TABNAME AS table_name,
+       SUM(m.ROWS_READ) AS rows_read, SUM(m.ROWS_INSERTED) AS rows_inserted, SUM(m.ROWS_UPDATED) AS rows_updated,
+       SUM(m.ROWS_DELETED) AS rows_deleted, SUM(m.TABLE_SCANS) AS scans, SUM(m.OVERFLOW_ACCESSES) AS overflow_accesses
+FROM TABLE(SYSPROC.MON_GET_TABLE(NULL, NULL, -1)) m
+WHERE m.TAB_TYPE = 'USER_TABLE' AND {schema_filter}
+GROUP BY m.TABSCHEMA, m.TABNAME
+ORDER BY m.TABSCHEMA, m.TABNAME
+FETCH FIRST {limit} ROWS ONLY
+"""
