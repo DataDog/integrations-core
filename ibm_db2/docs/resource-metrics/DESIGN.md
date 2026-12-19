@@ -8,11 +8,11 @@ The check runs a separate `MON_GET_DATABASE(-1)` statement for the 13 resource c
 using the main check connection, tags, and cadence. `query_database` uses its original
 projection, so it can still report standard metrics and status if the
 resource statement fails. The check logs a warning and skips the immediate reconnect on a
-resource statement error. `query_database_resources` submits commits, rollbacks, sort overflows,
-and hash join overflows as rates. It submits
-the remaining additions as monotonic counts. CPU time uses microseconds. Request, wait, and
-I/O time use milliseconds. Commits and rollbacks count application activity. Sort and hash join
-overflows measure sort heap exhaustion.
+resource statement error. `query_database_resources` submits commits and rollbacks as rates
+and the other database metrics as monotonic counts. CPU time uses microseconds. Request, wait,
+and I/O time use milliseconds. Commits and rollbacks count application activity. Sort and hash
+join overflows measure sort heap exhaustion. Submit overflows and their totals as counts so
+users can calculate overflow ratios over the same interval.
 [Db2 monitor element reference](https://www.ibm.com/docs/en/db2/11.1.0?topic=reference-t) · [IBM overflow definitions](https://ibm.github.io/dmctop-wiki/Overview/db_overview/)
 
 Index and table queries use the same connection. Each enabled query is

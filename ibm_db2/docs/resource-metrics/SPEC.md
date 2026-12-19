@@ -16,18 +16,19 @@ hash join counters and the same table activity signals.
 
 - **`DB2M-1` Database counters, on by default.** Collect the counters at the regular check cadence
   with a separate `MON_GET_DATABASE` query using the existing grant. The separate query lets the
-  standard metrics and status check report if the resource query fails. Submit commits, rollbacks,
-  and overflow counters as rates. Use `monotonic_count` for the remaining measurements. Retain
-  Db2's native units. The MySQL overflow references measure related pressure with different counters.
+  standard metrics and status check report if the resource query fails. Submit commits and rollbacks
+  as rates, matching PostgreSQL. Use `monotonic_count` for the remaining measurements. Retain Db2's
+  native units. Matching the type of the overflow counts and totals lets users calculate the fraction
+  of sorts or joins that overflowed over the same interval.
 
   | Metric | Db2 element | Submission | Unit | Peer |
   | --- | --- | --- | --- | --- |
   | `ibm_db2.transaction.commits` | `total_app_commits` | `rate` | transaction | `postgresql.commits` |
   | `ibm_db2.transaction.rollbacks` | `total_app_rollbacks` | `rate` | transaction | `postgresql.rollbacks` |
   | `ibm_db2.sort.total` | `total_sorts` | `monotonic_count` | operation | |
-  | `ibm_db2.sort.overflows` | `sort_overflows` | `rate` | operation | `mysql.performance.sort_merge_passes` |
+  | `ibm_db2.sort.overflows` | `sort_overflows` | `monotonic_count` | operation | `mysql.performance.sort_merge_passes` |
   | `ibm_db2.hash_join.total` | `total_hash_joins` | `monotonic_count` | operation | |
-  | `ibm_db2.hash_join.overflows` | `hash_join_overflows` | `rate` | operation | `mysql.performance.created_tmp_disk_tables` |
+  | `ibm_db2.hash_join.overflows` | `hash_join_overflows` | `monotonic_count` | operation | `mysql.performance.created_tmp_disk_tables` |
   | `ibm_db2.lock.escalations` | `lock_escals` | `monotonic_count` | event | |
   | `ibm_db2.cpu.time` | `total_cpu_time` | `monotonic_count` | microsecond | |
   | `ibm_db2.request.time` | `total_rqst_time` | `monotonic_count` | millisecond | |
