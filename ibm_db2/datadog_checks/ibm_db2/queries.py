@@ -21,13 +21,13 @@ INSTANCE_TABLE = 'SELECT {} FROM TABLE(MON_GET_INSTANCE(-1))'.format(', '.join(I
 DATABASE_RESOURCE_RATES = {
     'total_app_commits': 'transaction.commits',
     'total_app_rollbacks': 'transaction.rollbacks',
-    'sort_overflows': 'sort.overflows',
-    'hash_join_overflows': 'hash_join.overflows',
 }
 
 DATABASE_RESOURCE_COUNTS = {
     'total_sorts': 'sort.total',
+    'sort_overflows': 'sort.overflows',
     'total_hash_joins': 'hash_join.total',
+    'hash_join_overflows': 'hash_join.overflows',
     'lock_escals': 'lock.escalations',
     'total_cpu_time': 'cpu.time',
     'total_rqst_time': 'request.time',
