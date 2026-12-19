@@ -35,6 +35,8 @@ class ValidationConfig:
     fix_flag: str | None = None
     failure_guidance: str | None = None
     report_stdout_line_on_success: str | None = None
+    # Whether `ddev validate all` runs it when `.ddev/config.toml` lists no validations.
+    default: bool = True
 
 
 # This is a subset of the available validations. Some validations still live
@@ -104,6 +106,11 @@ VALIDATIONS: dict[str, ValidationConfig] = {
     ),
     "openmetrics": ValidationConfig(
         description="Validate OpenMetrics integrations disable the metric limit",
+    ),
+    "os-wrapper": ValidationConfig(
+        description="Validate integrations use the OS wrapper for file and subprocess access",
+        # Opt-in: enabling it fails every repo that still has unmigrated direct I/O.
+        default=False,
     ),
     "package": ValidationConfig(
         description="Validate Python package metadata, naming, and wheel contents",
@@ -198,6 +205,11 @@ class ValidationProcessor(SyncProcessor[ValidationMessage]):
             self._app.display_error(f"  FAIL {result.name} ({result.duration:.1f}s)")
 
 
+def default_validations() -> dict[str, ValidationConfig]:
+    """The validations `ddev validate all` runs when no explicit list is configured."""
+    return {name: config for name, config in VALIDATIONS.items() if config.default}
+
+
 class ValidationOrchestrator(EventBusOrchestrator):
     def __init__(
         self,
@@ -211,7 +223,7 @@ class ValidationOrchestrator(EventBusOrchestrator):
         subprocess_timeout: float = SUBPROCESS_TIMEOUT,
         pr_comment_output: Path | None = None,
     ):
-        validations = validations if validations is not None else list(VALIDATIONS)
+        validations = validations if validations is not None else list(default_validations())
         super().__init__(
             logger=app.logger,
             max_timeout=max_timeout,
