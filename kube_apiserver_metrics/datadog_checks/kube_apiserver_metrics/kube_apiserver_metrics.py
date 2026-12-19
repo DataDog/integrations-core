@@ -145,6 +145,8 @@ class KubeAPIServerMetricsCheck(SliMetricsScraperMixin, OpenMetricsBaseCheck):
 
                 slis_instance = self.create_sli_prometheus_instance(instance)
                 instance['sli_scraper_config'] = self.get_scraper_config(slis_instance)
+                if instance.get('sli_metrics_types') is not None:
+                    self._sli_metrics_types = set(instance['sli_metrics_types'])
                 if instance.get('slis_available') is None:
                     instance['slis_available'] = self.detect_sli_endpoint(
                         self.get_http_handler(instance['sli_scraper_config']), slis_instance.get('prometheus_url')
@@ -159,9 +161,17 @@ class KubeAPIServerMetricsCheck(SliMetricsScraperMixin, OpenMetricsBaseCheck):
             raise CheckException("You have to collect at least one metric from the endpoint: {}".format(url))
         self.process(self.kube_apiserver_config, metric_transformers=self.metric_transformers)
 
-        if instance.get('sli_scraper_config') and instance.get('slis_available'):
-            self.log.debug('Processing kube apiserver SLI metrics')
-            self.process(instance['sli_scraper_config'], metric_transformers=self.sli_transformers)
+        if instance.get('sli_scraper_config'):
+            if instance.get('slis_available') is None:
+                if instance['sli_scraper_config']['bearer_token_auth']:
+                    self._refresh_bearer_token(instance['sli_scraper_config'])
+                instance['slis_available'] = self.detect_sli_endpoint(
+                    self.get_http_handler(instance['sli_scraper_config']),
+                    instance['sli_scraper_config']['prometheus_url'],
+                )
+            if instance.get('slis_available'):
+                self.log.debug('Processing kube apiserver SLI metrics')
+                self.process(instance['sli_scraper_config'], metric_transformers=self.sli_transformers)
 
     def get_scraper_config(self, instance):
         # Change config before it's cached by parent get_scraper_config

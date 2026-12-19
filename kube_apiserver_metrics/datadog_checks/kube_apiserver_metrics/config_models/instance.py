@@ -138,6 +138,7 @@ class InstanceConfig(BaseModel):
     send_monotonic_with_gauge: Optional[bool] = None
     service: Optional[str] = None
     skip_proxy: Optional[bool] = None
+    sli_metrics_types: Optional[tuple[str, ...]] = None
     tags: Optional[tuple[str, ...]] = None
     timeout: Optional[float] = None
     tls_ca_cert: Optional[str] = None
