@@ -4,9 +4,9 @@
 
 ## Collection
 
-With `dbm: true`, the check runs a separate `MON_GET_DATABASE(-1)` statement for the 13
-resource counters using the main check connection, tags, and cadence. `query_database`
-uses its original projection, so it can still report standard metrics and status if the
+The check runs a separate `MON_GET_DATABASE(-1)` statement for the 13 resource counters
+using the main check connection, tags, and cadence. `query_database` uses its original
+projection, so it can still report standard metrics and status if the
 resource statement fails. The check logs a warning and skips the immediate reconnect on a
 resource statement error. `query_database_resources` submits commits, rollbacks, sort overflows,
 and hash join overflows as rates. It submits
@@ -15,13 +15,14 @@ I/O time use milliseconds. Commits and rollbacks count application activity. Sor
 overflows measure sort heap exhaustion.
 [Db2 monitor element reference](https://www.ibm.com/docs/en/db2/11.1.0?topic=reference-t) · [IBM overflow definitions](https://ibm.github.io/dmctop-wiki/Overview/db_overview/)
 
-Index and table queries also require `dbm: true` and use the same connection. Each query is
+Index and table queries use the same connection. Each enabled query is
 eligible on the first check and is gated thereafter by elapsed time since its last attempt.
 The check's cadence determines when the next eligible run occurs. Each statement carries the
 `DDIGNORE` comment used for check-owned SQL. The queries use member `-1` and aggregate data
 partitions by object identity. The SQL excludes `SYS%`, `NULLID`, and `SQLJ` using the same
 predicate as schema collection. The collector trims trailing padding from object labels and
-adds the existing instance and database tags.
+adds the existing instance and database tags. Index and table scans are submitted as
+monotonic counts. Row insert, update, and delete rates use the same submission type as PostgreSQL.
 
 - Index usage joins `MON_GET_INDEX` to catalog index identities by table schema, table name,
   and index ID. An index belongs to both its own schema and its table's schema. The default
@@ -53,9 +54,9 @@ immediate retry and can run again on the next eligible check.
 | `index_metrics` | `true` | `300` seconds, hidden | `1000` |
 | `table_metrics` | `false` | `300` seconds, hidden | `300` |
 
-The two blocks require `dbm: true` and use the MySQL option shape. The interval is a number in seconds, truncated to a
-whole second as in MySQL. The minimum is one second. A limit is a positive integer. Blank
-options receive the block defaults. The README lists the database privileges.
+The two blocks use the MySQL option shape and apply with or without DBM. The interval is a
+number in seconds, truncated to a whole second as in MySQL. The minimum is one second. A
+limit is a positive integer. Blank options receive the block defaults. The README lists the database privileges.
 
 ## Delivery
 
@@ -81,10 +82,9 @@ The follow-up unit run passed 190 tests in each standalone environment, includin
 index authorization fallback outcomes. A synthetic partition check verified that the
 size estimate is omitted when a returned partition's bytes are unavailable.
 
-After the DBM gate and database query split, 192 unit tests passed in each standalone
-environment. The regression cases cover the standard check with both object options
-enabled and verify that an unsupported resource column leaves standard database
-metrics and status reporting available.
+The regression test runs the standard check with table metrics enabled and verifies that an
+unsupported resource column leaves the existing database metrics, status check, and object
+queries available.
 
 ### Live test matrix
 

@@ -5,7 +5,7 @@
 
 ## Purpose and scope
 
-Close gaps in database activity and object monitoring for Db2 instances with `dbm: true`. Collect database
+Close gaps in database activity and object monitoring in the standard Db2 integration. Collect database
 throughput and resource pressure, index and table activity, and estimates of object size and
 table row count. Use the same collection defaults and options as the other Datadog database
 integrations where they fit the Db2 measurement. IBM's own tooling collects the same sort and
@@ -14,7 +14,7 @@ hash join counters and the same table activity signals.
 
 ## Decisions
 
-- **`DB2M-1` Database counters, on with DBM.** Collect the counters at the regular check cadence
+- **`DB2M-1` Database counters, on by default.** Collect the counters at the regular check cadence
   with a separate `MON_GET_DATABASE` query using the existing grant. The separate query lets the
   standard metrics and status check report if the resource query fails. Submit commits, rollbacks,
   and overflow counters as rates. Use `monotonic_count` for the remaining measurements. Retain
@@ -38,8 +38,8 @@ hash join counters and the same table activity signals.
 
 - **`DB2M-2` Index metrics, on by default.** MySQL `index_metrics` and SQL Server
   `index_usage_metrics` are on by default. Db2 uses MySQL's `index_metrics` options and
-  defaults. With `dbm: true`, collection defaults to a 300-second interval and a limit of 1,000
-  indexes per poll, ranked by estimated leaf-page bytes. The `collection_interval` option is
+  defaults. Collection runs with or without DBM. The defaults are a 300-second interval
+  and a limit of 1,000 indexes per poll, ranked by estimated leaf-page bytes. The `collection_interval` option is
   hidden. With one set of instance tags, a full poll can emit up to 4,000 series across the four metrics.
   Each series carries `schema`, `table`, `index`, and `index_schema` tags.
 
@@ -50,13 +50,14 @@ hash join counters and the same table activity signals.
   | `ibm_db2.index.key_updates` | `MON_GET_INDEX.key_updates` | count | `mysql.index.updates`, `sqlserver.index.user_updates` |
   | `ibm_db2.index.size` | see `DB2M-6` | gauge (byte) | `mysql.index.size` |
 
-- **`DB2M-3` Table metrics, opt-in with DBM.** Every peer makes per-table metrics opt-in: Postgres
+- **`DB2M-3` Table metrics, opt-in.** Every peer makes per-table metrics opt-in: Postgres
   `relations`, SQL Server `table_size_metrics`, ClickHouse `schema_metrics`. Db2 adds a
   `table_metrics` block with the same shape as `index_metrics`: `enabled` (default `false`),
   hidden `collection_interval` (default `300`), and `limit` (default `300`, Postgres
   `max_relations`). Order by schema and table name to keep the set stable as activity changes.
   The block follows the MySQL interval convention used by Db2 index metrics.
-  Series are tagged `schema` and `table`.
+  The same settings apply with or without DBM. Series are tagged `schema` and `table`.
+  Table and index scans are cumulative Db2 counters. Submit both as monotonic counts.
 
   | Metric | Db2 source | Type | Peer |
   | --- | --- | --- | --- |
@@ -64,13 +65,13 @@ hash join counters and the same table activity signals.
   | `ibm_db2.table.rows_inserted` | `MON_GET_TABLE.rows_inserted` | rate | `postgresql.rows_inserted` |
   | `ibm_db2.table.rows_updated` | `MON_GET_TABLE.rows_updated` | rate | `postgresql.rows_updated` |
   | `ibm_db2.table.rows_deleted` | `MON_GET_TABLE.rows_deleted` | rate | `postgresql.rows_deleted` |
-  | `ibm_db2.table.scans` | `MON_GET_TABLE.table_scans` | rate | `postgresql.seq_scans` |
+  | `ibm_db2.table.scans` | `MON_GET_TABLE.table_scans` | count | `postgresql.seq_scans` |
   | `ibm_db2.table.overflow_accesses` | `MON_GET_TABLE.overflow_accesses` | count | |
   | `ibm_db2.table.row_count` | see `DB2M-6` | gauge (row) | `sqlserver.table.row_count`, `clickhouse.table.rows` |
   | `ibm_db2.table.size` | see `DB2M-6` | gauge (byte) | `sqlserver.table.total_size`, `clickhouse.table.bytes` |
 
 - **`DB2M-4` Collection.** Index and table metrics run on the normal Agent check connection
-  when their collection interval elapses and `dbm: true` is set. Db2 reports activity
+  when enabled and their collection interval elapses. Db2 reports activity
   for objects accessed since database activation. The check aggregates data partitions by
   object, excludes system schemas (`SYS%`, `NULLID`, `SQLJ`), and limits table metrics
   to user tables.

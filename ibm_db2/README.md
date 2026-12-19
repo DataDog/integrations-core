@@ -75,9 +75,10 @@ To monitor a Db2 instance, create a Db2 user with either the `EXECUTE` permissio
 * `DBADM` authority
 * `SQLADM` authority
 
-With `dbm: true`, the check collects database resource counters and enables per-index metrics by
-default. On a restrictive database, grant the monitoring user access to the index monitor function
-and catalog:
+The standard check collects database resource counters and enables per-index metrics by default.
+If the monitoring user lacks one of the authorities listed above, grant `EXECUTE` on
+`MON_GET_INDEX`. The collector also needs access to `SYSCAT.INDEXES` for usage and
+`SYSCAT.DATAPARTITIONS` for size estimates. Grant catalog access if the user lacks it:
 
 ```sql
 GRANT EXECUTE ON FUNCTION SYSPROC.MON_GET_INDEX TO USER <DATADOG_USER>;
@@ -92,8 +93,9 @@ to index usage ordered by scan count.
 Set `index_metrics.enabled: false` to disable index metrics. Set `index_metrics.limit` to adjust
 the default limit of 1000 indexes.
 
-With `dbm: true`, set `table_metrics.enabled: true` to collect per-table metrics. On a restrictive
-database, grant the monitoring user access to the table monitor function and the storage sources:
+Set `table_metrics.enabled: true` to collect per-table metrics. If the monitoring user lacks
+one of the authorities listed above, grant `EXECUTE` on `MON_GET_TABLE`. Table size and row
+count also need access to `SYSCAT.TABLES`. Grant catalog access if the user lacks it:
 
 ```sql
 GRANT EXECUTE ON FUNCTION SYSPROC.MON_GET_TABLE TO USER <DATADOG_USER>;
