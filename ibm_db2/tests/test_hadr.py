@@ -339,7 +339,7 @@ def test_standby_query_activity(
 
 
 def test_database_resource_metrics_on_both_servers(instance: dict, aggregator: AggregatorStub, hadr_hosts: list[str]):
-    instance.update(dbm=True, query_metrics={'enabled': False}, collect_schemas={'enabled': False})
+    instance['index_metrics'] = {'enabled': False}
     for host in hadr_hosts:
         aggregator.reset()
         config = {**instance, 'host': host, 'port': 50000}

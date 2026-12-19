@@ -157,7 +157,6 @@ def test_metadata(instance, datadog_agent, dd_run_check):
 @pytest.mark.usefixtures('dd_environment')
 @pytest.mark.parametrize('table_enabled', [False, True])
 def test_object_metrics(aggregator, instance, dd_run_check, table_enabled: bool):
-    instance.update(dbm=True, query_metrics={'enabled': False}, collect_schemas={'enabled': False})
     if table_enabled:
         instance['table_metrics'] = {'enabled': True}
     check = IbmDb2Check('ibm_db2', {}, [instance])
@@ -177,9 +176,6 @@ def test_object_metrics(aggregator, instance, dd_run_check, table_enabled: bool)
         execute(f'DELETE FROM {table} WHERE ID = 3')
         execute(f'SELECT PAYLOAD FROM {table} ORDER BY PAYLOAD')
         dd_run_check(check)
-
-        for metric in metrics.DATABASE_RESOURCES:
-            aggregator.assert_metric(metric, tags=check.tags)
 
         tags = check.tags + [
             f'schema:{instance["username"].upper()}',

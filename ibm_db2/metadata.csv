@@ -69,7 +69,7 @@ ibm_db2.table.rows_deleted,gauge,,row,second,Rows deleted from this table per se
 ibm_db2.table.rows_inserted,gauge,,row,second,Rows inserted into this table per second.,0,ibm_db2,,
 ibm_db2.table.rows_read,count,,row,,Rows read from this table.,0,ibm_db2,,
 ibm_db2.table.rows_updated,gauge,,row,second,Rows updated in this table per second.,0,ibm_db2,,
-ibm_db2.table.scans,gauge,,scan,second,Table scans initiated per second.,0,ibm_db2,,
+ibm_db2.table.scans,count,,scan,,Table scans initiated.,0,ibm_db2,,
 ibm_db2.tablespace.size,gauge,,byte,,The total size of the table space in bytes.,0,ibm_db2,,
 ibm_db2.tablespace.usable,gauge,,byte,,The total usable size of the table space in bytes.,1,ibm_db2,,
 ibm_db2.tablespace.used,gauge,,byte,,The total used size of the table space in bytes.,-1,ibm_db2,,
