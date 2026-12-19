@@ -61,7 +61,6 @@ cli = [
     "in-toto==2.0.0",
     "jsonschema",
     "markdown",
-    "orjson",
     "packaging",
     "pip-tools",
     "pathspec>=0.10.0",
