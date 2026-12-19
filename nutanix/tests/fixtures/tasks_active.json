@@ -1,0 +1,86 @@
+[
+  {
+    "data": [
+      {
+        "extId": "ZXJnb24=:a1000000-0000-0000-0000-000000000001",
+        "operation": "update_vm_intentful",
+        "operationDescription": "Update the VM",
+        "status": "RUNNING",
+        "createdTime": "2026-01-02T13:55:00.000000Z",
+        "startedTime": "2026-01-02T14:02:00.000000Z",
+        "lastUpdatedTime": "2026-01-02T15:01:00.000000Z",
+        "progressPercentage": 40,
+        "clusterExtIds": ["00064715-c043-5d8f-ee4b-176ec875554d"]
+      },
+      {
+        "extId": "ZXJnb24=:a1000000-0000-0000-0000-000000000002",
+        "operation": "update_vm_intentful",
+        "operationDescription": "Update the VM",
+        "status": "RUNNING",
+        "createdTime": "2026-01-02T14:59:00.000000Z",
+        "startedTime": "2026-01-02T15:00:00.000000Z",
+        "lastUpdatedTime": "2026-01-02T15:01:30.000000Z",
+        "progressPercentage": 10,
+        "clusterExtIds": ["00064715-c043-5d8f-ee4b-176ec875554d"]
+      },
+      {
+        "extId": "ZXJnb24=:a1000000-0000-0000-0000-000000000003",
+        "operation": "update_vm_intentful",
+        "operationDescription": "Update the VM",
+        "status": "QUEUED",
+        "createdTime": "2026-01-02T14:57:00.000000Z",
+        "lastUpdatedTime": "2026-01-02T14:57:00.000000Z",
+        "progressPercentage": 0,
+        "clusterExtIds": ["00064715-c043-5d8f-ee4b-176ec875554d"]
+      },
+      {
+        "extId": "ZXJnb24=:a1000000-0000-0000-0000-000000000004",
+        "operation": "kVmClone",
+        "operationDescription": "Clone VM",
+        "status": "RUNNING",
+        "createdTime": "2026-01-02T14:52:00.000000Z",
+        "lastUpdatedTime": "2026-01-02T15:00:00.000000Z",
+        "progressPercentage": 70,
+        "clusterExtIds": ["00064715-c043-5d8f-ee4b-176ec875554d"]
+      },
+      {
+        "extId": "ZXJnb24=:a1000000-0000-0000-0000-000000000005",
+        "operation": "EntitySnapshotRestore",
+        "operationDescription": "Restore entity snapshot",
+        "status": "RUNNING",
+        "createdTime": "2026-01-02T14:30:00.000000Z",
+        "startedTime": "2026-01-02T14:32:00.000000Z",
+        "lastUpdatedTime": "2026-01-02T15:00:00.000000Z",
+        "progressPercentage": 55,
+        "clusterExtIds": ["00064715-c043-5d8f-ee4b-176ec875554d", "aabbccdd-1111-2222-3333-444455556666"]
+      },
+      {
+        "extId": "ZXJnb24=:a1000000-0000-0000-0000-000000000006",
+        "operation": "update_vm_intentful",
+        "operationDescription": "Update the VM",
+        "status": "RUNNING",
+        "createdTime": "2026-01-02T13:00:00.000000Z",
+        "startedTime": "2026-01-02T13:02:00.000000Z",
+        "lastUpdatedTime": "2026-01-02T15:00:00.000000Z",
+        "progressPercentage": 20,
+        "clusterExtIds": ["00064715-c043-5d8f-ee4b-176ec875554d"],
+        "parentTask": {
+          "extId": "ZXJnb24=:a1000000-0000-0000-0000-000000000001",
+          "rel": "parent"
+        }
+      },
+      {
+        "extId": "ZXJnb24=:a1000000-0000-0000-0000-000000000007",
+        "operation": "update_vm_intentful",
+        "operationDescription": "Update the VM",
+        "status": "SUCCEEDED",
+        "createdTime": "2026-01-02T13:30:00.000000Z",
+        "startedTime": "2026-01-02T13:30:00.000000Z",
+        "completedTime": "2026-01-02T13:31:00.000000Z",
+        "lastUpdatedTime": "2026-01-02T13:31:00.000000Z",
+        "progressPercentage": 100,
+        "clusterExtIds": ["00064715-c043-5d8f-ee4b-176ec875554d"]
+      }
+    ]
+  }
+]

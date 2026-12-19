@@ -187,6 +187,7 @@ files:
           - name: collect_tasks
             description: |
               Whether to collect tasks from Prism Central.
+              Also submits metrics for running and queued tasks.
               Default is true.
             value:
               type: boolean

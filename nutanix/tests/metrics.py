@@ -15,6 +15,13 @@ ALERT_METRICS_OPTIONAL = [
     "nutanix.alert.resolved",
 ]
 
+TASK_METRICS = [
+    "nutanix.task.running",
+    "nutanix.task.running.max_age",
+    "nutanix.task.queued",
+    "nutanix.task.queued.max_age",
+]
+
 CLUSTER_STATS_METRICS_REQUIRED = [
     "nutanix.cluster.aggregate_hypervisor.memory_usage",
     "nutanix.cluster.controller.avg_io_latency",
