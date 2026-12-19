@@ -881,13 +881,15 @@ class TestAIAChasing:
             assert "Protocol version `TLSv1.2` not in the allowed list ['TLSv1.1']" in caplog.text
 
     @pytest.mark.parametrize(
-        "port",
+        "url, expected_port",
         [
-            pytest.param(443, id="443 default https port"),
-            pytest.param(444, id="444 non-default https port"),
+            pytest.param('https://localhost:443', 443, id="443 default https port"),
+            pytest.param('https://localhost:444', 444, id="444 non-default https port"),
+            # Regression test for https://github.com/DataDog/integrations-core/issues/19651
+            pytest.param('https://localhost/path', 443, id="no explicit port"),
         ],
     )
-    def test_fetch_intermediate_certs(self, port):
+    def test_fetch_intermediate_certs(self, url, expected_port):
         instance = {
             'auth_token': {
                 'reader': {'type': 'oauth', 'url': 'foo', 'client_id': 'bar', 'client_secret': 'baz'},
@@ -900,9 +902,9 @@ class TestAIAChasing:
             with mock.patch('datadog_checks.base.utils.http.RequestsWrapper.handle_auth_token'):
                 with pytest.raises(SSLError):
                     with mock.patch('requests.Session.get', side_effect=SSLError):
-                        http.get('https://localhost:{}'.format(port))
+                        http.get(url)
 
-        mock_create_socket_connection.assert_called_with('localhost', port)
+        mock_create_socket_connection.assert_called_with('localhost', expected_port)
 
     def test_aia_chasing_fetches_issuer_without_configured_auth_headers(self, tmp_path):
         issuer_server = ThreadingHTTPServer(('127.0.0.1', 0), RecordingHandler)

@@ -908,7 +908,7 @@ class RequestsWrapper(object):
                 # fetch the intermediate certs
                 parsed_url = urlparse(url)
                 hostname = parsed_url.hostname
-                port = parsed_url.port
+                port = parsed_url.port or 443
                 certs = self.fetch_intermediate_certs(hostname, port)
                 if not certs:
                     self.logger.error(
