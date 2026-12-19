@@ -75,6 +75,19 @@ Use the `collect_events`, `collect_alerts`, `collect_tasks`, and `collect_audits
 
 Because `nutanix.alert.resolved` is a count, do not subtract it from the open or acknowledged gauges; an alert can transition from resolved back to open with the same `ntnx_alert_ext_id`, and `.open` alone is the correct state signal.
 
+**Stuck tasks and stale alerts.** Two per-item gauges support threshold monitors:
+
+- `nutanix.task.age`: seconds since a queued, running, canceling, or suspended task last changed (status, progress, or last update time), tagged with `ntnx_task_id` and `ntnx_task_operation`. Changes to unfinished subtasks count as changes to their parent, so a parent waiting on its subtasks does not look stuck. A `0` is emitted once when the task finishes. Cluster, host, and VM `resource_filters` apply; task-property filters only apply to task events. Set `min_task_age_seconds` to report only tasks that have not changed for at least that long, which reduces the number of series during bulk operations.
+- `nutanix.alert.age`: seconds since an unresolved alert was created, tagged like `nutanix.alert.open`. A `0` is emitted once when the alert is resolved.
+
+Example monitor for stuck tasks:
+
+```text
+max(last_5m):max:nutanix.task.age{*} by {ntnx_task_id,ntnx_task_operation,ntnx_cluster_name} > 3600
+```
+
+Prism Central reports task progress in coarse steps (a healthy parent task can stay at the same percentage for several minutes), so keep task thresholds at 3600 seconds or more and raise them for long operations such as upgrades or migrations. Set `on_missing_data` to resolve so the monitor recovers when a task stops being reported.
+
 ### Service Checks
 
 The integration does not emit any service checks.

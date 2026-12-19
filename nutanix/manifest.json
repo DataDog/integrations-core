@@ -63,7 +63,8 @@
         "Nutanix - Activity Monitoring": "assets/dashboards/nutanix_activity_monitoring.json"
     },
     "monitors": {
-        "Nutanix alert is open": "assets/monitors/alerts.json"
+        "Nutanix alert is open": "assets/monitors/alerts.json",
+        "Nutanix task is stuck": "assets/monitors/task_stuck.json"
     },
     "saved_views": {}
   },

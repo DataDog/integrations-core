@@ -1,0 +1,33 @@
+{
+  "version": 2,
+  "created_at": "2026-12-16",
+  "last_updated_at": "2026-12-16",
+  "title": "Nutanix task is stuck in Prism Central",
+  "description": "Fires when a queued, running, canceling or suspended Nutanix task and its unfinished subtasks have not changed for over an hour. Prism Central reports progress in coarse steps; raise the threshold for long tasks such as upgrades.",
+  "definition": {
+    "name": "[Nutanix] Task {{ntnx_task_operation.name}} stuck on {{ntnx_cluster_name.name}}",
+    "type": "query alert",
+    "query": "max(last_5m):max:nutanix.task.age{*} by {ntnx_task_id,ntnx_task_operation,ntnx_cluster_name} > 3600",
+    "message": "{{#is_alert}}Nutanix task `{{ntnx_task_operation.name}}` has not changed for {{value}} seconds.{{/is_alert}}\n{{#is_recovery}}Nutanix task `{{ntnx_task_operation.name}}` progressed or finished.{{/is_recovery}}\n\n**Task:** `{{ntnx_task_id.name}}`\n**Cluster:** `{{ntnx_cluster_name.name}}`",
+    "tags": [],
+    "options": {
+      "thresholds": {
+        "critical": 3600
+      },
+      "notify_audit": false,
+      "on_missing_data": "resolve",
+      "include_tags": true,
+      "new_group_delay": 60,
+      "renotify_interval": 0,
+      "escalation_message": "",
+      "silenced": {}
+    },
+    "priority": null,
+    "restriction_policy": {
+      "bindings": []
+    }
+  },
+  "tags": [
+    "integration:nutanix"
+  ]
+}
