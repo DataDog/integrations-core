@@ -3,6 +3,15 @@
   file_server
 }
 :8000 {
-  root * /v2
-  file_server
+  # Model topology of the TensorRT-LLM `inflight_batcher_llm` ensemble template, plus an unrelated model.
+  handle /v2/* {
+    # Triton serves the repository index on POST, and file_server only answers GET.
+    method /v2/repository/index GET
+    root * /topology
+    file_server
+  }
+  handle {
+    root * /v2
+    file_server
+  }
 }

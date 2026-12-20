@@ -85,7 +85,7 @@ runs:
     - name: Get source tag credentials
       id: octo-sts
       if: inputs.mode == 'publish' && steps.package.outcome == 'success'
-      uses: DataDog/dd-octo-sts-action@96a25462dbcb10ebf0bfd6e2ccc917d2ab235b9a # v1.0.4
+      uses: DataDog/dd-octo-sts-action@c85802a58e202b7e764b5441e4378c76043c8108 # v1.0.5
       with:
         scope: ${{ github.repository }}
         policy: ${{ inputs.octo-sts-policy }}

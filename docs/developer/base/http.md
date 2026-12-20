@@ -102,6 +102,49 @@ This applies to existing and newly created sessions, including requests with `au
 environment settings, such as proxies. It does not suppress `auth_token` handling or an `Authorization` entry in `headers`.
 Explicit per-request authentication still overrides client configuration.
 
+## Reading Kubernetes resources
+
+Use `KubernetesClient` to read resources without the Kubernetes SDK. With no `kubeconfig_path`, omitting `kubeconfig`
+or passing an empty inline mapping (`{}`) uses the pod's service account. A supplied `kubeconfig_path` selects kubeconfig
+validation, even if the path is an empty string. An invalid path does not fall back to the pod's service account.
+
+Reuse one client per check. Use `with` or call `close()` when done.
+
+```python
+from datadog_checks.base.utils.kube_client import KubernetesClient
+
+with KubernetesClient() as kube:
+    pods = kube.list('pods', namespace='default', field_selector='status.phase=Running')
+    lease = kube.read('leases', 'leader', group='coordination.k8s.io', namespace='default')
+```
+
+A list returns only `items` and rejects a missing or malformed array. Omit `namespace` to list across all namespaces or
+list a cluster-scoped resource. A named read requires a namespace and name. Use `group` for APIs under `/apis` and
+`version` for versions other than `v1`.
+
+Invalid kubeconfig settings or local client certificates and keys raise `KubernetesConfigError`. Connection and TLS
+handshake failures use the [HTTP errors](#errors) below. For a status error, check `error.response.status_code`.
+Omit `timeout` to use the base HTTP default, set it to seconds to override it, or use `None` for no timeout.
+
+### Kubeconfig credentials
+
+Only use trusted kubeconfigs: they can run commands and read local files. The client tries legacy providers (`gcp`,
+`azure`, `oidc`), then `token` or `tokenFile`, then a credential command (`exec`), then a username and password. Client
+certificates work alongside these methods.
+
+For split kubeconfigs, look for relative client certificate and key paths in the cluster file's directory, and relative
+`tokenFile` paths in the user file's directory.
+
+The client saves refreshed legacy credentials only to writable kubeconfig files, keeping permissions unchanged. It locks the
+file and tries to restore it if a write fails. Outside edits or crashes can still interrupt a write.
+
+- **GCP:** Application Default Credentials require `google-auth` in the check's Python environment. A valid token or a
+  configured `cmd-path` does not.
+- **OIDC:** Renewal needs `client-secret`. An empty string still uses Basic authentication. Without a secret, an unexpired
+  token works but cannot renew. The client checks the issuer named in discovery and verifies its HTTPS certificate
+  separately from the Kubernetes server's. If your system doesn't trust the issuer's certificate, configure
+  `idp-certificate-authority` or `idp-certificate-authority-data`.
+
 ## Managing cookies
 
 The client persists cookies that responses to persistent requests set, and sends them with later persistent requests.
