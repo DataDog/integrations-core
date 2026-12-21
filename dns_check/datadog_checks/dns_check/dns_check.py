@@ -47,35 +47,30 @@ class DNSCheck(AgentCheck):
         # type: () -> dns.resolver.Resolver
         # Fetches the conf and creates a resolver accordingly
         resolver = dns.resolver.Resolver()  # type: dns.resolver.Resolver
+        resolver.lifetime = self.timeout
 
         # If a specific DNS server was defined use it, else use the system default
         nameserver_port = self.instance.get('nameserver_port')  # type: Optional[int]
         if self.nameserver is not None:
-            resolver.nameservers = self._get_nameserver_addresses(self.nameserver)
+            resolver.nameservers = self._get_nameserver_addresses(resolver, self.nameserver)
         if nameserver_port is not None:
             resolver.port = nameserver_port
 
-        resolver.lifetime = self.timeout
-
         return resolver
 
-    def _get_nameserver_addresses(self, nameserver: str) -> list[str]:
+    def _get_nameserver_addresses(self, resolver: dns.resolver.Resolver, nameserver: str) -> list[str]:
         """Return the addresses dnspython should query for the configured `nameserver`.
 
         IP addresses and DNS-over-HTTPS URLs are passed through as is. Anything else is treated as a
-        hostname and resolved with the system resolver, on every run so that a changed record is picked up.
-        Raises `OSError` or `UnicodeError` when the hostname cannot be resolved.
+        hostname and resolved with the system DNS resolver on every run, bounded by `self.timeout`,
+        so that record changes are picked up. Raises `dns.exception.DNSException` when resolution fails
+        or times out.
         """
         if dns.inet.is_address(nameserver) or '://' in nameserver:
             return [nameserver]
 
-        addresses = []
-        for _family, _type, _proto, _canonname, sockaddr in socket.getaddrinfo(
-            nameserver, None, type=socket.SOCK_DGRAM
-        ):
-            address = sockaddr[0]
-            if address not in addresses:
-                addresses.append(address)
+        answers = resolver.resolve_name(nameserver, lifetime=self.timeout)
+        addresses = list(dict.fromkeys([*answers.addresses(socket.AF_INET), *answers.addresses(socket.AF_INET6)]))
         self.log.debug('Resolved nameserver "%s" to %s', nameserver, addresses)
         return addresses
 
@@ -83,7 +78,13 @@ class DNSCheck(AgentCheck):
         # Perform the DNS query, and report its duration as a gauge
         try:
             resolver = self._get_resolver()
-        except (OSError, UnicodeError) as e:
+        except dns.exception.Timeout:
+            self.log.error('DNS resolution of nameserver %s timed out', self.nameserver)
+            self.report_as_service_check(
+                AgentCheck.CRITICAL, 'DNS resolution of nameserver {} timed out'.format(self.nameserver)
+            )
+            return
+        except dns.exception.DNSException as e:
             self.log.error('Unable to resolve nameserver %s: %s', self.nameserver, e)
             self.report_as_service_check(
                 AgentCheck.CRITICAL, 'Unable to resolve nameserver {}: {}'.format(self.nameserver, e)
