@@ -15,7 +15,8 @@ DEFAULT_TRUSTED_PROVIDERS: tuple[str, ...] = ('file', 'remote-config')
 QUERY_FIELDS = frozenset(['custom_queries', 'global_custom_queries'])
 
 # Fields whose value the check splits on whitespace into a program and its arguments, then executes.
-# A path allowlist cannot judge a whole command line, so these get command-line semantics below.
+# A path allowlist cannot judge a whole command line, so these get command-line semantics below,
+# whether or not `integration_ignore_untrusted_file_params` is on.
 COMMAND_LINE_FIELDS = frozenset(
     [
         'ceph_cmd',  # ceph
@@ -100,10 +101,13 @@ def validate_require_trusted_provider(
     For an untrusted provider with enforcement on: `None` passes like an absent field, query fields are always
     refused, strings and lists or tuples of strings are judged against the allowlist item by item, an `auth_token`
     mapping is judged by its reader paths, and anything else fails closed.
+
+    Command-line fields are judged this way even with enforcement off.
     """
     if security_config is None:
         return True
-    if not security_config.is_enabled():
+    # The check executes a command-line field, so the setting only relaxes file path fields.
+    if not security_config.is_enabled() and field_name not in COMMAND_LINE_FIELDS:
         return True
     if security_config.is_check_excluded(security_config.check_name):
         return True
