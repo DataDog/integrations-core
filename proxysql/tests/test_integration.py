@@ -12,8 +12,10 @@ from .common import (
     CONNECTION_POOL_METRICS,
     GLOBAL_METRICS,
     MEMORY_METRICS,
+    PGSQL_CONFIGURED,
     QUERY_RULES_TAGS_METRICS,
     USER_TAGS_METRICS,
+    with_pgsql,
 )
 from .conftest import _assert_all_metrics, _assert_metadata, get_check
 
@@ -43,6 +45,19 @@ def test_service_checks_ok(aggregator, instance_basic, dd_run_check):
             'srv_port:3306',
         ],
     )
+    if PGSQL_CONFIGURED:
+        aggregator.assert_service_check(
+            'proxysql.pgsql.backend.status',
+            AgentCheck.OK,
+            tags=[
+                'proxysql_server:localhost',
+                'proxysql_port:6032',
+                'application:test',
+                'hostgroup:0',
+                'srv_host:pgdb',
+                'srv_port:5432',
+            ],
+        )
 
 
 @pytest.mark.integration
@@ -63,14 +78,26 @@ def test_server_down(aggregator, instance_basic, dd_run_check):
 @pytest.mark.parametrize(
     ('additional_metrics', 'expected_metrics', 'tag_prefixes'),
     (
-        ([], GLOBAL_METRICS, []),
-        (['command_counters_metrics'], COMMANDS_COUNTERS_METRICS, ['sql_command']),
-        (['connection_pool_metrics'], CONNECTION_POOL_METRICS, ['hostgroup', 'srv_host', 'srv_port']),
-        (['users_metrics'], USER_TAGS_METRICS, ['username']),
-        (['memory_metrics'], MEMORY_METRICS, []),
-        (['backends_metrics'], BACKENDS_METRICS, ['hostgroup', 'status']),
-        (['query_rules_metrics'], QUERY_RULES_TAGS_METRICS, ['rule_id']),
-        (['all_backends_metrics'], ALL_BACKENDS_METRICS, ['hostgroup', 'status']),
+        ([], with_pgsql('global', GLOBAL_METRICS), []),
+        (
+            ['command_counters_metrics'],
+            with_pgsql('command_counters_metrics', COMMANDS_COUNTERS_METRICS),
+            ['sql_command'],
+        ),
+        (
+            ['connection_pool_metrics'],
+            with_pgsql('connection_pool_metrics', CONNECTION_POOL_METRICS),
+            ['hostgroup', 'srv_host', 'srv_port'],
+        ),
+        (['users_metrics'], with_pgsql('users_metrics', USER_TAGS_METRICS), ['username']),
+        (['memory_metrics'], with_pgsql('memory_metrics', MEMORY_METRICS), []),
+        (['backends_metrics'], with_pgsql('backends_metrics', BACKENDS_METRICS), ['hostgroup', 'status']),
+        (['query_rules_metrics'], with_pgsql('query_rules_metrics', QUERY_RULES_TAGS_METRICS), ['rule_id']),
+        (
+            ['all_backends_metrics'],
+            with_pgsql('all_backends_metrics', ALL_BACKENDS_METRICS),
+            ['hostgroup', 'status'],
+        ),
     ),
     ids=('global', 'command_counters', 'connection_pool', 'users', 'memory', 'backends', 'query_rules', 'all_backends'),
 )
@@ -84,6 +111,7 @@ def test_additional_metric(
     # Remove global metrics collection if needed:
     if additional_metrics:
         check._query_manager.queries.pop(0)
+        check.pgsql_query_executor.queries.pop(0)
 
     dd_run_check(check)
     for metric in expected_metrics:
