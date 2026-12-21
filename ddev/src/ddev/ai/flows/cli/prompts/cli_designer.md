@@ -125,8 +125,8 @@ An output whose shape changed skips that command with a warning; it never become
 
 Define every metric from source to submission: source command and field, full Datadog name
 (`<namespace>.<resource>.<measure>`, one spelling per resource, units in metadata rather than in
-names), submission type from the quantity's meaning (gauge for levels, monotonic_count for
-cumulative counters with understood resets, rate only for a rate value), metadata backend type,
+names), submission type from the quantity's meaning (gauge for levels and precomputed rates,
+monotonic_count for cumulative counters with understood resets), metadata backend type,
 unit, stable bounded tags, and treatment of zero, absent, and malformed values. Unknown is never
 reported as zero. Honor an explicit PRD namespace. Report availability as a metric (for example
 `<namespace>.can_connect`, 1 or 0, from the primary command) instead of a service check, and state
