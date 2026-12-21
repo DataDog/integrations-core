@@ -86,8 +86,7 @@ REACHABLE_VALUES: Final[frozenset[str]] = frozenset({'REACHABLE', 'Reachable', '
 
 # Values for a device Catalyst Center cannot reach, and so answers for only from its last-known
 # readings. Matched explicitly rather than as "not reachable": Cisco also documents states such as
-# `ONLY_PING_REACHABLE` and `UNKNOWN`, and neither means the readings are stale. `DOWN` is the
-# data API's form for an access point, which it also scores -2.
+# `ONLY_PING_REACHABLE` and `UNKNOWN`, and neither means the readings are stale.
 UNREACHABLE_VALUES: Final[frozenset[str]] = frozenset({'UNREACHABLE', 'Unreachable', 'unreachable', 'DOWN'})
 
 # L3 topology types the endpoint serves.

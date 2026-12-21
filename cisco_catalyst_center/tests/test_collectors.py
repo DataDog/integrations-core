@@ -86,8 +86,6 @@ def test_collect_devices_given_an_unreachable_device_reports_only_its_reachabili
 def test_collect_devices_given_an_explicitly_down_status_reports_only_its_reachability(
     aggregator, instance, check, reachability
 ):
-    # Access points report DOWN where switches report UNREACHABLE, and Catalyst Center scores them
-    # -2 either way. Their last readings are as stale as a switch's, so they are withheld alike.
     payload = with_value(load_captured('data_network_devices'), 'response.0.reachabilityHealthStatus', reachability)
 
     collect_devices(check, _client(instance, payload), collect_wireless=False)
