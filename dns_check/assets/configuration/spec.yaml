@@ -29,13 +29,7 @@ files:
             value:
               type: string
           - name: nameserver
-            description: |
-              IP address, `https://` DNS-over-HTTPS URL, or hostname of the name server to query.
-              A hostname is resolved via the host's configured DNS servers on every check run (bounded by `timeout`,
-              with search domains enabled; add a trailing dot for an absolute lookup) so changed records are picked up.
-              Up to 3 resolved addresses are tried in order, and the `nameserver` tag keeps the configured value.
-              When using `resolves_as` for hijack detection, prefer an IP address or `https://` URL so resolution
-              does not depend on the host's DNS path.
+            description: IP address, `https://` URL, or hostname of the name server to query (resolved via host DNS each run).
             fleet_configurable: true
             value:
               type: string
