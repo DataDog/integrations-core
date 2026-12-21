@@ -13,6 +13,7 @@ from datadog_checks.base import AgentCheck
 from datadog_checks.base.errors import ConfigurationError
 from datadog_checks.base.utils.models.validation.security import (
     SecurityConfig,
+    check_field_trusted_provider,
     check_secure_field_paths,
     validate_require_trusted_provider,
 )
@@ -64,6 +65,72 @@ def test_list_and_null_values_follow_the_same_rule_nested_and_top_level(value, a
     else:
         with pytest.raises(ValueError, match="ssl.ca"):
             nested()
+
+
+@pytest.mark.parametrize(
+    'value',
+    [
+        pytest.param('/usr/bin/sh -c id', id='shell with arguments'),
+        pytest.param('/usr/bin/env python3 -c x', id='interpreter with arguments'),
+        pytest.param('/usr/bin/docker exec container tool', id='documented wrapper form'),
+        pytest.param('/opt/tool', id='program outside the allowlist'),
+        pytest.param('   ', id='blank'),
+    ],
+)
+def test_command_line_field_blocked_from_untrusted_provider(value):
+    """An untrusted provider may only name an allowlisted program, so no argument reaches what the check executes."""
+    assert not validate_require_trusted_provider(
+        'varnishstat', value, untrusted_security_config(file_paths_allowlist=['/usr/bin'])
+    )
+
+
+def test_command_line_field_bare_program_blocked_from_allowlisted_working_directory(tmp_path, monkeypatch):
+    """The launcher looks a bare name up in PATH, so an allowlisted working directory must not approve it."""
+    monkeypatch.chdir(tmp_path)
+    security_config = untrusted_security_config(file_paths_allowlist=[str(tmp_path)])
+    assert not validate_require_trusted_provider('varnishstat', 'sh', security_config)
+
+
+def test_command_line_field_refusal_states_the_rule():
+    """A program under an allowlisted directory can still be refused, so the error must say why."""
+    with pytest.raises(
+        ValueError, match=r"Field 'nodetool' is not allowed .*: an untrusted provider may only set a single"
+    ):
+        check_field_trusted_provider(
+            'nodetool',
+            '/usr/bin/docker exec cassandra nodetool',
+            untrusted_security_config(file_paths_allowlist=['/usr/bin']),
+        )
+
+
+def test_command_line_field_allowlisted_program_allowed_from_untrusted_provider(tmp_path):
+    # A platform-native absolute path: on Windows, `/usr/bin/...` has no drive and is not absolute.
+    program = str(tmp_path / 'varnishstat')
+    security_config = untrusted_security_config(file_paths_allowlist=[str(tmp_path)])
+    assert validate_require_trusted_provider('varnishstat', f' {program} ', security_config)
+
+
+@pytest.mark.parametrize(
+    'security_config',
+    [
+        pytest.param(
+            SecurityConfig(check_name='test', provider='file', ignore_untrusted_file_params=True), id='trusted provider'
+        ),
+        pytest.param(SecurityConfig(check_name='test', provider='kubernetes'), id='enforcement off'),
+    ],
+)
+def test_command_line_field_arguments_allowed_when_not_enforced(security_config):
+    """Documented setups that pass arguments, such as `docker exec`, keep working from trusted configuration."""
+    assert validate_require_trusted_provider(
+        'varnishstat', '/usr/bin/docker exec container varnishstat', security_config
+    )
+
+
+def test_path_field_keeps_path_semantics():
+    """Only command-line fields are split: a path field is still judged as one path, spaces included."""
+    assert validate_require_trusted_provider(
+        'tls_cert', '/usr/bin/a b', untrusted_security_config(file_paths_allowlist=['/usr/bin'])
+    )
 
 
 @pytest.mark.parametrize(

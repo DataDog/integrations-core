@@ -9,6 +9,10 @@ files:
         description: |
           Command or path to gunicorn (e.g. `/usr/local/bin/gunicorn` or `docker exec container gunicorn`)
           can be overwritten on an instance
+
+          When `integration_ignore_untrusted_file_params` is enabled, a value from an untrusted configuration
+          provider, such as an Autodiscovery template, must be a single absolute path to an allowlisted
+          program, without arguments.
         value:
           type: string
           require_trusted_provider: true
@@ -31,7 +35,12 @@ files:
       fleet_configurable: true
     - name: gunicorn
       display_priority: 0
-      description: Command or path to gunicorn (e.g. `/usr/local/bin/gunicorn` or `docker exec container gunicorn`)
+      description: |
+        Command or path to gunicorn (e.g. `/usr/local/bin/gunicorn` or `docker exec container gunicorn`)
+
+        When `integration_ignore_untrusted_file_params` is enabled, a value from an untrusted configuration
+        provider, such as an Autodiscovery template, must be a single absolute path to an allowlisted
+        program, without arguments.
       value:
         type: string
         require_trusted_provider: true
