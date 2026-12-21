@@ -1,0 +1,1 @@
+Deprecate `TimezoneInfo`, `UTC`, and parsing timestamps that are not valid RFC 3339 in `datadog_checks.base.utils.date`.
