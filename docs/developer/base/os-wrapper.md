@@ -45,7 +45,7 @@ class MyCheck(AgentCheck):
         return self.os.run(cmd.split(), capture_output=True, text=True)
 ```
 
-`ddev validate os-wrapper` enforces both rules: it flags raw stdlib I/O in check code, and it flags use of
+The `ddev validate os-wrapper` command enforces both rules: it flags raw stdlib I/O in check code, and it flags use of
 the singleton in a module that defines a check class. When a call genuinely cannot involve a config-derived
 path, waive it with an inline `# SKIP_OS_WRAPPER_VALIDATION` comment explaining why. The comment can span
 several lines and applies to the call directly below it.
@@ -61,7 +61,7 @@ several lines and applies to the call directly below it.
 | Copying | `copy` |
 | Subprocesses | `run`, `popen`, `get_subprocess_output` |
 
-`get_subprocess_output` is kept as its own method rather than folded into `run`, because it delegates to the
+The `get_subprocess_output` method is kept separate from `run`, because it delegates to the
 base helper and so preserves that helper's output decoding, empty-output handling, and logging.
 
 ### Paths handed to third-party libraries
@@ -81,7 +81,7 @@ form.
 
 ## Executables
 
-`run`, `popen`, and `get_subprocess_output` validate every program the command will actually launch, not
+The `run`, `popen`, and `get_subprocess_output` methods validate every program the command will actually launch, not
 just the first element of the argv. Two cases matter:
 
 - A wrapper such as `sudo` puts the real program later in the argv. `sudo {ceph_cmd}` is validated on

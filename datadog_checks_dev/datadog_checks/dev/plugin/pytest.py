@@ -73,11 +73,11 @@ def datadog_agent():
 
 @pytest.fixture
 def mock_os():
-    """Install a ``MockOSWrapper`` at every seam a check reaches the OS layer through.
+    """Install a `MockOSWrapper` at every seam a check reaches the OS layer through.
 
     A check performs filesystem and subprocess operations either through the
-    per-instance ``self.os`` property or through the module-level
-    ``unchecked_os`` singleton (used by module-level helper functions). This
+    per-instance `self.os` property or through the module-level
+    `unchecked_os` singleton (used by module-level helper functions). This
     fixture patches both to the same double for the duration of the test, so a
     test configures one object without having to know which seam the code under
     test uses. Configure it declaratively::
@@ -87,7 +87,7 @@ def mock_os():
             mock_os.set_command_output('netstat -i', stdout='...')
             ...
 
-    or drive the underlying MagicMocks directly (``mock_os.popen.side_effect = [...]``).
+    or drive the underlying MagicMocks directly (`mock_os.popen.side_effect = [...]`).
     """
     try:
         from unittest import mock
