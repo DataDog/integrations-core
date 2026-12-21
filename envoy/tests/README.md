@@ -32,7 +32,7 @@ All defined in `compose/full-coverage.compose`:
   every other service, so requesting it brings up the whole environment.
 - **xds**, **service1**, **service2**: Reused from `docker/api_v3`. The xds control plane serves LDS over ADS
   (`control_plane.connected_state`), and the sidecar services answer the 2xx traffic. The xds image builds the
-  api_v3 control plane on a multi-arch `golang` image (`docker/api_v3/Dockerfile-xds-multiarch`), so it runs natively
+  api_v3 control plane on a multi-arch `golang` image (`docker/api_v3/Dockerfile-xds`), so it runs natively
   on arm64 hosts. Its build downloads Go modules, so the first build needs network access.
 - **backend**: `compose/full-coverage/backend.py`, a small HTTP server that returns the responses the shipped
   services cannot: chosen status codes, slow responses, a WebSocket `101`, a response that fails every other time, a
@@ -83,7 +83,7 @@ this fixture. These stats are in no dashboard or monitor; the fixture drives the
 
 | Variable | Default | Effect |
 |---|---|---|
-| `ENVOY_VERSION` | `1.31.0` | Image tag (`envoyproxy/envoy:v<version>`) for the front proxy and the seed. |
+| `ENVOY_VERSION` | `1.34.2` | Image tag (`registry.ddbuild.io/images/mirror/envoyproxy/envoy:v<version>`) for the front proxy and the seed. |
 | `ACTIVITY_GEN` | `1` | Set to `0` for a quiescent fixture: `activity-gen` stays up but sends no traffic. |
 
 Both accept a host-environment override, under `evalya run` and plain `docker compose` alike. The
