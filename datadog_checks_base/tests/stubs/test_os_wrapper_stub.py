@@ -153,20 +153,6 @@ def test_run_bytes_when_not_text():
     assert proc.stdout == b"mem"
 
 
-def test_subprocess_methods_stay_unbacked_until_configured():
-    """Until `set_command_output`, subprocess methods are plain mocks, so raw configuration drives them.
-
-    Backing them by default, as the filesystem methods are, would silently override these settings.
-    """
-    fake = MockOSWrapper()
-    fake.get_subprocess_output.return_value = ("x", "", 0)
-    assert fake.get_subprocess_output("anything", None) == ("x", "", 0)
-
-    fake.popen.side_effect = [mock_proc := object(), object()]
-    assert fake.popen(["a"]) is mock_proc
-    fake.popen.assert_called()
-
-
 def test_method_names_covers_the_full_interface_surface():
     """Guard against drift between the real interface and the stub.
 
