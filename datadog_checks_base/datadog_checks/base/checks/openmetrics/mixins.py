@@ -27,7 +27,7 @@ from datadog_checks.base.utils.http_exceptions import (
     HTTPClientSSLError,
     HTTPClientStatusError,
 )
-from datadog_checks.base.utils.models.validation.security import check_default_bearer_token_path
+from datadog_checks.base.utils.models.validation.security import ensure_field_trusted_provider
 
 
 class OpenMetricsScraperMixin(object):
@@ -407,6 +407,7 @@ class OpenMetricsScraperMixin(object):
 
         bearer_token = scraper_config['_bearer_token']
         if bearer_token is not None:
+            self.check_default_bearer_token(scraper_config)
             headers['Authorization'] = 'Bearer {}'.format(bearer_token)
 
         # TODO: Determine if we really need this
@@ -575,7 +576,6 @@ class OpenMetricsScraperMixin(object):
         if not scraper_config['_flush_first_value'] and scraper_config['use_process_start_time']:
             agent_start_time = datadog_agent.get_process_start_time()
 
-        self.check_default_bearer_token(scraper_config)
         if scraper_config['bearer_token_auth']:
             self._refresh_bearer_token(scraper_config)
 
@@ -1220,12 +1220,20 @@ class OpenMetricsScraperMixin(object):
 
     def check_default_bearer_token(self, scraper_config: dict[str, Any]) -> None:
         """
-        Raise ConfigurationError if the default token file may not be read for this check's config provider.
+        Raise ConfigurationError if the bearer token file may not be read for this check's config provider.
 
-        Call it before sending a request: the provider is only known after `__init__`.
+        Covers both the implicit default token path and an explicit `bearer_token_path`: this check has no
+        config models, so neither is gated by the load-time field validation. `get_http_handler` calls it
+        before attaching the token, so it must not run before the Agent assigns the provider after `__init__`.
+
+        This guarantees the token is never sent before validation, not that the file is never opened:
+        `_get_bearer_token` reads it when the scraper configuration is built, possibly in `__init__`.
         """
-        if scraper_config['bearer_token_auth'] and scraper_config['bearer_token_path'] is None:
-            check_default_bearer_token_path(self.KUBERNETES_TOKEN_PATH, self.security_config)
+        if not scraper_config['bearer_token_auth']:
+            return
+        # An unset bearer_token_path falls back to the default service account token file.
+        path = scraper_config['bearer_token_path'] or self.KUBERNETES_TOKEN_PATH
+        ensure_field_trusted_provider('bearer_token_path', path, self.security_config)
 
     def _refresh_bearer_token(self, scraper_config):
         """

@@ -226,7 +226,7 @@ class TestDefaultBearerTokenPath:
         check = get_legacy_check({'bearer_token_auth': bearer_token_auth})
         check.provider = 'kubernetes'
 
-        with pytest.raises(ConfigurationError, match="bearer_token_auth.*not allowed from untrusted provider"):
+        with pytest.raises(ConfigurationError, match="bearer_token_path.*not allowed from untrusted provider"):
             check.configure_scrapers()
 
     @pytest.mark.parametrize(

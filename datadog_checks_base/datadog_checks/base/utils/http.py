@@ -16,7 +16,7 @@ from copy import deepcopy
 from functools import partial
 from hashlib import sha256
 from types import MethodType
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, Callable, cast
 from urllib.parse import quote, urljoin, urlparse, urlunparse
 
 import lazy_loader
@@ -512,6 +512,7 @@ def _refuse_uds_redirects(session: requests.Session) -> None:
 class RequestsWrapper(object):
     __slots__ = (
         '_agnostic',
+        '_auth_token_validator',
         '_session',
         '_trust_env',
         '_https_adapters',
@@ -549,6 +550,7 @@ class RequestsWrapper(object):
         tls_verify_proxy: bool = False,
         tls_client_cert_error: type[Exception] | None = None,
         tls_server_fingerprint: str | None = None,
+        auth_token_validator: Callable[[Any], None] | None = None,
     ):
         if tls_server_fingerprint is not None and not re.fullmatch(r'[0-9a-fA-F]{40}', tls_server_fingerprint):
             raise ValueError('TLS server fingerprint must contain 40 hexadecimal digits')
@@ -747,6 +749,15 @@ class RequestsWrapper(object):
             self.auth_token_handler = create_auth_token_handler(config['auth_token'])
         else:
             self.auth_token_handler = None
+
+        # Runs right before the auth token is first read: by then the Agent has assigned the check's config
+        # provider, which is not yet known when the client is built in `__init__`. Cleared only after it
+        # passes, so a rejected token is validated again, never read, on the next request. It receives the
+        # resolved value, which a remapper can supply from another field or a default.
+        if auth_token_validator is not None and config['auth_token'] is not None:
+            self._auth_token_validator = partial(auth_token_validator, config['auth_token'])
+        else:
+            self._auth_token_validator = None
 
         # Context managers that should wrap all requests
         self.request_hooks = []
@@ -1121,6 +1132,10 @@ class RequestsWrapper(object):
 
     def handle_auth_token(self, **request):
         if self.auth_token_handler is not None:
+            if self._auth_token_validator is not None:
+                self._auth_token_validator()
+                # The config cannot change, so one successful validation covers every later read.
+                self._auth_token_validator = None
             with self._translate_errors():
                 self.auth_token_handler.poll(**request)
 
@@ -1160,11 +1175,13 @@ def create_http_client(
     tls_verify_proxy: bool = False,
     tls_client_cert_error: type[Exception] | None = None,
     tls_server_fingerprint: str | None = None,
+    auth_token_validator: Callable[[Any], None] | None = None,
 ) -> HTTPClient:
     """Construct the HTTP client, using the backend-neutral contract when agnostic is set.
 
     See [Advanced TLS options](https://datadoghq.dev/integrations-core/developer/base/http/#advanced-tls-options)
     for TLS verification, certificate pinning, and issuer lookup settings.
+    `auth_token_validator` is called with the resolved `auth_token` before the token is first read.
     """
     return RequestsWrapper(
         instance or {},
@@ -1177,6 +1194,7 @@ def create_http_client(
         tls_verify_proxy=tls_verify_proxy,
         tls_client_cert_error=tls_client_cert_error,
         tls_server_fingerprint=tls_server_fingerprint,
+        auth_token_validator=auth_token_validator,
     )
 
 
