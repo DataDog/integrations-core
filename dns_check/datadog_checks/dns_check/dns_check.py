@@ -4,8 +4,10 @@
 
 from __future__ import unicode_literals
 
+import socket
 from typing import List, Optional  # noqa: F401
 
+import dns.inet
 import dns.resolver
 
 from datadog_checks.base import AgentCheck, ConfigurationError
@@ -49,7 +51,7 @@ class DNSCheck(AgentCheck):
         # If a specific DNS server was defined use it, else use the system default
         nameserver_port = self.instance.get('nameserver_port')  # type: Optional[int]
         if self.nameserver is not None:
-            resolver.nameservers = [self.nameserver]
+            resolver.nameservers = self._get_nameserver_addresses(self.nameserver)
         if nameserver_port is not None:
             resolver.port = nameserver_port
 
@@ -57,9 +59,36 @@ class DNSCheck(AgentCheck):
 
         return resolver
 
+    def _get_nameserver_addresses(self, nameserver: str) -> list[str]:
+        """Return the addresses dnspython should query for the configured `nameserver`.
+
+        IP addresses and DNS-over-HTTPS URLs are passed through as is. Anything else is treated as a
+        hostname and resolved with the system resolver, on every run so that a changed record is picked up.
+        Raises `OSError` or `UnicodeError` when the hostname cannot be resolved.
+        """
+        if dns.inet.is_address(nameserver) or '://' in nameserver:
+            return [nameserver]
+
+        addresses = []
+        for _family, _type, _proto, _canonname, sockaddr in socket.getaddrinfo(
+            nameserver, None, type=socket.SOCK_DGRAM
+        ):
+            address = sockaddr[0]
+            if address not in addresses:
+                addresses.append(address)
+        self.log.debug('Resolved nameserver "%s" to %s', nameserver, addresses)
+        return addresses
+
     def check(self, _):
         # Perform the DNS query, and report its duration as a gauge
-        resolver = self._get_resolver()
+        try:
+            resolver = self._get_resolver()
+        except (OSError, UnicodeError) as e:
+            self.log.error('Unable to resolve nameserver %s: %s', self.nameserver, e)
+            self.report_as_service_check(
+                AgentCheck.CRITICAL, 'Unable to resolve nameserver {}: {}'.format(self.nameserver, e)
+            )
+            return
 
         try:
             self.log.debug('Querying "%s" record for hostname "%s"...', self.record_type, self.hostname)

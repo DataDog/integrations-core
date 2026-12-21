@@ -31,7 +31,9 @@ instances:
     hostname: <HOSTNAME>
 
     ## @param nameserver - string - optional
-    ## IP address of the name server to query.
+    ## IP address or hostname of the name server to query.
+    ## A hostname is resolved with the system resolver on every check run, so a changed record
+    ## is picked up, and its addresses are tried in order. The `nameserver` tag keeps the configured value.
     #
     # nameserver: <NAMESERVER>
 
