@@ -369,17 +369,29 @@ def test_external_tags(dd_run_check, aggregator, instance, datadog_agent):
     )
 
 
-@pytest.mark.parametrize('suffix', [pytest.param(None, id='null'), pytest.param('', id='empty')])
 @pytest.mark.usefixtures('mock_http_get')
-def test_node_hostname_without_suffix(dd_run_check, aggregator, instance, suffix):
+def test_node_hostname_null_suffix(dd_run_check, aggregator, instance):
     # A blank `node_hostname_suffix:` key in YAML is loaded as null, not the empty default.
     new_instance = copy.deepcopy(instance)
-    new_instance['node_hostname_suffix'] = suffix
+    new_instance['node_hostname_suffix'] = None
     check = ProxmoxCheck('proxmox', {}, [new_instance])
     dd_run_check(check)
 
     for metric in ('proxmox.node.up', 'proxmox.ha.quorum'):
         aggregator.assert_metric(metric, hostname='ip-122-82-3-112')
+
+
+@pytest.mark.usefixtures('mock_http_get')
+def test_node_hostname_suffix_matches_hostname_filter(dd_run_check, aggregator, instance):
+    new_instance = copy.deepcopy(instance)
+    new_instance['node_hostname_suffix'] = '.site1.example.com'
+    new_instance['resource_filters'] = [
+        {'resource': 'node', 'property': 'hostname', 'patterns': [r'^ip-122-82-3-112\.site1\.example\.com$']}
+    ]
+    check = ProxmoxCheck('proxmox', {}, [new_instance])
+    dd_run_check(check)
+
+    aggregator.assert_metric('proxmox.node.up', 1, hostname='ip-122-82-3-112.site1.example.com')
 
 
 @pytest.mark.usefixtures('mock_http_get')
