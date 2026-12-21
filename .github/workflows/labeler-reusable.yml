@@ -43,6 +43,35 @@ jobs:
           GITHUB_TOKEN: "${{ steps.token-generator.outputs.token }}"
           GH_REPO: ${{ github.repository }}
           NUMBER: ${{ github.event.number }}
+      # Pull requests from forks are external contributions: like new issues (see
+      # assign-issue.yml), they wait on a Datadog member's response (pending, removed
+      # by check-issue-status.yml) and get the default OSS priority oss/0.
+      # Only on opened or ready_for_review, and never on drafts: a later push must not
+      # add pending back once a Datadog member has answered. oss/0 is skipped when an
+      # oss/* priority was already set.
+      - name: Add the pending and oss/0 labels
+        if: >-
+          github.event.pull_request.head.repo.full_name != github.repository &&
+          !github.event.pull_request.draft &&
+          (github.event.action == 'opened' || github.event.action == 'ready_for_review')
+        run: |
+          labels=pending
+          if ! jq -e 'any(.[]; .name | startswith("oss/"))' <<< "$PR_LABELS" > /dev/null; then
+            labels="$labels,oss/0"
+          fi
+          if ! out=$(gh pr edit "$NUMBER" --add-label "$labels" 2>&1); then
+            if grep -q 'maximum of 100 labels' <<< "$out"; then
+              echo "::warning::Could not add the $labels labels: the pull request is at GitHub's 100-label cap."
+            else
+              echo "$out" >&2
+              exit 1
+            fi
+          fi
+        env:
+          GITHUB_TOKEN: "${{ steps.token-generator.outputs.token }}"
+          GH_REPO: ${{ github.repository }}
+          NUMBER: ${{ github.event.number }}
+          PR_LABELS: ${{ toJson(github.event.pull_request.labels) }}
       # Run even when the internal label step fails, so the pull request keeps
       # its other labels (including changelog/no-changelog).
       - name: Add labels

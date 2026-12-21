@@ -10,6 +10,14 @@ on:
       - synchronize
       - reopened
       - review_requested
+      - ready_for_review
+
+# opened and the code owners' review_requested arrive together: serialize the runs so
+# the labeler syncing labels in one run does not drop the pending and oss/0 labels
+# added by the other. Do not cancel in progress: pending is only added on opened.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
 
 jobs:
   labeler:
