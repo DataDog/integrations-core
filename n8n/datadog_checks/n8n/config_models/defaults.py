@@ -32,6 +32,10 @@ def instance_collect_histogram_buckets():
     return True
 
 
+def instance_collect_histograms_as_distributions():
+    return False
+
+
 def instance_disable_generic_tags():
     return False
 
@@ -85,7 +89,7 @@ def instance_persist_connections():
 
 
 def instance_raw_metric_prefix():
-    return 'n8n'
+    return 'n8n_'
 
 
 def instance_request_size():
@@ -98,6 +102,10 @@ def instance_skip_proxy():
 
 def instance_tag_by_endpoint():
     return True
+
+
+def instance_target_info():
+    return False
 
 
 def instance_telemetry():

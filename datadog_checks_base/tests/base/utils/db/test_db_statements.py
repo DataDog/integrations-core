@@ -273,32 +273,31 @@ class TestStatementMetrics:
 
     def test_compute_derivative_rows_mem_usage(self):
         '''
-        Test that the memory usage of `compute_derivative_rows` is within acceptable limits
-        Make sure we minimize the temporary objects created when computing the derivative
-        This test is skipped if tracemalloc is not available
+        Test that _previous_statements only caches metric columns, not full rows.
+        This ensures we don't hold on to large non-metric fields (e.g. query text) between check runs.
         '''
-        # The memory usage threshold takes tracing overhead into account
-        MEMORY_USAGE_THRESHOLD = 10 * 1024 * 1024  # 10 MB
-
-        try:
-            import tracemalloc
-        except ImportError:
-            return
-
-        tracemalloc.start()
-
-        _, peak_before = tracemalloc.get_traced_memory()
         sm = StatementMetrics()
-        self.__run_compute_derivative_rows(sm)
+        metrics = ['count', 'time']
+        rows = [
+            {
+                'count': 100,
+                'time': 2005,
+                'errors': 1,
+                'query': 'x' * 3000,
+                'db': 'puppies',
+                'user': 'dog',
+                'query_signature': 'sig{}'.format(random.randint(0, 10000)),
+            }
+            for _ in range(10000)
+        ]
+        sm.compute_derivative_rows(rows, metrics, key=lambda x: x['query_signature'])
 
-        _, peak_after = tracemalloc.get_traced_memory()
-        tracemalloc.stop()
-
-        # Calculate the difference in memory usage
-        peak_diff = peak_after - peak_before
-        assert peak_diff < MEMORY_USAGE_THRESHOLD, "Memory usage difference {} is over the threshold {}".format(
-            peak_diff, MEMORY_USAGE_THRESHOLD
-        )
+        violations = {
+            key: set(cached_row.keys()) - set(metrics)
+            for key, cached_row in sm._previous_statements.items()
+            if not set(cached_row.keys()) <= set(metrics)
+        }
+        assert not violations, "Cache contains non-metric columns: {}".format(violations)
 
     def test_compute_derivative_rows_benchmark(self, benchmark):
         sm = StatementMetrics()
@@ -523,3 +522,26 @@ class TestStatementMetrics:
         # Plan timing columns should not be present in the result
         assert 'min_plan_time' not in result[0]
         assert 'max_plan_time' not in result[0]
+
+    def test_compute_derivative_rows_does_not_mutate_input_rows(self):
+        """
+        Regression test for #26288: merging duplicate keys must not mutate caller-owned row dicts in place.
+        When a caller passes cached dicts in alternating order across runs, in-place mutation causes
+        counters to compound exponentially instead of yielding zero delta.
+        """
+        sm = StatementMetrics()
+        metrics = ['count', 'time']
+
+        row_a = {'key': 'shared', 'count': 2, 'time': 200, 'query': 'SELECT 1'}
+        row_b = {'key': 'shared', 'count': 1, 'time': 100, 'query': 'SELECT 2'}
+        unique_row = {'key': 'unique', 'count': 5, 'time': 50, 'query': 'SELECT 3'}
+
+        assert sm.compute_derivative_rows([row_a, row_b, unique_row], metrics, key=lambda r: r['key']) == []
+        assert row_a == {'key': 'shared', 'count': 2, 'time': 200, 'query': 'SELECT 1'}
+        assert row_b == {'key': 'shared', 'count': 1, 'time': 100, 'query': 'SELECT 2'}
+
+        # Flipping input order on subsequent runs with unchanged rows must still produce zero delta.
+        assert sm.compute_derivative_rows([row_b, row_a, unique_row], metrics, key=lambda r: r['key']) == []
+        assert sm.compute_derivative_rows([row_a, row_b, unique_row], metrics, key=lambda r: r['key']) == []
+        assert row_a['time'] == 200
+        assert row_b['time'] == 100

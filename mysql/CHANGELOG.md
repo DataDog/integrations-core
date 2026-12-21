@@ -2,6 +2,156 @@
 
 <!-- towncrier release notes start -->
 
+## 15.25.0 / 2026-11-25
+
+***Added***:
+
+* Report Data Observability query timeouts and connection failures with structured error metadata. ([#25346](https://github.com/DataDog/integrations-core/pull/25346))
+* Add the `collect_raw_query_statement` option to collect raw query statements and explain plans with their parameter values. ([#26110](https://github.com/DataDog/integrations-core/pull/26110))
+
+***Fixed***:
+
+* Fix unbounded memory growth in query metrics caused by retaining rows of deallocated prepared statements. ([#25927](https://github.com/DataDog/integrations-core/pull/25927))
+* Mark query activity text read from `PROCESSLIST_INFO` as truncated when it reaches the 1024-byte limit. ([#26110](https://github.com/DataDog/integrations-core/pull/26110))
+
+## 15.24.0 / 2026-10-29 / Agent 7.86.0
+
+***Added***:
+
+* Update dependencies ([#25599](https://github.com/DataDog/integrations-core/pull/25599))
+
+***Fixed***:
+
+* Exclude internal resource tags from the `database_instance` and settings metadata payloads, and send the same tags on both. ([#25692](https://github.com/DataDog/integrations-core/pull/25692))
+
+## 15.23.0 / 2026-10-27 / Agent 7.85.0
+
+***Security***:
+
+* Update boto3 to 1.43.119, which drops the Sectigo root that anchors the compromised eMudhra intermediates. ([#25797](https://github.com/DataDog/integrations-core/pull/25797))
+
+## 15.22.0 / 2026-10-01
+
+***Added***:
+
+* Rework schema collection onto the shared `SchemaCollector`, which streams schema metadata with snapshot markers. MySQL 8.0 and later use a single-query strategy and older versions use a chunked strategy that works on every supported version. ([#24653](https://github.com/DataDog/integrations-core/pull/24653))
+* Update dependencies ([#25284](https://github.com/DataDog/integrations-core/pull/25284))
+
+***Fixed***:
+
+* Log obfuscation failures with repr so an embedded null cannot crash the job. ([#25344](https://github.com/DataDog/integrations-core/pull/25344))
+
+## 15.21.0 / 2026-09-02 / Agent 7.84.0
+
+***Added***:
+
+* Add Data Observability async job for executing monitor queries delivered via Remote Configuration. ([#24798](https://github.com/DataDog/integrations-core/pull/24798))
+* Add the ``mysql.uptime`` metric, reporting the number of seconds the server has been up. ([#24802](https://github.com/DataDog/integrations-core/pull/24802))
+* Update dependencies ([#24817](https://github.com/DataDog/integrations-core/pull/24817))
+
+***Fixed***:
+
+* Pin ``explain_json_format_version`` to 1 so that collected execution plans keep the version 1 JSON format on MySQL 9.5 and later, where version 2 became the default. ([#24294](https://github.com/DataDog/integrations-core/pull/24294))
+* Recommend the REFERENCES privilege in the MySQL schema collection insufficient-privileges warning and in the shipped sample configuration. ([#24739](https://github.com/DataDog/integrations-core/pull/24739))
+* Fix a crash in the query activity job when statement instruments have ``TIMED = NO`` and a thread has more than one ``events_statements_current`` row. ([#24843](https://github.com/DataDog/integrations-core/pull/24843))
+* Manage the DBM async jobs through the ``DatabaseCheck`` registry. ([#24936](https://github.com/DataDog/integrations-core/pull/24936))
+* Fix Data Observability scheduling so queries with the same monitor ID execute independently. ([#24999](https://github.com/DataDog/integrations-core/pull/24999))
+* Cache the Agent version instead of resolving it for every payload. ([#25022](https://github.com/DataDog/integrations-core/pull/25022))
+
+## 15.20.0 / 2026-08-24 / Agent 7.83.0
+
+***Security***:
+
+* Bump cryptography to 50.0.0 to remediate CVE-2026-69247, GHSA-jwv3-5hgf-82ww, and GHSA-m2h6-j472-rp4c. ([#24948](https://github.com/DataDog/integrations-core/pull/24948))
+
+## 15.19.0 / 2026-08-05
+
+***Added***:
+
+* Add the `binlog_size_metrics` option to skip binary log size collection. ([#24082](https://github.com/DataDog/integrations-core/pull/24082))
+* Update dependencies ([#24321](https://github.com/DataDog/integrations-core/pull/24321))
+
+***Fixed***:
+
+* Fix MySQL query metrics inflation when new digest variants share a normalized query signature. ([#24194](https://github.com/DataDog/integrations-core/pull/24194))
+* Standardize how the integration declares its Database Monitoring platform identifier, and bump the minimum ``datadog-checks-base`` version to 37.42.0. ([#24649](https://github.com/DataDog/integrations-core/pull/24649))
+
+## 15.18.0 / 2026-07-08 / Agent 7.82.0
+
+***Added***:
+
+* Bump the minimum supported version of `datadog-checks-base` to 37.41.0. ([#24267](https://github.com/DataDog/integrations-core/pull/24267))
+
+***Fixed***:
+
+* Fix `mysql.index.reads`, `mysql.index.updates`, and `mysql.index.deletes` metrics by submitting them as monotonic counts instead of gauges, so they correctly reflect per-interval operations rather than cumulative `performance_schema` lifetime totals. ([#24125](https://github.com/DataDog/integrations-core/pull/24125))
+* Fix MariaDB multi-channel replication reporting 0 channels by using `SHOW ALL REPLICAS STATUS` when no specific channel is configured. ([#24178](https://github.com/DataDog/integrations-core/pull/24178))
+* Remove duplicated `agent_hostname` logic now provided by the `DatabaseCheck` base class. ([#24269](https://github.com/DataDog/integrations-core/pull/24269))
+* Remove duplicated tags logic now provided by the `DatabaseCheck` base class. ([#24273](https://github.com/DataDog/integrations-core/pull/24273))
+* Remove duplicated `database_identifier` logic now provided by the `DatabaseCheck` base class. ([#24277](https://github.com/DataDog/integrations-core/pull/24277))
+* Change display priority of Postgres and MySQL to keep only the most important fields on top. ([#24287](https://github.com/DataDog/integrations-core/pull/24287))
+
+## 15.17.2 / 2026-06-18 / Agent 7.81.0
+
+***Fixed***:
+
+* Bump cryptography to 48.0.1. ([#24073](https://github.com/DataDog/integrations-core/pull/24073))
+
+## 15.17.1 / 2026-06-09
+
+***Fixed***:
+
+* Bump `datadog-checks-base` to `>=37.39.1`. ([#23950](https://github.com/DataDog/integrations-core/pull/23950))
+
+## 15.17.0 / 2026-05-14 / Agent 7.80.0
+
+***Added***:
+
+* Collect additional statement metrics for sort operations, temporary table usage, and join strategies from events_statements_summary_by_digest. ([#23365](https://github.com/DataDog/integrations-core/pull/23365))
+* Add metadata lock blocking detection to activity query for MySQL 8.0+. ([#23505](https://github.com/DataDog/integrations-core/pull/23505))
+* Add collection of global wait event metrics from performance_schema for DBM-enabled instances. ([#23562](https://github.com/DataDog/integrations-core/pull/23562))
+
+***Fixed***:
+
+* Re-order configuration fields based on real-world usage data. ([#23272](https://github.com/DataDog/integrations-core/pull/23272))
+* Use parameterized queries for table names in schema collection. ([#23366](https://github.com/DataDog/integrations-core/pull/23366))
+* Use parameterized queries for replication channel configuration to safely handle special characters in channel names. ([#23581](https://github.com/DataDog/integrations-core/pull/23581))
+* Fix schema collection query failure when MySQL ANSI_QUOTES sql_mode is enabled. ([#23593](https://github.com/DataDog/integrations-core/pull/23593))
+* Log a warning when a 1045 access denied error occurs with no SSL configuration, hinting that SSL may be required by the MySQL instance. ([#23607](https://github.com/DataDog/integrations-core/pull/23607))
+
+## 15.16.1 / 2026-04-28 / Agent 7.79.0
+
+***Fixed***:
+
+* Bump cryptography from 46.0.6 to 46.0.7 to address CVE-2026-39892. ([#23403](https://github.com/DataDog/integrations-core/pull/23403))
+
+## 15.16.0 / 2026-04-15
+
+***Added***:
+
+* Update dependencies ([#22996](https://github.com/DataDog/integrations-core/pull/22996))
+
+***Fixed***:
+
+* Respect exclude_hostname config parameter for debug metrics. If this setting is not respected, we can still submit metrics with a hostname tag, which can have undesirable effects throughout the platform. For example, a host can appear in the Host list where it should not. ([#22938](https://github.com/DataDog/integrations-core/pull/22938))
+* Polish fleet-configurable spec descriptions. ([#22967](https://github.com/DataDog/integrations-core/pull/22967))
+* Bump `datadog-checks-base` to `>=37.34.1`. Notable changes:
+    - Fix schema collection silently dropping all collected metadata when the last discovered database has no tables. ([#22880](https://github.com/DataDog/integrations-core/pull/22880))
+    - Reduce allocations in `StatementMetrics` by deferring dict construction and updating the previous-statements cache in place. ([#23075](https://github.com/DataDog/integrations-core/pull/23075))
+    - Improve compile-time error messages for invalid syntax in DB query extras expressions. ([#23140](https://github.com/DataDog/integrations-core/pull/23140)) ([#23282](https://github.com/DataDog/integrations-core/pull/23282))
+
+## 15.15.1 / 2026-04-09 / Agent 7.78.0
+
+***Fixed***:
+
+* Bump `cryptography` to `==46.0.6` (CVE-2026-34073 / VULN-59768). ([#23223](https://github.com/DataDog/integrations-core/pull/23223))
+
+## 15.15.0 / 2026-04-01
+
+***Added***:
+
+* Add support for security validation in models ([#23109](https://github.com/DataDog/integrations-core/pull/23109))
+
 ## 15.14.0 / 2026-03-18
 
 ***Added***:

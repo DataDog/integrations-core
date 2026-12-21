@@ -2,6 +2,42 @@
 
 <!-- towncrier release notes start -->
 
+## 6.0.0 / 2026-11-25
+
+***Changed***:
+
+* Bump minimum version of base check to 38.11.0. ([#26128](https://github.com/DataDog/integrations-core/pull/26128))
+
+***Added***:
+
+* Use the backend-neutral HTTP client, so HTTP requests and their errors no longer depend on `requests`. ([#26128](https://github.com/DataDog/integrations-core/pull/26128))
+
+***Fixed***:
+
+* Add the `collect_histograms_as_distributions` option to the configuration example and config models. ([#25590](https://github.com/DataDog/integrations-core/pull/25590))
+
+## 5.0.0 / 2026-07-08 / Agent 7.82.0
+
+***Changed***:
+
+* Filter autodiscovery ``kube_namespace``, ``pod_name``, and ``kube_container_name`` tags from the exporter pod so only the GPU workload tags are submitted. ([#24171](https://github.com/DataDog/integrations-core/pull/24171))
+
+***Added***:
+
+* Bump minimum version of datadog-checks-base to 37.35.0. ([#24171](https://github.com/DataDog/integrations-core/pull/24171))
+
+## 4.4.1 / 2026-04-15 / Agent 7.79.0
+
+***Fixed***:
+
+* Improve descriptions ([#23047](https://github.com/DataDog/integrations-core/pull/23047))
+
+## 4.4.0 / 2026-04-01 / Agent 7.78.0
+
+***Added***:
+
+* Add support for security validation in models ([#23109](https://github.com/DataDog/integrations-core/pull/23109))
+
 ## 4.3.0 / 2026-02-19 / Agent 7.77.0
 
 ***Added***:

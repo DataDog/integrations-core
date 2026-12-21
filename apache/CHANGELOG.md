@@ -2,6 +2,38 @@
 
 <!-- towncrier release notes start -->
 
+## 8.0.0 / 2026-11-25
+
+***Changed***:
+
+* Bump minimum version of base check to 38.11.0. ([#26128](https://github.com/DataDog/integrations-core/pull/26128))
+
+***Added***:
+
+* Use the backend-neutral HTTP client, so HTTP requests and their errors no longer depend on `requests`. ([#26128](https://github.com/DataDog/integrations-core/pull/26128))
+
+## 7.5.0 / 2026-05-14 / Agent 7.80.0
+
+***Added***:
+
+* Adding troubleshooting doc link for Apache integration ([#22968](https://github.com/DataDog/integrations-core/pull/22968))
+
+***Fixed***:
+
+* Re-order configuration fields by usage frequency. ([#23277](https://github.com/DataDog/integrations-core/pull/23277))
+
+## 7.4.1 / 2026-04-15 / Agent 7.79.0
+
+***Fixed***:
+
+* Polish fleet-configurable spec descriptions. ([#22967](https://github.com/DataDog/integrations-core/pull/22967))
+
+## 7.4.0 / 2026-04-01 / Agent 7.78.0
+
+***Added***:
+
+* Add support for security validation in models ([#23109](https://github.com/DataDog/integrations-core/pull/23109))
+
 ## 7.3.0 / 2026-02-19 / Agent 7.77.0
 
 ***Added***:

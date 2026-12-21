@@ -21,7 +21,8 @@
       "Submitted Data Type::Metrics",
       "Submitted Data Type::Logs",
       "Offering::Integration",
-      "Product::Data Streams Monitoring"
+      "Product::Data Streams Monitoring",
+      "Product::Kafka Console"
     ],
     "resources": [
       {
@@ -75,7 +76,8 @@
       "auto_install": true
     },
     "dashboards": {
-      "kafka": "assets/dashboards/kafka_dashboard.json"
+      "kafka": "assets/dashboards/kafka_dashboard.json",
+      "kafka_kraft": "assets/dashboards/kafka_kraft_dashboard.json"
     },
     "monitors": {
       "Produce latency is high": "assets/monitors/broker_produce_latency.json",

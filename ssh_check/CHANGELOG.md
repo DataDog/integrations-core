@@ -2,6 +2,18 @@
 
 <!-- towncrier release notes start -->
 
+## 4.9.0 / 2026-08-05 / Agent 7.83.0
+
+***Added***:
+
+* Update dependencies ([#24321](https://github.com/DataDog/integrations-core/pull/24321))
+
+## 4.8.0 / 2026-04-01 / Agent 7.78.0
+
+***Added***:
+
+* Add support for security validation in models ([#23109](https://github.com/DataDog/integrations-core/pull/23109))
+
 ## 4.7.0 / 2026-03-18
 
 ***Added***:

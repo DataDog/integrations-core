@@ -2,7 +2,6 @@
 
 set -euxo pipefail
 
-"${DD_PYTHON3}" -m pip install --no-warn-script-location --upgrade pip
 "${DD_PYTHON3}" -m pip install --no-warn-script-location virtualenv
 "${DD_PYTHON3}" -m virtualenv py3
 
@@ -12,6 +11,40 @@ cp "${DD_MOUNT_DIR}/build_context/install-from-source.sh" .
 install-from-source() {
     bash "install-from-source.sh" --prefix="${DD_PREFIX_PATH}" "$@"
 }
+
+# Rust toolchain, needed to build cryptography from source: it no longer ships macOS x86_64 wheels.
+# Installed under the prefix to keep it in the builder cache, with the shims linked into
+# ${DD_PREFIX_PATH}/bin, which build.py already puts on PATH.
+# RUST_VERSION bumps on its own; the hashes are rustup-init's, so they only change with RUSTUP_VERSION:
+# https://static.rust-lang.org/rustup/archive/${RUSTUP_VERSION}/${RUST_TARGET}/rustup-init.sha256
+# renovate: datasource=github-releases depName=rust-lang/rust
+RUST_VERSION="1.99.1"
+# renovate: datasource=github-tags depName=rust-lang/rustup
+RUSTUP_VERSION="1.29.2"
+case "$(uname -m)" in
+    x86_64)
+        RUST_TARGET="x86_64-apple-darwin"
+        RUSTUP_SHA256="b9610730ddeef52765723847866fd1e3540b2bf7d5ab0c324aa143a5edf25ba0"
+        ;;
+    arm64)
+        RUST_TARGET="aarch64-apple-darwin"
+        RUSTUP_SHA256="f7c7e11eb2e07f006e532a8aaac77b32f4527d305ac386c0c633ca6133d35ca9"
+        ;;
+    *)
+        echo "Unsupported architecture for the Rust toolchain: $(uname -m)" >&2
+        exit 1
+        ;;
+esac
+export RUSTUP_HOME="${DD_PREFIX_PATH}/rustup" CARGO_HOME="${DD_PREFIX_PATH}/cargo"
+curl --retry 5 --fail "https://static.rust-lang.org/rustup/archive/${RUSTUP_VERSION}/${RUST_TARGET}/rustup-init" -o /tmp/rustup-init
+echo "${RUSTUP_SHA256}  /tmp/rustup-init" | shasum -a 256 -c -
+chmod +x /tmp/rustup-init
+/tmp/rustup-init -y --no-modify-path --profile minimal --default-toolchain "${RUST_VERSION}"
+# The shims are copies of the rustup binary we just verified, so they carry the same hash
+echo "${RUSTUP_SHA256}  ${CARGO_HOME}/bin/rustc" | shasum -a 256 -c -
+rm /tmp/rustup-init
+mkdir -p "${DD_PREFIX_PATH}/bin"
+ln -sf "${CARGO_HOME}"/bin/* "${DD_PREFIX_PATH}/bin/"
 
 # mqi
 IBM_MQ_VERSION=9.2.4.0-IBM-MQ-DevToolkit
@@ -23,8 +56,8 @@ cp -R /opt/mqm "${DD_PREFIX_PATH}"
 
 # openssl
 DOWNLOAD_URL="https://www.openssl.org/source/openssl-{{version}}.tar.gz" \
-VERSION="3.6.1" \
-SHA256="b1bfedcd5b289ff22aee87c9d600f515767ebf45f77168cb6d64f231f518a82e" \
+VERSION="3.5.10" \
+SHA256="809c73022dfbda5dc7c6c6908cb838d59cbbace61c02f4e6b5cbf0b3c456ca03" \
 RELATIVE_PATH="openssl-{{version}}" \
 CONFIGURE_SCRIPT="./config" \
   install-from-source \
@@ -71,8 +104,8 @@ RELATIVE_PATH="libxslt-{{version}}" \
 
 # curl
 DOWNLOAD_URL="https://curl.haxx.se/download/curl-{{version}}.tar.gz" \
-VERSION="8.19.0" \
-SHA256="2a2c11db4c122691aa23b4363befda1bfd801770bfebf41e1d21cee4f2ab0f71" \
+VERSION="8.23.0" \
+SHA256="e3de77cfa6367083c776a26647fc9f633b538c06c3baa73d931a252ac8f72b49" \
 RELATIVE_PATH="curl-{{version}}" \
   install-from-source \
     --disable-manual \
@@ -96,12 +129,24 @@ rm "${DD_PREFIX_PATH}/bin/curl"
 
 # libpq and pg_config as needed by psycopg
 DOWNLOAD_URL="https://ftp.postgresql.org/pub/source/v{{version}}/postgresql-{{version}}.tar.bz2" \
-VERSION="16.9" \
-SHA256="07c00fb824df0a0c295f249f44691b86e3266753b380c96f633c3311e10bd005" \
+VERSION="18.7" \
+SHA256="441dfae4280cae3e0425e5f876f80559fb0731c140f1aae22b3e5a54d0411bfd" \
 RELATIVE_PATH="postgresql-{{version}}" \
   install-from-source --without-readline --with-openssl --without-icu
-# Add paths to pg_config and to the library
-echo PATH="${DD_PREFIX_PATH}/bin:${PATH:-}" >> "$DD_ENV_FILE"
+# pg_config is reached through ${DD_PREFIX_PATH}/bin, which build.py already puts on PATH. Writing PATH
+# to the env file instead would drop the entries build_wheels.py adds later, such as the maturin script.
+
+# zstd for librdkafka compression support
+# Keep version in sync with github.com/DataDog/datadog-agent/deps/repos.MODULE.bazel
+DOWNLOAD_URL="https://github.com/facebook/zstd/releases/download/v{{version}}/zstd-{{version}}.tar.gz" \
+VERSION="1.5.7" \
+SHA256="eb33e51f49a15e023950cd7825ca74a4a2b43db8354825ac24fc1b7ee09e6fa3" \
+RELATIVE_PATH="zstd-{{version}}" \
+CONFIGURE_SCRIPT="true" \
+INSTALL_COMMAND="make prefix=${DD_PREFIX_PATH} install" \
+  install-from-source
+# Fix install name so delocate can bundle it from the correct path
+install_name_tool -id "${DD_PREFIX_PATH}/lib/libzstd.1.dylib" "${DD_PREFIX_PATH}/lib/libzstd.1.dylib"
 
 # Dependencies needed to build librdkafka (and thus, confluent-kafka) with kerberos support
 DOWNLOAD_URL="https://github.com/LMDB/lmdb/archive/LMDB_{{version}}.tar.gz" \

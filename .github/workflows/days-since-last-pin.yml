@@ -1,0 +1,48 @@
+name: Days Since Last Pin
+
+on:
+  schedule:
+    - cron: "42 9 * * *"
+  workflow_dispatch:
+
+jobs:
+  compute-days-since-last-pin:
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: DataDog/dd-octo-sts-action@c85802a58e202b7e764b5441e4378c76043c8108 # v1.0.5
+        id: octo-sts
+        with:
+          scope: DataDog/datadog-agent
+          policy: integrations-core.github.read-release-json.schedule
+
+      - name: Compute days since last pin
+        id: compute
+        env:
+          GITHUB_TOKEN: ${{ steps.octo-sts.outputs.token }}
+        run: python3 .github/workflows/scripts/days_since_last_pin.py
+
+      - name: Get Datadog credentials
+        id: dd-wif
+        uses: DataDog/datadog-workload-identity-federation-github-action/intake@c99aa70b13689969f606ae732c7f9eaaeb44cd70 # v1.1.0
+        with:
+          org_uuid: ${{ secrets.DATADOG_ORG_UUID }}
+          exchange_retries: 5
+
+      - name: Submit metric to Datadog
+        env:
+          DD_API_KEY: ${{ steps.dd-wif.outputs.api_key }}
+          DAYS: ${{ steps.compute.outputs.days }}
+        run: |
+          python3 - <<'EOF'
+          import json, os, time, urllib.request
+          days = int(os.environ["DAYS"])
+          payload = json.dumps({"series": [{"metric": "integrations_core.days_since_last_pin", "type": 3, "points": [{"timestamp": int(time.time()), "value": days}], "tags": ["team:agent-integrations"]}]}).encode()
+          req = urllib.request.Request("https://api.datadoghq.com/api/v2/series", data=payload, headers={"DD-API-KEY": os.environ["DD_API_KEY"], "Content-Type": "application/json"}, method="POST")
+          with urllib.request.urlopen(req) as resp:
+              print(f"Datadog API response: {json.loads(resp.read().decode())}")
+          EOF

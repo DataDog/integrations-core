@@ -10,17 +10,20 @@ from contextlib import closing
 from os import environ
 
 import mock
+import pymysql
 import pytest
 from packaging.version import parse as parse_version
 
 from datadog_checks.base.utils.db.sql import compute_sql_signature
 from datadog_checks.base.utils.db.utils import DBMAsyncJob, RateLimitingTTLCache
-from datadog_checks.base.utils.serialization import json
+from datadog_checks.base.utils.serialization import json, to_json
 from datadog_checks.mysql import MySql, statements
-from datadog_checks.mysql.statement_samples import StatementTruncationState
+from datadog_checks.mysql.config import MySQLConfig
+from datadog_checks.mysql.statement_samples import MySQLStatementSamples, StatementTruncationState
 
 from . import common
 from .common import MYSQL_FLAVOR, MYSQL_REPLICATION, MYSQL_VERSION_PARSED
+from .utils import obfuscate_exec_plan_literals, obfuscate_sql_literals
 
 logger = logging.getLogger(__name__)
 
@@ -84,7 +87,7 @@ def test_statement_samples_enabled_config(dbm_instance, statement_samples_key, s
         dbm_instance.pop(k, None)
     dbm_instance[statement_samples_key] = {'enabled': statement_samples_enabled}
     mysql_check = MySql(common.CHECK_NAME, {}, instances=[dbm_instance])
-    assert mysql_check._statement_samples._enabled == statement_samples_enabled
+    assert mysql_check.statement_samples._enabled == statement_samples_enabled
 
 
 @pytest.mark.integration
@@ -283,6 +286,406 @@ def test_statement_metrics_with_duplicates(aggregator, dd_run_check, dbm_instanc
 
 @pytest.mark.integration
 @pytest.mark.usefixtures('dd_environment')
+def test_statement_metrics_new_prepared_statement_instance_does_not_inflate(
+    aggregator, dd_run_check, dbm_instance, bob_conn, datadog_agent
+):
+    if MYSQL_FLAVOR == 'mariadb' and MYSQL_VERSION_PARSED < parse_version('10.5.0'):
+        pytest.skip("prepared_statements_instances is unavailable on MariaDB < 10.5")
+
+    dbm_instance['query_metrics']['only_query_recent_statements'] = False
+    dbm_instance['query_metrics']['collect_prepared_statements'] = True
+    mysql_check = MySql(common.CHECK_NAME, {}, [dbm_instance])
+
+    prepared_sql = DEFAULT_FQ_SUCCESS_QUERY
+    query_signature = compute_sql_signature(prepared_sql)
+
+    # one session so both instances stay live across the checks
+    with closing(bob_conn.cursor()) as cursor:
+        cursor.execute("PREPARE ps1 FROM '{}'".format(prepared_sql))
+        cursor.execute("EXECUTE ps1")
+        dd_run_check(mysql_check)  # baseline the signature with ps1
+        cursor.execute("EXECUTE ps1")  # +1 real delta
+        # ps2: second instance, same sql_text, distinct object_instance_begin
+        cursor.execute("PREPARE ps2 FROM '{}'".format(prepared_sql))
+        for _ in range(5):
+            cursor.execute("EXECUTE ps2")
+        dd_run_check(mysql_check)
+        cursor.execute("DEALLOCATE PREPARE ps1")
+        cursor.execute("DEALLOCATE PREPARE ps2")
+
+    events = aggregator.get_event_platform_events("dbm-metrics")
+    matching_rows = [r for e in events for r in e['mysql_rows'] if r['query_signature'] == query_signature]
+    assert len(matching_rows) == 1
+    # only ps1's +1 is counted; ps2 is baselined, not dumped
+    assert matching_rows[0]['count_star'] == 1
+
+
+@pytest.mark.unit
+def test_statement_metrics_baselines_new_digest_before_merging_query_signature(dbm_instance, datadog_agent):
+    normalized_query = 'SELECT * FROM `employees` WHERE `id` = ?'
+    query_signature = compute_sql_signature(normalized_query)
+    mysql_check = MySql(common.CHECK_NAME, {}, [dbm_instance])
+
+    def row(digest, digest_text, count_star):
+        return {
+            '_dd_statement_id': None,
+            'schema_name': 'personio',
+            'digest': digest,
+            'digest_text': digest_text,
+            'count_star': count_star,
+            'last_seen': time.time(),
+        }
+
+    rows_by_run = iter(
+        [
+            [row('digest-a', 'SELECT * FROM employees WHERE id = ?', 100)],
+            [
+                row('digest-a', 'SELECT * FROM employees WHERE id = ?', 110),
+                row('digest-b', 'SELECT * FROM employees WHERE id IN (?)', 5000),
+            ],
+        ]
+    )
+
+    def obfuscate_sql(query, options=None):
+        return json.dumps({'query': normalized_query, 'metadata': {}})
+
+    with (
+        mock.patch.object(datadog_agent, 'obfuscate_sql', passthrough=True) as mock_agent,
+        mock.patch.object(mysql_check.statement_metrics, '_get_statement_count'),
+        mock.patch.object(mysql_check.statement_metrics, '_query_summary_per_statement', side_effect=rows_by_run),
+    ):
+        mock_agent.side_effect = obfuscate_sql
+
+        assert mysql_check.statement_metrics._collect_per_statement_metrics([]) == []
+        rows = mysql_check.statement_metrics._collect_per_statement_metrics([])
+
+    assert len(rows) == 1
+    assert rows[0]['query_signature'] == query_signature
+    assert rows[0]['count_star'] == 10
+    assert '_dd_statement_id' not in rows[0]
+
+
+@pytest.mark.unit
+def test_statement_metrics_baselines_new_prepared_statement_instance_before_merging_query_signature(
+    dbm_instance, datadog_agent
+):
+    # Two instances (distinct object_instance_begin), same sql_text => same signature. Prepared rows have a NULL
+    # digest, so they must be diffed per instance; a newly-seen instance is baselined, not dumped.
+    normalized_query = 'SELECT `id` FROM `dbm_order` WHERE `id` = ?'
+    query_signature = compute_sql_signature(normalized_query)
+    mysql_check = MySql(common.CHECK_NAME, {}, [dbm_instance])
+
+    def row(object_instance_begin, count_star):
+        return {
+            '_dd_statement_id': object_instance_begin,
+            'schema_name': 'personio',
+            'digest': None,
+            'digest_text': 'SELECT id FROM dbm_order WHERE id = ?',
+            'count_star': count_star,
+            'last_seen': time.time(),
+        }
+
+    rows_by_run = iter(
+        [
+            [row(1001, 100)],
+            [
+                row(1001, 110),
+                row(2002, 5000),  # a newly-prepared instance of the same statement
+            ],
+        ]
+    )
+
+    def obfuscate_sql(query, options=None):
+        return json.dumps({'query': normalized_query, 'metadata': {}})
+
+    with (
+        mock.patch.object(datadog_agent, 'obfuscate_sql', passthrough=True) as mock_agent,
+        mock.patch.object(mysql_check.statement_metrics, '_get_statement_count'),
+        mock.patch.object(mysql_check.statement_metrics, '_query_summary_per_statement', side_effect=rows_by_run),
+    ):
+        mock_agent.side_effect = obfuscate_sql
+
+        assert mysql_check.statement_metrics._collect_per_statement_metrics([]) == []
+        rows = mysql_check.statement_metrics._collect_per_statement_metrics([])
+
+    assert len(rows) == 1
+    assert rows[0]['query_signature'] == query_signature
+    # only 1001's delta (10) is counted; new instance 2002 is baselined, not dumped
+    assert rows[0]['count_star'] == 10
+    assert '_dd_statement_id' not in rows[0]
+
+
+@pytest.mark.unit
+def test_statement_metrics_reused_prepared_statement_instance_id_is_not_merged(dbm_instance, datadog_agent):
+    # object_instance_begin is a reusable memory address: after a statement is deallocated its id can be handed to
+    # a different one. A recycled id (different sql_text/signature) must not merge with the stale cached row.
+    normalized_a = 'SELECT `id` FROM `dbm_order` WHERE `id` = ?'
+    normalized_b = 'SELECT `name` FROM `dbm_user` WHERE `id` = ?'
+    mysql_check = MySql(common.CHECK_NAME, {}, [dbm_instance])
+
+    def row(object_instance_begin, digest_text, count_star):
+        return {
+            '_dd_statement_id': object_instance_begin,
+            'schema_name': 'personio',
+            'digest': None,
+            'digest_text': digest_text,
+            'count_star': count_star,
+            'last_seen': time.time(),
+        }
+
+    rows_by_run = iter(
+        [
+            [row(1001, 'SELECT id FROM dbm_order WHERE id = ?', 100)],
+            # 1001 deallocated, then reused by a different statement
+            [row(1001, 'SELECT name FROM dbm_user WHERE id = ?', 5000)],
+        ]
+    )
+
+    def obfuscate_sql(query, options=None):
+        normalized = normalized_a if 'dbm_order' in query else normalized_b
+        return json.dumps({'query': normalized, 'metadata': {}})
+
+    with (
+        mock.patch.object(datadog_agent, 'obfuscate_sql', passthrough=True) as mock_agent,
+        mock.patch.object(mysql_check.statement_metrics, '_get_statement_count'),
+        mock.patch.object(mysql_check.statement_metrics, '_query_summary_per_statement', side_effect=rows_by_run),
+    ):
+        mock_agent.side_effect = obfuscate_sql
+
+        assert mysql_check.statement_metrics._collect_per_statement_metrics([]) == []
+        rows = mysql_check.statement_metrics._collect_per_statement_metrics([])
+
+    # the reused id is a different statement => baselined, not merged with the stale row
+    assert rows == []
+
+
+@pytest.mark.unit
+def test_statement_metrics_deallocated_prepared_statement_instances_are_not_retained(dbm_instance, datadog_agent):
+    # Clients that re-prepare a statement for every execution produce a new object_instance_begin per run. Once an
+    # instance is gone from prepared_statements_instances its cached row must be dropped, or the cache grows forever
+    # for any signature that stays active.
+    normalized_query = 'SELECT `id` FROM `dbm_order` WHERE `id` = ?'
+    query_signature = compute_sql_signature(normalized_query)
+    mysql_check = MySql(common.CHECK_NAME, {}, [dbm_instance])
+    statement_metrics = mysql_check.statement_metrics
+    runs = 50
+
+    def prepared_row(object_instance_begin, count_star):
+        return {
+            '_dd_statement_id': object_instance_begin,
+            'schema_name': 'personio',
+            'digest': None,
+            'digest_text': 'SELECT id FROM dbm_order WHERE id = ?',
+            'count_star': count_star,
+            'last_seen': time.time(),
+        }
+
+    def obfuscate_sql(query, options=None):
+        return json.dumps({'query': normalized_query, 'metadata': {}})
+
+    rows_by_run = iter([[prepared_row(1000 + run, 1)] for run in range(runs)])
+
+    with (
+        mock.patch.object(datadog_agent, 'obfuscate_sql', passthrough=True) as mock_agent,
+        mock.patch.object(statement_metrics, '_get_statement_count'),
+        mock.patch.object(statement_metrics, '_query_summary_per_statement', side_effect=rows_by_run),
+    ):
+        mock_agent.side_effect = obfuscate_sql
+
+        for _ in range(runs):
+            statement_metrics._collect_per_statement_metrics([])
+
+    assert len(statement_metrics._statement_rows[('personio', query_signature)]) == 1
+    assert len(statement_metrics._state._previous_statements) == 1
+
+
+@pytest.mark.unit
+def test_statement_metrics_live_prepared_statement_instance_keeps_its_baseline(dbm_instance, datadog_agent):
+    # Dropping deallocated instances must not touch instances that are still allocated, or digests that are absent
+    # from a run: those rows are kept so a statement that returns later is diffed rather than dumped.
+    normalized_query = 'SELECT `id` FROM `dbm_order` WHERE `id` = ?'
+    query_signature = compute_sql_signature(normalized_query)
+    mysql_check = MySql(common.CHECK_NAME, {}, [dbm_instance])
+    statement_metrics = mysql_check.statement_metrics
+
+    def prepared_row(object_instance_begin, count_star):
+        return {
+            '_dd_statement_id': object_instance_begin,
+            'schema_name': 'personio',
+            'digest': None,
+            'digest_text': 'SELECT id FROM dbm_order WHERE id = ?',
+            'count_star': count_star,
+            'last_seen': time.time(),
+        }
+
+    def digest_row(count_star):
+        return {
+            '_dd_statement_id': None,
+            'schema_name': 'personio',
+            'digest': 'digest-a',
+            'digest_text': 'SELECT id FROM dbm_order WHERE id = ?',
+            'count_star': count_star,
+            'last_seen': time.time(),
+        }
+
+    rows_by_run = iter(
+        [
+            [digest_row(100), prepared_row(1001, 10), prepared_row(2002, 20)],
+            # the digest row is absent and 2002 was deallocated; 1001 is still allocated
+            [prepared_row(1001, 15)],
+            [digest_row(107), prepared_row(1001, 18)],
+        ]
+    )
+
+    def obfuscate_sql(query, options=None):
+        return json.dumps({'query': normalized_query, 'metadata': {}})
+
+    with (
+        mock.patch.object(datadog_agent, 'obfuscate_sql', passthrough=True) as mock_agent,
+        mock.patch.object(statement_metrics, '_get_statement_count'),
+        mock.patch.object(statement_metrics, '_query_summary_per_statement', side_effect=rows_by_run),
+    ):
+        mock_agent.side_effect = obfuscate_sql
+
+        assert statement_metrics._collect_per_statement_metrics([]) == []
+        second = statement_metrics._collect_per_statement_metrics([])
+        third = statement_metrics._collect_per_statement_metrics([])
+
+    assert [row['count_star'] for row in second] == [5]
+    # digest-a contributes its delta (7) and 1001 contributes 3
+    assert [row['count_star'] for row in third] == [10]
+    assert len(statement_metrics._statement_rows[('personio', query_signature)]) == 2
+
+
+@pytest.mark.unit
+def test_statement_metrics_drops_torn_null_digest_rows(dbm_instance, datadog_agent):
+    # Regression test for #26288: during a concurrent TRUNCATE of events_statements_summary_by_digest,
+    # MySQL can emit torn rows with digest=None and non-null digest_text. Those rows must be dropped
+    # while keeping normal digest rows, the legitimate table-full overflow row (digest=None, digest_text=None),
+    # and prepared statement rows (_dd_statement_id!=None, digest=None).
+    mysql_check = MySql(common.CHECK_NAME, {}, [dbm_instance])
+    statement_metrics = mysql_check.statement_metrics
+
+    def make_row(digest, digest_text, count_star, timer_wait, statement_id=None, schema_name=None):
+        return {
+            '_dd_statement_id': statement_id,
+            'schema_name': schema_name,
+            'digest': digest,
+            'digest_text': digest_text,
+            'count_star': count_star,
+            'sum_timer_wait': timer_wait,
+            'last_seen': time.time(),
+        }
+
+    def obfuscate_sql(query, options=None):
+        return json.dumps({'query': query, 'metadata': {}})
+
+    rows_by_run = iter(
+        [
+            [
+                make_row('aaa', 'SELECT 1', 1, 10**9),
+                make_row(None, 'SELECT 1', 2, 2 * 10**9),  # torn digest row
+                make_row(None, None, 10, 10**9),  # table-full overflow row
+                make_row(None, 'SELECT 2', 5, 10**9, statement_id=1001),  # prepared statement
+            ],
+            [
+                make_row('bbb', 'TRUNCATE', 1, 10**9),
+                make_row(None, 'TRUNCATE', 1, 10**9),  # torn digest row
+                make_row(None, None, 12, 3 * 10**9),
+                make_row(None, 'SELECT 2', 7, 2 * 10**9, statement_id=1001),
+            ],
+            # Alternate updates across buckets (which flips TTLCache order); a second torn row for SELECT 1
+            # with higher counters would double-count if torn rows were not filtered out.
+            [
+                make_row('aaa', 'SELECT 1', 2, 2 * 10**9),
+                make_row(None, 'SELECT 1', 5, 5 * 10**9),  # second torn digest row
+                make_row(None, 'SELECT 2', 7, 2 * 10**9, statement_id=1001),
+            ],
+            [make_row('bbb', 'TRUNCATE', 2, 2 * 10**9), make_row(None, 'SELECT 2', 7, 2 * 10**9, statement_id=1001)],
+        ]
+    )
+
+    with (
+        mock.patch.object(datadog_agent, 'obfuscate_sql', passthrough=True) as mock_agent,
+        mock.patch.object(statement_metrics, '_get_statement_count'),
+        mock.patch.object(statement_metrics, '_query_summary_per_statement', side_effect=rows_by_run),
+    ):
+        mock_agent.side_effect = obfuscate_sql
+
+        assert statement_metrics._collect_per_statement_metrics([]) == []
+        run2 = statement_metrics._collect_per_statement_metrics([])
+        run3 = statement_metrics._collect_per_statement_metrics([])
+        run4 = statement_metrics._collect_per_statement_metrics([])
+
+    # Run 2 emits only the overflow row (+2) and prepared statement (+2), never the torn rows
+    run2_by_text = {r['digest_text']: r for r in run2}
+    assert set(run2_by_text) == {None, 'SELECT 2'}
+    assert run2_by_text[None]['count_star'] == 2
+    assert run2_by_text[None]['sum_timer_wait'] == 2 * 10**9
+    assert run2_by_text['SELECT 2']['count_star'] == 2
+    assert run2_by_text['SELECT 2']['sum_timer_wait'] == 10**9
+
+    # Runs 3 and 4 emit only the real query deltas with their real digests, no compounding
+    assert [(r['digest'], r['count_star'], r['sum_timer_wait']) for r in run3] == [('aaa', 1, 10**9)]
+    assert [(r['digest'], r['count_star'], r['sum_timer_wait']) for r in run4] == [('bbb', 1, 10**9)]
+    assert json.dumps(run4)
+
+
+@pytest.mark.unit
+def test_statement_metrics_same_digest_different_signature_does_not_collide(dbm_instance, datadog_agent):
+    # Regression test for #26288: if two digest rows share (schema_name, digest) but normalize to
+    # different query_signatures (e.g., a torn row with non-null digest and null digest_text), they sit in
+    # separate _statement_rows buckets and must have distinct state keys so they never collide or compound.
+    mysql_check = MySql(common.CHECK_NAME, {}, [dbm_instance])
+    statement_metrics = mysql_check.statement_metrics
+
+    def make_row(digest, digest_text, count_star, timer_wait):
+        return {
+            '_dd_statement_id': None,
+            'schema_name': None,
+            'digest': digest,
+            'digest_text': digest_text,
+            'count_star': count_star,
+            'sum_timer_wait': timer_wait,
+            'last_seen': time.time(),
+        }
+
+    def obfuscate_sql(query, options=None):
+        return json.dumps({'query': query, 'metadata': {}})
+
+    rows_by_run = iter(
+        [
+            [make_row('aaa', 'SELECT 1', 1, 10**9), make_row('aaa', None, 2, 2 * 10**9)],
+            [make_row('aaa', None, 2, 2 * 10**9)],
+            [make_row('aaa', 'SELECT 1', 2, 2 * 10**9)],
+            [make_row('aaa', None, 2, 2 * 10**9)],
+            [make_row('aaa', 'SELECT 1', 3, 3 * 10**9)],
+        ]
+    )
+
+    with (
+        mock.patch.object(datadog_agent, 'obfuscate_sql', passthrough=True) as mock_agent,
+        mock.patch.object(statement_metrics, '_get_statement_count'),
+        mock.patch.object(statement_metrics, '_query_summary_per_statement', side_effect=rows_by_run),
+    ):
+        mock_agent.side_effect = obfuscate_sql
+
+        assert statement_metrics._collect_per_statement_metrics([]) == []
+        assert statement_metrics._collect_per_statement_metrics([]) == []
+        run3 = statement_metrics._collect_per_statement_metrics([])
+        assert statement_metrics._collect_per_statement_metrics([]) == []
+        run5 = statement_metrics._collect_per_statement_metrics([])
+
+    assert [(r['digest'], r['digest_text'], r['count_star'], r['sum_timer_wait']) for r in run3] == [
+        ('aaa', 'SELECT 1', 1, 10**9)
+    ]
+    assert [(r['digest'], r['digest_text'], r['count_star'], r['sum_timer_wait']) for r in run5] == [
+        ('aaa', 'SELECT 1', 1, 10**9)
+    ]
+
+
+@pytest.mark.integration
+@pytest.mark.usefixtures('dd_environment')
 @pytest.mark.parametrize(
     "input_cloud_metadata,output_cloud_metadata",
     [
@@ -468,25 +871,26 @@ def test_statement_samples_collect(
 
     mysql_check = MySql(common.CHECK_NAME, {}, [dbm_instance])
     if explain_strategy:
-        mysql_check._statement_samples._preferred_explain_strategies = [explain_strategy]
-
-    expected_tags = set(_expected_dbm_instance_tags(dbm_instance, mysql_check))
-    if aurora_replication_role:
-        expected_tags.add("replication_role:" + aurora_replication_role)
+        mysql_check.statement_samples._preferred_explain_strategies = [explain_strategy]
 
     with (
         mock.patch.object(
             mysql_check, '_get_aurora_replication_role', passthrough=True
         ) as m_get_aurora_replication_role,
+        mock.patch(
+            'datadog_checks.mysql.global_variables.GlobalVariables.is_aurora', new_callable=mock.PropertyMock
+        ) as m_is_aurora,
     ):
         m_get_aurora_replication_role.return_value = None
+        m_is_aurora.return_value = False
         if aurora_replication_role:
+            m_is_aurora.return_value = True
             m_get_aurora_replication_role.return_value = aurora_replication_role
 
         logger.debug("running first check")
         dd_run_check(mysql_check)
         aggregator.reset()
-        mysql_check._statement_samples._init_caches()
+        mysql_check.statement_samples._init_caches()
 
         # we deliberately want to keep the connection open for the duration of the test to ensure
         # the query remains in the events_statements_current and events_statements_history tables
@@ -500,6 +904,12 @@ def test_statement_samples_collect(
         logger.debug("running second check")
         mysql_check.check(dbm_instance)
         logger.debug("done second check")
+
+    # server_uuid and cluster_uuid are only known once the check has run, so build the expected tags afterwards
+    expected_tags = set(_expected_dbm_instance_tags(dbm_instance, mysql_check))
+    expected_tags.add('dd.internal.resource:database_instance:stubbed.hostname')
+    if aurora_replication_role:
+        expected_tags.add("replication_role:" + aurora_replication_role)
 
     events = aggregator.get_event_platform_events("dbm-samples")
 
@@ -532,7 +942,7 @@ def test_statement_samples_collect(
     elif not schema and explain_strategy == 'PROCEDURE':
         # if there is no default schema then we cannot use the non-fully-qualified procedure strategy
         assert not with_plans, "should not have collected any plans"
-    elif not expected_statement_truncated:
+    elif expected_statement_truncated == StatementTruncationState.not_truncated.value:
         event = with_plans[0]
         assert 'query_block' in json.loads(event['db']['plan']['definition']), "invalid json execution plan"
         assert set(event['ddtags'].split(',')) == expected_tags
@@ -547,9 +957,109 @@ def test_statement_samples_collect(
         assert event['timestamp'] is not None
         assert time.time() - event['timestamp'] < 60  # ensure the timestamp is recent
 
-    # we avoid closing these in a try/finally block in order to maintain the connections in case we want to
-    # debug the test with --pdb
-    mysql_check._statement_samples._close_db_conn()
+
+@pytest.mark.integration
+@pytest.mark.usefixtures('dd_environment')
+@mock.patch.dict('os.environ', {'DDEV_SKIP_GENERIC_TAGS_CHECK': 'true'})
+def test_statement_samples_collect_raw_plan(aggregator, dd_run_check, dbm_instance, bob_conn, datadog_agent):
+    """A raw plan event pairs with the plan of a statement and carries the literal values the plan hides."""
+    dbm_instance['collect_raw_query_statement'] = {'enabled': True}
+    dbm_instance['query_samples']['collection_interval'] = CLOSE_TO_ZERO_INTERVAL
+    mysql_check = MySql(common.CHECK_NAME, {}, [dbm_instance])
+    statement = "SELECT id, age FROM testdb.users WHERE name = 'Bob'"
+
+    with (
+        mock.patch.object(datadog_agent, 'obfuscate_sql', side_effect=obfuscate_sql_literals),
+        mock.patch.object(datadog_agent, 'obfuscate_sql_exec_plan', side_effect=obfuscate_exec_plan_literals),
+    ):
+        dd_run_check(mysql_check)
+        aggregator.reset()
+        mysql_check.statement_samples._init_caches()
+        # keep the connection open so the statement remains in events_statements_current
+        with closing(bob_conn.cursor()) as cursor:
+            cursor.execute(statement)
+            dd_run_check(mysql_check)
+
+    samples = aggregator.get_event_platform_events("dbm-samples")
+    raw_plan_events = [e for e in samples if e['dbm_type'] == 'rqp' and e['db']['statement'] == statement]
+    assert len(raw_plan_events) == 1
+    raw_plan_event = raw_plan_events[0]
+    plan_events = [
+        e
+        for e in samples
+        if e['dbm_type'] == 'plan' and e['db']['query_signature'] == raw_plan_event['db']['query_signature']
+    ]
+    assert len(plan_events) == 1
+    plan_event = plan_events[0]
+
+    assert 'Bob' not in to_json(plan_event)
+    # the plan conditions hold the literal values, e.g. `attached_condition` on MySQL
+    assert 'Bob' in raw_plan_event['db']['plan']['definition']
+    assert raw_plan_event['db']['plan']['raw_signature'] == plan_event['db']['plan']['raw_signature']
+    assert 'raw_query_statement:enabled' in plan_event['ddtags'].split(',')
+
+
+def _plan_sample_row(sql_text, digest_text):
+    return {
+        'current_schema': 'testdb',
+        'sql_text': sql_text,
+        'digest_text': digest_text,
+        'timer_wait_ns': 12.9,
+        'end_event_id': None,
+        'processlist_host': 'localhost',
+    }
+
+
+RAW_PLAN = to_json(
+    {'query_block': {'table': {'table_name': 'users', 'attached_condition': "(`users`.`name` = 'alice')"}}}
+)
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    "enabled,sql_text,plan,expect_raw_plan",
+    [
+        pytest.param(True, "SELECT * FROM users WHERE name = 'alice'", RAW_PLAN, True, id='literal_values'),
+        pytest.param(False, "SELECT * FROM users WHERE name = 'alice'", RAW_PLAN, False, id='disabled'),
+        pytest.param(True, "SELECT * FROM users WHERE name = ?", RAW_PLAN, False, id='prepared_statement'),
+        pytest.param(True, "SELECT * FROM users WHERE name = 'alice'", None, False, id='no_plan'),
+    ],
+)
+def test_collect_plan_for_statement_raw_plan(dbm_instance, datadog_agent, enabled, sql_text, plan, expect_raw_plan):
+    """
+    A raw plan event only comes with a plan of a statement with literal values, both sharing the raw signature
+    used to look up the raw plan. Without a raw plan event, the plan has no raw signature to look up.
+    """
+    dbm_instance['collect_raw_query_statement'] = {'enabled': enabled}
+    mysql_check = MySql(common.CHECK_NAME, {}, [dbm_instance])
+    mysql_check.statement_samples._tags = []
+    mysql_check.statement_samples._tags_str = ''
+    row = _plan_sample_row(sql_text, "SELECT * FROM users WHERE name = ?")
+
+    with (
+        mock.patch.object(datadog_agent, 'obfuscate_sql', side_effect=obfuscate_sql_literals),
+        mock.patch.object(datadog_agent, 'obfuscate_sql_exec_plan', side_effect=obfuscate_exec_plan_literals),
+        mock.patch.object(mysql_check.statement_samples, '_get_connection'),
+        mock.patch.object(mysql_check.statement_samples, '_explain_statement', return_value=(plan, [])),
+    ):
+        events = mysql_check.statement_samples._collect_plan_for_statement(row)
+
+    plan_events = [e for e in events if e['dbm_type'] == 'plan']
+    raw_plan_events = [e for e in events if e['dbm_type'] == 'rqp']
+    assert len(plan_events) == 1
+    plan_event = plan_events[0]
+    assert 'alice' not in to_json(plan_event)
+    if not expect_raw_plan:
+        assert raw_plan_events == []
+        assert 'raw_signature' not in plan_event['db']['plan']
+        return
+    assert len(raw_plan_events) == 1
+    raw_plan_event = raw_plan_events[0]
+    assert raw_plan_event['db']['statement'] == sql_text
+    assert raw_plan_event['db']['plan']['definition'] == plan
+    assert raw_plan_event['db']['plan']['raw_signature']
+    assert raw_plan_event['db']['plan']['raw_signature'] == plan_event['db']['plan']['raw_signature']
+    assert raw_plan_event['db']['plan']['raw_signature'] != plan_event['db']['plan']['signature']
 
 
 @pytest.mark.parametrize(
@@ -588,9 +1098,9 @@ def test_missing_explain_procedure(dbm_instance, dd_run_check, aggregator, state
     # explain plans
     dbm_instance['query_samples']['enabled'] = False
     mysql_check = MySql(common.CHECK_NAME, {}, [dbm_instance])
-    mysql_check._statement_samples._preferred_explain_strategies = ['PROCEDURE']
-    mysql_check._statement_samples._tags = []
-    mysql_check._statement_samples._tags_str = ''
+    mysql_check.statement_samples._preferred_explain_strategies = ['PROCEDURE']
+    mysql_check.statement_samples._tags = []
+    mysql_check.statement_samples._tags_str = ''
 
     row = {
         'current_schema': schema,
@@ -604,7 +1114,7 @@ def test_missing_explain_procedure(dbm_instance, dd_run_check, aggregator, state
         'end_event_id': None,
     }
 
-    mysql_check._statement_samples._collect_plan_for_statement(row)
+    mysql_check.statement_samples._collect_plan_for_statement(row)
     dd_run_check(mysql_check)
 
     assert mysql_check.warnings == expected_warnings
@@ -623,8 +1133,8 @@ def test_performance_schema_disabled(dbm_instance, dd_run_check):
     mysql_check.global_variables._variables = {'performance_schema': 'OFF'}
 
     # Run this twice to confirm that duplicate warnings aren't added more than once
-    mysql_check._statement_metrics.collect_per_statement_metrics()
-    mysql_check._statement_metrics.collect_per_statement_metrics()
+    mysql_check.statement_metrics.collect_per_statement_metrics()
+    mysql_check.statement_metrics.collect_per_statement_metrics()
 
     # Run the check only so that recorded warnings are actually added
     dd_run_check(mysql_check)
@@ -643,8 +1153,8 @@ def test_performance_schema_disabled(dbm_instance, dd_run_check):
 
     # clear the warnings and rerun collect_per_statement_metrics
     mysql_check.warnings.clear()
-    mysql_check._statement_metrics.collect_per_statement_metrics()
-    mysql_check._statement_metrics.collect_per_statement_metrics()
+    mysql_check.statement_metrics.collect_per_statement_metrics()
+    mysql_check.statement_metrics.collect_per_statement_metrics()
     dd_run_check(mysql_check)
     assert mysql_check.warnings == []
 
@@ -658,10 +1168,10 @@ def test_time_instrumentation_disabled(dbm_instance, dd_run_check):
     mysql_check = MySql(common.CHECK_NAME, {}, [dbm_instance])
 
     # Mock the time instrumentation check to return False
-    with mock.patch.object(mysql_check._statement_samples, '_is_time_instrumentation_enabled', return_value=False):
+    with mock.patch.object(mysql_check.statement_samples, '_is_time_instrumentation_enabled', return_value=False):
         # Run this twice to confirm that duplicate warnings aren't added more than once
-        mysql_check._statement_samples._collect_statement_samples()
-        mysql_check._statement_samples._collect_statement_samples()
+        mysql_check.statement_samples._collect_statement_samples()
+        mysql_check.statement_samples._collect_statement_samples()
 
         # Run the check only so that recorded warnings are actually added
         dd_run_check(mysql_check)
@@ -676,8 +1186,8 @@ def test_time_instrumentation_disabled(dbm_instance, dd_run_check):
 
     # clear the warnings and rerun with time instrumentation enabled
     mysql_check.warnings.clear()
-    mysql_check._statement_samples._collect_statement_samples()
-    mysql_check._statement_samples._collect_statement_samples()
+    mysql_check.statement_samples._collect_statement_samples()
+    mysql_check.statement_samples._collect_statement_samples()
     dd_run_check(mysql_check)
     # Should have no warnings when time instrumentation is enabled
     assert mysql_check.warnings == []
@@ -819,21 +1329,21 @@ def test_statement_samples_failed_explain_handling(
     dd_run_check(mysql_check)
 
     total_error_states = []
-    with closing(mysql_check._statement_samples._get_db_connection().cursor()) as cursor:
+    with mysql_check.statement_samples._get_connection() as db, closing(db.cursor()) as cursor:
         if optimal_strategy_cached:
             # run a query in that schema which we know will succeed to ensure the optimal strategy is cached
-            _, error_states = mysql_check._statement_samples._explain_statement(
+            _, error_states = mysql_check.statement_samples._explain_statement(
                 cursor, DEFAULT_FQ_SUCCESS_QUERY, current_schema, DEFAULT_FQ_SUCCESS_QUERY, DEFAULT_FQ_SUCCESS_QUERY
             )
             assert not error_states
         else:
             # reset all internal caches to make sure there is no previously cached strategy
-            mysql_check._statement_samples._init_caches()
+            mysql_check.statement_samples._init_caches()
 
         aggregator.reset()
 
         for _ in range(attempt_count):
-            _, error_states = mysql_check._statement_samples._explain_statement(
+            _, error_states = mysql_check.statement_samples._explain_statement(
                 cursor, sql_text, current_schema, sql_text, sql_text
             )
             total_error_states.extend(error_states)
@@ -901,53 +1411,6 @@ def test_statement_samples_unique_plans_rate_limits(aggregator, dd_run_check, bo
     assert len(matching) > 0, "should have collected at least one matching event"
 
 
-@pytest.mark.integration
-@pytest.mark.usefixtures('dd_environment')
-@mock.patch.dict('os.environ', {'DDEV_SKIP_GENERIC_TAGS_CHECK': 'true'})
-def test_async_job_inactive_stop(aggregator, dd_run_check, dbm_instance):
-    # confirm that async jobs stop on their own after the check has not been run for a while
-    dbm_instance['query_samples']['run_sync'] = False
-    dbm_instance['query_metrics']['run_sync'] = False
-    # low collection interval for a faster test
-    dbm_instance['min_collection_interval'] = 1
-    mysql_check = MySql(common.CHECK_NAME, {}, [dbm_instance])
-    dd_run_check(mysql_check)
-    # make sure there were no unhandled exceptions
-    mysql_check._statement_samples._job_loop_future.result()
-    mysql_check._statement_metrics._job_loop_future.result()
-    for job in ['statement-metrics', 'statement-samples']:
-        expected_tags = _expected_dbm_job_err_tags(dbm_instance, mysql_check) + ('job:' + job,)
-        if MYSQL_FLAVOR.lower() in ('mysql', 'percona') and MYSQL_REPLICATION == 'classic':
-            expected_tags += ('replication_role:primary', 'cluster_uuid:{}'.format(mysql_check.cluster_uuid))
-        aggregator.assert_metric(
-            "dd.mysql.async_job.inactive_stop",
-            tags=expected_tags,
-        )
-
-
-@pytest.mark.integration
-@pytest.mark.usefixtures('dd_environment')
-@mock.patch.dict('os.environ', {'DDEV_SKIP_GENERIC_TAGS_CHECK': 'true'})
-def test_async_job_cancel(aggregator, dd_run_check, dbm_instance):
-    dbm_instance['query_samples']['run_sync'] = False
-    dbm_instance['query_metrics']['run_sync'] = False
-    mysql_check = MySql(common.CHECK_NAME, {}, [dbm_instance])
-    dd_run_check(mysql_check)
-    mysql_check.cancel()
-    # wait for it to stop and make sure it doesn't throw any exceptions
-    mysql_check._statement_samples._job_loop_future.result()
-    mysql_check._statement_metrics._job_loop_future.result()
-    assert not mysql_check._statement_samples._job_loop_future.running(), "samples thread should be stopped"
-    assert not mysql_check._statement_metrics._job_loop_future.running(), "metrics thread should be stopped"
-    assert mysql_check._statement_samples._db is None, "samples db connection should be gone"
-    assert mysql_check._statement_metrics._db is None, "metrics db connection should be gone"
-    for job in ['statement-metrics', 'statement-samples']:
-        expected_tags = _expected_dbm_job_err_tags(dbm_instance, mysql_check) + ('job:' + job,)
-        if MYSQL_FLAVOR.lower() in ('mysql', 'percona') and MYSQL_REPLICATION == 'classic':
-            expected_tags += ('replication_role:primary', 'cluster_uuid:{}'.format(mysql_check.cluster_uuid))
-        aggregator.assert_metric("dd.mysql.async_job.cancel", tags=expected_tags)
-
-
 def _expected_dbm_instance_tags(dbm_instance, check):
     _tags = dbm_instance.get('tags', ()) + (
         'database_hostname:{}'.format('stubbed.hostname'),
@@ -961,43 +1424,6 @@ def _expected_dbm_instance_tags(dbm_instance, check):
         if MYSQL_REPLICATION == 'classic':
             _tags += ('cluster_uuid:{}'.format(check.cluster_uuid),)
     return _tags
-
-
-# the inactive job metrics are emitted from the main integrations
-# directly to metrics-intake, so they should also be properly tagged with a resource
-def _expected_dbm_job_err_tags(dbm_instance, check):
-    _tags = dbm_instance['tags'] + (
-        'database_hostname:{}'.format('stubbed.hostname'),
-        'database_instance:{}'.format('stubbed.hostname'),
-        'port:{}'.format(common.PORT),
-        'server:{}'.format(common.HOST),
-        'dd.internal.resource:database_instance:stubbed.hostname',
-        'dbms_flavor:{}'.format(common.MYSQL_FLAVOR.lower()),
-    )
-    if MYSQL_FLAVOR.lower() in ('mysql', 'percona'):
-        _tags += ("server_uuid:{}".format(check.server_uuid),)
-    return _tags
-
-
-@pytest.mark.parametrize("statement_samples_enabled", [True, False])
-@pytest.mark.parametrize("statement_metrics_enabled", [True, False])
-@mock.patch.dict('os.environ', {'DDEV_SKIP_GENERIC_TAGS_CHECK': 'true'})
-def test_async_job_enabled(dd_run_check, dbm_instance, statement_samples_enabled, statement_metrics_enabled):
-    dbm_instance['query_samples'] = {'enabled': statement_samples_enabled, 'run_sync': False}
-    dbm_instance['query_metrics'] = {'enabled': statement_metrics_enabled, 'run_sync': False}
-    mysql_check = MySql(common.CHECK_NAME, {}, [dbm_instance])
-    dd_run_check(mysql_check)
-    mysql_check.cancel()
-    if statement_samples_enabled:
-        assert mysql_check._statement_samples._job_loop_future is not None
-        mysql_check._statement_samples._job_loop_future.result()
-    else:
-        assert mysql_check._statement_samples._job_loop_future is None
-    if statement_metrics_enabled:
-        assert mysql_check._statement_metrics._job_loop_future is not None
-        mysql_check._statement_metrics._job_loop_future.result()
-    else:
-        assert mysql_check._statement_metrics._job_loop_future is None
 
 
 @pytest.mark.integration
@@ -1029,12 +1455,12 @@ def test_statement_samples_enable_consumers(dd_run_check, dbm_instance, root_con
             "UPDATE performance_schema.setup_consumers SET enabled='NO'  WHERE name = '{}';".format(consumer_to_disable)
         )
 
-    original_enabled_consumers = mysql_check._statement_samples._get_enabled_performance_schema_consumers()
+    original_enabled_consumers = mysql_check.statement_samples._get_enabled_performance_schema_consumers()
     assert consumer_to_disable not in original_enabled_consumers
 
     dd_run_check(mysql_check)
 
-    enabled_consumers = mysql_check._statement_samples._get_enabled_performance_schema_consumers()
+    enabled_consumers = mysql_check.statement_samples._get_enabled_performance_schema_consumers()
     if events_statements_enable_procedure == "datadog.enable_events_statements_consumers":
         # ensure that the consumer was re-enabled by the check run
         assert enabled_consumers == all_consumers
@@ -1048,7 +1474,7 @@ def test_normalize_queries(dbm_instance):
     check = MySql(common.CHECK_NAME, {}, [dbm_instance])
 
     # Test the general case with a valid schema, digest and digest_text
-    assert check._statement_metrics._normalize_queries(
+    assert check.statement_metrics._normalize_queries(
         [
             {
                 'schema': 'network',
@@ -1076,7 +1502,7 @@ def test_normalize_queries(dbm_instance):
 
     # Test the case of null values for digest, schema and digest_text (which is what the row created when the table
     # is full returns)
-    assert check._statement_metrics._normalize_queries(
+    assert check.statement_metrics._normalize_queries(
         [
             {
                 'digest': None,
@@ -1104,6 +1530,48 @@ def test_normalize_queries(dbm_instance):
 
 
 @pytest.mark.unit
+def test_normalize_queries_null_byte_log_does_not_raise(dbm_instance):
+    """Logging a null-bearing query must not escape the obfuscation handler.
+
+    The agent log binding raises ValueError on an embedded null. Logging the raw
+    text turns that one row into a statement-metrics job crash.
+
+    Obfuscation is forced to fail even though the helper strips embedded nulls
+    before calling the agent. The handler still logs the original row, so a raw
+    null in that warning must raise here the way the agent log binding would.
+    """
+    check = MySql(common.CHECK_NAME, {}, [dbm_instance])
+
+    def obfuscate_sql(query, options=None):
+        raise ValueError('embedded null character')
+
+    def warning(msg, *args, **kwargs):
+        for arg in args:
+            if isinstance(arg, str) and '\x00' in arg:
+                raise ValueError('embedded null character')
+
+    with (
+        mock.patch('datadog_checks.base.utils.db.utils.datadog_agent.obfuscate_sql', side_effect=obfuscate_sql),
+        mock.patch.object(check.statement_metrics.log, 'warning', side_effect=warning) as mocked_warning,
+    ):
+        rows = check.statement_metrics._normalize_queries(
+            [
+                {
+                    'schema': 'network',
+                    'digest': None,
+                    'digest_text': "SELECT * from table where name = 'abc\x00def'",
+                    'count': 41,
+                    'time': 66721400,
+                    'lock_time': 18298000,
+                }
+            ]
+        )
+
+    assert rows == []
+    mocked_warning.assert_called_once()
+
+
+@pytest.mark.unit
 @pytest.mark.parametrize(
     "timer_end,now,uptime,expected_timestamp",
     [
@@ -1118,7 +1586,7 @@ def test_statement_samples_calculate_timer_end(dbm_instance, timer_end, now, upt
         'now': now,
         'uptime': uptime,
     }
-    assert check._statement_samples._calculate_timer_end(row) == expected_timestamp
+    assert check.statement_samples._calculate_timer_end(row) == expected_timestamp
 
 
 @pytest.mark.unit
@@ -1154,10 +1622,10 @@ def test_has_sampled_since_completion(
     }
 
     # Calculate the query end time
-    query_end_time = mysql_check._statement_samples._calculate_timer_end(row)
+    query_end_time = mysql_check.statement_samples._calculate_timer_end(row)
 
     # Set the window size
-    mysql_check._statement_samples._seen_samples_ratelimiter = RateLimitingTTLCache(
+    mysql_check.statement_samples._seen_samples_ratelimiter = RateLimitingTTLCache(
         maxsize=10000,
         ttl=window_seconds,
     )
@@ -1165,4 +1633,19 @@ def test_has_sampled_since_completion(
     # Calculate event timestamp based on offset from query end time
     event_timestamp = query_end_time + event_timestamp_offset
 
-    assert mysql_check._statement_samples._has_sampled_since_completion(row, event_timestamp) == expected_result
+    assert mysql_check.statement_samples._has_sampled_since_completion(row, event_timestamp) == expected_result
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize('schema', ['appdb', None], ids=['use_schema', 'explain'])
+def test_statement_samples_reraises_connection_error(dbm_instance, schema):
+    check = mock.Mock(_get_debug_tags=mock.Mock(return_value=[]))
+    samples = MySQLStatementSamples(check, MySQLConfig(dbm_instance, {}))
+    samples._tags = []
+    cursor = mock.Mock(connection=mock.Mock(open=True))
+    cursor.execute.side_effect = pymysql.err.OperationalError(2014, 'Commands out of sync')
+
+    with pytest.raises(pymysql.err.OperationalError):
+        samples._explain_statement(cursor, 'SELECT 1', schema, 'SELECT ?', 'sig1')
+
+    assert cursor.execute.call_count == 1

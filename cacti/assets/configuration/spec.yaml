@@ -20,6 +20,7 @@ files:
             value:
               example: 3306
               type: integer
+            fleet_configurable: false
           - name: mysql_user
             fleet_configurable: true
             required: true
@@ -37,6 +38,15 @@ files:
             value:
               example: cacti
               type: string
+            fleet_configurable: false
+          - name: mysql_use_tls
+            description: |
+              Whether to open the MySQL connection on a secure TLS socket. Use in conjunction with
+              `tls_verify` for verifying the validity of the server certificate.
+            fleet_configurable: true
+            value:
+              type: boolean
+              example: false
           - name: rrd_path
             fleet_configurable: true
             required: true
@@ -76,6 +86,7 @@ files:
               type: array
               items:
                 type: string
+            fleet_configurable: false
           - name: rrd_whitelist
             description: |
               The `rrd_whitelist` is a path to a text file that has a list of file patterns,
@@ -85,6 +96,8 @@ files:
               example: <RRD_WHITELIST_FILE_PATH>
               type: string
               require_trusted_provider: true
+            fleet_configurable: false
+          - template: instances/tls
           - template: instances/default
       - template: logs
         example:

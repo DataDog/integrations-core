@@ -37,7 +37,7 @@ def get_local_driver():
     we need to define the 'FreeTDS' driver in odbcinst.ini
     """
     if ON_MACOS:
-        return '/opt/homebrew/Cellar/freetds/1.4.26/lib/libtdsodbc.so'
+        return '/opt/homebrew/lib/libtdsodbc.so'
     elif ON_WINDOWS:
         return '{ODBC Driver 18 for SQL Server}'
     else:
@@ -61,6 +61,13 @@ SERVER_METRICS = [
     'sqlserver.server.target_memory',
     'sqlserver.server.uptime',
     'sqlserver.server.virtual_memory',
+]
+
+CPU_METRICS = [
+    'sqlserver.cpu.online_schedulers',
+    'sqlserver.cpu.scheduler_delay_ms',
+    'sqlserver.cpu.signal_wait_ms',
+    'sqlserver.cpu.usage_ms',
 ]
 
 SQLSERVER_YEAR = int(os.environ.get('SQLSERVER_YEAR'))
@@ -119,7 +126,7 @@ EXPECTED_METRICS = (
 )
 
 DBM_MIGRATED_METRICS_NAMES = {m[0] for m in DBM_MIGRATED_METRICS}
-EXPECTED_METRICS_DBM_ENABLED = [m for m in EXPECTED_METRICS if m not in DBM_MIGRATED_METRICS_NAMES]
+EXPECTED_METRICS_DBM_ENABLED = [m for m in EXPECTED_METRICS if m not in DBM_MIGRATED_METRICS_NAMES] + CPU_METRICS
 DB_PERF_COUNT_METRICS_NAMES_SINGLE = {m[0] for m in INSTANCE_METRICS_DATABASE_SINGLE}
 DB_PERF_COUNT_METRICS_NAMES_AO = {m[0] for m in INSTANCE_METRICS_DATABASE_AO}
 
@@ -254,9 +261,7 @@ INIT_CONFIG_ALT_TABLES = {
 }
 
 OPERATION_TIME_METRICS = [
-    'simple_metrics',
-    'fraction_metrics',
-    'incr_fraction_metrics',
+    'perf_counter_metrics',
 ]
 
 OPERATION_TIME_METRIC_NAME = 'dd.sqlserver.operation.time'
@@ -285,7 +290,7 @@ def assert_metrics(
     # if dbm is enabled, the integration does not emit certain metrics
     # as they are emitted from the DBM backend
     if dbm_enabled:
-        expected_metrics = [m for m in expected_metrics if m not in DBM_MIGRATED_METRICS_NAMES]
+        expected_metrics = [m for m in expected_metrics if m not in DBM_MIGRATED_METRICS_NAMES] + CPU_METRICS
 
     if database_autodiscovery:
         # when autodiscovery is enabled, we should not double emit metrics,

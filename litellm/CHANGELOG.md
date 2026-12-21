@@ -2,6 +2,44 @@
 
 <!-- towncrier release notes start -->
 
+## 3.0.0 / 2026-11-25
+
+***Changed***:
+
+* Bump minimum version of base check to 38.11.0. ([#26128](https://github.com/DataDog/integrations-core/pull/26128))
+
+***Added***:
+
+* Use the backend-neutral HTTP client, so HTTP requests and their errors no longer depend on `requests`. ([#26128](https://github.com/DataDog/integrations-core/pull/26128))
+
+***Fixed***:
+
+* Add the `collect_histograms_as_distributions` option to the configuration example and config models. ([#25590](https://github.com/DataDog/integrations-core/pull/25590))
+
+## 2.6.0 / 2026-09-10 / Agent 7.84.0
+
+***Added***:
+
+* Add new metrics introduced up to LiteLLM version 1.95.0. ([#24955](https://github.com/DataDog/integrations-core/pull/24955))
+
+## 2.5.0 / 2026-06-09 / Agent 7.81.0
+
+***Added***:
+
+* add support for new metric names litellm_remaining_tokens_metric and litellm_remaining_requests_metric ([#23957](https://github.com/DataDog/integrations-core/pull/23957))
+
+## 2.4.1 / 2026-04-15 / Agent 7.79.0
+
+***Fixed***:
+
+* Improve descriptions ([#23047](https://github.com/DataDog/integrations-core/pull/23047))
+
+## 2.4.0 / 2026-04-01 / Agent 7.78.0
+
+***Added***:
+
+* Add support for security validation in models ([#23109](https://github.com/DataDog/integrations-core/pull/23109))
+
 ## 2.3.0 / 2026-02-19 / Agent 7.77.0
 
 ***Added***:

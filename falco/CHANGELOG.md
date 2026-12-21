@@ -2,6 +2,30 @@
 
 <!-- towncrier release notes start -->
 
+## 2.5.1 / 2026-11-25
+
+***Fixed***:
+
+* Add the `collect_histograms_as_distributions` option to the configuration example and config models. ([#25590](https://github.com/DataDog/integrations-core/pull/25590))
+
+## 2.5.0 / 2026-08-05 / Agent 7.83.0
+
+***Added***:
+
+* Add container-based config discovery support. ([#24668](https://github.com/DataDog/integrations-core/pull/24668))
+
+## 2.4.1 / 2026-04-15 / Agent 7.79.0
+
+***Fixed***:
+
+* Improve descriptions ([#23047](https://github.com/DataDog/integrations-core/pull/23047))
+
+## 2.4.0 / 2026-04-01 / Agent 7.78.0
+
+***Added***:
+
+* Add support for security validation in models ([#23109](https://github.com/DataDog/integrations-core/pull/23109))
+
 ## 2.3.0 / 2026-02-19 / Agent 7.77.0
 
 ***Added***:

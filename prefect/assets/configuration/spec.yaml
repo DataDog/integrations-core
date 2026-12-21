@@ -1,9 +1,17 @@
 name: Prefect
 files:
 - name: prefect.yaml
+  discovery:
+    strategies:
+    - strategy: from_ports
+      port_hints:
+      - 4200
+      candidates:
+      - prefect_url: "http://{service.host}:{port.number}/api"
   options:
   - template: init_config
     options:
+    - template: init_config/http
     - template: init_config/default
   - template: instances
     options:
@@ -13,6 +21,22 @@ files:
       value:
         type: string
         example: http://localhost:4200/api
+      fleet_configurable: false
+    - name: prefect_userpass
+      description: |
+        Basic authentication credentials in `user:password` format, matching
+        Prefect's `PREFECT_API_AUTH_STRING` client setting. Use the same secret
+        configured as `PREFECT_SERVER_API_AUTH_STRING` on the server.
+
+        Do not combine this option with `username`, `password`, or another `auth_type`.
+        Passwords may contain colons. Use the Agent secret management mechanism
+        instead of storing credentials in plain text.
+      value:
+        type: string
+        pattern: '^[^:]+:.+$'
+        example: <USER>:<PASSWORD>
+      secret: true
+      fleet_configurable: false
     - name: work_pool_names
       description: |
         A mapping of work pool name patterns to include or exclude, with each entry being a regular expression.
@@ -36,6 +60,7 @@ files:
             type: array
             items:
               type: string
+      fleet_configurable: false
     - name: work_queue_names
       description: |
         A mapping of work queue name patterns to include or exclude, with each entry being a regular expression.
@@ -59,6 +84,7 @@ files:
             type: array
             items:
               type: string
+      fleet_configurable: false
     - name: deployment_names
       description: |
         A mapping of deployment name patterns to include or exclude, with each entry being a regular expression.
@@ -82,6 +108,31 @@ files:
             type: array
             items:
               type: string
+      fleet_configurable: false
+    - name: flow_names
+      description: |
+        A mapping of flow name patterns to include or exclude, with each entry being a regular expression.
+
+        Patterns defined in `exclude` will take precedence in case of overlap.
+      value:
+        type: object
+        example:
+          include:
+            - <FLOW_NAME_REGEX_1>
+            - <FLOW_NAME_REGEX_2>
+          exclude:
+            - <FLOW_NAME_REGEX_1>
+            - <FLOW_NAME_REGEX_2>
+        properties:
+          - name: include
+            type: array
+            items:
+              type: string
+          - name: exclude
+            type: array
+            items:
+              type: string
+      fleet_configurable: false
     - name: event_names
       description: |
         A mapping of event name patterns to include or exclude, with each entry being a regular expression.
@@ -110,15 +161,7 @@ files:
             type: array
             items:
               type: string
-    - name: custom_headers
-      description: |
-        Additional HTTP headers to include in all requests to the Prefect API.
-      value:
-        type: object
-        example:
-          Authorization: "Bearer <YOUR_TOKEN>"
-          Custom-Header: "CustomValue"
-
+      fleet_configurable: false
     - name: collect_events
       description: |
         Whether or not to send Prefect events to Datadog.
@@ -126,7 +169,9 @@ files:
         type: boolean
         example: false
         default: false
+      fleet_configurable: false
 
+    - template: instances/http
     - template: instances/default
 
   - template: logs
@@ -139,4 +184,14 @@ files:
       - type: multi_line
         name: python_stack_trace
         pattern: '^\d{2}:\d{2}:\d{2}\.\d{3} \|'
+- name: auto_conf.yaml
+  options:
+  - template: ad_identifiers
+    overrides:
+      value.example:
+      - prefect
+  - template: auto_conf/discovery
+    overrides:
+      discovery.example:
+        metrics_prefix: prefect.server
 

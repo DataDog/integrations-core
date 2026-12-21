@@ -10,13 +10,17 @@ import time
 from datetime import datetime, timezone
 from urllib.parse import urlparse
 
-import requests
 import socks
 from cryptography import x509
-from requests import Response  # noqa: F401
 
 from datadog_checks.base import AgentCheck, ensure_unicode, is_affirmative
-from datadog_checks.base.utils.http import should_bypass_proxy
+from datadog_checks.base.utils.http_exceptions import (
+    HTTPClientConnectionError,
+    HTTPClientError,
+    HTTPClientSSLError,
+    HTTPClientTimeoutError,
+)
+from datadog_checks.base.utils.http_protocol import HTTPResponse
 
 from .config import DEFAULT_EXPECTED_CODE, from_instance
 from .utils import get_ca_certs_path, parse_proxy_url
@@ -35,6 +39,7 @@ class HTTPCheck(AgentCheck):
     SC_STATUS = "http.can_connect"
     SC_SSL_CERT = "http.ssl_cert"
     HA_SUPPORTED = True
+    AGNOSTIC_HTTP_CLIENT = True
 
     DEFAULT_HTTP_CONFIG_REMAPPER = {
         "client_cert": {"name": "tls_cert"},
@@ -88,6 +93,7 @@ class HTTPCheck(AgentCheck):
             check_hostname,
             stream,
             use_cert_from_response,
+            enable_http_outcome_tag,
         ) = from_instance(instance, self.ca_certs)
         timeout = self.http.options["timeout"][0]
         start = time.time()
@@ -110,16 +116,17 @@ class HTTPCheck(AgentCheck):
         tags_list.append("instance:{}".format(instance_name))
         service_checks = []
         service_checks_tags = self._get_service_checks_tags(instance)
-        r = None  # type: Response
-        peer_cert = None  # type: bytes | None
+        r: HTTPResponse | None = None
+        peer_cert: bytes | dict | None = None
+        http_outcome = None
         try:
             parsed_uri = urlparse(addr)
             self.log.debug("Connecting to %s", addr)
-            self.http.session.trust_env = False
+            self.http.trust_env = False
 
             # Add 'Content-Type' for non GET requests when they have not been specified in custom headers
             if method.upper() in DATA_METHODS and not headers.get("Content-Type"):
-                self.http.options["headers"]["Content-Type"] = "application/x-www-form-urlencoded"
+                self.http.set_header("Content-Type", "application/x-www-form-urlencoded")
 
             http_method = method.lower()
             if http_method == "options":
@@ -132,71 +139,37 @@ class HTTPCheck(AgentCheck):
                 json=data if method.upper() in DATA_METHODS and isinstance(data, dict) else None,
                 data=data if method.upper() in DATA_METHODS and isinstance(data, str) else None,
             )
-        except (
-            socket.timeout,
-            requests.exceptions.ConnectionError,
-            requests.exceptions.Timeout,
-        ) as e:
-            length = int((time.time() - start) * 1000)
-            self.log.info("%s is DOWN, error: %s. Connection failed after %s ms", addr, e, length)
-            service_checks.append(
-                (
-                    self.SC_STATUS,
-                    AgentCheck.CRITICAL,
-                    "{}. Connection failed after {} ms".format(str(e), length),
-                )
-            )
+        except (HTTPClientError, OSError) as e:
+            if isinstance(e, HTTPClientSSLError):
+                http_outcome, reason = "ssl_error", f"TLS error: {e}"
+            elif isinstance(e, (HTTPClientTimeoutError, TimeoutError)):
+                http_outcome, reason = "timeout", f"Request timed out: {e}"
+            elif isinstance(e, HTTPClientConnectionError):
+                http_outcome, reason = "connection_error", f"Connection error: {e}"
+            elif isinstance(e, HTTPClientError):
+                # Keep the historical outcome tag for other HTTP failures.
+                http_outcome, reason = "socket_error", f"Request error: {e}"
+            else:
+                http_outcome, reason = "socket_error", f"Socket error: {e!r}"
 
-        except socket.error as e:
             length = int((time.time() - start) * 1000)
-            self.log.info(
-                "%s is DOWN, error: %s. Connection failed after %s ms",
-                addr,
-                repr(e),
-                length,
-            )
-            service_checks.append(
-                (
-                    self.SC_STATUS,
-                    AgentCheck.CRITICAL,
-                    "Socket error: {}. Connection failed after {} ms".format(repr(e), length),
-                )
-            )
-        except IOError as e:  # Py2 throws IOError on invalid cert path while py3 throws a socket.error
-            length = int((time.time() - start) * 1000)
-            self.log.info(
-                "Host %s could not be reached: %s. Connection failed after %s ms",
-                addr,
-                repr(e),
-                length,
-            )
-            service_checks.append(
-                (
-                    self.SC_STATUS,
-                    AgentCheck.CRITICAL,
-                    "Socket error: {}. Connection failed after {} ms".format(repr(e), length),
-                )
-            )
+            message = f"{reason}. Connection failed after {length} ms"
+            self.log.info("%s is DOWN, error: %s", addr, message)
+            service_checks.append((self.SC_STATUS, AgentCheck.CRITICAL, message))
         except Exception as e:
             length = int((time.time() - start) * 1000)
             self.log.error("Unhandled exception %s. Connection failed after %s ms", e, length)
             raise
 
         else:
+            if r is not None:
+                http_outcome = str(r.status_code)
             if use_cert_from_response:
-                peer_cert = r.raw.connection.sock.getpeercert(binary_form=True)
+                peer_cert = r.get_peer_cert(binary_form=True, raise_if_unavailable=True)
 
             # Only add the URL tag if it's not already present
             if not any(filter(re.compile("^url:").match, tags_list)):
                 tags_list.append("url:{}".format(addr))
-
-            # Only report this metric if the site is not down
-            if response_time and not service_checks:
-                self.gauge(
-                    "network.http.response_time",
-                    r.elapsed.total_seconds(),
-                    tags=tags_list,
-                )
 
             # Check HTTP response status code
             if not (service_checks or re.match(http_response_status_code, str(r.status_code))):
@@ -249,9 +222,18 @@ class HTTPCheck(AgentCheck):
         finally:
             if r is not None:
                 r.close()
-            # resets the wrapper Session object
-            self.http._session.close()
-            self.http._session = None
+            self.http.close()
+
+        if enable_http_outcome_tag and http_outcome is not None:
+            tags_list.append("http_outcome:{}".format(http_outcome))
+
+        # Report the response time whenever a response was received, regardless of the status code
+        if response_time and r is not None:
+            self.gauge(
+                "network.http.response_time",
+                r.elapsed.total_seconds(),
+                tags=tags_list,
+            )
 
         # Report status metrics as well
         if service_checks:
@@ -401,11 +383,7 @@ class HTTPCheck(AgentCheck):
 
         sock = socks.socksocket(socket.AF_INET, socket.SOCK_STREAM)
         proxies = self.http.options.get('proxies', {})
-        if (
-            proxies
-            and (proxy_url := proxies.get("https"))
-            and not should_bypass_proxy(url, self.http.no_proxy_uris or [])
-        ):
+        if proxies and (proxy_url := proxies.get("https")) and not self.http.should_bypass_proxy(url):
             proxy = parse_proxy_url(proxy_url)
             sock.set_proxy(**proxy)
 

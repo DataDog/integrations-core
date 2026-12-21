@@ -52,6 +52,7 @@ class ExtraMetrics(BaseModel):
     counters: tuple[MappingProxyType[str, Union[str, Counters]], ...]
     exclude: Optional[tuple[str, ...]] = None
     include: Optional[tuple[str, ...]] = None
+    include_total: Optional[bool] = None
     instance_counts: Optional[InstanceCounts] = None
     name: str
     tag_name: Optional[str] = None
@@ -75,6 +76,7 @@ class Metrics(BaseModel):
     counters: tuple[MappingProxyType[str, Union[str, Counters]], ...]
     exclude: Optional[tuple[str, ...]] = None
     include: Optional[tuple[str, ...]] = None
+    include_total: Optional[bool] = None
     instance_counts: Optional[InstanceCounts] = None
     name: str
     tag_name: Optional[str] = None
@@ -88,6 +90,7 @@ class InstanceConfig(BaseModel):
         frozen=True,
     )
     additional_metrics: Optional[tuple[tuple[str, ...], ...]] = None
+    collect_directory: Optional[bool] = None
     counter_data_types: Optional[tuple[str, ...]] = None
     disable_generic_tags: Optional[bool] = None
     empty_default_hostname: Optional[bool] = None

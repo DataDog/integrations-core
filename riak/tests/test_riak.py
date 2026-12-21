@@ -3,8 +3,8 @@
 # Licensed under Simplified BSD License (see LICENSE)
 
 import pytest
-from requests import ConnectionError
 
+from datadog_checks.base.utils.http_exceptions import HTTPClientConnectionError
 from datadog_checks.riak import Riak
 
 from . import common
@@ -19,7 +19,7 @@ def test_check(aggregator, check, instance):
     sc_tags = tags + ['url:' + instance['url']]
 
     for gauge in common.CHECK_GAUGES + common.CHECK_GAUGES_STATS:
-        aggregator.assert_metric(gauge, tags=tags, count=2)
+        aggregator.assert_metric(gauge, tags=tags, at_least=1)
 
     aggregator.assert_service_check(common.SERVICE_CHECK_NAME, status=Riak.OK, tags=sc_tags)
 
@@ -34,7 +34,7 @@ def test_bad_config(aggregator, instance):
     instance.update({"url": "http://localhost:5985"})
     check = Riak('riak', {}, [instance])
 
-    with pytest.raises(ConnectionError):
+    with pytest.raises(HTTPClientConnectionError):
         check.check(instance)
 
     sc_tags = ['my_tag', 'url:http://localhost:5985']

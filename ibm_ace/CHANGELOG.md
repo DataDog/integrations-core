@@ -2,7 +2,25 @@
 
 <!-- towncrier release notes start -->
 
-## 4.5.0 / 2026-03-18
+## 4.6.1 / 2026-08-20 / Agent 7.84.0
+
+***Fixed***:
+
+* Fix a `KeyError` crash when ACE omits the `name` field on a resource identifier. ([#24826](https://github.com/DataDog/integrations-core/pull/24826))
+
+## 4.6.0 / 2026-08-05 / Agent 7.83.0
+
+***Security***:
+
+* Expand the set of configuration fields protected behind integration security settings. ([#24646](https://github.com/DataDog/integrations-core/pull/24646))
+
+## 4.5.1 / 2026-04-15 / Agent 7.79.0
+
+***Fixed***:
+
+* Fix intermittent `MQRC_TRUNCATED_MSG_FAILED` errors by increasing the MQ subscription message buffer ([#23029](https://github.com/DataDog/integrations-core/pull/23029))
+
+## 4.5.0 / 2026-03-18 / Agent 7.78.0
 
 ***Added***:
 

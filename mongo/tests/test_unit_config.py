@@ -9,6 +9,51 @@ from datadog_checks.mongo import MongoDb
 from datadog_checks.mongo.config import MongoConfig
 
 
+@pytest.mark.parametrize(
+    'instance_propagate_agent_tags,init_config_propagate_agent_tags,should_propagate_agent_tags',
+    [
+        pytest.param(True, True, True, id="both true"),
+        pytest.param(True, False, True, id="instance config true prevails"),
+        pytest.param(False, True, False, id="instance config false prevails"),
+        pytest.param(False, False, False, id="both false"),
+        pytest.param(None, True, True, id="init_config true applies to all instances"),
+        pytest.param(None, False, False, id="init_config false applies to all instances"),
+        pytest.param(None, None, False, id="default to false"),
+        pytest.param(True, None, True, id="instance config true prevails, init_config is None"),
+        pytest.param(False, None, False, id="instance config false prevails, init_config is None"),
+        pytest.param("true", None, True, id="string true is affirmative"),
+        pytest.param("false", None, False, id="string false is not affirmative"),
+        pytest.param(None, "true", True, id="init_config string true is affirmative"),
+        pytest.param(None, "false", False, id="init_config string false is not affirmative"),
+    ],
+)
+def test_propagate_agent_tags(
+    instance,
+    instance_propagate_agent_tags,
+    init_config_propagate_agent_tags,
+    should_propagate_agent_tags,
+):
+    init_config = {}
+    if instance_propagate_agent_tags is not None:
+        instance['propagate_agent_tags'] = instance_propagate_agent_tags
+    if init_config_propagate_agent_tags is not None:
+        init_config['propagate_agent_tags'] = init_config_propagate_agent_tags
+
+    agent_tags = ["my-env:test-env", "random:tag", "bar:foo"]
+
+    with mock.patch('datadog_checks.mongo.config.get_agent_host_tags', return_value=agent_tags):
+        config = MongoConfig(instance, mock.Mock(), init_config)
+        assert config._should_propagate_agent_tags(instance, init_config) == should_propagate_agent_tags
+        if should_propagate_agent_tags:
+            for tag in agent_tags:
+                assert tag in config.metric_tags
+                assert tag in config.service_check_tags
+        else:
+            for tag in agent_tags:
+                assert tag not in config.metric_tags
+                assert tag not in config.service_check_tags
+
+
 def test_none_hosts():
     instance = {}
     with pytest.raises(ConfigurationError, match='No `hosts` specified'):
@@ -145,6 +190,30 @@ def test_mongo_slow_operations_enabled(
 
     mongo_check = check(instance_integration_cluster)
     assert mongo_check._config.slow_operations.get('enabled') == slow_operations_enabled
+
+
+@pytest.mark.parametrize(
+    'dbm_enabled, query_metrics_config, query_metrics_enabled',
+    [
+        pytest.param(True, None, True, id='dbm_enabled_default'),
+        pytest.param(True, {'enabled': True}, True, id='query_metrics_enabled'),
+        pytest.param(True, {'enabled': False}, False, id='query_metrics_disabled'),
+        pytest.param(False, None, False, id='dbm_disabled_default'),
+        pytest.param(False, {'enabled': True}, False, id='query_metrics_enabled_dbm_disabled'),
+        pytest.param(False, {'enabled': False}, False, id='query_metrics_disabled_dbm_disabled'),
+    ],
+)
+def test_mongo_query_metrics_enabled(
+    instance_integration_cluster, check, dbm_enabled, query_metrics_config, query_metrics_enabled
+):
+    instance_integration_cluster['dbm'] = dbm_enabled
+    if query_metrics_config is None:
+        instance_integration_cluster.pop('query_metrics', None)
+    else:
+        instance_integration_cluster['query_metrics'] = query_metrics_config
+
+    mongo_check = check(instance_integration_cluster)
+    assert mongo_check._config.query_metrics.get('enabled') == query_metrics_enabled
 
 
 def test_database_autodiscovery_disabled(instance_user):

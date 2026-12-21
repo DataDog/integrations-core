@@ -11,6 +11,7 @@ import re
 import xml.etree.ElementTree as ET
 from copy import copy, deepcopy
 from threading import Event
+from time import time
 
 import pytest
 from mock import patch
@@ -21,6 +22,7 @@ from datadog_checks.sqlserver.deadlocks import (
     PAYLOAD_QUERY_SIGNATURE,
     PAYLOAD_TIMESTAMP,
     Deadlocks,
+    NoXESessionError,
 )
 from datadog_checks.sqlserver.queries import (
     DEADLOCK_TIMESTAMP_ALIAS,
@@ -267,6 +269,17 @@ def test__create_deadlock_rows(deadlocks_collection_instance):
         assert isinstance(first_mapping["spid"], int), "spid should be an int"
 
 
+@pytest.mark.unit
+def test_missing_xe_session_returns_no_deadlocks(deadlocks_collection_instance):
+    deadlocks_obj = _get_deadlock_obj(deadlocks_collection_instance)
+    deadlocks_obj._last_deadlock_timestamp = last_deadlock_timestamp = time() - 3600
+
+    with patch.object(deadlocks_obj, '_set_xe_session_name', side_effect=NoXESessionError('missing XE session')):
+        assert deadlocks_obj._create_deadlock_rows() == []
+
+    assert deadlocks_obj._last_deadlock_timestamp == last_deadlock_timestamp
+
+
 def test_deadlock_xml_bad_format(deadlocks_collection_instance):
     test_xml = """
     <event name="xml_deadlock_report" package="sqlserver" timestamp="2024-08-20T08:30:35.762Z">
@@ -364,6 +377,76 @@ def test_deadlock_calls_obfuscator(deadlocks_collection_instance):
         result_string = result_string.replace('\t', '').replace('\n', '')
         result_string = re.sub(r'\s{2,}', ' ', result_string)
         assert expected_xml_string == result_string
+
+
+@pytest.mark.parametrize(
+    'first_frame, second_frame, expected_sql',
+    [
+        pytest.param('SELECT 1', 'SELECT 2', 'SELECT 1', id='first_frame'),
+        pytest.param('\n  unknown\n  ', 'SELECT 2', 'SELECT 2', id='skips_padded_unknown_frame'),
+        pytest.param('\n  unknown\n  ', '\n  unknown\n  ', 'SELECT 3', id='falls_back_to_inputbuf'),
+    ],
+)
+def test_deadlock_signature_source(deadlocks_collection_instance, first_frame, second_frame, expected_sql):
+    root = ET.fromstring(
+        f"""
+        <deadlock>
+          <process-list>
+            <process spid="51">
+              <executionStack>
+                <frame>{first_frame}</frame>
+                <frame>{second_frame}</frame>
+              </executionStack>
+              <inputbuf>SELECT 3</inputbuf>
+            </process>
+          </process-list>
+        </deadlock>
+        """
+    )
+    deadlocks_obj = _get_deadlock_obj(deadlocks_collection_instance)
+
+    with (
+        patch.object(deadlocks_obj, 'obfuscate_no_except_wrapper', side_effect=lambda sql: sql.strip()),
+        patch('datadog_checks.sqlserver.deadlocks.compute_sql_signature', side_effect=lambda sql: f'sig:{sql}'),
+    ):
+        signatures = deadlocks_obj._obfuscate_xml(root)
+
+    assert signatures == [{'spid': 51, 'signature': f'sig:{expected_sql}'}]
+
+
+@pytest.mark.parametrize(
+    'second_spid_attribute',
+    ['spid="51"', 'spid="not-an-int"', ''],
+    ids=['duplicate', 'non_integer', 'missing'],
+)
+def test_deadlock_skipped_signatures_are_still_obfuscated(deadlocks_collection_instance, second_spid_attribute):
+    root = ET.fromstring(
+        f"""
+        <deadlock>
+          <process-list>
+            <process spid="51">
+              <executionStack><frame>SELECT 1</frame></executionStack>
+              <inputbuf>SELECT 1</inputbuf>
+            </process>
+            <process {second_spid_attribute}>
+              <executionStack><frame>SELECT 2</frame></executionStack>
+              <inputbuf>SELECT 2</inputbuf>
+            </process>
+          </process-list>
+        </deadlock>
+        """
+    )
+    deadlocks_obj = _get_deadlock_obj(deadlocks_collection_instance)
+
+    with (
+        patch.object(deadlocks_obj, 'obfuscate_no_except_wrapper', side_effect=lambda sql: f'obfuscated:{sql}'),
+        patch('datadog_checks.sqlserver.deadlocks.compute_sql_signature', side_effect=lambda sql: f'sig:{sql}'),
+    ):
+        signatures = deadlocks_obj._obfuscate_xml(root)
+
+    assert signatures == [{'spid': 51, 'signature': 'sig:obfuscated:SELECT 1'}]
+    sql_texts = [element.text for element in root.iter() if element.tag in ('frame', 'inputbuf')]
+    assert sql_texts == ['obfuscated:SELECT 1'] * 2 + ['obfuscated:SELECT 2'] * 2
 
 
 @pytest.mark.unit

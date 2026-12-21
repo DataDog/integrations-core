@@ -11,8 +11,6 @@ from . import instance
 # These are system databases or cloud provider admin databases that are not accessible to users.
 # This list should match the default value for `ignore_databases` in spec.yaml.
 DEFAULT_EXCLUDED_DATABASES = [
-    "template0",
-    "template1",
     "rdsadmin",
     "azure_maintenance",
     "cloudsqladmin",
@@ -43,8 +41,7 @@ def instance_query_metrics():
         enabled=True,
         collection_interval=10,
         pg_stat_statements_max_warning_threshold=10000,
-        incremental_query_metrics=False,
-        baseline_metrics_expiry=300,
+        incremental_query_metrics=True,
         full_statement_text_cache_max_size=10000,
         full_statement_text_samples_per_hour_per_query=1,
         run_sync=False,
@@ -84,9 +81,23 @@ def instance_collect_settings():
     )
 
 
+def instance_collect_column_statistics():
+    return instance.CollectColumnStatistics(
+        enabled=False,
+        max_tables=500,
+        collection_interval=3600,
+        include_databases=[],
+        exclude_databases=[],
+        include_schemas=[],
+        exclude_schemas=[],
+        include_tables=[],
+        exclude_tables=[],
+    )
+
+
 def instance_collect_schemas():
     return instance.CollectSchemas(
-        enabled=False,
+        enabled=True,
         max_tables=300,
         max_columns=50,
         collection_interval=600,
@@ -97,6 +108,16 @@ def instance_collect_schemas():
         include_tables=[],
         exclude_tables=[],
         max_query_duration=60,
+    )
+
+
+def instance_collect_roles():
+    return instance.CollectRoles(
+        enabled=False,
+        collection_interval=600,
+        max_query_duration=60,
+        include_databases=[],
+        exclude_databases=list(DEFAULT_EXCLUDED_DATABASES),
     )
 
 
@@ -131,4 +152,21 @@ def instance_locks_idle_in_transaction():
         enabled=True,
         collection_interval=300,
         max_rows=100,
+    )
+
+
+def instance_data_observability():
+    return instance.DataObservability(
+        enabled=False,
+        collection_interval=10,
+        run_sync=False,
+        config_id=None,
+        queries=(),
+    )
+
+
+def instance_automatic_diagnostics():
+    return instance.AutomaticDiagnostics(
+        enabled=False,
+        interval=600,
     )

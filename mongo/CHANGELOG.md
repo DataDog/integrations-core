@@ -2,6 +2,103 @@
 
 <!-- towncrier release notes start -->
 
+## 11.3.0 / 2026-12-14
+
+***Security***:
+
+* Bump `pymongo` to 4.20.3 to address CVE-2026-135146. ([#26382](https://github.com/DataDog/integrations-core/pull/26382))
+
+## 11.2.0 / 2026-11-16 / Agent 7.86.0
+
+***Security***:
+
+* Bump `pymongo` to 4.18.3 to address CVE-2026-106435. ([#25968](https://github.com/DataDog/integrations-core/pull/25968))
+
+## 11.1.0 / 2026-10-29
+
+***Added***:
+
+* Update dependencies ([#25599](https://github.com/DataDog/integrations-core/pull/25599))
+
+***Fixed***:
+
+* Fix `mongodb.system.cpu.percent` not being submitted for self-hosted MongoDB, and the repeated warnings logged on Windows when the mongod process cannot be resolved. ([#25200](https://github.com/DataDog/integrations-core/pull/25200))
+* Declare the accepted values of `connection_scheme` and `explain_verbosity` in the configuration spec. ([#25603](https://github.com/DataDog/integrations-core/pull/25603))
+
+## 11.0.0 / 2026-10-21 / Agent 7.85.0
+
+***Changed***:
+
+* Upgrade PyMongo to 4.18.2. The minimum supported MongoDB server version is 4.4. ([#25517](https://github.com/DataDog/integrations-core/pull/25517))
+
+***Added***:
+
+* Support MongoDB 9 query statistics and collect change stream, memory, replication traffic, and write-conflict metrics. ([#25517](https://github.com/DataDog/integrations-core/pull/25517))
+
+## 10.14.0 / 2026-10-01
+
+***Added***:
+
+* Enable query metrics by default when Database Monitoring is enabled. ([#25197](https://github.com/DataDog/integrations-core/pull/25197))
+* Update dependencies ([#25284](https://github.com/DataDog/integrations-core/pull/25284))
+
+## 10.13.0 / 2026-09-02 / Agent 7.84.0
+
+***Added***:
+
+* Update dependencies ([#24817](https://github.com/DataDog/integrations-core/pull/24817))
+
+## 10.12.0 / 2026-08-05 / Agent 7.83.0
+
+***Added***:
+
+* Update dependencies ([#24321](https://github.com/DataDog/integrations-core/pull/24321))
+* Add MongoDB WiredTiger cache eviction metrics introduced in MongoDB 8.0.16. ([#24541](https://github.com/DataDog/integrations-core/pull/24541))
+
+## 10.11.0 / 2026-07-08 / Agent 7.82.0
+
+***Added***:
+
+* Bump the minimum supported version of `datadog-checks-base` to 37.41.0. ([#24267](https://github.com/DataDog/integrations-core/pull/24267))
+
+***Fixed***:
+
+* Remove server-side sort from MongoDB query metrics collection to avoid `queryStats` sort memory failures. ([#24140](https://github.com/DataDog/integrations-core/pull/24140))
+
+## 10.10.2 / 2026-06-09 / Agent 7.81.0
+
+***Fixed***:
+
+* Raise exceptions from the hostname property, so permission and connectivity errors surface as check failures. ([#23661](https://github.com/DataDog/integrations-core/pull/23661))
+* Bump `datadog-checks-base` to `>=37.39.1`. ([#23950](https://github.com/DataDog/integrations-core/pull/23950))
+
+## 10.10.1 / 2026-05-14 / Agent 7.80.0
+
+***Fixed***:
+
+* Fixed a datetime overflow when collecting slow operations from MongoDB 8.0 replica set logs containing out-of-range `$date` sentinel values in RSM topology change entries. ([#23472](https://github.com/DataDog/integrations-core/pull/23472))
+* Include `database_instance` tag in `mongodb.can_connect` service check. ([#23476](https://github.com/DataDog/integrations-core/pull/23476))
+
+## 10.10.0 / 2026-04-15 / Agent 7.79.0
+
+***Added***:
+
+* Update dependencies ([#22996](https://github.com/DataDog/integrations-core/pull/22996))
+* Add `propagate_agent_tags` configuration option to propagate agent host tags to the MongoDB integration, matching existing support in PostgreSQL, MySQL, and SQL Server. ([#23138](https://github.com/DataDog/integrations-core/pull/23138))
+
+***Fixed***:
+
+* Polish fleet-configurable spec descriptions. ([#22967](https://github.com/DataDog/integrations-core/pull/22967))
+* Improve descriptions ([#23047](https://github.com/DataDog/integrations-core/pull/23047))
+* Bump `datadog-checks-base` to `>=37.34.1`. Notable changes:
+    - Reduce allocations in `StatementMetrics` by deferring dict construction and updating the previous-statements cache in place. ([#23075](https://github.com/DataDog/integrations-core/pull/23075)) ([#23282](https://github.com/DataDog/integrations-core/pull/23282))
+
+## 10.9.0 / 2026-04-01 / Agent 7.78.0
+
+***Added***:
+
+* Add support for security validation in models ([#23109](https://github.com/DataDog/integrations-core/pull/23109))
+
 ## 10.8.0 / 2026-03-18
 
 ***Added***:

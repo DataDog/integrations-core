@@ -2,6 +2,97 @@
 
 <!-- towncrier release notes start -->
 
+## 13.7.0 / 2026-11-25
+
+***Added***:
+
+* Add ``fgHwSensorValue`` and ``fgHwSensorAlarmStatus`` metrics from the FortiGate hardware sensor table. ([#25010](https://github.com/DataDog/integrations-core/pull/25010))
+* Add generic interface metrics and metadata to the ``dell-os10`` profile. ([#25031](https://github.com/DataDog/integrations-core/pull/25031))
+* Add ``cbgpPeer3Table`` (VRF-aware BGP peer) metrics to the generic Cisco profile. ([#25032](https://github.com/DataDog/integrations-core/pull/25032))
+* Add ``haStatCode`` and ``haClusterXLFailover`` metrics to the Check Point profile. ([#25034](https://github.com/DataDog/integrations-core/pull/25034))
+
+***Fixed***:
+
+* Document `core` as the default `loader` and explain how the Agent selects between the core and Python SNMP implementations. ([#25459](https://github.com/DataDog/integrations-core/pull/25459))
+
+## 13.6.0 / 2026-11-16 / Agent 7.86.0
+
+***Security***:
+
+* Bump `pyasn1` to 0.6.5 to address CVE-2026-119194, CVE-2026-119195, CVE-2026-119196, and CVE-2026-119197. ([#25968](https://github.com/DataDog/integrations-core/pull/25968))
+
+## 13.5.0 / 2026-10-29
+
+***Added***:
+
+* Add a generic BFD session fragment (``bfdSessTable``/``bfdSessPerfTable``) to the Arista, Juniper, F5 BIG-IP, NEC Univerge, and generic Cisco profiles. ([#25033](https://github.com/DataDog/integrations-core/pull/25033))
+
+## 13.4.0 / 2026-10-01 / Agent 7.85.0
+
+***Added***:
+
+* Add ``sfos_ip_sec_vpn_conn_status`` and ``sfos_ip_sec_vpn_active_status`` tags for Sophos XGS Firewall V20 IPsec VPN tunnels. ([#25008](https://github.com/DataDog/integrations-core/pull/25008))
+* Add ``ENTITY-SENSOR-MIB`` (thermal and fan sensor) support to the Palo Alto profile. ([#25009](https://github.com/DataDog/integrations-core/pull/25009))
+
+***Fixed***:
+
+* Load SNMP profiles with the libyaml-backed YAML loader when available, and stop the discovery loop when the check is no longer running. ([#25334](https://github.com/DataDog/integrations-core/pull/25334))
+
+## 13.3.0 / 2026-08-21 / Agent 7.83.0
+
+***Security***:
+
+* Bump pyasn1 from 0.6.3 to 0.6.4 to remediate CVE-2026-59884, CVE-2026-59885, CVE-2026-59886, and PYSEC-2026-3455 (denial-of-service in BER/CER/DER decoding). ([#24727](https://github.com/DataDog/integrations-core/pull/24727))
+
+## 13.2.0 / 2026-08-05
+
+***Added***:
+
+* Add NetScout switch SNMP profile for CPU and memory metrics. ([#24283](https://github.com/DataDog/integrations-core/pull/24283))
+* Add the `use_remote_config_profiles` option to the SNMP configuration spec so it is accepted by config validation and Remote Configuration. ([#24528](https://github.com/DataDog/integrations-core/pull/24528))
+
+## 13.1.1 / 2026-07-23 / Agent 7.82.0
+
+***Fixed***:
+
+* Rename mem_pool_index tag to mem in cisco-firepower-asa profile. ([#24582](https://github.com/DataDog/integrations-core/pull/24582))
+
+## 13.1.0 / 2026-07-08
+
+***Added***:
+
+* Route Cisco Catalyst 1200/1300/1300X and Cisco Business 350 (CBS350) devices to the ``cisco-sb`` SNMP profile, and add ``serial_number`` device metadata for them through ``entPhysicalSerialNum.67109120``. ([#23939](https://github.com/DataDog/integrations-core/pull/23939))
+
+***Fixed***:
+
+* Fix Cisco ASAv memory coverage in the `cisco-firepower-asa` SNMP profile by replacing hardcoded single-pool scalar OIDs with a full table walk of `cempMemPoolTable` tagged by pool name. ([#24107](https://github.com/DataDog/integrations-core/pull/24107))
+
+## 13.0.0 / 2026-06-09 / Agent 7.81.0
+
+***Changed***:
+
+* Breaking change: Fixed metric type for `snmp.cppmSystemMemoryFree`, `snmp.cppmSystemMemoryTotal`, `snmp.cppmSystemDiskSpaceFree`, and `snmp.cppmSystemDiskSpaceTotal` in the aruba-clearpass profile. These were previously submitted as rates due to their underlying `Counter64` SNMP type, producing incorrect values. They are now submitted as gauges. Customers with existing dashboards or monitors on these metrics will see a discontinuity between historical rate datapoints and new gauge datapoints; please rebuild any affected widgets or monitors. ([#23791](https://github.com/DataDog/integrations-core/pull/23791))
+
+## 12.4.0 / 2026-05-14 / Agent 7.80.0
+
+***Added***:
+
+* Add Cisco Catalyst CW9800H1 (OID 1.3.6.1.4.1.9.1.3324) to cisco-catalyst-wlc SNMP profile. ([#23551](https://github.com/DataDog/integrations-core/pull/23551))
+
+## 12.3.2 / 2026-04-15 / Agent 7.79.0
+
+***Fixed***:
+
+* Meraki Cloud Controller: use ``device_status`` tag instead of ``status`` for device-level online/offline to avoid confusion with uplink status (connected/not_connected) per Cisco Meraki API semantics. ([#22974](https://github.com/DataDog/integrations-core/pull/22974))
+* Improve descriptions ([#23047](https://github.com/DataDog/integrations-core/pull/23047))
+
+## 12.3.1 / 2026-04-07 / Agent 7.78.0
+
+***Fixed***:
+
+* Bump pyasn1 from 0.4.8 to 0.6.3 to fix CVE-2026-30922 (DoS via unbounded ASN.1 recursion) and pysnmp from 5.1.0 to 7.1.22. ([#23124](https://github.com/DataDog/integrations-core/pull/23124))
+* Fix pysnmp 7.x API incompatibilities: varBindTable format, MIB sharing, constraint enforcement, and asyncio event-loop race condition in discovery worker threads. ([#23125](https://github.com/DataDog/integrations-core/pull/23125))
+
 ## 12.3.0 / 2026-02-19 / Agent 7.77.0
 
 ***Added***:

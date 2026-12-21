@@ -31,7 +31,7 @@ on:
       agent-image-windows-py2:
         required: false
         description: Agent 6 image on Windows
-        default: "datadog/agent-dev:master-py2-win-servercore"
+        default: "registry.datadoghq.com/agent-dev:master-py2-win-servercore"
         type: string
 
 jobs:
@@ -51,7 +51,7 @@ jobs:
       context: "test-agent"
     secrets: inherit
     permissions:
-       # needed for codecov in test-target.yml, allows the action to get a JWT signed by Github
-       id-token: write
        # needed for compute-matrix in test-target.yml
        contents: read
+       # needed for Datadog WIF in test-target.yml
+       id-token: write

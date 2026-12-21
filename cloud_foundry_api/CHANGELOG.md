@@ -2,6 +2,24 @@
 
 <!-- towncrier release notes start -->
 
+## 5.7.1 / 2026-12-07
+
+***Fixed***:
+
+* Remove the `semver` dependency by using `packaging` for version parsing. ([#26253](https://github.com/DataDog/integrations-core/pull/26253))
+
+## 5.7.0 / 2026-10-01 / Agent 7.85.0
+
+***Added***:
+
+* Update dependencies ([#25284](https://github.com/DataDog/integrations-core/pull/25284))
+
+## 5.6.0 / 2026-04-01 / Agent 7.78.0
+
+***Added***:
+
+* Add support for security validation in models ([#23109](https://github.com/DataDog/integrations-core/pull/23109))
+
 ## 5.5.0 / 2026-02-19 / Agent 7.77.0
 
 ***Added***:

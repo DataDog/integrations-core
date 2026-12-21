@@ -7,24 +7,36 @@ import decimal
 import time
 from contextlib import closing
 from enum import Enum
-from typing import Dict, List  # noqa: F401
+from typing import Any, Dict, List  # noqa: F401
 
 import pymysql
 
 from datadog_checks.base import is_affirmative, to_native_string
 from datadog_checks.base.utils.db.sql import compute_sql_signature
-from datadog_checks.base.utils.db.utils import DBMAsyncJob, obfuscate_sql_with_metadata
+from datadog_checks.base.utils.db.utils import (
+    RateLimitingTTLCache,
+    default_json_event_encoding,
+    obfuscate_sql_with_metadata,
+)
 from datadog_checks.base.utils.serialization import json
 from datadog_checks.base.utils.tracking import tracked_method
 from datadog_checks.mysql.cursor import CommenterDictCursor
 
-from .util import DatabaseConfigurationError, ManagedAuthConnectionMixin, get_truncation_state, warning_with_tags
+from .util import (
+    DatabaseConfigurationError,
+    MySQLAsyncJob,
+    StatementTruncationState,
+    get_obfuscate_only_options,
+    get_truncation_state,
+    has_literal_values,
+    warning_with_tags,
+)
 
-try:
-    import datadog_agent
-except ImportError:
-    from datadog_checks.base.stubs import datadog_agent
-
+# `performance_schema.threads.PROCESSLIST_INFO` keeps at most the first 1024 bytes of a statement, cut on a
+# character boundary and without the `...` that marks a truncated `sql_text`.
+PROCESSLIST_INFO_MAX_BYTES = 1024
+# A cut character takes up to 4 bytes in utf8mb4
+PROCESSLIST_INFO_TRUNCATED_MIN_BYTES = PROCESSLIST_INFO_MAX_BYTES - 3
 
 ACTIVITY_QUERY = """\
 SELECT
@@ -36,6 +48,7 @@ SELECT
     thread_a.processlist_command,
     thread_a.processlist_state,
     COALESCE(statement.sql_text, thread_a.PROCESSLIST_info) AS sql_text,
+    statement.sql_text IS NULL AS sql_text_from_processlist_info,
     statement.digest_text as digest_text,
     statement.timer_start AS event_timer_start,
     statement.timer_end AS event_timer_end,
@@ -89,21 +102,52 @@ WHERE
 """
 
 BLOCKING_COLUMNS_MYSQL8 = """\
-    ,blocking_thread.thread_id AS blocking_thread_id,
-    blocking_thread.processlist_id AS blocking_processlist_id
+    ,COALESCE(blocking_thread.thread_id, mdl_blocking_thread.thread_id) AS blocking_thread_id,
+    COALESCE(blocking_thread.processlist_id, mdl_blocking_thread.processlist_id) AS blocking_processlist_id,
+    mdl_waiting.OBJECT_TYPE AS mdl_object_type,
+    mdl_waiting.OBJECT_SCHEMA AS mdl_object_schema,
+    mdl_waiting.OBJECT_NAME AS mdl_object_name,
+    mdl_waiting.LOCK_TYPE AS mdl_waiting_lock_type,
+    mdl_blocking.LOCK_TYPE AS mdl_blocking_lock_type
 """
 
 BLOCKING_JOINS_MYSQL8 = """\
-    LEFT JOIN performance_schema.data_lock_waits AS lock_waits ON thread_a.thread_id = lock_waits.requesting_thread_id
-    LEFT JOIN performance_schema.threads AS blocking_thread ON lock_waits.blocking_thread_id = blocking_thread.thread_id
+    LEFT JOIN performance_schema.data_lock_waits AS lock_waits
+        ON thread_a.thread_id = lock_waits.requesting_thread_id
+    LEFT JOIN performance_schema.threads AS blocking_thread
+        ON lock_waits.blocking_thread_id = blocking_thread.thread_id
+    LEFT JOIN performance_schema.metadata_locks AS mdl_waiting
+        ON thread_a.thread_id = mdl_waiting.OWNER_THREAD_ID
+        AND mdl_waiting.LOCK_STATUS = 'PENDING'
+    LEFT JOIN performance_schema.metadata_locks AS mdl_blocking
+        ON mdl_waiting.OBJECT_TYPE = mdl_blocking.OBJECT_TYPE
+        AND mdl_waiting.OBJECT_SCHEMA <=> mdl_blocking.OBJECT_SCHEMA
+        AND mdl_waiting.OBJECT_NAME <=> mdl_blocking.OBJECT_NAME
+        AND mdl_blocking.LOCK_STATUS = 'GRANTED'
+        AND mdl_waiting.OWNER_THREAD_ID != mdl_blocking.OWNER_THREAD_ID
+    LEFT JOIN performance_schema.threads AS mdl_blocking_thread
+        ON mdl_blocking.OWNER_THREAD_ID = mdl_blocking_thread.thread_id
 """
 
 IDLE_BLOCKERS_SUBQUERY_MYSQL8 = """\
         OR
-        -- Include idle sessions that are blocking others
+        -- Include idle sessions that are blocking others via InnoDB data locks
         thread_a.thread_id IN (
             SELECT blocking_thread_id
             FROM performance_schema.data_lock_waits
+        )
+        OR
+        -- Include idle sessions that are blocking others via metadata locks
+        thread_a.thread_id IN (
+            SELECT mdl_granted.OWNER_THREAD_ID
+            FROM performance_schema.metadata_locks AS mdl_pending
+            JOIN performance_schema.metadata_locks AS mdl_granted
+                ON mdl_pending.OBJECT_TYPE = mdl_granted.OBJECT_TYPE
+                AND mdl_pending.OBJECT_SCHEMA <=> mdl_granted.OBJECT_SCHEMA
+                AND mdl_pending.OBJECT_NAME <=> mdl_granted.OBJECT_NAME
+                AND mdl_granted.LOCK_STATUS = 'GRANTED'
+                AND mdl_pending.LOCK_STATUS = 'PENDING'
+                AND mdl_pending.OWNER_THREAD_ID != mdl_granted.OWNER_THREAD_ID
         )
 """
 
@@ -144,11 +188,11 @@ def agent_check_getter(self):
     return self._check
 
 
-class MySQLActivity(ManagedAuthConnectionMixin, DBMAsyncJob):
+class MySQLActivity(MySQLAsyncJob):
     DEFAULT_COLLECTION_INTERVAL = 10
     MAX_PAYLOAD_BYTES = 19e6
 
-    def __init__(self, check, config, connection_args_provider, uses_managed_auth=False):
+    def __init__(self, check, config):
         self.collection_interval = float(
             config.activity_config.get("collection_interval", MySQLActivity.DEFAULT_COLLECTION_INTERVAL)
         )
@@ -160,7 +204,7 @@ class MySQLActivity(ManagedAuthConnectionMixin, DBMAsyncJob):
             enabled=is_affirmative(config.activity_config.get("enabled", True)),
             expected_db_exceptions=(pymysql.err.OperationalError, pymysql.err.InternalError),
             min_collection_interval=config.min_collection_interval,
-            dbms="mysql",
+            dbms=check.dbms,
             rate_limit=1 / float(self.collection_interval),
             job_name="query-activity",
             shutdown_callback=self._close_db_conn,
@@ -169,13 +213,16 @@ class MySQLActivity(ManagedAuthConnectionMixin, DBMAsyncJob):
         self._config = config
         self._log = check.log
 
-        self._connection_args_provider = connection_args_provider
-        self._uses_managed_auth = uses_managed_auth
-        self._db_created_at = 0
-        self._db = None
         self._db_version = None
         self._obfuscator_options = to_native_string(json.dumps(self._config.obfuscator_options))
         self._activity_query = None
+
+        self._collect_raw_query_statement = self._config.collect_raw_query_statement["enabled"]
+        self._obfuscate_only_options = get_obfuscate_only_options(self._config.obfuscator_options)
+        self._raw_statement_text_cache = RateLimitingTTLCache(
+            maxsize=self._config.collect_raw_query_statement["cache_max_size"],
+            ttl=60 * 60 / self._config.collect_raw_query_statement["samples_per_hour_per_query"],
+        )
 
     def run_job(self):
         # type: () -> None
@@ -216,8 +263,9 @@ class MySQLActivity(ManagedAuthConnectionMixin, DBMAsyncJob):
     def _collect_activity(self):
         # type: () -> None
         # do not emit any dd.internal metrics for DBM specific check code
+        self._raise_if_cancelled()
         tags = [t for t in self._tags if not t.startswith('dd.internal')]
-        with closing(self._get_db_connection().cursor(CommenterDictCursor)) as cursor:
+        with self._get_connection() as db, closing(db.cursor(CommenterDictCursor)) as cursor:
             rows = self._get_activity(cursor)
             rows = self._normalize_rows(rows)
             event = self._create_activity_event(rows, tags)
@@ -258,6 +306,7 @@ class MySQLActivity(ManagedAuthConnectionMixin, DBMAsyncJob):
     @tracked_method(agent_check_getter=agent_check_getter, track_result_length=True)
     def _get_activity(self, cursor):
         # type: (pymysql.cursor) -> List[Dict[str]]
+        self._raise_if_cancelled()
         query = self._get_activity_query()
         self._log.debug("Running activity query [%s]", query)
         cursor.execute(query)
@@ -270,35 +319,124 @@ class MySQLActivity(ManagedAuthConnectionMixin, DBMAsyncJob):
         seen = {}
         second_pass = {}
         estimated_size = 0
+        # raw texts of the rows with literal values, kept out of the rows so they are never serialized
+        raw_sql_texts = {}
         for row in rows:
             if row["thread_id"] in seen:
-                # `performance_schema.events_statements_current` can contain previous statements
-                # for the same thread. We only want the most recent one.
-                if row["event_timer_end"] < seen[row["thread_id"]]["event_timer_start"]:
+                # A thread appears more than once when `performance_schema.events_statements_current`
+                # holds a row per nesting level, and when it still holds a statement the thread has
+                # already finished. Only the finished ones are safe to drop.
+                if self._ended_before(row, seen[row["thread_id"]]["event_timer_start"]):
                     continue
                 else:
                     second_pass[row["thread_id"]] = {"event_timer_start": row["event_timer_start"]}
             else:
                 seen[row["thread_id"]] = {"event_timer_start": row["event_timer_start"]}
-            if row["sql_text"] is not None:
-                row["query_truncated"] = get_truncation_state(row["sql_text"]).value
+            raw_sql_text = row["sql_text"]
+            sql_text_from_processlist_info = row.pop("sql_text_from_processlist_info", None)
+            if raw_sql_text is not None:
+                row["query_truncated"] = self._get_truncation_state(raw_sql_text, sql_text_from_processlist_info).value
             row = self._obfuscate_and_sanitize_row(row)
             estimated_size += self._get_estimated_row_size_bytes(row)
             if estimated_size > MySQLActivity.MAX_PAYLOAD_BYTES:
-                return normalized_rows
+                return self._link_raw_statements(normalized_rows, raw_sql_texts)
+            if self._has_raw_statement(row, raw_sql_text):
+                raw_sql_texts[id(row)] = raw_sql_text
             normalized_rows.append(row)
         if second_pass:
             normalized_rows = self._eliminate_duplicate_rows(normalized_rows, second_pass)
-        return normalized_rows
+        return self._link_raw_statements(normalized_rows, raw_sql_texts)
+
+    @staticmethod
+    def _get_truncation_state(sql_text: str, from_processlist_info: Any) -> StatementTruncationState:
+        if from_processlist_info:
+            truncated = len(sql_text.encode('utf-8')) >= PROCESSLIST_INFO_TRUNCATED_MIN_BYTES
+            return StatementTruncationState.truncated if truncated else StatementTruncationState.not_truncated
+        return get_truncation_state(sql_text)
+
+    def _has_raw_statement(self, row: dict[str, Any], raw_sql_text: str | None) -> bool:
+        """Whether the raw text of an obfuscated row is worth collecting."""
+        return (
+            self._collect_raw_query_statement
+            and bool(raw_sql_text)
+            and "query_signature" in row
+            and has_literal_values(raw_sql_text, self._obfuscate_only_options, self._log)
+        )
+
+    def _link_raw_statements(self, rows: list[dict[str, Any]], raw_sql_texts: dict[int, str]) -> list[dict[str, Any]]:
+        """
+        Set `raw_query_signature` on the rows whose raw text is available in an `rqt` event, submitting
+        that event at most `samples_per_hour_per_query` times per query and raw query signature.
+        Rows whose raw text cannot be sent because the rate limiting cache is full get no signature,
+        since there would be no raw text to look up.
+        """
+        for row in rows:
+            raw_sql_text = raw_sql_texts.get(id(row))
+            if raw_sql_text is None:
+                continue
+            raw_query_signature = compute_sql_signature(raw_sql_text)
+            raw_statement_key = (row["query_signature"], raw_query_signature)
+            if raw_statement_key not in self._raw_statement_text_cache:
+                if not self._raw_statement_text_cache.acquire(raw_statement_key):
+                    continue
+                self._submit_raw_statement_event(row, raw_sql_text, raw_query_signature)
+            row["raw_query_signature"] = raw_query_signature
+        return rows
+
+    def _submit_raw_statement_event(self, row: dict[str, Any], raw_sql_text: str, raw_query_signature: str) -> None:
+        raw_query_event = {
+            "timestamp": time.time() * 1000,
+            "host": self._check.reported_hostname,
+            "database_instance": self._check.database_identifier,
+            "ddagentversion": self._check.agent_version,
+            "ddsource": "mysql",
+            "dbm_type": "rqt",
+            "ddtags": ",".join(t for t in self._tags if not t.startswith('dd.internal')),
+            'service': self._config.service,
+            "db": {
+                "instance": row.get("current_schema"),
+                "query_signature": row["query_signature"],
+                "raw_query_signature": raw_query_signature,
+                "statement": raw_sql_text,
+                "metadata": {
+                    "tables": row.get("dd_tables"),
+                    "commands": row.get("dd_commands"),
+                    "comments": row.get("dd_comments"),
+                },
+                "query_truncated": row.get("query_truncated"),
+            },
+            "mysql": {
+                "current_schema": row.get("current_schema"),
+                "processlist_user": row.get("processlist_user"),
+            },
+        }
+        self._check.database_monitoring_query_sample(json.dumps(raw_query_event, default=default_json_event_encoding))
+
+    @staticmethod
+    def _ended_before(row: dict[str, Any], event_timer_start: int | None) -> bool:
+        """
+        Whether the statement in `row` finished before `event_timer_start`, the start of the most
+        recent statement seen for the same thread. Such a row is a leftover that
+        `performance_schema.events_statements_current` still holds for a thread that has moved on.
+
+        Both timers are NULL when the instrument that produced the event has `TIMED = NO` in
+        `setup_instruments`, and when no `events_statements_current` row joins to the thread at all,
+        in which case the SQL text comes from `PROCESSLIST_info` instead. Ordering is undecidable
+        without both timers, so such a row is never dropped: reporting a possibly stale statement is
+        preferable to dropping an active one.
+        """
+        event_timer_end = row.get("event_timer_end")
+        if event_timer_end is None or event_timer_start is None:
+            return False
+        return event_timer_end < event_timer_start
 
     @staticmethod
     def _eliminate_duplicate_rows(rows, second_pass):
         # type: (List[Dict[str]], Dict[str]) -> List[Dict[str]]
         filtered_rows = []
         for row in rows:
-            if (
-                row["thread_id"] in second_pass
-                and row["event_timer_end"] < second_pass[row["thread_id"]]["event_timer_start"]
+            if row["thread_id"] in second_pass and MySQLActivity._ended_before(
+                row, second_pass[row["thread_id"]]["event_timer_start"]
             ):
                 continue
             filtered_rows.append(row)
@@ -323,7 +461,7 @@ class MySQLActivity(ManagedAuthConnectionMixin, DBMAsyncJob):
             )
         except Exception as e:
             if self._config.log_unobfuscated_queries:
-                self._log.warning("Failed to obfuscate query=[%s] | err=[%s]", row["sql_text"], e)
+                self._log.warning("Failed to obfuscate query=[%s] | err=[%s]", repr(row["sql_text"]), e)
             else:
                 self._log.debug("Failed to obfuscate query | err=[%s]", e)
             row["sql_text"] = "ERROR: failed to obfuscate"
@@ -360,7 +498,7 @@ class MySQLActivity(ManagedAuthConnectionMixin, DBMAsyncJob):
         # type: (List[Dict[str]], List[Dict[str]]) -> Dict[str]
         return {
             "host": self._check.reported_hostname,
-            "ddagentversion": datadog_agent.get_version(),
+            "ddagentversion": self._check.agent_version,
             "ddsource": "mysql",
             "dbm_type": "activity",
             "collection_interval": self.collection_interval,
@@ -383,12 +521,6 @@ class MySQLActivity(ManagedAuthConnectionMixin, DBMAsyncJob):
             return int(o.total_seconds())
         raise TypeError
 
-    def _close_db_conn(self):
-        # type: () -> None
-        if self._db:
-            try:
-                self._db.close()
-            except Exception as e:
-                self._log.debug("Failed to close db connection | err=[%s]", e)
-            finally:
-                self._db = None
+    def shutdown(self) -> None:
+        self._close_db_conn()
+        self._check = None

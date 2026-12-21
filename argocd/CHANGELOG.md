@@ -2,6 +2,56 @@
 
 <!-- towncrier release notes start -->
 
+## 4.9.1 / 2026-11-25
+
+***Fixed***:
+
+* Add the `collect_histograms_as_distributions` option to the configuration example and config models. ([#25590](https://github.com/DataDog/integrations-core/pull/25590))
+
+## 4.9.0 / 2026-10-01 / Agent 7.85.0
+
+***Added***:
+
+* Add container-based config discovery support. ([#24624](https://github.com/DataDog/integrations-core/pull/24624))
+
+***Fixed***:
+
+* Default Argo CD Application streaming opt-in for entity collection ([#25464](https://github.com/DataDog/integrations-core/pull/25464))
+
+## 4.8.0 / 2026-07-08 / Agent 7.82.0
+
+***Added***:
+
+* Add opt-in streaming of Argo CD Application changes for near real-time generic resource collection, configurable per-resource-type collection intervals, and a `collect_openmetrics` option to collect generic resources without scraping metrics. ([#24288](https://github.com/DataDog/integrations-core/pull/24288))
+
+## 4.7.0 / 2026-06-18 / Agent 7.81.0
+
+***Added***:
+
+* Add more fields for metadata collection ([#24091](https://github.com/DataDog/integrations-core/pull/24091))
+
+## 4.6.0 / 2026-06-15
+
+***Added***:
+
+* Add a collector that submits ArgoCD applications, clusters, and repositories to Datadog as generic resources. ([#23917](https://github.com/DataDog/integrations-core/pull/23917))
+
+## 4.5.0 / 2026-04-15 / Agent 7.79.0
+
+***Added***:
+
+* Add support for new ArgoCD metrics including kubectl, OCI, GitHub API, login, and proxy extension metrics. ([#22960](https://github.com/DataDog/integrations-core/pull/22960))
+
+***Fixed***:
+
+* Improve descriptions ([#23047](https://github.com/DataDog/integrations-core/pull/23047))
+
+## 4.4.0 / 2026-04-01 / Agent 7.78.0
+
+***Added***:
+
+* Add support for security validation in models ([#23109](https://github.com/DataDog/integrations-core/pull/23109))
+
 ## 4.3.0 / 2026-02-19 / Agent 7.77.0
 
 ***Added***:

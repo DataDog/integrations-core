@@ -48,6 +48,22 @@ STANDARD = [
     'ibm_db2.log.writes',
 ]
 
+DATABASE_RESOURCES = [
+    'ibm_db2.transaction.commits',
+    'ibm_db2.transaction.rollbacks',
+    'ibm_db2.sort.total',
+    'ibm_db2.sort.overflows',
+    'ibm_db2.hash_join.total',
+    'ibm_db2.hash_join.overflows',
+    'ibm_db2.lock.escalations',
+    'ibm_db2.cpu.time',
+    'ibm_db2.request.time',
+    'ibm_db2.wait.time',
+    'ibm_db2.io.pool_read_time',
+    'ibm_db2.io.pool_write_time',
+    'ibm_db2.log.disk_wait_time',
+]
+
 BUFFERPOOL = [
     'ibm_db2.bufferpool.column.reads.physical',
     'ibm_db2.bufferpool.column.reads.logical',

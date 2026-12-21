@@ -29,11 +29,7 @@ runs:
         skip_reason=""
 
         if [[ "$IS_PR" == "true" ]]; then
-          if [[ "$PR_AUTHOR" == "dependabot[bot]" ]]; then
-            # Dependabot has no access to secrets so we can't tag the job.
-            should_skip="true"
-            skip_reason="Action is being run from a PR with dependabot as author"
-          elif [[ "$IS_FORK" == "true" ]]; then
+          if [[ "$IS_FORK" == "true" ]]; then
             # Forked repos have no access to secrets so we can't tag the job.
             should_skip="true"
             skip_reason="Action is being run from a fork"
@@ -50,9 +46,9 @@ runs:
         echo "Skipping tagging. Reason: ${{ steps.check_tagging.outputs.skip_reason }}"
 
     - name: Set up Node.js
-      uses: actions/setup-node@6044e13b5dc448c55e2357c09f80417699197238 # v6.2.0
+      uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
       with:
-        node-version: '20'
+        node-version: '26'
 
     - name: Install datadog-ci and tag job
       if: steps.check_tagging.outputs.should_skip != 'true'
@@ -64,12 +60,16 @@ runs:
       run: |
         npm install -g @datadog/datadog-ci
 
-        # Convert comma-separated tags to --tags flag format
-        # e.g., "tag1:value1,tag2:value2" becomes "--tags tag1:value1 --tags tag2:value2"
-        TAGS_ARGS=""
+        # Keep each tag as one argument when its value contains spaces.
+        TAGS_ARGS=()
         IFS=',' read -ra TAG_ARRAY <<< "$TAGS"
         for tag in "${TAG_ARRAY[@]}"; do
-          TAGS_ARGS="$TAGS_ARGS --tags $tag"
+          TAGS_ARGS+=(--tags "$tag")
         done
 
-        datadog-ci tag --level job $TAGS_ARGS
+        datadog-ci tag --level job "${TAGS_ARGS[@]}"
+
+        echo "Tags added to the job:"
+        for tag in "${TAG_ARRAY[@]}"; do
+          echo "  - $tag"
+        done

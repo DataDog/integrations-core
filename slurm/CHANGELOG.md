@@ -2,6 +2,46 @@
 
 <!-- towncrier release notes start -->
 
+## 2.6.0 / 2026-11-25
+
+***Added***:
+
+* Add job lifecycle events, polled from `sacct`, behind the `collect_job_events` option. ([#25723](https://github.com/DataDog/integrations-core/pull/25723))
+
+## 2.5.3 / 2026-10-26 / Agent 7.86.0
+
+***Fixed***:
+
+* Fix version metadata collection failing when `collect_sinfo_stats` is disabled. ([#25685](https://github.com/DataDog/integrations-core/pull/25685))
+
+## 2.5.2 / 2026-09-25 / Agent 7.85.0
+
+***Fixed***:
+
+* Make logging when encountering binary calls issues less noisy ([#25154](https://github.com/DataDog/integrations-core/pull/25154))
+
+## 2.5.1 / 2026-08-05 / Agent 7.83.0
+
+***Fixed***:
+
+* Fix parsing logic and query params for squeue ([#24513](https://github.com/DataDog/integrations-core/pull/24513))
+
+## 2.5.0 / 2026-07-08 / Agent 7.82.0
+
+***Security***:
+
+* Require a trusted provider for the ``seff_path`` config option. ([#24235](https://github.com/DataDog/integrations-core/pull/24235))
+
+***Fixed***:
+
+* Fix process tag enrichment when SLURM scontrol reports namespace PIDs. ([#24384](https://github.com/DataDog/integrations-core/pull/24384))
+
+## 2.4.0 / 2026-04-01 / Agent 7.78.0
+
+***Added***:
+
+* Add support for security validation in models ([#23109](https://github.com/DataDog/integrations-core/pull/23109))
+
 ## 2.3.0 / 2026-02-19 / Agent 7.77.0
 
 ***Added***:

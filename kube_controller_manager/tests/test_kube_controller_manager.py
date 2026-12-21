@@ -6,10 +6,10 @@ import os
 
 import mock
 import pytest
-import requests
 
 from datadog_checks.base import AgentCheck
 from datadog_checks.base.checks.kube_leader import ElectionRecordAnnotation
+from datadog_checks.base.utils.http_exceptions import HTTPClientStatusError
 from datadog_checks.kube_controller_manager import KubeControllerManagerCheck
 
 instance = {
@@ -32,17 +32,13 @@ NAMESPACE = 'kube_controller_manager'
 
 
 @pytest.fixture()
-def mock_metrics():
+def mock_metrics(fake_http_response):
     f_name = os.path.join(os.path.dirname(__file__), 'fixtures', 'metrics.txt')
     with open(f_name, 'r') as f:
         text_data = f.read()
-    with mock.patch(
-        'requests.Session.get',
-        return_value=mock.MagicMock(
-            status_code=200, iter_lines=lambda **kwargs: text_data.split("\n"), headers={'Content-Type': "text/plain"}
-        ),
-    ):
-        yield
+    fake_http_response('http://localhost:10252/metrics', text_data, headers={'Content-Type': 'text/plain'})
+    fake_http_response('http://localhost:10252/metrics/slis', status_code=404)
+    fake_http_response('http://localhost:10252/healthz')
 
 
 @pytest.fixture()
@@ -132,27 +128,22 @@ def generic_check_metrics(aggregator, check_deprecated):
     aggregator.assert_all_metrics_covered()
 
 
-def test_service_check_ok(monkeypatch):
-    instance = {'prometheus_url': 'http://localhost:10252/metrics'}
-    instance_tags = []
-
+def test_service_check_ok(aggregator, dd_run_check, mock_metrics, fake_http_response):
+    instance = {'prometheus_url': 'http://localhost:10252/metrics', 'leader_election': False}
     check = KubeControllerManagerCheck(CHECK_NAME, {}, [instance])
+    # One-shot responses answer ahead of the fixture's repeating one, in registration order.
+    fake_http_response('http://localhost:10252/healthz', once=True)
+    fake_http_response(
+        'http://localhost:10252/healthz',
+        status_code=500,
+        status_error=HTTPClientStatusError('health check failed'),
+        once=True,
+    )
 
-    monkeypatch.setattr(check, 'service_check', mock.Mock())
+    dd_run_check(check)
+    dd_run_check(check)
 
-    calls = [
-        mock.call('kube_controller_manager.up', AgentCheck.OK, tags=instance_tags),
-        mock.call('kube_controller_manager.up', AgentCheck.CRITICAL, tags=instance_tags, message='health check failed'),
-    ]
-
-    # successful health check
-    with mock.patch('requests.Session.get', return_value=mock.MagicMock(status_code=200)):
-        check._perform_service_check(instance)
-
-    # failed health check
-    raise_error = mock.Mock()
-    raise_error.side_effect = requests.HTTPError('health check failed')
-    with mock.patch('requests.Session.get', return_value=mock.MagicMock(raise_for_status=raise_error)):
-        check._perform_service_check(instance)
-
-    check.service_check.assert_has_calls(calls)
+    aggregator.assert_service_check('kube_controller_manager.up', AgentCheck.OK, tags=[], count=1)
+    aggregator.assert_service_check(
+        'kube_controller_manager.up', AgentCheck.CRITICAL, tags=[], message='health check failed', count=1
+    )

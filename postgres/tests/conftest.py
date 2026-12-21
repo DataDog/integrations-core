@@ -8,7 +8,6 @@ from typing import Optional
 
 import psycopg
 import pytest
-from semver import VersionInfo
 
 from datadog_checks.dev import WaitFor, docker_run
 from datadog_checks.postgres import PostgreSql
@@ -101,9 +100,7 @@ def skip_env(request):
 
 @pytest.fixture
 def check():
-    c = PostgreSql('postgres', {}, [{'dbname': 'dbname', 'host': 'localhost', 'port': '5432', 'username': USER}])
-    c._version = VersionInfo(9, 2, 0)
-    return c
+    return PostgreSql('postgres', {}, [{'dbname': 'dbname', 'host': 'localhost', 'port': '5432', 'username': USER}])
 
 
 @pytest.fixture(scope="function")
@@ -175,7 +172,7 @@ def e2e_instance():
 def reset_pg_stat_statements(pg_instance):
     """
     Resets pg_stat_statements before each test to ensure clean state.
-    This prevents test isolation issues when incremental_query_metrics is enabled.
+    This prevents test isolation issues when the optimized query metrics collector is enabled.
 
     Usage: Add this fixture as a parameter to any test that needs a clean pg_stat_statements state.
     """

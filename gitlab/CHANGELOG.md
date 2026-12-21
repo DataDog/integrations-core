@@ -2,6 +2,30 @@
 
 <!-- towncrier release notes start -->
 
+## 10.5.1 / 2026-11-25
+
+***Fixed***:
+
+* Add the `collect_histograms_as_distributions` option to the configuration example and config models. ([#25590](https://github.com/DataDog/integrations-core/pull/25590))
+
+## 10.5.0 / 2026-10-01 / Agent 7.85.0
+
+***Added***:
+
+* Add Gitaly catfile cache hit/miss, connections, service client requests, total repositories count, adaptive concurrency limit, and build info metrics, 69 Geo replication and verification metrics spanning 13 additional replicable types, and `sidekiq_enqueued_jobs_total`. Also add the `workhorse_endpoint` and `sidekiq_endpoint` options, which collect GitLab Workhorse HTTP request metrics and the Sidekiq exporter's memory and load-balancing metrics from the separate listeners those components serve them on. ([#25246](https://github.com/DataDog/integrations-core/pull/25246))
+
+## 10.4.1 / 2026-04-15 / Agent 7.79.0
+
+***Fixed***:
+
+* Improve descriptions ([#23047](https://github.com/DataDog/integrations-core/pull/23047))
+
+## 10.4.0 / 2026-04-01 / Agent 7.78.0
+
+***Added***:
+
+* Add support for security validation in models ([#23109](https://github.com/DataDog/integrations-core/pull/23109))
+
 ## 10.3.0 / 2026-02-19 / Agent 7.77.0
 
 ***Added***:

@@ -2,6 +2,7 @@
 # All rights reserved
 # Licensed under a 3-clause BSD style license (see LICENSE)
 
+import copy
 import re
 import time
 from collections import namedtuple
@@ -23,7 +24,6 @@ from datadog_checks.base import is_affirmative
 from datadog_checks.base.utils.common import to_native_string
 from datadog_checks.base.utils.db.sql import compute_exec_plan_signature, compute_sql_signature
 from datadog_checks.base.utils.db.utils import (
-    DBMAsyncJob,
     RateLimitingTTLCache,
     default_json_event_encoding,
     obfuscate_sql_with_metadata,
@@ -31,11 +31,14 @@ from datadog_checks.base.utils.db.utils import (
 from datadog_checks.base.utils.serialization import json
 from datadog_checks.base.utils.tracking import tracked_method
 
+from .connections import is_connection_error
 from .util import (
     DatabaseConfigurationError,
-    ManagedAuthConnectionMixin,
+    MySQLAsyncJob,
     StatementTruncationState,
+    get_obfuscate_only_options,
     get_truncation_state,
+    has_literal_values,
     warning_with_tags,
 )
 
@@ -203,12 +206,12 @@ ExplainState = namedtuple('ExplainState', ['strategy', 'error_code', 'error_mess
 EMPTY_EXPLAIN_STATE = ExplainState(strategy=None, error_code=None, error_message=None)
 
 
-class MySQLStatementSamples(ManagedAuthConnectionMixin, DBMAsyncJob):
+class MySQLStatementSamples(MySQLAsyncJob):
     """
     Collects statement samples and execution plans.
     """
 
-    def __init__(self, check, config, connection_args_provider, uses_managed_auth=False):
+    def __init__(self, check, config):
         collection_interval = float(config.statement_metrics_config.get('collection_interval', 1))
         if collection_interval <= 0:
             collection_interval = 1
@@ -218,18 +221,14 @@ class MySQLStatementSamples(ManagedAuthConnectionMixin, DBMAsyncJob):
             run_sync=is_affirmative(config.statement_samples_config.get('run_sync', False)),
             enabled=is_affirmative(config.statement_samples_config.get('enabled', True)),
             min_collection_interval=config.min_collection_interval,
-            dbms="mysql",
+            dbms=check.dbms,
             expected_db_exceptions=(pymysql.err.DatabaseError,),
             job_name="statement-samples",
             shutdown_callback=self._close_db_conn,
         )
         self._config = config
         self._version_processed = False
-        self._connection_args_provider = connection_args_provider
-        self._uses_managed_auth = uses_managed_auth
-        self._db_created_at = 0
         self._last_check_run = 0
-        self._db = None
         self._check = check
         self._configured_collection_interval = self._config.statement_samples_config.get('collection_interval', -1)
         self._events_statements_row_limit = self._config.statement_samples_config.get(
@@ -252,6 +251,8 @@ class MySQLStatementSamples(ManagedAuthConnectionMixin, DBMAsyncJob):
         }
         self._preferred_explain_strategies = ['PROCEDURE', 'FQ_PROCEDURE', 'STATEMENT']
         self._obfuscate_options = to_native_string(json.dumps(self._config.obfuscator_options))
+        self._collect_raw_query_statement = self._config.collect_raw_query_statement["enabled"]
+        self._obfuscate_only_options = get_obfuscate_only_options(self._config.obfuscator_options)
         self._init_caches()
 
     def _init_caches(self):
@@ -290,14 +291,9 @@ class MySQLStatementSamples(ManagedAuthConnectionMixin, DBMAsyncJob):
                 self._global_status_table = "performance_schema.global_status"
             self._version_processed = True
 
-    def _close_db_conn(self):
-        if self._db:
-            try:
-                self._db.close()
-            except Exception:
-                self._log.debug("Failed to close db connection", exc_info=1)
-            finally:
-                self._db = None
+    def shutdown(self) -> None:
+        self._close_db_conn()
+        self._check = None
 
     def _use_schema(self, cursor, schema, explain_state_cache_key):
         """
@@ -314,7 +310,7 @@ class MySQLStatementSamples(ManagedAuthConnectionMixin, DBMAsyncJob):
                 self._cursor_run(cursor, 'USE `{}`'.format(schema))
                 return None
         except pymysql.err.DatabaseError as e:
-            if len(e.args) != 2:
+            if len(e.args) != 2 or is_connection_error(e, getattr(cursor, 'connection', None)):
                 raise
             error_msg = f"{e.args[0]}: {e.args[1]}" if len(e.args) >= 2 else str(e)
             error_state = ExplainState(
@@ -330,6 +326,7 @@ class MySQLStatementSamples(ManagedAuthConnectionMixin, DBMAsyncJob):
         """
         Run and log the query. If provided, obfuscated params are logged in place of the regular params.
         """
+        self._raise_if_cancelled()
         try:
             logged_query = obfuscated_query if obfuscated_query else query
             self._log.debug("Running query [%s] %s", logged_query, obfuscated_params if obfuscated_params else params)
@@ -346,7 +343,7 @@ class MySQLStatementSamples(ManagedAuthConnectionMixin, DBMAsyncJob):
     @tracked_method(agent_check_getter=attrgetter('_check'))
     def _get_new_events_statements_current(self):
         start = time.time()
-        with closing(self._get_db_connection().cursor(CommenterDictCursor)) as cursor:
+        with self._get_connection() as db, closing(db.cursor(CommenterDictCursor)) as cursor:
             self._cursor_run(
                 cursor,
                 "set @uptime = {}".format(UPTIME_SUBQUERY.format(global_status_table=self._global_status_table)),
@@ -383,8 +380,13 @@ class MySQLStatementSamples(ManagedAuthConnectionMixin, DBMAsyncJob):
             num_sent += 1
 
     def _collect_plan_for_statement(self, row):
+        """
+        Returns the events to submit for the statement: nothing, its plan event, or, when raw query statements
+        are collected, its raw plan (`rqp`) event followed by its plan event.
+        """
         # Plans have several important signatures to tag events with:
         # - `plan_signature` - hash computed from the normalized JSON plan to group identical plan trees
+        # - `raw_signature` - hash computed from the raw JSON plan to look up the raw plan event
         # - `resource_hash` - hash computed off the raw sql text to match apm resources
         # - `query_signature` - hash computed from the digest text to match query metrics
         try:
@@ -394,7 +396,7 @@ class MySQLStatementSamples(ManagedAuthConnectionMixin, DBMAsyncJob):
             # do not log raw sql_text to avoid leaking sensitive data into logs unless log_unobfuscated_queries is set
             # digest_text is safe as parameters are obfuscated by the database
             if self._config.log_unobfuscated_queries:
-                self._log.warning("Failed to obfuscate query=[%s] | err=[%s]", row['sql_text'], e)
+                self._log.warning("Failed to obfuscate query=[%s] | err=[%s]", repr(row['sql_text']), e)
             else:
                 self._log.debug("Failed to obfuscate query=[%s] | err=[%s]", row['digest_text'], e)
             self._check.count(
@@ -403,7 +405,7 @@ class MySQLStatementSamples(ManagedAuthConnectionMixin, DBMAsyncJob):
                 tags=self._tags + ["error:sql-obfuscate"] + self._check._get_debug_tags(),
                 hostname=self._check.reported_hostname,
             )
-            return None
+            return []
 
         obfuscated_statement = statement['query']
         obfuscated_digest_text = statement_digest_text['query']
@@ -412,9 +414,9 @@ class MySQLStatementSamples(ManagedAuthConnectionMixin, DBMAsyncJob):
 
         query_cache_key = (row['current_schema'], query_signature)
         if not self._explained_statements_ratelimiter.acquire(query_cache_key):
-            return None
+            return []
 
-        with closing(self._get_db_connection().cursor(CommenterCursor)) as cursor:
+        with self._get_connection() as db, closing(db.cursor(CommenterCursor)) as cursor:
             plan, error_states = self._explain_statement(
                 cursor, row['sql_text'], row['current_schema'], obfuscated_statement, query_signature
             )
@@ -444,7 +446,7 @@ class MySQLStatementSamples(ManagedAuthConnectionMixin, DBMAsyncJob):
                 obfuscated_plan = datadog_agent.obfuscate_sql_exec_plan(plan)
             except Exception as e:
                 if self._config.log_unobfuscated_plans:
-                    self._log.warning("Failed to obfuscate plan=[%s] | err=[%s]", plan, e)
+                    self._log.warning("Failed to obfuscate plan=[%s] | err=[%s]", repr(plan), e)
                 raise e
             plan_signature = compute_exec_plan_signature(normalized_plan)
 
@@ -453,13 +455,13 @@ class MySQLStatementSamples(ManagedAuthConnectionMixin, DBMAsyncJob):
             event_timestamp = time.time() * 1000
 
             if self._has_sampled_since_completion(row, event_timestamp):
-                return None
+                return []
 
-            return {
+            obfuscated_plan_event = {
                 "timestamp": event_timestamp,
                 "dbm_type": "plan",
                 "host": self._check.reported_hostname,
-                "ddagentversion": datadog_agent.get_version(),
+                "ddagentversion": self._check.agent_version,
                 "ddsource": "mysql",
                 "ddtags": self._tags_str,
                 "duration": row['timer_wait_ns'],
@@ -489,6 +491,21 @@ class MySQLStatementSamples(ManagedAuthConnectionMixin, DBMAsyncJob):
                 },
                 'mysql': {k: v for k, v in row.items() if k not in EVENTS_STATEMENTS_SAMPLE_EXCLUDE_KEYS},
             }
+            if (
+                self._collect_raw_query_statement
+                and plan_signature
+                and has_literal_values(row['sql_text'], self._obfuscate_only_options, self._log)
+            ):
+                raw_plan_signature = compute_exec_plan_signature(plan)
+                raw_plan_event = copy.deepcopy(obfuscated_plan_event)
+                raw_plan_event["dbm_type"] = "rqp"  # raw query plan
+                raw_plan_event["db"]["statement"] = row['sql_text']
+                raw_plan_event["db"]["plan"]["definition"] = plan
+                raw_plan_event["db"]["plan"]["raw_signature"] = raw_plan_signature
+                obfuscated_plan_event["db"]["plan"]["raw_signature"] = raw_plan_signature
+                return [raw_plan_event, obfuscated_plan_event]
+            return [obfuscated_plan_event]
+        return []
 
     @tracked_method(agent_check_getter=attrgetter('_check'))
     def _collect_plans_for_statements(self, rows):
@@ -500,9 +517,7 @@ class MySQLStatementSamples(ManagedAuthConnectionMixin, DBMAsyncJob):
                     # and TIMER_START, TIMER_END, and TIMER_WAIT are all NULL.
                     self._log.debug("Skipping statement with missing timer_end: %s", row)
                     continue
-                event = self._collect_plan_for_statement(row)
-                if event:
-                    yield event
+                yield from self._collect_plan_for_statement(row)
             except Exception:
                 self._log.debug("Failed to collect plan for statement", exc_info=1)
 
@@ -512,7 +527,7 @@ class MySQLStatementSamples(ManagedAuthConnectionMixin, DBMAsyncJob):
         I.e. (events_statements_current, events_statements_history)
         :return:
         """
-        with closing(self._get_db_connection().cursor(CommenterCursor)) as cursor:
+        with self._get_connection() as db, closing(db.cursor(CommenterCursor)) as cursor:
             self._cursor_run(cursor, ENABLED_STATEMENTS_CONSUMERS_QUERY)
             return {r[0] for r in cursor.fetchall()}
 
@@ -522,7 +537,7 @@ class MySQLStatementSamples(ManagedAuthConnectionMixin, DBMAsyncJob):
         Returns True if at least one statement instrument has TIMED = 'YES'
         :return: bool
         """
-        with closing(self._get_db_connection().cursor(CommenterCursor)) as cursor:
+        with self._get_connection() as db, closing(db.cursor(CommenterCursor)) as cursor:
             self._cursor_run(cursor, EVENTS_STATEMENTS_TIME_INSTRUMENTATION_QUERY)
             result = cursor.fetchone()
             return result[0] > 0 if result else False
@@ -533,7 +548,7 @@ class MySQLStatementSamples(ManagedAuthConnectionMixin, DBMAsyncJob):
         :return:
         """
         try:
-            with closing(self._get_db_connection().cursor(CommenterCursor)) as cursor:
+            with self._get_connection() as db, closing(db.cursor(CommenterCursor)) as cursor:
                 self._cursor_run(cursor, 'CALL {}()'.format(self._events_statements_enable_procedure))
         except pymysql.err.DatabaseError as e:
             self._log.debug(
@@ -778,7 +793,7 @@ class MySQLStatementSamples(ManagedAuthConnectionMixin, DBMAsyncJob):
                     )
                     return plan, None
             except pymysql.err.DatabaseError as e:
-                if len(e.args) != 2:
+                if len(e.args) != 2 or is_connection_error(e, getattr(cursor, 'connection', None)):
                     raise
                 mysql_error_code = e.args[0] if len(e.args) > 0 else None
                 error_msg = f"{e.args[0]}: {e.args[1]}" if len(e.args) >= 2 else str(e)
@@ -826,7 +841,7 @@ class MySQLStatementSamples(ManagedAuthConnectionMixin, DBMAsyncJob):
         Run the explain by calling the stored procedure if available.
         """
         try:
-            self._cursor_run(cursor, 'CALL {}(%s)'.format(self._explain_procedure), statement, obfuscated_statement)
+            self._cursor_run(cursor, 'CALL {}(%s)'.format(self._explain_procedure), (statement,), obfuscated_statement)
             return cursor.fetchone()[0]
         except pymysql.err.DatabaseError as e:
             if e.args[0] in PYMYSQL_MISSING_EXPLAIN_STATEMENT_PROC_ERRORS:
@@ -855,7 +870,10 @@ class MySQLStatementSamples(ManagedAuthConnectionMixin, DBMAsyncJob):
         """
         try:
             self._cursor_run(
-                cursor, 'CALL {}(%s)'.format(self._fully_qualified_explain_procedure), statement, obfuscated_statement
+                cursor,
+                'CALL {}(%s)'.format(self._fully_qualified_explain_procedure),
+                (statement,),
+                obfuscated_statement,
             )
             return cursor.fetchone()[0]
         except pymysql.err.DatabaseError as e:

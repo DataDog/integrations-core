@@ -100,7 +100,7 @@ The Lustre integration requires elevated privileges to run Lustre commands. Ensu
 
 ```bash
 # Check if the Agent user can run Lustre commands
-sudo -u dd-agent lctl dl
+sudo -u dd-agent sudo lctl dl
 sudo -u dd-agent sudo lnetctl net show
 ```
 
@@ -133,6 +133,18 @@ sudo lctl changelog_register
 # List registered changelog users  
 sudo lctl get_param mdd.*.changelog_users
 ```
+
+## Uninstallation
+
+To uninstall this integration from your Agent, run the following command:
+
+```bash
+datadog-agent integration remove datadog-lustre
+```
+
+Alternatively, to disable the integration, rename the `lustre.d/conf.yaml` file to `lustre.d/conf.yaml.example`.
+
+## Support
 
 Need help? Contact [Datadog support][8].
 

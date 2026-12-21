@@ -3,13 +3,17 @@
 # Licensed under Simplified BSD License (see LICENSE)
 from __future__ import unicode_literals
 
+import json
 import os
+from collections.abc import Callable
+from typing import Any
 
 import mock
 import pytest
 
-from datadog_checks.dev.http import MockResponse
+from datadog_checks.base.utils.http_exceptions import HTTPClientConnectionError, HTTPClientReadTimeoutError
 from datadog_checks.ecs_fargate import FargateCheck
+from datadog_checks.ecs_fargate.ecs_fargate import CGROUP_NO_VALUE, c_is_excluded
 
 from .conftest import (
     EXPECTED_CONTAINER_METRICS_LINUX,
@@ -18,14 +22,30 @@ from .conftest import (
     EXTRA_EXPECTED_CONTAINER_METRICS_LINUX,
     EXTRA_NETWORK_METRICS,
     INSTANCE_TAGS,
+    V2_METADATA_URL,
+    V2_STATS_URL,
+    V4_ENDPOINT,
+    load_fixture,
     mocked_get_tags,
     mocked_is_excluded,
-    mocked_requests_get_linux,
-    mocked_requests_get_sys_delta,
-    mocked_requests_get_windows,
+    serve_linux,
+    serve_linux_v4,
+    serve_sys_delta,
+    serve_windows,
 )
 
 HERE = os.path.dirname(os.path.abspath(__file__))
+
+INVALID_JSON_ERROR = json.JSONDecodeError('Expecting value', 'not-json', 0)
+
+
+def serve_metadata_only(fake_http_response: Callable[..., Any], metadata: dict[str, Any]) -> None:
+    fake_http_response(V2_METADATA_URL, json_data=metadata)
+    fake_http_response(V2_STATS_URL, json_data={})
+
+
+def serve_metadata_fixture(fake_http_response: Callable[..., Any]) -> None:
+    fake_http_response(V2_METADATA_URL, json_data=load_fixture('metadata.json'))
 
 
 @pytest.mark.unit
@@ -37,42 +57,39 @@ def test_no_config(aggregator, dd_run_check):
 
 
 @pytest.mark.unit
-def test_failing_check(check, aggregator, dd_run_check):
+def test_failing_check(check, aggregator, dd_run_check, fake_http_response):
     """
     Testing fargate metadata endpoint error.
     """
-    with mock.patch(
-        'datadog_checks.ecs_fargate.ecs_fargate.requests.Session.get', return_value=MockResponse('{}', status_code=500)
-    ):
-        dd_run_check(check)
+    fake_http_response(V2_METADATA_URL, json_data={}, status_code=500)
+    dd_run_check(check)
 
     aggregator.assert_service_check("fargate_check", status=FargateCheck.CRITICAL, tags=INSTANCE_TAGS, count=1)
 
 
 @pytest.mark.unit
-def test_invalid_response_check(check, aggregator, dd_run_check):
+def test_invalid_response_check(check, aggregator, dd_run_check, fake_http_response):
     """
     Testing invalid fargate metadata payload.
     """
-    with mock.patch(
-        'datadog_checks.ecs_fargate.ecs_fargate.requests.Session.get', return_value=MockResponse('{}', status_code=200)
-    ):
-        dd_run_check(check)
+    fake_http_response(V2_METADATA_URL, json_data={})
+    dd_run_check(check)
 
     aggregator.assert_service_check("fargate_check", status=FargateCheck.WARNING, tags=INSTANCE_TAGS, count=1)
 
 
-@pytest.mark.integration
-def test_successful_check_linux(check, aggregator, dd_run_check):
+@pytest.mark.unit
+def test_successful_check_linux(check, aggregator, dd_run_check, fake_http_response):
     """
     Testing successful fargate check on Linux.
     """
-    with mock.patch(
-        'datadog_checks.ecs_fargate.ecs_fargate.requests.Session.get', side_effect=mocked_requests_get_linux
-    ):
-        with mock.patch("datadog_checks.ecs_fargate.ecs_fargate.get_tags", side_effect=mocked_get_tags):
-            with mock.patch("datadog_checks.ecs_fargate.ecs_fargate.c_is_excluded", side_effect=mocked_is_excluded):
-                dd_run_check(check)
+    # Fully mocked (HTTP, tagger, exclusion) end-to-end run; kills the bulk of the core/*
+    # mutants across check() and submit_perf_metrics() that a
+    # unit-only test selection previously never exercised under the integration marker.
+    serve_linux(fake_http_response)
+    with mock.patch("datadog_checks.ecs_fargate.ecs_fargate.get_tags", side_effect=mocked_get_tags):
+        with mock.patch("datadog_checks.ecs_fargate.ecs_fargate.c_is_excluded", side_effect=mocked_is_excluded):
+            dd_run_check(check)
 
     aggregator.assert_service_check("fargate_check", status=FargateCheck.OK, tags=INSTANCE_TAGS, count=1)
 
@@ -143,17 +160,17 @@ def test_successful_check_linux(check, aggregator, dd_run_check):
     aggregator.assert_all_metrics_covered()
 
 
-@pytest.mark.integration
-def test_successful_check_windows(check, aggregator, dd_run_check):
+@pytest.mark.unit
+def test_successful_check_windows(check, aggregator, dd_run_check, fake_http_response):
     """
     Testing successful fargate check on Windows.
     """
-    with mock.patch(
-        'datadog_checks.ecs_fargate.ecs_fargate.requests.Session.get', side_effect=mocked_requests_get_windows
-    ):
-        with mock.patch("datadog_checks.ecs_fargate.ecs_fargate.get_tags", side_effect=mocked_get_tags):
-            with mock.patch("datadog_checks.ecs_fargate.ecs_fargate.c_is_excluded", side_effect=mocked_is_excluded):
-                dd_run_check(check)
+    # Fully mocked; covers the Windows-only storage_stats path and the blkio 'None' skip
+    # branch that the Linux fixture never reaches.
+    serve_windows(fake_http_response)
+    with mock.patch("datadog_checks.ecs_fargate.ecs_fargate.get_tags", side_effect=mocked_get_tags):
+        with mock.patch("datadog_checks.ecs_fargate.ecs_fargate.c_is_excluded", side_effect=mocked_is_excluded):
+            dd_run_check(check)
 
     aggregator.assert_service_check("fargate_check", status=FargateCheck.OK, tags=INSTANCE_TAGS, count=1)
 
@@ -203,17 +220,17 @@ def test_successful_check_windows(check, aggregator, dd_run_check):
     aggregator.assert_all_metrics_covered()
 
 
-@pytest.mark.integration
-def test_successful_check_wrong_sys_delta(check, aggregator, dd_run_check):
+@pytest.mark.unit
+def test_successful_check_wrong_sys_delta(check, aggregator, dd_run_check, fake_http_response):
     """
     Testing successful fargate check.
     """
-    with mock.patch(
-        'datadog_checks.ecs_fargate.ecs_fargate.requests.Session.get', side_effect=mocked_requests_get_sys_delta
-    ):
-        with mock.patch("datadog_checks.ecs_fargate.ecs_fargate.get_tags", side_effect=mocked_get_tags):
-            with mock.patch("datadog_checks.ecs_fargate.ecs_fargate.c_is_excluded", side_effect=mocked_is_excluded):
-                dd_run_check(check)
+    # Fully mocked; exercises the anomalous-CPU fallback branch
+    # where system_delta does not exceed cpu_delta.
+    serve_sys_delta(fake_http_response)
+    with mock.patch("datadog_checks.ecs_fargate.ecs_fargate.get_tags", side_effect=mocked_get_tags):
+        with mock.patch("datadog_checks.ecs_fargate.ecs_fargate.c_is_excluded", side_effect=mocked_is_excluded):
+            dd_run_check(check)
 
     aggregator.assert_service_check("fargate_check", status=FargateCheck.OK, tags=INSTANCE_TAGS, count=1)
 
@@ -289,24 +306,341 @@ def test_successful_check_wrong_sys_delta(check, aggregator, dd_run_check):
     [("explicit timeout", {'timeout': 30}, {'timeout': (30, 30)}), ("default timeout", {}, {'timeout': (5, 5)})],
 )
 @pytest.mark.unit
-def test_config(test_case, extra_config, expected_http_kwargs, dd_run_check):
-    instance = extra_config
-    check = FargateCheck('ecs_fargate', {}, instances=[instance])
+def test_config(test_case, extra_config, expected_http_kwargs):
+    # Creating the client resolves the configuration without sending a request.
+    options = FargateCheck('ecs_fargate', {}, instances=[extra_config]).http.options
 
-    r = mock.MagicMock()
-    with mock.patch('datadog_checks.base.utils.http.requests.Session', return_value=r):
-        r.get.return_value = mock.MagicMock(status_code=200)
+    for name, value in expected_http_kwargs.items():
+        assert options[name] == value
 
-        dd_run_check(check)
 
-        http_wargs = {
-            'auth': mock.ANY,
-            'cert': mock.ANY,
-            'headers': mock.ANY,
-            'proxies': mock.ANY,
-            'timeout': mock.ANY,
-            'verify': mock.ANY,
-            'allow_redirects': mock.ANY,
+@pytest.mark.unit
+def test_c_is_excluded_fallback_returns_false():
+    # Kills the core/ReplaceFalseWithTrue mutant in the `containers`-less
+    # fallback stub used whenever the Agent's filtering module isn't importable).
+    assert c_is_excluded("some-name", "some-image") is False
+
+
+@pytest.mark.unit
+def test_cgroup_no_value_constant():
+    # Kills the core/NumberReplacer mutants on the CGROUP_NO_VALUE literal.
+    assert CGROUP_NO_VALUE == 0x7FFFFFFFFFFFF000
+
+
+@pytest.mark.unit
+def test_metadata_timeout_triggers_critical(check, aggregator, dd_run_check, fake_http):
+    # Kills the core/ExceptionReplacer mutant on the metadata endpoint's timeout handler.
+    fake_http.register_response('GET', V2_METADATA_URL, HTTPClientReadTimeoutError('read timed out'))
+    dd_run_check(check)
+
+    aggregator.assert_service_check("fargate_check", status=FargateCheck.CRITICAL, tags=INSTANCE_TAGS, count=1)
+
+
+@pytest.mark.unit
+def test_metadata_connection_error_triggers_critical(check, aggregator, dd_run_check, fake_http):
+    # Kills the core/ExceptionReplacer mutant on the metadata endpoint's HTTP error handler.
+    fake_http.register_response('GET', V2_METADATA_URL, HTTPClientConnectionError('connection refused'))
+    dd_run_check(check)
+
+    aggregator.assert_service_check("fargate_check", status=FargateCheck.CRITICAL, tags=INSTANCE_TAGS, count=1)
+
+
+@pytest.mark.unit
+def test_metadata_status_code_100_triggers_critical(check, aggregator, dd_run_check, fake_http_response):
+    # Kills the core/ReplaceComparisonOperator_NotEq_Gt mutant on the metadata endpoint's
+    # status-code check: a code below 200 is `!= 200` (should alert) but not `> 200`, unlike
+    # the existing 500 case.
+    fake_http_response(V2_METADATA_URL, json_data={}, status_code=100)
+    dd_run_check(check)
+
+    aggregator.assert_service_check("fargate_check", status=FargateCheck.CRITICAL, tags=INSTANCE_TAGS, count=1)
+
+
+@pytest.mark.unit
+def test_metadata_invalid_json_triggers_warning(check, aggregator, dd_run_check, fake_http_response):
+    # Kills the core/ExceptionReplacer mutant on the `except ValueError` around
+    # request.json() for the metadata endpoint, distinct from the missing-keys case below.
+    fake_http_response(V2_METADATA_URL, 'not-json', json_error=INVALID_JSON_ERROR)
+    dd_run_check(check)
+
+    aggregator.assert_service_check("fargate_check", status=FargateCheck.WARNING, tags=INSTANCE_TAGS, count=1)
+
+
+@pytest.mark.unit
+def test_stats_timeout_triggers_warning(check, aggregator, dd_run_check, fake_http, fake_http_response):
+    # Kills the core/ExceptionReplacer mutant on the stats endpoint's timeout handler.
+    serve_metadata_fixture(fake_http_response)
+    fake_http.register_response('GET', V2_STATS_URL, HTTPClientReadTimeoutError('read timed out'))
+    dd_run_check(check)
+
+    aggregator.assert_service_check("fargate_check", status=FargateCheck.WARNING, tags=INSTANCE_TAGS, count=1)
+
+
+@pytest.mark.unit
+def test_stats_connection_error_triggers_warning(check, aggregator, dd_run_check, fake_http, fake_http_response):
+    # Kills the core/ExceptionReplacer mutant on the stats endpoint's HTTP error handler.
+    serve_metadata_fixture(fake_http_response)
+    fake_http.register_response('GET', V2_STATS_URL, HTTPClientConnectionError('connection refused'))
+    dd_run_check(check)
+
+    aggregator.assert_service_check("fargate_check", status=FargateCheck.WARNING, tags=INSTANCE_TAGS, count=1)
+
+
+@pytest.mark.unit
+def test_stats_status_code_100_triggers_warning(check, aggregator, dd_run_check, fake_http_response):
+    # Kills the core/ReplaceComparisonOperator_NotEq_Gt mutant on the stats endpoint's
+    # status-code check, same reasoning as the metadata endpoint's check above.
+    serve_metadata_fixture(fake_http_response)
+    fake_http_response(V2_STATS_URL, json_data={}, status_code=100)
+    dd_run_check(check)
+
+    aggregator.assert_service_check("fargate_check", status=FargateCheck.WARNING, tags=INSTANCE_TAGS, count=1)
+
+
+@pytest.mark.unit
+def test_stats_invalid_json_still_reports_ok_service_check(check, aggregator, dd_run_check, fake_http_response):
+    # Kills the core/ExceptionReplacer mutant on the `except ValueError` around
+    # request.json() for the stats endpoint; the check logs a warning but keeps running.
+    serve_metadata_fixture(fake_http_response)
+    fake_http_response(V2_STATS_URL, 'not-json', json_error=INVALID_JSON_ERROR)
+    dd_run_check(check)
+
+    aggregator.assert_service_check("fargate_check", status=FargateCheck.OK, tags=INSTANCE_TAGS, count=1)
+
+
+@pytest.mark.unit
+def test_container_cpu_limit_boundary_values(check, aggregator, dd_run_check, fake_http_response):
+    # Kills the core/ReplaceComparisonOperator_Gt_* and core/NumberReplacer mutants on
+    # the per-container `Limits.CPU > 0` guard across a missing-key, positive, and negative limit.
+    metadata = {
+        "Cluster": "test-cluster",
+        "Containers": [
+            {"DockerId": "no-cpu-key", "Name": "a", "Image": "a:latest", "Limits": {}},
+            {"DockerId": "positive-cpu", "Name": "b", "Image": "b:latest", "Limits": {"CPU": 50}},
+            {"DockerId": "negative-cpu", "Name": "c", "Image": "c:latest", "Limits": {"CPU": -1}},
+        ],
+    }
+
+    serve_metadata_only(fake_http_response, metadata)
+    dd_run_check(check)
+
+    aggregator.assert_metric("ecs.fargate.cpu.limit", value=50, tags=INSTANCE_TAGS, count=1)
+
+
+@pytest.mark.unit
+def test_task_limits_missing_are_not_reported(check, aggregator, dd_run_check, fake_http_response):
+    # Kills the core/ReplaceComparisonOperator_Gt_* and core/NumberReplacer mutants on
+    # the task-level `.get(..., 0) > 0` default-value guards on the CPU and memory limits.
+    metadata = {"Cluster": "test-cluster", "Containers": []}
+
+    serve_metadata_only(fake_http_response, metadata)
+    dd_run_check(check)
+
+    aggregator.assert_metric("ecs.fargate.cpu.task.limit", count=0)
+    aggregator.assert_metric("ecs.fargate.mem.task.limit", count=0)
+
+
+@pytest.mark.unit
+def test_task_limits_negative_are_not_reported(check, aggregator, dd_run_check, fake_http_response):
+    # Kills the core/ReplaceComparisonOperator_Gt_* mutants on the task-level `> 0` limit guards.
+    metadata = {"Cluster": "test-cluster", "Containers": [], "Limits": {"CPU": -4, "Memory": -8}}
+
+    serve_metadata_only(fake_http_response, metadata)
+    dd_run_check(check)
+
+    aggregator.assert_metric("ecs.fargate.cpu.task.limit", count=0)
+    aggregator.assert_metric("ecs.fargate.mem.task.limit", count=0)
+
+
+@pytest.mark.unit
+def test_task_limits_positive_use_exact_multipliers(check, aggregator, dd_run_check, fake_http_response):
+    # Kills the core/NumberReplacer mutants on the task limit unit conversions
+    # (`* 10**9` for CPU, `* 1024**2` for memory).
+    metadata = {"Cluster": "test-cluster", "Containers": [], "Limits": {"CPU": 4, "Memory": 8}}
+
+    serve_metadata_only(fake_http_response, metadata)
+    dd_run_check(check)
+
+    aggregator.assert_metric("ecs.fargate.cpu.task.limit", value=4 * 10**9, count=1)
+    aggregator.assert_metric("ecs.fargate.mem.task.limit", value=8 * 1024**2, count=1)
+
+
+@pytest.mark.unit
+def test_ephemeral_storage_metrics_v4(aggregator, dd_run_check, monkeypatch, fake_http_response):
+    # Kills the core/AddNot and core/ZeroIterationForLoop mutants on the
+    # EphemeralStorageMetrics gate and loop, which only the v4 metadata payload exercises.
+    monkeypatch.setenv('ECS_CONTAINER_METADATA_URI_V4', V4_ENDPOINT)
+    check = FargateCheck('ecs_fargate', {}, [{}])
+
+    serve_linux_v4(fake_http_response)
+    dd_run_check(check)
+
+    aggregator.assert_metric("ecs.fargate.ephemeral_storage.utilized", value=2925, count=1)
+    aggregator.assert_metric("ecs.fargate.ephemeral_storage.reserved", value=21499, count=1)
+
+
+@pytest.mark.unit
+def test_container_stats_none_emits_no_metrics(check, aggregator):
+    # Kills the core/ReplaceTrueWithFalse and core/AddNot mutants on the
+    # `if container_stats is None: return` guard in submit_perf_metrics().
+    check.submit_perf_metrics({"c1": ["foo:bar"]}, "c1", None)
+
+    assert aggregator.metric_names == []
+
+
+@pytest.mark.unit
+def test_submit_perf_metrics_unexpected_exception_logs_warning(check):
+    # Kills the core/ExceptionReplacer mutant on submit_perf_metrics()'s `except Exception as e`.
+    check.submit_perf_metrics({"c1": ["foo:bar"]}, "c1", "not-a-dict")
+
+    assert any("Cannot retrieve metrics for c1" in warning for warning in check.warnings)
+
+
+@pytest.mark.unit
+def test_cpu_percent_normal_branch_computes_exact_value(check, aggregator):
+    # Kills the core/ReplaceBinaryOperator_{Sub,Mul,Div}_* mutants on the
+    # cpu_delta/system_delta/cpu_percent arithmetic on the non-anomalous path.
+    container_stats = {
+        "cpu_stats": {
+            "cpu_usage": {"total_usage": 300},
+            "system_cpu_usage": 1000,
+            "online_cpus": 2,
+        },
+        "precpu_stats": {
+            "cpu_usage": {"total_usage": 100},
+            "system_cpu_usage": 600,
+        },
+    }
+
+    check.submit_perf_metrics({"c1": ["foo:bar"]}, "c1", container_stats)
+
+    aggregator.assert_metric("ecs.fargate.cpu.percent", value=100.0, tags=["foo:bar"], count=1)
+
+
+@pytest.mark.unit
+def test_cpu_percent_anomalous_branch_computes_exact_value(check, aggregator):
+    # Kills the core/ReplaceBinaryOperator_{Sub,Mul,Div}_* and core/NumberReplacer mutants on
+    # the time-delta fallback formula used when system_delta <= cpu_delta.
+    container_stats = {
+        "cpu_stats": {
+            "cpu_usage": {"total_usage": 5000001000},
+            "system_cpu_usage": 1000,
+            "online_cpus": 1,
+        },
+        "precpu_stats": {
+            "cpu_usage": {"total_usage": 1000},
+            "system_cpu_usage": 900,
+        },
+        "read": "2021-01-01T00:00:01Z",
+        "preread": "2021-01-01T00:00:00Z",
+    }
+
+    check.submit_perf_metrics({"c1": []}, "c1", container_stats)
+
+    aggregator.assert_metric("ecs.fargate.cpu.percent", value=500.0, count=1)
+
+
+@pytest.mark.unit
+def test_cpu_percent_anomalous_branch_swallows_invalid_timestamps(check, aggregator):
+    # Kills the core/ExceptionReplacer mutant on the `except ValueError` around
+    # the isoparse fallback by feeding it unparseable read/preread timestamps.
+    container_stats = {
+        "cpu_stats": {
+            "cpu_usage": {"total_usage": 5000001000},
+            "system_cpu_usage": 1000,
+            "online_cpus": 1,
+        },
+        "precpu_stats": {
+            "cpu_usage": {"total_usage": 1000},
+            "system_cpu_usage": 900,
+        },
+        "read": "not-a-timestamp",
+        "preread": "also-not-a-timestamp",
+    }
+
+    check.submit_perf_metrics({"c1": []}, "c1", container_stats)
+
+    aggregator.assert_metric("ecs.fargate.cpu.percent", count=0)
+
+
+@pytest.mark.unit
+def test_memory_cgroup_no_value_boundary(check, aggregator):
+    # Kills the core/ReplaceComparisonOperator_Lt_* mutants on the memory stats
+    # `value < CGROUP_NO_VALUE` guard using below/at/above threshold values.
+    container_stats = {
+        "memory_stats": {
+            "stats": {
+                "cache": CGROUP_NO_VALUE - 1,
+                "rss": CGROUP_NO_VALUE,
+                "mapped_file": CGROUP_NO_VALUE + 1,
+            }
+        },
+    }
+
+    check.submit_perf_metrics({"c1": []}, "c1", container_stats)
+
+    # Values near 2**63 lose their +/-1 precision once stored as a float metric, so only
+    # presence/absence is asserted here; the `<` comparison itself runs on exact Python ints.
+    aggregator.assert_metric("ecs.fargate.mem.cache", count=1)
+    aggregator.assert_metric("ecs.fargate.mem.rss", count=0)
+    aggregator.assert_metric("ecs.fargate.mem.mapped_file", count=0)
+
+
+@pytest.mark.unit
+def test_memory_limit_sentinel_boundary(check, aggregator):
+    # Kills the core/ReplaceComparisonOperator_NotEq_* and core/NumberReplacer mutants on
+    # the memory limit's `value != 9223372036854771712` "no hard limit" sentinel.
+    check.submit_perf_metrics({"below": ["c:below"]}, "below", {"memory_stats": {"limit": 9223372036854771711}})
+    check.submit_perf_metrics({"at": ["c:at"]}, "at", {"memory_stats": {"limit": 9223372036854771712}})
+    check.submit_perf_metrics({"above": ["c:above"]}, "above", {"memory_stats": {"limit": 9223372036854771713}})
+
+    # Values near 2**63 lose their +/-1 precision once stored as a float metric, so only
+    # presence/absence is asserted here; the `!=` comparison itself runs on exact Python ints.
+    aggregator.assert_metric("ecs.fargate.mem.limit", tags=["c:below"], count=1)
+    aggregator.assert_metric("ecs.fargate.mem.limit", tags=["c:above"], count=1)
+    aggregator.assert_metric("ecs.fargate.mem.limit", tags=["c:at"], count=0)
+
+
+@pytest.mark.unit
+def test_storage_stats_falsy_value_not_reported(check, aggregator):
+    # Kills the core/AddNot mutant on the `if value:` guard around storage_stats.
+    container_stats = {
+        "storage_stats": {
+            "read_count_normalized": 0,
+            "read_size_bytes": 12345,
+            "write_count_normalized": 0,
+            "write_size_bytes": 0,
         }
-        http_wargs.update(expected_http_kwargs)
-        r.get.assert_called_with('http://169.254.170.2/v2/metadata', **http_wargs)
+    }
+
+    check.submit_perf_metrics({"c1": []}, "c1", container_stats)
+
+    aggregator.assert_metric("ecs.fargate.io.bytes.read", value=12345, count=1)
+    aggregator.assert_metric("ecs.fargate.io.ops.read", count=0)
+    aggregator.assert_metric("ecs.fargate.io.ops.write", count=0)
+    aggregator.assert_metric("ecs.fargate.io.bytes.write", count=0)
+
+
+@pytest.mark.unit
+def test_io_metrics_only_sum_matching_ops_with_value(check, aggregator):
+    # Kills the core/ReplaceContinueWithBreak mutant on the blkio 'None' skip and the
+    # core/ReplaceComparisonOperator_Eq_*/core/ReplaceAndWithOr mutants on op-matching
+    # and the "has value" guard in the blkio accounting loop.
+    container_stats = {
+        "blkio_stats": {
+            "io_service_bytes_recursive": "None",
+            "io_serviced_recursive": [
+                {"op": "Read", "value": 10},
+                {"op": "Write", "value": 20},
+                {"op": "Read"},
+                {"op": "Other", "value": 999},
+            ],
+        }
+    }
+
+    check.submit_perf_metrics({"c1": []}, "c1", container_stats)
+
+    aggregator.assert_metric("ecs.fargate.io.bytes.read", count=0)
+    aggregator.assert_metric("ecs.fargate.io.bytes.write", count=0)
+    aggregator.assert_metric("ecs.fargate.io.ops.read", value=10, count=1)
+    aggregator.assert_metric("ecs.fargate.io.ops.write", value=20, count=1)

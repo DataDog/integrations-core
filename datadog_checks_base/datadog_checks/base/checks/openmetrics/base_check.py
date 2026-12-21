@@ -2,13 +2,15 @@
 # All rights reserved
 # Licensed under a 3-clause BSD style license (see LICENSE)
 from copy import deepcopy
-
-import requests
+from functools import partial
+from typing import Any
 
 from datadog_checks.base.checks import AgentCheck
 from datadog_checks.base.errors import CheckException
+from datadog_checks.base.utils.http_exceptions import HTTPClientError
 from datadog_checks.base.utils.tracing import traced_class
 
+from .metric_limit_issue import MetricLimitIssueReporter
 from .mixins import OpenMetricsScraperMixin
 
 STANDARD_FIELDS = [
@@ -88,6 +90,9 @@ class OpenMetricsBaseCheck(OpenMetricsScraperMixin, AgentCheck):
             default_namespace = legacy_kwargs_in_args[1]
 
         super(OpenMetricsBaseCheck, self).__init__(*args, **kwargs)
+        self.metric_limit_issue_reporter: MetricLimitIssueReporter = MetricLimitIssueReporter(
+            filter_option_text='metrics / ignore_metrics'
+        )
         self.config_map = {}
         self._http_handlers = {}
         self.default_instances = default_instances
@@ -110,24 +115,31 @@ class OpenMetricsBaseCheck(OpenMetricsScraperMixin, AgentCheck):
             for instance in instances:
                 possible_urls = instance.get('possible_prometheus_urls')
                 if possible_urls is not None:
-                    for url in possible_urls:
-                        try:
-                            new_instance = deepcopy(instance)
-                            new_instance.update({'prometheus_url': url})
-                            scraper_config = self.get_scraper_config(new_instance)
-                            response = self.send_request(url, scraper_config)
-                            response.raise_for_status()
-                            instance['prometheus_url'] = url
-                            self.get_scraper_config(instance)
-                            break
-                        except (IOError, requests.HTTPError, requests.exceptions.SSLError) as e:
-                            self.log.info("Couldn't connect to %s: %s, trying next possible URL.", url, str(e))
-                    else:
-                        raise CheckException(
-                            "The agent could not connect to any of the following URLs: %s." % possible_urls
-                        )
+                    # Probing sends the configured credentials, which can only be validated against the config
+                    # provider. The Agent assigns the provider after __init__, before check initializations run.
+                    # Run first: later initializations read `prometheus_url`, such as config models that
+                    # require it and the `_configure_instances` hooks of the kube_* checks.
+                    self.check_initializations.appendleft(
+                        partial(self._resolve_prometheus_url, instance, possible_urls)
+                    )
                 else:
                     self.get_scraper_config(instance)
+
+    def _resolve_prometheus_url(self, instance: dict[str, Any], possible_urls: list[str]) -> None:
+        for url in possible_urls:
+            try:
+                new_instance = deepcopy(instance)
+                new_instance.update({'prometheus_url': url})
+                scraper_config = self.get_scraper_config(new_instance)
+                response = self.send_request(url, scraper_config)
+                response.raise_for_status()
+                instance['prometheus_url'] = url
+                self.get_scraper_config(instance)
+                return
+            except (IOError, HTTPClientError) as e:
+                self.log.info("Couldn't connect to %s: %s, trying next possible URL.", url, str(e))
+
+        raise CheckException("The agent could not connect to any of the following URLs: %s." % possible_urls)
 
     def check(self, instance):
         # Get the configuration for this specific instance
@@ -140,6 +152,15 @@ class OpenMetricsBaseCheck(OpenMetricsScraperMixin, AgentCheck):
             )
 
         self.process(scraper_config)
+
+    def _on_metric_limit_state(self, reached_limit: bool, observed_count: int, limit: int) -> None:
+        self.metric_limit_issue_reporter.handle(
+            self,
+            (self.instance.get('prometheus_url'),),
+            reached_limit,
+            observed_count,
+            limit,
+        )
 
     def get_scraper_config(self, instance):
         """

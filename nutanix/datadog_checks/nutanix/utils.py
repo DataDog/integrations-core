@@ -8,7 +8,7 @@ from collections.abc import Callable
 from functools import wraps
 from typing import Any
 
-from requests import Response
+from datadog_checks.base.utils.http_protocol import HTTPResponse
 
 
 def get_nested(obj: dict, path: str, default: Any = None) -> Any:
@@ -21,14 +21,14 @@ def get_nested(obj: dict, path: str, default: Any = None) -> Any:
     return current
 
 
-def retry_on_rate_limit(method: Callable[..., Response]) -> Callable[..., Response]:
+def retry_on_rate_limit(method: Callable[..., HTTPResponse]) -> Callable[..., HTTPResponse]:
     """Retry on HTTP 429 with exponential backoff and jitter."""
 
     @wraps(method)
-    def wrapper(self, *args, **kwargs) -> Response:
-        max_retries: int = max(1, self.instance.get('pc_max_retries', 3))
-        base_backoff: int = self.instance.get('pc_base_backoff_seconds', 1)
-        max_backoff: int = self.instance.get('pc_max_backoff_seconds', 30)
+    def wrapper(self, *args, **kwargs) -> HTTPResponse:
+        max_retries: int = max(1, self.config.pc_max_retries)
+        base_backoff: int = self.config.pc_base_backoff_seconds
+        max_backoff: int = self.config.pc_max_backoff_seconds
 
         response = method(self, *args, **kwargs)
         for attempt in range(1, max_retries):

@@ -2,6 +2,42 @@
 
 <!-- towncrier release notes start -->
 
+## 4.0.0 / 2026-11-25
+
+***Changed***:
+
+* Bump minimum version of base check to 38.11.0. ([#26128](https://github.com/DataDog/integrations-core/pull/26128))
+
+***Added***:
+
+* Use the backend-neutral HTTP client, so HTTP requests and their errors no longer depend on `requests`. ([#26128](https://github.com/DataDog/integrations-core/pull/26128))
+
+***Fixed***:
+
+* Add the `collect_histograms_as_distributions` option to the configuration example and config models. ([#25590](https://github.com/DataDog/integrations-core/pull/25590))
+
+## 3.4.1 / 2026-10-29 / Agent 7.86.0
+
+***Fixed***:
+
+* Submit Flink Counter metrics (`numRecordsIn`, `numRecordsOut`, etc.) as `count` instead of `gauge` in the OpenMetrics-based collection mode. ([#24740](https://github.com/DataDog/integrations-core/pull/24740))
+
+## 3.4.0 / 2026-08-05 / Agent 7.83.0
+
+***Added***:
+
+* Add container-based config discovery support. ([#24485](https://github.com/DataDog/integrations-core/pull/24485))
+
+***Fixed***:
+
+* Require `datadog-checks-base>=37.41.0` since config discovery relies on it. ([#24545](https://github.com/DataDog/integrations-core/pull/24545))
+
+## 3.3.0 / 2026-07-08 / Agent 7.82.0
+
+***Added***:
+
+* Add OpenMetrics-based collection mode that scrapes Flink's flink-metrics-prometheus reporter, as an alternative to the existing Datadog HTTP Reporter push-based mode. Keeps the Datadog API key with the Agent rather than in Flink configuration, making the integration usable in GitOps/Kubernetes deployments where flink-conf.yaml is mounted read-only from a ConfigMap. ([#23857](https://github.com/DataDog/integrations-core/pull/23857))
+
 ## 3.2.0 / 2025-11-26 / Agent 7.74.0
 
 ***Added***:

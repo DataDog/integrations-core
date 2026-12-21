@@ -1,0 +1,37 @@
+# (C) Datadog, Inc. 2026-present
+# All rights reserved
+# Licensed under a 3-clause BSD style license (see LICENSE)
+"""Execution status values used by the AI TUI."""
+
+from __future__ import annotations
+
+from enum import StrEnum, auto
+
+
+class ExecutionStatus(StrEnum):
+    """Whole-flow execution lifecycle states."""
+
+    IDLE = auto()
+    RUNNING = auto()
+    FINISHING = auto()
+    COMPLETED = auto()
+    FAILED = auto()
+
+    @property
+    def is_active(self) -> bool:
+        """Return whether the orchestrator is still active."""
+        return self in (ExecutionStatus.RUNNING, ExecutionStatus.FINISHING)
+
+
+class RunStatus(StrEnum):
+    """Phase and task states shown in the TUI."""
+
+    PENDING = auto()
+    CHECKPOINTED = auto()
+    RUNNING = auto()
+    DONE = auto()
+    FAILED = auto()
+
+    @property
+    def has_started(self) -> bool:
+        return self is not RunStatus.PENDING

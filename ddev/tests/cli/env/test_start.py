@@ -16,7 +16,7 @@ from ddev.utils.structures import EnvVars
 @pytest.fixture(autouse=True)
 def free_port(mocker):
     port = 9000
-    mocker.patch('ddev.e2e.agent.docker._find_free_port', return_value=port)
+    mocker.patch('ddev.e2e.agent.docker._find_free_cmd_port', return_value=port)
     return port
 
 
@@ -98,6 +98,29 @@ def test_stop_on_error(ddev, helpers, data_dir, write_result_file, mocker):
     stop.assert_called_once()
 
 
+def test_unsupported_agent_on_ci_persists_environment_state(ddev, data_dir, write_result_file, mocker):
+    metadata = {'agent_type': 'vagrant'}
+    config = {}
+    run = mocker.patch('subprocess.run', side_effect=write_result_file({'metadata': metadata, 'config': config}))
+    mocker.patch('ddev.cli.env.start.running_on_ci', return_value=True)
+    start_agent = mocker.patch('ddev.e2e.agent.vagrant.VagrantAgent.start')
+
+    integration = 'postgres'
+    environment = 'py3.12'
+    env_data = EnvDataStorage(data_dir).get(integration, environment)
+
+    result = ddev('env', 'start', integration, environment)
+
+    assert result.exit_code == 0, result.output
+    assert 'Starting: py3.12' in result.output
+    assert 'Stopping:' not in result.output
+    assert 'Vagrant is not supported on CI' in result.output
+    assert env_data.read_metadata() == metadata
+    assert env_data.read_config() == {'instances': [config]}
+    assert run.call_count == 1
+    start_agent.assert_not_called()
+
+
 def test_basic(ddev, helpers, data_dir, write_result_file, mocker):
     metadata = {}
     config = {}
@@ -116,7 +139,7 @@ def test_basic(ddev, helpers, data_dir, write_result_file, mocker):
         ─────────────────────────────── Starting: py3.12 ───────────────────────────────
 
         Stop environment -> ddev env stop {integration} {environment}
-        Execute tests -> ddev env test {integration} {environment}
+        Execute tests -> ddev env test {integration} --envs {environment}
         Check status -> ddev env agent {integration} {environment} status
         Trigger run -> ddev env agent {integration} {environment} check
         Reload config -> ddev env reload {integration} {environment}
@@ -156,7 +179,7 @@ def test_agent_build_config(ddev, config_file, helpers, data_dir, write_result_f
         ─────────────────────────────── Starting: py3.12 ───────────────────────────────
 
         Stop environment -> ddev env stop {integration} {environment}
-        Execute tests -> ddev env test {integration} {environment}
+        Execute tests -> ddev env test {integration} --envs {environment}
         Check status -> ddev env agent {integration} {environment} status
         Trigger run -> ddev env agent {integration} {environment} check
         Reload config -> ddev env reload {integration} {environment}
@@ -168,6 +191,30 @@ def test_agent_build_config(ddev, config_file, helpers, data_dir, write_result_f
     assert env_data.read_config() == {'instances': [config]}
     assert env_data.read_metadata() == metadata
 
+    start.assert_called_once_with(
+        agent_build='registry.datadoghq.com/agent:7',
+        local_packages={},
+        env_vars={'DD_DD_URL': 'https://app.datadoghq.com', 'DD_SITE': 'datadoghq.com'},
+    )
+
+
+def test_kubernetes_agent_build_uses_configured_docker_image(ddev, config_file, data_dir, write_result_file, mocker):
+    config_file.model.agent = '7'
+    config_file.save()
+
+    metadata = {'agent_type': 'kubernetes', 'kubernetes': {'kubeconfig': '/tmp/kubeconfig'}}
+    config = {}
+    mocker.patch('subprocess.run', side_effect=write_result_file({'metadata': metadata, 'config': config}))
+    start = mocker.patch('ddev.e2e.agent.kubernetes.KubernetesAgent.start')
+
+    integration = 'postgres'
+    environment = 'py3.12'
+    env_data = EnvDataStorage(data_dir).get(integration, environment)
+
+    result = ddev('env', 'start', integration, environment)
+
+    assert result.exit_code == 0, result.output
+    assert env_data.read_metadata() == metadata
     start.assert_called_once_with(
         agent_build='registry.datadoghq.com/agent:7',
         local_packages={},
@@ -197,7 +244,7 @@ def test_agent_build_env_var(ddev, config_file, helpers, data_dir, write_result_
         ─────────────────────────────── Starting: py3.12 ───────────────────────────────
 
         Stop environment -> ddev env stop {integration} {environment}
-        Execute tests -> ddev env test {integration} {environment}
+        Execute tests -> ddev env test {integration} --envs {environment}
         Check status -> ddev env agent {integration} {environment} status
         Trigger run -> ddev env agent {integration} {environment} check
         Reload config -> ddev env reload {integration} {environment}
@@ -238,7 +285,7 @@ def test_agent_build_flag(ddev, config_file, helpers, data_dir, write_result_fil
         ─────────────────────────────── Starting: py3.12 ───────────────────────────────
 
         Stop environment -> ddev env stop {integration} {environment}
-        Execute tests -> ddev env test {integration} {environment}
+        Execute tests -> ddev env test {integration} --envs {environment}
         Check status -> ddev env agent {integration} {environment} status
         Trigger run -> ddev env agent {integration} {environment} check
         Reload config -> ddev env reload {integration} {environment}
@@ -275,7 +322,7 @@ def test_local_dev(ddev, helpers, local_repo, data_dir, write_result_file, mocke
         ─────────────────────────────── Starting: py3.12 ───────────────────────────────
 
         Stop environment -> ddev env stop {integration} {environment}
-        Execute tests -> ddev env test {integration} {environment}
+        Execute tests -> ddev env test {integration} --envs {environment}
         Check status -> ddev env agent {integration} {environment} status
         Trigger run -> ddev env agent {integration} {environment} check
         Reload config -> ddev env reload {integration} {environment}
@@ -312,7 +359,7 @@ def test_local_base(ddev, helpers, local_repo, data_dir, write_result_file, mock
         ─────────────────────────────── Starting: py3.12 ───────────────────────────────
 
         Stop environment -> ddev env stop {integration} {environment}
-        Execute tests -> ddev env test {integration} {environment}
+        Execute tests -> ddev env test {integration} --envs {environment}
         Check status -> ddev env agent {integration} {environment} status
         Trigger run -> ddev env agent {integration} {environment} check
         Reload config -> ddev env reload {integration} {environment}
@@ -352,7 +399,7 @@ def test_env_vars(ddev, helpers, data_dir, write_result_file, mocker):
         ─────────────────────────────── Starting: py3.12 ───────────────────────────────
 
         Stop environment -> ddev env stop {integration} {environment}
-        Execute tests -> ddev env test {integration} {environment}
+        Execute tests -> ddev env test {integration} --envs {environment}
         Check status -> ddev env agent {integration} {environment} status
         Trigger run -> ddev env agent {integration} {environment} check
         Reload config -> ddev env reload {integration} {environment}
@@ -389,7 +436,7 @@ def test_env_vars_apm_enabled_from_metadata(ddev, helpers, data_dir, write_resul
         ─────────────────────────────── Starting: py3.12 ───────────────────────────────
 
         Stop environment -> ddev env stop {integration} {environment}
-        Execute tests -> ddev env test {integration} {environment}
+        Execute tests -> ddev env test {integration} --envs {environment}
         Check status -> ddev env agent {integration} {environment} status
         Trigger run -> ddev env agent {integration} {environment} check
         Reload config -> ddev env reload {integration} {environment}
@@ -446,7 +493,7 @@ def test_env_vars_override_config(ddev, helpers, data_dir, write_result_file, mo
         ─────────────────────────────── Starting: py3.12 ───────────────────────────────
 
         Stop environment -> ddev env stop {integration} {environment}
-        Execute tests -> ddev env test {integration} {environment}
+        Execute tests -> ddev env test {integration} --envs {environment}
         Check status -> ddev env agent {integration} {environment} status
         Trigger run -> ddev env agent {integration} {environment} check
         Reload config -> ddev env reload {integration} {environment}
@@ -472,8 +519,16 @@ def test_env_vars_override_config(ddev, helpers, data_dir, write_result_file, mo
     )
 
 
-def test_logs_detection(ddev, helpers, data_dir, write_result_file, mocker):
-    metadata = {E2EMetadata.ENV_VARS: {f'{E2EEnvVars.LOGS_DIR_PREFIX}1': 'path'}}
+# `TempDir` lowercases the key suffix, and only Windows uppercases environment variable names
+@pytest.mark.parametrize(
+    'logs_dir_env_var',
+    [
+        pytest.param('DDEV_E2E_ENV_temp_dir_dd_log_1', id='posix'),
+        pytest.param('DDEV_E2E_ENV_TEMP_DIR_DD_LOG_1', id='windows'),
+    ],
+)
+def test_logs_detection(ddev, helpers, data_dir, write_result_file, mocker, logs_dir_env_var):
+    metadata = {E2EMetadata.ENV_VARS: {logs_dir_env_var: 'path'}}
     config = {}
     mocker.patch('subprocess.run', side_effect=write_result_file({'metadata': metadata, 'config': config}))
     start = mocker.patch('ddev.e2e.agent.docker.DockerAgent.start')
@@ -490,7 +545,7 @@ def test_logs_detection(ddev, helpers, data_dir, write_result_file, mocker):
         ─────────────────────────────── Starting: py3.12 ───────────────────────────────
 
         Stop environment -> ddev env stop {integration} {environment}
-        Execute tests -> ddev env test {integration} {environment}
+        Execute tests -> ddev env test {integration} --envs {environment}
         Check status -> ddev env agent {integration} {environment} status
         Trigger run -> ddev env agent {integration} {environment} check
         Reload config -> ddev env reload {integration} {environment}
@@ -527,7 +582,7 @@ def test_dogstatsd(ddev, helpers, data_dir, write_result_file, mocker):
         ─────────────────────────────── Starting: py3.12 ───────────────────────────────
 
         Stop environment -> ddev env stop {integration} {environment}
-        Execute tests -> ddev env test {integration} {environment}
+        Execute tests -> ddev env test {integration} --envs {environment}
         Check status -> ddev env agent {integration} {environment} status
         Trigger run -> ddev env agent {integration} {environment} check
         Reload config -> ddev env reload {integration} {environment}
@@ -579,7 +634,7 @@ def test_mount_log(ddev, helpers, data_dir, write_result_file, mocker):
         ─────────────────────────────── Starting: py3.12 ───────────────────────────────
 
         Stop environment -> ddev env stop {integration} {environment}
-        Execute tests -> ddev env test {integration} {environment}
+        Execute tests -> ddev env test {integration} --envs {environment}
         Check status -> ddev env agent {integration} {environment} status
         Trigger run -> ddev env agent {integration} {environment} check
         Reload config -> ddev env reload {integration} {environment}

@@ -2,9 +2,12 @@
 # All rights reserved
 # Licensed under a 3-clause BSD style license (see LICENSE)
 
+from unittest.mock import patch
+
 import pytest
 
 from datadog_checks.argocd import ArgocdCheck
+from datadog_checks.argocd.resources import ArgocdResourceCollector
 from datadog_checks.base.constants import ServiceCheck
 from datadog_checks.dev.utils import get_metadata_metrics
 
@@ -24,7 +27,7 @@ from .common import (
     NOTIFICATIONS_CONTROLLER_METRICS,
     REPO_SERVER_METRICS,
 )
-from .utils import get_fixture_path
+from .utils import read_fixture
 
 
 @pytest.mark.parametrize(
@@ -39,9 +42,9 @@ from .utils import get_fixture_path
         ('commit_server', MOCKED_COMMIT_SERVER_INSTANCE, COMMIT_SERVER_METRICS),
     ],
 )
-def test_app_controller(dd_run_check, aggregator, mock_http_response, namespace, instance, metrics):
-    mock_http_response(file_path=get_fixture_path('{}_metrics.txt'.format(namespace)))
+def test_app_controller(dd_run_check, aggregator, fake_http_response, namespace, instance, metrics):
     endpoint = instance.get('{}_endpoint'.format(namespace))
+    fake_http_response(endpoint, read_fixture('{}_metrics.txt'.format(namespace)))
     tags = ["endpoint:{}".format(endpoint)]
     check = ArgocdCheck('argocd', {}, [instance])
     dd_run_check(check)
@@ -72,10 +75,12 @@ def test_empty_instance(dd_run_check):
         dd_run_check(check)
 
 
-def test_app_controller_service_check(dd_run_check, aggregator, mock_http_response):
+def test_app_controller_service_check(dd_run_check, aggregator, fake_http_response):
     # Test for transformer. The prometheus source submits a 1 or 0. 1 being OK and 0 being CRITICAL.
     # Anything else will be reported as UNKNOWN.
-    mock_http_response(file_path=get_fixture_path('app_controller_metrics.txt'))
+    fake_http_response(
+        MOCKED_APP_CONTROLLER_INSTANCE['app_controller_endpoint'], read_fixture('app_controller_metrics.txt')
+    )
     check = ArgocdCheck('argocd', {}, [MOCKED_APP_CONTROLLER_INSTANCE])
     dd_run_check(check)
 
@@ -99,3 +104,24 @@ def test_app_controller_service_check(dd_run_check, aggregator, mock_http_respon
         ServiceCheck.UNKNOWN,
         tags=['endpoint:http://app_controller:8082', 'name:faz'],
     )
+
+
+def test_both_collectors_disabled_raises(dd_run_check):
+    check = ArgocdCheck('argocd', {}, [{"collect_openmetrics": False, "collect_genresources": False}])
+    with pytest.raises(Exception, match="Enable at least one of"):
+        dd_run_check(check)
+
+
+def test_genresources_only_mode_skips_the_metrics_scrape(aggregator, dd_run_check):
+    instance = {
+        "collect_openmetrics": False,
+        "collect_genresources": True,
+        "genresources_endpoint": "https://argocd.example.com",
+        "genresources_stream_applications_enabled": False,
+    }
+    check = ArgocdCheck('argocd', {}, [instance])
+    with patch.object(ArgocdResourceCollector, "collect") as collect:
+        dd_run_check(check)
+
+    collect.assert_called_once()  # the generic resources collector still runs
+    assert aggregator.metric_names == []  # ...but nothing is scraped from the OpenMetrics endpoints

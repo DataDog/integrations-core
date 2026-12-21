@@ -4,9 +4,14 @@
 import logging
 import os
 import socket
-from typing import Any, Dict, Iterator, List, Mapping, Optional, Pattern, Sequence, Tuple, Union  # noqa: F401
+from typing import Any, Callable, Dict, Iterator, List, Mapping, Optional, Pattern, Sequence, Tuple, Union  # noqa: F401
 
 import yaml
+
+try:
+    from yaml import CSafeLoader as YamlLoader
+except ImportError:
+    from yaml import SafeLoader as YamlLoader
 
 from .compat import get_config
 from .exceptions import CouldNotDecodeOID, SmiError, UnresolvedOID
@@ -26,14 +31,15 @@ from .types import T  # noqa: F401
 logger = logging.getLogger(__name__)
 
 
-def get_profile_definition(profile):
-    # type: (Dict[str, Any]) -> Dict[str, Any]
+def get_profile_definition(profile, validate_file=None):
+    # type: (Dict[str, Any], Optional[Callable[[str, str], None]]) -> Dict[str, Any]
     """
     Return the definition of an SNMP profile,
     either from the filesystem or from the profile configuration itself.
 
     Parameters:
     * profile (dict)
+    * validate_file: called with the option name and resolved path before each profile file is opened
 
     Returns:
     * definition (dict)
@@ -44,7 +50,7 @@ def get_profile_definition(profile):
     definition_file = profile.get('definition_file')
 
     if definition_file is not None:
-        return _read_profile_definition(definition_file)
+        return _read_profile_definition(definition_file, 'definition_file', validate_file)
 
     return profile['definition']
 
@@ -85,16 +91,30 @@ def _resolve_definition_file(definition_file):
     return os.path.join(_get_profiles_site_root(), definition_file)
 
 
-def _read_profile_definition(definition_file):
-    # type: (str) -> Dict[str, Any]
+def is_managed_profile_path(definition_file: str) -> bool:
+    """
+    Return whether a profile file, resolved as the loader does, is inside the Agent-managed profile directories.
+
+    Files there are installed by the Agent or the administrator. The real path is compared, so a symlink that
+    leaves the directories is not managed.
+    """
+    real = os.path.realpath(_resolve_definition_file(definition_file))
+    roots = (_get_profiles_confd_user_root(), _get_profiles_confd_default_root(), _get_profiles_site_root())
+    return any(real == root or real.startswith(root + os.sep) for root in map(os.path.realpath, roots))
+
+
+def _read_profile_definition(definition_file, option='definition_file', validate_file=None):
+    # type: (str, str, Optional[Callable[[str, str], None]]) -> Dict[str, Any]
     definition_file = _resolve_definition_file(definition_file)
+    if validate_file is not None:
+        validate_file(option, definition_file)
 
     with open(definition_file) as f:
-        return yaml.safe_load(f)
+        return yaml.load(f, Loader=YamlLoader)
 
 
-def recursively_expand_base_profiles(definition):
-    # type: (Dict[str, Any]) -> None
+def recursively_expand_base_profiles(definition, validate_file=None):
+    # type: (Dict[str, Any], Optional[Callable[[str, str], None]]) -> None
     """
     Update `definition` in-place with the contents of base profile files listed in the 'extends' section.
 
@@ -107,8 +127,11 @@ def recursively_expand_base_profiles(definition):
     extends = definition.get('extends', [])
 
     for filename in extends:
-        base_definition = _read_profile_definition(filename)
-        recursively_expand_base_profiles(base_definition)
+        base_definition = _read_profile_definition(filename, 'extends', validate_file)
+        # A managed file's own references were written by whoever manages the profile directories, not chosen
+        # by the configuration, so they are not validated.
+        child_validate = validate_file if validate_file is not None and not is_managed_profile_path(filename) else None
+        recursively_expand_base_profiles(base_definition, child_validate)
 
         base_metrics = base_definition.get('metrics', [])
         existing_metrics = definition.get('metrics', [])

@@ -7,7 +7,6 @@ import os
 from contextlib import contextmanager
 from time import sleep
 
-import mock
 import pytest
 import requests
 
@@ -19,17 +18,22 @@ from datadog_checks.gitlab import GitlabCheck
 from .common import (
     ALLOWED_METRICS,
     CUSTOM_TAGS,
+    EXPORTERS_ENABLED,
     GITLAB_GITALY_PROMETHEUS_ENDPOINT,
     GITLAB_HEALTH_ENDPOINT,
     GITLAB_LIVENESS_ENDPOINT,
     GITLAB_LOCAL_GITALY_PROMETHEUS_PORT,
     GITLAB_LOCAL_PORT,
     GITLAB_LOCAL_PROMETHEUS_PORT,
+    GITLAB_LOCAL_SIDEKIQ_PROMETHEUS_PORT,
+    GITLAB_LOCAL_WORKHORSE_PROMETHEUS_PORT,
     GITLAB_PROMETHEUS_ENDPOINT,
     GITLAB_READINESS_ENDPOINT,
+    GITLAB_SIDEKIQ_PROMETHEUS_ENDPOINT,
     GITLAB_TEST_API_TOKEN,
     GITLAB_TEST_PASSWORD,
     GITLAB_URL,
+    GITLAB_WORKHORSE_PROMETHEUS_ENDPOINT,
     HERE,
     HOST,
     PROMETHEUS_ENDPOINT,
@@ -59,6 +63,8 @@ def dd_environment():
         'GITLAB_LOCAL_PORT': str(GITLAB_LOCAL_PORT),
         'GITLAB_LOCAL_PROMETHEUS_PORT': str(GITLAB_LOCAL_PROMETHEUS_PORT),
         'GITLAB_LOCAL_GITALY_PROMETHEUS_PORT': str(GITLAB_LOCAL_GITALY_PROMETHEUS_PORT),
+        'GITLAB_LOCAL_WORKHORSE_PROMETHEUS_PORT': str(GITLAB_LOCAL_WORKHORSE_PROMETHEUS_PORT),
+        'GITLAB_LOCAL_SIDEKIQ_PROMETHEUS_PORT': str(GITLAB_LOCAL_SIDEKIQ_PROMETHEUS_PORT),
     }
 
     conditions = []
@@ -75,6 +81,14 @@ def dd_environment():
                 CheckEndpoints(GITLAB_HEALTH_ENDPOINT, attempts=100, wait=10),
             ]
         )
+
+        if EXPORTERS_ENABLED:
+            conditions.extend(
+                [
+                    CheckEndpoints(GITLAB_WORKHORSE_PROMETHEUS_ENDPOINT, attempts=100, wait=10),
+                    CheckEndpoints(GITLAB_SIDEKIQ_PROMETHEUS_ENDPOINT, attempts=100, wait=10),
+                ]
+            )
 
     with docker_run(
         compose_file=os.path.join(HERE, 'compose', 'docker-compose.yml'),
@@ -93,6 +107,14 @@ def dd_environment():
                 {
                     'openmetrics_endpoint': GITLAB_PROMETHEUS_ENDPOINT,
                     'gitaly_server_endpoint': GITLAB_GITALY_PROMETHEUS_ENDPOINT,
+                    **(
+                        {
+                            'workhorse_endpoint': GITLAB_WORKHORSE_PROMETHEUS_ENDPOINT,
+                            'sidekiq_endpoint': GITLAB_SIDEKIQ_PROMETHEUS_ENDPOINT,
+                        }
+                        if EXPORTERS_ENABLED
+                        else {}
+                    ),
                     'gitlab_url': GITLAB_URL,
                     'disable_ssl_validation': True,
                     'tags': CUSTOM_TAGS,
@@ -102,64 +124,29 @@ def dd_environment():
 
 
 @pytest.fixture()
-def mock_data():
-    with mock.patch(
-        'requests.Session.get',
-        side_effect=mocked_requests_get,
+def mock_data(fake_http_response):
+    fixtures = os.path.join(os.path.dirname(__file__), 'fixtures')
+
+    with open(os.path.join(fixtures, 'readiness_check.json')) as f:
+        readiness = json.load(f)
+    # The legacy check queries the readiness endpoint without parameters, the OpenMetrics V2 check with `?all=1`.
+    for url in (GITLAB_READINESS_ENDPOINT, '{}?all=1'.format(GITLAB_READINESS_ENDPOINT)):
+        fake_http_response(url, json_data=readiness)
+
+    fake_http_response(GITLAB_LIVENESS_ENDPOINT)
+    fake_http_response(GITLAB_HEALTH_ENDPOINT)
+
+    for url, fixture in (
+        (GITLAB_PROMETHEUS_ENDPOINT, 'metrics.txt'),
+        (GITLAB_GITALY_PROMETHEUS_ENDPOINT, 'gitaly.txt'),
+        (GITLAB_WORKHORSE_PROMETHEUS_ENDPOINT, 'workhorse.txt'),
+        (GITLAB_SIDEKIQ_PROMETHEUS_ENDPOINT, 'sidekiq.txt'),
     ):
-        yield
+        with open(os.path.join(fixtures, fixture), 'rb') as f:
+            fake_http_response(url, f.read(), headers={'Content-Type': 'text/plain'})
 
-
-def mocked_requests_get(*args, **kwargs):
-    url = args[0]
-
-    if url.startswith("http://{}:{}/-/readiness".format(HOST, GITLAB_LOCAL_PORT)):
-        f_name = os.path.join(os.path.dirname(__file__), 'fixtures', 'readiness_check.json')
-        with open(f_name, 'r') as f:
-            text_data = f.read()
-            response = mock.MagicMock()
-            response.status_code = 200
-            response.json.return_value = json.loads(text_data)
-            return response
-
-    elif url == "http://{}:{}/-/liveness".format(HOST, GITLAB_LOCAL_PORT) or url == "http://{}:{}/-/health".format(
-        HOST, GITLAB_LOCAL_PORT
-    ):
-        response = mock.MagicMock()
-        response.status_code = 200
-        return response
-    elif url == "http://{}:{}/-/metrics".format(HOST, GITLAB_LOCAL_PORT):
-        f_name = os.path.join(os.path.dirname(__file__), 'fixtures', 'metrics.txt')
-
-        with open(f_name, 'r') as f:
-            text_data = f.read()
-            return mock.MagicMock(
-                status_code=200,
-                iter_lines=lambda **kwargs: text_data.split("\n"),
-                headers={'Content-Type': "text/plain"},
-            )
-    elif url == "http://{}:{}/metrics".format(HOST, GITLAB_LOCAL_GITALY_PROMETHEUS_PORT):
-        f_name = os.path.join(os.path.dirname(__file__), 'fixtures', 'gitaly.txt')
-
-        with open(f_name, 'r') as f:
-            text_data = f.read()
-            return mock.MagicMock(
-                status_code=200,
-                iter_lines=lambda **kwargs: text_data.split("\n"),
-                headers={'Content-Type': "text/plain"},
-            )
-    elif url == "http://{}:{}/api/v4/version".format(HOST, GITLAB_LOCAL_PORT) or url == "http://{}:{}/-/health".format(
-        HOST, GITLAB_LOCAL_PORT
-    ):
-        f_name = os.path.join(os.path.dirname(__file__), 'fixtures', 'version.json')
-        with open(f_name, 'r') as f:
-            text_data = f.read()
-            response = mock.MagicMock()
-            response.status_code = 200
-            response.json.return_value = text_data
-            return response
-
-    pytest.fail("url `{}` not registered".format(args[0]))
+    with open(os.path.join(fixtures, 'version.json')) as f:
+        fake_http_response('{}/api/v4/version'.format(GITLAB_URL), json_data=json.load(f))
 
 
 @pytest.fixture()

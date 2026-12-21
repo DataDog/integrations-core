@@ -3,10 +3,9 @@
 # Licensed under a 3-clause BSD style license (see LICENSE)
 from collections import namedtuple
 
-from requests.structures import CaseInsensitiveDict
-
 from datadog_checks.base import ConfigurationError, ensure_unicode, is_affirmative
 from datadog_checks.base.utils.headers import headers as agent_headers
+from datadog_checks.base.utils.http_protocol import HTTPHeaders
 
 DEFAULT_EXPECTED_CODE = r'(1|2|3)\d\d'
 
@@ -31,6 +30,7 @@ Config = namedtuple(
         'check_hostname',
         'stream',
         'use_cert_from_response',
+        'enable_http_outcome_tag',
     ],
 )
 
@@ -47,11 +47,7 @@ def from_instance(instance, default_ca_certs=None):
     http_response_status_code = str(instance.get('http_response_status_code', DEFAULT_EXPECTED_CODE))
     config_headers = instance.get('headers', {})
     default_headers = is_affirmative(instance.get("include_default_headers", True))
-    if default_headers:
-        headers = CaseInsensitiveDict(agent_headers({}))
-    else:
-        headers = CaseInsensitiveDict({})
-    headers.update(config_headers)
+    headers = HTTPHeaders({**(agent_headers({}) if default_headers else {}), **config_headers})
     url = instance.get('url')
     if url is not None:
         url = ensure_unicode(url)
@@ -72,6 +68,7 @@ def from_instance(instance, default_ca_certs=None):
     use_cert_from_response = is_affirmative(instance.get('use_cert_from_response', False))
     if use_cert_from_response:
         stream = True
+    enable_http_outcome_tag = is_affirmative(instance.get('enable_http_outcome_tag', False))
 
     return Config(
         url,
@@ -91,4 +88,5 @@ def from_instance(instance, default_ca_certs=None):
         check_hostname,
         stream,
         use_cert_from_response,
+        enable_http_outcome_tag,
     )

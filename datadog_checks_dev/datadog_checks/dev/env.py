@@ -89,11 +89,11 @@ def environment_run(
         attempts = 2
 
     if attempts is not None:
-        # This is only called in case the function failed
-        def after(retry_state):
+        # Tear down only between retry attempts so `on_error` still sees the failed environment on the last attempt.
+        def before_sleep(retry_state):
             down()
 
-        @retry(wait=wait_fixed(attempts_wait), stop=stop_after_attempt(attempts), after=after)
+        @retry(wait=wait_fixed(attempts_wait), stop=stop_after_attempt(attempts), before_sleep=before_sleep)
         def set_up_with_retry():
             return set_up()
 
@@ -120,8 +120,16 @@ def environment_run(
                 if result:
                     yield deserialize_data(result)
         except BaseException as exc:
-            if on_error is not None:
-                on_error(exc)
+            try:
+                if on_error is not None:
+                    on_error(exc)
+            finally:
+                # Under `ddev env start`, nothing else can remove a failed setup
+                if not tear_down_env() and not isinstance(exc, GeneratorExit):
+                    try:
+                        down()
+                    except Exception as cleanup_exc:
+                        exc.add_note(f'Tearing down the failed environment also failed: {cleanup_exc!r}')
             raise
         finally:
             if tear_down_env():

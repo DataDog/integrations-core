@@ -11,6 +11,14 @@ import pytest
 
 from datadog_checks.sqlserver import SQLServer
 from datadog_checks.sqlserver.const import (
+    ENGINE_EDITION_AZURE_MANAGED_INSTANCE,
+    ENGINE_EDITION_AZURE_SYNAPSE_ANALYTICS,
+    ENGINE_EDITION_AZURE_SYNAPSE_SERVERLESS_POOL,
+    ENGINE_EDITION_ENTERPRISE,
+    ENGINE_EDITION_EXPRESS,
+    ENGINE_EDITION_SQL_DATABASE,
+    ENGINE_EDITION_STANDARD,
+    SQLSERVER_PARAMETER_LIMIT,
     STATIC_INFO_ENGINE_EDITION,
     STATIC_INFO_MAJOR_VERSION,
     STATIC_INFO_SERVERNAME,
@@ -20,6 +28,7 @@ from datadog_checks.sqlserver.database_metrics import (
     SqlserverAoMetrics,
     SqlserverAvailabilityGroupsMetrics,
     SqlserverAvailabilityReplicasMetrics,
+    SqlserverCpuMetrics,
     SqlserverDatabaseBackupMetrics,
     SqlserverDatabaseFilesMetrics,
     SqlserverDatabaseReplicationStatsMetrics,
@@ -37,10 +46,12 @@ from datadog_checks.sqlserver.database_metrics import (
     SqlserverTableSizeMetrics,
     SqlserverTempDBFileSpaceUsageMetrics,
 )
+from datadog_checks.sqlserver.sqlserver import KEY_PREFIX
 from datadog_checks.sqlserver.utils import Database
 
 from .common import (
     CHECK_NAME,
+    CPU_METRICS,
     SQLSERVER_ENGINE_EDITION,
     SQLSERVER_MAJOR_VERSION,
     SQLSERVER_YEAR,
@@ -54,6 +65,115 @@ STATIC_SERVER_INFO = {
     STATIC_INFO_ENGINE_EDITION: SQLSERVER_ENGINE_EDITION,
     STATIC_INFO_MAJOR_VERSION: SQLSERVER_MAJOR_VERSION,
 }
+
+AUTODISCOVERY_FILTERED_INSTANCE_METRICS = [
+    'sqlserver.files.size_on_disk',
+    'sqlserver.database.user_access',
+    'sqlserver.database.backup_count',
+]
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    'database_metric_class',
+    [SqlserverFileStatsMetrics, SqlserverDatabaseStatsMetrics, SqlserverDatabaseBackupMetrics],
+)
+def test_instance_level_database_metrics_stay_within_parameter_limit(
+    init_config,
+    instance_docker_metrics,
+    database_metric_class,
+):
+    databases = [f'database_{index}' for index in range(SQLSERVER_PARAMETER_LIMIT + 1)]
+    sqlserver_check = SQLServer(CHECK_NAME, init_config, [instance_docker_metrics])
+    database_metrics = database_metric_class(
+        config=sqlserver_check._config,
+        new_query_executor=sqlserver_check._new_query_executor,
+        server_static_info=STATIC_SERVER_INFO,
+        execute_query_handler=sqlserver_check.execute_query_raw,
+        databases=databases,
+    )
+
+    query_params = [query.get('params', ()) for query in database_metrics.queries]
+
+    assert all(len(params) <= SQLSERVER_PARAMETER_LIMIT for params in query_params)
+    assert [database for params in query_params for database in params] == databases
+
+
+@pytest.mark.integration
+@pytest.mark.usefixtures('dd_environment')
+@pytest.mark.parametrize(
+    'database_metric_class, metric_name',
+    [
+        (SqlserverFileStatsMetrics, 'sqlserver.files.size_on_disk'),
+        (SqlserverDatabaseStatsMetrics, 'sqlserver.database.state'),
+        (SqlserverDatabaseBackupMetrics, 'sqlserver.database.backup_count'),
+    ],
+)
+def test_instance_level_database_metrics_collect_all_batches(
+    aggregator,
+    init_config,
+    instance_docker_metrics,
+    database_metric_class: type,
+    metric_name: str,
+):
+    """SDBM-3131: full batches must execute through the configured SQL Server driver."""
+    # Isolate the parameter limit from the cost of DB_NAME permission checks on large synthetic filters.
+    instance_docker_metrics.update(username='sa', password='Password123')
+    databases = [f'sdbm_3131_missing_{index}' for index in range(2 * SQLSERVER_PARAMETER_LIMIT + 1)]
+    expected_databases = ['master', 'msdb', 'tempdb']
+    for index, database in enumerate(expected_databases):
+        databases[index * SQLSERVER_PARAMETER_LIMIT] = database
+
+    sqlserver_check = SQLServer(CHECK_NAME, init_config, [instance_docker_metrics])
+    database_metrics = database_metric_class(
+        config=sqlserver_check._config,
+        new_query_executor=sqlserver_check._new_query_executor,
+        server_static_info=STATIC_SERVER_INFO,
+        execute_query_handler=sqlserver_check.execute_query_raw,
+        databases=databases,
+    )
+
+    with sqlserver_check.connection.open_managed_default_connection(KEY_PREFIX):
+        database_metrics.execute()
+
+    for database in expected_databases:
+        aggregator.assert_metric_has_tag(metric_name, f'db:{database}')
+
+
+@pytest.mark.integration
+@pytest.mark.usefixtures('dd_environment')
+@pytest.mark.parametrize('metric_name', AUTODISCOVERY_FILTERED_INSTANCE_METRICS)
+def test_instance_level_database_metrics_respect_autodiscovery(
+    aggregator,
+    dd_run_check,
+    init_config,
+    instance_docker_metrics,
+    metric_name,
+):
+    instance_docker_metrics['database_autodiscovery'] = True
+    instance_docker_metrics['autodiscovery_include'] = ['master']
+
+    sqlserver_check = SQLServer(CHECK_NAME, init_config, [instance_docker_metrics])
+    dd_run_check(sqlserver_check)
+
+    aggregator.assert_metric_has_tag(metric_name, 'db:master')
+    aggregator.assert_metric_has_tag(metric_name, 'db:msdb', count=0)
+
+
+@pytest.mark.integration
+@pytest.mark.usefixtures('dd_environment')
+def test_instance_level_database_metrics_remain_unfiltered_without_autodiscovery(
+    aggregator,
+    dd_run_check,
+    init_config,
+    instance_docker_metrics,
+):
+    sqlserver_check = SQLServer(CHECK_NAME, init_config, [instance_docker_metrics])
+    dd_run_check(sqlserver_check)
+
+    for metric_name in AUTODISCOVERY_FILTERED_INSTANCE_METRICS:
+        aggregator.assert_metric_has_tag(metric_name, 'db:master')
+        aggregator.assert_metric_has_tag(metric_name, 'db:msdb')
 
 
 @pytest.mark.integration
@@ -255,6 +375,89 @@ def test_sqlserver_ao_metrics(
                 aggregator.assert_metric(metric_name, value=metric_value, tags=expected_tags)
 
 
+def test_sqlserver_availability_groups_query_uses_parameterized_queries(init_config, instance_docker_metrics):
+    ag_with_quotes = "AG1'; DROP TABLE foo; --"
+    instance_docker_metrics['database_metrics'] = {
+        'ao_metrics': {'enabled': True, 'availability_group': ag_with_quotes},
+    }
+    sqlserver_check = SQLServer(CHECK_NAME, init_config, [instance_docker_metrics])
+    metrics = SqlserverAvailabilityGroupsMetrics(
+        config=sqlserver_check._config,
+        new_query_executor=sqlserver_check._new_query_executor,
+        server_static_info=STATIC_SERVER_INFO,
+        execute_query_handler=mock.MagicMock(),
+    )
+    q = metrics.queries[0]
+    assert "resource_group_id = ?" in q['query']
+    assert q['params'] == (ag_with_quotes,)
+
+
+def test_sqlserver_database_replication_stats_query_uses_parameterized_queries(init_config, instance_docker_metrics):
+    ag_with_quotes = "AG1'; DROP TABLE foo; --"
+    instance_docker_metrics['database_metrics'] = {
+        'ao_metrics': {'enabled': True, 'availability_group': ag_with_quotes},
+    }
+    sqlserver_check = SQLServer(CHECK_NAME, init_config, [instance_docker_metrics])
+    metrics = SqlserverDatabaseReplicationStatsMetrics(
+        config=sqlserver_check._config,
+        new_query_executor=sqlserver_check._new_query_executor,
+        server_static_info=STATIC_SERVER_INFO,
+        execute_query_handler=mock.MagicMock(),
+    )
+    q = metrics.queries[0]
+    assert "resource_group_id = ?" in q['query']
+    assert q['params'] == (ag_with_quotes,)
+
+
+def test_sqlserver_availability_replicas_query_uses_parameterized_queries(init_config, instance_docker_metrics):
+    ag_with_quotes = "AG1'; DROP TABLE foo; --"
+    db_with_quotes = "mydb'; DROP TABLE bar; --"
+    instance_docker_metrics['database_metrics'] = {
+        'ao_metrics': {'enabled': True, 'availability_group': ag_with_quotes, 'ao_database': db_with_quotes},
+    }
+    sqlserver_check = SQLServer(CHECK_NAME, init_config, [instance_docker_metrics])
+    metrics = SqlserverAvailabilityReplicasMetrics(
+        config=sqlserver_check._config,
+        new_query_executor=sqlserver_check._new_query_executor,
+        server_static_info=STATIC_SERVER_INFO,
+        execute_query_handler=mock.MagicMock(),
+    )
+    q = metrics.queries[0]
+    assert "resource_group_id = ?" in q['query']
+    assert "database_name = ?" in q['query']
+    assert q['params'] == (ag_with_quotes, db_with_quotes)
+
+
+@pytest.mark.parametrize(
+    'engine_edition, major_version, expected',
+    [
+        (ENGINE_EDITION_AZURE_MANAGED_INSTANCE, 12, True),
+        (ENGINE_EDITION_SQL_DATABASE, 12, False),
+        (SQLSERVER_ENGINE_EDITION, 12, False),
+        (SQLSERVER_ENGINE_EDITION, 13, True),
+    ],
+)
+def test_sqlserver_ao_metrics_secondary_lag_support(
+    init_config, instance_docker_metrics, engine_edition, major_version, expected
+):
+    instance_docker_metrics['database_metrics'] = {
+        'ao_metrics': {'enabled': True},
+    }
+    sqlserver_check = SQLServer(CHECK_NAME, init_config, [instance_docker_metrics])
+    ao_metrics = SqlserverAoMetrics(
+        config=sqlserver_check._config,
+        new_query_executor=sqlserver_check._new_query_executor,
+        server_static_info={
+            STATIC_INFO_ENGINE_EDITION: engine_edition,
+            STATIC_INFO_MAJOR_VERSION: major_version,
+        },
+        execute_query_handler=mock.MagicMock(),
+    )
+
+    assert ("DRS.secondary_lag_seconds" in ao_metrics.queries[0]['query']) is expected
+    assert ("sqlserver.ao.secondary_lag_seconds" in ao_metrics.metric_names()[0]) is expected
+
+
 @pytest.mark.integration
 @pytest.mark.usefixtures('dd_environment')
 @pytest.mark.parametrize('include_ao_metrics', [True, False])
@@ -287,7 +490,7 @@ def test_sqlserver_availability_groups_metrics(
 
     sqlserver_check = SQLServer(CHECK_NAME, init_config, [instance_docker_metrics])
 
-    def execute_query_handler_mocked(query, db=None):
+    def execute_query_handler_mocked(query, db=None, params=None):
         return mocked_results
 
     availability_groups_metrics = SqlserverAvailabilityGroupsMetrics(
@@ -298,9 +501,9 @@ def test_sqlserver_availability_groups_metrics(
     )
 
     if availability_group:
-        assert availability_groups_metrics.queries[0]['query'].endswith(
-            f" where resource_group_id = '{availability_group}'"
-        )
+        q = availability_groups_metrics.queries[0]
+        assert "resource_group_id = ?" in q['query']
+        assert q.get('params') == (availability_group,)
 
     sqlserver_check._database_metrics = [availability_groups_metrics]
 
@@ -339,25 +542,31 @@ def test_sqlserver_availability_groups_metrics(
         pytest.param(
             None,
             None,
-            [('AG1', 'AG1', 'aoag_secondary', 'SYNCHRONIZED', 2), ('AG1', 'AG1', 'aoag_primary', 'SYNCHRONIZED', 2)],
+            [
+                ('AG1', 'AG1', 'aoag_secondary', 'HEALTHY', 2),
+                ('AG1', 'AG1', 'aoag_primary', 'HEALTHY', 2),
+            ],
             id='no availability_group, no only_emit_local',
         ),
         pytest.param(
             'AG1',
             None,
-            [('AG1', 'AG1', 'aoag_secondary', 'SYNCHRONIZED', 2), ('AG1', 'AG1', 'aoag_primary', 'SYNCHRONIZED', 2)],
+            [
+                ('AG1', 'AG1', 'aoag_secondary', 'HEALTHY', 2),
+                ('AG1', 'AG1', 'aoag_primary', 'HEALTHY', 2),
+            ],
             id='availability_group set, no only_emit_local',
         ),
         pytest.param(
             None,
             True,
-            [('AG1', 'AG1', 'aoag_primary', 'SYNCHRONIZED', 2)],
+            [('AG1', 'AG1', 'aoag_primary', 'HEALTHY', 2)],
             id='no availability_group, only_emit_local is True',
         ),
         pytest.param(
             'AG1',
             True,
-            [('AG1', 'AG1', 'aoag_primary', 'SYNCHRONIZED', 2)],
+            [('AG1', 'AG1', 'aoag_primary', 'HEALTHY', 2)],
             id='availability_group set, only_emit_local is True',
         ),
     ],
@@ -383,7 +592,7 @@ def test_sqlserver_database_replication_stats_metrics(
 
     sqlserver_check = SQLServer(CHECK_NAME, init_config, [instance_docker_metrics])
 
-    def execute_query_handler_mocked(query, db=None):
+    def execute_query_handler_mocked(query, db=None, params=None):
         return mocked_results
 
     database_replication_stats_metrics = SqlserverDatabaseReplicationStatsMetrics(
@@ -394,7 +603,8 @@ def test_sqlserver_database_replication_stats_metrics(
     )
 
     if availability_group:
-        assert f"resource_group_id = '{availability_group}'" in database_replication_stats_metrics.queries[0]['query']
+        assert "resource_group_id = ?" in database_replication_stats_metrics.queries[0]['query']
+        assert availability_group in database_replication_stats_metrics.queries[0].get('params', ())
     if only_emit_local:
         assert "is_local = 1" in database_replication_stats_metrics.queries[0]['query']
 
@@ -524,7 +734,7 @@ def test_sqlserver_availability_replicas_metrics(
 
     sqlserver_check = SQLServer(CHECK_NAME, init_config, [instance_docker_metrics])
 
-    def execute_query_handler_mocked(query, db=None):
+    def execute_query_handler_mocked(query, db=None, params=None):
         return mocked_results
 
     availability_replicas_metrics = SqlserverAvailabilityReplicasMetrics(
@@ -535,11 +745,13 @@ def test_sqlserver_availability_replicas_metrics(
     )
 
     if availability_group:
-        assert f"resource_group_id = '{availability_group}'" in availability_replicas_metrics.queries[0]['query']
+        assert "resource_group_id = ?" in availability_replicas_metrics.queries[0]['query']
+        assert availability_group in availability_replicas_metrics.queries[0].get('params', ())
     if only_emit_local:
         assert "is_local = 1" in availability_replicas_metrics.queries[0]['query']
     if ao_database:
-        assert f"database_name = '{ao_database}'" in availability_replicas_metrics.queries[0]['query']
+        assert "database_name = ?" in availability_replicas_metrics.queries[0]['query']
+        assert ao_database in availability_replicas_metrics.queries[0].get('params', ())
 
     sqlserver_check._database_metrics = [availability_replicas_metrics]
 
@@ -634,6 +846,72 @@ def test_sqlserver_fci_metrics(
             ] + tags
             for metric_name, metric_value in metrics:
                 aggregator.assert_metric(metric_name, value=metric_value, tags=expected_tags)
+
+
+@pytest.mark.integration
+@pytest.mark.usefixtures('dd_environment')
+def test_sqlserver_fci_metrics_without_cluster_name(
+    aggregator,
+    dd_run_check,
+    init_config,
+    instance_docker_metrics,
+):
+    """When sys.dm_hadr_cluster has no rows (HADR not configured), the OUTER APPLY returns NULL
+    for cluster_name. FCI metrics should still be collected, and the failover_cluster tag should
+    be omitted thanks to the tag_not_null column type."""
+    instance_docker_metrics['database_autodiscovery'] = True
+    instance_docker_metrics['database_metrics'] = {
+        'fci_metrics': {'enabled': True},
+    }
+
+    # Columns: (node_name, status_description, cluster_name, status, is_current_owner)
+    mocked_results = [
+        ('node1', 'up', None, 0, 1),
+        ('node2', 'down', None, 1, 0),
+    ]
+
+    sqlserver_check = SQLServer(CHECK_NAME, init_config, [instance_docker_metrics])
+
+    def execute_query_handler_mocked(query, db=None):
+        return mocked_results
+
+    fci_metrics = SqlserverFciMetrics(
+        config=sqlserver_check._config,
+        new_query_executor=sqlserver_check._new_query_executor,
+        server_static_info=STATIC_SERVER_INFO,
+        execute_query_handler=execute_query_handler_mocked,
+    )
+
+    sqlserver_check._database_metrics = [fci_metrics]
+
+    dd_run_check(sqlserver_check)
+
+    base_tags = sqlserver_check._config.tags + [
+        "database_hostname:{}".format("stubbed.hostname"),
+        "database_instance:{}".format("stubbed.hostname"),
+        "dd.internal.resource:database_instance:{}".format("stubbed.hostname"),
+        "sqlserver_servername:{}".format(sqlserver_check.static_info_cache[STATIC_INFO_SERVERNAME].lower()),
+    ]
+
+    metric_names = fci_metrics.metric_names()[0]
+
+    for node_name, status, _cluster_name, *metric_values in mocked_results:
+        # Metrics should still be emitted with node_name and status tags, but without failover_cluster
+        expected_tags = [
+            f'node_name:{node_name}',
+            f'status:{status}',
+        ] + base_tags
+
+        for metric_name, metric_value in zip(metric_names, metric_values):
+            aggregator.assert_metric(metric_name, value=metric_value, tags=expected_tags)
+
+        # Verify that no failover_cluster tag was emitted (tag_not_null skips NULL values)
+        for metric_name in metric_names:
+            for metric_stub in aggregator.metrics(metric_name):
+                if f'node_name:{node_name}' in metric_stub.tags:
+                    assert all(not tag.startswith('failover_cluster:') for tag in metric_stub.tags), (
+                        "failover_cluster tag should not be present when cluster_name is NULL"
+                    )
 
 
 @pytest.mark.integration
@@ -950,6 +1228,129 @@ def test_sqlserver_index_usage_metrics(
     dd_run_check(sqlserver_check)
     for metric_name in index_usage_metrics.metric_names()[0]:
         aggregator.assert_metric(metric_name, count=0)
+
+
+@pytest.mark.integration
+@pytest.mark.usefixtures('dd_environment')
+@pytest.mark.parametrize(
+    'table_names, expected_tables',
+    [
+        pytest.param([], {'some_table', 'other_table'}, id='unbounded'),
+        pytest.param(['some_table'], {'some_table'}, id='bounded'),
+    ],
+)
+def test_sqlserver_index_usage_metrics_table_names(
+    aggregator,
+    dd_run_check,
+    init_config,
+    instance_docker_metrics,
+    table_names,
+    expected_tables,
+):
+    instance_docker_metrics['database_autodiscovery'] = True
+    instance_docker_metrics['database_metrics'] = {
+        'index_usage_metrics': {'enabled': True, 'enabled_tempdb': False},
+    }
+    instance_docker_metrics['index_usage_table_names'] = table_names
+    mocked_results = [
+        ('master', 'some_index', 'dbo', 'some_table', 10, 20, 30, 40),
+        ('master', 'other_index', 'dbo', 'other_table', 50, 60, 70, 80),
+    ]
+
+    sqlserver_check = SQLServer(CHECK_NAME, init_config, [instance_docker_metrics])
+
+    def execute_query_handler_mocked(query, db=None, params=None):
+        assert "OBJECT_NAME(" not in query
+        if table_names:
+            assert "WHERE o.name IN (?)" in query
+            assert params == tuple(table_names)
+            return [row for row in mocked_results if row[3] in params]
+        assert "WHERE o.name IN" not in query
+        assert params is None
+        return mocked_results
+
+    index_usage_metrics = SqlserverIndexUsageMetrics(
+        config=sqlserver_check._config,
+        new_query_executor=sqlserver_check._new_query_executor,
+        server_static_info=STATIC_SERVER_INFO,
+        execute_query_handler=execute_query_handler_mocked,
+        databases=['master'],
+    )
+    sqlserver_check._database_metrics = [index_usage_metrics]
+
+    dd_run_check(sqlserver_check)
+
+    for metric_name in index_usage_metrics.metric_names()[0]:
+        emitted_tables = {
+            tag.split(':', 1)[1]
+            for metric in aggregator.metrics(metric_name)
+            for tag in metric.tags
+            if tag.startswith('table:')
+        }
+        assert emitted_tables == expected_tables
+
+
+def test_sqlserver_db_fragmentation_query_uses_parameterized_queries(init_config, instance_docker_metrics):
+    instance_docker_metrics['database_autodiscovery'] = True
+    instance_docker_metrics['database_metrics'] = {
+        'db_fragmentation_metrics': {'enabled': True, 'enabled_tempdb': False},
+    }
+    db_with_quotes = "legit_db'; DROP TABLE foo; --"
+
+    sqlserver_check = SQLServer(CHECK_NAME, init_config, [instance_docker_metrics])
+
+    captured_queries = []
+
+    def capture_new_query_executor(queries, **kwargs):
+        captured_queries.extend(queries)
+        return mock.MagicMock()
+
+    db_fragmentation_metrics = SqlserverDBFragmentationMetrics(
+        config=sqlserver_check._config,
+        new_query_executor=capture_new_query_executor,
+        server_static_info=STATIC_SERVER_INFO,
+        execute_query_handler=mock.MagicMock(),
+        databases=[db_with_quotes],
+    )
+
+    db_fragmentation_metrics._build_query_executors()
+
+    assert len(captured_queries) == 1
+    q = captured_queries[0]
+    assert "DB_ID(?)" in q['query']
+    assert q['params'] == (db_with_quotes,)
+
+
+def test_sqlserver_db_fragmentation_object_names_uses_parameterized_queries(init_config, instance_docker_metrics):
+    obj_with_quotes = "my_obj'; DROP TABLE foo; --"
+    instance_docker_metrics['database_autodiscovery'] = True
+    instance_docker_metrics['database_metrics'] = {
+        'db_fragmentation_metrics': {'enabled': True, 'enabled_tempdb': False},
+    }
+    instance_docker_metrics['db_fragmentation_object_names'] = [obj_with_quotes]
+
+    sqlserver_check = SQLServer(CHECK_NAME, init_config, [instance_docker_metrics])
+
+    captured_queries = []
+
+    def capture_new_query_executor(queries, **kwargs):
+        captured_queries.extend(queries)
+        return mock.MagicMock()
+
+    db_fragmentation_metrics = SqlserverDBFragmentationMetrics(
+        config=sqlserver_check._config,
+        new_query_executor=capture_new_query_executor,
+        server_static_info=STATIC_SERVER_INFO,
+        execute_query_handler=mock.MagicMock(),
+        databases=['master'],
+    )
+
+    db_fragmentation_metrics._build_query_executors()
+
+    assert len(captured_queries) == 1
+    q = captured_queries[0]
+    assert "IN (?)" in q['query']
+    assert q['params'] == ('master', obj_with_quotes)
 
 
 @pytest.mark.integration
@@ -1344,7 +1745,11 @@ def test_sqlserver_database_files_metrics(
     sqlserver_check = SQLServer(CHECK_NAME, init_config, [instance_docker_metrics])
 
     execute_query_handler_mocked = mock.MagicMock()
-    execute_query_handler_mocked.side_effect = mocked_results
+    execute_query_handler_mocked.return_value = [
+        (db, db, *file_row)
+        for db, database_rows in zip(AUTODISCOVERY_DBS, mocked_results)
+        for file_row in database_rows
+    ]
 
     database_files_metrics = SqlserverDatabaseFilesMetrics(
         config=sqlserver_check._config,
@@ -1368,8 +1773,17 @@ def test_sqlserver_database_files_metrics(
             "sqlserver_servername:{}".format(sqlserver_check.static_info_cache[STATIC_INFO_SERVERNAME].lower()),
         ]
         for db, result in zip(AUTODISCOVERY_DBS, mocked_results):
-            for row in result:
-                file_id, file_type, file_location, file_name, database_files_state_desc, size, space_used, state = row
+            for file_row in result:
+                (
+                    file_id,
+                    file_type,
+                    file_location,
+                    file_name,
+                    database_files_state_desc,
+                    size,
+                    space_used,
+                    state,
+                ) = file_row
                 size *= 8  # size is in pages, 1 page = 8 KB
                 space_used *= 8  # space_used is in pages, 1 page = 8 KB
                 metrics = zip(database_files_metrics.metric_names()[0], [state, size, space_used])
@@ -1384,6 +1798,47 @@ def test_sqlserver_database_files_metrics(
                 ] + tags
                 for metric_name, metric_value in metrics:
                     aggregator.assert_metric(metric_name, value=metric_value, tags=expected_tags)
+
+
+@pytest.mark.parametrize('database_count', [1, 1000])
+def test_database_files_metrics_batch_count_is_bounded(instance_docker_metrics, database_count):
+    instance_docker_metrics['database_metrics'] = {'db_files_metrics': {'enabled': True}}
+    sqlserver_check = SQLServer(CHECK_NAME, {}, [instance_docker_metrics])
+    new_query_executor = mock.MagicMock()
+    database_files_metrics = SqlserverDatabaseFilesMetrics(
+        config=sqlserver_check._config,
+        new_query_executor=new_query_executor,
+        server_static_info=STATIC_SERVER_INFO,
+        execute_query_handler=mock.MagicMock(),
+        databases=[f'database_{index}' for index in range(database_count)],
+    )
+
+    query_executors = database_files_metrics._build_query_executors()
+
+    assert len(query_executors) == 1
+    new_query_executor.assert_called_once()
+    query = new_query_executor.call_args.args[0][0]
+    assert query['params'][0].count('<database>') == database_count
+    assert new_query_executor.call_args.kwargs['executor'].keywords == {'fetch_multiple_results': True}
+
+
+def test_database_files_metrics_keep_database_scoped_queries_on_azure_sql_database(instance_docker_metrics):
+    instance_docker_metrics['database_metrics'] = {'db_files_metrics': {'enabled': True}}
+    sqlserver_check = SQLServer(CHECK_NAME, {}, [instance_docker_metrics])
+    new_query_executor = mock.MagicMock()
+    database_files_metrics = SqlserverDatabaseFilesMetrics(
+        config=sqlserver_check._config,
+        new_query_executor=new_query_executor,
+        server_static_info={**STATIC_SERVER_INFO, STATIC_INFO_ENGINE_EDITION: ENGINE_EDITION_SQL_DATABASE},
+        execute_query_handler=mock.MagicMock(),
+        databases=['database_1', 'database_2'],
+    )
+
+    query_executors = database_files_metrics._build_query_executors()
+
+    assert len(query_executors) == 2
+    executors = [call.kwargs['executor'] for call in new_query_executor.call_args_list]
+    assert [executor.keywords for executor in executors] == [{'db': 'database_1'}, {'db': 'database_2'}]
 
 
 @pytest.mark.integration
@@ -1446,6 +1901,116 @@ def test_sqlserver_table_size_metrics(
             # check that the aggregator got the mocked metrics
             for metric_name, metric_value in metrics:
                 aggregator.assert_metric(metric_name, value=metric_value, tags=expected_tags)
+
+
+@pytest.mark.integration
+@pytest.mark.usefixtures('dd_environment')
+@pytest.mark.parametrize(
+    'table_names, expected_tables',
+    [
+        pytest.param([], {'table1', 'table2'}, id='unbounded'),
+        pytest.param(['table1'], {'table1'}, id='bounded'),
+    ],
+)
+def test_sqlserver_table_size_metrics_table_names(
+    aggregator,
+    dd_run_check,
+    init_config,
+    instance_docker_metrics,
+    table_names,
+    expected_tables,
+):
+    instance_docker_metrics['database_autodiscovery'] = True
+    instance_docker_metrics['database_metrics'] = {
+        'table_size_metrics': {'enabled': True},
+    }
+    instance_docker_metrics['table_size_table_names'] = table_names
+    mocked_results = [
+        ('table1', 'dbo', 'master', 100, 1024, 500, 200),
+        ('table2', 'dbo', 'master', 200, 2048, 1000, 400),
+    ]
+
+    sqlserver_check = SQLServer(CHECK_NAME, init_config, [instance_docker_metrics])
+
+    def execute_query_handler_mocked(query, db=None, params=None):
+        if table_names:
+            assert "WHERE t.name IN (?)" in query
+            assert params == tuple(table_names)
+            return [row for row in mocked_results if row[0] in params]
+        assert "WHERE t.name IN" not in query
+        assert params is None
+        return mocked_results
+
+    table_size_metrics = SqlserverTableSizeMetrics(
+        config=sqlserver_check._config,
+        new_query_executor=sqlserver_check._new_query_executor,
+        server_static_info=STATIC_SERVER_INFO,
+        execute_query_handler=execute_query_handler_mocked,
+        databases=['master'],
+    )
+    sqlserver_check._database_metrics = [table_size_metrics]
+
+    dd_run_check(sqlserver_check)
+
+    for metric_name in table_size_metrics.metric_names()[0]:
+        emitted_tables = {
+            tag.split(':', 1)[1]
+            for metric in aggregator.metrics(metric_name)
+            for tag in metric.tags
+            if tag.startswith('table:')
+        }
+        assert emitted_tables == expected_tables
+
+
+@pytest.mark.parametrize(
+    'metrics_class, database_metrics_config, table_names_option, table_name_filter',
+    [
+        pytest.param(
+            SqlserverIndexUsageMetrics,
+            {'index_usage_metrics': {'enabled': True, 'enabled_tempdb': False}},
+            'index_usage_table_names',
+            'WHERE o.name IN',
+            id='index-usage',
+        ),
+        pytest.param(
+            SqlserverTableSizeMetrics,
+            {'table_size_metrics': {'enabled': True}},
+            'table_size_table_names',
+            'WHERE t.name IN',
+            id='table-size',
+        ),
+    ],
+)
+def test_table_name_filters_stay_within_parameter_limit(
+    init_config,
+    instance_docker_metrics,
+    metrics_class,
+    database_metrics_config,
+    table_names_option,
+    table_name_filter,
+):
+    table_names = [f'table_{n}' for n in range(SQLSERVER_PARAMETER_LIMIT + 1)]
+    instance_docker_metrics['database_metrics'] = database_metrics_config
+    instance_docker_metrics[table_names_option] = table_names
+    sqlserver_check = SQLServer(CHECK_NAME, init_config, [instance_docker_metrics])
+    query_configs = []
+
+    def new_query_executor(queries: list[dict], **_kwargs) -> mock.Mock:
+        query_configs.extend(queries)
+        return mock.Mock()
+
+    metrics = metrics_class(
+        config=sqlserver_check._config,
+        new_query_executor=new_query_executor,
+        server_static_info=STATIC_SERVER_INFO,
+        execute_query_handler=mock.Mock(),
+        databases=['master'],
+    )
+
+    assert len(metrics._build_query_executors()) == 1
+    assert [len(query['params']) for query in query_configs] == [SQLSERVER_PARAMETER_LIMIT, 1]
+    assert [name for query in query_configs for name in query['params']] == table_names
+    assert all(table_name_filter in query['query'] for query in query_configs)
 
 
 @pytest.mark.integration
@@ -1692,3 +2257,170 @@ def test_sqlserver_database_metrics_init(
     assert len(database_file_metrics) == 1
     assert database_file_metrics[0].enabled is True
     assert 'tempdb' in database_file_metrics[0].databases
+
+
+@pytest.mark.unit
+def test_database_metric_operation_tags_are_not_metric_tags(aggregator, init_config, instance_docker_metrics):
+    query = {
+        'name': 'test_query',
+        'query': 'SELECT 1',
+        'columns': [{'name': 'test.metric', 'type': 'gauge'}],
+    }
+    sqlserver_check = SQLServer(CHECK_NAME, init_config, [instance_docker_metrics])
+    query_executor = sqlserver_check._new_query_executor(
+        [query],
+        mock.MagicMock(return_value=[[1]]),
+        extra_tags=['metric:test'],
+        track_operation_time=True,
+        operation_tags=['database:test'],
+    )
+    query_executor.compile_queries()
+    query_executor.execute()
+
+    metric = aggregator.metrics('sqlserver.test.metric')[0]
+    assert 'metric:test' in metric.tags
+    assert 'database:test' not in metric.tags
+
+    operation_time = aggregator.metrics('dd.sqlserver.operation.time')[0]
+    assert 'operation:test_query' in operation_time.tags
+    assert 'database:test' in operation_time.tags
+    assert 'metric:test' not in operation_time.tags
+
+
+@pytest.mark.integration
+@pytest.mark.usefixtures('dd_environment')
+def test_database_metric_operation_time_tracks_enabled_collectors(
+    aggregator,
+    dd_run_check,
+    init_config,
+    instance_docker_metrics,
+):
+    instance_docker_metrics['database_metrics'] = {
+        'file_stats_metrics': {'enabled': False},
+        'task_scheduler_metrics': {'enabled': True},
+    }
+    sqlserver_check = SQLServer(CHECK_NAME, init_config, [instance_docker_metrics])
+    sqlserver_check._database_metrics = [
+        sqlserver_check._new_database_metric_executor(metric_class)
+        for metric_class in (SqlserverFileStatsMetrics, SqlserverOsSchedulersMetrics, SqlserverOsTasksMetrics)
+    ]
+
+    dd_run_check(sqlserver_check)
+
+    operation_tags = sqlserver_check.debug_stats_kwargs()['tags']
+    for operation in ('sys.dm_os_schedulers', 'sys.dm_os_tasks'):
+        aggregator.assert_metric(
+            'dd.sqlserver.operation.time',
+            tags=[f'operation:{operation}'] + operation_tags,
+            hostname=sqlserver_check.resolved_hostname,
+            count=1,
+        )
+    aggregator.assert_metric(
+        'dd.sqlserver.operation.time',
+        tags=['operation:sys.dm_io_virtual_file_stats'] + operation_tags,
+        hostname=sqlserver_check.resolved_hostname,
+        count=0,
+    )
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    'dbm, configured, expected',
+    [
+        (True, None, True),
+        (False, None, False),
+        (True, False, False),
+        (False, True, True),
+    ],
+)
+def test_cpu_metrics_enabled_by_default_only_with_dbm(init_config, instance_docker_metrics, dbm, configured, expected):
+    instance_docker_metrics['dbm'] = dbm
+    if configured is not None:
+        instance_docker_metrics['database_metrics'] = {'cpu_metrics': {'enabled': configured}}
+
+    sqlserver_check = SQLServer(CHECK_NAME, init_config, [instance_docker_metrics])
+
+    assert sqlserver_check._config.database_metrics_config['cpu_metrics']['enabled'] is expected
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    'engine_edition, major_version, expected',
+    [
+        (ENGINE_EDITION_STANDARD, 13, True),
+        (ENGINE_EDITION_ENTERPRISE, 16, True),
+        (ENGINE_EDITION_EXPRESS, 15, True),
+        (ENGINE_EDITION_AZURE_MANAGED_INSTANCE, 12, True),
+        (ENGINE_EDITION_ENTERPRISE, 12, False),
+        (ENGINE_EDITION_SQL_DATABASE, 16, False),
+        (ENGINE_EDITION_AZURE_SYNAPSE_ANALYTICS, 16, False),
+        (ENGINE_EDITION_AZURE_SYNAPSE_SERVERLESS_POOL, 16, False),
+        (None, None, False),
+    ],
+)
+def test_cpu_metrics_gating(init_config, instance_docker_metrics, engine_edition, major_version, expected):
+    instance_docker_metrics['database_metrics'] = {'cpu_metrics': {'enabled': True}}
+    sqlserver_check = SQLServer(CHECK_NAME, init_config, [instance_docker_metrics])
+
+    cpu_metrics = SqlserverCpuMetrics(
+        config=sqlserver_check._config,
+        new_query_executor=sqlserver_check._new_query_executor,
+        server_static_info={
+            STATIC_INFO_ENGINE_EDITION: engine_edition,
+            STATIC_INFO_MAJOR_VERSION: major_version,
+        },
+        execute_query_handler=None,
+    )
+
+    assert cpu_metrics.enabled is expected
+
+
+@pytest.mark.unit
+def test_cpu_metrics_emitted_per_instance(aggregator, init_config, instance_docker_metrics):
+    instance_docker_metrics['database_metrics'] = {'cpu_metrics': {'enabled': True}}
+    sqlserver_check = SQLServer(CHECK_NAME, init_config, [instance_docker_metrics])
+
+    def execute_query_handler_mocked(query, db=None):
+        if 'sys.dm_os_schedulers' in query:
+            return [(52000, 340, 8)]
+        return [(910,)]
+
+    cpu_metrics = SqlserverCpuMetrics(
+        config=sqlserver_check._config,
+        new_query_executor=sqlserver_check._new_query_executor,
+        server_static_info=STATIC_SERVER_INFO,
+        execute_query_handler=execute_query_handler_mocked,
+    )
+
+    cpu_metrics.execute()
+
+    tags = sqlserver_check.tag_manager.get_tags()
+    expected = [
+        ('sqlserver.cpu.usage_ms', 52000, aggregator.MONOTONIC_COUNT),
+        ('sqlserver.cpu.scheduler_delay_ms', 340, aggregator.MONOTONIC_COUNT),
+        ('sqlserver.cpu.online_schedulers', 8, aggregator.GAUGE),
+        ('sqlserver.cpu.signal_wait_ms', 910, aggregator.MONOTONIC_COUNT),
+    ]
+    for metric_name, value, metric_type in expected:
+        aggregator.assert_metric(metric_name, value=value, tags=tags, metric_type=metric_type, count=1)
+    aggregator.assert_all_metrics_covered()
+
+
+@pytest.mark.integration
+@pytest.mark.usefixtures('dd_environment')
+def test_cpu_metrics_collected(aggregator, dd_run_check, init_config, instance_docker_metrics):
+    instance_docker_metrics['database_metrics'] = {'cpu_metrics': {'enabled': True}}
+    sqlserver_check = SQLServer(CHECK_NAME, init_config, [instance_docker_metrics])
+
+    dd_run_check(sqlserver_check)
+    dd_run_check(sqlserver_check)
+
+    for metric_name in CPU_METRICS:
+        aggregator.assert_metric(metric_name, count=2)
+
+    usage = [m.value for m in aggregator.metrics('sqlserver.cpu.usage_ms')]
+    assert 0 < usage[0] <= usage[1]
+
+    cpu_count = aggregator.metrics('sqlserver.server.cpu_count')[-1].value
+    online_schedulers = aggregator.metrics('sqlserver.cpu.online_schedulers')[-1].value
+    assert online_schedulers == cpu_count

@@ -2,8 +2,15 @@
 
 ## Overview
 
-This check monitors [Flink][1]. Datadog collects Flink metrics through Flink's
-[Datadog HTTP Reporter][2], which uses [Datadog's HTTP API][3].
+This check monitors [Flink][1]. Metrics can be collected in one of two ways:
+
+- **Agent-side collection** via Flink's [Prometheus reporter][15], scraped by
+  the Datadog Agent over OpenMetrics. The Datadog API key lives in the Agent,
+  so no secret needs to be set on the Flink side - well suited to
+  Kubernetes/GitOps deployments.
+- **Push collection** via Flink's [Datadog HTTP Reporter][2], where Flink
+  pushes metrics directly to [Datadog's HTTP API][3]. This requires the
+  Datadog API key to be set in Flink's configuration.
 
 **Minimum Agent version:** 7.17.2
 
@@ -16,10 +23,98 @@ No additional installation is needed on your server.
 
 ### Configuration
 
-#### Metric collection
+#### Metric collection - OpenMetrics (recommended for Kubernetes)
+
+1. Configure the [Prometheus reporter][15] in Flink. In your
+   `<FLINK_HOME>/conf/flink-conf.yaml`:
+
+   ```yaml
+   metrics.reporter.prom.factory.class: org.apache.flink.metrics.prometheus.PrometheusReporterFactory
+   metrics.reporter.prom.port: 9249
+   ```
+
+   Unlike the Datadog HTTP Reporter, the Prometheus reporter ignores
+   `metrics.scope.*` overrides -- it uses Flink's internal scope names
+   directly. No extra Flink configuration is required for this
+   integration to recognize the metrics.
+
+2. Edit `flink.d/conf.yaml` (in the Agent's `conf.d/` directory) and set
+   `openmetrics_endpoint` to point at the reporter:
+
+   ```yaml
+   instances:
+     - openmetrics_endpoint: http://<FLINK_HOST>:9249/metrics
+   ```
+
+   In Kubernetes, configure this via Autodiscovery pod annotations:
+
+   ```yaml
+   ad.datadoghq.com/jobmanager.checks: |
+     {
+       "flink": {
+         "init_config": {},
+         "instances": [{"openmetrics_endpoint": "http://%%host%%:9249/metrics"}]
+       }
+     }
+   ```
+
+3. Restart Flink and the Agent.
+
+##### Collect custom metrics
+
+Flink jobs can register their own [custom metrics][16] (for example, an
+operator-scoped counter your operator code emits). By default, this
+integration collects only the metrics documented in [metadata.csv][11], so
+job-specific custom metrics are not collected. Collect them
+with the `extra_metrics` option, mapping the exact raw Prometheus metric name
+Flink exposes to the Datadog metric name you want:
+
+```yaml
+instances:
+  - openmetrics_endpoint: http://<FLINK_HOST>:9249/metrics
+    extra_metrics:
+      - flink_taskmanager_job_task_operator_messageLatency: operator.messageLatency
+```
+
+<div class="alert alert-info">These custom Flink metrics are considered standard metrics in Datadog.</div>
+
+You can also match multiple metrics at once with a regular expression. Keep the
+pattern specific to your own metrics, for example by registering them under a
+dedicated metric group (`getMetricGroup().addGroup("myapp")`) so they share a
+prefix:
+
+```yaml
+instances:
+  - openmetrics_endpoint: http://<FLINK_HOST>:9249/metrics
+    extra_metrics:
+      - ^flink_taskmanager_job_task_operator_myapp_.+
+```
+
+<div class="alert alert-warning">Do not use a pattern that also matches metrics the check already collects, such as <code>^flink_taskmanager_job_task_operator_.+</code>. The pattern takes precedence over the check's own handling of counters, so curated metrics like <code>flink.operator.numRecordsIn</code> stop being reported and are submitted as gauges under their raw name instead.</div>
+
+Metrics collected this way are submitted under Flink's raw Prometheus metric
+name (for example `flink.flink_taskmanager_job_task_operator_myapp_eventsProcessed`)
+rather than a curated Datadog name. A regular expression can match more than
+one metric, so it cannot be mapped to a single custom name.
+
+If a custom metric's exposed type is wrong (for example, Flink reports one of
+your operator's counters as a `gauge`), force the correct type the same way:
+
+```yaml
+instances:
+  - openmetrics_endpoint: http://<FLINK_HOST>:9249/metrics
+    extra_metrics:
+      - flink_taskmanager_job_task_operator_customEventsTotal:
+          name: operator.customEventsTotal
+          type: counter
+```
+
+See the [sample flink.d/conf.yaml][8] for the full `extra_metrics` syntax.
+
+#### Metric collection - Datadog HTTP Reporter (legacy)
 
 <!-- partial
-{{< site-region region="gov" >}}
+{{< site-region region="gov,gov2" >}}
 1. Configure the [StatsD reporter][14] in Flink.
    In your `<FLINK_HOME>/conf/flink-conf.yaml`, add these lines:
    ```yaml
@@ -153,3 +248,5 @@ Need help? Contact [Datadog support][12].
 [11]: https://github.com/DataDog/integrations-core/blob/master/flink/metadata.csv
 [12]: https://docs.datadoghq.com/help/
 [13]: https://nightlies.apache.org/flink/flink-docs-release-1.16/docs/deployment/advanced/logging/
+[15]: https://nightlies.apache.org/flink/flink-docs-stable/docs/deployment/metric_reporters/#prometheus
+[16]: https://nightlies.apache.org/flink/flink-docs-stable/docs/ops/metrics/#registering-metrics

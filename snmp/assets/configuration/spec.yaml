@@ -14,15 +14,26 @@ files:
       - name: loader
         enabled: true
         description: |
-            Check loader to use for all instances.
+            Check implementation to use for all instances:
+            - core: Recommended Go SNMP check built into the Datadog Agent.
+            - python: Legacy Python SNMP check.
 
-            Available loaders:
-            - core: (recommended) Uses new corecheck SNMP integration (faster and lower memory usage)
-            - python: Uses the legacy python SNMP integration
+            An instance-level loader overrides this setting.
+
+            When loader is omitted from both init_config and the instance, the Agent
+            tries implementations in priority order. On Agent 7.69+, the global
+            prioritize_go_check_loader setting in datadog.yaml controls that order:
+            true (the default) tries core first. false tries Python first.
+            If the first implementation cannot load or configure the instance,
+            the Agent tries the other implementation. For SNMP, legacy profiles
+            or metrics can trigger fallback from core to Python.
+
+            Setting loader explicitly selects only that implementation.
+            If it cannot load or configure the instance, no fallback is attempted.
         value:
           example: core
           type: string
-          display_default: python
+          display_default: core
         fleet_configurable: true
       - name: use_device_id_as_hostname
         enabled: true
@@ -46,6 +57,7 @@ files:
         value:
           example: 10
           type: integer
+        fleet_configurable: false
       - name: min_collection_interval
         value:
           example: 15
@@ -54,6 +66,7 @@ files:
           This changes the collection interval of the check. For more information, see:
           https://docs.datadoghq.com/developers/write_agent_check/#collection-interval
           Only available using corecheck SNMP integration with `loader: core` config.
+        fleet_configurable: false
 
       - name: global_metrics
         description: |
@@ -92,6 +105,16 @@ files:
             cisco-asr:
               definition_file: cisco-asr.yaml
         hidden: true
+        fleet_configurable: false
+      - name: use_remote_config_profiles
+        description: |
+          Whether to apply device profiles from the SNMP Profile Manager, managed through Remote Configuration.
+          When enabled, any locally defined profiles are ignored in favor of the remotely-managed profiles.
+        value:
+          type: boolean
+          example: true
+          display_default: false
+        fleet_configurable: true
       - name: refresh_oids_cache_interval
         legacy: true
         description: |
@@ -113,6 +136,7 @@ files:
           type: integer
           example: 3600
           display_default: 0
+        fleet_configurable: false
       - name: optimize_mib_memory_usage
         description: |
           **Experimental** - Setting this flag to true attempts to optimize memory usage related to
@@ -122,12 +146,14 @@ files:
         value:
           type: boolean
           example: false
+        fleet_configurable: false
       - name: mibs_folder
         description: |
           Specify an additional folder for your custom MIB files (python format).
           Only available using python SNMP integration.
         value:
           type: string
+        fleet_configurable: false
       - name: ignore_nonincreasing_oid
         description: |
           Set to true to ignore non increasing OID.
@@ -136,6 +162,7 @@ files:
         value:
           type: boolean
           example: false
+        fleet_configurable: false
       - name: collect_device_metadata
         description: |
           Enable device metadata collection for all instances.
@@ -144,6 +171,7 @@ files:
         value:
           type: boolean
           example: true
+        fleet_configurable: false
       - name: ping
         description: |
           Configure ICMP pings.
@@ -261,13 +289,20 @@ files:
         enabled: true
         fleet_configurable: true
         description: |
-          Check loader to use. Available loaders:
-          - core: (recommended) Uses new corecheck SNMP integration
-          - python: Uses legacy python SNMP integration
+          Check implementation to use for this instance:
+          - core: Recommended Go SNMP check built into the Datadog Agent.
+          - python: Legacy Python SNMP check.
+
+          Overrides init_config.loader. If neither level specifies a loader,
+          the Agent uses its loader priority and fallback behavior, described
+          under init_config.loader.
+
+          Setting loader explicitly selects only that implementation,
+          without fallback.
         value:
           type: string
           example: core
-          display_default: python
+          display_default: core
       - name: use_device_id_as_hostname
         enabled: true
         fleet_configurable: true
@@ -347,24 +382,28 @@ files:
           SNMP v3 specific configuration.
         value:
           type: string
+        fleet_configurable: true
       - name: context_name
         description: |
           Name of your context (optional SNMP v3-only parameter).
           SNMP v3 specific configuration.
         value:
           type: string
+        fleet_configurable: true
       - name: use_global_metrics
         description: |
           Whether or not `global_metrics` should be included for this instance.
         value:
           type: boolean
           example: true
+        fleet_configurable: false
       - name: profile
         description: |
           Name of the profile to use, if any.
         value:
           type: string
           example: <PROFILE_NAME>
+        fleet_configurable: false
       - name: metrics
         fleet_configurable: true
         description: |
@@ -503,18 +542,21 @@ files:
         value:
           type: boolean
           example: true
+        fleet_configurable: false
       - name: collect_topology
         description: Enable the collection of topology (LLDP/CDP) data
         value:
           type: boolean
           example: true
           display_default: true
+        fleet_configurable: false
       - name: collect_vpn
         description: Enable collection of VPN tunnels and route table data.
         value:
           type: boolean
           example: true
           display_default: false
+        fleet_configurable: false
 
       - name: interface_configs
         description: |
@@ -550,6 +592,7 @@ files:
             - match_field: name
               match_value: eth5
               disabled: true
+        fleet_configurable: true
       - name: ping
         fleet_configurable: true
         description: |
@@ -597,6 +640,7 @@ files:
           value:
             type: integer
             example: 20
+          fleet_configurable: false
         - name: linux
           description: Linux-specific configuration
           options:

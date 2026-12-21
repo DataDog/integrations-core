@@ -3,17 +3,20 @@
 # Licensed under a 3-clause BSD style license (see LICENSE)
 import json
 import logging
+from collections.abc import Callable
+from copy import deepcopy
 
 import mock
 import pytest
 
 from datadog_checks.base import ConfigurationError, is_affirmative
-from datadog_checks.dev.http import MockResponse
+from datadog_checks.base.stubs.aggregator import AggregatorStub
+from datadog_checks.base.utils.http_exceptions import HTTPClientStatusError
 from datadog_checks.elastic import ESCheck
 from datadog_checks.elastic.elastic import AuthenticationError, get_value_from_path
-from datadog_checks.elastic.metrics import INDEX_STATS_METRICS, stats_for_version
+from datadog_checks.elastic.metrics import INDEX_STATS_METRICS
 
-from .common import URL, get_fixture_path
+from .common import URL
 
 log = logging.getLogger('test_elastic')
 
@@ -123,59 +126,89 @@ def test_aws_auth_no_url(instance, expected_aws_host, expected_aws_service):
         ESCheck('elastic', {}, instances=[instance])
 
 
-def test_get_template_metrics(aggregator, instance, mock_http_response):
-    mock_http_response(file_path=get_fixture_path('templates.json'))
+def test_get_template_metrics(aggregator, instance, dd_run_check, mock_es_endpoints):
+    mock_es_endpoints()
     check = ESCheck('elastic', {}, instances=[instance])
 
-    check._get_template_metrics(False, [])
+    dd_run_check(check)
 
     aggregator.assert_metric("elasticsearch.templates.count", value=6)
 
 
-def test_get_template_metrics_raise_exception(aggregator, instance):
-    with mock.patch(
-        'requests.Session.get',
-        return_value=MockResponse(status_code=403),
-    ):
-        check = ESCheck('elastic', {}, instances=[instance])
-        # Make sure we do not throw an exception and move on
-        check._get_template_metrics(False, [])
+@pytest.mark.parametrize(
+    'templates_response',
+    [
+        pytest.param({'status_code': 403}, id='error status'),
+        pytest.param(
+            {'content': b'not json', 'json_error': json.JSONDecodeError('Expecting value', 'not json', 0)},
+            id='invalid json',
+        ),
+    ],
+)
+def test_get_template_metrics_raise_exception(
+    aggregator, instance, dd_run_check, mock_es_endpoints, templates_response
+):
+    # A failing templates endpoint must not abort the check; the metric is simply not emitted.
+    mock_es_endpoints({'{}/_cat/templates?format=json'.format(URL): templates_response})
+    check = ESCheck('elastic', {}, instances=[instance])
+
+    dd_run_check(check)
 
     aggregator.assert_metric("elasticsearch.templates.count", count=0)
 
 
-def test_get_value_from_path():
-    value = get_value_from_path({"5": {"b": [0, 1, 2, {"a": ["foo"]}]}}, "5.b.3.a.0")
-    assert value == "foo"
+@pytest.mark.parametrize(
+    'value, path, expected',
+    [
+        pytest.param({"5": {"b": [0, 1, 2, {"a": ["foo"]}]}}, "5.b.3.a.0", "foo", id='nested_path'),
+        pytest.param({"count": 42, "_shards": {}}, "", {"count": 42, "_shards": {}}, id='empty_path_returns_root'),
+        pytest.param({"count": 42, "_shards": {}}, None, {"count": 42, "_shards": {}}, id='none_path_returns_root'),
+    ],
+)
+def test_get_value_from_path(value, path, expected):
+    assert get_value_from_path(value, path) == expected
 
 
-def test__get_data_throws_authentication_error(instance):
-    with mock.patch(
-        'requests.Session.get',
-        return_value=MockResponse(status_code=400),
-    ):
-        check = ESCheck('elastic', {}, instances=[instance])
+@pytest.mark.parametrize('data_path', ['', None], ids=['empty_data_path', 'omitted_data_path'])
+def test_run_custom_queries_root_data_path(aggregator, instance, dd_run_check, mock_es_endpoints, data_path):
+    # A flat endpoint such as `/my-index/_count` returns `{"count": N, "_shards": {...}}`, so the metric
+    # lives at the response root. Omitting or emptying `data_path` must resolve `value_path` against it.
+    instance = deepcopy(instance)
+    column = {'value_path': 'count', 'name': 'elasticsearch.custom.count', 'type': 'gauge'}
+    custom_query = {'endpoint': '/my-index/_count', 'columns': [column]}
+    if data_path is not None:
+        custom_query['data_path'] = data_path
+    instance['custom_queries'] = [custom_query]
 
-        with pytest.raises(AuthenticationError):
-            check._get_data(url='test.com')
+    mock_es_endpoints({'{}/my-index/_count'.format(URL): {'json_data': {'count': 42, '_shards': {'total': 5}}}})
+
+    check = ESCheck('elastic', {}, instances=[instance])
+    dd_run_check(check)
+
+    aggregator.assert_metric('elasticsearch.custom.count', value=42, count=1)
 
 
-def test__get_data_creates_critical_service_alert(aggregator, instance):
-    with mock.patch(
-        'requests.Session.get',
-        return_value=MockResponse(status_code=500),
-    ):
-        check = ESCheck('elastic', {}, instances=[instance])
+def test__get_data_throws_authentication_error(instance, fake_http_response):
+    fake_http_response('test.com', status_code=400)
+    check = ESCheck('elastic', {}, instances=[instance])
 
-        with pytest.raises(Exception):
-            check._get_data(url='test.com')
+    with pytest.raises(AuthenticationError):
+        check._get_data(url='test.com')
 
-        aggregator.assert_service_check(
-            check.SERVICE_CHECK_CONNECT_NAME,
-            status=check.CRITICAL,
-            tags=check._config.service_check_tags,
-            message="Error 500 Server Error: None for url: None when hitting test.com",
-        )
+
+def test__get_data_creates_critical_service_alert(aggregator, instance, fake_http_response):
+    fake_http_response('test.com', status_code=500)
+    check = ESCheck('elastic', {}, instances=[instance])
+
+    with pytest.raises(HTTPClientStatusError):
+        check._get_data(url='test.com')
+
+    aggregator.assert_service_check(
+        check.SERVICE_CHECK_CONNECT_NAME,
+        status=check.CRITICAL,
+        tags=check._config.service_check_tags,
+        message="Error 500 Server Error when hitting test.com",
+    )
 
 
 @pytest.mark.parametrize(
@@ -191,27 +224,24 @@ def test__get_data_creates_critical_service_alert(aggregator, instance):
         ),
     ],
 )
-def test_disable_legacy_sc_tags(aggregator, es_instance):
-    with mock.patch(
-        'requests.Session.get',
-        return_value=MockResponse(status_code=500),
-    ):
-        check = ESCheck('elastic', {}, instances=[es_instance])
+def test_disable_legacy_sc_tags(aggregator, es_instance, fake_http_response):
+    fake_http_response('test.com', status_code=500)
+    check = ESCheck('elastic', {}, instances=[es_instance])
 
-        with pytest.raises(Exception):
-            check._get_data(url='test.com')
+    with pytest.raises(HTTPClientStatusError):
+        check._get_data(url='test.com')
 
-        if is_affirmative(es_instance['disable_legacy_service_check_tags']):
-            expected_tags = ['url:http://localhost:9200']
-        else:
-            expected_tags = ['host:localhost', 'port:9200']
+    if is_affirmative(es_instance['disable_legacy_service_check_tags']):
+        expected_tags = ['url:http://localhost:9200']
+    else:
+        expected_tags = ['host:localhost', 'port:9200']
 
-        aggregator.assert_service_check(
-            check.SERVICE_CHECK_CONNECT_NAME,
-            status=check.CRITICAL,
-            tags=expected_tags,
-            message="Error 500 Server Error: None for url: None when hitting test.com",
-        )
+    aggregator.assert_service_check(
+        check.SERVICE_CHECK_CONNECT_NAME,
+        status=check.CRITICAL,
+        tags=expected_tags,
+        message="Error 500 Server Error when hitting test.com",
+    )
 
 
 @pytest.mark.parametrize(
@@ -230,12 +260,11 @@ def test_collect_template_metrics_returns_valid_result(instance, version, return
     assert check._collect_template_metrics(es_version=version) == return_value
 
 
-def test_v8_process_stats_data(aggregator, instance):
+def test_v8_process_stats_data(aggregator, instance, dd_run_check, mock_es_endpoints):
+    mock_es_endpoints()
     check = ESCheck('elastic', {}, instances=[instance])
-    v8 = [8, 0, 0]
-    with open(get_fixture_path('stats_v8.json')) as f:
-        stats_data = json.load(f)
-        check._process_stats_data(stats_data, stats_for_version(v8), {})
+
+    dd_run_check(check)
 
     aggregator.assert_metric("elasticsearch.breakers.inflight_requests.tripped", metric_type=aggregator.GAUGE)
     aggregator.assert_metric("elasticsearch.breakers.inflight_requests.overhead", metric_type=aggregator.GAUGE)
@@ -244,8 +273,38 @@ def test_v8_process_stats_data(aggregator, instance):
     )
 
 
-def test__get_index_metrics_empty_key(aggregator, instance, mock_http_response):
-    mock_http_response(
+@pytest.mark.parametrize('operation, kibibytes', [('read', 353256), ('write', 41152)])
+def test_fs_disk_io_sizes_in_bytes(
+    aggregator: AggregatorStub,
+    instance: dict,
+    dd_run_check: Callable,
+    mock_es_endpoints: Callable,
+    operation: str,
+    kibibytes: int,
+):
+    # AGENT-17509: convert the new metrics to bytes while preserving legacy KiB values.
+    mock_es_endpoints()
+    check = ESCheck('elastic', {}, instances=[instance])
+
+    dd_run_check(check)
+
+    aggregator.assert_metric(
+        f'elasticsearch.fs.total.disk_{operation}_bytes',
+        value=kibibytes * 1024,
+        metric_type=aggregator.GAUGE,
+        count=1,
+    )
+    aggregator.assert_metric(
+        f'elasticsearch.fs.total.disk_{operation}_size_in_bytes',
+        value=kibibytes,
+        metric_type=aggregator.GAUGE,
+        count=1,
+    )
+
+
+def test__get_index_metrics_empty_key(aggregator, instance, fake_http_response):
+    fake_http_response(
+        '{}/_cat/indices?format=json&bytes=b'.format(URL),
         json_data=[
             {
                 # 'docs.count' is missing
@@ -259,7 +318,7 @@ def test__get_index_metrics_empty_key(aggregator, instance, mock_http_response):
                 'store.size': '225',
                 'uuid': 'AHSf1ILbSHucwl2X6og55g',
             },
-        ]
+        ],
     )
     check = ESCheck('elastic', {}, instances=[instance])
     # Focus only on index metrics, so mock out index search stats.

@@ -9,6 +9,7 @@ from datadog_checks.temporal.metrics import METRIC_MAP
 
 class TemporalCheck(OpenMetricsBaseCheckV2, ConfigMixin):
     __NAMESPACE__ = 'temporal.server'
+    AGNOSTIC_HTTP_CLIENT = True
     DEFAULT_METRIC_LIMIT = 0
 
     def get_default_config(self):
@@ -19,7 +20,9 @@ class TemporalCheck(OpenMetricsBaseCheckV2, ConfigMixin):
     def configure_scrapers(self):
         super().configure_scrapers()
 
-        self.scrapers[self.instance['openmetrics_endpoint']].metric_transformer.add_custom_transformer(
+        scraper = self.scrapers[self.instance['openmetrics_endpoint']]
+
+        scraper.metric_transformer.add_custom_transformer(
             "build_information",
             self._transform_build_information,
         )

@@ -122,8 +122,9 @@ def make_mock_response(size):
 
 def test_get_dependency_size():
     mock_response = make_mock_response("45678")
-    with patch("ddev.cli.size.timeline.requests.head", return_value=mock_response):
+    with patch("ddev.cli.size.timeline.request_wheel", return_value=mock_response):
         info = get_dependency_size(
+            MagicMock(),
             "https://example.com/dep1/dep1-1.1.1-.whl",
             "1.1.1",
             "abc1234",
@@ -131,6 +132,7 @@ def test_get_dependency_size():
             "auth",
             "Fixed bug",
             True,
+            "dev",
         )
         assert info == {
             "Size_Bytes": 45678,
@@ -152,10 +154,19 @@ def test_get_compressed_dependencies():
             "ddev.cli.size.timeline.get_dependency_data",
             return_value=("https://example.com/dep1/dep1-1.1.1-.whl", '1.1.1'),
         ),
-        patch("ddev.cli.size.timeline.requests.head", return_value=make_mock_response("12345")),
+        patch("ddev.cli.size.timeline.request_wheel", return_value=make_mock_response("12345")),
     ):
         result = get_dependencies(
-            "fake_repo", "dep1", "linux-x86_64", "abc1234", datetime(2025, 4, 4).date(), "auth", "Added dep1", True
+            MagicMock(),
+            "fake_repo",
+            "dep1",
+            "linux-x86_64",
+            "abc1234",
+            datetime(2025, 4, 4).date(),
+            "auth",
+            "Added dep1",
+            True,
+            "stable",
         )
         assert result == {
             "Size_Bytes": 12345,

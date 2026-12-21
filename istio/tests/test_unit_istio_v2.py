@@ -11,31 +11,36 @@ from datadog_checks.dev.utils import get_metadata_metrics
 from datadog_checks.istio import Istio
 
 from . import common
-from .utils import _assert_tags_excluded, get_fixture_path
+from .utils import _assert_tags_excluded, get_response
 
 FIXTURE_DIR = '{}/fixtures'.format(get_here())
 
 
-def test_istiod(aggregator, dd_run_check, mock_http_response):
+def test_istiod(aggregator, dd_run_check, fake_http_response):
     """
     Test the istiod deployment endpoint for V2 implementation
     """
-    mock_http_response(file_path=get_fixture_path('1.5', 'istiod.txt'))
+    fake_http_response(common.MOCK_V2_ISTIOD_INSTANCE['istiod_endpoint'], get_response('1.5', 'istiod.txt'))
     check = Istio('istio', {}, [common.MOCK_V2_ISTIOD_INSTANCE])
     dd_run_check(check)
 
     for metric in common.ISTIOD_V2_METRICS:
         aggregator.assert_metric(metric)
 
+    aggregator.assert_metric('istio.go.memstats.alloc_bytes', value=2.9097592e07, metric_type=aggregator.GAUGE)
+    aggregator.assert_metric(
+        'istio.go.memstats.alloc_bytes.count', value=1.123329752e09, metric_type=aggregator.MONOTONIC_COUNT
+    )
+
     aggregator.assert_metrics_using_metadata(get_metadata_metrics(), check_submission_type=True)
     aggregator.assert_all_metrics_covered()
 
 
-def test_proxy_mesh(aggregator, dd_run_check, mock_http_response):
+def test_proxy_mesh(aggregator, dd_run_check, fake_http_response):
     """
     Test proxy mesh check for V2 implementation
     """
-    mock_http_response(file_path=get_fixture_path('1.5', 'istio-proxy.txt'))
+    fake_http_response(common.MOCK_V2_MESH_INSTANCE['istio_mesh_endpoint'], get_response('1.5', 'istio-proxy.txt'))
 
     check = Istio(common.CHECK_NAME, {}, [common.MOCK_V2_MESH_INSTANCE])
     dd_run_check(check)
@@ -46,11 +51,11 @@ def test_proxy_mesh(aggregator, dd_run_check, mock_http_response):
     aggregator.assert_all_metrics_covered()
 
 
-def test_proxy_exclude_labels(aggregator, dd_run_check, mock_http_response):
+def test_proxy_exclude_labels(aggregator, dd_run_check, fake_http_response):
     """
     Test proxy mesh check for V2 implementation
     """
-    mock_http_response(file_path=get_fixture_path('1.5', 'istio-proxy.txt'))
+    fake_http_response(common.MOCK_V2_MESH_INSTANCE['istio_mesh_endpoint'], get_response('1.5', 'istio-proxy.txt'))
     # Copy to prevent the instance in common from being overwritten
     instance = copy.copy(common.MOCK_V2_MESH_INSTANCE)
     instance['exclude_labels'] = common.CONFIG_EXCLUDE_LABELS
@@ -67,11 +72,11 @@ def test_proxy_exclude_labels(aggregator, dd_run_check, mock_http_response):
     aggregator.assert_all_metrics_covered()
 
 
-def test_type_override_proxy_mesh(aggregator, dd_run_check, mock_http_response):
+def test_type_override_proxy_mesh(aggregator, dd_run_check, fake_http_response):
     """
     Test proxy mesh check for V2 implementation
     """
-    mock_http_response(file_path=get_fixture_path('1.5', 'istio-proxy.txt'))
+    fake_http_response(common.MOCK_V2_MESH_INSTANCE['istio_mesh_endpoint'], get_response('1.5', 'istio-proxy.txt'))
 
     check = Istio(common.CHECK_NAME, {}, [common.MOCK_V2_MESH_OVERRIDE_INSTANCE])
     dd_run_check(check)
@@ -84,11 +89,11 @@ def test_type_override_proxy_mesh(aggregator, dd_run_check, mock_http_response):
     aggregator.assert_all_metrics_covered()
 
 
-def test_version_metadata(datadog_agent, dd_run_check, mock_http_response):
+def test_version_metadata(datadog_agent, dd_run_check, fake_http_response):
     """
     Test metadata version collection with V2 implementation
     """
-    mock_http_response(file_path=get_fixture_path('1.5', 'istiod.txt'))
+    fake_http_response(common.MOCK_LEGACY_ISTIOD_INSTANCE['istiod_endpoint'], get_response('1.5', 'istiod.txt'))
     check = Istio(common.CHECK_NAME, {}, [common.MOCK_LEGACY_ISTIOD_INSTANCE])
     check.check_id = 'test:123'
     dd_run_check(check)
@@ -107,25 +112,34 @@ def test_version_metadata(datadog_agent, dd_run_check, mock_http_response):
     datadog_agent.assert_metadata('test:123', version_metadata)
 
 
-def test_istio_agent(aggregator, dd_run_check, mock_http_response):
+def test_istio_agent(aggregator, dd_run_check, fake_http_response):
     """
     Test the istiod deployment endpoint for V2 implementation
     """
-    mock_http_response(file_path=get_fixture_path('1.5', 'istio-merged.txt'))
+    fake_http_response(common.MOCK_V2_MESH_INSTANCE['istio_mesh_endpoint'], get_response('1.5', 'istio-merged.txt'))
     check = Istio('istio', {}, [common.MOCK_V2_MESH_INSTANCE])
     dd_run_check(check)
 
     for metric in common.ISTIO_AGENT_METRICS:
         aggregator.assert_metric(metric)
 
+    aggregator.assert_metric(
+        'istio.mesh.agent.go.memstats.alloc_bytes', value=7.647864e06, metric_type=aggregator.GAUGE
+    )
+    aggregator.assert_metric(
+        'istio.mesh.agent.go.memstats.alloc_bytes.count',
+        value=2.260668e07,
+        metric_type=aggregator.MONOTONIC_COUNT,
+    )
+
     aggregator.assert_metrics_using_metadata(get_metadata_metrics(), check_submission_type=True)
 
 
-def test_istio_agent_dns_metrics(aggregator, dd_run_check, mock_http_response):
+def test_istio_agent_dns_metrics(aggregator, dd_run_check, fake_http_response):
     """
     Test DNS metrics from istio-proxy merged endpoint
     """
-    mock_http_response(file_path=get_fixture_path('1.5', 'istio-merged.txt'))
+    fake_http_response(common.MOCK_V2_MESH_INSTANCE['istio_mesh_endpoint'], get_response('1.5', 'istio-merged.txt'))
     check = Istio('istio', {}, [common.MOCK_V2_MESH_INSTANCE])
     dd_run_check(check)
 
@@ -195,12 +209,14 @@ def test_exclude_labels(exclude_labels, expected_exclude_labels):
     assert check.instance["exclude_labels"] == expected_exclude_labels
 
 
-def test_non_conforming_metrics(aggregator, dd_run_check, mock_http_response):
+def test_non_conforming_metrics(aggregator, dd_run_check, fake_http_response):
     """
     Test non conforming metrics for V2 implementation such as histograms and gauges
     ending with `_total`
     """
-    mock_http_response(file_path=get_fixture_path(FIXTURE_DIR, 'non-conforming.txt'))
+    fake_http_response(
+        common.MOCK_V2_ISTIOD_INSTANCE['istiod_endpoint'], get_response(FIXTURE_DIR, 'non-conforming.txt')
+    )
 
     check = Istio(common.CHECK_NAME, {}, [common.MOCK_V2_ISTIOD_INSTANCE])
     dd_run_check(check)
@@ -212,12 +228,14 @@ def test_non_conforming_metrics(aggregator, dd_run_check, mock_http_response):
     aggregator.assert_all_metrics_covered()
 
 
-def test_unverified_metrics(aggregator, dd_run_check, mock_http_response):
+def test_unverified_metrics(aggregator, dd_run_check, fake_http_response):
     """
     Test non conforming metrics for V2 implementation such as histograms and gauges
     ending with `_total`
     """
-    mock_http_response(file_path=get_fixture_path(FIXTURE_DIR, 'unverified-metrics.txt'))
+    fake_http_response(
+        common.MOCK_V2_ISTIOD_INSTANCE['istiod_endpoint'], get_response(FIXTURE_DIR, 'unverified-metrics.txt')
+    )
 
     check = Istio(common.CHECK_NAME, {}, [common.MOCK_V2_ISTIOD_INSTANCE])
     dd_run_check(check)
@@ -229,8 +247,10 @@ def test_unverified_metrics(aggregator, dd_run_check, mock_http_response):
     aggregator.assert_all_metrics_covered()
 
 
-def test_all_labels_submitted(aggregator, dd_run_check, mock_http_response):
-    mock_http_response(file_path=get_fixture_path(FIXTURE_DIR, 'test-labels.txt'))
+def test_all_labels_submitted(aggregator, dd_run_check, fake_http_response):
+    fake_http_response(
+        common.MOCK_V2_MESH_INSTANCE['istio_mesh_endpoint'], get_response(FIXTURE_DIR, 'test-labels.txt')
+    )
     check = Istio(common.CHECK_NAME, {}, [common.MOCK_V2_MESH_INSTANCE])
     dd_run_check(check)
 
@@ -241,19 +261,57 @@ def test_all_labels_submitted(aggregator, dd_run_check, mock_http_response):
 # --- Ambient mode (istio_mode: ambient) tests ---
 
 
-def test_ambient_ztunnel_metrics(aggregator, dd_run_check, mock_http_response):
-    """Test ztunnel metrics collection in ambient mode with default namespace."""
-    mock_http_response(file_path=get_fixture_path('1.5', 'ztunnel.txt'))
+def test_ambient_ztunnel_metrics(aggregator, dd_run_check, fake_http_response, caplog):
+    """Ztunnel metrics collection in ambient mode against a real ztunnel exposition."""
+    fake_http_response(common.MOCK_V2_AMBIENT_ZTUNNEL_INSTANCE['ztunnel_endpoint'], get_response('1.24', 'ztunnel.txt'))
     check = Istio(common.CHECK_NAME, {}, [common.MOCK_V2_AMBIENT_ZTUNNEL_INSTANCE])
-    dd_run_check(check)
+    with caplog.at_level('WARNING'):
+        dd_run_check(check)
+
+    # The ztunnel sub-scraper must default to use_latest_spec=True so the OpenMetrics parser
+    # is used; without this default the parser reverts to legacy and counters silently drop.
+    assert check.scraper_configs[0]['use_latest_spec'] is True
+    # The opt-out warning must stay silent on the default path.
+    assert "use_latest_spec: false" not in caplog.text
 
     for metric in common.V2_ZTUNNEL_METRICS:
         aggregator.assert_metric(metric)
+    aggregator.assert_metrics_using_metadata(get_metadata_metrics(), check_submission_type=True)
 
 
-def test_ambient_waypoint_metrics(aggregator, dd_run_check, mock_http_response):
+def test_ambient_ztunnel_legacy_parser_drops_counters(aggregator, dd_run_check, fake_http_response):
+    """Pin the broken behavior: with the legacy Prometheus parser (use_latest_spec=False),
+    ztunnel counter metrics are silently dropped because the parser does not add `_total`
+    to a counter's allowed sample names when TYPE is declared with the base name. Gauges
+    are unaffected by the same bug and still collected."""
+    fake_http_response(common.MOCK_V2_AMBIENT_ZTUNNEL_INSTANCE['ztunnel_endpoint'], get_response('1.24', 'ztunnel.txt'))
+    instance = dict(common.MOCK_V2_AMBIENT_ZTUNNEL_INSTANCE, use_latest_spec=False)
+    check = Istio(common.CHECK_NAME, {}, [instance])
+    dd_run_check(check)
+
+    for metric in common.V2_ZTUNNEL_COUNTER_METRICS:
+        aggregator.assert_metric(metric, count=0)
+    for metric in common.V2_ZTUNNEL_GAUGE_METRICS:
+        aggregator.assert_metric(metric)
+
+
+def test_ambient_warns_when_user_opts_out_of_openmetrics_parser(caplog, dd_run_check, fake_http_response):
+    """Setting `use_latest_spec: false` with ambient + ztunnel reintroduces the silent-drop bug;
+    the integration must log a warning so the regression is not silent."""
+    fake_http_response(common.MOCK_V2_AMBIENT_ZTUNNEL_INSTANCE['ztunnel_endpoint'], get_response('1.24', 'ztunnel.txt'))
+    instance = dict(common.MOCK_V2_AMBIENT_ZTUNNEL_INSTANCE, use_latest_spec=False)
+    check = Istio(common.CHECK_NAME, {}, [instance])
+    with caplog.at_level('WARNING'):
+        dd_run_check(check)
+    assert "use_latest_spec: false" in caplog.text
+    assert "ztunnel" in caplog.text
+
+
+def test_ambient_waypoint_metrics(aggregator, dd_run_check, fake_http_response):
     """Test waypoint proxy metrics collection in ambient mode with default namespace."""
-    mock_http_response(file_path=get_fixture_path('1.5', 'waypoint.txt'))
+    fake_http_response(
+        common.MOCK_V2_AMBIENT_WAYPOINT_INSTANCE['waypoint_endpoint'], get_response('1.5', 'waypoint.txt')
+    )
     check = Istio(common.CHECK_NAME, {}, [common.MOCK_V2_AMBIENT_WAYPOINT_INSTANCE])
     dd_run_check(check)
 
@@ -287,9 +345,9 @@ def test_ambient_requires_at_least_one_endpoint():
         check._parse_config()
 
 
-def test_ambient_auto_detect_with_ztunnel_endpoint(aggregator, dd_run_check, mock_http_response):
+def test_ambient_auto_detect_with_ztunnel_endpoint(aggregator, dd_run_check, fake_http_response):
     """Test that ambient mode is auto-detected when ztunnel_endpoint is configured without explicit istio_mode."""
-    mock_http_response(file_path=get_fixture_path('1.5', 'ztunnel.txt'))
+    fake_http_response('http://localhost:15020/stats/prometheus', get_response('1.24', 'ztunnel.txt'))
     instance = {
         'ztunnel_endpoint': 'http://localhost:15020/stats/prometheus',
         'use_openmetrics': True,
@@ -302,9 +360,9 @@ def test_ambient_auto_detect_with_ztunnel_endpoint(aggregator, dd_run_check, moc
         aggregator.assert_metric(metric)
 
 
-def test_ambient_auto_detect_with_waypoint_endpoint(aggregator, dd_run_check, mock_http_response):
+def test_ambient_auto_detect_with_waypoint_endpoint(aggregator, dd_run_check, fake_http_response):
     """Test that ambient mode is auto-detected when waypoint_endpoint is configured without explicit istio_mode."""
-    mock_http_response(file_path=get_fixture_path('1.5', 'waypoint.txt'))
+    fake_http_response('http://localhost:15020/stats/prometheus', get_response('1.5', 'waypoint.txt'))
     instance = {
         'waypoint_endpoint': 'http://localhost:15020/stats/prometheus',
         'use_openmetrics': True,
@@ -317,9 +375,10 @@ def test_ambient_auto_detect_with_waypoint_endpoint(aggregator, dd_run_check, mo
         aggregator.assert_metric(metric)
 
 
-def test_ambient_auto_detect_with_both_endpoints(aggregator, dd_run_check, mock_http_response):
+def test_ambient_auto_detect_with_both_endpoints(aggregator, dd_run_check, fake_http_response):
     """Test that ambient mode is auto-detected when both ztunnel and waypoint endpoints are configured."""
-    mock_http_response(file_path=get_fixture_path('1.5', 'ztunnel.txt'))
+    for url in ('http://localhost:15020/stats/prometheus', 'http://localhost:15021/stats/prometheus'):
+        fake_http_response(url, get_response('1.24', 'ztunnel.txt'))
     instance = {
         'ztunnel_endpoint': 'http://localhost:15020/stats/prometheus',
         'waypoint_endpoint': 'http://localhost:15021/stats/prometheus',

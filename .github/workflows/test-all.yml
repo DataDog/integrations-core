@@ -45,7 +45,7 @@ on:
         type: string
       agent-image-windows-py2:
         required: false
-        default: "datadog/agent-dev:master-py2-win-servercore"
+        default: "registry.datadoghq.com/agent-dev:master-py2-win-servercore"
         type: string
       pytest-args:
         description: "Arguments to pass to pytest"
@@ -60,6 +60,12 @@ on:
         required: false
         default: "standard"
         type: string
+
+permissions:
+  # needed for compute-matrix in test-target.yml
+  contents: read
+  # needed for Datadog WIF in test-target.yml
+  id-token: write
 
 jobs:
   jd316aba:
@@ -683,6 +689,26 @@ jobs:
       minimum-base-package: ${{ inputs.minimum-base-package }}
       pytest-args: ${{ inputs.pytest-args }}
     secrets: inherit
+  jef39ca4:
+    uses: ./.github/workflows/test-target.yml
+    with:
+      job-name: Cisco Catalyst Center
+      target: cisco_catalyst_center
+      platform: linux
+      runner: '["ubuntu-22.04"]'
+      repo: "${{ inputs.repo }}"
+      context: ${{ inputs.context }}
+      python-version: "${{ inputs.python-version }}"
+      latest: ${{ inputs.latest }}
+      agent-image: "${{ inputs.agent-image }}"
+      agent-image-py2: "${{ inputs.agent-image-py2 }}"
+      agent-image-windows: "${{ inputs.agent-image-windows }}"
+      agent-image-windows-py2: "${{ inputs.agent-image-windows-py2 }}"
+      test-py2: ${{ inputs.test-py2 }}
+      test-py3: ${{ inputs.test-py3 }}
+      minimum-base-package: ${{ inputs.minimum-base-package }}
+      pytest-args: ${{ inputs.pytest-args }}
+    secrets: inherit
   jafd4d40:
     uses: ./.github/workflows/test-target.yml
     with:
@@ -720,9 +746,25 @@ jobs:
       agent-image-windows-py2: "${{ inputs.agent-image-windows-py2 }}"
       test-py2: ${{ inputs.test-py2 }}
       test-py3: ${{ inputs.test-py3 }}
+      target-env: ${{ matrix.target-env }}
       minimum-base-package: ${{ inputs.minimum-base-package }}
       pytest-args: ${{ inputs.pytest-args }}
     secrets: inherit
+    strategy:
+      matrix:
+        target-env:
+        - py3.13-18
+        - py3.13-19
+        - py3.13-20
+        - py3.13-21.8
+        - py3.13-22.7
+        - py3.13-23.2
+        - py3.13-23.8
+        - py3.13-24.8
+        - py3.13-25.3
+        - py3.13-25.8
+        - py3.13-26.3
+      fail-fast: false
   j4131274:
     uses: ./.github/workflows/test-target.yml
     with:
@@ -923,6 +965,26 @@ jobs:
       minimum-base-package: ${{ inputs.minimum-base-package }}
       pytest-args: ${{ inputs.pytest-args }}
     secrets: inherit
+  j439d33b:
+    uses: ./.github/workflows/test-target.yml
+    with:
+      job-name: Datadog Agent
+      target: datadog_agent
+      platform: linux
+      runner: '["ubuntu-22.04"]'
+      repo: "${{ inputs.repo }}"
+      context: ${{ inputs.context }}
+      python-version: "${{ inputs.python-version }}"
+      latest: ${{ inputs.latest }}
+      agent-image: "${{ inputs.agent-image }}"
+      agent-image-py2: "${{ inputs.agent-image-py2 }}"
+      agent-image-windows: "${{ inputs.agent-image-windows }}"
+      agent-image-windows-py2: "${{ inputs.agent-image-windows-py2 }}"
+      test-py2: ${{ inputs.test-py2 }}
+      test-py3: ${{ inputs.test-py3 }}
+      minimum-base-package: ${{ inputs.minimum-base-package }}
+      pytest-args: ${{ inputs.pytest-args }}
+    secrets: inherit
   j2d21154:
     uses: ./.github/workflows/test-target.yml
     with:
@@ -943,11 +1005,11 @@ jobs:
       minimum-base-package: ${{ inputs.minimum-base-package }}
       pytest-args: ${{ inputs.pytest-args }}
     secrets: inherit
-  j58cf93c:
+  j69f9754:
     uses: ./.github/workflows/test-target.yml
     with:
-      job-name: datadog_csi_driver
-      target: datadog_csi_driver
+      job-name: dcgm
+      target: dcgm
       platform: linux
       runner: '["ubuntu-22.04"]'
       repo: "${{ inputs.repo }}"
@@ -963,11 +1025,11 @@ jobs:
       minimum-base-package: ${{ inputs.minimum-base-package }}
       pytest-args: ${{ inputs.pytest-args }}
     secrets: inherit
-  j69f9754:
+  jc346754:
     uses: ./.github/workflows/test-target.yml
     with:
-      job-name: dcgm
-      target: dcgm
+      job-name: Dell Powerflex
+      target: dell_powerflex
       platform: linux
       runner: '["ubuntu-22.04"]'
       repo: "${{ inputs.repo }}"
@@ -1043,26 +1105,6 @@ jobs:
       minimum-base-package: ${{ inputs.minimum-base-package }}
       pytest-args: ${{ inputs.pytest-args }}
     secrets: inherit
-  j297b771:
-    uses: ./.github/workflows/test-target.yml
-    with:
-      job-name: DO Query Actions
-      target: do_query_actions
-      platform: linux
-      runner: '["ubuntu-22.04"]'
-      repo: "${{ inputs.repo }}"
-      context: ${{ inputs.context }}
-      python-version: "${{ inputs.python-version }}"
-      latest: ${{ inputs.latest }}
-      agent-image: "${{ inputs.agent-image }}"
-      agent-image-py2: "${{ inputs.agent-image-py2 }}"
-      agent-image-windows: "${{ inputs.agent-image-windows }}"
-      agent-image-windows-py2: "${{ inputs.agent-image-windows-py2 }}"
-      test-py2: ${{ inputs.test-py2 }}
-      test-py3: ${{ inputs.test-py3 }}
-      minimum-base-package: ${{ inputs.minimum-base-package }}
-      pytest-args: ${{ inputs.pytest-args }}
-    secrets: inherit
   j274814f:
     uses: ./.github/workflows/test-target.yml
     with:
@@ -1088,6 +1130,26 @@ jobs:
     with:
       job-name: DuckDB
       target: duckdb
+      platform: linux
+      runner: '["ubuntu-22.04"]'
+      repo: "${{ inputs.repo }}"
+      context: ${{ inputs.context }}
+      python-version: "${{ inputs.python-version }}"
+      latest: ${{ inputs.latest }}
+      agent-image: "${{ inputs.agent-image }}"
+      agent-image-py2: "${{ inputs.agent-image-py2 }}"
+      agent-image-windows: "${{ inputs.agent-image-windows }}"
+      agent-image-windows-py2: "${{ inputs.agent-image-windows-py2 }}"
+      test-py2: ${{ inputs.test-py2 }}
+      test-py3: ${{ inputs.test-py3 }}
+      minimum-base-package: ${{ inputs.minimum-base-package }}
+      pytest-args: ${{ inputs.pytest-args }}
+    secrets: inherit
+  j7545925:
+    uses: ./.github/workflows/test-target.yml
+    with:
+      job-name: Dynamo
+      target: dynamo
       platform: linux
       runner: '["ubuntu-22.04"]'
       repo: "${{ inputs.repo }}"
@@ -1248,6 +1310,26 @@ jobs:
     with:
       job-name: Falco
       target: falco
+      platform: linux
+      runner: '["ubuntu-22.04"]'
+      repo: "${{ inputs.repo }}"
+      context: ${{ inputs.context }}
+      python-version: "${{ inputs.python-version }}"
+      latest: ${{ inputs.latest }}
+      agent-image: "${{ inputs.agent-image }}"
+      agent-image-py2: "${{ inputs.agent-image-py2 }}"
+      agent-image-windows: "${{ inputs.agent-image-windows }}"
+      agent-image-windows-py2: "${{ inputs.agent-image-windows-py2 }}"
+      test-py2: ${{ inputs.test-py2 }}
+      test-py3: ${{ inputs.test-py3 }}
+      minimum-base-package: ${{ inputs.minimum-base-package }}
+      pytest-args: ${{ inputs.pytest-args }}
+    secrets: inherit
+  j7f02532:
+    uses: ./.github/workflows/test-target.yml
+    with:
+      job-name: flink
+      target: flink
       platform: linux
       runner: '["ubuntu-22.04"]'
       repo: "${{ inputs.repo }}"
@@ -1623,6 +1705,26 @@ jobs:
       minimum-base-package: ${{ inputs.minimum-base-package }}
       pytest-args: ${{ inputs.pytest-args }}
     secrets: inherit
+  j0be27fe:
+    uses: ./.github/workflows/test-target.yml
+    with:
+      job-name: HPE Aruba EdgeConnect
+      target: hpe_aruba_edgeconnect
+      platform: linux
+      runner: '["ubuntu-22.04"]'
+      repo: "${{ inputs.repo }}"
+      context: ${{ inputs.context }}
+      python-version: "${{ inputs.python-version }}"
+      latest: ${{ inputs.latest }}
+      agent-image: "${{ inputs.agent-image }}"
+      agent-image-py2: "${{ inputs.agent-image-py2 }}"
+      agent-image-windows: "${{ inputs.agent-image-windows }}"
+      agent-image-windows-py2: "${{ inputs.agent-image-windows-py2 }}"
+      test-py2: ${{ inputs.test-py2 }}
+      test-py3: ${{ inputs.test-py3 }}
+      minimum-base-package: ${{ inputs.minimum-base-package }}
+      pytest-args: ${{ inputs.pytest-args }}
+    secrets: inherit
   j56d6f32:
     uses: ./.github/workflows/test-target.yml
     with:
@@ -1863,6 +1965,26 @@ jobs:
       minimum-base-package: ${{ inputs.minimum-base-package }}
       pytest-args: ${{ inputs.pytest-args }}
     secrets: inherit
+  j0839eef:
+    uses: ./.github/workflows/test-target.yml
+    with:
+      job-name: InterSystems IRIS
+      target: intersystems_iris
+      platform: linux
+      runner: '["ubuntu-22.04"]'
+      repo: "${{ inputs.repo }}"
+      context: ${{ inputs.context }}
+      python-version: "${{ inputs.python-version }}"
+      latest: ${{ inputs.latest }}
+      agent-image: "${{ inputs.agent-image }}"
+      agent-image-py2: "${{ inputs.agent-image-py2 }}"
+      agent-image-windows: "${{ inputs.agent-image-windows }}"
+      agent-image-windows-py2: "${{ inputs.agent-image-windows-py2 }}"
+      test-py2: ${{ inputs.test-py2 }}
+      test-py3: ${{ inputs.test-py3 }}
+      minimum-base-package: ${{ inputs.minimum-base-package }}
+      pytest-args: ${{ inputs.pytest-args }}
+    secrets: inherit
   j0c16521:
     uses: ./.github/workflows/test-target.yml
     with:
@@ -1948,6 +2070,26 @@ jobs:
     with:
       job-name: Kafka Consumer
       target: kafka_consumer
+      platform: linux
+      runner: '["ubuntu-22.04"]'
+      repo: "${{ inputs.repo }}"
+      context: ${{ inputs.context }}
+      python-version: "${{ inputs.python-version }}"
+      latest: ${{ inputs.latest }}
+      agent-image: "${{ inputs.agent-image }}"
+      agent-image-py2: "${{ inputs.agent-image-py2 }}"
+      agent-image-windows: "${{ inputs.agent-image-windows }}"
+      agent-image-windows-py2: "${{ inputs.agent-image-windows-py2 }}"
+      test-py2: ${{ inputs.test-py2 }}
+      test-py3: ${{ inputs.test-py3 }}
+      minimum-base-package: ${{ inputs.minimum-base-package }}
+      pytest-args: ${{ inputs.pytest-args }}
+    secrets: inherit
+  j8f6cf6b:
+    uses: ./.github/workflows/test-target.yml
+    with:
+      job-name: KAI Scheduler
+      target: kai_scheduler
       platform: linux
       runner: '["ubuntu-22.04"]'
       repo: "${{ inputs.repo }}"
@@ -2303,6 +2445,26 @@ jobs:
       minimum-base-package: ${{ inputs.minimum-base-package }}
       pytest-args: ${{ inputs.pytest-args }}
     secrets: inherit
+  j3c620e6:
+    uses: ./.github/workflows/test-target.yml
+    with:
+      job-name: Kueue
+      target: kueue
+      platform: linux
+      runner: '["ubuntu-22.04"]'
+      repo: "${{ inputs.repo }}"
+      context: ${{ inputs.context }}
+      python-version: "${{ inputs.python-version }}"
+      latest: ${{ inputs.latest }}
+      agent-image: "${{ inputs.agent-image }}"
+      agent-image-py2: "${{ inputs.agent-image-py2 }}"
+      agent-image-windows: "${{ inputs.agent-image-windows }}"
+      agent-image-windows-py2: "${{ inputs.agent-image-windows-py2 }}"
+      test-py2: ${{ inputs.test-py2 }}
+      test-py3: ${{ inputs.test-py3 }}
+      minimum-base-package: ${{ inputs.minimum-base-package }}
+      pytest-args: ${{ inputs.pytest-args }}
+    secrets: inherit
   j739f9be:
     uses: ./.github/workflows/test-target.yml
     with:
@@ -2428,6 +2590,46 @@ jobs:
     with:
       job-name: LiteLLM
       target: litellm
+      platform: linux
+      runner: '["ubuntu-22.04"]'
+      repo: "${{ inputs.repo }}"
+      context: ${{ inputs.context }}
+      python-version: "${{ inputs.python-version }}"
+      latest: ${{ inputs.latest }}
+      agent-image: "${{ inputs.agent-image }}"
+      agent-image-py2: "${{ inputs.agent-image-py2 }}"
+      agent-image-windows: "${{ inputs.agent-image-windows }}"
+      agent-image-windows-py2: "${{ inputs.agent-image-windows-py2 }}"
+      test-py2: ${{ inputs.test-py2 }}
+      test-py3: ${{ inputs.test-py3 }}
+      minimum-base-package: ${{ inputs.minimum-base-package }}
+      pytest-args: ${{ inputs.pytest-args }}
+    secrets: inherit
+  j82cd4b3:
+    uses: ./.github/workflows/test-target.yml
+    with:
+      job-name: llm-d
+      target: llm_d
+      platform: linux
+      runner: '["ubuntu-22.04"]'
+      repo: "${{ inputs.repo }}"
+      context: ${{ inputs.context }}
+      python-version: "${{ inputs.python-version }}"
+      latest: ${{ inputs.latest }}
+      agent-image: "${{ inputs.agent-image }}"
+      agent-image-py2: "${{ inputs.agent-image-py2 }}"
+      agent-image-windows: "${{ inputs.agent-image-windows }}"
+      agent-image-windows-py2: "${{ inputs.agent-image-windows-py2 }}"
+      test-py2: ${{ inputs.test-py2 }}
+      test-py3: ${{ inputs.test-py3 }}
+      minimum-base-package: ${{ inputs.minimum-base-package }}
+      pytest-args: ${{ inputs.pytest-args }}
+    secrets: inherit
+  jefcf576:
+    uses: ./.github/workflows/test-target.yml
+    with:
+      job-name: LPARStats
+      target: lparstats
       platform: linux
       runner: '["ubuntu-22.04"]'
       repo: "${{ inputs.repo }}"
@@ -2667,6 +2869,10 @@ jobs:
         - py3.13-8.0-shard
         - py3.13-8.0-auth
         - py3.13-8.0-tls
+        - py3.13-9.0-standalone
+        - py3.13-9.0-shard
+        - py3.13-9.0-auth
+        - py3.13-9.0-tls
         - py3.13-8.0-standalone-newyork
       fail-fast: false
   j211906c:
@@ -2697,12 +2903,15 @@ jobs:
         - py3.13-8.0.18
         - py3.13-8.0.36
         - py3.13-8.4.0
+        - py3.13-9.7.2
         - py3.13-8.0-group
         - py3.13-8.0-hybrid
         - py3.13-mariadb-10.5
         - py3.13-mariadb-10.6
         - py3.13-mariadb-10.11
         - py3.13-mariadb-11.4
+        - py3.13-mariadb-12.0
+        - py3.13-mariadb-13
         - py3.13-percona-8.0.42
         - py3.13-percona-8.4
       fail-fast: false
@@ -2811,6 +3020,26 @@ jobs:
     with:
       job-name: NGINX Ingress Controller
       target: nginx_ingress_controller
+      platform: linux
+      runner: '["ubuntu-22.04"]'
+      repo: "${{ inputs.repo }}"
+      context: ${{ inputs.context }}
+      python-version: "${{ inputs.python-version }}"
+      latest: ${{ inputs.latest }}
+      agent-image: "${{ inputs.agent-image }}"
+      agent-image-py2: "${{ inputs.agent-image-py2 }}"
+      agent-image-windows: "${{ inputs.agent-image-windows }}"
+      agent-image-windows-py2: "${{ inputs.agent-image-windows-py2 }}"
+      test-py2: ${{ inputs.test-py2 }}
+      test-py3: ${{ inputs.test-py3 }}
+      minimum-base-package: ${{ inputs.minimum-base-package }}
+      pytest-args: ${{ inputs.pytest-args }}
+    secrets: inherit
+  j71c1491:
+    uses: ./.github/workflows/test-target.yml
+    with:
+      job-name: Apache NiFi
+      target: nifi
       platform: linux
       runner: '["ubuntu-22.04"]'
       repo: "${{ inputs.repo }}"
@@ -2986,6 +3215,26 @@ jobs:
       minimum-base-package: ${{ inputs.minimum-base-package }}
       pytest-args: ${{ inputs.pytest-args }}
     secrets: inherit
+  j45b76db:
+    uses: ./.github/workflows/test-target.yml
+    with:
+      job-name: Palo Alto Networks Firewall
+      target: pan_firewall
+      platform: linux
+      runner: '["ubuntu-22.04"]'
+      repo: "${{ inputs.repo }}"
+      context: ${{ inputs.context }}
+      python-version: "${{ inputs.python-version }}"
+      latest: ${{ inputs.latest }}
+      agent-image: "${{ inputs.agent-image }}"
+      agent-image-py2: "${{ inputs.agent-image-py2 }}"
+      agent-image-windows: "${{ inputs.agent-image-windows }}"
+      agent-image-windows-py2: "${{ inputs.agent-image-windows-py2 }}"
+      test-py2: ${{ inputs.test-py2 }}
+      test-py3: ${{ inputs.test-py3 }}
+      minimum-base-package: ${{ inputs.minimum-base-package }}
+      pytest-args: ${{ inputs.pytest-args }}
+    secrets: inherit
   j4a8166b:
     uses: ./.github/workflows/test-target.yml
     with:
@@ -3080,6 +3329,7 @@ jobs:
         - py3.13-16.0-UTF8
         - py3.13-17.0-UTF8
         - py3.13-18.0-UTF8
+        - py3.13-19.0-UTF8
         - py3.13-10.0-C
         - py3.13-11.0-C
         - py3.13-12.17-C
@@ -3089,6 +3339,7 @@ jobs:
         - py3.13-16.0-C
         - py3.13-17.0-C
         - py3.13-18.0-C
+        - py3.13-19.0-C
       fail-fast: false
   j8e38a40:
     uses: ./.github/workflows/test-target.yml
@@ -3430,6 +3681,26 @@ jobs:
       minimum-base-package: ${{ inputs.minimum-base-package }}
       pytest-args: ${{ inputs.pytest-args }}
     secrets: inherit
+  j620457a:
+    uses: ./.github/workflows/test-target.yml
+    with:
+      job-name: SGLang
+      target: sglang
+      platform: linux
+      runner: '["ubuntu-22.04"]'
+      repo: "${{ inputs.repo }}"
+      context: ${{ inputs.context }}
+      python-version: "${{ inputs.python-version }}"
+      latest: ${{ inputs.latest }}
+      agent-image: "${{ inputs.agent-image }}"
+      agent-image-py2: "${{ inputs.agent-image-py2 }}"
+      agent-image-windows: "${{ inputs.agent-image-windows }}"
+      agent-image-windows-py2: "${{ inputs.agent-image-windows-py2 }}"
+      test-py2: ${{ inputs.test-py2 }}
+      test-py3: ${{ inputs.test-py3 }}
+      minimum-base-package: ${{ inputs.minimum-base-package }}
+      pytest-args: ${{ inputs.pytest-args }}
+    secrets: inherit
   j6600bce:
     uses: ./.github/workflows/test-target.yml
     with:
@@ -3515,26 +3786,6 @@ jobs:
     with:
       job-name: SNMP
       target: snmp
-      platform: linux
-      runner: '["ubuntu-22.04"]'
-      repo: "${{ inputs.repo }}"
-      context: ${{ inputs.context }}
-      python-version: "${{ inputs.python-version }}"
-      latest: ${{ inputs.latest }}
-      agent-image: "${{ inputs.agent-image }}"
-      agent-image-py2: "${{ inputs.agent-image-py2 }}"
-      agent-image-windows: "${{ inputs.agent-image-windows }}"
-      agent-image-windows-py2: "${{ inputs.agent-image-windows-py2 }}"
-      test-py2: ${{ inputs.test-py2 }}
-      test-py3: ${{ inputs.test-py3 }}
-      minimum-base-package: ${{ inputs.minimum-base-package }}
-      pytest-args: ${{ inputs.pytest-args }}
-    secrets: inherit
-  j1dbd59f:
-    uses: ./.github/workflows/test-target.yml
-    with:
-      job-name: Snowflake
-      target: snowflake
       platform: linux
       runner: '["ubuntu-22.04"]'
       repo: "${{ inputs.repo }}"
@@ -3658,10 +3909,14 @@ jobs:
         - py3.13-linux-FreeTDS-2019-ha
         - py3.13-linux-FreeTDS-2022-single
         - py3.13-linux-FreeTDS-2022-ha
+        - py3.13-linux-FreeTDS-2025-single
+        - py3.13-linux-FreeTDS-2025-ha
         - py3.13-linux-odbc-2019-single
         - py3.13-linux-odbc-2019-ha
         - py3.13-linux-odbc-2022-single
         - py3.13-linux-odbc-2022-ha
+        - py3.13-linux-odbc-2025-single
+        - py3.13-linux-odbc-2025-ha
         - py3.13-linux-2022-newyork
         - py3.13-linux-2022-tokyo
       fail-fast: false
@@ -3910,6 +4165,26 @@ jobs:
     with:
       job-name: Temporal
       target: temporal
+      platform: linux
+      runner: '["ubuntu-22.04"]'
+      repo: "${{ inputs.repo }}"
+      context: ${{ inputs.context }}
+      python-version: "${{ inputs.python-version }}"
+      latest: ${{ inputs.latest }}
+      agent-image: "${{ inputs.agent-image }}"
+      agent-image-py2: "${{ inputs.agent-image-py2 }}"
+      agent-image-windows: "${{ inputs.agent-image-windows }}"
+      agent-image-windows-py2: "${{ inputs.agent-image-windows-py2 }}"
+      test-py2: ${{ inputs.test-py2 }}
+      test-py3: ${{ inputs.test-py3 }}
+      minimum-base-package: ${{ inputs.minimum-base-package }}
+      pytest-args: ${{ inputs.pytest-args }}
+    secrets: inherit
+  jfc5aaff:
+    uses: ./.github/workflows/test-target.yml
+    with:
+      job-name: TensorRT-LLM
+      target: tensorrt_llm
       platform: linux
       runner: '["ubuntu-22.04"]'
       repo: "${{ inputs.repo }}"
@@ -4222,9 +4497,22 @@ jobs:
       agent-image-windows-py2: "${{ inputs.agent-image-windows-py2 }}"
       test-py2: ${{ inputs.test-py2 }}
       test-py3: ${{ inputs.test-py3 }}
+      target-env: ${{ matrix.target-env }}
       minimum-base-package: ${{ inputs.minimum-base-package }}
       pytest-args: ${{ inputs.pytest-args }}
     secrets: inherit
+    strategy:
+      matrix:
+        target-env:
+        - py3.13-8.4-with-tls-native
+        - py3.13-8.4-with-tls-http
+        - py3.13-8.4-without-tls-native
+        - py3.13-8.4-without-tls-http
+        - py3.13-10.0-with-tls-native
+        - py3.13-10.0-with-tls-http
+        - py3.13-10.0-without-tls-native
+        - py3.13-10.0-without-tls-http
+      fail-fast: false
   j269c8a5:
     uses: ./.github/workflows/test-target.yml
     with:

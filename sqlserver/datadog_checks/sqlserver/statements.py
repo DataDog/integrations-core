@@ -1,11 +1,14 @@
 # (C) Datadog, Inc. 2021-present
 # All rights reserved
 # Licensed under a 3-clause BSD style license (see LICENSE)
+from __future__ import annotations
 
 import binascii
 import copy
 import math
 import time
+from collections.abc import Callable, Sequence
+from typing import TYPE_CHECKING
 
 from cachetools import TTLCache
 from lxml import etree as ET
@@ -23,14 +26,16 @@ from datadog_checks.base.utils.db.utils import (
 from datadog_checks.base.utils.serialization import json
 from datadog_checks.base.utils.tracking import tracked_method
 from datadog_checks.sqlserver.config import SQLServerConfig
-from datadog_checks.sqlserver.utils import is_azure_sql_database
-
-try:
-    import datadog_agent
-except ImportError:
-    from datadog_checks.base.stubs import datadog_agent
-
 from datadog_checks.sqlserver.const import STATIC_INFO_ENGINE_EDITION, STATIC_INFO_VERSION
+from datadog_checks.sqlserver.utils import (
+    append_agent_service_comment,
+    is_azure_sql_database,
+    needs_comment_recovery,
+    raise_if_cancelled,
+)
+
+if TYPE_CHECKING:
+    from datadog_checks.sqlserver import SQLServer
 
 DEFAULT_COLLECTION_INTERVAL = 60
 
@@ -141,6 +146,7 @@ select
     END - statement_start_offset) / 2) + 1) AS statement_text,
     SUBSTRING(qt.text, 1, {proc_char_limit}) as text,
     encrypted as is_encrypted,
+    {database_name_column}
     s.* from qstats_aggr_split s
     cross apply sys.dm_exec_sql_text(s.plan_handle) qt
 """
@@ -200,8 +206,8 @@ select
 """
 
 PLAN_LOOKUP_QUERY = """\
-select cast(query_plan as nvarchar(max)) as query_plan, encrypted as is_encrypted
-from sys.dm_exec_query_plan(CONVERT(varbinary(max), ?, 1))
+select query_plan, encrypted as is_encrypted
+from sys.dm_exec_text_query_plan(CONVERT(varbinary(max), ?, 1), ?, ?)
 """
 
 
@@ -213,12 +219,34 @@ def _row_key(row):
     return (row.get('database_name'), row['query_signature'], row['query_hash'], row.get('procedure_name'))
 
 
+def _plan_row_key(row):
+    """
+    Key at the grain of the collection query's counters. The query omits idle `query_plan_hash` groups, so
+    differencing a sum across plans would report a returning plan's lifetime totals.
+    """
+    return _row_key(row) + (row['query_plan_hash'],)
+
+
+def _sum_rows_by_row_key(rows, metric_columns):
+    rows_by_key = {}
+    for row in rows:
+        key = _row_key(row)
+        if key not in rows_by_key:
+            rows_by_key[key] = row
+            continue
+        merged = rows_by_key[key]
+        for column in metric_columns:
+            merged[column] += row[column]
+    return list(rows_by_key.values())
+
+
 XML_PLAN_OBFUSCATION_ATTRS = frozenset(
     {
         "StatementText",
         "ConstValue",
         "ScalarString",
         "ParameterCompiledValue",
+        "ParameterRuntimeValue",
     }
 )
 
@@ -236,7 +264,8 @@ def obfuscate_xml_plan(raw_plan, obfuscator_options=None):
     Obfuscates SQL text & Parameters from the provided SQL Server XML Plan
     Also strips unnecessary whitespace
     """
-    tree = ET.fromstring(raw_plan)
+    parser = ET.XMLParser(resolve_entities=False, load_dtd=False, no_network=True)
+    tree = ET.fromstring(raw_plan, parser=parser)
     for e in tree.iter():
         if e.text:
             e.text = e.text.strip()
@@ -248,6 +277,81 @@ def obfuscate_xml_plan(raw_plan, obfuscator_options=None):
                 statement = obfuscate_sql_with_metadata(val, obfuscator_options, replace_null_character=True)
                 e.attrib[k] = ensure_unicode(statement['query'])
     return to_native_string(ET.tostring(tree, encoding="UTF-8"))
+
+
+def build_plan_events(
+    check: SQLServer,
+    config: SQLServerConfig,
+    *,
+    raw_plan: str | None,
+    plan: dict,
+    instance: str | None,
+    db: dict,
+    metadata: dict,
+    sqlserver: dict,
+    tags: list[str],
+    collect_raw: bool,
+    log_context: str,
+    on_obfuscation_error: Callable[[Exception], None],
+    collection_errors: Sequence[dict] = (),
+    raw_db: dict | None = None,
+) -> list[dict]:
+    """
+    The plan event of a plan, and before it its raw copy (`rqp`) when `collect_raw` is set, as they're sent: the plan
+    event schema shared by every plan source.
+
+    The event's `db.plan` holds the obfuscated `raw_plan`, then the `plan` fields, then the collection errors: a failed
+    obfuscation, reported to `on_obfuscation_error` and logged with `log_context`, followed by `collection_errors`.
+    The event's `db` holds `instance`, `db.plan`, the `db` fields and `metadata`. The raw copy has the raw plan and
+    the `raw_db` fields, and both events get the raw plan's signature.
+    """
+    obfuscated_plan = None
+    errors = []
+    try:
+        if raw_plan:
+            obfuscated_plan = obfuscate_xml_plan(raw_plan, config.obfuscator_options)
+    except Exception as e:
+        context = "{} err=[{}]".format(log_context, e)
+        if config.log_unobfuscated_plans:
+            check.log.warning("Failed to obfuscate plan=[%s] | %s", repr(raw_plan), context)
+        else:
+            check.log.debug("Failed to obfuscate plan | %s", context)
+        errors.append({'code': "obfuscate_xml_plan_error", 'message': str(e)})
+        on_obfuscation_error(e)
+    errors.extend(collection_errors)
+    plan_event = {
+        "host": check.reported_hostname,
+        "database_instance": check.database_identifier,
+        "ddagentversion": check.agent_version,
+        "ddsource": "sqlserver",
+        "ddtags": ",".join(tags),
+        "timestamp": time.time() * 1000,
+        "dbm_type": "plan",
+        "cloud_metadata": check.cloud_metadata,
+        'sqlserver_version': check.static_info_cache.get(STATIC_INFO_VERSION, ""),
+        'sqlserver_engine_edition': check.static_info_cache.get(STATIC_INFO_ENGINE_EDITION, ""),
+        'service': config.service,
+        "db": {
+            "instance": instance,
+            "plan": {"definition": obfuscated_plan, **plan, "collection_errors": errors if errors else None},
+            **db,
+            "metadata": metadata,
+        },
+        'sqlserver': sqlserver,
+    }
+    if not collect_raw:
+        return [plan_event]
+    raw_plan_event = copy.deepcopy(plan_event)
+    raw_plan_event["dbm_type"] = "rqp"  # raw query plan
+    raw_plan_event["db"]["plan"]["definition"] = raw_plan
+    raw_plan_event["db"].update(raw_db or {})
+    if raw_plan:
+        # add the raw signature to the event so we can use it to look up the raw plan.
+        # query_plan_hash only identifies the plan shape, so hash the raw plan content instead.
+        raw_plan_signature = compute_sql_signature(raw_plan)
+        raw_plan_event["db"]["plan"]["raw_signature"] = raw_plan_signature
+        plan_event["db"]["plan"]["raw_signature"] = raw_plan_signature
+    return [raw_plan_event, plan_event]
 
 
 class SqlserverStatementMetrics(DBMAsyncJob):
@@ -269,7 +373,7 @@ class SqlserverStatementMetrics(DBMAsyncJob):
             enabled=is_affirmative(self._config.statement_metrics_config.get('enabled', True)),
             expected_db_exceptions=(),
             min_collection_interval=self._config.min_collection_interval,
-            dbms="sqlserver",
+            dbms=check.dbms,
             rate_limit=1 / float(collection_interval),
             job_name="query-metrics",
             shutdown_callback=self._close_db_conn,
@@ -290,7 +394,12 @@ class SqlserverStatementMetrics(DBMAsyncJob):
         self._last_stats_query_time = None
         self._max_query_metrics = self._config.statement_metrics_config.get("max_queries", 250)
 
+        self._collect_execution_plans = is_affirmative(self._config.statement_metrics_config.get('collect_plans', True))
         self._collect_raw_query_statement = self._config.collect_raw_query_statement.get("enabled", False)
+        obfuscator_options = json.loads(self._config.obfuscator_options)
+        self._collect_comments = bool(
+            obfuscator_options.get('return_json_metadata') and obfuscator_options.get('collect_comments')
+        )
 
     def _init_caches(self):
         # full_statement_text_cache: limit the ingestion rate of full statement text events per query_signature
@@ -307,6 +416,9 @@ class SqlserverStatementMetrics(DBMAsyncJob):
             maxsize=int(self._check.instance.get('seen_samples_cache_maxsize', 10000)),
             ttl=60 * 60 / int(self._check.instance.get('samples_per_hour_per_query', 4)),
         )
+
+    def shutdown(self) -> None:
+        self._check = None
 
     def _close_db_conn(self):
         pass
@@ -328,10 +440,17 @@ class SqlserverStatementMetrics(DBMAsyncJob):
             return self._statement_metrics_query
         available_columns = self._get_available_query_metrics_columns(cursor, SQL_SERVER_QUERY_METRICS_COLUMNS)
 
+        engine_edition = self._check.static_info_cache.get(STATIC_INFO_ENGINE_EDITION, "")
+        database_name_column = ""
         if self.disable_secondary_tags:
             # If disable_secondary_tags is enabled, we need to use the query without aggregates
             statements_query = STATEMENT_METRICS_QUERY_NO_AGGREGATES
-        elif is_azure_sql_database(self._check.static_info_cache.get(STATIC_INFO_ENGINE_EDITION, "")):
+            if is_azure_sql_database(engine_edition):
+                # This query does not group by database, so elsewhere a row can span several. Azure SQL Database
+                # connects to one, so DB_NAME() names it. Keep it argument-less: resolving a dbid needs
+                # sys.dm_exec_plan_attributes, admin-only on the Basic/S0/S1 tiers this setting works around.
+                database_name_column = "DB_NAME() as database_name,"
+        elif is_azure_sql_database(engine_edition):
             # If the database is Azure SQL Database, we need to use the Azure SQL Database specific query
             statements_query = STATEMENT_METRICS_QUERY_AZURE_SQL_DATABASE
         else:
@@ -343,6 +462,7 @@ class SqlserverStatementMetrics(DBMAsyncJob):
             query_metrics_column_sums=', '.join(['sum(qs.{}) as {}'.format(c, c) for c in available_columns]),
             limit=self.dm_exec_query_stats_row_limit,
             proc_char_limit=self._config.stored_procedure_characters_limit,
+            database_name_column=database_name_column,
         )
         return self._statement_metrics_query
 
@@ -393,7 +513,6 @@ class SqlserverStatementMetrics(DBMAsyncJob):
             if not self._should_include_query_metrics_row(row):
                 continue
             # Attempt to obfuscate SQL statement with metadata
-            procedure_statement = None
             try:
                 statement = obfuscate_sql_with_metadata(
                     row['statement_text'], self._config.obfuscator_options, replace_null_character=True
@@ -422,39 +541,41 @@ class SqlserverStatementMetrics(DBMAsyncJob):
             procedure_content = None
             row['is_proc'] = bool(row.get('procedure_name'))
             has_sproc_context = row['is_proc'] or bool(row.get('sproc_object_id'))
-            if (has_sproc_context and row['text']) or self.disable_secondary_tags:
+            needs_procedure_metadata = has_sproc_context or self.disable_secondary_tags
+            should_recover_comments = needs_comment_recovery(row.get('text'), comments)
+            if row.get('text') and (needs_procedure_metadata or should_recover_comments):
                 try:
-                    procedure_statement = obfuscate_sql_with_metadata(
+                    full_text_statement = obfuscate_sql_with_metadata(
                         row['text'], self._config.obfuscator_options, replace_null_character=True
                     )
-                    procedure_content = procedure_statement['query']
-                    procedure_signature = compute_sql_signature(procedure_statement['query'])
-                    procedure_comments = procedure_statement['metadata'].get('comments', [])
-                    if procedure_comments:
-                        comments = list(set(comments + procedure_comments))
-                    if not row.get('procedure_name'):
-                        procedures = procedure_statement['metadata'].get('procedures')
-                        if procedures:
-                            row['procedure_name'] = procedures[0].lower()
-                            row['is_proc'] = True
+                    full_text_comments = full_text_statement['metadata'].get('comments', [])
+                    if full_text_comments:
+                        comments = list(dict.fromkeys(comments + full_text_comments))
+                    if needs_procedure_metadata:
+                        procedure_content = full_text_statement['query']
+                        procedure_signature = compute_sql_signature(full_text_statement['query'])
+                        if not row.get('procedure_name'):
+                            procedures = full_text_statement['metadata'].get('procedures')
+                            if procedures:
+                                row['procedure_name'] = procedures[0].lower()
+                                row['is_proc'] = True
                 except Exception as e:
-                    procedure_signature = '__procedure_obfuscation_error__'
-                    procedure_content = '__procedure_obfuscation_error__'
+                    if needs_procedure_metadata:
+                        procedure_signature = '__procedure_obfuscation_error__'
+                        procedure_content = '__procedure_obfuscation_error__'
                     if self._config.log_unobfuscated_queries:
-                        self.log.warning("Failed to obfuscate stored procedure=[%s] | err=[%s]", repr(row['text']), e)
+                        self.log.warning("Failed to obfuscate query text=[%s] | err=[%s]", repr(row['text']), e)
                     else:
                         self.log.debug(
-                            "Failed to obfuscate stored procedure for query_signature=[%s] | err=[%s]",
-                            query_signature,
-                            e,
+                            "Failed to obfuscate query text for query_signature=[%s] | err=[%s]", query_signature, e
                         )
-                    self._check.count(
-                        "dd.sqlserver.statements.error",
-                        1,
-                        **self._check.debug_stats_kwargs(tags=["error:obfuscate-sproc-{}".format(type(e))]),
-                    )
-                    # If we can't obfuscate the stored procedure, we don't need to give up for this row,
-                    # we just won't have the association with the stored procedure in the metrics payload
+                    if needs_procedure_metadata:
+                        self._check.count(
+                            "dd.sqlserver.statements.error",
+                            1,
+                            **self._check.debug_stats_kwargs(tags=["error:obfuscate-sproc-{}".format(type(e))]),
+                        )
+                    # If we can't obfuscate the full text, keep the row using the obfuscated statement text.
 
             if procedure_content:
                 row['procedure_text'] = procedure_content
@@ -465,6 +586,9 @@ class SqlserverStatementMetrics(DBMAsyncJob):
             if row.get('procedure_name') and row.get('schema_name'):
                 # convert to lowercase for backward compatibility
                 row['procedure_name'] = f"{row['schema_name']}.{row['procedure_name']}".lower()
+
+            if self._collect_comments:
+                comments = append_agent_service_comment(comments, row.get('text'))
 
             row['dd_comments'] = comments
             row['text'] = obfuscated_statement
@@ -485,8 +609,8 @@ class SqlserverStatementMetrics(DBMAsyncJob):
         if not rows:
             return []
         metric_columns = [c for c in rows[0].keys() if c.startswith("total_") or c == 'execution_count']
-        rows = self._state.compute_derivative_rows(rows, metric_columns, key=_row_key)
-        return rows
+        rows = self._state.compute_derivative_rows(rows, metric_columns, key=_plan_row_key)
+        return _sum_rows_by_row_key(rows, metric_columns)
 
     @staticmethod
     def _to_metrics_payload_row(row):
@@ -516,7 +640,7 @@ class SqlserverStatementMetrics(DBMAsyncJob):
             'sqlserver_rows': [self._to_metrics_payload_row(r) for r in rows],
             'sqlserver_version': self._check.static_info_cache.get(STATIC_INFO_VERSION, ""),
             'sqlserver_engine_edition': self._check.static_info_cache.get(STATIC_INFO_ENGINE_EDITION, ""),
-            'ddagentversion': datadog_agent.get_version(),
+            'ddagentversion': self._check.agent_version,
             'service': self._config.service,
         }
 
@@ -526,6 +650,8 @@ class SqlserverStatementMetrics(DBMAsyncJob):
         Collects statement metrics and plans.
         :return:
         """
+        raise_if_cancelled(self._cancel_event)
+
         plans_submitted = 0
         deadline = time.time() + self.collection_interval
 
@@ -540,9 +666,12 @@ class SqlserverStatementMetrics(DBMAsyncJob):
                     self._check.database_monitoring_query_sample(json.dumps(event, default=default_json_event_encoding))
                 payload = self._to_metrics_payload(rows, self._max_query_metrics)
                 self._check.database_monitoring_query_metrics(json.dumps(payload, default=default_json_event_encoding))
-                for event in self._collect_plans(rows, cursor, deadline):
-                    self._check.database_monitoring_query_sample(json.dumps(event, default=default_json_event_encoding))
-                    plans_submitted += 1
+                if self._collect_execution_plans:
+                    for event in self._collect_plans(rows, cursor, deadline):
+                        self._check.database_monitoring_query_sample(
+                            json.dumps(event, default=default_json_event_encoding)
+                        )
+                        plans_submitted += 1
 
         self._check.count(
             "dd.sqlserver.statements.plans_submitted.count", plans_submitted, **self._check.debug_stats_kwargs()
@@ -571,7 +700,7 @@ class SqlserverStatementMetrics(DBMAsyncJob):
                 "timestamp": time.time() * 1000,
                 "host": self._check.reported_hostname,
                 "database_instance": self._check.database_identifier,
-                "ddagentversion": datadog_agent.get_version(),
+                "ddagentversion": self._check.agent_version,
                 "ddsource": "sqlserver",
                 "ddtags": ",".join(tags),
                 "dbm_type": "fqt",
@@ -597,10 +726,16 @@ class SqlserverStatementMetrics(DBMAsyncJob):
         self.collect_statement_metrics_and_plans()
 
     @tracked_method(agent_check_getter=agent_check_getter)
-    def _load_plan(self, plan_handle, cursor):
-        self.log.debug("collecting plan. plan_handle=%s", plan_handle)
-        self.log.debug("Running query [%s] %s", PLAN_LOOKUP_QUERY, (plan_handle,))
-        cursor.execute(PLAN_LOOKUP_QUERY, ("0x" + plan_handle,))
+    def _load_plan(self, plan_handle, cursor, statement_start_offset=0, statement_end_offset=-1):
+        self.log.debug(
+            "collecting plan. plan_handle=%s statement_start_offset=%s statement_end_offset=%s",
+            plan_handle,
+            statement_start_offset,
+            statement_end_offset,
+        )
+        params = ("0x" + plan_handle, statement_start_offset, statement_end_offset)
+        self.log.debug("Running query [%s] %s", PLAN_LOOKUP_QUERY, params)
+        cursor.execute(PLAN_LOOKUP_QUERY, params)
         result = cursor.fetchone()
         if not result:
             self.log.debug("failed to loan plan, it must have just been expired out of the plan cache")
@@ -612,6 +747,7 @@ class SqlserverStatementMetrics(DBMAsyncJob):
 
     @tracked_method(agent_check_getter=agent_check_getter)
     def _collect_plans(self, rows, cursor, deadline):
+        attempted_plan_keys = set()
         for row in rows:
             if self.enforce_collection_interval_deadline and time.time() > deadline:
                 self.log.debug("ending plan collection early because check deadline has been exceeded")
@@ -623,38 +759,38 @@ class SqlserverStatementMetrics(DBMAsyncJob):
             # we use the plan handle
             if row['is_proc'] or row['is_encrypted']:
                 plan_key = row['plan_handle']
+                statement_start_offset, statement_end_offset = 0, -1
+            else:
+                statement_start_offset = (
+                    0 if row.get('statement_start_offset') is None else row['statement_start_offset']
+                )
+                statement_end_offset = -1 if row.get('statement_end_offset') is None else row['statement_end_offset']
+            # Skip duplicates in this pass without suppressing failed keys in later passes.
+            if (
+                plan_key in attempted_plan_keys
+                or plan_key in self._seen_plans_ratelimiter
+                or len(self._seen_plans_ratelimiter) >= self._seen_plans_ratelimiter.maxsize
+            ):
+                continue
+            attempted_plan_keys.add(plan_key)
+            raise_if_cancelled(self._cancel_event)
+            try:
+                raw_plan, is_plan_encrypted = self._load_plan(
+                    row['plan_handle'], cursor, statement_start_offset, statement_end_offset
+                )
+            except Exception as e:
+                # A connection closed during cancellation may surface as a database error.
+                raise_if_cancelled(self._cancel_event)
+                self.log.debug("Failed to load plan. plan_handle=%s error=%s", row['plan_handle'], e)
+                error_tags = ["error:load-plan-{}".format(type(e))]
+                self._check.count("dd.sqlserver.statements.error", 1, **self._check.debug_stats_kwargs(tags=error_tags))
+                continue
             if self._seen_plans_ratelimiter.acquire(plan_key):
-                raw_plan, is_plan_encrypted = self._load_plan(row['plan_handle'], cursor)
-                obfuscated_plan = None
-                collection_errors = []
-
-                try:
-                    if raw_plan:
-                        obfuscated_plan = obfuscate_xml_plan(raw_plan, self._config.obfuscator_options)
-                except Exception as e:
-                    context = (
-                        "query_signature=[{0}] query_hash=[{1}] query_plan_hash=[{2}] plan_handle=[{3}] err=[{4}]"
-                    ).format(row['query_signature'], row['query_hash'], row['query_plan_hash'], row['plan_handle'], e)
-                    if self._config.log_unobfuscated_plans:
-                        self.log.warning("Failed to obfuscate plan=[%s] | %s", raw_plan, context)
-                    else:
-                        self.log.debug("Failed to obfuscate plan | %s", context)
-                    collection_errors.append({'code': "obfuscate_xml_plan_error", 'message': str(e)})
-                    self._check.count(
-                        "dd.sqlserver.statements.error",
-                        1,
-                        **self._check.debug_stats_kwargs(tags=["error:obfuscate-xml-plan-{}".format(type(e))]),
-                    )
-                tags = self._check.tag_manager.get_tags()
-
-                if is_plan_encrypted:
-                    collection_errors.append({'code': "plan_encrypted", 'message': "cannot collect encrypted plan"})
-
-                # Do not submit plan events if no plan is available and there is no collection error.
+                # Do not submit plan events if no plan is available and it isn't encrypted, a collection error.
                 # This avoids sending empty plan events when a plan is not available in the cache.
-                if not raw_plan and not collection_errors:
+                if not raw_plan and not is_plan_encrypted:
                     continue
-
+                tags = self._check.tag_manager.get_tags()
                 # for stored procedures, we want to send the plan
                 # events with the full procedure text, not the text
                 # for the individual statement encapsulated within the proc
@@ -668,36 +804,24 @@ class SqlserverStatementMetrics(DBMAsyncJob):
                     query_signature = None
                 if 'database_name' in row:
                     tags += ["db:{}".format(row['database_name'])]
-                obfuscated_plan_event = {
-                    "host": self._check.reported_hostname,
-                    "database_instance": self._check.database_identifier,
-                    "ddagentversion": datadog_agent.get_version(),
-                    "ddsource": "sqlserver",
-                    "ddtags": ",".join(tags),
-                    "timestamp": time.time() * 1000,
-                    "dbm_type": "plan",
-                    "cloud_metadata": self._check.cloud_metadata,
-                    'sqlserver_version': self._check.static_info_cache.get(STATIC_INFO_VERSION, ""),
-                    'sqlserver_engine_edition': self._check.static_info_cache.get(STATIC_INFO_ENGINE_EDITION, ""),
-                    'service': self._config.service,
-                    "db": {
-                        "instance": row.get("database_name", None),
-                        "plan": {
-                            "definition": obfuscated_plan,
-                            "signature": row['query_plan_hash'],
-                            "collection_errors": collection_errors if collection_errors else None,
-                        },
+                yield from build_plan_events(
+                    self._check,
+                    self._config,
+                    raw_plan=raw_plan,
+                    plan={"signature": row['query_plan_hash']},
+                    instance=row.get("database_name", None),
+                    db={
                         "query_signature": query_signature,
                         "procedure_signature": row.get('procedure_signature', None),
                         "procedure_name": row.get('procedure_name', None),
                         "statement": row.get(text_key),
-                        "metadata": {
-                            "tables": row['dd_tables'],
-                            "commands": row['dd_commands'],
-                            "comments": row['dd_comments'],
-                        },
                     },
-                    'sqlserver': {
+                    metadata={
+                        "tables": row['dd_tables'],
+                        "commands": row['dd_commands'],
+                        "comments": row['dd_comments'],
+                    },
+                    sqlserver={
                         "is_plan_encrypted": is_plan_encrypted,
                         "is_statement_encrypted": row['is_encrypted'],
                         'query_hash': row['query_hash'],
@@ -706,13 +830,22 @@ class SqlserverStatementMetrics(DBMAsyncJob):
                         'execution_count': row.get('execution_count', None),
                         'total_elapsed_time': row.get('total_elapsed_time', None),
                     },
-                }
-                if self._collect_raw_query_statement:
-                    raw_plan_event = copy.deepcopy(obfuscated_plan_event)
-                    raw_plan_event["dbm_type"] = "rqp"  # raw query plan
-                    raw_plan_event["db"]["plan"]["definition"] = raw_plan
-                    # add the raw signature to the event so we can use it to look up the raw plan
-                    raw_plan_event["db"]["plan"]["raw_signature"] = row['query_plan_hash']
-                    obfuscated_plan_event["db"]["plan"]["raw_signature"] = row['query_plan_hash']
-                    yield raw_plan_event
-                yield obfuscated_plan_event
+                    tags=tags,
+                    collect_raw=self._collect_raw_query_statement,
+                    log_context=(
+                        "query_signature=[{0}] query_hash=[{1}] query_plan_hash=[{2}] plan_handle=[{3}]"
+                    ).format(row['query_signature'], row['query_hash'], row['query_plan_hash'], row['plan_handle']),
+                    on_obfuscation_error=self._count_plan_obfuscation_error,
+                    collection_errors=(
+                        [{'code': "plan_encrypted", 'message': "cannot collect encrypted plan"}]
+                        if is_plan_encrypted
+                        else []
+                    ),
+                )
+
+    def _count_plan_obfuscation_error(self, error: Exception) -> None:
+        self._check.count(
+            "dd.sqlserver.statements.error",
+            1,
+            **self._check.debug_stats_kwargs(tags=["error:obfuscate-xml-plan-{}".format(type(error))]),
+        )

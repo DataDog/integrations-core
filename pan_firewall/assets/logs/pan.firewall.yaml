@@ -140,6 +140,11 @@ facets:
     name: Device Name
     path: device_name
     source: log
+  - groups:
+      - PAN Firewall
+    name: Device Hostname
+    path: device_hostname
+    source: log
   - facetType: range
     groups:
       - Web Access
@@ -170,10 +175,30 @@ facets:
   - facetType: range
     groups:
       - Web Access
-    name: Packets Recieved
+    name: Packets Received
     path: pkts_received
     source: log
     type: double
+  - groups:
+      - PAN Firewall
+    name: Threat ID
+    path: pan.firewall.threatid
+    source: log
+  - groups:
+      - PAN Firewall
+    name: Threat Category
+    path: pan.firewall.thr_category
+    source: log
+  - groups:
+      - PAN Firewall
+    name: Application
+    path: pan.firewall.app
+    source: log
+  - groups:
+      - PAN Firewall
+    name: Session End Reason
+    path: pan.firewall.session_end_reason
+    source: log
   - groups:
       - PAN Firewall
     name: Authentication Policy
@@ -189,6 +214,269 @@ facets:
     name: Security Rule
     path: rule
     source: log
+  - groups:
+      - OCSF
+    name: Activity ID
+    path: ocsf.activity_id
+    source: log
+    type: integer
+  - groups:
+      - OCSF
+    name: Activity Name
+    path: ocsf.activity_name
+    source: log
+  - groups:
+      - OCSF
+    name: Category
+    path: ocsf.category_name
+    source: log
+  - groups:
+      - OCSF
+    name: Category ID
+    path: ocsf.category_uid
+    source: log
+    type: integer
+  - groups:
+      - OCSF
+    name: Class
+    path: ocsf.class_name
+    source: log
+  - groups:
+      - OCSF
+    name: Class ID
+    path: ocsf.class_uid
+    source: log
+    type: integer
+  - groups:
+      - OCSF
+    name: Type Name
+    path: ocsf.type_name
+    source: log
+  - groups:
+      - OCSF
+    name: Type ID
+    path: ocsf.type_uid
+    source: log
+    type: integer
+  - groups:
+      - OCSF
+    name: Severity
+    path: ocsf.severity
+    source: log
+  - groups:
+      - OCSF
+    name: Severity ID
+    path: ocsf.severity_id
+    source: log
+    type: integer
+  - groups:
+      - OCSF
+    name: Status
+    path: ocsf.status
+    source: log
+  - groups:
+      - OCSF
+    name: Status ID
+    path: ocsf.status_id
+    source: log
+    type: integer
+  - groups:
+      - OCSF
+    name: Status Detail
+    path: ocsf.status_detail
+    source: log
+  - groups:
+      - OCSF
+    name: Event Code
+    path: ocsf.metadata.event_code
+    source: log
+  - groups:
+      - OCSF
+    name: Product Name
+    path: ocsf.metadata.product.name
+    source: log
+  - groups:
+      - OCSF
+    name: Vendor Name
+    path: ocsf.metadata.product.vendor_name
+    source: log
+  - groups:
+      - OCSF
+    name: Metadata Product Unique ID
+    path: ocsf.metadata.product.uid
+    source: log
+  - groups:
+      - OCSF
+    name: Source IP Address
+    path: ocsf.src_endpoint.ip
+    source: log
+  - facetType: range
+    groups:
+      - OCSF
+    name: Src Endpoint Port
+    path: ocsf.src_endpoint.port
+    source: log
+    type: integer
+  - groups:
+      - OCSF
+    name: Destination IP Address
+    path: ocsf.dst_endpoint.ip
+    source: log
+  - facetType: range
+    groups:
+      - OCSF
+    name: Dst Endpoint Port
+    path: ocsf.dst_endpoint.port
+    source: log
+    type: integer
+  - groups:
+      - OCSF
+    name: Connection Info Direction
+    path: ocsf.connection_info.direction
+    source: log
+  - groups:
+      - OCSF
+    name: Protocol Name
+    path: ocsf.connection_info.protocol_name
+    source: log
+  - groups:
+      - OCSF
+    name: Connection Info Session Unique ID
+    path: ocsf.connection_info.session.uid
+    source: log
+  - groups:
+      - OCSF
+    name: Traffic Bytes
+    path: ocsf.traffic.bytes
+    source: log
+  - groups:
+      - OCSF
+    name: Traffic Bytes In
+    path: ocsf.traffic.bytes_in
+    source: log
+  - groups:
+      - OCSF
+    name: Traffic Bytes Out
+    path: ocsf.traffic.bytes_out
+    source: log
+  - groups:
+      - OCSF
+    name: Traffic Packets
+    path: ocsf.traffic.packets
+    source: log
+  - groups:
+      - OCSF
+    name: Traffic Packets In
+    path: ocsf.traffic.packets_in
+    source: log
+  - groups:
+      - OCSF
+    name: Traffic Packets Out
+    path: ocsf.traffic.packets_out
+    source: log
+  - groups:
+      - OCSF
+    name: Finding Info Unique ID
+    path: ocsf.finding_info.uid
+    source: log
+  - groups:
+      - OCSF
+    name: Finding Info Analytic Name
+    path: ocsf.finding_info.analytic.name
+    source: log
+  - groups:
+      - OCSF
+    name: Finding Information Analytic Category
+    path: ocsf.finding_info.analytic.category
+    source: log
+  - groups:
+      - OCSF
+    name: Evidences
+    path: ocsf.evidences
+    source: log
+  - facetType: range
+    groups:
+      - OCSF
+    name: Event Time
+    path: ocsf.time
+    source: log
+    type: integer
+  - groups:
+      - OCSF
+    name: Metadata Sequence Number
+    path: ocsf.metadata.sequence
+    source: log
+    type: integer
+  - groups:
+      - OCSF
+    name: Finding Info Product Name
+    path: ocsf.finding_info.product.name
+    source: log
+  - groups:
+      - OCSF
+    name: Finding Information Product Vendor Name
+    path: ocsf.finding_info.product.vendor_name
+    source: log
+  - groups:
+      - OCSF
+    name: Finding Info Analytic UID
+    path: ocsf.finding_info.analytic.uid
+    source: log
+  - groups:
+      - OCSF
+    name: Traffic Chunks
+    path: ocsf.traffic.chunks
+    source: log
+    type: integer
+  - groups:
+      - OCSF
+    name: Traffic Chunks In
+    path: ocsf.traffic.chunks_in
+    source: log
+    type: integer
+  - groups:
+      - OCSF
+    name: Traffic Chunks Out
+    path: ocsf.traffic.chunks_out
+    source: log
+    type: integer
+  - groups:
+      - OCSF
+    name: Action
+    path: ocsf.action
+    source: log
+  - groups:
+      - OCSF
+    name: Action ID
+    path: ocsf.action_id
+    source: log
+    type: integer
+  - groups:
+      - OCSF
+    name: Disposition
+    path: ocsf.disposition
+    source: log
+  - groups:
+      - OCSF
+    name: Disposition ID
+    path: ocsf.disposition_id
+    source: log
+    type: integer
+  - groups:
+      - OCSF
+    name: Finding Info Title
+    path: ocsf.finding_info.title
+    source: log
+  - groups:
+      - OCSF
+    name: Firewall Rule Name
+    path: ocsf.firewall_rule.name
+    source: log
+  - groups:
+      - OCSF
+    name: Firewall Rule Unique ID
+    path: ocsf.firewall_rule.uid
+    source: log
 pipeline:
   type: pipeline
   name: Palo Alto Networks Firewall
@@ -201,16 +489,177 @@ pipeline:
       enabled: true
       source: message
       samples:
-        - "timestamp=2019/05/06 16:43:53, serial=001801010877, type=AUTHENTICATION, subtype=virus, vsys=testVM,  network.client.ip=10.2.75.414, usr.id=Jaydeep,  normalize_user=,  object=,  authpolicy=authpolicy, repeatcnt=1, authid=68376, vendor=Symentic, logset=testForwarder, serverprofile=serverprofile, message=thisIsSampleMessage, \tclienttype=securityApp, evt.name=alert, factorno=687383, seqno=486021038, actionflags=0xa0000 00000000000, vsys_name=JVM, device_name=tab,  vsys_id=786,\tauthproto=authproto"
+        - "<14>Nov 18 10:20:05 fw-a timestamp=2026/11/18 10:20:05, serial=007900000000001, type=THREAT, subtype=spyware, time_generated=2026/11/18 10:20:05, network.client.ip=10.60.2.100, network.destination.ip=8.8.8.8, rule=trust-out, usr.id=, dstuser=,\tapp=dns-base,\tinbound_if=ethernet1/2,\toutbound_if=ethernet1/1,\t evt.name=drop,\tmisc=test-malware.testpanw.com,\tthreatid=generic:test-malware.testpanw.com,\tcategory=any,\tseverity=medium,\turl_idx=0,\thttp.useragent=,\tfiletype=,\txff=\treferer=,\ttunnel=N/A,\tthr_category=dns-malware"
+        - "<14>Nov 18 10:15:48 fw-b timestamp=2026/11/18 10:15:48, serial=007900000000002, type=SYSTEM, subtype=general,\tvsys=,\tevt.name=general,\tobject=,\tmodule=general,\tseverity=informational,\topaque=WildFire job enqueued. Enqueue time=2026/11/18 10:15:48. JobId=13752.  . Type: Full,\tseqno=7701028248951498075, actionflags=0x0, vsys_name=, device_name=fw-b"
+        - "<14>Oct 26 16:59:23 fw-b timestamp=2026/10/26 16:59:23,\tserial=007900000000002,\ttype=CONFIG,\tsubtype=0,\t network.client.ip=198.51.100.50,\tvsys=,\tevt.name=set,\tusr.id=admin,\tclient=CLI,\tevt.outcome=Succeeded,\tpath= network interface ethernet  ethernet1/1 layer3 ip, before_change_detail=,\tafter_change_detail=,\tseqno=7701021535917572103,\tactionflags=0x0, vsys_name=, device_name=fw-b"
+        - "<14>Nov 18 10:19:48 fw-a timestamp=2026/11/18 10:19:48, serial=007900000000001, type=TRAFFIC, subtype=end, time_generated=2026/11/18 10:19:48, network.client.ip=10.60.3.100, network.destination.ip=10.60.2.100, rule=vpn-to-trust, usr.id=, dstuser=,\tapp=incomplete,\tinbound_if=tunnel.1,\toutbound_if=ethernet1/2,\tnetwork.client.port=54096,\tnetwork.destination.port=8080, natsport=0\tnatdport=0,\tproto=tcp,\t evt.name=allow, start=2026/11/18 10:19:34, tunnel=N/A"
       grok:
         matchRules: |
-          rule_panos %{data::keyvalue("="," \"")}
+          rule_panos %{_header}%{_kv}
+        supportRules: |
+          _kv %{data::keyvalue("=", " \"/:\\\\()'\\[\\]#?&;+%!*~<>@|{}$^\\p{L}\\p{N}")}
+          _header (?:[^=]*\s)?
+    - type: grok-parser
+      name: Keep `serial` as a string
+      enabled: true
+      source: message
+      samples:
+        - "<14>Sep  3 19:40:32 PA-3220 timestamp=2025/09/03 19:40:32, serial=016201026426, type=TRAFFIC, subtype=end"
+      grok:
+        matchRules: |
+          serial %{data},[ \t]*serial=%{regex("[^,\\s\"]*"):serial}%{greedyData}
         supportRules: ''
-    - type: date-remapper
-      name: Define `timestamp` as the official date of the log
+    - type: grok-parser
+      name: Copy `device_name` to a lowercase `device_hostname`
+      enabled: true
+      source: device_name
+      samples:
+        - "PA-3220"
+      grok:
+        # Metric tags are lowercase and log attribute search is case-sensitive. `device_hostname`
+        # matches the metric tag of the same name, so dashboards can filter logs and metrics with
+        # one template variable. `device_name` keeps the firewall's own spelling. Read from the
+        # parsed attribute, not the message, so text inside a free-text field can't be picked up.
+        matchRules: |
+          device_hostname %{data:device_hostname:lowercase}
+        supportRules: ''
+    - type: attribute-remapper
+      name: Keep `subtype` as a string
       enabled: true
       sources:
-        - timestamp
+        - subtype
+      sourceType: attribute
+      target: subtype
+      targetType: attribute
+      targetFormat: string
+      preserveSource: false
+      overrideOnConflict: true
+    - type: attribute-remapper
+      name: Copy `threatid` to `pan.firewall.threatid`
+      enabled: true
+      sources:
+        - threatid
+      sourceType: attribute
+      target: pan.firewall.threatid
+      targetType: attribute
+      preserveSource: true
+      overrideOnConflict: false
+    - type: attribute-remapper
+      name: Copy `thr_category` to `pan.firewall.thr_category`
+      enabled: true
+      sources:
+        - thr_category
+      sourceType: attribute
+      target: pan.firewall.thr_category
+      targetType: attribute
+      preserveSource: true
+      overrideOnConflict: false
+    - type: attribute-remapper
+      name: Copy `app` to `pan.firewall.app`
+      enabled: true
+      sources:
+        - app
+      sourceType: attribute
+      target: pan.firewall.app
+      targetType: attribute
+      preserveSource: true
+      overrideOnConflict: false
+    - type: attribute-remapper
+      name: Copy `session_end_reason` to `pan.firewall.session_end_reason`
+      enabled: true
+      sources:
+        - session_end_reason
+      sourceType: attribute
+      target: pan.firewall.session_end_reason
+      targetType: attribute
+      preserveSource: true
+      overrideOnConflict: false
+    - type: pipeline
+      name: Extract the PAN-OS event time into `pan_event_time`
+      enabled: true
+      filter:
+        query: "*"
+      processors:
+        # Event time, read from the parsed attributes (not the message, so a URL parameter such as
+        # `?high_res_timestamp=...` inside a free-text field can't be picked up). The steps run from
+        # lowest to highest precedence and each overwrites `pan_event_time` only if its attribute
+        # parses: `timestamp` (receive_time in Threat, URL, Data Filtering and GlobalProtect formats;
+        # start in GTP), then `time_generated`, then `high_res_timestamp` (ISO 8601 with offset).
+        # Times without an offset are firewall-local and are parsed as UTC. Firewalls that don't
+        # populate high_res_timestamp send a 1969-12-31 placeholder, which is skipped.
+        # Only `high_res_timestamp` carries an offset, so only it becomes the official log date
+        # (`pan_log_date`); without it the log keeps its intake time. `pan_event_time` feeds `ocsf.time`.
+        - type: grok-parser
+          name: Parse `timestamp` into `pan_event_time`
+          enabled: true
+          source: timestamp
+          samples:
+            - "2025/09/03 19:41:10"
+          grok:
+            matchRules: |
+              timestamp %{date("yyyy/MM/dd HH:mm:ss"):pan_event_time}
+            supportRules: ''
+        - type: grok-parser
+          name: Parse `time_generated` into `pan_event_time`
+          enabled: true
+          source: time_generated
+          samples:
+            - "2025/09/03 19:40:32"
+          grok:
+            matchRules: |
+              time_generated %{date("yyyy/MM/dd HH:mm:ss"):pan_event_time}
+            supportRules: ''
+        - type: grok-parser
+          name: Parse `high_res_timestamp` into `pan_log_date`
+          enabled: true
+          source: high_res_timestamp
+          samples:
+            - "2025-09-03T12:40:32.123-07:00"
+          grok:
+            matchRules: |
+              high_res_timestamp (?!1969-)%{date("yyyy-MM-dd'T'HH:mm:ss.SSSZZ"):pan_log_date}
+            supportRules: ''
+        - type: attribute-remapper
+          name: Copy `pan_log_date` to `pan_event_time`
+          enabled: true
+          sources:
+            - pan_log_date
+          sourceType: attribute
+          target: pan_event_time
+          targetType: attribute
+          preserveSource: true
+          overrideOnConflict: true
+    - type: date-remapper
+      name: Define `pan_log_date` as the official date of the log
+      enabled: true
+      sources:
+        - pan_log_date
+    # Follows the PAN-OS syslog severity table: high and medium both map to warning.
+    - type: category-processor
+      name: Map PAN-OS `severity` to `pan_status`
+      enabled: true
+      target: pan_status
+      categories:
+        - filter:
+            query: "@severity:critical"
+          name: critical
+        - filter:
+            query: "@severity:high"
+          name: warning
+        - filter:
+            query: "@severity:medium"
+          name: warning
+        - filter:
+            query: "@severity:low"
+          name: notice
+        - filter:
+            query: "@severity:informational"
+          name: info
+    - type: status-remapper
+      name: Define `pan_status` as the official status of the log
+      enabled: true
+      sources:
+        - pan_status
     - type: geo-ip-parser
       name: Fetching GeoIp data for client ip
       enabled: true
@@ -218,7 +667,7 @@ pipeline:
         - network.client.ip
       target: network.client.geoip
     - type: user-agent-parser
-      name: Parsing useragent detils from http.useragent
+      name: Parsing useragent details from http.useragent
       enabled: true
       sources:
         - http.useragent
@@ -230,4 +679,1043 @@ pipeline:
       target: title
       template: '%{usr.id} performed event %{evt.name} from %{network.client.geoip.country.name}'
       replaceMissing: false
+    - type: pipeline
+      name: OCSF pre transformations
+      enabled: true
+      ocsf:
+        isOcsf: true
+      filter:
+        query: "*"
+      processors:
+        - type: attribute-remapper
+          name: Map `pan_event_time` to `ocsf.time`
+          enabled: true
+          sources:
+            - pan_event_time
+          sourceType: attribute
+          target: ocsf.time
+          targetType: attribute
+          preserveSource: true
+          overrideOnConflict: true
+        - type: string-builder-processor
+          name: Add product name
+          enabled: true
+          template: Palo Alto Networks Firewall
+          target: ocsf.metadata.product.name
+          replaceMissing: false
+        - type: string-builder-processor
+          name: Add product vendor
+          enabled: true
+          template: Palo Alto Networks
+          target: ocsf.metadata.product.vendor_name
+          replaceMissing: false
+        - type: attribute-remapper
+          name: Map `serial` to `ocsf.metadata.product.uid`
+          enabled: true
+          sources:
+            - serial
+          sourceType: attribute
+          target: ocsf.metadata.product.uid
+          targetType: attribute
+          targetFormat: string
+          preserveSource: true
+          overrideOnConflict: true
+        - type: attribute-remapper
+          name: Map `seqno` to `ocsf.metadata.sequence`
+          enabled: true
+          sources:
+            - seqno
+          sourceType: attribute
+          target: ocsf.metadata.sequence
+          targetType: attribute
+          preserveSource: true
+          overrideOnConflict: true
+        - type: attribute-remapper
+          name: Map `type` to `ocsf.metadata.event_code`
+          enabled: true
+          sources:
+            - type
+          sourceType: attribute
+          target: ocsf.metadata.event_code
+          targetType: attribute
+          preserveSource: true
+          overrideOnConflict: true
+    - type: pipeline
+      name: misc field URL extraction
+      enabled: true
+      ocsf:
+        isOcsf: true
+      filter:
+        query: "@type:THREAT @subtype:url"
+      processors:
+        - type: grok-parser
+          name: Parse `misc` to `ocsf.evidence.url.url_string`
+          enabled: true
+          source: message
+          samples:
+            - "<14>Sep  3 19:41:10 PA-3220 timestamp=2025/09/03 19:41:10, type=THREAT, subtype=url, evt.name=block-url, misc=http://malware.example.com/payload.bin?id=42&ref=mail, threatid=Suspicious URL"
+            - "<14>Sep  3 19:41:10 PA-3220 timestamp=2025/09/03 19:41:10, type=THREAT, subtype=url, evt.name=block-url, misc=\"http://malware.example.com/payload.bin\", threatid=\"Suspicious URL\""
+            - "<14>Sep  3 19:41:10 PA-3220 timestamp=2025/09/03 19:41:10, type=THREAT, subtype=url, evt.name=block-url, misc=\"\"http://malware.example.com/payload.bin?id=42,43\"\", threatid=\"Suspicious URL\""
+          grok:
+            supportRules: ""
+            matchRules: |-
+              misc_url_quoted %{data},[ \t]*misc="(?!")%{regex("[^\"]+"):ocsf.evidence.url.url_string}"(?=[,\s]|$)%{greedyData}
+              misc_url_double_quoted %{data},[ \t]*misc=""(?!"|[,\s]+[\w.]+=|$)%{regex("[^\"]+"):ocsf.evidence.url.url_string}""(?=[,\s]|$)%{greedyData}
+              misc_url %{data},[ \t]*misc=%{regex("[^,\"]+"):ocsf.evidence.url.url_string}%{greedyData}
+    - type: pipeline
+      name: misc field filename extraction
+      enabled: true
+      ocsf:
+        isOcsf: true
+      filter:
+        query: "@type:THREAT @subtype:(file OR virus OR wildfire-virus OR wildfire OR data)"
+      processors:
+        - type: grok-parser
+          name: Parse `misc` to `ocsf.evidence.file.name`
+          enabled: true
+          source: message
+          samples:
+            - "<14>Sep  3 19:40:32 PA-3220 timestamp=2025/09/03 19:40:32, type=THREAT, subtype=virus, evt.name=block-url, misc=invoice_2025.pdf, threatid=Eicar Test File"
+            - "<14>Sep  3 19:40:32 PA-3220 timestamp=2025/09/03 19:40:32, type=THREAT, subtype=data, evt.name=alert, misc=\"payroll, Q3.xlsx\", threatid=\"Credit Card Numbers\""
+          grok:
+            supportRules: ""
+            matchRules: |-
+              misc_file_quoted %{data},[ \t]*misc="(?!")%{regex("[^\"]+"):ocsf.evidence.file.name}"(?=[,\s]|$)%{greedyData}
+              misc_file_double_quoted %{data},[ \t]*misc=""(?!"|[,\s]+[\w.]+=|$)%{regex("[^\"]+"):ocsf.evidence.file.name}""(?=[,\s]|$)%{greedyData}
+              misc_file %{data},[ \t]*misc=%{regex("[^,\"]+"):ocsf.evidence.file.name}%{greedyData}
+        - type: string-builder-processor
+          name: Add type_id
+          enabled: true
+          template: "1"
+          target: ocsf.evidence.file.type_id
+          replaceMissing: false
+        - type: attribute-remapper
+          name: Map `ocsf.evidence.file.type_id` to `ocsf.evidence.file.type_id`
+          enabled: true
+          sources:
+            - ocsf.evidence.file.type_id
+          sourceType: attribute
+          target: ocsf.evidence.file.type_id
+          targetType: attribute
+          targetFormat: integer
+          preserveSource: false
+          overrideOnConflict: true
+        - type: string-builder-processor
+          name: Add type
+          enabled: true
+          template: "Regular File"
+          target: ocsf.evidence.file.type
+          replaceMissing: false
+    - type: pipeline
+      name: OCSF sub pipeline for class Detection Finding [2004]
+      enabled: true
+      ocsf:
+        isOcsf: true
+      filter:
+        query: "@type:THREAT"
+      processors:
+        - type: string-builder-processor
+          name: Set is_alert to boolean true
+          enabled: true
+          template: "true"
+          target: ocsf.is_alert
+          replaceMissing: false
+        - type: grok-parser
+          name: Convert `ocsf.is_alert` string to boolean
+          enabled: true
+          source: ocsf.is_alert
+          samples:
+            - "true"
+          grok:
+            supportRules: ""
+            matchRules: to_bool %{boolean("true","false"):ocsf.is_alert}
+        - type: attribute-remapper
+          name: Map `sessionid` to `ocsf.evidence.actor.session.uid`
+          enabled: true
+          sources:
+            - sessionid
+          sourceType: attribute
+          target: ocsf.evidence.actor.session.uid
+          targetType: attribute
+          targetFormat: string
+          preserveSource: true
+          overrideOnConflict: true
+        - type: attribute-remapper
+          name: Map `source_zone`, `from` to `ocsf.evidence.src_endpoint.zone`
+          enabled: true
+          sources:
+            - source_zone
+            - from
+          sourceType: attribute
+          target: ocsf.evidence.src_endpoint.zone
+          targetType: attribute
+          preserveSource: true
+          overrideOnConflict: true
+        - type: attribute-remapper
+          name: Map `destination_zone`, `to` to `ocsf.evidence.dst_endpoint.zone`
+          enabled: true
+          sources:
+            - destination_zone
+            - to
+          sourceType: attribute
+          target: ocsf.evidence.dst_endpoint.zone
+          targetType: attribute
+          preserveSource: true
+          overrideOnConflict: true
+        - type: attribute-remapper
+          name: Map `usr.id` to `ocsf.evidence.actor.user.name`
+          enabled: true
+          sources:
+            - usr.id
+          sourceType: attribute
+          target: ocsf.evidence.actor.user.name
+          targetType: attribute
+          preserveSource: true
+          overrideOnConflict: true
+        - type: attribute-remapper
+          name: Map `app` to `ocsf.evidence.actor.app_name`
+          enabled: true
+          sources:
+            - app
+          sourceType: attribute
+          target: ocsf.evidence.actor.app_name
+          targetType: attribute
+          preserveSource: true
+          overrideOnConflict: true
+        - type: attribute-remapper
+          name: Map `proto` to `ocsf.evidence.connection_info.protocol_name`
+          enabled: true
+          sources:
+            - proto
+          sourceType: attribute
+          target: ocsf.evidence.connection_info.protocol_name
+          targetType: attribute
+          preserveSource: true
+          overrideOnConflict: true
+        - type: attribute-remapper
+          name: Map `network.client.ip` to `ocsf.evidence.src_endpoint.ip`
+          enabled: true
+          sources:
+            - network.client.ip
+          sourceType: attribute
+          target: ocsf.evidence.src_endpoint.ip
+          targetType: attribute
+          preserveSource: true
+          overrideOnConflict: true
+        - type: attribute-remapper
+          name: Map `network.client.port` to `ocsf.evidence.src_endpoint.port`
+          enabled: true
+          sources:
+            - network.client.port
+          sourceType: attribute
+          target: ocsf.evidence.src_endpoint.port
+          targetType: attribute
+          preserveSource: true
+          overrideOnConflict: true
+        - type: attribute-remapper
+          name: Map `network.destination.ip` to `ocsf.evidence.dst_endpoint.ip`
+          enabled: true
+          sources:
+            - network.destination.ip
+          sourceType: attribute
+          target: ocsf.evidence.dst_endpoint.ip
+          targetType: attribute
+          preserveSource: true
+          overrideOnConflict: true
+        - type: attribute-remapper
+          name: Map `network.destination.port` to `ocsf.evidence.dst_endpoint.port`
+          enabled: true
+          sources:
+            - network.destination.port
+          sourceType: attribute
+          target: ocsf.evidence.dst_endpoint.port
+          targetType: attribute
+          preserveSource: true
+          overrideOnConflict: true
+        - type: attribute-remapper
+          name: Map `device_name` to `ocsf.evidence.device.name`
+          enabled: true
+          sources:
+            - device_name
+          sourceType: attribute
+          target: ocsf.evidence.device.name
+          targetType: attribute
+          preserveSource: true
+          overrideOnConflict: true
+        - type: string-builder-processor
+          name: Add direction_id
+          enabled: true
+          template: "0"
+          target: ocsf.evidence.connection_info.direction_id
+          replaceMissing: false
+        - type: attribute-remapper
+          name: Map `ocsf.evidence.connection_info.direction_id` to `ocsf.evidence.connection_info.direction_id`
+          enabled: true
+          sources:
+            - ocsf.evidence.connection_info.direction_id
+          sourceType: attribute
+          target: ocsf.evidence.connection_info.direction_id
+          targetType: attribute
+          targetFormat: integer
+          preserveSource: false
+          overrideOnConflict: true
+        - type: string-builder-processor
+          name: Add direction
+          enabled: true
+          template: "Unknown"
+          target: ocsf.evidence.connection_info.direction
+          replaceMissing: false
+        - type: string-builder-processor
+          name: Add type_id
+          enabled: true
+          template: "9"
+          target: ocsf.evidence.device.type_id
+          replaceMissing: false
+        - type: attribute-remapper
+          name: Map `ocsf.evidence.device.type_id` to `ocsf.evidence.device.type_id`
+          enabled: true
+          sources:
+            - ocsf.evidence.device.type_id
+          sourceType: attribute
+          target: ocsf.evidence.device.type_id
+          targetType: attribute
+          targetFormat: integer
+          preserveSource: false
+          overrideOnConflict: true
+        - type: string-builder-processor
+          name: Add type
+          enabled: true
+          template: "Firewall"
+          target: ocsf.evidence.device.type
+          replaceMissing: false
+        - type: string-builder-processor
+          name: Build a device-unique `ocsf.finding_info.uid` from `serial` and `seqno`
+          enabled: true
+          template: "%{serial}-%{seqno}"
+          target: ocsf.finding_info.uid
+          replaceMissing: false
+        - type: array-processor
+          name: Move `ocsf.evidence` into the `ocsf.evidences` array
+          enabled: true
+          operation:
+            source: ocsf.evidence
+            target: ocsf.evidences
+            preserveSource: false
+            type: append
+        - type: schema-processor
+          name: Apply OCSF schema for 2004
+          enabled: true
+          mappers:
+            - type: schema-remapper
+              name: Map `ocsf.time` to `ocsf.time`
+              sources:
+                - ocsf.time
+              target: ocsf.time
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `ocsf.metadata.product.name` to `ocsf.metadata.product.name`
+              sources:
+                - ocsf.metadata.product.name
+              target: ocsf.metadata.product.name
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `ocsf.metadata.product.vendor_name` to `ocsf.metadata.product.vendor_name`
+              sources:
+                - ocsf.metadata.product.vendor_name
+              target: ocsf.metadata.product.vendor_name
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `ocsf.metadata.product.uid` to `ocsf.metadata.product.uid`
+              sources:
+                - ocsf.metadata.product.uid
+              target: ocsf.metadata.product.uid
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `ocsf.metadata.sequence` to `ocsf.metadata.sequence`
+              sources:
+                - ocsf.metadata.sequence
+              target: ocsf.metadata.sequence
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `ocsf.metadata.event_code` to `ocsf.metadata.event_code`
+              sources:
+                - ocsf.metadata.event_code
+              target: ocsf.metadata.event_code
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `ocsf.is_alert` to `ocsf.is_alert`
+              sources:
+                - ocsf.is_alert
+              target: ocsf.is_alert
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `ocsf.evidences` to `ocsf.evidences`
+              sources:
+                - ocsf.evidences
+              target: ocsf.evidences
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `ocsf.metadata.product.name` to `ocsf.finding_info.product.name`
+              sources:
+                - ocsf.metadata.product.name
+              target: ocsf.finding_info.product.name
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `ocsf.metadata.product.vendor_name` to `ocsf.finding_info.product.vendor_name`
+              sources:
+                - ocsf.metadata.product.vendor_name
+              target: ocsf.finding_info.product.vendor_name
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `ocsf.finding_info.uid`, `seqno` to `ocsf.finding_info.uid`
+              sources:
+                - ocsf.finding_info.uid
+                - seqno
+              sourceType: attribute
+              target: ocsf.finding_info.uid
+              targetFormat: string
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `rule_uuid` to `ocsf.finding_info.analytic.uid`
+              sources:
+                - rule_uuid
+              target: ocsf.finding_info.analytic.uid
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `rule` to `ocsf.finding_info.analytic.name`
+              sources:
+                - rule
+              target: ocsf.finding_info.analytic.name
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `subtype` to `ocsf.finding_info.analytic.category`
+              sources:
+                - subtype
+              target: ocsf.finding_info.analytic.category
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `evt.name` to `ocsf.status_detail`
+              sources:
+                - evt.name
+              target: ocsf.status_detail
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `threatid` to `ocsf.finding_info.title`
+              sources:
+                - threatid
+              target: ocsf.finding_info.title
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `rule` to `ocsf.firewall_rule.name`
+              sources:
+                - rule
+              target: ocsf.firewall_rule.name
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `rule_uuid` to `ocsf.firewall_rule.uid`
+              sources:
+                - rule_uuid
+              target: ocsf.firewall_rule.uid
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-category-mapper
+              name: ocsf.disposition_id
+              categories:
+                - filter:
+                    query: "@evt.name:(allow OR continue OR override)"
+                  name: Allowed
+                  id: 1
+                - filter:
+                    query: "@evt.name:(deny OR block OR block-url OR block-ip OR block-continue OR block-override OR override-lockout OR sinkhole)"
+                  name: Blocked
+                  id: 2
+                - filter:
+                    query: "@evt.name:(drop OR drop-packet OR drop-all-packets OR random-drop OR drop-icmp)"
+                  name: Dropped
+                  id: 6
+                - filter:
+                    query: "@evt.name:(reset-both OR reset-client OR reset-server)"
+                  name: Reset
+                  id: 21
+                - filter:
+                    query: "@evt.name:alert"
+                  name: Alert
+                  id: 19
+                - filter:
+                    query: "*"
+                  name: Other
+                  id: 99
+              targets:
+                name: ocsf.disposition
+                id: ocsf.disposition_id
+              fallback:
+                values:
+                  ocsf.disposition: Other
+                  ocsf.disposition_id: "99"
+                sources:
+                  ocsf.disposition:
+                    - evt.name
+            - type: schema-category-mapper
+              name: ocsf.action_id
+              categories:
+                - filter:
+                    query: "@evt.name:(allow OR continue OR override)"
+                  name: Allowed
+                  id: 1
+                - filter:
+                    query: "@evt.name:(deny OR drop OR drop-packet OR drop-all-packets OR random-drop OR drop-icmp OR block OR block-url OR block-ip OR block-continue OR block-override OR override-lockout OR sinkhole OR reset-both OR reset-client OR reset-server)"
+                  name: Denied
+                  id: 2
+                - filter:
+                    query: "@evt.name:alert"
+                  name: Observed
+                  id: 3
+                - filter:
+                    query: "*"
+                  name: Other
+                  id: 99
+              targets:
+                name: ocsf.action
+                id: ocsf.action_id
+              fallback:
+                values:
+                  ocsf.action: Other
+                  ocsf.action_id: "99"
+                sources:
+                  ocsf.action:
+                    - evt.name
+            - type: schema-category-mapper
+              name: ocsf.activity_id
+              categories:
+                - filter:
+                    query: "*"
+                  name: Create
+                  id: 1
+              targets:
+                name: ocsf.activity_name
+                id: ocsf.activity_id
+            - type: schema-category-mapper
+              name: ocsf.status_id
+              categories:
+                - filter:
+                    query: "*"
+                  name: New
+                  id: 1
+              targets:
+                name: ocsf.status
+                id: ocsf.status_id
+            - type: schema-category-mapper
+              name: ocsf.confidence_id
+              categories:
+                - filter:
+                    query: "*"
+                  name: Unknown
+                  id: 0
+              targets:
+                name: ocsf.confidence
+                id: ocsf.confidence_id
+            - type: schema-category-mapper
+              name: ocsf.finding_info.analytic.type_id
+              categories:
+                - filter:
+                    query: "*"
+                  name: Rule
+                  id: 1
+              targets:
+                name: ocsf.finding_info.analytic.type
+                id: ocsf.finding_info.analytic.type_id
+            - type: schema-category-mapper
+              name: ocsf.severity_id
+              categories:
+                - filter:
+                    query: "@severity:informational"
+                  name: Informational
+                  id: 1
+                - filter:
+                    query: "@severity:low"
+                  name: Low
+                  id: 2
+                - filter:
+                    query: "@severity:medium"
+                  name: Medium
+                  id: 3
+                - filter:
+                    query: "@severity:high"
+                  name: High
+                  id: 4
+                - filter:
+                    query: "@severity:critical"
+                  name: Critical
+                  id: 5
+                - filter:
+                    query: "-@severity:*"
+                  name: Unknown
+                  id: 0
+                - filter:
+                    query: "*"
+                  name: Other
+                  id: 99
+              targets:
+                name: ocsf.severity
+                id: ocsf.severity_id
+              fallback:
+                values:
+                  ocsf.severity: Other
+                  ocsf.severity_id: "99"
+                sources:
+                  ocsf.severity:
+                    - severity
+          schema:
+            schemaType: ocsf
+            version: 1.5.0
+            className: Detection Finding
+            classUid: 2004
+            extensions: []
+            profiles:
+              - security_control
+    - type: pipeline
+      name: OCSF sub pipeline for class Network Activity [4001]
+      enabled: true
+      ocsf:
+        isOcsf: true
+      filter:
+        query: "@type:TRAFFIC"
+      processors:
+        - type: arithmetic-processor
+          name: Calculate total packets
+          enabled: true
+          expression: (pkts_sent + pkts_received)
+          target: ocsf.traffic.packets
+          isReplaceMissing: false
+        - type: schema-processor
+          name: Apply OCSF schema for 4001
+          enabled: true
+          mappers:
+            - type: schema-remapper
+              name: Map `ocsf.time` to `ocsf.time`
+              sources:
+                - ocsf.time
+              target: ocsf.time
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `ocsf.metadata.product.name` to `ocsf.metadata.product.name`
+              sources:
+                - ocsf.metadata.product.name
+              target: ocsf.metadata.product.name
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `ocsf.metadata.product.vendor_name` to `ocsf.metadata.product.vendor_name`
+              sources:
+                - ocsf.metadata.product.vendor_name
+              target: ocsf.metadata.product.vendor_name
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `ocsf.metadata.product.uid` to `ocsf.metadata.product.uid`
+              sources:
+                - ocsf.metadata.product.uid
+              target: ocsf.metadata.product.uid
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `ocsf.metadata.sequence` to `ocsf.metadata.sequence`
+              sources:
+                - ocsf.metadata.sequence
+              target: ocsf.metadata.sequence
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `ocsf.metadata.event_code` to `ocsf.metadata.event_code`
+              sources:
+                - ocsf.metadata.event_code
+              target: ocsf.metadata.event_code
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `sessionid` to `ocsf.connection_info.session.uid`
+              sources:
+                - sessionid
+              sourceType: attribute
+              target: ocsf.connection_info.session.uid
+              targetFormat: string
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `network.client.ip` to `ocsf.src_endpoint.ip`
+              sources:
+                - network.client.ip
+              target: ocsf.src_endpoint.ip
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `network.client.port` to `ocsf.src_endpoint.port`
+              sources:
+                - network.client.port
+              target: ocsf.src_endpoint.port
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `network.destination.ip` to `ocsf.dst_endpoint.ip`
+              sources:
+                - network.destination.ip
+              target: ocsf.dst_endpoint.ip
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `network.destination.port` to `ocsf.dst_endpoint.port`
+              sources:
+                - network.destination.port
+              target: ocsf.dst_endpoint.port
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `proto` to `ocsf.connection_info.protocol_name`
+              sources:
+                - proto
+              target: ocsf.connection_info.protocol_name
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `bytes` to `ocsf.traffic.bytes`
+              sources:
+                - bytes
+              target: ocsf.traffic.bytes
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `network.bytes_written` to `ocsf.traffic.bytes_in`
+              sources:
+                - network.bytes_written
+              target: ocsf.traffic.bytes_in
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `network.bytes_read` to `ocsf.traffic.bytes_out`
+              sources:
+                - network.bytes_read
+              target: ocsf.traffic.bytes_out
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `packets`, `ocsf.traffic.packets` to `ocsf.traffic.packets`
+              sources:
+                - packets
+                - ocsf.traffic.packets
+              target: ocsf.traffic.packets
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `pkts_received` to `ocsf.traffic.packets_in`
+              sources:
+                - pkts_received
+              target: ocsf.traffic.packets_in
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `pkts_sent` to `ocsf.traffic.packets_out`
+              sources:
+                - pkts_sent
+              target: ocsf.traffic.packets_out
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `chunks` to `ocsf.traffic.chunks`
+              sources:
+                - chunks
+              target: ocsf.traffic.chunks
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `chunks_received` to `ocsf.traffic.chunks_in`
+              sources:
+                - chunks_received
+              target: ocsf.traffic.chunks_in
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `chunks_sent` to `ocsf.traffic.chunks_out`
+              sources:
+                - chunks_sent
+              target: ocsf.traffic.chunks_out
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `rule` to `ocsf.firewall_rule.name`
+              sources:
+                - rule
+              target: ocsf.firewall_rule.name
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `rule_uuid` to `ocsf.firewall_rule.uid`
+              sources:
+                - rule_uuid
+              target: ocsf.firewall_rule.uid
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-category-mapper
+              name: ocsf.disposition_id
+              categories:
+                - filter:
+                    query: "@evt.name:(allow OR continue OR override)"
+                  name: Allowed
+                  id: 1
+                - filter:
+                    query: "@evt.name:(deny OR block OR block-url OR block-ip OR block-continue OR block-override OR override-lockout OR sinkhole)"
+                  name: Blocked
+                  id: 2
+                - filter:
+                    query: "@evt.name:(drop OR drop-packet OR drop-all-packets OR random-drop OR drop-icmp)"
+                  name: Dropped
+                  id: 6
+                - filter:
+                    query: "@evt.name:(reset-both OR reset-client OR reset-server)"
+                  name: Reset
+                  id: 21
+                - filter:
+                    query: "@evt.name:alert"
+                  name: Alert
+                  id: 19
+                - filter:
+                    query: "*"
+                  name: Other
+                  id: 99
+              targets:
+                name: ocsf.disposition
+                id: ocsf.disposition_id
+              fallback:
+                values:
+                  ocsf.disposition: Other
+                  ocsf.disposition_id: "99"
+                sources:
+                  ocsf.disposition:
+                    - evt.name
+            - type: schema-category-mapper
+              name: ocsf.action_id
+              categories:
+                - filter:
+                    query: "@evt.name:(allow OR continue OR override)"
+                  name: Allowed
+                  id: 1
+                - filter:
+                    query: "@evt.name:(deny OR drop OR drop-packet OR drop-all-packets OR random-drop OR drop-icmp OR block OR block-url OR block-ip OR block-continue OR block-override OR override-lockout OR sinkhole OR reset-both OR reset-client OR reset-server)"
+                  name: Denied
+                  id: 2
+                - filter:
+                    query: "@evt.name:alert"
+                  name: Observed
+                  id: 3
+                - filter:
+                    query: "*"
+                  name: Other
+                  id: 99
+              targets:
+                name: ocsf.action
+                id: ocsf.action_id
+              fallback:
+                values:
+                  ocsf.action: Other
+                  ocsf.action_id: "99"
+                sources:
+                  ocsf.action:
+                    - evt.name
+            - type: schema-category-mapper
+              name: ocsf.activity_id
+              categories:
+                - filter:
+                    query: "@subtype:start"
+                  name: Open
+                  id: 1
+                - filter:
+                    query: "@subtype:end"
+                  name: Close
+                  id: 2
+                - filter:
+                    query: "@subtype:drop"
+                  name: Reset
+                  id: 3
+                - filter:
+                    query: "@subtype:deny"
+                  name: Refuse
+                  id: 5
+                - filter:
+                    query: "*"
+                  name: Other
+                  id: 99
+              targets:
+                name: ocsf.activity_name
+                id: ocsf.activity_id
+              fallback:
+                values:
+                  ocsf.activity_name: Other
+                  ocsf.activity_id: "99"
+                sources:
+                  ocsf.activity_name:
+                    - subtype
+            - type: schema-category-mapper
+              name: ocsf.connection_info.direction_id
+              categories:
+                - filter:
+                    query: "*"
+                  name: Unknown
+                  id: 0
+              targets:
+                name: ocsf.connection_info.direction
+                id: ocsf.connection_info.direction_id
+            - type: schema-category-mapper
+              name: ocsf.severity_id
+              categories:
+                - filter:
+                    query: "*"
+                  name: Informational
+                  id: 1
+              targets:
+                name: ocsf.severity
+                id: ocsf.severity_id
+          schema:
+            schemaType: ocsf
+            version: 1.5.0
+            className: Network Activity
+            classUid: 4001
+            extensions: []
+            profiles:
+              - security_control
+    - type: pipeline
+      name: OCSF sub pipeline for class Base Event [0]
+      enabled: true
+      ocsf:
+        isOcsf: true
+      filter:
+        query: "-@type:(TRAFFIC OR THREAT)"
+      processors:
+        - type: schema-processor
+          name: Apply OCSF schema for 0
+          enabled: true
+          mappers:
+            - type: schema-remapper
+              name: Map `ocsf.time` to `ocsf.time`
+              sources:
+                - ocsf.time
+              target: ocsf.time
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `ocsf.metadata.product.name` to `ocsf.metadata.product.name`
+              sources:
+                - ocsf.metadata.product.name
+              target: ocsf.metadata.product.name
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `ocsf.metadata.product.vendor_name` to `ocsf.metadata.product.vendor_name`
+              sources:
+                - ocsf.metadata.product.vendor_name
+              target: ocsf.metadata.product.vendor_name
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `ocsf.metadata.product.uid` to `ocsf.metadata.product.uid`
+              sources:
+                - ocsf.metadata.product.uid
+              target: ocsf.metadata.product.uid
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `ocsf.metadata.sequence` to `ocsf.metadata.sequence`
+              sources:
+                - ocsf.metadata.sequence
+              target: ocsf.metadata.sequence
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `ocsf.metadata.event_code` to `ocsf.metadata.event_code`
+              sources:
+                - ocsf.metadata.event_code
+              target: ocsf.metadata.event_code
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-category-mapper
+              name: ocsf.activity_id
+              categories:
+                - filter:
+                    query: "*"
+                  name: Other
+                  id: 99
+              targets:
+                name: ocsf.activity_name
+                id: ocsf.activity_id
+              fallback:
+                values:
+                  ocsf.activity_name: Other
+                  ocsf.activity_id: "99"
+                sources:
+                  ocsf.activity_name:
+                    - type
+            - type: schema-category-mapper
+              name: ocsf.severity_id
+              categories:
+                - filter:
+                    query: "@severity:informational"
+                  name: Informational
+                  id: 1
+                - filter:
+                    query: "@severity:low"
+                  name: Low
+                  id: 2
+                - filter:
+                    query: "@severity:medium"
+                  name: Medium
+                  id: 3
+                - filter:
+                    query: "@severity:high"
+                  name: High
+                  id: 4
+                - filter:
+                    query: "@severity:critical"
+                  name: Critical
+                  id: 5
+                - filter:
+                    query: "-@severity:*"
+                  name: Unknown
+                  id: 0
+                - filter:
+                    query: "*"
+                  name: Other
+                  id: 99
+              targets:
+                name: ocsf.severity
+                id: ocsf.severity_id
+              fallback:
+                values:
+                  ocsf.severity: Other
+                  ocsf.severity_id: "99"
+                sources:
+                  ocsf.severity:
+                    - severity
+          schema:
+            schemaType: ocsf
+            version: 1.5.0
+            className: Base Event
+            classUid: 0
+            extensions: []
+            profiles: []
 

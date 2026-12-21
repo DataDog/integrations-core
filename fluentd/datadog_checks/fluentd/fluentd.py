@@ -11,6 +11,7 @@ from datadog_checks.base.utils.subprocess_output import get_subprocess_output
 
 
 class Fluentd(AgentCheck):
+    AGNOSTIC_HTTP_CLIENT = True
     DEFAULT_TIMEOUT = 5
     SERVICE_CHECK_NAME = 'fluentd.is_ok'
     GAUGES = [
@@ -27,6 +28,7 @@ class Fluentd(AgentCheck):
         'buffer_stage_byte_size',
         'buffer_queue_byte_size',
         'buffer_available_buffer_space_ratios',
+        'tracked_file_count',
     ]
     _AVAILABLE_TAGS = frozenset(['plugin_id', 'type'])
     VERSION_PATTERN = r'.* (?P<version>[0-9\.]+)'

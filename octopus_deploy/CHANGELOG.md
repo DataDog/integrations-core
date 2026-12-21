@@ -2,6 +2,18 @@
 
 <!-- towncrier release notes start -->
 
+## 2.4.1 / 2026-10-29 / Agent 7.86.0
+
+***Fixed***:
+
+* Reduce API calls per check run: list tasks once per space instead of twice per project, list projects once per space instead of once per project group, fetch deployments in bulk by id, and raise the default `paginated_limit` from 30 to 300. ([#25342](https://github.com/DataDog/integrations-core/pull/25342))
+
+## 2.4.0 / 2026-04-01 / Agent 7.78.0
+
+***Added***:
+
+* Add support for security validation in models ([#23109](https://github.com/DataDog/integrations-core/pull/23109))
+
 ## 2.3.0 / 2026-02-19 / Agent 7.77.0
 
 ***Added***:

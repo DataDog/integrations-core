@@ -27,6 +27,8 @@ DEFAULT_METRICS = [
 ]
 
 HISTOGRAM_METRICS = [
+    {'nginx_ingress_controller_connect_duration_seconds': 'controller.connect.duration'},
+    {'nginx_ingress_controller_header_duration_seconds': 'controller.header.duration'},
     {'nginx_ingress_controller_response_duration_seconds': 'controller.response.duration'},
     {'nginx_ingress_controller_request_duration_seconds': 'controller.request.duration'},
     {'nginx_ingress_controller_response_size': 'controller.response.size'},
@@ -38,6 +40,8 @@ class NginxIngressControllerCheck(OpenMetricsBaseCheck):
     """
     Collect Nginx Ingress Controller metrics in OpenMetrics format
     """
+
+    AGNOSTIC_HTTP_CLIENT = True
 
     DEFAULT_METRIC_LIMIT = 0
 

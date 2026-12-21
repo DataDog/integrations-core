@@ -3,14 +3,14 @@
 # Licensed under a 3-clause BSD style license (see LICENSE)
 
 import re
-
-import requests
+from functools import partial
+from typing import Any
 
 from datadog_checks.base import AgentCheck
 from datadog_checks.base.checks.kube_leader import KubeLeaderElectionMixin
 from datadog_checks.base.checks.openmetrics import OpenMetricsBaseCheck
 from datadog_checks.base.config import is_affirmative
-from datadog_checks.base.utils.http import RequestsWrapper
+from datadog_checks.base.utils.http_exceptions import HTTPClientError
 
 from .sli_metrics import SliMetricsScraperMixin
 
@@ -21,6 +21,7 @@ NEW_1_24_COUNTERS = {
 
 
 class KubeControllerManagerCheck(KubeLeaderElectionMixin, SliMetricsScraperMixin, OpenMetricsBaseCheck):
+    AGNOSTIC_HTTP_CLIENT = True
     DEFAULT_METRIC_LIMIT = 0
     DEFAULT_IGNORE_DEPRECATED = False
 
@@ -139,6 +140,11 @@ class KubeControllerManagerCheck(KubeLeaderElectionMixin, SliMetricsScraperMixin
             default_namespace="kube_controller_manager",
         )
 
+        # The base check resolves `possible_prometheus_urls` in a check initialization, once the config provider
+        # is known, so `prometheus_url` and the settings derived from it are only available after it.
+        self.check_initializations.append(partial(self._configure_instances, instances))
+
+    def _configure_instances(self, instances: list[dict[str, Any]] | None) -> None:
         if instances is not None:
             for instance in instances:
                 url = instance.get('health_url')
@@ -253,7 +259,7 @@ class KubeControllerManagerCheck(KubeLeaderElectionMixin, SliMetricsScraperMixin
             response = http_handler.get(url)
             response.raise_for_status()
             self.service_check(service_check_name, AgentCheck.OK, tags=tags)
-        except requests.exceptions.RequestException as e:
+        except HTTPClientError as e:
             message = str(e)
             self.service_check(service_check_name, AgentCheck.CRITICAL, message=message, tags=tags)
 
@@ -272,8 +278,6 @@ class KubeControllerManagerCheck(KubeLeaderElectionMixin, SliMetricsScraperMixin
             config['tls_ignore_warning'] = True
             config['tls_verify'] = False
 
-        http_handler = self._http_handlers[endpoint] = RequestsWrapper(
-            config, self.init_config, self.HTTP_CONFIG_REMAPPER, self.log
-        )
+        http_handler = self._http_handlers[endpoint] = self.create_http_client(config)
 
         return http_handler

@@ -2,6 +2,48 @@
 
 <!-- towncrier release notes start -->
 
+## 8.11.0 / 2026-10-29 / Agent 7.86.0
+
+***Added***:
+
+* Add `disable_config_get` and stop retrying rejected `CONFIG GET` commands for the lifetime of the check instance. ([#25654](https://github.com/DataDog/integrations-core/pull/25654))
+
+## 8.10.0 / 2026-09-02 / Agent 7.84.0
+
+***Added***:
+
+* Update redis to 8.0.1. ([#24867](https://github.com/DataDog/integrations-core/pull/24867))
+* Update redis to 8.1.0. ([#24883](https://github.com/DataDog/integrations-core/pull/24883))
+
+***Fixed***:
+
+* Select the RESP2 protocol explicitly when connecting to Redis so the wire protocol stays the same when the ``redis`` client default flips to RESP3 in newer versions. ([#24833](https://github.com/DataDog/integrations-core/pull/24833))
+
+## 8.9.0 / 2026-07-08 / Agent 7.82.0
+
+***Added***:
+
+* Allow setting ``client_name`` on Redis connections for easier identification in CLIENT LIST output. ([#23734](https://github.com/DataDog/integrations-core/pull/23734))
+
+## 8.8.0 / 2026-04-15 / Agent 7.79.0
+
+***Added***:
+
+* Allow for ssl_check_hostname to be turned off ([#22972](https://github.com/DataDog/integrations-core/pull/22972))
+* Update dependencies ([#22996](https://github.com/DataDog/integrations-core/pull/22996))
+
+***Fixed***:
+
+* Polish fleet-configurable spec descriptions. ([#22967](https://github.com/DataDog/integrations-core/pull/22967))
+* Improve descriptions ([#23047](https://github.com/DataDog/integrations-core/pull/23047))
+* Re-order configuration fields based on real-world usage data. ([#23270](https://github.com/DataDog/integrations-core/pull/23270))
+
+## 8.7.0 / 2026-04-01 / Agent 7.78.0
+
+***Added***:
+
+* Add support for security validation in models ([#23109](https://github.com/DataDog/integrations-core/pull/23109))
+
 ## 8.6.0 / 2026-03-18
 
 ***Added***:
@@ -122,6 +164,12 @@
 ***Added***:
 
 * Update dependencies ([#17319](https://github.com/DataDog/integrations-core/pull/17319))
+
+## 5.3.2 / 2026-10-23 / Agent 7.53.1
+
+***Added***:
+
+* Add support of Redis 8 ([#20227](https://github.com/DataDog/integrations-core/pull/20227))
 
 ## 5.3.1 / 2024-03-05 / Agent 7.53.0
 

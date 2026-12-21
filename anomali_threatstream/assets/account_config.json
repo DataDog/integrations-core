@@ -1,0 +1,65 @@
+{
+  "supported_auth_methods": [],
+  "additional_config_fields": [
+    {
+      "key": "api_domain",
+      "label": "API domain",
+      "help": "Enter the API domain assigned to your Anomali ThreatStream instance, such as api.threatstream.com. The domain must end in threatstream.com.",
+      "editable": true,
+      "required": true,
+      "domain": {
+        "pattern": "^(?:[a-zA-Z0-9-]+\\.)*threatstream\\.com$"
+      }
+    },
+    {
+      "key": "email",
+      "label": "Email",
+      "editable": true,
+      "required": true,
+      "text": {}
+    },
+    {
+      "key": "api_key",
+      "label": "API key",
+      "editable": true,
+      "required": true,
+      "password": {}
+    },
+    {
+      "key": "domain_risk_enabled",
+      "label": "Collect domain indicators (threat intel feed)",
+      "help": "Enrich logs with Anomali ThreatStream domain indicator data.",
+      "editable": true,
+      "required": false,
+      "checkbox": {
+        "default": true
+      }
+    },
+    {
+      "key": "ip_risk_enabled",
+      "label": "Collect IP address indicators (threat intel feed)",
+      "help": "Enrich logs with Anomali ThreatStream IP address indicator data.",
+      "editable": true,
+      "required": false,
+      "checkbox": {
+        "default": true
+      }
+    },
+    {
+      "key": "hash_risk_enabled",
+      "label": "Collect SHA256 hash indicators (threat intel feed)",
+      "help": "Enrich logs with Anomali ThreatStream SHA256 hash indicator data.",
+      "editable": true,
+      "required": false,
+      "checkbox": {
+        "default": true
+      }
+    }
+  ],
+  "dataflow_config": [
+    {
+      "dataflow_id": "anomali-threatstream-threat-intel-feed",
+      "additional_config_fields": []
+    }
+  ]
+}

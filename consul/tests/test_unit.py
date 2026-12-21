@@ -3,9 +3,9 @@
 # Licensed under a 3-clause BSD style license (see LICENSE)
 import logging
 
-import mock
 import pytest
 
+from datadog_checks.base.utils.http_exceptions import HTTPClientConnectionError
 from datadog_checks.consul import ConsulCheck
 from datadog_checks.consul.common import MAX_SERVICES
 
@@ -155,25 +155,24 @@ def test_get_nodes_with_service_critical(aggregator):
     aggregator.assert_metric('consul.catalog.services_count', value=1, tags=expected_tags)
 
 
-def test_consul_request(aggregator, instance, mocker):
+def test_consul_request(aggregator, instance, fake_http, fake_http_response):
     consul_check = ConsulCheck(common.CHECK_NAME, {}, [consul_mocks.MOCK_CONFIG])
-    mocker.patch("datadog_checks.base.utils.serialization.json.loads")
-    with mock.patch("datadog_checks.consul.consul.requests.Session.get") as mock_requests_get:
-        consul_check.consul_request("foo")
-        url = "{}/{}".format(instance["url"], "foo")
-        aggregator.assert_service_check("consul.can_connect", ConsulCheck.OK, tags=["url:{}".format(url)], count=1)
+    url = "{}/{}".format(instance["url"], "foo")
+    fake_http_response(url, json_data={})
+    consul_check.consul_request("foo")
+    aggregator.assert_service_check("consul.can_connect", ConsulCheck.OK, tags=["url:{}".format(url)], count=1)
 
-        aggregator.reset()
-        mock_requests_get.side_effect = Exception("message")
-        with pytest.raises(Exception):
-            consul_check.consul_request("foo")
-        aggregator.assert_service_check(
-            "consul.can_connect",
-            ConsulCheck.CRITICAL,
-            tags=["url:{}".format(url)],
-            count=1,
-            message="Consul request to {} failed: message".format(url),
-        )
+    aggregator.reset()
+    fake_http.register_response('GET', url, HTTPClientConnectionError("message"))
+    with pytest.raises(HTTPClientConnectionError):
+        consul_check.consul_request("foo")
+    aggregator.assert_service_check(
+        "consul.can_connect",
+        ConsulCheck.CRITICAL,
+        tags=["url:{}".format(url)],
+        count=1,
+        message="Consul request to {} failed: message".format(url),
+    )
 
 
 def test_service_checks(aggregator):
@@ -329,6 +328,39 @@ def test_health_checks(aggregator, collect_health_checks, expected_metric_count,
     consul_check.check(None)
     consul_check.check(None)
     aggregator.assert_event(exact_match=False, count=expected_metric_count, **event)
+
+
+@pytest.mark.parametrize(
+    'health_check_warning_events, expected_warning_events',
+    [
+        pytest.param(True, 1, id="warning events enabled"),
+        pytest.param(False, 0, id="warning events disabled"),
+    ],
+)
+def test_health_check_warning_events(aggregator, health_check_warning_events, expected_warning_events):
+    config = consul_mocks.MOCK_CONFIG_DISABLE_SERVICE_TAG.copy()
+    config['collect_health_checks'] = True
+    config['health_check_warning_events'] = health_check_warning_events
+    consul_check = ConsulCheck(common.CHECK_NAME, {}, [config])
+    my_mocks = consul_mocks._get_consul_mocks()
+    my_mocks['consul_request'] = consul_mocks.mock_get_health_check_with_warning
+    consul_mocks.mock_check(consul_check, my_mocks)
+    consul_check.check(None)
+
+    warning_events = [e for e in aggregator.events if e['event_type'] == 'consul.check_warning']
+    assert len(warning_events) == expected_warning_events
+    if expected_warning_events:
+        assert warning_events[0]['alert_type'] == 'warning'
+        assert warning_events[0]['msg_title'] == "Service 'server-loadbalancer' check Warning"
+        assert (
+            warning_events[0]['msg_text']
+            == "Check server-loadbalancer for service server-loadbalancer, id: server-loadbalancerwarning "
+            "on node node-2: disk usage high"
+        )
+
+        consul_check.check(None)
+        warning_events = [e for e in aggregator.events if e['event_type'] == 'consul.check_warning']
+        assert len(warning_events) == 1
 
 
 def test_service_checks_disable_service_tag(aggregator):
@@ -648,26 +680,48 @@ def test_network_latency_node_name(
         ),
     ],
 )
-def test_config(test_case, extra_config, expected_http_kwargs, mocker):
+def test_config(test_case, extra_config, expected_http_kwargs):
     instance = extra_config
+    # Created without fake_http so the real client resolves the instance and HTTP_CONFIG_REMAPPER.
     check = ConsulCheck(common.CHECK_NAME, {}, instances=[instance])
-    mocker.patch("datadog_checks.base.utils.serialization.json.loads")
 
-    with mock.patch('datadog_checks.base.utils.http.requests.Session') as session:
-        mock_session = mock.MagicMock()
-        session.return_value = mock_session
-        mock_session.get.return_value = mock.MagicMock(status_code=200)
+    for option, expected in expected_http_kwargs.items():
+        assert check.http.options[option] == expected, option
 
-        check.check(None)
 
-        http_wargs = {
-            'auth': mock.ANY,
-            'cert': mock.ANY,
-            'headers': mock.ANY,
-            'proxies': mock.ANY,
-            'timeout': mock.ANY,
-            'verify': mock.ANY,
-            'allow_redirects': mock.ANY,
-        }
-        http_wargs.update(expected_http_kwargs)
-        mock_session.get.assert_called_with('/v1/status/leader', **http_wargs)
+def test_health_checks_cache_defaults():
+    consul_check = ConsulCheck(common.CHECK_NAME, {}, [consul_mocks.MOCK_CONFIG])
+    assert consul_check.health_checks.maxsize == 5000
+    assert consul_check.health_checks.ttl == 3600
+
+
+def test_health_checks_cache_configurable():
+    config = dict(consul_mocks.MOCK_CONFIG)
+    config['health_checks_cache_size'] = 10
+    config['health_checks_cache_ttl'] = 60
+    consul_check = ConsulCheck(common.CHECK_NAME, {}, [config])
+    assert consul_check.health_checks.maxsize == 10
+    assert consul_check.health_checks.ttl == 60
+
+
+def test_health_checks_cache_configurable_via_init_config():
+    init_config = {'health_checks_cache_size': 42, 'health_checks_cache_ttl': 7}
+    consul_check = ConsulCheck(common.CHECK_NAME, init_config, [consul_mocks.MOCK_CONFIG])
+    assert consul_check.health_checks.maxsize == 42
+    assert consul_check.health_checks.ttl == 7
+
+
+def test_health_checks_cache_eviction_re_emits_failure_event(aggregator):
+    config = dict(consul_mocks.MOCK_CONFIG_DISABLE_SERVICE_TAG)
+    config['collect_health_checks'] = True
+    config['health_checks_cache_size'] = 1
+    consul_check = ConsulCheck(common.CHECK_NAME, {}, [config])
+    my_mocks = consul_mocks._get_consul_mocks()
+    my_mocks['consul_request'] = consul_mocks.mock_get_health_check
+    consul_mocks.mock_check(consul_check, my_mocks)
+
+    consul_check.check(None)
+    consul_check.check(None)
+
+    failure_events = [e for e in aggregator.events if e['event_type'] == 'consul.check_failed']
+    assert len(failure_events) == 2

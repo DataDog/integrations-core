@@ -3,8 +3,10 @@
 # Licensed under a 3-clause BSD style license (see LICENSE)
 import copy
 import logging
+from contextlib import closing
 
 import mock
+import pymysql
 import pytest
 from packaging.version import parse as parse_version
 
@@ -339,7 +341,7 @@ def _assert_complex_config(
     aggregator.assert_metric('alice.age', value=25)
     aggregator.assert_metric('bob.age', value=20)
 
-    _test_index_metrics(aggregator, variables.INDEX_USAGE_VARS + variables.INDEX_SIZE_VARS, metric_tags)
+    _test_index_metrics(aggregator, variables.INDEX_USAGE_VARS + variables.INDEX_SIZE_VARS, metric_tags, e2e=e2e)
     # test optional metrics
     optional_metrics = (
         variables.TRADITIONAL_REPLICATION_METRICS
@@ -599,28 +601,35 @@ def test_correct_hostname(dbm_enabled, reported_hostname, expected_hostname, agg
         aggregator.assert_metric(mname, hostname=expected_hostname, at_least=0)
 
 
-def _test_index_metrics(aggregator, index_metrics, metric_tags):
+def _test_index_metrics(aggregator, index_metrics, metric_tags, e2e=False):
+    # In E2E, monotonic_count metrics with collection_interval=300 aren't emitted:
+    # check_rate=True runs the check twice but the second run skips the query (interval not elapsed),
+    # so no delta is ever flushed. Use at_least=0 to avoid false failures in E2E.
+    usage_count = 0 if e2e else 1
     for mname in index_metrics:
         if mname in ['mysql.index.reads', 'mysql.index.updates', 'mysql.index.deletes']:
             aggregator.assert_metric(
                 mname,
+                metric_type=aggregator.MONOTONIC_COUNT,
                 tags=metric_tags + ('db:testdb', 'table:users', 'index:id'),
-                count=1,
+                at_least=usage_count,
             )
             aggregator.assert_metric(
                 mname,
+                metric_type=aggregator.MONOTONIC_COUNT,
                 tags=metric_tags
                 + (
                     'db:datadog_test_schemas',
                     'table:cities',
                     'index:single_column_index',
                 ),
-                count=1,
+                at_least=usage_count,
             )
             aggregator.assert_metric(
                 mname,
+                metric_type=aggregator.MONOTONIC_COUNT,
                 tags=metric_tags + ('db:datadog_test_schemas', 'table:cities', 'index:two_columns_index'),
-                count=1,
+                at_least=usage_count,
             )
         if mname == 'mysql.index.size':
             aggregator.assert_metric(mname, tags=metric_tags + ('db:testdb', 'table:users', 'index:id'), count=1)
@@ -791,7 +800,7 @@ def test_additional_variable_unknown(aggregator, dd_run_check, instance_invalid_
 @pytest.mark.usefixtures('dd_environment')
 def test_additional_status_already_queried(aggregator, dd_run_check, instance_status_already_queried, caplog):
     caplog.clear()
-    caplog.set_level(logging.DEBUG)
+    caplog.set_level(logging.WARNING)
     mysql_check = MySql(common.CHECK_NAME, {}, [instance_status_already_queried])
     dd_run_check(mysql_check)
 
@@ -935,7 +944,6 @@ def test_database_instance_metadata(aggregator, dd_run_check, instance_complex, 
     expected_tags = tags.METRIC_TAGS + (
         "database_hostname:{}".format(expected_database_hostname),
         "database_instance:{}".format(expected_database_instance),
-        'dd.internal.resource:database_instance:{}'.format(expected_database_instance),
         "dbms_flavor:{}".format(MYSQL_FLAVOR.lower()),
     )
 
@@ -1065,3 +1073,94 @@ def test_errors_raised_metric_with_dbm(aggregator, dd_run_check, instance_basic,
     else:
         # In all other cases the metric should not be present
         aggregator.assert_metric('mysql.performance.errors_raised', count=0)
+
+
+@pytest.mark.integration
+@pytest.mark.usefixtures('dd_environment')
+@pytest.mark.parametrize(
+    'dbm_enabled',
+    [
+        pytest.param(True, id="dbm_enabled"),
+        pytest.param(False, id="dbm_disabled"),
+    ],
+)
+def test_wait_event_summary_metrics_with_dbm(aggregator, dd_run_check, instance_basic, dbm_enabled):
+    instance_basic['dbm'] = dbm_enabled
+    if dbm_enabled:
+        instance_basic['collect_settings'] = {'enabled': False}
+        instance_basic['query_activity'] = {'enabled': False}
+        instance_basic['query_samples'] = {'enabled': False}
+        instance_basic['query_metrics'] = {'enabled': False}
+
+    mysql_check = MySql(common.CHECK_NAME, {}, [instance_basic])
+    dd_run_check(mysql_check)
+
+    aggregator.assert_service_check('mysql.can_connect', status=MySql.OK, count=1)
+
+    wait_event_metrics = [
+        'mysql.performance.wait_event.count',
+        'mysql.performance.wait_event.time',
+        'mysql.performance.wait_event.avg_time',
+        'mysql.performance.wait_event.max_time',
+    ]
+    if dbm_enabled:
+        for metric in wait_event_metrics:
+            aggregator.assert_metric(metric, at_least=1)
+        # Verify wait_event tag is present on submitted metrics
+        for metric in wait_event_metrics:
+            for m in aggregator.metrics(metric):
+                wait_event_tags = [t for t in m.tags if t.startswith('wait_event:')]
+                assert len(wait_event_tags) == 1, "Expected exactly one wait_event tag on {}".format(metric)
+    else:
+        for metric in wait_event_metrics:
+            aggregator.assert_metric(metric, count=0)
+
+
+def _connect_and_query_ssl(ssl_config=None):
+    instance = {
+        'host': common.HOST,
+        'username': common.USER,
+        'password': common.PASS,
+        'port': common.PORT,
+        'disable_generic_tags': True,
+    }
+    if ssl_config is not None:
+        instance['ssl'] = ssl_config
+
+    check = MySql(common.CHECK_NAME, {}, [instance])
+    try:
+        with check._connect() as conn, closing(conn.cursor()) as cursor:
+            # Check the wire-protocol CLIENT.SSL capability rather than `have_ssl`
+            # (which was removed in MySQL 8.4).
+            server_supports_ssl = bool(conn.server_capabilities & pymysql.constants.CLIENT.SSL)
+
+            cursor.execute("SHOW SESSION STATUS LIKE 'Ssl_cipher'")
+            cipher_row = cursor.fetchone()
+            ssl_cipher = cipher_row[1] if cipher_row else ''
+        return server_supports_ssl, ssl_cipher
+    finally:
+        check.cancel()
+
+
+@pytest.mark.integration
+@pytest.mark.usefixtures('dd_environment')
+def test_ssl_connection_modes(aggregator):
+    # 1. Default (PREFERRED): negotiates TLS when supported, falls back to plaintext otherwise.
+    server_supports_ssl, default_cipher = _connect_and_query_ssl()
+    if server_supports_ssl:
+        assert default_cipher != ''
+    else:
+        assert default_cipher == ''
+
+    # 2. Explicit opt-out (`ssl.mode: disabled`): forces plaintext even when the server supports TLS.
+    _, disabled_cipher = _connect_and_query_ssl({'mode': 'disabled'})
+    assert disabled_cipher == ''
+
+    # 3. Explicit `ssl.mode: required`: negotiates TLS when supported, fails closed (2026) otherwise.
+    if server_supports_ssl:
+        _, required_cipher = _connect_and_query_ssl({'mode': 'required'})
+        assert required_cipher != ''
+    else:
+        with pytest.raises(pymysql.err.OperationalError) as exc_info:
+            _connect_and_query_ssl({'mode': 'required'})
+        assert exc_info.value.args[0] == pymysql.constants.CR.CR_SSL_CONNECTION_ERROR

@@ -1,16 +1,24 @@
 from __future__ import annotations
 
 import argparse
+import csv
+import io
 import os
 import re
 import shutil
+import subprocess
 import sys
+import tempfile
 from fnmatch import fnmatch
 from pathlib import Path
 from typing import NamedTuple
 from zipfile import ZipFile
 
-from utils import iter_wheels
+from utils import iter_wheels, wheel_supports_macos
+
+
+MACOS_DDTRACE_LIBDDWAF_PATTERN = 'ddtrace/appsec/_ddwaf/libddwaf/*/lib/libddwaf.dylib'
+ORIGIN_RPATH_ENTRY = re.compile(r'\$(?:ORIGIN|\{ORIGIN\})(?P<subdir>/.*)?')
 
 
 def find_patterns_in_wheel(wheel: Path, patterns: list[str]) -> list[str]:
@@ -43,6 +51,55 @@ class WheelName(NamedTuple):
         return '-'.join([self.name, self.version, self.python_tag, self.abi_tag, self.platform_tag]) + '.whl'
 
 
+def _strip_macos_ddtrace_libddwaf(wheel: Path) -> list[str]:
+    if WheelName.parse(wheel.name).name != 'ddtrace':
+        return []
+
+    removed = find_patterns_in_wheel(wheel, [MACOS_DDTRACE_LIBDDWAF_PATTERN])
+
+    if not removed:
+        return []
+
+    removed_set = set(removed)
+    temp_path: Path | None = None
+    try:
+        with tempfile.NamedTemporaryFile(dir=wheel.parent, suffix='.whl', delete=False) as temp_file:
+            temp_path = Path(temp_file.name)
+
+        with ZipFile(wheel) as source, ZipFile(temp_path, 'w') as destination:
+            for info in source.infolist():
+                if info.filename in removed_set:
+                    continue
+
+                contents = source.read(info)
+                if info.filename.endswith('.dist-info/RECORD'):
+                    record = io.StringIO(contents.decode('utf-8'), newline='')
+                    updated_record = io.StringIO(newline='')
+                    writer = csv.writer(updated_record, lineterminator='\n')
+                    writer.writerows(row for row in csv.reader(record) if not row or row[0] not in removed_set)
+                    contents = updated_record.getvalue().encode('utf-8')
+
+                destination.writestr(info, contents)
+
+        shutil.copymode(wheel, temp_path)
+        os.replace(temp_path, wheel)
+    finally:
+        if temp_path is not None:
+            temp_path.unlink(missing_ok=True)
+
+    return removed
+
+
+def _find_record_references(wheel: Path, pattern: str) -> list[str]:
+    with ZipFile(wheel) as archive:
+        references: list[str] = []
+        for record_path in (name for name in archive.namelist() if name.endswith('.dist-info/RECORD')):
+            with archive.open(record_path) as record_file:
+                record = io.TextIOWrapper(record_file, encoding='utf-8')
+                references.extend(row[0] for row in csv.reader(record) if row and fnmatch(row[0], pattern))
+    return references
+
+
 def check_unacceptable_files(
     wheel: Path,
     invalid_file_patterns: list[str],
@@ -56,6 +113,55 @@ def check_unacceptable_files(
             unacceptable_files,
         )
         sys.exit(1)
+
+
+def rpath_entries_inside_wheel(rpath: str, elf_dir: Path, wheel_root: Path) -> list[str]:
+    """Return the entries of `rpath` that resolve to a directory inside the wheel.
+
+    Only `$ORIGIN`-relative entries qualify. Absolute entries point at the build host, and the loader resolves
+    anything else, such as `$$ORIGIN` or an empty entry, relative to the working directory.
+    """
+    kept = []
+    for entry in rpath.split(':'):
+        match = ORIGIN_RPATH_ENTRY.fullmatch(entry)
+        if match and Path(os.path.normpath(f'{elf_dir}{match["subdir"] or ""}')).is_relative_to(wheel_root):
+            kept.append(entry)
+    return kept
+
+
+def remove_rpaths_outside_wheel(wheel: Path, patcher) -> dict[str, tuple[str, str]]:
+    """Rewrite `wheel` in place so that the RPATH of every ELF file only points inside the wheel.
+
+    auditwheel already drops other entries from the files it patches, but leaves untouched the files that link
+    no library it bundles. Returns the old and new RPATH of every file that changed, keyed by its path in the wheel.
+    """
+    from auditwheel.elfutils import elf_file_filter
+    from auditwheel.wheeltools import InWheelCtx
+
+    wheel = wheel.resolve()
+    changed: dict[str, tuple[str, str]] = {}
+    with InWheelCtx(str(wheel)) as ctx:
+        wheel_root = Path(ctx.path)
+        for name, _ in elf_file_filter(ctx.iter_files()):
+            path = wheel_root / name
+            rpath = patcher.get_rpath(str(path))
+            if not rpath:
+                continue
+
+            kept = ':'.join(rpath_entries_inside_wheel(rpath, path.parent, wheel_root))
+            if kept == rpath:
+                continue
+
+            if kept:
+                patcher.set_rpath(str(path), kept)
+            else:
+                subprocess.check_call(['patchelf', '--remove-rpath', str(path)])
+            changed[name] = (rpath, kept)
+
+        if changed:
+            ctx.out_wheel = str(wheel)
+
+    return changed
 
 
 def repair_linux(source_built_dir: str, source_external_dir: str, built_dir: str, external_dir: str) -> None:
@@ -97,17 +203,18 @@ def repair_linux(source_built_dir: str, source_external_dir: str, built_dir: str
         shutil.move(wheel, external_dir)
         continue
 
+    patcher = Patchelf()
     for wheel in iter_wheels(source_built_dir):
         print(f'--> {wheel.name}')
         try:
-            repair_wheel(
+            repaired_wheel = repair_wheel(
                 policies,
                 str(wheel),
                 abis=abis,
                 lib_sdir='.libs',
                 out_dir=built_dir,
                 update_tags=True,
-                patcher=Patchelf(),
+                patcher=patcher,
                 exclude=exclusions,
             )
         except NonPlatformWheel:
@@ -119,10 +226,12 @@ def repair_linux(source_built_dir: str, source_external_dir: str, built_dir: str
         else:
             print('Repaired wheel')
 
+        if repaired_wheel is not None:
+            for name, (old_rpath, new_rpath) in remove_rpaths_outside_wheel(Path(repaired_wheel), patcher).items():
+                print(f'Removed RPATH entries outside the wheel from {name}: {old_rpath!r} -> {new_rpath!r}')
+
 
 def repair_windows(source_built_dir: str, source_external_dir: str, built_dir: str, external_dir: str) -> None:
-    import subprocess
-
     exclusions = ['mqic.dll']
 
     external_invalid_file_patterns = [
@@ -211,9 +320,23 @@ def repair_darwin(source_built_dir: str, source_external_dir: str, built_dir: st
         return not any(excl.search(libname) for excl in exclusions)
 
     min_macos_version = Version(os.environ["MACOSX_DEPLOYMENT_TARGET"])
+    macos_target = (min_macos_version.major, min_macos_version.minor)
+    arch = os.uname().machine
 
     for wheel in iter_wheels(source_external_dir):
         print(f'--> {wheel.name}')
+        wheel_name = WheelName.parse(wheel.name)
+        if wheel_name.name == 'ddtrace' and find_patterns_in_wheel(wheel, [MACOS_DDTRACE_LIBDDWAF_PATTERN]):
+            shutil.move(wheel, Path(source_built_dir) / wheel.name)
+            continue
+        # build_wheels.py already swapped incompatible wheels for compatible ones of the same release where one
+        # exists. Built wheels get this check from delocate below; external wheels only get it here.
+        if not wheel_supports_macos(wheel.name, macos_target, arch):
+            raise RuntimeError(
+                f'External wheel {wheel.name} does not support macOS {min_macos_version} on {arch} and no wheel '
+                'of the same release that does could be downloaded; build it from source by adding it to '
+                '`always_build` in images/macos/extra_build.sh'
+            )
         print('Using existing wheel')
         shutil.move(wheel, external_dir)
 
@@ -231,9 +354,23 @@ def repair_darwin(source_built_dir: str, source_external_dir: str, built_dir: st
             continue
 
         # Platform dependent wheels: prune excluded files, verify target architecture & macOS version
+        removed_libddwaf = _strip_macos_ddtrace_libddwaf(wheel)
+        if removed_libddwaf:
+            print('Removed bundled libddwaf from Agent ddtrace wheel:')
+            print('\n'.join(removed_libddwaf))
+
+            # Verify on the stripped input rather than delocate's output: delocate renames the
+            # output wheel to match the macOS version it scans off the binaries, so its final
+            # name is not known here. It only ever copies libraries in, so an input that is
+            # clean of libddwaf guarantees the output is too.
+            remaining_libddwaf = find_patterns_in_wheel(wheel, [MACOS_DDTRACE_LIBDDWAF_PATTERN])
+            stale_record_entries = _find_record_references(wheel, MACOS_DDTRACE_LIBDDWAF_PATTERN)
+            if remaining_libddwaf or stale_record_entries:
+                raise RuntimeError(f'Failed to remove bundled libddwaf from {wheel.name}')
+
         copied_libs = delocate_wheel(
             str(wheel),
-            os.path.join(built_dir, wheel.name),
+            str(Path(built_dir) / wheel.name),
             copy_filt_func=copy_filt_func,
             require_archs=[os.uname().machine],
             require_target_macos_version=min_macos_version,

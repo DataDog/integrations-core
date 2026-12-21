@@ -1,10 +1,13 @@
 # (C) Datadog, Inc. 2018-present
 # All rights reserved
 # Licensed under a 3-clause BSD style license (see LICENSE)
+from pathlib import Path
+
 import pytest
 
 from datadog_checks.base import ConfigurationError
 from datadog_checks.base.utils.headers import headers as agent_headers
+from datadog_checks.http_check import HTTPCheck
 from datadog_checks.http_check.config import DEFAULT_EXPECTED_CODE, from_instance
 
 
@@ -24,7 +27,7 @@ def test_from_instance():
 
     # defaults
     config = from_instance({'url': 'https://example.com', 'name': 'UpService'})
-    assert len(config) == 17
+    assert len(config) == 18
 
     # `url` is mandatory
     assert config.url == 'https://example.com'
@@ -46,6 +49,7 @@ def test_from_instance():
     assert config.check_hostname is True
     assert config.stream is False
     assert config.use_cert_from_response is False
+    assert config.enable_http_outcome_tag is False
 
     # headers
     config = from_instance(
@@ -81,3 +85,11 @@ def test_instance_ca_cert():
     # No default ca_cert
     params_no_default = from_instance({'url': 'https://example2.com', 'name': 'UpService'})
     assert params_no_default.instance_ca_certs is None
+
+
+def test_legacy_ca_certs_option_passes_path_to_http_client(tmp_path: Path):
+    ca_cert = str(tmp_path / 'ca.pem')
+    instance = {'name': 'legacy_ca_certs', 'url': 'https://example.com', 'ca_certs': ca_cert}
+    check = HTTPCheck('http_check', {'ca_certs': 'foo'}, [instance])
+
+    assert check.http.tls_config['tls_ca_cert'] == ca_cert

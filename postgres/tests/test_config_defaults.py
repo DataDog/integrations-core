@@ -56,8 +56,6 @@ EXPECTED_DEFAULTS = {
     'max_relations': 300,
     # === Database filtering ===
     'ignore_databases': [
-        'template0',
-        'template1',
         'rdsadmin',
         'azure_maintenance',
         'cloudsqladmin',
@@ -80,8 +78,7 @@ EXPECTED_DEFAULTS = {
         'enabled': True,
         'collection_interval': 10,
         'pg_stat_statements_max_warning_threshold': 10000,
-        'incremental_query_metrics': False,
-        'baseline_metrics_expiry': 300,
+        'incremental_query_metrics': True,
         'full_statement_text_cache_max_size': 10000,
         'full_statement_text_samples_per_hour_per_query': 1,
         'run_sync': False,
@@ -113,17 +110,27 @@ EXPECTED_DEFAULTS = {
         'run_sync': False,
         'ignored_settings_patterns': ['plpgsql%'],
     },
+    # === DBM: Column stats collection ===
+    'collect_column_statistics': {
+        'enabled': False,
+        'max_tables': 500,
+        'collection_interval': 3600,
+        'include_databases': [],
+        'exclude_databases': [],
+        'include_schemas': [],
+        'exclude_schemas': [],
+        'include_tables': [],
+        'exclude_tables': [],
+    },
     # === DBM: Schema collection ===
     'collect_schemas': {
-        'enabled': False,
+        'enabled': True,
         'max_tables': 300,
         'max_columns': 50,
         'collection_interval': 600,
         'max_query_duration': 60,
         'include_databases': [],
         'exclude_databases': [
-            'template0',
-            'template1',
             'rdsadmin',
             'azure_maintenance',
             'cloudsqladmin',
@@ -134,6 +141,20 @@ EXPECTED_DEFAULTS = {
         'exclude_schemas': [],
         'include_tables': [],
         'exclude_tables': [],
+    },
+    # === DBM: Role collection ===
+    'collect_roles': {
+        'enabled': False,
+        'collection_interval': 600,
+        'max_query_duration': 60,
+        'include_databases': [],
+        'exclude_databases': [
+            'rdsadmin',
+            'azure_maintenance',
+            'cloudsqladmin',
+            'alloydbadmin',
+            'alloydbmetadata',
+        ],
     },
     # === DBM: Obfuscator options ===
     'obfuscator_options': {
@@ -160,8 +181,6 @@ EXPECTED_DEFAULTS = {
         'max_databases': 100,
         'refresh': 600,
         'exclude': [
-            'template0',
-            'template1',
             'rdsadmin',
             'azure_maintenance',
             'cloudsqladmin',
@@ -179,6 +198,14 @@ EXPECTED_DEFAULTS = {
     # === DBM: Raw query statements ===
     'collect_raw_query_statement': {
         'enabled': False,
+    },
+    # === Data Observability ===
+    'data_observability': {
+        'enabled': False,
+        'collection_interval': 10,
+        'run_sync': False,
+        'config_id': None,
+        'queries': (),
     },
     # === Relations configuration ===
     'relations': [],
@@ -216,6 +243,11 @@ EXPECTED_DEFAULTS = {
     # === Agent standard fields ===
     'min_collection_interval': 15.0,  # Standard Agent field
     'empty_default_hostname': False,  # Deprecated field
+    # === Health ===
+    'automatic_diagnostics': {
+        'enabled': False,
+        'interval': 600,
+    },
 }
 
 

@@ -2,11 +2,13 @@
 # All rights reserved
 # Licensed under a 3-clause BSD style license (see LICENSE)
 import os
+import socket
 import subprocess
+from contextlib import ExitStack
 
 import pytest
 
-from ddev.e2e.agent.docker import DockerAgent
+from ddev.e2e.agent.docker import APT_MIRROR, APT_MIRRORLIST_FILE, CMD_PORT_RANGE, DockerAgent, _find_free_cmd_port
 from ddev.integration.core import Integration
 from ddev.repo.config import RepositoryConfig
 from ddev.utils.fs import Path
@@ -23,8 +25,25 @@ def get_integration(local_repo):
 @pytest.fixture(autouse=True)
 def free_port(mocker):
     port = 9000
-    mocker.patch('ddev.e2e.agent.docker._find_free_port', return_value=port)
+    mocker.patch('ddev.e2e.agent.docker._find_free_cmd_port', return_value=port)
     return port
+
+
+def apt_mirror_reset_call(mocker, docker_path, container_name):
+    """The apt mirror reset that precedes start and post-install commands on Linux containers."""
+    return mocker.call(
+        [
+            docker_path,
+            'exec',
+            container_name,
+            'sh',
+            '-c',
+            f'test -f {APT_MIRRORLIST_FILE} && echo {APT_MIRROR} > {APT_MIRRORLIST_FILE}',
+        ],
+        shell=False,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+    )
 
 
 class TestStart:
@@ -134,6 +153,8 @@ class TestStart:
                     '-v',
                     f'{config_file.parent}:/etc/datadog-agent/conf.d/{integration}.d',
                     '-e',
+                    'DD_AGENT_TELEMETRY_ENABLED=false',
+                    '-e',
                     'DD_API_KEY=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
                     '-e',
                     'DD_APM_ENABLED=false',
@@ -177,7 +198,11 @@ class TestStart:
         agent.start(
             agent_build='',
             local_packages={},
-            env_vars={'DD_API_KEY': 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb', 'DD_LOGS_ENABLED': 'true'},
+            env_vars={
+                'DD_AGENT_TELEMETRY_ENABLED': 'true',
+                'DD_API_KEY': 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb',
+                'DD_LOGS_ENABLED': 'true',
+            },
         )
 
         assert run.call_args_list == [
@@ -195,6 +220,8 @@ class TestStart:
                     '/proc:/host/proc',
                     '-v',
                     f'{config_file.parent}:/etc/datadog-agent/conf.d/{integration}.d',
+                    '-e',
+                    'DD_AGENT_TELEMETRY_ENABLED=true',
                     '-e',
                     'DD_API_KEY=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb',
                     '-e',
@@ -216,6 +243,130 @@ class TestStart:
                 stderr=subprocess.STDOUT,
             ),
         ]
+
+    def test_docker_network(
+        self,
+        app,
+        temp_dir,
+        default_hostname,
+        get_integration,
+        docker_path,
+        mocker,
+    ):
+        run = mocker.patch('subprocess.run', return_value=mocker.MagicMock(returncode=0))
+        find_free_cmd_port = mocker.patch('ddev.e2e.agent.docker._find_free_cmd_port')
+
+        config_file = temp_dir / 'config' / 'config.yaml'
+        config_file.parent.mkdir()
+        config_file.touch()
+
+        integration = 'cilium'
+        environment = 'py3.13-1.11'
+        metadata = {'docker_network': 'kind'}
+
+        agent = DockerAgent(app, get_integration(integration), environment, metadata, config_file)
+        agent.start(agent_build='', local_packages={}, env_vars={})
+
+        find_free_cmd_port.assert_not_called()
+        assert run.call_args_list == [
+            mocker.call([docker_path, 'pull', 'registry.datadoghq.com/agent-dev:master-py3'], shell=False),
+            mocker.call(
+                [
+                    docker_path,
+                    'run',
+                    '-d',
+                    '--name',
+                    f'dd_{integration}_{environment}',
+                    '--network',
+                    'kind',
+                    '-v',
+                    '/proc:/host/proc',
+                    '-v',
+                    f'{config_file.parent}:/etc/datadog-agent/conf.d/{integration}.d',
+                    '-e',
+                    'DD_AGENT_TELEMETRY_ENABLED=false',
+                    '-e',
+                    'DD_API_KEY=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+                    '-e',
+                    'DD_APM_ENABLED=false',
+                    '-e',
+                    'DD_EXPVAR_PORT=5000',
+                    '-e',
+                    f'DD_HOSTNAME={default_hostname}',
+                    '-e',
+                    'DD_TELEMETRY_ENABLED=1',
+                    'registry.datadoghq.com/agent-dev:master-py3',
+                ],
+                shell=False,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.STDOUT,
+            ),
+        ]
+
+    def test_docker_network_host(
+        self,
+        app,
+        temp_dir,
+        get_integration,
+        docker_path,
+        free_port,
+        mocker,
+    ):
+        run = mocker.patch('subprocess.run', return_value=mocker.MagicMock(returncode=0))
+
+        config_file = temp_dir / 'config' / 'config.yaml'
+        config_file.parent.mkdir()
+        config_file.touch()
+
+        metadata = {'docker_network': 'host'}
+        agent = DockerAgent(app, get_integration('postgres'), 'py3.12', metadata, config_file)
+        agent.start(agent_build='', local_packages={}, env_vars={})
+
+        command = run.call_args_list[1].args[0]
+        assert command[command.index('--network') + 1] == 'host'
+        assert f'DD_CMD_PORT={free_port}' in command
+
+    def test_docker_network_rejects_shared_container_namespace(
+        self,
+        app,
+        temp_dir,
+        get_integration,
+        mocker,
+    ):
+        run = mocker.patch('subprocess.run', return_value=mocker.MagicMock(returncode=0))
+
+        config_file = temp_dir / 'config' / 'config.yaml'
+        config_file.parent.mkdir()
+        config_file.touch()
+
+        metadata = {'docker_network': 'container:another-agent'}
+        agent = DockerAgent(app, get_integration('postgres'), 'py3.12', metadata, config_file)
+
+        with pytest.raises(ValueError, match='share another container network namespace'):
+            agent.start(agent_build='', local_packages={}, env_vars={})
+
+        run.assert_not_called()
+
+    def test_docker_network_rejects_windows_agent(
+        self,
+        app,
+        temp_dir,
+        get_integration,
+        mocker,
+    ):
+        run = mocker.patch('subprocess.run', return_value=mocker.MagicMock(returncode=0))
+
+        config_file = temp_dir / 'config' / 'config.yaml'
+        config_file.parent.mkdir()
+        config_file.touch()
+
+        metadata = {'docker_network': 'kind', 'docker_platform': 'windows'}
+        agent = DockerAgent(app, get_integration('cilium'), 'py3.13-1.11', metadata, config_file)
+
+        with pytest.raises(ValueError, match='Custom Docker networks are not supported for Windows Agent containers'):
+            agent.start(agent_build='', local_packages={}, env_vars={})
+
+        run.assert_not_called()
 
     def test_no_config_file(
         self,
@@ -249,6 +400,8 @@ class TestStart:
                     'host',
                     '-v',
                     '/proc:/host/proc',
+                    '-e',
+                    'DD_AGENT_TELEMETRY_ENABLED=false',
                     '-e',
                     'DD_API_KEY=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
                     '-e',
@@ -303,6 +456,8 @@ class TestStart:
                     f'dd_{integration}_{environment}',
                     '-v',
                     f'{config_file.parent}:C:\\ProgramData\\Datadog\\conf.d\\{integration}.d',
+                    '-e',
+                    'DD_AGENT_TELEMETRY_ENABLED=false',
                     '-e',
                     'DD_API_KEY=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
                     '-e',
@@ -364,6 +519,8 @@ class TestStart:
                     f'{config_file.parent}:/etc/datadog-agent/conf.d/{integration}.d',
                     '-v',
                     '/a/b/c:/d/e/f',
+                    '-e',
+                    'DD_AGENT_TELEMETRY_ENABLED=false',
                     '-e',
                     'DD_API_KEY=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
                     '-e',
@@ -428,6 +585,8 @@ class TestStart:
                     '-v',
                     f'/{str(config_file).replace(":", "", 1).replace(os.sep, "/")}:/mnt/{config_file.name}',
                     '-e',
+                    'DD_AGENT_TELEMETRY_ENABLED=false',
+                    '-e',
                     'DD_API_KEY=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
                     '-e',
                     'DD_APM_ENABLED=false',
@@ -484,6 +643,8 @@ class TestStart:
                     f'{config_file.parent}:C:\\ProgramData\\Datadog\\conf.d\\{integration}.d',
                     '-v',
                     f'{config_file.parent.parent}:C:\\mnt',
+                    '-e',
+                    'DD_AGENT_TELEMETRY_ENABLED=false',
                     '-e',
                     'DD_API_KEY=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
                     '-e',
@@ -547,6 +708,8 @@ class TestStart:
                     '-v',
                     '/proc:/host/proc',
                     '-e',
+                    'DD_AGENT_TELEMETRY_ENABLED=false',
+                    '-e',
                     'DD_API_KEY=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
                     '-e',
                     'DD_APM_ENABLED=false',
@@ -604,6 +767,8 @@ class TestStart:
                     '/proc:/host/proc',
                     '-v',
                     f'{config_file.parent}:/etc/datadog-agent/conf.d/{integration}.d',
+                    '-e',
+                    'DD_AGENT_TELEMETRY_ENABLED=false',
                     '-e',
                     'DD_API_KEY=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
                     '-e',
@@ -667,6 +832,8 @@ class TestStart:
                     '-v',
                     f'{config_file.parent}:/etc/datadog-agent/conf.d/{integration}.d',
                     '-e',
+                    'DD_AGENT_TELEMETRY_ENABLED=false',
+                    '-e',
                     'DD_API_KEY=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
                     '-e',
                     'DD_APM_ENABLED=false',
@@ -728,6 +895,8 @@ class TestStart:
                     '/proc:/host/proc',
                     '-v',
                     f'{config_file.parent}:/etc/datadog-agent/conf.d/{integration}.d',
+                    '-e',
+                    'DD_AGENT_TELEMETRY_ENABLED=false',
                     '-e',
                     'DD_API_KEY=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
                     '-e',
@@ -791,6 +960,8 @@ class TestStart:
                     '-v',
                     f'{config_file.parent}:/etc/datadog-agent/conf.d/{integration}.d',
                     '-e',
+                    'DD_AGENT_TELEMETRY_ENABLED=false',
+                    '-e',
                     'DD_API_KEY=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
                     '-e',
                     'DD_APM_ENABLED=false',
@@ -808,6 +979,7 @@ class TestStart:
                 stdout=subprocess.PIPE,
                 stderr=subprocess.STDOUT,
             ),
+            apt_mirror_reset_call(mocker, docker_path, f'dd_{integration}_{environment}'),
             mocker.call([docker_path, 'exec', f'dd_{integration}_{environment}', 'echo', 'hello world'], shell=False),
             mocker.call(
                 [docker_path, 'restart', f'dd_{integration}_{environment}'],
@@ -856,6 +1028,8 @@ class TestStart:
                     '-v',
                     f'{config_file.parent}:/etc/datadog-agent/conf.d/{integration}.d',
                     '-e',
+                    'DD_AGENT_TELEMETRY_ENABLED=false',
+                    '-e',
                     'DD_API_KEY=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
                     '-e',
                     'DD_APM_ENABLED=false',
@@ -873,6 +1047,7 @@ class TestStart:
                 stdout=subprocess.PIPE,
                 stderr=subprocess.STDOUT,
             ),
+            apt_mirror_reset_call(mocker, docker_path, f'dd_{integration}_{environment}'),
             mocker.call([docker_path, 'exec', f'dd_{integration}_{environment}', 'echo', 'hello world'], shell=False),
             mocker.call(
                 [docker_path, 'restart', f'dd_{integration}_{environment}'],
@@ -922,6 +1097,8 @@ class TestStart:
                     f'{config_file.parent}:/etc/datadog-agent/conf.d/{integration}.d',
                     '-v',
                     f'{temp_dir / "foo"}:/home/foo',
+                    '-e',
+                    'DD_AGENT_TELEMETRY_ENABLED=false',
                     '-e',
                     'DD_API_KEY=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
                     '-e',
@@ -999,6 +1176,8 @@ class TestStart:
                     f'{config_file.parent}:C:\\ProgramData\\Datadog\\conf.d\\{integration}.d',
                     '-v',
                     f'{temp_dir / "foo"}:C:\\Users\\ContainerAdministrator\\foo',
+                    '-e',
+                    'DD_AGENT_TELEMETRY_ENABLED=false',
                     '-e',
                     'DD_API_KEY=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
                     '-e',
@@ -1081,6 +1260,8 @@ class TestStart:
                     '-v',
                     f'{temp_dir / "foo"}:/home/foo',
                     '-e',
+                    'DD_AGENT_TELEMETRY_ENABLED=false',
+                    '-e',
                     'DD_API_KEY=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
                     '-e',
                     'DD_APM_ENABLED=false',
@@ -1098,6 +1279,7 @@ class TestStart:
                 stdout=subprocess.PIPE,
                 stderr=subprocess.STDOUT,
             ),
+            apt_mirror_reset_call(mocker, docker_path, f'dd_{integration}_{environment}'),
             mocker.call([docker_path, 'exec', f'dd_{integration}_{environment}', 'echo', 'hello world1'], shell=False),
             mocker.call(
                 [
@@ -1122,6 +1304,41 @@ class TestStart:
                 stderr=subprocess.STDOUT,
             ),
         ]
+
+    def test_apt_mirror_not_reset_on_windows_container(self, app, temp_dir, get_integration, docker_path, mocker):
+        run = mocker.patch('subprocess.run', return_value=mocker.MagicMock(returncode=0))
+
+        config_file = temp_dir / 'config' / 'config.yaml'
+        config_file.parent.mkdir()
+        config_file.touch()
+
+        integration = 'postgres'
+        environment = 'py3.12'
+        metadata = {'docker_platform': 'windows', 'start_commands': ['echo "hello world"']}
+
+        agent = DockerAgent(app, get_integration(integration), environment, metadata, config_file)
+        agent.start(agent_build='', local_packages={}, env_vars={})
+
+        assert apt_mirror_reset_call(mocker, docker_path, f'dd_{integration}_{environment}') not in run.call_args_list
+        assert (
+            mocker.call([docker_path, 'exec', f'dd_{integration}_{environment}', 'echo', 'hello world'], shell=False)
+            in run.call_args_list
+        )
+
+    def test_apt_mirror_not_reset_without_lifecycle_commands(self, app, temp_dir, get_integration, docker_path, mocker):
+        run = mocker.patch('subprocess.run', return_value=mocker.MagicMock(returncode=0))
+
+        config_file = temp_dir / 'config' / 'config.yaml'
+        config_file.parent.mkdir()
+        config_file.touch()
+
+        integration = 'postgres'
+        environment = 'py3.12'
+
+        agent = DockerAgent(app, get_integration(integration), environment, {}, config_file)
+        agent.start(agent_build='', local_packages={}, env_vars={})
+
+        assert apt_mirror_reset_call(mocker, docker_path, f'dd_{integration}_{environment}') not in run.call_args_list
 
 
 class TestStop:
@@ -1217,6 +1434,35 @@ class TestInvoke:
             ),
         ]
 
+    def test_with_env_vars(self, app, get_integration, docker_path, mocker):
+        run = mocker.patch('subprocess.run', return_value=mocker.MagicMock(returncode=0))
+
+        integration = 'postgres'
+        environment = 'py3.12'
+        metadata = {}
+
+        agent = DockerAgent(app, get_integration(integration), environment, metadata, Path('config.yaml'))
+        agent.invoke(['check', 'postgres'], env_vars={'FOO': 'bar', 'BAZ': 'qux'})
+
+        assert run.call_args_list == [
+            mocker.call(
+                [
+                    docker_path,
+                    'exec',
+                    '-e',
+                    'FOO=bar',
+                    '-e',
+                    'BAZ=qux',
+                    f'dd_{integration}_{environment}',
+                    'agent',
+                    'check',
+                    'postgres',
+                ],
+                shell=False,
+                check=True,
+            ),
+        ]
+
 
 class TestEnterShell:
     def test_linux_container(self, app, get_integration, docker_path, mocker):
@@ -1256,3 +1502,24 @@ class TestEnterShell:
                 check=True,
             ),
         ]
+
+
+def test_find_free_cmd_port_skips_ports_in_use(mocker):
+    with ExitStack() as stack:
+        candidates = []
+        for port in CMD_PORT_RANGE:
+            s = stack.enter_context(socket.socket(socket.AF_INET, socket.SOCK_STREAM))
+            try:
+                s.bind(('127.0.0.1', port))
+            except OSError:
+                continue
+
+            candidates.append((port, s))
+            if len(candidates) == 2:
+                break
+
+        (busy_port, _), (open_port, open_socket) = candidates
+        open_socket.close()
+        mocker.patch('random.sample', return_value=[busy_port, open_port])
+
+        assert _find_free_cmd_port() == open_port

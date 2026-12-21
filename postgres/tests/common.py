@@ -31,7 +31,6 @@ from datadog_checks.postgres.util import (
     SUBSCRIPTION_STATE_METRICS,
     WAL_FILE_METRICS,
 )
-from datadog_checks.postgres.version_utils import VersionUtils
 
 HOST = get_docker_hostname()
 PORT = '5432'
@@ -46,13 +45,16 @@ DB_NAME = 'datadog_test'
 POSTGRES_VERSION = os.environ.get('POSTGRES_VERSION', None)
 POSTGRES_IMAGE = "alpine"
 POSTGRES_LOCALE = os.environ.get('POSTGRES_LOCALE', "UTF8")
+POSTGRES_IMAGE_TAG = os.environ.get('POSTGRES_IMAGE_TAG', None)
 
-REPLICA_CONTAINER_1_NAME = 'compose-postgres_replica-1'
-REPLICA_CONTAINER_2_NAME = 'compose-postgres_replica2-1'
-REPLICA_LOGICAL_1_NAME = 'compose-postgres_logical_replica-1'
+REPLICA_CONTAINER_1_NAME = 'postgres-postgres_replica-1'
+REPLICA_CONTAINER_2_NAME = 'postgres-postgres_replica2-1'
+REPLICA_LOGICAL_1_NAME = 'postgres-postgres_logical_replica-1'
 USING_LATEST = False
 
-if POSTGRES_VERSION is not None:
+if POSTGRES_IMAGE_TAG is not None:
+    POSTGRES_IMAGE = POSTGRES_IMAGE_TAG + "-alpine"
+elif POSTGRES_VERSION is not None:
     USING_LATEST = POSTGRES_VERSION.endswith('latest')
     POSTGRES_IMAGE = POSTGRES_VERSION + "-alpine"
 
@@ -170,6 +172,8 @@ def _get_expected_tags(
     )
     if role:
         base_tags.append(f'replication_role:{role}')
+        if check.is_aurora:
+            base_tags.append(f'aurora_role:{"reader" if role == "standby" else "writer"}')
     if with_db:
         base_tags.append(f'db:{pg_instance["dbname"]}')
     if with_host:
@@ -373,8 +377,8 @@ def check_wait_event_metrics(aggregator, expected_tags, count=1):
         aggregator.assert_metric(metric_name, count=count, tags=expected_tags)
 
 
-def check_replication_delay(aggregator, metrics_cache, expected_tags, count=1):
-    replication_metrics = metrics_cache.get_replication_metrics(VersionUtils.parse_version(POSTGRES_VERSION), False)
+def check_replication_delay(aggregator, metrics_cache, version, expected_tags, count=1):
+    replication_metrics = metrics_cache.get_replication_metrics(version, False)
     for metric_name in _iterate_metric_name(replication_metrics):
         aggregator.assert_metric(metric_name, count=count, tags=expected_tags)
 
@@ -533,4 +537,4 @@ def check_stat_io_metrics(aggregator, expected_tags, count=1):
 
 def check_metrics_metadata(aggregator):
     exclude = ['dd.postgres.operation.time']
-    aggregator.assert_metrics_using_metadata(get_metadata_metrics(), exclude=exclude)
+    aggregator.assert_metrics_using_metadata(get_metadata_metrics(), exclude=exclude, check_submission_type=True)

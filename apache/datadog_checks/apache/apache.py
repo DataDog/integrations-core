@@ -14,6 +14,8 @@ class Apache(AgentCheck):
     See http://httpd.apache.org/docs/2.2/mod/mod_status.html for more details
     """
 
+    AGNOSTIC_HTTP_CLIENT = True
+
     GAUGES = {
         'IdleWorkers': 'apache.performance.idle_workers',
         'BusyWorkers': 'apache.performance.busy_workers',
@@ -92,6 +94,9 @@ class Apache(AgentCheck):
         except Exception as e:
             self.log.warning("Caught exception %s", e)
             self.service_check(service_check_name, AgentCheck.CRITICAL, tags=service_check_tags)
+            self.warning(
+                "For Apache troubleshooting, please visit: https://docs.datadoghq.com/integrations/apache/?tab=host#troubleshooting"
+            )
             raise
         else:
             self.service_check(service_check_name, AgentCheck.OK, tags=service_check_tags)

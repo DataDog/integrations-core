@@ -9,15 +9,18 @@ import pytest
 
 from datadog_checks.base import AgentCheck
 from datadog_checks.base.stubs.aggregator import AggregatorStub
+from datadog_checks.base.utils.discovery.discovery import Port, Service
 from datadog_checks.krakend import KrakendCheck
+from datadog_checks.krakend.check import RENAME_LABELS_MAP
+from datadog_checks.krakend.config_models.discovery import candidates
 from tests.helpers import get_metrics_from_metadata
 from tests.types import InstanceBuilder
 
 
 @pytest.fixture
-def ready_check(check: KrakendCheck, dd_run_check: Callable, mock_http_response: Callable, aggregator: AggregatorStub):
+def ready_check(check: KrakendCheck, dd_run_check: Callable, fake_http_response: Callable, aggregator: AggregatorStub):
     mocked_metrics_path = Path(__file__).parent / "fixtures" / "metrics.txt"
-    mock_http_response(mocked_metrics_path.read_text())
+    fake_http_response(check.instance["openmetrics_endpoint"], mocked_metrics_path.read_text())
     dd_run_check(check)
     dd_run_check(check)
 
@@ -55,9 +58,10 @@ def test_check_filters_metrics_config(
     prefixed_metrics: dict[str, list] = {expected_prefix: [] for expected_prefix in expected_prefixes}
 
     for expected_prefix in expected_prefixes:
-        prefixed_metrics[expected_prefix].extend(
-            [metric for metric in final_config["metrics"][0] if metric.startswith(expected_prefix)]
-        )
+        for metrics_dict in final_config["metrics"]:
+            prefixed_metrics[expected_prefix].extend(
+                [metric for metric in metrics_dict if metric.startswith(expected_prefix)]
+            )
 
     errors = []
     for expected_prefix in expected_prefixes:
@@ -113,6 +117,101 @@ def test_check_filters_metrics(aggregator: AggregatorStub, expected_metrics: lis
 def test_labels_renaming(ready_check: KrakendCheck, aggregator: AggregatorStub, metric: str, tag: str):
     # All metrics should include the value from target_info with the appropriate tags renamed
     aggregator.assert_metric_has_tag(metric, tag)
+
+
+def test_discovered_instance_applies_target_info_labels(
+    dd_run_check: Callable, fake_http_response: Callable, aggregator: AggregatorStub
+):
+    service = Service(id="krakend", host="localhost", ports=(Port(number=9090),))
+    discovered = next(candidates(service))["instances"][0]
+    check = KrakendCheck("krakend", {}, [discovered])
+    mocked_metrics_path = Path(__file__).parent / "fixtures" / "metrics.txt"
+    fake_http_response(discovered["openmetrics_endpoint"], mocked_metrics_path.read_text())
+
+    dd_run_check(check)
+    dd_run_check(check)
+
+    aggregator.assert_metric_has_tag(
+        "krakend.api.http_client.request_timedout.count", "krakend.service_name:krakend-gateway"
+    )
+
+
+@pytest.mark.parametrize(
+    "go_metrics, expected_rename_labels",
+    [
+        (
+            True,
+            {
+                "service_version": "krakend.service_version",
+                "service_name": "krakend.service_name",
+                "version": "go_version",
+            },
+        ),
+        (
+            False,
+            {"service_version": "krakend.service_version", "service_name": "krakend.service_name"},
+        ),
+    ],
+    ids=["go_metrics_enabled", "go_metrics_disabled"],
+)
+def test_default_rename_labels(
+    check: KrakendCheck,
+    instance: InstanceBuilder,
+    go_metrics: bool,
+    expected_rename_labels: dict[str, str],
+):
+    final_config = check.get_config_with_defaults(instance(go_metrics=go_metrics))
+
+    assert final_config["rename_labels"] == expected_rename_labels
+
+
+@pytest.mark.parametrize(
+    "instance_rename_labels, expected_rename_labels",
+    [
+        (
+            {"pod": "pod_name"},
+            {
+                "service_version": "krakend.service_version",
+                "service_name": "krakend.service_name",
+                "version": "go_version",
+                "pod": "pod_name",
+            },
+        ),
+        (
+            {"service_name": "gateway"},
+            {
+                "service_version": "krakend.service_version",
+                "service_name": "gateway",
+                "version": "go_version",
+            },
+        ),
+    ],
+    ids=["extra_label", "overrides_a_default"],
+)
+def test_instance_rename_labels_merge_with_defaults(
+    check: KrakendCheck,
+    instance: InstanceBuilder,
+    instance_rename_labels: dict[str, str],
+    expected_rename_labels: dict[str, str],
+):
+    instance_config = instance() | {"rename_labels": instance_rename_labels}
+
+    final_config = check.get_config_with_defaults(instance_config)
+
+    assert final_config["rename_labels"] == expected_rename_labels
+
+
+def test_instance_rename_labels_are_not_mutated(check: KrakendCheck, instance: InstanceBuilder):
+    instance_rename_labels = {"pod": "pod_name"}
+    instance_config = instance() | {"rename_labels": instance_rename_labels}
+
+    check.get_config_with_defaults(instance_config)
+
+    assert instance_rename_labels == {"pod": "pod_name"}
+    assert RENAME_LABELS_MAP == {
+        "service_version": "krakend.service_version",
+        "service_name": "krakend.service_name",
+    }
 
 
 def test_service_check_emitted(ready_check: KrakendCheck, aggregator: AggregatorStub):

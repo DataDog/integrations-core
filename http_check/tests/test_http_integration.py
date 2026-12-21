@@ -5,17 +5,20 @@ import os
 import re
 import sys
 from collections import OrderedDict
+from collections.abc import Callable
 
 import mock
 import pytest
 
 from datadog_checks.base import AgentCheck
+from datadog_checks.base.stubs.aggregator import AggregatorStub
 from datadog_checks.http_check import HTTPCheck
 
 from .common import (
     CONFIG_CUSTOM_NAME,
     CONFIG_DATA_METHOD,
     CONFIG_DONT_CHECK_EXP,
+    CONFIG_ENABLE_HTTP_OUTCOME_TAG,
     CONFIG_EXPIRED_SSL,
     CONFIG_HTTP_ALLOW_REDIRECTS,
     CONFIG_HTTP_NO_REDIRECTS,
@@ -23,6 +26,7 @@ from .common import (
     CONFIG_UNORMALIZED_INSTANCE_NAME,
     FAKE_CERT,
     HERE,
+    MOCKBIN_URL,
 )
 from .conftest import mock_get_ca_certs_path
 
@@ -441,26 +445,104 @@ def test_data_methods(aggregator, http_check):
         aggregator.reset()
 
 
-def test_unexisting_ca_cert_should_log_warning(aggregator, dd_run_check):
-    instance = {
-        'name': 'Test Web VM HTTPS SSL',
-        'url': 'https://foo.bar.net/',
-        'method': 'get',
-        'tls_ca_cert': '/tmp/unexisting.crt',
-        'check_certificate_expiration': 'false',
-        'collect_response_time': 'false',
-        'disable_ssl_validation': 'false',
-        'skip_proxy': 'false',
-    }
+@pytest.mark.usefixtures("dd_environment")
+def test_enable_http_outcome_tag(aggregator, http_check):
+    instance = CONFIG_ENABLE_HTTP_OUTCOME_TAG['instances'][0]
+    http_check.check(instance)
 
-    with (
-        mock.patch('datadog_checks.base.utils.http.logging.Logger.warning') as mock_warning,
-        mock.patch('requests.Session.get'),
-    ):
-        check = HTTPCheck('http_check', {'ca_certs': 'foo'}, [instance])
-        dd_run_check(check)
-        mock_warning.assert_called()
-        assert any(instance['tls_ca_cert'] in arg for arg in mock_warning.call_args)
+    url_tag = ['url:{}'.format(instance.get('url'))]
+    instance_tag = ['instance:{}'.format(instance.get('name'))]
+    http_outcome_tag = ['http_outcome:200']
+
+    # The service check is never tagged with the status code
+    aggregator.assert_service_check(HTTPCheck.SC_STATUS, status=AgentCheck.OK, tags=url_tag + instance_tag, count=1)
+    aggregator.assert_metric(
+        'network.http.can_connect', tags=url_tag + instance_tag + http_outcome_tag, value=1.0, count=1
+    )
+    aggregator.assert_metric(
+        'network.http.cant_connect', tags=url_tag + instance_tag + http_outcome_tag, value=0.0, count=1
+    )
+    aggregator.assert_metric('network.http.response_time', tags=url_tag + instance_tag + http_outcome_tag, count=1)
+
+
+@pytest.mark.usefixtures("dd_environment")
+def test_enable_http_outcome_tag_leaves_ssl_metrics_untagged(aggregator, http_check):
+    """The `http.ssl.*` metrics and both service checks never carry `http_outcome`."""
+    instance = {
+        'name': 'ssl_http_outcome_tag',
+        'url': 'https://valid.mock/',
+        'timeout': 1,
+        'check_certificate_expiration': True,
+        'days_warning': 14,
+        'days_critical': 7,
+        'enable_http_outcome_tag': True,
+    }
+    http_check.check(instance)
+
+    url_tag = ['url:https://valid.mock/']
+    instance_tag = ['instance:ssl_http_outcome_tag']
+
+    aggregator.assert_metric('http.ssl.days_left', tags=url_tag + instance_tag, count=1)
+    aggregator.assert_metric('http.ssl.seconds_left', tags=url_tag + instance_tag, count=1)
+    aggregator.assert_service_check(HTTPCheck.SC_STATUS, status=AgentCheck.OK, tags=url_tag + instance_tag, count=1)
+    aggregator.assert_service_check(HTTPCheck.SC_SSL_CERT, status=AgentCheck.OK, tags=url_tag + instance_tag, count=1)
+
+
+@pytest.mark.usefixtures("dd_environment")
+@pytest.mark.parametrize(
+    'url, expected_outcome, expected_prefix',
+    [
+        pytest.param('https://expired.mock/', 'ssl_error', 'TLS error:', id='expired_certificate'),
+        # Nothing listens on port 1, so the connection is refused.
+        pytest.param('http://127.0.0.1:1/', 'connection_error', 'Connection error:', id='unreachable_host'),
+        pytest.param(f'{MOCKBIN_URL}/delay/3', 'timeout', 'Request timed out:', id='timeout'),
+    ],
+)
+def test_request_failure_is_reported_as_down(
+    aggregator: AggregatorStub,
+    dd_run_check: Callable[[HTTPCheck], str],
+    url: str,
+    expected_outcome: str,
+    expected_prefix: str,
+):
+    instance = {
+        'name': 'request_failure',
+        'url': url,
+        'timeout': 1,
+        'disable_ssl_validation': False,
+        'tls_ca_cert': os.path.join(HERE, 'fixtures', 'cacert.pem'),
+        'check_certificate_expiration': False,
+        'enable_http_outcome_tag': True,
+    }
+    check = HTTPCheck('http_check', {'ca_certs': mock_get_ca_certs_path()}, [instance])
+
+    dd_run_check(check)
+
+    tags = ['url:{}'.format(url), 'instance:request_failure']
+    aggregator.assert_metric(
+        'network.http.can_connect', value=0.0, tags=tags + ['http_outcome:{}'.format(expected_outcome)], count=1
+    )
+    aggregator.assert_service_check(HTTPCheck.SC_STATUS, status=AgentCheck.CRITICAL, tags=tags, count=1)
+    (service_check,) = aggregator.service_checks(HTTPCheck.SC_STATUS)
+    assert service_check.message.startswith(expected_prefix)
+    if expected_outcome == 'ssl_error':
+        assert 'certificate has expired' in service_check.message
+
+
+@pytest.mark.usefixtures("dd_environment")
+def test_environment_proxy_is_ignored(
+    aggregator: AggregatorStub, dd_run_check: Callable[[HTTPCheck], str], monkeypatch: pytest.MonkeyPatch
+):
+    # Nothing listens on port 1, so the check would fail if it used this proxy.
+    monkeypatch.setenv('http_proxy', 'http://127.0.0.1:1')
+    for name in ('NO_PROXY', 'no_proxy'):
+        monkeypatch.delenv(name, raising=False)
+    instance = {'name': 'environment_proxy', 'url': f'{MOCKBIN_URL}/status/200'}
+    check = HTTPCheck('http_check', {'ca_certs': mock_get_ca_certs_path()}, [instance])
+
+    dd_run_check(check)
+
+    aggregator.assert_service_check(HTTPCheck.SC_STATUS, status=AgentCheck.OK, count=1)
 
 
 def test_instance_auth_token(dd_run_check):

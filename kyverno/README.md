@@ -18,12 +18,15 @@ This check uses [OpenMetrics][5] to collect metrics from the OpenMetrics endpoin
 
 ### Configuration
 
-Kyverno consists of multiple controllers such as Backup, Admissions, Cleanup, and Reports controllers. Each of these controllers can be monitored. Each Kyverno controller has Prometheus-formatted metrics readily available at `/metrics` on port `8000`. For the Agent to start collecting metrics, the Kyverno controller pods need to be annotated. For more information about annotations, refer to the [Autodiscovery Integration Templates][3] for guidance. You can find additional configuration options by reviewing the [sample kyverno.d/conf.yaml][4]. 
+Kyverno consists of multiple controllers such as Backup, Admissions, Cleanup, and Reports controllers. Each of these controllers can be monitored. Each Kyverno controller has Prometheus-formatted metrics readily available at `/metrics` on port `8000`. Configure each controller with one of the Kubernetes Autodiscovery options below. You can find additional configuration options by reviewing the [sample kyverno.d/conf.yaml][4].
 
 **Note**: The listed metrics can only be collected if they are available. Some metrics are generated only when certain actions are performed. For example, the `kyverno.controller.drop.count` metric is exposed only after an object is dropped by a controller.
 
 The only parameter required for configuring the Kyverno check is:
 - `openmetrics_endpoint`: This parameter should be set to the location where the Prometheus-formatted metrics are exposed. The default port is `8000`. In containerized environments, `%%host%%` should be used for [host autodetection][3]. 
+
+<!-- xxx tabs xxx -->
+<!-- xxx tab "Kubernetes annotations" xxx -->
 
 ```yaml
 apiVersion: v1
@@ -77,6 +80,35 @@ spec:
     - name: controller
 # (...)
 ```
+<!-- xxz tab xxx -->
+<!-- xxx tab "DatadogInstrumentation CRD" xxx -->
+
+This example targets the Reports Controller Deployment. Create a separate resource for each additional Kyverno controller that you monitor:
+
+```yaml
+apiVersion: datadoghq.com/v1alpha1
+kind: DatadogInstrumentation
+metadata:
+  name: <CR_NAME>
+  namespace: <WORKLOAD_NAMESPACE>
+spec:
+  targetRef:
+    apiVersion: apps/v1
+    kind: Deployment
+    name: kyverno-reports-controller
+  config:
+    checks:
+      - integration: kyverno
+        containerName: controller
+        initConfig: {}
+        instances:
+          - openmetrics_endpoint: "http://%%host%%:8000/metrics"
+```
+
+For setup details, see [Configure Autodiscovery with the DatadogInstrumentation CRD][11].
+
+<!-- xxz tab xxx -->
+<!-- xxz tabs xxx -->
 
 #### Log collection
 
@@ -100,6 +132,27 @@ See the [Autodiscovery Integration Templates][3] for guidance on applying the pa
 
 See [metadata.csv][7] for a list of metrics provided by this integration.
 
+#### CEL-based policy metrics
+
+Kyverno policy types based on Common Expression Language (CEL) each report their own metrics:
+
+| Policy type            | Metric namespace                   |
+| ---------------------- | ---------------------------------- |
+| ValidatingPolicy       | `kyverno.validating.policy.*`       |
+| MutatingPolicy         | `kyverno.mutating.policy.*`         |
+| ImageValidatingPolicy  | `kyverno.image.validating.policy.*` |
+| GeneratingPolicy       | `kyverno.generating.policy.*`       |
+
+These metrics are policy-level rather than rule-level, so their tags differ from those of the older `kyverno.policy.*` metrics. Account for these differences when you migrate dashboards and monitors away from the older metrics:
+
+| Older `kyverno.policy.*` tag | CEL-based policy metric tag |
+| ---------------------------- | --------------------------- |
+| `rule_execution_cause`       | `execution_cause`           |
+| `rule_result`                | `result`                    |
+| `rule_name`                  | Not reported                |
+| `rule_type`                  | Not reported                |
+| `policy_type`                | Not reported                |
+
 ### Events
 
 The kyverno integration does not include any events.
@@ -111,6 +164,13 @@ The kyverno integration does not include any service checks.
 See [service_checks.json][8] for a list of service checks provided by this integration.
 
 ## Troubleshooting
+
+### CEL-based policy metric names changed after upgrading
+
+If you collected CEL-based policy metrics with `extra_metrics` before version 3.6.0 of the Kyverno check, the result depends on how you wrote the entry:
+
+- **Exact metric name** (for example, `kyverno_validating_policy_results`): The metric keeps the name you chose. To use the default names listed in the CEL-based policy metrics section, remove the entry.
+- **Regular expression** (for example, `^kyverno_.*_policy_.*`): The pattern no longer applies to these metrics, which are now reported under the default names. Update dashboards and monitors that reference the old names. To keep the old names instead, add an exact-name `extra_metrics` entry for each metric.
 
 Need help? Contact [Datadog support][9].
 
@@ -125,3 +185,4 @@ Need help? Contact [Datadog support][9].
 [8]: https://github.com/DataDog/integrations-core/blob/master/kyverno/assets/service_checks.json
 [9]: https://docs.datadoghq.com/help/
 [10]: https://docs.datadoghq.com/agent/kubernetes/log/
+[11]: https://docs.datadoghq.com/containers/guide/configure-autodiscovery-with-the-datadoginstrumentation-crd/

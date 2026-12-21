@@ -2,6 +2,29 @@
 
 <!-- towncrier release notes start -->
 
+## 6.0.0 / 2026-11-25
+
+***Changed***:
+
+* Bump minimum version of base check to 38.11.0. ([#26079](https://github.com/DataDog/integrations-core/pull/26079))
+
+***Fixed***:
+
+* Report the can_connect service check when the PerfServlet request times out or returns malformed XML. ([#25712](https://github.com/DataDog/integrations-core/pull/25712))
+* Call malloc_trim after each run to return the parsed XML tree's per-arena free memory to the OS and curb agent memory growth. ([#26079](https://github.com/DataDog/integrations-core/pull/26079))
+
+## 5.5.1 / 2026-04-28 / Agent 7.79.0
+
+***Fixed***:
+
+* Bump lxml to 6.1.0 to address CVE-2026-41066. ([#23418](https://github.com/DataDog/integrations-core/pull/23418))
+
+## 5.5.0 / 2026-04-01 / Agent 7.78.0
+
+***Added***:
+
+* Add support for security validation in models ([#23109](https://github.com/DataDog/integrations-core/pull/23109))
+
 ## 5.4.0 / 2026-02-19 / Agent 7.77.0
 
 ***Added***:

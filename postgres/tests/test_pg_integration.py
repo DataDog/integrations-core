@@ -4,11 +4,13 @@
 import contextlib
 import socket
 import time
+import uuid
 
 import mock
 import psycopg
 import pytest
 
+from datadog_checks.base.stubs.aggregator import normalize_tags
 from datadog_checks.postgres import PostgreSql
 from datadog_checks.postgres.__about__ import __version__
 from datadog_checks.postgres.util import BUFFERCACHE_METRICS, DatabaseHealthCheckError, PartialFormatter, fmt
@@ -350,63 +352,82 @@ def test_session_idle_in_transaction_time(aggregator, integration_check, pg_inst
     postgres_conn.close()
 
 
-def test_unsupported_replication(aggregator, integration_check, pg_instance):
+def test_feature_not_supported_preserves_aurora_role_after_promotion(aggregator, integration_check, pg_instance):
+    pg_instance['tag_replication_role'] = True
+    pg_instance['database_instance_collection_interval'] = 0
     check = integration_check(pg_instance)
+    check.is_aurora = True
+    check._get_replication_role = mock.MagicMock(side_effect=['standby', 'master'])
     unpatched_fmt = PartialFormatter()
 
     called = []
 
-    def format_with_error(value, **kwargs):
-        if 'pg_is_in_recovery' in value:
+    def format_with_error(value: str, **kwargs: str) -> str:
+        if 'pg_stat_bgwriter' in value and not called:
             called.append(True)
             raise psycopg.errors.FeatureNotSupported("Not available")
         return unpatched_fmt.format(value, **kwargs)
 
-    # This simulate an error in the fmt function, as it's a bit hard to mock psycopg
+    # Simulate an Aurora reader rejecting a metrics query.
     with mock.patch.object(fmt, 'format', passthrough=True) as mock_fmt:
         mock_fmt.side_effect = format_with_error
         check.run()
 
-    # Verify our mocking was called
+        reader_role_tags = {'replication_role:standby', 'aurora_role:reader'}
+        db_count = aggregator.metrics('postgresql.db.count')
+        assert len(db_count) == 1
+        assert {tag for tag in db_count[0].tags if tag.startswith(('replication_role:', 'aurora_role:'))} == (
+            reader_role_tags
+        )
+
+        service_checks = aggregator.service_checks(check.SERVICE_CHECK_NAME)
+        assert len(service_checks) == 1
+        assert {
+            tag for tag in service_checks[0].tags if tag.startswith(('replication_role:', 'aurora_role:'))
+        } == reader_role_tags
+
+        dbm_metadata = aggregator.get_event_platform_events("dbm-metadata")
+        database_instance = next(event for event in dbm_metadata if event['kind'] == 'database_instance')
+        assert {
+            tag for tag in database_instance['tags'] if tag.startswith(('replication_role:', 'aurora_role:'))
+        } == reader_role_tags
+
+        aggregator.reset()
+        check.run()
+
     assert called == [True]
 
-    expected_tags = _get_expected_tags(check, pg_instance)
-    check_bgw_metrics(aggregator, expected_tags)
+    writer_role_tags = {'replication_role:master', 'aurora_role:writer'}
+    db_count = aggregator.metrics('postgresql.db.count')
+    assert len(db_count) == 1
+    assert {
+        tag for tag in db_count[0].tags if tag.startswith(('replication_role:', 'aurora_role:'))
+    } == writer_role_tags
 
-    check_common_metrics(aggregator, expected_tags=expected_tags)
+    service_checks = aggregator.service_checks(check.SERVICE_CHECK_NAME)
+    assert len(service_checks) == 1
+    assert {
+        tag for tag in service_checks[0].tags if tag.startswith(('replication_role:', 'aurora_role:'))
+    } == writer_role_tags
+
+    dbm_metadata = aggregator.get_event_platform_events("dbm-metadata")
+    database_instance = next(event for event in dbm_metadata if event['kind'] == 'database_instance')
+    assert {
+        tag for tag in database_instance['tags'] if tag.startswith(('replication_role:', 'aurora_role:'))
+    } == writer_role_tags
 
 
 def test_can_connect_service_check(aggregator, integration_check, pg_instance):
-    # First: check run with a valid postgres instance
     check = integration_check(pg_instance)
-
-    check.run()
-    expected_tags = _get_expected_tags(check, pg_instance, with_db=True)
-    aggregator.assert_service_check('postgres.can_connect', count=1, status=PostgreSql.OK, tags=expected_tags)
-    aggregator.reset()
-
-    # Second: keep the connection open but an unexpected error happens during check run
     orig_db = check.db
 
-    # Second: keep the connection open but an unexpected error happens during check run
-    with pytest.raises(AttributeError):
-        check.db = mock.MagicMock(side_effect=AttributeError('foo'))
-        check.check(pg_instance)
-
-    # Since we can't connect to the host, we can't gather the replication role
+    # Before we ever connect successfully, none of the dynamically retrieved tags
+    # (version, replication role, system identifier, cluster name) have been cached.
     tags_without_role = _get_expected_tags(
         check, pg_instance, with_db=True, with_version=False, with_sys_id=False, with_cluster_name=False, role=None
     )
-    aggregator.assert_service_check('postgres.can_connect', count=1, status=PostgreSql.CRITICAL, tags=tags_without_role)
-    aggregator.reset()
 
-    # Third: connection still open but this time no error
-    check.db = orig_db
-    check.check(pg_instance)
-    aggregator.assert_service_check('postgres.can_connect', count=1, status=PostgreSql.OK, tags=expected_tags)
-
-    # Forth: connection health check failed
-    with pytest.raises(DatabaseHealthCheckError):
+    def broken_connection():
         db = mock.MagicMock()
         db.cursor().__enter__().execute.side_effect = psycopg.OperationalError('foo')
 
@@ -414,10 +435,43 @@ def test_can_connect_service_check(aggregator, integration_check, pg_instance):
         def mock_db():
             yield db
 
-        check.db = mock_db
-        check.check(pg_instance)
+        return mock_db
 
+    # First: the very first check run fails to connect. Since there has never been a
+    # successful run, the dynamically retrieved tags are not available yet.
+    with pytest.raises(DatabaseHealthCheckError):
+        check.db = broken_connection()
+        check.check(pg_instance)
     aggregator.assert_service_check('postgres.can_connect', count=1, status=PostgreSql.CRITICAL, tags=tags_without_role)
+    aggregator.reset()
+
+    # Second: a successful run populates and caches the dynamically retrieved tags.
+    check.db = orig_db
+    check.run()
+    expected_tags = _get_expected_tags(check, pg_instance, with_db=True)
+    aggregator.assert_service_check('postgres.can_connect', count=1, status=PostgreSql.OK, tags=expected_tags)
+    aggregator.reset()
+
+    # Third: the connection fails again, but the tags cached from the previous
+    # successful run are retained on the critical service check.
+    with pytest.raises(DatabaseHealthCheckError):
+        check.db = broken_connection()
+        check.check(pg_instance)
+    aggregator.assert_service_check('postgres.can_connect', count=1, status=PostgreSql.CRITICAL, tags=expected_tags)
+    aggregator.reset()
+
+    # Fourth: another successful run, the tags are still present.
+    check.db = orig_db
+    check.run()
+    aggregator.assert_service_check('postgres.can_connect', count=1, status=PostgreSql.OK, tags=expected_tags)
+    aggregator.reset()
+
+    # Fifth: the connection health check fails, but all the previously cached tags
+    # are still reported on the critical service check.
+    with pytest.raises(DatabaseHealthCheckError):
+        check.db = broken_connection()
+        check.check(pg_instance)
+    aggregator.assert_service_check('postgres.can_connect', count=1, status=PostgreSql.CRITICAL, tags=expected_tags)
     aggregator.reset()
 
 
@@ -557,81 +611,129 @@ def test_activity_vacuum_excluded(aggregator, integration_check, pg_instance):
     thread.join()
 
 
-@pytest.mark.flaky(max_runs=5)
+def _query_backend_tx_ages(cur, pid: int, include_xid_ages: bool) -> tuple[int | None, int | None, float]:
+    """Read current transaction ages for `pid` directly from `pg_stat_activity`."""
+    if include_xid_ages:
+        cur.execute(
+            """
+            SELECT age(backend_xid),
+                   age(backend_xmin),
+                   EXTRACT(EPOCH FROM (clock_timestamp() - xact_start))
+            FROM pg_stat_activity
+            WHERE pid = %s
+            """,
+            (pid,),
+        )
+    else:
+        cur.execute(
+            """
+            SELECT NULL,
+                   NULL,
+                   EXTRACT(EPOCH FROM (clock_timestamp() - xact_start))
+            FROM pg_stat_activity
+            WHERE pid = %s
+            """,
+            (pid,),
+        )
+    row = cur.fetchone()
+    assert row is not None, f'Expected pg_stat_activity row for pid {pid}'
+    return row[0], row[1], float(row[2])
+
+
+def _get_single_metric_value(aggregator, metric_name: str, tags: list[str]) -> float:
+    """Assert that `metric_name` was emitted once with `tags` and return its value."""
+    expected_tags = normalize_tags(tags, sort=True)
+    aggregator.assert_metric(metric_name, count=1, tags=expected_tags)
+    matches = [m.value for m in aggregator.metrics(metric_name) if sorted(m.tags) == expected_tags]
+    assert len(matches) == 1
+    return matches[0]
+
+
 def test_backend_transaction_age(aggregator, integration_check, pg_instance):
     pg_instance['collect_activity_metrics'] = True
     check = integration_check(pg_instance)
+    has_backend_xid = float(POSTGRES_VERSION) >= 9.6
+    app = f'test_backend_transaction_age_{uuid.uuid4().hex}'
 
-    check.run()
-
-    app = f'test_backend_transaction_age_{time.time()}'
-    conn1 = _get_conn(pg_instance, application_name=app)
-    cur = conn1.cursor()
-
-    test_tags = _get_expected_tags(check, pg_instance, db=DB_NAME, app=app, user='datadog')
-    # No transaction in progress, nothing should be reported for test app
-    aggregator.assert_metric('postgresql.activity.backend_xmin_age', count=0, tags=test_tags)
-    aggregator.assert_metric('postgresql.activity.xact_start_age', count=0, tags=test_tags)
-
-    # Start a transaction in repeatable read to force pinning of backend_xmin
-    cur.execute('BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ;')
-    # Force assignement of a txid and keep the transaction opened
-    _increase_txid(cur)
-    # Ensure backend_xmin is populated by acquiring an MVCC snapshot
-    _pin_backend_xmin(cur)
-    start_transaction_time = time.time()
-
-    aggregator.reset()
-    check.run()
-
-    if float(POSTGRES_VERSION) >= 9.6:
-        aggregator.assert_metric('postgresql.activity.backend_xid_age', value=1, count=1, tags=test_tags)
-        aggregator.assert_metric('postgresql.activity.backend_xmin_age', value=1, count=1, tags=test_tags)
-    else:
+    with (
+        _get_conn(pg_instance, application_name=app) as conn1,
+        conn1.cursor() as cur,
+        _get_conn(pg_instance) as obs_conn,
+        obs_conn.cursor() as obs_cur,
+    ):
+        # Idle connection: visible in pg_stat_activity, but no active transaction so age metrics are NULL / not emitted
+        check.run()
+        test_tags = _get_expected_tags(check, pg_instance, db=DB_NAME, app=app, user='datadog')
+        aggregator.assert_metric('postgresql.transactions.open', value=0, count=1, tags=test_tags)
         aggregator.assert_metric('postgresql.activity.backend_xid_age', count=0, tags=test_tags)
         aggregator.assert_metric('postgresql.activity.backend_xmin_age', count=0, tags=test_tags)
+        aggregator.assert_metric('postgresql.activity.xact_start_age', count=0, tags=test_tags)
 
-    aggregator.assert_metric('postgresql.activity.xact_start_age', count=1, tags=test_tags)
+        # Start a REPEATABLE READ transaction, allocate an XID, and pin backend_xmin
+        cur.execute('BEGIN TRANSACTION ISOLATION LEVEL REPEATABLE READ;')
+        _increase_txid(cur)
+        _pin_backend_xmin(cur)
 
-    with _get_conn(pg_instance) as conn2:
-        with conn2.cursor() as cur2:
-            # Open a new session and assign a new txid to it.
-            _increase_txid(cur2)
+        pid = conn1.info.backend_pid
+        before_xid_1, before_xmin_1, before_xact_1 = _query_backend_tx_ages(obs_cur, pid, has_backend_xid)
 
-    aggregator.reset()
-    transaction_age_lower_bound = time.time() - start_transaction_time
-    check.run()
+        aggregator.reset()
+        check.run()
 
-    if float(POSTGRES_VERSION) >= 9.6:
-        # Check that the xmin and xid is 2 tx old
-        aggregator.assert_metric('postgresql.activity.backend_xid_age', value=2, count=1, tags=test_tags)
-        aggregator.assert_metric('postgresql.activity.backend_xmin_age', value=2, count=1, tags=test_tags)
+        after_xid_1, after_xmin_1, after_xact_1 = _query_backend_tx_ages(obs_cur, pid, has_backend_xid)
 
-    # Check that xact_start_age has a value greater than the trasaction_age lower bound
-    aggregator.assert_metric('postgresql.activity.xact_start_age', count=1, tags=test_tags)
-    assert_metric_at_least(
-        aggregator,
-        'postgresql.activity.xact_start_age',
-        tags=test_tags,
-        count=1,
-        lower_bound=transaction_age_lower_bound,
-    )
+        xact_age_1 = _get_single_metric_value(aggregator, 'postgresql.activity.xact_start_age', test_tags)
+        assert 0 < before_xact_1 <= xact_age_1 <= after_xact_1
 
-    # cleanup
-    cur.close()
-    conn1.close()
+        if has_backend_xid:
+            assert before_xid_1 is not None and after_xid_1 is not None
+            assert before_xmin_1 is not None and after_xmin_1 is not None
+            xid_age_1 = _get_single_metric_value(aggregator, 'postgresql.activity.backend_xid_age', test_tags)
+            xmin_age_1 = _get_single_metric_value(aggregator, 'postgresql.activity.backend_xmin_age', test_tags)
+            assert 1 <= before_xid_1 <= xid_age_1 <= after_xid_1
+            assert 1 <= before_xmin_1 <= xmin_age_1 <= after_xmin_1
+        else:
+            aggregator.assert_metric('postgresql.activity.backend_xid_age', count=0, tags=test_tags)
+            aggregator.assert_metric('postgresql.activity.backend_xmin_age', count=0, tags=test_tags)
+
+        # Advance the cluster XID counter from a separate session and verify ages progress
+        xid_advances = 2
+        with _get_conn(pg_instance) as conn2, conn2.cursor() as cur2:
+            for _ in range(xid_advances):
+                _increase_txid(cur2)
+
+        before_xid_2, before_xmin_2, before_xact_2 = _query_backend_tx_ages(obs_cur, pid, has_backend_xid)
+
+        aggregator.reset()
+        check.run()
+
+        after_xid_2, after_xmin_2, after_xact_2 = _query_backend_tx_ages(obs_cur, pid, has_backend_xid)
+
+        xact_age_2 = _get_single_metric_value(aggregator, 'postgresql.activity.xact_start_age', test_tags)
+        assert xact_age_2 > xact_age_1
+        assert before_xact_2 <= xact_age_2 <= after_xact_2
+
+        if has_backend_xid:
+            assert before_xid_2 is not None and after_xid_2 is not None
+            assert before_xmin_2 is not None and after_xmin_2 is not None
+            xid_age_2 = _get_single_metric_value(aggregator, 'postgresql.activity.backend_xid_age', test_tags)
+            xmin_age_2 = _get_single_metric_value(aggregator, 'postgresql.activity.backend_xmin_age', test_tags)
+            assert xid_age_2 >= xid_age_1 + xid_advances
+            assert xmin_age_2 >= xmin_age_1 + xid_advances
+            assert before_xid_2 <= xid_age_2 <= after_xid_2
+            assert before_xmin_2 <= xmin_age_2 <= after_xmin_2
 
 
 @requires_over_10
 def test_wrong_version(integration_check, pg_instance):
     check = integration_check(pg_instance)
     # Enforce the wrong version
-    check._version_utils.get_raw_version = mock.MagicMock(return_value="9.6.0")
+    check._version_utils.get_version_info = mock.MagicMock(return_value=(90600, "9.6.0"))
 
     check.run()
     assert_state_clean(check)
     # Reset the mock to a good version
-    check._version_utils.get_raw_version = mock.MagicMock(return_value="13.0.0")
+    check._version_utils.get_version_info = mock.MagicMock(return_value=(130000, "13.0.0"))
 
     check.run()
     assert_state_set(check)
@@ -673,6 +775,39 @@ def test_state_clears_on_connection_error(integration_check, pg_instance):
         with pytest.raises(socket.error):
             check.check(pg_instance)
     assert_state_clean(check)
+
+
+def _leave_command_in_progress(conn):
+    conn.pgconn.send_query(b"SELECT 1")
+
+
+def _leave_transaction_in_error(conn):
+    conn.execute("BEGIN")
+    with pytest.raises(psycopg.errors.DivisionByZero):
+        conn.execute("SELECT 1/0")
+
+
+@pytest.mark.parametrize(
+    'leave_connection_unusable, expected_transaction_status',
+    [
+        pytest.param(_leave_command_in_progress, psycopg.pq.TransactionStatus.ACTIVE, id='command-in-progress'),
+        pytest.param(_leave_transaction_in_error, psycopg.pq.TransactionStatus.INERROR, id='transaction-in-error'),
+    ],
+)
+def test_main_connection_recovers_from_unusable_state(
+    aggregator, integration_check, pg_instance, leave_connection_unusable, expected_transaction_status
+):
+    check = integration_check(pg_instance)
+    check.check(pg_instance)
+
+    leave_connection_unusable(check._db)
+    assert check._db.info.transaction_status == expected_transaction_status
+
+    aggregator.reset()
+    check.check(pg_instance)
+
+    check_common_metrics(aggregator, expected_tags=_get_expected_tags(check, pg_instance))
+    assert check._db.info.transaction_status == psycopg.pq.TransactionStatus.IDLE
 
 
 def test_query_timeout(integration_check, pg_instance):
@@ -857,7 +992,7 @@ def test_database_instance_metadata(aggregator, pg_instance, dbm_enabled, report
         'database_instance:{}'.format(expected_database_instance),
     ]
     check = integration_check(pg_instance)
-    run_one_check(check)
+    run_one_check(check, cancel=False)
 
     # These tags are a bit dynamic in value, so we get them from the check and ensure they are present
     expected_tags.append('postgresql_version:{}'.format(check.raw_version))
@@ -1120,12 +1255,13 @@ def test_replication_role_tag_reflects_current_role_after_promotion(aggregator, 
     check.run()
 
     # Verify the role tag reflects master
-    replication_tags = [t for t in check._non_internal_tags if t.startswith('replication_role:')]
+    non_internal_tags = check.tag_manager.get_tags(include_internal=False)
+    replication_tags = [t for t in non_internal_tags if t.startswith('replication_role:')]
     assert replication_tags == ['replication_role:master'], f"Expected master role tag, got: {replication_tags}"
 
-    # Verify dd.internal tags are not in _non_internal_tags
-    internal_tags = [t for t in check._non_internal_tags if t.startswith('dd.internal')]
-    assert internal_tags == [], f"dd.internal tags should not be in _non_internal_tags: {internal_tags}"
+    # Verify dd.internal tags are not in the non-internal tags
+    internal_tags = [t for t in non_internal_tags if t.startswith('dd.internal')]
+    assert internal_tags == [], f"dd.internal tags should not be in non-internal tags: {internal_tags}"
 
     # Verify the metadata event has the correct role
     dbm_metadata = aggregator.get_event_platform_events("dbm-metadata")
@@ -1146,7 +1282,8 @@ def test_replication_role_tag_reflects_current_role_after_promotion(aggregator, 
     check.run()
 
     # After role change, only the current role should be present
-    replication_tags = [t for t in check._non_internal_tags if t.startswith('replication_role:')]
+    non_internal_tags = check.tag_manager.get_tags(include_internal=False)
+    replication_tags = [t for t in non_internal_tags if t.startswith('replication_role:')]
     assert len(replication_tags) == 1, (
         f"Expected exactly 1 replication_role tag, got {len(replication_tags)}: {replication_tags}"
     )
@@ -1155,8 +1292,8 @@ def test_replication_role_tag_reflects_current_role_after_promotion(aggregator, 
     )
 
     # Verify dd.internal tags are still excluded after role change
-    internal_tags = [t for t in check._non_internal_tags if t.startswith('dd.internal')]
-    assert internal_tags == [], f"dd.internal tags should not be in _non_internal_tags: {internal_tags}"
+    internal_tags = [t for t in non_internal_tags if t.startswith('dd.internal')]
+    assert internal_tags == [], f"dd.internal tags should not be in non-internal tags: {internal_tags}"
 
     # Verify the metadata event reflects the new role only
     dbm_metadata = aggregator.get_event_platform_events("dbm-metadata")
@@ -1248,3 +1385,17 @@ def test_pg_stat_io_metrics(aggregator, integration_check, pg_instance, dbm_enab
     expected_tags = _get_expected_tags(check, pg_instance)
     expected_count = 0 if dbm_enabled is False else 1
     check_stat_io_metrics(aggregator, expected_tags, count=expected_count)
+
+
+@pytest.mark.parametrize(
+    'dbm_enabled',
+    [True, False],
+)
+def test_automatic_diagnostics_tags(aggregator, integration_check, pg_instance, dbm_enabled):
+    pg_instance['automatic_diagnostics'] = {'enabled': True}
+    pg_instance['dbm'] = dbm_enabled
+    check = integration_check(pg_instance)
+    run_one_check(check)
+    # Just check we don't error out and get basic metrics
+    expected_tags = _get_expected_tags(check, pg_instance)
+    check_common_metrics(aggregator, expected_tags)

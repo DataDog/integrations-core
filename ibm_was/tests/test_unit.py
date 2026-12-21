@@ -2,12 +2,19 @@
 # All rights reserved
 # Licensed under a 3-clause BSD style license (see LICENSE)
 import os
+from contextlib import suppress
 
 import mock
 import pytest
-import requests
 
 from datadog_checks.base import AgentCheck, ConfigurationError
+from datadog_checks.base.utils.http_exceptions import (
+    HTTPClientConnectionError,
+    HTTPClientConnectTimeoutError,
+    HTTPClientReadTimeoutError,
+    HTTPClientRequestError,
+    HTTPClientStatusError,
+)
 from datadog_checks.ibm_was import IbmWasCheck
 
 from . import common
@@ -86,11 +93,97 @@ def test_critical_service_check(instance, check, aggregator):
     instance['servlet_url'] = 'http://localhost:5678/wasPerfTool/servlet/perfservlet'
     tags = ['url:{}'.format(instance['servlet_url']), 'key1:value1']
 
-    with pytest.raises(requests.ConnectionError):
+    with pytest.raises(HTTPClientConnectionError):
         check = check(instance)
         check.check(instance)
 
     aggregator.assert_service_check('ibm_was.can_connect', status=AgentCheck.CRITICAL, tags=tags, count=1)
+
+
+@pytest.mark.parametrize(
+    'exception',
+    [
+        pytest.param(HTTPClientReadTimeoutError, id='read timeout'),
+        pytest.param(HTTPClientConnectTimeoutError, id='connect timeout'),
+        # The layer has no dedicated type for a redirect loop and raises the generic request error.
+        pytest.param(HTTPClientRequestError, id='too many redirects'),
+    ],
+)
+def test_request_failure_reports_critical(instance, check, aggregator, caplog, fake_http, exception):
+    # An escaping exception submits no service check at all, so a monitor sees a gap, not a CRITICAL.
+    tags = ['url:{}'.format(instance['servlet_url']), 'key1:value1']
+    fake_http.register_response('GET', instance['servlet_url'], exception('request failed'))
+
+    check = check(instance)
+    with pytest.raises(exception):
+        check.check(instance)
+
+    aggregator.assert_service_check('ibm_was.can_connect', status=AgentCheck.CRITICAL, tags=tags, count=1)
+    aggregator.assert_metric('ibm_was.can_connect', value=0, tags=tags, count=1)
+    # The URL rather than the phrasing, so this pins that operators are told which endpoint failed
+    # without freezing the wording.
+    assert instance['servlet_url'] in caplog.text
+
+
+@pytest.mark.parametrize(
+    'request_result',
+    [
+        pytest.param({'return_value': mock_data('server.xml')}, id='successful run'),
+        pytest.param({'side_effect': HTTPClientConnectionError('connection refused')}, id='failed run'),
+    ],
+)
+def test_malloc_trim_runs_after_every_run(instance, check, request_result):
+    # Trimming only after a successful run would leave RSS growing whenever the servlet is
+    # unreachable.
+    with (
+        mock.patch('datadog_checks.ibm_was.ibm_was.malloc_trim') as trim,
+        mock.patch('datadog_checks.ibm_was.IbmWasCheck.make_request', **request_result),
+    ):
+        check = check(instance)
+        with suppress(HTTPClientConnectionError):
+            check.check(instance)
+
+    trim.assert_called_once_with()
+
+
+def test_error_status_reports_critical(instance, check, aggregator, fake_http_response):
+    # A non-2xx body never reaches the parser, so raise_for_status is the only thing turning it
+    # into CRITICAL. Without it this payload parses cleanly and the run reports OK instead.
+    fake_http_response(instance['servlet_url'], b'<html>502 Bad Gateway</html>', status_code=502)
+
+    check = check(instance)
+    with pytest.raises(HTTPClientStatusError):
+        check.check(instance)
+
+    tags = ['url:{}'.format(instance['servlet_url']), 'key1:value1']
+    aggregator.assert_service_check('ibm_was.can_connect', status=AgentCheck.CRITICAL, tags=tags, count=1)
+    aggregator.assert_service_check('ibm_was.can_connect', status=AgentCheck.OK, count=0)
+
+
+def test_malformed_xml_reports_critical(instance, check, aggregator, caplog, fake_http_response):
+    # Goes through the real make_request so a 2xx body that fails to parse reports CRITICAL alone.
+    fake_http_response(instance['servlet_url'], b'<Nodes><Node')
+
+    check = check(instance)
+    check.check(instance)
+
+    tags = ['url:{}'.format(instance['servlet_url']), 'key1:value1']
+    aggregator.assert_service_check('ibm_was.can_connect', status=AgentCheck.CRITICAL, tags=tags, count=1)
+    aggregator.assert_service_check('ibm_was.can_connect', status=AgentCheck.OK, count=0)
+    aggregator.assert_metric('ibm_was.can_connect', value=0, tags=tags, count=1)
+    assert 'Unable to parse the XML response' in caplog.text
+
+
+def test_parsed_but_empty_document_reports_ok_without_metrics(instance, check, aggregator, fake_http_response):
+    # Pins the contract in assets/service_checks.json: OK means fetched and parsed, nothing more.
+    fake_http_response(instance['servlet_url'], b'<Nodes/>')
+
+    check = check(instance)
+    check.check(instance)
+
+    tags = ['url:{}'.format(instance['servlet_url']), 'key1:value1']
+    aggregator.assert_service_check('ibm_was.can_connect', status=AgentCheck.OK, tags=tags, count=1)
+    assert aggregator.metric_names == ['ibm_was.can_connect']
 
 
 def test_right_server_tag(instance, check, aggregator):

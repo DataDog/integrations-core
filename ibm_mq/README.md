@@ -117,6 +117,8 @@ Example of the configuration for `launchd`:
 
 Each time there is an Agent update, these files are wiped and need to be updated again.
 
+**Note**: The Linux dynamic loader ignores `LD_LIBRARY_PATH` for programs that have file capabilities. If you granted the Agent binary a capability with `setcap`, for example to receive logs on a port below 1024, use the `ldconfig` method below instead.
+
 Alternatively, if you are using Linux, after the MQ Client is installed ensure the runtime linker can find the libraries. For example, using ldconfig:
 
 Put the library location in an ld configuration file.
@@ -184,7 +186,7 @@ To configure this check for an Agent running on a host:
    - `queue_manager`: The Queue Manager named
    - `host`: The host where IBM MQ is running
    - `port`: The port that IBM MQ has exposed
-   - `convert_endianness`: You need to enable this if your MQ server is running on AIX or IBM i
+   - `convert_endianness`: Enable this only if the Agent host and the MQ server host have different endianness, for example when an Agent on Linux x86 monitors an MQ server on AIX or IBM i. It is not needed when the Agent runs on the same host as the MQ server, including on AIX.
 
    If you are using a username and password setup, you can set the `username` and `password`. If no username is set, the Agent process owner (`dd-agent`) is used.
 
@@ -300,11 +302,43 @@ you can potentially reduce the scope of the check by trying the following:
 
 ### Errors in the logs
 
-- `Unpack for type ((67108864,)) not implemented`: If you're seeing errors like this, and your MQ server is running on a IBM OS, enable `convert_endianness` and restart your Agent.
+- `Unpack for type ((67108864,)) not implemented`: If you're seeing errors like this, and the Agent host and your MQ server host have different endianness, enable `convert_endianness` and restart your Agent.
 
 ### Warnings in the logs
 
 - `Error getting [...]: MQI Error. Comp: 2, Reason 2085: FAILED: MQRC_UNKNOWN_OBJECT_NAME`: If you're seeing messages like this, it is because the integration is trying to collect metrics from a queue that doesn't exist. This can be either due to misconfiguration or, if you're using `auto_discover_queues`, the integration can discover a [dynamic queue][16] and then, when it tries to gather its metrics, the queue no longer exists. In this case you can mitigate the issue by providing a stricter `queue_patterns` or `queue_regex`, or just ignore the warning.
+
+### `channel_desc` tag not appearing on all channel metrics
+
+When `add_description_tags: true` is enabled, `channel_desc` appears on only some `ibm_mq.channel.*` metrics. This is expected behavior.
+
+The integration uses two separate PCF commands to collect channel data. `MQCMD_INQUIRE_CHANNEL` collects channel definition data, and IBM MQ includes the description field in these responses. `MQCMD_INQUIRE_CHANNEL_STATUS` collects runtime status data, and IBM MQ does not include the description field in status responses.
+
+Metrics that receive `channel_desc`:
+
+- `ibm_mq.channel.batch_size`
+- `ibm_mq.channel.batch_interval`
+- `ibm_mq.channel.sharing_conversations`
+- `ibm_mq.channel.long_retry`
+- Other channel definition metrics
+
+Metrics that do not receive `channel_desc`:
+
+- `ibm_mq.channel.channel_status`
+- `ibm_mq.channel.msgs`
+- `ibm_mq.channel.bytes_sent`
+- `ibm_mq.channel.bytes_rcvd`
+- `ibm_mq.channel.buffers_rcvd`
+- `ibm_mq.channel.buffers_sent`
+- `ibm_mq.channel.batches`
+- `ibm_mq.channel.current_msgs`
+- `ibm_mq.channel.count`
+- `ibm_mq.channel.connections_active`
+- Other runtime status metrics
+
+This behavior cannot be changed through configuration, because the constraint is in IBM MQ's PCF protocol.
+
+**Note**: `queue_desc` does not have this limitation. All `ibm_mq.queue.*` metrics receive `queue_desc` when `add_description_tags: true`.
 
 ### Other
 

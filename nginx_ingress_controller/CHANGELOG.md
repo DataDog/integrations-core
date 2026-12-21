@@ -2,6 +2,18 @@
 
 <!-- towncrier release notes start -->
 
+## 5.5.0 / 2026-08-05 / Agent 7.83.0
+
+***Added***:
+
+* Add support for `connect_duration_seconds` and `header_duration_seconds` histogram metrics behind the `collect_nginx_histograms` flag. ([#24538](https://github.com/DataDog/integrations-core/pull/24538))
+
+## 5.4.0 / 2026-04-01 / Agent 7.78.0
+
+***Added***:
+
+* Add support for security validation in models ([#23109](https://github.com/DataDog/integrations-core/pull/23109))
+
 ## 5.3.0 / 2026-02-19 / Agent 7.77.0
 
 ***Added***:

@@ -28,16 +28,14 @@ classifiers = [
     "Private :: Do Not Upload",
 ]
 dependencies = [
-    "datadog-checks-base>=37.33.0",
+    "datadog-checks-base>=38.11.0",
 ]
 dynamic = [
     "version",
 ]
 
 [project.optional-dependencies]
-deps = [
-    "semver==3.0.4",
-]
+deps = []
 
 [project.urls]
 Source = "https://github.com/DataDog/integrations-core"

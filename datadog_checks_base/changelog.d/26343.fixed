@@ -1,0 +1,1 @@
+Accept top-level secure fields holding a list when every item is allowlisted, and treat an explicit `null` like an absent field, when validating against integration security settings.

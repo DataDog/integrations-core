@@ -40,7 +40,13 @@ from datadog_checks.base.utils.time import get_timestamp
 from datadog_checks.base.utils.tracking import tracked_method
 from datadog_checks.postgres.explain_parameterized_queries import ExplainParameterizedQueries
 
-from .util import DatabaseConfigurationError, DBExplainError, trim_leading_set_stmts, warning_with_tags
+from .util import (
+    INSUFFICIENT_PRIVILEGE,
+    DatabaseConfigurationError,
+    DBExplainError,
+    trim_leading_set_stmts,
+    warning_with_tags,
+)
 from .version_utils import V9_6, V10
 
 # according to https://unicodebook.readthedocs.io/unicode_encodings.html, the max supported size of a UTF-8 encoded
@@ -52,6 +58,16 @@ TRACK_ACTIVITY_QUERY_SIZE_UNKNOWN_VALUE = -1
 TRACK_ACTIVITY_QUERY_SIZE_SUGGESTED_VALUE = 4096
 
 SUPPORTED_EXPLAIN_STATEMENTS = frozenset({'select', 'table', 'delete', 'insert', 'replace', 'update', 'with'})
+
+# Deterministic parameterized-query explain failures that will not succeed on retry for a given query signature
+# (e.g. a type mismatch caused by untyped parameters).
+PARAMETERIZED_EXPLAIN_ERRORS_TO_CACHE = frozenset(
+    {
+        DBExplainError.undefined_function,
+        DBExplainError.indeterminate_datatype,
+        DBExplainError.datatype_mismatch,
+    }
+)
 
 # columns from pg_stat_activity which correspond to attributes common to all databases and are therefore stored in
 # under other standard keys
@@ -152,14 +168,12 @@ class PostgresStatementSamples(DBMAsyncJob):
         if not config.query_samples.enabled:
             collection_interval = config.query_activity.collection_interval
 
-        self.db_pool = check.db_pool
-
         super(PostgresStatementSamples, self).__init__(
             check,
             rate_limit=1 / collection_interval,
             run_sync=config.query_samples.run_sync,
             enabled=config.query_samples.enabled or config.query_activity.enabled,
-            dbms="postgres",
+            dbms=check.dbms,
             min_collection_interval=config.min_collection_interval,
             expected_db_exceptions=(psycopg.errors.DatabaseError,),
             job_name="query-samples",
@@ -178,6 +192,7 @@ class PostgresStatementSamples(DBMAsyncJob):
         obfuscate_options['table_names'] = self._config.obfuscator_options.collect_tables
         obfuscate_options['dollar_quoted_func'] = self._config.obfuscator_options.keep_dollar_quoted_func
         obfuscate_options['return_json_metadata'] = self._config.obfuscator_options.collect_metadata
+        obfuscate_options['dbms'] = 'postgresql'
         self._obfuscate_options = to_native_string(json.dumps(obfuscate_options))
 
         self._collect_raw_query_statement = config.collect_raw_query_statement.enabled
@@ -222,6 +237,15 @@ class PostgresStatementSamples(DBMAsyncJob):
         self._time_since_last_activity_event = 0
         self._pg_stat_activity_cols = None
 
+    def shutdown(self) -> None:
+        self._check = None
+        self._explain_parameterized_queries = None
+        self._collection_strategy_cache = None
+        self._explain_errors_cache = None
+        self._explained_statements_ratelimiter = None
+        self._seen_samples_ratelimiter = None
+        self._raw_statement_text_cache = None
+
     def _dbtags(self, db, *extra_tags):
         """
         Returns the default instance tags with the initial "db" tag replaced with the provided tag
@@ -255,11 +279,13 @@ class PostgresStatementSamples(DBMAsyncJob):
     @tracked_method(agent_check_getter=agent_check_getter, track_result_length=True)
     def _get_new_pg_stat_activity(self, available_activity_columns, activity_columns_mapping, collect_activity):
         start_time = time.time()
-        extra_filters, params = self._get_extra_filters_and_params(filter_stale_idle_conn=True)
+        extra_filters, params = self._get_extra_filters_and_params(
+            filter_stale_idle_conn=True, available_activity_columns=available_activity_columns
+        )
         cur_time_func = ""
         blocking_func = ""
         backend_type_predicate = ""
-        if self._check.version.compare(V10) >= 0:
+        if self._check.version >= V10:
             backend_type_predicate = "backend_type != 'client backend' OR"
         # minimum version for pg_blocking_pids function is v9.6
         # only call pg_blocking_pids as often as we collect activity snapshots
@@ -363,7 +389,7 @@ class PostgresStatementSamples(DBMAsyncJob):
             if row['client_addr']:
                 row['client_addr'] = str(row['client_addr'])
             query = row['query']
-            if query == '<insufficient privilege>':
+            if query == INSUFFICIENT_PRIVILEGE:
                 insufficient_privilege_count += 1
                 continue
             if self._activity_last_query_start is None or (
@@ -418,15 +444,27 @@ class PostgresStatementSamples(DBMAsyncJob):
         normalized_row['statement'] = obfuscated_query
         return normalized_row
 
-    def _get_extra_filters_and_params(self, filter_stale_idle_conn=False):
+    def _get_extra_filters_and_params(self, filter_stale_idle_conn=False, available_activity_columns=None):
         extra_filters = ""
         params = ()
         if self._config.dbstrict:
             extra_filters = " AND datname = %s"
             params = params + (self._config.dbname,)
-        elif len(self._config.ignore_databases) > 0:
-            extra_filters = " AND " + " AND ".join("datname NOT ILIKE %s" for _ in self._config.ignore_databases)
-            params = params + tuple(self._config.ignore_databases)
+        else:
+            cols = available_activity_columns if available_activity_columns is not None else self._pg_stat_activity_cols
+            if cols is None or 'datid' in cols:
+                extra_filters += (
+                    " AND (datid IS NULL OR datid != ALL(ARRAY(SELECT oid FROM pg_catalog.pg_database"
+                    " WHERE datistemplate)))"
+                )
+            else:
+                extra_filters += (
+                    " AND (datname IS NULL OR datname != ALL(ARRAY(SELECT datname FROM pg_catalog.pg_database"
+                    " WHERE datistemplate)))"
+                )
+            if len(self._config.ignore_databases) > 0:
+                extra_filters += " AND " + " AND ".join("datname NOT ILIKE %s" for _ in self._config.ignore_databases)
+                params = params + tuple(self._config.ignore_databases)
         if filter_stale_idle_conn and self._activity_last_query_start:
             # do not re-read old idle connections
             extra_filters = extra_filters + " AND NOT (query_start < %s AND state = 'idle')"
@@ -609,7 +647,7 @@ class PostgresStatementSamples(DBMAsyncJob):
             "timestamp": time.time() * 1000,
             "host": self._check.reported_hostname,
             "database_instance": self._check.database_identifier,
-            "ddagentversion": datadog_agent.get_version(),
+            "ddagentversion": self._check.agent_version,
             "ddsource": "postgres",
             "dbm_type": "rqt",
             "ddtags": ",".join(self._dbtags(row["datname"])),
@@ -646,7 +684,7 @@ class PostgresStatementSamples(DBMAsyncJob):
     def _get_db_explain_setup_state(self, dbname):
         # type: (str) -> Tuple[Optional[DBExplainError], Optional[Exception]]
         try:
-            self.db_pool.get_connection(dbname)
+            self._check.db_pool.get_connection(dbname)
         except psycopg.OperationalError as e:
             self._log.warning(
                 "cannot collect execution plans due to failed DB connection to dbname=%s: %s", dbname, repr(e)
@@ -712,7 +750,7 @@ class PostgresStatementSamples(DBMAsyncJob):
         start_time = time.time()
         if self._cancel_event.is_set():
             raise Exception("Job loop cancelled. Aborting query.")
-        with self.db_pool.get_connection(dbname) as conn:
+        with self._check.db_pool.get_connection(dbname) as conn:
             # When sending potentially non-ascii data, e.g. UTF8, we need to force
             # the client encoding to UTF-8 to match Python string encoding
             if conn.info.encoding.lower() in ["ascii", "sqlascii", "sql_ascii"]:
@@ -725,9 +763,8 @@ class PostgresStatementSamples(DBMAsyncJob):
                     "Running query on dbname=%s: %s(%s)", dbname, self._explain_function, obfuscated_statement
                 )
                 cursor.execute(
-                    """SELECT {explain_function}($stmt${statement}$stmt$)""".format(
-                        explain_function=self._explain_function, statement=statement
-                    ),
+                    "SELECT {}(%s)".format(self._explain_function),
+                    (statement,),
                     ignore_query_metric=True,
                 )
                 result = cursor.fetchone()
@@ -799,9 +836,13 @@ class PostgresStatementSamples(DBMAsyncJob):
             # instead of trying to explain it then failing
             if self._explain_parameterized_queries._is_parameterized_query(statement):
                 if is_affirmative(self._config.query_samples.explain_parameterized_queries):
-                    return self._explain_parameterized_queries.explain_statement(
+                    plan, explain_err_code, err_msg = self._explain_parameterized_queries.explain_statement(
                         dbname, statement, obfuscated_statement, query_signature
                     )
+                    # Cache deterministic failures (e.g. type mismatches from untyped parameters)
+                    if explain_err_code in PARAMETERIZED_EXPLAIN_ERRORS_TO_CACHE:
+                        self._explain_errors_cache[query_signature] = (plan, explain_err_code, err_msg)
+                    return plan, explain_err_code, err_msg
                 e = psycopg.errors.UndefinedParameter("Unable to explain parameterized query")
                 self._log.debug(
                     "Unable to collect execution plan, clients using the extended query protocol or prepared statements"
@@ -897,7 +938,7 @@ class PostgresStatementSamples(DBMAsyncJob):
                 "host": self._check.reported_hostname,
                 "database_instance": self._check.database_identifier,
                 "dbm_type": "plan",
-                "ddagentversion": datadog_agent.get_version(),
+                "ddagentversion": self._check.agent_version,
                 "ddsource": "postgres",
                 "ddtags": ",".join(self._dbtags(row['datname'])),
                 "timestamp": time.time() * 1000,
@@ -990,7 +1031,7 @@ class PostgresStatementSamples(DBMAsyncJob):
         event = {
             "host": self._check.reported_hostname,
             "database_instance": self._check.database_identifier,
-            "ddagentversion": datadog_agent.get_version(),
+            "ddagentversion": self._check.agent_version,
             "ddsource": "postgres",
             "dbm_type": "activity",
             "collection_interval": self._activity_coll_interval,

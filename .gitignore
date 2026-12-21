@@ -130,6 +130,9 @@ benchmark_*.svg
 ## Local overrides for ddev
 .ddev.toml
 
+## Togo run artifacts (ddev meta ai)
+.ddev/togo-executions/
+
 ## Size metrics
 size-uncompressed.txt
 size-compressed.txt
@@ -142,8 +145,26 @@ size-compressed.txt
 .env
 treemap*.png
 
-# Claude Code customizations
-.claude
+# Claude Code customizations (keep worktrees and local settings ignored,
+# but track shared, checked-in skills)
+.claude/*
+!.claude/skills/
+.claude/skills/*
+!.claude/skills/onboard-evalya/
+!.claude/skills/agint-review
+!.claude/skills/togo-prd
+!.claude/agents/
+.claude/agents/*
+!.claude/agents/agint-review-*.md
+.agents/skills/*
+!.agents/skills/agint-review/
+!.agents/skills/togo-prd/
+
+# Claude Code PR review artifacts
+.agint-review/
+
+# `ddev release port-commit` worktrees
+.worktrees/
 
 # Ignore any metadata file except root json in the downloader
 datadog_checks_downloader/datadog_checks/downloader/data/repo/targets/*
@@ -151,3 +172,6 @@ datadog_checks_downloader/datadog_checks/downloader/data/repo/targets/*
 datadog_checks_downloader/datadog_checks/downloader/data/repo/metadata/*
 !datadog_checks_downloader/datadog_checks/downloader/data/repo/metadata/.gitignore
 !datadog_checks_downloader/datadog_checks/downloader/data/repo/metadata/root.json
+
+# Artifacts and results a local `ddev ci dispatch-tests` run writes
+/.dispatcher/

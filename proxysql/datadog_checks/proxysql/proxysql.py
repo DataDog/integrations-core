@@ -20,7 +20,6 @@ from .queries import (
     STATS_MYSQL_USERS,
     VERSION_METADATA,
 )
-from .ssl_utils import make_insecure_ssl_client_context
 
 ADDITIONAL_METRICS_MAPPING = {
     'command_counters_metrics': STATS_COMMAND_COUNTERS,
@@ -102,8 +101,10 @@ class ProxysqlCheck(AgentCheck):
             # If ca_cert is None, will load the default certificates
             ssl_context = self.get_tls_context()
         else:
-            self.log.debug("Connecting to ProxySQL without SSL/TLS")
-            ssl_context = make_insecure_ssl_client_context()
+            self.log.debug("Connecting to ProxySQL without SSL/TLS verification")
+            # Passing None uses PyMySQL 1.2+ PREFERRED mode: unverified TLS when supported,
+            # falling back to plaintext when the server does not advertise SSL (e.g. ProxySQL 1.4).
+            ssl_context = None
 
         db = None
         try:
@@ -111,7 +112,7 @@ class ProxysqlCheck(AgentCheck):
                 host=self.host,
                 user=self.user,
                 port=self.port,
-                passwd=self.password,
+                password=self.password,
                 connect_timeout=self.connect_timeout,
                 read_timeout=self.read_timeout,
                 ssl=ssl_context,

@@ -21,6 +21,7 @@ from datadog_checks.vsphere.api_rest import VSphereRestAPI
 from datadog_checks.vsphere.cache import InfrastructureCache, MetricsMetadataCache
 from datadog_checks.vsphere.config import VSphereConfig
 from datadog_checks.vsphere.constants import (
+    CPU_COUNT_PROPERTY_BY_RESOURCE_TYPE,
     DEFAULT_MAX_QUERY_METRICS,
     HISTORICAL,
     HOST_RESOURCES,
@@ -52,6 +53,7 @@ from datadog_checks.vsphere.types import (
 from datadog_checks.vsphere.utils import (
     MOR_TYPE_AS_STRING,
     add_additional_tags,
+    cpu_count_metric_name,
     format_metric_name,
     get_mapped_instance_tag,
     get_tags_recursively,
@@ -73,6 +75,7 @@ SERVICE_CHECK_NAME = 'can_connect'
 class VSphereCheck(AgentCheck):
     __NAMESPACE__ = 'vsphere'
     HA_SUPPORTED = True
+    AGNOSTIC_HTTP_CLIENT = True
 
     def __new__(cls, name, init_config, instances):
         # type: (Type[VSphereCheck], str, Dict[str, Any], List[Dict[str, Any]]) -> VSphereCheck
@@ -105,6 +108,12 @@ class VSphereCheck(AgentCheck):
 
         self.last_connection_time = get_timestamp()
 
+    def _create_rest_api(self, deprecated_api):
+        # type: (bool) -> VSphereRestAPI
+        # The REST API gets its own client, built from rest_api_options (vCenter credentials and TLS settings).
+        http = self.create_http_client(self._config.rest_api_options, init_config=self._config.shared_rest_api_options)
+        return VSphereRestAPI(self._config, self.log, http, deprecated_api)
+
     def initiate_api_connection(self):
         # type: () -> None
         try:
@@ -128,11 +137,11 @@ class VSphereCheck(AgentCheck):
                 if major_version >= 7:
                     try:
                         # Try to connect to REST API vSphere v7
-                        self.api_rest = VSphereRestAPI(self._config, self.log, False)
+                        self.api_rest = self._create_rest_api(deprecated_api=False)
                         return
                     except Exception:
                         self.log.debug("REST API of vSphere 7 not detected, falling back to the old API.")
-                self.api_rest = VSphereRestAPI(self._config, self.log, True)
+                self.api_rest = self._create_rest_api(deprecated_api=True)
             except Exception as e:
                 self.log.error("Cannot connect to vCenter REST API. Tags won't be collected. Error: %s", e)
 
@@ -353,6 +362,23 @@ class VSphereCheck(AgentCheck):
                 elif self._config.hostname_transform == 'lower':
                     hostname = hostname.lower()
                 mor_payload['hostname'] = hostname
+
+            cpu_count_property = CPU_COUNT_PROPERTY_BY_RESOURCE_TYPE.get(mor_type_str)
+            if cpu_count_property is not None:
+                cpu_count_value = properties.get(cpu_count_property)
+                if cpu_count_value is None:
+                    reason = 'no {}'.format(cpu_count_property)
+                elif not mor_payload.get('hostname'):
+                    # Without a hostname the count lands on the Agent's own host. Better missing.
+                    reason = 'no hostname'
+                else:
+                    # Top-level, not under `properties`: `clear_properties()` empties only that
+                    # sub-dict, so this survives refreshes for `check()` to re-submit every run.
+                    mor_payload["cpu_count"] = cpu_count_value
+                    reason = None
+
+                if reason:
+                    self.log.debug("Not collecting a CPU count for %s %s: %s", mor_type_str, mor_name, reason)
 
             self.infrastructure_cache.set_mor_props(mor, mor_payload)
 
@@ -805,6 +831,9 @@ class VSphereCheck(AgentCheck):
                 # Can return None if the event if filtered out
                 event_payload = normalized_event.get_datadog_payload()
                 if event_payload is not None:
+                    # Events using the default transformation don't set a host, so apply the instance default
+                    if 'host' not in event_payload:
+                        event_payload['host'] = event_default_hostname
                     self.log.debug(
                         "Submit event with id:%s, type:%s: msg:%s", event.key, type(event), event.fullFormattedMessage
                     )
@@ -822,6 +851,17 @@ class VSphereCheck(AgentCheck):
             # Let's set `self.latest_event_query` to `collect_start_time` as safeguard in case no events are reported
             # OR something bad happened (which might happen again indefinitely).
             self.latest_event_query = collect_start_time
+
+    def _resource_metric_tags(self, resource_tags):
+        # type: (List[str]) -> List[str]
+        """Build the tag list for a metric submitted against a resource's own hostname."""
+        base_tags = []  # type: List[str]
+        if self._config.excluded_host_tags:
+            base_tags.extend([t for t in resource_tags if t.split(":", 1)[0] in self._config.excluded_host_tags])
+        else:
+            base_tags.extend(resource_tags)
+        base_tags.extend(self._config.base_tags)
+        return base_tags
 
     def submit_property_metric(
         self,
@@ -1058,12 +1098,7 @@ class VSphereCheck(AgentCheck):
             )
             return
 
-        base_tags = []
-        if self._config.excluded_host_tags:
-            base_tags.extend([t for t in resource_tags if t.split(":", 1)[0] in self._config.excluded_host_tags])
-        else:
-            base_tags.extend(resource_tags)
-        base_tags.extend(self._config.base_tags)
+        base_tags = self._resource_metric_tags(resource_tags)
 
         if resource_type == vim.VirtualMachine:
             object_properties = self._config.object_properties_to_collect_by_mor.get(resource_metric_suffix, [])
@@ -1084,6 +1119,30 @@ class VSphereCheck(AgentCheck):
                 self.submit_disk_property_metrics(disks, base_tags, hostname, resource_metric_suffix)
 
         self.submit_simple_property_metrics(all_properties, base_tags, hostname, resource_metric_suffix)
+
+    def submit_cpu_count_metrics(
+        self,
+        resource_type,  # type: Type[vim.ManagedEntity]
+        mor_props,  # type: Dict[str, Any]
+        resource_tags,  # type: List[str]
+    ):
+        # type: (...) -> None
+        """
+        Submit the CPU count gauge for one resource, reading the value cached by
+        `refresh_infrastructure_cache`. Called on every run so the metric emits at
+        `min_collection_interval` rather than at the cache refresh interval.
+        """
+        value = mor_props.get('cpu_count')
+        if value is None:
+            return
+
+        mor_type_str = MOR_TYPE_AS_STRING[resource_type]
+        self.gauge(
+            cpu_count_metric_name(mor_type_str),
+            value,
+            tags=self._resource_metric_tags(resource_tags),
+            hostname=mor_props.get('hostname'),
+        )
 
     def check(self, _):
         # type: (Any) -> None
@@ -1170,18 +1229,20 @@ class VSphereCheck(AgentCheck):
                 # delete property data from the cache since it won't be used until next cache refresh
                 self.infrastructure_cache.clear_properties()
 
-        # Submit the number of resources that are monitored
+        # Submit the number of resources that are monitored, and the CPU count metrics
         for resource_type in self._config.collected_resource_types:
             for mor in self.infrastructure_cache.get_mors(resource_type):
                 mor_props = self.infrastructure_cache.get_mor_props(mor)
-                # Explicitly do not attach any host to those metrics.
                 resource_tags = mor_props.get('tags', [])
+                # Explicitly do not attach any host to those metrics.
                 self.count(
                     '{}.count'.format(MOR_TYPE_AS_STRING[resource_type]),
                     1,
                     tags=self._config.base_tags + resource_tags,
                     hostname=None,
                 )
+
+                self.submit_cpu_count_metrics(resource_type, mor_props, resource_tags)
 
         # Creating a thread pool and starting metric collection
         self.log.debug("Starting metric collection in %d threads.", self._config.threads_count)

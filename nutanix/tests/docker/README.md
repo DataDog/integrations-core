@@ -52,7 +52,7 @@ No setup is needed. The fixtures are already in `../fixtures/` and are shared wi
 ddev test nutanix
 
 # Run only integration tests
-ddev test nutanix -- -k test_integration
+ddev test nutanix --pytest-args='-k test_integration'
 ```
 
 The `dd_environment` pytest fixture automatically:
@@ -77,7 +77,7 @@ To test against a real Nutanix Prism Central instance:
 2. Set the environment variable and run tests:
    ```bash
    export USE_NUTANIX_AWS=true
-   ddev test nutanix -- -k test_integration
+   ddev test nutanix --pytest-args='-k test_integration'
    ```
 
 The tests will connect to `https://nutanix.local:9440` which resolves to the IP you configured in `/etc/hosts`.
@@ -100,7 +100,6 @@ The Flask server mocks the following Nutanix Prism Central v4 APIs:
 - `GET /api/monitoring/v4.0/serviceability/events` - List events (paginated, time-filtered)
 - `GET /api/monitoring/v4.0/serviceability/audits` - List audits (paginated, time-filtered)
 - `GET /api/monitoring/v4.0/serviceability/alerts` - List alerts (paginated, time-filtered)
-- `GET /api/monitoring/v4.2/serviceability/alerts` - List alerts v4.2 (paginated, time-filtered)
 - `GET /api/prism/v4.0/config/tasks` - List tasks (paginated, time-filtered)
 
 ### Metadata APIs

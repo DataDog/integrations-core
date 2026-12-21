@@ -1,15 +1,20 @@
-# This workflow claims package names on PyPI for our integrations by publishing empty packages.
+# This workflow claims package names on PyPI for our integrations by publishing placeholder packages whose
+# README and only module point to the Agent integration-management docs:
+# https://docs.datadoghq.com/agent/guide/integration-management/?tab=linux#install
 # The working packages can be found here:
 # https://dd-integrations-core-wheels-build-stable.datadoghq.com/targets/simple/index.html
 # This is a work-around until PyPI adds support for namespaces and we claim an entire namespace for Datadog.
 name: Build Placeholder PyPI Packages
 
 on:
-  workflow_dispatch:
   schedule:
     # At 3AM UTC
     # Running this every night strikes a good balance between claiming names fast without spamming PyPI with requests.
     - cron: "0 3 * * *"
+  workflow_dispatch:
+
+env:
+  PYTHON_VERSION: "3.13"
 
 defaults:
   run:
@@ -17,35 +22,35 @@ defaults:
 
 
 jobs:
-  python-artifacts:
-    name: Build wheel
+  publish:
+    name: Publish placeholder packages
     runs-on: ubuntu-latest
+    timeout-minutes: 120
 
-    environment: typo-squatting-release
+    environment: publish-pypi
+
+    permissions:
+      contents: read
+      id-token: write
 
     steps:
     - name: Checkout code
-      uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
-
-    - name: Set up Python 3.11
-      uses: actions/setup-python@a309ff8b426b58ec0e2a45f0f869d46889d02405 # v6.2.0
+      uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       with:
-        python-version: 3.11
+        persist-credentials: false
 
-    - name: Install Build Deps
-      run: pip install -U build[virtualenv] hatchling
-
-    - name: Build Packages
-      run: |
-        bash .github/workflows/scripts/build_placeholders.sh
-
-    - name: Push Python artifacts to PyPI
-      uses: pypa/gh-action-pypi-publish@ed0c53931b1dc9bd32cbe73a98c7f6766f8a527e # v1.13.0
+    - name: Set up Python
+      uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
       with:
-        # We don't mind invalid metadata, we only want to claim the package name.
-        verify-metadata: false
-        verbose: true
-        # Only uploading the missing wheels makes this job idempotent and reduces its complexity.
-        skip-existing: true
-        user: __token__
-        password: ${{ secrets.PYPI_TOKEN }}
+        python-version: "${{ env.PYTHON_VERSION }}"
+
+    - name: Set up ddev
+      uses: ./.github/actions/setup-ddev
+      with:
+        cache-profile: local-ddev
+
+    - name: Configure ddev
+      run: ddev config override
+
+    - name: Publish placeholders
+      run: ddev release placeholders
