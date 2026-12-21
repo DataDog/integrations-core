@@ -29,7 +29,9 @@ files:
             value:
               type: string
           - name: nameserver
-            description: IP address, `https://` URL, or hostname of the name server to query (resolved via host DNS each run).
+            description: |
+              IP address, `https://` URL, or hostname of the name server to query (resolved via host DNS each run;
+              prefer an IP or `https://` URL when using `resolves_as`).
             fleet_configurable: true
             value:
               type: string

@@ -31,7 +31,8 @@ instances:
     hostname: <HOSTNAME>
 
     ## @param nameserver - string - optional
-    ## IP address, `https://` URL, or hostname of the name server to query (resolved via host DNS each run).
+    ## IP address, `https://` URL, or hostname of the name server to query (resolved via host DNS each run;
+    ## prefer an IP or `https://` URL when using `resolves_as`).
     #
     # nameserver: <NAMESERVER>
 
