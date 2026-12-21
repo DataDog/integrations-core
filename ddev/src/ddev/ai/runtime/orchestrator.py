@@ -194,9 +194,9 @@ class PhaseOrchestrator(EventBusOrchestrator):
     def _open_run_directory(self) -> None:
         """Create the run directory, emptying it first on a fresh launch."""
         root = self._run_paths.root
+        if root.parent.resolve() != self._run_parent:
+            raise ValueError(f"Refusing to clear run directory {root}: its location changed since the run started")
         if self._resume is None:
-            if root.parent.resolve() != self._run_parent:
-                raise ValueError(f"Refusing to clear run directory {root}: its location changed since the run started")
             if root.is_symlink():
                 root.unlink()
             elif root.exists():
