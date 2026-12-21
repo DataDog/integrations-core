@@ -1,17 +1,17 @@
 # (C) Datadog, Inc. 2026-present
 # All rights reserved
 # Licensed under a 3-clause BSD style license (see LICENSE)
-"""A unit-test double for :class:`~datadog_checks.base.utils.os_wrapper.OSWrapper`.
+"""A unit-test double for `datadog_checks.base.utils.os_wrapper.OSWrapper`.
 
 The point of this stub is to give integration tests a *single* place to mock the
 filesystem and subprocess operations a check performs, regardless of how the code
-under test reaches the OS layer (the per-check ``self.os`` property or
-the module-level ``unchecked_os`` singleton). Test authors configure one object
-instead of hunting for the right ``mock.patch`` target.
+under test reaches the OS layer (the per-check `self.os` property or
+the module-level `unchecked_os` singleton). Test authors configure one object
+instead of hunting for the right `mock.patch` target.
 
-Every method on the double is a :class:`unittest.mock.MagicMock`, so the full
-mock vocabulary keeps working unchanged: ``return_value``, ``side_effect`` (both
-scalars and lists), ``assert_called_with``/``assert_any_call``, ``call_count``,
+Every method on the double is a `unittest.mock.MagicMock`, so the full
+mock vocabulary keeps working unchanged: `return_value`, `side_effect` (both
+scalars and lists), `assert_called_with`/`assert_any_call`, `call_count`,
 and so on. On top of that, declarative helpers wire an in-memory filesystem and a
 command registry into the read/subprocess methods for the common cases:
 
@@ -20,8 +20,8 @@ command registry into the read/subprocess methods for the common cases:
     fake.add_dir("/sys/class/infiniband/mlx5_0/ports")
     fake.set_command_output("netstat -i", stdout="...", returncode=0)
 
-Anything not configured behaves like a bare ``MagicMock``. Use the fixture
-``mock_os`` (from the ``datadog_checks.dev`` pytest plugin) to install
+Anything not configured behaves like a bare `MagicMock`. Use the fixture
+`mock_os` (from the `datadog_checks.dev` pytest plugin) to install
 one of these at both seams for the duration of a test.
 """
 
@@ -60,23 +60,9 @@ METHOD_NAMES = (
     "get_subprocess_output",
 )
 
-# Methods backed by the in-memory filesystem.
-_FS_METHODS = (
-    "open",
-    "glob",
-    "exists",
-    "isfile",
-    "isdir",
-    "islink",
-    "getsize",
-    "listdir",
-    "scandir",
-    "walk",
-)
-
 
 class DirEntry:
-    """Minimal stand-in for :class:`os.DirEntry` as returned by ``scandir``."""
+    """Minimal stand-in for `os.DirEntry` as returned by `scandir`."""
 
     def __init__(self, name: str, path: str, is_dir: bool):
         self.name = name
@@ -93,8 +79,8 @@ class DirEntry:
         return False
 
 
-class _ScandirResult:
-    """Context-manager iterable mirroring the object returned by ``os.scandir``."""
+class ScandirResult:
+    """Context-manager iterable mirroring the object returned by `os.scandir`."""
 
     def __init__(self, entries: list[DirEntry]):
         self._entries = entries
@@ -112,7 +98,7 @@ class _ScandirResult:
         self._entries = []
 
 
-class _CapturingText(io.StringIO):
+class CapturingText(io.StringIO):
     """Text buffer that writes its contents back to the fake filesystem on close."""
 
     def __init__(self, store: dict, path: str, initial: str = ""):
@@ -127,8 +113,8 @@ class _CapturingText(io.StringIO):
         super().close()
 
 
-class _CapturingBytes(io.BytesIO):
-    """Binary counterpart of :class:`_CapturingText`."""
+class CapturingBytes(io.BytesIO):
+    """Binary counterpart of `CapturingText`."""
 
     def __init__(self, store: dict, path: str, initial: bytes = b""):
         super().__init__(initial)
@@ -156,9 +142,9 @@ def _normalize_command(command) -> str:
 class MockOSWrapper:
     """Configurable test double whose methods are MagicMocks.
 
-    Populate it declaratively with :meth:`add_file`, :meth:`add_dir`, and
-    :meth:`set_command_output`, or drive the underlying mocks directly
-    (``fake.exists.return_value = True``, ``fake.popen.side_effect = [...]``).
+    Populate it declaratively with `add_file`, `add_dir`, and
+    `set_command_output`, or drive the underlying mocks directly
+    (`fake.exists.return_value = True`, `fake.popen.side_effect = [...]`).
     """
 
     def __init__(self):
@@ -262,11 +248,11 @@ class MockOSWrapper:
                 initial = self._files.get(p, b"") if appending else b""
                 if isinstance(initial, str):
                     initial = initial.encode("utf-8")
-                return _CapturingBytes(self._files, p, initial)
+                return CapturingBytes(self._files, p, initial)
             initial = self._files.get(p, "") if appending else ""
             if isinstance(initial, bytes):
                 initial = initial.decode("utf-8")
-            return _CapturingText(self._files, p, initial)
+            return CapturingText(self._files, p, initial)
         if p not in self._files:
             raise FileNotFoundError(errno.ENOENT, os.strerror(errno.ENOENT), p)
         content = self._files[p]
@@ -338,7 +324,7 @@ class MockOSWrapper:
             DirEntry(os.path.basename(child), f"{requested}/{os.path.basename(child)}", is_dir=child in self._dirs)
             for child in sorted(self._children(p))
         ]
-        return _ScandirResult(entries)
+        return ScandirResult(entries)
 
     def _walk_impl(self, top, topdown=True, onerror=None, followlinks=False):
         top = self._norm(top)

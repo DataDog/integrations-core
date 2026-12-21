@@ -5,7 +5,7 @@
 perform on config-derived paths.
 
 Every method is a thin passthrough preceded by a validator hook. Parity is the
-hard requirement: under the default :class:`NoOpValidator`, exception types and
+hard requirement: under the default `NoOpValidator`, exception types and
 timing, permission bits, encodings, laziness, and return values match the
 operation being replaced.
 """
@@ -46,7 +46,7 @@ def _resolve_program(program: str, cwd: "StrPath | None" = None, path: "str | No
 
 @runtime_checkable
 class OSValidator(Protocol):
-    """Enforcement seam. Implementations raise ``PermissionError`` to deny."""
+    """Enforcement seam. Implementations raise `PermissionError` to deny."""
 
     def check_path(self, path: StrPath, mode: str, *, dir_fd: "int | None" = None) -> None: ...
 
@@ -66,12 +66,12 @@ class NoOpValidator:
 class TrustedProviderValidator:
     """Applies the existing trusted-provider policy at the point of use.
 
-    Invents no policy: reuses :class:`SecurityConfig` exactly as load-time field
+    Invents no policy: reuses `SecurityConfig` exactly as load-time field
     validation does. The only difference is *when* it runs, so runtime-derived
     paths are covered too.
 
-    Not bound to ``AgentCheck.os`` yet: how point-of-use enforcement is switched
-    on is undecided, because reusing ``ignore_untrusted_file_params`` would start
+    Not bound to `AgentCheck.os` yet: how point-of-use enforcement is switched
+    on is undecided, because reusing `ignore_untrusted_file_params` would start
     denying fixed system paths for operators who already enabled field validation.
     """
 
@@ -114,13 +114,13 @@ class TrustedProviderValidator:
 # Programs that launch another program named later in the same argv. Checking
 # only argv[0] would miss it: ceph builds `sudo {ceph_cmd}`, glusterfs builds
 # `sudo {gstatus_cmd}`, and network prepends `sudo` to a conntrack path.
-_EXEC_WRAPPERS = frozenset({'sudo'})
+EXEC_WRAPPERS = frozenset({'sudo'})
 
 # sudo short options that consume the following argument.
-_SUDO_VALUE_SHORT = frozenset('CDghpRrTtUu')
+SUDO_VALUE_SHORT = frozenset('CDghpRrTtUu')
 
 # sudo long options that consume the following argument, unless given as --opt=value.
-_SUDO_VALUE_LONG = frozenset(
+SUDO_VALUE_LONG = frozenset(
     {
         '--chdir',
         '--chroot',
@@ -137,14 +137,14 @@ _SUDO_VALUE_LONG = frozenset(
 )
 
 # sudo options that make sudo run a shell instead of a named program.
-_SUDO_SHELL_OPTIONS = frozenset({'-i', '-s', '--login', '--shell'})
+SUDO_SHELL_OPTIONS = frozenset({'-i', '-s', '--login', '--shell'})
 
 
 def _sudo_target(argv: Sequence[str]) -> "str | None":
-    """Return the program ``sudo`` will launch, or ``None`` if not statically known.
+    """Return the program `sudo` will launch, or `None` if not statically known.
 
     Mirrors sudo's option parsing enough to locate the command token. Returns
-    ``None`` for a shell (``-i``/``-s``) or when no command follows; the wrapper
+    `None` for a shell (`-i`/`-s`) or when no command follows; the wrapper
     itself is still validated by the caller.
     """
     index = 1
@@ -155,9 +155,9 @@ def _sudo_target(argv: Sequence[str]) -> "str | None":
             break
         if arg.startswith('--'):
             name = arg.split('=', 1)[0]
-            if name in _SUDO_SHELL_OPTIONS:
+            if name in SUDO_SHELL_OPTIONS:
                 return None
-            if '=' not in arg and name in _SUDO_VALUE_LONG:
+            if '=' not in arg and name in SUDO_VALUE_LONG:
                 index += 1
             index += 1
             continue
@@ -165,9 +165,9 @@ def _sudo_target(argv: Sequence[str]) -> "str | None":
             # Short options may be clustered, e.g. `-nu someuser`.
             consumes_next = False
             for position, letter in enumerate(arg[1:], start=1):
-                if f'-{letter}' in _SUDO_SHELL_OPTIONS:
+                if f'-{letter}' in SUDO_SHELL_OPTIONS:
                     return None
-                if letter in _SUDO_VALUE_SHORT:
+                if letter in SUDO_VALUE_SHORT:
                     # Takes the rest of the cluster, or the next argument.
                     consumes_next = position == len(arg) - 1
                     break
@@ -185,14 +185,14 @@ def _sudo_target(argv: Sequence[str]) -> "str | None":
 def _exec_targets(argv: Sequence[str]) -> list[str]:
     """Return every program the argv will launch, wrapper included.
 
-    Shell wrappers (``sh -c '...'``) are deliberately not unwrapped: what a shell
+    Shell wrappers (`sh -c '...'`) are deliberately not unwrapped: what a shell
     string runs cannot be known without shell parsing, so those sites are
     validated on the shell binary only and counted as unguarded.
     """
     if not argv:
         return []
     targets = [argv[0]]
-    if os.path.basename(argv[0]) in _EXEC_WRAPPERS:
+    if os.path.basename(argv[0]) in EXEC_WRAPPERS:
         wrapped = _sudo_target(argv)
         if wrapped is not None:
             targets.append(wrapped)
@@ -200,11 +200,11 @@ def _exec_targets(argv: Sequence[str]) -> list[str]:
 
 
 def _shell_exec_argv(command: "str | Sequence[str]", executable: "StrPath | None" = None) -> list[str]:
-    """Return the argv the OS actually launches for a ``shell=True`` call.
+    """Return the argv the OS actually launches for a `shell=True` call.
 
     The program executed is the shell, not the first token of the command;
     validating that token would report on a program that never runs. Mirrors
-    subprocess: ``/bin/sh -c`` on POSIX, ``%COMSPEC% /c`` on Windows, with
+    subprocess: `/bin/sh -c` on POSIX, `%COMSPEC% /c` on Windows, with
     `executable` replacing the shell when given.
     """
     if os.name == 'nt':
@@ -225,8 +225,8 @@ def _shell_exec_argv(command: "str | Sequence[str]", executable: "StrPath | None
 def _exec_argv(command: "str | Sequence[str]") -> list[str]:
     """Normalize a subprocess command to an argv list for validation.
 
-    Mirrors how the command is interpreted with ``shell=False``: a string is
-    split on whitespace (matching ``get_subprocess_output``), a sequence is
+    Mirrors how the command is interpreted with `shell=False`: a string is
+    split on whitespace (matching `get_subprocess_output`), a sequence is
     taken as-is.
     """
     if isinstance(command, (str, bytes, os.PathLike)):
@@ -235,7 +235,7 @@ def _exec_argv(command: "str | Sequence[str]") -> list[str]:
 
 
 # Flags that indicate a write-intent os.open; used only to label the validator call.
-_WRITE_FLAGS = os.O_WRONLY | os.O_RDWR | os.O_CREAT | os.O_APPEND | os.O_TRUNC
+WRITE_FLAGS = os.O_WRONLY | os.O_RDWR | os.O_CREAT | os.O_APPEND | os.O_TRUNC
 
 
 class OSWrapper:
@@ -249,7 +249,7 @@ class OSWrapper:
         return open(path, mode, *args, **kwargs)
 
     def os_open(self, path: StrPath, flags: int, mode: int = 0o777, *, dir_fd: "int | None" = None) -> int:
-        access = "w" if flags & _WRITE_FLAGS else "r"
+        access = "w" if flags & WRITE_FLAGS else "r"
         self._validator.check_path(path, access, dir_fd=dir_fd)
         return os.open(path, flags, mode, dir_fd=dir_fd)
 
@@ -333,7 +333,7 @@ class OSWrapper:
     def validate_path(self, path: StrPath, mode: str = "r") -> StrPath:
         """Validate a path and return it unchanged, for third-party handoffs.
 
-        Prefer this over :meth:`resolve_path` when the library must receive
+        Prefer this over `resolve_path` when the library must receive
         exactly what the caller supplied: normalizing rewrites a relative path to
         an absolute one, which breaks parity.
         """
@@ -369,7 +369,7 @@ class OSWrapper:
 
     @staticmethod
     def _launched_argv(args, kwargs) -> list[str]:
-        """What the OS will actually execute, accounting for ``shell`` and ``executable``."""
+        """What the OS will actually execute, accounting for `shell` and `executable`."""
         executable = kwargs.get('executable')
         if kwargs.get('shell'):
             return _shell_exec_argv(args, executable)
