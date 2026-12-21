@@ -110,6 +110,9 @@ def test_parse_rfc3339_tzname(offset: str, name: str):
             '2019-02-18T16:00:06+0530 ', datetime(2019, 2, 18, 16, 0, 6, tzinfo=tz(330)), id='no-colon-trailing-space'
         ),
         pytest.param(
+            '2019-02-18T16:00:06+130 ', datetime(2019, 2, 18, 16, 0, 6, tzinfo=tz(90)), id='three-digit-trailing-space'
+        ),
+        pytest.param(
             'finished at 2019-02-18T16:00:06+05',
             datetime(2019, 2, 18, 16, 0, 6, tzinfo=tz(300)),
             id='hour-only-surrounding-text',
