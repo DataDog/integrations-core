@@ -1909,3 +1909,66 @@ def test_option_level_example_field():
     _, errors = files['test.yaml.example']
 
     assert not errors
+
+
+def test_option_level_default_with_nested_options():
+    consumer = get_example_consumer(
+        """
+        name: foo
+        version: 0.0.0
+        files:
+        - name: test.yaml
+          example_name: test.yaml.example
+          options:
+          - template: instances
+            options:
+            - name: aws
+              description: AWS configuration.
+              default: {}
+              options:
+              - name: managed_authentication
+                description: Managed authentication settings.
+                default: {}
+                options:
+                - name: enabled
+                  description: Enable managed authentication.
+                  value:
+                    type: boolean
+                    example: false
+                    default: false
+        """
+    )
+
+    files = consumer.render()
+    contents, errors = files['test.yaml.example']
+
+    assert not errors
+    assert '    # aws:\n' in contents
+    assert '        # managed_authentication:\n' in contents
+    assert '            # enabled: false\n' in contents
+
+
+def test_option_level_default_rejected_without_nested_options():
+    consumer = get_example_consumer(
+        """
+        name: foo
+        version: 0.0.0
+        files:
+        - name: test.yaml
+          example_name: test.yaml.example
+          options:
+          - name: test_option
+            description: Test description.
+            default: {}
+            value:
+              type: string
+              example: something
+        """
+    )
+
+    files = consumer.render()
+    _, errors = files['test.yaml.example']
+
+    assert errors
+    assert 'default' in errors[0]
+    assert 'option-level' in errors[0].lower()

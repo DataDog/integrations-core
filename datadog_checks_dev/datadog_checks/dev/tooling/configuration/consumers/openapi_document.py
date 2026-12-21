@@ -1,6 +1,8 @@
 # (C) Datadog, Inc. 2021-present
 # All rights reserved
 # Licensed under a 3-clause BSD style license (see LICENSE)
+from __future__ import annotations
+
 from keyword import iskeyword
 from typing import List
 
@@ -78,7 +80,7 @@ def build_openapi_document(section: dict, model_id: str, schema_name: str, error
         else:
             options_seen.add(normalized_option_name)
 
-        type_data = _build_type_data(section_option)
+        type_data = _build_type_data(section_option, errors, option_path=option_name)
         if not type_data:
             errors.append(f'Option `{option_name}` must have a `value` or `options` attribute')
             continue
@@ -117,27 +119,58 @@ def _normalize_option_name(option_name):
     return option_name.replace('-', '_')
 
 
-def _build_type_data(section_option: dict) -> dict:
+def _build_type_data(
+    section_option: dict,
+    errors: list[str],
+    *,
+    include_nested_defaults: bool = False,
+    option_path: str = '',
+) -> dict | None:
     """
     Builds the data structure with the type information (example, default value, nested types...)
     """
     type_data = None
     if 'value' in section_option:
         # Simple type like str, number
-        type_data = section_option['value']
-    # Some integrations (like `mysql`) have options that are grouped under a top-level option
+        type_data = dict(section_option['value'])
+    # Some integrations (like `mysql` and `postgres`) have options that are grouped under a top-level option
     elif 'options' in section_option:
         # Object type
+        use_defaults = include_nested_defaults or ('default' in section_option)
         nested_properties = []
+        nested_defaults: dict = {}
         type_data = {'type': 'object', 'properties': nested_properties}
         for nested_option in section_option['options']:
-            nested_type_data = nested_option['value']
+            nested_name = nested_option['name']
+            nested_path = f'{option_path}.{nested_name}' if option_path else nested_name
+            nested_type_data = _build_type_data(
+                nested_option,
+                errors,
+                include_nested_defaults=use_defaults,
+                option_path=nested_path,
+            )
+            if not nested_type_data:
+                errors.append(f'Option `{nested_path}` must have a `value` or `options` attribute')
+                continue
 
+            keep_child_default = use_defaults or ('options' in nested_option and 'default' in nested_option)
+            if keep_child_default and 'default' in nested_type_data:
+                if use_defaults:
+                    nested_defaults[nested_name] = nested_type_data['default']
+                # Nested object sub-models declare their own field defaults; emit `{}` in OpenAPI so
+                # model_file.py rewrites it to `Field(default_factory=<SubModel>)`.
+                if 'options' in nested_option:
+                    nested_type_data['default'] = {}
+
+            allowed_fields = ALLOWED_TYPE_FIELDS | {'default'} if keep_child_default else ALLOWED_TYPE_FIELDS
             # Remove fields that aren't part of the OpenAPI specification
-            for extra_field in set(nested_type_data) - ALLOWED_TYPE_FIELDS:
+            for extra_field in set(nested_type_data) - allowed_fields:
                 nested_type_data.pop(extra_field, None)
 
-            nested_properties.append({'name': nested_option['name'], **nested_type_data})
+            nested_properties.append({'name': nested_name, **nested_type_data})
+
+        if 'default' in section_option:
+            type_data['default'] = dict(sorted(nested_defaults.items()))
     return type_data
 
 
