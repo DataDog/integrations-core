@@ -5,6 +5,7 @@
 from __future__ import unicode_literals
 
 from typing import List, Optional  # noqa: F401
+from urllib.parse import urlparse
 
 import dns.exception
 import dns.inet
@@ -28,7 +29,7 @@ class DNSCheck(AgentCheck):
         if not self.hostname:
             raise ConfigurationError('A valid "hostname" must be specified')
         self.nameserver = self.instance.get('nameserver')  # type: Optional[str]
-        if self.nameserver and '://' in self.nameserver and not self.nameserver.startswith('https://'):
+        if self.nameserver and '://' in self.nameserver and urlparse(self.nameserver).scheme != 'https':
             raise ConfigurationError(
                 'Unsupported nameserver URL scheme in "{}": only https:// (DNS-over-HTTPS) is supported'.format(
                     self.nameserver
@@ -58,25 +59,32 @@ class DNSCheck(AgentCheck):
 
         # If a specific DNS server was defined use it, else use the system default
         nameserver_port = self.instance.get('nameserver_port')  # type: Optional[int]
-        if self.nameserver is not None:
-            resolver.nameservers = self._get_nameserver_addresses(resolver, self.nameserver)
+        if self.nameserver:
+            if dns.inet.is_address(self.nameserver) or urlparse(self.nameserver).scheme == 'https':
+                resolver.nameservers = [self.nameserver]
+            else:
+                deadline = get_precise_time() + self.timeout
+                resolver.nameservers = self._get_nameserver_addresses(resolver, self.nameserver, deadline)
+                remaining = deadline - get_precise_time()
+                if remaining <= 0:
+                    raise dns.exception.Timeout()
+                resolver.lifetime = remaining
         if nameserver_port is not None:
             resolver.port = nameserver_port
 
         return resolver
 
-    def _get_nameserver_addresses(self, resolver: dns.resolver.Resolver, nameserver: str) -> list[str]:
+    def _get_nameserver_addresses(self, resolver: dns.resolver.Resolver, nameserver: str, deadline: float) -> list[str]:
         """Return the addresses dnspython should query for the configured `nameserver`.
 
         IP addresses and `https://` DNS-over-HTTPS URLs are passed through as is. Anything else is
         treated as a hostname and resolved via the host's configured DNS servers on every run
-        (bounded by `self.timeout`, with search domains enabled) so that record changes are picked up.
+        (bounded by `deadline`, with search domains enabled) so that record changes are picked up.
         Raises `dns.exception.DNSException` when resolution fails or times out.
         """
-        if dns.inet.is_address(nameserver) or nameserver.startswith('https://'):
+        if dns.inet.is_address(nameserver) or urlparse(nameserver).scheme == 'https':
             return [nameserver]
 
-        deadline = get_precise_time() + self.timeout
         addresses = []
         last_error = None
         qname = nameserver
@@ -89,12 +97,12 @@ class DNSCheck(AgentCheck):
                 if addresses:
                     break
                 raise dns.exception.Timeout()
+            query_lifetime = min(remaining, self.timeout / 2) if addresses else remaining
             try:
                 answer = resolver.resolve(
                     qname,
                     rdtype,
-                    raise_on_no_answer=False,
-                    lifetime=remaining,
+                    lifetime=query_lifetime,
                     search=True,
                 )
             except (dns.resolver.NXDOMAIN, dns.exception.SyntaxError):
@@ -102,8 +110,8 @@ class DNSCheck(AgentCheck):
             except dns.exception.DNSException as e:
                 last_error = e
                 continue
-            qname = answer.qname
             if answer.rrset is not None:
+                qname = answer.qname
                 for rdata in answer.rrset:
                     address = rdata.to_text()
                     if address not in addresses:
@@ -124,16 +132,28 @@ class DNSCheck(AgentCheck):
         try:
             resolver = self._get_resolver()
         except dns.exception.Timeout:
-            self.log.error('DNS resolution of nameserver %s timed out', self.nameserver)
-            self.report_as_service_check(
-                AgentCheck.CRITICAL, 'DNS resolution of nameserver {} timed out'.format(self.nameserver)
-            )
+            if self.nameserver:
+                self.log.error('DNS resolution of nameserver %s timed out', self.nameserver)
+                self.report_as_service_check(
+                    AgentCheck.CRITICAL, 'DNS resolution of nameserver {} timed out'.format(self.nameserver)
+                )
+            else:
+                self.log.error('DNS resolution of %s timed out', self.hostname)
+                self.report_as_service_check(
+                    AgentCheck.CRITICAL, 'DNS resolution of {} timed out'.format(self.hostname)
+                )
             return
         except dns.exception.DNSException as e:
-            self.log.error('Unable to resolve nameserver %s: %s', self.nameserver, e)
-            self.report_as_service_check(
-                AgentCheck.CRITICAL, 'Unable to resolve nameserver {}: {}'.format(self.nameserver, e)
-            )
+            if self.nameserver:
+                self.log.error('Unable to resolve nameserver %s: %s', self.nameserver, e)
+                self.report_as_service_check(
+                    AgentCheck.CRITICAL, 'Unable to resolve nameserver {}: {}'.format(self.nameserver, e)
+                )
+            else:
+                self.log.exception('DNS resolution of %s has failed.', self.hostname)
+                self.report_as_service_check(
+                    AgentCheck.CRITICAL, 'DNS resolution of {} has failed'.format(self.hostname)
+                )
             return
 
         try:
