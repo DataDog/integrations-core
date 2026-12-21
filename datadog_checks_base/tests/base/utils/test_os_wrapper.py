@@ -5,7 +5,7 @@
 
 The hard requirement is byte-identical behavior versus the stdlib when the
 default (no-op) validator is used. Each test compares the interface against the
-raw ``os``/``open``/``subprocess`` call it replaces.
+raw `os`/`open`/`subprocess` call it replaces.
 """
 
 import os

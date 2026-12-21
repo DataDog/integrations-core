@@ -5,19 +5,19 @@
 
 Two regressions are cheap to introduce and invisible in tests:
 
-1. A raw ``open()``/``subprocess`` call reintroduces unmediated I/O, so a
+1. A raw `open()`/`subprocess` call reintroduces unmediated I/O, so a
    config-derived path bypasses validation entirely.
-2. A check module reaches for the module-level ``unchecked_os`` singleton, which
+2. A check module reaches for the module-level `unchecked_os` singleton, which
    is permanently bound to the no-op validator. That passes every existing test
    while enforcing nothing, which is worse than an obvious bypass because it
    looks like coverage.
 
-Both are legitimate in narrow cases, so an inline ``# SKIP_OS_WRAPPER_VALIDATION``
+Both are legitimate in narrow cases, so an inline `# SKIP_OS_WRAPPER_VALIDATION`
 waiver is honored on the offending line or in the comment block above it, forcing
 the decision to be written down. A waiver in the leading comment block of a file
 waives the whole file.
 
-Detection is AST-based: a method named ``open``, or the word in a docstring, is
+Detection is AST-based: a method named `open`, or the word in a docstring, is
 not a call and must not be reported.
 """
 
