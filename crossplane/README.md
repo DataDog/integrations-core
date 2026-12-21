@@ -87,7 +87,7 @@ See the [sample crossplane.d/conf.yaml][4] for all available configuration optio
 
 The Datadog Agent can collect Crossplane logs from the Crossplane core and RBAC manager pods (container `crossplane`) and from provider pods (container `package-runtime`) through Kubernetes. Log collection is off by default. To enable it, see [Kubernetes Log Collection][12].
 
-Add a logs annotation next to the check annotation from [Metric collection](#metric-collection). In the Crossplane Helm chart's `customAnnotations` value:
+Add a logs annotation next to the check annotation in the Metric collection section. In the Crossplane Helm chart's `customAnnotations` value:
 
 ```yaml
 customAnnotations:
