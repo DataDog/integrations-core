@@ -262,8 +262,9 @@ def test_empty_database_in_keyspace(
     redis_check.check(redis_instance)
 
     db_tags = ['redis_db:db0']
-    aggregator.assert_metric_has_tags('redis.keys', db_tags, count=1)
-    aggregator.assert_metric_has_tags('redis.persist', db_tags, count=1)
+    for metric in ('redis.keys', 'redis.expires', 'redis.persist'):
+        aggregator.assert_metric_has_tags(metric, db_tags, count=1)
+        aggregator.assert_metric(metric, value=0, count=1)
     aggregator.assert_metric('redis.persist.percent', count=0)
     aggregator.assert_metric('redis.expires.percent', count=0)
     aggregator.assert_metric('redis.net.clients', value=2, count=1)
