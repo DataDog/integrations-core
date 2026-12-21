@@ -24,6 +24,13 @@ on:
 permissions:
   id-token: write # Required for OIDC token federation with dd-octo-sts
 
+# A review with N inline comments sends one pull_request_review and N
+# pull_request_review_comment events: run them one at a time per pull request.
+# Every run does the same thing, so a queued run replaced by a newer one is fine.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.workflow_run.head_repository.owner.login }}-${{ github.event.workflow_run.head_branch }}
+  cancel-in-progress: false
+
 jobs:
   remove-pending:
     if: >-
@@ -76,11 +83,18 @@ jobs:
               if (!pr.labels.some(l => l.name === 'pending')) {
                 continue;
               }
-              await github.rest.issues.removeLabel({
-                owner: context.repo.owner,
-                repo: context.repo.repo,
-                issue_number: pr.number,
-                name: 'pending'
-              });
+              try {
+                await github.rest.issues.removeLabel({
+                  owner: context.repo.owner,
+                  repo: context.repo.repo,
+                  issue_number: pr.number,
+                  name: 'pending'
+                });
+              } catch (error) {
+                // 404: another run for the same review already removed the label.
+                if (error.status !== 404) {
+                  throw error;
+                }
+              }
               console.log(`Removed pending from #${pr.number} after a review by ${reviewer}.`);
             }
