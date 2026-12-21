@@ -1354,6 +1354,82 @@ def test_phy_health_multi_netdev_without_dev_port_match_falls_back_to_gid(aggreg
     )
 
 
+def test_phy_health_symlinked_infiniband_path(aggregator, instance, mock_fs):
+    # A symlinked infiniband_path must resolve to its real sysfs location before the net
+    # root is derived: without the resolution the check looks for identity attributes
+    # next to the symlink (/mnt/net/...), where they do not exist, and rejects every
+    # candidate as a namespace mismatch.
+    real_isdir, real_realpath, real_read, real_listdir = (
+        os.path.isdir,
+        os.path.realpath,
+        InfinibandCheck._read_sysfs_file,
+        os.listdir,
+    )
+
+    def _isdir(path):
+        if path.startswith('/mnt/rdma'):
+            return _is_valid_directory(path.replace('/mnt/rdma', '/sys/class/infiniband'))
+        return real_isdir(path)
+
+    def _realpath(path):
+        return '/sys/class/infiniband' if path == '/mnt/rdma' else real_realpath(path)
+
+    def _read(self, path):
+        # Attributes under the invented /mnt/net root do not exist.
+        if path.startswith('/mnt/net/'):
+            return None
+        return real_read(self, path)
+
+    def _listdir(path):
+        if path == '/mnt/rdma':
+            return _get_directory_contents('/sys/class/infiniband')
+        return real_listdir(path)
+
+    with (
+        mock.patch('os.path.isdir', side_effect=_isdir),
+        mock.patch('os.path.realpath', side_effect=_realpath),
+        mock.patch.object(InfinibandCheck, '_read_sysfs_file', _read),
+        mock.patch('os.listdir', side_effect=_listdir),
+    ):
+        check = InfinibandCheck('infiniband', {}, [dict(instance, infiniband_path='/mnt/rdma')])
+        check.check({})
+
+    aggregator.assert_metric(
+        'infiniband.phy.fec.corrected', metric_type=aggregator.GAUGE, value=100, tags=_base_tags(), count=1
+    )
+
+
+def test_phy_count_metrics_skipped_when_interface_changes(aggregator, instance, mock_fs):
+    # A replacement interface's cumulative totals are unrelated to the previous ones:
+    # the interval after the change must not submit them as new events, while the gauge
+    # flavour keeps reporting the current totals.
+    replacement_stats = {
+        'rx_bits_phy': 2_000_000,
+        'rx_corrected_bits_phy': 1000,
+        'rx_pcs_symbol_err_phy': 9,
+        'link_down_events_phy': 3,
+    }
+
+    with mock.patch.object(InfinibandCheck, '_get_netdev_ifindex', side_effect=['10', '11']):
+        check = InfinibandCheck('infiniband', {}, [dict(instance, collection_type='both')])
+        check.check({})
+        with mock.patch('datadog_checks.infiniband.ethtool.get_ethtool_stats', return_value=replacement_stats):
+            check.check({})
+
+    tags = _base_tags()
+    aggregator.assert_metric(
+        'infiniband.phy.fec.corrected', metric_type=aggregator.GAUGE, value=100, tags=tags, count=1
+    )
+    aggregator.assert_metric(
+        'infiniband.phy.fec.corrected', metric_type=aggregator.GAUGE, value=1000, tags=tags, count=1
+    )
+    # Only the first interval's totals are submitted as counts.
+    aggregator.assert_metric(
+        'infiniband.phy.fec.corrected.count', metric_type=aggregator.MONOTONIC_COUNT, value=100, tags=tags, count=1
+    )
+    aggregator.assert_metric('infiniband.phy.fec.corrected.count', value=1000, count=0)
+
+
 def test_phy_health_skipped_without_netdev(aggregator, instance, caplog, mock_fs):
     # Ports with an InfiniBand link layer and no netdev of their own (no IPoIB, empty
     # device/net and empty GID netdevs) cannot emit PHY health metrics at all.

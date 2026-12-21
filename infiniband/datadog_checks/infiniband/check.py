@@ -109,6 +109,11 @@ class InfinibandCheck(AgentCheck):
         ] = {}
         self._port_capabilities_retry: dict[tuple[str, str, str], tuple[float, float]] = {}
 
+        # Last netdev (and its ifindex) that each port's PHY counters were submitted
+        # from: monotonic_count totals from a different source are unrelated and must not
+        # be submitted in the interval that follows an interface change.
+        self._phy_metric_sources: dict[tuple[str, str], tuple[str, str | None]] = {}
+
         # Last ethtool PHY counter sample per (device, port), storing
         # (netdev, ifindex, counters) so the BER baseline resets if the port switches to
         # a different netdev or if the interface is rebound with the same name.
@@ -448,23 +453,29 @@ class InfinibandCheck(AgentCheck):
 
     def _get_netdev_sysfs_root(self) -> str:
         # Derive the sysfs net root corresponding to self.base_path (/sys/class/infiniband
-        # -> /sys/class/net; /host/sys/class/infiniband -> /host/sys/class/net).
-        return os.path.join(os.path.dirname(self.base_path.rstrip("/")), "net")
+        # -> /sys/class/net; /host/sys/class/infiniband -> /host/sys/class/net). The path
+        # is resolved first so a symlinked infiniband_path (/mnt/rdma ->
+        # /sys/class/infiniband) does not derive an invented net root next to the symlink.
+        return os.path.join(os.path.dirname(os.path.realpath(self.base_path)), "net")
 
     def _is_same_netns_interface(self, netdev: str) -> bool:
-        # When host sysfs is mounted under /host without hostNetwork, SIOCETHTOOL still
-        # targets the container's network namespace. Comparing ifindex and MAC address
-        # between the discovered sysfs net root and /sys/class/net prevents labeling a
-        # colliding pod interface's counters as host PHY metrics.
+        # SIOCETHTOOL resolves interface names in the Agent's own network namespace, so a
+        # candidate must be an interface of that namespace. sysfs net directories are
+        # network-namespace tagged: /sys/class/net lists the reading namespace, so a
+        # missing local entry means the discovered interface is not visible here. When
+        # the discovered sysfs root is another mount of the host sysfs (under /host), its
+        # ifindex and address must also match, which rejects colliding names across
+        # namespaces.
         discovered_root = self._get_netdev_sysfs_root()
+        discovered_ifindex = self._read_sysfs_file(os.path.join(discovered_root, netdev, "ifindex"))
+        local_ifindex = self._read_sysfs_file(os.path.join("/sys/class/net", netdev, "ifindex"))
+        if discovered_ifindex is None or local_ifindex is None or discovered_ifindex != local_ifindex:
+            return False
         if os.path.normpath(discovered_root) == "/sys/class/net":
             return True
-        for attr in ("ifindex", "address"):
-            discovered = self._read_sysfs_file(os.path.join(discovered_root, netdev, attr))
-            local = self._read_sysfs_file(os.path.join("/sys/class/net", netdev, attr))
-            if discovered is None or local is None or discovered != local:
-                return False
-        return True
+        discovered_address = self._read_sysfs_file(os.path.join(discovered_root, netdev, "address"))
+        local_address = self._read_sysfs_file(os.path.join("/sys/class/net", netdev, "address"))
+        return discovered_address is not None and discovered_address == local_address
 
     def _get_netdev_ifindex(self, netdev: str) -> str | None:
         return self._read_sysfs_file(os.path.join(self._get_netdev_sysfs_root(), netdev, "ifindex"))
@@ -547,6 +558,17 @@ class InfinibandCheck(AgentCheck):
             self.log.debug("Skipping PHY health metrics for %s %s as no netdev exposes them", device, port)
             return
 
+        ifindex = self._get_netdev_ifindex(netdev)
+
+        # Submit the monotonic_count flavours only when this interval's counters come
+        # from the same interface instance as the previous submission: a replacement
+        # interface's cumulative totals are unrelated to the previous ones, and
+        # submitting them would fabricate a spike of "new" events.
+        source_key = (device, port)
+        source = (netdev, ifindex)
+        submit_counts = self._phy_metric_sources.get(source_key) in (None, source)
+        self._phy_metric_sources[source_key] = source
+
         for counter, metric in PHY_HEALTH_COUNTERS.items():
             if counter not in stats:
                 continue
@@ -554,10 +576,10 @@ class InfinibandCheck(AgentCheck):
             if self.collection_type in {'gauge', 'both'}:
                 self.gauge(metric, value, tags)
 
-            if self.collection_type in {'monotonic_count', 'both'}:
+            if submit_counts and self.collection_type in {'monotonic_count', 'both'}:
                 self.monotonic_count(f"{metric}.count", value, tags)
 
-        self._submit_phy_ber_metrics(device, port, netdev, self._get_netdev_ifindex(netdev), stats, tags)
+        self._submit_phy_ber_metrics(device, port, netdev, ifindex, stats, tags)
 
     def _submit_phy_ber_metrics(
         self,
