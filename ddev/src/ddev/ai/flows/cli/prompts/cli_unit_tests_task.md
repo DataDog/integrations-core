@@ -30,8 +30,9 @@ having its declared value). Mark every unit test module with `pytestmark = pytes
   unparseable output, an optional command failing while the others still report, and the effect of
   each option, including the argv with `sudo` on and off.
 - **Metadata**: in the success case, assert
-  `aggregator.assert_metrics_using_metadata(get_metadata_metrics())` and
-  `aggregator.assert_all_metrics_covered()`.
+  `aggregator.assert_metrics_using_metadata(get_metadata_metrics(), check_submission_type=True)`
+  and `aggregator.assert_all_metrics_covered()`. The check runs in-process, so the aggregator holds
+  submission types, which `check_submission_type=True` maps to the backend types in metadata.
 
 Run `ddev_lint` with fmt=true, then `ddev_test` with pytest_args
 `["-m", "unit", "--cov=datadog_checks.<package>", "--cov-report=term-missing"]`. Cover every line

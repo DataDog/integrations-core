@@ -55,12 +55,15 @@ words, which it must not do.
   named constant with a justifying comment and asserts them with `at_least=0`. Remove those names
   from the metadata mapping returned by `get_metadata_metrics()`, then call
   `aggregator.assert_metrics_using_metadata(filtered_metadata, check_symmetric_inclusion=True,
-  exclude=...)` and `aggregator.assert_all_metrics_covered()`. Never exclude a metric the lab
-  should produce.
+  check_submission_type=..., exclude=...)` and `aggregator.assert_all_metrics_covered()`. The
+  helper takes `check_submission_type` and passes it on. Never exclude a metric the lab should
+  produce.
 - `tests/test_integration.py` (`pytest.mark.integration`, using `dd_environment`) runs the real
-  check once with `dd_run_check` and calls the helper.
-- `tests/test_e2e.py` (`pytest.mark.e2e`) runs `dd_agent_check` and calls the helper; use
-  `rate=True` when a metric needs two samples.
+  check once with `dd_run_check` and calls the helper with `check_submission_type=True`: the check
+  runs in-process, so the aggregator holds submission types.
+- `tests/test_e2e.py` (`pytest.mark.e2e`) runs `dd_agent_check` and calls the helper with
+  `check_submission_type=False`, because the Agent reports backend types; use `rate=True` when a
+  metric needs two samples.
 - When the lab's Compose file mounts `$${DD_LOG_<N>}`, pass `mount_logs=True` to `docker_run`. It
   creates one file per spec `logs` example (entry N is `DD_LOG_<N>`), mounts it into the Agent, and
   sets that entry as the Agent's logs configuration; the product appends to the mounted file. Never
