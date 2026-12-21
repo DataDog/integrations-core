@@ -27,6 +27,10 @@ def tz(minutes: int) -> timezone:
             '2019-02-18T16:00:06-04:30', datetime(2019, 2, 18, 16, 0, 6, tzinfo=tz(-270)), id='negative-offset'
         ),
         pytest.param('2019-02-18T16:00:06+5:30', datetime(2019, 2, 18, 16, 0, 6, tzinfo=tz(330)), id='one-digit-hour'),
+        pytest.param(
+            '2019-02-18T16:00:06-00:30', datetime(2019, 2, 18, 16, 0, 6, tzinfo=tz(-30)), id='negative-zero-hour-offset'
+        ),
+        pytest.param('2019-02-18T16:00:06 ', datetime(2019, 2, 18, 16, 0, 6, tzinfo=tz(0)), id='trailing-space-is-utc'),
     ],
 )
 def test_parse_rfc3339_without_fraction(timestamp: str, expected: datetime):
@@ -58,6 +62,20 @@ def test_parse_rfc3339_fractional_seconds(fraction: str, microsecond: int):
 
 def test_parse_rfc3339_fraction_with_offset():
     assert parse_rfc3339('2019-02-18T16:00:06.5-04:30') == datetime(2019, 2, 18, 16, 0, 6, 500000, tzinfo=tz(-270))
+
+
+@pytest.mark.parametrize(
+    'offset, name',
+    [
+        pytest.param('Z', 'UTC', id='utc'),
+        pytest.param('+05:00', 'UTC+05:00', id='whole-hour'),
+        pytest.param('+05:30', 'UTC+05:30', id='positive'),
+        pytest.param('-04:30', 'UTC-04:30', id='negative'),
+        pytest.param('-00:30', 'UTC-00:30', id='negative-zero-hour'),
+    ],
+)
+def test_parse_rfc3339_tzname(offset: str, name: str):
+    assert parse_rfc3339(f'2019-02-18T16:00:06{offset}').tzname() == name
 
 
 def test_parse_rfc3339_naive_datetime_gets_utc():
