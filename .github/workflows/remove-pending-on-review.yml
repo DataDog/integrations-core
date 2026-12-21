@@ -10,7 +10,7 @@ name: 'Remove pending on review'
 # Trust boundaries:
 #   - The reviewer is github.event.workflow_run.triggering_actor (trusted GitHub
 #     event data). It must be a member of the datadog organization.
-#   - The pull request comes from the workflow_run head repository, branch and SHA,
+#   - The pull request comes from the workflow_run head repository and branch,
 #     never from the triggering run's output.
 #   - pr-review-pending.yml runs from the pull request, so a fork can change when it
 #     fires; this only matters when a Datadog member acts, and at worst removes pending.
@@ -43,7 +43,6 @@ jobs:
         uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
         env:
           REVIEWER: ${{ github.event.workflow_run.triggering_actor.login }}
-          HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
           HEAD_OWNER: ${{ github.event.workflow_run.head_repository.owner.login }}
           HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
         with:
@@ -65,7 +64,8 @@ jobs:
             }
 
             // The commits/pulls API returns nothing for commits of fork pull requests:
-            // look the pull request up by its head branch and check the head SHA.
+            // look the pull request up by its head branch. The head SHA is not checked,
+            // so a push after the review does not keep pending.
             const pulls = await github.rest.pulls.list({
               owner: context.repo.owner,
               repo: context.repo.repo,
@@ -73,7 +73,7 @@ jobs:
               head: `${process.env.HEAD_OWNER}:${process.env.HEAD_BRANCH}`
             });
             for (const pr of pulls.data) {
-              if (pr.head.sha !== process.env.HEAD_SHA || !pr.labels.some(l => l.name === 'pending')) {
+              if (!pr.labels.some(l => l.name === 'pending')) {
                 continue;
               }
               await github.rest.issues.removeLabel({

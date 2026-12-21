@@ -14,7 +14,8 @@ on:
 
 # opened and the code owners' review_requested arrive together: serialize the runs so
 # the labeler syncing labels in one run does not drop the pending and oss/0 labels
-# added by the other. Do not cancel in progress: pending is only added on opened.
+# added by the other. A queued run can still be replaced by a newer one, which then
+# adds the labels itself (see labeler-reusable.yml).
 concurrency:
   group: ${{ github.workflow }}-${{ github.event.pull_request.number }}
   cancel-in-progress: false
