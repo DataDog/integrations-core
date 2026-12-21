@@ -78,8 +78,9 @@ def _legacy_parse_rfc3339(s: str) -> datetime:
     Parse the timestamps the regular expression accepts anywhere in `s`, including some that are not valid RFC 3339.
     """
     match = _re_rfc3339.search(s)
-    # An offset right after the match is one the regular expression cannot read, so it must not default to UTC.
-    if match is None or s[match.end() : match.end() + 1] in ('+', '-'):
+    # Without a captured offset, a sign right after the match starts one the regular expression cannot read, so it
+    # must not default to UTC.
+    if match is None or (match.group(8) in (None, ' ') and s[match.end() : match.end() + 1] in ('+', '-')):
         raise ValueError(
             f'Invalid RFC 3339 timestamp: {s!r}. `parse_rfc3339` only parses RFC 3339 timestamps, '
             'whose offset is `Z` or `+HH:MM`/`-HH:MM`.'

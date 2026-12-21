@@ -100,6 +100,9 @@ def test_parse_rfc3339_tzname(offset: str, name: str):
         pytest.param(
             'finished at 2019-02-18T16:00:06Z', datetime(2019, 2, 18, 16, 0, 6, tzinfo=tz(0)), id='surrounding-text'
         ),
+        pytest.param(
+            '2019-02-18T16:00:06Z-backup', datetime(2019, 2, 18, 16, 0, 6, tzinfo=tz(0)), id='hyphen-after-offset'
+        ),
     ],
 )
 def test_parse_rfc3339_invalid_timestamp_falls_back_with_warning(timestamp: str, expected: datetime):
@@ -115,6 +118,7 @@ def test_parse_rfc3339_invalid_timestamp_falls_back_with_warning(timestamp: str,
         pytest.param('2019-02-18T16:00:06+05 ', id='hour-without-minutes-trailing-space'),
         pytest.param('2019-02-18T16:00:06+0530 ', id='offset-without-colon-trailing-space'),
         pytest.param('finished at 2019-02-18T16:00:06+05', id='hour-without-minutes-surrounding-text'),
+        pytest.param('2019-02-18T16:00:06 +05 ', id='space-before-offset'),
     ],
 )
 def test_parse_rfc3339_unparseable_timestamp_raises(timestamp: str):
