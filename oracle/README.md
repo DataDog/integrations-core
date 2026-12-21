@@ -41,6 +41,13 @@ Skip this step if you are not using Instant Client.
       >> /etc/datadog-agent/environment
       ```
 
+    The Linux dynamic loader ignores `LD_LIBRARY_PATH` for programs that have file capabilities. If you granted the Agent binary a capability with `setcap`, for example to receive logs on a port below 1024, register the library location with `ldconfig` instead:
+
+      ```shell
+      sudo sh -c "echo /u01/app/oracle/product/instantclient_19 > /etc/ld.so.conf.d/oracle-instantclient.conf"
+      sudo ldconfig
+      ```
+
 <!-- xxz tab xxx -->
 
 <!-- xxx tab "Windows" xxx -->
