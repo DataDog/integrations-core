@@ -16,5 +16,14 @@
         "groups": ["hostgroup", "srv_host", "srv_port", "proxysql_server", "proxysql_port"],
         "name": "Status of the MySQL backend servers from ProxySQL perspective.",
         "description": "Returns `CRITICAL` if ProxySQL considers the backend host as SHUNNED or OFFLINE_HARD. Returns `WARNING` if the backend host is `OFFLINE_SOFT`. Returns `OK` otherwise."
+    },
+    {
+        "agent_version": "7.88.0",
+        "integration": "ProxySQL",
+        "check": "proxysql.pgsql.backend.status",
+        "statuses": ["ok", "warning", "critical"],
+        "groups": ["hostgroup", "srv_host", "srv_port", "proxysql_server", "proxysql_port"],
+        "name": "Status of the PostgreSQL backend servers from ProxySQL perspective.",
+        "description": "Returns `CRITICAL` if ProxySQL considers the backend host as SHUNNED or OFFLINE_HARD. Returns `WARNING` if the backend host is `OFFLINE_SOFT`. Returns `OK` otherwise."
     }
 ]

@@ -2,12 +2,19 @@
 # All rights reserved
 # Licensed under a 3-clause BSD style license (see LICENSE)
 
+import logging
+import sqlite3
+from contextlib import closing
+
 import mock
+import pymysql
 import pytest
 
 from datadog_checks.base import AgentCheck
 from datadog_checks.base.errors import ConfigurationError
 from datadog_checks.proxysql import ProxysqlCheck
+from datadog_checks.proxysql.proxysql import PGSQL_ADDITIONAL_METRICS_MAPPING
+from datadog_checks.proxysql.queries import PGSQL_DETECTION_QUERY, STATS_PGSQL_GLOBAL
 
 from .common import create_query_manager, mock_executor
 from .conftest import get_check
@@ -156,3 +163,150 @@ def test_tls_config_legacy(extra_config, expected_http_kwargs, instance_all_metr
     c.get_tls_context()  # need to call this for config values to be saved by _tls_context_wrapper
     actual_options = {k: v for k, v in c._tls_context_wrapper.config.items() if k in expected_http_kwargs}
     assert expected_http_kwargs == actual_options
+
+
+def mock_connection(row: tuple | None = None, error: Exception | None = None) -> mock.MagicMock:
+    connection = mock.MagicMock()
+    cursor = connection.cursor.return_value
+    cursor.execute.side_effect = error
+    cursor.fetchone.return_value = row
+    return connection
+
+
+@pytest.mark.parametrize(
+    'connection, expected',
+    [
+        pytest.param(
+            mock_connection(
+                error=pymysql.err.OperationalError(
+                    1045, 'ProxySQL Admin Error: no such table: stats_pgsql_connection_pool'
+                )
+            ),
+            False,
+            id='missing tables',
+        ),
+        pytest.param(mock_connection(('0', '0')), False, id='empty tables'),
+        pytest.param(mock_connection(('1', '0')), True, id='server configured'),
+        pytest.param(mock_connection(('0', '1')), True, id='user configured'),
+    ],
+)
+@pytest.mark.unit
+def test_pgsql_detection(instance_basic, connection, expected):
+    check = get_check(instance_basic)
+    check._connection = connection
+
+    assert check.pgsql_configured() is expected
+    connection.cursor.return_value.execute.assert_called_once_with(PGSQL_DETECTION_QUERY)
+
+
+@pytest.mark.unit
+def test_pgsql_detection_error_skips_pgsql(caplog, instance_basic):
+    check = get_check(instance_basic)
+    check._connection = mock_connection(error=pymysql.err.OperationalError(2013, 'Lost connection'))
+
+    with caplog.at_level(logging.WARNING):
+        assert check.pgsql_configured() is False
+    assert 'Could not check whether ProxySQL serves PostgreSQL' in caplog.text
+
+
+@pytest.mark.parametrize('configured', [True, False], ids=['configured', 'not configured'])
+@pytest.mark.unit
+def test_pgsql_queries_run_only_when_configured(dd_run_check, instance_all_metrics, configured):
+    check = get_check(instance_all_metrics)
+    check.connect = mock.MagicMock()
+    check.pgsql_configured = lambda: configured
+    executed = []
+    check._query_manager.executor = check.pgsql_query_executor.executor = lambda query: executed.append(query) or []
+
+    dd_run_check(check)
+
+    pgsql_queries = [query for query in executed if 'pgsql' in query]
+    assert len(pgsql_queries) == (1 + len(PGSQL_ADDITIONAL_METRICS_MAPPING) if configured else 0)
+
+
+@pytest.mark.unit
+def test_custom_queries_run_once_with_pgsql(dd_run_check, instance_basic):
+    custom_query = {'query': 'SELECT 7', 'columns': [{'name': 'custom.value', 'type': 'gauge'}]}
+    check = get_check({**instance_basic, 'custom_queries': [custom_query]})
+    check.connect = mock.MagicMock()
+    check.pgsql_configured = lambda: True
+    executed = []
+    check._query_manager.executor = check.pgsql_query_executor.executor = lambda query: executed.append(query) or []
+
+    dd_run_check(check)
+
+    assert executed.count('SELECT 7') == 1
+
+
+@pytest.mark.unit
+def test_pgsql_global_metrics(aggregator, dd_run_check, instance_basic):
+    check = get_check(instance_basic)
+    check.connect = mock.MagicMock()
+    check.pgsql_configured = lambda: True
+    rows = [
+        ('ProxySQL_Uptime', 10),
+        ('SQLite3_memory_bytes', 5),
+        ('Client_Connections_connected', 7),
+        ('Access_Denied_Max_User_Connections', 3),
+        ('PgSQL_Thread_Workers', 4),
+        ('Servers_table_version', 12),
+    ]
+    check.pgsql_query_executor.executor = lambda query: rows if query == 'SELECT * FROM stats_pgsql_global' else []
+    check._query_manager.executor = lambda query: []
+
+    dd_run_check(check)
+
+    tags = ['application:test', 'proxysql_server:{}'.format(instance_basic['host']), 'proxysql_port:6032']
+    aggregator.assert_metric('proxysql.pgsql.client.connections_connected', 7, tags=tags, metric_type=aggregator.GAUGE)
+    aggregator.assert_metric(
+        'proxysql.pgsql.access_denied.max_user_connections', 3, tags=tags, metric_type=aggregator.RATE
+    )
+    aggregator.assert_metric('proxysql.pgsql.thread_workers', 4, tags=tags, metric_type=aggregator.GAUGE)
+    aggregator.assert_all_metrics_covered()
+
+
+@pytest.mark.unit
+def test_query_digest_memory_per_protocol(aggregator, dd_run_check, instance_basic):
+    instance_basic['additional_metrics'] = ['memory_metrics']
+    check = get_check(instance_basic)
+    check.connect = mock.MagicMock()
+    check.pgsql_configured = lambda: True
+    memory_rows = [('mysql_query_digest_memory', 11), ('pgsql_query_digest_memory', 22)]
+    check._query_manager.executor = lambda query: memory_rows if 'stats_memory_metrics' in query else []
+    check.pgsql_query_executor.executor = lambda query: memory_rows[1:] if 'stats_memory_metrics' in query else []
+
+    dd_run_check(check)
+
+    aggregator.assert_metric('proxysql.memory.query_digest_memory', 11)
+    aggregator.assert_metric('proxysql.pgsql.memory.query_digest_memory', 22)
+    aggregator.assert_all_metrics_covered()
+
+
+# As ProxySQL v3.1.14 creates them; the admin interface is SQLite.
+PROXYSQL_3_1_PGSQL_STATS_SCHEMA = [
+    "CREATE TABLE stats_pgsql_global (Variable_Name VARCHAR NOT NULL PRIMARY KEY , Variable_Value VARCHAR NOT NULL)",
+    "CREATE TABLE stats_pgsql_connection_pool (hostgroup INT , srv_host VARCHAR , srv_port INT , status VARCHAR , "
+    "ConnUsed INT , ConnFree INT , ConnOK INT , ConnERR INT , MaxConnUsed INT , Queries INT , Bytes_data_sent INT , "
+    "Bytes_data_recv INT , Latency_us INT)",
+    "CREATE TABLE stats_pgsql_users (username VARCHAR PRIMARY KEY , frontend_connections INT NOT NULL , "
+    "frontend_max_connections INT NOT NULL)",
+    "CREATE TABLE stats_pgsql_query_rules (rule_id INTEGER PRIMARY KEY , hits INT NOT NULL)",
+    "CREATE TABLE stats_pgsql_commands_counters (Command VARCHAR NOT NULL PRIMARY KEY , Total_Time_us INT NOT NULL , "
+    "Total_cnt INT NOT NULL , cnt_100us INT NOT NULL , cnt_500us INT NOT NULL , cnt_1ms INT NOT NULL , "
+    "cnt_5ms INT NOT NULL , cnt_10ms INT NOT NULL , cnt_50ms INT NOT NULL , cnt_100ms INT NOT NULL , "
+    "cnt_500ms INT NOT NULL , cnt_1s INT NOT NULL , cnt_5s INT NOT NULL , cnt_10s INT NOT NULL , cnt_INFs)",
+    "CREATE TABLE stats_memory_metrics (Variable_Name VARCHAR NOT NULL PRIMARY KEY , Variable_Value VARCHAR NOT NULL)",
+]
+
+
+@pytest.mark.parametrize(
+    'query',
+    [pytest.param(STATS_PGSQL_GLOBAL['query'], id='global'), pytest.param(PGSQL_DETECTION_QUERY, id='detection')]
+    + [pytest.param(query['query'], id=group) for group, query in PGSQL_ADDITIONAL_METRICS_MAPPING.items()],
+)
+@pytest.mark.unit
+def test_pgsql_queries_match_proxysql_3_1_schema(query):
+    with closing(sqlite3.connect(':memory:')) as conn:
+        for statement in PROXYSQL_3_1_PGSQL_STATS_SCHEMA:
+            conn.execute(statement)
+        conn.execute('EXPLAIN ' + query)
