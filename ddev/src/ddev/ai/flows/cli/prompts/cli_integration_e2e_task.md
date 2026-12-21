@@ -64,11 +64,12 @@ words, which it must not do.
 - `tests/test_e2e.py` (`pytest.mark.e2e`) runs `dd_agent_check` and calls the helper with
   `check_submission_type=False`, because the Agent reports backend types; use `rate=True` when a
   metric needs two samples.
-- When the lab's Compose file mounts `$${DD_LOG_<N>}`, pass `mount_logs=True` to `docker_run`. It
-  creates one file per spec `logs` example (entry N is `DD_LOG_<N>`), mounts it into the Agent, and
-  sets that entry as the Agent's logs configuration; the product appends to the mounted file. Never
-  set `DD_LOG_<N>` or create those files yourself: a log bind-mount failure usually means
-  `mount_logs` is missing.
+- When the lab's Compose file mounts `$${DD_LOG_<N>}`, pass `mount_logs=True` to `docker_run`
+  and include `agent_type: docker` in the yielded E2E metadata; the pytest plugin requires this
+  explicit value to forward the shared log volumes. `mount_logs` creates one file per spec
+  `logs` example (entry N is `DD_LOG_<N>`), mounts it into the Agent, and sets that entry as the
+  Agent's logs configuration; the product appends to the mounted file. Never set `DD_LOG_<N>`
+  or create those files yourself: a log bind-mount failure usually means `mount_logs` is missing.
 
 ## Run
 
