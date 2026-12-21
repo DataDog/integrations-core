@@ -85,6 +85,53 @@ async def test_run_returns_exact_output_of_docker_exec_without_a_tty(fake_docker
     assert fake_docker.calls()[-1] == ["exec", "--", "varnish", *argv]
 
 
+# Messages as real `docker exec` prints them: start failures on stdout, daemon errors on stderr.
+MISSING_BINARY = b'OCI runtime exec failed: exec failed: unable to start container process: exec: "varnishstat": '
+NOT_EXECUTABLE = b'OCI runtime exec failed: exec failed: unable to start container process: exec: "/etc": '
+
+
+@pytest.mark.parametrize(
+    ("stdout", "stderr", "exit_code", "message"),
+    [
+        pytest.param(
+            MISSING_BINARY + b"executable file not found in $PATH\n",
+            b"",
+            127,
+            "could not start the command",
+            id="missing-binary",
+        ),
+        pytest.param(NOT_EXECUTABLE + b"permission denied\n", b"", 126, "could not start", id="not-executable"),
+        pytest.param(
+            b"", b"Error response from daemon: container abc is not running\n", 1, "could not run", id="daemon"
+        ),
+    ],
+)
+async def test_run_fails_when_docker_cannot_run_the_command(
+    fake_docker: FakeDocker, stdout: bytes, stderr: bytes, exit_code: int, message: str
+):
+    fake_docker.set(stdout=stdout, stderr=stderr, exit_code=exit_code)
+
+    with pytest.raises(LabError, match=message):
+        await DockerComposeLab().run("varnish", ["varnishstat"])
+
+
+@pytest.mark.parametrize(
+    ("stdout", "stderr", "exit_code"),
+    [
+        pytest.param(b"", b"varnishstat: command failed\n", 127, id="command-exits-127"),
+        pytest.param(b"OCI runtime exec failed\n", b"Error response from daemon:\n", 0, id="docker-like-text-exit-0"),
+    ],
+)
+async def test_run_keeps_command_failures_and_output_as_data(
+    fake_docker: FakeDocker, stdout: bytes, stderr: bytes, exit_code: int
+):
+    fake_docker.set(stdout=stdout, stderr=stderr, exit_code=exit_code)
+
+    result = await DockerComposeLab().run("varnish", ["varnishstat"])
+
+    assert result == LabCommandResult(stdout=stdout, stderr=stderr, exit_code=exit_code)
+
+
 @pytest.mark.parametrize(
     ("container", "message"),
     [("missing", "not found: Error: No such container: varnish"), ("exited", "is not running")],

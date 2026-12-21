@@ -9,6 +9,10 @@ from dataclasses import dataclass
 from typing import Final, Protocol
 
 DEFAULT_TIMEOUT: Final = 120.0
+# What `docker exec` prints itself when it cannot start the command (on stdout, exit 126 or 127)
+# or when the daemon refuses the request (on stderr). Neither is output of the command.
+EXEC_START_FAILURE: Final = b"OCI runtime exec failed"
+DAEMON_ERROR: Final = b"Error response from daemon:"
 
 
 @dataclass(frozen=True)
@@ -47,12 +51,16 @@ class DockerComposeLab:
             ["docker", "inspect", "--type", "container", "--format", "{{.State.Running}}", "--", target]
         )
         if running.exit_code != 0:
-            detail = running.stderr.decode("utf-8", errors="replace").strip()
-            raise LabError(f"Lab container {target!r} not found: {detail}")
+            raise LabError(f"Lab container {target!r} not found: {_decode(running.stderr)}")
         if running.stdout.strip() != b"true":
             raise LabError(f"Lab container {target!r} is not running")
         # Docker stops reading its own options at the container name, so only the target needs `--`.
-        return await self._exec(["docker", "exec", "--", target, *argv])
+        result = await self._exec(["docker", "exec", "--", target, *argv])
+        if result.exit_code in (126, 127) and result.stdout.startswith(EXEC_START_FAILURE):
+            raise LabError(f"Docker could not start the command: {_decode(result.stdout)}")
+        if result.exit_code != 0 and result.stderr.startswith(DAEMON_ERROR):
+            raise LabError(f"Docker could not run the command: {_decode(result.stderr)}")
+        return result
 
     async def _exec(self, cmd: list[str]) -> LabCommandResult:
         try:
@@ -78,3 +86,7 @@ class DockerComposeLab:
             await asyncio.shield(proc.communicate())
             raise
         return LabCommandResult(stdout=stdout, stderr=stderr, exit_code=await proc.wait())
+
+
+def _decode(output: bytes) -> str:
+    return output.decode("utf-8", errors="replace").strip()
