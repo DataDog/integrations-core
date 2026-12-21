@@ -222,6 +222,8 @@ STATS_MEMORY_METRICS = {
                 'Auth_memory': {'name': 'memory.auth_memory', 'type': 'gauge'},
                 # memory used to store data related to `stats_mysql_query_digest`
                 'query_digest_memory': {'name': 'memory.query_digest_memory', 'type': 'gauge'},
+                # ProxySQL 3.x reports query_digest_memory per protocol
+                'mysql_query_digest_memory': {'name': 'memory.query_digest_memory', 'type': 'gauge'},
                 # Memory used by the stack of the MySQL threads
                 'stack_memory_mysql_threads': {'name': 'memory.stack_memory_mysql_threads', 'type': 'gauge'},
                 # Memory used by the stack of the admin threads
@@ -250,8 +252,10 @@ STATS_MYSQL_ALL_BACKENDS = {
     #       SELECT  hostgroup, status, COUNT(*) FROM stats_mysql_connection_pool GROUP BY hostgroup, status
     #       The complexity (JOIN, subquery) is only here to always generate a metric (at 0) for all combinations of
     #       status&hostgroup, even when no server exists at the moment in that status & hostgroup.
+    #       The joined table is not aliased `stats`: on ProxySQL 3.x, that alias makes the query fail for a stats-only
+    #       user with "ambiguous column name: hostgroup".
     'query': """
-             SELECT refpairs.hostgroup, refpairs.status, count(stats.srv_host) as count
+             SELECT refpairs.hostgroup, refpairs.status, count(pool.srv_host) as count
              FROM (
                  SELECT DISTINCT(hostgroup), refstatuses.status
                  FROM stats_mysql_connection_pool
@@ -260,8 +264,8 @@ STATS_MYSQL_ALL_BACKENDS = {
                      select 'OFFLINE_SOFT' as status union all select 'OFFLINE_HARD' as status
                  ) refstatuses
              ) refpairs
-             LEFT JOIN stats_mysql_connection_pool stats
-             ON stats.hostgroup=refpairs.hostgroup and stats.status=refpairs.status
+             LEFT JOIN stats_mysql_connection_pool pool
+             ON pool.hostgroup=refpairs.hostgroup and pool.status=refpairs.status
              GROUP BY refpairs.hostgroup, refpairs.status;
              """,
     'columns': [
