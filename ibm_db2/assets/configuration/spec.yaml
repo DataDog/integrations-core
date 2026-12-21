@@ -86,7 +86,7 @@ files:
       - name: index_metrics
         display_priority: 0
         description: |
-          Configure collection of per-index metrics for scans, index-only scans, and key updates.
+          Configure collection of per-index metrics for scans, index-only scans, key updates, and estimated size.
           See the integration documentation for the required grants.
         options:
           - name: enabled
@@ -116,7 +116,7 @@ files:
       - name: table_metrics
         display_priority: 0
         description: |
-          Configure collection of per-table activity metrics.
+          Configure collection of per-table activity and estimated size and row count.
           See the integration documentation for the required grants.
         options:
           - name: enabled

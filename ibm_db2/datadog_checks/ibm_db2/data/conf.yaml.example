@@ -73,7 +73,7 @@ instances:
     #
     # dbm: false
 
-    ## Configure collection of per-index metrics for scans, index-only scans, and key updates.
+    ## Configure collection of per-index metrics for scans, index-only scans, key updates, and estimated size.
     ## See the integration documentation for the required grants.
     #
     # index_metrics:
@@ -88,7 +88,7 @@ instances:
         #
         # limit: 1000
 
-    ## Configure collection of per-table activity metrics.
+    ## Configure collection of per-table activity and estimated size and row count.
     ## See the integration documentation for the required grants.
     #
     # table_metrics:
