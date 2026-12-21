@@ -318,3 +318,31 @@ def test_symlink_loop_does_not_hang():
     fake.add_symlink("/b", "/a")
 
     assert fake.exists("/a") is False
+
+
+def test_binary_writes_are_captured_and_append_to_text_content():
+    fake = MockOSWrapper()
+    fake.add_file("/var/log/app.log", "a")
+
+    with fake.open("/var/log/app.log", "ab") as f:
+        f.write(b"b")
+    with fake.open("/var/run/app.pid", "wb") as f:
+        f.write(b"42")
+
+    assert fake.get_file("/var/log/app.log") == b"ab"
+    assert fake.get_file("/var/run/app.pid") == b"42"
+
+
+def test_walk_bottom_up_yields_children_before_parents():
+    fake = MockOSWrapper()
+    fake.add_file("/root/sub/f.txt")
+
+    assert [entry[0] for entry in fake.walk("/root", topdown=False)] == ["/root/sub", "/root"]
+
+
+def test_unregistered_command_raises_instead_of_returning_a_mock():
+    fake = MockOSWrapper()
+    fake.set_command_output("known", stdout="x")
+
+    with pytest.raises(KeyError, match="unknown"):
+        fake.get_subprocess_output("unknown", None)
