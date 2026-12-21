@@ -10,6 +10,7 @@ from typing import Any
 import pytest
 
 from datadog_checks.base import AgentCheck
+from datadog_checks.base.errors import ConfigurationError
 from datadog_checks.base.utils.models.validation.security import (
     SecurityConfig,
     check_field_trusted_provider,
@@ -550,3 +551,129 @@ def test_secure_field_allowed_when_check_excluded(dd_run_check):
     dd_run_check(check)
 
     assert check.config.tls_cert == '/etc/ssl/cert.pem'
+
+
+# --------------------------------------------------------------------------- #
+# auth_token file reader is gated at the HTTP client chokepoint, so checks that
+# do not load config models (e.g. the generic OpenMetrics check) are covered.
+# --------------------------------------------------------------------------- #
+class ModelLessCheck(AgentCheck):
+    """An AgentCheck that does not load config models, like the v1 OpenMetrics base."""
+
+    def __init__(self, name, init_config, instances, security_config=None):
+        super().__init__(name, init_config, instances)
+        self._injected_security_config = security_config
+
+    @property
+    def security_config(self):
+        if self._injected_security_config is not None:
+            return self._injected_security_config
+        return super().security_config
+
+    def check(self, _):
+        pass
+
+
+def auth_token_file_reader(path):
+    return {
+        'reader': {'type': 'file', 'path': str(path)},
+        'writer': {'type': 'header', 'name': 'Authorization', 'value': 'Bearer <TOKEN>'},
+    }
+
+
+def read_auth_token(check):
+    """Build the check's HTTP client and read its auth token, as the first request does."""
+    http = check.create_http_client()
+    http.handle_auth_token(method='get', url='http://localhost', default_options=http.options)
+    return http.options['headers'].get('Authorization')
+
+
+@pytest.fixture
+def token_file(tmp_path):
+    path = tmp_path / 'token'
+    path.write_text('secret')
+    return path
+
+
+def test_create_http_client_tolerates_check_without_instance():
+    """A check constructed with no instance (e.g. SquidCheck(name, {}, {})) must still build its client."""
+    # An empty instances list leaves self.instance as None, like SquidCheck(name, {}, {}) in CI.
+    check = ModelLessCheck('test', {}, [])
+
+    check.create_http_client()
+
+
+@pytest.mark.parametrize(
+    'field, remapper',
+    [
+        pytest.param('auth_token', None, id='auth_token'),
+        pytest.param('token', {'token': {'name': 'auth_token'}}, id='remapped from another field'),
+    ],
+)
+def test_auth_token_file_reader_blocked_from_untrusted_provider_without_config_models(token_file, field, remapper):
+    """The generic OpenMetrics check never loads config models, so auth_token must be gated before it is read.
+
+    A rejection must hold for every later request on the same client, never falling back to reading the token.
+    """
+    instance = {field: auth_token_file_reader(token_file)}
+    security_config = SecurityConfig(check_name='test', provider='kubernetes', ignore_untrusted_file_params=True)
+    check = ModelLessCheck('test', {}, [instance], security_config=security_config)
+    check.HTTP_CONFIG_REMAPPER = remapper
+    http = check.create_http_client()
+
+    for _ in range(2):
+        with pytest.raises(ConfigurationError, match="auth_token.*not allowed from untrusted provider"):
+            http.handle_auth_token(method='get', url='http://localhost', default_options=http.options)
+
+    assert 'Authorization' not in http.options['headers']
+
+
+@pytest.mark.parametrize(
+    'provider, allowlisted',
+    [pytest.param('file', False, id='trusted provider'), pytest.param('kubernetes', True, id='allowlisted')],
+)
+def test_auth_token_allowed_at_http_client(token_file, provider, allowlisted):
+    instance = {'auth_token': auth_token_file_reader(token_file)}
+    security_config = SecurityConfig(
+        check_name='test',
+        provider=provider,
+        ignore_untrusted_file_params=True,
+        file_paths_allowlist=[str(token_file.parent)] if allowlisted else [],
+    )
+    check = ModelLessCheck('test', {}, [instance], security_config=security_config)
+
+    assert read_auth_token(check) == 'Bearer secret'
+
+
+class InitHttpCheck(AgentCheck):
+    """Configures its HTTP client in `__init__`, before the Agent assigns `provider` (like Marathon)."""
+
+    def __init__(self, name, init_config, instances):
+        super().__init__(name, init_config, instances)
+        self.http.options['timeout'] = (5, 5)
+
+    def check(self, _):
+        pass
+
+
+def test_auth_token_validated_with_provider_assigned_after_init(datadog_agent, monkeypatch, token_file):
+    """Building the client in `__init__` must not judge the config before the Agent assigns its provider."""
+    monkeypatch.setitem(datadog_agent._config, 'integration_ignore_untrusted_file_params', True)
+    monkeypatch.setitem(datadog_agent._config, 'integration_trusted_providers', ['file'])
+    check = InitHttpCheck('test', {}, [{'auth_token': auth_token_file_reader(token_file)}])
+    check.provider = 'file'
+
+    assert check.http.options['timeout'] == (5, 5)
+    http = check.http
+    http.handle_auth_token(method='get', url='http://localhost', default_options=http.options)
+    assert http.options['headers']['Authorization'] == 'Bearer secret'
+
+
+def test_security_config_reflects_provider_assigned_after_early_access():
+    """An early `security_config` read must not pin the empty provider the check has before assignment."""
+    check = AgentCheck('test', {}, [{}])
+    assert check.security_config.provider == ''
+
+    check.provider = 'kubernetes'
+
+    assert check.security_config.provider == 'kubernetes'

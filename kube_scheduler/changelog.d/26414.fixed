@@ -1,0 +1,1 @@
+Detect the health and SLI endpoints on the first check run, after `possible_prometheus_urls` is resolved and the config provider is known.
