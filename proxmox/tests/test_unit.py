@@ -369,6 +369,19 @@ def test_external_tags(dd_run_check, aggregator, instance, datadog_agent):
     )
 
 
+@pytest.mark.parametrize('suffix', [pytest.param(None, id='null'), pytest.param('', id='empty')])
+@pytest.mark.usefixtures('mock_http_get')
+def test_node_hostname_without_suffix(dd_run_check, aggregator, instance, suffix):
+    # A blank `node_hostname_suffix:` key in YAML is loaded as null, not the empty default.
+    new_instance = copy.deepcopy(instance)
+    new_instance['node_hostname_suffix'] = suffix
+    check = ProxmoxCheck('proxmox', {}, [new_instance])
+    dd_run_check(check)
+
+    for metric in ('proxmox.node.up', 'proxmox.ha.quorum'):
+        aggregator.assert_metric(metric, hostname='ip-122-82-3-112')
+
+
 @pytest.mark.usefixtures('mock_http_get')
 @mock.patch("datadog_checks.proxmox.check.get_current_datetime")
 def test_node_hostname_suffix(get_current_datetime, dd_run_check, aggregator, instance, datadog_agent):

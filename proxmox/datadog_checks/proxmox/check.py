@@ -72,6 +72,11 @@ class ProxmoxCheck(AgentCheck, ConfigMixin):
         self.base_tags = [f"proxmox_server:{self.config.proxmox_server}"]
         if self.config.tags:
             self.base_tags.extend(self.config.tags)
+        # A blank key in YAML is loaded as null, which bypasses the empty default.
+        self.node_hostname_suffix = self.config.node_hostname_suffix or ''
+
+    def _node_hostname(self, node: str | None) -> str | None:
+        return f'{node}{self.node_hostname_suffix}' if node else node
 
     def _parse_resource_filters(self, all_resource_filters):
         # Keep a list of resource filters ids (tuple of resource, property and type) that are already registered.
@@ -299,7 +304,7 @@ class ProxmoxCheck(AgentCheck, ConfigMixin):
             quorate = ha_status.get('quorate')
             status_value = status == "OK"
             node = ha_status.get('node')
-            hostname = f'{node}{self.config.node_hostname_suffix}' if node else node
+            hostname = self._node_hostname(node)
             tags = [f'node_status:{status}']
             self.gauge('ha.quorum', status_value, hostname=hostname, tags=tags)
             if isinstance(quorate, int):
@@ -418,7 +423,7 @@ class ProxmoxCheck(AgentCheck, ConfigMixin):
                     hostname = self._get_vm_hostname(vm_id, resource_name, node)
             elif resource_type_remapped == NODE_RESOURCE:
                 resource_tags.add('proxmox_type:host')
-                hostname = f'{node}{self.config.node_hostname_suffix}' if node else node
+                hostname = self._node_hostname(node)
 
             resource_val = {
                 'resource_type': resource_type_remapped,
