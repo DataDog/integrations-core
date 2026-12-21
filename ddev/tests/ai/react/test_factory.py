@@ -102,7 +102,7 @@ async def test_task_prompts_include_path_context_from_a_repository_subdirectory(
     logger = AgentLogger(log_root)
     logger.subscribe(events)
     resources = RunResources(
-        providers, FileAccessPolicy(tmp_path, "my_integration"), {"agent": config}, events, run_root=tmp_path
+        providers, FileAccessPolicy(tmp_path, "my_integration"), {"agent": config}, events, http_responses_dir=tmp_path
     )
     response = AgentResponse(
         stop_reason=StopReason.END_TURN,
@@ -141,7 +141,11 @@ async def test_integration_folder_is_shown_only_when_a_task_opens_a_conversation
     providers.register("test", provider)
     config = make_agent_config(provider="test", tools=[])
     resources = RunResources(
-        providers, FileAccessPolicy(tmp_path, "my_integration"), {"agent": config}, RunEvents(), run_root=tmp_path
+        providers,
+        FileAccessPolicy(tmp_path, "my_integration"),
+        {"agent": config},
+        RunEvents(),
+        http_responses_dir=tmp_path,
     )
     response = AgentResponse(
         stop_reason=StopReason.END_TURN,

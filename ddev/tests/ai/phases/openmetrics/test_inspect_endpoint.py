@@ -29,6 +29,7 @@ from ddev.ai.phases.openmetrics.inspect_endpoint import (
 )
 from ddev.ai.run_events import RunEvents
 from ddev.ai.runtime.checkpoints import CheckpointManager, CheckpointTokenInfo, FailedCheckpoint, SuccessCheckpoint
+from ddev.ai.runtime.run_paths import RunPaths
 from ddev.event_bus.exceptions import MessageProcessingError
 
 from ..helpers import StubBus
@@ -126,7 +127,7 @@ def _make_phase(
     phase_id: str = PHASE_ID,
     runtime_variables: dict[str, object] | None = None,
 ) -> tuple[InspectEndpointPhase, CheckpointManager]:
-    checkpoint_mgr = CheckpointManager(flow_dir / "checkpoints.yaml")
+    checkpoint_mgr = CheckpointManager(RunPaths(flow_dir))
     context = FlowContext(
         runtime_variables=(
             runtime_variables if runtime_variables is not None else _endpoint_variables((ENDPOINT_NAME, ENDPOINT_URL))

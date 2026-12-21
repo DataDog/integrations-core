@@ -256,6 +256,7 @@ class ExecutionScreen(TogoScreen):
     def _build_real_orchestrator(self, events: RunEvents) -> PhaseOrchestrator:
         """Construct the real PhaseOrchestrator for production use."""
         from ddev.ai.runtime.orchestrator import PhaseOrchestrator
+        from ddev.ai.runtime.run_paths import RunPaths
         from ddev.ai.tools.fs.file_access_policy import FileAccessPolicy
 
         write_root = Path(self.togo_app.ddev_app.repo.path)
@@ -289,7 +290,7 @@ class ExecutionScreen(TogoScreen):
         return PhaseOrchestrator(
             resolved_flow=self.flow,
             phase_registry=self.togo_app.phase_registry,
-            checkpoint_path=run_dir / "checkpoints.yaml",
+            run_paths=RunPaths(run_dir),
             runtime_variables=runtime_variables,
             provider_registry=self.togo_app.provider_registry,
             file_access_policy=FileAccessPolicy(write_root=write_root, integration_name=integration),

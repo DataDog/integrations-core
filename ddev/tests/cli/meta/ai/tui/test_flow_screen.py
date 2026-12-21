@@ -24,6 +24,7 @@ from ddev.ai.config.models import (
     TaskConfig,
 )
 from ddev.ai.phases.registry import PhaseRegistry
+from ddev.ai.runtime.run_paths import RunPaths
 from ddev.cli.meta.ai.tui.app import TogoApp
 
 from .conftest import StaticConfigurationEngine
@@ -122,7 +123,7 @@ def _write_incomplete_run(tmp_path: Path, flow: ResolvedFlow) -> Path:
 
     run_dir = tmp_path / flow_slug(flow)
     run_dir.mkdir(parents=True)
-    (run_dir / "checkpoints.yaml").write_text(_incomplete_checkpoints_yaml(flow))
+    RunPaths(run_dir).checkpoints_file.write_text(_incomplete_checkpoints_yaml(flow))
     return tmp_path
 
 
@@ -178,7 +179,7 @@ def test_has_resumable_run_all_phases_complete(tmp_path: Path) -> None:
     total_output: 100
   memory_path: {entry.phase}_memory.md
 """
-    (run_dir / "checkpoints.yaml").write_text(checkpoints_yaml)
+    RunPaths(run_dir).checkpoints_file.write_text(checkpoints_yaml)
     assert not has_resumable_run(flow, runs_dir=tmp_path)
 
 
@@ -225,7 +226,7 @@ def test_has_resumable_run_failed_checkpoint(tmp_path: Path) -> None:
     run_dir.mkdir()
     # Write a failed checkpoint for the first phase only
     first_phase = flow.flow[0].phase
-    (run_dir / "checkpoints.yaml").write_text(
+    RunPaths(run_dir).checkpoints_file.write_text(
         f"{first_phase}:\n"
         "  status: failed\n"
         "  started_at: '2024-01-01T00:00:00'\n"
