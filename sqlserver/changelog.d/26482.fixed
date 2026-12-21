@@ -1,1 +1,1 @@
-Keep Always On availability group and cluster member metrics when the node loses WSFC quorum, omitting the `failover_cluster` tag.
+Keep Always On availability group replica and database metrics, without the `failover_cluster` tag, when the node loses WSFC quorum.

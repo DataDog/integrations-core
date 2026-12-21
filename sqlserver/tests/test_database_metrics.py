@@ -248,8 +248,8 @@ def test_sqlserver_file_stats_metrics(
     'failover_cluster',
     [
         pytest.param('rds_cluster', id='with_cluster'),
-        # sys.dm_hadr_cluster returns no row when the WSFC node has no quorum: AG and member metrics
-        # must still be emitted, without the failover_cluster tag.
+        # sys.dm_hadr_cluster and sys.dm_hadr_cluster_members return no row when the WSFC node has no
+        # quorum: AG metrics must still be emitted, without the failover_cluster tag.
         pytest.param(None, id='quorum_lost'),
     ],
 )
@@ -295,7 +295,9 @@ def test_sqlserver_ao_metrics(
     mocked_ao_failover_cluster = (
         [('node_majority', 'normal_quorum', failover_cluster, 1, 1)] if failover_cluster else []
     )
-    mocked_ao_failover_cluster_member = [('08cd6223c153', 'cluster_node', 'up', failover_cluster, 1, 1, 1)]
+    mocked_ao_failover_cluster_member = (
+        [('08cd6223c153', 'cluster_node', 'up', failover_cluster, 1, 1, 1)] if failover_cluster else []
+    )
 
     sqlserver_check = SQLServer(CHECK_NAME, init_config, [instance_docker_metrics])
 
