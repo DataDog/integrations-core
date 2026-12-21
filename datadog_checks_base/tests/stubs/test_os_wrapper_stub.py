@@ -286,3 +286,46 @@ def test_reading_return_value_keeps_the_filesystem_backing():
 
     assert fake.exists("/etc/app.conf") is True
     assert fake.exists("/missing") is False
+
+
+def test_file_symlink_is_followed():
+    fake = MockOSWrapper()
+    fake.add_file("/data/real.conf", "x")
+    fake.add_symlink("/etc/app.conf", "/data/real.conf")
+
+    assert fake.islink("/etc/app.conf") is True
+    assert fake.exists("/etc/app.conf") is True
+    assert fake.isfile("/etc/app.conf") is True
+    assert fake.getsize("/etc/app.conf") == 1
+    with fake.open("/etc/app.conf") as f:
+        assert f.read() == "x"
+
+
+def test_directory_symlink_is_followed_in_paths():
+    fake = MockOSWrapper()
+    fake.add_file("/data/conf.d/app.yaml", "y")
+    fake.add_symlink("/etc/conf.d", "/data/conf.d")
+
+    assert fake.isdir("/etc/conf.d") is True
+    assert fake.listdir("/etc/conf.d") == ["app.yaml"]
+    assert [entry.path for entry in fake.scandir("/etc/conf.d")] == ["/etc/conf.d/app.yaml"]
+    with fake.open("/etc/conf.d/app.yaml") as f:
+        assert f.read() == "y"
+
+
+def test_dangling_symlink_does_not_exist():
+    fake = MockOSWrapper()
+    fake.add_symlink("/etc/broken")
+
+    assert fake.islink("/etc/broken") is True
+    assert fake.exists("/etc/broken") is False
+    with pytest.raises(FileNotFoundError):
+        fake.open("/etc/broken")
+
+
+def test_symlink_loop_does_not_hang():
+    fake = MockOSWrapper()
+    fake.add_symlink("/a", "/b")
+    fake.add_symlink("/b", "/a")
+
+    assert fake.exists("/a") is False

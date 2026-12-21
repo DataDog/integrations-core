@@ -175,9 +175,9 @@ class MockOSWrapper:
         # assign one. Subprocess methods stay bare until set_command_output.
         filesystem = {
             'open': self._open_impl,
-            'exists': lambda p: self._norm(p) in self._files or self._norm(p) in self._dirs,
-            'isfile': lambda p: self._norm(p) in self._files,
-            'isdir': lambda p: self._norm(p) in self._dirs,
+            'exists': lambda p: self._follow(p) in self._files or self._follow(p) in self._dirs,
+            'isfile': lambda p: self._follow(p) in self._files,
+            'isdir': lambda p: self._follow(p) in self._dirs,
             'islink': lambda p: self._norm(p) in self._links,
             'getsize': self._getsize_impl,
             'listdir': self._listdir_impl,
@@ -227,6 +227,23 @@ class MockOSWrapper:
         # Preserve root "/" but drop a single trailing slash elsewhere.
         return p if p == "/" else p.rstrip("/")
 
+    def _follow(self, path: str | os.PathLike) -> str | None:
+        """Resolve registered symlinks anywhere in `path`, or return None for a dangling link or a loop."""
+        p = self._norm(path)
+        # Matches the kernel's limit on links followed in a single lookup.
+        for _ in range(40):
+            link = next(
+                (key for key in sorted(self._links, key=len, reverse=True) if p == key or p.startswith(key + "/")),
+                None,
+            )
+            if link is None:
+                return p
+            target = self._links[link]
+            if not target:
+                return None
+            p = target + p[len(link) :]
+        return None
+
     def _register_parents(self, path: str) -> None:
         parent = os.path.dirname(path)
         while parent and parent not in self._dirs:
@@ -236,7 +253,7 @@ class MockOSWrapper:
             parent = os.path.dirname(parent)
 
     def _open_impl(self, path, mode="r", *args, **kwargs):
-        p = self._norm(path)
+        p = self._follow(path) or self._norm(path)
         binary = "b" in mode
         writing = any(flag in mode for flag in ("w", "a", "x"))
         if writing:
@@ -260,7 +277,7 @@ class MockOSWrapper:
         return io.StringIO(data)
 
     def _getsize_impl(self, path):
-        p = self._norm(path)
+        p = self._follow(path) or self._norm(path)
         if p not in self._files:
             raise FileNotFoundError(errno.ENOENT, os.strerror(errno.ENOENT), p)
         content = self._files[p]
@@ -306,17 +323,20 @@ class MockOSWrapper:
         return sorted(c for c in candidates if matcher.match(c))
 
     def _listdir_impl(self, path="."):
-        p = self._norm(path)
+        p = self._follow(path) or self._norm(path)
         if p not in self._dirs:
             raise FileNotFoundError(errno.ENOENT, os.strerror(errno.ENOENT), p)
         return sorted({os.path.basename(child) for child in self._children(p)})
 
     def _scandir_impl(self, path="."):
-        p = self._norm(path)
+        p = self._follow(path) or self._norm(path)
         if p not in self._dirs:
             raise FileNotFoundError(errno.ENOENT, os.strerror(errno.ENOENT), p)
+        # Like os.scandir, entry paths are joined to the requested path, not to a symlink's target.
+        requested = self._norm(path).rstrip("/")
         entries = [
-            DirEntry(os.path.basename(child), child, is_dir=child in self._dirs) for child in sorted(self._children(p))
+            DirEntry(os.path.basename(child), f"{requested}/{os.path.basename(child)}", is_dir=child in self._dirs)
+            for child in sorted(self._children(p))
         ]
         return _ScandirResult(entries)
 
