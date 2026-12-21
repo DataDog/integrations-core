@@ -210,17 +210,105 @@ def test_parse_factory(data, regex, expected_result):
 
 
 def test_base_tags(dd_run_check, instance):
+    original_tags = list(instance['tags'])
+    check = TibcoEMSCheck('tibco_ems', {}, [instance])
+    check.run_tibco_command = MagicMock(return_value=mock_output('show_all'))
+
+    for _ in range(4):
+        dd_run_check(check)
+        assert check.tags == original_tags
+        assert instance['tags'] == original_tags
+
+
+def test_dynamic_server_tags_do_not_duplicate_across_runs(dd_run_check, aggregator, instance):
+    original_tags = list(instance['tags'])
+    check = TibcoEMSCheck('tibco_ems', {}, [instance])
+    check.run_tibco_command = MagicMock(return_value=mock_output('show_all'))
+
+    dd_run_check(check)
+    aggregator.reset()
+    dd_run_check(check)
+
+    for metric_name in ('tibco_ems.server.client_connections', 'tibco_ems.queue.pending_messages'):
+        metrics = aggregator.metrics(metric_name)
+        assert metrics
+        for metric in metrics:
+            assert metric.tags.count('server_version:10.1.0') == 1
+            assert metric.tags.count('server_hostname:d3ce69f9df4f') == 1
+
+    assert check.tags == original_tags
+    assert instance['tags'] == original_tags
+
+
+def test_dynamic_server_tags_replace_old_values_between_runs(dd_run_check, aggregator, instance):
+    original_tags = list(instance['tags'])
     check = TibcoEMSCheck('tibco_ems', {}, [instance])
     check.run_tibco_command = MagicMock(return_value=mock_output('show_all'))
     dd_run_check(check)
-    assert len(check.tags) == 3
+    aggregator.reset()
 
-    dd_run_check(check)
-    dd_run_check(check)
+    upgraded_output = mock_output('show_all').replace(b'10.1.0', b'10.2.0').replace(b'd3ce69f9df4f', b'newhost')
+    check.run_tibco_command = MagicMock(return_value=upgraded_output)
     dd_run_check(check)
 
-    # assert the lenght of tags does not grow indefinitely
-    assert len(check.tags) == 3
+    for metric_name in (
+        'tibco_ems.server.client_connections',
+        'tibco_ems.queue.pending_messages',
+        'tibco_ems.topic.pending_messages',
+    ):
+        metrics = aggregator.metrics(metric_name)
+        assert metrics
+        for metric in metrics:
+            assert metric.tags.count('server_version:10.2.0') == 1
+            assert 'server_version:10.1.0' not in metric.tags
+            assert metric.tags.count('server_hostname:newhost') == 1
+            assert 'server_hostname:d3ce69f9df4f' not in metric.tags
+            assert 'optional:tag1' in metric.tags
+
+    assert check.tags == original_tags
+    assert instance['tags'] == original_tags
+
+
+def test_dynamic_server_tags_isolated_between_instances(dd_run_check, aggregator):
+    instance_one = {
+        'host': 'localhost',
+        'port': 7222,
+        'username': 'admin',
+        'password': 'admin',
+        'tags': ['instance:one'],
+    }
+    instance_two = {
+        'host': 'localhost',
+        'port': 7222,
+        'username': 'admin',
+        'password': 'admin',
+        'tags': ['instance:two'],
+    }
+    check_one = TibcoEMSCheck('tibco_ems', {}, [instance_one])
+    check_two = TibcoEMSCheck('tibco_ems', {}, [instance_two])
+    check_one.run_tibco_command = MagicMock(
+        return_value=mock_output('show_all').replace(b'10.1.0', b'1.1.0').replace(b'd3ce69f9df4f', b'host-one')
+    )
+    check_two.run_tibco_command = MagicMock(
+        return_value=mock_output('show_all').replace(b'10.1.0', b'2.2.0').replace(b'd3ce69f9df4f', b'host-two')
+    )
+
+    dd_run_check(check_one)
+    aggregator.reset()
+    dd_run_check(check_two)
+
+    metrics = aggregator.metrics('tibco_ems.queue.pending_messages')
+    assert metrics
+    for metric in metrics:
+        assert 'server_version:2.2.0' in metric.tags
+        assert 'server_version:1.1.0' not in metric.tags
+        assert 'server_hostname:host-two' in metric.tags
+        assert 'server_hostname:host-one' not in metric.tags
+        assert 'instance:two' in metric.tags
+        assert 'instance:one' not in metric.tags
+
+    assert instance_one['tags'] == ['instance:one']
+    assert instance_two['tags'] == ['instance:two']
 
 
 def test_use_ssl_server_string(instance):

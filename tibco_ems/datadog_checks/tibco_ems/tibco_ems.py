@@ -35,7 +35,7 @@ class TibcoEMSCheck(AgentCheck):
             server_string = TCP_CONNECTION_STRING.format(host, port)
         else:
             server_string = SSL_CONNECTION_STRING.format(host, port)
-        self.tags = self.instance.get('tags', [])
+        self.tags = list(self.instance.get('tags', []))
 
         self.cmd = tibemsadmin_cmd + [
             '-server',
@@ -71,6 +71,9 @@ class TibcoEMSCheck(AgentCheck):
                     self.log.error('Error parsing command %s: %s', command, e)
                     continue
 
+        # Dynamic tags derived from the command output are scoped to a single run so they do not
+        # accumulate in self.tags or mutate the configured instance tags across runs.
+        run_tags = list(self.tags)
         for command, metric_info in parsed_data.items():
             self.log.debug("Processing output from %s command", command)
             metric_keys = SHOW_METRIC_DATA[command]['metric_keys']
@@ -78,12 +81,12 @@ class TibcoEMSCheck(AgentCheck):
             metric_prefix = SHOW_METRIC_DATA[command]['metric_prefix']
 
             if command == 'show server':
-                self._submit_metrics_factory(metric_prefix, metric_info, metric_keys, tag_keys)
+                self._submit_metrics_factory(metric_prefix, metric_info, metric_keys, tag_keys, run_tags)
             else:
                 if SHOW_METRIC_DATA[command].get('aggregate'):
                     metric_info = self._aggregate_metric_entries(metric_info, metric_keys, tag_keys)
                 for metric_entry in metric_info:
-                    self._submit_metrics_factory(metric_prefix, metric_entry, metric_keys, tag_keys)
+                    self._submit_metrics_factory(metric_prefix, metric_entry, metric_keys, tag_keys, run_tags)
 
     def run_tibco_command(self):
         try:
@@ -230,20 +233,20 @@ class TibcoEMSCheck(AgentCheck):
 
         return list(aggregated_entries.values())
 
-    def _submit_metrics_factory(self, prefix, metric_data, metric_names, tag_keys):
+    def _submit_metrics_factory(self, prefix, metric_data, metric_names, tag_keys, run_tags):
         self.log.debug("Submitting %s metrics (%s tags) for %s", len(metric_names), len(tag_keys), prefix)
         tags = []
         for key in tag_keys:
             if prefix == 'server':
-                # Add server tags to all metrics
+                # Add server tags to all metrics for the remainder of this run
                 server_tag = f"server_{key}:{metric_data[key]}"
-                if server_tag not in self.tags:
-                    self.tags.append(server_tag)
+                if server_tag not in run_tags:
+                    run_tags.append(server_tag)
             else:
                 if metric_data.get(key):
                     tags.append(f"{key}:{metric_data[key]}")
 
-        tags.extend(self.tags)
+        tags.extend(run_tags)
         for metric_name in metric_names:
             metric_info = metric_data[metric_name]
             if metric_name in metric_data:
