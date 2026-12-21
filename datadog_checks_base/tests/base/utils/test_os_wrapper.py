@@ -957,3 +957,58 @@ class TestEffectivePath:
             _enforcing_wrapper(allowed).copy(str(source), str(sink))
 
         assert not (outside / "data").exists()
+
+
+@pytest.mark.skipif(os.name != 'posix', reason="cwd-relative program resolution applies to POSIX launches")
+def test_relative_path_entry_resolves_from_launch_cwd(tmp_path, monkeypatch):
+    """A child resolves a relative PATH entry from its own cwd, so validation must too."""
+    agent_cwd = tmp_path / "agent"
+    agent_cwd.mkdir()
+    launch_cwd = tmp_path / "launch"
+    (launch_cwd / "bin").mkdir(parents=True)
+    _make_tool(launch_cwd / "bin", "rtool")
+    monkeypatch.chdir(agent_cwd)
+    validator = TrustedProviderValidator(_sec(allowlist=[str(agent_cwd)]))
+
+    with pytest.raises(PermissionError, match="launch"):
+        validator.check_exec(["rtool"], cwd=str(launch_cwd), path="bin")
+
+
+@pytest.mark.skipif(os.name != 'posix', reason="subprocess accepts a bytes cwd on POSIX")
+def test_relative_program_with_bytes_cwd_is_validated(tmp_path):
+    _make_tool(tmp_path, "tool")
+    validator = TrustedProviderValidator(_sec(allowlist=[str(tmp_path)]))
+
+    assert validator.check_exec(["./tool"], cwd=os.fsencode(tmp_path)) is None
+
+
+@pytest.mark.skipif(os.name != 'posix', reason="an empty PATH entry selects the current directory on POSIX")
+def test_which_validates_the_file_it_returns(tmp_path, monkeypatch):
+    """With an empty PATH entry, `which` returns a bare name that must not be searched for again."""
+    local = tmp_path / "local"
+    local.mkdir()
+    _make_tool(local, "mytool")
+    allowed_bin = tmp_path / "allowed"
+    allowed_bin.mkdir()
+    _make_tool(allowed_bin, "mytool")
+    monkeypatch.setenv("PATH", str(allowed_bin))
+    monkeypatch.chdir(local)
+    wrapper = OSWrapper(TrustedProviderValidator(_sec(allowlist=[str(allowed_bin)])))
+
+    with pytest.raises(PermissionError, match="local"):
+        wrapper.which("mytool", path=os.pathsep)
+
+
+def test_copy_validates_the_destination_before_probing_it(tmp_path):
+    src = tmp_path / "src.txt"
+    src.write_text("x")
+    dst = tmp_path / "dst"
+    dst.mkdir()
+    validator = RecordingValidator(deny_paths=[str(dst)])
+    wrapper = OSWrapper(validator)
+
+    with mock.patch("os.path.isdir", wraps=os.path.isdir) as isdir:
+        with pytest.raises(PermissionError):
+            wrapper.copy(str(src), str(dst))
+
+    isdir.assert_not_called()

@@ -35,8 +35,12 @@ def _resolve_program(program: str, cwd: "StrPath | None" = None, path: "str | No
     """
     if os.sep in program or (os.altsep and os.altsep in program):
         if cwd is not None and not os.path.isabs(program):
-            return os.path.join(os.fspath(cwd), program)
+            return os.path.join(os.fsdecode(cwd), program)
         return program
+    if cwd is not None:
+        # The child searches PATH after changing to `cwd`, so relative and empty entries resolve from there.
+        entries = os.get_exec_path() if path is None else path.split(os.pathsep)
+        path = os.pathsep.join(os.path.join(os.fsdecode(cwd), entry) for entry in entries)
     return shutil.which(program, path=path) or program
 
 
@@ -337,16 +341,19 @@ class OSWrapper:
         return path
 
     def which(self, cmd: str, mode: int = os.F_OK | os.X_OK, path: "str | None" = None) -> "str | None":
-        # Validate the result of the lookup the caller asked for, not a default-PATH lookup.
+        # Validate the file the caller's lookup found. An empty PATH entry yields a bare name, which
+        # must not be searched for again on the default PATH.
         resolved = shutil.which(cmd, mode=mode, path=path)
-        self._validator.check_exec([cmd if resolved is None else resolved])
+        self._validator.check_exec([cmd if resolved is None else os.path.abspath(resolved)])
         return resolved
 
     def copy(self, src: StrPath, dst: StrPath, *, follow_symlinks: bool = True) -> str:
         self._validator.check_path(src, "r")
+        # Validate the destination before probing it, so a denied path is never touched.
+        self._validator.check_path(dst, "w")
         # Like shutil.copy, a directory destination receives a file named after the source.
-        target = os.path.join(dst, os.path.basename(src)) if os.path.isdir(dst) else dst
-        self._validator.check_path(target, "w")
+        if os.path.isdir(dst):
+            self._validator.check_path(os.path.join(dst, os.path.basename(src)), "w")
         return shutil.copy(src, dst, follow_symlinks=follow_symlinks)
 
     @staticmethod
