@@ -260,6 +260,49 @@ DATA = unchecked_os.open('bundled.json')
 """
 
 
+SINGLETON_ALIASED = """\
+from datadog_checks.base import AgentCheck
+from datadog_checks.base.utils.os_wrapper import unchecked_os as uos
+
+
+class MyCheck(AgentCheck):
+    def check(self, _):
+        uos.open(self.instance['path'])
+"""
+
+SINGLETON_MODULE_QUALIFIED = """\
+from datadog_checks.base import AgentCheck
+from datadog_checks.base.utils import os_wrapper
+
+
+class MyCheck(AgentCheck):
+    def check(self, _):
+        os_wrapper.unchecked_os.run([self.instance['binary']])
+"""
+
+SINGLETON_PASSED_TO_HELPER = """\
+from datadog_checks.base import AgentCheck
+from datadog_checks.base.utils.os_wrapper import unchecked_os
+
+from .helpers import read_config
+
+
+class MyCheck(AgentCheck):
+    def check(self, _):
+        read_config(unchecked_os, self.instance['path'])
+"""
+
+SINGLETON_IN_PDH_CHECK = """\
+from datadog_checks.base.checks.win.winpdh_base import PDHBaseCheck
+from datadog_checks.base.utils.os_wrapper import unchecked_os
+
+
+class MyCheck(PDHBaseCheck):
+    def check(self, _):
+        unchecked_os.open(self.instance['path'])
+"""
+
+
 def _write_check(repo_path, name, source):
     write_file(repo_path / name, 'manifest.json', '{}')
     write_file(repo_path / name / 'datadog_checks' / name, '__init__.py', '')
@@ -282,6 +325,11 @@ def repo_with(fake_repo):
         pytest.param(RAW_SUBPROCESS, ['subprocess.run'], id='raw-subprocess'),
         pytest.param(RAW_OS_OPEN, ['os.open'], id='raw-os-open'),
         pytest.param(SINGLETON_IN_CHECK_CLASS, ['unchecked_os', 'self.os'], id='singleton-in-check-module'),
+        pytest.param(SINGLETON_ALIASED, ['unchecked_os'], id='singleton-aliased'),
+        pytest.param(SINGLETON_MODULE_QUALIFIED, ['unchecked_os'], id='singleton-module-qualified'),
+        # Passing the singleton to a helper hands it the same no-op validator.
+        pytest.param(SINGLETON_PASSED_TO_HELPER, ['unchecked_os'], id='singleton-passed-to-helper'),
+        pytest.param(SINGLETON_IN_PDH_CHECK, ['unchecked_os'], id='singleton-in-pdh-check'),
         # `from os import scandir` evades dotted-name matching.
         pytest.param(FROM_IMPORT_EVASION, ['os.scandir', 'os.path.exists'], id='from-import'),
         pytest.param(ALIASED_IMPORT_EVASION, ['subprocess.run'], id='from-import-alias'),

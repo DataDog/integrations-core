@@ -66,7 +66,28 @@ MEDIATED_CALLS = frozenset(
     }
 )
 
-CHECK_BASE_NAMES = frozenset({'AgentCheck', 'OpenMetricsBaseCheck', 'OpenMetricsBaseCheckV2'})
+# Every base class in datadog_checks.base that derives from AgentCheck.
+CHECK_BASE_NAMES = frozenset(
+    {
+        'AgentCheck',
+        'DatabaseCheck',
+        'GenericPrometheusCheck',
+        'KubeLeaderElectionBaseCheck',
+        'KubeletBase',
+        'LogCrawlerCheck',
+        'NetworkCheck',
+        'OpenMetricsBaseCheck',
+        'OpenMetricsBaseCheckV2',
+        'PDHBaseCheck',
+        'PerfCountersBaseCheck',
+        'PerfCountersBaseCheckWithLegacySupport',
+        'PrometheusCheck',
+        'WinWMICheck',
+    }
+)
+
+OS_WRAPPER_MODULE = 'datadog_checks.base.utils.os_wrapper'
+SINGLETON = 'unchecked_os'
 
 # `from os import scandir` binds a bare name that dotted matching cannot see, so
 # these imports are tracked and their local names resolved back to dotted form.
@@ -103,21 +124,51 @@ def _imported_aliases(tree: ast.Module) -> dict[str, str]:
 
 
 def _module_aliases(tree: ast.Module) -> dict[str, str]:
-    """Map local names bound to a mediated module, such as `sp` in `import subprocess as sp`."""
+    """Map local names bound to a mediated module, such as `sp` in `import subprocess as sp`.
+
+    The OS wrapper module is tracked too, so `os_wrapper.unchecked_os` resolves to the singleton.
+    """
     import ast
 
+    tracked = MEDIATED_MODULES | {OS_WRAPPER_MODULE}
     modules = {}
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
             for imported in node.names:
-                if imported.asname and imported.name in MEDIATED_MODULES:
+                if imported.asname and imported.name in tracked:
                     modules[imported.asname] = imported.name
         elif isinstance(node, ast.ImportFrom) and node.module:
             for imported in node.names:
                 qualified = f'{node.module}.{imported.name}'
-                if qualified in MEDIATED_MODULES:
+                if qualified in tracked:
                     modules[imported.asname or imported.name] = qualified
     return modules
+
+
+def _singleton_names(tree: ast.Module) -> set[str]:
+    """Local names bound to the `unchecked_os` singleton, including `import ... as` aliases."""
+    import ast
+
+    names = {SINGLETON}
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom) and node.module == OS_WRAPPER_MODULE:
+            names.update(imported.asname or imported.name for imported in node.names if imported.name == SINGLETON)
+    return names
+
+
+def _singleton_references(tree: ast.Module, modules: dict[str, str]) -> list[int]:
+    """Line numbers of every reference to the singleton, whether called, passed or assigned."""
+    import ast
+
+    names = _singleton_names(tree)
+    lines = []
+    for node in ast.walk(tree):
+        if isinstance(node, ast.Name) and isinstance(node.ctx, ast.Load) and node.id in names:
+            lines.append(node.lineno)
+        elif isinstance(node, ast.Attribute) and node.attr == SINGLETON:
+            if _dotted_name(node.value, modules) == OS_WRAPPER_MODULE:
+                lines.append(node.lineno)
+    return lines
 
 
 def _dotted_name(node: ast.AST, modules: dict[str, str] | None = None) -> str | None:
@@ -254,13 +305,16 @@ def validate_file(path: str, display_path: str | None = None) -> list[str]:
                 f'`self.os` so config-derived paths are validated. If the path cannot '
                 f'come from config, add an inline `# {WAIVER}` comment.'
             )
-        elif check_module and dotted.startswith('unchecked_os.') and not waived(node.lineno):
-            errors.append(
-                f'{shown}:{node.lineno}: uses the module-level `unchecked_os` singleton in a check '
-                f'module. That singleton is bound to the no-op validator and can never enforce '
-                f'anything. Use `self.os`, or pass it into module-level helpers. If this '
-                f'path cannot come from config, add an inline `# {WAIVER}` comment.'
-            )
+
+    if check_module:
+        for lineno in _singleton_references(tree, modules):
+            if not waived(lineno):
+                errors.append(
+                    f'{shown}:{lineno}: uses the module-level `unchecked_os` singleton in a check '
+                    f'module. That singleton is bound to the no-op validator and can never enforce '
+                    f'anything. Use `self.os`, or pass it into module-level helpers. If this '
+                    f'path cannot come from config, add an inline `# {WAIVER}` comment.'
+                )
 
     return errors
 
