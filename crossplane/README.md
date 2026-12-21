@@ -6,7 +6,7 @@ This check monitors [Crossplane][1] through the Datadog Agent.
 
 Crossplane is an open source, CNCF control plane framework built on Kubernetes that lets platform teams extend the Kubernetes API to provision and manage infrastructure, cloud resources, and applications declaratively. The check collects Prometheus-format metrics exposed by the Crossplane core deployment and by Crossplane provider pods, including Upjet-based providers, over their OpenMetrics endpoints.
 
-### What This Integration Monitors
+### What this integration monitors
 
 The integration collects metrics across the following areas:
 
@@ -20,7 +20,7 @@ The integration collects metrics across the following areas:
 
 ## Setup
 
-Crossplane runs on Kubernetes, so the check is usually configured with [Autodiscovery integration templates][3] on the Crossplane core pod and on each provider pod.
+Crossplane runs on Kubernetes, so you usually configure the check with [Autodiscovery integration templates][3] on the Crossplane core pod and on each provider pod.
 
 ### Installation
 
@@ -71,13 +71,21 @@ spec:
 
 Every provider exposes the same metric names, so map the `pkg.crossplane.io/provider` pod label to a `crossplane_provider` tag to tell providers apart. See [Kubernetes tag extraction][10] for how to map pod labels to tags.
 
+For example, with the Datadog Helm chart:
+
+```yaml
+datadog:
+  podLabelsAsTags:
+    pkg.crossplane.io/provider: crossplane_provider
+```
+
 #### Options
 
-See the [sample crossplane.d/conf.yaml][4] for all available configuration options. By default, the check excludes the Go runtime (`collect_go_runtime_metrics`) and process (`collect_process_metrics`) metrics because of their high series count, while Kubernetes API client, webhook, and certificate watcher metrics (`collect_kubernetes_client_metrics`) are collected by default.
+See the [sample crossplane.d/conf.yaml][4] for all available configuration options. By default, the check excludes the Go runtime (`collect_go_runtime_metrics`) and process (`collect_process_metrics`) metrics because of their high series count, and collects Kubernetes API client, webhook, and certificate watcher metrics (`collect_kubernetes_client_metrics`).
 
 #### Log collection
 
-Crossplane logs can be collected from the Crossplane core and RBAC manager pods (container `crossplane`) and from provider pods (container `package-runtime`) through Kubernetes. Collecting logs is disabled by default in the Datadog Agent. To enable it, see [Kubernetes Log Collection][12].
+The Datadog Agent can collect Crossplane logs from the Crossplane core and RBAC manager pods (container `crossplane`) and from provider pods (container `package-runtime`) through Kubernetes. Log collection is off by default. To enable it, see [Kubernetes Log Collection][12].
 
 Add a logs annotation next to the check annotation from [Metric collection](#metric-collection). In the Crossplane Helm chart's `customAnnotations` value:
 
@@ -111,7 +119,7 @@ See [metadata.csv][6] for a list of metrics provided by this integration.
 
 ### Events
 
-The Crossplane integration does not submit events itself. Kubernetes events that Crossplane records on managed resources, such as `CannotConnectToProvider`, are collected by the Datadog Cluster Agent through [Kubernetes event collection][11], which is enabled by default.
+The Crossplane integration does not submit events itself. The Datadog Cluster Agent collects Kubernetes events that Crossplane records on managed resources, such as `CannotConnectToProvider`, through [Kubernetes event collection][11], which is enabled by default.
 
 ### Service checks
 
