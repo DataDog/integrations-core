@@ -1012,3 +1012,27 @@ def test_copy_validates_the_destination_before_probing_it(tmp_path):
             wrapper.copy(str(src), str(dst))
 
     isdir.assert_not_called()
+
+
+def test_positional_executable_override_is_validated(tmp_path):
+    """Popen's third positional parameter is `executable`, which replaces the program launched."""
+    validator = RecordingValidator(deny_execs=["/denied/python"])
+    wrapper = OSWrapper(validator)
+
+    with pytest.raises(PermissionError):
+        wrapper.run(PRINT_HI, -1, "/denied/python")
+
+
+@pytest.mark.skipif(os.name == 'nt', reason="creating symlinks needs extra privileges on Windows")
+def test_glob_match_through_a_directory_symlink_is_denied(tmp_path):
+    """A wildcard can match a symlink to a directory outside the allowlist, which the pattern alone cannot show."""
+    allowed = tmp_path / "allowed"
+    allowed.mkdir()
+    outside = tmp_path / "outside"
+    outside.mkdir()
+    (outside / "secret").write_text("x")
+    (allowed / "link").symlink_to(outside, target_is_directory=True)
+    wrapper = OSWrapper(TrustedProviderValidator(_sec(allowlist=[str(allowed)])))
+
+    with pytest.raises(PermissionError, match="secret"):
+        wrapper.glob(str(allowed / "*" / "secret"))
