@@ -4,14 +4,16 @@
 from __future__ import annotations
 
 import codecs
-import itertools
 import json
 import uuid
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
+from datetime import UTC, datetime
 from pathlib import Path
 
 from pydantic import JsonValue
+
+from ddev.ai.tools.core.artifacts import ArtifactDirs
 
 
 class ResponseStoreError(Exception):
@@ -28,8 +30,10 @@ class SavedResponse:
 class ResponseStore:
     """Writes HTTP response snapshots and their metadata sidecars into one directory.
 
-    One instance is shared by every HTTP tool in an execution. The store never overwrites
-    existing files and returns a path only after both the body and its sidecar were written.
+    The store keeps no state in memory, so every HTTP tool can have its own instance over the same
+    directory. File names start with the save time, so they sort in the order the responses were saved.
+    The store never overwrites existing files and returns a path only after both the body and its
+    sidecar were written.
     Failed streaming saves remove their own partial artifacts.
     That is a guarantee about the store only: agents can still modify the files with their file
     tools, and a fresh (non-resume) launch removes the whole run directory.
@@ -37,7 +41,11 @@ class ResponseStore:
 
     def __init__(self, root: Path) -> None:
         self._root = root
-        self._sequence = itertools.count(1)
+
+    @classmethod
+    def in_(cls, dirs: ArtifactDirs) -> ResponseStore:
+        """The store for the current launch or resume, so responses from earlier ones stay apart."""
+        return cls(dirs.execution / "http_responses")
 
     @property
     def root(self) -> Path:
@@ -112,7 +120,7 @@ class ResponseStore:
                 path.unlink(missing_ok=True)
 
     def _paths(self, *, suffix: str, stem: str) -> tuple[Path, Path]:
-        name = f"{next(self._sequence):04d}-{stem}-{uuid.uuid4().hex[:8]}"
+        name = f"{datetime.now(UTC):%Y%m%dT%H%M%S.%fZ}-{stem}-{uuid.uuid4().hex[:8]}"
         path = self._root / f"{name}{suffix}"
         metadata_path = self._root / f"{name}.meta.json"
         try:

@@ -21,6 +21,7 @@ from ddev.ai.runtime.model_selection import LEGACY_RESUME_WARNING, SavedSelectio
 from ddev.ai.runtime.notices import ModelSelectionWarning, ModelsSelected, RunErrored, RunTimedOut
 from ddev.ai.runtime.resources import RunResources
 from ddev.ai.runtime.run_paths import RunPaths, new_execution_id
+from ddev.ai.tools.core.artifacts import ArtifactDirs
 from ddev.ai.tools.fs.file_access_policy import FileAccessPolicy
 from ddev.event_bus.exceptions import FatalProcessingError, OrchestratorHookError
 from ddev.event_bus.orchestrator import BaseMessage, EventBusOrchestrator
@@ -53,7 +54,7 @@ class PhaseOrchestrator(EventBusOrchestrator):
         validated against, used to instantiate phase classes.
 
         `run_paths` names the files of the run directory. Each launch or resume is a new
-        execution, so execution-scoped artifacts such as HTTP responses never mix with earlier ones.
+        execution with its own directory for tool files, so they never mix with earlier ones.
 
         ``provider_registry`` is the same configured registry used to validate agent
         definitions and constructs provider-specific agents on demand.
@@ -111,12 +112,16 @@ class PhaseOrchestrator(EventBusOrchestrator):
             if saved is None:
                 await self._events.notify(ModelSelectionWarning(LEGACY_RESUME_WARNING))
 
+        artifacts = ArtifactDirs(
+            run=self._run_paths.artifacts_dir,
+            execution=self._run_paths.execution_dir(new_execution_id()),
+        )
         self._resources = RunResources(
             provider_registry=self._provider_registry,
             file_access_policy=self._file_access_policy,
             agents=self._resolved_flow.agents,
             events=self._events,
-            http_responses_dir=self._run_paths.http_responses_dir(new_execution_id()),
+            artifacts=artifacts,
         )
         pending_agents = (
             {

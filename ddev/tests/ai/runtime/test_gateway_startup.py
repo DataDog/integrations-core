@@ -40,6 +40,7 @@ from ddev.ai.tools.fs.file_access_policy import FileAccessPolicy
 from ddev.event_bus.exceptions import FatalProcessingError
 from ddev.event_bus.shutdown import ShutdownKind
 from ddev.utils import dd_auth
+from tests.ai.helpers import make_artifact_dirs
 
 from .helpers import make_success_checkpoint
 
@@ -102,7 +103,9 @@ async def test_missing_dd_auth_uses_direct_only_when_all_selected_models_can_run
         notices.append(notice)
 
     events.subscribe(RouteSelected, collect)
-    resources = RunResources(registry, FileAccessPolicy(tmp_path, "demo"), agents, events, http_responses_dir=tmp_path)
+    resources = RunResources(
+        registry, FileAccessPolicy(tmp_path, "demo"), agents, events, artifacts=make_artifact_dirs(tmp_path)
+    )
     routes = []
     try:
         if missing is None:
@@ -607,7 +610,7 @@ async def test_catalog_reauthentication_can_outlast_network_timeout(tmp_path: Pa
         FileAccessPolicy(tmp_path, "demo"),
         {"writer": _agent(registry, "haiku")},
         RunEvents(),
-        http_responses_dir=tmp_path,
+        artifacts=make_artifact_dirs(tmp_path),
     )
     try:
         _, preflight = await resources.prepare(lambda _: None)

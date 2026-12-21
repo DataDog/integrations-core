@@ -30,6 +30,7 @@ from ddev.ai.runtime.run_paths import RunPaths
 from ddev.ai.tools.fs.file_access_policy import FileAccessPolicy
 from ddev.ai.tools.registry import ToolRegistry
 from tests.ai.config.utils import make_agent_config
+from tests.ai.helpers import make_artifact_dirs
 
 from .helpers import MockAgent, StubBus, make_agent_phase, make_goal_verdict, make_response
 
@@ -396,7 +397,7 @@ async def test_spawn_subagent_wiring(flow_dir, flow_context, monkeypatch, messag
         file_access_policy=FileAccessPolicy(write_root=flow_dir, integration_name="my_integration"),
         agents={"writer": make_agent_config(tools=["spawn_subagent"])},
         events=pipe,
-        http_responses_dir=flow_dir / "http_responses",
+        artifacts=make_artifact_dirs(flow_dir),
     )
     try:
         await resources.prepare(lambda _: None)

@@ -416,19 +416,18 @@ async def test_no_resume_ignores_checkpoints(linear_flow, make_orchestrator):
     assert ids == [None]  # only the initial trigger, no resume triggers
 
 
-async def test_resume_saves_http_responses_apart_from_the_earlier_launch(linear_flow, make_orchestrator):
-    """A resume must not write HTTP responses into the directory of the launch it continues."""
+async def test_resume_keeps_run_artifacts_and_gets_its_own_execution_directory(linear_flow, make_orchestrator):
+    """A resume must see the tool files kept for the run, but write per-execution files apart from earlier ones."""
     launch, _, _ = make_orchestrator(linear_flow)
     await launch.on_initialize()
     _write_checkpoints(linear_flow, {"a": {"status": "success"}})
     resume, _, _ = make_orchestrator(linear_flow, resume=True)
     await resume.on_initialize()
 
-    launch_dir = launch._resources.response_store.root
-    resume_dir = resume._resources.response_store.root
-    assert launch_dir != resume_dir
-    assert launch_dir.parent == resume_dir.parent
-    assert launch_dir.is_relative_to(linear_flow)
+    launched, resumed = launch._resources.artifacts, resume._resources.artifacts
+    assert launched.run == resumed.run
+    assert launched.execution != resumed.execution
+    assert launched.execution.parent == resumed.execution.parent
 
 
 async def test_resume_corrupt_checkpoints_raises_flow_config_error(linear_flow, make_orchestrator):
