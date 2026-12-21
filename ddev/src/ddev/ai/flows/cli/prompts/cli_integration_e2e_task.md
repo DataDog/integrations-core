@@ -52,8 +52,9 @@ words, which it must not do.
   Set this up before the first `ddev_env_show`, because it renames the environment.
 - Put one assertion helper in `tests/common.py`. It asserts every metric the lab produces
   deterministically with its expected tag values, lists timing- or state-dependent metrics in a
-  named constant with a justifying comment and asserts them with `at_least=0`, then calls
-  `aggregator.assert_metrics_using_metadata(get_metadata_metrics(), check_symmetric_inclusion=True,
+  named constant with a justifying comment and asserts them with `at_least=0`. Remove those names
+  from the metadata mapping returned by `get_metadata_metrics()`, then call
+  `aggregator.assert_metrics_using_metadata(filtered_metadata, check_symmetric_inclusion=True,
   exclude=...)` and `aggregator.assert_all_metrics_covered()`. Never exclude a metric the lab
   should produce.
 - `tests/test_integration.py` (`pytest.mark.integration`, using `dd_environment`) runs the real
