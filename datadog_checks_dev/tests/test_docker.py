@@ -4,6 +4,8 @@
 import json
 import logging
 import os
+import shlex
+import subprocess
 import sys
 from contextlib import contextmanager
 
@@ -19,6 +21,7 @@ from datadog_checks.dev.docker import (
     assert_all_discovery_candidates_stable,
     compose_file_active,
     docker_run,
+    get_e2e_apt_build_deps_commands,
 )
 from datadog_checks.dev.structures import EnvVars
 from datadog_checks.dev.subprocess import SubprocessResult, run_command
@@ -498,3 +501,47 @@ def test_assert_all_discovery_candidates_stable_ignores_old_stderr_when_new_stdo
             'service',
             project_name='project',
         )
+
+
+class TestGetE2eAptBuildDepsCommands:
+    @staticmethod
+    def _run_with_fake_apt(tmp_path, command):
+        log_file = tmp_path / 'apt.log'
+        apt_bin = tmp_path / 'apt'
+        apt_bin.write_text(f'#!/bin/sh\nprintf "%s\\n" "$*" >> {shlex.quote(str(log_file))}\n')
+        apt_bin.chmod(0o755)
+        env = {**os.environ, 'PATH': f'{tmp_path}{os.pathsep}{os.environ.get("PATH", "")}'}
+        result = subprocess.run(shlex.split(command), env=env, capture_output=True, text=True, check=False)
+        return result, log_file.read_text().splitlines() if log_file.exists() else []
+
+    def test_skips_apt_when_matching_version_installed(self, tmp_path):
+        (command,) = get_e2e_apt_build_deps_commands(
+            'pytest', 'build-essential', 'libpq-dev', agent_python=sys.executable
+        )
+        result, apt_calls = self._run_with_fake_apt(tmp_path, command)
+
+        assert result.returncode == 0
+        assert apt_calls == []
+
+    @pytest.mark.parametrize(
+        ('host_version', 'agent_python'),
+        [
+            pytest.param('0.0.0.dev0', sys.executable, id='version-mismatch'),
+            pytest.param('1.0.0', '/nonexistent/python3', id='missing-agent-python'),
+        ],
+    )
+    def test_installs_apt_packages_when_check_fails(self, tmp_path, host_version, agent_python):
+        with mock.patch('importlib.metadata.version', return_value=host_version):
+            (command,) = get_e2e_apt_build_deps_commands(
+                'pytest', 'build-essential', 'libpq-dev', agent_python=agent_python
+            )
+        result, apt_calls = self._run_with_fake_apt(tmp_path, command)
+
+        assert result.returncode == 0
+        assert apt_calls == ['update', 'install -y --no-install-recommends build-essential libpq-dev']
+
+    def test_falls_back_to_unconditional_apt_when_missing_on_host(self):
+        assert get_e2e_apt_build_deps_commands('nonexistent-dd-pkg', 'build-essential', 'libpq-dev') == [
+            'apt update',
+            'apt install -y --no-install-recommends build-essential libpq-dev',
+        ]
