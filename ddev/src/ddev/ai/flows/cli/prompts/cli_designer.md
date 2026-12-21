@@ -65,12 +65,17 @@ The lab is a Docker Compose setup, built for this integration, that runs the pro
 binaries inside. This flow uses it and never builds or changes it. If the folder is not a Docker
 Compose lab, call `stop_flow` and say so.
 
-Start it yourself with `docker` before anything else, as the Compose project
-`togo-<integration>`, where `<integration>` is the lowercase integration folder name, and wait until
-its services are ready. The next phase finds a lab left running by that project name. If the lab
-does not come up, diagnose it with `docker`. If a container name is already taken by a container
-this run did not start, such as the user's own copy of the lab, do not stop or remove it: call
-`stop_flow` and ask the user to stop it.
+Before starting the lab, use `docker` to check for existing containers, networks, and volumes
+belonging to the Compose project `togo-<integration>`, where `<integration>` is the lowercase
+integration folder name. If any already exist, do not adopt, stop, or remove them: call
+`stop_flow` and ask the user to stop that lab. A successful `compose up` can reuse existing
+containers, so it is not proof that this run owns them.
+
+Start the lab as that project and wait until its services are ready. Record the resources this
+run creates, and tear down only those resources. If the lab does not come up, diagnose it with
+`docker`. If a container name is already taken by a container this run did not start, such as
+the user's own copy of the lab, do not stop or remove it: call `stop_flow` and ask the user to
+stop it.
 
 Never change what the lab's Compose file defines: no installing packages, editing files, or adding
 data by hand, through `docker` or `lab_capture`. The test environment later starts the lab from that
