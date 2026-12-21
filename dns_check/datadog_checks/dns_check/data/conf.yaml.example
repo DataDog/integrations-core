@@ -31,9 +31,12 @@ instances:
     hostname: <HOSTNAME>
 
     ## @param nameserver - string - optional
-    ## IP address or hostname of the name server to query.
-    ## A hostname is resolved with the system resolver on every check run, so a changed record
-    ## is picked up, and its addresses are tried in order. The `nameserver` tag keeps the configured value.
+    ## IP address, `https://` DNS-over-HTTPS URL, or hostname of the name server to query.
+    ## A hostname is resolved via the host's configured DNS servers on every check run (bounded by `timeout`,
+    ## with search domains enabled; add a trailing dot for an absolute lookup) so changed records are picked up.
+    ## Up to 3 resolved addresses are tried in order, and the `nameserver` tag keeps the configured value.
+    ## When using `resolves_as` for hijack detection, prefer an IP address or `https://` URL so resolution
+    ## does not depend on the host's DNS path.
     #
     # nameserver: <NAMESERVER>
 

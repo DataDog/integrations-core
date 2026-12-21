@@ -2,12 +2,11 @@
 # All rights reserved
 # Licensed under Simplified BSD License (see LICENSE)
 
-import socket
-
 import mock
 import pytest
 from dns.resolver import NXDOMAIN, Resolver, Timeout
 
+from datadog_checks.base import ConfigurationError
 from datadog_checks.dns_check import DNSCheck
 
 from . import common
@@ -163,47 +162,68 @@ def test_invalid_config(aggregator, instance, message):
     aggregator.assert_all_metrics_covered()
 
 
-def _host_answers(*addresses):
-    answers = mock.MagicMock()
-
-    def _addresses(family=socket.AF_UNSPEC):
-        if family == socket.AF_INET:
-            return (a for a in addresses if ':' not in a)
-        if family == socket.AF_INET6:
-            return (a for a in addresses if ':' in a)
-        return iter(addresses)
-
-    answers.addresses.side_effect = _addresses
-    return answers
+def _mock_answer(qname, addresses):
+    answer = mock.MagicMock()
+    answer.qname = qname
+    if addresses:
+        items = []
+        for address in addresses:
+            rdata = mock.MagicMock()
+            rdata.to_text.return_value = address
+            items.append(rdata)
+        answer.rrset = items
+    else:
+        answer.rrset = None
+    return answer
 
 
 @pytest.mark.parametrize(
-    'nameserver, resolved, expected',
+    'nameserver, expected',
     [
-        pytest.param('127.0.0.1', None, ['127.0.0.1'], id='ipv4 address'),
-        pytest.param('2001:db8::1', None, ['2001:db8::1'], id='ipv6 address'),
-        pytest.param('https://dns.example.org/dns-query', None, ['https://dns.example.org/dns-query'], id='doh url'),
-        pytest.param(
-            'ns.example.org',
-            ('2001:db8::1', '192.0.2.1', '192.0.2.1'),
-            ['192.0.2.1', '2001:db8::1'],
-            id='hostname',
-        ),
+        pytest.param('127.0.0.1', ['127.0.0.1'], id='ipv4 address'),
+        pytest.param('2001:db8::1', ['2001:db8::1'], id='ipv6 address'),
+        pytest.param('https://dns.example.org/dns-query', ['https://dns.example.org/dns-query'], id='doh url'),
     ],
 )
-def test_nameserver_addresses(nameserver, resolved, expected):
+def test_nameserver_passthrough(nameserver, expected):
     integration = DNSCheck('dns_check', {}, [{'hostname': 'www.example.org', 'nameserver': nameserver, 'timeout': 3}])
 
-    with mock.patch.object(
-        Resolver, 'resolve_name', return_value=_host_answers(*resolved) if resolved else None
-    ) as resolve_name:
+    with mock.patch.object(Resolver, 'resolve') as resolve:
         resolver = integration._get_resolver()
 
     assert resolver.nameservers == expected
-    if resolved is not None:
-        resolve_name.assert_called_once_with(nameserver, lifetime=3.0)
-    else:
-        resolve_name.assert_not_called()
+    resolve.assert_not_called()
+
+
+@pytest.mark.parametrize('nameserver', ['http://dns.example.org/dns-query', 'tls://dns.example.org'])
+def test_nameserver_unsupported_url_scheme(nameserver):
+    with pytest.raises(ConfigurationError, match='Unsupported nameserver URL scheme'):
+        DNSCheck('dns_check', {}, [{'hostname': 'www.example.org', 'nameserver': nameserver}])
+
+
+def test_nameserver_hostname_resolution():
+    integration = DNSCheck('dns_check', {}, [{'hostname': 'www.example.org', 'nameserver': 'ns', 'timeout': 5}])
+
+    def _resolve(qname, rdtype, **kwargs):
+        if rdtype == 'A':
+            return _mock_answer('ns.corp.example.', ['192.0.2.1', '192.0.2.1', '192.0.2.2'])
+        return _mock_answer('ns.corp.example.', ['2001:db8::1', '2001:db8::2'])
+
+    with mock.patch.object(Resolver, 'resolve', side_effect=_resolve) as resolve:
+        resolver = integration._get_resolver()
+
+    # Deduplicated, IPv4 before IPv6, and capped at MAX_NAMESERVER_ADDRESSES (3).
+    assert resolver.nameservers == ['192.0.2.1', '192.0.2.2', '2001:db8::1']
+    assert resolve.call_count == 2
+    first_call, second_call = resolve.call_args_list
+    assert first_call.args == ('ns', 'A')
+    assert first_call.kwargs['search'] is True
+    assert first_call.kwargs['raise_on_no_answer'] is False
+    assert 0 < first_call.kwargs['lifetime'] <= 5.0
+    # Second query reuses the expanded qname from the first answer.
+    assert second_call.args == ('ns.corp.example.', 'AAAA')
+    assert second_call.kwargs['search'] is True
+    assert 0 < second_call.kwargs['lifetime'] <= first_call.kwargs['lifetime']
 
 
 @mock.patch('datadog_checks.dns_check.dns_check.get_precise_time', side_effect=MockTime.time)
@@ -212,7 +232,12 @@ def test_success_nameserver_hostname(mocked_query, mocked_time, aggregator):
     instance = {'name': 'ns_hostname', 'hostname': 'www.example.org', 'nameserver': 'ns.example.org'}
     integration = DNSCheck('dns_check', {}, [instance])
 
-    with mock.patch.object(Resolver, 'resolve_name', return_value=_host_answers('192.0.2.1')):
+    def _resolve(qname, rdtype, **kwargs):
+        if rdtype == 'A':
+            return _mock_answer('ns.example.org.', ['192.0.2.1'])
+        return _mock_answer('ns.example.org.', [])
+
+    with mock.patch.object(Resolver, 'resolve', side_effect=_resolve):
         integration.check(instance)
 
     tags = ['instance:ns_hostname', 'resolved_hostname:www.example.org', 'nameserver:ns.example.org', 'record_type:A']
@@ -224,10 +249,16 @@ def test_success_nameserver_hostname(mocked_query, mocked_time, aggregator):
 
 
 @pytest.mark.parametrize(
-    'nameserver, resolve_error, expected_prefix',
+    'nameserver, side_effect, expected_prefix',
     [
         pytest.param(
             'ns.example.invalid', NXDOMAIN(), 'Unable to resolve nameserver ns.example.invalid: ', id='unknown'
+        ),
+        pytest.param(
+            'empty.example.org',
+            lambda qname, rdtype, **kw: _mock_answer('empty.example.org.', []),
+            'Unable to resolve nameserver empty.example.org: ',
+            id='no records',
         ),
         pytest.param('bad..host', None, 'Unable to resolve nameserver bad..host: ', id='malformed'),
         pytest.param(
@@ -236,17 +267,16 @@ def test_success_nameserver_hostname(mocked_query, mocked_time, aggregator):
     ],
 )
 @mock.patch.object(Resolver, 'query')
-def test_unresolvable_nameserver(mocked_query, aggregator, nameserver, resolve_error, expected_prefix):
+def test_unresolvable_nameserver(mocked_query, aggregator, nameserver, side_effect, expected_prefix):
     instance = {'name': 'bad_ns', 'hostname': 'www.example.org', 'nameserver': nameserver, 'timeout': 2}
     integration = DNSCheck('dns_check', {}, [instance])
 
-    if resolve_error is None:
+    if side_effect is None:
         # The malformed name fails parsing in dnspython before any network lookup is attempted.
         integration.check(instance)
     else:
-        with mock.patch.object(Resolver, 'resolve_name', side_effect=resolve_error) as resolve_name:
+        with mock.patch.object(Resolver, 'resolve', side_effect=side_effect):
             integration.check(instance)
-        resolve_name.assert_called_once_with(nameserver, lifetime=2.0)
 
     tags = ['instance:bad_ns', 'resolved_hostname:www.example.org', 'nameserver:{}'.format(nameserver), 'record_type:A']
     aggregator.assert_service_check(DNSCheck.SERVICE_CHECK_NAME, status=DNSCheck.CRITICAL, tags=tags, count=1)

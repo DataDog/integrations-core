@@ -4,9 +4,9 @@
 
 from __future__ import unicode_literals
 
-import socket
 from typing import List, Optional  # noqa: F401
 
+import dns.exception
 import dns.inet
 import dns.resolver
 
@@ -17,6 +17,7 @@ from datadog_checks.base.utils.time import get_precise_time
 class DNSCheck(AgentCheck):
     SERVICE_CHECK_NAME = 'dns.can_resolve'
     DEFAULT_TIMEOUT = 5
+    MAX_NAMESERVER_ADDRESSES = 3
 
     def __init__(self, name, init_config, instances):
         inst = instances[0]
@@ -27,6 +28,12 @@ class DNSCheck(AgentCheck):
         if not self.hostname:
             raise ConfigurationError('A valid "hostname" must be specified')
         self.nameserver = self.instance.get('nameserver')  # type: Optional[str]
+        if self.nameserver and '://' in self.nameserver and not self.nameserver.startswith('https://'):
+            raise ConfigurationError(
+                'Unsupported nameserver URL scheme in "{}": only https:// (DNS-over-HTTPS) is supported'.format(
+                    self.nameserver
+                )
+            )
         self.timeout = float(self.instance.get('timeout', init_config.get('default_timeout', self.DEFAULT_TIMEOUT)))  # type: float
 
         self.record_type = self.instance.get('record_type', 'A')  # type: str
@@ -61,16 +68,54 @@ class DNSCheck(AgentCheck):
     def _get_nameserver_addresses(self, resolver: dns.resolver.Resolver, nameserver: str) -> list[str]:
         """Return the addresses dnspython should query for the configured `nameserver`.
 
-        IP addresses and DNS-over-HTTPS URLs are passed through as is. Anything else is treated as a
-        hostname and resolved with the system DNS resolver on every run, bounded by `self.timeout`,
-        so that record changes are picked up. Raises `dns.exception.DNSException` when resolution fails
-        or times out.
+        IP addresses and `https://` DNS-over-HTTPS URLs are passed through as is. Anything else is
+        treated as a hostname and resolved via the host's configured DNS servers on every run
+        (bounded by `self.timeout`, with search domains enabled) so that record changes are picked up.
+        Raises `dns.exception.DNSException` when resolution fails or times out.
         """
-        if dns.inet.is_address(nameserver) or '://' in nameserver:
+        if dns.inet.is_address(nameserver) or nameserver.startswith('https://'):
             return [nameserver]
 
-        answers = resolver.resolve_name(nameserver, lifetime=self.timeout)
-        addresses = list(dict.fromkeys([*answers.addresses(socket.AF_INET), *answers.addresses(socket.AF_INET6)]))
+        deadline = get_precise_time() + self.timeout
+        addresses = []
+        last_error = None
+        qname = nameserver
+
+        for rdtype in ('A', 'AAAA'):
+            if len(addresses) >= self.MAX_NAMESERVER_ADDRESSES:
+                break
+            remaining = deadline - get_precise_time()
+            if remaining <= 0:
+                if addresses:
+                    break
+                raise dns.exception.Timeout()
+            try:
+                answer = resolver.resolve(
+                    qname,
+                    rdtype,
+                    raise_on_no_answer=False,
+                    lifetime=remaining,
+                    search=True,
+                )
+            except (dns.resolver.NXDOMAIN, dns.exception.SyntaxError):
+                raise
+            except dns.exception.DNSException as e:
+                last_error = e
+                continue
+            qname = answer.qname
+            if answer.rrset is not None:
+                for rdata in answer.rrset:
+                    address = rdata.to_text()
+                    if address not in addresses:
+                        addresses.append(address)
+                        if len(addresses) >= self.MAX_NAMESERVER_ADDRESSES:
+                            break
+
+        if not addresses:
+            if last_error is not None:
+                raise last_error
+            raise dns.resolver.NoAnswer()
+
         self.log.debug('Resolved nameserver "%s" to %s', nameserver, addresses)
         return addresses
 
