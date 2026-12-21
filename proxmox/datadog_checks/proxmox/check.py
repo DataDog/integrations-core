@@ -299,10 +299,11 @@ class ProxmoxCheck(AgentCheck, ConfigMixin):
             quorate = ha_status.get('quorate')
             status_value = status == "OK"
             node = ha_status.get('node')
+            hostname = f'{node}{self.config.node_hostname_suffix}' if node else node
             tags = [f'node_status:{status}']
-            self.gauge('ha.quorum', status_value, hostname=node, tags=tags)
+            self.gauge('ha.quorum', status_value, hostname=hostname, tags=tags)
             if isinstance(quorate, int):
-                self.gauge('ha.quorate', quorate, hostname=node, tags=tags)
+                self.gauge('ha.quorate', quorate, hostname=hostname, tags=tags)
 
     def _collect_performance_metrics(self):
         self.log.debug("Collecting performance metrics")
@@ -417,7 +418,7 @@ class ProxmoxCheck(AgentCheck, ConfigMixin):
                     hostname = self._get_vm_hostname(vm_id, resource_name, node)
             elif resource_type_remapped == NODE_RESOURCE:
                 resource_tags.add('proxmox_type:host')
-                hostname = node
+                hostname = f'{node}{self.config.node_hostname_suffix}' if node else node
 
             resource_val = {
                 'resource_type': resource_type_remapped,
@@ -469,7 +470,8 @@ class ProxmoxCheck(AgentCheck, ConfigMixin):
             if resource.get('resource_type') != 'node':
                 continue
 
-            node_name = resource.get('hostname')
+            # The tasks endpoint needs the Proxmox node name, not the hostname with node_hostname_suffix.
+            node_name = resource.get('resource_name')
             last_collect_time = self.last_event_collect_times.get(node_name, self.initial_event_collect_time)
             since = int(get_timestamp(last_collect_time))
             self.log.debug("Collecting events for node %s since %s", node_name, since)

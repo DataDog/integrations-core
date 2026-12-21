@@ -370,6 +370,45 @@ def test_external_tags(dd_run_check, aggregator, instance, datadog_agent):
 
 
 @pytest.mark.usefixtures('mock_http_get')
+@mock.patch("datadog_checks.proxmox.check.get_current_datetime")
+def test_node_hostname_suffix(get_current_datetime, dd_run_check, aggregator, instance, datadog_agent):
+    get_current_datetime.return_value = datetime.fromtimestamp(1752552000, timezone.utc)
+    new_instance = copy.deepcopy(instance)
+    new_instance['node_hostname_suffix'] = '.site1.example.com'
+    new_instance['collect_tasks'] = True
+    check = ProxmoxCheck('proxmox', {}, [new_instance])
+    check.check_id = 'test:123'
+    dd_run_check(check)
+
+    node_host = 'ip-122-82-3-112.site1.example.com'
+    for metric in NODE_RESOURCE_METRICS | NODE_PERF_METRICS | {'proxmox.node.up', 'proxmox.ha.quorum'}:
+        aggregator.assert_metric(metric, hostname=node_host)
+        aggregator.assert_metric(metric, hostname='ip-122-82-3-112', count=0)
+    # The suffix only applies to nodes; guest hostnames come from the QEMU agent.
+    aggregator.assert_metric('proxmox.vm.up', 1, tags=[], hostname='debian')
+
+    datadog_agent.assert_external_tags(
+        node_host,
+        {
+            'proxmox': [
+                'proxmox_server:http://localhost:8006/api2/json',
+                'testing',
+                'proxmox_id:node/ip-122-82-3-112',
+                'proxmox_name:ip-122-82-3-112',
+                'proxmox_type:node',
+                'proxmox_type:host',
+            ]
+        },
+    )
+    # Tasks are fetched with the Proxmox node name, so node events are still collected.
+    node_events = [event for event in ALL_EVENTS if event['host'] == 'ip-122-82-3-112']
+    assert node_events
+    for event in node_events:
+        aggregator.assert_event(**{**event, 'host': node_host})
+    assert len(aggregator.events) == len(ALL_EVENTS)
+
+
+@pytest.mark.usefixtures('mock_http_get')
 def test_resource_metrics(dd_run_check, aggregator, instance):
     check = ProxmoxCheck('proxmox', {}, [instance])
     dd_run_check(check)
