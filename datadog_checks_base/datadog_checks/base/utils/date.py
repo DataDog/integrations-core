@@ -67,10 +67,10 @@ _re_rfc3339 = re.compile(
     r"(\d\d\d\d)-(\d\d)-(\d\d)"  # full-date
     r"[ Tt]"  # Separator
     r"(\d\d):(\d\d):(\d\d)([.,]\d+)?"  # partial-time
-    r"([zZ ]|[-+]\d\d?(?::?\d\d)?(?!\d))?",  # time-offset
+    r"([zZ ]|[-+]\d\d?:\d\d)?",  # time-offset
     re.VERBOSE + re.IGNORECASE,
 )
-_re_timezone = re.compile(r"([-+])(\d\d?):?(\d\d)?(?!\d)")
+_re_timezone = re.compile(r"([-+])(\d\d?):?(\d\d)?")
 
 
 def _legacy_parse_rfc3339(s: str) -> datetime:
@@ -78,8 +78,12 @@ def _legacy_parse_rfc3339(s: str) -> datetime:
     Parse the timestamps the regular expression accepts anywhere in `s`, including some that are not valid RFC 3339.
     """
     match = _re_rfc3339.search(s)
-    if match is None:
-        raise ValueError(f'Invalid RFC 3339 timestamp: {s!r}')
+    # An offset right after the match is one the regular expression cannot read, so it must not default to UTC.
+    if match is None or s[match.end() : match.end() + 1] in ('+', '-'):
+        raise ValueError(
+            f'Invalid RFC 3339 timestamp: {s!r}. `parse_rfc3339` only parses RFC 3339 timestamps, '
+            'whose offset is `Z` or `+HH:MM`/`-HH:MM`.'
+        )
     groups = match.groups()
     microsecond = 0
     if groups[6] is not None:
