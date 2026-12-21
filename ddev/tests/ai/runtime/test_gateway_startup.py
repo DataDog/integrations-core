@@ -129,6 +129,13 @@ async def test_missing_dd_auth_uses_direct_only_when_all_selected_models_can_run
         await resources.close()
 
 
+def _run_paths(tmp_path: Path) -> RunPaths:
+    """The run directory, apart from the flow and catalog files a fresh launch must not remove."""
+    run_paths = RunPaths(tmp_path / "run")
+    run_paths.root.mkdir(exist_ok=True)
+    return run_paths
+
+
 def _orchestrator(
     tmp_path: Path,
     transport: TrackingTransport,
@@ -178,16 +185,15 @@ def _orchestrator(
         )
         (core / "flow.yaml").write_text(yaml.safe_dump(docs))
         engine = ConfigurationEngine(core, [], phases, provider_registry=registry)
-        resume_config = engine.resolve_resume(flow.name, RunPaths(tmp_path).model_selection_file, config)
+        resume_config = engine.resolve_resume(flow.name, _run_paths(tmp_path).model_selection_file, config)
     return PhaseOrchestrator(
         resolved_flow=flow,
         phase_registry=phases,
-        run_paths=RunPaths(tmp_path),
+        run_paths=_run_paths(tmp_path),
         runtime_variables={"max_timeout": max_timeout} if max_timeout is not None else {},
         provider_registry=registry,
         file_access_policy=FileAccessPolicy(tmp_path, "demo"),
         events=events or RunEvents(),
-        prepare_run_directory=None if resume else lambda: RunPaths(tmp_path).checkpoints_file.unlink(missing_ok=True),
         grace_period=0,
         resume=resume_config,
     )
@@ -232,14 +238,14 @@ async def test_preflight_rejects_later_agent_without_gateway_binding_before_run_
         Mock(side_effect=AssertionError("Preflight should fail before requesting the catalog"))
     )
     orchestrator = _orchestrator(tmp_path, transport, monkeypatch, flow=flow, catalog=catalog)
-    checkpoint = RunPaths(tmp_path).checkpoints_file
+    checkpoint = _run_paths(tmp_path).checkpoints_file
     checkpoint.write_text("existing run")
 
     with pytest.raises(FatalProcessingError, match=r"Agent 'later'.*no 'ai-gateway' binding"):
         await orchestrator.run_async()
 
     assert checkpoint.read_text() == "existing run"
-    assert not (tmp_path / "phase").exists()
+    assert not (_run_paths(tmp_path).agent_logs_dir / "phase").exists()
 
 
 def _catalog_response(*models: str) -> httpx2.Response:
@@ -429,7 +435,7 @@ async def test_gateway_streams_research_and_local_tools_with_binding_headers(tmp
     assert "tools" not in compact
     assert after_compact["messages"][1] == {"role": "assistant", "content": "Compacted research"}
     assert plain["messages"][-1]["content"][0]["text"].endswith("\n\nCheck")
-    agent_log = (tmp_path / "phase" / "write.jsonl").read_text(encoding="utf-8")
+    agent_log = (_run_paths(tmp_path).agent_logs_dir / "phase" / "write.jsonl").read_text(encoding="utf-8")
     records = [json.loads(line) for line in agent_log.splitlines()]
     start = next(record for record in records if record["event"] == "start")
     assert start["model_selection"]["model"]["bindings"]["ai-gateway"]["model"] == "anthropic/wide"
@@ -438,7 +444,7 @@ async def test_gateway_streams_research_and_local_tools_with_binding_headers(tmp
     assert research["web_searches"] == [{"query": "demo metrics", "result_count": 1, "error": None}]
     assert research["web_fetches"] == [{"url": url, "retrieved_at": fetched["retrieved_at"], "error": None}]
     assert research["web_citations"] == [{"url": url, "title": "Metrics", "cited_text": "Requests"}]
-    assert CheckpointManager(RunPaths(tmp_path)).successful_phases() == {"write", "plain"}
+    assert CheckpointManager(_run_paths(tmp_path)).successful_phases() == {"write", "plain"}
 
 
 @pytest.mark.parametrize("has_dd_auth", [True, False], ids=["gateway", "direct-fallback"])
@@ -474,7 +480,7 @@ async def test_phase_keeps_startup_route_and_model_across_credential_refresh(tmp
     assert "POST" in methods
     assert methods.count("GET") == int(has_dd_auth)
     assert acquire_pat.await_count == (2 if has_dd_auth else 0)
-    assert CheckpointManager(RunPaths(tmp_path)).read()["run"].status is CheckpointStatus.SUCCESS
+    assert CheckpointManager(_run_paths(tmp_path)).read()["run"].status is CheckpointStatus.SUCCESS
     assert transport.closed
 
 
@@ -501,7 +507,7 @@ async def test_subagent_gateway_denial_ends_run_and_keeps_completed_phase_checkp
         },
         variables={},
     )
-    checkpoints = CheckpointManager(RunPaths(tmp_path))
+    checkpoints = CheckpointManager(_run_paths(tmp_path))
     completed_checkpoint = None
     subagent_running = False
     events = RunEvents()
@@ -578,7 +584,7 @@ async def test_gateway_catalog_failure_warns_and_starts_phases(
     assert "preflight could not check model availability. Continuing." in caplog.text
     assert "private gateway diagnostic" not in caplog.text
     assert len(catalog_requests) == catalog_attempts
-    assert CheckpointManager(RunPaths(tmp_path)).successful_phases() == {"run"}
+    assert CheckpointManager(_run_paths(tmp_path)).successful_phases() == {"run"}
 
 
 async def test_catalog_reauthentication_can_outlast_network_timeout(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
@@ -622,7 +628,7 @@ async def test_catalog_reauthentication_can_outlast_network_timeout(tmp_path: Pa
 
 
 async def test_cancelled_catalog_credential_refresh_preserves_previous_checkpoint(tmp_path, monkeypatch):
-    checkpoint = RunPaths(tmp_path).checkpoints_file
+    checkpoint = _run_paths(tmp_path).checkpoints_file
     checkpoint.write_text("previous run")
     events = RunEvents()
     events.respond(GatewayLoginFailed.answered_by(AsyncMock(return_value=LoginAction.CANCEL)))
@@ -658,7 +664,7 @@ async def test_startup_login_failure_guides_user_to_retry_original_action(tmp_pa
     assert caught.value.login_cancelled
     assert "Run dd-auth -- true in a terminal" in str(caught.value)
     assert "choose the same action as before (Launch or Resume)" in str(caught.value)
-    assert not RunPaths(tmp_path).checkpoints_file.exists()
+    assert not _run_paths(tmp_path).checkpoints_file.exists()
     handle.assert_not_awaited()
 
 
@@ -674,7 +680,7 @@ async def test_gateway_preflight_rejects_an_unadvertised_later_model_without_cha
         },
         variables={},
     )
-    checkpoint = RunPaths(tmp_path).checkpoints_file
+    checkpoint = _run_paths(tmp_path).checkpoints_file
     checkpoint.write_text("previous run")
 
     async def handle(request: httpx2.Request) -> httpx2.Response:
@@ -691,7 +697,7 @@ async def test_gateway_preflight_rejects_an_unadvertised_later_model_without_cha
 
     gateway.assert_awaited_once()
     assert checkpoint.read_text() == "previous run"
-    assert not (tmp_path / "phase").exists()
+    assert not (_run_paths(tmp_path).agent_logs_dir / "phase").exists()
 
 
 @pytest.mark.parametrize(
@@ -706,9 +712,9 @@ async def test_saved_gateway_resume_reports_credential_recovery(tmp_path: Path, 
         return _stream_message(_message(json.loads(request.content)["model"]))
 
     await _orchestrator(tmp_path, TrackingTransport(handle), monkeypatch).run_async()
-    selection_path = RunPaths(tmp_path).model_selection_file
+    selection_path = _run_paths(tmp_path).model_selection_file
     saved_selection = selection_path.read_bytes()
-    RunPaths(tmp_path).checkpoints_file.unlink()
+    _run_paths(tmp_path).checkpoints_file.unlink()
     unexpected_request = Mock(
         side_effect=AssertionError("Startup login should fail before requesting the Gateway catalog")
     )
@@ -774,7 +780,7 @@ async def test_resume_uses_saved_binding_after_catalog_changes(tmp_path, monkeyp
     await _orchestrator(
         tmp_path, TrackingTransport(launch), monkeypatch, has_dd_auth=False, flow=flow(2048), catalog=catalog
     ).run_async()
-    path = RunPaths(tmp_path).model_selection_file
+    path = _run_paths(tmp_path).model_selection_file
     previous = path.read_bytes()
     selection = json.loads(previous)
     assert selection["route"]["effective"] == "direct"
@@ -790,7 +796,7 @@ async def test_resume_uses_saved_binding_after_catalog_changes(tmp_path, monkeyp
     assert b"direct-secret" not in previous
     assert b"old-flag-" not in previous
 
-    RunPaths(tmp_path).checkpoints_file.unlink()
+    _run_paths(tmp_path).checkpoints_file.unlink()
     models["replacement"] = {
         "provider": "anthropic",
         "context_window": 200_000,
@@ -864,7 +870,7 @@ async def test_resume_saves_new_agent_before_its_first_request(tmp_path, monkeyp
             variables={},
         )
 
-    path = RunPaths(tmp_path).model_selection_file
+    path = _run_paths(tmp_path).model_selection_file
     requests = []
 
     def handle(request: httpx2.Request) -> httpx2.Response:
@@ -888,8 +894,8 @@ async def test_resume_saves_new_agent_before_its_first_request(tmp_path, monkeyp
 
     await run("additional", resume=False).run_async()
     original = json.loads(path.read_bytes())
-    checkpoint = RunPaths(tmp_path).checkpoints_file
-    writer_checkpoint = CheckpointManager(RunPaths(tmp_path)).read()["writer"]
+    checkpoint = _run_paths(tmp_path).checkpoints_file
+    writer_checkpoint = CheckpointManager(_run_paths(tmp_path)).read()["writer"]
 
     requests.clear()
     await run("additional", resume=True).run_async()
@@ -901,7 +907,7 @@ async def test_resume_saves_new_agent_before_its_first_request(tmp_path, monkeyp
     assert previous == original
 
     checkpoint.unlink()
-    CheckpointManager(RunPaths(tmp_path)).write_phase_checkpoint("writer", writer_checkpoint)
+    CheckpointManager(_run_paths(tmp_path)).write_phase_checkpoint("writer", writer_checkpoint)
     requests.clear()
     await run("original", resume=True).run_async()
     assert requests and set(requests) == {"anthropic/additional"}
@@ -957,11 +963,11 @@ async def test_resume_validates_new_gateway_only_agent_on_saved_route(tmp_path, 
         resume=True,
         use_ai_gateway=False,
     ).run_async()
-    assert CheckpointManager(RunPaths(tmp_path)).successful_phases() == {"writer", "reviewer"}
+    assert CheckpointManager(_run_paths(tmp_path)).successful_phases() == {"writer", "reviewer"}
 
 
 async def test_legacy_resume_warns_before_saving_current_selection(tmp_path, monkeypatch, caplog):
-    path = RunPaths(tmp_path).model_selection_file
+    path = _run_paths(tmp_path).model_selection_file
 
     def handle(request: httpx2.Request) -> httpx2.Response:
         assert "original models for this run are unknown" in caplog.text
@@ -992,7 +998,7 @@ async def test_resume_checks_gateway_model_availability(tmp_path: Path, monkeypa
         variables={},
     )
     model_ids = {"reader": "anthropic/claude-haiku-4-5-20251001", "writer": "anthropic/claude-sonnet-5"}
-    selection_path = RunPaths(tmp_path).model_selection_file
+    selection_path = _run_paths(tmp_path).model_selection_file
     if saved:
 
         def launch(request: httpx2.Request) -> httpx2.Response:
@@ -1002,10 +1008,10 @@ async def test_resume_checks_gateway_model_availability(tmp_path: Path, monkeypa
 
         await _orchestrator(tmp_path, TrackingTransport(launch), monkeypatch, flow=flow).run_async()
         saved_selection = selection_path.read_bytes()
-        RunPaths(tmp_path).checkpoints_file.unlink()
+        _run_paths(tmp_path).checkpoints_file.unlink()
     else:
         saved_selection = None
-    checkpoints = CheckpointManager(RunPaths(tmp_path))
+    checkpoints = CheckpointManager(_run_paths(tmp_path))
     original = make_success_checkpoint()
     checkpoints.write_phase_checkpoint("read", original)
     pending_id = model_ids["writer"]
@@ -1048,7 +1054,7 @@ async def test_gateway_startup_cancellation_leaves_run_state_untouched(tmp_path,
         await asyncio.Future()
         raise AssertionError("Startup should have been cancelled")
 
-    checkpoint = RunPaths(tmp_path).checkpoints_file
+    checkpoint = _run_paths(tmp_path).checkpoints_file
     checkpoint.write_text("previous run")
     handle = AsyncMock(side_effect=wait_until_cancelled)
     transport = TrackingTransport(handle)
@@ -1139,7 +1145,7 @@ async def test_gateway_redacts_error_events_from_a_successful_http_stream(tmp_pa
     with pytest.raises(AgentError, match="Anthropic Messages stream returned an error") as caught:
         await orchestrator.run_async()
 
-    agent_log = (tmp_path / "phase" / "run.jsonl").read_text(encoding="utf-8")
+    agent_log = (_run_paths(tmp_path).agent_logs_dir / "phase" / "run.jsonl").read_text(encoding="utf-8")
     assert "Anthropic Messages stream returned an error" in agent_log
     assert diagnostic not in agent_log
     assert diagnostic not in caplog.text
