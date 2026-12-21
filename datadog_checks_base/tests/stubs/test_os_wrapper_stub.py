@@ -275,3 +275,14 @@ def test_explicit_return_value_overrides_the_in_memory_filesystem(method):
     getattr(fake, method).return_value = True
 
     assert getattr(fake, method)('/unregistered') is True
+
+
+def test_reading_return_value_keeps_the_filesystem_backing():
+    """Inspecting a mock, e.g. in an assertion helper, must not turn the fake filesystem off."""
+    fake = MockOSWrapper()
+    fake.add_file("/etc/app.conf", "x")
+
+    fake.exists.return_value  # noqa: B018
+
+    assert fake.exists("/etc/app.conf") is True
+    assert fake.exists("/missing") is False

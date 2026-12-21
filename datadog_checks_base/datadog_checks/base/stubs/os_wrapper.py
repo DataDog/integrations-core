@@ -169,47 +169,47 @@ class MockOSWrapper:
         # command key -> (stdout, stderr, returncode)
         self._commands: dict[str, tuple] = {}
 
+        # The FS methods wrap the in-memory filesystem, so an unconfigured read raises
+        # FileNotFoundError rather than returning a MagicMock. A wrapped mock defers to
+        # an assigned return_value or side_effect, and reading return_value does not
+        # assign one. Subprocess methods stay bare until set_command_output.
+        filesystem = {
+            'open': self._open_impl,
+            'exists': lambda p: self._norm(p) in self._files or self._norm(p) in self._dirs,
+            'isfile': lambda p: self._norm(p) in self._files,
+            'isdir': lambda p: self._norm(p) in self._dirs,
+            'islink': lambda p: self._norm(p) in self._links,
+            'getsize': self._getsize_impl,
+            'listdir': self._listdir_impl,
+            'scandir': self._scandir_impl,
+            'walk': self._walk_impl,
+            'glob': self._glob_impl,
+        }
         for name in METHOD_NAMES:
-            setattr(self, name, mock.MagicMock(name=name))
-
-        # Back the FS methods from the start so an unconfigured read raises
-        # FileNotFoundError rather than returning a MagicMock. Subprocess methods
-        # stay bare until set_command_output, so return_value/side_effect work.
-        self._wire_filesystem()
-
-    @staticmethod
-    def _back(method: mock.MagicMock, impl) -> None:
-        """Back a mock with the in-memory filesystem, unless the test set an explicit `return_value`."""
-
-        def side_effect(*args, **kwargs):
-            # A side effect returning DEFAULT makes the mock return its configured return_value.
-            return mock.DEFAULT if method._mock_return_value is not mock.DEFAULT else impl(*args, **kwargs)
-
-        method.side_effect = side_effect
+            setattr(self, name, mock.MagicMock(name=name, wraps=filesystem.get(name)))
+        # validate_path returns its input unchanged; a MagicMock here would flow into library handoffs.
+        self.validate_path.side_effect = lambda path, mode='r': path
 
     def add_file(self, path: str | os.PathLike, content: str | bytes = "") -> None:
-        """Register a file with the given contents and wire the FS methods."""
+        """Register a file with the given contents."""
         p = self._norm(path)
         self._files[p] = content
         self._register_parents(p)
-        self._wire_filesystem()
 
     def add_files(self, mapping: dict) -> None:
         for path, content in mapping.items():
             self.add_file(path, content)
 
     def add_dir(self, path: str | os.PathLike) -> None:
-        """Register a directory (and its parents) and wire the FS methods."""
+        """Register a directory and its parents."""
         p = self._norm(path)
         self._dirs.add(p)
         self._register_parents(p)
-        self._wire_filesystem()
 
     def add_symlink(self, path: str | os.PathLike, target: str | os.PathLike = "") -> None:
         p = self._norm(path)
         self._links[p] = self._norm(target) if target else ""
         self._register_parents(p)
-        self._wire_filesystem()
 
     def get_file(self, path: str | os.PathLike) -> str | bytes:
         """Return current contents of a file (including writes captured via open)."""
@@ -234,20 +234,6 @@ class MockOSWrapper:
             if parent in ("/", os.path.dirname(parent)):
                 break
             parent = os.path.dirname(parent)
-
-    def _wire_filesystem(self) -> None:
-        self._back(self.open, self._open_impl)
-        self._back(self.exists, lambda p: self._norm(p) in self._files or self._norm(p) in self._dirs)
-        self._back(self.isfile, lambda p: self._norm(p) in self._files)
-        self._back(self.isdir, lambda p: self._norm(p) in self._dirs)
-        self._back(self.islink, lambda p: self._norm(p) in self._links)
-        self._back(self.getsize, self._getsize_impl)
-        self._back(self.listdir, self._listdir_impl)
-        self._back(self.scandir, self._scandir_impl)
-        self._back(self.walk, self._walk_impl)
-        self._back(self.glob, self._glob_impl)
-        # validate_path returns its input unchanged; a MagicMock here would flow into library handoffs.
-        self.validate_path.side_effect = lambda path, mode='r': path
 
     def _open_impl(self, path, mode="r", *args, **kwargs):
         p = self._norm(path)
