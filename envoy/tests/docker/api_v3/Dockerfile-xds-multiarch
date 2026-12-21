@@ -1,7 +1,7 @@
 # The api_v3 xds control plane for envoy-full, built from the same controlplane.go, go.mod
 # and go.sum as Dockerfile-xds. That base, gcr.io/istio-testing/go-control-plane-ci, is
 # amd64-only; this multi-arch golang image runs natively on arm64 hosts.
-FROM golang:1.22-bookworm@sha256:3d699e4d15d0f8f13c9195c0632a16702b8cbdece2955af1c23b37ae5d55a253
+FROM registry.ddbuild.io/images/mirror/golang:1.22-bookworm@sha256:3d699e4d15d0f8f13c9195c0632a16702b8cbdece2955af1c23b37ae5d55a253
 
 WORKDIR /src
 COPY controlplane.go ./controlplane.go

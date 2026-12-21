@@ -5,7 +5,7 @@
 # health checks). Both the legacy (`stats_url`) and the OpenMetrics
 # (`openmetrics_endpoint`) check modes read the same admin port, 8001.
 # See ../README.md.
-x-envoy-image: &envoy-image "envoyproxy/envoy:v${ENVOY_VERSION:-1.31.0}"
+x-envoy-image: &envoy-image "registry.ddbuild.io/images/mirror/envoyproxy/envoy:v${ENVOY_VERSION:-1.31.0}"
 
 services:
   envoy-full:
