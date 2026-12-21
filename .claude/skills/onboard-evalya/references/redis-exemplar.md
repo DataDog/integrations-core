@@ -46,9 +46,12 @@ Transferable rules:
   config needs — host, port, **and credentials** (`provides.REDIS_PASSWORD` here; use
   `provides.DB_USERNAME`/`provides.DB_PASSWORD` for engines with a username). A consumer inherits
   working credentials from these, so never hardcode them downstream. Use `{{ .hostname }}` for the host.
-- The image tag is a **host-overridable env with a default**, the same pattern as `ACTIVITY_GEN`:
-  `image: "redis:${REDIS_VERSION:-7.4}"`, read identically by every service (master, replica, seed,
-  activity-gen) so the whole environment stays on one version. Copy this.
+- The image tag is a **host-overridable env with a default**, the same pattern as `ACTIVITY_GEN`,
+  and must pull through Datadog's mirror (`registry.ddbuild.io/images/mirror/<upstream image>`):
+  `image: "registry.ddbuild.io/images/mirror/<service>:${<SERVICE>_VERSION:-<default>}"`, read
+  identically by every service (master, replica, seed, activity-gen) so the whole environment stays
+  on one version. Confirm the exact tag or digest exists in the mirror (`crane ls` / `crane manifest`)
+  before using it; if not, add it to `ddoghq/images` `mirror.yaml` first or pick a mirrored tag.
 - Credentials: the redis exemplar uses a fixed default password (`--requirepass devops-best-friend`,
   the same value in each service and the healthcheck) and publishes it via `provides.REDIS_PASSWORD`,
   so the task runs as-is. Copy the shape — one credential value used consistently across every
@@ -76,6 +79,10 @@ Four service kinds, each mapping to a metric class from SKILL.md step 2:
 4. **Injection layer** (`info-proxy`) — **redis-specific and bespoke.** Only needed because the
    redis dashboards use fields OSS Redis never emits (managed-service, cluster, sentinel,
    RediSearch). Most integrations need no proxy. If yours does, that is a pause-and-consult point.
+   Notice `redisdb/tests/proxy/Dockerfile` uses `FROM registry.ddbuild.io/images/mirror/...` directly
+   because it is Evalya-only; if a fixture instead builds from a Dockerfile shared with GitHub e2e
+   tests, keep a Docker Hub `ARG` default in the Dockerfile and pass the mirror image via compose
+   `build.args`.
 
 Details worth copying: a `${REDIS_VERSION:-7.4}` version override; an `ACTIVITY_GEN=0` host-env
 escape hatch (container stays up, no traffic); no host port publish on the internal entrypoint

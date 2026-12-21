@@ -16,7 +16,7 @@ from copy import deepcopy
 from functools import partial
 from hashlib import sha256
 from types import MethodType
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, Callable, cast
 from urllib.parse import quote, urljoin, urlparse, urlunparse
 
 import lazy_loader
@@ -522,6 +522,7 @@ class RequestsWrapper(object):
 
     __slots__ = (
         '_agnostic',
+        '_auth_token_validator',
         '_session',
         '_trust_env',
         '_https_adapters',
@@ -557,6 +558,7 @@ class RequestsWrapper(object):
         tls_server_name: str | None = None,
         tls_verify_proxy: bool = False,
         tls_client_cert_error: type[Exception] | None = None,
+        auth_token_validator: Callable[[Any], None] | None = None,
     ):
         self._agnostic = agnostic
         self._tls_server_name = tls_server_name
@@ -752,6 +754,15 @@ class RequestsWrapper(object):
             self.auth_token_handler = create_auth_token_handler(config['auth_token'])
         else:
             self.auth_token_handler = None
+
+        # Runs right before the auth token is first read: by then the Agent has assigned the check's config
+        # provider, which is not yet known when the client is built in `__init__`. Cleared only after it
+        # passes, so a rejected token is validated again, never read, on the next request. It receives the
+        # resolved value, which a remapper can supply from another field or a default.
+        if auth_token_validator is not None and config['auth_token'] is not None:
+            self._auth_token_validator = partial(auth_token_validator, config['auth_token'])
+        else:
+            self._auth_token_validator = None
 
         # Context managers that should wrap all requests
         self.request_hooks = []
@@ -1113,6 +1124,10 @@ class RequestsWrapper(object):
 
     def handle_auth_token(self, **request):
         if self.auth_token_handler is not None:
+            if self._auth_token_validator is not None:
+                self._auth_token_validator()
+                # The config cannot change, so one successful validation covers every later read.
+                self._auth_token_validator = None
             with self._translate_errors():
                 self.auth_token_handler.poll(**request)
 
@@ -1154,6 +1169,7 @@ def create_http_client(
     tls_server_name: str | None = None,
     tls_verify_proxy: bool = False,
     tls_client_cert_error: type[Exception] | None = None,
+    auth_token_validator: Callable[[Any], None] | None = None,
 ) -> HTTPClient:
     """Construct the HTTP client, using the backend-neutral contract when agnostic is set.
 
@@ -1161,6 +1177,7 @@ def create_http_client(
     `tls_server_name` overrides the origin's TLS name unless Host-header mode is in use. `tls_verify_proxy` verifies
     HTTPS proxies separately using system trust. `tls_client_cert_error`, if given, classifies local client
     certificate and key loading failures without changing handshake or request errors.
+    `auth_token_validator` is called with the resolved `auth_token` before the token is first read.
     """
     wrapper = RequestsWrapper
     if agnostic and backend != 'requests':
@@ -1186,6 +1203,7 @@ def create_http_client(
         tls_server_name=tls_server_name,
         tls_verify_proxy=tls_verify_proxy,
         tls_client_cert_error=tls_client_cert_error,
+        auth_token_validator=auth_token_validator,
     )
 
 
