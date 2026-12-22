@@ -130,26 +130,6 @@ def test_get_statement_metrics_query_cached(aggregator, dbm_instance, caplog):
     assert times_columns_loaded == 1, "columns should have been loaded only once"
 
 
-@pytest.mark.parametrize(
-    "engine_edition,disable_secondary_tags,expected_function",
-    [
-        pytest.param(ENGINE_EDITION_SQL_DATABASE, False, "getutcdate", id="azure_sql_database"),
-        pytest.param(ENGINE_EDITION_SQL_DATABASE, True, "getutcdate", id="azure_sql_database_no_aggregates"),
-        pytest.param(ENGINE_EDITION_STANDARD, False, "getdate", id="standard"),
-        pytest.param(ENGINE_EDITION_STANDARD, True, "getdate", id="standard_no_aggregates"),
-    ],
-)
-def test_statement_metrics_query_time_filter(dbm_instance, engine_edition, disable_secondary_tags, expected_function):
-    dbm_instance['query_metrics']['disable_secondary_tags'] = disable_secondary_tags
-    check = SQLServer(CHECK_NAME, {}, [dbm_instance])
-    check.static_info_cache[STATIC_INFO_ENGINE_EDITION] = engine_edition
-    with mock.patch.object(
-        check.statement_metrics, '_get_available_query_metrics_columns', return_value=['execution_count']
-    ):
-        query = check.statement_metrics._get_statement_metrics_query_cached(mock.MagicMock())
-    assert re.search(r"dateadd\(second, -\?, {}\(\)\)".format(expected_function), query)
-
-
 test_statement_metrics_and_plans_parameterized = (
     "database,query,expected_queries_patterns,param_groups,exe_count,is_encrypted,is_proc,disable_secondary_tags,collect_raw_query_statement,procedure_name",
     [

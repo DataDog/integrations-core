@@ -880,6 +880,28 @@ def test_statement_metrics_query_database_name_column(
 
 
 @pytest.mark.parametrize(
+    'engine_edition, disable_secondary_tags, expected_function',
+    [
+        pytest.param(ENGINE_EDITION_SQL_DATABASE, False, 'getutcdate', id='azure_sql_database_default'),
+        pytest.param(ENGINE_EDITION_SQL_DATABASE, True, 'getutcdate', id='azure_sql_database_no_secondary_tags'),
+        pytest.param(ENGINE_EDITION_AZURE_MANAGED_INSTANCE, False, 'getdate', id='azure_managed_instance_default'),
+        pytest.param(
+            ENGINE_EDITION_AZURE_MANAGED_INSTANCE, True, 'getdate', id='azure_managed_instance_no_secondary_tags'
+        ),
+        pytest.param(ENGINE_EDITION_STANDARD, False, 'getdate', id='self_hosted_default'),
+        pytest.param(ENGINE_EDITION_STANDARD, True, 'getdate', id='self_hosted_no_secondary_tags'),
+    ],
+)
+def test_statement_metrics_query_time_filter(
+    engine_edition, disable_secondary_tags, expected_function, instance_docker
+):
+    check = _statement_metrics_check(instance_docker, engine_edition, disable_secondary_tags)
+    query = check.statement_metrics._get_statement_metrics_query_cached(_mock_query_stats_cursor())
+
+    assert re.search(r'dateadd\(second, -\?, {}\(\)\)'.format(expected_function), query)
+
+
+@pytest.mark.parametrize(
     'configured_database, row_database_name, expected',
     [
         pytest.param('mydb', 'mydb', True, id='row_matches_configured_database'),
