@@ -3,7 +3,7 @@
   "app_uuid": "c43044ad-dff9-48c0-9471-5a212082c2a3",
   "app_id": "cisco-ise",
   "owner": "agent-integrations",
-  "display_on_public_website": false,
+  "display_on_public_website": true,
   "tile": {
     "overview": "README.md#Overview",
     "configuration": "README.md#Setup",
