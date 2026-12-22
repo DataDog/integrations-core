@@ -4,8 +4,10 @@
 
 import os
 
+import mock
 import pytest
 
+from datadog_checks.base.checks.kube_leader import ElectionRecordAnnotation
 from datadog_checks.kube_scheduler import KubeSchedulerCheck
 
 from .common import HERE
@@ -22,6 +24,21 @@ def mock_metrics(fake_http_response):
     fake_http_response('http://localhost:10251/metrics', text_data, headers={'Content-Type': 'text/plain'})
     fake_http_response('http://localhost:10251/metrics/slis', status_code=404)
     fake_http_response('http://localhost:10251/healthz')
+
+
+@pytest.fixture()
+def mock_leader():
+    # Inject a fake object in the leader-election monitoring logic
+    # don't forget to update the [testenv] in tox.ini with the 'kube' dependency
+    with mock.patch(
+        'datadog_checks.kube_scheduler.KubeSchedulerCheck._get_record',
+        return_value=ElectionRecordAnnotation(
+            "endpoints",
+            '{"holderIdentity":"pod1","leaseDurationSeconds":15,"leaderTransitions":3,'
+            + '"acquireTime":"2018-12-19T18:23:24Z","renewTime":"2019-01-02T16:30:07Z"}',
+        ),
+    ):
+        yield
 
 
 def test_check_metrics_1_26(aggregator, mock_metrics, mock_leader, instance):

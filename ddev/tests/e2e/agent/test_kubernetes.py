@@ -189,7 +189,7 @@ def test_start_uses_selected_image_rbac_config_and_local_packages(
 
     agent.start(
         agent_build='registry.example.com/datadog-agent:test',
-        local_packages={local_base: '[db,deps,http,json]', integration: '[deps]'},
+        local_packages={local_base: '[kube]', integration: '[deps]'},
         env_vars={'DD_SITE': 'datadoghq.com'},
     )
 
@@ -258,7 +258,7 @@ def test_start_uses_selected_image_rbac_config_and_local_packages(
             'install',
             '--disable-pip-version-check',
             '-e',
-            '/home/datadog_checks_base[db,deps,http,json]',
+            '/home/datadog_checks_base[kube]',
         ],
     )
     find_copy_command(
@@ -277,7 +277,7 @@ def test_start_uses_selected_image_rbac_config_and_local_packages(
     assert len(prepared_indices) == 1
     assert start_index < post_install_index < marker_index < restart_index < prepared_indices[0]
     assert metadata['kubernetes']['local_packages'] == {
-        str(local_base): '[db,deps,http,json]',
+        str(local_base): '[kube]',
         str(integration): '[deps]',
     }
     local_base_copy = run_command.call_args_list[local_base_copy_index]

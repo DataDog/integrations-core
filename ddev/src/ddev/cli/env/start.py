@@ -90,7 +90,7 @@ def start(
 
     local_packages: dict[Path, str] = {}
     if local_base:
-        features = '[db,deps,http,json]'
+        features = '[db,deps,http,json,kube]'
         if (base_package_path := (app.repo.path / 'datadog_checks_base')).is_dir():
             local_packages[base_package_path] = features
         else:

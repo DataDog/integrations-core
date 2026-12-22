@@ -1,1 +1,0 @@
-Install the local checks base package without the removed `kube` extra in end-to-end environments.

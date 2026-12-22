@@ -68,6 +68,10 @@ http = [
 json = [
     "meteorjson==3.13.0",
 ]
+kube = [
+    "kubernetes==35.0.0",
+    "requests-oauthlib==2.0.0",
+]
 
 [project.urls]
 Source = "https://github.com/DataDog/integrations-core"
