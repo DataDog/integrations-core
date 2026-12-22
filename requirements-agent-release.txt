@@ -141,7 +141,7 @@ datadog-kube-proxy==10.0.0
 datadog-kube-scheduler==8.0.0
 datadog-kubeflow==3.0.1
 datadog-kubelet==11.0.0
-datadog-kubernetes-cluster-autoscaler==3.5.1
+datadog-kubernetes-cluster-autoscaler==4.0.0
 datadog-kubernetes-state==10.5.0
 datadog-kubevirt-api==2.5.2
 datadog-kubevirt-controller==3.0.0
