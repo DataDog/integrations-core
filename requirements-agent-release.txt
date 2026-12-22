@@ -257,7 +257,7 @@ datadog-velero==4.0.1
 datadog-vertica==6.5.0
 datadog-vllm==4.0.0
 datadog-voltdb==7.0.0
-datadog-vsphere==10.0.2
+datadog-vsphere==11.0.0
 datadog-watchguard-firebox==1.2.0
 datadog-wazuh==1.3.0
 datadog-weaviate==5.0.0
