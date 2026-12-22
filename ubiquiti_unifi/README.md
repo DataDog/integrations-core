@@ -32,14 +32,15 @@ No additional installation is needed on your server.
 
 2. Configure TLS for your local UniFi console:
    - UniFi OS consoles serve HTTPS with a self-signed certificate by default, and `tls_verify` defaults to `true`.
-   - To verify the console certificate on a LAN, export the PEM certificate and point `tls_ca_cert` to it:
+   - With `tls_verify: true`, the configured `host` must match a Subject Alternative Name (SAN) on the console certificate. Default UniFi OS self-signed certificates typically list `unifi.local`, `localhost`, and loopback addresses rather than the console's LAN IP, so resolve `unifi.local` via local DNS or `/etc/hosts`, or install a LAN CA-signed certificate covering your console's hostname or IP.
+   - Export the console's PEM certificate (or provide your LAN CA bundle) and point `tls_ca_cert` to it:
 
      ```shell
-     openssl s_client -showcerts -connect <CONSOLE_IP>:443 </dev/null 2>/dev/null \
+     openssl s_client -showcerts -servername <CONSOLE_HOST> -connect <CONSOLE_HOST>:443 </dev/null 2>/dev/null \
        | openssl x509 -outform PEM > /etc/datadog-agent/certs/unifi-console.pem
      ```
 
-   - Alternatively, on a trusted private LAN, you can set `tls_verify: false` in your instance configuration.
+   - As an optional fallback on a trusted private LAN, you can set `tls_verify: false`.
 
 3. Edit the `ubiquiti_unifi.d/conf.yaml` file in the `conf.d/` folder at the root of your Agent configuration directory to start collecting UniFi metrics and NDM metadata. See the [sample ubiquiti_unifi.d/conf.yaml][4] for all available configuration options.
 
@@ -49,7 +50,7 @@ No additional installation is needed on your server.
    init_config:
 
    instances:
-     - host: 192.0.2.1
+     - host: unifi.local
        api_key: <YOUR_UNIFI_API_KEY>
        tls_ca_cert: /etc/datadog-agent/certs/unifi-console.pem
        namespace: default

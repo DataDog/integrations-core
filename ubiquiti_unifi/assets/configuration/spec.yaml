@@ -14,9 +14,12 @@ files:
       fleet_configurable: true
       description: |
         Hostname or IP address of the local Ubiquiti UniFi OS console or self-hosted UniFi Network Application.
+        When `tls_verify` is enabled, `host` must match a Subject Alternative Name (SAN) on the console certificate
+        (for example, `unifi.local` resolved via local DNS or `/etc/hosts`, or a hostname or IP covered by a LAN
+        CA-signed certificate).
       value:
         type: string
-        example: 192.0.2.1
+        example: unifi.local
     - name: port
       fleet_configurable: true
       description: |
@@ -124,8 +127,10 @@ files:
         tls_verify.value.default: true
         tls_verify.description: |
           Instructs the check to validate the TLS certificate of the UniFi console.
-          UniFi OS consoles ship with a self-signed certificate by default. Either export the console's
-          certificate and configure `tls_ca_cert`, or set this to `false` on a trusted LAN.
+          UniFi OS consoles ship with a self-signed certificate whose default SAN typically lists `unifi.local`,
+          `localhost`, and loopback addresses rather than the console's LAN IP. Export the console certificate and
+          configure `tls_ca_cert` with a matching `host`, or install a LAN CA-signed certificate. As an optional
+          fallback on a trusted private LAN, you can set this to `false`.
         auth_type.hidden: true
         use_legacy_auth_encoding.hidden: true
         username.hidden: true

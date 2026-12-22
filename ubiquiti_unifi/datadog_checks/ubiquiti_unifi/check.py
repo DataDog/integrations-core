@@ -1634,29 +1634,40 @@ class UbiquitiUnifiCheck(AgentCheck, ConfigMixin):
 
         # Fallback WAN metrics from /stat/health when no gateway device provided wan1/wan2.
         if not emitted_wan_from_gateway and wan_health:
-            health_gw_info = device_info_by_serial.get(gw_mac) if gw_mac else None
-            if health_gw_info is None:
-                health_gw_info = site_gateway_info
-            wan_tags = [*site_tags, *_device_identity_tags(namespace, health_gw_info), 'wan_interface:wan1']
-            if isp_name:
-                wan_tags.append(f'isp_name:{isp_name}')
-            wan_status = str(wan_health.get('status') or '').lower()
-            self.gauge('wan.status', 1 if wan_status == 'ok' else 0, tags=wan_tags)
+            wan_status = str(wan_health.get('status') or '').strip().lower()
             rx_bytes_r = _coerce_float(wan_health.get('rx_bytes-r'))
-            if rx_bytes_r is not None:
-                self.gauge('wan.bandwidth.rx.rate', rx_bytes_r * 8.0, tags=wan_tags)
             tx_bytes_r = _coerce_float(wan_health.get('tx_bytes-r'))
-            if tx_bytes_r is not None:
-                self.gauge('wan.bandwidth.tx.rate', tx_bytes_r * 8.0, tags=wan_tags)
-            www_latency = _coerce_float(www_health.get('latency'))
-            if www_latency is not None:
-                self.gauge('wan.latency', www_latency, tags=wan_tags)
-            primary_uptime = health_uptime_stats.get('WAN')
-            if isinstance(primary_uptime, dict):
-                avail = _coerce_float(primary_uptime.get('availability'))
-                if avail is not None:
-                    self.gauge('wan.availability', avail, tags=wan_tags)
-                self._submit_wan_monitor_metrics(primary_uptime, wan_tags)
+            has_gateway_or_wan = bool(
+                gw_mac
+                or site_gateway_info is not None
+                or str(wan_health.get('wan_ip') or '').strip()
+                or (_coerce_float(wan_health.get('num_gw')) or 0) > 0
+                or health_uptime_stats
+                or rx_bytes_r is not None
+                or tx_bytes_r is not None
+            )
+            if has_gateway_or_wan or wan_status not in ('', 'unknown'):
+                health_gw_info = device_info_by_serial.get(gw_mac) if gw_mac else None
+                if health_gw_info is None:
+                    health_gw_info = site_gateway_info
+                wan_tags = [*site_tags, *_device_identity_tags(namespace, health_gw_info), 'wan_interface:wan1']
+                if isp_name:
+                    wan_tags.append(f'isp_name:{isp_name}')
+                if wan_status not in ('', 'unknown'):
+                    self.gauge('wan.status', 1 if wan_status == 'ok' else 0, tags=wan_tags)
+                if rx_bytes_r is not None:
+                    self.gauge('wan.bandwidth.rx.rate', rx_bytes_r * 8.0, tags=wan_tags)
+                if tx_bytes_r is not None:
+                    self.gauge('wan.bandwidth.tx.rate', tx_bytes_r * 8.0, tags=wan_tags)
+                www_latency = _coerce_float(www_health.get('latency'))
+                if www_latency is not None:
+                    self.gauge('wan.latency', www_latency, tags=wan_tags)
+                primary_uptime = health_uptime_stats.get('WAN')
+                if isinstance(primary_uptime, dict):
+                    avail = _coerce_float(primary_uptime.get('availability'))
+                    if avail is not None:
+                        self.gauge('wan.availability', avail, tags=wan_tags)
+                    self._submit_wan_monitor_metrics(primary_uptime, wan_tags)
 
         # WAN speedtest metrics from /stat/health www (fallback gateway speedtest-status).
         st_gw_info = _resolve_stat_dev_identity(speedtest_dev)

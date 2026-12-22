@@ -1310,6 +1310,103 @@ def test_wan_health_fallback_attaches_gateway_device_tags(aggregator, dd_run_che
     aggregator.assert_metric('ubiquiti_unifi.wan.speedtest.latency', value=6.0, tags=st_tags)
 
 
+def test_wan_health_fallback_skips_gatewayless_site_with_unknown_wan(
+    aggregator, dd_run_check, fake_http_response, instance
+):
+    register_full_site_responses(fake_http_response)
+    # Site with switches/APs only (no gateway device, no WANs)
+    devices_page1 = load_fixture('devices_page1.json')
+    non_gw_devices = [d for d in devices_page1['data'] if d['id'] != GATEWAY_ID]
+    fake_http_response(
+        f'{BASE_URL}/sites/{SITE_ID}/devices',
+        json_data={
+            'offset': 0,
+            'limit': 2,
+            'count': len(non_gw_devices),
+            'totalCount': len(non_gw_devices),
+            'data': non_gw_devices,
+        },
+        match_options={'params': {'offset': 0, 'limit': 2}},
+    )
+    fake_http_response(
+        f'{BASE_URL}/sites/{SITE_ID}/wans',
+        json_data={'offset': 0, 'limit': 2, 'count': 0, 'totalCount': 0, 'data': []},
+    )
+    fake_http_response(f'{ROOT_URL}/api/s/default/stat/device', json_data={'meta': {'rc': 'ok'}, 'data': []})
+    fake_http_response(
+        f'{ROOT_URL}/api/s/default/stat/health',
+        json_data={
+            'meta': {'rc': 'ok'},
+            'data': [
+                {'subsystem': 'wan', 'status': 'unknown', 'num_gw': 0},
+                {'subsystem': 'www', 'status': 'unknown', 'latency': 6},
+                {'subsystem': 'lan', 'status': 'ok', 'num_user': 4},
+            ],
+        },
+    )
+
+    check = UbiquitiUnifiCheck('ubiquiti_unifi', {}, [instance])
+    dd_run_check(check)
+
+    aggregator.assert_metric('ubiquiti_unifi.wan.status', count=0)
+    aggregator.assert_metric('ubiquiti_unifi.wan.latency', count=0)
+    aggregator.assert_metric('ubiquiti_unifi.wan.availability', count=0)
+    aggregator.assert_metric('ubiquiti_unifi.wan.bandwidth.rx.rate', count=0)
+    aggregator.assert_metric('ubiquiti_unifi.wan.bandwidth.tx.rate', count=0)
+
+
+@pytest.mark.parametrize(
+    'wan_status, expected_value',
+    [
+        pytest.param('error', 0, id='gateway_wan_error_emits_zero'),
+        pytest.param('unknown', None, id='gateway_wan_unknown_omitted'),
+    ],
+)
+def test_wan_health_fallback_gateway_status_handling(
+    aggregator, dd_run_check, fake_http_response, instance, wan_status, expected_value
+):
+    register_full_site_responses(fake_http_response)
+    fake_http_response(f'{ROOT_URL}/api/s/default/stat/device', json_data={'meta': {'rc': 'ok'}, 'data': []})
+    fake_http_response(
+        f'{ROOT_URL}/api/s/default/stat/health',
+        json_data={
+            'meta': {'rc': 'ok'},
+            'data': [
+                {
+                    'subsystem': 'wan',
+                    'status': wan_status,
+                    'num_gw': 1,
+                    'gw_mac': '02:00:00:00:00:01',
+                    'rx_bytes-r': 1000,
+                    'tx_bytes-r': 2000,
+                    'isp_name': 'Example ISP',
+                },
+            ],
+        },
+    )
+
+    check = UbiquitiUnifiCheck('ubiquiti_unifi', {}, [instance])
+    dd_run_check(check)
+
+    gw_wan_tags = [
+        'console_host:192.0.2.1',
+        'site:default',
+        'site_name:Default',
+        'device_namespace:default',
+        'device_id:020000000001',
+        'device_name:Lab Gateway Pro',
+        'device_type:router',
+        'wan_interface:wan1',
+        'isp_name:Example ISP',
+    ]
+    if expected_value is None:
+        aggregator.assert_metric('ubiquiti_unifi.wan.status', count=0)
+    else:
+        aggregator.assert_metric('ubiquiti_unifi.wan.status', value=expected_value, tags=gw_wan_tags)
+    aggregator.assert_metric('ubiquiti_unifi.wan.bandwidth.rx.rate', value=8000.0, tags=gw_wan_tags)
+    aggregator.assert_metric('ubiquiti_unifi.wan.bandwidth.tx.rate', value=16000.0, tags=gw_wan_tags)
+
+
 @pytest.mark.parametrize(
     'speedtest_status, status_summary, expected_status',
     [

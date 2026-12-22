@@ -29,8 +29,8 @@ classifiers = [
     "Topic :: System :: Monitoring",
 ]
 dependencies = [
-    # 38.11.0: backend-neutral HTTP layer, which `AGNOSTIC_HTTP_CLIENT = True` requires.
-    "datadog-checks-base>=38.11.0",
+    # 38.12.0: backend-neutral HTTP layer (`http_exceptions`), which `AGNOSTIC_HTTP_CLIENT = True` requires.
+    "datadog-checks-base>=38.12.0",
 ]
 dynamic = [
     "version",
