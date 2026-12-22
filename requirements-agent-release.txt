@@ -72,7 +72,7 @@ datadog-dotnetclr==4.8.0; sys_platform == 'win32'
 datadog-druid==6.0.0
 datadog-duckdb==1.4.0
 datadog-dynamo==3.0.0
-datadog-ecs-fargate==7.4.0
+datadog-ecs-fargate==8.0.0
 datadog-eks-fargate==6.5.0
 datadog-elastic==9.6.0
 datadog-envoy==6.8.1
