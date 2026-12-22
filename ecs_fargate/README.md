@@ -1277,15 +1277,13 @@ You can monitor processes in ECS Fargate in Datadog by using the [Live Processes
    "pidMode": "task"
    ```
 
-2. In the Datadog Agent container definition, set the `DD_PROCESS_CONFIG_PROCESS_COLLECTION_ENABLED` environment variable to `true`:
+2. In the Datadog Agent container definition, add the following entry to the `environment` array:
 
    ```json
-   "environment": [
-     {
-       "name": "DD_PROCESS_CONFIG_PROCESS_COLLECTION_ENABLED",
-       "value": "true"
-     }
-   ]
+   {
+     "name": "DD_PROCESS_CONFIG_PROCESS_COLLECTION_ENABLED",
+     "value": "true"
+   }
    ```
 
 To filter processes by ECS, use the `AWS Fargate` Containers facet or enter `fargate:ecs` in the search query on the Live Processes page.
