@@ -194,7 +194,7 @@ files:
             fleet_configurable: false
           - name: min_task_age_seconds
             description: |
-              Optional minimum age, in seconds, before a queued, running, canceling or suspended task
+              Optional minimum age, in seconds, before a queued, running or canceling task
               is reported in the `nutanix.task.age` metric. Lowers the number of per-task series during
               bulk operations, where many short tasks are in flight at once.
               When unset, every such task is reported. Requires `collect_tasks`.

@@ -19,7 +19,8 @@ if TYPE_CHECKING:
 
 SEVERITY_TO_ALERT_TYPE = {"CRITICAL": "error", "WARNING": "warning", "INFO": "info"}
 
-NON_TERMINAL_TASK_STATUSES = ("QUEUED", "RUNNING", "CANCELING", "SUSPENDED")
+# SUSPENDED is left out: Prism Central suspends tasks on its own and no status tag could filter them from monitors.
+NON_TERMINAL_TASK_STATUSES = ("QUEUED", "RUNNING", "CANCELING")
 # Prism Central rejects bare string literals for enum fields (HTTP 400); the type-qualified form is required.
 NON_TERMINAL_TASK_FILTER = " or ".join(f"status eq Prism.Config.TaskStatus'{s}'" for s in NON_TERMINAL_TASK_STATUSES)
 TASK_AGE_CACHE_KEY = "pending_task_ages"

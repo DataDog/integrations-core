@@ -99,12 +99,19 @@ def test_task_age_on_first_run_does_not_leak_old_pending_tasks_into_events(
     )
 
 
+@pytest.mark.parametrize(
+    "tasks_after",
+    [
+        pytest.param([], id="finished"),
+        pytest.param([_task("t", "SUSPENDED", 41)], id="suspended"),
+    ],
+)
 @mock.patch("datadog_checks.nutanix.activity_monitor.get_current_datetime")
 def test_task_age_tracks_observed_changes_and_closes_when_task_finishes(
-    get_current_datetime, dd_run_check, aggregator, instance, tasks_api
+    get_current_datetime, dd_run_check, aggregator, instance, tasks_api, tasks_after
 ):
     """Age keeps growing while nothing changes, resets on progress even if lastUpdatedTime does not move,
-    and drops to 0 once the task finishes."""
+    and drops to 0 once the task finishes or is suspended."""
     check = NutanixCheck("nutanix", {}, [instance])
 
     get_current_datetime.return_value = NOW
@@ -125,7 +132,7 @@ def test_task_age_tracks_observed_changes_and_closes_when_task_finishes(
 
     aggregator.reset()
     get_current_datetime.return_value = NOW + timedelta(minutes=30)
-    tasks_api.tasks = []
+    tasks_api.tasks = tasks_after
     dd_run_check(check)
     assert _ages(aggregator, "t") == [0]
 
@@ -200,6 +207,35 @@ def test_subtask_progress_rolls_up_into_parent_age(
     dd_run_check(check)
     assert _ages(aggregator, "parent") == [0]
     assert _ages(aggregator, "child") == ([0] if collect_subtasks else [])
+
+
+@pytest.mark.parametrize(
+    "tasks, expected_ages",
+    [
+        pytest.param([_task("t", "SUSPENDED", 40)], {"t": []}, id="task"),
+        pytest.param(
+            [
+                _task("parent", "RUNNING", 0),
+                # A newer update than the parent's: it would lower the parent's age if it counted.
+                _task("child", "SUSPENDED", 10, last_updated="2026-06-01T11:55:00Z", parentTask={"extId": "parent"}),
+            ],
+            {"parent": [7200], "child": []},
+            id="subtask-under-running-parent",
+        ),
+    ],
+)
+@mock.patch("datadog_checks.nutanix.activity_monitor.get_current_datetime")
+def test_suspended_tasks_are_ignored_by_task_age(
+    get_current_datetime, dd_run_check, aggregator, instance, tasks_api, tasks, expected_ages
+):
+    """Suspended tasks carry no status tag a monitor could exclude, so they must not page as stuck."""
+    instance["collect_subtasks"] = True
+    get_current_datetime.return_value = NOW
+    tasks_api.tasks = tasks
+
+    dd_run_check(NutanixCheck("nutanix", {}, [instance]))
+
+    assert {ext_id: _ages(aggregator, ext_id) for ext_id in expected_ages} == expected_ages
 
 
 @pytest.mark.parametrize(
