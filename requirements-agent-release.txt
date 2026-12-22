@@ -17,7 +17,7 @@ datadog-argo-workflows==4.0.1
 datadog-argocd==5.0.0
 datadog-aspdotnet==4.8.0; sys_platform == 'win32'
 datadog-avi-vantage==6.4.3
-datadog-aws-neuron==4.0.0
+datadog-aws-neuron==4.0.1
 datadog-azure-iot-edge==7.0.0
 datadog-barracuda-secure-edge==1.1.0
 datadog-bentoml==2.0.0
