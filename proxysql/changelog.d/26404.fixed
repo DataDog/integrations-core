@@ -1,0 +1,1 @@
+Fix `all_backends_metrics` for a stats-only user and `proxysql.memory.query_digest_memory` on ProxySQL 3.x.
