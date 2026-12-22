@@ -99,7 +99,7 @@ datadog-haproxy==9.0.1
 datadog-harbor==7.0.0
 datadog-hazelcast==7.0.0
 datadog-hdfs-datanode==8.0.0; sys_platform != 'win32'
-datadog-hdfs-namenode==7.4.0; sys_platform != 'win32'
+datadog-hdfs-namenode==8.0.0; sys_platform != 'win32'
 datadog-hive==2.4.0
 datadog-hivemq==2.4.0
 datadog-hpe-aruba-edgeconnect==1.2.0
