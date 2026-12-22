@@ -147,7 +147,7 @@ datadog-kubevirt-api==2.5.3
 datadog-kubevirt-controller==3.0.1
 datadog-kubevirt-handler==3.0.1
 datadog-kueue==3.2.0
-datadog-kuma==3.0.0
+datadog-kuma==3.0.1
 datadog-kyototycoon==4.5.0
 datadog-kyverno==4.0.0
 datadog-lighttpd==6.0.0
