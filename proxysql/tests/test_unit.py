@@ -247,6 +247,28 @@ def test_custom_queries_run_once_with_pgsql(dd_run_check, instance_basic):
 
 
 @pytest.mark.unit
+def test_only_custom_queries_skips_builtin_collection(dd_run_check, instance_basic):
+    custom_query = {'query': 'SELECT 7', 'columns': [{'name': 'custom.value', 'type': 'gauge'}]}
+    check = get_check(
+        {
+            **instance_basic,
+            'additional_metrics': ['connection_pool_metrics'],
+            'custom_queries': [custom_query],
+            'only_custom_queries': True,
+        }
+    )
+    check.connect = mock.MagicMock()
+    check.pgsql_configured = mock.MagicMock(return_value=True)
+    executed = []
+    check._query_manager.executor = check.pgsql_query_executor.executor = lambda query: executed.append(query) or []
+
+    dd_run_check(check)
+
+    assert executed == ['SELECT 7']
+    check.pgsql_configured.assert_not_called()
+
+
+@pytest.mark.unit
 def test_pgsql_global_metrics(aggregator, dd_run_check, instance_basic):
     check = get_check(instance_basic)
     check.connect = mock.MagicMock()

@@ -98,6 +98,8 @@ class ProxysqlCheck(AgentCheck):
             manager_queries.append(ADDITIONAL_METRICS_MAPPING[additional_group])
             pgsql_queries.append(PGSQL_ADDITIONAL_METRICS_MAPPING[additional_group])
         self.backend_status_metrics = 'connection_pool_metrics' in additional_metrics
+        # QueryManager honors this on its own; the collection outside it has to as well.
+        self.only_custom_queries = is_affirmative(self.instance.get('only_custom_queries', False))
         self._connection = None
         self._query_manager = QueryManager(self, self.execute_query_raw, queries=manager_queries, tags=self.tags)
         # QueryManager would also load the instance's custom queries, running them twice.
@@ -111,6 +113,8 @@ class ProxysqlCheck(AgentCheck):
         with self.connect() as conn:
             self._connection = conn
             self._query_manager.execute()
+            if self.only_custom_queries:
+                return
             if self.backend_status_metrics:
                 self.submit_backend_statuses(
                     self._query_manager, MYSQL_BACKEND_STATUS_QUERY, '', MYSQL_BACKEND_STATUSES
