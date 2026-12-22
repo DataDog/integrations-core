@@ -11,7 +11,7 @@ from __future__ import annotations
 
 from typing import Optional
 
-from pydantic import BaseModel, ConfigDict, field_validator, model_validator
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from datadog_checks.base.utils.functions import identity
 from datadog_checks.base.utils.models import validation
@@ -41,7 +41,7 @@ class InstanceConfig(BaseModel):
     metric_patterns: Optional[MetricPatterns] = None
     min_collection_interval: Optional[float] = None
     name: Optional[str] = None
-    nameserver: Optional[str] = None
+    nameserver: Optional[str] = Field(None, pattern='^(?:[^/]*|(?i:https)://.*)$')
     nameserver_port: Optional[int] = None
     record_type: Optional[str] = None
     resolves_as: Optional[str] = None
