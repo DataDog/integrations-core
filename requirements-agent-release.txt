@@ -82,7 +82,7 @@ datadog-etcd==10.0.0
 datadog-exchange-server==4.8.0; sys_platform == 'win32'
 datadog-external-dns==7.0.0
 datadog-falco==3.0.0
-datadog-flink==4.0.0
+datadog-flink==4.0.1
 datadog-fluentd==6.0.0
 datadog-fluxcd==4.0.0
 datadog-fly-io==3.4.2
