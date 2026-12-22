@@ -180,7 +180,7 @@ datadog-nifi==2.0.0
 datadog-nutanix==2.0.0
 datadog-nvidia-nim==3.0.1
 datadog-nvidia-triton==4.1.0
-datadog-octopus-deploy==2.4.1
+datadog-octopus-deploy==3.0.0
 datadog-openldap==3.4.0
 datadog-openmetrics==7.4.2
 datadog-openstack-controller==9.8.0
