@@ -344,6 +344,52 @@ def test_unknown_backend_status(
     assert 'replica' not in caplog.text
 
 
+@pytest.mark.parametrize(
+    'protocol, metric, statuses',
+    [
+        pytest.param('mysql', 'proxysql.all_backends.count', MYSQL_BACKEND_STATUSES, id='mysql'),
+        pytest.param('pgsql', 'proxysql.pgsql.all_backends.count', PGSQL_BACKEND_STATUSES, id='pgsql'),
+    ],
+)
+@pytest.mark.unit
+def test_all_backends_counts_every_status(
+    aggregator: AggregatorStub,
+    dd_run_check: Callable[..., None],
+    instance_basic: dict[str, Any],
+    protocol: str,
+    metric: str,
+    statuses: dict[str, str],
+):
+    instance_basic['additional_metrics'] = ['all_backends_metrics']
+    check = get_check(instance_basic)
+    check.connect = mock.MagicMock()
+    check.pgsql_configured = lambda: True
+    table = f'stats_{protocol}_connection_pool'
+
+    with closing(sqlite3.connect(':memory:')) as conn:
+        conn.execute(f'CREATE TABLE {table} (hostgroup INT, srv_host VARCHAR, status VARCHAR)')
+        # One hostgroup per status, each with a single backend.
+        conn.executemany(
+            f'INSERT INTO {table} VALUES (?, ?, ?)',
+            [(hostgroup, 'db', status) for hostgroup, status in enumerate(statuses)],
+        )
+        check._query_manager.executor = check.pgsql_query_executor.executor = lambda query: (
+            conn.execute(query).fetchall() if table in query else []
+        )
+        dd_run_check(check)
+
+    base_tags = ['application:test', 'proxysql_server:{}'.format(instance_basic['host']), 'proxysql_port:6032']
+    for hostgroup, current_status in enumerate(statuses):
+        for status in statuses:
+            aggregator.assert_metric(
+                metric,
+                int(status == current_status),
+                tags=base_tags + [f'hostgroup:{hostgroup}', f'status:{status}'],
+                count=1,
+            )
+    aggregator.assert_all_metrics_covered()
+
+
 @pytest.mark.unit
 def test_query_digest_memory_per_protocol(
     aggregator: AggregatorStub, dd_run_check: Callable[..., None], instance_basic: dict[str, Any]

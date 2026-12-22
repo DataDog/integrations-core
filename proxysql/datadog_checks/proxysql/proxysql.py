@@ -24,6 +24,7 @@ from .queries import (
     STATS_MYSQL_GLOBAL,
     STATS_MYSQL_QUERY_RULES,
     STATS_MYSQL_USERS,
+    STATS_PGSQL_ALL_BACKENDS,
     STATS_PGSQL_GLOBAL,
     STATS_PGSQL_MEMORY_METRICS,
     VERSION_METADATA,
@@ -46,7 +47,7 @@ PGSQL_ADDITIONAL_METRICS_MAPPING = {
     'users_metrics': pgsql_query(STATS_MYSQL_USERS),
     'memory_metrics': STATS_PGSQL_MEMORY_METRICS,
     'backends_metrics': pgsql_query(STATS_MYSQL_BACKENDS),
-    'all_backends_metrics': pgsql_query(STATS_MYSQL_ALL_BACKENDS),
+    'all_backends_metrics': STATS_PGSQL_ALL_BACKENDS,
     'query_rules_metrics': pgsql_query(STATS_MYSQL_QUERY_RULES),
 }
 
