@@ -182,7 +182,7 @@ datadog-nvidia-nim==3.0.1
 datadog-nvidia-triton==4.1.0
 datadog-octopus-deploy==3.0.0
 datadog-openldap==3.4.0
-datadog-openmetrics==7.4.2
+datadog-openmetrics==8.0.0
 datadog-openstack-controller==9.8.0
 datadog-openstack==4.3.0
 datadog-openvpn==1.2.0
