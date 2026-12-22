@@ -253,7 +253,7 @@ datadog-twemproxy==3.3.0
 datadog-twistlock==7.0.0
 datadog-varnish==4.4.2
 datadog-vault==8.0.0
-datadog-velero==4.0.0
+datadog-velero==4.0.1
 datadog-vertica==6.5.0
 datadog-vllm==3.6.1
 datadog-voltdb==6.6.0
