@@ -311,6 +311,35 @@ def test_dynamic_server_tags_isolated_between_instances(dd_run_check, aggregator
     assert instance_two['tags'] == ['instance:two']
 
 
+def test_server_tags_apply_regardless_of_command_order(dd_run_check, aggregator, instance):
+    documented_order = (
+        'show_connections',
+        'show_durables',
+        'show_queues',
+        'show_server',
+        'show_stat_consumers',
+        'show_stat_producers',
+        'show_topics',
+    )
+    output = b'\n'.join(mock_output(name).strip() for name in documented_order) + b'\n'
+
+    check = TibcoEMSCheck('tibco_ems', {}, [instance])
+    check.run_tibco_command = MagicMock(return_value=output)
+    dd_run_check(check)
+
+    for metric_name in (
+        'tibco_ems.connection.sessions',
+        'tibco_ems.durable.pending_messages',
+        'tibco_ems.queue.pending_messages',
+        'tibco_ems.server.client_connections',
+    ):
+        metrics = aggregator.metrics(metric_name)
+        assert metrics
+        for metric in metrics:
+            assert 'server_version:10.1.0' in metric.tags
+            assert 'server_hostname:d3ce69f9df4f' in metric.tags
+
+
 def test_use_ssl_server_string(instance):
     check = TibcoEMSCheck('tibco_ems', {}, [{**instance, 'use_ssl': True}])
     assert 'ssl://localhost:7222' in check.cmd

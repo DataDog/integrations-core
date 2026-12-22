@@ -72,9 +72,11 @@ class TibcoEMSCheck(AgentCheck):
                     continue
 
         # Dynamic tags derived from the command output are scoped to a single run so they do not
-        # accumulate in self.tags or mutate the configured instance tags across runs.
+        # accumulate in self.tags or mutate the configured instance tags across runs. Process the
+        # server section first so every metric receives the current run's server tags, regardless
+        # of the command order in the administration script.
         run_tags = list(self.tags)
-        for command, metric_info in parsed_data.items():
+        for command, metric_info in sorted(parsed_data.items(), key=lambda item: item[0] != 'show server'):
             self.log.debug("Processing output from %s command", command)
             metric_keys = SHOW_METRIC_DATA[command]['metric_keys']
             tag_keys = SHOW_METRIC_DATA[command]['tags']
