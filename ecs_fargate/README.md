@@ -152,7 +152,7 @@ You can use [AWS CloudFormation][6] templating to configure your Fargate contain
 
 <!-- partial
 {{< site-region region="us,us3,us5,eu,ap1,gov,uk1" >}}
-Update this CloudFormation template below with your [Datadog API Key][41]. As well as include the appropriate `DD_SITE` ({{< region-param key="dd_site" code="true" >}}) environment variable if necessary, as this defaults to `datadoghq.com` if you don't set it.
+Update this CloudFormation template with your [Datadog API Key][41], and set `DD_SITE` to {{< region-param key="dd_site" code="true" >}}.
 
 [41]: /organization-settings/api-keys
 {{< /site-region >}}
