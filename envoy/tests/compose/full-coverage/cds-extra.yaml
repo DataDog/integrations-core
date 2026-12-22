@@ -1,0 +1,13 @@
+# A cluster activity-gen adds to and removes from the file CDS on alternate plateaus, so
+# cluster_manager.cluster_added/_removed move and active_clusters steps instead of staying
+# constant. Appended to cds.yaml's resources list. Never sent traffic.
+- "@type": type.googleapis.com/envoy.config.cluster.v3.Cluster
+  name: extra
+  type: STATIC
+  connect_timeout: 0.25s
+  load_assignment:
+    cluster_name: extra
+    endpoints:
+    - lb_endpoints:
+      - endpoint: {address: {socket_address: {address: 127.0.0.1, port_value: 10098}}}
+      - endpoint: {address: {socket_address: {address: 127.0.0.1, port_value: 10097}}}
