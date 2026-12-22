@@ -170,7 +170,7 @@ datadog-microsoft-sysmon==1.2.0; sys_platform == 'win32'
 datadog-milvus==3.0.1
 datadog-mongo==11.3.0
 datadog-mysql==16.0.0
-datadog-n8n==2.1.2
+datadog-n8n==3.0.0
 datadog-nagios==3.4.0
 datadog-network==5.8.0
 datadog-nfsstat==3.5.1; sys_platform == 'linux2'
