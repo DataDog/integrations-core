@@ -34,7 +34,7 @@ async def test_capture_with_id_saves_output_byte_for_byte(store: CaptureStore, r
     assert f"exit_code: {result.exit_code}" in tool_result.data
     assert lab.calls == [("varnish", argv)]
     assert (store.root / "stats.txt").read_bytes() == result.stdout
-    assert json.loads((store.root / "stats.json").read_text()) == {
+    assert json.loads((store.root / "stats.meta.json").read_text()) == {
         "target": "varnish",
         "argv": argv,
         "exit_code": result.exit_code,
@@ -55,9 +55,9 @@ async def test_capturing_an_id_again_replaces_the_whole_capture(store: CaptureSt
     result = await tool.run({"target": "varnish", "argv": ["varnishstat", "-j"], "id": "stats"})
 
     assert result.success
-    assert sorted(path.name for path in store.root.iterdir()) == ["stats.json", "stats.txt"]
+    assert sorted(path.name for path in store.root.iterdir()) == ["stats.meta.json", "stats.txt"]
     assert (store.root / "stats.txt").read_bytes() == b"up\n"
-    assert json.loads((store.root / "stats.json").read_text())["argv"] == ["varnishstat", "-j"]
+    assert json.loads((store.root / "stats.meta.json").read_text())["argv"] == ["varnishstat", "-j"]
 
 
 async def test_capture_without_id_returns_output_and_saves_nothing(store: CaptureStore):
@@ -135,7 +135,7 @@ async def test_discard_removes_only_that_capture(store: CaptureStore):
     assert result.success
     assert sorted(path.name for path in store.root.iterdir()) == [
         "stats.notes",
-        "stats_error.json",
+        "stats_error.meta.json",
         "stats_error.stderr",
         "stats_error.txt",
     ]

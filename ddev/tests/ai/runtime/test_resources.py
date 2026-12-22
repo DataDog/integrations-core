@@ -13,7 +13,7 @@ from ddev.ai.agent.build import AgentRuntime
 from ddev.ai.agent.registry import AgentProviderRegistry
 from ddev.ai.agent.scope import AgentRole, AgentScope
 from ddev.ai.run_events import RunEvents
-from ddev.ai.runtime.resources import CLI_CAPTURES_DIR_NAME, HTTP_RESPONSES_DIR_NAME, RunResources
+from ddev.ai.runtime.resources import HTTP_RESPONSES_DIR_NAME, LAB_CAPTURES_DIR_NAME, RunResources
 from ddev.ai.tools.fs.file_access_policy import FileAccessPolicy
 from ddev.ai.tools.http.base import HttpRequestInput, HttpRequestTool
 from ddev.ai.tools.http.response_format import BufferedResponse
@@ -108,8 +108,8 @@ async def test_lab_captures_live_in_the_run_directory_and_survive_resume(tmp_pat
     assert captured.success
 
     resumed = build_runtime(make_resources(tmp_path, run_root), "design", ["lab_discard"])
-    assert (run_root / CLI_CAPTURES_DIR_NAME / "stats.txt").read_bytes() == b"captured\n"
+    assert (run_root / LAB_CAPTURES_DIR_NAME / "stats.txt").read_bytes() == b"captured\n"
     discarded = await resumed.tool_registry.run("lab_discard", {"id": "stats"})
 
     assert discarded.success
-    assert list((run_root / CLI_CAPTURES_DIR_NAME).iterdir()) == []
+    assert list((run_root / LAB_CAPTURES_DIR_NAME).iterdir()) == []

@@ -13,7 +13,7 @@ from typing import Final
 from .lab import LabCommandResult
 
 CAPTURE_ID_PATTERN: Final = r"^[A-Za-z0-9][A-Za-z0-9_-]{0,127}$"
-CAPTURE_SUFFIXES: Final = (".txt", ".stderr", ".json")
+CAPTURE_SUFFIXES: Final = (".txt", ".stderr", ".meta.json")
 
 
 class CaptureStoreError(Exception):
@@ -26,7 +26,7 @@ class SavedCapture:
 
 
 class CaptureStore:
-    """Keeps a run's lab captures as `<id>.txt`, `<id>.stderr` and `<id>.json` in one directory.
+    """Keeps a run's lab captures as `<id>.txt`, `<id>.stderr` and `<id>.meta.json` in one directory.
 
     Files hold exactly what the command printed. `<id>.stderr` exists only when stderr is not empty.
     Saving an id again replaces its earlier capture, including a stale `<id>.stderr`. If the new capture

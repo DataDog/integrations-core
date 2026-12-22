@@ -10,4 +10,4 @@ from ddev.ai.tools.lab.capture_store import CaptureStore
 
 @pytest.fixture
 def store(tmp_path: Path) -> CaptureStore:
-    return CaptureStore(tmp_path / "cli_captures")
+    return CaptureStore(tmp_path / "lab_captures")

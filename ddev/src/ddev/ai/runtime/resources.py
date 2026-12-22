@@ -31,7 +31,7 @@ from ddev.ai.tools.lab.capture_store import CaptureStore
 from ddev.config.model import ConfigurationError
 
 HTTP_RESPONSES_DIR_NAME: Final = "http_responses"
-CLI_CAPTURES_DIR_NAME: Final = "cli_captures"
+LAB_CAPTURES_DIR_NAME: Final = "lab_captures"
 
 
 def new_execution_id() -> str:
@@ -123,7 +123,7 @@ class RunResources:
     def capture_store(self) -> CaptureStore:
         """Run-wide lab capture store."""
         # Shared by every execution of the run, so a resumed run keeps its captures.
-        return CaptureStore(self._run_root / CLI_CAPTURES_DIR_NAME)
+        return CaptureStore(self._run_root / LAB_CAPTURES_DIR_NAME)
 
     @cached_property
     def agent_runtime_factory(self) -> AgentRuntimeFactoryProtocol:

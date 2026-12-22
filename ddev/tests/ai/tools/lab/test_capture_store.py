@@ -13,7 +13,7 @@ def capture_files(store: CaptureStore) -> dict[str, bytes]:
     return {path.name: path.read_bytes() for path in store.root.iterdir()}
 
 
-@pytest.mark.parametrize("failing_file", ["stats.txt", "stats.json"])
+@pytest.mark.parametrize("failing_file", ["stats.txt", "stats.meta.json"])
 def test_failed_replacement_keeps_the_earlier_capture_whole(
     store: CaptureStore, monkeypatch: pytest.MonkeyPatch, failing_file: str
 ):
