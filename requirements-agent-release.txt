@@ -74,7 +74,7 @@ datadog-duckdb==1.4.0
 datadog-dynamo==3.0.0
 datadog-ecs-fargate==8.0.0
 datadog-eks-fargate==7.0.0
-datadog-elastic==9.6.0
+datadog-elastic==10.0.0
 datadog-envoy==6.8.1
 datadog-eset-protect==1.2.0
 datadog-esxi==4.4.1
