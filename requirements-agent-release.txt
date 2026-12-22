@@ -178,7 +178,7 @@ datadog-nginx-ingress-controller==6.0.0
 datadog-nginx==11.0.0
 datadog-nifi==2.0.0
 datadog-nutanix==2.0.0
-datadog-nvidia-nim==3.0.0
+datadog-nvidia-nim==3.0.1
 datadog-nvidia-triton==4.0.0
 datadog-octopus-deploy==2.4.1
 datadog-openldap==3.4.0
