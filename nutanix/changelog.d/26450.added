@@ -1,1 +1,1 @@
-Add the `nutanix.task.age` and `nutanix.alert.age` metrics, a recommended monitor for stuck tasks, and the `min_task_age_seconds` option.
+Add the `nutanix.task.age` and `nutanix.alert.age` metrics, a recommended monitor for stuck tasks, and the `min_task_age_seconds` option, and add the task ID, the created, started, completed, and last updated times, and 0% progress to task events.
