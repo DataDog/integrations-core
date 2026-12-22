@@ -66,7 +66,7 @@ $includedir = "C:\include"
 
 Copy-Item "${srcdir}\librdkafka.dll","${srcdir}\librdkafkacpp.dll",
 "${srcdir}\libcrypto-3-x64.dll","${srcdir}\libssl-3-x64.dll",
-"${srcdir}\zlib1.dll","${srcdir}\zstd.dll","${srcdir}\libcurl.dll" -Destination $bindir
+"${srcdir}\z.dll","${srcdir}\zstd.dll","${srcdir}\libcurl.dll" -Destination $bindir
 Copy-Item "${srcdir}\librdkafka.lib","${srcdir}\librdkafkacpp.lib" -Destination $libdir
 
 New-Item -Path $includedir\librdkafka -ItemType Directory
