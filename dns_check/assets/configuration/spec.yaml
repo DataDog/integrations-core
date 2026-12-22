@@ -35,6 +35,7 @@ files:
             fleet_configurable: true
             value:
               type: string
+              pattern: '^(?:[^/]*|(?i:https)://.*)$'
           - name: nameserver_port
             description: Port for the name server.
             fleet_configurable: true

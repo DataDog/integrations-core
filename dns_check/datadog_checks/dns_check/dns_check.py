@@ -29,12 +29,6 @@ class DNSCheck(AgentCheck):
         if not self.hostname:
             raise ConfigurationError('A valid "hostname" must be specified')
         self.nameserver = self.instance.get('nameserver')  # type: Optional[str]
-        if self.nameserver and '://' in self.nameserver and urlparse(self.nameserver).scheme != 'https':
-            raise ConfigurationError(
-                'Unsupported nameserver URL scheme in "{}": only https:// (DNS-over-HTTPS) is supported'.format(
-                    self.nameserver
-                )
-            )
         self.timeout = float(self.instance.get('timeout', init_config.get('default_timeout', self.DEFAULT_TIMEOUT)))  # type: float
 
         self.record_type = self.instance.get('record_type', 'A')  # type: str

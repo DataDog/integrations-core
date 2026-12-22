@@ -210,8 +210,9 @@ def test_empty_nameserver_uses_system_default():
 
 @pytest.mark.parametrize('nameserver', ['http://dns.example.org/dns-query', 'tls://dns.example.org'])
 def test_nameserver_unsupported_url_scheme(nameserver):
-    with pytest.raises(ConfigurationError, match='Unsupported nameserver URL scheme'):
-        DNSCheck('dns_check', {}, [{'hostname': 'www.example.org', 'nameserver': nameserver}])
+    integration = DNSCheck('dns_check', {}, [{'hostname': 'www.example.org', 'nameserver': nameserver}])
+    with pytest.raises(ConfigurationError, match='nameserver'):
+        integration.load_configuration_models()
 
 
 def test_nameserver_hostname_resolution():
