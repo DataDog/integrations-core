@@ -56,7 +56,7 @@ nutanix.host.overall_memory_usage,gauge,,,,Overall memory usage on the host.,0,n
 nutanix.host.status,gauge,,,,"Host node status. 0: Normal, 1: Warning, 2: Critical.",0,nutanix,status,,
 nutanix.host.storage_capacity,gauge,,,,Total storage capacity of the host.,0,nutanix,capacity,,
 nutanix.host.storage_usage,gauge,,,,Storage usage on the host.,0,nutanix,usage,,
-nutanix.task.age,gauge,,second,,"Seconds since a queued, running or canceling Nutanix task, or any of its unfinished subtasks, last changed (status, progress or last update time); 0 emitted once when the task leaves those states. Tagged per-task via ntnx_task_id.",0,nutanix,task age,,ntnx_task_id
+nutanix.task.age,gauge,,second,,"Seconds since a queued, running or canceling Nutanix task, or any of its unfinished subtasks, last changed status or progress; 0 emitted once when the task leaves those states. Tagged per-task via ntnx_task_id.",0,nutanix,task age,,ntnx_task_id
 nutanix.vm.controller.avg_io_latency_micros,gauge,,microsecond,,Average I/O latency of the VM storage controller.,0,nutanix,avg_io_latency_micros,,
 nutanix.vm.controller.avg_read_io_latency_micros,gauge,,microsecond,,Average read I/O latency of the VM storage controller.,0,nutanix,avg_read_io_latency_micros,,
 nutanix.vm.controller.avg_read_io_size_kb,gauge,,kilobyte,,Average read I/O size for the VM storage controller.,0,nutanix,avg_read_io_size_kb,,

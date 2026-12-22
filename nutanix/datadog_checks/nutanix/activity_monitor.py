@@ -19,8 +19,10 @@ if TYPE_CHECKING:
 
 SEVERITY_TO_ALERT_TYPE = {"CRITICAL": "error", "WARNING": "warning", "INFO": "info"}
 
-# SUSPENDED is left out: Prism Central suspends tasks on its own and no status tag could filter them from monitors.
-NON_TERMINAL_TASK_STATUSES = ("QUEUED", "RUNNING", "CANCELING")
+# SUSPENDED gets no age: Prism Central suspends tasks on its own and no status tag could filter them from monitors.
+AGED_TASK_STATUSES = ("QUEUED", "RUNNING", "CANCELING")
+# SUSPENDED is still listed so a resume shows up as a status change, not as a new task with a stale lastUpdatedTime.
+NON_TERMINAL_TASK_STATUSES = (*AGED_TASK_STATUSES, "SUSPENDED")
 # Prism Central rejects bare string literals for enum fields (HTTP 400); the type-qualified form is required.
 NON_TERMINAL_TASK_FILTER = " or ".join(f"status eq Prism.Config.TaskStatus'{s}'" for s in NON_TERMINAL_TASK_STATUSES)
 TASK_AGE_CACHE_KEY = "pending_task_ages"
@@ -226,14 +228,18 @@ class ActivityMonitor:
     def _update_task_ages(self, pending_tasks: list[dict]) -> None:
         """Emit nutanix.task.age for each non-terminal task and close series of tasks that left that set.
 
-        Age is measured from the last change we observed (status, progress or lastUpdatedTime) on the task
-        or any of its unfinished subtasks: Prism Central can leave a parent untouched while its subtasks progress.
-        Subtasks always feed their parent, even when `collect_subtasks` is off.
+        Age is measured from the last status or progress change we observed on the task or any of its unfinished
+        subtasks: Prism Central can leave a parent untouched while its subtasks progress. lastUpdatedTime only seeds
+        the first sight of a task; Prism Central can re-touch it without progress, as it does on open alerts.
+        Subtasks always feed their parent, even when `collect_subtasks` is off. Suspended tasks are tracked without
+        being emitted, so their resume resets the age; suspended subtasks do not feed their parent.
         """
         now = get_timestamp(get_current_datetime())
         min_age = self.check.config.min_task_age_seconds or 0
         children: dict[str, list[dict]] = {}
         for task in pending_tasks:
+            if task.get("status") not in AGED_TASK_STATUSES:
+                continue
             if parent_id := (task.get("parentTask") or {}).get("extId"):
                 children.setdefault(parent_id, []).append(task)
 
@@ -245,10 +251,7 @@ class ActivityMonitor:
                 continue
             family = [task, *self._task_descendants(ext_id, children)]
             fingerprint = sorted(
-                (
-                    [t.get("extId"), t.get("status"), t.get("progressPercentage"), t.get("lastUpdatedTime")]
-                    for t in family
-                ),
+                ([t.get("extId"), t.get("status"), t.get("progressPercentage")] for t in family),
                 key=lambda f: str(f[0]),
             )
             tags = self._build_task_age_tags(task)
@@ -262,7 +265,7 @@ class ActivityMonitor:
                 last_change = previous["last_change"]
             # Clamp: Agent and Prism Central clocks may disagree.
             age = max(0.0, now - last_change)
-            emitted = age >= min_age
+            emitted = task.get("status") in AGED_TASK_STATUSES and age >= min_age
             # Entries written before the minimum age option existed were always emitted.
             if previous is not None and previous.get("emitted", True) and (not emitted or previous["tags"] != tags):
                 self.check.gauge("task.age", 0, tags=previous["tags"])
