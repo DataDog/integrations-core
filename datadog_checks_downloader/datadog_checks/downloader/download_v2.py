@@ -11,12 +11,10 @@ import importlib.resources
 import ipaddress
 import json
 import logging
-import os
 import posixpath
 import re
 import tempfile
 from collections.abc import Mapping
-from netrc import NetrcParseError, netrc
 from pathlib import Path
 from typing import Any
 from urllib.parse import SplitResult, unquote, urljoin, urlsplit
@@ -74,21 +72,6 @@ def split_repository_url(url: str) -> tuple[str, str | None]:
         credentials = f'{unquote(parsed.username)}:{unquote(parsed.password or "")}'
         return _without_userinfo(parsed), make_headers(basic_auth=credentials)['authorization']
 
-    if parsed.hostname is not None:
-        configured = os.environ.get('NETRC')
-        paths = (configured,) if configured else ('~/.netrc', '~/_netrc')
-        for path in paths:
-            try:
-                hosts = netrc(os.path.expanduser(path)).hosts
-            except FileNotFoundError:
-                continue
-            except (OSError, NetrcParseError, UnicodeError):
-                break
-            # Look up the configured host, not the netrc default entry or any redirect destination.
-            if parsed.hostname in hosts:
-                login, account, password = hosts[parsed.hostname]
-                return url, make_headers(basic_auth=f'{login or account}:{password}')['authorization']
-            break
     return url, None
 
 

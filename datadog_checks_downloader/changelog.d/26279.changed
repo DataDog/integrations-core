@@ -1,1 +1,1 @@
-Replace `requests` with a urllib3-based TUF fetcher that keeps the existing retry policy. Upgrade TUF to 7.0.1, in-toto to 3.1.0, and securesystemslib to 1.6.0.
+Replace `requests` with a urllib3-based TUF fetcher that keeps the existing retry policy but no longer reads netrc files for repository authentication. Upgrade TUF to 7.0.1, in-toto to 3.1.0, and securesystemslib to 1.6.0.

@@ -287,16 +287,9 @@ def test_redirect_budget_exhaustion(monkeypatch: pytest.MonkeyPatch):
     assert requests == ['/0', '/1', '/2', '/3']
 
 
-@pytest.mark.parametrize('auth_source', ['url', 'netrc'])
-def test_repository_auth_stays_with_the_original_origin(
-    auth_source: str, monkeypatch: pytest.MonkeyPatch, tmp_path: Path, caplog: pytest.LogCaptureFixture
+def test_repository_url_auth_stays_with_the_original_origin(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, caplog: pytest.LogCaptureFixture
 ):
-    netrc_file = tmp_path / 'synthetic.netrc'
-    netrc_file.write_text(
-        'machine 127.0.0.1 login test password origin\nmachine localhost login other password secret\n'
-    )
-    netrc_file.chmod(0o600)
-    monkeypatch.setenv('NETRC', str(netrc_file))
     visits: list[tuple[str, str | None]] = []
     pointer = {'digest': hashlib.sha256(CONTENT).hexdigest(), 'length': len(CONTENT), 'wheel_path': '/wheel'}
     monkeypatch.setattr(TUFPointerDownloader, 'get_pointer', lambda *args: pointer)
@@ -317,10 +310,7 @@ def test_repository_auth_stays_with_the_original_origin(
             self.redirect(f'{repo}/back-to-repository')
 
     with serve(Repository) as repo, serve(OtherOrigin) as other, caplog.at_level(logging.DEBUG):
-        url = repo.replace('://', '://test:ori%67in@') if auth_source == 'url' else repo
-        if auth_source == 'url':
-            netrc_file.write_text('machine 127.0.0.1 login wrong password wrong\n')
-        downloader = TUFPointerDownloader(url)
+        downloader = TUFPointerDownloader(repo.replace('://', '://test:ori%67in@'))
         assert downloader.download('demo', '1.0', tmp_path).read_bytes() == CONTENT
 
     assert visits == [
@@ -357,15 +347,16 @@ def test_repository_userinfo_not_logged_when_tuf_metadata_fetch_fails(
     assert 'test:origin@' not in caplog.text + str(exc.value)
 
 
-@pytest.mark.parametrize('contents', ['default login other password secret\n', 'machine', None])
-def test_repository_ignores_netrc_without_a_valid_host_entry(
-    contents: str | None, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+@pytest.mark.parametrize('metadata_path', ['v1', 'v2'])
+@pytest.mark.parametrize('filename', ['.netrc', '_netrc', 'custom.netrc'])
+def test_repository_does_not_use_netrc_credentials(
+    metadata_path: str, filename: str, monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ):
-    rc_file = tmp_path / 'synthetic.netrc'
-    monkeypatch.setenv('NETRC', str(rc_file))
-    if contents is not None:
-        rc_file.write_text(contents)
-        rc_file.chmod(0o600)
+    rc_file = tmp_path / filename
+    rc_file.write_text('machine 127.0.0.1 login test password origin\n')
+    rc_file.chmod(0o600)
+    if filename == 'custom.netrc':
+        monkeypatch.setenv('NETRC', str(rc_file))
     seen: list[str | None] = []
 
     class Repository(Handler):
@@ -374,7 +365,10 @@ def test_repository_ignores_netrc_without_a_valid_host_entry(
             self.respond(401, b'')
 
     with serve(Repository) as repo, pytest.raises(DownloadHTTPError) as exc:
-        TUFPointerDownloader(repo).get_pointer('demo', '1.0')
+        if metadata_path == 'v1':
+            download.TUFDownloader(repo)
+        else:
+            TUFPointerDownloader(repo).get_pointer('demo', '1.0')
 
     assert exc.value.status_code == 401
     assert seen == [None]
