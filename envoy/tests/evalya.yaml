@@ -16,7 +16,7 @@ tasks:
       evalya.io/provides.ENVOY_STATS_URL: "http://{{ .hostname }}:8001/stats"
     env:
       - name: ENVOY_VERSION
-        value: "${ENVOY_VERSION:-1.31.0}"
+        value: "${ENVOY_VERSION:-1.34.2}"
       - name: ACTIVITY_GEN
         value: "${ACTIVITY_GEN:-1}"
     healthcheck:

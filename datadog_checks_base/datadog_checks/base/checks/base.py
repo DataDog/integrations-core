@@ -512,13 +512,29 @@ class AgentCheck(object):
         # See Performance Optimizations in this package's README.md.
         from datadog_checks.base.utils.http import create_http_client
 
+        effective_instance = self.instance if instance is None else instance
+
         return create_http_client(
-            self.instance if instance is None else instance,
+            effective_instance,
             self.init_config if init_config is None else init_config,
             self.HTTP_CONFIG_REMAPPER if remapper is None else remapper,
             self.log,
             agnostic=self.AGNOSTIC_HTTP_CLIENT,
+            auth_token_validator=self._ensure_auth_token_trusted,
         )
+
+    def _ensure_auth_token_trusted(self, auth_token: Any) -> None:
+        """Gate the `auth_token` file reader against the trusted-provider policy before the token is first read.
+
+        This is the point-of-use check for checks that never load config models (e.g. the generic
+        OpenMetrics check), where the `GLOBAL_SECURE_FIELDS` config-model fallback does not run. Only
+        `auth_token` is validated: it is the one HTTP-wrapper field whose file reader opens an arbitrary
+        path. The HTTP client calls this right before reading the token rather than when it is built,
+        because many checks build their client in `__init__`, before the Agent assigns `self.provider`.
+        A request sent from `__init__` is still judged against the empty provider, so under enforcement a
+        file reader from a trusted provider is rejected unless its path is allowlisted.
+        """
+        validation.security.ensure_field_trusted_provider('auth_token', auth_token, self.security_config)
 
     @property
     def logs_enabled(self):
@@ -534,24 +550,30 @@ class AgentCheck(object):
     @property
     def security_config(self) -> "validation.security.SecurityConfig":
         """
-        Returns the integration security configuration, loaded once and cached.
+        Returns the integration security configuration, cached once the config provider is known.
 
-        The security config controls file path validation for untrusted providers.
+        The security config controls file path validation for untrusted providers. The Agent assigns
+        `self.provider` after `__init__`, so a config built before then is not cached: caching it would
+        keep judging the check as coming from the empty provider.
         """
-        if self.__security_config is None:
-            trusted_providers = datadog_agent.get_config('integration_trusted_providers')
-            self.__security_config = validation.security.SecurityConfig(
-                check_name=self.name,
-                provider=self.provider,
-                ignore_untrusted_file_params=bool(datadog_agent.get_config('integration_ignore_untrusted_file_params')),
-                file_paths_allowlist=datadog_agent.get_config('integration_file_paths_allowlist') or [],
-                trusted_providers=trusted_providers
-                if trusted_providers is not None
-                else list(validation.security.DEFAULT_TRUSTED_PROVIDERS),
-                excluded_checks=datadog_agent.get_config('integration_security_excluded_checks') or [],
-            )
+        if self.__security_config is not None:
+            return self.__security_config
 
-        return self.__security_config
+        trusted_providers = datadog_agent.get_config('integration_trusted_providers')
+        security_config = validation.security.SecurityConfig(
+            check_name=self.name,
+            provider=self.provider,
+            ignore_untrusted_file_params=bool(datadog_agent.get_config('integration_ignore_untrusted_file_params')),
+            file_paths_allowlist=datadog_agent.get_config('integration_file_paths_allowlist') or [],
+            trusted_providers=trusted_providers
+            if trusted_providers is not None
+            else list(validation.security.DEFAULT_TRUSTED_PROVIDERS),
+            excluded_checks=datadog_agent.get_config('integration_security_excluded_checks') or [],
+        )
+        if self.provider:
+            self.__security_config = security_config
+
+        return security_config
 
     @property
     def formatted_tags(self):
@@ -784,15 +806,12 @@ class AgentCheck(object):
                 # Fallback security validation for fields in GLOBAL_SECURE_FIELDS.
                 # This catches secure fields in integrations that haven't regenerated
                 # their models with require_trusted_provider in the spec.
-                try:
-                    security_config = context.get('security_config')
-                    configured_fields = context.get('configured_fields', frozenset())
-                    for field_name in GLOBAL_SECURE_FIELDS & configured_fields:
-                        value = config.get(field_name)
-                        if value is not None:
-                            validation.security.check_field_trusted_provider(field_name, value, security_config)
-                except ValueError as e:
-                    raise ConfigurationError(str(e)) from None
+                security_config = context.get('security_config')
+                configured_fields = context.get('configured_fields', frozenset())
+                for field_name in GLOBAL_SECURE_FIELDS & configured_fields:
+                    value = config.get(field_name)
+                    if value is not None:
+                        validation.security.ensure_field_trusted_provider(field_name, value, security_config)
                 return config_model
 
     def _get_config_model_context(self, config):

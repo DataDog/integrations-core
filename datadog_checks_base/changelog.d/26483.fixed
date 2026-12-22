@@ -1,0 +1,1 @@
+Fix `parse_rfc3339` for negative offsets with a zero hour, offsets without minutes, and the timezone name of whole-hour offsets.

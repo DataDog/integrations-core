@@ -16,7 +16,7 @@ SLIS_URL = METRICS_URL + '/slis'
 
 
 def serve_fixture(fake_http_response: Callable[..., Any], fixture_path: str) -> None:
-    """Serve the fixture on both endpoints: the check probes the SLI endpoint when created and scrapes both."""
+    """Serve the fixture on both endpoints: the check probes the SLI endpoint on its first run and scrapes both."""
     content = read_file_binary(fixture_path)
     for url in (METRICS_URL, SLIS_URL):
         fake_http_response(url, content, headers={'Content-Type': 'text/plain'})
