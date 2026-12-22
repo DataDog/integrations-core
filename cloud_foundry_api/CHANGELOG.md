@@ -2,7 +2,7 @@
 
 <!-- towncrier release notes start -->
 
-## 5.7.1 / 2026-12-07
+## 5.7.1 / 2026-12-07 / Agent 7.87.0
 
 ***Fixed***:
 

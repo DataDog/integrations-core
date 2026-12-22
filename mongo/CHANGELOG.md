@@ -2,7 +2,7 @@
 
 <!-- towncrier release notes start -->
 
-## 11.3.0 / 2026-12-14
+## 11.3.0 / 2026-12-14 / Agent 7.87.0
 
 ***Security***:
 
