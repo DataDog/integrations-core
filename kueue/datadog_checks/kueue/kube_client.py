@@ -19,6 +19,7 @@ class KubernetesAPIClient:
             kube_config_dict = kube_config_dict.model_dump(by_alias=True, exclude_unset=True)
         if not kube_config_dict and log:
             log.debug('Using in-cluster configuration for the Kubernetes client')
+        # Preserve the SDK default of no request timeout.
         self.api_client = KubernetesClient(kubeconfig=kube_config_dict, timeout=None)
 
     def list_workloads(self, namespace: str | None = None) -> list[dict]:

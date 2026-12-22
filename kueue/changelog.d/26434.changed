@@ -1,1 +1,1 @@
-Use the shared Kubernetes API client for Workload collection instead of the Python Kubernetes SDK; require `datadog-checks-base` 40.0.0 or later.
+Require `datadog-checks-base` 40.0.0 or later for the shared Kubernetes API client.

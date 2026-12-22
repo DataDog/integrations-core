@@ -16,6 +16,7 @@ class KubernetesAPIClient:
                 log.debug('Using kube_config_dict to configure the Kubernetes client')
             else:
                 log.debug('Using in-cluster configuration for the Kubernetes client')
+        # Preserve the SDK default of no request timeout.
         self.api_client = KubernetesClient(kubeconfig=kube_config_dict, timeout=None)
 
     def get_vms(self, namespace: str | None = None) -> list[dict]:

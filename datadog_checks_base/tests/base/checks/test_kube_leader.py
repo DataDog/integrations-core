@@ -142,6 +142,29 @@ class TestElectionRecord:
             "next renew 2021-02-04 15:51:10+00:00"
         )
 
+    @pytest.mark.parametrize(
+        'timestamp,expected',
+        [
+            ('2021-02-04T15:51:10.123456Z', datetime(2021, 2, 4, 15, 51, 10, 123456, tzinfo=timezone.utc)),
+            ('2021-02-04T15:51:10', datetime(2021, 2, 4, 15, 51, 10, tzinfo=timezone.utc)),
+            ('2021-02-04t15:51:10z', datetime(2021, 2, 4, 15, 51, 10, tzinfo=timezone.utc)),
+            ('2021-02-04T15:51:10+05:30', datetime(2021, 2, 4, 10, 21, 10, tzinfo=timezone.utc)),
+        ],
+    )
+    def test_parse_lease_renew_time(self, timestamp, expected):
+        lease = {**LEASE_OBJECT, 'spec': {**LEASE_OBJECT['spec'], 'renewTime': timestamp}}
+
+        assert ElectionRecordLease(lease).renew_time == expected
+
+    @pytest.mark.parametrize('timestamp', ['2021-02-04', '2021-02-04T155110Z', '2021-02-04T15:51:10Z trailing'])
+    def test_annotation_rejects_malformed_renew_time(self, timestamp):
+        raw = make_record(holder='me', duration=30, acquire='2021-02-04T15:50:00Z', renew=timestamp)
+
+        assert ElectionRecordAnnotation('endpoints', raw).validate() == (
+            False,
+            'Invalid record: bad format for renewTime field',
+        )
+
     def test_validation(self):
         cases = {
             make_record(): "Invalid record: no current leader recorded",
