@@ -1,1 +1,0 @@
-Count backends in the `SHUNNED_REPLICATION_LAG` and `SHUNNED_AWS_BGD` statuses in the `all_backends_metrics` group.
