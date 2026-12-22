@@ -184,7 +184,7 @@ datadog-octopus-deploy==3.0.0
 datadog-openldap==3.4.0
 datadog-openmetrics==8.0.0
 datadog-openstack-controller==9.8.0
-datadog-openstack==4.3.0
+datadog-openstack==5.0.0
 datadog-openvpn==1.2.0
 datadog-ossec-security==2.2.0
 datadog-palo-alto-panorama==1.2.0
