@@ -161,7 +161,7 @@ datadog-mac-audit-logs==1.4.2; sys_platform == 'darwin'
 datadog-mapr==3.5.0; sys_platform == 'linux2'
 datadog-mapreduce==8.0.0
 datadog-marathon==6.0.0; sys_platform != 'win32'
-datadog-marklogic==6.5.1
+datadog-marklogic==7.0.0
 datadog-mcache==6.6.0
 datadog-mesos-master==6.4.0; sys_platform != 'win32'
 datadog-mesos-slave==6.4.0; sys_platform != 'win32'
