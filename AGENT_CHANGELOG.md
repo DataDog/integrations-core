@@ -1,3 +1,117 @@
+## Datadog Agent version [7.87.0](https://github.com/DataDog/datadog-agent/blob/master/CHANGELOG.rst#7870)
+
+### New Integrations
+* Cisco ISE [1.0.0](https://github.com/DataDog/integrations-core/blob/master/cisco_ise/CHANGELOG.md)
+* Datadog Agent [1.0.0](https://github.com/DataDog/integrations-core/blob/master/datadog_agent/CHANGELOG.md)
+* llm-d [1.0.0](https://github.com/DataDog/integrations-core/blob/master/llm_d/CHANGELOG.md)
+* TensorRT-LLM [1.0.0](https://github.com/DataDog/integrations-core/blob/master/tensorrt_llm/CHANGELOG.md)
+### Integration Updates
+* Aerospike [6.0.0](https://github.com/DataDog/integrations-core/blob/master/aerospike/CHANGELOG.md) **BREAKING CHANGE**
+* Amazon Kafka [8.0.0](https://github.com/DataDog/integrations-core/blob/master/amazon_msk/CHANGELOG.md) **BREAKING CHANGE**
+* Apache [8.0.0](https://github.com/DataDog/integrations-core/blob/master/apache/CHANGELOG.md) **BREAKING CHANGE**
+* Appgate SDP [3.0.0](https://github.com/DataDog/integrations-core/blob/master/appgate_sdp/CHANGELOG.md) **BREAKING CHANGE**
+* ArangoDB [4.4.2](https://github.com/DataDog/integrations-core/blob/master/arangodb/CHANGELOG.md)
+* Argo Rollouts [4.0.0](https://github.com/DataDog/integrations-core/blob/master/argo_rollouts/CHANGELOG.md) **BREAKING CHANGE**
+* Argo Workflows [4.0.0](https://github.com/DataDog/integrations-core/blob/master/argo_workflows/CHANGELOG.md) **BREAKING CHANGE**
+* ArgoCD [4.9.1](https://github.com/DataDog/integrations-core/blob/master/argocd/CHANGELOG.md)
+* Avi Vantage [6.4.2](https://github.com/DataDog/integrations-core/blob/master/avi_vantage/CHANGELOG.md)
+* AWS Neuron [4.0.0](https://github.com/DataDog/integrations-core/blob/master/aws_neuron/CHANGELOG.md) **BREAKING CHANGE**
+* Azure IoT Edge [7.0.0](https://github.com/DataDog/integrations-core/blob/master/azure_iot_edge/CHANGELOG.md) **BREAKING CHANGE**
+* BentoML [2.0.0](https://github.com/DataDog/integrations-core/blob/master/bentoml/CHANGELOG.md) **BREAKING CHANGE**
+* Boundary [5.0.0](https://github.com/DataDog/integrations-core/blob/master/boundary/CHANGELOG.md) **BREAKING CHANGE**
+* Calico [6.0.0](https://github.com/DataDog/integrations-core/blob/master/calico/CHANGELOG.md) **BREAKING CHANGE**
+* Celery [3.0.0](https://github.com/DataDog/integrations-core/blob/master/celery/CHANGELOG.md) **BREAKING CHANGE**
+* cert-manager [6.4.2](https://github.com/DataDog/integrations-core/blob/master/cert_manager/CHANGELOG.md)
+* Datadog Checks Base [39.0.1](https://github.com/DataDog/integrations-core/blob/master/datadog_checks_base/CHANGELOG.md) **BREAKING CHANGE**
+* Cilium [8.0.0](https://github.com/DataDog/integrations-core/blob/master/cilium/CHANGELOG.md) **BREAKING CHANGE**
+* Cloud Foundry API [5.7.1](https://github.com/DataDog/integrations-core/blob/master/cloud_foundry_api/CHANGELOG.md)
+* CockroachDB [7.0.0](https://github.com/DataDog/integrations-core/blob/master/cockroachdb/CHANGELOG.md) **BREAKING CHANGE**
+* CoreDNS [7.0.0](https://github.com/DataDog/integrations-core/blob/master/coredns/CHANGELOG.md) **BREAKING CHANGE**
+* CouchDB [10.0.0](https://github.com/DataDog/integrations-core/blob/master/couch/CHANGELOG.md) **BREAKING CHANGE**
+* dcgm [6.0.0](https://github.com/DataDog/integrations-core/blob/master/dcgm/CHANGELOG.md) **BREAKING CHANGE**
+* Dell Powerflex [1.0.1](https://github.com/DataDog/integrations-core/blob/master/dell_powerflex/CHANGELOG.md)
+* DNS [5.7.0](https://github.com/DataDog/integrations-core/blob/master/dns_check/CHANGELOG.md)
+* Dynamo [2.0.0](https://github.com/DataDog/integrations-core/blob/master/dynamo/CHANGELOG.md) **BREAKING CHANGE**
+* Envoy [6.8.1](https://github.com/DataDog/integrations-core/blob/master/envoy/CHANGELOG.md)
+* etcd [10.0.0](https://github.com/DataDog/integrations-core/blob/master/etcd/CHANGELOG.md) **BREAKING CHANGE**
+* External DNS [7.0.0](https://github.com/DataDog/integrations-core/blob/master/external_dns/CHANGELOG.md) **BREAKING CHANGE**
+* Falco [2.5.1](https://github.com/DataDog/integrations-core/blob/master/falco/CHANGELOG.md)
+* flink [4.0.0](https://github.com/DataDog/integrations-core/blob/master/flink/CHANGELOG.md) **BREAKING CHANGE**
+* Fluentd [6.0.0](https://github.com/DataDog/integrations-core/blob/master/fluentd/CHANGELOG.md) **BREAKING CHANGE**
+* fluxcd [4.0.0](https://github.com/DataDog/integrations-core/blob/master/fluxcd/CHANGELOG.md) **BREAKING CHANGE**
+* Fly.io [3.4.2](https://github.com/DataDog/integrations-core/blob/master/fly_io/CHANGELOG.md)
+* Gitlab [10.5.1](https://github.com/DataDog/integrations-core/blob/master/gitlab/CHANGELOG.md)
+* Go Expvar [6.0.0](https://github.com/DataDog/integrations-core/blob/master/go_expvar/CHANGELOG.md) **BREAKING CHANGE**
+* Gunicorn [4.5.1](https://github.com/DataDog/integrations-core/blob/master/gunicorn/CHANGELOG.md)
+* HAProxy [9.0.0](https://github.com/DataDog/integrations-core/blob/master/haproxy/CHANGELOG.md) **BREAKING CHANGE**
+* Hazelcast [7.0.0](https://github.com/DataDog/integrations-core/blob/master/hazelcast/CHANGELOG.md) **BREAKING CHANGE**
+* HPE Aruba EdgeConnect [1.2.0](https://github.com/DataDog/integrations-core/blob/master/hpe_aruba_edgeconnect/CHANGELOG.md)
+* Hugging Face TGI [2.0.0](https://github.com/DataDog/integrations-core/blob/master/hugging_face_tgi/CHANGELOG.md) **BREAKING CHANGE**
+* IBM Db2 [4.6.0](https://github.com/DataDog/integrations-core/blob/master/ibm_db2/CHANGELOG.md)
+* IBM WAS [6.0.0](https://github.com/DataDog/integrations-core/blob/master/ibm_was/CHANGELOG.md) **BREAKING CHANGE**
+* Impala [5.0.0](https://github.com/DataDog/integrations-core/blob/master/impala/CHANGELOG.md) **BREAKING CHANGE**
+* InterSystems IRIS [2.0.0](https://github.com/DataDog/integrations-core/blob/master/intersystems_iris/CHANGELOG.md) **BREAKING CHANGE**
+* Istio [9.5.4](https://github.com/DataDog/integrations-core/blob/master/istio/CHANGELOG.md)
+* Kafka Actions [2.13.0](https://github.com/DataDog/integrations-core/blob/master/kafka_actions/CHANGELOG.md)
+* Kafka Consumer [10.0.0](https://github.com/DataDog/integrations-core/blob/master/kafka_consumer/CHANGELOG.md) **BREAKING CHANGE**
+* KAI Scheduler [1.2.0](https://github.com/DataDog/integrations-core/blob/master/kai_scheduler/CHANGELOG.md)
+* Karpenter [4.0.0](https://github.com/DataDog/integrations-core/blob/master/karpenter/CHANGELOG.md) **BREAKING CHANGE**
+* Keda [3.0.0](https://github.com/DataDog/integrations-core/blob/master/keda/CHANGELOG.md) **BREAKING CHANGE**
+* Kong [7.0.0](https://github.com/DataDog/integrations-core/blob/master/kong/CHANGELOG.md) **BREAKING CHANGE**
+* KrakenD [3.0.0](https://github.com/DataDog/integrations-core/blob/master/krakend/CHANGELOG.md) **BREAKING CHANGE**
+* Kubeflow [3.0.0](https://github.com/DataDog/integrations-core/blob/master/kubeflow/CHANGELOG.md) **BREAKING CHANGE**
+* Kubernetes Cluster Autoscaler [3.5.1](https://github.com/DataDog/integrations-core/blob/master/kubernetes_cluster_autoscaler/CHANGELOG.md)
+* KubeVirt API [2.5.2](https://github.com/DataDog/integrations-core/blob/master/kubevirt_api/CHANGELOG.md)
+* KubeVirt Controller [3.0.0](https://github.com/DataDog/integrations-core/blob/master/kubevirt_controller/CHANGELOG.md) **BREAKING CHANGE**
+* KubeVirt Handler [3.0.0](https://github.com/DataDog/integrations-core/blob/master/kubevirt_handler/CHANGELOG.md) **BREAKING CHANGE**
+* Kueue [3.1.0](https://github.com/DataDog/integrations-core/blob/master/kueue/CHANGELOG.md)
+* Kuma [3.0.0](https://github.com/DataDog/integrations-core/blob/master/kuma/CHANGELOG.md) **BREAKING CHANGE**
+* kyverno [4.0.0](https://github.com/DataDog/integrations-core/blob/master/kyverno/CHANGELOG.md) **BREAKING CHANGE**
+* Lighttpd [6.0.0](https://github.com/DataDog/integrations-core/blob/master/lighttpd/CHANGELOG.md) **BREAKING CHANGE**
+* Linkerd [8.0.0](https://github.com/DataDog/integrations-core/blob/master/linkerd/CHANGELOG.md) **BREAKING CHANGE**
+* LiteLLM [3.0.0](https://github.com/DataDog/integrations-core/blob/master/litellm/CHANGELOG.md) **BREAKING CHANGE**
+* Milvus [3.0.0](https://github.com/DataDog/integrations-core/blob/master/milvus/CHANGELOG.md) **BREAKING CHANGE**
+* MongoDB [11.3.0](https://github.com/DataDog/integrations-core/blob/master/mongo/CHANGELOG.md)
+* MySQL [15.25.0](https://github.com/DataDog/integrations-core/blob/master/mysql/CHANGELOG.md)
+* n8n [2.1.2](https://github.com/DataDog/integrations-core/blob/master/n8n/CHANGELOG.md)
+* NGINX [11.0.0](https://github.com/DataDog/integrations-core/blob/master/nginx/CHANGELOG.md) **BREAKING CHANGE**
+* nvidia_nim [3.0.0](https://github.com/DataDog/integrations-core/blob/master/nvidia_nim/CHANGELOG.md) **BREAKING CHANGE**
+* Nvidia Triton [4.0.0](https://github.com/DataDog/integrations-core/blob/master/nvidia_triton/CHANGELOG.md) **BREAKING CHANGE**
+* OpenMetrics [7.4.2](https://github.com/DataDog/integrations-core/blob/master/openmetrics/CHANGELOG.md)
+* Palo Alto Networks Firewall [4.1.0](https://github.com/DataDog/integrations-core/blob/master/pan_firewall/CHANGELOG.md)
+* PHP-FPM [7.0.0](https://github.com/DataDog/integrations-core/blob/master/php_fpm/CHANGELOG.md) **BREAKING CHANGE**
+* Postgres [23.15.2](https://github.com/DataDog/integrations-core/blob/master/postgres/CHANGELOG.md)
+* PowerDNS Recursor [6.0.0](https://github.com/DataDog/integrations-core/blob/master/powerdns_recursor/CHANGELOG.md) **BREAKING CHANGE**
+* Prefect [2.2.0](https://github.com/DataDog/integrations-core/blob/master/prefect/CHANGELOG.md)
+* Prometheus [7.0.0](https://github.com/DataDog/integrations-core/blob/master/prometheus/CHANGELOG.md) **BREAKING CHANGE**
+* Pulsar [4.0.0](https://github.com/DataDog/integrations-core/blob/master/pulsar/CHANGELOG.md) **BREAKING CHANGE**
+* Quarkus [3.0.0](https://github.com/DataDog/integrations-core/blob/master/quarkus/CHANGELOG.md) **BREAKING CHANGE**
+* RabbitMQ [8.6.2](https://github.com/DataDog/integrations-core/blob/master/rabbitmq/CHANGELOG.md)
+* Ray [4.0.0](https://github.com/DataDog/integrations-core/blob/master/ray/CHANGELOG.md) **BREAKING CHANGE**
+* Riak [6.0.0](https://github.com/DataDog/integrations-core/blob/master/riak/CHANGELOG.md) **BREAKING CHANGE**
+* Scylla [6.0.0](https://github.com/DataDog/integrations-core/blob/master/scylla/CHANGELOG.md) **BREAKING CHANGE**
+* SGLang [1.1.0](https://github.com/DataDog/integrations-core/blob/master/sglang/CHANGELOG.md)
+* Silk [5.0.0](https://github.com/DataDog/integrations-core/blob/master/silk/CHANGELOG.md) **BREAKING CHANGE**
+* Slurm [2.6.0](https://github.com/DataDog/integrations-core/blob/master/slurm/CHANGELOG.md)
+* SNMP [13.7.0](https://github.com/DataDog/integrations-core/blob/master/snmp/CHANGELOG.md)
+* SQL Server [23.8.0](https://github.com/DataDog/integrations-core/blob/master/sqlserver/CHANGELOG.md)
+* Squid [6.0.0](https://github.com/DataDog/integrations-core/blob/master/squid/CHANGELOG.md) **BREAKING CHANGE**
+* Strimzi [5.0.0](https://github.com/DataDog/integrations-core/blob/master/strimzi/CHANGELOG.md) **BREAKING CHANGE**
+* Supabase [3.0.0](https://github.com/DataDog/integrations-core/blob/master/supabase/CHANGELOG.md) **BREAKING CHANGE**
+* TeamCity [7.4.3](https://github.com/DataDog/integrations-core/blob/master/teamcity/CHANGELOG.md)
+* Tekton [4.0.0](https://github.com/DataDog/integrations-core/blob/master/tekton/CHANGELOG.md) **BREAKING CHANGE**
+* Teleport [3.5.1](https://github.com/DataDog/integrations-core/blob/master/teleport/CHANGELOG.md)
+* Temporal [5.0.0](https://github.com/DataDog/integrations-core/blob/master/temporal/CHANGELOG.md) **BREAKING CHANGE**
+* TorchServe [4.4.2](https://github.com/DataDog/integrations-core/blob/master/torchserve/CHANGELOG.md)
+* Traefik Mesh [3.5.2](https://github.com/DataDog/integrations-core/blob/master/traefik_mesh/CHANGELOG.md)
+* Traffic Server [4.0.0](https://github.com/DataDog/integrations-core/blob/master/traffic_server/CHANGELOG.md) **BREAKING CHANGE**
+* Twistlock [7.0.0](https://github.com/DataDog/integrations-core/blob/master/twistlock/CHANGELOG.md) **BREAKING CHANGE**
+* Vault [7.5.1](https://github.com/DataDog/integrations-core/blob/master/vault/CHANGELOG.md)
+* Velero [4.0.0](https://github.com/DataDog/integrations-core/blob/master/velero/CHANGELOG.md) **BREAKING CHANGE**
+* vLLM [3.6.1](https://github.com/DataDog/integrations-core/blob/master/vllm/CHANGELOG.md)
+* Weaviate [5.0.0](https://github.com/DataDog/integrations-core/blob/master/weaviate/CHANGELOG.md) **BREAKING CHANGE**
+* Windows Service [6.10.0](https://github.com/DataDog/integrations-core/blob/master/windows_service/CHANGELOG.md)
+
 ## Datadog Agent version [7.86.3](https://github.com/DataDog/datadog-agent/blob/master/CHANGELOG.rst#7863)
 
 ### Integration Updates

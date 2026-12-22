@@ -26,7 +26,7 @@
 * Bump `ddtrace` to 4.16.5 to support Rust 1.100.0+ during macOS wheel builds. ([#26264](https://github.com/DataDog/integrations-core/pull/26264))
 * Avoid mutating caller row dicts in place when merging duplicate keys in `StatementMetrics`. ([#26319](https://github.com/DataDog/integrations-core/pull/26319))
 
-## 39.0.1 / 2026-12-17
+## 39.0.1 / 2026-12-17 / Agent 7.87.0
 
 ***Fixed***:
 
