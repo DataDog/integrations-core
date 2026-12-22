@@ -126,13 +126,18 @@ class Db2Connection:
         return self.conn
 
     def iter_rows(
-        self, query: str, method: Callable[[Any], Any], *, ignore_query_metric: bool = False
+        self,
+        query: str,
+        method: Callable[[Any], Any],
+        *,
+        ignore_query_metric: bool = False,
+        retry_on_error: bool = True,
     ) -> Iterator[Any]:
         """
         Execute `query` and yield rows fetched with `method` (an `ibm_db` fetch function).
 
         Set `ignore_query_metric` for check-owned SQL to keep it out of DBM query collection.
-        If execution fails, reconnects once, calls `on_reconnect`, and retries. Raises
+        By default, if execution fails, reconnects once, calls `on_reconnect`, and retries. Raises
         `Db2ConnectionError` if the reconnect fails.
         """
         query = add_sql_comment(query, service='datadog-agent')
@@ -142,6 +147,8 @@ class Db2Connection:
         try:
             cursor = ibm_db.exec_immediate(self.conn, query)
         except Exception as e:
+            if not retry_on_error:
+                raise
             error = str(e)
             self._check.log.error("Error executing query: %s.\nAttempting to reconnect", error)
             # ToDo: Probably the best strategy here would be to just set self.conn = None, abort the current check run
