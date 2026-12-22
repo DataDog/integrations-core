@@ -6,6 +6,8 @@ This check monitors [ProxySQL][1] through the Datadog Agent.
 
 On ProxySQL 3.x, when a PostgreSQL server or user is configured, the check also collects the PostgreSQL statistics under `proxysql.pgsql.*`, from the same instance and for the same `additional_metrics` groups.
 
+**Note**: ProxySQL 3.x support, including the PostgreSQL metrics, requires Agent v7.88.0 or later.
+
 **Minimum Agent version:** 7.19.0
 
 ## Setup
