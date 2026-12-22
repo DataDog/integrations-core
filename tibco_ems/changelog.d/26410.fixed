@@ -1,1 +1,0 @@
-Document that an untrusted configuration provider may only set the command option to a single absolute path to an allowlisted program.

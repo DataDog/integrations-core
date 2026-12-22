@@ -1,1 +1,0 @@
-Split deadlock payloads by their serialized size so each stays within the payload size limit.

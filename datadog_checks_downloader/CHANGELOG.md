@@ -2,6 +2,12 @@
 
 <!-- towncrier release notes start -->
 
+## 10.0.0 / 2026-12-22
+
+***Changed***:
+
+* Update the root layout version to v9 (vault ceremony v19) ([#26332](https://github.com/DataDog/integrations-core/pull/26332))
+
 ## 9.4.1 / 2026-10-01 / Agent 7.85.0
 
 ***Fixed***:

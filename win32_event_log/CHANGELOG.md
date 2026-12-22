@@ -2,6 +2,12 @@
 
 <!-- towncrier release notes start -->
 
+## 5.8.0 / 2026-12-22
+
+***Added***:
+
+* Add the `ueba` preset to the `dd_security_events` option. ([#26232](https://github.com/DataDog/integrations-core/pull/26232))
+
 ## 5.7.1 / 2026-10-01 / Agent 7.85.0
 
 ***Fixed***:
