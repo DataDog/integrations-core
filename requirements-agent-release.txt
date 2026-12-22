@@ -151,7 +151,7 @@ datadog-kuma==3.0.1
 datadog-kyototycoon==5.0.0
 datadog-kyverno==4.1.0
 datadog-lighttpd==6.0.0
-datadog-linkerd==8.0.0
+datadog-linkerd==8.0.1
 datadog-linux-audit-logs==1.2.0; sys_platform == 'linux2'
 datadog-linux-proc-extras==4.4.0; sys_platform == 'linux2'
 datadog-litellm==3.0.0
