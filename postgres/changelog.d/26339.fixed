@@ -1,1 +1,0 @@
-Join `pg_database` by OID and pass `pd.oid` to `pg_database_size` in instance metrics.
