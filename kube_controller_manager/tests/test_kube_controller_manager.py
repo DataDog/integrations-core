@@ -4,7 +4,6 @@
 
 import os
 
-import mock
 import pytest
 
 from datadog_checks.base import AgentCheck
@@ -41,18 +40,18 @@ def mock_metrics(fake_http_response):
     fake_http_response('http://localhost:10252/healthz')
 
 
-@pytest.fixture()
-def mock_leader():
-    # Inject a fake object in the leader-election monitoring logic
-    with mock.patch(
-        'datadog_checks.kube_controller_manager.KubeControllerManagerCheck._get_record',
-        return_value=ElectionRecordAnnotation(
-            "endpoints",
-            '{"holderIdentity":"pod1","leaseDurationSeconds":15,"leaderTransitions":3,'
-            + '"acquireTime":"2018-12-19T18:23:24Z","renewTime":"2019-01-02T16:30:07Z"}',
-        ),
-    ):
-        yield
+@pytest.fixture
+def mock_leader(mocker):
+    record = mocker.Mock(
+        spec=ElectionRecordAnnotation,
+        kind='endpoints',
+        transitions=3,
+        lease_duration=15,
+        seconds_until_renew=-16,
+        summary='',
+    )
+    record.validate.return_value = (True, None)
+    mocker.patch.object(KubeControllerManagerCheck, '_get_record', return_value=record)
 
 
 def test_check_metrics_with_deprecated(aggregator, mock_metrics, mock_leader):
