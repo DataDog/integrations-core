@@ -99,6 +99,22 @@ def test_task_age_on_first_run_does_not_leak_old_pending_tasks_into_events(
     )
 
 
+@mock.patch("datadog_checks.nutanix.activity_monitor.get_current_datetime")
+def test_pending_task_returned_on_every_run_produces_one_task_event(
+    get_current_datetime, dd_run_check, aggregator, instance, tasks_api
+):
+    """The merged filter returns a pending task on every run, including while suspended; its event is sent once."""
+    check = NutanixCheck("nutanix", {}, [instance])
+    created = "2026-06-01T11:59:30Z"
+
+    for minutes, status in [(0, "RUNNING"), (10, "SUSPENDED"), (20, "RUNNING")]:
+        get_current_datetime.return_value = NOW + timedelta(minutes=minutes)
+        tasks_api.tasks = [_task("t", status, 40, created=created, last_updated=created)]
+        dd_run_check(check)
+
+    assert [e["msg_title"] for e in _task_events(aggregator)] == ["Task: kVmMigrate"]
+
+
 @pytest.mark.parametrize(
     "tasks_after",
     [
