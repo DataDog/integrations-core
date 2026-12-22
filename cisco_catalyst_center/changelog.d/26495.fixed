@@ -1,1 +1,1 @@
-Report access points as reachable when Catalyst Center gives their status as `UP`, and as unreachable when it is `DOWN`.
+Report access points as reachable when Catalyst Center gives their status as `UP`.
