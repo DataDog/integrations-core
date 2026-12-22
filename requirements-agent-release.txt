@@ -247,7 +247,7 @@ datadog-tibco-ems==2.6.2; sys_platform != 'win32'
 datadog-tls==7.0.0
 datadog-tomcat==4.3.0
 datadog-torchserve==5.0.0
-datadog-traefik-mesh==3.5.2
+datadog-traefik-mesh==4.0.0
 datadog-traffic-server==4.0.0
 datadog-twemproxy==3.3.0
 datadog-twistlock==7.0.0
