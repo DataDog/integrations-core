@@ -82,16 +82,6 @@ def test_collect_devices_given_an_unreachable_device_reports_only_its_reachabili
     assert reported == {'cisco_catalyst_center.device.reachable'}
 
 
-def test_collect_devices_given_a_down_status_reports_only_its_reachability(aggregator, instance, check):
-    # Access points report `DOWN` where other devices report `UNREACHABLE`; both mean stale readings.
-    payload = with_value(load_captured('data_network_devices'), 'response.0.reachabilityHealthStatus', 'DOWN')
-
-    collect_devices(check, _client(instance, payload), collect_wireless=False)
-
-    reported = {name for name in aggregator.metric_names if metric_values(aggregator, name, 'device_name:sw1')}
-    assert reported == {'cisco_catalyst_center.device.reachable'}
-
-
 @pytest.mark.parametrize('reachability', ['ONLY_PING_REACHABLE', 'UNKNOWN'])
 def test_collect_devices_given_a_reachability_short_of_unreachable_still_reports_the_device(
     aggregator, instance, check, reachability

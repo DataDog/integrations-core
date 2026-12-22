@@ -85,16 +85,14 @@ UP_VALUES: Final[frozenset[str]] = frozenset({'up', 'UP', 'Up'})
 
 # Values Catalyst Center uses for a reachable device, shared by every endpoint that reports
 # reachability: the legacy endpoint answers in title case (`Reachable`) while the data API answers
-# in upper case, so both are accepted. The data API reports access points as `UP` or `DOWN`
-# instead of `REACHABLE` or `UNREACHABLE`.
+# in upper case, so both are accepted. The data API reports access points as `UP` instead of
+# `REACHABLE`.
 REACHABLE_VALUES: Final[frozenset[str]] = frozenset({'REACHABLE', 'Reachable', 'reachable'}) | UP_VALUES
 
 # Values for a device Catalyst Center cannot reach, and so answers for only from its last-known
 # readings. Matched explicitly rather than as "not reachable": Cisco also documents states such as
 # `ONLY_PING_REACHABLE` and `UNKNOWN`, and neither means the readings are stale.
-UNREACHABLE_VALUES: Final[frozenset[str]] = frozenset(
-    {'UNREACHABLE', 'Unreachable', 'unreachable', 'DOWN', 'Down', 'down'}
-)
+UNREACHABLE_VALUES: Final[frozenset[str]] = frozenset({'UNREACHABLE', 'Unreachable', 'unreachable'})
 
 # L3 topology types the endpoint serves.
 L3_TOPOLOGY_TYPES: Final[tuple[str, ...]] = ('ospf', 'isis', 'static')
