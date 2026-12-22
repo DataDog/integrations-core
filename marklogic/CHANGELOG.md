@@ -2,6 +2,17 @@
 
 <!-- towncrier release notes start -->
 
+## 7.0.0 / 2026-12-22
+
+***Changed***:
+
+* Bump minimum version of base check to 38.11.0. ([#26143](https://github.com/DataDog/integrations-core/pull/26143))
+
+***Added***:
+
+* A read timeout on the API now reports `marklogic.can_connect` as CRITICAL. ([#26143](https://github.com/DataDog/integrations-core/pull/26143))
+* Use the backend-neutral HTTP client, so HTTP requests and their errors no longer depend on `requests`. ([#26143](https://github.com/DataDog/integrations-core/pull/26143))
+
 ## 6.5.1 / 2026-08-05 / Agent 7.83.0
 
 ***Fixed***:

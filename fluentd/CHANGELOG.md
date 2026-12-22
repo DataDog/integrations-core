@@ -2,6 +2,12 @@
 
 <!-- towncrier release notes start -->
 
+## 6.0.1 / 2026-12-22
+
+***Fixed***:
+
+* Document that an untrusted configuration provider may only set the command option to a single absolute path to an allowlisted program. ([#26410](https://github.com/DataDog/integrations-core/pull/26410))
+
 ## 6.0.0 / 2026-11-25
 
 ***Changed***:
