@@ -451,3 +451,88 @@ def test_unreadable_task_age_cache_does_not_fail_the_check(
     dd_run_check(NutanixCheck("nutanix", {}, [instance]))
 
     assert _ages(aggregator, "t") == [7200]
+
+
+SECOND_CLUSTER_ID = "aabbccdd-1111-2222-3333-444455556666"
+
+
+@pytest.mark.parametrize(
+    "task_fields, expected_cluster_tags",
+    [
+        pytest.param(
+            {"entitiesAffected": [{"rel": "vmm:ahv:config:vm", "extId": "aaaa1111-bbbb-cccc-dddd-eeee11112222"}]},
+            ["ntnx_cluster_name:second-nutanix-cluster"],
+            id="vm-on-host",
+        ),
+        pytest.param(
+            {"entitiesAffected": [{"rel": "vmm:ahv:config:vm", "extId": "aaaa2222-bbbb-cccc-dddd-eeee33334444"}]},
+            ["ntnx_cluster_name:second-nutanix-cluster"],
+            id="hostless-vm",
+        ),
+        pytest.param(
+            {"entitiesAffected": [{"rel": "vmm:ahv:config:vm", "extId": "unknown-vm"}]},
+            [],
+            id="unknown-vm",
+        ),
+        pytest.param(
+            {"entitiesAffected": [{"rel": "vmm:content:image", "extId": "aaaa1111-bbbb-cccc-dddd-eeee11112222"}]},
+            [],
+            id="not-a-vm",
+        ),
+        pytest.param(
+            {
+                "clusterExtIds": [CLUSTER_ID],
+                "entitiesAffected": [{"rel": "vmm:ahv:config:vm", "extId": "aaaa1111-bbbb-cccc-dddd-eeee11112222"}],
+            },
+            ["ntnx_cluster_name:datadog-nutanix-dev"],
+            id="cluster-ext-ids-win",
+        ),
+    ],
+)
+@mock.patch("datadog_checks.nutanix.activity_monitor.get_current_datetime")
+def test_task_age_cluster_tag_falls_back_to_affected_vm_cluster(
+    get_current_datetime, dd_run_check, aggregator, instance, tasks_api, task_fields, expected_cluster_tags
+):
+    """Prism Central can leave clusterExtIds empty on a running task; the affected VM's cluster tags it instead."""
+    get_current_datetime.return_value = NOW
+    tasks_api.tasks = [_task("t", "RUNNING", 40, **task_fields)]
+
+    dd_run_check(NutanixCheck("nutanix", {}, [instance]))
+
+    [series] = [m for m in aggregator.metrics("nutanix.task.age") if "ntnx_task_id:t" in m.tags]
+    assert [t for t in series.tags if t.startswith("ntnx_cluster_name:")] == expected_cluster_tags
+
+
+@pytest.mark.parametrize(
+    "resource_filter, reported",
+    [
+        pytest.param(
+            {"resource": "cluster", "property": "extId", "patterns": [SECOND_CLUSTER_ID], "type": "exclude"},
+            False,
+            id="vm-cluster-out",
+        ),
+        pytest.param(
+            {"resource": "cluster", "property": "extId", "patterns": [CLUSTER_ID], "type": "exclude"},
+            True,
+            id="other-cluster-out",
+        ),
+    ],
+)
+@mock.patch("datadog_checks.nutanix.activity_monitor.get_current_datetime")
+def test_task_age_cluster_filters_apply_to_affected_vm_cluster(
+    get_current_datetime, dd_run_check, aggregator, instance, tasks_api, resource_filter, reported
+):
+    get_current_datetime.return_value = NOW
+    instance["resource_filters"] = [resource_filter]
+    tasks_api.tasks = [
+        _task(
+            "t",
+            "RUNNING",
+            40,
+            entitiesAffected=[{"rel": "vmm:ahv:config:vm", "extId": "aaaa1111-bbbb-cccc-dddd-eeee11112222"}],
+        )
+    ]
+
+    dd_run_check(NutanixCheck("nutanix", {}, [instance]))
+
+    assert _ages(aggregator, "t") == ([7200] if reported else [])
