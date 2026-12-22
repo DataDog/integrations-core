@@ -3666,6 +3666,12 @@
                       "limit": {
                         "count": 10,
                         "order": "desc"
+                      },
+                      "number_format": {
+                        "unit": {
+                          "type": "canonical_unit",
+                          "unit_name": "error"
+                        }
                       }
                     },
                     {
@@ -3674,6 +3680,12 @@
                       "limit": {
                         "count": 10,
                         "order": "desc"
+                      },
+                      "number_format": {
+                        "unit": {
+                          "type": "canonical_unit",
+                          "unit_name": "error"
+                        }
                       }
                     },
                     {
@@ -3682,6 +3694,12 @@
                       "limit": {
                         "count": 10,
                         "order": "desc"
+                      },
+                      "number_format": {
+                        "unit": {
+                          "type": "canonical_unit",
+                          "unit_name": "packet"
+                        }
                       }
                     },
                     {
@@ -3690,6 +3708,12 @@
                       "limit": {
                         "count": 10,
                         "order": "desc"
+                      },
+                      "number_format": {
+                        "unit": {
+                          "type": "canonical_unit",
+                          "unit_name": "packet"
+                        }
                       }
                     }
                   ],
@@ -5141,6 +5165,670 @@
         "y": 107,
         "width": 12,
         "height": 8
+      }
+    },
+    {
+      "id": 1000098,
+      "definition": {
+        "title": "NVR — UniFi UNVR (Optional SNMP)",
+        "background_color": "vivid_yellow",
+        "show_title": true,
+        "type": "group",
+        "layout_type": "ordered",
+        "widgets": [
+          {
+            "id": 1000087,
+            "definition": {
+              "type": "note",
+              "content": "**Optional UniFi UNVR telemetry**: This section populates only when a UniFi UNVR is monitored over SNMPv3 with the custom `unvr` profile and tagged `device_role:nvr`. See the Ubiquiti UniFi integration README for setup instructions.",
+              "background_color": "vivid_yellow",
+              "font_size": "14",
+              "text_align": "left",
+              "vertical_align": "center",
+              "show_tick": false,
+              "has_padding": true
+            },
+            "layout": {
+              "x": 0,
+              "y": 0,
+              "width": 12,
+              "height": 1
+            }
+          },
+          {
+            "id": 1000088,
+            "definition": {
+              "title": "NVR reachable",
+              "title_size": "16",
+              "title_align": "left",
+              "type": "query_value",
+              "requests": [
+                {
+                  "response_format": "scalar",
+                  "queries": [
+                    {
+                      "data_source": "metrics",
+                      "name": "q",
+                      "query": "min:snmp.device.reachable{device_role:nvr}",
+                      "aggregator": "last"
+                    }
+                  ],
+                  "formulas": [
+                    {
+                      "formula": "q",
+                      "alias": "Reachable"
+                    }
+                  ],
+                  "conditional_formats": [
+                    {
+                      "comparator": "<",
+                      "palette": "white_on_red",
+                      "value": 1
+                    },
+                    {
+                      "comparator": ">=",
+                      "palette": "white_on_green",
+                      "value": 1
+                    }
+                  ]
+                }
+              ],
+              "autoscale": true,
+              "precision": 0,
+              "timeseries_background": {
+                "type": "area"
+              }
+            },
+            "layout": {
+              "x": 0,
+              "y": 1,
+              "width": 2,
+              "height": 2
+            }
+          },
+          {
+            "id": 1000089,
+            "definition": {
+              "title": "SNMP agent uptime",
+              "title_size": "16",
+              "title_align": "left",
+              "type": "query_value",
+              "requests": [
+                {
+                  "response_format": "scalar",
+                  "queries": [
+                    {
+                      "data_source": "metrics",
+                      "name": "u",
+                      "query": "avg:snmp.sysUpTimeInstance{device_role:nvr}",
+                      "aggregator": "last"
+                    }
+                  ],
+                  "formulas": [
+                    {
+                      "formula": "u / 8640000",
+                      "alias": "Uptime",
+                      "number_format": {
+                        "unit": {
+                          "type": "canonical_unit",
+                          "unit_name": "day"
+                        }
+                      }
+                    }
+                  ]
+                }
+              ],
+              "autoscale": true,
+              "precision": 1,
+              "timeseries_background": {
+                "type": "area"
+              }
+            },
+            "layout": {
+              "x": 2,
+              "y": 1,
+              "width": 2,
+              "height": 2
+            }
+          },
+          {
+            "id": 1000090,
+            "definition": {
+              "title": "CPU busy",
+              "title_size": "16",
+              "title_align": "left",
+              "type": "query_value",
+              "requests": [
+                {
+                  "response_format": "scalar",
+                  "queries": [
+                    {
+                      "data_source": "metrics",
+                      "name": "i",
+                      "query": "avg:snmp.ssCpuIdle{device_role:nvr}",
+                      "aggregator": "avg"
+                    }
+                  ],
+                  "formulas": [
+                    {
+                      "formula": "100 - i",
+                      "alias": "CPU busy",
+                      "number_format": {
+                        "unit": {
+                          "type": "canonical_unit",
+                          "unit_name": "percent"
+                        }
+                      }
+                    }
+                  ],
+                  "conditional_formats": [
+                    {
+                      "comparator": ">",
+                      "palette": "white_on_red",
+                      "value": 85
+                    },
+                    {
+                      "comparator": ">",
+                      "palette": "white_on_yellow",
+                      "value": 60
+                    },
+                    {
+                      "comparator": "<=",
+                      "palette": "white_on_green",
+                      "value": 60
+                    }
+                  ]
+                }
+              ],
+              "autoscale": true,
+              "precision": 0,
+              "timeseries_background": {
+                "type": "area"
+              }
+            },
+            "layout": {
+              "x": 4,
+              "y": 1,
+              "width": 2,
+              "height": 2
+            }
+          },
+          {
+            "id": 1000091,
+            "definition": {
+              "title": "Memory used (excl. cache)",
+              "title_size": "16",
+              "title_align": "left",
+              "type": "query_value",
+              "requests": [
+                {
+                  "response_format": "scalar",
+                  "queries": [
+                    {
+                      "data_source": "metrics",
+                      "name": "t",
+                      "query": "avg:snmp.memTotalReal{device_role:nvr}",
+                      "aggregator": "last"
+                    },
+                    {
+                      "data_source": "metrics",
+                      "name": "a",
+                      "query": "avg:snmp.memAvailReal{device_role:nvr}",
+                      "aggregator": "last"
+                    },
+                    {
+                      "data_source": "metrics",
+                      "name": "b",
+                      "query": "avg:snmp.memBuffer{device_role:nvr}",
+                      "aggregator": "last"
+                    },
+                    {
+                      "data_source": "metrics",
+                      "name": "c",
+                      "query": "avg:snmp.memCached{device_role:nvr}",
+                      "aggregator": "last"
+                    }
+                  ],
+                  "formulas": [
+                    {
+                      "formula": "(t - a - b - c) / clamp_min(t, 1) * 100",
+                      "alias": "Memory used",
+                      "number_format": {
+                        "unit": {
+                          "type": "canonical_unit",
+                          "unit_name": "percent"
+                        }
+                      }
+                    }
+                  ],
+                  "conditional_formats": [
+                    {
+                      "comparator": ">",
+                      "palette": "white_on_red",
+                      "value": 90
+                    },
+                    {
+                      "comparator": ">",
+                      "palette": "white_on_yellow",
+                      "value": 75
+                    },
+                    {
+                      "comparator": "<=",
+                      "palette": "white_on_green",
+                      "value": 75
+                    }
+                  ]
+                }
+              ],
+              "autoscale": true,
+              "precision": 0,
+              "timeseries_background": {
+                "type": "area"
+              }
+            },
+            "layout": {
+              "x": 6,
+              "y": 1,
+              "width": 3,
+              "height": 2
+            }
+          },
+          {
+            "id": 1000092,
+            "definition": {
+              "title": "Swap used",
+              "title_size": "16",
+              "title_align": "left",
+              "type": "query_value",
+              "requests": [
+                {
+                  "response_format": "scalar",
+                  "queries": [
+                    {
+                      "data_source": "metrics",
+                      "name": "t",
+                      "query": "avg:snmp.memTotalSwap{device_role:nvr}",
+                      "aggregator": "last"
+                    },
+                    {
+                      "data_source": "metrics",
+                      "name": "a",
+                      "query": "avg:snmp.memAvailSwap{device_role:nvr}",
+                      "aggregator": "last"
+                    }
+                  ],
+                  "formulas": [
+                    {
+                      "formula": "(t - a) / clamp_min(t, 1) * 100",
+                      "alias": "Swap used",
+                      "number_format": {
+                        "unit": {
+                          "type": "canonical_unit",
+                          "unit_name": "percent"
+                        }
+                      }
+                    }
+                  ]
+                }
+              ],
+              "autoscale": true,
+              "precision": 1,
+              "timeseries_background": {
+                "type": "area"
+              }
+            },
+            "layout": {
+              "x": 9,
+              "y": 1,
+              "width": 3,
+              "height": 2
+            }
+          },
+          {
+            "id": 1000093,
+            "definition": {
+              "title": "CPU utilization (user / system)",
+              "title_size": "16",
+              "title_align": "left",
+              "show_legend": true,
+              "legend_layout": "auto",
+              "legend_columns": [
+                "avg",
+                "min",
+                "max",
+                "value"
+              ],
+              "type": "timeseries",
+              "requests": [
+                {
+                  "response_format": "timeseries",
+                  "queries": [
+                    {
+                      "data_source": "metrics",
+                      "name": "u",
+                      "query": "avg:snmp.ssCpuUser{device_role:nvr}"
+                    },
+                    {
+                      "data_source": "metrics",
+                      "name": "s",
+                      "query": "avg:snmp.ssCpuSystem{device_role:nvr}"
+                    }
+                  ],
+                  "formulas": [
+                    {
+                      "formula": "u",
+                      "alias": "User",
+                      "number_format": {
+                        "unit": {
+                          "type": "canonical_unit",
+                          "unit_name": "percent"
+                        }
+                      }
+                    },
+                    {
+                      "formula": "s",
+                      "alias": "System",
+                      "number_format": {
+                        "unit": {
+                          "type": "canonical_unit",
+                          "unit_name": "percent"
+                        }
+                      }
+                    }
+                  ],
+                  "display_type": "area",
+                  "style": {
+                    "palette": "dog_classic",
+                    "line_type": "solid",
+                    "line_width": "normal"
+                  }
+                }
+              ],
+              "yaxis": {
+                "include_zero": true,
+                "max": "100"
+              }
+            },
+            "layout": {
+              "x": 0,
+              "y": 3,
+              "width": 4,
+              "height": 3
+            }
+          },
+          {
+            "id": 1000094,
+            "definition": {
+              "title": "Load average",
+              "title_size": "16",
+              "title_align": "left",
+              "show_legend": true,
+              "legend_layout": "auto",
+              "legend_columns": [
+                "avg",
+                "min",
+                "max",
+                "value"
+              ],
+              "type": "timeseries",
+              "requests": [
+                {
+                  "response_format": "timeseries",
+                  "queries": [
+                    {
+                      "data_source": "metrics",
+                      "name": "l",
+                      "query": "avg:snmp.laLoadInt{device_role:nvr} by {load_period}"
+                    }
+                  ],
+                  "formulas": [
+                    {
+                      "formula": "l / 100",
+                      "alias": "Load"
+                    }
+                  ],
+                  "display_type": "line",
+                  "style": {
+                    "palette": "dog_classic",
+                    "line_type": "solid",
+                    "line_width": "normal"
+                  }
+                }
+              ],
+              "yaxis": {
+                "include_zero": true
+              }
+            },
+            "layout": {
+              "x": 4,
+              "y": 3,
+              "width": 4,
+              "height": 3
+            }
+          },
+          {
+            "id": 1000095,
+            "definition": {
+              "title": "Memory used (excl. cache)",
+              "title_size": "16",
+              "title_align": "left",
+              "show_legend": true,
+              "legend_layout": "auto",
+              "legend_columns": [
+                "avg",
+                "min",
+                "max",
+                "value"
+              ],
+              "type": "timeseries",
+              "requests": [
+                {
+                  "response_format": "timeseries",
+                  "queries": [
+                    {
+                      "data_source": "metrics",
+                      "name": "t",
+                      "query": "avg:snmp.memTotalReal{device_role:nvr}"
+                    },
+                    {
+                      "data_source": "metrics",
+                      "name": "a",
+                      "query": "avg:snmp.memAvailReal{device_role:nvr}"
+                    },
+                    {
+                      "data_source": "metrics",
+                      "name": "b",
+                      "query": "avg:snmp.memBuffer{device_role:nvr}"
+                    },
+                    {
+                      "data_source": "metrics",
+                      "name": "c",
+                      "query": "avg:snmp.memCached{device_role:nvr}"
+                    }
+                  ],
+                  "formulas": [
+                    {
+                      "formula": "(t - a - b - c) / clamp_min(t, 1) * 100",
+                      "alias": "Memory used",
+                      "number_format": {
+                        "unit": {
+                          "type": "canonical_unit",
+                          "unit_name": "percent"
+                        }
+                      }
+                    }
+                  ],
+                  "display_type": "area",
+                  "style": {
+                    "palette": "cool",
+                    "line_type": "solid",
+                    "line_width": "normal"
+                  }
+                }
+              ],
+              "yaxis": {
+                "include_zero": true,
+                "max": "100"
+              }
+            },
+            "layout": {
+              "x": 8,
+              "y": 3,
+              "width": 4,
+              "height": 3
+            }
+          },
+          {
+            "id": 1000096,
+            "definition": {
+              "title": "Disk I/O (writes reflect recording)",
+              "title_size": "16",
+              "title_align": "left",
+              "show_legend": true,
+              "legend_layout": "auto",
+              "legend_columns": [
+                "avg",
+                "min",
+                "max",
+                "value"
+              ],
+              "type": "timeseries",
+              "requests": [
+                {
+                  "response_format": "timeseries",
+                  "queries": [
+                    {
+                      "data_source": "metrics",
+                      "name": "w",
+                      "query": "avg:snmp.ssIOSent{device_role:nvr}"
+                    },
+                    {
+                      "data_source": "metrics",
+                      "name": "r",
+                      "query": "avg:snmp.ssIOReceive{device_role:nvr}"
+                    }
+                  ],
+                  "formulas": [
+                    {
+                      "formula": "w",
+                      "alias": "written to disk",
+                      "number_format": {
+                        "unit": {
+                          "type": "custom_unit_label",
+                          "label": "blocks/s"
+                        }
+                      }
+                    },
+                    {
+                      "formula": "r",
+                      "alias": "read from disk",
+                      "number_format": {
+                        "unit": {
+                          "type": "custom_unit_label",
+                          "label": "blocks/s"
+                        }
+                      }
+                    }
+                  ],
+                  "display_type": "line",
+                  "style": {
+                    "palette": "dog_classic",
+                    "line_type": "solid",
+                    "line_width": "normal"
+                  }
+                }
+              ],
+              "yaxis": {
+                "include_zero": true
+              }
+            },
+            "layout": {
+              "x": 0,
+              "y": 6,
+              "width": 6,
+              "height": 3
+            }
+          },
+          {
+            "id": 1000097,
+            "definition": {
+              "title": "NVR network traffic",
+              "title_size": "16",
+              "title_align": "left",
+              "show_legend": true,
+              "legend_layout": "auto",
+              "legend_columns": [
+                "avg",
+                "min",
+                "max",
+                "value"
+              ],
+              "type": "timeseries",
+              "requests": [
+                {
+                  "response_format": "timeseries",
+                  "queries": [
+                    {
+                      "data_source": "metrics",
+                      "name": "rx",
+                      "query": "sum:snmp.ifHCInOctets.rate{device_role:nvr}"
+                    },
+                    {
+                      "data_source": "metrics",
+                      "name": "tx",
+                      "query": "sum:snmp.ifHCOutOctets.rate{device_role:nvr}"
+                    }
+                  ],
+                  "formulas": [
+                    {
+                      "formula": "rx",
+                      "alias": "in",
+                      "number_format": {
+                        "unit": {
+                          "type": "canonical_unit",
+                          "unit_name": "byte",
+                          "per_unit_name": "second"
+                        }
+                      }
+                    },
+                    {
+                      "formula": "tx",
+                      "alias": "out",
+                      "number_format": {
+                        "unit": {
+                          "type": "canonical_unit",
+                          "unit_name": "byte",
+                          "per_unit_name": "second"
+                        }
+                      }
+                    }
+                  ],
+                  "display_type": "line",
+                  "style": {
+                    "palette": "cool",
+                    "line_type": "solid",
+                    "line_width": "normal"
+                  }
+                }
+              ],
+              "yaxis": {
+                "include_zero": true
+              }
+            },
+            "layout": {
+              "x": 6,
+              "y": 6,
+              "width": 6,
+              "height": 3
+            }
+          }
+        ]
+      },
+      "layout": {
+        "x": 0,
+        "y": 115,
+        "width": 12,
+        "height": 10
       }
     }
   ],

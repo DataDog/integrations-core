@@ -13,7 +13,7 @@ It queries both the official UniFi Network Integration API (`/integration/v1`) a
 - **Physical ports, AP uplinks, and PoE**: Reports operational and administrative status, negotiated and maximum speed, RX/TX bandwidth rates and utilization, byte/packet/error/drop counters, per-port PoE delivery status and power draw in watts, and switch-level PoE power budget, total drawn power, and utilization (`ubiquiti_unifi.device.poe.max_power`, `ubiquiti_unifi.device.poe.used_power`, `ubiquiti_unifi.device.poe.utilization`).
 - **Access point radios**: Tracks active channel, channel width, transmit retries, transmit power, user and guest client counts, channel utilization (total, self-RX, self-TX, and estimated interference), and Wi-Fi satisfaction per frequency band (2.4 GHz, 5 GHz, 6 GHz).
 - **WAN, VPN, connected clients, and site subsystems**: Collects WAN link status, latency, availability, per-target WAN uptime-monitor availability and latency (`ubiquiti_unifi.wan.monitor.availability`, `ubiquiti_unifi.wan.monitor.latency`), RX/TX throughput, speedtest results and completion status (`ubiquiti_unifi.wan.speedtest.status`), remote user VPN session counts and byte totals, aggregated connected client counts grouped by uplink device, client type, radio band, SSID, and network (`ubiquiti_unifi.client.count`, always emitted), optional per-client connectivity and connection duration (`ubiquiti_unifi.client.connected`, `ubiquiti_unifi.client.connection_duration`) plus enriched client wireless quality, experience satisfaction, wired/wireless throughput, and roaming metrics from `/stat/sta` when both `collect_client_metrics` and `collect_stat_metrics` are enabled (per-client volume scales with connected client count, so `collect_client_metrics` is disabled by default), site subsystem health and throughput, and site inventory counts (devices, clients, WANs, networks, Wi-Fi broadcasts, and site-to-site VPN tunnels).
-- **Network Device Monitoring (NDM)**: Emits rich device metadata tags (including console-defined custom device tags as `unifi_device_tag:<name>`), enriched switch/gateway and access point interfaces (physical Ethernet uplinks and wireless radios), and port-to-port LLDP topology links so UniFi deployments appear cleanly in Datadog NDM.
+- **Network Device Monitoring (NDM)**: Emits rich device metadata tags (including console-defined custom device tags as `unifi_device_tag:<name>`), enriched switch/gateway and access point interfaces (physical Ethernet uplinks and wireless radios), and port-to-port LLDP topology links so UniFi deployments appear cleanly in Datadog NDM. Topology links are built from UniFi uplink relationships between adopted devices, so sites without a UniFi gateway appear as an isolated island on the NDM topology map unless intermediate or upstream third-party devices are also monitored separately.
 
 ## Setup
 
@@ -123,6 +123,114 @@ UniFi gateways that support NetFlow/IPFIX export can send flow telemetry directl
    ```
 
 3. [Restart the Agent][5] and view flow traffic in [Datadog NetFlow Monitoring][9].
+
+### Monitoring a UniFi NVR (UNVR) over SNMP (Optional)
+
+UniFi Network Video Recorders (UNVR) run UniFi Protect rather than the UniFi Network Application and are not exposed by the Network Integration API. You can monitor a UNVR alongside your UniFi network devices using Datadog's SNMP integration (based on Matt Fitzsimmons's UNVR SNMP setup guide).
+
+This setup collects reachability, SNMP agent uptime (`sysUpTimeInstance`, which tracks `snmpd` start time rather than OS reboot), CPU utilization, load average, memory and swap utilization, disk I/O in blocks per second (where sustained writes reflect active Protect recording), and network interface throughput. UniFi UNVR SNMP does not expose per-drive SMART health, drive temperatures, RAID status, or recording volume capacity.
+
+Because the UNVR reports the generic Linux/net-snmp `sysObjectID` (`1.3.6.1.4.1.8072.3.2.10`), Datadog's default Ubiquiti SNMP profile does not match automatically and you must configure `profile: unvr` explicitly.
+
+1. Enable SNMPv3 on your UNVR in the UniFi OS console under **Settings > System > Advanced** using `authPriv` security with SHA authentication and AES privacy, then verify connectivity from your Datadog Agent host:
+
+   ```shell
+   snmpwalk -v3 -l authPriv -u <SNMP_USER> -a SHA -A <AUTH_PASSWORD> -x AES -X <PRIV_PASSWORD> <UNVR_IP> 1.3.6.1.2.1.1
+   ```
+
+2. Create a custom SNMP profile at `conf.d/snmp.d/profiles/unvr.yaml`:
+
+   ```yaml
+   extends:
+     - _base.yaml
+     - _generic-if.yaml
+
+   metrics:
+     - MIB: SNMPv2-MIB
+       symbol:
+         OID: 1.3.6.1.2.1.1.3.0
+         name: sysUpTimeInstance
+     - MIB: UCD-SNMP-MIB
+       symbol:
+         OID: 1.3.6.1.4.1.2021.11.9.0
+         name: ssCpuUser
+     - MIB: UCD-SNMP-MIB
+       symbol:
+         OID: 1.3.6.1.4.1.2021.11.10.0
+         name: ssCpuSystem
+     - MIB: UCD-SNMP-MIB
+       symbol:
+         OID: 1.3.6.1.4.1.2021.11.11.0
+         name: ssCpuIdle
+     - MIB: UCD-SNMP-MIB
+       symbol:
+         OID: 1.3.6.1.4.1.2021.11.5.0
+         name: ssIOSent
+     - MIB: UCD-SNMP-MIB
+       symbol:
+         OID: 1.3.6.1.4.1.2021.11.6.0
+         name: ssIOReceive
+     - MIB: UCD-SNMP-MIB
+       symbol:
+         OID: 1.3.6.1.4.1.2021.4.3.0
+         name: memTotalSwap
+     - MIB: UCD-SNMP-MIB
+       symbol:
+         OID: 1.3.6.1.4.1.2021.4.4.0
+         name: memAvailSwap
+     - MIB: UCD-SNMP-MIB
+       symbol:
+         OID: 1.3.6.1.4.1.2021.4.5.0
+         name: memTotalReal
+     - MIB: UCD-SNMP-MIB
+       symbol:
+         OID: 1.3.6.1.4.1.2021.4.6.0
+         name: memAvailReal
+     - MIB: UCD-SNMP-MIB
+       symbol:
+         OID: 1.3.6.1.4.1.2021.4.14.0
+         name: memBuffer
+     - MIB: UCD-SNMP-MIB
+       symbol:
+         OID: 1.3.6.1.4.1.2021.4.15.0
+         name: memCached
+     - MIB: UCD-SNMP-MIB
+       table:
+         OID: 1.3.6.1.4.1.2021.10
+         name: laTable
+       symbols:
+         - OID: 1.3.6.1.4.1.2021.10.1.5
+           name: laLoadInt
+       metric_tags:
+         - tag: load_period
+           symbol:
+             OID: 1.3.6.1.4.1.2021.10.1.2
+             name: laNames
+   ```
+
+   Then add the UNVR instance to `conf.d/snmp.d/conf.yaml` with the `device_role:nvr` tag (use `device_role:nvr` consistently so the overview dashboard queries match):
+
+   ```yaml
+   instances:
+     - ip_address: <UNVR_IP>
+       snmp_version: 3
+       user: <SNMP_USER>
+       authProtocol: SHA
+       authKey: <AUTH_PASSWORD>
+       privProtocol: AES
+       privKey: <PRIV_PASSWORD>
+       profile: unvr
+       tags:
+         - device_role:nvr
+   ```
+
+3. Validate SNMP collection with `datadog-agent check snmp` and [restart the Agent][5]. Once metrics arrive, the optional **NVR - UniFi UNVR (Optional SNMP)** section at the bottom of the built-in Ubiquiti UniFi overview dashboard populates automatically.
+
+4. Consider creating Datadog monitors for the following conditions:
+   - **NVR unreachable**: Alert when `min:snmp.device.reachable{device_role:nvr}` drops below `1`.
+   - **Recording stopped**: Alert on drops in `avg:snmp.ssIOSent{device_role:nvr}` using anomaly detection or a static threshold tuned to your camera count and baseline write rate.
+   - **Memory pressure**: Alert when `(t - a - b - c) / clamp_min(t, 1) * 100` (computed from `snmp.memTotalReal`, `snmp.memAvailReal`, `snmp.memBuffer`, and `snmp.memCached` on `{device_role:nvr}`) exceeds `90%`.
+   - **Swap growth**: Alert when `(t - a) / clamp_min(t, 1) * 100` (computed from `snmp.memTotalSwap` and `snmp.memAvailSwap` on `{device_role:nvr}`, guarded against divide-by-zero when `memTotalSwap` is `0`) exceeds `25%`.
 
 ### Validation
 

@@ -1987,12 +1987,15 @@ def test_overview_dashboard_integrity():
     assert 'client_ip' not in raw_dashboard
 
     metadata_tags_by_metric: dict[str, set[str]] = {}
+    metadata_unit_metrics: set[str] = {'ubiquiti_unifi.client.snr'}
     all_metadata_tags: set[str] = set()
     with metadata_path.open(encoding='utf-8') as f:
         for row in csv.DictReader(f):
             tags = {t.strip() for t in row['sample_tags'].split(',') if t.strip()}
             metadata_tags_by_metric[row['metric_name']] = tags
             all_metadata_tags.update(tags)
+            if row['unit_name'].strip():
+                metadata_unit_metrics.add(row['metric_name'])
 
     for var in dashboard['template_variables']:
         assert var['default'] == '*'
@@ -2017,10 +2020,50 @@ def test_overview_dashboard_integrity():
         '@ubiquiti_unifi.cef.severity',
     }
 
+    nvr_group_title = 'NVR — UniFi UNVR (Optional SNMP)'
+    allowed_nvr_snmp_metrics = {
+        'snmp.device.reachable',
+        'snmp.sysUpTimeInstance',
+        'snmp.ssCpuIdle',
+        'snmp.ssCpuUser',
+        'snmp.ssCpuSystem',
+        'snmp.laLoadInt',
+        'snmp.memTotalReal',
+        'snmp.memAvailReal',
+        'snmp.memBuffer',
+        'snmp.memCached',
+        'snmp.memTotalSwap',
+        'snmp.memAvailSwap',
+        'snmp.ssIOSent',
+        'snmp.ssIOReceive',
+        'snmp.ifHCInOctets.rate',
+        'snmp.ifHCOutOctets.rate',
+    }
+    dimensionless_nvr_snmp_metrics = {'snmp.device.reachable', 'snmp.laLoadInt'}
+
+    def assert_valid_number_format(number_format, context: str):
+        assert isinstance(number_format, dict), f'Missing number_format on {context}'
+        unit = number_format.get('unit')
+        assert isinstance(unit, dict), f'Missing number_format.unit on {context}'
+        unit_type = unit.get('type')
+        if unit_type == 'canonical_unit':
+            unit_name = unit.get('unit_name')
+            assert isinstance(unit_name, str) and unit_name.strip(), f'Invalid canonical_unit on {context}'
+            per_unit = unit.get('per_unit_name')
+            if per_unit is not None:
+                assert isinstance(per_unit, str) and per_unit.strip(), f'Invalid per_unit_name on {context}'
+        elif unit_type == 'custom_unit_label':
+            label = unit.get('label')
+            assert isinstance(label, str) and label.strip(), f'Invalid custom_unit_label on {context}'
+        else:
+            pytest.fail(f'Unexpected number_format unit type {unit_type!r} on {context}')
+
     seen_ids: set[int] = set()
     queried_metrics: set[str] = set()
+    queried_nvr_snmp_metrics: set[str] = set()
     device_state_queries = 0
     metric_query_re = re.compile(r'(ubiquiti_unifi\.[a-z0-9_.]+)\{([^}]*)\}(?:\s+by\s+\{([^}]*)\})?')
+    snmp_query_re = re.compile(r'(snmp\.[A-Za-z0-9_.]+)\{([^}]*)\}(?:\s+by\s+\{([^}]*)\})?')
     is_fixed_reflow = dashboard.get('reflow_type') == 'fixed'
 
     def validate_container_layouts(widgets, max_width: int, container_name: str):
@@ -2066,6 +2109,7 @@ def test_overview_dashboard_integrity():
 
             for req in defn.get('requests', []):
                 req_metric_tags: set[str] = set()
+                query_metrics_by_name: dict[str, set[str]] = {}
                 for q in req.get('queries', []):
                     if q.get('data_source') == 'metrics':
                         for m in metric_query_re.finditer(q['query']):
@@ -2075,6 +2119,24 @@ def test_overview_dashboard_integrity():
                 for q in req.get('queries', []):
                     if q.get('data_source') == 'metrics':
                         query_str = q['query']
+                        q_name = q.get('name', '')
+                        if group_title == nvr_group_title:
+                            assert 'device_role:nvr' in query_str, f'NVR query missing device_role:nvr: {query_str}'
+                            assert 'interface:enp0s1' not in query_str, (
+                                f'NVR query hardcodes interface:enp0s1: {query_str}'
+                            )
+                            snmp_matches = list(snmp_query_re.finditer(query_str))
+                            assert snmp_matches, f'Unparsed NVR SNMP query: {query_str}'
+                            for m in snmp_matches:
+                                metric_name = m.group(1)
+                                assert metric_name in allowed_nvr_snmp_metrics, f'Unexpected NVR metric: {metric_name}'
+                                queried_nvr_snmp_metrics.add(metric_name)
+                                query_metrics_by_name.setdefault(q_name, set()).add(metric_name)
+                            continue
+
+                        assert not snmp_query_re.search(query_str), (
+                            f'SNMP metric queried outside {nvr_group_title!r}: {query_str}'
+                        )
                         if group_title in ('Clients', 'Per-client details (requires collect_client_metrics)'):
                             assert '$console_host' in query_str
                         if 'ubiquiti_unifi.device.state' in query_str:
@@ -2086,6 +2148,7 @@ def test_overview_dashboard_integrity():
                             metric_name, scope_str, by_str = m.group(1), m.group(2), m.group(3)
                             assert metric_name in metadata_tags_by_metric, f'Unknown metric: {metric_name}'
                             queried_metrics.add(metric_name)
+                            query_metrics_by_name.setdefault(q_name, set()).add(metric_name)
                             allowed_tags = metadata_tags_by_metric[metric_name]
                             for token in (t.strip() for t in scope_str.split(',') if t.strip()):
                                 if token.startswith('$'):
@@ -2112,6 +2175,24 @@ def test_overview_dashboard_integrity():
                         for gb in q.get('group_by', []):
                             assert gb['facet'] in valid_log_fields
 
+                for formula in req.get('formulas', []):
+                    formula_expr = formula.get('formula', '')
+                    referenced_metrics: set[str] = set()
+                    for q_name, q_metrics in query_metrics_by_name.items():
+                        if q_name and re.search(rf'\b{re.escape(q_name)}\b', formula_expr):
+                            referenced_metrics.update(q_metrics)
+                    if group_title == nvr_group_title:
+                        if any(m not in dimensionless_nvr_snmp_metrics for m in referenced_metrics):
+                            assert_valid_number_format(
+                                formula.get('number_format'),
+                                f'NVR widget {widget_id} ({defn.get("title")}) formula {formula_expr!r}',
+                            )
+                    elif any(m in metadata_unit_metrics for m in referenced_metrics):
+                        assert_valid_number_format(
+                            formula.get('number_format'),
+                            f'widget {widget_id} ({defn.get("title")}) formula {formula_expr!r}',
+                        )
+
                 if defn.get('type') == 'list_stream':
                     stream_query = req['query']['query_string']
                     assert 'source:ubiquiti_unifi' in stream_query
@@ -2124,6 +2205,7 @@ def test_overview_dashboard_integrity():
 
     walk(dashboard['widgets'])
     assert len(queried_metrics) >= 50
+    assert queried_nvr_snmp_metrics == allowed_nvr_snmp_metrics
     assert device_state_queries >= 1
 
 
