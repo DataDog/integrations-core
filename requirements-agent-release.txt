@@ -57,7 +57,7 @@ datadog-control-m==2.0.0
 datadog-coredns==7.0.1; sys_platform == 'linux2'
 datadog-couch==10.0.0
 datadog-couchbase==7.0.0
-datadog-crio==5.4.0
+datadog-crio==6.0.0
 datadog-crossplane==1.0.0
 datadog-datadog-agent==1.0.0
 datadog-datadog-cluster-agent==6.7.0
