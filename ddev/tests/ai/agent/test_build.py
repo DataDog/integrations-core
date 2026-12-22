@@ -13,6 +13,7 @@ from ddev.ai.config.models import AgentConfig
 from ddev.ai.tools.fs.file_access_policy import FileAccessPolicy
 from ddev.ai.tools.fs.file_registry import FileRegistry
 from ddev.ai.tools.http.response_store import ResponseStore
+from ddev.ai.tools.lab.capture_store import CaptureStore
 from ddev.ai.tools.registry import ToolRegistry
 from tests.ai.config.utils import make_agent_config
 
@@ -39,7 +40,10 @@ def test_runtime_factory_delegates_agent_building_and_builds_tools(file_registry
     provider_registry = AgentProviderRegistry()
     provider_registry.register("custom", provider)
     factory = AgentRuntimeFactory(
-        provider_registry=provider_registry, file_registry=file_registry, response_store=response_store
+        provider_registry=provider_registry,
+        file_registry=file_registry,
+        response_store=response_store,
+        capture_store=CaptureStore(response_store.root.parent / "captures"),
     )
     config = make_agent_config(provider="custom", tools=["read_file"])
 
@@ -61,7 +65,10 @@ def make_factory(file_registry: FileRegistry, response_store: ResponseStore) -> 
     provider_registry = AgentProviderRegistry()
     provider_registry.register("test", provider)
     return AgentRuntimeFactory(
-        provider_registry=provider_registry, file_registry=file_registry, response_store=response_store
+        provider_registry=provider_registry,
+        file_registry=file_registry,
+        response_store=response_store,
+        capture_store=CaptureStore(response_store.root.parent / "captures"),
     )
 
 
@@ -117,6 +124,7 @@ def test_build_runtime_propagates_context_to_tool_registry(file_registry, respon
         agent_config=config,
         process_factory=sentinel_process_factory,
         response_store=response_store,
+        capture_store=factory._capture_store,
     )
 
 
@@ -130,7 +138,10 @@ async def test_runtime_factory_scopes_delete_file_tool_to_integration_root(tmp_p
     provider_registry = AgentProviderRegistry()
     provider_registry.register("test", provider)
     factory = AgentRuntimeFactory(
-        provider_registry=provider_registry, file_registry=file_registry, response_store=response_store
+        provider_registry=provider_registry,
+        file_registry=file_registry,
+        response_store=response_store,
+        capture_store=CaptureStore(response_store.root.parent / "captures"),
     )
     config = make_agent_config(provider="test", tools=["delete_file"])
     scope = AgentScope("p1", AgentRole.PHASE, "p1")

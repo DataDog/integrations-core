@@ -13,10 +13,11 @@ from ddev.ai.agent.build import AgentRuntime
 from ddev.ai.agent.registry import AgentProviderRegistry
 from ddev.ai.agent.scope import AgentRole, AgentScope
 from ddev.ai.run_events import RunEvents
-from ddev.ai.runtime.resources import HTTP_RESPONSES_DIR_NAME, RunResources
+from ddev.ai.runtime.resources import HTTP_RESPONSES_DIR_NAME, LAB_CAPTURES_DIR_NAME, RunResources
 from ddev.ai.tools.fs.file_access_policy import FileAccessPolicy
 from ddev.ai.tools.http.base import HttpRequestInput, HttpRequestTool
 from ddev.ai.tools.http.response_format import BufferedResponse
+from ddev.ai.tools.lab.lab import LabCommandResult
 from tests.ai.config.utils import make_agent_config
 from tests.ai.helpers import parse_result
 
@@ -92,3 +93,23 @@ async def test_http_artifacts_are_shared_across_agent_runtimes_and_preserved_on_
     resumed_path = Path(parse_result(resumed_result.data)[0]["saved_to"])
     assert resumed_path.parent != get_path.parent
     assert get_path.exists() and post_path.exists() and resumed_path.exists()
+
+
+async def test_lab_captures_live_in_the_run_directory_and_survive_resume(tmp_path: Path, monkeypatch):
+    async def fake_run(self, target: str, argv: list[str]) -> LabCommandResult:
+        return LabCommandResult(stdout=b"captured\n", stderr=b"", exit_code=0)
+
+    monkeypatch.setattr("ddev.ai.tools.lab.lab.DockerComposeLab.run", fake_run)
+    run_root = tmp_path / "run"
+    first_launch = build_runtime(make_resources(tmp_path, run_root), "design", ["lab_capture"])
+    captured = await first_launch.tool_registry.run(
+        "lab_capture", {"target": "varnish", "argv": ["varnishstat", "-j"], "id": "stats"}
+    )
+    assert captured.success
+
+    resumed = build_runtime(make_resources(tmp_path, run_root), "design", ["lab_discard"])
+    assert (run_root / LAB_CAPTURES_DIR_NAME / "stats.txt").read_bytes() == b"captured\n"
+    discarded = await resumed.tool_registry.run("lab_discard", {"id": "stats"})
+
+    assert discarded.success
+    assert list((run_root / LAB_CAPTURES_DIR_NAME).iterdir()) == []

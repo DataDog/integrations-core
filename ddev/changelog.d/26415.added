@@ -1,0 +1,1 @@
+Add the `lab_capture` and `lab_discard` Togo tools, which save command output from a lab byte for byte.
