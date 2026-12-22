@@ -176,6 +176,8 @@ Resources:
               Value: <DATADOG_API_KEY>
             - Name: ECS_FARGATE
               Value: true
+            - Name: DD_SITE
+              Value: <DATADOG_SITE>
 ```
 
 Lastly, include your other application containers within the `ContainerDefinitions` and deploy through CloudFormation.
@@ -680,7 +682,7 @@ partial -->
       "options": {
         "Name": "datadog",
         "apikey": "<DATADOG_API_KEY>",
-        "Host": "http-intake.logs.ddog-gov.datadoghq.com",
+        "Host": "http-intake.logs.ddog-gov.com",
         "dd_service": "firelens-test",
         "dd_source": "redis",
         "dd_message_key": "log",
@@ -867,7 +869,7 @@ partial -->
       "logDriver": "awsfirelens",
       "options": {
         "Name": "datadog",
-        "Host": "http-intake.logs.ddog-gov.datadoghq.com",
+        "Host": "http-intake.logs.ddog-gov.com",
         "dd_service": "firelens-test",
         "dd_source": "redis",
         "dd_message_key": "log",
@@ -1137,7 +1139,7 @@ Resources:
             Options:
               Name: datadog
               apikey: <DATADOG_API_KEY>
-              Host: http-intake.logs.ddog-gov.datadoghq.com
+              Host: http-intake.logs.ddog-gov.com
               dd_service: test-service
               dd_source: test-source
               TLS: 'on'
