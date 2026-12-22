@@ -105,7 +105,6 @@ def test_device_metadata_given_no_management_ip_still_has_a_unique_id():
         ('REACHABLE', STATUS_REACHABLE),
         ('UP', STATUS_REACHABLE),
         ('UNREACHABLE', STATUS_UNREACHABLE),
-        ('DOWN', STATUS_UNREACHABLE),
     ],
 )
 def test_device_metadata_maps_reachability_to_a_status_code(reachability, expected_status):

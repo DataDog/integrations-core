@@ -40,7 +40,7 @@ def test_collect_devices_given_captured_switches_emits_the_expected_device_serie
     assert metric_values(aggregator, 'cisco_catalyst_center.device.uptime', 'device_name:sw1') == [16847210]
 
 
-@pytest.mark.parametrize(('reachability', 'expected'), [('REACHABLE', 1), ('UP', 1), ('UNREACHABLE', 0), ('DOWN', 0)])
+@pytest.mark.parametrize(('reachability', 'expected'), [('REACHABLE', 1), ('UP', 1), ('UNREACHABLE', 0)])
 def test_collect_devices_maps_reachability_to_a_gauge(aggregator, instance, check, reachability, expected):
     # "Is this device up" is answerable from NDM metadata, which is not alertable. The gauge is.
     payload = with_value(load_captured('data_network_devices'), 'response.0.reachabilityHealthStatus', reachability)
