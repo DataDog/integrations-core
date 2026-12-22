@@ -54,7 +54,7 @@ datadog-cockroachdb==7.0.1
 datadog-confluent-platform==3.3.0
 datadog-consul==6.0.0
 datadog-control-m==2.0.0
-datadog-coredns==7.0.0; sys_platform == 'linux2'
+datadog-coredns==7.0.1; sys_platform == 'linux2'
 datadog-couch==10.0.0
 datadog-couchbase==6.5.0
 datadog-crio==5.4.0
