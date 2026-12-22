@@ -104,6 +104,83 @@ STATS_MYSQL_GLOBAL = {
     ],
 }
 
+PGSQL_METRIC_PREFIX = 'pgsql.'
+
+# Variables stats_pgsql_global shares with stats_mysql_global, reported per protocol. ProxySQL_Uptime and
+# SQLite3_memory_bytes are left out: both tables report the same process-wide value, already collected for MySQL.
+STATS_PGSQL_GLOBAL_SHARED_VARIABLES = (
+    'Active_Transactions',
+    'Client_Connections_aborted',
+    'Client_Connections_connected',
+    'Client_Connections_created',
+    'Client_Connections_non_idle',
+    'Server_Connections_aborted',
+    'Server_Connections_connected',
+    'Server_Connections_created',
+    'ConnPool_memory_bytes',
+    'Stmt_Client_Active_Total',
+    'Stmt_Client_Active_Unique',
+    'Stmt_Server_Active_Total',
+    'Stmt_Server_Active_Unique',
+    'Stmt_Cached',
+    'Query_Cache_Memory_bytes',
+    'Query_Cache_Entries',
+    'Query_Cache_Purged',
+    'Query_Cache_bytes_IN',
+    'Query_Cache_bytes_OUT',
+    'Query_Cache_count_GET',
+    'Query_Cache_count_GET_OK',
+    'Query_Cache_count_SET',
+)
+
+STATS_PGSQL_GLOBAL = {
+    'name': 'stats_pgsql_global',
+    'query': 'SELECT * FROM stats_pgsql_global',
+    'columns': [
+        {
+            'name': 'Variable_Name',
+            'type': 'match',
+            'source': 'Variable_Value',
+            'items': {
+                **{
+                    variable: {
+                        **STATS_MYSQL_GLOBAL['columns'][0]['items'][variable],
+                        'name': PGSQL_METRIC_PREFIX + STATS_MYSQL_GLOBAL['columns'][0]['items'][variable]['name'],
+                    }
+                    for variable in STATS_PGSQL_GLOBAL_SHARED_VARIABLES
+                },
+                # client connections rejected because the user reached its max_connections
+                'Access_Denied_Max_User_Connections': {
+                    'name': 'pgsql.access_denied.max_user_connections',
+                    'type': 'rate',
+                },
+                # client connections rejected because ProxySQL reached pgsql-max_connections
+                'Access_Denied_Max_Connections': {'name': 'pgsql.access_denied.max_connections', 'type': 'rate'},
+                # client connections rejected because of a wrong password
+                'Access_Denied_Wrong_Password': {'name': 'pgsql.access_denied.wrong_password', 'type': 'rate'},
+                'Commit': {'name': 'pgsql.commit', 'type': 'rate'},
+                'Rollback': {'name': 'pgsql.rollback', 'type': 'rate'},
+                # requests for a backend connection made to the connection pool, and how many it served
+                'PgHGM_pgconnpoll_get': {'name': 'pgsql.connpool.get', 'type': 'rate'},
+                'PgHGM_pgconnpoll_get_ok': {'name': 'pgsql.connpool.get_ok', 'type': 'rate'},
+                # backend connections returned to, destroyed by, and reset by the connection pool
+                'PgHGM_pgconnpoll_push': {'name': 'pgsql.connpool.push', 'type': 'rate'},
+                'PgHGM_pgconnpoll_destroy': {'name': 'pgsql.connpool.destroy', 'type': 'rate'},
+                'PgHGM_pgconnpoll_reset': {'name': 'pgsql.connpool.reset', 'type': 'rate'},
+                'PgSQL_Monitor_connect_check_OK': {'name': 'pgsql.monitor.connect_check_ok', 'type': 'rate'},
+                'PgSQL_Monitor_connect_check_ERR': {'name': 'pgsql.monitor.connect_check_err', 'type': 'rate'},
+                'PgSQL_Monitor_ping_check_OK': {'name': 'pgsql.monitor.ping_check_ok', 'type': 'rate'},
+                'PgSQL_Monitor_ping_check_ERR': {'name': 'pgsql.monitor.ping_check_err', 'type': 'rate'},
+                'pgsql_backend_buffers_bytes': {'name': 'pgsql.backend_buffers_bytes', 'type': 'gauge'},
+                'pgsql_frontend_buffers_bytes': {'name': 'pgsql.frontend_buffers_bytes', 'type': 'gauge'},
+                'pgsql_session_internal_bytes': {'name': 'pgsql.session_internal_bytes', 'type': 'gauge'},
+                'PgSQL_Thread_Workers': {'name': 'pgsql.thread_workers', 'type': 'gauge'},
+            },
+        },
+        {'name': 'Variable_Value', 'type': 'source'},
+    ],
+}
+
 STATS_COMMAND_COUNTERS = {
     'name': 'stats_mysql_commands_counters',
     'query': 'SELECT Command, Total_time_us, Total_cnt, cnt_100us, cnt_500us, cnt_1ms, cnt_5ms, cnt_10ms, '
@@ -186,6 +263,27 @@ STATS_MYSQL_CONNECTION_POOL = {
     ],
 }
 
+MYSQL_BACKEND_STATUS_QUERY = 'SELECT hostgroup, srv_host, srv_port, status FROM stats_mysql_connection_pool'
+PGSQL_BACKEND_STATUS_QUERY = 'SELECT hostgroup, srv_host, srv_port, status FROM stats_pgsql_connection_pool'
+
+# Each backend reports `backend.status.<suffix>` as 1 for its current status and 0 for the others. An unknown status
+# reports 0 on all of them and logs a warning; supporting it takes an entry here and its metadata.csv row.
+MYSQL_BACKEND_STATUSES = {
+    'ONLINE': 'online',
+    'SHUNNED': 'shunned',
+    'SHUNNED_REPLICATION_LAG': 'shunned_replication_lag',
+    'OFFLINE_SOFT': 'offline_soft',
+    'OFFLINE_HARD': 'offline_hard',
+    'SHUNNED_AWS_BGD': 'shunned_aws_bgd',
+}
+PGSQL_BACKEND_STATUSES = {
+    'ONLINE': 'online',
+    'SHUNNED': 'shunned',
+    'SHUNNED_REPLICATION_LAG': 'shunned_replication_lag',
+    'OFFLINE_SOFT': 'offline_soft',
+    'OFFLINE_HARD': 'offline_hard',
+}
+
 STATS_MYSQL_USERS = {
     'name': 'stats_mysql_users',
     'query': 'SELECT username, frontend_connections, frontend_max_connections FROM stats_mysql_users',
@@ -222,6 +320,8 @@ STATS_MEMORY_METRICS = {
                 'Auth_memory': {'name': 'memory.auth_memory', 'type': 'gauge'},
                 # memory used to store data related to `stats_mysql_query_digest`
                 'query_digest_memory': {'name': 'memory.query_digest_memory', 'type': 'gauge'},
+                # ProxySQL 3.x reports query_digest_memory per protocol
+                'mysql_query_digest_memory': {'name': 'memory.query_digest_memory', 'type': 'gauge'},
                 # Memory used by the stack of the MySQL threads
                 'stack_memory_mysql_threads': {'name': 'memory.stack_memory_mysql_threads', 'type': 'gauge'},
                 # Memory used by the stack of the admin threads
@@ -250,8 +350,10 @@ STATS_MYSQL_ALL_BACKENDS = {
     #       SELECT  hostgroup, status, COUNT(*) FROM stats_mysql_connection_pool GROUP BY hostgroup, status
     #       The complexity (JOIN, subquery) is only here to always generate a metric (at 0) for all combinations of
     #       status&hostgroup, even when no server exists at the moment in that status & hostgroup.
+    #       The joined table is not aliased `stats`: on ProxySQL 3.x, that alias makes the query fail for a stats-only
+    #       user with "ambiguous column name: hostgroup".
     'query': """
-             SELECT refpairs.hostgroup, refpairs.status, count(stats.srv_host) as count
+             SELECT refpairs.hostgroup, refpairs.status, count(pool.srv_host) as count
              FROM (
                  SELECT DISTINCT(hostgroup), refstatuses.status
                  FROM stats_mysql_connection_pool
@@ -260,8 +362,8 @@ STATS_MYSQL_ALL_BACKENDS = {
                      select 'OFFLINE_SOFT' as status union all select 'OFFLINE_HARD' as status
                  ) refstatuses
              ) refpairs
-             LEFT JOIN stats_mysql_connection_pool stats
-             ON stats.hostgroup=refpairs.hostgroup and stats.status=refpairs.status
+             LEFT JOIN stats_mysql_connection_pool pool
+             ON pool.hostgroup=refpairs.hostgroup and pool.status=refpairs.status
              GROUP BY refpairs.hostgroup, refpairs.status;
              """,
     'columns': [
@@ -294,3 +396,53 @@ VERSION_METADATA = {
         }
     ],
 }
+
+
+STATS_PGSQL_MEMORY_METRICS = {
+    'name': 'stats_pgsql_memory_metrics',
+    'query': "SELECT * FROM stats_memory_metrics WHERE Variable_Name = 'pgsql_query_digest_memory'",
+    'columns': [
+        {
+            'name': 'Variable_Name',
+            'type': 'match',
+            'source': 'Variable_Value',
+            'items': {
+                # memory used to store data related to `stats_pgsql_query_digest`
+                'pgsql_query_digest_memory': {'name': 'pgsql.memory.query_digest_memory', 'type': 'gauge'},
+            },
+        },
+        {'name': 'Variable_Value', 'type': 'source'},
+    ],
+}
+
+# A `no such table` error means ProxySQL 2.x or older. On 3.x the tables always exist, and stats_pgsql_global reports
+# non-zero values even with nothing configured, but these two have rows as soon as a server or a user is configured.
+PGSQL_DETECTION_QUERY = (
+    'SELECT (SELECT COUNT(*) FROM stats_pgsql_connection_pool), (SELECT COUNT(*) FROM stats_pgsql_users)'
+)
+
+
+def pgsql_column(column: dict) -> dict:
+    if column['type'] in ('tag', 'source'):
+        return column
+    if column['type'] == 'service_check':
+        return {'name': column['name'], 'type': 'source'}
+    if column['type'] == 'match':
+        return {
+            **column,
+            'items': {
+                variable: {**item, 'name': PGSQL_METRIC_PREFIX + item['name']}
+                for variable, item in column['items'].items()
+            },
+        }
+    return {**column, 'name': PGSQL_METRIC_PREFIX + column['name']}
+
+
+def pgsql_query(query: dict) -> dict:
+    """Return the `stats_pgsql_*` counterpart of a query, emitting its metrics under the `pgsql.` prefix."""
+    return {
+        **query,
+        'name': query['name'].replace('stats_mysql_', 'stats_pgsql_'),
+        'query': query['query'].replace('stats_mysql_', 'stats_pgsql_'),
+        'columns': [pgsql_column(column) for column in query['columns']],
+    }
