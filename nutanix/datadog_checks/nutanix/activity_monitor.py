@@ -310,9 +310,27 @@ class ActivityMonitor:
         tags.append(f"ntnx_task_id:{task.get('extId')}")
         if operation := task.get("operation"):
             tags.append(f"ntnx_task_operation:{operation}")
-        for cluster_id in task.get("clusterExtIds", []) or []:
+        for cluster_id in self._task_cluster_ids(task):
             self._add_cluster_name_tag(tags, cluster_id)
         return tags
+
+    def _task_cluster_ids(self, task: dict) -> list[str]:
+        """Return the task's clusters, falling back to the clusters of its affected VMs.
+
+        Prism Central can leave clusterExtIds empty until a task finishes.
+        """
+        if cluster_ids := task.get("clusterExtIds"):
+            return cluster_ids
+        # shortcut: only VMs listed by this run's infrastructure collection resolve; without batch_vm_collection
+        # that skips hostless VMs and VMs on filtered clusters or hosts. Look VMs up by ID if that gap matters.
+        resolved: list[str] = []
+        for entity in task.get("entitiesAffected") or []:
+            if entity.get("rel") != "vmm:ahv:config:vm":
+                continue
+            cluster_id = self.check.infrastructure_monitor.get_vm_cluster_id(entity.get("extId"))
+            if cluster_id and cluster_id not in resolved:
+                resolved.append(cluster_id)
+        return resolved
 
     def _load_pending_tasks(self) -> dict[str, dict]:
         # Task age state is best-effort: an unreadable cache (e.g. wrong file ownership) must not fail the check.
@@ -952,7 +970,7 @@ class ActivityMonitor:
             if source_resource := self._source_entity_resource(item):
                 resources.append(source_resource)
         elif item_kind == "task":
-            for cluster_id in item.get("clusterExtIds") or []:
+            for cluster_id in self._task_cluster_ids(item):
                 resources.append(self._cluster_resource(cluster_id))
             for affected_entity in item.get("entitiesAffected") or []:
                 relation = affected_entity.get("rel", "")

@@ -77,7 +77,7 @@ Because `nutanix.alert.resolved` is a count, do not subtract it from the open or
 
 **Stuck tasks and stale alerts.** Two per-item gauges support threshold monitors:
 
-- `nutanix.task.age`: seconds since a queued, running, or canceling task last changed status or progress, tagged with `ntnx_task_id` and `ntnx_task_operation`. Changes to unfinished subtasks count as changes to their parent, so a parent waiting on its subtasks does not look stuck. A `0` is emitted once when the task finishes or is suspended. Cluster, host, and VM `resource_filters` apply; task-property filters only apply to task events. Set `min_task_age_seconds` to report only tasks that have not changed for at least that long, which reduces the number of series during bulk operations.
+- `nutanix.task.age`: seconds since a queued, running, or canceling task last changed status or progress, tagged with `ntnx_task_id`, `ntnx_task_operation`, and `ntnx_cluster_name` when the task or a VM it affects identifies the cluster. Changes to unfinished subtasks count as changes to their parent, so a parent waiting on its subtasks does not look stuck. A `0` is emitted once when the task finishes or is suspended. Cluster, host, and VM `resource_filters` apply; task-property filters only apply to task events. Set `min_task_age_seconds` to report only tasks that have not changed for at least that long, which reduces the number of series during bulk operations.
 - `nutanix.alert.age`: seconds since an unresolved alert was created, tagged like `nutanix.alert.open`. A `0` is emitted once when the alert is resolved.
 
 Example monitor for stuck tasks:
