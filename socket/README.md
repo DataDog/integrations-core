@@ -2,12 +2,12 @@
 
 ## Overview
 
-[Socket][1] protects the software supply chain. It scans the open source dependencies of your repositories for malware, typosquats, vulnerabilities and risky behavior, and checks new dependencies in pull requests.
+[Socket][1] protects the software supply chain. It scans the open source dependencies of your repositories for malware, typosquats, vulnerabilities, and risky behavior, and checks new dependencies in pull requests.
 
 This integration collects the following from a Socket organization:
 
-- **Audit log**: administrative activity in Socket, such as sign-ins, member and role changes, API tokens, security policy and alert triage changes, webhooks and integrations, and repository and scan deletes. The audit log requires the Socket Enterprise plan.
-- **Organization alerts**: alerts opened, updated and cleared on your repositories' default branches, sent by a Socket webhook.
+- **Audit log**: administrative activity in Socket, such as sign-ins, member and role changes, API tokens, security policy and alert triage changes, webhooks and integrations, and repository and scan deletions. The audit log requires the Socket Enterprise plan.
+- **Organization alerts**: alerts opened, updated, and cleared on your repositories' default branches, sent by a Socket webhook.
 - **Pull request scans**: dependency findings on each pull request push, sent by a Socket webhook when the Socket GitHub App is installed.
 
 With the out-of-the-box logs pipeline, the logs are parsed, enriched, and mapped to the Open Cybersecurity Schema Framework (OCSF) for easy searching and analysis. The integration includes a dashboard covering supply chain alerts, pull request scans and audit activity.
@@ -22,14 +22,14 @@ With the out-of-the-box logs pipeline, the logs are parsed, enriched, and mapped
 
 ### Connect your Socket organization to Datadog
 
-1. Add your Socket organization name and API token.
+1. In Datadog, open the [Socket integration tile][6], go to the **Configure** tab, and add your Socket organization name and API token.
 
     | Socket Parameters | Description                                                                   |
     |-------------------|-------------------------------------------------------------------------------|
     | Organization Name | The name of the Socket organization, as in `socket.dev/dashboard/org/<name>`. |
-    | API Token         | The API token generated in the steps above.                                   |
+    | API Token         | The API token from [Generate an API token in Socket](#generate-an-api-token-in-socket).                                   |
 
-2. Click the **Save** button to save your settings.
+2. Click **Save**.
 
 ### Send Socket alerts to Datadog
 
@@ -42,7 +42,7 @@ Socket sends alert changes by webhook as it produces them. Create one webhook in
     |---------------|-------------------------------------------------------------------------------------------------------------------------------|
     | Name          | `datadog`                                                                                                                     |
     | URL           | `https://http-intake.logs.<DATADOG_SITE>/api/v2/logs?ddsource=socket`                                                         |
-    | Events        | `alert:created`, `alert:updated` and `alert:cleared`. Optionally also `pull-request:scan`                                     |
+    | Events        | `alert:created`, `alert:updated`, and `alert:cleared`. Optionally also `pull-request:scan`                                    |
     | Headers       | `DD-API-KEY`, set to the API key created in step 1 (under **Advanced settings**)                                              |
     | Signing key   | Click **Generate**, or use `whsec_` followed by base64 characters without `=` padding                                         |
 
@@ -85,3 +85,4 @@ For further assistance, contact [Datadog Support][5].
 [3]: https://app.datadoghq.com/organization-settings/api-keys
 [4]: https://docs.datadoghq.com/getting_started/site/
 [5]: https://docs.datadoghq.com/help/
+[6]: /integrations/socket
