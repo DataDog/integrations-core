@@ -2,6 +2,16 @@
 
 <!-- towncrier release notes start -->
 
+## 4.1.0 / 2026-12-22
+
+***Added***:
+
+* Add Kyverno CEL-based policy metrics for ValidatingPolicy, MutatingPolicy, ImageValidatingPolicy, GeneratingPolicy, and the DeletingPolicy controller. ([#25602](https://github.com/DataDog/integrations-core/pull/25602))
+
+***Fixed***:
+
+* Document the `target_info` option in the configuration example. ([#26208](https://github.com/DataDog/integrations-core/pull/26208))
+
 ## 4.0.0 / 2026-11-25
 
 ***Changed***:
