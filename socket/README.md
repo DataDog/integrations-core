@@ -10,7 +10,7 @@ This integration collects the following from a Socket organization:
 - **Organization alerts**: alerts opened, updated, and cleared on your repositories' default branches, sent by a Socket webhook.
 - **Pull request scans**: dependency findings on each pull request push, sent by a Socket webhook when the Socket GitHub App is installed.
 
-With the out-of-the-box logs pipeline, the logs are parsed, enriched, and mapped to the Open Cybersecurity Schema Framework (OCSF) for easy searching and analysis. The integration includes a dashboard covering supply chain alerts, pull request scans and audit activity.
+With the out-of-the-box log pipeline, the logs are parsed, enriched, and mapped to the Open Cybersecurity Schema Framework (OCSF) for searching and analysis. The integration includes a dashboard covering supply chain alerts, pull request scans, and audit activity.
 
 ## Setup
 
