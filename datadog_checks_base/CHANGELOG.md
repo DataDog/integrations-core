@@ -2,6 +2,32 @@
 
 <!-- towncrier release notes start -->
 
+## 40.0.0 / 2026-12-22
+
+***Changed***:
+
+* Probe `possible_prometheus_urls` in legacy OpenMetrics checks on the first check run instead of in `__init__`. Subclasses that read `prometheus_url` or build a scraper configuration in `__init__` no longer see the probed URL, so older kube_scheduler, kube_controller_manager and kube_apiserver_metrics versions fail to start with their default auto_conf: upgrade them together with this version. ([#26414](https://github.com/DataDog/integrations-core/pull/26414))
+
+***Security***:
+
+* Treat fields that hold a command line as a program plus arguments when validating them against integration security settings: an untrusted provider may only set a single absolute path to an allowlisted program, without arguments. ([#26410](https://github.com/DataDog/integrations-core/pull/26410))
+* Validate `auth_token` file readers and bearer tokens against the trusted-provider settings for checks that do not load config models, and probe `possible_prometheus_urls` only once the config provider is known. ([#26414](https://github.com/DataDog/integrations-core/pull/26414))
+
+***Deprecated***:
+
+* Deprecate `TimezoneInfo`, `UTC`, and parsing timestamps that are not valid RFC 3339 in `datadog_checks.base.utils.date`. ([#26483](https://github.com/DataDog/integrations-core/pull/26483))
+
+***Added***:
+
+* Add `check_secure_field_paths` to validate configuration file paths nested in objects against integration security settings. ([#26343](https://github.com/DataDog/integrations-core/pull/26343))
+* Add a shared Kubernetes API client for read and list operations without the Python Kubernetes SDK. ([#26349](https://github.com/DataDog/integrations-core/pull/26349))
+
+***Fixed***:
+
+* Fix parsing RFC3339 timestamps with fractional seconds. ([#25497](https://github.com/DataDog/integrations-core/pull/25497))
+* Accept top-level secure fields holding a list when every item is allowlisted, and treat an explicit `null` like an absent field, when validating against integration security settings. ([#26343](https://github.com/DataDog/integrations-core/pull/26343))
+* Fix `parse_rfc3339` for negative offsets with a zero hour, offsets without minutes, and the timezone name of whole-hour offsets. ([#26483](https://github.com/DataDog/integrations-core/pull/26483))
+
 ## 39.1.0 / 2026-12-15
 
 ***Security***:
