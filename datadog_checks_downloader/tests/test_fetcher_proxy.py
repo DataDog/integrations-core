@@ -16,6 +16,8 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from socketserver import StreamRequestHandler, TCPServer
 from threading import Thread
+from types import SimpleNamespace
+from urllib import request
 from urllib.parse import urlsplit
 
 import pytest
@@ -24,9 +26,10 @@ from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import ec
 from cryptography.x509.oid import NameOID
 from tuf.api.exceptions import DownloadError, DownloadHTTPError
+from tuf.ngclient._internal import proxy as tuf_proxy
 from urllib3.exceptions import MaxRetryError, ResponseError
 
-from datadog_checks.downloader import download
+from datadog_checks.downloader import download, download_v2
 from datadog_checks.downloader.download_v2 import RetryingUrllib3Fetcher, TUFPointerDownloader
 
 pytestmark = pytest.mark.offline
@@ -184,6 +187,9 @@ def test_proxy_url_credentials_are_sent_only_to_proxy(
         ('port-other', False),
         ('hostname-case', True),
         ('ipv6-literal', True),
+        ('ipv6-port-match', True),
+        ('ipv6-port-other', False),
+        ('ipv6-port-bracketed', False),
     ],
 )
 def test_no_proxy_routes_only_matching_literal_destination(rule: str, bypass: bool, monkeypatch: pytest.MonkeyPatch):
@@ -195,7 +201,7 @@ def test_no_proxy_routes_only_matching_literal_destination(rule: str, bypass: bo
         def do_GET(self) -> None:
             self.respond(body=b'proxy')
 
-    with serve(Origin, ipv6=rule == 'ipv6-literal') as origin, serve(Proxy) as proxy:
+    with serve(Origin, ipv6=rule.startswith('ipv6')) as origin, serve(Proxy) as proxy:
         if rule.startswith('cidr'):
             url = origin.replace('127.0.0.1', 'localhost') if rule == 'cidr-hostname' else origin
             no_proxy = {
@@ -203,8 +209,15 @@ def test_no_proxy_routes_only_matching_literal_destination(rule: str, bypass: bo
                 'cidr-host-bits-match': '127.1.2.3/8',
                 'cidr-host-bits-other': '10.1.2.3/8',
             }.get(rule, '127.0.0.0/8')
-        elif rule == 'ipv6-literal':
-            url, no_proxy = origin, '::1'
+        elif rule.startswith('ipv6'):
+            url = origin
+            port = urlsplit(origin).port
+            no_proxy = {
+                'ipv6-literal': '::1',
+                'ipv6-port-match': f'::1:{port}',
+                'ipv6-port-other': f'::1:{port - 1}',
+                'ipv6-port-bracketed': f'[::1]:{port}',
+            }[rule]
         else:
             url = origin.replace('127.0.0.1', 'localhost')
             port = urlsplit(origin).port
@@ -214,6 +227,51 @@ def test_no_proxy_routes_only_matching_literal_destination(rule: str, bypass: bo
         assert b''.join(RetryingUrllib3Fetcher(socket_timeout=3).fetch(f'{url}/wheel')) == (
             b'origin' if bypass else b'proxy'
         )
+
+
+@pytest.mark.parametrize(
+    'host, environment_proxy, expected',
+    [
+        ('mirror.corp.example.invalid', False, b'origin'),
+        ('intranet', False, b'origin'),
+        ('public.example.invalid', False, b'system proxy'),
+        ('mirror.corp.example.invalid', True, b'environment proxy'),
+    ],
+)
+def test_windows_bypass_applies_only_to_system_proxy(
+    host: str, environment_proxy: bool, expected: bytes, monkeypatch: pytest.MonkeyPatch
+):
+    class Origin(Handler):
+        def do_GET(self) -> None:
+            self.respond(body=b'origin')
+
+    class SystemProxy(Handler):
+        def do_GET(self) -> None:
+            self.respond(body=b'system proxy')
+
+    class EnvironmentProxy(Handler):
+        def do_GET(self) -> None:
+            self.respond(body=b'environment proxy')
+
+    # Simulate Windows' registry fallback and its *.corp.example.invalid;<local> exclusions.
+    monkeypatch.setattr(download_v2, 'sys', SimpleNamespace(platform='win32'), raising=False)
+    monkeypatch.setattr(
+        request,
+        'proxy_bypass_registry',
+        lambda hostname: hostname.endswith('.corp.example.invalid') or '.' not in hostname,
+        raising=False,
+    )
+    getaddrinfo = socket.getaddrinfo
+    monkeypatch.setattr(
+        socket, 'getaddrinfo', lambda name, *a, **kw: getaddrinfo('127.0.0.1' if name == host else name, *a, **kw)
+    )
+
+    with serve(Origin) as origin, serve(SystemProxy) as system, serve(EnvironmentProxy) as proxy:
+        monkeypatch.setattr(tuf_proxy, 'getproxies', lambda: request.getproxies_environment() or {'http': system})
+        if environment_proxy:
+            monkeypatch.setenv('http_proxy', proxy)
+        url = origin.replace('127.0.0.1', host)
+        assert b''.join(RetryingUrllib3Fetcher(socket_timeout=3).fetch(f'{url}/wheel')) == expected
 
 
 def test_redirects_reselect_proxy_without_leaking_proxy_auth(monkeypatch: pytest.MonkeyPatch):

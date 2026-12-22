@@ -13,10 +13,12 @@ import json
 import logging
 import posixpath
 import re
+import sys
 import tempfile
 from collections.abc import Mapping
 from pathlib import Path
 from typing import Any
+from urllib import request
 from urllib.parse import SplitResult, unquote, urljoin, urlsplit
 
 import tuf
@@ -89,6 +91,8 @@ def _bypass_host(host: str) -> str:
 class DownloaderProxyEnvironment(ProxyEnvironment):
     def __init__(self, user_agent: str, repository_url: str | None, origin_authorization: str | None):
         super().__init__(headers={'User-Agent': user_agent})
+        # Windows getproxies() uses the registry only if the environment supplies no proxy settings.
+        self._use_windows_system_bypass = sys.platform == 'win32' and not request.getproxies_environment()
         self._no_proxy_hosts = [_bypass_host(rule) for rule in self._no_proxy_hosts]
         self._repository_origin = _origin(parse_url(repository_url)) if repository_url is not None else None
         self._origin_authorization = origin_authorization
@@ -98,6 +102,8 @@ class DownloaderProxyEnvironment(ProxyEnvironment):
         proxy = self._get_proxy(url.scheme, hostname)
         if proxy is None or hostname is None:
             return proxy
+        if self._use_windows_system_bypass and request.proxy_bypass_registry(hostname):
+            return None
 
         try:
             address = ipaddress.IPv4Address(hostname)
@@ -111,9 +117,13 @@ class DownloaderProxyEnvironment(ProxyEnvironment):
                         return None
                 except ValueError:
                     continue
-            elif address is None and ':' not in hostname and url.port is not None:
+            elif address is None and url.port is not None:
                 host, sep, port = rule.rpartition(':')
-                if sep and port == str(url.port) and (hostname == host or hostname.endswith(f'.{host}')):
+                if (
+                    sep
+                    and port == str(url.port)
+                    and (hostname == host or (':' not in hostname and hostname.endswith(f'.{host}')))
+                ):
                     return None
         return proxy
 
