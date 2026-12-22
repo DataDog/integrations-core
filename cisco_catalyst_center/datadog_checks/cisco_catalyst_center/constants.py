@@ -78,11 +78,16 @@ STACKABLE_DEVICE_FAMILIES: Final[frozenset[str]] = frozenset({'Switches and Hubs
 STACK_MEMBER_READY_STATES: Final[frozenset[str]] = frozenset({'READY'})
 STACK_PORT_OK_VALUES: Final[frozenset[str]] = frozenset({'Yes', 'yes', 'true', 'True'})
 
+# Values Catalyst Center uses for a device, interface, or topology link that is up, shared by
+# every endpoint that reports one. Everything else counts as down, so a state the appliance
+# invents later reads as down rather than crashing or reading as healthy.
+UP_VALUES: Final[frozenset[str]] = frozenset({'up', 'UP', 'Up'})
+
 # Values Catalyst Center uses for a reachable device, shared by every endpoint that reports
 # reachability: the legacy endpoint answers in title case (`Reachable`) while the data API answers
 # in upper case, so both are accepted. The data API reports access points as `UP` or `DOWN`
 # instead of `REACHABLE` or `UNREACHABLE`.
-REACHABLE_VALUES: Final[frozenset[str]] = frozenset({'REACHABLE', 'Reachable', 'reachable', 'UP', 'Up', 'up'})
+REACHABLE_VALUES: Final[frozenset[str]] = frozenset({'REACHABLE', 'Reachable', 'reachable'}) | UP_VALUES
 
 # Values for a device Catalyst Center cannot reach, and so answers for only from its last-known
 # readings. Matched explicitly rather than as "not reachable": Cisco also documents states such as
@@ -93,11 +98,6 @@ UNREACHABLE_VALUES: Final[frozenset[str]] = frozenset(
 
 # L3 topology types the endpoint serves.
 L3_TOPOLOGY_TYPES: Final[tuple[str, ...]] = ('ospf', 'isis', 'static')
-
-# Values Catalyst Center uses for a device, interface, or topology link that is up, shared by
-# every endpoint that reports one. Everything else counts as down, so a state the appliance
-# invents later reads as down rather than crashing or reading as healthy.
-UP_VALUES: Final[frozenset[str]] = frozenset({'up', 'UP', 'Up'})
 
 # -- assurance issues -----------------------------------------------------------------
 #
