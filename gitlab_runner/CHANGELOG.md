@@ -2,6 +2,17 @@
 
 <!-- towncrier release notes start -->
 
+## 8.0.0 / 2026-12-22
+
+***Changed***:
+
+* Bump minimum version of base check to 38.11.0. ([#26143](https://github.com/DataDog/integrations-core/pull/26143))
+
+***Added***:
+
+* A read timeout on the Prometheus endpoint now reports `gitlab_runner.prometheus_endpoint_up` as CRITICAL instead of failing the check run. ([#26143](https://github.com/DataDog/integrations-core/pull/26143))
+* Use the backend-neutral HTTP client, so HTTP requests and their errors no longer depend on `requests`. ([#26143](https://github.com/DataDog/integrations-core/pull/26143))
+
 ## 7.5.0 / 2026-04-01 / Agent 7.78.0
 
 ***Added***:

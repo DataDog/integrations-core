@@ -6,4 +6,4 @@
 # - `utils/date.py`: the `parse_rfc3339` fallback for timestamps that are not valid RFC 3339, `UTC` and
 #   `TimezoneInfo`. That PR also deletes `test_deprecations_are_removed_in_the_next_major` in
 #   `tests/base/utils/test_date.py`, which fails the release if this is forgotten.
-__version__ = "39.1.0"
+__version__ = "40.0.0"
