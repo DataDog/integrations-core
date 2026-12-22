@@ -136,7 +136,7 @@ datadog-krakend==3.0.1
 datadog-kube-apiserver-metrics==8.0.0
 datadog-kube-controller-manager==9.0.0
 datadog-kube-dns==8.0.0
-datadog-kube-metrics-server==6.4.0
+datadog-kube-metrics-server==7.0.0
 datadog-kube-proxy==9.4.0
 datadog-kube-scheduler==7.4.1
 datadog-kubeflow==3.0.0
