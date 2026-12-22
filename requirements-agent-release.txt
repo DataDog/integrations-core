@@ -200,7 +200,7 @@ datadog-prefect==3.0.0
 datadog-presto==3.4.0
 datadog-process==6.0.0
 datadog-prometheus==7.0.0
-datadog-proxmox==2.7.0
+datadog-proxmox==3.0.0
 datadog-proxysql==7.7.0
 datadog-pulsar==4.0.0
 datadog-quarkus==3.0.0
