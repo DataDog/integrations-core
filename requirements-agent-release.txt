@@ -61,7 +61,7 @@ datadog-crio==6.0.0
 datadog-crossplane==1.0.0
 datadog-datadog-agent==1.0.1
 datadog-datadog-cluster-agent==7.0.0
-datadog-dcgm==6.0.0
+datadog-dcgm==6.0.1
 datadog-delinea-privilege-manager==1.2.0
 datadog-delinea-secret-server==1.3.0
 datadog-dell-powerflex==1.0.1
