@@ -2,6 +2,13 @@
 
 <!-- towncrier release notes start -->
 
+## 4.5.2 / 2026-12-22
+
+***Fixed***:
+
+* Fix the `metadata.csv` entries for `ceph.recovering_*_per_sec` and add `ceph.pct_used`. ([#26126](https://github.com/DataDog/integrations-core/pull/26126))
+* Send `ceph.num_mons.active` on every Ceph release, and stop running `mon_status` on Octopus and later, where Ceph removed it. ([#26126](https://github.com/DataDog/integrations-core/pull/26126))
+
 ## 4.5.1 / 2026-04-15 / Agent 7.79.0
 
 ***Fixed***:
