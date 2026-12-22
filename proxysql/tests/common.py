@@ -77,6 +77,12 @@ CONNECTION_POOL_METRICS = (
     'proxysql.pool.bytes_data_recv',
     'proxysql.pool.latency_ms',
     'proxysql.pool.latency_us',
+    'proxysql.backend.status.online',
+    'proxysql.backend.status.shunned',
+    'proxysql.backend.status.shunned_replication_lag',
+    'proxysql.backend.status.offline_soft',
+    'proxysql.backend.status.offline_hard',
+    'proxysql.backend.status.shunned_aws_bgd',
 )
 
 USER_TAGS_METRICS = (
@@ -159,7 +165,9 @@ PGSQL_GLOBAL_METRICS = pgsql_metrics(
 PGSQL_GROUP_METRICS = {
     'global': PGSQL_GLOBAL_METRICS,
     'command_counters_metrics': pgsql_metrics(COMMANDS_COUNTERS_METRICS),
-    'connection_pool_metrics': pgsql_metrics(CONNECTION_POOL_METRICS),
+    'connection_pool_metrics': pgsql_metrics(
+        tuple(metric for metric in CONNECTION_POOL_METRICS if metric != 'proxysql.backend.status.shunned_aws_bgd')
+    ),
     'users_metrics': pgsql_metrics(USER_TAGS_METRICS),
     'memory_metrics': ('proxysql.pgsql.memory.query_digest_memory',),
     'backends_metrics': pgsql_metrics(BACKENDS_METRICS),

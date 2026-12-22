@@ -10,7 +10,12 @@ from datadog_checks.base import AgentCheck, ConfigurationError, is_affirmative
 from datadog_checks.base.utils.db import QueryExecutor, QueryManager
 
 from .queries import (
+    MYSQL_BACKEND_STATUS_QUERY,
+    MYSQL_BACKEND_STATUSES,
+    PGSQL_BACKEND_STATUS_QUERY,
+    PGSQL_BACKEND_STATUSES,
     PGSQL_DETECTION_QUERY,
+    PGSQL_METRIC_PREFIX,
     STATS_COMMAND_COUNTERS,
     STATS_MEMORY_METRICS,
     STATS_MYSQL_ALL_BACKENDS,
@@ -92,6 +97,7 @@ class ProxysqlCheck(AgentCheck):
                 )
             manager_queries.append(ADDITIONAL_METRICS_MAPPING[additional_group])
             pgsql_queries.append(PGSQL_ADDITIONAL_METRICS_MAPPING[additional_group])
+        self.backend_status_metrics = 'connection_pool_metrics' in additional_metrics
         self._connection = None
         self._query_manager = QueryManager(self, self.execute_query_raw, queries=manager_queries, tags=self.tags)
         # QueryManager would also load the instance's custom queries, running them twice.
@@ -105,8 +111,41 @@ class ProxysqlCheck(AgentCheck):
         with self.connect() as conn:
             self._connection = conn
             self._query_manager.execute()
+            if self.backend_status_metrics:
+                self.submit_backend_statuses(
+                    self._query_manager, MYSQL_BACKEND_STATUS_QUERY, '', MYSQL_BACKEND_STATUSES
+                )
             if self.pgsql_configured():
                 self.pgsql_query_executor.execute()
+                if self.backend_status_metrics:
+                    self.submit_backend_statuses(
+                        self.pgsql_query_executor,
+                        PGSQL_BACKEND_STATUS_QUERY,
+                        PGSQL_METRIC_PREFIX,
+                        PGSQL_BACKEND_STATUSES,
+                    )
+
+    def submit_backend_statuses(
+        self, executor: QueryExecutor, query: str, prefix: str, statuses: dict[str, str]
+    ) -> None:
+        try:
+            rows = executor.execute_query(query)
+        except Exception as e:
+            self.log.error('Error querying backend statuses: %s', e)
+            return
+
+        for hostgroup, srv_host, srv_port, status in rows:
+            if status not in statuses:
+                self.log.warning(
+                    'Unknown status %s for backend %s:%s in hostgroup %s', status, srv_host, srv_port, hostgroup
+                )
+            tags = self.tags + [
+                'hostgroup:{}'.format(hostgroup),
+                'srv_host:{}'.format(srv_host),
+                'srv_port:{}'.format(srv_port),
+            ]
+            for known_status, suffix in statuses.items():
+                self.gauge('{}backend.status.{}'.format(prefix, suffix), int(status == known_status), tags=tags)
 
     def pgsql_configured(self) -> bool:
         try:

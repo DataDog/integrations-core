@@ -4,6 +4,7 @@
 import pytest
 
 from datadog_checks.base import AgentCheck
+from datadog_checks.proxysql.queries import MYSQL_BACKEND_STATUSES, PGSQL_BACKEND_STATUSES
 
 from .common import (
     ALL_BACKENDS_METRICS,
@@ -45,19 +46,30 @@ def test_service_checks_ok(aggregator, instance_basic, dd_run_check):
             'srv_port:3306',
         ],
     )
+
+
+@pytest.mark.integration
+@pytest.mark.usefixtures('dd_environment')
+def test_backend_status_online(aggregator, instance_basic, dd_run_check):
+    instance_basic['additional_metrics'].append('connection_pool_metrics')
+    dd_run_check(get_check(instance_basic))
+
+    backends = [('proxysql.', 'db', '3306', MYSQL_BACKEND_STATUSES)]
     if PGSQL_CONFIGURED:
-        aggregator.assert_service_check(
-            'proxysql.pgsql.backend.status',
-            AgentCheck.OK,
-            tags=[
-                'proxysql_server:localhost',
-                'proxysql_port:6032',
-                'application:test',
-                'hostgroup:0',
-                'srv_host:pgdb',
-                'srv_port:5432',
-            ],
-        )
+        backends.append(('proxysql.pgsql.', 'pgdb', '5432', PGSQL_BACKEND_STATUSES))
+    for prefix, srv_host, srv_port, statuses in backends:
+        tags = [
+            'proxysql_server:localhost',
+            'proxysql_port:6032',
+            'application:test',
+            'hostgroup:0',
+            'srv_host:{}'.format(srv_host),
+            'srv_port:{}'.format(srv_port),
+        ]
+        for status, suffix in statuses.items():
+            aggregator.assert_metric(
+                '{}backend.status.{}'.format(prefix, suffix), int(status == 'ONLINE'), tags=tags, count=1
+            )
 
 
 @pytest.mark.integration

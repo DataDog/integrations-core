@@ -263,6 +263,27 @@ STATS_MYSQL_CONNECTION_POOL = {
     ],
 }
 
+MYSQL_BACKEND_STATUS_QUERY = 'SELECT hostgroup, srv_host, srv_port, status FROM stats_mysql_connection_pool'
+PGSQL_BACKEND_STATUS_QUERY = 'SELECT hostgroup, srv_host, srv_port, status FROM stats_pgsql_connection_pool'
+
+# Each backend reports `backend.status.<suffix>` as 1 for its current status and 0 for the others. An unknown status
+# reports 0 on all of them and logs a warning; supporting it takes an entry here and its metadata.csv row.
+MYSQL_BACKEND_STATUSES = {
+    'ONLINE': 'online',
+    'SHUNNED': 'shunned',
+    'SHUNNED_REPLICATION_LAG': 'shunned_replication_lag',
+    'OFFLINE_SOFT': 'offline_soft',
+    'OFFLINE_HARD': 'offline_hard',
+    'SHUNNED_AWS_BGD': 'shunned_aws_bgd',
+}
+PGSQL_BACKEND_STATUSES = {
+    'ONLINE': 'online',
+    'SHUNNED': 'shunned',
+    'SHUNNED_REPLICATION_LAG': 'shunned_replication_lag',
+    'OFFLINE_SOFT': 'offline_soft',
+    'OFFLINE_HARD': 'offline_hard',
+}
+
 STATS_MYSQL_USERS = {
     'name': 'stats_mysql_users',
     'query': 'SELECT username, frontend_connections, frontend_max_connections FROM stats_mysql_users',
@@ -404,6 +425,8 @@ PGSQL_DETECTION_QUERY = (
 def pgsql_column(column: dict) -> dict:
     if column['type'] in ('tag', 'source'):
         return column
+    if column['type'] == 'service_check':
+        return {'name': column['name'], 'type': 'source'}
     if column['type'] == 'match':
         return {
             **column,

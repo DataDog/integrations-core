@@ -14,7 +14,14 @@ from datadog_checks.base import AgentCheck
 from datadog_checks.base.errors import ConfigurationError
 from datadog_checks.proxysql import ProxysqlCheck
 from datadog_checks.proxysql.proxysql import PGSQL_ADDITIONAL_METRICS_MAPPING
-from datadog_checks.proxysql.queries import PGSQL_DETECTION_QUERY, STATS_PGSQL_GLOBAL
+from datadog_checks.proxysql.queries import (
+    MYSQL_BACKEND_STATUS_QUERY,
+    MYSQL_BACKEND_STATUSES,
+    PGSQL_BACKEND_STATUS_QUERY,
+    PGSQL_BACKEND_STATUSES,
+    PGSQL_DETECTION_QUERY,
+    STATS_PGSQL_GLOBAL,
+)
 
 from .common import create_query_manager, mock_executor
 from .conftest import get_check
@@ -221,7 +228,8 @@ def test_pgsql_queries_run_only_when_configured(dd_run_check, instance_all_metri
     dd_run_check(check)
 
     pgsql_queries = [query for query in executed if 'pgsql' in query]
-    assert len(pgsql_queries) == (1 + len(PGSQL_ADDITIONAL_METRICS_MAPPING) if configured else 0)
+    # stats_pgsql_global, one query per group, and the backend statuses
+    assert len(pgsql_queries) == (len(PGSQL_ADDITIONAL_METRICS_MAPPING) + 2 if configured else 0)
 
 
 @pytest.mark.unit
@@ -263,6 +271,41 @@ def test_pgsql_global_metrics(aggregator, dd_run_check, instance_basic):
     )
     aggregator.assert_metric('proxysql.pgsql.thread_workers', 4, tags=tags, metric_type=aggregator.GAUGE)
     aggregator.assert_all_metrics_covered()
+
+
+@pytest.mark.unit
+def test_unknown_backend_status(aggregator, caplog, dd_run_check, instance_basic):
+    instance_basic['additional_metrics'] = ['connection_pool_metrics']
+    check = get_check(instance_basic)
+    check.connect = mock.MagicMock()
+    check.pgsql_configured = lambda: True
+    mysql_rows = [(0, 'db', 3306, 'NEW_STATUS'), (1, 'replica', 3306, 'ONLINE')]
+    pgsql_rows = [(0, 'pgdb', 5432, 'SHUNNED_AWS_BGD')]
+    check._query_manager.executor = lambda query: mysql_rows if query == MYSQL_BACKEND_STATUS_QUERY else []
+    check.pgsql_query_executor.executor = lambda query: pgsql_rows if query == PGSQL_BACKEND_STATUS_QUERY else []
+
+    with caplog.at_level(logging.WARNING):
+        dd_run_check(check)
+
+    base_tags = ['application:test', 'proxysql_server:{}'.format(instance_basic['host']), 'proxysql_port:6032']
+    backends = [
+        ('proxysql.', ['hostgroup:0', 'srv_host:db', 'srv_port:3306'], MYSQL_BACKEND_STATUSES, None),
+        ('proxysql.', ['hostgroup:1', 'srv_host:replica', 'srv_port:3306'], MYSQL_BACKEND_STATUSES, 'ONLINE'),
+        ('proxysql.pgsql.', ['hostgroup:0', 'srv_host:pgdb', 'srv_port:5432'], PGSQL_BACKEND_STATUSES, None),
+    ]
+    for prefix, backend_tags, statuses, current_status in backends:
+        for status, suffix in statuses.items():
+            aggregator.assert_metric(
+                '{}backend.status.{}'.format(prefix, suffix),
+                int(status == current_status),
+                tags=base_tags + backend_tags,
+                metric_type=aggregator.GAUGE,
+                count=1,
+            )
+    aggregator.assert_all_metrics_covered()
+    assert 'Unknown status NEW_STATUS for backend db:3306 in hostgroup 0' in caplog.text
+    assert 'Unknown status SHUNNED_AWS_BGD for backend pgdb:5432 in hostgroup 0' in caplog.text
+    assert 'replica' not in caplog.text
 
 
 @pytest.mark.unit
