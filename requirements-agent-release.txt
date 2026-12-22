@@ -144,7 +144,7 @@ datadog-kubelet==11.0.0
 datadog-kubernetes-cluster-autoscaler==4.0.0
 datadog-kubernetes-state==11.0.0
 datadog-kubevirt-api==2.5.3
-datadog-kubevirt-controller==3.0.0
+datadog-kubevirt-controller==3.0.1
 datadog-kubevirt-handler==3.0.0
 datadog-kueue==3.1.0
 datadog-kuma==3.0.0
