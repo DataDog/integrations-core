@@ -1269,11 +1269,25 @@ partial -->
 
 <div class="alert alert-warning">You can view your ECS Fargate processes in Datadog. To see their relationship to ECS Fargate containers, use the Datadog Agent v7.50.0 or later.</div>
 
-You can monitor processes in ECS Fargate in Datadog by using the [Live Processes page][56]. To enable process collection, add the [`PidMode` parameter][57] in the Task Definition and set it to `task` as follows:
+You can monitor processes in ECS Fargate in Datadog by using the [Live Processes page][56]. To enable process collection:
 
-```text
-"pidMode": "task"
-```
+1. In the task definition, set the [`pidMode` parameter][57] to `task`. This lets the Agent container see processes in the task's other containers:
+
+   ```json
+   "pidMode": "task"
+   ```
+
+2. In the Datadog Agent container definition, set the `DD_PROCESS_CONFIG_PROCESS_COLLECTION_ENABLED` environment variable to `true`:
+
+   ```json
+   "environment": [
+     {
+       "name": "DD_PROCESS_CONFIG_PROCESS_COLLECTION_ENABLED",
+       "value": "true"
+     }
+   ]
+   ```
+
 To filter processes by ECS, use the `AWS Fargate` Containers facet or enter `fargate:ecs` in the search query on the Live Processes page.
 
 ## Out-of-the-box tags
