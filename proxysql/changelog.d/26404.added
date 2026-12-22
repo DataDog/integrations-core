@@ -1,0 +1,1 @@
+Add support for ProxySQL 3.x. When ProxySQL serves PostgreSQL, the check collects its statistics as `proxysql.pgsql.*` metrics. `connection_pool_metrics` also reports each backend's status as `proxysql.backend.status.<status>` and `proxysql.pgsql.backend.status.<status>` metrics.
