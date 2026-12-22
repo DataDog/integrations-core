@@ -1,1 +1,0 @@
-Document adding the `sqlserver.context_info` action to XE sessions to correlate query completions and errors with APM traces.
