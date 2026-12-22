@@ -1,6 +1,7 @@
 # (C) Datadog, Inc. 2020-present
 # All rights reserved
 # Licensed under a 3-clause BSD style license (see LICENSE)
+from collections.abc import Iterable
 
 STATS_MYSQL_GLOBAL = {
     'name': 'stats_mysql_global',
@@ -268,6 +269,7 @@ PGSQL_BACKEND_STATUS_QUERY = 'SELECT hostgroup, srv_host, srv_port, status FROM 
 
 # Each backend reports `backend.status.<suffix>` as 1 for its current status and 0 for the others. An unknown status
 # reports 0 on all of them and logs a warning; supporting it takes an entry here and its metadata.csv row.
+# `all_backends_metrics` counts backends in these same statuses.
 MYSQL_BACKEND_STATUSES = {
     'ONLINE': 'online',
     'SHUNNED': 'shunned',
@@ -344,34 +346,38 @@ STATS_MYSQL_BACKENDS = {
     ],
 }
 
-STATS_MYSQL_ALL_BACKENDS = {
-    'name': 'stats_mysql_all_backends',
-    # Note: this query seems a bit complex, but it's basically:
-    #       SELECT  hostgroup, status, COUNT(*) FROM stats_mysql_connection_pool GROUP BY hostgroup, status
-    #       The complexity (JOIN, subquery) is only here to always generate a metric (at 0) for all combinations of
-    #       status&hostgroup, even when no server exists at the moment in that status & hostgroup.
-    #       The joined table is not aliased `stats`: on ProxySQL 3.x, that alias makes the query fail for a stats-only
-    #       user with "ambiguous column name: hostgroup".
-    'query': """
+
+def all_backends_query(statuses: Iterable[str]) -> dict:
+    """Return the query that counts the backends of each hostgroup in each of the given statuses."""
+    reference_statuses = ' union all '.join(f"select '{status}' as status" for status in statuses)
+    return {
+        'name': 'stats_mysql_all_backends',
+        # Note: this query seems a bit complex, but it's basically:
+        #       SELECT  hostgroup, status, COUNT(*) FROM stats_mysql_connection_pool GROUP BY hostgroup, status
+        #       The complexity (JOIN, subquery) is only here to always generate a metric (at 0) for all combinations of
+        #       status&hostgroup, even when no server exists at the moment in that status & hostgroup.
+        #       The joined table is not aliased `stats`: on ProxySQL 3.x, that alias makes the query fail for a
+        #       stats-only user with "ambiguous column name: hostgroup".
+        'query': f"""
              SELECT refpairs.hostgroup, refpairs.status, count(pool.srv_host) as count
              FROM (
                  SELECT DISTINCT(hostgroup), refstatuses.status
                  FROM stats_mysql_connection_pool
-                 JOIN (
-                     select 'ONLINE' as status union all select 'SHUNNED' as status union all
-                     select 'OFFLINE_SOFT' as status union all select 'OFFLINE_HARD' as status
-                 ) refstatuses
+                 JOIN ({reference_statuses}) refstatuses
              ) refpairs
              LEFT JOIN stats_mysql_connection_pool pool
              ON pool.hostgroup=refpairs.hostgroup and pool.status=refpairs.status
              GROUP BY refpairs.hostgroup, refpairs.status;
              """,
-    'columns': [
-        {'name': 'hostgroup', 'type': 'tag'},
-        {'name': 'status', 'type': 'tag'},
-        {'name': 'all_backends.count', 'type': 'gauge'},
-    ],
-}
+        'columns': [
+            {'name': 'hostgroup', 'type': 'tag'},
+            {'name': 'status', 'type': 'tag'},
+            {'name': 'all_backends.count', 'type': 'gauge'},
+        ],
+    }
+
+
+STATS_MYSQL_ALL_BACKENDS = all_backends_query(MYSQL_BACKEND_STATUSES)
 
 STATS_MYSQL_QUERY_RULES = {
     'name': 'stats_mysql_query_rules',
@@ -446,3 +452,6 @@ def pgsql_query(query: dict) -> dict:
         'query': query['query'].replace('stats_mysql_', 'stats_pgsql_'),
         'columns': [pgsql_column(column) for column in query['columns']],
     }
+
+
+STATS_PGSQL_ALL_BACKENDS = pgsql_query(all_backends_query(PGSQL_BACKEND_STATUSES))
