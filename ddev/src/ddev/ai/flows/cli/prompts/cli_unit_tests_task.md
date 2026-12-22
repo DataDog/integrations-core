@@ -14,7 +14,7 @@ and do not test language or framework mechanics (a constructor storing its argum
 having its declared value). Mark every unit test module with `pytestmark = pytest.mark.unit`.
 
 - **Capture loader**: one helper in `tests/helpers.py` returns a capture's stdout, stderr, and exit
-  code from its `.txt`, `.stderr`, and `.json` files, decoding exactly as the runner does.
+  code from its `.txt`, `.stderr`, and `.meta.json` files, decoding exactly as the runner does.
 - **Parsers** (`tests/test_parsers.py`): parse every `.txt` in `tests/fixtures/captured/` and assert
   concrete values read from it, not only that parsing succeeds. Error captures drive the error
   paths. Cover a changed shape with labelled synthetic input.
@@ -24,7 +24,7 @@ having its declared value). Mark every unit test module with `pytestmark = pytes
 - **Check** (`tests/test_unit.py`): run the real check with `dd_run_check`, replacing the runner at
   its import location with a strict stub from `tests/helpers.py`. The stub maps each argv the check
   is expected to build to a capture, checks that the argv's words after the program match the
-  capture's `.json` argv, and fails the test on any other argv, so a new or changed command cannot
+  capture's `.meta.json` argv, and fails the test on any other argv, so a new or changed command cannot
   escape coverage. Assert metric values, types, and tags, the availability metric, version metadata,
   warnings, and fatal raises. Cover each designed failure: timeout, missing binary, error exit,
   unparseable output, an optional command failing while the others still report, and the effect of

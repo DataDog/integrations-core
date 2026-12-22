@@ -21,7 +21,7 @@ Use these four sections, without an additional recap:
    and blockers.
 2. **Commands and captures**: the absolute path of the capture folder, then for each command its
    id, the words of its argv that come from a setting (the exact words are in each capture's
-   `.json`), why its output mode was chosen, the shape checks its parser needs, its failure policy, and the id and case of each of its
+   `.meta.json`), why its output mode was chosen, the shape checks its parser needs, its failure policy, and the id and case of each of its
    captures. Name the failures that have no capture.
 3. **Metrics and options**: naming, type, unit, and tag rules once, then the mapping from each
    command's fields to metrics with their submission type, metadata backend type, unit, tags, and

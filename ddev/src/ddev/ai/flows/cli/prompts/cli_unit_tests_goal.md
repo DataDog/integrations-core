@@ -21,7 +21,7 @@ The goal is met only when:
    told apart; an optional command failing still lets the others report; a changed output shape
    warns instead of reporting zeros.
 3. The check tests use a strict runner stub that fails on any unexpected argv and matches each
-   argv to its capture's `.json`, so no command escapes coverage.
+   argv to its capture's `.meta.json`, so no command escapes coverage.
 4. Captures are unchanged, and synthetic inputs are labelled and used only for cases no capture
    covers.
 5. The tests pass and cover the code: run `ddev_test` yourself with pytest_args
