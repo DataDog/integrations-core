@@ -139,7 +139,7 @@ datadog-kube-dns==8.0.0
 datadog-kube-metrics-server==7.0.0
 datadog-kube-proxy==10.0.0
 datadog-kube-scheduler==8.0.0
-datadog-kubeflow==3.0.0
+datadog-kubeflow==3.0.1
 datadog-kubelet==10.4.0
 datadog-kubernetes-cluster-autoscaler==3.5.1
 datadog-kubernetes-state==10.5.0
