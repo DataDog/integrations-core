@@ -164,7 +164,7 @@ datadog-marathon==6.0.0; sys_platform != 'win32'
 datadog-marklogic==7.0.0
 datadog-mcache==6.6.0
 datadog-mesos-master==7.0.0; sys_platform != 'win32'
-datadog-mesos-slave==6.4.0; sys_platform != 'win32'
+datadog-mesos-slave==7.0.0; sys_platform != 'win32'
 datadog-microsoft-dns==1.2.0; sys_platform == 'win32'
 datadog-microsoft-sysmon==1.2.0; sys_platform == 'win32'
 datadog-milvus==3.0.0
