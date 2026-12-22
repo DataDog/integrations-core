@@ -216,7 +216,7 @@ datadog-sglang==2.0.0; sys_platform == 'linux2'
 datadog-sidekiq==3.2.0
 datadog-silk==5.0.0
 datadog-silverstripe-cms==1.10.0
-datadog-singlestore==4.6.0
+datadog-singlestore==5.0.0
 datadog-slurm==2.6.0; sys_platform == 'linux2'
 datadog-snmp==13.7.0
 datadog-solr==2.4.0
