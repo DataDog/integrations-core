@@ -1,0 +1,1 @@
+Ask how to authenticate in Togo when `dd-auth` is missing instead of silently running on the API key, and report preflight failures in a modal instead of the run-failed banner.

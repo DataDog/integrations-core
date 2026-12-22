@@ -21,6 +21,7 @@ from ddev.ai.agent.registry import AgentProviderRegistry, build_agent_provider_r
 from ddev.ai.agent.scope import AgentRole
 from ddev.ai.config.engine import ConfigurationEngine
 from ddev.ai.config.models import AgentConfig, FlowEntry, PhaseConfig, ResolvedFlow, TaskConfig
+from ddev.ai.errors import RunAbortError
 from ddev.ai.model_catalog import Route
 from ddev.ai.phases.agentic_phase import AgenticPhase
 from ddev.ai.phases.registry import PhaseRegistry
@@ -32,11 +33,19 @@ from ddev.ai.runtime.connections import DirectConnection, GatewayConnection
 from ddev.ai.runtime.errors import CredentialRefreshError, RefreshFailureCause
 from ddev.ai.runtime.gateway_auth import GatewayAuthError, GatewayTokenProducer, gateway_refresh_error
 from ddev.ai.runtime.model_selection import MODEL_SELECTION_NAME, SavedSelectionError
-from ddev.ai.runtime.notices import GatewayLoginFailed, GatewayLoginInterrupted, LoginAction, RouteSelected, RunTimedOut
+from ddev.ai.runtime.notices import (
+    DdAuthAction,
+    DdAuthMissing,
+    GatewayLoginFailed,
+    GatewayLoginInterrupted,
+    LoginAction,
+    PreflightFailed,
+    RunTimedOut,
+)
 from ddev.ai.runtime.orchestrator import PhaseOrchestrator
+from ddev.ai.runtime.preflight import API_KEY_FALLBACK
 from ddev.ai.runtime.resources import RunResources
 from ddev.ai.tools.fs.file_access_policy import FileAccessPolicy
-from ddev.event_bus.exceptions import FatalProcessingError
 from ddev.event_bus.shutdown import ShutdownKind
 from ddev.utils import dd_auth
 
@@ -68,61 +77,100 @@ def _agent(registry: AgentProviderRegistry, model: str) -> AgentConfig:
     return AgentConfig.model_validate({"model": model}, context={"provider_registry": registry})
 
 
-@pytest.mark.parametrize("missing", [None, "binding", "key"])
-async def test_missing_dd_auth_uses_direct_only_when_all_selected_models_can_run(tmp_path, monkeypatch, missing):
-    models = {
-        "wide": {
-            "provider": "anthropic",
-            "context_window": 1_000_000,
-            "bindings": {
-                "direct": {"protocol": "anthropic-messages", "model": "wide-direct"},
-            },
-        },
-        "narrow": {
-            "provider": "anthropic",
-            "context_window": 200_000,
-            "bindings": {
-                "direct": {"protocol": "anthropic-messages", "model": "narrow-direct"},
-                "ai-gateway": {"protocol": "anthropic-messages", "model": "anthropic/narrow-gateway"},
-            },
-        },
-    }
-    if missing == "binding":
-        del models["narrow"]["bindings"]["direct"]
+def _dd_auth_catalog(tmp_path: Path, *, direct_binding: bool = True) -> Path:
+    bindings = {"ai-gateway": {"protocol": "anthropic-messages", "model": "anthropic/wide"}}
+    if direct_binding:
+        bindings["direct"] = {"protocol": "anthropic-messages", "model": "wide-direct"}
     catalog = tmp_path / "catalog.yaml"
-    catalog.write_text(yaml.safe_dump({"models": models, "aliases": {"default": "wide"}}))
-    registry = _gateway_registry(None if missing == "key" else "direct-secret", catalog)
-    agents = {name: _agent(registry, name) for name in ("default", "narrow")}
-    acquire_pat = _stub_dd_auth(monkeypatch, available=False)
+    catalog.write_text(
+        yaml.safe_dump(
+            {"models": {"wide": {"provider": "anthropic", "context_window": 1_000_000, "bindings": bindings}}}
+        )
+    )
+    return catalog
+
+
+def _record_dd_auth_questions(events: RunEvents) -> list[DdAuthMissing]:
+    questions: list[DdAuthMissing] = []
+
+    async def collect(question: DdAuthMissing) -> None:
+        questions.append(question)
+
+    events.subscribe(DdAuthMissing, collect)
+    return questions
+
+
+@pytest.mark.parametrize(
+    "answer", [*DdAuthAction, None], ids=[*(action.name.lower() for action in DdAuthAction), "unanswered"]
+)
+async def test_missing_dd_auth_waits_for_the_users_choice(tmp_path, monkeypatch, answer):
+    registry = _gateway_registry("direct-secret", _dd_auth_catalog(tmp_path))
+    paths = iter([None])
+    monkeypatch.setattr(dd_auth, "find_dd_auth", lambda: next(paths, "/auth-bin/dd-auth"))
+    acquire_pat = AsyncMock(return_value="ddpat_testing_secret")
+    monkeypatch.setattr(dd_auth, "acquire_datadog_pat", acquire_pat)
+    transport = TrackingTransport(lambda request: _catalog_response("anthropic/wide"))
+    monkeypatch.setattr("ddev.ai.runtime.preflight.GatewayConnection", partial(GatewayConnection, transport=transport))
     events = RunEvents()
-    notices: list[RouteSelected] = []
-
-    async def collect(notice: RouteSelected) -> None:
-        notices.append(notice)
-
-    events.subscribe(RouteSelected, collect)
-    resources = RunResources(registry, FileAccessPolicy(tmp_path, "demo"), agents, events, run_root=tmp_path)
-    routes = []
+    questions = _record_dd_auth_questions(events)
+    if answer is not None:
+        events.respond(DdAuthMissing.answered_by(AsyncMock(return_value=answer)))
+    resources = RunResources(
+        registry, FileAccessPolicy(tmp_path, "demo"), {"writer": _agent(registry, "wide")}, events, run_root=tmp_path
+    )
+    routes: list = []
     try:
-        if missing is None:
-            manifest, preflight = await resources.prepare(routes.append)
-            assert manifest.route.effective is Route.DIRECT
-            assert preflight is None
-            (route,) = routes
-            assert [notice.route for notice in notices] == [route]
-            assert route.requested is Route.AI_GATEWAY
-            assert route.effective is Route.DIRECT
-            assert "dd-auth was not found on PATH" in route.describe()
-            assert "AI Gateway model availability was not checked" in route.describe()
-        else:
-            reason = "no 'direct' binding" if missing == "binding" else "No direct credential"
-            with pytest.raises(GatewayAuthError, match=rf"Direct fallback unavailable: .*{reason}"):
+        if answer in (None, DdAuthAction.CANCEL):
+            with pytest.raises(asyncio.CancelledError):
                 await resources.prepare(routes.append)
-            assert not routes
-            assert not notices
-        acquire_pat.assert_not_awaited()
+            assert routes == []
+            assert questions == [DdAuthMissing()]
+            acquire_pat.assert_not_awaited()
+            return
+        selection, _ = await resources.prepare(routes.append)
     finally:
         await resources.close()
+
+    assert [question.fallback_unavailable for question in questions] == [None]
+    route = selection.route
+    if answer is DdAuthAction.USE_API_KEY:
+        assert route.effective is Route.DIRECT
+        assert "dd-auth was not found on PATH" in route.describe()
+        assert "The run uses your API key instead" in route.describe()
+        acquire_pat.assert_not_awaited()
+    else:
+        assert route.effective is Route.AI_GATEWAY
+        assert route.fallback_reason is None
+        acquire_pat.assert_awaited_once()
+
+
+@pytest.mark.parametrize(
+    ("key", "direct_binding", "reason"),
+    [
+        (None, True, "No direct credential is configured for anthropic."),
+        ("direct-secret", False, "no 'direct' binding"),
+    ],
+    ids=["no-key", "no-direct-binding"],
+)
+async def test_missing_dd_auth_offers_the_api_key_only_when_direct_can_run_every_model(
+    tmp_path, monkeypatch, key, direct_binding, reason
+):
+    registry = _gateway_registry(key, _dd_auth_catalog(tmp_path, direct_binding=direct_binding))
+    _stub_dd_auth(monkeypatch, available=False)
+    events = RunEvents()
+    questions = _record_dd_auth_questions(events)
+    events.respond(DdAuthMissing.answered_by(AsyncMock(return_value=DdAuthAction.CANCEL)))
+    resources = RunResources(
+        registry, FileAccessPolicy(tmp_path, "demo"), {"writer": _agent(registry, "wide")}, events, run_root=tmp_path
+    )
+    try:
+        with pytest.raises(asyncio.CancelledError):
+            await resources.prepare(Mock())
+    finally:
+        await resources.close()
+
+    (unavailable,) = [question.fallback_unavailable for question in questions]
+    assert unavailable is not None and reason in unavailable
 
 
 def _orchestrator(
@@ -136,10 +184,14 @@ def _orchestrator(
     flow: ResolvedFlow | None = None,
     resume: bool = False,
     events: RunEvents | None = None,
+    dd_auth_answer: DdAuthAction | None = None,
     max_timeout: str | None = None,
     catalog: Path | None = None,
 ) -> PhaseOrchestrator:
     _stub_dd_auth(monkeypatch, available=has_dd_auth)
+    if dd_auth_answer is not None:
+        events = events if events is not None else RunEvents()
+        events.respond(DdAuthMissing.answered_by(AsyncMock(return_value=dd_auth_answer)))
     monkeypatch.setattr("ddev.ai.runtime.preflight.GatewayConnection", partial(GatewayConnection, transport=transport))
     monkeypatch.setattr("ddev.ai.runtime.preflight.DirectConnection", partial(DirectConnection, transport=transport))
     config = SimpleNamespace(
@@ -227,13 +279,22 @@ async def test_preflight_rejects_later_agent_without_gateway_binding_before_run_
     transport = TrackingTransport(
         Mock(side_effect=AssertionError("Preflight should fail before requesting the catalog"))
     )
-    orchestrator = _orchestrator(tmp_path, transport, monkeypatch, flow=flow, catalog=catalog)
+    events = RunEvents()
+    failures: list[PreflightFailed] = []
+
+    async def collect(notice: PreflightFailed) -> None:
+        failures.append(notice)
+
+    events.subscribe(PreflightFailed, collect)
+    orchestrator = _orchestrator(tmp_path, transport, monkeypatch, flow=flow, catalog=catalog, events=events)
     checkpoint = tmp_path / "checkpoints.yaml"
     checkpoint.write_text("existing run")
 
-    with pytest.raises(FatalProcessingError, match=r"Agent 'later'.*no 'ai-gateway' binding"):
+    with pytest.raises(RunAbortError, match=r"Agent 'later'.*no 'ai-gateway' binding") as caught:
         await orchestrator.run_async()
 
+    assert [failure.message for failure in failures] == [str(caught.value)]
+    assert "on_initialize" not in str(caught.value)
     assert checkpoint.read_text() == "existing run"
     assert not (tmp_path / "phase").exists()
 
@@ -461,7 +522,12 @@ async def test_phase_keeps_startup_route_and_model_across_credential_refresh(tmp
 
     transport = TrackingTransport(handle)
     orchestrator = _orchestrator(
-        tmp_path, transport, monkeypatch, has_direct_key=not has_dd_auth, has_dd_auth=has_dd_auth
+        tmp_path,
+        transport,
+        monkeypatch,
+        has_direct_key=not has_dd_auth,
+        has_dd_auth=has_dd_auth,
+        dd_auth_answer=None if has_dd_auth else DdAuthAction.USE_API_KEY,
     )
     acquire_pat = AsyncMock(side_effect=["ddpat_testing_secret", "ddpat_refreshed"])
     monkeypatch.setattr(dd_auth, "acquire_datadog_pat", acquire_pat)
@@ -682,7 +748,7 @@ async def test_gateway_preflight_rejects_an_unadvertised_later_model_without_cha
     orchestrator = _orchestrator(tmp_path, TrackingTransport(gateway), monkeypatch, flow=flow)
     acquire = _stub_dd_auth(monkeypatch)
 
-    with pytest.raises(FatalProcessingError, match=r"does not advertise.*'writer' \(anthropic/claude-sonnet-5\)"):
+    with pytest.raises(RunAbortError, match=r"does not advertise.*'writer' \(anthropic/claude-sonnet-5\)"):
         await orchestrator.run_async()
 
     gateway.assert_awaited_once()
@@ -768,7 +834,13 @@ async def test_resume_uses_saved_binding_after_catalog_changes(tmp_path, monkeyp
         return _stream_message(_message("saved-wire"))
 
     await _orchestrator(
-        tmp_path, TrackingTransport(launch), monkeypatch, has_dd_auth=False, flow=flow(2048), catalog=catalog
+        tmp_path,
+        TrackingTransport(launch),
+        monkeypatch,
+        has_dd_auth=False,
+        dd_auth_answer=DdAuthAction.USE_API_KEY,
+        flow=flow(2048),
+        catalog=catalog,
     ).run_async()
     path = tmp_path / MODEL_SELECTION_NAME
     previous = path.read_bytes()
@@ -830,6 +902,52 @@ async def test_resume_uses_saved_binding_after_catalog_changes(tmp_path, monkeyp
         assert "catalog wire model changed to 'new-wire'" in caplog.text
     if drift != "wire-and-limits":
         assert "saved headers unavailable: anthropic-beta" in caplog.text
+
+
+async def test_cancelled_dd_auth_question_leaves_run_state_untouched(tmp_path, monkeypatch):
+    handle = Mock(side_effect=AssertionError("A cancelled preflight must not reach the Gateway"))
+    orchestrator = _orchestrator(
+        tmp_path,
+        TrackingTransport(handle),
+        monkeypatch,
+        has_dd_auth=False,
+        dd_auth_answer=DdAuthAction.CANCEL,
+    )
+
+    with pytest.raises(asyncio.CancelledError):
+        await orchestrator.run_async()
+
+    handle.assert_not_called()
+    assert not (tmp_path / "checkpoints.yaml").exists()
+    assert not (tmp_path / "phase").exists()
+
+
+async def test_resumed_api_key_run_keeps_the_direct_route_without_asking(tmp_path, monkeypatch):
+    requests = []
+
+    def handle(request: httpx2.Request) -> httpx2.Response:
+        if request.method == "GET":
+            return _catalog_response("anthropic/claude-haiku-4-5-20251001")
+        requests.append((request.url.host, request.headers.get("authorization")))
+        return _stream_message(_message(json.loads(request.content)["model"]))
+
+    await _orchestrator(
+        tmp_path,
+        TrackingTransport(handle),
+        monkeypatch,
+        has_dd_auth=False,
+        dd_auth_answer=DdAuthAction.USE_API_KEY,
+    ).run_async()
+    assert requests and set(requests) == {("api.anthropic.com", "Bearer direct-secret")}
+    selection = json.loads((tmp_path / MODEL_SELECTION_NAME).read_bytes())
+    assert selection["route"]["effective"] == "direct"
+    assert selection["route"]["fallback_reason"] == API_KEY_FALLBACK
+
+    (tmp_path / "checkpoints.yaml").unlink()
+    requests.clear()
+    await _orchestrator(tmp_path, TrackingTransport(handle), monkeypatch, has_dd_auth=False, resume=True).run_async()
+
+    assert requests and set(requests) == {("api.anthropic.com", "Bearer direct-secret")}
 
 
 async def test_resume_saves_new_agent_before_its_first_request(tmp_path, monkeypatch, caplog):
@@ -1023,7 +1141,7 @@ async def test_resume_checks_gateway_model_availability(tmp_path: Path, monkeypa
         assert methods[0] == "GET" and methods.count("GET") == 1
         assert selection_path.is_file()
     else:
-        error = SavedSelectionError if saved else FatalProcessingError
+        error = SavedSelectionError if saved else RunAbortError
         reason = "no longer available" if saved else "does not advertise"
         with pytest.raises(error, match=rf"{reason}.*'{delisted_agent}'"):
             await orchestrator.run_async()

@@ -10,6 +10,7 @@ from pathlib import Path
 from ddev.ai.agent.registry import AgentProviderRegistry
 from ddev.ai.config.engine import ResumeConfiguration
 from ddev.ai.config.models import ResolvedFlow, RuntimeVariables
+from ddev.ai.errors import RunAbortError
 from ddev.ai.phases.base import FlowContext
 from ddev.ai.phases.messages import PhaseFailedMessage, PhaseTrigger
 from ddev.ai.phases.registry import PhaseRegistry
@@ -17,8 +18,7 @@ from ddev.ai.run_events import RunEvents
 from ddev.ai.runtime.agent_log import AgentLogger
 from ddev.ai.runtime.checkpoints import CheckpointManager, resolve_resume_state
 from ddev.ai.runtime.connections import RunRoute
-from ddev.ai.runtime.errors import CredentialRefreshError
-from ddev.ai.runtime.model_selection import LEGACY_RESUME_WARNING, SavedSelectionError
+from ddev.ai.runtime.model_selection import LEGACY_RESUME_WARNING
 from ddev.ai.runtime.notices import ModelSelectionWarning, ModelsSelected, RunErrored, RunTimedOut
 from ddev.ai.runtime.resources import RunResources
 from ddev.ai.tools.fs.file_access_policy import FileAccessPolicy
@@ -190,9 +190,10 @@ class PhaseOrchestrator(EventBusOrchestrator):
             self.request_shutdown(ShutdownRequest.failed(message.error))
 
     async def on_error(self, error: OrchestratorHookError) -> None:
-        """Stop the run after an unexpected orchestrator failure."""
-        if isinstance(error.original_exception, (CredentialRefreshError, SavedSelectionError)):
-            # Preserve typed startup errors for the TUI after cleanup.
+        """Stop the run after a startup refusal or an unexpected orchestrator failure."""
+        if isinstance(error.original_exception, RunAbortError):
+            # A startup refusal is final: stop without the generic hook error, keeping the
+            # original exception for the TUI after cleanup.
             self.request_shutdown(ShutdownRequest.failed(error.original_exception))
             return
         raise FatalProcessingError(str(error)) from error.original_exception
