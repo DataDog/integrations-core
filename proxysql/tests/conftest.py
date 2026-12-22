@@ -101,7 +101,7 @@ def init_proxy():
     pymysql.connect(host=DOCKER_HOST, port=PROXY_PORT, user=MYSQL_USER, password=MYSQL_PASS)
 
 
-def init_pgsql_proxy():
+def init_pgsql_proxy() -> None:
     url = 'postgresql://{}:{}@proxysql:6133/{}'.format(PGSQL_USER, PGSQL_PASS, PGSQL_DATABASE)
     run_command(['docker', 'exec', 'pgdb', 'psql', url, '-c', 'SELECT 1'], capture=True, check=True)
 

@@ -1,9 +1,13 @@
 # (C) Datadog, Inc. 2020-present
 # All rights reserved
 # Licensed under a 3-clause BSD style license (see LICENSE)
+from collections.abc import Callable
+from typing import Any
+
 import pytest
 
 from datadog_checks.base import AgentCheck
+from datadog_checks.base.stubs.aggregator import AggregatorStub
 from datadog_checks.proxysql.queries import MYSQL_BACKEND_STATUSES, PGSQL_BACKEND_STATUSES
 
 from .common import (
@@ -50,7 +54,9 @@ def test_service_checks_ok(aggregator, instance_basic, dd_run_check):
 
 @pytest.mark.integration
 @pytest.mark.usefixtures('dd_environment')
-def test_backend_status_online(aggregator, instance_basic, dd_run_check):
+def test_backend_status_online(
+    aggregator: AggregatorStub, instance_basic: dict[str, Any], dd_run_check: Callable[..., None]
+):
     instance_basic['additional_metrics'].append('connection_pool_metrics')
     dd_run_check(get_check(instance_basic))
 

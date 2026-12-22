@@ -4,7 +4,9 @@
 
 import logging
 import sqlite3
+from collections.abc import Callable
 from contextlib import closing
+from typing import Any
 
 import mock
 import pymysql
@@ -12,6 +14,7 @@ import pytest
 
 from datadog_checks.base import AgentCheck
 from datadog_checks.base.errors import ConfigurationError
+from datadog_checks.base.stubs.aggregator import AggregatorStub
 from datadog_checks.proxysql import ProxysqlCheck
 from datadog_checks.proxysql.proxysql import PGSQL_ADDITIONAL_METRICS_MAPPING
 from datadog_checks.proxysql.queries import (
@@ -198,7 +201,7 @@ def mock_connection(row: tuple | None = None, error: Exception | None = None) ->
     ],
 )
 @pytest.mark.unit
-def test_pgsql_detection(instance_basic, connection, expected):
+def test_pgsql_detection(instance_basic: dict[str, Any], connection: mock.MagicMock, expected: bool):
     check = get_check(instance_basic)
     check._connection = connection
 
@@ -207,7 +210,7 @@ def test_pgsql_detection(instance_basic, connection, expected):
 
 
 @pytest.mark.unit
-def test_pgsql_detection_error_skips_pgsql(caplog, instance_basic):
+def test_pgsql_detection_error_skips_pgsql(caplog: pytest.LogCaptureFixture, instance_basic: dict[str, Any]):
     check = get_check(instance_basic)
     check._connection = mock_connection(error=pymysql.err.OperationalError(2013, 'Lost connection'))
 
@@ -218,7 +221,9 @@ def test_pgsql_detection_error_skips_pgsql(caplog, instance_basic):
 
 @pytest.mark.parametrize('configured', [True, False], ids=['configured', 'not configured'])
 @pytest.mark.unit
-def test_pgsql_queries_run_only_when_configured(dd_run_check, instance_all_metrics, configured):
+def test_pgsql_queries_run_only_when_configured(
+    dd_run_check: Callable[..., None], instance_all_metrics: dict[str, Any], configured: bool
+):
     check = get_check(instance_all_metrics)
     check.connect = mock.MagicMock()
     check.pgsql_configured = lambda: configured
@@ -233,7 +238,7 @@ def test_pgsql_queries_run_only_when_configured(dd_run_check, instance_all_metri
 
 
 @pytest.mark.unit
-def test_custom_queries_run_once_with_pgsql(dd_run_check, instance_basic):
+def test_custom_queries_run_once_with_pgsql(dd_run_check: Callable[..., None], instance_basic: dict[str, Any]):
     custom_query = {'query': 'SELECT 7', 'columns': [{'name': 'custom.value', 'type': 'gauge'}]}
     check = get_check({**instance_basic, 'custom_queries': [custom_query]})
     check.connect = mock.MagicMock()
@@ -247,7 +252,9 @@ def test_custom_queries_run_once_with_pgsql(dd_run_check, instance_basic):
 
 
 @pytest.mark.unit
-def test_only_custom_queries_skips_builtin_collection(dd_run_check, instance_basic):
+def test_only_custom_queries_skips_builtin_collection(
+    dd_run_check: Callable[..., None], instance_basic: dict[str, Any]
+):
     custom_query = {'query': 'SELECT 7', 'columns': [{'name': 'custom.value', 'type': 'gauge'}]}
     check = get_check(
         {
@@ -269,7 +276,9 @@ def test_only_custom_queries_skips_builtin_collection(dd_run_check, instance_bas
 
 
 @pytest.mark.unit
-def test_pgsql_global_metrics(aggregator, dd_run_check, instance_basic):
+def test_pgsql_global_metrics(
+    aggregator: AggregatorStub, dd_run_check: Callable[..., None], instance_basic: dict[str, Any]
+):
     check = get_check(instance_basic)
     check.connect = mock.MagicMock()
     check.pgsql_configured = lambda: True
@@ -296,7 +305,12 @@ def test_pgsql_global_metrics(aggregator, dd_run_check, instance_basic):
 
 
 @pytest.mark.unit
-def test_unknown_backend_status(aggregator, caplog, dd_run_check, instance_basic):
+def test_unknown_backend_status(
+    aggregator: AggregatorStub,
+    caplog: pytest.LogCaptureFixture,
+    dd_run_check: Callable[..., None],
+    instance_basic: dict[str, Any],
+):
     instance_basic['additional_metrics'] = ['connection_pool_metrics']
     check = get_check(instance_basic)
     check.connect = mock.MagicMock()
@@ -331,7 +345,9 @@ def test_unknown_backend_status(aggregator, caplog, dd_run_check, instance_basic
 
 
 @pytest.mark.unit
-def test_query_digest_memory_per_protocol(aggregator, dd_run_check, instance_basic):
+def test_query_digest_memory_per_protocol(
+    aggregator: AggregatorStub, dd_run_check: Callable[..., None], instance_basic: dict[str, Any]
+):
     instance_basic['additional_metrics'] = ['memory_metrics']
     check = get_check(instance_basic)
     check.connect = mock.MagicMock()
@@ -370,7 +386,7 @@ PROXYSQL_3_1_PGSQL_STATS_SCHEMA = [
     + [pytest.param(query['query'], id=group) for group, query in PGSQL_ADDITIONAL_METRICS_MAPPING.items()],
 )
 @pytest.mark.unit
-def test_pgsql_queries_match_proxysql_3_1_schema(query):
+def test_pgsql_queries_match_proxysql_3_1_schema(query: str):
     with closing(sqlite3.connect(':memory:')) as conn:
         for statement in PROXYSQL_3_1_PGSQL_STATS_SCHEMA:
             conn.execute(statement)
