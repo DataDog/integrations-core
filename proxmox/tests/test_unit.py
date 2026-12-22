@@ -4,11 +4,14 @@
 
 import copy
 import logging
+from collections.abc import Callable
 from datetime import datetime, timezone
 
 import mock
 import pytest
 
+from datadog_checks.base.errors import ConfigurationError
+from datadog_checks.base.stubs.aggregator import AggregatorStub
 from datadog_checks.dev.utils import get_metadata_metrics
 from datadog_checks.proxmox import ProxmoxCheck
 
@@ -367,6 +370,30 @@ def test_external_tags(dd_run_check, aggregator, instance, datadog_agent):
             ]
         },
     )
+
+
+@pytest.mark.parametrize('suffix', ['.site_1.com', '..com', '.example.com.', '.-site.com'])
+def test_invalid_node_hostname_suffix(suffix: str):
+    check = ProxmoxCheck('proxmox', {}, [{**INSTANCE, 'node_hostname_suffix': suffix}])
+    with pytest.raises(ConfigurationError, match='node_hostname_suffix.*RFC 1123') as exc:
+        check.load_configuration_models()
+    assert suffix in str(exc.value)
+
+
+@pytest.mark.usefixtures('mock_http_get')
+def test_invalid_node_hostname_logged_once(
+    dd_run_check: Callable, aggregator: AggregatorStub, caplog: pytest.LogCaptureFixture
+):
+    suffix = 'site1' + '.example' * 30
+    hostname = f'ip-122-82-3-112{suffix}'
+    check = ProxmoxCheck('proxmox', {}, [{**INSTANCE, 'node_hostname_suffix': suffix}])
+    dd_run_check(check)
+    dd_run_check(check)
+
+    errors = [r for r in caplog.records if r.levelno == logging.ERROR and hostname in r.message]
+    assert len(errors) == 1
+    assert '255' in errors[0].message
+    aggregator.assert_metric('proxmox.node.up', hostname=hostname)
 
 
 @pytest.mark.usefixtures('mock_http_get')

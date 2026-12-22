@@ -18,6 +18,7 @@ from datadog_checks.base.utils.http_exceptions import (
 from datadog_checks.base.utils.http_protocol import HTTPResponse
 from datadog_checks.base.utils.time import get_current_datetime, get_timestamp
 from datadog_checks.proxmox.config_models import ConfigMixin
+from datadog_checks.proxmox.config_models.validators import hostname_syntax_error
 
 from .constants import (
     ADDITIONAL_FILTER_PROPERTIES,
@@ -36,6 +37,7 @@ from .constants import (
 )
 from .resource_filters import create_resource_filter, is_resource_collected_by_filters
 
+MAX_HOSTNAME_LENGTH = 255
 NULL_DEFAULT = object()
 HTTP_ERRORS = (
     HTTPClientStatusError,
@@ -74,9 +76,25 @@ class ProxmoxCheck(AgentCheck, ConfigMixin):
             self.base_tags.extend(self.config.tags)
         # A blank key in YAML is loaded as null, which bypasses the empty default.
         self.node_hostname_suffix = self.config.node_hostname_suffix or ''
+        self._invalid_node_hostnames: set[str] = set()
 
     def _node_hostname(self, node: str | None) -> str | None:
-        return f'{node}{self.node_hostname_suffix}' if node else node
+        if not node or not self.node_hostname_suffix:
+            return node
+
+        hostname = node + self.node_hostname_suffix
+        if hostname in self._invalid_node_hostnames:
+            return hostname
+
+        error: str | None
+        if len(hostname) > MAX_HOSTNAME_LENGTH:
+            error = f'hostname exceeds {MAX_HOSTNAME_LENGTH} characters'
+        else:
+            error = hostname_syntax_error(hostname)
+        if error:
+            self.log.error('Submitting invalid Proxmox node hostname %r: %s', hostname, error)
+            self._invalid_node_hostnames.add(hostname)
+        return hostname
 
     def _parse_resource_filters(self, all_resource_filters):
         # Keep a list of resource filters ids (tuple of resource, property and type) that are already registered.

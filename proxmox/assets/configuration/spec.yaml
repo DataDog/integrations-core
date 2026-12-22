@@ -65,7 +65,9 @@ files:
     - name: node_hostname_suffix
       fleet_configurable: true
       description: |
-        A suffix to append to the hostname of every Proxmox node, for example a domain such as `.site1.example.com`.
+        The check appends this suffix verbatim to each Proxmox node name, with no separator.
+        For a fully qualified domain name, include the leading dot. For example, `.site1.example.com`
+        turns `hv01` into `hv01.site1.example.com`.
 
         Proxmox reports node names without their domain, so nodes with the same short name in different
         clusters report to the same Datadog host. Use this option to keep them apart, or to match the hostname
