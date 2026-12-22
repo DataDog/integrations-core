@@ -181,6 +181,78 @@ def test_task_age_state_survives_check_restart(get_current_datetime, dd_run_chec
     assert _ages(aggregator, "t") == [300]
 
 
+@pytest.mark.parametrize("touched", ["parent", "child"])
+@mock.patch("datadog_checks.nutanix.activity_monitor.get_current_datetime")
+def test_last_updated_time_bump_alone_does_not_reset_task_age(
+    get_current_datetime, dd_run_check, aggregator, instance, tasks_api, touched
+):
+    """Prism Central can re-touch lastUpdatedTime without progress (as it does on open alerts);
+    a stuck task would then never reach the monitor threshold."""
+    check = NutanixCheck("nutanix", {}, [instance])
+
+    def tasks(last_updated):
+        return [
+            _task("parent", "RUNNING", 0, last_updated=last_updated if touched == "parent" else STUCK_SINCE),
+            _task(
+                "child",
+                "RUNNING",
+                10,
+                last_updated=last_updated if touched == "child" else STUCK_SINCE,
+                parentTask={"extId": "parent"},
+            ),
+        ]
+
+    get_current_datetime.return_value = NOW
+    tasks_api.tasks = tasks(STUCK_SINCE)
+    dd_run_check(check)
+    assert _ages(aggregator, "parent") == [7200]
+
+    aggregator.reset()
+    get_current_datetime.return_value = NOW + timedelta(minutes=10)
+    tasks_api.tasks = tasks((NOW + timedelta(minutes=5)).isoformat())
+    dd_run_check(check)
+    assert _ages(aggregator, "parent") == [7800]
+
+
+@pytest.mark.parametrize(
+    "history",
+    [
+        pytest.param(["RUNNING", "SUSPENDED", "SUSPENDED"], id="suspended-while-tracked"),
+        pytest.param(["RUNNING", "SUSPENDED", "restart", "SUSPENDED"], id="restart-while-suspended"),
+        pytest.param(["SUSPENDED", "SUSPENDED"], id="first-seen-suspended"),
+    ],
+)
+@mock.patch("datadog_checks.nutanix.activity_monitor.get_current_datetime")
+def test_resumed_task_age_starts_at_resume(
+    get_current_datetime, dd_run_check, aggregator, instance, tasks_api, history
+):
+    """A resumed task must not count its suspension as stuck time when Prism Central leaves
+    lastUpdatedTime untouched on resume."""
+    check = NutanixCheck("nutanix", {}, [instance])
+    elapsed = timedelta()
+    for step in history:
+        if step == "restart":
+            check = NutanixCheck("nutanix", {}, [instance])
+            continue
+        get_current_datetime.return_value = NOW + elapsed
+        tasks_api.tasks = [_task("t", step, 40)]
+        dd_run_check(check)
+        elapsed += timedelta(minutes=10)
+
+    aggregator.reset()
+    get_current_datetime.return_value = NOW + elapsed
+    tasks_api.tasks = [_task("t", "RUNNING", 40)]
+    dd_run_check(check)
+    assert _ages(aggregator, "t") == [0]
+
+    aggregator.reset()
+    get_current_datetime.return_value = NOW + elapsed + timedelta(minutes=10)
+    dd_run_check(check)
+    assert _ages(aggregator, "t") == [600]
+    # Suspended tasks must be listed, or a resume looks like a brand-new task with an old lastUpdatedTime.
+    assert "status eq Prism.Config.TaskStatus'SUSPENDED'" in tasks_api.filters[-1]
+
+
 @pytest.mark.parametrize("collect_subtasks", [False, True])
 @mock.patch("datadog_checks.nutanix.activity_monitor.get_current_datetime")
 def test_subtask_progress_rolls_up_into_parent_age(
