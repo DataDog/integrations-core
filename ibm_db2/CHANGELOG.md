@@ -2,6 +2,20 @@
 
 <!-- towncrier release notes start -->
 
+## 4.7.0 / 2026-12-22
+
+***Added***:
+
+* Add schema collection support for IBM Db2 Database Monitoring. ([#25330](https://github.com/DataDog/integrations-core/pull/25330))
+* Collect Db2 wait events and blockers with query activity. ([#26391](https://github.com/DataDog/integrations-core/pull/26391))
+* Collect obfuscated execution plans from cached Db2 sections when explicitly enabled. ([#26392](https://github.com/DataDog/integrations-core/pull/26392))
+* Add Db2 database resource counters and per-index and per-table activity metrics. ([#26468](https://github.com/DataDog/integrations-core/pull/26468))
+* Add estimated Db2 index size, table size, and table row count metrics. ([#26469](https://github.com/DataDog/integrations-core/pull/26469))
+
+***Fixed***:
+
+* Clarify Db2 schema collection settings and refresh the CLI package documentation link. ([#26355](https://github.com/DataDog/integrations-core/pull/26355))
+
 ## 4.6.0 / 2026-11-25
 
 ***Added***:
