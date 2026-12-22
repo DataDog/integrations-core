@@ -1,0 +1,61 @@
+- type: phase
+  config:
+    name: cli_design
+    description: Explore the binary in the lab, capture its real outputs, and design the check.
+    class: AgenticPhase
+    agent: cli_designer
+    variables:
+      - name: integration
+      - name: prd
+      - name: lab_path
+    tasks:
+      - name: design
+        prompt_ref: cli_design_task
+    checkpoint:
+      memory_prompt_ref: cli_design_memory
+
+# One agent writes the code and then its tests, keeping the whole conversation, so it tests the code
+# with the reasons behind it in mind. Each task has its own goal, so a reviewer checks it before the next
+# task builds on it.
+- type: phase
+  config:
+    name: cli_implement
+    description: Implement the check from the design and the captures, then its unit, integration and E2E tests.
+    class: AgenticPhase
+    agent: cli_implementer
+    variables:
+      - name: integration
+      - name: prd
+      - name: lab_path
+    tasks:
+      - name: implement
+        prompt_ref: cli_implement_task
+        goal_ref: cli_implement_goal
+        max_goal_attempts: 3
+      - name: unit_tests
+        prompt_ref: cli_unit_tests_task
+        goal_ref: cli_unit_tests_goal
+        max_goal_attempts: 3
+      - name: integration_e2e
+        prompt_ref: cli_integration_e2e_task
+        goal_ref: cli_integration_e2e_goal
+        max_goal_attempts: 3
+    checkpoint:
+      memory_prompt_ref: cli_implement_memory
+
+- type: phase
+  config:
+    name: cli_readme
+    description: Write the user README and hand off what was verified and what is left to a human.
+    class: AgenticPhase
+    agent: cli_documenter
+    variables:
+      - name: integration
+      - name: prd
+    tasks:
+      - name: readme
+        prompt_ref: cli_readme_task
+        goal_ref: cli_readme_goal
+        max_goal_attempts: 3
+    checkpoint:
+      memory_prompt_ref: cli_readme_memory
