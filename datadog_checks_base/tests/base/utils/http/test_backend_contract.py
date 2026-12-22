@@ -2,6 +2,7 @@
 # All rights reserved
 # Licensed under a 3-clause BSD style license (see LICENSE)
 import json
+import logging
 import sys
 from collections.abc import Iterator
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -9,9 +10,11 @@ from threading import Event, Thread
 
 import pytest
 import requests
+from pytest_mock import MockerFixture
 
 from datadog_checks.base import AgentCheck
 from datadog_checks.base.errors import ConfigurationError
+from datadog_checks.base.log import AgentLogHandler
 from datadog_checks.base.utils.http_exceptions import (
     HTTPClientInvalidURLError,
     HTTPClientLineTooLongError,
@@ -21,6 +24,9 @@ from datadog_checks.base.utils.http_exceptions import (
 from datadog_checks.base.utils.http_protocol import HTTPClient
 
 pytestmark = pytest.mark.unit
+
+RESPONSE_COOKIE = 'session=synthetic-cookie'
+RESPONSE_CREDENTIAL = 'synthetic-credential'
 
 
 class NeutralCheck(AgentCheck):
@@ -34,6 +40,8 @@ class ContractHandler(BaseHTTPRequestHandler):
     def do_GET(self) -> None:
         if self.path == '/redirect':
             self.respond(302, Location='/final', **{'Set-Cookie': 'redirected=1; Path=/'})
+        elif self.path == '/response-headers':
+            self.respond(200, **{'Set-Cookie': RESPONSE_COOKIE, 'X-Integration-Credential': RESPONSE_CREDENTIAL})
         elif self.path == '/missing':
             self.respond(404, b'not found')
         elif self.path == '/stream':
@@ -90,6 +98,48 @@ def client(request: pytest.FixtureRequest) -> Iterator[HTTPClient]:
         yield check.http
     finally:
         check.http.close()
+
+
+def test_httpx2_response_headers_stay_out_of_agent_logs(
+    endpoint: str, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, mocker: MockerFixture
+):
+    agent_log = mocker.patch('datadog_checks.base.log.datadog_agent.log')
+    handler = AgentLogHandler()
+    handled = mocker.spy(handler, 'handle')
+    library_logger = logging.getLogger('httpcore2')
+    transport_logger = logging.getLogger('httpcore2.http11')
+    integration_logger = logging.getLogger('httpcore2_example')
+    for logger in (library_logger, transport_logger, integration_logger):
+        caplog.set_level(logging.DEBUG, logger=logger.name)
+        monkeypatch.setattr(logger, 'handlers', [handler])
+        monkeypatch.setattr(logger, 'propagate', False)
+
+    check = NeutralCheck('test', {}, [{'http_backend': 'httpx2', 'skip_proxy': True}])
+    try:
+        response = check.http.get(f'{endpoint}/response-headers')
+    finally:
+        check.http.close()
+
+    if response.headers.get('Set-Cookie') != RESPONSE_COOKIE:
+        pytest.fail('The response lost its Set-Cookie header', pytrace=False)
+    if response.headers.get('X-Integration-Credential') != RESPONSE_CREDENTIAL:
+        pytest.fail('The response lost its custom credential header', pytrace=False)
+    assert any(
+        record.name == transport_logger.name and record.levelno == logging.DEBUG
+        for record in (call.args[0] for call in handled.call_args_list)
+    )
+
+    library_logger.warning('httpcore2 parent record')
+    integration_logger.debug('unrelated integration diagnostic')
+    if any(
+        value in call.args[0] for call in agent_log.call_args_list for value in (RESPONSE_COOKIE, RESPONSE_CREDENTIAL)
+    ):
+        pytest.fail('The Agent received a raw transport response header', pytrace=False)
+    assert not any('httpcore2 parent record' in call.args[0] for call in agent_log.call_args_list)
+    assert any(
+        message.endswith('unrelated integration diagnostic') and level == logging.DEBUG
+        for message, level in (call.args for call in agent_log.call_args_list)
+    )
 
 
 def test_selected_backend_is_used_by_secondary_client(endpoint, monkeypatch):

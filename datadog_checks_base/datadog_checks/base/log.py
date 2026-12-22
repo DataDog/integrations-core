@@ -90,10 +90,7 @@ class CheckLogFormatter(logging.Formatter):
 
 
 class AgentLogHandler(logging.Handler):
-    """
-    This handler forwards every log to the Go backend allowing python checks to
-    log message within the main agent logging system.
-    """
+    """Forward Python logs to the main Agent logging system."""
 
     def __init__(self):
         # type: () -> None
@@ -102,6 +99,10 @@ class AgentLogHandler(logging.Handler):
 
     def emit(self, record):
         # type: (logging.LogRecord) -> None
+        # httpcore2 records can contain raw response headers or proxy credentials.
+        if record.name == 'httpcore2' or record.name.startswith('httpcore2.'):
+            return
+
         message = self.format(record)
         datadog_agent.log(message, record.levelno)
 
