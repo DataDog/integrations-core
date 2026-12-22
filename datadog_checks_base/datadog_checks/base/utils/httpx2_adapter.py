@@ -6,6 +6,7 @@ from __future__ import annotations
 import ssl
 from collections.abc import Iterator, Mapping
 from http.client import HTTPMessage
+from os.path import isdir
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any
 from urllib.parse import unquote, urlsplit, urlunsplit
@@ -17,6 +18,7 @@ import requests
 from requests.adapters import HTTPAdapter
 from requests.utils import prepend_scheme_if_needed, select_proxy
 from urllib3.response import HTTPResponse as Urllib3Response
+from urllib3.util import create_urllib3_context
 
 from datadog_checks.base.errors import ConfigurationError
 
@@ -55,7 +57,7 @@ def _requests_error(error: Exception, request: requests.PreparedRequest) -> requ
     return kind(str(error), request=request)
 
 
-class _HTTPX2RawResponse(Urllib3Response):
+class HTTPX2RawResponse(Urllib3Response):
     """Present the response metadata needed by Requests' cookies and auth hooks, without a urllib3 connection."""
 
     def __init__(self, response: httpx2.Response, request: requests.PreparedRequest) -> None:
@@ -122,10 +124,10 @@ def _close_transports(
     transports.clear()
 
 
-class _HTTPX2Adapter(HTTPAdapter):
+class HTTPX2Adapter(HTTPAdapter):
     def __init__(
         self,
-        tls_config: Mapping[str, Any],
+        tls_config: Mapping[str, Any] | None,
         *,
         use_host_header: bool,
         server_name: str | None,
@@ -142,6 +144,21 @@ class _HTTPX2Adapter(HTTPAdapter):
 
     def close(self) -> None:
         _close_transports(self._transports)
+
+    def _create_origin_context(self, tls_config: Mapping[str, Any]) -> ssl.SSLContext:
+        if self._tls_config is not None or not tls_config['tls_verify']:
+            return create_ssl_context(tls_config, client_cert_error=self._client_cert_error)
+
+        # Verified token requests used a plain Requests session, not the Agent's managed TLS context.
+        context = create_urllib3_context()
+        ca_bundle = tls_config.get('tls_ca_cert') or requests.certs.where()
+        if isdir(ca_bundle):
+            context.load_verify_locations(capath=ca_bundle)
+        else:
+            context.load_verify_locations(cafile=ca_bundle)
+        if client_cert := tls_config.get('tls_cert'):
+            context.load_cert_chain(client_cert, keyfile=tls_config.get('tls_private_key'))
+        return context
 
     def send(
         self,
@@ -168,7 +185,10 @@ class _HTTPX2Adapter(HTTPAdapter):
         server_name = None
         tls_config = None
         if url.scheme == 'https':
-            tls_config = {**self._tls_config, **get_tls_config_from_options({'verify': verify, 'cert': cert})}
+            # The wrapper already selected the managed context before Requests merged environment settings.
+            tls_config = self._tls_config
+            if tls_config is None:
+                tls_config = {'tls_verify': True, **get_tls_config_from_options({'verify': verify, 'cert': cert})}
             if self._use_host_header:
                 host_header = request.headers.get('Host')
                 if host_header and host_header.lower() != url.hostname:
@@ -198,10 +218,8 @@ class _HTTPX2Adapter(HTTPAdapter):
                     if self._verify_proxy and proxy_scheme == 'https':
                         proxy.ssl_context = create_ssl_context({'tls_verify': True})
                 self._transports[key] = httpx2.HTTPTransport(
-                    verify=create_ssl_context(tls_config, client_cert_error=self._client_cert_error)
-                    if tls_config is not None
-                    else True,
-                    trust_env=False,  # Requests already resolved environment proxies and CA settings.
+                    verify=self._create_origin_context(tls_config) if tls_config is not None else True,
+                    trust_env=False,  # Requests already resolved the environment settings for the session.
                     proxy=proxy,
                     uds=uds,
                 )
@@ -230,7 +248,7 @@ class _HTTPX2Adapter(HTTPAdapter):
             raise _requests_error(exc, request) from exc
 
         try:
-            return self.build_response(request, _HTTPX2RawResponse(response, request))
+            return self.build_response(request, HTTPX2RawResponse(response, request))
         except BaseException:
             response.close()
             raise
@@ -248,7 +266,7 @@ class HTTPX2Wrapper(RequestsWrapper):
             session.mount(f'{scheme}://', adapter)
 
     def _create_https_adapter(self, tls_config: Mapping[str, Any]) -> HTTPAdapter:
-        return _HTTPX2Adapter(
+        return HTTPX2Adapter(
             tls_config,
             use_host_header=self.tls_use_host_header,
             server_name=self._tls_server_name,
@@ -262,8 +280,8 @@ class HTTPX2Wrapper(RequestsWrapper):
     @staticmethod
     def _configure_token_session(session: requests.Session) -> None:
         # Token readers have their own settings and must not inherit origin credentials or client certificates.
-        adapter = _HTTPX2Adapter(
-            {'tls_verify': True, 'tls_ca_cert': requests.certs.where()},
+        adapter = HTTPX2Adapter(
+            None,
             use_host_header=False,
             server_name=None,
             verify_proxy=True,

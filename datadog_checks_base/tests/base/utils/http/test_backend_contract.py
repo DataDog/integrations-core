@@ -6,6 +6,7 @@ import logging
 import sys
 from collections.abc import Iterator
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
 from threading import Event, Thread
 
 import pytest
@@ -22,6 +23,9 @@ from datadog_checks.base.utils.http_exceptions import (
     HTTPClientStatusError,
 )
 from datadog_checks.base.utils.http_protocol import HTTPClient
+from datadog_checks.dev.utils import ON_WINDOWS
+
+from .common import FIXTURE_PATH
 
 pytestmark = pytest.mark.unit
 
@@ -63,6 +67,8 @@ class ContractHandler(BaseHTTPRequestHandler):
         body = self.rfile.read(int(self.headers['Content-Length']))
         if self.path == '/token':
             self.respond(200, b'{"access_token":"test-token"}', **{'Content-Type': 'application/json'})
+        elif self.path == '/dcos/token':
+            self.respond(200, b'{"token":"test-dcos-token"}', **{'Content-Type': 'application/json'})
         else:
             self.respond(201, body, **{'Content-Type': self.headers['Content-Type']})
 
@@ -253,6 +259,22 @@ def test_reads_translate_timeout_after_response_headers(client, endpoint):
             next(response.iter_content(1))
 
 
+@pytest.mark.integration
+@pytest.mark.skipif(ON_WINDOWS, reason='AF_UNIX is not supported by Python on Windows')
+def test_unix_socket_request_over_httpx2(uds_path: str, monkeypatch: pytest.MonkeyPatch):
+    def fail_requests_transport(*args: object, **kwargs: object) -> None:
+        pytest.fail('The Unix socket request used the Requests transport')
+
+    monkeypatch.setattr(requests.adapters.HTTPAdapter, 'send', fail_requests_transport)
+    check = NeutralCheck('test', {}, [{'http_backend': 'httpx2'}])
+    try:
+        response = check.http.get(f'unix://{uds_path}/info')
+        assert response.status_code == 200
+        assert response.text == 'Hello, World!'
+    finally:
+        check.http.close()
+
+
 def test_proxy_override_routes_to_explicit_proxy(client, endpoint):
     target = 'http://origin.test/through-proxy'
 
@@ -343,5 +365,36 @@ def test_oauth_token_fetch_uses_selected_transport(endpoint, monkeypatch):
     )
     try:
         assert check.http.get(endpoint).json()['Authorization'] == 'Bearer test-token'
+    finally:
+        check.http.close()
+
+
+def test_dcos_token_fetch_uses_selected_transport(endpoint: str, monkeypatch: pytest.MonkeyPatch):
+    def fail_requests_transport(*args: object, **kwargs: object) -> None:
+        pytest.fail('The DC/OS token fetch used the Requests transport')
+
+    monkeypatch.setattr(requests.adapters.HTTPAdapter, 'send', fail_requests_transport)
+    monkeypatch.setenv('no_proxy', '127.0.0.1')
+    check = NeutralCheck(
+        'test',
+        {},
+        [
+            {
+                'http_backend': 'httpx2',
+                'skip_proxy': True,
+                'auth_token': {
+                    'reader': {
+                        'type': 'dcos_auth',
+                        'login_url': f'{endpoint}/dcos/token',
+                        'service_account': 'datadog_agent',
+                        'private_key_path': str(Path(FIXTURE_PATH) / 'dcos' / 'private-key.pem'),
+                    },
+                    'writer': {'type': 'header', 'name': 'Authorization', 'value': 'token=<TOKEN>'},
+                },
+            }
+        ],
+    )
+    try:
+        assert check.http.get(endpoint).json()['Authorization'] == 'token=test-dcos-token'
     finally:
         check.http.close()

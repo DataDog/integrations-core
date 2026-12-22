@@ -67,8 +67,9 @@ The selection also applies to clients the check creates for its scrapers. Reques
 enabled backend-neutral mode ignore this setting. An invalid selection or a missing httpx2 installation raises a configuration
 error rather than falling back.
 
-The opt-in uses httpx2 for HTTP transport and keeps Requests request preparation, authentication handlers, cookies, and
-redirect handling. It does not switch all Agent traffic to httpx2 or make Requests removable.
+This is a runtime opt-in: the standard Agent dependencies include httpx2 and its dependencies even when no check selects
+it. The opt-in uses httpx2 for HTTP transport and keeps Requests request preparation, authentication handlers, cookies,
+and redirect handling. It does not switch all Agent traffic to httpx2 or make Requests removable.
 
 The httpx2 backend does not support SOCKS4 or SOCKS4a. It also rejects any selected `socks5://` proxy before connecting,
 regardless of the destination, without bypassing the proxy or falling back to Requests. Keep the default Requests backend

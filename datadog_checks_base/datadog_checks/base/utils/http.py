@@ -1173,6 +1173,9 @@ def create_http_client(
 ) -> HTTPClient:
     """Construct the HTTP client, using the backend-neutral contract when agnostic is set.
 
+    `backend` applies only when `agnostic` is set and defaults to `requests`. An unsupported selection or a
+    missing dependency for `httpx2` raises `ConfigurationError` instead of falling back.
+
     Set `aia_chasing_max_depth` to `0` to disable Authority Information Access (AIA) issuer lookups after a TLS error.
     `tls_server_name` overrides the origin's TLS name unless Host-header mode is in use. `tls_verify_proxy` verifies
     HTTPS proxies separately using system trust. `tls_client_cert_error`, if given, classifies local client
@@ -1392,6 +1395,11 @@ class AuthTokenHandler(object):
         self.writer = writer
 
     def poll(self, **request):
+        """Read a token and apply it to the check's request options.
+
+        If `configure_token_session` is supplied, a reader that opens its own session must call it with that
+        session before sending. The hook selects the transport without replacing the reader's own request policy.
+        """
         token = self.reader.read(**request)
         if token is not None:
             self.writer.write(token, **request)

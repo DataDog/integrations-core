@@ -7,7 +7,9 @@ import json
 import logging
 import ssl
 import subprocess
-from contextlib import contextmanager
+import sys
+from collections.abc import Iterator
+from contextlib import closing, contextmanager
 from functools import partial
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -442,6 +444,117 @@ class TestIgnoreTLSWarning:
                 break
         else:
             raise AssertionError('Expected DEBUG log with message `{}`'.format(expected_message))
+
+
+@pytest.fixture
+def ca_bundle_endpoint(tmp_path: Path, request: pytest.FixtureRequest) -> Iterator[tuple[str, Path, list[str]]]:
+    bundle_path = tmp_path / 'ca.pem'
+    cert_path = tmp_path / 'server.pem'
+    key_path = tmp_path / 'server.key'
+    if getattr(request, 'param', False):
+        # The leaf lacks an Authority Key Identifier, which strict verification requires.
+        root, intermediate, leaf, key = build_chain('http://127.0.0.1:1/unused')
+        write_cert(bundle_path, root)
+        cert_path.write_bytes(
+            leaf.public_bytes(serialization.Encoding.PEM) + intermediate.public_bytes(serialization.Encoding.PEM)
+        )
+    else:
+        key = private_key()
+        name = cert_name('localhost')
+        cert = (
+            cert_builder(name, name, key)
+            .add_extension(x509.SubjectAlternativeName([x509.DNSName('localhost')]), critical=False)
+            .sign(key, hashes.SHA256())
+        )
+        write_cert(cert_path, cert)
+        bundle_path = cert_path
+    write_key(key_path, key)
+    token_requests: list[str] = []
+
+    class Handler(RecordingHandler):
+        def do_POST(self) -> None:
+            self.rfile.read(int(self.headers['Content-Length']))
+            token_requests.append(self.path)
+            self.send_response(200)
+            self.send_header('Content-Type', 'application/json')
+            self.end_headers()
+            self.wfile.write(b'{"access_token":"test-token"}')
+
+    server = ThreadingHTTPServer(('127.0.0.1', 0), Handler)
+    server.headers = []
+    server.body = b'ok'
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.load_cert_chain(cert_path, key_path)
+    server.socket = context.wrap_socket(server.socket, server_side=True)
+    with run_server(server):
+        yield f'https://localhost:{server.server_port}', bundle_path, token_requests
+
+
+@pytest.mark.parametrize('bundle_var', ['REQUESTS_CA_BUNDLE', 'CURL_CA_BUNDLE'])
+@pytest.mark.parametrize('backend', ['requests', 'httpx2'])
+def test_managed_origin_tls_ignores_requests_ca_bundle(
+    ca_bundle_endpoint: tuple[str, Path, list[str]], monkeypatch: pytest.MonkeyPatch, backend: str, bundle_var: str
+):
+    endpoint, root, _ = ca_bundle_endpoint
+    monkeypatch.delenv('REQUESTS_CA_BUNDLE', raising=False)
+    monkeypatch.setenv(bundle_var, str(root))
+    client = create_http_client({'skip_proxy': True}, {}, agnostic=True, backend=backend, aia_chasing_max_depth=0)
+
+    with closing(client):
+        with pytest.raises(HTTPClientSSLError, match='CERTIFICATE_VERIFY_FAILED'):
+            client.get(endpoint)
+        assert client.get(endpoint, verify=str(root)).text == 'ok'
+
+
+@pytest.mark.parametrize('backend', ['requests', 'httpx2'])
+@pytest.mark.parametrize(
+    ('ca_bundle_endpoint', 'malformed'),
+    [
+        pytest.param(False, False, id='valid-chain'),
+        pytest.param(
+            True,
+            True,
+            id='missing-authority-key-identifier',
+            marks=pytest.mark.skipif(sys.version_info < (3, 13), reason='urllib3 enables strict verification on 3.13+'),
+        ),
+    ],
+    indirect=['ca_bundle_endpoint'],
+)
+def test_oauth_token_tls_preserves_requests_verification(
+    ca_bundle_endpoint: tuple[str, Path, list[str]], monkeypatch: pytest.MonkeyPatch, backend: str, malformed: bool
+):
+    endpoint, root, token_requests = ca_bundle_endpoint
+    monkeypatch.delenv('REQUESTS_CA_BUNDLE', raising=False)
+    monkeypatch.delenv('CURL_CA_BUNDLE', raising=False)
+    monkeypatch.setenv('no_proxy', 'localhost')
+    instance = {
+        'skip_proxy': True,
+        'tls_ca_cert': str(root),
+        'auth_token': {
+            'reader': {
+                'type': 'oauth',
+                'url': f'{endpoint}/token',
+                'client_id': 'client',
+                'client_secret': 'secret',
+                'options': {'verify': str(root)} if malformed else {},
+            },
+            'writer': {'type': 'header', 'name': 'Authorization', 'value': 'Bearer <TOKEN>'},
+        },
+    }
+    client = create_http_client(instance, {}, agnostic=True, backend=backend, aia_chasing_max_depth=0)
+
+    with closing(client):
+        if malformed:
+            with pytest.raises(HTTPClientSSLError, match='Missing Authority Key Identifier'):
+                client.get(endpoint)
+            assert not token_requests
+        else:
+            with pytest.raises(HTTPClientSSLError, match='CERTIFICATE_VERIFY_FAILED'):
+                client.get(endpoint)
+            assert not token_requests
+            monkeypatch.setenv('REQUESTS_CA_BUNDLE', str(root))
+            assert client.get(endpoint).text == 'ok'
+            assert token_requests == ['/token']
 
 
 @pytest.mark.parametrize('backend', ['requests', 'httpx2'])
