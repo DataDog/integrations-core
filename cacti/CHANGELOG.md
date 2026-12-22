@@ -2,6 +2,16 @@
 
 <!-- towncrier release notes start -->
 
+## 4.6.0 / 2026-12-22
+
+***Security***:
+
+* Upgrade `pymysql` to 1.2.4 to address upstream security fixes. ([#26335](https://github.com/DataDog/integrations-core/pull/26335))
+
+***Added***:
+
+* Add `mysql_use_tls` and TLS configuration options to support encrypted MySQL connections while preserving plaintext connections by default. ([#26335](https://github.com/DataDog/integrations-core/pull/26335))
+
 ## 4.5.0 / 2026-04-01 / Agent 7.78.0
 
 ***Added***:

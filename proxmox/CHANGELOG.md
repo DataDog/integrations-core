@@ -2,6 +2,18 @@
 
 <!-- towncrier release notes start -->
 
+## 3.0.0 / 2026-12-22
+
+***Changed***:
+
+* Bump minimum version of base check to 38.11.0. ([#26143](https://github.com/DataDog/integrations-core/pull/26143))
+
+***Added***:
+
+* Add `hostname_source` option to use the Proxmox-configured VM name instead of the QEMU Guest Agent's hostname. ([#25371](https://github.com/DataDog/integrations-core/pull/25371))
+* A `proxmox_server` without a URL scheme now reports the API as down before failing the check run. ([#26143](https://github.com/DataDog/integrations-core/pull/26143))
+* Use the backend-neutral HTTP client, so HTTP requests and their errors no longer depend on `requests`. ([#26143](https://github.com/DataDog/integrations-core/pull/26143))
+
 ## 2.7.0 / 2026-10-01 / Agent 7.85.0
 
 ***Added***:

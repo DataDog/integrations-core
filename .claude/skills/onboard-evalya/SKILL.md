@@ -102,10 +102,21 @@ step-5 fixture-backed fallback serves for metrics the live instance cannot produ
 Follow `references/redis-exemplar.md`. Produce, under `<integration>/tests/`:
 
 1. A **full-coverage compose** (reuse/extend an existing one where possible) with:
+   - **mirrored container images only.** Every image an Evalya fixture pulls or builds from (compose
+     `image:` entries and Dockerfile `FROM` bases) must come from
+     `registry.ddbuild.io/images/mirror/<upstream image>`, not Docker Hub — Evalya builds run on
+     shared GitLab builders where anonymous Docker Hub pulls intermittently fail with `403 Forbidden`.
+     Confirm the exact tag or digest exists in the mirror before using it (`crane ls` /
+     `crane manifest`); if it is missing, mirror it first in `ddoghq/images` (`mirror.yaml`) or pick
+     a mirrored tag. Never ship a fixture referencing an unmirrored image. When a Dockerfile is
+     shared with GitHub e2e tests (whose runners cannot reach `registry.ddbuild.io`), keep a Docker
+     Hub default in a `FROM` `ARG` and override it with the mirror image via compose `build.args` in
+     the Evalya fixture.
    - the live service (add replica/secondary topology only if a target metric needs it),
      its image tag driven by a **version override env** so a consumer can pick the service version
-     from the host environment — `image: "<service>:${<SERVICE>_VERSION:-<pinned default>}"` (e.g.
-     `redis:${REDIS_VERSION:-7.4}`), the same host-env pattern as `ACTIVITY_GEN`. Every service that
+     from the host environment — `image: "registry.ddbuild.io/images/mirror/<service>:${<SERVICE>_VERSION:-<pinned default>}"`
+     (e.g. `registry.ddbuild.io/images/mirror/envoyproxy/envoy:v${ENVOY_VERSION:-1.34.2}`), the same
+     host-env pattern as `ACTIVITY_GEN`. Every service that
      runs the same engine (primary, replica, seed, activity-gen) reads the **same** var so they stay
      on one version. Keep a sensible pinned default so the fixture is reproducible with no env set.
    - a one-shot `seed` service for state-dependent metrics (`restart: "no"`,
