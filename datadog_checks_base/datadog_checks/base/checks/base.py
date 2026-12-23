@@ -12,8 +12,10 @@ import re
 from collections import deque
 from collections.abc import Callable, Iterable
 from hashlib import sha256
+from json import dumps
 from os.path import basename
 from pathlib import Path
+from threading import Lock
 from typing import (
     TYPE_CHECKING,
     Any,
@@ -144,48 +146,68 @@ class NetrcUsage:
     """Shared by the HTTP clients of one check instance without keeping the check alive."""
 
     def __init__(self) -> None:
-        self.used = False
+        self._lock = Lock()
+        self._used = False
         # Agent Health can retain an active issue from an earlier run of this check ID.
-        self.needs_resolution = True
-        self.warning_active = False
-        self.relay_use: Callable[[], None] | None = None
+        self._needs_resolution = True
+        self._warning_active = False
+        self._relay_use: Callable[[], None] | None = None
 
     def record(self) -> None:
-        if not self.used:
-            self.used = True
-            if self.relay_use is not None:
-                self.relay_use()
+        with self._lock:
+            if self._used:
+                return
+            self._used = True
+            relay = self._relay_use
+        if relay is not None:
+            relay()
+
+    def relay_to(self, relay: Callable[[], None]) -> None:
+        with self._lock:
+            self._relay_use = relay
+            used = self._used
+        if used:
+            relay()
 
     def finish_run(self, check: AgentCheck, completed: bool) -> None:
-        try:
-            if self.relay_use is not None:
+        with self._lock:
+            if self._relay_use is not None:
                 return
-            if self.used:
+            # HTTP clients can keep recording while warnings and issues are being updated.
+            used = self._used
+            self._used = False
+
+        try:
+            if used:
                 message = (
-                    f'The {check.name} check uses netrc authentication, which is deprecated. Configure credentials '
-                    'explicitly in the check, remove the matching netrc entry, and restart the Agent.'
+                    f'The {check.name} check uses netrc authentication, which is deprecated. Verify which destination '
+                    'needs credentials before configuring them. For certificate issuer downloads, configure the '
+                    'monitored server to serve its complete certificate chain.'
                 )
-                if not self.warning_active:
-                    check.warning(message)
-                    self.warning_active = True
-                elif message not in check.warnings:
+                if not self._warning_active:
+                    # The logging adapter normally includes the raw check ID, which can contain an instance label.
+                    check.log.warning(message, extra={})
+                    self._warning_active = True
+                if message not in check.warnings:
                     check.warnings.append(message)
             elif completed:
-                self.warning_active = False
+                self._warning_active = False
 
             # A failed run can confirm use, but may have stopped before reaching the affected endpoint.
-            if check.check_id and (self.used or (completed and self.needs_resolution)):
-                self._update_issue(check)
-                self.needs_resolution = self.used
+            if check.check_id and (used or (completed and self._needs_resolution)):
+                hostname = datadog_agent.get_hostname()
+                if hostname:
+                    self._update_issue(check, hostname, used)
+                    self._needs_resolution = used
         except Exception:
             check.log.debug('Error updating the netrc deprecation warning or issue', exc_info=True)
-        finally:
-            self.used = False
 
-    def _update_issue(self, check: AgentCheck) -> None:
-        # The Agent can include a user-configured name or namespace in the check ID.
-        issue_id = f'netrc-authentication-deprecated:{sha256(check.check_id.encode()).hexdigest()}'
-        if self.used:
+    def _update_issue(self, check: AgentCheck, hostname: str, used: bool) -> None:
+        # Health Platform deduplicates by ID across hosts. Keep user-configured names out of the ID.
+        identity = dumps((hostname, check.check_id), separators=(',', ':'))
+        fingerprint = sha256(identity.encode()).hexdigest()
+        issue_id = f'netrc-authentication-deprecated:{fingerprint}'
+        if used:
             check.report_issue(
                 id=issue_id,
                 issue_name='Netrc Authentication Deprecated',
@@ -194,14 +216,23 @@ class NetrcUsage:
                 category='integration',
                 severity=check.IssueSeverity['LOW'],
                 remediation={
-                    'summary': 'Configure authentication explicitly in the check configuration.',
+                    'summary': 'Migrate away from netrc authentication for the affected destination.',
                     'steps': [
                         {
                             'order': 1,
-                            'text': 'If the endpoint requires credentials, set them in the check configuration, '
-                            'for example with username and password.',
+                            'text': 'Verify which destination needs authentication. Configure credentials explicitly '
+                            'only for that destination. If it is a redirect target, configure the check to connect '
+                            'directly to it when appropriate.',
                         },
-                        {'order': 2, 'text': 'Remove the matching entry from the netrc file and restart the Agent.'},
+                        {
+                            'order': 2,
+                            'text': 'For certificate issuer downloads, configure the monitored server to serve its '
+                            'complete certificate chain rather than adding issuer credentials to the check.',
+                        },
+                        {
+                            'order': 3,
+                            'text': 'Once netrc is no longer needed, remove the matching entry and restart the Agent.',
+                        },
                     ],
                 },
             )

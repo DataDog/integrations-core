@@ -2,6 +2,7 @@
 # All rights reserved
 # Licensed under a 3-clause BSD style license (see LICENSE)
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
 from unittest import mock
@@ -10,6 +11,7 @@ import pytest
 from requests.exceptions import ConnectionError
 
 from datadog_checks.base import AgentCheck
+from datadog_checks.base.log import CheckLogFormatter
 from datadog_checks.base.utils.discovery import Service
 from datadog_checks.base.utils.http import create_http_client
 
@@ -50,7 +52,8 @@ def test_netrc_issue_lifecycle(transport: RequestsTransport, datadog_agent: Any,
         [warning] = check.get_warnings()
         assert 'netrc' in warning and 'deprecated' in warning
 
-    assert caplog.messages.count(warning) == 1
+    [warning_record] = [record for record in caplog.records if record.getMessage() == warning]
+    formatted_warning = CheckLogFormatter().format(warning_record)
     assert transport.requests[0].headers['Authorization'] == 'Basic dXNlcjpwYXNz'
 
     other_check = Check('example', {}, [{}])
@@ -64,9 +67,12 @@ def test_netrc_issue_lifecycle(transport: RequestsTransport, datadog_agent: Any,
     assert first['id'] == second['id']
     assert first['issue_type'] == 'netrc_authentication_deprecated'
     assert 'example' in first['title']
-    assert 'restart' in first['remediation']['steps'][-1]['text']
+    steps = [step['text'] for step in first['remediation']['steps']]
+    assert 'restart' in steps[-1]
+    for guidance in (warning, ' '.join(steps)):
+        assert 'destination' in guidance and 'complete certificate chain' in guidance
     for private in ('private.example.test', 'internal.example.test', 'sensitive', 'dXNlcjpwYXNz', 'user:pass'):
-        assert private not in str(first) + warning
+        assert private not in str(first) + formatted_warning
     assert not datadog_agent._sent_resolved_issues
 
     with mock.patch.object(check, 'check', side_effect=RuntimeError('incomplete run')):
@@ -88,6 +94,58 @@ def test_netrc_issue_lifecycle(transport: RequestsTransport, datadog_agent: Any,
     assert check.run() == ''
     assert caplog.messages.count(warning) == 1
     assert check.get_warnings() == [warning]
+
+
+def test_netrc_issue_is_scoped_to_the_agent(transport: RequestsTransport, datadog_agent: Any):
+    class Check(AgentCheck):
+        def check(self, instance: dict) -> None:
+            self.http.get(URL)
+
+    checks = []
+    for hostname in ('agent-a.example.test', 'agent-b.example.test'):
+        with mock.patch.object(datadog_agent, 'get_hostname', return_value=hostname):
+            check = Check('example', {}, [{}])
+            check.check_id = 'example:123'
+            transport.respond()
+            assert check.run() == ''
+            checks.append(check)
+
+    first, second = datadog_agent._sent_reported_issues['example']
+    assert first['id'] != second['id']
+
+    with mock.patch.object(datadog_agent, 'get_hostname', return_value='agent-a.example.test'):
+        checks[0].http.trust_env = False
+        transport.respond()
+        assert checks[0].run() == ''
+    assert datadog_agent._sent_resolved_issues == [first['id']]
+
+
+def test_netrc_use_during_finalization_reaches_next_run(transport: RequestsTransport, datadog_agent: Any):
+    class Check(AgentCheck):
+        def check(self, instance: dict) -> None:
+            if instance['send']:
+                self.http.get(URL)
+
+    check = Check('example', {}, [{'send': True}])
+    check.check_id = 'example:123'
+    transport.respond()
+    transport.respond()
+    report_issue = check.report_issue
+
+    with ThreadPoolExecutor(max_workers=1) as executor:
+
+        def report_while_sending(**kwargs: Any) -> None:
+            report_issue(**kwargs)
+            executor.submit(check.http.get, URL).result(timeout=5)
+
+        with mock.patch.object(check, 'report_issue', side_effect=report_while_sending):
+            assert check.run() == ''
+
+    check.instance['send'] = False
+    assert check.run() == ''
+    first, second = datadog_agent._sent_reported_issues['example']
+    assert second['id'] == first['id']
+    assert not datadog_agent._sent_resolved_issues
 
 
 def test_fresh_check_resolves_persisted_netrc_issue(transport: RequestsTransport, datadog_agent: Any):
@@ -125,7 +183,8 @@ def test_discovery_probe_does_not_report_netrc_issue(transport: RequestsTranspor
 
     transport.respond()
     assert Check.discover_config('{"id":"test","host":"private.example.test"}') == '[]'
-    assert len(transport.requests) == 1
+    [request] = transport.requests
+    assert request.headers['Authorization'] == 'Basic dXNlcjpwYXNz'
     assert not datadog_agent._sent_reported_issues
 
 
@@ -180,8 +239,9 @@ def test_netrc_reporting_failure_does_not_fail_check(transport: RequestsTranspor
     check = Check('example', {}, [{}])
     check.check_id = 'example:123'
     transport.respond()
-    with mock.patch.object(check, 'report_issue', side_effect=RuntimeError('bridge failure')):
+    with mock.patch.object(check, 'report_issue', side_effect=RuntimeError('bridge failure')) as report_issue:
         assert check.run() == ''
+    report_issue.assert_called_once()
     assert len(check.get_warnings()) == 1
 
 

@@ -399,6 +399,11 @@ def fetch_intermediate_cert(
     *,
     on_netrc_used: Callable[[], None] | None = None,
 ) -> bytes | None:
+    """Download an issuer certificate without forwarding the original request's credentials.
+
+    `on_netrc_used`, when provided, observes implicit netrc before an issuer request is sent.
+    Callback exceptions go through the same error handling as other fetch exceptions.
+    """
     if not _is_safe_aia_url(uri, logger):
         return None
 
@@ -472,7 +477,7 @@ def _suppress_netrc_auth(session: requests.Session) -> None:
 class NetrcAwareSession(requests.Session):
     def __init__(self, on_netrc_used: Callable[[], None]) -> None:
         super().__init__()
-        self.on_netrc_used = on_netrc_used
+        self._on_netrc_used = on_netrc_used
 
     def prepare_request(self, request: requests.Request) -> requests.PreparedRequest:
         prepared = super().prepare_request(request)
@@ -501,7 +506,7 @@ class NetrcAwareSession(requests.Session):
     def send(self, request: requests.PreparedRequest, **kwargs: Any) -> requests.Response:
         # Requests prepares response.next even when redirects are disabled.
         if getattr(request, '_dd_netrc_used', False):
-            self.on_netrc_used()
+            self._on_netrc_used()
         return super().send(request, **kwargs)
 
 
@@ -595,6 +600,7 @@ class RequestsWrapper(object):
         auth_token_validator: Callable[[Any], None] | None = None,
         on_netrc_used: Callable[[], None] | None = None,
     ):
+        """`on_netrc_used` observes wrapper-created sessions, not an injected session the wrapper reuses."""
         self._agnostic = agnostic
         self._on_netrc_used = on_netrc_used
         self._tls_server_name = tls_server_name
@@ -1211,8 +1217,9 @@ def create_http_client(
     `auth_token_validator` is called with the resolved `auth_token` before the token is first read.
     `on_netrc_used` runs synchronously before a send attempt, including followed redirects and issuer downloads,
     when a best-effort lookup detects netrc use. It does not wait for an authentication result. Detection can miss or
-    misattribute netrc use if the file changes after Requests prepares the credentials. If the callback raises, the
-    request is not sent.
+    misattribute netrc use if the file changes after Requests prepares the credentials. A callback exception aborts
+    that send. The DC/OS token reader login uses a separate session, and the TLS integration's direct issuer fetch
+    does not pass a callback; neither is observed here.
     """
     return RequestsWrapper(
         instance or {},

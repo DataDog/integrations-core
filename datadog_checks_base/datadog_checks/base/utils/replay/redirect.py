@@ -94,9 +94,7 @@ def run_check(check_class):
         print(f'{MESSAGE_INDICATOR}:netrc_used:true', flush=True)
 
     # Relay the first observation immediately because a timeout can prevent child finalization.
-    check.netrc_usage.relay_use = relay_netrc_use
-    if check.netrc_usage.used:
-        relay_netrc_use()
+    check.netrc_usage.relay_to(relay_netrc_use)
 
     result = check.run()
     if result:
