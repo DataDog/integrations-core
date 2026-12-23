@@ -9,7 +9,7 @@ import json
 import math
 from collections.abc import Mapping
 from dataclasses import dataclass
-from os import PathLike
+from os import PathLike, fspath
 from pathlib import Path
 from typing import Any, Protocol, assert_never
 
@@ -96,7 +96,10 @@ def default_for_multi_item(flow_input: FlowInput, index: int) -> object | None:
 def load_flow_inputs(path: str | PathLike[str], flow_lookup: FlowLookup) -> LoadedFlowInputs:
     """Read a versioned JSON inputs file, resolve its flow, and convert inputs once."""
     try:
-        source = Path(path).resolve()
+        raw_path = fspath(path)
+        if not raw_path or "\x00" in raw_path:
+            raise FlowInputError("input path is not valid")
+        source = Path(raw_path).resolve()
     except (OSError, ValueError) as error:
         raise FlowInputError("input path is not valid") from error
 
