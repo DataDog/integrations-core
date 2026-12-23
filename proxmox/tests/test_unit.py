@@ -4,11 +4,14 @@
 
 import copy
 import logging
+from collections.abc import Callable
 from datetime import datetime, timezone
 
 import mock
 import pytest
 
+from datadog_checks.base.errors import ConfigurationError
+from datadog_checks.base.stubs.aggregator import AggregatorStub
 from datadog_checks.dev.utils import get_metadata_metrics
 from datadog_checks.proxmox import ProxmoxCheck
 
@@ -367,6 +370,94 @@ def test_external_tags(dd_run_check, aggregator, instance, datadog_agent):
             ]
         },
     )
+
+
+@pytest.mark.parametrize('suffix', ['.site_1.com', '..com', '.example.com.', '.-site.com'])
+def test_invalid_node_hostname_suffix(suffix: str):
+    check = ProxmoxCheck('proxmox', {}, [{**INSTANCE, 'node_hostname_suffix': suffix}])
+    with pytest.raises(ConfigurationError, match='node_hostname_suffix.*RFC 1123') as exc:
+        check.load_configuration_models()
+    assert suffix in str(exc.value)
+
+
+@pytest.mark.usefixtures('mock_http_get')
+def test_invalid_node_hostname_logged_once(
+    dd_run_check: Callable, aggregator: AggregatorStub, caplog: pytest.LogCaptureFixture
+):
+    suffix = 'site1' + '.example' * 30
+    hostname = f'ip-122-82-3-112{suffix}'
+    check = ProxmoxCheck('proxmox', {}, [{**INSTANCE, 'node_hostname_suffix': suffix}])
+    dd_run_check(check)
+    dd_run_check(check)
+
+    errors = [r for r in caplog.records if r.levelno == logging.ERROR and hostname in r.message]
+    assert len(errors) == 1
+    assert '255' in errors[0].message
+    aggregator.assert_metric('proxmox.node.up', hostname=hostname)
+
+
+@pytest.mark.usefixtures('mock_http_get')
+def test_node_hostname_null_suffix(dd_run_check, aggregator, instance):
+    # A blank `node_hostname_suffix:` key in YAML is loaded as null, not the empty default.
+    new_instance = copy.deepcopy(instance)
+    new_instance['node_hostname_suffix'] = None
+    check = ProxmoxCheck('proxmox', {}, [new_instance])
+    dd_run_check(check)
+
+    for metric in ('proxmox.node.up', 'proxmox.ha.quorum'):
+        aggregator.assert_metric(metric, hostname='ip-122-82-3-112')
+
+
+@pytest.mark.usefixtures('mock_http_get')
+def test_node_hostname_suffix_matches_hostname_filter(dd_run_check, aggregator, instance):
+    new_instance = copy.deepcopy(instance)
+    new_instance['node_hostname_suffix'] = '.site1.example.com'
+    new_instance['resource_filters'] = [
+        {'resource': 'node', 'property': 'hostname', 'patterns': [r'^ip-122-82-3-112\.site1\.example\.com$']}
+    ]
+    check = ProxmoxCheck('proxmox', {}, [new_instance])
+    dd_run_check(check)
+
+    aggregator.assert_metric('proxmox.node.up', 1, hostname='ip-122-82-3-112.site1.example.com')
+
+
+@pytest.mark.usefixtures('mock_http_get')
+@mock.patch("datadog_checks.proxmox.check.get_current_datetime")
+def test_node_hostname_suffix(get_current_datetime, dd_run_check, aggregator, instance, datadog_agent):
+    get_current_datetime.return_value = datetime.fromtimestamp(1752552000, timezone.utc)
+    new_instance = copy.deepcopy(instance)
+    new_instance['node_hostname_suffix'] = '.site1.example.com'
+    new_instance['collect_tasks'] = True
+    check = ProxmoxCheck('proxmox', {}, [new_instance])
+    check.check_id = 'test:123'
+    dd_run_check(check)
+
+    node_host = 'ip-122-82-3-112.site1.example.com'
+    for metric in NODE_RESOURCE_METRICS | NODE_PERF_METRICS | {'proxmox.node.up', 'proxmox.ha.quorum'}:
+        aggregator.assert_metric(metric, hostname=node_host)
+        aggregator.assert_metric(metric, hostname='ip-122-82-3-112', count=0)
+    # The suffix only applies to nodes; guest hostnames come from the QEMU agent.
+    aggregator.assert_metric('proxmox.vm.up', 1, tags=[], hostname='debian')
+
+    datadog_agent.assert_external_tags(
+        node_host,
+        {
+            'proxmox': [
+                'proxmox_server:http://localhost:8006/api2/json',
+                'testing',
+                'proxmox_id:node/ip-122-82-3-112',
+                'proxmox_name:ip-122-82-3-112',
+                'proxmox_type:node',
+                'proxmox_type:host',
+            ]
+        },
+    )
+    # Tasks are fetched with the Proxmox node name, so node events are still collected.
+    node_events = [event for event in ALL_EVENTS if event['host'] == 'ip-122-82-3-112']
+    assert node_events
+    for event in node_events:
+        aggregator.assert_event(**{**event, 'host': node_host})
+    assert len(aggregator.events) == len(ALL_EVENTS)
 
 
 @pytest.mark.usefixtures('mock_http_get')
