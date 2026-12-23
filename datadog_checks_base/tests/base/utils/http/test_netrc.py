@@ -1,9 +1,12 @@
 # (C) Datadog, Inc. 2026-present
 # All rights reserved
 # Licensed under a 3-clause BSD style license (see LICENSE)
+import logging
+import sys
 import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
+from threading import Event
 from typing import Any
 from unittest import mock
 
@@ -224,25 +227,37 @@ def test_netrc_use_is_reported_when_send_fails(transport: RequestsTransport):
     client = create_http_client({}, {}, on_netrc_used=on_netrc_used)
     transport.raise_exception(ConnectionError('endpoint unavailable'))
 
-    with pytest.raises(ConnectionError, match='endpoint unavailable'):
-        client.get(URL)
+    send = transport.send
+
+    def send_after_observing(*args: Any, **kwargs: Any) -> Any:
+        on_netrc_used.assert_called_once_with()
+        return send(*args, **kwargs)
+
+    with mock.patch.object(transport, 'send', side_effect=send_after_observing):
+        with pytest.raises(ConnectionError, match='endpoint unavailable'):
+            client.get(URL)
 
     assert transport.requests[0].headers['Authorization'] == 'Basic dXNlcjpwYXNz'
     on_netrc_used.assert_called_once_with()
 
 
-def test_netrc_reporting_failure_does_not_fail_check(transport: RequestsTransport):
+def test_netrc_reporting_failure_does_not_fail_check(transport: RequestsTransport, caplog: pytest.LogCaptureFixture):
     class Check(AgentCheck):
         def check(self, instance: dict) -> None:
             self.http.get(URL)
 
     check = Check('example', {}, [{}])
-    check.check_id = 'example:123'
+    check.check_id = 'example:https://internal.example.test:8443/private:123'
     transport.respond()
-    with mock.patch.object(check, 'report_issue', side_effect=RuntimeError('bridge failure')) as report_issue:
+    with (
+        caplog.at_level(logging.DEBUG),
+        mock.patch.object(check, 'report_issue', side_effect=RuntimeError('bridge failure')) as report_issue,
+    ):
         assert check.run() == ''
     report_issue.assert_called_once()
     assert len(check.get_warnings()) == 1
+    [failure] = [record for record in caplog.records if record.getMessage().startswith('Error updating the netrc')]
+    assert 'internal.example.test' not in CheckLogFormatter().format(failure)
 
 
 class IsolatedCheck(AgentCheck):
@@ -254,6 +269,41 @@ class IsolatedCheck(AgentCheck):
         self.http.get(URL, persist=True)
         if instance.get('hang'):
             time.sleep(60)
+
+
+class ConcurrentReplayCheck(IsolatedCheck):
+    def check(self, instance: dict) -> None:
+        metric_written = Event()
+        write = sys.stdout.write
+
+        def send_from_worker() -> None:
+            assert metric_written.wait(timeout=5)
+            super(ConcurrentReplayCheck, self).check(instance)
+
+        with ThreadPoolExecutor(max_workers=1) as executor:
+            request = executor.submit(send_from_worker)
+
+            def write_with_concurrent_send(text: str) -> int:
+                size = write(text)
+                if ':aggregator:' in text:
+                    metric_written.set()
+                    # Schedule the worker before any separate newline write can complete the metric frame.
+                    if not text.endswith('\n'):
+                        request.result(timeout=5)
+                return size
+
+            with mock.patch.object(sys.stdout, 'write', side_effect=write_with_concurrent_send):
+                self.gauge('example.metric', 1)
+            request.result(timeout=5)
+
+
+def test_isolated_replay_preserves_metric_with_concurrent_netrc_use(netrc_file: None, aggregator: Any):
+    check = ConcurrentReplayCheck('example', {}, [{'process_isolation': True, 'trust_env': True}])
+    check.check_id = 'example:123'
+
+    assert check.run() == ''
+    aggregator.assert_metric('example.metric', 1, count=1)
+    assert any('netrc' in warning for warning in check.get_warnings())
 
 
 @pytest.fixture

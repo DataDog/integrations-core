@@ -200,7 +200,7 @@ class NetrcUsage:
                     self._update_issue(check, hostname, used)
                     self._needs_resolution = used
         except Exception:
-            check.log.debug('Error updating the netrc deprecation warning or issue', exc_info=True)
+            check.log.debug('Error updating the netrc deprecation warning or issue', exc_info=True, extra={})
 
     def _update_issue(self, check: AgentCheck, hostname: str, used: bool) -> None:
         # Health Platform deduplicates by ID across hosts. Keep user-configured names out of the ID.
