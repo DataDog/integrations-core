@@ -58,6 +58,28 @@ def build_config(check: IbmDb2Check) -> InstanceConfig:
             **{key: value for key, value in execution_plans.items() if value is not None},
         }
 
+    index_metrics = instance.get('index_metrics')
+    if index_metrics is None:
+        index_metrics = {}
+    if isinstance(index_metrics, Mapping):
+        args['index_metrics'] = {
+            'enabled': True,
+            'collection_interval': 300,
+            'limit': 1000,
+            **{key: value for key, value in index_metrics.items() if value is not None},
+        }
+
+    table_metrics = instance.get('table_metrics')
+    if table_metrics is None:
+        table_metrics = {}
+    if isinstance(table_metrics, Mapping):
+        args['table_metrics'] = {
+            'enabled': False,
+            'collection_interval': 300,
+            'limit': 300,
+            **{key: value for key, value in table_metrics.items() if value is not None},
+        }
+
     custom_queries = list(instance.get('custom_queries', []))
     use_global_custom_queries = instance.get('use_global_custom_queries', True)
     if use_global_custom_queries == 'extend':

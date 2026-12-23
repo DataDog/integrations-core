@@ -2,6 +2,21 @@
 
 <!-- towncrier release notes start -->
 
+## 2.0.0 / 2026-12-22
+
+***Changed***:
+
+* Bump minimum version of base check to 38.11.0. ([#26143](https://github.com/DataDog/integrations-core/pull/26143))
+
+***Added***:
+
+* A URL with an unsupported scheme now logs a connection failure instead of an unexpected error. ([#26143](https://github.com/DataDog/integrations-core/pull/26143))
+* Use the backend-neutral HTTP client, so HTTP requests and their errors no longer depend on `requests`. ([#26143](https://github.com/DataDog/integrations-core/pull/26143))
+
+***Fixed***:
+
+* Resume event, task, and audit collection from the persisted cursor after an Agent restart instead of from the last collection interval. ([#26423](https://github.com/DataDog/integrations-core/pull/26423))
+
 ## 1.7.0 / 2026-08-05 / Agent 7.83.0
 
 ***Added***:

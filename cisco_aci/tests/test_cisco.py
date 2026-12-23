@@ -28,7 +28,7 @@ def _patch_check_dependencies(monkeypatch, logins):
     monkeypatch.setattr(Api, 'wrapper_factory', RecordingSessionWrapper)
 
 
-def test_cisco(aggregator):
+def test_cisco(aggregator, fake_http):
     cisco_aci_check = CiscoACICheck(common.CHECK_NAME, {}, [common.CONFIG])
     api = Api(common.ACI_URLS, cisco_aci_check.http, common.USERNAME, password=common.PASSWORD, log=cisco_aci_check.log)
     api.wrapper_factory = common.FakeSessionWrapper
@@ -43,6 +43,7 @@ def test_cisco(aggregator):
         tags=check_tags,
     )
     aggregator.assert_metric('datadog.cisco_aci.check_duration', metric_type=aggregator.GAUGE, count=1, tags=check_tags)
+    assert cisco_aci_check.http.closed
 
 
 def test_check_does_not_mutate_configured_aci_urls(monkeypatch, aggregator):

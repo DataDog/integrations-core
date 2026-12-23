@@ -68,6 +68,16 @@ class ExecutionPlans(BaseModel):
     explain_schema: Optional[str] = None
 
 
+class IndexMetrics(BaseModel):
+    model_config = ConfigDict(
+        arbitrary_types_allowed=True,
+        frozen=True,
+    )
+    collection_interval: Optional[float] = Field(None, ge=1.0)
+    enabled: Optional[bool] = None
+    limit: Optional[int] = Field(None, gt=0)
+
+
 class MetricPatterns(BaseModel):
     model_config = ConfigDict(
         arbitrary_types_allowed=True,
@@ -96,6 +106,16 @@ class QueryMetrics(BaseModel):
     query_timeout: Optional[int] = Field(None, gt=0)
 
 
+class TableMetrics(BaseModel):
+    model_config = ConfigDict(
+        arbitrary_types_allowed=True,
+        frozen=True,
+    )
+    collection_interval: Optional[float] = Field(None, ge=1.0)
+    enabled: Optional[bool] = None
+    limit: Optional[int] = Field(None, gt=0)
+
+
 class InstanceConfig(BaseModel):
     model_config = ConfigDict(
         validate_default=True,
@@ -113,6 +133,7 @@ class InstanceConfig(BaseModel):
     enable_legacy_tags_normalization: Optional[bool] = None
     execution_plans: Optional[ExecutionPlans] = None
     host: Optional[str] = None
+    index_metrics: Optional[IndexMetrics] = None
     metric_patterns: Optional[MetricPatterns] = None
     min_collection_interval: Optional[float] = None
     only_custom_queries: Optional[bool] = None
@@ -122,6 +143,7 @@ class InstanceConfig(BaseModel):
     query_metrics: Optional[QueryMetrics] = None
     security: Optional[Literal['none', 'ssl']] = None
     service: Optional[str] = None
+    table_metrics: Optional[TableMetrics] = None
     tags: Optional[tuple[str, ...]] = None
     tls_cert: Optional[str] = None
     use_global_custom_queries: Optional[str] = None
