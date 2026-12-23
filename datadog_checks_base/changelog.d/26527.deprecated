@@ -1,0 +1,1 @@
+Deprecate automatic netrc authentication in the shared HTTP client. Checks that use it now warn in Agent status and report an Agent Health issue. Configure any required credentials explicitly in the check.
