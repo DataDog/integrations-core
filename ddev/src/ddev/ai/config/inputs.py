@@ -1,0 +1,366 @@
+# (C) Datadog, Inc. 2026-present
+# All rights reserved
+# Licensed under a 3-clause BSD style license (see LICENSE)
+"""Load and validate versioned JSON flow input documents."""
+
+from __future__ import annotations
+
+import json
+import math
+from collections.abc import Mapping
+from dataclasses import dataclass
+from os import PathLike
+from pathlib import Path
+from typing import Any, Protocol, assert_never
+
+from ddev.ai.config.errors import ConfigError
+from ddev.ai.config.models import (
+    FlowInput,
+    FlowInputField,
+    InputConversionError,
+    InputType,
+    ResolvedFlow,
+    RuntimeVariables,
+    ScalarInputType,
+)
+
+FLOW_INPUTS_SCHEMA_VERSION = 1
+ENVELOPE_KEYS = frozenset({"version", "flow", "inputs"})
+
+
+class FlowLookup(Protocol):
+    """Resolve a declared flow name to its validated definition."""
+
+    def get_flow(self, name: str) -> ResolvedFlow: ...
+
+
+class FlowInputError(ConfigError):
+    """Raised when a flow input document or any of its values is invalid.
+
+    Error messages identify the offending field path (such as
+    ``inputs.endpoints[1].url``) without echoing raw input values.
+    """
+
+    def __init__(self, detail: str, *, field: str | None = None) -> None:
+        self.field = field
+        self.detail = detail
+        message = f"{field}: {detail}" if field else detail
+        super().__init__(message)
+
+
+@dataclass(frozen=True)
+class LoadedFlowInputs:
+    """Validated flow and converted runtime values loaded from a JSON file."""
+
+    version: int
+    flow: ResolvedFlow
+    values: RuntimeVariables
+    source: Path
+
+
+class JsonObject(dict[str, Any]):
+    """Dictionary built by ``json.loads`` that records duplicate object keys."""
+
+    def __init__(self, pairs: list[tuple[str, Any]]) -> None:
+        super().__init__()
+        self.duplicate_keys: list[str] = []
+        for key, value in pairs:
+            if key in self and key not in self.duplicate_keys:
+                self.duplicate_keys.append(key)
+            self[key] = value
+
+
+def normalize_text_value(value: str) -> str | None:
+    """Trim surrounding whitespace and treat blank text as absent."""
+    return value.strip() or None
+
+
+def default_boolean_value(default: object | None) -> bool:
+    """Normalize a declared boolean default for form controls."""
+    return default if isinstance(default, bool) else str(default).lower() == "true"
+
+
+def default_for_object_field(object_default: object | None, field: FlowInputField) -> object | None:
+    """Resolve the effective default for a field within an object input."""
+    parent_values = object_default if isinstance(object_default, Mapping) else {}
+    parent_default = parent_values.get(field.name)
+    return field.default if parent_default is None else parent_default
+
+
+def default_for_multi_item(flow_input: FlowInput, index: int) -> object | None:
+    """Resolve the declared default for one item in a multi input."""
+    defaults = flow_input.default if isinstance(flow_input.default, list) else []
+    return defaults[index] if index < len(defaults) else None
+
+
+def load_flow_inputs(path: str | PathLike[str], flow_lookup: FlowLookup) -> LoadedFlowInputs:
+    """Read a versioned JSON inputs file, resolve its flow, and convert inputs once."""
+    source = Path(path).resolve()
+    raw_document = _read_json_document(source)
+    version, flow_name, raw_inputs = _parse_envelope(raw_document)
+
+    try:
+        flow = flow_lookup.get_flow(flow_name)
+    except ConfigError as error:
+        raise FlowInputError(str(error), field="flow") from error
+
+    values = prepare_flow_inputs(flow, raw_inputs, base_dir=source.parent)
+    return LoadedFlowInputs(version=version, flow=flow, values=values, source=source)
+
+
+def prepare_flow_inputs(
+    flow: ResolvedFlow,
+    raw_inputs: Mapping[str, object],
+    *,
+    base_dir: Path | None = None,
+) -> RuntimeVariables:
+    """Validate structured input values against a resolved flow and convert them once.
+
+    Relative paths supplied in ``raw_inputs`` are resolved against ``base_dir`` when
+    provided. Flow-declared defaults keep their declared values.
+    """
+    declared = {flow_input.name: flow_input for flow_input in flow.inputs}
+    unknown = sorted(set(raw_inputs) - set(declared))
+    if unknown:
+        raise FlowInputError("undeclared input", field=f"inputs.{unknown[0]}")
+
+    prepared: dict[str, object] = {}
+    for flow_input in flow.inputs:
+        field_path = f"inputs.{flow_input.name}"
+        if flow_input.name not in raw_inputs:
+            if flow_input.default is not None:
+                if flow_input.required:
+                    prepared[flow_input.name] = flow_input.default
+            elif flow_input.required:
+                raise FlowInputError("required input is missing", field=field_path)
+            continue
+
+        normalized = _prepare_input_value(flow_input, raw_inputs[flow_input.name], field_path, base_dir=base_dir)
+        if normalized is not None:
+            prepared[flow_input.name] = normalized
+
+    try:
+        return flow.convert_inputs(prepared)
+    except InputConversionError as error:
+        raise FlowInputError(error.detail, field=f"inputs.{error.error_path}") from error
+    except ValueError as error:
+        raise FlowInputError(str(error), field="inputs") from error
+
+
+def _read_json_document(path: Path) -> object:
+    if not path.exists():
+        raise FlowInputError("input file does not exist")
+    if not path.is_file():
+        raise FlowInputError("input path is not a file")
+    try:
+        text = path.read_text(encoding="utf-8")
+    except UnicodeDecodeError as error:
+        raise FlowInputError("input file is not valid UTF-8") from error
+    except OSError as error:
+        raise FlowInputError(f"input file could not be read: {error.strerror or error}") from error
+
+    try:
+        raw = json.loads(
+            text,
+            object_pairs_hook=JsonObject,
+            parse_constant=_reject_json_constant,
+        )
+    except json.JSONDecodeError as error:
+        raise FlowInputError(f"invalid JSON at line {error.lineno}, column {error.colno}: {error.msg}") from error
+
+    _check_duplicate_keys(raw, path="")
+    return raw
+
+
+def _reject_json_constant(_token: str) -> Any:
+    raise FlowInputError("invalid JSON constant (NaN and Infinity are not supported)")
+
+
+def _check_duplicate_keys(value: object, *, path: str) -> None:
+    if isinstance(value, JsonObject):
+        if value.duplicate_keys:
+            raise FlowInputError("duplicate key", field=_join_field(path, value.duplicate_keys[0]))
+        for key, item in value.items():
+            _check_duplicate_keys(item, path=_join_field(path, key))
+    elif isinstance(value, list):
+        for index, item in enumerate(value):
+            _check_duplicate_keys(item, path=f"{path}[{index}]")
+
+
+def _join_field(prefix: str, key: str) -> str:
+    return f"{prefix}.{key}" if prefix else key
+
+
+def _parse_envelope(raw: object) -> tuple[int, str, Mapping[str, object]]:
+    if not isinstance(raw, Mapping):
+        raise FlowInputError("top-level JSON value must be an object")
+
+    unknown = sorted(set(raw) - ENVELOPE_KEYS)
+    if unknown:
+        raise FlowInputError("undeclared key", field=unknown[0])
+
+    if "version" not in raw:
+        raise FlowInputError("required field is missing", field="version")
+    version = raw["version"]
+    if not isinstance(version, int) or isinstance(version, bool):
+        raise FlowInputError("must be an integer", field="version")
+    if version != FLOW_INPUTS_SCHEMA_VERSION:
+        raise FlowInputError(
+            f"unsupported schema version (expected {FLOW_INPUTS_SCHEMA_VERSION})",
+            field="version",
+        )
+
+    if "flow" not in raw:
+        raise FlowInputError("required field is missing", field="flow")
+    flow_name = raw["flow"]
+    if not isinstance(flow_name, str):
+        raise FlowInputError("must be a string", field="flow")
+    if not flow_name.strip():
+        raise FlowInputError("must be a non-empty string", field="flow")
+
+    if "inputs" not in raw:
+        raise FlowInputError("required field is missing", field="inputs")
+    raw_inputs = raw["inputs"]
+    if not isinstance(raw_inputs, Mapping):
+        raise FlowInputError("must be an object", field="inputs")
+
+    return version, flow_name, raw_inputs
+
+
+def _prepare_input_value(
+    flow_input: FlowInput,
+    raw_value: object,
+    field_path: str,
+    *,
+    base_dir: Path | None,
+) -> object | None:
+    if raw_value is None:
+        if flow_input.required:
+            raise FlowInputError("required input cannot be null", field=field_path)
+        return None
+
+    if flow_input.multi:
+        if not isinstance(raw_value, list):
+            raise FlowInputError("must be a list", field=field_path)
+        if not raw_value:
+            if flow_input.required:
+                raise FlowInputError("required input must contain at least one item", field=field_path)
+            return None
+        items: list[object] = []
+        for index, item in enumerate(raw_value):
+            item_path = f"{field_path}[{index}]"
+            if item is None:
+                raise FlowInputError("item cannot be null", field=item_path)
+            if flow_input.input_type is InputType.OBJECT:
+                items.append(_prepare_object_value(flow_input.fields, item, item_path, base_dir=base_dir))
+            else:
+                normalized_item = _prepare_scalar_value(
+                    flow_input.input_type,
+                    item,
+                    item_path,
+                    required=True,
+                    base_dir=base_dir,
+                )
+                items.append(normalized_item)
+        return items
+
+    if flow_input.input_type is InputType.OBJECT:
+        return _prepare_object_value(flow_input.fields, raw_value, field_path, base_dir=base_dir)
+
+    return _prepare_scalar_value(
+        flow_input.input_type,
+        raw_value,
+        field_path,
+        required=flow_input.required,
+        base_dir=base_dir,
+    )
+
+
+def _prepare_object_value(
+    fields: list[FlowInputField],
+    raw_value: object,
+    field_path: str,
+    *,
+    base_dir: Path | None,
+) -> dict[str, object]:
+    if not isinstance(raw_value, Mapping):
+        raise FlowInputError("must be an object", field=field_path)
+
+    declared = {field.name: field for field in fields}
+    unknown = sorted(set(raw_value) - set(declared))
+    if unknown:
+        raise FlowInputError("undeclared field", field=f"{field_path}.{unknown[0]}")
+
+    prepared: dict[str, object] = {}
+    for child in fields:
+        child_path = f"{field_path}.{child.name}"
+        if child.name not in raw_value:
+            if child.default is not None:
+                if child.required:
+                    prepared[child.name] = child.default
+            elif child.required:
+                raise FlowInputError("required field is missing", field=child_path)
+            continue
+
+        raw_child = raw_value[child.name]
+        if raw_child is None:
+            if child.required:
+                raise FlowInputError("required field cannot be null", field=child_path)
+            continue
+
+        normalized = _prepare_scalar_value(
+            child.input_type,
+            raw_child,
+            child_path,
+            required=child.required,
+            base_dir=base_dir,
+        )
+        if normalized is not None:
+            prepared[child.name] = normalized
+    return prepared
+
+
+def _prepare_scalar_value(
+    input_type: ScalarInputType,
+    raw_value: object,
+    field_path: str,
+    *,
+    required: bool,
+    base_dir: Path | None,
+) -> object | None:
+    match input_type:
+        case InputType.STRING:
+            if not isinstance(raw_value, str):
+                raise FlowInputError("must be a string", field=field_path)
+            normalized = normalize_text_value(raw_value)
+            if normalized is None and required:
+                raise FlowInputError("required value cannot be empty", field=field_path)
+            return normalized
+        case InputType.PATH:
+            if not isinstance(raw_value, str):
+                raise FlowInputError("must be a path string", field=field_path)
+            normalized = normalize_text_value(raw_value)
+            if normalized is None:
+                if required:
+                    raise FlowInputError("required value cannot be empty", field=field_path)
+                return None
+            return _resolve_input_path(normalized, base_dir=base_dir)
+        case InputType.NUMBER:
+            if not isinstance(raw_value, (int, float)) or isinstance(raw_value, bool):
+                raise FlowInputError("must be a number", field=field_path)
+            if not math.isfinite(raw_value):
+                raise FlowInputError("must be a finite number", field=field_path)
+            return raw_value
+        case InputType.BOOLEAN:
+            if not isinstance(raw_value, bool):
+                raise FlowInputError("must be a boolean", field=field_path)
+            return raw_value
+        case unexpected:
+            assert_never(unexpected)
+
+
+def _resolve_input_path(raw_path: str, *, base_dir: Path | None) -> str:
+    candidate = Path(raw_path)
+    if base_dir is None or candidate.is_absolute():
+        return raw_path
+    return str((base_dir / candidate).resolve())

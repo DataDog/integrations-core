@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import json
 from pathlib import Path
 from xml.etree import ElementTree
 
@@ -14,7 +15,13 @@ from textual.containers import Horizontal
 from textual.screen import Screen
 from textual.widgets import Button, Input, Static, Switch
 
-from ddev.ai.config.models import FlowInput, InputType
+from ddev.ai.agent.anthropic_provider import AnthropicProvider
+from ddev.ai.agent.registry import AgentProviderRegistry
+from ddev.ai.config.engine import ConfigurationEngine
+from ddev.ai.config.inputs import load_flow_inputs
+from ddev.ai.config.models import BUILT_IN_FLOW_INPUTS, FlowInput, InputType
+from ddev.ai.constants import CORE_FLOWS_DIR, CORE_PHASES_DIR, CORE_PHASES_PACKAGE
+from ddev.ai.phases.registry import PhaseRegistry
 
 
 def object_flow_input(**overrides: object) -> FlowInput:
@@ -830,3 +837,92 @@ async def test_path_autocomplete_keeps_text_on_escape_with_no_candidates(make_la
         await pilot.pause()
         assert app.dismiss_result == "NOT_SET"
         assert inp.value == "nonexistent-output-dir"
+
+
+def _core_engine() -> ConfigurationEngine:
+    phase_registry = PhaseRegistry()
+    phase_registry.register_from(CORE_PHASES_DIR, CORE_PHASES_PACKAGE)
+    provider_registry = AgentProviderRegistry()
+    provider_registry.register("anthropic", AnthropicProvider())
+    return ConfigurationEngine(
+        core_dir=CORE_FLOWS_DIR,
+        user_dirs=[],
+        phase_registry=phase_registry,
+        provider_registry=provider_registry,
+    )
+
+
+async def test_manual_and_json_file_inputs_match_for_api_flow(make_launch_modal_app, large_terminal, tmp_path):
+    engine = _core_engine()
+    api_flow = engine.get_flow("api")
+    built_in_names = {item.name for item in BUILT_IN_FLOW_INPUTS}
+    declared_inputs = [item for item in api_flow.inputs if item.name not in built_in_names]
+
+    app = make_launch_modal_app(declared_inputs)
+    async with app.run_test(size=large_terminal) as pilot:
+        await pilot.pause()
+        app.screen.query_one("#input-integration", Input).value = "Acme Cloud"
+        await pilot.click("#btn-launch")
+        await pilot.pause()
+        manual_values = app.dismiss_result
+
+    input_file = tmp_path / "api.json"
+    input_file.write_text(
+        json.dumps(
+            {
+                "version": 1,
+                "flow": "api",
+                "inputs": {
+                    "integration": "Acme Cloud",
+                    "prd": "./prd.md",
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    loaded = load_flow_inputs(input_file, engine)
+
+    assert loaded.values == manual_values
+
+
+async def test_manual_and_json_file_inputs_match_for_openmetrics_flow(make_launch_modal_app, large_terminal, tmp_path):
+    engine = _core_engine()
+    om_flow = engine.get_flow("openmetrics")
+    built_in_names = {item.name for item in BUILT_IN_FLOW_INPUTS}
+    declared_inputs = [item for item in om_flow.inputs if item.name not in built_in_names]
+
+    app = make_launch_modal_app(declared_inputs)
+    async with app.run_test(size=large_terminal) as pilot:
+        await pilot.pause()
+        app.screen.query_one("#input-endpoints-item-0-name", Input).value = "app"
+        app.screen.query_one("#input-endpoints-item-0-url", Input).value = "http://localhost:9100/metrics"
+        await pilot.click(button_labeled(app.screen, "+ Add Endpoint"))
+        await pilot.pause()
+        app.screen.query_one("#input-endpoints-item-1-name", Input).value = "jobs"
+        app.screen.query_one("#input-endpoints-item-1-url", Input).value = "http://localhost:9200/metrics"
+        app.screen.query_one("#input-integration", Input).value = "Acme Exporter"
+        await pilot.click("#btn-launch")
+        await pilot.pause()
+        manual_values = app.dismiss_result
+
+    input_file = tmp_path / "openmetrics.json"
+    input_file.write_text(
+        json.dumps(
+            {
+                "version": 1,
+                "flow": "openmetrics",
+                "inputs": {
+                    "integration": "Acme Exporter",
+                    "prd": "./prd.md",
+                    "endpoints": [
+                        {"name": "app", "url": "http://localhost:9100/metrics"},
+                        {"name": "jobs", "url": "http://localhost:9200/metrics"},
+                    ],
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    loaded = load_flow_inputs(input_file, engine)
+
+    assert loaded.values == manual_values

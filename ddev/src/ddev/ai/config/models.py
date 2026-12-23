@@ -515,19 +515,50 @@ def _validate_number(error_path: str, value: object, *, prefix: str = "Input") -
         raise ValueError(f"{prefix} {error_path!r} must be a number")
 
 
+class InputConversionError(ValueError):
+    """Raised when converting a declared flow input value fails."""
+
+    def __init__(self, message: str, *, error_path: str, detail: str) -> None:
+        self.error_path = error_path
+        self.detail = detail
+        super().__init__(message)
+
+
 def _read_path_content(error_path: str, value: object) -> str:
     """Read an existing regular UTF-8 file supplied as a path input."""
     if not isinstance(value, (str, PathLike)) or not str(value):
-        raise ValueError(f"Input {error_path!r} must be a valid path")
+        raise InputConversionError(
+            f"Input {error_path!r} must be a valid path",
+            error_path=error_path,
+            detail="must be a valid path",
+        )
     path = Path(value)
     if not path.exists():
-        raise ValueError(f"Input {error_path!r} path does not exist: {path}")
+        raise InputConversionError(
+            f"Input {error_path!r} path does not exist: {path}",
+            error_path=error_path,
+            detail="file does not exist",
+        )
     if not path.is_file():
-        raise ValueError(f"Input {error_path!r} path is not a file: {path}")
+        raise InputConversionError(
+            f"Input {error_path!r} path is not a file: {path}",
+            error_path=error_path,
+            detail="path is not a file",
+        )
     try:
         return path.read_text(encoding="utf-8")
+    except UnicodeDecodeError as error:
+        raise InputConversionError(
+            f"Input {error_path!r} path is not valid UTF-8: {path}",
+            error_path=error_path,
+            detail="file is not valid UTF-8",
+        ) from error
     except OSError as error:
-        raise ValueError(f"Input {error_path!r} path could not be read: {path}: {error}") from error
+        raise InputConversionError(
+            f"Input {error_path!r} path could not be read: {path}: {error}",
+            error_path=error_path,
+            detail="file could not be read",
+        ) from error
 
 
 class ConfigStatus(StrEnum):
