@@ -1173,13 +1173,8 @@ def create_http_client(
 ) -> HTTPClient:
     """Construct the HTTP client, using the backend-neutral contract when agnostic is set.
 
-    `backend` applies only when `agnostic` is set and defaults to `requests`. An unsupported selection or a
-    missing dependency for `httpx2` raises `ConfigurationError` instead of falling back.
-
-    Set `aia_chasing_max_depth` to `0` to disable Authority Information Access (AIA) issuer lookups after a TLS error.
-    `tls_server_name` overrides the origin's TLS name unless Host-header mode is in use. `tls_verify_proxy` verifies
-    HTTPS proxies separately using system trust. `tls_client_cert_error`, if given, classifies local client
-    certificate and key loading failures without changing handshake or request errors.
+    `tls_verify_proxy` verifies HTTPS proxies separately using system trust. `tls_client_cert_error`, if given,
+    classifies local client certificate and key loading failures without changing handshake or request errors.
     `auth_token_validator` is called with the resolved `auth_token` before the token is first read.
     """
     wrapper = RequestsWrapper

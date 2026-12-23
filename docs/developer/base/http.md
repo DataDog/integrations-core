@@ -106,6 +106,19 @@ Some options can be set globally in `init_config` (with `instances` taking prece
 For complete documentation of every option, see the associated configuration templates for the
 [instances][config-spec-template-instances-http] and [init_config][config-spec-template-init-config-http] sections.
 
+### HTTP client factory options
+
+The module-level `datadog_checks.base.utils.http.create_http_client()` factory accepts these Python keyword arguments,
+not YAML options:
+
+- The `backend` argument defaults to `requests` and only applies when `agnostic=True`. An unsupported backend or a
+  missing dependency for `httpx2` raises `ConfigurationError` rather than falling back. To select a backend for a check
+  through configuration, see [Selecting the experimental httpx2 backend](#selecting-the-experimental-httpx2-backend).
+- The `aia_chasing_max_depth` argument limits how far the client follows Authority Information Access (AIA) issuer links
+  to recover missing intermediate certificates after a TLS error. Set it to `0` to disable those lookups.
+- The `tls_server_name` argument overrides the origin name used for SNI and certificate verification without changing
+  the connection target or HTTP `Host` header. It does not apply when `tls_use_host_header` is active.
+
 ## Disabling authentication
 
 Call `self.http.disable_auth()` to suppress the client's configured `auth` (such as Basic credentials) and automatic `.netrc`
