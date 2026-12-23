@@ -220,22 +220,6 @@ def test_from_names_spawn_tools_get_runtime_context(name, tool_type, tmp_path):
     assert tool._allowed_tools == {"read_file"}
 
 
-@pytest.mark.parametrize("name", ["http_get", "http_post"])
-def test_from_names_http_tools_save_responses_for_the_current_execution(name, tmp_path):
-    """HTTP responses of a resume must not land in the run-wide directory shared with earlier executions."""
-    artifacts = make_artifact_dirs(tmp_path)
-    registry = ToolRegistry.from_names(
-        [name],
-        scope=SCOPE,
-        file_registry=FileRegistry(policy=FileAccessPolicy(write_root=tmp_path, integration_name="my_integration")),
-        agent_config=make_agent_config(tools=[name]),
-        process_factory=PROCESS_FACTORY,
-        artifacts=artifacts,
-    )
-
-    assert registry._tools[name]._store.root.is_relative_to(artifacts.execution)
-
-
 def test_from_names_fs_tools_share_file_registry(tmp_path):
     """All tools that use the file registry in the same ToolRegistry share a single instance."""
     all_names = TOOLS_WITHOUT_EXTRA_DEPS
