@@ -90,7 +90,9 @@ def nova_root(min_version: str, max_version: str) -> dict:
     return {'version': {'id': 'v2.1', 'status': 'CURRENT', 'min_version': min_version, 'version': max_version}}
 
 
-def make_api(roots: dict[str, dict], negotiate: bool = True, **microversions: str) -> tuple[ApiRest, mock.MagicMock]:
+def make_api(
+    roots: dict[str, dict], negotiate: bool = True, **microversions: str | None
+) -> tuple[ApiRest, mock.MagicMock]:
     """`ApiRest` scoped to `project`, whose service roots answer with `roots` (a URL missing from it answers 404)."""
 
     def get(url: str, **kwargs) -> MockResponse:
@@ -101,6 +103,7 @@ def make_api(roots: dict[str, dict], negotiate: bool = True, **microversions: st
         return MockResponse(json_data={})
 
     http = mock.MagicMock()
+    http.options = {'headers': {}}
     http.get.side_effect = get
     config = mock.MagicMock(
         paginated_limit=None,
@@ -281,7 +284,7 @@ def test_versioned_glance_and_ironic_catalogs(file_mode: bool, suffix: str):
     baremetal_root = ironic if file_mode else f'{ironic}{suffix}/v1'
     api, http = make_api(
         {
-            ironic + suffix: {'version': {'id': 'v1', 'min_version': '1.1', 'version': '1.80'}},
+            ironic + suffix: {'version': {'id': 'v1', 'min_version': '1.1', 'version': '1.42'}},
             image_root + '/images': {'images': [{'id': 'image'}]},
             image_root + '/images/image/members': {'members': [{'member_id': 'member'}]},
             baremetal_root + '/nodes/detail': {'nodes': [{'uuid': 'node', 'provision_state': 'active'}]},
@@ -304,8 +307,36 @@ def test_versioned_glance_and_ironic_catalogs(file_mode: bool, suffix: str):
     assert api.get_baremetal_ports() == [{'uuid': 'port'}]
     assert [call.args[0] for call in http.get.call_args_list].count(ironic + suffix) == int(file_mode)
     assert headers_sent(http, baremetal_root + '/nodes/detail') == (
-        {'OpenStack-API-Version': 'baremetal 1.80', 'X-OpenStack-Ironic-API-Version': '1.80'} if file_mode else None
+        {'OpenStack-API-Version': 'baremetal 1.42', 'X-OpenStack-Ironic-API-Version': '1.42'} if file_mode else None
     )
+
+
+@pytest.mark.parametrize(
+    ('file_mode', 'configured', 'server_max', 'path', 'negotiated'),
+    [
+        pytest.param(True, '1.80', '1.42', '/v1/nodes/detail', '1.42', id='server cap below cutoff'),
+        pytest.param(True, '1.42', '1.43', '/v1/nodes', '1.43', id='first version with detail query'),
+        pytest.param(True, None, '1.109', '/v1/nodes', '1.109', id='three-digit minor version'),
+        pytest.param(True, '1.80', None, '/v1/nodes', None, id='discovery fails'),
+        pytest.param(False, '1.42', '1.109', '/v1/nodes/detail', None, id='direct legacy route'),
+        pytest.param(False, '1.80', '1.42', '/v1/nodes', None, id='direct detail query'),
+    ],
+)
+def test_ironic_nodes_path_matches_microversion(
+    file_mode: bool, configured: str | None, server_max: str | None, path: str, negotiated: str | None
+):
+    # Ironic rejects the detail query below 1.43, even when the configured version is higher.
+    url = BAREMETAL_ROOT + path
+    responses = {url: {'nodes': [{'uuid': 'node', 'provision_state': 'active'}]}}
+    if server_max:
+        responses[BAREMETAL_ROOT] = {'default_version': {'id': 'v1', 'min_version': '1.1', 'version': server_max}}
+    api, http = make_api(responses, negotiate=file_mode, ironic=configured)
+
+    assert api.get_baremetal_nodes() == [{'uuid': 'node', 'provision_state': 'active'}]
+    assert [call.args[0] for call in http.get.call_args_list] == ([BAREMETAL_ROOT] if file_mode else []) + [url]
+    assert http.get.call_args.kwargs['params'] == ({'detail': True} if path == '/v1/nodes' else {})
+    request_headers = http.options['headers'] | (http.get.call_args.kwargs['extra_headers'] or {})
+    assert request_headers['X-OpenStack-Ironic-API-Version'] == (negotiated or configured)
 
 
 @pytest.mark.parametrize(
@@ -375,6 +406,67 @@ def test_nova_discovered_resource_url(file_mode: bool, catalog_url: str, adverti
 
 
 @pytest.mark.parametrize(
+    ('file_mode', 'network_suffix', 'load_balancer_suffix', 'network_version', 'load_balancer_version'),
+    [
+        pytest.param(True, '/v2.0/', '/v2/', '/v2.0', '/v2', id='versioned catalog'),
+        pytest.param(True, '/v2.0', '/v2.0/', '/v2.0', '/v2.0', id='octavia version alias'),
+        pytest.param(True, '', '', '/v2.0', '/v2', id='unversioned catalog'),
+        pytest.param(False, '/v2.0', '/v2.0', '/v2.0/v2.0', '/v2.0/v2', id='direct config unchanged'),
+    ],
+)
+def test_network_and_load_balancer_catalog_versions(
+    file_mode: bool, network_suffix: str, load_balancer_suffix: str, network_version: str, load_balancer_version: str
+):
+    # Every collector needs the catalog's proxy prefix and version without adding a second version.
+    network = 'http://127.0.0.1:9696/proxy/neutron'
+    load_balancer = 'http://127.0.0.1:9876/proxy/octavia'
+    api, http = make_api({}, negotiate=file_mode)
+    api._catalog = Catalog(
+        [
+            {'type': 'network', 'endpoints': [{'interface': 'public', 'url': network + network_suffix}]},
+            {
+                'type': 'load-balancer',
+                'endpoints': [{'interface': 'public', 'url': load_balancer + load_balancer_suffix}],
+            },
+        ],
+        'public',
+        None,
+    )
+
+    api.get_network_agents()
+    api.get_network_networks('project')
+    api.get_network_quota('project')
+    api.get_load_balancer_loadbalancers('project')
+    api.get_load_balancer_loadbalancer_stats('lb')
+    api.get_load_balancer_listeners('project')
+    api.get_load_balancer_listener_stats('listener')
+    api.get_load_balancer_pools('project')
+    api.get_load_balancer_pool_members('pool', 'project')
+    api.get_load_balancer_healthmonitors('project')
+    api.get_load_balancer_quotas('project')
+    api.get_load_balancer_amphorae('project')
+    api.get_load_balancer_amphora_stats('amphora')
+
+    assert [call.args[0] for call in http.get.call_args_list] == [
+        f'{network}{network_version}{path}' for path in ('/agents', '/networks', '/quotas/project')
+    ] + [
+        f'{load_balancer}{load_balancer_version}{path}'
+        for path in (
+            '/lbaas/loadbalancers',
+            '/lbaas/loadbalancers/lb/stats',
+            '/lbaas/listeners',
+            '/lbaas/listeners/listener/stats',
+            '/lbaas/pools',
+            '/lbaas/pools/pool/members',
+            '/lbaas/healthmonitors',
+            '/lbaas/quotas',
+            '/octavia/amphorae',
+            '/octavia/amphorae/amphora/stats',
+        )
+    ]
+
+
+@pytest.mark.parametrize(
     ('resource', 'path'), [('members', '/pools/pool/members'), ('healthmonitors', '/healthmonitors')]
 )
 @pytest.mark.parametrize('file_mode', [True, False], ids=['clouds.yaml', 'direct config'])
@@ -411,6 +503,37 @@ def test_octavia_member_and_healthmonitor_pagination(resource: str, path: str, f
     assert queries == [{'project_id': 'project'}] + (
         [{'project_id': 'project', 'marker': 'first'}] if file_mode else []
     )
+
+
+@pytest.mark.parametrize('terminal_links', [[], [{'rel': 'previous'}]], ids=['empty links', 'no next link'])
+@pytest.mark.parametrize('limit', [None, 1], ids=['default', 'explicit limit'])
+def test_heat_pagination_terminal_links(terminal_links: list[dict[str, str]], limit: int | None):
+    # Heat's terminal links do not imply another page when no limit is configured.
+    endpoint = 'http://127.0.0.1:8004/v1/project'
+    url = endpoint + '/stacks'
+    api, http = make_api({})
+    api._catalog = Catalog(
+        [{'type': 'orchestration', 'endpoints': [{'interface': 'public', 'url': endpoint}]}], 'public', None
+    )
+    api.config.paginated_limit = limit
+    pages = {
+        None: {'stacks': [{'id': 'first'}], 'links': [{'rel': 'next', 'href': f'{url}?marker=first'}]},
+        'first': {'stacks': [{'id': 'second'}], 'links': terminal_links},
+        'second': {'stacks': []},
+    }
+    markers = []
+
+    def get(request_url: str, *, params: dict[str, int | str], **kwargs) -> MockResponse:
+        assert request_url == url
+        assert params.get('limit') == limit
+        marker = params.get('marker')
+        markers.append(marker)
+        return MockResponse(json_data=pages[marker])
+
+    http.get.side_effect = get
+
+    assert api.get_heat_stacks('project') == [{'id': 'first'}, {'id': 'second'}]
+    assert markers == ([None, 'first'] if limit is None else [None, 'first', 'second'])
 
 
 @pytest.mark.parametrize(

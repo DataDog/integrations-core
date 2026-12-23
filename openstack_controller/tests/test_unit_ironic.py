@@ -1139,7 +1139,8 @@ def test_clouds_yaml_requests_nodes_at_supported_microversion(aggregator, check,
     """File-based requests cap the preferred Ironic node microversion at the server maximum of 1.80."""
     dd_run_check(check)
 
-    nodes_requests = [c for c in mock_http_get.call_args_list if c.args[0].endswith('/baremetal/v1/nodes/detail')]
+    nodes_requests = [c for c in mock_http_get.call_args_list if c.args[0].endswith('/baremetal/v1/nodes')]
     assert nodes_requests
+    assert all(c.kwargs['params']['detail'] is True for c in nodes_requests)
     assert all(c.kwargs['headers']['X-OpenStack-Ironic-API-Version'] == '1.80' for c in nodes_requests)
     aggregator.assert_metric_has_tag('openstack.ironic.node.count', 'node_name:node-0')
