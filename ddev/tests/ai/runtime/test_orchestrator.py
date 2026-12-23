@@ -481,23 +481,33 @@ async def test_fresh_launch_replaces_a_symlinked_run_directory_without_following
 
 
 @pytest.mark.parametrize("resume", [False, True], ids=["fresh", "resume"])
-async def test_launch_refuses_a_run_directory_that_moved(
-    linear_flow, make_orchestrator, tmp_path_factory, resume: bool
+@pytest.mark.parametrize(
+    "redirect_before_setup, reason",
+    [(True, "outside repository"), (False, "location changed")],
+    ids=["before-setup", "after-setup"],
+)
+async def test_launch_refuses_a_redirected_run_parent(
+    linear_flow, make_orchestrator, tmp_path_factory, resume: bool, redirect_before_setup: bool, reason: str
 ):
-    """A swapped parent symlink must not redirect a fresh launch or resume to another directory."""
-    runs = linear_flow / "runs"
-    runs.mkdir()
-    orchestrator, _, _ = make_orchestrator(linear_flow, run_paths=RunPaths(runs / "demo"), resume=resume)
+    """A redirected parent must not authorize cleanup or writes outside the repository."""
     outside = tmp_path_factory.mktemp("outside")
     keep = outside / "demo" / "keep.txt"
     keep.parent.mkdir()
     keep.write_text("keep")
-    runs.rmdir()
-    runs.symlink_to(outside, target_is_directory=True)
+    runs = linear_flow / "runs"
+    if redirect_before_setup:
+        runs.symlink_to(outside, target_is_directory=True)
+    else:
+        runs.mkdir()
+    orchestrator, _, _ = make_orchestrator(linear_flow, run_paths=RunPaths(runs / "demo"), resume=resume)
+    if not redirect_before_setup:
+        runs.rmdir()
+        runs.symlink_to(outside, target_is_directory=True)
 
-    with pytest.raises(ValueError, match="location changed"):
+    with pytest.raises(ValueError, match=reason):
         await orchestrator.on_initialize()
 
+    assert list(keep.parent.iterdir()) == [keep]
     assert keep.read_text() == "keep"
 
 

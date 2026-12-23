@@ -37,7 +37,7 @@ async def test_existing_file_is_never_overwritten_and_failed_save_leaves_nothing
     store = ResponseStore(tmp_path / "exec")
     fixed = uuid.UUID(int=0)
     suffix = ".txt" if streamed and existing_suffix == ".json" else existing_suffix
-    existing = store.root / f"{SAVED_AT:%Y%m%dT%H%M%S.%fZ}-get-{fixed.hex[:8]}{suffix}"
+    existing = store.root / f"000000000001-{SAVED_AT:%Y%m%dT%H%M%S.%fZ}-get-{fixed.hex[:8]}{suffix}"
     existing.parent.mkdir(parents=True)
     existing.write_text("earlier evidence")
 
@@ -45,6 +45,7 @@ async def test_existing_file_is_never_overwritten_and_failed_save_leaves_nothing
         yield b"new"
 
     with (
+        patch("ddev.ai.tools.http.response_store._response_sequence", iter([1])),
         patch("ddev.ai.tools.http.response_store.uuid.uuid4", return_value=fixed),
         patch("ddev.ai.tools.http.response_store.datetime") as clock,
     ):
@@ -65,8 +66,10 @@ def test_stores_sharing_a_directory_name_responses_in_save_order(tmp_path: Path)
     """Every HTTP tool builds its own store over the same directory, so names must not depend on one instance."""
     first, second = ResponseStore(tmp_path / "exec"), ResponseStore(tmp_path / "exec")
 
+    # Equal timestamps and a clock rollback must not let a later response sort first.
     with patch("ddev.ai.tools.http.response_store.datetime") as clock:
-        clock.now.side_effect = [SAVED_AT + timedelta(microseconds=n) for n in range(4)]
+        earlier = SAVED_AT - timedelta(seconds=1)
+        clock.now.side_effect = [SAVED_AT, earlier, earlier, SAVED_AT]
         saved = [save(store, str(n)).path for n, store in enumerate([first, second, first, second])]
 
     assert sorted(saved) == saved

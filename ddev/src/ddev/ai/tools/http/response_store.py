@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import codecs
+import itertools
 import json
 import uuid
 from collections.abc import AsyncIterator
@@ -14,6 +15,9 @@ from pathlib import Path
 from pydantic import JsonValue
 
 from ddev.ai.tools.core.artifacts import ArtifactDirs
+
+# All stores in one execution run in the same process. A resume gets a new directory.
+_response_sequence = itertools.count(1)
 
 
 class ResponseStoreError(Exception):
@@ -30,8 +34,8 @@ class SavedResponse:
 class ResponseStore:
     """Writes HTTP response snapshots and their metadata sidecars into one directory.
 
-    The store keeps no state in memory, so every HTTP tool can have its own instance over the same
-    directory. File names start with the save time, so they sort in the order the responses were saved.
+    A shared sequence orders files across tools by when each save starts, even if the clock
+    repeats or moves backwards. The timestamp is for display only.
     The store never overwrites existing files and returns a path only after both the body and its
     sidecar were written.
     Failed streaming saves remove their own partial artifacts.
@@ -120,7 +124,8 @@ class ResponseStore:
                 path.unlink(missing_ok=True)
 
     def _paths(self, *, suffix: str, stem: str) -> tuple[Path, Path]:
-        name = f"{datetime.now(UTC):%Y%m%dT%H%M%S.%fZ}-{stem}-{uuid.uuid4().hex[:8]}"
+        sequence = next(_response_sequence)
+        name = f"{sequence:012d}-{datetime.now(UTC):%Y%m%dT%H%M%S.%fZ}-{stem}-{uuid.uuid4().hex[:8]}"
         path = self._root / f"{name}{suffix}"
         metadata_path = self._root / f"{name}.meta.json"
         try:
