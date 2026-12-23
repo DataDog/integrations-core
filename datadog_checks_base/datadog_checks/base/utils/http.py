@@ -1171,11 +1171,20 @@ def create_http_client(
     tls_client_cert_error: type[Exception] | None = None,
     auth_token_validator: Callable[[Any], None] | None = None,
 ) -> HTTPClient:
-    """Construct the HTTP client, using the backend-neutral contract when agnostic is set.
+    """Create an HTTP client from integration settings.
 
-    `tls_verify_proxy` verifies HTTPS proxies separately using system trust. `tls_client_cert_error`, if given,
-    classifies local client certificate and key loading failures without changing handshake or request errors.
-    `auth_token_validator` is called with the resolved `auth_token` before the token is first read.
+    Parameters:
+        instance: Settings for a single check instance.
+        init_config: Check-wide defaults for supported settings.
+        remapper: Mapping from integration-specific names to standard HTTP options.
+        logger: Logger for HTTP client diagnostics.
+        agnostic: Use backend-neutral responses and errors.
+        backend: Select the transport for backend-neutral clients.
+        aia_chasing_max_depth: Limit how far to follow certificate issuer links after a TLS error.
+        tls_server_name: Override the origin TLS name unless Host-header mode is active.
+        tls_verify_proxy: Verify HTTPS proxies separately using system trust.
+        tls_client_cert_error: Exception type for local client certificate or key loading failures.
+        auth_token_validator: Callback that validates the resolved `auth_token` before the first token read.
     """
     wrapper = RequestsWrapper
     if agnostic and backend != 'requests':
