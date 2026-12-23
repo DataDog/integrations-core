@@ -3,10 +3,12 @@
 # Licensed under a 3-clause BSD style license (see LICENSE)
 
 import re
+from collections.abc import Mapping
 from typing import Any, Literal
 from urllib.parse import urljoin, urlsplit, urlunsplit
 
 from datadog_checks.base.utils.http_exceptions import HTTPClientError
+from datadog_checks.base.utils.http_protocol import HTTPRequestOptions
 from datadog_checks.openstack_controller.api.api import Api
 from datadog_checks.openstack_controller.api.catalog import Catalog
 from datadog_checks.openstack_controller.components.component import Component
@@ -211,19 +213,19 @@ class ApiRest(Api):
             self.log.debug("adding OpenStack-API-Version header to `%s`", self.config.cinder_microversion)
             self.http.set_header('OpenStack-API-Version', self.config.cinder_microversion)
 
-    def _microversion_headers(self, service: MicroversionService, resource: str) -> dict[str, str] | None:
-        """Return headers for a supported resource preference, or None to keep the instance headers."""
+    def _microversion_headers(self, service: MicroversionService, resource: str) -> dict[str, str]:
+        """Return overrides for a supported resource preference, or an empty mapping to keep instance headers."""
         preferred_version = RESOURCE_MICROVERSIONS[service].get(resource)
         if not self.config.negotiate_microversions or preferred_version is None:
-            return None
+            return {}
         version_data = self._service_version(service)
         server_min = parse_microversion(version_data.get('min_version'))
         server_max = parse_microversion(version_data.get('version'))
         if server_min is None or server_max is None:
-            return None
+            return {}
         version = min(preferred_version, server_max)
         if version < server_min:
-            return None
+            return {}
         version = format_microversion(version)
         headers = {'OpenStack-API-Version': f'{service} {version}'}
         if service == 'compute':
@@ -536,12 +538,14 @@ class ApiRest(Api):
         marker_name,
         next_signifier='next',
         params=None,
-        extra_headers=None,
+        extra_headers: Mapping[str, str] | None = None,
         *,
         use_configured_limit: bool = True,
     ):
+        header_options: HTTPRequestOptions = {'extra_headers': extra_headers} if extra_headers else {}
+
         def make_request(url, params):
-            resp = self.http.get(url, params=params, extra_headers=extra_headers)
+            resp = self.http.get(url, params=params, **header_options)
             resp.raise_for_status()
             response_json = resp.json()
             return response_json

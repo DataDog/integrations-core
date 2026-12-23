@@ -6,6 +6,7 @@ from collections.abc import Callable
 
 import pytest
 from openstack.exceptions import NotFoundException
+from pytest_mock import MockerFixture
 
 from datadog_checks.base.stubs.aggregator import AggregatorStub
 from datadog_checks.base.stubs.http import FakeHTTPClient, FakeHTTPResponse
@@ -25,7 +26,10 @@ CATALOG = [
 
 
 def test_legacy_direct_refreshes_token_after_401(
-    fake_http, dd_run_check, aggregator, record_http_get_headers: list[tuple[str, HTTPHeaders]]
+    fake_http: FakeHTTPClient,
+    dd_run_check: Callable[..., None],
+    aggregator: AggregatorStub,
+    record_http_get_headers: list[tuple[str, HTTPHeaders]],
 ):
     for token in ('first', 'second'):
         for scoped in (False, True):
@@ -111,7 +115,9 @@ def test_legacy_direct_reports_missing_unscoped_token(
     aggregator.assert_service_check('openstack.keystone.api.up', status=check.CRITICAL)
 
 
-def test_legacy_cloud_still_uses_sdk_connection(fake_http, monkeypatch, mocker):
+def test_legacy_cloud_still_uses_sdk_connection(
+    fake_http: FakeHTTPClient, monkeypatch: pytest.MonkeyPatch, mocker: MockerFixture
+):
     monkeypatch.setenv('OS_CLIENT_CONFIG_FILE', '/fixture/previous.yaml')
     connect = mocker.patch('datadog_checks.openstack_controller.legacy.api.connection.Connection')
     sdk = connect.return_value
@@ -131,7 +137,9 @@ def test_legacy_cloud_still_uses_sdk_connection(fake_http, monkeypatch, mocker):
     assert fake_http.requests == []
 
 
-def test_legacy_sdk_404_still_reports_nova_warning(dd_run_check, mocker, caplog):
+def test_legacy_sdk_404_still_reports_nova_warning(
+    dd_run_check: Callable[..., None], mocker: MockerFixture, caplog: pytest.LogCaptureFixture
+):
     instance = {'name': 'legacy', 'keystone_server_url': ROOT, 'openstack_cloud_name': 'monitoring'}
     check = OpenStackControllerCheck('openstack_controller', {}, [instance])
     connect = mocker.patch('datadog_checks.openstack_controller.legacy.api.connection.Connection')

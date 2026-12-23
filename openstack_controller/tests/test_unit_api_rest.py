@@ -55,6 +55,7 @@ def test_paginated_request_without_limit(
 
     assert [item['id'] for item in items] == expected_ids
     assert all('limit' not in call.kwargs['params'] for call in http.get.call_args_list)
+    assert all(call.kwargs.get('extra_headers', {}) == {} for call in http.get.call_args_list)
 
 
 def test_paginated_request_stops_when_marker_does_not_advance():
@@ -580,7 +581,7 @@ def test_heat_pagination_terminal_links(terminal_links: list[dict[str, str]], li
             lambda api: api.get_compute_server_diagnostics('server'),
             COMPUTE_ROOT + '/servers/server/diagnostics',
             {COMPUTE_ROOT: nova_root('2.50', '2.93')},
-            None,
+            {},
             id='preferred version below the server minimum',
         ),
         pytest.param(

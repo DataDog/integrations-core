@@ -170,18 +170,21 @@ def get_url_path(url):
     return parsed_url.path + "?" + parsed_url.query if parsed_url.query else parsed_url.path
 
 
+def _snapshot_http_headers(
+    client: FakeHTTPClient, headers: Mapping[str, str] | None, extra_headers: Mapping[str, str] | None
+) -> HTTPHeaders:
+    # Normalize before merging: an override can use different casing from the client default.
+    sources = (client.options['headers'], headers, extra_headers)
+    return HTTPHeaders({name.lower(): value for source in sources if source for name, value in source.items()})
+
+
 @pytest.fixture
 def record_http_get_headers(mocker: MockerFixture) -> list[tuple[str, HTTPHeaders]]:
     recorded: list[tuple[str, HTTPHeaders]] = []
     get = FakeHTTPClient.get
 
     def record(client: FakeHTTPClient, url: str, **options: Unpack[HTTPRequestOptions]) -> HTTPResponse:
-        # The fake records explicit options, so snapshot inherited headers before they can change.
-        header_sources = (client.options['headers'], options.get('headers'), options.get('extra_headers'))
-        headers = HTTPHeaders(
-            {name.lower(): value for source in header_sources if source for name, value in source.items()}
-        )
-        recorded.append((url, headers))
+        recorded.append((url, _snapshot_http_headers(client, options.get('headers'), options.get('extra_headers'))))
         return get(client, url, **options)
 
     mocker.patch.object(FakeHTTPClient, 'get', autospec=True, side_effect=record)
@@ -217,14 +220,14 @@ def mock_http_get(
         url: str,
         *,
         params: Mapping[str, Any] | None = None,
+        headers: Mapping[str, str] | None = None,
         extra_headers: Mapping[str, str] | None = None,
         **options: Any,
     ) -> HTTPResponse:
-        # Snapshot headers and parameters at the request boundary before auth or pagination changes them.
-        headers = {**client.options['headers'], **(extra_headers or {})}
+        # Snapshot pagination parameters before the next page changes them.
         if params is not None:
             options['params'] = dict(params)
-        return mock_get(url, headers=headers, **options)
+        return mock_get(url, headers=_snapshot_http_headers(client, headers, extra_headers), **options)
 
     mocker.patch.object(FakeHTTPClient, 'get', autospec=True, side_effect=answer)
     return mock_get
@@ -259,8 +262,15 @@ def mock_http_post(
 
     mock_post = mock.MagicMock(side_effect=post)
 
-    def answer(client: FakeHTTPClient, url: str, **options: Any) -> HTTPResponse:
-        return mock_post(url, headers=dict(client.options['headers']), **options)
+    def answer(
+        client: FakeHTTPClient,
+        url: str,
+        *,
+        headers: Mapping[str, str] | None = None,
+        extra_headers: Mapping[str, str] | None = None,
+        **options: Any,
+    ) -> HTTPResponse:
+        return mock_post(url, headers=_snapshot_http_headers(client, headers, extra_headers), **options)
 
     mocker.patch.object(FakeHTTPClient, 'post', autospec=True, side_effect=answer)
     return mock_post
