@@ -95,15 +95,14 @@ def default_for_multi_item(flow_input: FlowInput, index: int) -> object | None:
 
 def load_flow_inputs(path: str | PathLike[str], flow_lookup: FlowLookup) -> LoadedFlowInputs:
     """Read a versioned JSON inputs file, resolve its flow, and convert inputs once."""
-    source = Path(path).resolve()
+    try:
+        source = Path(path).resolve()
+    except (OSError, ValueError) as error:
+        raise FlowInputError("input path is not valid") from error
+
     raw_document = _read_json_document(source)
     version, flow_name, raw_inputs = _parse_envelope(raw_document)
-
-    try:
-        flow = flow_lookup.get_flow(flow_name)
-    except ConfigError as error:
-        raise FlowInputError(str(error), field="flow") from error
-
+    flow = _lookup_flow(flow_lookup, flow_name)
     values = prepare_flow_inputs(flow, raw_inputs, base_dir=source.parent)
     return LoadedFlowInputs(version=version, flow=flow, values=values, source=source)
 
@@ -128,14 +127,9 @@ def prepare_flow_inputs(
     for flow_input in flow.inputs:
         field_path = f"inputs.{flow_input.name}"
         if flow_input.name not in raw_inputs:
-            if flow_input.default is not None:
-                if flow_input.required:
-                    prepared[flow_input.name] = flow_input.default
-            elif flow_input.required:
-                raise FlowInputError("required input is missing", field=field_path)
-            continue
-
-        normalized = _prepare_input_value(flow_input, raw_inputs[flow_input.name], field_path, base_dir=base_dir)
+            normalized = _prepare_omitted_input(flow_input, field_path)
+        else:
+            normalized = _prepare_input_value(flow_input, raw_inputs[flow_input.name], field_path, base_dir=base_dir)
         if normalized is not None:
             prepared[flow_input.name] = normalized
 
@@ -144,13 +138,28 @@ def prepare_flow_inputs(
     except InputConversionError as error:
         raise FlowInputError(error.detail, field=f"inputs.{error.error_path}") from error
     except ValueError as error:
-        raise FlowInputError(str(error), field="inputs") from error
+        raise FlowInputError("invalid input value", field="inputs") from error
+
+
+def _lookup_flow(flow_lookup: FlowLookup, flow_name: str) -> ResolvedFlow:
+    try:
+        return flow_lookup.get_flow(flow_name)
+    except ConfigError as error:
+        flows = getattr(flow_lookup, "flows", None)
+        if isinstance(flows, Mapping) and flow_name in flows:
+            raise FlowInputError("flow configuration is invalid", field="flow") from error
+        raise FlowInputError("unknown flow", field="flow") from error
 
 
 def _read_json_document(path: Path) -> object:
-    if not path.exists():
+    try:
+        exists = path.exists()
+        is_file = path.is_file() if exists else False
+    except (OSError, ValueError) as error:
+        raise FlowInputError("input path is not valid") from error
+    if not exists:
         raise FlowInputError("input file does not exist")
-    if not path.is_file():
+    if not is_file:
         raise FlowInputError("input path is not a file")
     try:
         text = path.read_text(encoding="utf-8")
@@ -167,6 +176,8 @@ def _read_json_document(path: Path) -> object:
         )
     except json.JSONDecodeError as error:
         raise FlowInputError(f"invalid JSON at line {error.lineno}, column {error.colno}: {error.msg}") from error
+    except ValueError as error:
+        raise FlowInputError("invalid JSON numeric value") from error
 
     _check_duplicate_keys(raw, path="")
     return raw
@@ -227,6 +238,31 @@ def _parse_envelope(raw: object) -> tuple[int, str, Mapping[str, object]]:
     return version, flow_name, raw_inputs
 
 
+def _prepare_omitted_input(flow_input: FlowInput, field_path: str) -> object | None:
+    if flow_input.default is not None:
+        if flow_input.multi and flow_input.input_type is InputType.OBJECT and isinstance(flow_input.default, list):
+            return [_apply_object_defaults(flow_input.fields, item) for item in flow_input.default]
+        if not flow_input.multi and flow_input.input_type is InputType.OBJECT:
+            return _apply_object_defaults(flow_input.fields, flow_input.default)
+        return flow_input.default if flow_input.required else None
+    if flow_input.required:
+        raise FlowInputError("required input is missing", field=field_path)
+    if not flow_input.multi and flow_input.input_type is InputType.BOOLEAN:
+        return default_boolean_value(None)
+    return None
+
+
+def _apply_object_defaults(fields: list[FlowInputField], object_default: object | None) -> dict[str, object]:
+    prepared: dict[str, object] = {}
+    for child in fields:
+        effective_default = default_for_object_field(object_default, child)
+        if effective_default is not None:
+            prepared[child.name] = effective_default
+        elif not child.required and child.input_type is InputType.BOOLEAN:
+            prepared[child.name] = default_boolean_value(None)
+    return prepared
+
+
 def _prepare_input_value(
     flow_input: FlowInput,
     raw_value: object,
@@ -237,7 +273,7 @@ def _prepare_input_value(
     if raw_value is None:
         if flow_input.required:
             raise FlowInputError("required input cannot be null", field=field_path)
-        return None
+        return _prepare_omitted_input(flow_input, field_path)
 
     if flow_input.multi:
         if not isinstance(raw_value, list):
@@ -245,14 +281,23 @@ def _prepare_input_value(
         if not raw_value:
             if flow_input.required:
                 raise FlowInputError("required input must contain at least one item", field=field_path)
-            return None
+            return _prepare_omitted_input(flow_input, field_path)
         items: list[object] = []
         for index, item in enumerate(raw_value):
             item_path = f"{field_path}[{index}]"
             if item is None:
                 raise FlowInputError("item cannot be null", field=item_path)
             if flow_input.input_type is InputType.OBJECT:
-                items.append(_prepare_object_value(flow_input.fields, item, item_path, base_dir=base_dir))
+                item_default = default_for_multi_item(flow_input, index)
+                items.append(
+                    _prepare_object_value(
+                        flow_input.fields,
+                        item,
+                        item_path,
+                        object_default=item_default,
+                        base_dir=base_dir,
+                    )
+                )
             else:
                 normalized_item = _prepare_scalar_value(
                     flow_input.input_type,
@@ -265,7 +310,13 @@ def _prepare_input_value(
         return items
 
     if flow_input.input_type is InputType.OBJECT:
-        return _prepare_object_value(flow_input.fields, raw_value, field_path, base_dir=base_dir)
+        return _prepare_object_value(
+            flow_input.fields,
+            raw_value,
+            field_path,
+            object_default=flow_input.default,
+            base_dir=base_dir,
+        )
 
     return _prepare_scalar_value(
         flow_input.input_type,
@@ -281,6 +332,7 @@ def _prepare_object_value(
     raw_value: object,
     field_path: str,
     *,
+    object_default: object | None,
     base_dir: Path | None,
 ) -> dict[str, object]:
     if not isinstance(raw_value, Mapping):
@@ -294,18 +346,24 @@ def _prepare_object_value(
     prepared: dict[str, object] = {}
     for child in fields:
         child_path = f"{field_path}.{child.name}"
+        effective_default = default_for_object_field(object_default, child)
         if child.name not in raw_value:
-            if child.default is not None:
-                if child.required:
-                    prepared[child.name] = child.default
+            if effective_default is not None:
+                prepared[child.name] = effective_default
             elif child.required:
                 raise FlowInputError("required field is missing", field=child_path)
+            elif child.input_type is InputType.BOOLEAN:
+                prepared[child.name] = default_boolean_value(None)
             continue
 
         raw_child = raw_value[child.name]
         if raw_child is None:
             if child.required:
                 raise FlowInputError("required field cannot be null", field=child_path)
+            if effective_default is not None:
+                prepared[child.name] = effective_default
+            elif child.input_type is InputType.BOOLEAN:
+                prepared[child.name] = default_boolean_value(None)
             continue
 
         normalized = _prepare_scalar_value(
@@ -315,7 +373,10 @@ def _prepare_object_value(
             required=child.required,
             base_dir=base_dir,
         )
-        if normalized is not None:
+        if normalized is None:
+            if effective_default is not None:
+                prepared[child.name] = effective_default
+        else:
             prepared[child.name] = normalized
     return prepared
 
@@ -339,16 +400,18 @@ def _prepare_scalar_value(
         case InputType.PATH:
             if not isinstance(raw_value, str):
                 raise FlowInputError("must be a path string", field=field_path)
+            if "\x00" in raw_value:
+                raise FlowInputError("must be a valid path", field=field_path)
             normalized = normalize_text_value(raw_value)
             if normalized is None:
                 if required:
                     raise FlowInputError("required value cannot be empty", field=field_path)
                 return None
-            return _resolve_input_path(normalized, base_dir=base_dir)
+            return _resolve_input_path(normalized, field_path=field_path, base_dir=base_dir)
         case InputType.NUMBER:
-            if not isinstance(raw_value, (int, float)) or isinstance(raw_value, bool):
+            if isinstance(raw_value, bool) or not isinstance(raw_value, (int, float)):
                 raise FlowInputError("must be a number", field=field_path)
-            if not math.isfinite(raw_value):
+            if isinstance(raw_value, float) and not math.isfinite(raw_value):
                 raise FlowInputError("must be a finite number", field=field_path)
             return raw_value
         case InputType.BOOLEAN:
@@ -359,8 +422,11 @@ def _prepare_scalar_value(
             assert_never(unexpected)
 
 
-def _resolve_input_path(raw_path: str, *, base_dir: Path | None) -> str:
-    candidate = Path(raw_path)
-    if base_dir is None or candidate.is_absolute():
-        return raw_path
-    return str((base_dir / candidate).resolve())
+def _resolve_input_path(raw_path: str, *, field_path: str, base_dir: Path | None) -> str:
+    try:
+        candidate = Path(raw_path)
+        if base_dir is None or candidate.is_absolute():
+            return raw_path
+        return str((base_dir / candidate).resolve())
+    except (OSError, ValueError) as error:
+        raise FlowInputError("must be a valid path", field=field_path) from error

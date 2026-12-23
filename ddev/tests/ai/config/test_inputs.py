@@ -618,6 +618,201 @@ def test_rejects_unreadable_content_file_with_field_path(tmp_path, case, expecte
     assert "inputs.prd" in str(exc_info.value)
 
 
+def test_partial_object_and_multi_defaults_preserve_parent_precedence_and_declared_paths(tmp_path, monkeypatch):
+    doc_dir = tmp_path / "doc"
+    other_cwd = tmp_path / "cwd"
+    other_cwd.mkdir()
+
+    flow = resolved_with_inputs(
+        "defaults_flow",
+        FlowInput(
+            name="server",
+            label="Server",
+            input_type=InputType.OBJECT,
+            required=False,
+            default={"host": "localhost", "port": 9000, "token": "from-parent", "config_dir": "declared/server"},
+            fields=[
+                {"name": "host", "label": "Host", "type": "string", "required": True},
+                {"name": "port", "label": "Port", "type": "number", "required": False, "default": 80},
+                {"name": "token", "label": "Token", "type": "string", "required": True},
+                {"name": "config_dir", "label": "Config dir", "type": "path", "required": False},
+                {"name": "tls", "label": "TLS", "type": "boolean", "required": False},
+            ],
+        ),
+        FlowInput(
+            name="endpoints",
+            label="Endpoints",
+            input_type=InputType.OBJECT,
+            multi=True,
+            required=True,
+            default=[
+                {"host": "first.local", "port": 9100, "config_dir": "declared/ep0"},
+                {"host": "second.local", "port": 9200, "config_dir": "declared/ep1"},
+            ],
+            fields=[
+                {"name": "host", "label": "Host", "type": "string", "required": True},
+                {"name": "port", "label": "Port", "type": "number", "required": False, "default": 80},
+                {"name": "config_dir", "label": "Config dir", "type": "path", "required": False},
+                {"name": "enabled", "label": "Enabled", "type": "boolean", "required": False},
+            ],
+        ),
+        FlowInput(name="dry_run", label="Dry run", input_type=InputType.BOOLEAN, required=False),
+    )
+
+    input_file = write_json(
+        doc_dir / "inputs.json",
+        {
+            "version": 1,
+            "flow": "defaults_flow",
+            "inputs": {
+                "server": {"host": "prod.example"},
+                "endpoints": [
+                    {"host": "app.example"},
+                    {"host": "jobs.example", "port": 0, "config_dir": "./ep1_dir", "enabled": False},
+                    {"host": "extra.example"},
+                ],
+            },
+        },
+    )
+
+    monkeypatch.chdir(other_cwd)
+    loaded = load_flow_inputs(input_file, DictFlowLookup({"defaults_flow": flow}))
+
+    assert loaded.values == {
+        "server": {
+            "host": "prod.example",
+            "port": "9000",
+            "token": "from-parent",
+            "config_dir": "declared/server",
+            "tls": "false",
+        },
+        "endpoints": [
+            {
+                "host": "app.example",
+                "port": "9100",
+                "config_dir": "declared/ep0",
+                "enabled": "false",
+            },
+            {
+                "host": "jobs.example",
+                "port": "0",
+                "config_dir": str((doc_dir / "ep1_dir").resolve()),
+                "enabled": "false",
+            },
+            {
+                "host": "extra.example",
+                "port": "80",
+                "enabled": "false",
+            },
+        ],
+        "dry_run": "false",
+    }
+
+
+def test_required_boolean_without_default_is_still_rejected_when_omitted():
+    flow = resolved_with_inputs(
+        "req_bool",
+        FlowInput(name="confirm", label="Confirm", input_type=InputType.BOOLEAN, required=True),
+    )
+
+    with pytest.raises(FlowInputError) as exc_info:
+        prepare_flow_inputs(flow, {})
+
+    assert exc_info.value.field == "inputs.confirm"
+
+
+def test_unknown_and_broken_flow_errors_do_not_echo_sentinel_or_unrelated_config_notes(tmp_path):
+    user_dir = tmp_path / "user_flows"
+    write(user_dir / "unrelated_broken.yaml", ":\n  - [unparseable\n")
+    write(
+        user_dir / "broken_sentinel_flow.yaml",
+        """\
+type: flow
+config:
+  name: SECRET_BROKEN_FLOW_SENTINEL
+  flow:
+    - phase: missing_phase
+""",
+    )
+    engine = build_core_engine(user_dirs=[user_dir])
+
+    unknown_file = write_json(
+        tmp_path / "unknown.json",
+        {"version": 1, "flow": "SECRET_UNKNOWN_FLOW_SENTINEL", "inputs": {}},
+    )
+    with pytest.raises(FlowInputError) as unknown_exc:
+        load_flow_inputs(unknown_file, engine)
+
+    assert unknown_exc.value.field == "flow"
+    assert "SECRET_UNKNOWN_FLOW_SENTINEL" not in str(unknown_exc.value)
+    assert "unrelated_broken.yaml" not in str(unknown_exc.value)
+
+    broken_file = write_json(
+        tmp_path / "broken.json",
+        {"version": 1, "flow": "SECRET_BROKEN_FLOW_SENTINEL", "inputs": {}},
+    )
+    with pytest.raises(FlowInputError, match="flow configuration is invalid") as broken_exc:
+        load_flow_inputs(broken_file, engine)
+
+    assert broken_exc.value.field == "flow"
+    assert "SECRET_BROKEN_FLOW_SENTINEL" not in str(broken_exc.value)
+    assert "missing_phase" not in str(broken_exc.value)
+
+
+def test_large_finite_json_integer_is_accepted_without_float_overflow(tmp_path):
+    large_int = 10**400
+    flow = resolved_with_inputs(
+        "big_num",
+        FlowInput(name="count", label="Count", input_type=InputType.NUMBER, required=True),
+    )
+    input_file = write_json(
+        tmp_path / "big.json",
+        {"version": 1, "flow": "big_num", "inputs": {"count": large_int}},
+    )
+
+    loaded = load_flow_inputs(input_file, DictFlowLookup({"big_num": flow}))
+
+    assert loaded.values == {"count": str(large_int)}
+
+
+def test_oversized_json_integer_literal_raises_flow_input_error(tmp_path):
+    input_file = tmp_path / "huge.json"
+    input_file.write_text(
+        '{"version": 1, "flow": "api", "inputs": {"max_timeout": ' + ("9" * 5000) + "}}",
+        encoding="utf-8",
+    )
+
+    with pytest.raises(FlowInputError, match="invalid JSON numeric value"):
+        load_flow_inputs(input_file, DictFlowLookup({}))
+
+
+@pytest.mark.parametrize(
+    "inputs_payload,expected_field",
+    [
+        ({"integration": "Acme", "prd": "./prd\x00.md"}, "inputs.prd"),
+        ({"integration": "Acme", "prd": "/abs/prd\x00.md"}, "inputs.prd"),
+        ({"integration": "Acme", "prd": "./prd.md", "lab_path": "./lab\x00"}, "inputs.lab_path"),
+    ],
+    ids=["relative-prd-nul", "absolute-prd-nul", "relative-lab-nul"],
+)
+def test_paths_with_embedded_nul_raise_flow_input_error_with_field(tmp_path, inputs_payload, expected_field):
+    write(tmp_path / "prd.md", "PRD")
+    input_file = write_json(
+        tmp_path / "nul.json",
+        {"version": 1, "flow": "api", "inputs": inputs_payload},
+    )
+
+    with pytest.raises(FlowInputError, match="must be a valid path") as exc_info:
+        load_flow_inputs(input_file, build_core_engine())
+
+    assert exc_info.value.field == expected_field
+
+
+def test_input_file_path_with_embedded_nul_raises_flow_input_error():
+    with pytest.raises(FlowInputError, match="input path is not valid"):
+        load_flow_inputs("bad\x00.json", DictFlowLookup({}))
+
+
 def test_importing_inputs_module_does_not_import_textual_or_click():
     result = subprocess.run(
         [

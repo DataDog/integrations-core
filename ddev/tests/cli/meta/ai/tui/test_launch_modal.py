@@ -926,3 +926,55 @@ async def test_manual_and_json_file_inputs_match_for_openmetrics_flow(make_launc
     loaded = load_flow_inputs(input_file, engine)
 
     assert loaded.values == manual_values
+
+
+async def test_manual_and_json_file_inputs_match_for_object_defaults_and_optional_boolean(
+    make_launch_modal_app, large_terminal, tmp_path
+):
+    declared_inputs = [
+        FlowInput.model_validate(
+            {
+                "name": "server",
+                "label": "Server",
+                "type": "object",
+                "required": False,
+                "default": {"host": "localhost", "port": 9000},
+                "fields": [
+                    {"name": "host", "label": "Host", "type": "string", "required": True},
+                    {"name": "port", "label": "Port", "type": "number", "required": False, "default": 80},
+                    {"name": "tls", "label": "TLS", "type": "boolean", "required": False},
+                ],
+            }
+        ),
+        FlowInput(name="dry_run", label="Dry run", input_type=InputType.BOOLEAN, required=False),
+    ]
+
+    app = make_launch_modal_app(declared_inputs)
+    async with app.run_test(size=large_terminal) as pilot:
+        await pilot.pause()
+        app.screen.query_one("#input-server-host", Input).value = "prod.example"
+        await pilot.click("#btn-launch")
+        await pilot.pause()
+        manual_values = app.dismiss_result
+
+    class SingleFlowLookup:
+        def get_flow(self, _name: str):
+            return app.flow
+
+    input_file = tmp_path / "custom.json"
+    input_file.write_text(
+        json.dumps(
+            {
+                "version": 1,
+                "flow": "Test Flow",
+                "inputs": {
+                    "server": {"host": "prod.example"},
+                    "prd": "./prd.md",
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    loaded = load_flow_inputs(input_file, SingleFlowLookup())
+
+    assert loaded.values == manual_values

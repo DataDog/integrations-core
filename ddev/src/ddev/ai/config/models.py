@@ -496,25 +496,6 @@ class ResolvedFlow:
         return converted
 
 
-def _convert_boolean(error_path: str, value: object, *, prefix: str = "Input") -> str:
-    if isinstance(value, bool):
-        return "true" if value else "false"
-    if isinstance(value, str) and (lower := value.lower()) in {"true", "false"}:
-        return lower
-    raise ValueError(f"{prefix} {error_path!r} must be a boolean")
-
-
-def _validate_number(error_path: str, value: object, *, prefix: str = "Input") -> None:
-    if isinstance(value, bool):
-        raise ValueError(f"{prefix} {error_path!r} must be a number")
-    try:
-        number = Decimal(str(value))
-    except (InvalidOperation, ValueError):
-        raise ValueError(f"{prefix} {error_path!r} must be a number") from None
-    if not number.is_finite():
-        raise ValueError(f"{prefix} {error_path!r} must be a number")
-
-
 class InputConversionError(ValueError):
     """Raised when converting a declared flow input value fails."""
 
@@ -524,22 +505,73 @@ class InputConversionError(ValueError):
         super().__init__(message)
 
 
+def _convert_boolean(error_path: str, value: object, *, prefix: str = "Input") -> str:
+    if isinstance(value, bool):
+        return "true" if value else "false"
+    if isinstance(value, str) and (lower := value.lower()) in {"true", "false"}:
+        return lower
+    raise InputConversionError(
+        f"{prefix} {error_path!r} must be a boolean",
+        error_path=error_path,
+        detail="must be a boolean",
+    )
+
+
+def _validate_number(error_path: str, value: object, *, prefix: str = "Input") -> None:
+    if isinstance(value, bool):
+        raise InputConversionError(
+            f"{prefix} {error_path!r} must be a number",
+            error_path=error_path,
+            detail="must be a number",
+        )
+    try:
+        number = Decimal(str(value))
+    except (InvalidOperation, ValueError):
+        raise InputConversionError(
+            f"{prefix} {error_path!r} must be a number",
+            error_path=error_path,
+            detail="must be a number",
+        ) from None
+    if not number.is_finite():
+        raise InputConversionError(
+            f"{prefix} {error_path!r} must be a number",
+            error_path=error_path,
+            detail="must be a number",
+        )
+
+
 def _read_path_content(error_path: str, value: object) -> str:
     """Read an existing regular UTF-8 file supplied as a path input."""
-    if not isinstance(value, (str, PathLike)) or not str(value):
+    if not isinstance(value, (str, PathLike)):
         raise InputConversionError(
             f"Input {error_path!r} must be a valid path",
             error_path=error_path,
             detail="must be a valid path",
         )
-    path = Path(value)
-    if not path.exists():
+    raw = str(value)
+    if not raw or "\x00" in raw:
+        raise InputConversionError(
+            f"Input {error_path!r} must be a valid path",
+            error_path=error_path,
+            detail="must be a valid path",
+        )
+    path = Path(raw)
+    try:
+        exists = path.exists()
+        is_file = path.is_file() if exists else False
+    except (OSError, ValueError) as error:
+        raise InputConversionError(
+            f"Input {error_path!r} must be a valid path",
+            error_path=error_path,
+            detail="must be a valid path",
+        ) from error
+    if not exists:
         raise InputConversionError(
             f"Input {error_path!r} path does not exist: {path}",
             error_path=error_path,
             detail="file does not exist",
         )
-    if not path.is_file():
+    if not is_file:
         raise InputConversionError(
             f"Input {error_path!r} path is not a file: {path}",
             error_path=error_path,
