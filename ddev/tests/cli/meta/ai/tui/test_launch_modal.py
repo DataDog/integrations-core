@@ -991,8 +991,9 @@ async def test_manual_and_json_file_inputs_match_for_omitted_optional_object_wit
                 "type": "object",
                 "required": False,
                 "fields": [
+                    {"name": "name", "label": "Name", "type": "string", "required": False, "default": "  example  "},
                     {"name": "port", "label": "Port", "type": "number", "required": False, "default": 80},
-                    {"name": "tls", "label": "TLS", "type": "boolean", "required": False},
+                    {"name": "tls", "label": "TLS", "type": "boolean", "required": True},
                 ],
             }
         ),
@@ -1050,6 +1051,6 @@ async def test_manual_and_json_file_inputs_match_for_omitted_optional_object_wit
     loaded = load_flow_inputs(input_file, SingleFlowLookup())
 
     assert loaded.values == manual_values
-    assert loaded.values["server"] == {"port": "80", "tls": "false"}
+    assert loaded.values["server"] == {"name": "example", "port": "80", "tls": "false"}
     assert "empty_obj" not in loaded.values
     assert "extra_servers" not in loaded.values

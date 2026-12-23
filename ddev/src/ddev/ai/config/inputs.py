@@ -241,48 +241,60 @@ def _parse_envelope(raw: object) -> tuple[int, str, Mapping[str, object]]:
 def _prepare_omitted_input(flow_input: FlowInput, field_path: str) -> object | None:
     if flow_input.default is not None:
         if flow_input.multi and flow_input.input_type is InputType.OBJECT and isinstance(flow_input.default, list):
-            return [_apply_object_defaults(flow_input.fields, item) for item in flow_input.default]
+            return [
+                _prepare_default_object(flow_input.fields, item, f"{field_path}[{index}]")
+                for index, item in enumerate(flow_input.default)
+            ]
         if not flow_input.multi and flow_input.input_type is InputType.OBJECT:
-            return _apply_object_defaults(flow_input.fields, flow_input.default)
+            return _prepare_default_object(flow_input.fields, flow_input.default, field_path)
+        if not flow_input.multi and flow_input.input_type is not InputType.OBJECT:
+            value = _untouched_scalar_value(flow_input.input_type, flow_input.default)
+            if value is not None:
+                return value
         return flow_input.default if flow_input.required else None
     if flow_input.required:
         raise FlowInputError("required input is missing", field=field_path)
     if not flow_input.multi and flow_input.input_type is InputType.BOOLEAN:
         return default_boolean_value(None)
     if not flow_input.multi and flow_input.input_type is InputType.OBJECT:
-        return _prepare_omitted_optional_object(flow_input.fields, field_path)
+        return _prepare_default_object(flow_input.fields, None, field_path)
     return None
 
 
-def _prepare_omitted_optional_object(fields: list[FlowInputField], field_path: str) -> dict[str, object] | None:
-    defaults = _apply_object_defaults(fields, None)
-    has_value = any(_has_untouched_editor_value(child, defaults.get(child.name)) for child in fields)
-    if not has_value:
+def _untouched_scalar_value(input_type: ScalarInputType, default: object | None) -> object | None:
+    """Return the normalized value an untouched scalar editor produces for a default."""
+    match input_type:
+        case InputType.BOOLEAN:
+            return default_boolean_value(default)
+        case InputType.STRING | InputType.PATH:
+            if default is None:
+                return None
+            return normalize_text_value(str(default))
+        case InputType.NUMBER:
+            return default
+        case unexpected:
+            assert_never(unexpected)
+
+
+def _prepare_default_object(
+    fields: list[FlowInputField],
+    object_default: object | None,
+    field_path: str,
+) -> dict[str, object] | None:
+    field_values = {
+        child.name: _untouched_scalar_value(child.input_type, default_for_object_field(object_default, child))
+        for child in fields
+    }
+    if object_default is None and all(value is None for value in field_values.values()):
         return None
-    for child in fields:
-        if child.required and not _has_untouched_editor_value(child, defaults.get(child.name)):
-            raise FlowInputError("required field is missing", field=f"{field_path}.{child.name}")
-    return defaults
-
-
-def _has_untouched_editor_value(field: FlowInputField, value: object | None) -> bool:
-    if field.input_type is InputType.BOOLEAN:
-        return True
-    if value is None:
-        return False
-    if field.input_type in (InputType.STRING, InputType.PATH):
-        return normalize_text_value(str(value)) is not None
-    return True
-
-
-def _apply_object_defaults(fields: list[FlowInputField], object_default: object | None) -> dict[str, object]:
     prepared: dict[str, object] = {}
     for child in fields:
-        effective_default = default_for_object_field(object_default, child)
-        if effective_default is not None:
-            prepared[child.name] = effective_default
-        elif not child.required and child.input_type is InputType.BOOLEAN:
-            prepared[child.name] = default_boolean_value(None)
+        value = field_values[child.name]
+        if value is None:
+            if child.required:
+                raise FlowInputError("required field is missing", field=f"{field_path}.{child.name}")
+            continue
+        prepared[child.name] = value
     return prepared
 
 
@@ -370,23 +382,24 @@ def _prepare_object_value(
     for child in fields:
         child_path = f"{field_path}.{child.name}"
         effective_default = default_for_object_field(object_default, child)
+        fallback = (
+            _untouched_scalar_value(child.input_type, effective_default)
+            if effective_default is not None or (not child.required and child.input_type is InputType.BOOLEAN)
+            else None
+        )
         if child.name not in raw_value:
-            if effective_default is not None:
-                prepared[child.name] = effective_default
+            if fallback is not None:
+                prepared[child.name] = fallback
             elif child.required:
                 raise FlowInputError("required field is missing", field=child_path)
-            elif child.input_type is InputType.BOOLEAN:
-                prepared[child.name] = default_boolean_value(None)
             continue
 
         raw_child = raw_value[child.name]
         if raw_child is None:
             if child.required:
                 raise FlowInputError("required field cannot be null", field=child_path)
-            if effective_default is not None:
-                prepared[child.name] = effective_default
-            elif child.input_type is InputType.BOOLEAN:
-                prepared[child.name] = default_boolean_value(None)
+            if fallback is not None:
+                prepared[child.name] = fallback
             continue
 
         normalized = _prepare_scalar_value(
@@ -397,8 +410,8 @@ def _prepare_object_value(
             base_dir=base_dir,
         )
         if normalized is None:
-            if effective_default is not None:
-                prepared[child.name] = effective_default
+            if fallback is not None:
+                prepared[child.name] = fallback
         else:
             prepared[child.name] = normalized
     return prepared

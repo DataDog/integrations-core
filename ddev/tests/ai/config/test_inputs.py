@@ -730,8 +730,9 @@ def test_omitted_optional_object_without_parent_default_aligns_with_untouched_ed
             input_type=InputType.OBJECT,
             required=False,
             fields=[
+                {"name": "name", "label": "Name", "type": "string", "required": False, "default": "  example  "},
                 {"name": "port", "label": "Port", "type": "number", "required": False, "default": 80},
-                {"name": "tls", "label": "TLS", "type": "boolean", "required": False},
+                {"name": "tls", "label": "TLS", "type": "boolean", "required": True},
             ],
         ),
         FlowInput(
@@ -758,7 +759,7 @@ def test_omitted_optional_object_without_parent_default_aligns_with_untouched_ed
     )
 
     assert prepare_flow_inputs(flow, {}) == {
-        "server": {"port": "80", "tls": "false"},
+        "server": {"name": "example", "port": "80", "tls": "false"},
     }
 
     required_obj_flow = resolved_with_inputs(
