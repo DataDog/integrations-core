@@ -31,8 +31,8 @@ class CiscoACICheck(AgentCheck):
     def check(self, _):
         start_time = time.time()
         aci_url = self.instance.get('aci_url')
-        aci_urls = self.instance.get('aci_urls', [])
-        if aci_url:
+        aci_urls = list(self.instance.get('aci_urls') or [])
+        if aci_url and aci_url not in aci_urls:
             aci_urls.append(aci_url)
 
         if not aci_urls:

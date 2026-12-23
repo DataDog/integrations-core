@@ -16,6 +16,18 @@ from datadog_checks.cisco_aci.api import Api, SessionWrapper
 from . import common
 
 
+def _patch_check_dependencies(monkeypatch, logins):
+    for name in ('Tenant', 'Fabric', 'Capacity', 'Faults'):
+        monkeypatch.setattr(f'datadog_checks.cisco_aci.cisco.{name}', MagicMock())
+
+    class RecordingSessionWrapper(common.FakeSessionWrapper):
+        def login(self, password):
+            logins.append(self.aci_url)
+            super().login(password)
+
+    monkeypatch.setattr(Api, 'wrapper_factory', RecordingSessionWrapper)
+
+
 def test_cisco(aggregator):
     cisco_aci_check = CiscoACICheck(common.CHECK_NAME, {}, [common.CONFIG])
     api = Api(common.ACI_URLS, cisco_aci_check.http, common.USERNAME, password=common.PASSWORD, log=cisco_aci_check.log)
@@ -31,6 +43,57 @@ def test_cisco(aggregator):
         tags=check_tags,
     )
     aggregator.assert_metric('datadog.cisco_aci.check_duration', metric_type=aggregator.GAUGE, count=1, tags=check_tags)
+
+
+def test_check_does_not_mutate_configured_aci_urls(monkeypatch, aggregator):
+    instance = deepcopy(common.CONFIG)
+    instance['aci_url'] = 'http://localhost'
+    logins = []
+    _patch_check_dependencies(monkeypatch, logins)
+
+    check = CiscoACICheck(common.CHECK_NAME, {}, [instance])
+
+    for _ in range(3):
+        logins.clear()
+        aggregator.reset()
+        check.check({})
+
+        assert instance['aci_urls'] == common.ACI_URLS
+        assert logins == [common.ACI_URL, 'http://localhost']
+        assert len(check._api_cache) == 1
+
+    url_tags = [tag for tag in aggregator.service_checks('cisco_aci.can_connect')[0].tags if tag.startswith('url:')]
+    assert sorted(url_tags) == sorted([f'url:{common.ACI_URL}', 'url:http://localhost'])
+
+
+def test_check_handles_null_aci_urls(monkeypatch):
+    instance = deepcopy(common.CONFIG)
+    instance['aci_url'] = common.ACI_URL
+    instance['aci_urls'] = None
+    logins = []
+    _patch_check_dependencies(monkeypatch, logins)
+
+    check = CiscoACICheck(common.CHECK_NAME, {}, [instance])
+    check.check({})
+
+    assert instance['aci_urls'] is None
+    assert logins == [common.ACI_URL]
+    assert len(check._api_cache) == 1
+
+
+def test_check_does_not_duplicate_aci_url_already_in_aci_urls(monkeypatch):
+    instance = deepcopy(common.CONFIG)
+    instance['aci_url'] = common.ACI_URL
+    instance['aci_urls'] = [common.ACI_URL]
+    logins = []
+    _patch_check_dependencies(monkeypatch, logins)
+
+    check = CiscoACICheck(common.CHECK_NAME, {}, [instance])
+    check.check({})
+
+    assert instance['aci_urls'] == [common.ACI_URL]
+    assert logins == [common.ACI_URL]
+    assert len(check._api_cache) == 1
 
 
 def test_submit_telemetry_metrics(aggregator):
