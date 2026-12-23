@@ -35,6 +35,8 @@ With the out-of-the-box log pipeline, the logs are parsed, enriched, and mapped 
 
 Socket sends alert changes by webhook as it produces them. Create one webhook in Socket for alerts. It can also carry pull request scans.
 
+Webhooks require a Socket [Business or Enterprise plan][7]. The audit log is available only on the Enterprise plan. If you have the Business plan, skip [Generate an API token in Socket](#generate-an-api-token-in-socket) and [Connect your Socket organization to Datadog](#connect-your-socket-organization-to-datadog), and configure only the webhook.
+
 1. In Datadog, create an [API key][3] for the webhook.
 2. In the Socket dashboard, go to **Settings** > **Webhooks** and create a webhook with the following values:
 
@@ -86,3 +88,4 @@ For further assistance, contact [Datadog Support][5].
 [4]: https://docs.datadoghq.com/getting_started/site/
 [5]: https://docs.datadoghq.com/help/
 [6]: /integrations/socket
+[7]: https://docs.socket.dev/docs/webhooks
