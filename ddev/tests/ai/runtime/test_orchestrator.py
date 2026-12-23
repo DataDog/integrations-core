@@ -21,7 +21,7 @@ from ddev.ai.phases.registry import PhaseRegistry
 from ddev.ai.run_events import RunEvents
 from ddev.ai.runtime.checkpoints import CheckpointManager, CheckpointStatus
 from ddev.ai.runtime.notices import RunErrored
-from ddev.ai.runtime.orchestrator import PhaseOrchestrator
+from ddev.ai.runtime.orchestrator import PhaseOrchestrator, RunOutcomeStatus
 from ddev.ai.runtime.run_paths import RunPaths
 from ddev.ai.runtime.tokens import DirectTokenProducer
 from ddev.ai.tools.fs.file_access_policy import FileAccessPolicy
@@ -543,3 +543,174 @@ async def test_resume_closure_independent_of_flow_declaration_order(tmp_path, ma
     processors = orchestrator._subscribers.get(PhaseTrigger, [])
     assert {p.name for p in processors} == {"c"}  # a and b skipped, c is the frontier
     assert processors[0]._is_resume_frontier is True
+
+
+async def test_outcome_is_succeeded_even_after_recovered_child_error(tmp_path, make_orchestrator):
+    """A recovered child AgentErrored notice must not turn a completed run into a failed outcome."""
+    from ddev.ai.agent.scope import AgentRole, AgentScope
+    from ddev.ai.react.notices import AgentErrored
+
+    class RecoveringPhase(Phase):
+        async def execute(self, context: dict[str, Any]) -> PhaseOutcome:
+            scope = AgentScope(owner_id="child", role=AgentRole.SUBAGENT, phase_id=self._phase_id)
+            await self._events.notify(AgentErrored(scope, RuntimeError("transient child error")))
+            return PhaseOutcome(memory_text="recovered")
+
+    write(
+        tmp_path / "f.yaml",
+        "- type: phase\n  config:\n    name: a\n    class: RecoveringPhase\n"
+        "- type: flow\n  config:\n    name: demo\n    flow:\n      - phase: a\n",
+    )
+    orchestrator, _, _ = make_orchestrator(
+        tmp_path,
+        register_phases={"RecoveringPhase": RecoveringPhase},
+        grace_period=0.05,
+    )
+
+    await orchestrator.run_async()
+
+    assert orchestrator.outcome is not None
+    assert orchestrator.outcome.status is RunOutcomeStatus.SUCCEEDED
+    assert orchestrator.outcome.failed_phase is None
+    assert orchestrator.outcome.error is None
+
+
+async def test_outcome_is_timed_out_when_run_async_returns_normally(tmp_path, make_orchestrator, provider_registry):
+    """A timeout returns normally from run_async() but must record TIMED_OUT after cleanup, not SUCCEEDED."""
+    import asyncio
+
+    from ddev.event_bus.orchestrator import OrchestratorTimeout
+
+    class SlowPhase(Phase):
+        async def execute(self, context: dict[str, Any]) -> PhaseOutcome:
+            await asyncio.sleep(5)
+            return PhaseOutcome(memory_text="never")
+
+    write(
+        tmp_path / "f.yaml",
+        "- type: phase\n  config:\n    name: a\n    class: SlowPhase\n"
+        "- type: flow\n  config:\n    name: demo\n    flow:\n      - phase: a\n",
+    )
+    orchestrator, _, _ = make_orchestrator(
+        tmp_path,
+        register_phases={"SlowPhase": SlowPhase},
+        runtime_variables={"max_timeout": "0.15"},
+        grace_period=0.05,
+    )
+
+    await orchestrator.run_async()
+
+    assert orchestrator.outcome is not None
+    assert orchestrator.outcome.status is RunOutcomeStatus.TIMED_OUT
+    assert isinstance(orchestrator.outcome.error, OrchestratorTimeout)
+    assert orchestrator.outcome.failed_phase is None
+
+
+async def test_outcome_is_cancelled_on_shutdown_and_task_cancellation(tmp_path, make_orchestrator):
+    """Both signal-style shutdown cancellation and task cancellation record CANCELLED after cleanup."""
+    import asyncio
+
+    from ddev.event_bus.shutdown import ShutdownRequest
+
+    started = asyncio.Event()
+
+    class BlockingPhase(Phase):
+        async def execute(self, context: dict[str, Any]) -> PhaseOutcome:
+            started.set()
+            await asyncio.sleep(5)
+            return PhaseOutcome(memory_text="never")
+
+    write(
+        tmp_path / "f.yaml",
+        "- type: phase\n  config:\n    name: a\n    class: BlockingPhase\n"
+        "- type: flow\n  config:\n    name: demo\n    flow:\n      - phase: a\n",
+    )
+
+    # 1. Shutdown request returning normally
+    orchestrator, _, _ = make_orchestrator(
+        tmp_path,
+        register_phases={"BlockingPhase": BlockingPhase},
+        grace_period=0.05,
+    )
+    task = asyncio.create_task(orchestrator.run_async())
+    await started.wait()
+    orchestrator.request_shutdown(ShutdownRequest.cancelled())
+    await task
+    assert orchestrator.outcome is not None
+    assert orchestrator.outcome.status is RunOutcomeStatus.CANCELLED
+
+    # 2. Task cancellation propagating CancelledError
+    started.clear()
+    orchestrator2, _, _ = make_orchestrator(
+        tmp_path,
+        register_phases={"BlockingPhase": BlockingPhase},
+        grace_period=0.05,
+    )
+    task2 = asyncio.create_task(orchestrator2.run_async())
+    await started.wait()
+    task2.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task2
+    assert orchestrator2.outcome is not None
+    assert orchestrator2.outcome.status is RunOutcomeStatus.CANCELLED
+
+
+async def test_outcome_is_failed_when_phase_or_cleanup_fails(tmp_path, make_orchestrator):
+    """Neither a terminal phase failure nor a resource cleanup failure can report SUCCEEDED."""
+
+    class FailingPhase(Phase):
+        async def execute(self, context: dict[str, Any]) -> PhaseOutcome:
+            raise RuntimeError("phase boom")
+
+    class OkPhase(Phase):
+        async def execute(self, context: dict[str, Any]) -> PhaseOutcome:
+            return PhaseOutcome(memory_text="ok")
+
+    write(
+        tmp_path / "fail.yaml",
+        "- type: phase\n  config:\n    name: a\n    class: FailingPhase\n"
+        "- type: flow\n  config:\n    name: demo\n    flow:\n      - phase: a\n",
+    )
+    orchestrator, _, _ = make_orchestrator(
+        tmp_path,
+        register_phases={"FailingPhase": FailingPhase},
+        grace_period=0.05,
+    )
+    with pytest.raises(RuntimeError, match="phase boom"):
+        await orchestrator.run_async()
+    assert orchestrator.outcome is not None
+    assert orchestrator.outcome.status is RunOutcomeStatus.FAILED
+    assert orchestrator.outcome.failed_phase == "a"
+    assert isinstance(orchestrator.outcome.error, RuntimeError)
+
+    # Cleanup failure on an otherwise successful run
+    write(
+        tmp_path / "ok.yaml",
+        "- type: phase\n  config:\n    name: ok_phase\n    class: OkPhase\n"
+        "- type: flow\n  config:\n    name: ok_flow\n    flow:\n      - phase: ok_phase\n",
+    )
+    orchestrator2, _, _ = make_orchestrator(
+        tmp_path,
+        flow_name="ok_flow",
+        register_phases={"OkPhase": OkPhase},
+        grace_period=0.05,
+    )
+
+    async def broken_close() -> None:
+        raise RuntimeError("cleanup boom")
+
+    original_init = orchestrator2.on_initialize
+
+    async def init_with_broken_close() -> None:
+        await original_init()
+        assert orchestrator2._resources is not None
+        orchestrator2._resources.close = broken_close  # type: ignore[method-assign]
+
+    orchestrator2.on_initialize = init_with_broken_close  # type: ignore[method-assign]
+
+    with pytest.raises(FatalProcessingError):
+        await orchestrator2.run_async()
+    assert orchestrator2.outcome is not None
+    assert orchestrator2.outcome.status is RunOutcomeStatus.FAILED
+    assert isinstance(orchestrator2.outcome.error, RuntimeError)
+    assert "cleanup boom" in str(orchestrator2.outcome.error)

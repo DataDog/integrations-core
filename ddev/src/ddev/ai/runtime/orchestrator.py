@@ -5,6 +5,8 @@
 import asyncio
 import logging
 import shutil
+from dataclasses import dataclass
+from enum import StrEnum
 
 from ddev.ai.agent.registry import AgentProviderRegistry
 from ddev.ai.config.engine import ResumeConfiguration
@@ -29,6 +31,24 @@ from ddev.event_bus.shutdown import ShutdownKind, ShutdownRequest
 
 DEFAULT_GRACE_PERIOD = 10.0
 RUN_LOGGER = logging.getLogger(__name__)
+
+
+class RunOutcomeStatus(StrEnum):
+    """Terminal status of a completed orchestrator run."""
+
+    SUCCEEDED = "succeeded"
+    FAILED = "failed"
+    TIMED_OUT = "timed_out"
+    CANCELLED = "cancelled"
+
+
+@dataclass(frozen=True)
+class RunOutcome:
+    """Terminal result of one orchestrator run, recorded after cleanup."""
+
+    status: RunOutcomeStatus
+    failed_phase: str | None = None
+    error: Exception | None = None
 
 
 class PhaseOrchestrator(EventBusOrchestrator):
@@ -90,10 +110,16 @@ class PhaseOrchestrator(EventBusOrchestrator):
         self._agent_logger: AgentLogger | None = None
         self._failed_phase: str | None = None
         self._failed_error: Exception | None = None
+        self._outcome: RunOutcome | None = None
 
     @property
     def failed_phase(self) -> str | None:
         return self._failed_phase
+
+    @property
+    def outcome(self) -> RunOutcome | None:
+        """Terminal outcome recorded after cleanup, or ``None`` until finalized."""
+        return self._outcome
 
     def _announce_route(self, route: RunRoute) -> None:
         if route.fallback_reason:
@@ -222,19 +248,79 @@ class PhaseOrchestrator(EventBusOrchestrator):
             return
         raise FatalProcessingError(str(error)) from error.original_exception
 
-    async def on_finalize(self, exception: Exception | None) -> None:
-        try:
-            if self._resources is not None:
-                await self._resources.close()
-        finally:
-            if self._agent_logger is not None:
-                self._agent_logger.close()
+    def _resolve_outcome(
+        self,
+        exception: Exception | None,
+        *,
+        cleanup_error: Exception | None = None,
+        cancelled: bool = False,
+    ) -> RunOutcome:
         shutdown = self.shutdown_request
-        if shutdown is not None and shutdown.kind is ShutdownKind.TIMED_OUT and shutdown.error is not None:
-            await self._events.notify(RunTimedOut(shutdown.error))
-        if exception is not None and self._failed_phase is not None:
-            self._logger.error(
-                "Pipeline aborted: phase '%s' failed: %s",
-                self._failed_phase,
-                self._failed_error or "<unknown>",
+        if shutdown is not None and shutdown.kind is ShutdownKind.FAILED:
+            return RunOutcome(
+                status=RunOutcomeStatus.FAILED,
+                failed_phase=self._failed_phase,
+                error=shutdown.error or self._failed_error or exception,
+            )
+        if exception is not None:
+            return RunOutcome(
+                status=RunOutcomeStatus.FAILED,
+                failed_phase=self._failed_phase,
+                error=exception,
+            )
+        if cleanup_error is not None:
+            return RunOutcome(
+                status=RunOutcomeStatus.FAILED,
+                failed_phase=self._failed_phase,
+                error=cleanup_error,
+            )
+        if self._failed_phase is not None:
+            return RunOutcome(
+                status=RunOutcomeStatus.FAILED,
+                failed_phase=self._failed_phase,
+                error=self._failed_error,
+            )
+        if shutdown is not None and shutdown.kind is ShutdownKind.TIMED_OUT:
+            return RunOutcome(status=RunOutcomeStatus.TIMED_OUT, error=shutdown.error)
+        if cancelled or (shutdown is not None and shutdown.kind is ShutdownKind.CANCELLED):
+            return RunOutcome(status=RunOutcomeStatus.CANCELLED)
+        return RunOutcome(status=RunOutcomeStatus.SUCCEEDED)
+
+    async def on_finalize(self, exception: Exception | None) -> None:
+        cleanup_error: Exception | None = None
+        cancelled_in_cleanup = False
+        try:
+            try:
+                if self._resources is not None:
+                    await self._resources.close()
+            except asyncio.CancelledError:
+                cancelled_in_cleanup = True
+                raise
+            except Exception as error:
+                cleanup_error = error
+                raise
+            finally:
+                if self._agent_logger is not None:
+                    try:
+                        self._agent_logger.close()
+                    except Exception as error:
+                        if cleanup_error is None:
+                            cleanup_error = error
+                            raise
+                        cleanup_error.add_note(f"Additional cleanup failure: {error!r}")
+                        self._logger.error("Failed to close agent logger during cleanup: %s", error, exc_info=error)
+            shutdown = self.shutdown_request
+            if shutdown is not None and shutdown.kind is ShutdownKind.TIMED_OUT and shutdown.error is not None:
+                await self._events.notify(RunTimedOut(shutdown.error))
+            if exception is not None and self._failed_phase is not None:
+                self._logger.error(
+                    "Pipeline aborted: phase '%s' failed: %s",
+                    self._failed_phase,
+                    self._failed_error or "<unknown>",
+                )
+        finally:
+            self._outcome = self._resolve_outcome(
+                exception,
+                cleanup_error=cleanup_error,
+                cancelled=cancelled_in_cleanup,
             )

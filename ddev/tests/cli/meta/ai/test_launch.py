@@ -1,0 +1,487 @@
+# (C) Datadog, Inc. 2026-present
+# All rights reserved
+# Licensed under a 3-clause BSD style license (see LICENSE)
+"""Tests for Textual-free flow launch preparation and execution."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import subprocess
+import sys
+from pathlib import Path
+from typing import Any
+from unittest.mock import AsyncMock, MagicMock
+
+import pytest
+
+from ddev.ai.agent.anthropic_provider import DEFAULT_MODEL
+from ddev.ai.agent.registry import AgentProviderRegistry
+from ddev.ai.config.engine import ResumeConfiguration
+from ddev.ai.config.models import FlowEntry, PhaseConfig, ResolvedFlow
+from ddev.ai.model_catalog import Route
+from ddev.ai.phases.base import Phase, PhaseOutcome
+from ddev.ai.phases.notices import PhaseStarted
+from ddev.ai.phases.registry import PhaseRegistry
+from ddev.ai.runtime.checkpoints import CheckpointManager, CheckpointStatus
+from ddev.ai.runtime.connections import RunRoute
+from ddev.ai.runtime.errors import CredentialRefreshError, RefreshFailureCause
+from ddev.ai.runtime.model_selection import RunModelSelection
+from ddev.ai.runtime.orchestrator import RunOutcomeStatus
+from ddev.ai.runtime.tokens import DirectTokenProducer
+from ddev.cli.meta.ai.launch import prepare_flow_launch, run_flow
+from ddev.cli.meta.ai.runs import ai_runs_dir, flow_slug
+from ddev.event_bus.orchestrator import OrchestratorTimeout
+
+
+def _provider_registry() -> tuple[AgentProviderRegistry, MagicMock]:
+    registry = AgentProviderRegistry(make_direct_tokens=lambda: DirectTokenProducer({"anthropic": lambda: "test"}))
+    provider = MagicMock()
+    provider.default_model.return_value = DEFAULT_MODEL
+    provider.supported_models.return_value = frozenset({DEFAULT_MODEL})
+    provider.for_run.return_value = provider
+    provider.close = AsyncMock()
+    registry.register("anthropic", provider)
+    return registry, provider
+
+
+def _deterministic_flow(
+    name: str = "Deterministic Flow",
+    phases: list[tuple[str, str, list[str]]] | None = None,
+) -> ResolvedFlow:
+    phase_defs = phases or [("step_one", "DeterministicPhase", [])]
+    return ResolvedFlow(
+        name=name,
+        description="Deterministic flow for launch tests",
+        agents={},
+        phases={phase_id: PhaseConfig(name=phase_id, **{"class": cls_name}) for phase_id, cls_name, _ in phase_defs},
+        flow=[FlowEntry(phase=phase_id, dependencies=deps) for phase_id, _, deps in phase_defs],
+        variables={},
+    )
+
+
+def test_deterministic_flow_runs_through_launch_path_without_importing_textual(tmp_path: Path):
+    """Running a deterministic flow through prepare_flow_launch + run_flow must never import Textual."""
+    script = """
+import asyncio
+import json
+import sys
+from pathlib import Path
+
+from ddev.ai.agent.registry import AgentProviderRegistry
+from ddev.ai.config.models import FlowEntry, PhaseConfig, ResolvedFlow
+from ddev.ai.phases.base import Phase, PhaseOutcome
+from ddev.ai.phases.notices import PhaseFinished, PhaseStarted
+from ddev.ai.phases.registry import PhaseRegistry
+from ddev.ai.run_events import Notice
+from ddev.ai.runtime.notices import RouteSelected
+from ddev.cli.meta.ai.launch import prepare_flow_launch, run_flow
+
+
+class RecordingPhase(Phase):
+    async def execute(self, context):
+        target = Path(context["out_file"])
+        target.write_text(f"ran:{context['integration']}", encoding="utf-8")
+        return PhaseOutcome(memory_text="done")
+
+
+async def main() -> None:
+    repo_root = Path(sys.argv[1])
+    out_file = repo_root / "result.txt"
+    phase_registry = PhaseRegistry()
+    phase_registry.register("RecordingPhase", RecordingPhase)
+    flow = ResolvedFlow(
+        name="Headless Deterministic",
+        description="No TUI",
+        agents={},
+        phases={"step": PhaseConfig(name="step", **{"class": "RecordingPhase"})},
+        flow=[FlowEntry(phase="step")],
+        variables={},
+    )
+    prepared = prepare_flow_launch(
+        flow,
+        repo_root=repo_root,
+        phase_registry=phase_registry,
+        provider_registry=AgentProviderRegistry(),
+        runtime_variables={"integration": "acme", "out_file": str(out_file)},
+    )
+    observed = []
+
+    async def record(notice: Notice) -> None:
+        observed.append(type(notice).__name__)
+
+    outcome = await run_flow(
+        prepared,
+        observe=lambda events: events.subscribe(Notice, record, exact=False),
+        grace_period=0.05,
+    )
+    textual_modules = [name for name in sys.modules if name == "textual" or name.startswith("textual.")]
+    tui_modules = [name for name in sys.modules if name.startswith("ddev.cli.meta.ai.tui")]
+    print(
+        json.dumps(
+            {
+                "status": outcome.status.value,
+                "output": out_file.read_text(encoding="utf-8"),
+                "checkpoint_exists": prepared.run_paths.checkpoints_file.is_file(),
+                "observed": observed,
+                "textual_modules": textual_modules,
+                "tui_modules": tui_modules,
+            }
+        )
+    )
+
+
+asyncio.run(main())
+"""
+    completed = subprocess.run(
+        [sys.executable, "-c", script, str(tmp_path)],
+        capture_output=True,
+        text=True,
+        check=True,
+    )
+    payload = json.loads(completed.stdout)
+    assert payload["status"] == "succeeded"
+    assert payload["output"] == "ran:acme"
+    assert payload["checkpoint_exists"] is True
+    assert "RouteSelected" in payload["observed"]
+    assert payload["observed"].index("RouteSelected") < payload["observed"].index("PhaseStarted")
+    assert "PhaseFinished" in payload["observed"]
+    assert payload["textual_modules"] == []
+    assert payload["tui_modules"] == []
+
+
+def test_prepare_flow_launch_preserves_paths_policy_and_saved_configuration(tmp_path: Path):
+    """Shared preparation preserves write_root, FileAccessPolicy, RunPaths, and resume configuration."""
+    flow = _deterministic_flow()
+    provider_registry, _ = _provider_registry()
+    phase_registry = PhaseRegistry()
+    saved = RunModelSelection(route=RunRoute(Route.DIRECT, Route.DIRECT), agents={})
+    resume_config = ResumeConfiguration(flow=flow, registry=provider_registry, selection=saved)
+
+    # Fresh launch ignores any stray resume_config and resolves paths under the checkout.
+    fresh = prepare_flow_launch(
+        flow,
+        repo_root=tmp_path,
+        phase_registry=phase_registry,
+        provider_registry=provider_registry,
+        runtime_variables={"integration": "Acme Exporter"},
+        resume=False,
+        resume_config=resume_config,
+    )
+    assert fresh.write_root == tmp_path
+    assert fresh.run_paths.root == ai_runs_dir(tmp_path) / flow_slug(flow)
+    assert fresh.file_access_policy.write_root == tmp_path
+    assert fresh.resume is None
+
+    # Resume resolves saved configuration via resolve_resume when resume_config is not provided.
+    resolved_calls: list[tuple[str, Path]] = []
+
+    def resolve_resume(name: str, runs_dir: Path) -> ResumeConfiguration:
+        resolved_calls.append((name, runs_dir))
+        return resume_config
+
+    resumed = prepare_flow_launch(
+        flow,
+        repo_root=tmp_path,
+        phase_registry=phase_registry,
+        provider_registry=provider_registry,
+        runtime_variables={"integration": "Acme Exporter"},
+        resume=True,
+        resolve_resume=resolve_resume,
+    )
+    assert resumed.resume is resume_config
+    assert resolved_calls == [(flow.name, ai_runs_dir(tmp_path))]
+
+
+@pytest.mark.parametrize(
+    ("setup_kind", "kwargs", "match"),
+    [
+        pytest.param(
+            "run_root_outside",
+            {"runtime_variables": {"integration": "acme"}, "resume": False},
+            "outside repository",
+            id="run-root-symlink-outside-repo",
+        ),
+        pytest.param(
+            "run_dir_outside",
+            {"runtime_variables": {"integration": "acme"}, "resume": True},
+            "outside the AI run directory",
+            id="resume-dir-symlink-outside-run-root",
+        ),
+        pytest.param(
+            "none",
+            {"runtime_variables": {}, "resume": False},
+            "required 'integration' input",
+            id="missing-integration",
+        ),
+        pytest.param(
+            "none",
+            {"runtime_variables": {"integration": "acme"}, "resume": True},
+            "resume_config or resolve_resume",
+            id="resume-without-resolver",
+        ),
+    ],
+)
+def test_prepare_flow_launch_rejects_invalid_target_or_inputs(
+    tmp_path: Path, tmp_path_factory: pytest.TempPathFactory, setup_kind: str, kwargs: dict[str, Any], match: str
+):
+    """Preparation rejects unsafe symlinked run locations and missing required launch inputs before execution."""
+    flow = _deterministic_flow()
+    outside = tmp_path_factory.mktemp("outside")
+    if setup_kind == "run_root_outside":
+        (tmp_path / ".ddev").mkdir()
+        (tmp_path / ".ddev" / "togo-executions").symlink_to(outside, target_is_directory=True)
+    elif setup_kind == "run_dir_outside":
+        run_root = ai_runs_dir(tmp_path)
+        run_root.mkdir(parents=True)
+        (run_root / flow_slug(flow)).symlink_to(outside, target_is_directory=True)
+
+    with pytest.raises(ValueError, match=match):
+        prepare_flow_launch(
+            flow,
+            repo_root=tmp_path,
+            phase_registry=PhaseRegistry(),
+            provider_registry=AgentProviderRegistry(),
+            **kwargs,
+        )
+
+
+@pytest.mark.parametrize("failure_mode", ["failed", "cancelled"], ids=["failed-preflight", "cancelled-preflight"])
+async def test_failed_or_cancelled_preflight_preserves_prior_state(tmp_path: Path, failure_mode: str, monkeypatch):
+    """Failed or cancelled preflight must preserve prior run state and close run resources."""
+    from ddev.ai.runtime.resources import RunResources
+
+    flow = _deterministic_flow()
+    provider_registry, provider = _provider_registry()
+    phase_registry = PhaseRegistry()
+
+    class UnusedPhase(Phase):
+        async def execute(self, context: dict[str, Any]) -> PhaseOutcome:
+            raise AssertionError("Phase must not run when preflight does not succeed")
+
+    phase_registry.register("DeterministicPhase", UnusedPhase)
+    prepared = prepare_flow_launch(
+        flow,
+        repo_root=tmp_path,
+        phase_registry=phase_registry,
+        provider_registry=provider_registry,
+        runtime_variables={"integration": "acme"},
+    )
+    prepared.run_paths.root.mkdir(parents=True)
+    prior_file = prepared.run_paths.root / "keep.txt"
+    prior_file.write_text("previous run", encoding="utf-8")
+
+    preflight_error = CredentialRefreshError(
+        Route.AI_GATEWAY,
+        RefreshFailureCause.LOGIN_FAILED,
+        "Gateway login failed.",
+        ("Run dd-auth login.",),
+        startup=True,
+    )
+
+    async def failing_prepare(self, *args: Any, **kwargs: Any) -> Any:
+        if failure_mode == "cancelled":
+            raise asyncio.CancelledError("user cancelled login")
+        raise preflight_error
+
+    monkeypatch.setattr(RunResources, "prepare", failing_prepare)
+
+    if failure_mode == "cancelled":
+        with pytest.raises(asyncio.CancelledError):
+            await run_flow(prepared, grace_period=0.05)
+    else:
+        outcome = await run_flow(prepared, grace_period=0.05)
+        assert outcome.status is RunOutcomeStatus.FAILED
+        assert outcome.error is preflight_error
+        assert outcome.failed_phase is None
+
+    assert prior_file.read_text(encoding="utf-8") == "previous run"
+
+
+async def test_fresh_launch_initializes_once_and_resume_retains_completed_work(tmp_path: Path, monkeypatch):
+    """Resume skips completed phases and keeps their artifacts; a fresh launch resets and initializes once."""
+    from ddev.ai.runtime.orchestrator import PhaseOrchestrator
+
+    executions: list[str] = []
+    fail_second = True
+
+    class FirstPhase(Phase):
+        async def execute(self, context: dict[str, Any]) -> PhaseOutcome:
+            executions.append("first")
+            return PhaseOutcome(memory_text="first-memory")
+
+    class SecondPhase(Phase):
+        async def execute(self, context: dict[str, Any]) -> PhaseOutcome:
+            executions.append("second")
+            if fail_second:
+                raise RuntimeError("second failed on first try")
+            return PhaseOutcome(memory_text="second-memory")
+
+    phase_registry = PhaseRegistry()
+    phase_registry.register("FirstPhase", FirstPhase)
+    phase_registry.register("SecondPhase", SecondPhase)
+    flow = _deterministic_flow(
+        name="Two Step",
+        phases=[("first", "FirstPhase", []), ("second", "SecondPhase", ["first"])],
+    )
+    provider_registry, _ = _provider_registry()
+
+    # 1. First fresh launch: phase 1 completes, phase 2 fails.
+    first_launch = prepare_flow_launch(
+        flow,
+        repo_root=tmp_path,
+        phase_registry=phase_registry,
+        provider_registry=provider_registry,
+        runtime_variables={"integration": "acme"},
+    )
+    outcome1 = await run_flow(first_launch, grace_period=0.05)
+    assert outcome1.status is RunOutcomeStatus.FAILED
+    assert outcome1.failed_phase == "second"
+    assert executions == ["first", "second"]
+    marker = first_launch.run_paths.root / "completed-marker.txt"
+    marker.write_text("from-first-run", encoding="utf-8")
+
+    # 2. Resume: phase 1 is retained (not re-executed), phase 2 succeeds, marker is kept.
+    fail_second = False
+    saved = RunModelSelection(route=RunRoute(Route.DIRECT, Route.DIRECT), agents={})
+    resume_launch = prepare_flow_launch(
+        flow,
+        repo_root=tmp_path,
+        phase_registry=phase_registry,
+        provider_registry=provider_registry,
+        runtime_variables={"integration": "acme"},
+        resume=True,
+        resume_config=ResumeConfiguration(flow=flow, registry=provider_registry, selection=saved),
+    )
+    outcome2 = await run_flow(resume_launch, grace_period=0.05)
+    assert outcome2.status is RunOutcomeStatus.SUCCEEDED
+    assert executions == ["first", "second", "second"]
+    assert marker.read_text(encoding="utf-8") == "from-first-run"
+    checkpoints = CheckpointManager(resume_launch.run_paths).read()
+    assert checkpoints["first"].status is CheckpointStatus.SUCCESS
+    assert checkpoints["second"].status is CheckpointStatus.SUCCESS
+
+    # 3. Fresh launch: clears previous marker, initializes once, and runs both phases again.
+    open_calls = 0
+    original_open = PhaseOrchestrator._open_run_directory
+
+    def tracked_open(self: PhaseOrchestrator) -> None:
+        nonlocal open_calls
+        open_calls += 1
+        original_open(self)
+
+    monkeypatch.setattr(PhaseOrchestrator, "_open_run_directory", tracked_open)
+
+    fresh_launch = prepare_flow_launch(
+        flow,
+        repo_root=tmp_path,
+        phase_registry=phase_registry,
+        provider_registry=provider_registry,
+        runtime_variables={"integration": "acme"},
+    )
+    outcome3 = await run_flow(fresh_launch, grace_period=0.05)
+    assert outcome3.status is RunOutcomeStatus.SUCCEEDED
+    assert executions == ["first", "second", "second", "first", "second"]
+    assert not marker.exists()
+    assert open_calls == 1
+    assert fresh_launch.run_paths.model_selection_file.is_file()
+    assert fresh_launch.run_paths.checkpoints_file.is_file()
+
+
+async def test_run_flow_drains_background_notice_tasks_before_returning(tmp_path: Path):
+    """Background notice tasks scheduled on the run's task group must finish before run_flow returns."""
+    notice_finished = False
+    notice_task: asyncio.Task[Any] | None = None
+
+    class BackgroundNoticePhase(Phase):
+        async def execute(self, context: dict[str, Any]) -> PhaseOutcome:
+            await self._events.notify(PhaseStarted(self._phase_id), block=False)
+            return PhaseOutcome(memory_text="done")
+
+    phase_registry = PhaseRegistry()
+    phase_registry.register("DeterministicPhase", BackgroundNoticePhase)
+    flow = _deterministic_flow()
+    provider_registry, _ = _provider_registry()
+    prepared = prepare_flow_launch(
+        flow,
+        repo_root=tmp_path,
+        phase_registry=phase_registry,
+        provider_registry=provider_registry,
+        runtime_variables={"integration": "acme"},
+    )
+
+    async def slow_subscriber(_notice: PhaseStarted) -> None:
+        nonlocal notice_finished, notice_task
+        notice_task = asyncio.current_task()
+        await asyncio.sleep(0.05)
+        notice_finished = True
+
+    outcome = await run_flow(
+        prepared,
+        observe=lambda events: events.subscribe(PhaseStarted, slow_subscriber),
+        grace_period=0.05,
+    )
+
+    assert outcome.status is RunOutcomeStatus.SUCCEEDED
+    assert notice_finished is True
+    assert notice_task is not None and notice_task.done()
+
+
+async def test_run_flow_reports_timeout_and_cancels_in_flight_notice_tasks(tmp_path: Path):
+    """A timed-out run returns TIMED_OUT (not SUCCEEDED), and task cancellation drains notice tasks."""
+    phase_started = asyncio.Event()
+    notice_cancelled = asyncio.Event()
+
+    class SlowPhase(Phase):
+        async def execute(self, context: dict[str, Any]) -> PhaseOutcome:
+            await self._events.notify(PhaseStarted(self._phase_id), block=False)
+            phase_started.set()
+            await asyncio.sleep(5)
+            return PhaseOutcome(memory_text="never")
+
+    phase_registry = PhaseRegistry()
+    phase_registry.register("DeterministicPhase", SlowPhase)
+    flow = _deterministic_flow()
+    provider_registry, _ = _provider_registry()
+
+    # 1. Timeout returns TIMED_OUT without raising.
+    timed_out_launch = prepare_flow_launch(
+        flow,
+        repo_root=tmp_path,
+        phase_registry=phase_registry,
+        provider_registry=provider_registry,
+        runtime_variables={"integration": "acme", "max_timeout": "0.15"},
+    )
+    timeout_outcome = await run_flow(timed_out_launch, grace_period=0.05)
+    assert timeout_outcome.status is RunOutcomeStatus.TIMED_OUT
+    assert isinstance(timeout_outcome.error, OrchestratorTimeout)
+
+    # 2. Cancelling the run task cancels and awaits in-flight background notice tasks before propagating.
+    phase_started.clear()
+    cancel_launch = prepare_flow_launch(
+        flow,
+        repo_root=tmp_path,
+        phase_registry=phase_registry,
+        provider_registry=provider_registry,
+        runtime_variables={"integration": "acme"},
+    )
+
+    async def hanging_subscriber(_notice: PhaseStarted) -> None:
+        try:
+            await asyncio.sleep(5)
+        except asyncio.CancelledError:
+            notice_cancelled.set()
+            raise
+
+    task = asyncio.create_task(
+        run_flow(
+            cancel_launch,
+            observe=lambda events: events.subscribe(PhaseStarted, hanging_subscriber),
+            grace_period=0.05,
+        )
+    )
+    await phase_started.wait()
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert notice_cancelled.is_set()
