@@ -90,9 +90,16 @@ def run_check(check_class):
     )
     check.check_id = os.environ[EnvVars.CHECK_ID]
 
-    # Only the parent retains the issue state across runs and supplies warnings to Agent status.
-    check.netrc_usage.update_issue = lambda _: print(f'{MESSAGE_INDICATOR}:netrc_used:true')
+    def relay_netrc_use() -> None:
+        print(f'{MESSAGE_INDICATOR}:netrc_used:true', flush=True)
+
+    # Relay the first observation immediately because a timeout can prevent child finalization.
+    check.netrc_usage.relay_use = relay_netrc_use
+    if check.netrc_usage.used:
+        relay_netrc_use()
 
     result = check.run()
     if result:
         print('{}:error:{}'.format(MESSAGE_INDICATOR, result))
+    else:
+        print(f'{MESSAGE_INDICATOR}:check_completed:true')

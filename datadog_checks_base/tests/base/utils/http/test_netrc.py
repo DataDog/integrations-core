@@ -1,6 +1,7 @@
 # (C) Datadog, Inc. 2026-present
 # All rights reserved
 # Licensed under a 3-clause BSD style license (see LICENSE)
+import time
 from pathlib import Path
 from typing import Any
 from unittest import mock
@@ -8,6 +9,8 @@ from unittest import mock
 import pytest
 
 from datadog_checks.base import AgentCheck
+from datadog_checks.base.utils.discovery import Service
+from datadog_checks.base.utils.http import create_http_client
 
 from .common import RequestsTransport
 
@@ -17,7 +20,7 @@ URL = 'http://private.example.test/data?key=sensitive'
 
 
 @pytest.fixture
-def netrc_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+def netrc_file(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     netrc = tmp_path / 'netrc'
     netrc.write_text('machine private.example.test login user password pass\n')
     monkeypatch.setenv('NETRC', str(netrc))
@@ -45,10 +48,18 @@ def test_netrc_issue_lifecycle(transport: RequestsTransport, datadog_agent: Any,
         assert check.run() == ''
         [warning] = check.get_warnings()
         assert 'netrc' in warning and 'deprecated' in warning
-        assert warning in caplog.text
 
+    assert caplog.messages.count(warning) == 1
     assert transport.requests[0].headers['Authorization'] == 'Basic dXNlcjpwYXNz'
-    first, second = datadog_agent._sent_reported_issues['example']
+
+    other_check = Check('example', {}, [{}])
+    other_check.check_id = 'example:456'
+    for _ in range(3):
+        transport.respond()
+    assert other_check.run() == ''
+
+    first, second, other = datadog_agent._sent_reported_issues['example']
+    assert other['id'] != first['id']
     assert first['id'] == second['id']
     assert first['issue_type'] == 'netrc_authentication_deprecated'
     assert 'example' in first['title']
@@ -69,44 +80,59 @@ def test_netrc_issue_lifecycle(transport: RequestsTransport, datadog_agent: Any,
     assert not check.get_warnings()
     assert datadog_agent._sent_resolved_issues == [first['id']]
 
+    caplog.clear()
+    check.http.trust_env = True
+    for _ in range(3):
+        transport.respond()
+    assert check.run() == ''
+    assert caplog.messages.count(warning) == 1
+    assert check.get_warnings() == [warning]
 
-@pytest.mark.parametrize('follow,disable', [(True, False), (False, False), (True, True)])
-def test_netrc_on_redirect(transport: RequestsTransport, datadog_agent: Any, follow: bool, disable: bool):
+
+def test_discovery_probe_does_not_report_netrc_issue(transport: RequestsTransport, datadog_agent: Any):
     class Check(AgentCheck):
-        AGNOSTIC_HTTP_CLIENT = True
+        @classmethod
+        def generate_configs(cls, service: Service) -> list[dict[str, Any]]:
+            return [{'instances': [{}]}]
 
         def check(self, instance: dict) -> None:
-            client = self.create_http_client()
-            if disable:
-                client.disable_auth()
-            client.get('http://other.example.test/', allow_redirects=follow)
+            self.http.get(URL)
 
-    check = Check('example', {}, [{'username': 'explicit', 'password': 'secret', 'persist_connections': True}])
-    check.check_id = 'example:123'
+    transport.respond()
+    assert Check.discover_config('{"id":"test","host":"private.example.test"}') == '[]'
+    assert len(transport.requests) == 1
+    assert not datadog_agent._sent_reported_issues
+
+
+@pytest.mark.parametrize('follow,disable', [(True, False), (False, False), (True, True)])
+def test_netrc_on_redirect(transport: RequestsTransport, follow: bool, disable: bool):
+    on_netrc_used = mock.Mock()
+    client = create_http_client(
+        {'username': 'explicit', 'password': 'secret', 'persist_connections': True},
+        {},
+        agnostic=True,
+        on_netrc_used=on_netrc_used,
+    )
+    if disable:
+        client.disable_auth()
     transport.respond(status_code=302, headers={'Location': URL})
     transport.respond()
-    assert check.run() == ''
+    client.get('http://other.example.test/', allow_redirects=follow)
     assert len(transport.requests) == (2 if follow else 1)
     if follow and not disable:
         assert transport.requests[-1].headers['Authorization'] == 'Basic dXNlcjpwYXNz'
-        assert len(check.get_warnings()) == 1
-        assert len(datadog_agent._sent_reported_issues['example']) == 1
+        on_netrc_used.assert_called_once_with()
     else:
-        assert not check.get_warnings()
-        assert not datadog_agent._sent_reported_issues
+        on_netrc_used.assert_not_called()
 
 
-def test_explicit_auth_preempts_netrc(transport: RequestsTransport, datadog_agent: Any):
-    class Check(AgentCheck):
-        def check(self, instance: dict) -> None:
-            self.http.get(URL, auth=('user', 'pass'))
-
-    check = Check('example', {}, [{}])
+def test_explicit_auth_preempts_netrc(transport: RequestsTransport):
+    on_netrc_used = mock.Mock()
+    client = create_http_client({}, {}, on_netrc_used=on_netrc_used)
     transport.respond()
-    assert check.run() == ''
+    client.get(URL, auth=('user', 'pass'))
     assert transport.requests[0].headers['Authorization'] == 'Basic dXNlcjpwYXNz'
-    assert not check.get_warnings()
-    assert not datadog_agent._sent_reported_issues
+    on_netrc_used.assert_not_called()
 
 
 def test_netrc_reporting_failure_does_not_fail_check(transport: RequestsTransport):
@@ -129,16 +155,43 @@ class IsolatedCheck(AgentCheck):
         self.http.session.mount('http://', transport)
         self.http.trust_env = instance['trust_env']
         self.http.get(URL, persist=True)
+        if instance.get('hang'):
+            time.sleep(60)
 
 
-def test_isolated_netrc_use_reaches_parent(netrc_file: None, datadog_agent: Any):
+@pytest.fixture
+def isolated_check(netrc_file: None) -> IsolatedCheck:
     check = IsolatedCheck('example', {}, [{'process_isolation': True, 'trust_env': True}])
     check.check_id = 'example:123'
-    assert check.run() == ''
-    [issue] = datadog_agent._sent_reported_issues['example']
-    assert len(check.get_warnings()) == 1
+    return check
 
-    check.instance['trust_env'] = False
-    assert check.run() == ''
-    assert not check.get_warnings()
+
+def test_isolated_netrc_use_reaches_parent(isolated_check: IsolatedCheck, datadog_agent: Any):
+    assert isolated_check.run() == ''
+    [issue] = datadog_agent._sent_reported_issues['example']
+    assert len(isolated_check.get_warnings()) == 1
+
+    isolated_check.instance['trust_env'] = False
+    assert isolated_check.run() == ''
+    assert not isolated_check.get_warnings()
     assert datadog_agent._sent_resolved_issues == [issue['id']]
+
+
+def test_isolated_timeout_preserves_netrc_issue(isolated_check: IsolatedCheck, datadog_agent: Any):
+    assert isolated_check.run() == ''
+    assert len(datadog_agent._sent_reported_issues['example']) == 1
+    isolated_check.get_warnings()
+
+    isolated_check.instance.update(trust_env=False, hang=True, process_isolation_timeout=3)
+    assert isolated_check.run() == ''
+    assert any('timed out' in warning for warning in isolated_check.get_warnings())
+    assert not datadog_agent._sent_resolved_issues
+
+
+def test_isolated_netrc_use_is_reported_before_timeout(isolated_check: IsolatedCheck, datadog_agent: Any):
+    isolated_check.instance.update(hang=True, process_isolation_timeout=3)
+    assert isolated_check.run() == ''
+    warnings = isolated_check.get_warnings()
+    assert any('timed out' in warning for warning in warnings)
+    assert any('netrc' in warning for warning in warnings)
+    assert len(datadog_agent._sent_reported_issues['example']) == 1

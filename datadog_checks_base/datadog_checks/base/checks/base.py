@@ -10,7 +10,7 @@ import logging
 import os
 import re
 from collections import deque
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
 from os.path import basename
 from pathlib import Path
 from typing import (
@@ -145,30 +145,44 @@ class NetrcUsage:
     def __init__(self) -> None:
         self.used = False
         self.issue_active = False
+        self.warning_active = False
+        self.relay_use: Callable[[], None] | None = None
 
     def record(self) -> None:
-        self.used = True
+        if not self.used:
+            self.used = True
+            if self.relay_use is not None:
+                self.relay_use()
 
     def finish_run(self, check: AgentCheck, completed: bool) -> None:
-        # A failed run can confirm use, but may have stopped before reaching the affected endpoint.
-        if not self.used and not (self.issue_active and completed):
-            return
         try:
-            self.update_issue(check)
-            self.issue_active = self.used
+            if self.relay_use is not None:
+                return
+            if self.used:
+                message = (
+                    f'The {check.name} check uses netrc authentication, which is deprecated. Configure credentials '
+                    'explicitly in the check, remove the matching netrc entry, and restart the Agent.'
+                )
+                if not self.warning_active:
+                    check.warning(message)
+                    self.warning_active = True
+                elif message not in check.warnings:
+                    check.warnings.append(message)
+            elif completed:
+                self.warning_active = False
+
+            # A failed run can confirm use, but may have stopped before reaching the affected endpoint.
+            if check.check_id and (self.used or (self.issue_active and completed)):
+                self._update_issue(check)
+                self.issue_active = self.used
         except Exception:
-            check.log.debug('Error updating the netrc deprecation issue', exc_info=True)
+            check.log.debug('Error updating the netrc deprecation warning or issue', exc_info=True)
         finally:
             self.used = False
 
-    def update_issue(self, check: AgentCheck) -> None:
+    def _update_issue(self, check: AgentCheck) -> None:
         issue_id = f'netrc-authentication-deprecated:{check.check_id}'
         if self.used:
-            check.warning(
-                'The %s check uses netrc authentication, which is deprecated. Configure credentials explicitly '
-                'in the check, remove the matching netrc entry, and restart the Agent.',
-                check.name,
-            )
             check.report_issue(
                 id=issue_id,
                 issue_name='Netrc Authentication Deprecated',
@@ -1775,10 +1789,7 @@ class AgentCheck(object):
             if is_affirmative(self.instance.get('process_isolation', self.init_config.get('process_isolation', False))):
                 from datadog_checks.base.utils.replay.execute import run_with_isolation
 
-                # The isolated process reports its own errors, so return them as this run's result
-                error_report = run_with_isolation(self, aggregator, datadog_agent)
-                if error_report:
-                    return error_report
+                error_report, completed = run_with_isolation(self, aggregator, datadog_agent)
             else:
                 self.run_check_initializations()
 
@@ -1808,8 +1819,8 @@ class AgentCheck(object):
                     except Exception:
                         self.log.debug('Error handling metric limit state', exc_info=True)
 
-            error_report = ''
-            completed = True
+                error_report = ''
+                completed = True
         except Exception as e:
             message = self.sanitize(str(e))
             tb = self.sanitize(traceback.format_exc())

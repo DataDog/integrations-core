@@ -481,7 +481,7 @@ class NetrcAwareSession(requests.Session):
 
     @staticmethod
     def _check_netrc(prepared: requests.PreparedRequest, url: str | bytes) -> None:
-        # Only repeat the lookup for potential matches. Leave authentication entirely to Requests.
+        # Detection is best-effort: Requests applies auth using an earlier lookup, and the file can change.
         authorization = prepared.headers.get('Authorization')
         if isinstance(authorization, str) and authorization.startswith('Basic '):
             try:
@@ -1199,7 +1199,10 @@ def create_http_client(
     HTTPS proxies separately using system trust. `tls_client_cert_error`, if given, classifies local client
     certificate and key loading failures without changing handshake or request errors.
     `auth_token_validator` is called with the resolved `auth_token` before the token is first read.
-    `on_netrc_used` is called when sending a request authenticated through netrc.
+    `on_netrc_used` runs synchronously before a send attempt (including followed redirects) when a best-effort
+    lookup detects netrc use. It does not wait for an authentication result. Detection can miss or misattribute
+    netrc use if the file changes after Requests prepares the credentials. If the callback raises, the request
+    is not sent.
     """
     return RequestsWrapper(
         instance or {},
