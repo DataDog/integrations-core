@@ -2492,3 +2492,57 @@ async def test_execution_screen_marks_timed_out_outcome_failed_without_marking_c
         await app.push_screen(ExecutionScreen(flow, orchestrator_builder=TimedOutOutcomeOrchestrator))
         await pilot.pause()
         assert app.execution_status is ExecutionStatus.FAILED
+
+
+async def test_execution_screen_marks_incomplete_run_failed_and_shows_error(tmp_path: Path) -> None:
+    """When a phase raises CancelledError without run shutdown, the TUI must fail and show an error."""
+    from textual.widgets import Static
+
+    from ddev.ai.phases.base import Phase, PhaseOutcome
+    from ddev.cli.meta.ai.launch import build_orchestrator, prepare_flow_launch
+    from ddev.cli.meta.ai.tui.screens.execution import ExecutionScreen
+    from ddev.cli.meta.ai.tui.status import ExecutionStatus
+
+    class SelfCancellingPhase(Phase):
+        async def execute(self, context: dict[str, Any]) -> PhaseOutcome:
+            raise asyncio.CancelledError("cancelled inside phase")
+
+    phase_registry = PhaseRegistry()
+    phase_registry.register("SelfCancellingPhase", SelfCancellingPhase)
+    flow = ResolvedFlow(
+        name="Incomplete TUI Flow",
+        description="Deterministic incomplete flow",
+        agents={},
+        phases={"first": PhaseConfig(name="first", **{"class": "SelfCancellingPhase"})},
+        flow=[FlowEntry(phase="first")],
+        variables={},
+    )
+    fake_ddev_app, _ = _setup_default_builder_mocks(tmp_path)
+    app = TogoApp(
+        engine=StaticConfigurationEngine([flow]),
+        phase_registry=phase_registry,
+        provider_registry=AgentProviderRegistry(),
+        ddev_app=fake_ddev_app,
+    )
+    prepared = prepare_flow_launch(
+        flow,
+        repo_root=tmp_path,
+        phase_registry=phase_registry,
+        provider_registry=app.provider_registry,
+        runtime_variables={"integration": "acme"},
+    )
+
+    async with app.run_test() as pilot:
+        await pilot.pause()
+        screen = ExecutionScreen(
+            flow,
+            runtime_variables={"integration": "acme"},
+            orchestrator_builder=lambda events: build_orchestrator(prepared, events, grace_period=0.05),
+        )
+        await app.push_screen(screen)
+        await pilot.pause(0.3)
+
+        assert app.execution_status is ExecutionStatus.FAILED
+        banner = str(screen.query_one("#execution-error", Static).render())
+        assert "before all phases completed" in banner
+        assert "first" in banner

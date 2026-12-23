@@ -485,3 +485,44 @@ async def test_run_flow_reports_timeout_and_cancels_in_flight_notice_tasks(tmp_p
     with pytest.raises(asyncio.CancelledError):
         await task
     assert notice_cancelled.is_set()
+
+
+async def test_run_flow_does_not_report_success_when_phase_cancels_without_shutdown(tmp_path: Path):
+    """A phase raising CancelledError without a run-wide shutdown returns FAILED, not SUCCEEDED."""
+    dependent_ran = False
+
+    class SelfCancellingPhase(Phase):
+        async def execute(self, context: dict[str, Any]) -> PhaseOutcome:
+            raise asyncio.CancelledError("cancelled inside phase")
+
+    class DependentPhase(Phase):
+        async def execute(self, context: dict[str, Any]) -> PhaseOutcome:
+            nonlocal dependent_ran
+            dependent_ran = True
+            return PhaseOutcome(memory_text="never")
+
+    phase_registry = PhaseRegistry()
+    phase_registry.register("SelfCancellingPhase", SelfCancellingPhase)
+    phase_registry.register("DependentPhase", DependentPhase)
+    flow = _deterministic_flow(
+        name="Incomplete Flow",
+        phases=[
+            ("first", "SelfCancellingPhase", []),
+            ("second", "DependentPhase", ["first"]),
+        ],
+    )
+    provider_registry, _ = _provider_registry()
+    prepared = prepare_flow_launch(
+        flow,
+        repo_root=tmp_path,
+        phase_registry=phase_registry,
+        provider_registry=provider_registry,
+        runtime_variables={"integration": "acme"},
+    )
+
+    outcome = await run_flow(prepared, grace_period=0.05)
+
+    assert dependent_ran is False
+    assert outcome.status is RunOutcomeStatus.FAILED
+    assert outcome.error is not None
+    assert "first, second" in str(outcome.error)

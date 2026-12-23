@@ -110,6 +110,7 @@ class PhaseOrchestrator(EventBusOrchestrator):
         self._agent_logger: AgentLogger | None = None
         self._failed_phase: str | None = None
         self._failed_error: Exception | None = None
+        self._completed_phases: set[str] = set()
         self._outcome: RunOutcome | None = None
 
     @property
@@ -133,6 +134,7 @@ class PhaseOrchestrator(EventBusOrchestrator):
         completed, frontier = (
             resolve_resume_state(self._resolved_flow, checkpoint_manager) if self._resume else (set(), set())
         )
+        self._completed_phases = set(completed)
         saved = self._resume.selection if self._resume is not None else None
         if self._resume is not None:
             warnings = self._resume.warnings if saved is not None else (LEGACY_RESUME_WARNING,)
@@ -233,8 +235,10 @@ class PhaseOrchestrator(EventBusOrchestrator):
         root.mkdir(parents=True, exist_ok=True)
 
     async def on_message_received(self, message: BaseMessage) -> None:
-        """Stop the entire pipeline immediately when any phase fails."""
-        if isinstance(message, PhaseFailedMessage):
+        """Track completed phases and stop the pipeline immediately when any phase fails."""
+        if isinstance(message, PhaseTrigger) and message.phase_id is not None:
+            self._completed_phases.add(message.phase_id)
+        elif isinstance(message, PhaseFailedMessage):
             self._failed_phase = message.phase_id
             self._failed_error = message.error
             await self._events.notify(RunErrored())
@@ -284,6 +288,12 @@ class PhaseOrchestrator(EventBusOrchestrator):
             return RunOutcome(status=RunOutcomeStatus.TIMED_OUT, error=shutdown.error)
         if cancelled or (shutdown is not None and shutdown.kind is ShutdownKind.CANCELLED):
             return RunOutcome(status=RunOutcomeStatus.CANCELLED)
+        incomplete = [entry.phase for entry in self._resolved_flow.flow if entry.phase not in self._completed_phases]
+        if incomplete:
+            return RunOutcome(
+                status=RunOutcomeStatus.FAILED,
+                error=RuntimeError(f"Run ended before all phases completed: {', '.join(incomplete)}"),
+            )
         return RunOutcome(status=RunOutcomeStatus.SUCCEEDED)
 
     async def on_finalize(self, exception: Exception | None) -> None:

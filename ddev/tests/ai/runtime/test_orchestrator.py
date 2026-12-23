@@ -714,3 +714,42 @@ async def test_outcome_is_failed_when_phase_or_cleanup_fails(tmp_path, make_orch
     assert orchestrator2.outcome.status is RunOutcomeStatus.FAILED
     assert isinstance(orchestrator2.outcome.error, RuntimeError)
     assert "cleanup boom" in str(orchestrator2.outcome.error)
+
+
+async def test_outcome_is_failed_when_phase_raises_cancelled_error_without_run_shutdown(tmp_path, make_orchestrator):
+    """A phase raising CancelledError without a run-wide shutdown must not report SUCCEEDED."""
+    import asyncio
+
+    dependent_ran = False
+
+    class SelfCancellingPhase(Phase):
+        async def execute(self, context: dict[str, Any]) -> PhaseOutcome:
+            raise asyncio.CancelledError("phase cancelled internally")
+
+    class DependentPhase(Phase):
+        async def execute(self, context: dict[str, Any]) -> PhaseOutcome:
+            nonlocal dependent_ran
+            dependent_ran = True
+            return PhaseOutcome(memory_text="should not run")
+
+    write(
+        tmp_path / "f.yaml",
+        "- type: phase\n  config:\n    name: a\n    class: SelfCancellingPhase\n"
+        "- type: phase\n  config:\n    name: b\n    class: DependentPhase\n"
+        "- type: flow\n  config:\n    name: demo\n"
+        "    flow:\n      - phase: a\n      - phase: b\n        dependencies: [a]\n",
+    )
+    orchestrator, _, _ = make_orchestrator(
+        tmp_path,
+        register_phases={"SelfCancellingPhase": SelfCancellingPhase, "DependentPhase": DependentPhase},
+        grace_period=0.05,
+    )
+
+    await orchestrator.run_async()
+
+    assert dependent_ran is False
+    assert CheckpointManager(RunPaths(tmp_path / "run")).read() == {}
+    assert orchestrator.outcome is not None
+    assert orchestrator.outcome.status is RunOutcomeStatus.FAILED
+    assert orchestrator.outcome.error is not None
+    assert "a, b" in str(orchestrator.outcome.error)
