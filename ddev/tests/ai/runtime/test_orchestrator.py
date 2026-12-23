@@ -480,13 +480,14 @@ async def test_fresh_launch_replaces_a_symlinked_run_directory_without_following
     assert run_paths.root.is_dir() and not run_paths.root.is_symlink()
 
 
-async def test_fresh_launch_refuses_to_clear_a_run_directory_that_moved(
-    linear_flow, make_orchestrator, tmp_path_factory
+@pytest.mark.parametrize("resume", [False, True], ids=["fresh", "resume"])
+async def test_launch_refuses_a_run_directory_that_moved(
+    linear_flow, make_orchestrator, tmp_path_factory, resume: bool
 ):
-    """A symlink swapped in while the run was starting must not redirect the cleanup to another directory."""
+    """A swapped parent symlink must not redirect a fresh launch or resume to another directory."""
     runs = linear_flow / "runs"
     runs.mkdir()
-    orchestrator, _, _ = make_orchestrator(linear_flow, run_paths=RunPaths(runs / "demo"))
+    orchestrator, _, _ = make_orchestrator(linear_flow, run_paths=RunPaths(runs / "demo"), resume=resume)
     outside = tmp_path_factory.mktemp("outside")
     keep = outside / "demo" / "keep.txt"
     keep.parent.mkdir()
