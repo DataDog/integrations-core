@@ -5,7 +5,6 @@
 import asyncio
 import logging
 from collections.abc import Callable
-from pathlib import Path
 
 from ddev.ai.agent.registry import AgentProviderRegistry
 from ddev.ai.config.engine import ResumeConfiguration
@@ -21,6 +20,7 @@ from ddev.ai.runtime.errors import CredentialRefreshError
 from ddev.ai.runtime.model_selection import LEGACY_RESUME_WARNING, SavedSelectionError
 from ddev.ai.runtime.notices import ModelSelectionWarning, ModelsSelected, RunErrored, RunTimedOut
 from ddev.ai.runtime.resources import RunResources
+from ddev.ai.runtime.run_paths import RunPaths, new_execution_id
 from ddev.ai.tools.fs.file_access_policy import FileAccessPolicy
 from ddev.event_bus.exceptions import FatalProcessingError, OrchestratorHookError
 from ddev.event_bus.orchestrator import BaseMessage, EventBusOrchestrator
@@ -35,7 +35,7 @@ class PhaseOrchestrator(EventBusOrchestrator):
         self,
         resolved_flow: ResolvedFlow,
         phase_registry: PhaseRegistry,
-        checkpoint_path: Path,
+        run_paths: RunPaths,
         runtime_variables: RuntimeVariables,
         provider_registry: AgentProviderRegistry,
         file_access_policy: FileAccessPolicy,
@@ -51,6 +51,9 @@ class PhaseOrchestrator(EventBusOrchestrator):
         ``resolved_flow`` is a fully validated, reference-inlined flow obtained from
         ``engine.get_flow(name)``. ``phase_registry`` is the same registry the engine
         validated against, used to instantiate phase classes.
+
+        `run_paths` names the files of the run directory. Each launch or resume is a new
+        execution, so execution-scoped artifacts such as HTTP responses never mix with earlier ones.
 
         ``provider_registry`` is the same configured registry used to validate agent
         definitions and constructs provider-specific agents on demand.
@@ -72,7 +75,7 @@ class PhaseOrchestrator(EventBusOrchestrator):
         )
         self._resolved_flow = resolved_flow if resume is None else resume.flow
         self._phase_registry = phase_registry
-        self._checkpoint_path = checkpoint_path
+        self._run_paths = run_paths
         self._runtime_variables = runtime_variables
         self._provider_registry = provider_registry if resume is None else resume.registry
         self._file_access_policy = file_access_policy
@@ -96,7 +99,7 @@ class PhaseOrchestrator(EventBusOrchestrator):
 
     async def on_initialize(self) -> None:
         """Prepare credentials before touching run state or constructing phases."""
-        checkpoint_manager = CheckpointManager(self._checkpoint_path)
+        checkpoint_manager = CheckpointManager(self._run_paths)
         completed, frontier = (
             resolve_resume_state(self._resolved_flow, checkpoint_manager) if self._resume else (set(), set())
         )
@@ -113,7 +116,7 @@ class PhaseOrchestrator(EventBusOrchestrator):
             file_access_policy=self._file_access_policy,
             agents=self._resolved_flow.agents,
             events=self._events,
-            run_root=checkpoint_manager.root,
+            http_responses_dir=self._run_paths.http_responses_dir(new_execution_id()),
         )
         pending_agents = (
             {
@@ -138,14 +141,14 @@ class PhaseOrchestrator(EventBusOrchestrator):
         if self._prepare_run_directory is not None:
             self._prepare_run_directory()
         if selection is not saved:
-            selection.write(checkpoint_manager.root)
+            selection.write(self._run_paths.model_selection_file)
         for name, model in selection.agents.items():
             self._logger.info("Model selection: %s", model.describe(name))
         if saved is not None and saved.agents:
             saved_models = tuple(dict.fromkeys(model.canonical for model in saved.agents.values()))
             await self._events.notify(ModelsSelected(saved_models))
         phase_agents = {phase_id: phase.agent for phase_id, phase in self._resolved_flow.phases.items() if phase.agent}
-        self._agent_logger = AgentLogger(checkpoint_manager.root, selection=selection, phase_agents=phase_agents)
+        self._agent_logger = AgentLogger(self._run_paths.agent_logs_dir, selection=selection, phase_agents=phase_agents)
         self._agent_logger.subscribe(self._events)
 
         dependency_map: dict[str, list[str]] = {entry.phase: entry.dependencies for entry in self._resolved_flow.flow}

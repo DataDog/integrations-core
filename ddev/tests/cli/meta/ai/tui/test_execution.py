@@ -33,6 +33,7 @@ from ddev.ai.phases.registry import PhaseRegistry
 from ddev.ai.react import notices
 from ddev.ai.run_events import RunEvents
 from ddev.ai.runtime.notices import RunErrored as RunErroredNotice
+from ddev.ai.runtime.run_paths import RunPaths
 from ddev.cli.meta.ai.tui.app import TogoApp
 from ddev.cli.meta.ai.tui.messages import NoticeMessage
 from ddev.cli.meta.ai.tui.status import RunStatus
@@ -2140,7 +2141,7 @@ async def test_resume_initializes_completed_phase_statuses(tmp_path: Path) -> No
     flow = _make_dag_flow()
     run_dir = tmp_path / flow_slug(flow)
     run_dir.mkdir()
-    (run_dir / "checkpoints.yaml").write_text(
+    RunPaths(run_dir).checkpoints_file.write_text(
         """research:
   status: success
   started_at: '2024-01-01T00:00:00'
@@ -2183,7 +2184,7 @@ async def test_resume_transitions_to_finishing_after_remaining_phase(tmp_path: P
     flow = _make_flow()
     run_dir = tmp_path / flow_slug(flow)
     run_dir.mkdir()
-    (run_dir / "checkpoints.yaml").write_text(
+    RunPaths(run_dir).checkpoints_file.write_text(
         """phase_1:
   status: success
   started_at: '2024-01-01T00:00:00'
@@ -2307,7 +2308,6 @@ async def test_default_builder_forwards_runtime_variables(tmp_path: Path) -> Non
 
 async def test_fresh_real_run_clears_only_computed_flow_directory(tmp_path: Path):
     """A fresh run removes stale state for its flow without touching sibling runs."""
-    from ddev.ai.runtime.model_selection import MODEL_SELECTION_NAME
     from ddev.cli.meta.ai.tui.runs import ai_runs_dir, flow_slug
     from ddev.cli.meta.ai.tui.screens.execution import ExecutionScreen
 
@@ -2318,7 +2318,7 @@ async def test_fresh_real_run_clears_only_computed_flow_directory(tmp_path: Path
     sibling = run_root / "other-flow"
     run_dir.mkdir(parents=True)
     sibling.mkdir()
-    (run_dir / "checkpoints.yaml").write_text("stale")
+    RunPaths(run_dir).checkpoints_file.write_text("stale")
     (run_dir / "phase_1_memory.md").write_text("secret")
     (run_dir / "agent.log").write_text("old")
     (sibling / "keep.txt").write_text("keep")
@@ -2331,7 +2331,7 @@ async def test_fresh_real_run_clears_only_computed_flow_directory(tmp_path: Path
         await pilot.pause()
 
     assert run_dir.is_dir()
-    assert list(run_dir.iterdir()) == [run_dir / MODEL_SELECTION_NAME]
+    assert list(run_dir.iterdir()) == [RunPaths(run_dir).model_selection_file]
     assert (sibling / "keep.txt").read_text() == "keep"
 
 
@@ -2347,7 +2347,7 @@ async def test_resume_reports_model_selection_in_a_toast(tmp_path: Path, has_sav
     from ddev.ai.config.engine import ResumeConfiguration
     from ddev.ai.model_catalog import Route
     from ddev.ai.runtime.connections import RunRoute
-    from ddev.ai.runtime.model_selection import MODEL_SELECTION_NAME, ModelSelection, RunModelSelection
+    from ddev.ai.runtime.model_selection import ModelSelection, RunModelSelection
     from ddev.cli.meta.ai.tui.runs import ai_runs_dir, flow_slug
     from ddev.cli.meta.ai.tui.screens.execution import ExecutionScreen
 
@@ -2366,7 +2366,7 @@ async def test_resume_reports_model_selection_in_a_toast(tmp_path: Path, has_sav
         saved = RunModelSelection(
             route=RunRoute(Route.DIRECT, Route.DIRECT), agents={"agent_a": ModelSelection.capture("haiku", model)}
         )
-        saved.write(run_dir)
+        saved.write(RunPaths(run_dir).model_selection_file)
 
     app = _app_with_repo(flow, fake_ddev_app)
     async with app.run_test(notifications=True) as pilot:
@@ -2381,7 +2381,7 @@ async def test_resume_reports_model_selection_in_a_toast(tmp_path: Path, has_sav
         await pilot.pause()
         assert toast_text in str(app.screen.query_one("Toast").render())
 
-    assert (run_dir / MODEL_SELECTION_NAME).is_file()
+    assert RunPaths(run_dir).model_selection_file.is_file()
     assert artifact.read_text() == "keep"
 
 

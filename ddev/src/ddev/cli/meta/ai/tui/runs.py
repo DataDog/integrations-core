@@ -14,6 +14,7 @@ from ddev.ai.config.models import ResolvedFlow
 from ddev.ai.constants import TOGO_EXECUTIONS_DIR
 from ddev.ai.runtime.checkpoints import CheckpointManager, CheckpointReadError, resolve_resume_state
 from ddev.ai.runtime.model_selection import SavedSelectionError
+from ddev.ai.runtime.run_paths import RunPaths
 
 
 def flow_slug(flow: ResolvedFlow) -> str:
@@ -33,11 +34,11 @@ def ai_runs_dir(repo_root: str | Path) -> Path:
     return Path(repo_root) / ".ddev" / TOGO_EXECUTIONS_DIR
 
 
-def resume_directory(runs_dir: Path, flow_name: str) -> Path:
+def resume_run_paths(runs_dir: Path, flow_name: str) -> RunPaths:
     run_dir = runs_dir / flow_name_slug(flow_name)
     if not run_dir.resolve().is_relative_to(runs_dir.resolve()):
         raise SavedSelectionError("The flow directory is outside the shared run directory.")
-    return run_dir
+    return RunPaths(run_dir)
 
 
 def flow_resume_state(flow: ResolvedFlow, runs_dir: Path) -> tuple[bool, set[str]]:
@@ -49,7 +50,7 @@ def flow_resume_state(flow: ResolvedFlow, runs_dir: Path) -> tuple[bool, set[str
     run_dir = runs_dir / flow_slug(flow)
     if not run_dir.resolve().is_relative_to(runs_dir.resolve()):
         return False, set()
-    manager = CheckpointManager(run_dir / "checkpoints.yaml")
+    manager = CheckpointManager(RunPaths(run_dir))
     try:
         if not manager.read():
             return False, set()
@@ -71,6 +72,6 @@ def has_resumable_run(flow: ResolvedFlow, runs_dir: Path) -> bool:
 
 def resume_completed_phases(flow: ResolvedFlow, runs_dir: Path) -> set[str]:
     """Return dependency-closed completed phases from the flow checkpoint."""
-    manager = CheckpointManager(runs_dir / flow_slug(flow) / "checkpoints.yaml")
+    manager = CheckpointManager(RunPaths(runs_dir / flow_slug(flow)))
     completed, _frontier = resolve_resume_state(flow, manager)
     return completed
