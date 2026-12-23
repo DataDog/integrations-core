@@ -4,7 +4,8 @@
 import mock
 import pytest
 
-from datadog_checks.base.stubs.http import FakeHTTPResponse
+from datadog_checks.base.stubs.http import FakeHTTPClient, FakeHTTPResponse
+from datadog_checks.base.utils.http_protocol import HTTPHeaders
 from datadog_checks.openstack_controller.api.api_rest import ApiRest
 from datadog_checks.openstack_controller.api.catalog import Catalog
 
@@ -322,21 +323,43 @@ def test_versioned_glance_and_ironic_catalogs(file_mode: bool, suffix: str):
     ],
 )
 def test_ironic_nodes_path_matches_microversion(
-    file_mode: bool, configured: str | None, server_max: str | None, path: str, negotiated: str | None
+    file_mode: bool,
+    configured: str | None,
+    server_max: str | None,
+    path: str,
+    negotiated: str | None,
+    record_http_get_headers: list[tuple[str, HTTPHeaders]],
 ):
     # Ironic rejects the detail query below 1.43, even when the configured version is higher.
     url = BAREMETAL_ROOT + path
-    responses = {url: {'nodes': [{'uuid': 'node', 'provision_state': 'active'}]}}
-    if server_max:
-        responses[BAREMETAL_ROOT] = {'default_version': {'id': 'v1', 'min_version': '1.1', 'version': server_max}}
-    api, http = make_api(responses, negotiate=file_mode, ironic=configured)
+    nodes = [{'uuid': 'node', 'provision_state': 'active'}]
+    http = FakeHTTPClient()
+    http.register_response('GET', url, FakeHTTPResponse(json_result={'nodes': nodes}))
+    discovery_response = (
+        FakeHTTPResponse(json_result={'default_version': {'id': 'v1', 'min_version': '1.1', 'version': server_max}})
+        if server_max
+        else FakeHTTPResponse(status_code=404)
+    )
+    http.register_response('GET', BAREMETAL_ROOT, discovery_response)
+    config = mock.MagicMock(
+        paginated_limit=None,
+        negotiate_microversions=file_mode,
+        openstack_config_file_path='/etc/openstack/clouds.yaml' if file_mode else None,
+        endpoint_interface='public',
+        endpoint_region_id=None,
+        ironic_microversion=configured,
+        nova_microversion=None,
+        cinder_microversion=None,
+    )
+    api = ApiRest(config, mock.MagicMock(), http)
+    api._catalog = Catalog(CATALOG, 'public', None)
+    api._current_project_id = 'project'
 
     assert api.get_baremetal_nodes() == [{'uuid': 'node', 'provision_state': 'active'}]
-    assert [call.args[0] for call in http.get.call_args_list] == ([BAREMETAL_ROOT] if file_mode else []) + [url]
-    assert http.get.call_args.kwargs['params'] == ({'detail': True} if path == '/v1/nodes' else {})
-    instance_headers = dict(call.args for call in http.set_header.call_args_list)
-    request_headers = instance_headers | (http.get.call_args.kwargs['extra_headers'] or {})
-    assert request_headers['X-OpenStack-Ironic-API-Version'] == (negotiated or configured)
+    assert [req.url for req in http.requests] == ([BAREMETAL_ROOT] if file_mode else []) + [url]
+    assert http.requests[-1].options['params'] == ({'detail': True} if path == '/v1/nodes' else {})
+    (headers,) = [headers for request_url, headers in record_http_get_headers if request_url == url]
+    assert headers['X-OpenStack-Ironic-API-Version'] == (negotiated or configured)
 
 
 @pytest.mark.parametrize(

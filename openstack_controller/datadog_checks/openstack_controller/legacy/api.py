@@ -438,6 +438,8 @@ class Authenticator(object):
             logger, keystone_endpoint, identity, requests_wrapper, scope=UNSCOPED_AUTH
         )
         keystone_auth_token = post_auth_token_resp.headers.get('X-Subject-Token')
+        if not keystone_auth_token:
+            raise KeystoneUnreachable('Keystone did not return an X-Subject-Token header for unscoped authentication')
         # List all projects using retrieved auth token
         requests_wrapper.set_header('X-Auth-Token', keystone_auth_token)
         projects = cls._get_auth_projects(logger, keystone_endpoint, requests_wrapper)

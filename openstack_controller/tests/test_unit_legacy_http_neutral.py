@@ -2,10 +2,14 @@
 # All rights reserved
 # Licensed under a 3-clause BSD style license (see LICENSE)
 
+from collections.abc import Callable
+
 import pytest
 from openstack.exceptions import NotFoundException
 
-from datadog_checks.base.stubs.http import FakeHTTPResponse
+from datadog_checks.base.stubs.aggregator import AggregatorStub
+from datadog_checks.base.stubs.http import FakeHTTPClient, FakeHTTPResponse
+from datadog_checks.base.utils.http_protocol import HTTPHeaders
 from datadog_checks.openstack_controller import OpenStackControllerCheck
 from datadog_checks.openstack_controller.legacy.api import ApiFactory
 
@@ -20,7 +24,9 @@ CATALOG = [
 ]
 
 
-def test_legacy_direct_refreshes_token_after_401(fake_http, dd_run_check, aggregator):
+def test_legacy_direct_refreshes_token_after_401(
+    fake_http, dd_run_check, aggregator, record_http_get_headers: list[tuple[str, HTTPHeaders]]
+):
     for token in ('first', 'second'):
         for scoped in (False, True):
             fake_http.register_response(
@@ -57,11 +63,18 @@ def test_legacy_direct_refreshes_token_after_401(fake_http, dd_run_check, aggreg
     )
 
     dd_run_check(check)
-    assert check.http.get_header('X-Auth-Token') == 'first'
+    first_run_gets = len(record_http_get_headers)
     dd_run_check(check)
 
     fake_http.assert_all_responses_consumed()
-    assert check.http.get_header('X-Auth-Token') == 'second'
+    assert [
+        headers['X-Auth-Token'] for url, headers in record_http_get_headers if url == f'{ROOT}/v3/auth/projects'
+    ] == ['unscoped-first', 'unscoped-second']
+    assert [
+        headers['X-Auth-Token']
+        for url, headers in record_http_get_headers[first_run_gets:]
+        if url == f'{NOVA}/servers/detail'
+    ] == ['second']
     payloads = [req.options['json']['auth'] for req in fake_http.requests if req.method == 'POST']
     assert [payload['scope'] for payload in payloads] == [
         'unscoped',
@@ -74,8 +87,32 @@ def test_legacy_direct_refreshes_token_after_401(fake_http, dd_run_check, aggreg
     aggregator.assert_metric('openstack.controller', value=1)
 
 
+def test_legacy_direct_reports_missing_unscoped_token(
+    fake_http: FakeHTTPClient, dd_run_check: Callable[..., None], aggregator: AggregatorStub
+):
+    fake_http.register_response(
+        'POST', f'{ROOT}/v3/auth/tokens', FakeHTTPResponse(status_code=201, json_result={'token': {}}), once=True
+    )
+    check = OpenStackControllerCheck(
+        'openstack_controller',
+        {},
+        [
+            {
+                'name': 'legacy',
+                'keystone_server_url': ROOT,
+                'user': {'name': 'probe', 'password': 'synthetic', 'domain': {'id': 'default'}},
+            }
+        ],
+    )
+
+    dd_run_check(check)
+
+    fake_http.assert_all_responses_consumed()
+    aggregator.assert_service_check('openstack.keystone.api.up', status=check.CRITICAL)
+
+
 def test_legacy_cloud_still_uses_sdk_connection(fake_http, monkeypatch, mocker):
-    monkeypatch.delenv('OS_CLIENT_CONFIG_FILE', raising=False)
+    monkeypatch.setenv('OS_CLIENT_CONFIG_FILE', '/fixture/previous.yaml')
     connect = mocker.patch('datadog_checks.openstack_controller.legacy.api.connection.Connection')
     sdk = connect.return_value
     sdk.list_networks.return_value = [{'id': 'fixture'}]

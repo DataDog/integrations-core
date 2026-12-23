@@ -16,7 +16,7 @@ KEYSTONE = 'http://127.0.0.1:8080/identity'
 
 
 @pytest.mark.parametrize('file_config', [False, True], ids=['direct', 'clouds.yaml'])
-def test_check_authenticates_through_neutral_client(fake_http, dd_run_check, aggregator, tmp_path, file_config):
+def test_check_authenticates_through_neutral_client(fake_http, dd_run_check, aggregator, tmp_path, file_config: bool):
     instance = {
         'use_legacy_check_version': False,
         'components': {component.value: False for component in Component.Id},

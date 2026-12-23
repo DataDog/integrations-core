@@ -5,16 +5,20 @@
 import json
 import os
 import re
+from collections.abc import Callable, Mapping
 from datetime import timedelta
 from pathlib import Path
+from typing import Any, Unpack
 from urllib.parse import urlparse
 
 import mock
 import pytest
 import yaml
+from pytest_mock import MockerFixture
 
 import tests.configs as configs
 from datadog_checks.base.stubs.http import FakeHTTPClient, FakeHTTPResponse
+from datadog_checks.base.utils.http_protocol import HTTPHeaders, HTTPRequestOptions, HTTPResponse
 from datadog_checks.dev import docker_run
 from datadog_checks.dev.conditions import CheckDockerLogs
 from datadog_checks.dev.fs import get_here
@@ -167,13 +171,35 @@ def get_url_path(url):
 
 
 @pytest.fixture
-def mock_http_get(request, fake_http, mocker, mock_responses):
+def record_http_get_headers(mocker: MockerFixture) -> list[tuple[str, HTTPHeaders]]:
+    recorded: list[tuple[str, HTTPHeaders]] = []
+    get = FakeHTTPClient.get
+
+    def record(client: FakeHTTPClient, url: str, **options: Unpack[HTTPRequestOptions]) -> HTTPResponse:
+        # The fake records explicit options, so snapshot inherited headers before they can change.
+        header_sources = (client.options['headers'], options.get('headers'), options.get('extra_headers'))
+        headers = HTTPHeaders(
+            {name.lower(): value for source in header_sources if source for name, value in source.items()}
+        )
+        recorded.append((url, headers))
+        return get(client, url, **options)
+
+    mocker.patch.object(FakeHTTPClient, 'get', autospec=True, side_effect=record)
+    return recorded
+
+
+@pytest.fixture
+def mock_http_get(
+    request: pytest.FixtureRequest, fake_http: FakeHTTPClient, mocker: MockerFixture, mock_responses: Callable[..., Any]
+) -> mock.MagicMock:
     param = getattr(request, 'param', None) or {}
     http_error = param.get('http_error', {})
     data = param.get('mock_data', {})
     elapsed_total_seconds = param.get('elapsed_total_seconds', {})
 
-    def get(url, *, headers, params=None, **options):
+    def get(
+        url: str, *, headers: Mapping[str, str], params: Mapping[str, Any] | None = None, **options: Any
+    ) -> HTTPResponse:
         path = get_url_path(url)
         if path in http_error:
             return http_error[path]
@@ -186,7 +212,14 @@ def mock_http_get(request, fake_http, mocker, mock_responses):
 
     mock_get = mock.MagicMock(side_effect=get)
 
-    def answer(client, url, *, params=None, extra_headers=None, **options):
+    def answer(
+        client: FakeHTTPClient,
+        url: str,
+        *,
+        params: Mapping[str, Any] | None = None,
+        extra_headers: Mapping[str, str] | None = None,
+        **options: Any,
+    ) -> HTTPResponse:
         # Snapshot headers and parameters at the request boundary before auth or pagination changes them.
         headers = {**client.options['headers'], **(extra_headers or {})}
         if params is not None:
@@ -198,12 +231,14 @@ def mock_http_get(request, fake_http, mocker, mock_responses):
 
 
 @pytest.fixture
-def mock_http_post(request, fake_http, mocker, mock_responses):
+def mock_http_post(
+    request: pytest.FixtureRequest, fake_http: FakeHTTPClient, mocker: MockerFixture, mock_responses: Callable[..., Any]
+) -> mock.MagicMock:
     param = getattr(request, 'param', None) or {}
     replace = param.get('replace', {})
     http_error = param.get('http_error', {})
 
-    def post(url, **options):
+    def post(url: str, **options: Any) -> HTTPResponse:
         path = get_url_path(url)
         if path in http_error:
             return http_error[path]
@@ -224,7 +259,7 @@ def mock_http_post(request, fake_http, mocker, mock_responses):
 
     mock_post = mock.MagicMock(side_effect=post)
 
-    def answer(client, url, **options):
+    def answer(client: FakeHTTPClient, url: str, **options: Any) -> HTTPResponse:
         return mock_post(url, headers=dict(client.options['headers']), **options)
 
     mocker.patch.object(FakeHTTPClient, 'post', autospec=True, side_effect=answer)

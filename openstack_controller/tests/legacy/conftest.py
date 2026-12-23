@@ -63,5 +63,5 @@ def check(instance):
 
 
 @pytest.fixture
-def http_client():
+def http_client() -> FakeHTTPClient:
     return FakeHTTPClient()
