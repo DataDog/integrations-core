@@ -148,6 +148,7 @@ class TestElectionRecord:
             ('2021-02-04T15:51:10.123456Z', datetime(2021, 2, 4, 15, 51, 10, 123456, tzinfo=timezone.utc)),
             ('2021-02-04T15:51:10', datetime(2021, 2, 4, 15, 51, 10, tzinfo=timezone.utc)),
             ('2021-02-04t15:51:10z', datetime(2021, 2, 4, 15, 51, 10, tzinfo=timezone.utc)),
+            ('2021-02-04 15:51:10Z', datetime(2021, 2, 4, 15, 51, 10, tzinfo=timezone.utc)),
             ('2021-02-04T15:51:10+05:30', datetime(2021, 2, 4, 10, 21, 10, tzinfo=timezone.utc)),
         ],
     )
@@ -156,7 +157,10 @@ class TestElectionRecord:
 
         assert ElectionRecordLease(lease).renew_time == expected
 
-    @pytest.mark.parametrize('timestamp', ['2021-02-04', '2021-02-04T155110Z', '2021-02-04T15:51:10Z trailing'])
+    @pytest.mark.parametrize(
+        'timestamp',
+        ['2021-02-04', '2021-02-04T155110Z', '2021-02-04T15:51:10Z trailing', '2021-02-04X15:51:10Z'],
+    )
     def test_annotation_rejects_malformed_renew_time(self, timestamp):
         raw = make_record(holder='me', duration=30, acquire='2021-02-04T15:50:00Z', renew=timestamp)
 

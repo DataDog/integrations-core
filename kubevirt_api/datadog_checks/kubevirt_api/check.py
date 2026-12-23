@@ -3,6 +3,7 @@
 # Licensed under a 3-clause BSD style license (see LICENSE)
 from typing import Any  # noqa: F401
 from urllib.parse import urlparse
+from weakref import finalize
 
 from datadog_checks.base import OpenMetricsBaseCheckV2, is_affirmative
 from datadog_checks.base.checks.openmetrics.v2.transform import get_native_dynamic_transformer
@@ -18,6 +19,7 @@ class KubeVirtApiCheck(OpenMetricsBaseCheckV2, ConfigMixin):
 
     def __init__(self, name, init_config, instances):
         super(KubeVirtApiCheck, self).__init__(name, init_config, instances)
+        self.kube_client: KubernetesAPIClient | None = None
         self.check_initializations.appendleft(self._parse_config)
         self.check_initializations.append(self._init_base_tags)
         self.check_initializations.append(self._configure_additional_transformers)
@@ -38,7 +40,8 @@ class KubeVirtApiCheck(OpenMetricsBaseCheckV2, ConfigMixin):
             self._report_vm_metrics()
             self._report_vmis_metrics()
         finally:
-            self.kube_client.close()
+            if not self.kube_config_dict:
+                self.kube_client.close()
 
         super().check(_)
 
@@ -53,11 +56,16 @@ class KubeVirtApiCheck(OpenMetricsBaseCheckV2, ConfigMixin):
             self.base_pod_tags.append(f"pod_name:{self.kube_pod_name}")
 
     def _setup_kube_client(self):
+        if self.kube_config_dict and self.kube_client is not None:
+            return
         try:
             self.kube_client = KubernetesAPIClient(log=self.log, kube_config_dict=self.kube_config_dict)
         except Exception as e:
             self.log.error("Cannot connect to Kubernetes API: %s", str(e))
             raise
+        if self.kube_config_dict:
+            # Inline credentials rotate in memory. Close at teardown, not in cancel(), which can race a poll.
+            finalize(self, self.kube_client.close)
 
     def _report_health_check(self, health_endpoint):
         try:

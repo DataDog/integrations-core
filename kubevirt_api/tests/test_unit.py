@@ -2,6 +2,8 @@
 # All rights reserved
 # Licensed under a 3-clause BSD style license (see LICENSE)
 
+import base64
+import json
 from copy import deepcopy
 from unittest.mock import MagicMock
 
@@ -103,6 +105,69 @@ def test_check_collects_all_metrics(dd_run_check, aggregator, instance, mocker):
 
     aggregator.assert_all_metrics_covered()
     aggregator.assert_metrics_using_metadata(get_metadata_metrics())
+
+
+def test_inline_oidc_keeps_credentials_across_runs(dd_run_check, aggregator, instance, mocker):
+    mocker.patch("requests.Session.get", wraps=mock_http_responses)
+    http = FakeHTTPClient()
+    mocker.patch('datadog_checks.base.utils.kube_client.create_http_client', return_value=http)
+    server = 'https://api.example.test'
+    issuer = 'https://issuer.example.test'
+    token_url = f'{issuer}/token'
+    payload = base64.urlsafe_b64encode(json.dumps({'exp': 4070908800}).encode()).rstrip(b'=').decode()
+    rotated_id_token = f'e30.{payload}.signature'
+    instance['kube_config_dict'] = {
+        'current-context': 'local',
+        'contexts': [{'name': 'local', 'context': {'cluster': 'local', 'user': 'reader'}}],
+        'clusters': [{'name': 'local', 'cluster': {'server': server}}],
+        'users': [
+            {
+                'name': 'reader',
+                'user': {
+                    'auth-provider': {
+                        'name': 'oidc',
+                        'config': {
+                            'id-token': 'e30.eyJleHAiOjB9.signature',
+                            'refresh-token': 'initial',
+                            'idp-issuer-url': issuer,
+                            'client-id': 'test-client',
+                            'client-secret': 'test-secret',
+                        },
+                    },
+                },
+            },
+        ],
+    }
+    http.register_response(
+        'GET',
+        f'{issuer}/.well-known/openid-configuration',
+        FakeHTTPResponse(json_result={'issuer': issuer, 'token_endpoint': token_url}),
+    )
+    http.register_response(
+        'POST',
+        token_url,
+        FakeHTTPResponse(json_result={'id_token': rotated_id_token, 'refresh_token': 'rotated'}),
+        once=True,
+    )
+    http.register_response('POST', token_url, FakeHTTPResponse(status_code=400))
+    for resource in ('virtualmachines', 'virtualmachineinstances'):
+        http.register_response(
+            'GET', f'{server}/apis/kubevirt.io/v1/{resource}', FakeHTTPResponse(json_result={'items': []})
+        )
+
+    check = KubeVirtApiCheck('kubevirt_api', {}, [instance])
+    for _ in range(2):
+        aggregator.reset()
+        dd_run_check(check)
+        aggregator.assert_metric('kubevirt_api.vm.count', value=0)
+        aggregator.assert_metric('kubevirt_api.vmi.count', value=0)
+        aggregator.assert_metric('kubevirt_api.process.open_fds')
+
+    assert sum(request.url == token_url for request in http.requests) == 1
+    api_requests = [request for request in http.requests if request.url.startswith(server)]
+    assert [request.options['headers']['Authorization'] for request in api_requests] == [
+        f'Bearer {rotated_id_token}'
+    ] * 4
 
 
 def test_check_sends_zero_count_for_vms(dd_run_check, aggregator, instance, mocker):
