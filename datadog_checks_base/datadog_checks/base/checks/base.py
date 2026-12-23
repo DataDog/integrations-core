@@ -518,6 +518,8 @@ class AgentCheck(object):
             backend = (self.instance or {}).get(
                 'http_backend', (self.init_config or {}).get('http_backend', 'requests')
             )
+        elif 'http_backend' in (self.instance or {}) or 'http_backend' in (self.init_config or {}):
+            self.log.debug('Ignoring http_backend on a check that does not use the neutral HTTP API')
         return create_http_client(
             effective_instance,
             self.init_config if init_config is None else init_config,

@@ -67,6 +67,9 @@ The selection also applies to clients the check creates for its scrapers. Reques
 enabled backend-neutral mode ignore this setting. An invalid selection or a missing httpx2 installation raises a configuration
 error rather than falling back.
 
+If the Agent has `use_boringssl` enabled, selecting `httpx2` raises a configuration error before connecting. Keep the
+Requests backend in that mode by leaving `http_backend` unset or explicitly setting it to `requests`.
+
 This is a runtime opt-in: the standard Agent dependencies include httpx2 and its dependencies even when no check selects
 it. The opt-in uses httpx2 for HTTP transport and keeps Requests request preparation, authentication handlers, cookies,
 and redirect handling. It does not switch all Agent traffic to httpx2 or make Requests removable.

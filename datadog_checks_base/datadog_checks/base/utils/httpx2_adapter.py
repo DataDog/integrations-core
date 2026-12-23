@@ -125,6 +125,12 @@ def _close_transports(
 
 
 class HTTPX2Adapter(HTTPAdapter):
+    """Send Requests-prepared messages through httpx2.
+
+    With `tls_config=None`, token sessions use their own Requests-resolved verification and client certificate settings.
+    Only HTTP, HTTPS, and SOCKS5h proxies are supported; `tls_use_host_header` cannot override the TLS identity.
+    """
+
     def __init__(
         self,
         tls_config: Mapping[str, Any] | None,

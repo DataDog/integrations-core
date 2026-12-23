@@ -12,10 +12,13 @@ from threading import Event, Thread
 import pytest
 import requests
 from pytest_mock import MockerFixture
+from urllib3 import util as urllib3_util
 
 from datadog_checks.base import AgentCheck
 from datadog_checks.base.errors import ConfigurationError
 from datadog_checks.base.log import AgentLogHandler
+from datadog_checks.base.stubs.datadog_agent import DatadogAgentStub
+from datadog_checks.base.utils.http import create_http_client
 from datadog_checks.base.utils.http_exceptions import (
     HTTPClientInvalidURLError,
     HTTPClientLineTooLongError,
@@ -157,7 +160,7 @@ def forbid_requests_transport(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 @pytest.mark.usefixtures('forbid_requests_transport')
-def test_selected_backend_is_used_by_secondary_client(endpoint):
+def test_selected_backend_is_used_by_secondary_client(endpoint: str):
     # Creating clients with separate scraper settings must not drop the check's backend selection.
     check = NeutralCheck('test', {'http_backend': 'httpx2'}, [{}])
     client = check.create_http_client(instance={'skip_proxy': True}, init_config={})
@@ -168,7 +171,9 @@ def test_selected_backend_is_used_by_secondary_client(endpoint):
 
 
 @pytest.mark.parametrize('instance', [{'http_backend': 'requests'}, {}], ids=['instance-over-init', 'unset'])
-def test_neutral_requests_path_needs_no_httpx2(endpoint, monkeypatch, instance):
+def test_neutral_requests_path_needs_no_httpx2(
+    endpoint: str, monkeypatch: pytest.MonkeyPatch, instance: dict[str, str]
+):
     monkeypatch.setitem(sys.modules, 'httpx2', None)
     init_config = {'http_backend': 'httpx2'} if instance else {}
     check = NeutralCheck('test', init_config, [{'skip_proxy': True, **instance}])
@@ -180,7 +185,7 @@ def test_neutral_requests_path_needs_no_httpx2(endpoint, monkeypatch, instance):
         check.http.close()
 
 
-def test_missing_selected_backend_fails_instead_of_falling_back(monkeypatch):
+def test_missing_selected_backend_fails_instead_of_falling_back(monkeypatch: pytest.MonkeyPatch):
     monkeypatch.delitem(sys.modules, 'datadog_checks.base.utils.httpx2_adapter', raising=False)
     monkeypatch.setitem(sys.modules, 'httpx2', None)
     check = NeutralCheck('test', {}, [{'http_backend': 'httpx2'}])
@@ -196,7 +201,38 @@ def test_unknown_backend_fails_instead_of_falling_back():
         check.create_http_client()
 
 
-def test_legacy_contract_remains_requests(endpoint):
+@pytest.fixture(params=[(True, False), (False, True)], ids=['configured', 'injection-still-active'])
+def boringssl_mode(
+    request: pytest.FixtureRequest, datadog_agent: DatadogAgentStub, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    configured, injected = request.param
+    monkeypatch.setitem(datadog_agent._config, 'use_boringssl', configured)
+    monkeypatch.setattr(urllib3_util, 'IS_PYOPENSSL', injected)
+    monkeypatch.setitem(sys.modules, 'datadog_checks.base.utils.httpx2_adapter', None)
+
+
+@pytest.mark.usefixtures('boringssl_mode')
+def test_httpx2_selection_is_rejected_in_boringssl_mode():
+    check = NeutralCheck('test', {'http_backend': 'httpx2'}, [{}])
+
+    with pytest.raises(ConfigurationError, match='httpx2.*use_boringssl.*Requests'):
+        _ = check.http
+    with pytest.raises(ConfigurationError, match='httpx2.*use_boringssl.*Requests'):
+        check.create_http_client(instance={}, init_config={})
+    with pytest.raises(ConfigurationError, match='httpx2.*use_boringssl.*Requests'):
+        create_http_client({}, {}, agnostic=True, backend='httpx2')
+
+
+@pytest.mark.usefixtures('boringssl_mode')
+def test_requests_selection_remains_available_in_boringssl_mode():
+    NeutralCheck('test', {}, [{}]).http.close()
+    NeutralCheck('test', {'http_backend': 'httpx2'}, [{'http_backend': 'requests'}]).http.close()
+    AgentCheck('test', {}, [{'http_backend': 'httpx2'}]).http.close()
+    create_http_client({}, {}, agnostic=True).close()
+    create_http_client({}, {}, agnostic=True, backend='requests').close()
+
+
+def test_legacy_contract_remains_requests(endpoint: str):
     check = AgentCheck('test', {}, [{'skip_proxy': True, 'http_backend': 'httpx2'}])
     try:
         response = check.http.get(f'{endpoint}/missing')
@@ -208,7 +244,37 @@ def test_legacy_contract_remains_requests(endpoint):
         check.http.close()
 
 
-def test_json_round_trip(client, endpoint):
+@pytest.mark.parametrize(
+    ('check_cls', 'instance', 'init_config', 'expected'),
+    [
+        (AgentCheck, {}, {}, False),
+        (AgentCheck, {'http_backend': 'synthetic-value'}, {}, True),
+        (AgentCheck, {}, {'http_backend': None}, True),
+        (AgentCheck, {'http_backend': 'synthetic-value'}, {'http_backend': None}, True),
+        (NeutralCheck, {'http_backend': 'httpx2'}, {}, False),
+    ],
+    ids=['legacy-unset', 'legacy-instance', 'legacy-init', 'legacy-both', 'neutral'],
+)
+def test_only_legacy_checks_log_an_explicit_backend_setting(
+    check_cls: type[AgentCheck],
+    instance: dict[str, object],
+    init_config: dict[str, object],
+    expected: bool,
+    caplog: pytest.LogCaptureFixture,
+):
+    caplog.set_level(logging.DEBUG)
+    check = check_cls('test', init_config, [instance])
+    check.create_http_client().close()
+
+    messages = [
+        (record.levelno, record.getMessage()) for record in caplog.records if 'http_backend' in record.getMessage()
+    ]
+    diagnostic = 'Ignoring http_backend on a check that does not use the neutral HTTP API'
+    assert messages == ([(logging.DEBUG, diagnostic)] if expected else [])
+    assert 'synthetic-value' not in caplog.text
+
+
+def test_json_round_trip(client: HTTPClient, endpoint: str):
     response = client.post(endpoint, json={'metric': 7})
 
     assert response.status_code == 201
@@ -216,7 +282,7 @@ def test_json_round_trip(client, endpoint):
     assert response.json() == {'metric': 7}
 
 
-def test_redirect_preserves_history_and_persistent_cookie(client, endpoint):
+def test_redirect_preserves_history_and_persistent_cookie(client: HTTPClient, endpoint: str):
     client.set_header('X-Default', 'configured')
     response = client.get(f'{endpoint}/redirect', extra_headers={'X-Default': 'override'}, persist=True)
 
@@ -228,19 +294,19 @@ def test_redirect_preserves_history_and_persistent_cookie(client, endpoint):
     assert 'Cookie' not in client.get(f'{endpoint}/final', persist=False).json()
 
 
-def test_stream_decodes_split_utf8(client, endpoint):
+def test_stream_decodes_split_utf8(client: HTTPClient, endpoint: str):
     with client.get(f'{endpoint}/stream', stream=True) as response:
         assert list(response.iter_lines(chunk_size=2, decode_unicode=True)) == ['café', 'second', 'last']
 
 
-def test_stream_enforces_line_limit(client, endpoint):
+def test_stream_enforces_line_limit(client: HTTPClient, endpoint: str):
     client.max_line_size = 5
     with client.get(f'{endpoint}/stream', stream=True) as response:
         with pytest.raises(HTTPClientLineTooLongError):
             list(response.iter_lines())
 
 
-def test_status_error_exposes_neutral_request_and_response(client, endpoint):
+def test_status_error_exposes_neutral_request_and_response(client: HTTPClient, endpoint: str):
     url = f'{endpoint}/missing'
     response = client.get(url)
 
@@ -251,12 +317,12 @@ def test_status_error_exposes_neutral_request_and_response(client, endpoint):
     assert exc.value.request.url == url
 
 
-def test_invalid_url_raises_neutral_request_error(client):
+def test_invalid_url_raises_neutral_request_error(client: HTTPClient):
     with pytest.raises(HTTPClientInvalidURLError):
         client.get('no-scheme.test')
 
 
-def test_reads_translate_timeout_after_response_headers(client, endpoint):
+def test_reads_translate_timeout_after_response_headers(client: HTTPClient, endpoint: str):
     with client.get(f'{endpoint}/stall', stream=True, timeout=(1, 0.2)) as response:
         assert response.status_code == 200
         with pytest.raises(HTTPClientReadTimeoutError):
@@ -276,14 +342,14 @@ def test_unix_socket_request_over_httpx2(uds_path: str):
         check.http.close()
 
 
-def test_proxy_override_routes_to_explicit_proxy(client, endpoint):
+def test_proxy_override_routes_to_explicit_proxy(client: HTTPClient, endpoint: str):
     target = 'http://origin.test/through-proxy'
 
     assert client.get(target, proxies={'http': endpoint}).text == target
 
 
 @pytest.mark.parametrize('scheme', ['socks4', 'socks4a', 'socks5'])
-def test_unsupported_proxy_fails_before_connecting(scheme, monkeypatch):
+def test_unsupported_proxy_fails_before_connecting(scheme: str, monkeypatch: pytest.MonkeyPatch):
     def no_transport(*args: object, **kwargs: object) -> None:
         pytest.fail('The backend tried to send via an unsupported proxy')
 
@@ -310,7 +376,7 @@ def test_unsupported_proxy_fails_before_connecting(scheme, monkeypatch):
         ('https://[::1]', '[[::1]]'),
     ],
 )
-def test_host_header_tls_override_fails_before_connecting(monkeypatch, url: str, host: str):
+def test_host_header_tls_override_fails_before_connecting(monkeypatch: pytest.MonkeyPatch, url: str, host: str):
     def no_transport(*args: object, **kwargs: object) -> None:
         pytest.fail('The backend tried to send with an unsupported TLS identity override')
 
@@ -335,7 +401,7 @@ def test_host_header_tls_override_fails_before_connecting(monkeypatch, url: str,
 
 
 @pytest.mark.usefixtures('forbid_requests_transport')
-def test_auth_retry_uses_selected_transport(endpoint):
+def test_auth_retry_uses_selected_transport(endpoint: str):
     check = NeutralCheck(
         'test', {}, [{'http_backend': 'httpx2', 'auth_type': 'digest', 'username': 'user', 'password': 'pass'}]
     )
@@ -349,7 +415,7 @@ def test_auth_retry_uses_selected_transport(endpoint):
 
 
 @pytest.mark.usefixtures('forbid_requests_transport')
-def test_oauth_token_fetch_uses_selected_transport(endpoint, monkeypatch):
+def test_oauth_token_fetch_uses_selected_transport(endpoint: str, monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setenv('OAUTHLIB_INSECURE_TRANSPORT', '1')
     check = NeutralCheck(
         'test',

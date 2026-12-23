@@ -12,7 +12,6 @@ import sys
 from collections.abc import Iterator
 from contextlib import closing, contextmanager
 from errno import EADDRNOTAVAIL, EAFNOSUPPORT
-from functools import partial
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from ipaddress import IPv6Address
 from pathlib import Path
@@ -24,6 +23,7 @@ from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 from cryptography.x509.oid import AuthorityInformationAccessOID, ExtendedKeyUsageOID, NameOID
+from pytest_mock import MockerFixture
 from requests import Response
 from requests.adapters import HTTPAdapter
 from requests.exceptions import SSLError
@@ -688,17 +688,8 @@ def test_https_proxy_verification_still_applies_after_http_redirect(monkeypatch)
     assert seen == [(http_url, True), (https_url, True)]
 
 
-@pytest.mark.parametrize('origin_scheme', ['http', 'https'])
-@pytest.mark.parametrize('backend', ['requests', 'httpx2'])
-def test_kubernetes_rejects_untrusted_https_proxy_even_when_skipping_origin_verification(
-    tmp_path,
-    monkeypatch,
-    mocker,
-    origin_scheme,
-    backend,
-):
-    monkeypatch.setattr(kube_client, 'create_http_client', partial(create_http_client, backend=backend))
-    origin_tls_probe = mocker.patch.object(http_module, 'create_socket_connection')
+@pytest.fixture
+def untrusted_https_proxy(tmp_path: Path) -> Iterator[tuple[str, list[str]]]:
     _, intermediate, leaf, leaf_key = build_chain('http://127.0.0.1:1/unused')
     chain = tmp_path / 'proxy.pem'
     key = tmp_path / 'proxy.key'
@@ -706,22 +697,48 @@ def test_kubernetes_rejects_untrusted_https_proxy_even_when_skipping_origin_veri
         leaf.public_bytes(serialization.Encoding.PEM) + intermediate.public_bytes(serialization.Encoding.PEM)
     )
     write_key(key, leaf_key)
-    proxy_requests = []
+    proxy_requests: list[str] = []
 
     class ProxyHandler(BaseHTTPRequestHandler):
-        def do_CONNECT(self):
+        def do_CONNECT(self) -> None:
             proxy_requests.append(self.path)
             self.send_error(502)
 
         do_GET = do_CONNECT
 
-        def log_message(self, *args):
+        def log_message(self, *args: object) -> None:
             pass
 
     proxy = ThreadingHTTPServer(('127.0.0.1', 0), ProxyHandler)
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     context.load_cert_chain(chain, key)
     proxy.socket = context.wrap_socket(proxy.socket, server_side=True)
+    with run_server(proxy):
+        yield f'https://localhost:{proxy.server_port}', proxy_requests
+
+
+@pytest.mark.parametrize('origin_scheme', ['http', 'https'])
+@pytest.mark.parametrize('backend', ['requests', 'httpx2'])
+def test_neutral_client_verifies_https_proxy_independently(
+    untrusted_https_proxy: tuple[str, list[str]], mocker: MockerFixture, origin_scheme: str, backend: str
+):
+    proxy_url, proxy_requests = untrusted_https_proxy
+    origin_tls_probe = mocker.patch.object(http_module, 'create_socket_connection')
+    with closing(
+        create_http_client({'tls_verify': False}, {}, agnostic=True, backend=backend, tls_verify_proxy=True)
+    ) as client:
+        client.trust_env = False
+        with pytest.raises(HTTPClientRequestError, match='CERTIFICATE_VERIFY_FAILED'):
+            client.get(f'{origin_scheme}://origin.example.test', proxies={'all': proxy_url})
+
+    assert proxy_requests == []
+    origin_tls_probe.assert_not_called()
+
+
+def test_kubernetes_verifies_https_proxy_even_when_skipping_origin_verification(
+    untrusted_https_proxy: tuple[str, list[str]], monkeypatch: pytest.MonkeyPatch
+):
+    proxy_url, proxy_requests = untrusted_https_proxy
     config = {
         'current-context': 'synthetic',
         'contexts': [{'name': 'synthetic', 'context': {'cluster': 'api'}}],
@@ -729,22 +746,20 @@ def test_kubernetes_rejects_untrusted_https_proxy_even_when_skipping_origin_veri
             {
                 'name': 'api',
                 'cluster': {
-                    'server': f'{origin_scheme}://cluster.example.test',
+                    'server': 'https://cluster.example.test',
                     'insecure-skip-tls-verify': True,
                 },
             }
         ],
     }
-    with run_server(proxy):
-        monkeypatch.setenv(f'{origin_scheme}_proxy', f'https://127.0.0.1:{proxy.server_port}')
-        monkeypatch.setenv('no_proxy', '')
-        with (
-            KubernetesClient(kubeconfig=config) as client,
-            pytest.raises(HTTPClientRequestError, match='CERTIFICATE_VERIFY_FAILED'),
-        ):
-            client.list('pods')
+    monkeypatch.setenv('https_proxy', proxy_url)
+    monkeypatch.setenv('no_proxy', '')
+    with (
+        KubernetesClient(kubeconfig=config) as client,
+        pytest.raises(HTTPClientRequestError, match='CERTIFICATE_VERIFY_FAILED'),
+    ):
+        client.list('pods')
     assert proxy_requests == []
-    origin_tls_probe.assert_not_called()
 
 
 def test_kubernetes_uses_rotated_file_backed_client_certificate(tmp_path, monkeypatch, mocker):

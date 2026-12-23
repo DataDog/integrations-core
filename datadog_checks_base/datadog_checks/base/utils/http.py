@@ -24,6 +24,7 @@ import requests
 from binary import KIBIBYTE
 from requests import auth as requests_auth
 from requests.exceptions import SSLError
+from urllib3 import util as urllib3_util
 from urllib3.exceptions import InsecureRequestWarning
 from wrapt import ObjectProxy
 
@@ -1190,6 +1191,13 @@ def create_http_client(
     if agnostic and backend != 'requests':
         if backend != 'httpx2':
             raise ConfigurationError('http_backend must be either requests or httpx2')
+
+        # The Agent injects PyOpenSSL at import time; a later config read may not reflect active injection.
+        if datadog_agent.get_config('use_boringssl') or urllib3_util.IS_PYOPENSSL:
+            raise ConfigurationError(
+                'http_backend: httpx2 is incompatible with use_boringssl or active urllib3 PyOpenSSL injection; '
+                'use the Requests backend'
+            )
 
         try:
             from .httpx2_adapter import HTTPX2Wrapper
