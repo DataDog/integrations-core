@@ -16,7 +16,7 @@ from copy import deepcopy
 from functools import partial
 from hashlib import sha256
 from types import MethodType
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, Callable, cast
 from urllib.parse import quote, urljoin, urlparse, urlunparse
 
 import lazy_loader
@@ -511,9 +511,13 @@ def _refuse_uds_redirects(session: requests.Session) -> None:
 class RequestsWrapper(object):
     __slots__ = (
         '_agnostic',
+        '_auth_token_validator',
         '_session',
         '_trust_env',
         '_https_adapters',
+        '_tls_server_name',
+        '_tls_verify_proxy',
+        '_tls_client_cert_error',
         'tls_use_host_header',
         'ignore_tls_warning',
         'log_requests',
@@ -540,8 +544,15 @@ class RequestsWrapper(object):
         *,
         agnostic=False,
         aia_chasing_max_depth: int = DEFAULT_AIA_CHASING_MAX_DEPTH,
+        tls_server_name: str | None = None,
+        tls_verify_proxy: bool = False,
+        tls_client_cert_error: type[Exception] | None = None,
+        auth_token_validator: Callable[[Any], None] | None = None,
     ):
         self._agnostic = agnostic
+        self._tls_server_name = tls_server_name
+        self._tls_verify_proxy = tls_verify_proxy
+        self._tls_client_cert_error = tls_client_cert_error
         self.logger = logger or LOGGER
         default_fields = dict(STANDARD_FIELDS)
 
@@ -732,6 +743,15 @@ class RequestsWrapper(object):
             self.auth_token_handler = create_auth_token_handler(config['auth_token'])
         else:
             self.auth_token_handler = None
+
+        # Runs right before the auth token is first read: by then the Agent has assigned the check's config
+        # provider, which is not yet known when the client is built in `__init__`. Cleared only after it
+        # passes, so a rejected token is validated again, never read, on the next request. It receives the
+        # resolved value, which a remapper can supply from another field or a default.
+        if auth_token_validator is not None and config['auth_token'] is not None:
+            self._auth_token_validator = partial(auth_token_validator, config['auth_token'])
+        else:
+            self._auth_token_validator = None
 
         # Context managers that should wrap all requests
         self.request_hooks = []
@@ -1059,9 +1079,12 @@ class RequestsWrapper(object):
         """
         Initializes requests.Session and configures it with a UDS Adapter and options coming from user's config.
 
-        We leave it to callers to mount any HTTPS adapters if necessary.
+        Callers can override the HTTPS adapter to apply origin TLS settings.
         """
         session = requests.Session()
+        if self._tls_verify_proxy:
+            session.mount('http://', requests_adapter.HTTPSProxyTLSAdapter())
+            session.mount('https://', requests_adapter.HTTPSProxyTLSAdapter())
         if self.options['auth'] is suppress_default_auth:
             _suppress_netrc_auth(session)
         # Enable Unix Domain Socket (UDS) support.
@@ -1086,6 +1109,10 @@ class RequestsWrapper(object):
 
     def handle_auth_token(self, **request):
         if self.auth_token_handler is not None:
+            if self._auth_token_validator is not None:
+                self._auth_token_validator()
+                # The config cannot change, so one successful validation covers every later read.
+                self._auth_token_validator = None
             with self._translate_errors():
                 self.auth_token_handler.poll(**request)
 
@@ -1102,7 +1129,11 @@ class RequestsWrapper(object):
         tls_config_key = TlsConfig(**tls_config)
         if tls_config_key not in self._https_adapters:
             self._https_adapters[tls_config_key] = requests_adapter.create_https_adapter(
-                tls_config, use_host_header=self.tls_use_host_header
+                tls_config,
+                use_host_header=self.tls_use_host_header,
+                server_name=self._tls_server_name,
+                verify_proxy=self._tls_verify_proxy,
+                client_cert_error=self._tls_client_cert_error,
             )
 
         session.mount('https://', self._https_adapters[tls_config_key])
@@ -1116,13 +1147,30 @@ def create_http_client(
     *,
     agnostic: bool = False,
     aia_chasing_max_depth: int = DEFAULT_AIA_CHASING_MAX_DEPTH,
+    tls_server_name: str | None = None,
+    tls_verify_proxy: bool = False,
+    tls_client_cert_error: type[Exception] | None = None,
+    auth_token_validator: Callable[[Any], None] | None = None,
 ) -> HTTPClient:
     """Construct the HTTP client, using the backend-neutral contract when agnostic is set.
 
     Set `aia_chasing_max_depth` to `0` to disable Authority Information Access (AIA) issuer lookups after a TLS error.
+    `tls_server_name` overrides the origin's TLS name unless Host-header mode is in use. `tls_verify_proxy` verifies
+    HTTPS proxies separately using system trust. `tls_client_cert_error`, if given, classifies local client
+    certificate and key loading failures without changing handshake or request errors.
+    `auth_token_validator` is called with the resolved `auth_token` before the token is first read.
     """
     return RequestsWrapper(
-        instance or {}, init_config, remapper, logger, agnostic=agnostic, aia_chasing_max_depth=aia_chasing_max_depth
+        instance or {},
+        init_config,
+        remapper,
+        logger,
+        agnostic=agnostic,
+        aia_chasing_max_depth=aia_chasing_max_depth,
+        tls_server_name=tls_server_name,
+        tls_verify_proxy=tls_verify_proxy,
+        tls_client_cert_error=tls_client_cert_error,
+        auth_token_validator=auth_token_validator,
     )
 
 

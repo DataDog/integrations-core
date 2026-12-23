@@ -12,12 +12,18 @@ from pathlib import Path
 from ddev.ai.config.errors import ConfigError
 from ddev.ai.config.models import ResolvedFlow
 from ddev.ai.constants import TOGO_EXECUTIONS_DIR
-from ddev.ai.runtime.checkpoints import CheckpointManager, resolve_resume_state
+from ddev.ai.runtime.checkpoints import CheckpointManager, CheckpointReadError, resolve_resume_state
+from ddev.ai.runtime.model_selection import SavedSelectionError
+from ddev.ai.runtime.run_paths import RunPaths
 
 
 def flow_slug(flow: ResolvedFlow) -> str:
     """Return a readable, collision-resistant filesystem slug for a flow."""
-    name = flow.name or "unnamed"
+    return flow_name_slug(flow.name)
+
+
+def flow_name_slug(name: str) -> str:
+    name = name or "unnamed"
     readable = re.sub(r"[^a-z0-9]+", "-", name.lower()).strip("-") or "unnamed"
     digest = hashlib.sha256(name.encode("utf-8")).hexdigest()[:8]
     return f"{readable}-{digest}"
@@ -28,42 +34,44 @@ def ai_runs_dir(repo_root: str | Path) -> Path:
     return Path(repo_root) / ".ddev" / TOGO_EXECUTIONS_DIR
 
 
-def has_resumable_run(flow: ResolvedFlow, runs_dir: Path) -> bool:
-    """Return True if an incomplete run exists for *flow*.
+def resume_run_paths(runs_dir: Path, flow_name: str) -> RunPaths:
+    run_dir = runs_dir / flow_name_slug(flow_name)
+    if not run_dir.resolve().is_relative_to(runs_dir.resolve()):
+        raise SavedSelectionError("The flow directory is outside the shared run directory.")
+    return RunPaths(run_dir)
 
-    A run is resumable when ``checkpoints.yaml`` exists inside the flow's run
-    directory, is non-empty, and ``resolve_resume_state`` (the same logic the
-    orchestrator uses to resume) finds at least one scheduled phase that
-    hasn't reached a dependency-closed success.
 
-    Args:
-        flow: The flow to check.
-        runs_dir: Base directory that contains per-flow run sub-directories.
+def flow_resume_state(flow: ResolvedFlow, runs_dir: Path) -> tuple[bool, set[str]]:
+    """Return resume availability and the phases whose saved results can be reused.
+
+    A run is resumable if it has checkpoint entries and at least one scheduled
+    phase is incomplete. A finished run has no results that a fresh launch can reuse.
     """
-    checkpoints_path = runs_dir / flow_slug(flow) / "checkpoints.yaml"
-    if not checkpoints_path.exists():
-        return False
-
-    manager = CheckpointManager(checkpoints_path)
+    run_dir = runs_dir / flow_slug(flow)
+    if not run_dir.resolve().is_relative_to(runs_dir.resolve()):
+        return False, set()
+    manager = CheckpointManager(RunPaths(run_dir))
     try:
-        checkpoints = manager.read()
-    except Exception:
-        return False
-
-    if not checkpoints:
-        return False
-
-    try:
+        if not manager.read():
+            return False, set()
         completed, _frontier = resolve_resume_state(flow, manager)
-    except ConfigError:
-        return False
+    except (ConfigError, CheckpointReadError, AttributeError, UnicodeError):
+        return False, set()
 
     scheduled = {entry.phase for entry in flow.flow}
-    return completed != scheduled
+    if completed == scheduled:
+        return False, set()
+    return True, completed
+
+
+def has_resumable_run(flow: ResolvedFlow, runs_dir: Path) -> bool:
+    """Return whether an incomplete run exists for the flow."""
+    resumable, _completed = flow_resume_state(flow, runs_dir)
+    return resumable
 
 
 def resume_completed_phases(flow: ResolvedFlow, runs_dir: Path) -> set[str]:
     """Return dependency-closed completed phases from the flow checkpoint."""
-    manager = CheckpointManager(runs_dir / flow_slug(flow) / "checkpoints.yaml")
+    manager = CheckpointManager(RunPaths(runs_dir / flow_slug(flow)))
     completed, _frontier = resolve_resume_state(flow, manager)
     return completed

@@ -177,7 +177,13 @@ class ResolvedModel:
 class ModelResolver:
     """Captures a catalog at construction and resolves names to route bindings."""
 
-    def __init__(self, path: str | Path = SHIPPED_CATALOG):
+    def __init__(self, path: str | Path = SHIPPED_CATALOG, *, catalog: CatalogConfig | None = None) -> None:
+        catalog = self._load(path) if catalog is None else catalog
+        self._models = catalog.models
+        self._aliases = MappingProxyType({alias.lower(): target for alias, target in catalog.aliases.items()})
+
+    @staticmethod
+    def _load(path: str | Path) -> CatalogConfig:
         resolved_path = Path(path).expanduser().resolve()
         try:
             data = yaml.safe_load(resolved_path.read_text(encoding="utf-8"))
@@ -186,11 +192,14 @@ class ModelResolver:
         except yaml.YAMLError as error:
             raise ValueError(f"Model catalog {resolved_path} is not valid YAML: {error}") from error
         try:
-            catalog = CatalogConfig.model_validate(data)
+            return CatalogConfig.model_validate(data)
         except ValidationError as error:
             raise ValueError(f"Invalid model catalog {resolved_path}:\n{str(error).strip()}") from error
-        self._models = catalog.models
-        self._aliases = MappingProxyType({alias.lower(): target for alias, target in catalog.aliases.items()})
+
+    def with_models(self, overrides: Mapping[str, ModelConfig]) -> ModelResolver:
+        models = {**self.models, **overrides}
+        aliases = {name: target for name, target in self.aliases.items() if name not in overrides}
+        return ModelResolver(catalog=CatalogConfig(models=models, aliases=aliases))
 
     @property
     def models(self) -> Mapping[str, ModelConfig]:

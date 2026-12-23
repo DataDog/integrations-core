@@ -19,6 +19,7 @@ import yaml
 from ddev.ai.agent.exceptions import AgentError
 from ddev.ai.agent.registry import AgentProviderRegistry, build_agent_provider_registry
 from ddev.ai.agent.scope import AgentRole
+from ddev.ai.config.engine import ConfigurationEngine
 from ddev.ai.config.models import AgentConfig, FlowEntry, PhaseConfig, ResolvedFlow, TaskConfig
 from ddev.ai.model_catalog import Route
 from ddev.ai.phases.agentic_phase import AgenticPhase
@@ -30,15 +31,11 @@ from ddev.ai.runtime.checkpoints import CheckpointManager, CheckpointStatus
 from ddev.ai.runtime.connections import DirectConnection, GatewayConnection
 from ddev.ai.runtime.errors import CredentialRefreshError, RefreshFailureCause
 from ddev.ai.runtime.gateway_auth import GatewayAuthError, GatewayTokenProducer, gateway_refresh_error
-from ddev.ai.runtime.notices import (
-    GatewayLoginFailed,
-    GatewayLoginInterrupted,
-    LoginAction,
-    RouteSelected,
-    RunTimedOut,
-)
+from ddev.ai.runtime.model_selection import SavedSelectionError
+from ddev.ai.runtime.notices import GatewayLoginFailed, GatewayLoginInterrupted, LoginAction, RouteSelected, RunTimedOut
 from ddev.ai.runtime.orchestrator import PhaseOrchestrator
 from ddev.ai.runtime.resources import RunResources
+from ddev.ai.runtime.run_paths import RunPaths
 from ddev.ai.tools.fs.file_access_policy import FileAccessPolicy
 from ddev.event_bus.exceptions import FatalProcessingError
 from ddev.event_bus.shutdown import ShutdownKind
@@ -105,11 +102,13 @@ async def test_missing_dd_auth_uses_direct_only_when_all_selected_models_can_run
         notices.append(notice)
 
     events.subscribe(RouteSelected, collect)
-    resources = RunResources(registry, FileAccessPolicy(tmp_path, "demo"), agents, events, run_root=tmp_path)
+    resources = RunResources(registry, FileAccessPolicy(tmp_path, "demo"), agents, events, http_responses_dir=tmp_path)
     routes = []
     try:
         if missing is None:
-            assert await resources.prepare(routes.append) is None
+            manifest, preflight = await resources.prepare(routes.append)
+            assert manifest.route.effective is Route.DIRECT
+            assert preflight is None
             (route,) = routes
             assert [notice.route for notice in notices] == [route]
             assert route.requested is Route.AI_GATEWAY
@@ -134,6 +133,7 @@ def _orchestrator(
     *,
     has_direct_key: bool = True,
     has_dd_auth: bool = True,
+    use_ai_gateway: bool = True,
     flow: ResolvedFlow | None = None,
     resume: bool = False,
     events: RunEvents | None = None,
@@ -143,7 +143,12 @@ def _orchestrator(
     _stub_dd_auth(monkeypatch, available=has_dd_auth)
     monkeypatch.setattr("ddev.ai.runtime.preflight.GatewayConnection", partial(GatewayConnection, transport=transport))
     monkeypatch.setattr("ddev.ai.runtime.preflight.DirectConnection", partial(DirectConnection, transport=transport))
-    registry = _gateway_registry("direct-secret" if has_direct_key else None, catalog)
+    config = SimpleNamespace(
+        anthropic_api_key="direct-secret" if has_direct_key else None,
+        use_ai_gateway=use_ai_gateway,
+        models_catalog=catalog,
+    )
+    registry = build_agent_provider_registry(config)
     phases = PhaseRegistry()
     phases.register("AgenticPhase", AgenticPhase)
     if flow is None:
@@ -154,17 +159,34 @@ def _orchestrator(
             phases={"run": PhaseConfig(name="run", agent="writer", tasks=[TaskConfig(name="task", prompt="Run task")])},
             variables={},
         )
+    resume_config = None
+    if resume:
+        core = tmp_path / "core"
+        core.mkdir(exist_ok=True)
+        for name, agent in flow.agents.items():
+            meta = {"type": "agent", "name": name, **agent.model_dump(exclude={"system_prompt"}, exclude_none=True)}
+            (core / f"{name}.md").write_text(f"---\n{yaml.safe_dump(meta)}---\n{agent.system_prompt or 'Agent'}\n")
+        docs = [
+            {"type": "phase", "config": phase.model_dump(mode="json", exclude_defaults=True, exclude_none=True)}
+            for phase in flow.phases.values()
+        ]
+        docs.append(
+            {"type": "flow", "config": {"name": flow.name, "flow": [entry.model_dump() for entry in flow.flow]}}
+        )
+        (core / "flow.yaml").write_text(yaml.safe_dump(docs))
+        engine = ConfigurationEngine(core, [], phases, provider_registry=registry)
+        resume_config = engine.resolve_resume(flow.name, RunPaths(tmp_path).model_selection_file, config)
     return PhaseOrchestrator(
         resolved_flow=flow,
         phase_registry=phases,
-        checkpoint_path=tmp_path / "checkpoints.yaml",
+        run_paths=RunPaths(tmp_path),
         runtime_variables={"max_timeout": max_timeout} if max_timeout is not None else {},
         provider_registry=registry,
         file_access_policy=FileAccessPolicy(tmp_path, "demo"),
         events=events or RunEvents(),
-        prepare_run_directory=None if resume else lambda: (tmp_path / "checkpoints.yaml").unlink(missing_ok=True),
+        prepare_run_directory=None if resume else lambda: RunPaths(tmp_path).checkpoints_file.unlink(missing_ok=True),
         grace_period=0,
-        resume=resume,
+        resume=resume_config,
     )
 
 
@@ -207,7 +229,7 @@ async def test_preflight_rejects_later_agent_without_gateway_binding_before_run_
         Mock(side_effect=AssertionError("Preflight should fail before requesting the catalog"))
     )
     orchestrator = _orchestrator(tmp_path, transport, monkeypatch, flow=flow, catalog=catalog)
-    checkpoint = tmp_path / "checkpoints.yaml"
+    checkpoint = RunPaths(tmp_path).checkpoints_file
     checkpoint.write_text("existing run")
 
     with pytest.raises(FatalProcessingError, match=r"Agent 'later'.*no 'ai-gateway' binding"):
@@ -406,11 +428,14 @@ async def test_gateway_streams_research_and_local_tools_with_binding_headers(tmp
     assert plain["messages"][-1]["content"][0]["text"].endswith("\n\nCheck")
     agent_log = (tmp_path / "phase" / "write.jsonl").read_text(encoding="utf-8")
     records = [json.loads(line) for line in agent_log.splitlines()]
+    start = next(record for record in records if record["event"] == "start")
+    assert start["model_selection"]["model"]["bindings"]["ai-gateway"]["model"] == "anthropic/wide"
+    assert start["route"]["effective"] == "ai-gateway"
     research = next(record for record in records if record["event"] == "agent_response")
     assert research["web_searches"] == [{"query": "demo metrics", "result_count": 1, "error": None}]
     assert research["web_fetches"] == [{"url": url, "retrieved_at": fetched["retrieved_at"], "error": None}]
     assert research["web_citations"] == [{"url": url, "title": "Metrics", "cited_text": "Requests"}]
-    assert CheckpointManager(tmp_path / "checkpoints.yaml").successful_phases() == {"write", "plain"}
+    assert CheckpointManager(RunPaths(tmp_path)).successful_phases() == {"write", "plain"}
 
 
 @pytest.mark.parametrize("has_dd_auth", [True, False], ids=["gateway", "direct-fallback"])
@@ -446,7 +471,7 @@ async def test_phase_keeps_startup_route_and_model_across_credential_refresh(tmp
     assert "POST" in methods
     assert methods.count("GET") == int(has_dd_auth)
     assert acquire_pat.await_count == (2 if has_dd_auth else 0)
-    assert CheckpointManager(tmp_path / "checkpoints.yaml").read()["run"].status is CheckpointStatus.SUCCESS
+    assert CheckpointManager(RunPaths(tmp_path)).read()["run"].status is CheckpointStatus.SUCCESS
     assert transport.closed
 
 
@@ -473,7 +498,7 @@ async def test_subagent_gateway_denial_ends_run_and_keeps_completed_phase_checkp
         },
         variables={},
     )
-    checkpoints = CheckpointManager(tmp_path / "checkpoints.yaml")
+    checkpoints = CheckpointManager(RunPaths(tmp_path))
     completed_checkpoint = None
     subagent_running = False
     events = RunEvents()
@@ -550,7 +575,7 @@ async def test_gateway_catalog_failure_warns_and_starts_phases(
     assert "preflight could not check model availability. Continuing." in caplog.text
     assert "private gateway diagnostic" not in caplog.text
     assert len(catalog_requests) == catalog_attempts
-    assert CheckpointManager(tmp_path / "checkpoints.yaml").successful_phases() == {"run"}
+    assert CheckpointManager(RunPaths(tmp_path)).successful_phases() == {"run"}
 
 
 async def test_catalog_reauthentication_can_outlast_network_timeout(tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
@@ -582,10 +607,10 @@ async def test_catalog_reauthentication_can_outlast_network_timeout(tmp_path: Pa
         FileAccessPolicy(tmp_path, "demo"),
         {"writer": _agent(registry, "haiku")},
         RunEvents(),
-        run_root=tmp_path,
+        http_responses_dir=tmp_path,
     )
     try:
-        preflight = await resources.prepare(lambda _: None)
+        _, preflight = await resources.prepare(lambda _: None)
     finally:
         await resources.close()
 
@@ -594,7 +619,7 @@ async def test_catalog_reauthentication_can_outlast_network_timeout(tmp_path: Pa
 
 
 async def test_cancelled_catalog_credential_refresh_preserves_previous_checkpoint(tmp_path, monkeypatch):
-    checkpoint = tmp_path / "checkpoints.yaml"
+    checkpoint = RunPaths(tmp_path).checkpoints_file
     checkpoint.write_text("previous run")
     events = RunEvents()
     events.respond(GatewayLoginFailed.answered_by(AsyncMock(return_value=LoginAction.CANCEL)))
@@ -630,7 +655,7 @@ async def test_startup_login_failure_guides_user_to_retry_original_action(tmp_pa
     assert caught.value.login_cancelled
     assert "Run dd-auth -- true in a terminal" in str(caught.value)
     assert "choose the same action as before (Launch or Resume)" in str(caught.value)
-    assert not (tmp_path / "checkpoints.yaml").exists()
+    assert not RunPaths(tmp_path).checkpoints_file.exists()
     handle.assert_not_awaited()
 
 
@@ -646,7 +671,7 @@ async def test_gateway_preflight_rejects_an_unadvertised_later_model_without_cha
         },
         variables={},
     )
-    checkpoint = tmp_path / "checkpoints.yaml"
+    checkpoint = RunPaths(tmp_path).checkpoints_file
     checkpoint.write_text("previous run")
 
     async def handle(request: httpx2.Request) -> httpx2.Response:
@@ -666,8 +691,292 @@ async def test_gateway_preflight_rejects_an_unadvertised_later_model_without_cha
     assert not (tmp_path / "phase").exists()
 
 
-@pytest.mark.parametrize("needed_is_advertised", [True, False], ids=["completed-only-delisted", "needed-delisted"])
-async def test_resume_checks_gateway_availability_for_remaining_phases(tmp_path, monkeypatch, needed_is_advertised):
+@pytest.mark.parametrize(
+    ("has_dd_auth", "error_type"),
+    [(True, CredentialRefreshError), (False, SavedSelectionError)],
+    ids=["missing-pat", "missing-executable"],
+)
+async def test_saved_gateway_resume_reports_credential_recovery(tmp_path: Path, monkeypatch, has_dd_auth, error_type):
+    def handle(request: httpx2.Request) -> httpx2.Response:
+        if request.method == "GET":
+            return _catalog_response("anthropic/claude-haiku-4-5-20251001")
+        return _stream_message(_message(json.loads(request.content)["model"]))
+
+    await _orchestrator(tmp_path, TrackingTransport(handle), monkeypatch).run_async()
+    selection_path = RunPaths(tmp_path).model_selection_file
+    saved_selection = selection_path.read_bytes()
+    RunPaths(tmp_path).checkpoints_file.unlink()
+    unexpected_request = Mock(
+        side_effect=AssertionError("Startup login should fail before requesting the Gateway catalog")
+    )
+    orchestrator = _orchestrator(
+        tmp_path, TrackingTransport(unexpected_request), monkeypatch, resume=True, has_dd_auth=has_dd_auth
+    )
+    if has_dd_auth:
+        monkeypatch.setattr(dd_auth, "acquire_datadog_pat", AsyncMock(side_effect=dd_auth.DdAuthMissingPatError()))
+
+    with pytest.raises(error_type) as caught:
+        await orchestrator.run_async()
+
+    if isinstance(caught.value, CredentialRefreshError):
+        assert caught.value.cause is RefreshFailureCause.PAT_MISSING
+        assert not caught.value.login_cancelled
+    else:
+        message = str(caught.value)
+        assert "The saved route is AI Gateway." in message
+        assert "Install dd-auth to resume this run." in message
+        assert "choose Launch to start a new run." in message
+    unexpected_request.assert_not_called()
+    assert selection_path.read_bytes() == saved_selection
+
+
+@pytest.mark.parametrize("drift", ["wire-and-limits", "missing-header", "catalog-entry-removed"])
+async def test_resume_uses_saved_binding_after_catalog_changes(tmp_path, monkeypatch, caplog, drift):
+    caplog.set_level("INFO")
+    catalog = tmp_path / "catalog.yaml"
+    entry = {
+        "provider": "anthropic",
+        "context_window": 1_000_000,
+        "max_input_tokens": 999_000,
+        "max_output_tokens": 10_000,
+        "bindings": {
+            "direct": {
+                "protocol": "anthropic-messages",
+                "model": "saved-wire",
+                "headers": {"Anthropic-Beta": "old-flag-a", "anthropic-beta": "old-flag-b"},
+            },
+        },
+    }
+    models = {"wide": entry}
+    catalog.write_text(yaml.safe_dump({"models": models, "aliases": {"selected": "wide"}}))
+
+    def flow(max_tokens: int) -> ResolvedFlow:
+        registry = _gateway_registry(catalog=catalog)
+        return ResolvedFlow(
+            name="demo",
+            agents={
+                "writer": AgentConfig.model_validate(
+                    {"model": "selected", "max_tokens": max_tokens}, context={"provider_registry": registry}
+                )
+            },
+            flow=[FlowEntry(phase="run")],
+            phases={"run": PhaseConfig(name="run", agent="writer", tasks=[TaskConfig(name="task", prompt="Run")])},
+            variables={},
+        )
+
+    def launch(request: httpx2.Request) -> httpx2.Response:
+        assert {"old-flag-a", "old-flag-b"} <= {flag.strip() for flag in request.headers["anthropic-beta"].split(",")}
+        return _stream_message(_message("saved-wire"))
+
+    await _orchestrator(
+        tmp_path, TrackingTransport(launch), monkeypatch, has_dd_auth=False, flow=flow(2048), catalog=catalog
+    ).run_async()
+    path = RunPaths(tmp_path).model_selection_file
+    previous = path.read_bytes()
+    selection = json.loads(previous)
+    assert selection["route"]["effective"] == "direct"
+    writer = selection["agents"]["writer"]
+    assert writer["requested"] == "selected"
+    assert writer["canonical"] == "wide"
+    assert writer["model"]["context_window"] == 1_000_000
+    assert writer["model"]["max_input_tokens"] == 999_000
+    assert writer["model"]["max_output_tokens"] == 10_000
+    assert writer["model"]["bindings"]["direct"]["model"] == "saved-wire"
+    assert writer["header_names"] == ["anthropic-beta"]
+    assert writer["max_tokens"] == 2048
+    assert b"direct-secret" not in previous
+    assert b"old-flag-" not in previous
+
+    RunPaths(tmp_path).checkpoints_file.unlink()
+    models["replacement"] = {
+        "provider": "anthropic",
+        "context_window": 200_000,
+        "bindings": {"direct": {"protocol": "anthropic-messages", "model": "replacement-wire"}},
+    }
+    binding = entry["bindings"]["direct"]
+    binding["model"] = "new-wire"
+    binding["headers"] = {"X-New": "new-value"}
+    entry["context_window"] = 2_000_000
+    if drift == "wire-and-limits":
+        binding["headers"].update({"Anthropic-Beta": "current-flag-a", "anthropic-beta": "current-flag-b"})
+    if drift == "catalog-entry-removed":
+        del models["wide"]
+    catalog.write_text(yaml.safe_dump({"models": models, "aliases": {"selected": "replacement"}}))
+    seen = []
+
+    def resume_request(request: httpx2.Request) -> httpx2.Response:
+        assert request.url.host == "api.anthropic.com"
+        flags = {flag.strip() for flag in request.headers.get("anthropic-beta", "").split(",")}
+        assert not {"old-flag-a", "old-flag-b"} & flags
+        if drift == "wire-and-limits":
+            assert {"current-flag-a", "current-flag-b"} <= flags
+        assert "x-new" not in request.headers
+        body = json.loads(request.content)
+        seen.append((body["model"], body["max_tokens"]))
+        return _stream_message(_message("saved-wire"))
+
+    caplog.clear()
+    await _orchestrator(
+        tmp_path, TrackingTransport(resume_request), monkeypatch, flow=flow(4096), catalog=catalog, resume=True
+    ).run_async()
+    assert seen and set(seen) == {("saved-wire", 2048)}
+    assert path.read_bytes() == previous
+    assert "now resolves to 'replacement'" in caplog.text
+    assert "the flow's max_tokens changed" in caplog.text
+    assert "Model selection: writer: selected → wide · saved-wire" in caplog.text
+    if drift == "catalog-entry-removed":
+        assert "'wide' is no longer in the catalog" in caplog.text
+    else:
+        assert "catalog context_window changed" in caplog.text
+        assert "catalog wire model changed to 'new-wire'" in caplog.text
+    if drift != "wire-and-limits":
+        assert "saved headers unavailable: anthropic-beta" in caplog.text
+
+
+async def test_resume_saves_new_agent_before_its_first_request(tmp_path, monkeypatch, caplog):
+    catalog = tmp_path / "catalog.yaml"
+    models = {
+        name: {
+            "provider": "anthropic",
+            "context_window": 200_000,
+            "bindings": {"ai-gateway": {"protocol": "anthropic-messages", "model": f"anthropic/{name}"}},
+        }
+        for name in ("original", "additional")
+    }
+
+    def flow(selected: str, *, include_new: bool) -> ResolvedFlow:
+        catalog.write_text(yaml.safe_dump({"models": models, "aliases": {"selected": selected}}))
+        registry = _gateway_registry(catalog=catalog)
+        agents = {"writer": _agent(registry, "original")}
+        if include_new:
+            agents["reviewer"] = _agent(registry, "selected")
+        return ResolvedFlow(
+            name="demo",
+            agents=agents,
+            flow=[FlowEntry(phase=name) for name in agents],
+            phases={
+                name: PhaseConfig(name=name, agent=name, tasks=[TaskConfig(name="task", prompt="Run")])
+                for name in agents
+            },
+            variables={},
+        )
+
+    path = RunPaths(tmp_path).model_selection_file
+    requests = []
+
+    def handle(request: httpx2.Request) -> httpx2.Response:
+        if request.method == "GET":
+            return _catalog_response("anthropic/original", "anthropic/additional")
+        wire_model = json.loads(request.content)["model"]
+        requests.append(wire_model)
+        if wire_model == "anthropic/additional":
+            assert json.loads(path.read_bytes())["agents"]["reviewer"]["canonical"] == "additional"
+        return _stream_message(_message(wire_model))
+
+    def run(selected: str, *, resume: bool) -> PhaseOrchestrator:
+        return _orchestrator(
+            tmp_path,
+            TrackingTransport(handle),
+            monkeypatch,
+            flow=flow(selected, include_new=resume),
+            catalog=catalog,
+            resume=resume,
+        )
+
+    await run("additional", resume=False).run_async()
+    original = json.loads(path.read_bytes())
+    checkpoint = RunPaths(tmp_path).checkpoints_file
+    writer_checkpoint = CheckpointManager(RunPaths(tmp_path)).read()["writer"]
+
+    requests.clear()
+    await run("additional", resume=True).run_async()
+    assert requests and set(requests) == {"anthropic/additional"}
+    assert "reviewer: no saved model selection" in caplog.text
+    extended = path.read_bytes()
+    previous = json.loads(extended)
+    previous["agents"].pop("reviewer")
+    assert previous == original
+
+    checkpoint.unlink()
+    CheckpointManager(RunPaths(tmp_path)).write_phase_checkpoint("writer", writer_checkpoint)
+    requests.clear()
+    await run("original", resume=True).run_async()
+    assert requests and set(requests) == {"anthropic/additional"}
+    assert path.read_bytes() == extended
+
+
+async def test_resume_validates_new_gateway_only_agent_on_saved_route(tmp_path, monkeypatch):
+    catalog = tmp_path / "catalog.yaml"
+    model = "anthropic/gateway-only"
+    catalog.write_text(
+        yaml.safe_dump(
+            {
+                "models": {
+                    "gateway-only": {
+                        "provider": "anthropic",
+                        "context_window": 200_000,
+                        "bindings": {"ai-gateway": {"protocol": "anthropic-messages", "model": model}},
+                    }
+                }
+            }
+        )
+    )
+    agent = _agent(_gateway_registry(catalog=catalog), "gateway-only")
+
+    def flow(*agents: str) -> ResolvedFlow:
+        return ResolvedFlow(
+            name="demo",
+            agents=dict.fromkeys(agents, agent),
+            flow=[FlowEntry(phase=name) for name in agents],
+            phases={
+                name: PhaseConfig(name=name, agent=name, tasks=[TaskConfig(name="task", prompt="Run")])
+                for name in agents
+            },
+            variables={},
+        )
+
+    def handle(request: httpx2.Request) -> httpx2.Response:
+        assert request.url.host == "ai-gateway.datadoghq.com"
+        if request.method == "GET":
+            return _catalog_response(model)
+        assert json.loads(request.content)["model"] == model
+        return _stream_message(_message(model))
+
+    await _orchestrator(
+        tmp_path, TrackingTransport(handle), monkeypatch, catalog=catalog, flow=flow("writer")
+    ).run_async()
+    await _orchestrator(
+        tmp_path,
+        TrackingTransport(handle),
+        monkeypatch,
+        catalog=catalog,
+        flow=flow("writer", "reviewer"),
+        resume=True,
+        use_ai_gateway=False,
+    ).run_async()
+    assert CheckpointManager(RunPaths(tmp_path)).successful_phases() == {"writer", "reviewer"}
+
+
+async def test_legacy_resume_warns_before_saving_current_selection(tmp_path, monkeypatch, caplog):
+    path = RunPaths(tmp_path).model_selection_file
+
+    def handle(request: httpx2.Request) -> httpx2.Response:
+        assert "original models for this run are unknown" in caplog.text
+        if request.method == "GET":
+            assert not path.exists()
+            return _catalog_response("anthropic/claude-haiku-4-5-20251001")
+        assert json.loads(path.read_bytes())["agents"]["writer"]["requested"] == "haiku"
+        return _stream_message(_message(json.loads(request.content)["model"]))
+
+    await _orchestrator(tmp_path, TrackingTransport(handle), monkeypatch, resume=True).run_async()
+
+
+@pytest.mark.parametrize(
+    ("saved", "delisted_agent"),
+    [(False, "reader"), (False, "writer"), (True, "reader"), (True, "writer")],
+    ids=["legacy-completed", "legacy-pending", "saved-completed", "saved-pending"],
+)
+async def test_resume_checks_gateway_model_availability(tmp_path: Path, monkeypatch, saved, delisted_agent):
     registry = _gateway_registry()
     flow = ResolvedFlow(
         name="demo",
@@ -679,31 +988,50 @@ async def test_resume_checks_gateway_availability_for_remaining_phases(tmp_path,
         },
         variables={},
     )
-    checkpoints = CheckpointManager(tmp_path / "checkpoints.yaml")
+    model_ids = {"reader": "anthropic/claude-haiku-4-5-20251001", "writer": "anthropic/claude-sonnet-5"}
+    selection_path = RunPaths(tmp_path).model_selection_file
+    if saved:
+
+        def launch(request: httpx2.Request) -> httpx2.Response:
+            if request.method == "GET":
+                return _catalog_response(*model_ids.values())
+            return _stream_message(_message(json.loads(request.content)["model"]))
+
+        await _orchestrator(tmp_path, TrackingTransport(launch), monkeypatch, flow=flow).run_async()
+        saved_selection = selection_path.read_bytes()
+        RunPaths(tmp_path).checkpoints_file.unlink()
+    else:
+        saved_selection = None
+    checkpoints = CheckpointManager(RunPaths(tmp_path))
     original = make_success_checkpoint()
     checkpoints.write_phase_checkpoint("read", original)
-    needed_id = "anthropic/claude-sonnet-5"
-    available_id = needed_id if needed_is_advertised else "anthropic/claude-haiku-4-5-20251001"
+    pending_id = model_ids["writer"]
+    advertised_ids = [model for agent, model in model_ids.items() if agent != delisted_agent]
     methods = []
 
     def handle(request: httpx2.Request) -> httpx2.Response:
         methods.append(request.method)
         if request.method == "GET":
-            return _catalog_response(available_id)
-        assert json.loads(request.content)["model"] == needed_id
+            return _catalog_response(*advertised_ids)
+        assert json.loads(request.content)["model"] == pending_id
         return _stream_message(_message("claude-sonnet-5"))
 
     orchestrator = _orchestrator(tmp_path, TrackingTransport(handle), monkeypatch, flow=flow, resume=True)
 
-    if needed_is_advertised:
+    if delisted_agent == "reader":
         await orchestrator.run_async()
         assert checkpoints.successful_phases() == {"read", "write"}
         assert methods[0] == "GET" and methods.count("GET") == 1
+        assert selection_path.is_file()
     else:
-        with pytest.raises(FatalProcessingError, match=r"does not advertise.*'writer'"):
+        error = SavedSelectionError if saved else FatalProcessingError
+        reason = "no longer available" if saved else "does not advertise"
+        with pytest.raises(error, match=rf"{reason}.*'{delisted_agent}'"):
             await orchestrator.run_async()
         assert checkpoints.successful_phases() == {"read"}
         assert methods == ["GET"]
+    if saved:
+        assert selection_path.read_bytes() == saved_selection
     assert checkpoints.read()["read"] == original
 
 
@@ -717,7 +1045,7 @@ async def test_gateway_startup_cancellation_leaves_run_state_untouched(tmp_path,
         await asyncio.Future()
         raise AssertionError("Startup should have been cancelled")
 
-    checkpoint = tmp_path / "checkpoints.yaml"
+    checkpoint = RunPaths(tmp_path).checkpoints_file
     checkpoint.write_text("previous run")
     handle = AsyncMock(side_effect=wait_until_cancelled)
     transport = TrackingTransport(handle)

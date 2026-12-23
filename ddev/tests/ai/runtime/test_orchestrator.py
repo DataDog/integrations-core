@@ -4,6 +4,7 @@
 
 import logging
 from pathlib import Path
+from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock
 
@@ -21,6 +22,7 @@ from ddev.ai.run_events import RunEvents
 from ddev.ai.runtime.checkpoints import CheckpointManager, CheckpointStatus
 from ddev.ai.runtime.notices import RunErrored
 from ddev.ai.runtime.orchestrator import PhaseOrchestrator
+from ddev.ai.runtime.run_paths import RunPaths
 from ddev.ai.runtime.tokens import DirectTokenProducer
 from ddev.ai.tools.fs.file_access_policy import FileAccessPolicy
 from ddev.event_bus.exceptions import FatalProcessingError, HookName, OrchestratorHookError
@@ -93,10 +95,18 @@ def make_orchestrator(file_access_policy, provider_registry, tmp_path):
             provider_registry=provider_registry,
         )
         resolved = engine.get_flow(flow_name)
+        resume = None
+        if overrides.pop("resume", False):
+            resume = engine.resolve_resume(
+                flow_name,
+                RunPaths(tmp_path).model_selection_file,
+                SimpleNamespace(anthropic_api_key="test", use_ai_gateway=False, models_catalog=None),
+            )
         kwargs: dict[str, Any] = {
+            "resume": resume,
             "resolved_flow": resolved,
             "phase_registry": registry,
-            "checkpoint_path": tmp_path / "checkpoints.yaml",
+            "run_paths": RunPaths(tmp_path),
             "runtime_variables": {},
             "provider_registry": provider_registry,
             "file_access_policy": file_access_policy,
@@ -247,19 +257,19 @@ def test_run_executes_phases_in_dependency_order(tmp_path, make_orchestrator):
             executed.append(self._phase_id)
             return PhaseOutcome(memory_text=f"{self._phase_id} done")
 
-    checkpoint_path = tmp_path / "checkpoints.yaml"
+    run_paths = RunPaths(tmp_path)
     orchestrator, _, _ = make_orchestrator(
         core,
         grace_period=0.1,
         register_phases={"RecordingPhase": RecordingPhase},
-        checkpoint_path=checkpoint_path,
+        run_paths=run_paths,
     )
 
     orchestrator.run()  # must not raise
 
     assert executed == ["a", "b"]
 
-    mgr = CheckpointManager(checkpoint_path)
+    mgr = CheckpointManager(run_paths)
     checkpoints = mgr.read()
     assert checkpoints["a"].status == CheckpointStatus.SUCCESS
     assert checkpoints["b"].status == CheckpointStatus.SUCCESS
@@ -320,7 +330,7 @@ def linear_flow(tmp_path):
 
 
 def _write_checkpoints(flow_dir: Path, statuses: dict[str, dict]) -> None:
-    manager = CheckpointManager(flow_dir / "checkpoints.yaml")
+    manager = CheckpointManager(RunPaths(flow_dir))
     for phase_id, data in statuses.items():
         manager.write_phase_checkpoint(phase_id, make_checkpoint(CheckpointStatus(data["status"]), data))
 
@@ -406,8 +416,23 @@ async def test_no_resume_ignores_checkpoints(linear_flow, make_orchestrator):
     assert ids == [None]  # only the initial trigger, no resume triggers
 
 
+async def test_resume_saves_http_responses_apart_from_the_earlier_launch(linear_flow, make_orchestrator):
+    """A resume must not write HTTP responses into the directory of the launch it continues."""
+    launch, _, _ = make_orchestrator(linear_flow)
+    await launch.on_initialize()
+    _write_checkpoints(linear_flow, {"a": {"status": "success"}})
+    resume, _, _ = make_orchestrator(linear_flow, resume=True)
+    await resume.on_initialize()
+
+    launch_dir = launch._resources.response_store.root
+    resume_dir = resume._resources.response_store.root
+    assert launch_dir != resume_dir
+    assert launch_dir.parent == resume_dir.parent
+    assert launch_dir.is_relative_to(linear_flow)
+
+
 async def test_resume_corrupt_checkpoints_raises_flow_config_error(linear_flow, make_orchestrator):
-    (linear_flow / "checkpoints.yaml").write_text("{ not: valid: yaml", encoding="utf-8")
+    RunPaths(linear_flow).checkpoints_file.write_text("{ not: valid: yaml", encoding="utf-8")
     orchestrator, _, _ = make_orchestrator(linear_flow, resume=True)
     with pytest.raises(ConfigError, match="Cannot resume"):
         await orchestrator.on_initialize()

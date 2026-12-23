@@ -1,1 +1,0 @@
-Migrate the TLS check to the backend-neutral HTTP interface.

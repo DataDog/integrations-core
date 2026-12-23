@@ -16,6 +16,7 @@ from rich.text import Text
 
 from ddev.ai.config.errors import ErrorKind, FlowError
 from ddev.ai.config.models import ConfigStatus, FlowResult
+from ddev.ai.runtime.run_paths import RunPaths
 
 if TYPE_CHECKING:
     from ddev.ai.config.models import ResolvedFlow
@@ -111,6 +112,76 @@ async def test_broken_flow_keyboard_opens_grouped_diagnostics(make_flow, make_to
         await pilot.press("escape")
         await pilot.pause()
         assert app.screen.__class__.__name__ == "MainScreen"
+
+
+async def test_saved_run_remains_resumable_when_its_alias_is_removed(tmp_path: Path):
+    from textual.widgets import Button
+
+    from ddev.ai.agent.registry import build_agent_provider_registry
+    from ddev.ai.config.engine import ConfigurationEngine
+    from ddev.ai.model_catalog import Route
+    from ddev.ai.phases.agentic_phase import AgenticPhase
+    from ddev.ai.phases.registry import PhaseRegistry
+    from ddev.ai.runtime.checkpoints import CheckpointManager, CheckpointTokenInfo, FailedCheckpoint
+    from ddev.ai.runtime.connections import RunRoute
+    from ddev.ai.runtime.model_selection import ModelSelection, RunModelSelection
+    from ddev.cli.meta.ai.tui.app import TogoApp
+    from ddev.cli.meta.ai.tui.runs import ai_runs_dir, flow_name_slug
+    from ddev.cli.meta.ai.tui.screens.diagnostics_modal import FlowDiagnosticsModal
+    from ddev.cli.meta.ai.tui.screens.flow import FlowScreen
+
+    core = tmp_path / "core"
+    core.mkdir()
+    (core / "writer.md").write_text("---\ntype: agent\nname: writer\nmodel: retired-alias\n---\nWrite.")
+    (core / "demo.yaml").write_text(
+        "- type: phase\n  config:\n    name: generate\n    agent: writer\n"
+        "    tasks:\n      - name: write\n        prompt: Write it\n"
+        "- type: flow\n  config:\n    name: demo\n    flow:\n      - phase: generate\n"
+    )
+    config = SimpleNamespace(anthropic_api_key=None, use_ai_gateway=True, models_catalog=None)
+    registry = build_agent_provider_registry(config)
+    phases = PhaseRegistry()
+    phases.register("AgenticPhase", AgenticPhase)
+    engine = ConfigurationEngine(core_dir=core, user_dirs=[], phase_registry=phases, provider_registry=registry)
+    model = registry.model_resolver.resolve("haiku", route=Route.AI_GATEWAY)
+    run_dir = ai_runs_dir(tmp_path) / flow_name_slug("demo")
+    RunModelSelection(
+        route=RunRoute(Route.AI_GATEWAY, Route.AI_GATEWAY),
+        agents={"writer": ModelSelection.capture("retired-alias", model)},
+    ).write(RunPaths(run_dir).model_selection_file)
+    CheckpointManager(RunPaths(run_dir)).write_phase_checkpoint(
+        "generate",
+        FailedCheckpoint(
+            started_at=None,
+            finished_at="2026-01-01T00:00:00Z",
+            error="Generation failed",
+            tokens=CheckpointTokenInfo(total_input=0, total_output=0),
+        ),
+    )
+    app = TogoApp(
+        engine=engine,
+        phase_registry=phases,
+        provider_registry=registry,
+        ddev_app=SimpleNamespace(repo=SimpleNamespace(path=tmp_path), config=SimpleNamespace(ai=config)),
+    )
+
+    async with app.run_test(size=(80, 24)) as pilot:
+        await pilot.pause()
+        app.screen.query_one("FlowCard").on_click()
+        await pilot.pause()
+        assert isinstance(app.screen, FlowScreen)
+        assert app.screen.query_one("#launch-btn", Button).disabled
+        assert app.screen.query_one("#resume", Button).display
+
+        await pilot.click("#diagnostics")
+        await pilot.pause()
+        assert isinstance(app.screen, FlowDiagnosticsModal)
+        errors = " ".join(str(widget.render()) for widget in app.screen.query(".diagnostic-error"))
+        assert "retired-alias" in errors
+        await pilot.press("escape")
+        await pilot.pause()
+        assert isinstance(app.screen, FlowScreen)
+        assert app.screen.query_one("#resume", Button).display
 
 
 async def test_diagnostics_display_complete_error_report(make_togo_app):
@@ -368,7 +439,7 @@ async def test_resume_discovery_uses_repository_root_when_cwd_differs(tmp_path, 
     flow = make_flow("Repo Flow", n_phases=2)
     run_dir = repo_path / ".ddev" / "togo-executions" / flow_slug(flow)
     run_dir.mkdir(parents=True)
-    (run_dir / "checkpoints.yaml").write_text(
+    RunPaths(run_dir).checkpoints_file.write_text(
         """phase_0:
   status: success
   started_at: '2024-01-01T00:00:00'
@@ -394,13 +465,13 @@ async def test_resume_discovery_uses_repository_root_when_cwd_differs(tmp_path, 
 
 
 @pytest.mark.parametrize("complete_run", [True, False], ids=["completed", "cleared"])
-async def test_resume_controls_follow_checkpoint_changes(
+async def test_resume_controls_and_preview_follow_checkpoint_changes(
     tmp_path: Path,
     make_flow: Callable[..., ResolvedFlow],
     make_togo_app: Callable[[list[ResolvedFlow]], TogoApp],
     complete_run: bool,
 ):
-    """Returning from execution must not leave either resume control showing stale state."""
+    """Returning from execution refreshes both resume controls and the preview."""
     from textual.widgets import Button, Static
 
     from ddev.ai.runtime.checkpoints import CheckpointManager, CheckpointTokenInfo, FailedCheckpoint, SuccessCheckpoint
@@ -409,35 +480,37 @@ async def test_resume_controls_follow_checkpoint_changes(
     from ddev.cli.meta.ai.tui.screens.flow import FlowScreen
     from ddev.cli.meta.ai.tui.screens.main import MainScreen
     from ddev.cli.meta.ai.tui.status import ExecutionStatus
+    from ddev.cli.meta.ai.tui.widgets.pipeline_graph import PhaseNode
 
-    flow = make_flow(n_phases=1)
-    phase_id = flow.flow[0].phase
+    flow = make_flow(n_phases=2)
+    first_phase, last_phase = (entry.phase for entry in flow.flow)
     app = make_togo_app([flow])
     app.ddev_app.repo.path = str(tmp_path)
     runs_dir = ai_runs_dir(tmp_path)
-    path = runs_dir / flow_slug(flow) / "checkpoints.yaml"
-    manager = CheckpointManager(path)
+    run_paths = RunPaths(runs_dir / flow_slug(flow))
+    manager = CheckpointManager(run_paths)
     tokens = CheckpointTokenInfo(total_input=0, total_output=0)
     started_at = "2024-01-01T00:00:00"
     finished_at = "2024-01-01T00:01:00"
 
+    success = SuccessCheckpoint(started_at=started_at, finished_at=finished_at, tokens=tokens, memory_path="memory.md")
+
     async def fail_run() -> None:
+        manager.write_phase_checkpoint(first_phase, success)
         manager.write_phase_checkpoint(
-            phase_id,
+            last_phase,
             FailedCheckpoint(started_at=started_at, finished_at=finished_at, error="Run failed", tokens=tokens),
         )
         raise RuntimeError("Run failed")
 
     async def finish_or_clear_run() -> None:
         if complete_run:
-            manager.write_phase_checkpoint(
-                phase_id,
-                SuccessCheckpoint(
-                    started_at=started_at, finished_at=finished_at, tokens=tokens, memory_path="memory.md"
-                ),
-            )
+            manager.write_phase_checkpoint(last_phase, success)
         else:
-            path.unlink()
+            run_paths.checkpoints_file.unlink()
+
+    def preview_nodes(screen: FlowScreen) -> list[PhaseNode]:
+        return list(screen.query_one("#flow-pipeline").query(PhaseNode))
 
     async with app.run_test(size=(120, 50)) as pilot:
         await pilot.pause()
@@ -450,6 +523,7 @@ async def test_resume_controls_follow_checkpoint_changes(
         details = app.screen
         assert isinstance(details, FlowScreen)
         assert not details.query_one("#resume", Button).display
+        assert [node.render().strip() for node in preview_nodes(details)] == [f"● {first_phase}", f"● {last_phase}"]
 
         await app.push_screen(
             ExecutionScreen(
@@ -465,6 +539,10 @@ async def test_resume_controls_follow_checkpoint_changes(
         await pilot.pause()
         assert app.screen is details
         assert details.query_one("#resume", Button).display
+        checkpointed, pending = preview_nodes(details)
+        assert checkpointed.render().strip() == f"◇ {first_phase}"
+        assert pending.render().strip() == f"● {last_phase}"
+        assert checkpointed.styles.color != pending.styles.color
         await pilot.press("escape")
         await pilot.pause()
         assert app.screen is grid
@@ -475,6 +553,7 @@ async def test_resume_controls_follow_checkpoint_changes(
         details = app.screen
         assert isinstance(details, FlowScreen)
         assert details.query_one("#resume", Button).display
+        assert [node.render().strip() for node in preview_nodes(details)] == [f"◇ {first_phase}", f"● {last_phase}"]
         await app.push_screen(
             ExecutionScreen(
                 flow,
@@ -490,6 +569,7 @@ async def test_resume_controls_follow_checkpoint_changes(
         await pilot.pause()
         assert app.screen is details
         assert not details.query_one("#resume", Button).display
+        assert [node.render().strip() for node in preview_nodes(details)] == [f"● {first_phase}", f"● {last_phase}"]
         await pilot.press("escape")
         await pilot.pause()
         assert app.screen is grid

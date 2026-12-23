@@ -2,6 +2,12 @@
 
 <!-- towncrier release notes start -->
 
+## 13.8.0 / 2026-12-22
+
+***Security***:
+
+* Validate `mibs_folder` and profile file paths against integration security settings. ([#26401](https://github.com/DataDog/integrations-core/pull/26401))
+
 ## 13.7.0 / 2026-11-25
 
 ***Added***:

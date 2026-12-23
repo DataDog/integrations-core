@@ -28,6 +28,7 @@
       "Category::Log Collection",
       "Category::Notifications",
       "Category::Tracing",
+      "Category::SIEM",
       "Supported OS::Linux",
       "Supported OS::Windows",
       "Supported OS::macOS",
