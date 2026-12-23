@@ -798,7 +798,7 @@ def test_oversized_json_integer_literal_raises_flow_input_error(tmp_path):
 def test_paths_with_embedded_nul_raise_flow_input_error_with_field(tmp_path, inputs_payload, expected_field):
     write(tmp_path / "prd.md", "PRD")
     input_file = write_json(
-        tmp_path / "nul.json",
+        tmp_path / "embedded_nul.json",
         {"version": 1, "flow": "api", "inputs": inputs_payload},
     )
 
