@@ -139,6 +139,59 @@ GLOBAL_SECURE_FIELDS = frozenset(
 )
 
 
+class NetrcUsage:
+    """Shared by the HTTP clients of one check instance without keeping the check alive."""
+
+    def __init__(self) -> None:
+        self.used = False
+        self.issue_active = False
+
+    def record(self) -> None:
+        self.used = True
+
+    def finish_run(self, check: AgentCheck, completed: bool) -> None:
+        # A failed run can confirm use, but may have stopped before reaching the affected endpoint.
+        if not self.used and not (self.issue_active and completed):
+            return
+        try:
+            self.update_issue(check)
+            self.issue_active = self.used
+        except Exception:
+            check.log.debug('Error updating the netrc deprecation issue', exc_info=True)
+        finally:
+            self.used = False
+
+    def update_issue(self, check: AgentCheck) -> None:
+        issue_id = f'netrc-authentication-deprecated:{check.check_id}'
+        if self.used:
+            check.warning(
+                'The %s check uses netrc authentication, which is deprecated. Configure credentials explicitly '
+                'in the check, remove the matching netrc entry, and restart the Agent.',
+                check.name,
+            )
+            check.report_issue(
+                id=issue_id,
+                issue_name='Netrc Authentication Deprecated',
+                issue_type='netrc_authentication_deprecated',
+                title=f'The {check.name} check uses credentials from a netrc file',
+                category='integration',
+                severity=check.IssueSeverity['LOW'],
+                remediation={
+                    'summary': 'Configure authentication explicitly in the check configuration.',
+                    'steps': [
+                        {
+                            'order': 1,
+                            'text': 'If the endpoint requires credentials, set them in the check configuration, '
+                            'for example with username and password.',
+                        },
+                        {'order': 2, 'text': 'Remove the matching entry from the netrc file and restart the Agent.'},
+                    ],
+                },
+            )
+        else:
+            check.resolve_issue(issue_id)
+
+
 @traced_class
 class AgentCheck(object):
     """
@@ -306,6 +359,7 @@ class AgentCheck(object):
         self.instance = instance  # type: InstanceType
         self.instances = instances  # type: List[InstanceType]
         self.warnings = []  # type: List[str]
+        self.netrc_usage = NetrcUsage()
         self.disable_generic_tags = (
             is_affirmative(self.instance.get('disable_generic_tags', False)) if instance else False
         )
@@ -521,6 +575,7 @@ class AgentCheck(object):
             self.log,
             agnostic=self.AGNOSTIC_HTTP_CLIENT,
             auth_token_validator=self._ensure_auth_token_trusted,
+            on_netrc_used=self.netrc_usage.record,
         )
 
     def _ensure_auth_token_trusted(self, auth_token: Any) -> None:
@@ -1713,6 +1768,7 @@ class AgentCheck(object):
 
     def run(self):
         # type: () -> str
+        completed = False
         try:
             self._clear_diagnosis()
             # Ignore check initializations if running in a separate process
@@ -1753,11 +1809,14 @@ class AgentCheck(object):
                         self.log.debug('Error handling metric limit state', exc_info=True)
 
             error_report = ''
+            completed = True
         except Exception as e:
             message = self.sanitize(str(e))
             tb = self.sanitize(traceback.format_exc())
             error_report = json.encode([{'message': message, 'traceback': tb}])
         finally:
+            self.netrc_usage.finish_run(self, completed)
+
             if self.metric_limiter:
                 if is_affirmative(self.debug_metrics.get('metric_contexts', False)):
                     debug_metrics = self.metric_limiter.get_debug_metrics()

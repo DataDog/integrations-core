@@ -108,6 +108,8 @@ def run_with_isolation(check, aggregator, datadog_agent):
                             process.stdin.flush()
                         except BrokenPipeError:
                             break
+                elif message_type == 'netrc_used':
+                    check.netrc_usage.record()
                 elif message_type == 'error':
                     check.log.error(message[0]['traceback'])
                     error_report = json.encode(message)

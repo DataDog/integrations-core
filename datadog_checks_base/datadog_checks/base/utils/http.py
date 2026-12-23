@@ -461,6 +461,42 @@ def _suppress_netrc_auth(session: requests.Session) -> None:
     session.rebuild_auth = MethodType(_rebuild_auth_without_netrc, session)
 
 
+class NetrcAwareSession(requests.Session):
+    def __init__(self, on_netrc_used: Callable[[], None]) -> None:
+        super().__init__()
+        self.on_netrc_used = on_netrc_used
+
+    def prepare_request(self, request: requests.Request) -> requests.PreparedRequest:
+        prepared = super().prepare_request(request)
+        # Requests can replace a configured Authorization header, but explicit auth takes precedence.
+        if self.trust_env and not request.auth and not self.auth:
+            self._check_netrc(prepared, request.url)
+        return prepared
+
+    def rebuild_auth(self, prepared_request: requests.PreparedRequest, response: requests.Response) -> None:
+        super().rebuild_auth(prepared_request, response)
+        # On redirects Requests looks up netrc even when the original request had explicit auth.
+        if self.trust_env:
+            self._check_netrc(prepared_request, prepared_request.url)
+
+    @staticmethod
+    def _check_netrc(prepared: requests.PreparedRequest, url: str | bytes) -> None:
+        # Only repeat the lookup for potential matches. Leave authentication entirely to Requests.
+        authorization = prepared.headers.get('Authorization')
+        if isinstance(authorization, str) and authorization.startswith('Basic '):
+            try:
+                if requests.sessions.get_netrc_auth(url):
+                    prepared._dd_netrc_used = True
+            except Exception:
+                LOGGER.debug('Could not determine whether the request used netrc')
+
+    def send(self, request: requests.PreparedRequest, **kwargs: Any) -> requests.Response:
+        # Requests prepares response.next even when redirects are disabled.
+        if getattr(request, '_dd_netrc_used', False):
+            self.on_netrc_used()
+        return super().send(request, **kwargs)
+
+
 class UnixSocketRedirectError(requests.exceptions.InvalidSchema):
     """Raised when a request to a network URL is redirected to a Unix socket URL."""
 
@@ -512,6 +548,7 @@ class RequestsWrapper(object):
     __slots__ = (
         '_agnostic',
         '_auth_token_validator',
+        '_on_netrc_used',
         '_session',
         '_trust_env',
         '_https_adapters',
@@ -548,8 +585,10 @@ class RequestsWrapper(object):
         tls_verify_proxy: bool = False,
         tls_client_cert_error: type[Exception] | None = None,
         auth_token_validator: Callable[[Any], None] | None = None,
+        on_netrc_used: Callable[[], None] | None = None,
     ):
         self._agnostic = agnostic
+        self._on_netrc_used = on_netrc_used
         self._tls_server_name = tls_server_name
         self._tls_verify_proxy = tls_verify_proxy
         self._tls_client_cert_error = tls_client_cert_error
@@ -1081,7 +1120,7 @@ class RequestsWrapper(object):
 
         Callers can override the HTTPS adapter to apply origin TLS settings.
         """
-        session = requests.Session()
+        session = NetrcAwareSession(self._on_netrc_used) if self._on_netrc_used is not None else requests.Session()
         if self._tls_verify_proxy:
             session.mount('http://', requests_adapter.HTTPSProxyTLSAdapter())
             session.mount('https://', requests_adapter.HTTPSProxyTLSAdapter())
@@ -1151,6 +1190,7 @@ def create_http_client(
     tls_verify_proxy: bool = False,
     tls_client_cert_error: type[Exception] | None = None,
     auth_token_validator: Callable[[Any], None] | None = None,
+    on_netrc_used: Callable[[], None] | None = None,
 ) -> HTTPClient:
     """Construct the HTTP client, using the backend-neutral contract when agnostic is set.
 
@@ -1159,6 +1199,7 @@ def create_http_client(
     HTTPS proxies separately using system trust. `tls_client_cert_error`, if given, classifies local client
     certificate and key loading failures without changing handshake or request errors.
     `auth_token_validator` is called with the resolved `auth_token` before the token is first read.
+    `on_netrc_used` is called when sending a request authenticated through netrc.
     """
     return RequestsWrapper(
         instance or {},
@@ -1171,6 +1212,7 @@ def create_http_client(
         tls_verify_proxy=tls_verify_proxy,
         tls_client_cert_error=tls_client_cert_error,
         auth_token_validator=auth_token_validator,
+        on_netrc_used=on_netrc_used,
     )
 
 
