@@ -249,7 +249,30 @@ def _prepare_omitted_input(flow_input: FlowInput, field_path: str) -> object | N
         raise FlowInputError("required input is missing", field=field_path)
     if not flow_input.multi and flow_input.input_type is InputType.BOOLEAN:
         return default_boolean_value(None)
+    if not flow_input.multi and flow_input.input_type is InputType.OBJECT:
+        return _prepare_omitted_optional_object(flow_input.fields, field_path)
     return None
+
+
+def _prepare_omitted_optional_object(fields: list[FlowInputField], field_path: str) -> dict[str, object] | None:
+    defaults = _apply_object_defaults(fields, None)
+    has_value = any(_has_untouched_editor_value(child, defaults.get(child.name)) for child in fields)
+    if not has_value:
+        return None
+    for child in fields:
+        if child.required and not _has_untouched_editor_value(child, defaults.get(child.name)):
+            raise FlowInputError("required field is missing", field=f"{field_path}.{child.name}")
+    return defaults
+
+
+def _has_untouched_editor_value(field: FlowInputField, value: object | None) -> bool:
+    if field.input_type is InputType.BOOLEAN:
+        return True
+    if value is None:
+        return False
+    if field.input_type in (InputType.STRING, InputType.PATH):
+        return normalize_text_value(str(value)) is not None
+    return True
 
 
 def _apply_object_defaults(fields: list[FlowInputField], object_default: object | None) -> dict[str, object]:

@@ -721,6 +721,64 @@ def test_required_boolean_without_default_is_still_rejected_when_omitted():
     assert exc_info.value.field == "inputs.confirm"
 
 
+def test_omitted_optional_object_without_parent_default_aligns_with_untouched_editor():
+    flow = resolved_with_inputs(
+        "omitted_objects",
+        FlowInput(
+            name="server",
+            label="Server",
+            input_type=InputType.OBJECT,
+            required=False,
+            fields=[
+                {"name": "port", "label": "Port", "type": "number", "required": False, "default": 80},
+                {"name": "tls", "label": "TLS", "type": "boolean", "required": False},
+            ],
+        ),
+        FlowInput(
+            name="empty_obj",
+            label="Empty object",
+            input_type=InputType.OBJECT,
+            required=False,
+            fields=[
+                {"name": "host", "label": "Host", "type": "string", "required": True},
+                {"name": "note", "label": "Note", "type": "string", "required": False, "default": ""},
+            ],
+        ),
+        FlowInput(
+            name="extra_servers",
+            label="Extra servers",
+            input_type=InputType.OBJECT,
+            multi=True,
+            required=False,
+            fields=[
+                {"name": "port", "label": "Port", "type": "number", "required": False, "default": 80},
+                {"name": "tls", "label": "TLS", "type": "boolean", "required": False},
+            ],
+        ),
+    )
+
+    assert prepare_flow_inputs(flow, {}) == {
+        "server": {"port": "80", "tls": "false"},
+    }
+
+    required_obj_flow = resolved_with_inputs(
+        "req_obj",
+        FlowInput(
+            name="server",
+            label="Server",
+            input_type=InputType.OBJECT,
+            required=True,
+            fields=[
+                {"name": "port", "label": "Port", "type": "number", "required": False, "default": 80},
+            ],
+        ),
+    )
+    with pytest.raises(FlowInputError) as exc_info:
+        prepare_flow_inputs(required_obj_flow, {})
+
+    assert exc_info.value.field == "inputs.server"
+
+
 def test_unknown_and_broken_flow_errors_do_not_echo_sentinel_or_unrelated_config_notes(tmp_path):
     user_dir = tmp_path / "user_flows"
     write(user_dir / "unrelated_broken.yaml", ":\n  - [unparseable\n")
