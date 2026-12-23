@@ -780,6 +780,127 @@ def test_omitted_optional_object_without_parent_default_aligns_with_untouched_ed
     assert exc_info.value.field == "inputs.server"
 
 
+@pytest.mark.parametrize(
+    "flow_input,expected",
+    [
+        (
+            FlowInput(name="topic", label="Topic", input_type=InputType.STRING, required=True, default="  hello  "),
+            {"topic": "hello"},
+        ),
+        (
+            FlowInput(name="note", label="Note", input_type=InputType.STRING, required=False, default=""),
+            {"note": ""},
+        ),
+        (
+            FlowInput(
+                name="tags",
+                label="Tags",
+                input_type=InputType.STRING,
+                multi=True,
+                required=False,
+                default=["  first  ", "second"],
+            ),
+            {"tags": ["first", "second"]},
+        ),
+        (
+            FlowInput(
+                name="paths",
+                label="Paths",
+                input_type=InputType.PATH,
+                multi=True,
+                required=False,
+                default=["  declared/a  ", "declared/b"],
+            ),
+            {"paths": ["declared/a", "declared/b"]},
+        ),
+        (
+            FlowInput(
+                name="flags",
+                label="Flags",
+                input_type=InputType.BOOLEAN,
+                multi=True,
+                required=False,
+                default=[False, True],
+            ),
+            {"flags": ["false", "true"]},
+        ),
+        (
+            FlowInput(
+                name="limits",
+                label="Limits",
+                input_type=InputType.NUMBER,
+                multi=True,
+                required=False,
+                default=[0, 10],
+            ),
+            {"limits": ["0", "10"]},
+        ),
+        (
+            FlowInput(name="empty_tags", label="Empty tags", input_type=InputType.STRING, multi=True, required=False),
+            {},
+        ),
+    ],
+    ids=[
+        "trimmed-single-string",
+        "optional-empty-string",
+        "trimmed-multi-string",
+        "declared-multi-path",
+        "multi-bool-false-order",
+        "multi-number-zero-order",
+        "optional-multi-no-default",
+    ],
+)
+def test_omitted_scalar_and_multi_defaults_normalize_consistently(tmp_path, flow_input, expected):
+    flow = resolved_with_inputs("scalar_defaults", flow_input)
+
+    assert prepare_flow_inputs(flow, {}, base_dir=tmp_path) == expected
+
+
+@pytest.mark.parametrize(
+    "flow_input,expected_field",
+    [
+        (
+            FlowInput(name="topic", label="Topic", input_type=InputType.STRING, required=True, default="   "),
+            "inputs.topic",
+        ),
+        (
+            FlowInput(name="spec", label="Spec", input_type=InputType.PATH, required=True, default="   "),
+            "inputs.spec",
+        ),
+        (
+            FlowInput(
+                name="tags",
+                label="Tags",
+                input_type=InputType.STRING,
+                multi=True,
+                required=False,
+                default=["ok", "   "],
+            ),
+            "inputs.tags[1]",
+        ),
+        (
+            FlowInput(
+                name="paths",
+                label="Paths",
+                input_type=InputType.PATH,
+                multi=True,
+                required=True,
+                default=["   "],
+            ),
+            "inputs.paths[0]",
+        ),
+    ],
+    ids=["required-blank-string", "required-blank-path", "multi-blank-string-row", "multi-blank-path-row"],
+)
+def test_omitted_blank_required_or_multi_row_defaults_are_rejected(flow_input, expected_field):
+    flow = resolved_with_inputs("blank_defaults", flow_input)
+
+    with pytest.raises(FlowInputError) as exc_info:
+        prepare_flow_inputs(flow, {})
+
+    assert exc_info.value.field == expected_field
+
+
 def test_unknown_and_broken_flow_errors_do_not_echo_sentinel_or_unrelated_config_notes(tmp_path):
     user_dir = tmp_path / "user_flows"
     write(user_dir / "unrelated_broken.yaml", ":\n  - [unparseable\n")

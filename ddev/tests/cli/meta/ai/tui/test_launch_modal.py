@@ -1022,6 +1022,14 @@ async def test_manual_and_json_file_inputs_match_for_omitted_optional_object_wit
                 ],
             }
         ),
+        FlowInput(
+            name="tags",
+            label="Tags",
+            input_type=InputType.STRING,
+            multi=True,
+            required=False,
+            default=["  first  ", "second"],
+        ),
     ]
 
     app = make_launch_modal_app(declared_inputs)
@@ -1052,5 +1060,6 @@ async def test_manual_and_json_file_inputs_match_for_omitted_optional_object_wit
 
     assert loaded.values == manual_values
     assert loaded.values["server"] == {"name": "example", "port": "80", "tls": "false"}
+    assert loaded.values["tags"] == ["first", "second"]
     assert "empty_obj" not in loaded.values
     assert "extra_servers" not in loaded.values

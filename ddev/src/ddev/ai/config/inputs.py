@@ -239,25 +239,46 @@ def _parse_envelope(raw: object) -> tuple[int, str, Mapping[str, object]]:
 
 
 def _prepare_omitted_input(flow_input: FlowInput, field_path: str) -> object | None:
-    if flow_input.default is not None:
-        if flow_input.multi and flow_input.input_type is InputType.OBJECT and isinstance(flow_input.default, list):
+    if flow_input.multi:
+        if flow_input.default is None:
+            if flow_input.required:
+                raise FlowInputError("required input is missing", field=field_path)
+            return None
+        if not isinstance(flow_input.default, list):
+            return None
+        if flow_input.input_type is InputType.OBJECT:
             return [
                 _prepare_default_object(flow_input.fields, item, f"{field_path}[{index}]")
                 for index, item in enumerate(flow_input.default)
             ]
-        if not flow_input.multi and flow_input.input_type is InputType.OBJECT:
+        items: list[object] = []
+        for index, item in enumerate(flow_input.default):
+            item_path = f"{field_path}[{index}]"
+            value = _untouched_scalar_value(flow_input.input_type, item)
+            if value is None:
+                raise FlowInputError("item cannot be empty", field=item_path)
+            items.append(value)
+        return items
+
+    if flow_input.input_type is InputType.OBJECT:
+        if flow_input.default is not None:
             return _prepare_default_object(flow_input.fields, flow_input.default, field_path)
-        if not flow_input.multi and flow_input.input_type is not InputType.OBJECT:
-            value = _untouched_scalar_value(flow_input.input_type, flow_input.default)
-            if value is not None:
-                return value
-        return flow_input.default if flow_input.required else None
+        if flow_input.required:
+            raise FlowInputError("required input is missing", field=field_path)
+        return _prepare_default_object(flow_input.fields, None, field_path)
+
+    if flow_input.default is not None:
+        value = _untouched_scalar_value(flow_input.input_type, flow_input.default)
+        if value is None:
+            if flow_input.required:
+                raise FlowInputError("required value cannot be empty", field=field_path)
+            return None
+        return value
+
     if flow_input.required:
         raise FlowInputError("required input is missing", field=field_path)
-    if not flow_input.multi and flow_input.input_type is InputType.BOOLEAN:
+    if flow_input.input_type is InputType.BOOLEAN:
         return default_boolean_value(None)
-    if not flow_input.multi and flow_input.input_type is InputType.OBJECT:
-        return _prepare_default_object(flow_input.fields, None, field_path)
     return None
 
 
