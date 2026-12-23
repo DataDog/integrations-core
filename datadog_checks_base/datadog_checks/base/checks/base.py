@@ -11,6 +11,7 @@ import os
 import re
 from collections import deque
 from collections.abc import Callable, Iterable
+from hashlib import sha256
 from os.path import basename
 from pathlib import Path
 from typing import (
@@ -144,7 +145,8 @@ class NetrcUsage:
 
     def __init__(self) -> None:
         self.used = False
-        self.issue_active = False
+        # Agent Health can retain an active issue from an earlier run of this check ID.
+        self.needs_resolution = True
         self.warning_active = False
         self.relay_use: Callable[[], None] | None = None
 
@@ -172,16 +174,17 @@ class NetrcUsage:
                 self.warning_active = False
 
             # A failed run can confirm use, but may have stopped before reaching the affected endpoint.
-            if check.check_id and (self.used or (self.issue_active and completed)):
+            if check.check_id and (self.used or (completed and self.needs_resolution)):
                 self._update_issue(check)
-                self.issue_active = self.used
+                self.needs_resolution = self.used
         except Exception:
             check.log.debug('Error updating the netrc deprecation warning or issue', exc_info=True)
         finally:
             self.used = False
 
     def _update_issue(self, check: AgentCheck) -> None:
-        issue_id = f'netrc-authentication-deprecated:{check.check_id}'
+        # The Agent can include a user-configured name or namespace in the check ID.
+        issue_id = f'netrc-authentication-deprecated:{sha256(check.check_id.encode()).hexdigest()}'
         if self.used:
             check.report_issue(
                 id=issue_id,

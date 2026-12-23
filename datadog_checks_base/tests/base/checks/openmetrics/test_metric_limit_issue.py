@@ -356,4 +356,4 @@ def test_isolated_check_reports_metric_limit_issue(datadog_agent: Any) -> None:
     assert issue['issue_type'] == 'openmetrics_metrics_dropped_by_configured_limit'
     assert issue['extra']['observed_contexts'] == 20
     assert issue['extra']['dropped_contexts'] == 15
-    assert datadog_agent._sent_resolved_issues == []
+    assert issue['id'] not in datadog_agent._sent_resolved_issues

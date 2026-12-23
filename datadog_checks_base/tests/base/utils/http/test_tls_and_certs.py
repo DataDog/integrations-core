@@ -32,6 +32,8 @@ from datadog_checks.base.utils.requests_adapter import HTTPSProxyTLSAdapter
 from datadog_checks.base.utils.tls import TlsConfig
 from datadog_checks.dev.utils import ON_WINDOWS
 
+from .common import RequestsTransport
+
 pytestmark = [pytest.mark.unit]
 
 TEST_CIPHERS = ['AES256-GCM-SHA384', 'AES128-GCM-SHA256']
@@ -974,6 +976,23 @@ class TestAIAChasing:
             'tls_validate_hostname': False,
             'tls_verify': True,
         }
+
+    def test_load_intermediate_certs_reports_netrc_use(self, tmp_path: Path, monkeypatch: pytest.MonkeyPatch):
+        netrc = tmp_path / 'netrc'
+        netrc.write_text('machine issuer.test login user password pass\n')
+        monkeypatch.setenv('NETRC', str(netrc))
+        transport = RequestsTransport()
+        monkeypatch.setattr('requests.Session.get_adapter', lambda self, url: transport)
+        issuer = build_cert(common_name='issuer.test')
+        transport.respond(content=issuer)
+        on_netrc_used = mock.Mock()
+        http = RequestsWrapper({}, {}, on_netrc_used=on_netrc_used)
+
+        certs = http.load_intermediate_certs(build_cert('http://issuer.test/ca.der', issuer_name='issuer.test'), [])
+
+        assert certs == [http_module._der_to_pem(issuer)]
+        assert transport.requests[0].headers['Authorization'] == 'Basic dXNlcjpwYXNz'
+        on_netrc_used.assert_called_once_with()
 
     def test_load_intermediate_certs_rejects_non_http_scheme(self):
         http = RequestsWrapper({}, {})

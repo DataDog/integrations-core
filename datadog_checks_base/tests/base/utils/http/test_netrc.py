@@ -7,6 +7,7 @@ from typing import Any
 from unittest import mock
 
 import pytest
+from requests.exceptions import ConnectionError
 
 from datadog_checks.base import AgentCheck
 from datadog_checks.base.utils.discovery import Service
@@ -41,7 +42,7 @@ def test_netrc_issue_lifecycle(transport: RequestsTransport, datadog_agent: Any,
             self.http.get('http://other.example.test/')
 
     check = Check('example', {}, [{'headers': {'Authorization': 'Bearer configured'}}])
-    check.check_id = 'example:123'
+    check.check_id = 'example:https://internal.example.test:8443/private:123'
     for _ in range(2):
         for _ in range(3):
             transport.respond()
@@ -64,7 +65,7 @@ def test_netrc_issue_lifecycle(transport: RequestsTransport, datadog_agent: Any,
     assert first['issue_type'] == 'netrc_authentication_deprecated'
     assert 'example' in first['title']
     assert 'restart' in first['remediation']['steps'][-1]['text']
-    for private in ('private.example.test', 'sensitive', 'dXNlcjpwYXNz', 'user:pass'):
+    for private in ('private.example.test', 'internal.example.test', 'sensitive', 'dXNlcjpwYXNz', 'user:pass'):
         assert private not in str(first) + warning
     assert not datadog_agent._sent_resolved_issues
 
@@ -87,6 +88,30 @@ def test_netrc_issue_lifecycle(transport: RequestsTransport, datadog_agent: Any,
     assert check.run() == ''
     assert caplog.messages.count(warning) == 1
     assert check.get_warnings() == [warning]
+
+
+def test_fresh_check_resolves_persisted_netrc_issue(transport: RequestsTransport, datadog_agent: Any):
+    class Check(AgentCheck):
+        def check(self, instance: dict) -> None:
+            self.http.get(URL)
+
+    check = Check('example', {}, [{}])
+    check.check_id = 'example:123'
+    transport.respond()
+    assert check.run() == ''
+    [issue] = datadog_agent._sent_reported_issues['example']
+
+    restarted_check = Check('example', {}, [{}])
+    restarted_check.check_id = check.check_id
+    restarted_check.http.trust_env = False
+    transport.raise_exception(ConnectionError('endpoint unavailable'))
+    assert 'endpoint unavailable' in restarted_check.run()
+    assert not datadog_agent._sent_resolved_issues
+
+    for _ in range(2):
+        transport.respond()
+        assert restarted_check.run() == ''
+    assert datadog_agent._sent_resolved_issues == [issue['id']]
 
 
 def test_discovery_probe_does_not_report_netrc_issue(transport: RequestsTransport, datadog_agent: Any):
@@ -130,9 +155,21 @@ def test_explicit_auth_preempts_netrc(transport: RequestsTransport):
     on_netrc_used = mock.Mock()
     client = create_http_client({}, {}, on_netrc_used=on_netrc_used)
     transport.respond()
-    client.get(URL, auth=('user', 'pass'))
-    assert transport.requests[0].headers['Authorization'] == 'Basic dXNlcjpwYXNz'
+    client.get(URL, auth=('explicit', 'secret'))
+    assert transport.requests[0].headers['Authorization'] == 'Basic ZXhwbGljaXQ6c2VjcmV0'
     on_netrc_used.assert_not_called()
+
+
+def test_netrc_use_is_reported_when_send_fails(transport: RequestsTransport):
+    on_netrc_used = mock.Mock()
+    client = create_http_client({}, {}, on_netrc_used=on_netrc_used)
+    transport.raise_exception(ConnectionError('endpoint unavailable'))
+
+    with pytest.raises(ConnectionError, match='endpoint unavailable'):
+        client.get(URL)
+
+    assert transport.requests[0].headers['Authorization'] == 'Basic dXNlcjpwYXNz'
+    on_netrc_used.assert_called_once_with()
 
 
 def test_netrc_reporting_failure_does_not_fail_check(transport: RequestsTransport):

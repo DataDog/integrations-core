@@ -396,6 +396,8 @@ def fetch_intermediate_cert(
     logger: logging.Logger | logging.LoggerAdapter,
     tls_config: Mapping[str, object] | None = None,
     request_options: Mapping[str, object] | None = None,
+    *,
+    on_netrc_used: Callable[[], None] | None = None,
 ) -> bytes | None:
     if not _is_safe_aia_url(uri, logger):
         return None
@@ -410,7 +412,7 @@ def fetch_intermediate_cert(
         options['timeout'] = cast('float | tuple[float, float] | None', request_options['timeout'])
 
     def fetch(tls_verify: bool) -> bytes | None:
-        with closing(_aia_fetch_session(tls_config, tls_verify, logger)) as client:
+        with closing(_aia_fetch_session(tls_config, tls_verify, logger, on_netrc_used)) as client:
             return _fetch_aia_content(client, uri, options, logger, allow_redirects=allow_redirects)
 
     # Verified attempt first; only retry without verification on TLS failures.
@@ -433,10 +435,16 @@ def _aia_fetch_session(
     tls_config: Mapping[str, object] | None,
     tls_verify: bool,
     logger: logging.Logger | logging.LoggerAdapter,
+    on_netrc_used: Callable[[], None] | None,
 ) -> HTTPClient:
     # An issuer download must not start its own issuer lookup.
     return create_http_client(
-        _get_aia_tls_config(tls_config, tls_verify), {}, logger=logger, agnostic=True, aia_chasing_max_depth=0
+        _get_aia_tls_config(tls_config, tls_verify),
+        {},
+        logger=logger,
+        agnostic=True,
+        aia_chasing_max_depth=0,
+        on_netrc_used=on_netrc_used,
     )
 
 
@@ -1088,7 +1096,9 @@ class RequestsWrapper(object):
                 continue
 
             uri = access_description.access_location.value
-            intermediate_certs = fetch_intermediate_cert(uri, self.logger, self.tls_config, self.options)
+            intermediate_certs = fetch_intermediate_cert(
+                uri, self.logger, self.tls_config, self.options, on_netrc_used=self._on_netrc_used
+            )
             if intermediate_certs is None:
                 continue
 
@@ -1199,10 +1209,10 @@ def create_http_client(
     HTTPS proxies separately using system trust. `tls_client_cert_error`, if given, classifies local client
     certificate and key loading failures without changing handshake or request errors.
     `auth_token_validator` is called with the resolved `auth_token` before the token is first read.
-    `on_netrc_used` runs synchronously before a send attempt (including followed redirects) when a best-effort
-    lookup detects netrc use. It does not wait for an authentication result. Detection can miss or misattribute
-    netrc use if the file changes after Requests prepares the credentials. If the callback raises, the request
-    is not sent.
+    `on_netrc_used` runs synchronously before a send attempt, including followed redirects and issuer downloads,
+    when a best-effort lookup detects netrc use. It does not wait for an authentication result. Detection can miss or
+    misattribute netrc use if the file changes after Requests prepares the credentials. If the callback raises, the
+    request is not sent.
     """
     return RequestsWrapper(
         instance or {},
