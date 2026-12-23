@@ -26,7 +26,8 @@ interrupted run resume. Its first flows build Datadog Agent integrations.
 - **Run resources** (`runtime/resources.py`): the model clients and credentials of a run. The route, direct or
   through AI Gateway, is fixed at startup for the whole run.
 - **Run paths** (`runtime/run_paths.py`): the names of the files and directories in a run directory. The CLI chooses
-  where that directory lives; every other component asks `RunPaths` for a path instead of building one.
+  where that directory lives; every other component asks `RunPaths` for a path instead of building one. The
+  orchestrator empties the directory on a fresh launch and keeps it on resume.
 - **Run events** (`run_events.py`): how a run reports to whoever observes it, such as the TUI. See
   [Run events](#run-events).
 
