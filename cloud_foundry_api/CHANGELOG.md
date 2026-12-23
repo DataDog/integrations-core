@@ -2,6 +2,22 @@
 
 <!-- towncrier release notes start -->
 
+## 6.0.0 / 2026-12-22
+
+***Changed***:
+
+* Bump minimum version of base check to 38.11.0. ([#26143](https://github.com/DataDog/integrations-core/pull/26143))
+
+***Added***:
+
+* Use the backend-neutral HTTP client, so HTTP requests and their errors no longer depend on `requests`. ([#26143](https://github.com/DataDog/integrations-core/pull/26143))
+
+## 5.7.1 / 2026-12-07
+
+***Fixed***:
+
+* Remove the `semver` dependency by using `packaging` for version parsing. ([#26253](https://github.com/DataDog/integrations-core/pull/26253))
+
 ## 5.7.0 / 2026-10-01 / Agent 7.85.0
 
 ***Added***:

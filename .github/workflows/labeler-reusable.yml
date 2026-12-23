@@ -14,7 +14,7 @@ jobs:
       pull-requests: write
     steps:
       - name: Get token via dd-octo-sts
-        uses: DataDog/dd-octo-sts-action@96a25462dbcb10ebf0bfd6e2ccc917d2ab235b9a # v1.0.4
+        uses: DataDog/dd-octo-sts-action@c85802a58e202b7e764b5441e4378c76043c8108 # v1.0.5
         id: token-generator
         with:
           scope: DataDog/integrations-core
@@ -34,6 +34,37 @@ jobs:
           if ! out=$(gh pr edit "$NUMBER" --add-label internal 2>&1); then
             if grep -q 'maximum of 100 labels' <<< "$out"; then
               echo "::warning::Could not add the internal label: the pull request is at GitHub's 100-label cap."
+            else
+              echo "$out" >&2
+              exit 1
+            fi
+          fi
+        env:
+          GITHUB_TOKEN: "${{ steps.token-generator.outputs.token }}"
+          GH_REPO: ${{ github.repository }}
+          NUMBER: ${{ github.event.number }}
+      # Pull requests from forks are external contributions: like new issues (see
+      # assign-issue.yml), they wait on a Datadog member's response (pending, removed
+      # by check-issue-status.yml and remove-pending-on-review.yml) and get the default
+      # OSS priority oss/0. Never on drafts.
+      # An oss/* label marks the pull request as triaged: answering it only removes
+      # pending, so a later push does not add pending back. This runs on every event
+      # instead of only opened and ready_for_review, so a later run restores the labels
+      # if the run adding them was replaced in the concurrency queue, or if another run
+      # syncing labels overwrote them.
+      - name: Add the pending and oss/0 labels
+        if: >-
+          github.event.pull_request.head.repo.full_name != github.repository &&
+          !github.event.pull_request.draft
+        run: |
+          labels=$(gh pr view "$NUMBER" --json labels --jq '.labels[].name')
+          if grep -q '^oss/' <<< "$labels"; then
+            echo "Already triaged."
+            exit 0
+          fi
+          if ! out=$(gh pr edit "$NUMBER" --add-label pending,oss/0 2>&1); then
+            if grep -q 'maximum of 100 labels' <<< "$out"; then
+              echo "::warning::Could not add the pending and oss/0 labels: the pull request is at GitHub's 100-label cap."
             else
               echo "$out" >&2
               exit 1

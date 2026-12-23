@@ -117,6 +117,8 @@ Example of the configuration for `launchd`:
 
 Each time there is an Agent update, these files are wiped and need to be updated again.
 
+**Note**: The Linux dynamic loader ignores `LD_LIBRARY_PATH` for programs that have file capabilities. If you granted the Agent binary a capability with `setcap`, for example to receive logs on a port below 1024, use the `ldconfig` method below instead.
+
 Alternatively, if you are using Linux, after the MQ Client is installed ensure the runtime linker can find the libraries. For example, using ldconfig:
 
 Put the library location in an ld configuration file.

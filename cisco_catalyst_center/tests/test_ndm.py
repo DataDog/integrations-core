@@ -103,6 +103,7 @@ def test_device_metadata_given_no_management_ip_still_has_a_unique_id():
     ('reachability', 'expected_status'),
     [
         ('REACHABLE', STATUS_REACHABLE),
+        ('UP', STATUS_REACHABLE),
         ('UNREACHABLE', STATUS_UNREACHABLE),
     ],
 )

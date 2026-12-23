@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import re
 import time
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Iterable
 from contextlib import closing
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, ClassVar, Literal
@@ -13,10 +13,11 @@ from typing import TYPE_CHECKING, Any, ClassVar, Literal
 import pymysql
 
 from datadog_checks.base.utils.cron import CronScheduler
-from datadog_checks.base.utils.db.utils import DBMAsyncJob, default_json_event_encoding
+from datadog_checks.base.utils.db.utils import default_json_event_encoding
 from datadog_checks.base.utils.serialization import json
 
-from .util import ManagedAuthConnectionMixin
+from .connections import CONNECTION_ERROR_CODES, is_connection_error
+from .util import MySQLAsyncJob
 
 if TYPE_CHECKING:
     from .config import MySQLConfig
@@ -67,21 +68,16 @@ class DueQuery:
         return self.scheduled_query.query
 
 
-class MySQLDataObservability(ManagedAuthConnectionMixin, DBMAsyncJob):
+class MySQLDataObservability(MySQLAsyncJob):
     def __init__(
         self,
         check: MySql,
         do_config: DataObservability,
         config: MySQLConfig,
-        connection_args_provider: Callable[[], Mapping[str, Any]],
-        uses_managed_auth: bool = False,
     ) -> None:
         self._check = check
         self._do_config = do_config
-        self._connection_args_provider = connection_args_provider
-        self._uses_managed_auth = uses_managed_auth
-        self._db_created_at = 0.0
-        self._db: Any = None
+        self._last_conn: Any = None
         self._current_dbname: str | None = None
         self._current_query_timeout_ms: int | None = None
 
@@ -105,19 +101,15 @@ class MySQLDataObservability(ManagedAuthConnectionMixin, DBMAsyncJob):
     def shutdown(self) -> None:
         self._close_db_conn()
         self._check = None
-        # A bound method of the check, so it pins the check even once _check is gone.
-        self._connection_args_provider = None
 
-    def _close_db_conn(self) -> None:
-        db = self._db
-        self._db = None
+    def _reset_session_state(self) -> None:
+        self._last_conn = None
         self._current_dbname = None
         self._current_query_timeout_ms = None
-        if db:
-            try:
-                db.close()
-            except Exception:
-                self._log.debug("Failed to close Data Observability database connection", exc_info=True)
+
+    def _close_db_conn(self) -> None:
+        self._reset_session_state()
+        super()._close_db_conn()
 
     def _filter_valid_queries(self, queries: Iterable[Query]) -> tuple[ScheduledQuery, ...]:
         valid: list[ScheduledQuery] = []
@@ -238,7 +230,7 @@ class MySQLDataObservability(ManagedAuthConnectionMixin, DBMAsyncJob):
                 'error': None,
             }
         except pymysql.err.DatabaseError as e:
-            if not conn.open:
+            if is_connection_error(e, conn):
                 self._close_db_conn()
                 raise
             duration = time.time() - start
@@ -255,7 +247,7 @@ class MySQLDataObservability(ManagedAuthConnectionMixin, DBMAsyncJob):
     def _error_result(error: Exception, duration: float, phase: str) -> dict[str, Any]:
         # pymysql reports a closed socket as InterfaceError(0, ''); 0 is not a database error code.
         code = error.args[0] if error.args and isinstance(error.args[0], int) and error.args[0] else None
-        if phase != 'execute' or isinstance(error, pymysql.err.InterfaceError) or code in (2002, 2003, 2006, 2013):
+        if phase != 'execute' or isinstance(error, pymysql.err.InterfaceError) or code in CONNECTION_ERROR_CODES:
             kind = 'connection_error'
         elif code in (3024, 1969):  # MySQL max_execution_time / MariaDB max_statement_time
             kind = 'statement_timeout'
@@ -314,35 +306,41 @@ class MySQLDataObservability(ManagedAuthConnectionMixin, DBMAsyncJob):
             self._log.debug("No data observability queries due for execution.")
             return
 
+        connected = False
         try:
-            conn = self._get_db_connection()
-        except (pymysql.err.DatabaseError, pymysql.err.InterfaceError) as error:
-            self._close_db_conn()
-            for due in due_queries:
-                due.scheduled_query.pending_retry = due
-            self._report_connection_errors(due_queries, error, 'connect')
-            raise
+            with self._get_connection() as conn:
+                connected = True
+                if conn is not self._last_conn:
+                    self._reset_session_state()
+                    self._last_conn = conn
 
-        for index, due in enumerate(due_queries):
-            query = due.query
-            now_at_fire_start = time.time()
-            try:
-                result = self._execute_single_query(conn, query)
-            except (pymysql.err.DatabaseError, pymysql.err.InterfaceError) as error:
-                self._close_db_conn()
-                for pending in due_queries[index:]:
-                    pending.scheduled_query.pending_retry = pending
-                if not self._cancel_event.is_set():
-                    # The connection is gone, so this is a connection error whatever the server reported.
-                    result = self._error_result(error, time.time() - now_at_fire_start, 'lost')
+                for index, due in enumerate(due_queries):
+                    query = due.query
+                    now_at_fire_start = time.time()
+                    try:
+                        result = self._execute_single_query(conn, query)
+                    except (pymysql.err.DatabaseError, pymysql.err.InterfaceError) as error:
+                        self._close_db_conn()
+                        for pending in due_queries[index:]:
+                            pending.scheduled_query.pending_retry = pending
+                        if not self._cancel_event.is_set():
+                            # The connection is gone, so this is a connection error whatever the server reported.
+                            result = self._error_result(error, time.time() - now_at_fire_start, 'lost')
+                            self._emit_result(due, result, now_at_fire_start)
+                            self._report_connection_errors(due_queries[index + 1 :], error, 'blocked')
+                        raise
+                    now_at_fire_end = time.time()
+                    if isinstance(due.scheduled_query, IntervalScheduledQuery):
+                        due.scheduled_query.last_execution = now_at_fire_end
+
                     self._emit_result(due, result, now_at_fire_start)
-                    self._report_connection_errors(due_queries[index + 1 :], error, 'blocked')
-                raise
-            now_at_fire_end = time.time()
-            if isinstance(due.scheduled_query, IntervalScheduledQuery):
-                due.scheduled_query.last_execution = now_at_fire_end
-
-            self._emit_result(due, result, now_at_fire_start)
+        except (pymysql.err.DatabaseError, pymysql.err.InterfaceError) as error:
+            if not connected:
+                self._close_db_conn()
+                for due in due_queries:
+                    due.scheduled_query.pending_retry = due
+                self._report_connection_errors(due_queries, error, 'connect')
+            raise
 
     def _report_connection_errors(
         self,

@@ -5,36 +5,24 @@
 import os
 from collections import namedtuple
 
-import mock
 import pytest
 
 from datadog_checks.kube_apiserver_metrics import KubeAPIServerMetricsCheck
 
-from .common import HERE
+from .common import HERE, METRICS_URL, SLIS_URL, serve_fixture
 
 # Constants
 CHECK_NAME = "kube_apiserver"
 
 
 @pytest.fixture()
-def mock_metrics():
-    f_name = os.path.join(HERE, "fixtures", "metrics_slis_1.27.3.txt")
-    with open(f_name, "r") as f:
-        text_data = f.read()
-    with mock.patch(
-        "requests.Session.get",
-        return_value=mock.MagicMock(
-            status_code=200,
-            iter_lines=lambda **kwargs: text_data.split("\n"),
-            headers={"Content-Type": "text/plain"},
-        ),
-    ):
-        yield
+def mock_metrics(fake_http_response):
+    serve_fixture(fake_http_response, os.path.join(HERE, "fixtures", "metrics_slis_1.27.3.txt"))
 
 
-def test_check_metrics_slis(aggregator, mock_metrics, instance):
+def test_check_metrics_slis(aggregator, mock_metrics, instance, dd_run_check):
     c = KubeAPIServerMetricsCheck(CHECK_NAME, {}, [instance])
-    c.check(instance)
+    dd_run_check(c)
     SLIMetric = namedtuple("SLIMetric", ["name", "value", "tags"])
 
     expected_metrics = [
@@ -66,9 +54,9 @@ def test_check_metrics_slis(aggregator, mock_metrics, instance):
     aggregator.assert_all_metrics_covered()
 
 
-def test_check_metrics_slis_transform(aggregator, mock_metrics, instance):
+def test_check_metrics_slis_transform(aggregator, mock_metrics, instance, dd_run_check):
     c = KubeAPIServerMetricsCheck(CHECK_NAME, {}, [instance])
-    c.check(instance)
+    dd_run_check(c)
 
     SLIMetric = namedtuple("SLIMetric", ["name", "count", "tags"])
 
@@ -81,9 +69,9 @@ def test_check_metrics_slis_transform(aggregator, mock_metrics, instance):
         aggregator.assert_metric("{}.{}".format(CHECK_NAME, metric.name), count=metric.count, tags=metric.tags)
 
 
-def test_check_metrics_slis_filter_by_type(aggregator, mock_metrics, instance):
+def test_check_metrics_slis_filter_by_type(aggregator, mock_metrics, instance, dd_run_check):
     c = KubeAPIServerMetricsCheck(CHECK_NAME, {}, [instance])
-    c.check(instance)
+    dd_run_check(c)
 
     SLIMetric = namedtuple("SLIMetric", ["name", "count", "tags"])
 
@@ -98,9 +86,9 @@ def test_check_metrics_slis_filter_by_type(aggregator, mock_metrics, instance):
         aggregator.assert_metric("{}.{}".format(CHECK_NAME, metric.name), count=metric.count, tags=metric.tags)
 
 
-def test_detect_sli_endpoint(aggregator, mock_metrics, instance):
+def test_detect_sli_endpoint(aggregator, mock_metrics, instance, dd_run_check):
     c = KubeAPIServerMetricsCheck(CHECK_NAME, {}, [instance])
-    c.check(instance)
+    dd_run_check(c)
     SLIMetric = namedtuple("SLIMetric", ["name", "count"])
 
     expected_metrics = [
@@ -112,11 +100,11 @@ def test_detect_sli_endpoint(aggregator, mock_metrics, instance):
     aggregator.assert_all_metrics_covered()
 
 
-def test_detect_sli_endpoint_404(aggregator, instance, mock_http_response):
-    mock_http_response(status_code=404)
+def test_detect_sli_endpoint_404(aggregator, instance, fake_http_response, dd_run_check):
+    fake_http_response(SLIS_URL, status_code=404)
+    fake_http_response(METRICS_URL)
     c = KubeAPIServerMetricsCheck(CHECK_NAME, {}, [instance])
-    mock_http_response(status_code=200)
-    c.check(instance)
+    dd_run_check(c)
     SLIMetric = namedtuple("SLIMetric", ["name", "count"])
 
     expected_metrics = [
@@ -127,11 +115,11 @@ def test_detect_sli_endpoint_404(aggregator, instance, mock_http_response):
         aggregator.assert_metric("{}.{}".format(CHECK_NAME, metric.name), count=metric.count)
 
 
-def test_detect_sli_endpoint_403(aggregator, instance, mock_http_response):
-    mock_http_response(status_code=403)
+def test_detect_sli_endpoint_403(aggregator, instance, fake_http_response, dd_run_check):
+    fake_http_response(SLIS_URL, status_code=403)
+    fake_http_response(METRICS_URL)
     c = KubeAPIServerMetricsCheck(CHECK_NAME, {}, [instance])
-    mock_http_response(status_code=200)
-    c.check(instance)
+    dd_run_check(c)
     SLIMetric = namedtuple("SLIMetric", ["name", "count"])
 
     expected_metrics = [
@@ -140,3 +128,14 @@ def test_detect_sli_endpoint_403(aggregator, instance, mock_http_response):
     ]
     for metric in expected_metrics:
         aggregator.assert_metric("{}.{}".format(CHECK_NAME, metric.name), count=metric.count)
+
+
+def test_auto_conf_instance_resolved_on_first_run(mock_metrics, dd_run_check):
+    """The default auto_conf only sets `possible_prometheus_urls`, resolved after `__init__` by newer base versions."""
+    instance = {'possible_prometheus_urls': [METRICS_URL], 'bearer_token_auth': False}
+    c = KubeAPIServerMetricsCheck(CHECK_NAME, {}, [instance])
+
+    dd_run_check(c)
+
+    assert instance['health_url'] == METRICS_URL.replace('/metrics', '/healthz')
+    assert instance['slis_available'] is True

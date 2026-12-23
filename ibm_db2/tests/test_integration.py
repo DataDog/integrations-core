@@ -1,8 +1,12 @@
 # (C) Datadog, Inc. 2019-present
 # All rights reserved
 # Licensed under a 3-clause BSD style license (see LICENSE)
+from uuid import uuid4
+
+import ibm_db
 import pytest
 
+from datadog_checks.dev.utils import get_metadata_metrics
 from datadog_checks.ibm_db2 import IbmDb2Check
 
 from . import metrics
@@ -54,9 +58,7 @@ def test_table_space_state_change(aggregator, instance, dd_run_check):
 
 
 @pytest.mark.usefixtures('dd_environment')
-def test_custom_queries(aggregator, instance, dd_run_check, monkeypatch):
-    # Run the custom queries job inline so its metrics are submitted before the assertions.
-    monkeypatch.setenv('DBM_THREADED_JOB_RUN_SYNC', 'true')
+def test_custom_queries(aggregator, instance, dd_run_check):
     instance['custom_queries'] = [
         {
             'metric_prefix': 'ibm_db2',
@@ -70,6 +72,8 @@ def test_custom_queries(aggregator, instance, dd_run_check, monkeypatch):
     ]
 
     check = IbmDb2Check('ibm_db2', {}, [instance])
+    # Run the custom queries job inline so its metrics are submitted before the assertions.
+    check._custom_metrics._run_sync = True
     dd_run_check(check)
 
     # There is also `SYSTOOLSPACE` but it seems that takes some time to come up
@@ -92,9 +96,7 @@ def test_custom_queries(aggregator, instance, dd_run_check, monkeypatch):
 
 
 @pytest.mark.usefixtures('dd_environment')
-def test_custom_queries_init_config(aggregator, instance, dd_run_check, monkeypatch):
-    # Run the custom queries job inline so its metrics are submitted before the assertions.
-    monkeypatch.setenv('DBM_THREADED_JOB_RUN_SYNC', 'true')
+def test_custom_queries_init_config(aggregator, instance, dd_run_check):
     init_config = {
         'global_custom_queries': [
             {
@@ -110,6 +112,8 @@ def test_custom_queries_init_config(aggregator, instance, dd_run_check, monkeypa
     }
 
     check = IbmDb2Check('ibm_db2', init_config, [instance])
+    # Run the custom queries job inline so its metrics are submitted before the assertions.
+    check._custom_metrics._run_sync = True
     dd_run_check(check)
 
     # There is also `SYSTOOLSPACE` but it seems that takes some time to come up
@@ -148,3 +152,54 @@ def test_metadata(instance, datadog_agent, dd_run_check):
     }
 
     datadog_agent.assert_metadata(CHECK_ID, version_metadata)
+
+
+@pytest.mark.usefixtures('dd_environment')
+@pytest.mark.parametrize('table_enabled', [False, True])
+def test_object_metrics(aggregator, instance, dd_run_check, table_enabled: bool):
+    if table_enabled:
+        instance['table_metrics'] = {'enabled': True}
+    check = IbmDb2Check('ibm_db2', {}, [instance])
+    conn = check._connection.ensure_connected()
+    table = f'DRM_{uuid4().hex[:12].upper()}'
+    index = f'{table}_IDX'
+
+    def execute(query: str) -> None:
+        ibm_db.free_stmt(ibm_db.exec_immediate(conn, query))
+
+    execute(f'CREATE TABLE {table} (ID INTEGER NOT NULL, PAYLOAD INTEGER)')
+    try:
+        execute(f'CREATE UNIQUE INDEX {index} ON {table}(ID)')
+        execute(f'INSERT INTO {table} VALUES (1, 42), (2, 43)')
+        execute(f'SELECT ID FROM {table} WHERE ID = 1')
+        execute(f'UPDATE {table} SET ID = 3 WHERE ID = 2')
+        execute(f'DELETE FROM {table} WHERE ID = 3')
+        execute(f'SELECT PAYLOAD FROM {table} ORDER BY PAYLOAD')
+        if table_enabled:
+            execute(f"CALL SYSPROC.ADMIN_CMD('RUNSTATS ON TABLE {instance['username'].upper()}.{table}')")
+        dd_run_check(check)
+
+        tags = check.tags + [
+            f'schema:{instance["username"].upper()}',
+            f'table:{table}',
+            f'index_schema:{instance["username"].upper()}',
+            f'index:{index}',
+        ]
+        for metric in ('scans', 'only_scans', 'key_updates', 'size'):
+            aggregator.assert_metric(f'ibm_db2.index.{metric}', tags=tags)
+        table_tags = check.tags + [f'schema:{instance["username"].upper()}', f'table:{table}']
+        for metric in ('rows_read', 'rows_inserted', 'rows_updated', 'rows_deleted', 'scans', 'overflow_accesses'):
+            if table_enabled:
+                aggregator.assert_metric(f'ibm_db2.table.{metric}', tags=table_tags)
+            else:
+                aggregator.assert_metric(f'ibm_db2.table.{metric}', count=0)
+        if table_enabled:
+            aggregator.assert_metric('ibm_db2.table.row_count', value=1, tags=table_tags)
+            aggregator.assert_metric('ibm_db2.table.size', tags=table_tags)
+        else:
+            aggregator.assert_metric('ibm_db2.table.row_count', count=0)
+            aggregator.assert_metric('ibm_db2.table.size', count=0)
+        aggregator.assert_metrics_using_metadata(get_metadata_metrics(), check_submission_type=True)
+    finally:
+        execute(f'DROP TABLE {table}')
+        check.cancel()

@@ -1,3 +1,17 @@
+## Datadog Agent version [7.86.3](https://github.com/DataDog/datadog-agent/blob/master/CHANGELOG.rst#7863)
+
+### Integration Updates
+* Datadog Checks Base [38.11.2](https://github.com/DataDog/integrations-core/blob/master/datadog_checks_base/CHANGELOG.md)
+
+## Datadog Agent version [7.86.2](https://github.com/DataDog/datadog-agent/blob/master/CHANGELOG.rst#7862)
+
+* There were no integration updates for this version of the Agent.
+
+## Datadog Agent version [7.86.1](https://github.com/DataDog/datadog-agent/blob/master/CHANGELOG.rst#7861)
+
+### Integration Updates
+* Datadog Checks Base [38.11.1](https://github.com/DataDog/integrations-core/blob/master/datadog_checks_base/CHANGELOG.md)
+
 ## Datadog Agent version [7.86.0](https://github.com/DataDog/datadog-agent/blob/master/CHANGELOG.rst#7860)
 
 ### New Integrations
@@ -9,7 +23,7 @@
 * ClickHouse [7.3.2](https://github.com/DataDog/integrations-core/blob/master/clickhouse/CHANGELOG.md)
 * Datadog Cluster Agent [6.7.0](https://github.com/DataDog/integrations-core/blob/master/datadog_cluster_agent/CHANGELOG.md)
 * DNS [5.6.0](https://github.com/DataDog/integrations-core/blob/master/dns_check/CHANGELOG.md)
-* DO Query Actions [1.6.0](https://github.com/DataDog/integrations-core/blob/master/do_query_actions/CHANGELOG.md)
+* do_query_actions [1.6.0](https://github.com/DataDog/integrations-core/blob/master/do_query_actions/CHANGELOG.md)
 * Dynamo [1.1.0](https://github.com/DataDog/integrations-core/blob/master/dynamo/CHANGELOG.md)
 * ESXi [4.4.1](https://github.com/DataDog/integrations-core/blob/master/esxi/CHANGELOG.md)
 * flink [3.4.1](https://github.com/DataDog/integrations-core/blob/master/flink/CHANGELOG.md)
@@ -70,7 +84,7 @@
 * Cisco ACI [6.1.0](https://github.com/DataDog/integrations-core/blob/master/cisco_aci/CHANGELOG.md)
 * ClickHouse [7.3.1](https://github.com/DataDog/integrations-core/blob/master/clickhouse/CHANGELOG.md)
 * Cloud Foundry API [5.7.0](https://github.com/DataDog/integrations-core/blob/master/cloud_foundry_api/CHANGELOG.md)
-* DO Query Actions [1.5.0](https://github.com/DataDog/integrations-core/blob/master/do_query_actions/CHANGELOG.md)
+* do_query_actions [1.5.0](https://github.com/DataDog/integrations-core/blob/master/do_query_actions/CHANGELOG.md)
 * fluxcd [3.6.0](https://github.com/DataDog/integrations-core/blob/master/fluxcd/CHANGELOG.md)
 * Gitlab [10.5.0](https://github.com/DataDog/integrations-core/blob/master/gitlab/CHANGELOG.md)
 * HPE Aruba EdgeConnect [1.1.0](https://github.com/DataDog/integrations-core/blob/master/hpe_aruba_edgeconnect/CHANGELOG.md)
@@ -139,7 +153,7 @@
 * Citrix Hypervisor [6.4.1](https://github.com/DataDog/integrations-core/blob/master/citrix_hypervisor/CHANGELOG.md)
 * ClickHouse [7.3.0](https://github.com/DataDog/integrations-core/blob/master/clickhouse/CHANGELOG.md)
 * Datadog Cluster Agent [6.6.0](https://github.com/DataDog/integrations-core/blob/master/datadog_cluster_agent/CHANGELOG.md)
-* DO Query Actions [1.3.0](https://github.com/DataDog/integrations-core/blob/master/do_query_actions/CHANGELOG.md)
+* do_query_actions [1.3.0](https://github.com/DataDog/integrations-core/blob/master/do_query_actions/CHANGELOG.md)
 * Envoy [6.8.0](https://github.com/DataDog/integrations-core/blob/master/envoy/CHANGELOG.md)
 * etcd [9.5.0](https://github.com/DataDog/integrations-core/blob/master/etcd/CHANGELOG.md)
 * Gearman [5.5.0](https://github.com/DataDog/integrations-core/blob/master/gearmand/CHANGELOG.md)
@@ -192,7 +206,7 @@
 * ClickHouse [7.2.0](https://github.com/DataDog/integrations-core/blob/master/clickhouse/CHANGELOG.md)
 * CockroachDB [6.5.0](https://github.com/DataDog/integrations-core/blob/master/cockroachdb/CHANGELOG.md)
 * Directory [4.5.0](https://github.com/DataDog/integrations-core/blob/master/directory/CHANGELOG.md)
-* DO Query Actions [1.2.0](https://github.com/DataDog/integrations-core/blob/master/do_query_actions/CHANGELOG.md)
+* do_query_actions [1.2.0](https://github.com/DataDog/integrations-core/blob/master/do_query_actions/CHANGELOG.md)
 * .NET CLR [4.8.0](https://github.com/DataDog/integrations-core/blob/master/dotnetclr/CHANGELOG.md)
 * DuckDB [1.4.0](https://github.com/DataDog/integrations-core/blob/master/duckdb/CHANGELOG.md)
 * Envoy [6.7.0](https://github.com/DataDog/integrations-core/blob/master/envoy/CHANGELOG.md)
@@ -441,7 +455,7 @@
 * datadog_csi_driver [1.5.1](https://github.com/DataDog/integrations-core/blob/master/datadog_csi_driver/CHANGELOG.md)
 * dcgm [4.4.1](https://github.com/DataDog/integrations-core/blob/master/dcgm/CHANGELOG.md)
 * Disk [7.5.1](https://github.com/DataDog/integrations-core/blob/master/disk/CHANGELOG.md)
-* DO Query Actions [1.1.0](https://github.com/DataDog/integrations-core/blob/master/do_query_actions/CHANGELOG.md)
+* do_query_actions [1.1.0](https://github.com/DataDog/integrations-core/blob/master/do_query_actions/CHANGELOG.md)
 * Elasticsearch [9.5.1](https://github.com/DataDog/integrations-core/blob/master/elastic/CHANGELOG.md)
 * Envoy [6.5.1](https://github.com/DataDog/integrations-core/blob/master/envoy/CHANGELOG.md)
 * Falco [2.4.1](https://github.com/DataDog/integrations-core/blob/master/falco/CHANGELOG.md)
@@ -553,7 +567,7 @@
 
 ### New Integrations
 * BeyondTrust Privileged Remote Access [1.0.0](https://github.com/DataDog/integrations-core/blob/master/beyondtrust_privileged_remote_access/CHANGELOG.md)
-* DO Query Actions [1.0.0](https://github.com/DataDog/integrations-core/blob/master/do_query_actions/CHANGELOG.md)
+* do_query_actions [1.0.0](https://github.com/DataDog/integrations-core/blob/master/do_query_actions/CHANGELOG.md)
 ### Integration Updates
 * ActiveMQ XML [5.5.0](https://github.com/DataDog/integrations-core/blob/master/activemq_xml/CHANGELOG.md)
 * ActiveMQ [5.3.0](https://github.com/DataDog/integrations-core/blob/master/activemq/CHANGELOG.md)

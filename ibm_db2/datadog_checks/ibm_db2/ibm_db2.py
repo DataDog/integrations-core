@@ -29,6 +29,7 @@ from .health import Db2Health
 from .metrics import MetricsCollector
 from .query_metrics import QueryMetricsCollector
 from .query_samples import QuerySamplesCollector
+from .schemas import Db2SchemaCollectionJob
 from .utils import get_version
 
 
@@ -62,12 +63,16 @@ class IbmDb2Check(DatabaseCheck):
             self._metrics.query_buffer_pool,
             self._metrics.query_table_space,
             self._metrics.query_transaction_log,
+            self._metrics.query_database_resources,
+            self._metrics.query_indexes,
+            self._metrics.query_tables,
         )
         self._custom_metrics = self.register_async_job(CustomMetricsCollector(self, self._config))
         if self._config.dbm:
             self.health = Db2Health(self)
             self._query_metrics = self.register_async_job(QueryMetricsCollector(self, self._config))
             self._query_samples = self.register_async_job(QuerySamplesCollector(self, self._config))
+            self._schema_collection = self.register_async_job(Db2SchemaCollectionJob(self, self._config))
 
     def debug_stats_kwargs(self, tags: list[str] | None = None) -> dict:
         return {

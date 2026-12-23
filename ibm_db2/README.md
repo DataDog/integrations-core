@@ -182,6 +182,21 @@ Database Monitoring (`dbm: true`) collects query execution counts, elapsed time,
 rows read and returned, lock waits, and obfuscated SQL from each database's package cache.
 Configure each database you want to monitor separately.
 
+#### Schema collection
+
+With `dbm: true`, schema collection is enabled by default. It requires **Db2 11.1.4.4
+or later** and a **UTF-8 database (code page 1208)** for the built-in
+[SQL/JSON functions][20]. On unsupported databases, the Agent logs the detected version
+and code page once and skips schema collection. Metrics and other DBM features continue.
+After upgrading Db2 or configuring a UTF-8 database, restart the Agent to retry.
+Set `collect_schemas.enabled: false` to disable schema collection explicitly.
+
+Set `collection_interval` in seconds. It accepts finite values greater than 0, including
+fractions. Set `max_tables`, `max_columns`, and `max_query_duration` to whole numbers
+greater than 0. If you leave a `collect_schemas` option blank, the Agent uses its default.
+A blank filter option or an empty list applies no filter for that option. See the
+[sample configuration][5] for all schema collection options.
+
 #### Connect to a fixed server
 
 Configure exactly one check instance for each database on each monitored server. The Agent
@@ -227,6 +242,34 @@ not already have an authority that grants access, run this in each monitored dat
 GRANT EXECUTE ON FUNCTION SYSPROC.MON_GET_PKG_CACHE_STMT TO USER <DATADOG_USER>;
 ```
 
+Schema collection requires `SELECT` on the catalog objects below. If the monitoring user
+lacks these privileges, for example on a database created with `RESTRICTIVE`, connect to
+each monitored database with `ACCESSCTRL` or `SECADM` authority and grant access to these
+objects:
+
+```sql
+GRANT SELECT ON TABLE SYSCAT.COLUMNS TO USER <DATADOG_USER>;
+GRANT SELECT ON TABLE SYSCAT.DATAPARTITIONEXPRESSION TO USER <DATADOG_USER>;
+GRANT SELECT ON TABLE SYSCAT.DATAPARTITIONS TO USER <DATADOG_USER>;
+GRANT SELECT ON TABLE SYSCAT.INDEXCOLUSE TO USER <DATADOG_USER>;
+GRANT SELECT ON TABLE SYSCAT.INDEXES TO USER <DATADOG_USER>;
+GRANT SELECT ON TABLE SYSCAT.KEYCOLUSE TO USER <DATADOG_USER>;
+GRANT SELECT ON TABLE SYSCAT.REFERENCES TO USER <DATADOG_USER>;
+GRANT SELECT ON TABLE SYSCAT.SCHEMATA TO USER <DATADOG_USER>;
+GRANT SELECT ON TABLE SYSCAT.TABLES TO USER <DATADOG_USER>;
+GRANT SELECT ON TABLE SYSIBM.SYSDUMMY1 TO USER <DATADOG_USER>;
+```
+
+On a `RESTRICTIVE` database, also grant the monitoring user `USAGE` on the applicable
+workload and `EXECUTE` on the Db2 CLI packages used by its driver. For example, for the
+default workload and the `NULLID.SYSSH200` package, run the following grants. See IBM's
+[workload privileges][21] and [CLI packages][22] documentation.
+
+```sql
+GRANT USAGE ON WORKLOAD SYSDEFAULTUSERWORKLOAD TO USER <DATADOG_USER>;
+GRANT EXECUTE ON PACKAGE NULLID.SYSSH200 TO USER <DATADOG_USER>;
+```
+
 #### Enable query activity collection
 
 Query activity collection is opt-in during Preview. It observes in-flight statements independently of package-cache counters that query metrics use and uses the same normalized query signatures.
@@ -248,8 +291,76 @@ GRANT EXECUTE ON FUNCTION SYSPROC.MON_GET_CONNECTION TO USER <DATADOG_USER>;
 GRANT EXECUTE ON FUNCTION SYSPROC.MON_GET_APPLICATION_HANDLE TO USER <DATADOG_USER>;
 ```
 
-Each collection reports up to 1,000 in-flight statements, oldest first. Statements longer
-than 16 KiB are truncated and marked `query_truncated: truncated`.
+Query activity also collects coordinator wait state, lock details, and blocker application
+handles. Db2 may report only one of several holders of a lock. After that holder releases the
+lock, a later sample can report a different holder while the query is still waiting.
+
+The Agent can include an idle blocker's most recent obfuscated statement when it is still in the
+package cache. Collecting this optional text requires `EXECUTE` on `SYSPROC.MON_GET_PKG_CACHE_STMT`
+even when query metrics are disabled. See [Database permissions](#database-permissions) for the grant.
+
+Wait and blocker collection supports single-member Db2 databases. Grant these additional
+privileges to collect waits and blockers:
+
+```sql
+GRANT EXECUTE ON FUNCTION SYSPROC.MON_GET_AGENT TO USER <DATADOG_USER>;
+GRANT EXECUTE ON FUNCTION SYSPROC.MON_GET_APPL_LOCKWAIT TO USER <DATADOG_USER>;
+```
+
+If either privilege is missing, waits and blockers are disabled. Apply both grants above to
+enable them. Base query activity continues, and the Agent retries wait and blocker collection
+on the next sample after a five-minute cooldown.
+
+Each collection reports up to 1,000 in-flight statements, oldest first, followed by idle
+blockers. Statements longer than 16 KiB are truncated and marked `query_truncated: truncated`.
+If either activity or lock waits exceed 1,000 rows, the Agent reports sampled query activity
+and available coordinator events and omits lock details and blocker links for that sample.
+
+#### Enable execution plan collection
+
+Execution plan collection is opt-in for single-member Db2 LUW databases. It requires
+Agent 7.86.0 or later, DBM, and query metrics.
+
+The Agent samples the plans Db2 used for statements in the package cache and reports
+the optimizer's estimated rows and costs. It attempts up to five explains per query metrics
+run and skips plans that exceed its read or event size limits.
+
+A cached section is eligible only if its execution count increases after the Agent first
+observes it, so collection can miss queries that run only once.
+
+```yaml
+dbm: true
+execution_plans:
+  enabled: true
+  explain_schema: DATADOG
+```
+
+Using a DBA account, create the explain tables in each monitored database. Then grant the
+monitoring user permission to explain cached sections and read the resulting rows:
+
+```sql
+CALL SYSPROC.SYSINSTALLOBJECTS('EXPLAIN', 'C', CAST(NULL AS VARCHAR(128)), 'DATADOG');
+GRANT EXECUTE ON PROCEDURE SYSPROC.EXPLAIN_FROM_SECTION TO USER <DATADOG_USER>;
+-- Repeat for each table that SELECT TABNAME FROM SYSCAT.TABLES WHERE TABSCHEMA = 'DATADOG' returns:
+GRANT INSERT ON TABLE DATADOG.<EXPLAIN_TABLE> TO USER <DATADOG_USER>;
+
+-- Grant SELECT on the seven tables the Agent reads:
+GRANT SELECT ON TABLE DATADOG.EXPLAIN_INSTANCE TO USER <DATADOG_USER>;
+GRANT SELECT ON TABLE DATADOG.EXPLAIN_STATEMENT TO USER <DATADOG_USER>;
+GRANT SELECT ON TABLE DATADOG.EXPLAIN_OPERATOR TO USER <DATADOG_USER>;
+GRANT SELECT ON TABLE DATADOG.EXPLAIN_STREAM TO USER <DATADOG_USER>;
+GRANT SELECT ON TABLE DATADOG.EXPLAIN_ARGUMENT TO USER <DATADOG_USER>;
+GRANT SELECT ON TABLE DATADOG.EXPLAIN_PREDICATE TO USER <DATADOG_USER>;
+GRANT SELECT ON TABLE DATADOG.EXPLAIN_OBJECT TO USER <DATADOG_USER>;
+```
+
+Keep the existing query metrics permissions. Plan collection needs no privileges on
+application tables. If you omit `explain_schema`, Db2 looks in the monitoring user's
+schema and then in `SYSTOOLS`. The Agent rolls back each explain request after reading it.
+
+The Agent collects plans only from primary databases. On a read-enabled HADR standby, or when
+the explain tables are incompatible or required tables or permissions are missing, the Agent
+logs a warning and retries after five minutes. Query metrics collection continues in the meantime.
 
 #### Disable automatic client reroute
 
@@ -328,7 +439,7 @@ See [service_checks.json][11] for a list of service checks provided by this inte
 If you encounter an issue that produces error logs like the following:
 
 ```
-2023-08-10 23:34:47 UTC | CORE | ERROR | (pkg/collector/python/datadog_agent.go:129 in LogMessage) | ibm_db2:c051131490335a94 | (ibm_db2.py:563) | Unable to connect to database `datadog` as user `db2inst1`: [IBM][CLI Driver] SQL1531N  The connection failed because the name specified with the DSN connection string keyword could not be found in either the db2dsdriver.cfg configuration file or the db2cli.ini configuration file.  Data source name specified in the connection string: "DATADOG". SQLCODE=-1531
+Unable to connect to Db2 (cataloged): SQLCODE=-1531
 ```
 
 Then it's most likely caused by one of the following scenarios:
@@ -419,3 +530,7 @@ Additional helpful documentation, links, and articles:
 
 [18]: https://www.ibm.com/docs/en/db2/12.1.x?topic=njcshacd-configuration-db2-automatic-client-reroute-support-applications-other-than-java
 [19]: https://www.ibm.com/docs/en/db2/12.1.x?topic=file-data-server-driver-configuration-location
+
+[20]: https://www.ibm.com/docs/en/db2/11.5.x?topic=json-sql-access-documents
+[21]: https://www.ibm.com/docs/en/db2/11.5.x?topic=privileges-usage-privilege-workloads
+[22]: https://www.ibm.com/docs/en/db2/11.5.x?topic=environment-bind-files-package-names

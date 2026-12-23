@@ -477,7 +477,7 @@ Starting with Agent 7.54, you can automatically send Security Events to Datadog 
    logs_enabled: true
    ```
 
-2. In the integration configuration file, (`win32_event_log.d/conf.yaml`) set the `dd_security_events` flag to `low` or `high` to start sending Security Events to Datadog.
+2. In the integration configuration file, (`win32_event_log.d/conf.yaml`) set the `dd_security_events` flag to `low`, `high`, or `ueba` to start sending Security Events to Datadog.
 
    ```yaml
    init_config:
@@ -488,8 +488,9 @@ Starting with Agent 7.54, you can automatically send Security Events to Datadog 
 
    - `low`: sends only the most important and critical Security events, including Audit log cleared (1102), Replay attack detected (4649), and System audit policy was changed (4719). For a full list of events collected on the `low` setting, [see here][30]. 
    - `high`: sends a higher volume of Security events, including Encrypted data recovery policy was changed (4714), Domain policy was changed (4739), and Security-disabled group was deleted (4764). For a full list of events collected on the `high` setting, [see here][31].
+   - `ueba`: starting with Agent 7.88, sends the Security events used for User and Entity Behavior Analytics (UEBA), including all events from the `high` setting and Detailed file share access (5145), which is high volume on file servers. Event 5145 requires the **Audit Detailed File Share** audit policy subcategory to be enabled. For a full list of events collected on the `ueba` setting, [see here][34].
   
-Teams can change which event IDs are associated with `low` or `high` settings by editing these profiles. 
+Teams can change which event IDs are associated with `low`, `high`, or `ueba` settings by editing these profiles. 
 
 
 3. [Restart the Agent][4].
@@ -576,3 +577,4 @@ Additional helpful documentation, links, and articles:
 [31]: https://github.com/DataDog/datadog-agent/blob/main/cmd/agent/dist/conf.d/win32_event_log.d/profiles/dd_security_events_high.yaml.example
 [32]: /integrations?integrationId=event-viewer
 [33]: https://www.datadoghq.com/blog/datadog-cloud-siem-windows-event-logs/
+[34]: https://github.com/DataDog/datadog-agent/blob/main/cmd/agent/dist/conf.d/win32_event_log.d/profiles/dd_security_events_ueba.yaml.example

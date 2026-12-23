@@ -2,6 +2,13 @@
 
 <!-- towncrier release notes start -->
 
+## 5.0.0 / 2026-12-22
+
+***Changed***:
+
+* Migrate legacy OpenStack to the backend-neutral HTTP client and require `datadog-checks-base` 38.12.0 or later. ([#26348](https://github.com/DataDog/integrations-core/pull/26348))
+* Legacy OpenStack now bypasses the configured Agent proxy when a request's initial destination matches the Agent's `no_proxy` list. The wrapper does not recheck the list on redirects. ([#26352](https://github.com/DataDog/integrations-core/pull/26352))
+
 ## 4.3.0 / 2026-02-19 / Agent 7.77.0
 
 ***Added***:

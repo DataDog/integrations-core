@@ -2,9 +2,11 @@
 # All rights reserved
 # Licensed under a 3-clause BSD style license (see LICENSE)
 import json as stdlib_json
+from collections.abc import Iterator
 from datetime import datetime
 from threading import Event
 
+import ibm_db
 import mock
 import pytest
 from cachetools import TTLCache
@@ -13,9 +15,8 @@ from datadog_checks.base import ConfigurationError
 from datadog_checks.base.stubs.aggregator import AggregatorStub
 from datadog_checks.base.utils.db.health import HealthEvent, HealthStatus
 from datadog_checks.base.utils.db.query_metrics import ObfuscationResult
-from datadog_checks.ibm_db2 import IbmDb2Check, query_metrics
-from datadog_checks.ibm_db2.connection import Db2ConnectionError, get_connection_data
-from datadog_checks.ibm_db2.utils import scrub_connection_string
+from datadog_checks.ibm_db2 import IbmDb2Check, queries, query_metrics
+from datadog_checks.ibm_db2.connection import Db2Connection, Db2ConnectionError, get_connection_data
 
 pytestmark = pytest.mark.unit
 
@@ -484,21 +485,27 @@ def test_full_query_text_refresh(instance: dict, aggregator: AggregatorStub):
     assert len(aggregator.get_event_platform_events('dbm-samples')) == 2
 
 
-class TestPasswordScrubber:
-    def test_start(self):
-        s = 'pwd=password;...'
+@pytest.mark.parametrize('host', [None, 'db2.example.test'])
+@pytest.mark.parametrize('fails', [False, True])
+def test_connection_logs_omit_credentials(
+    instance: dict, caplog: pytest.LogCaptureFixture, host: str | None, fails: bool
+):
+    # Both connection-string logging and echoed driver diagnostics can expose a partial credential.
+    password = 'db2-log-prefix;db2-log-suffix'
+    check = IbmDb2Check('ibm_db2', {}, [{**instance, 'host': host, 'password': password}])
+    connection = Db2Connection(check, check._config, autocommit=False, query_timeout=10)
+    failure = RuntimeError(f'Authentication diagnostic included {password} SQLSTATE=08001 SQLCODE=-30082')
+    with (
+        caplog.at_level('DEBUG'),
+        mock.patch('ibm_db.connect', return_value=object(), side_effect=failure if fails else None),
+    ):
+        connection.connect()
 
-        assert scrub_connection_string(s) == 'pwd=********;...'
-
-    def test_end(self):
-        s = '...;pwd=password'
-
-        assert scrub_connection_string(s) == '...;pwd=********'
-
-    def test_no_match_within_value(self):
-        s = '...pwd=password;...'
-
-        assert scrub_connection_string(s) == s
+    assert 'Attempting to connect to Db2' in caplog.text
+    assert 'db2-log-prefix' not in caplog.text
+    assert 'db2-log-suffix' not in caplog.text
+    assert (connection.conn is None) is fails
+    assert ('SQLCODE=-30082 SQLSTATE=08001' in caplog.text) is fails
 
 
 def test_retry_connection(aggregator, instance):
@@ -517,7 +524,7 @@ def test_retry_connection(aggregator, instance):
         assert ibmdb2._connection.conn != conn1
     assert execute.call_count == 2
     for call in execute.call_args_list:
-        assert call.args[1].startswith("/* service='datadog-agent' */ SELECT ")
+        assert call.args[1].startswith("/* DDIGNORE */ /* service='datadog-agent' */ SELECT ")
     aggregator.assert_service_check(IbmDb2Check.SERVICE_CHECK_CONNECT, IbmDb2Check.OK)
 
 
@@ -663,3 +670,225 @@ def test_query_activity_invalid_interval(instance: dict, interval: object):
     instance['query_activity'] = {'enabled': True, 'collection_interval': interval}
     with pytest.raises(ConfigurationError):
         IbmDb2Check('ibm_db2', {}, [instance])
+
+
+@pytest.mark.parametrize('enabled', [True, False])
+@pytest.mark.parametrize(
+    'field, value',
+    [
+        *[('collection_interval', value) for value in (0, -1, float('nan'), float('inf'))],
+        *[(field, value) for field in ('max_tables', 'max_columns', 'max_query_duration') for value in (0, -1, 0.5)],
+        ('include_schemas', 1),
+        ('exclude_tables', 1),
+    ],
+)
+def test_invalid_schema_settings(instance: dict, enabled: bool, field: str, value: object):
+    """Invalid schema settings must give a field-specific error even when collection is disabled."""
+    instance.update(dbm=True, collect_schemas={'enabled': enabled, field: value})
+    with pytest.raises(ConfigurationError, match=field):
+        IbmDb2Check('ibm_db2', {}, [instance])
+
+
+@pytest.mark.parametrize(
+    'settings, interval, enabled',
+    [
+        ({'collection_interval': 0.5}, 0.5, True),
+        ({'collection_interval': 0.5, 'enabled': False}, 0.5, False),
+        (None, 600, True),
+        (
+            dict.fromkeys(
+                (
+                    'enabled',
+                    'collection_interval',
+                    'max_tables',
+                    'max_columns',
+                    'max_query_duration',
+                    'include_schemas',
+                    'exclude_schemas',
+                    'include_tables',
+                    'exclude_tables',
+                )
+            ),
+            600,
+            True,
+        ),
+    ],
+)
+def test_schema_collection_configuration(
+    instance: dict,
+    aggregator: AggregatorStub,
+    monkeypatch: pytest.MonkeyPatch,
+    settings: dict | None,
+    interval: float,
+    enabled: bool,
+):
+    """Fractional intervals schedule correctly and null settings still produce usable default snapshots."""
+    monkeypatch.setenv('DBM_THREADED_JOB_RUN_SYNC', 'true')
+    instance.update(dbm=True, collect_schemas=settings)
+    job = IbmDb2Check('ibm_db2', {}, [instance])._schema_collection
+    with (
+        mock.patch.object(job._connection, 'ensure_connected'),
+        mock.patch('ibm_db.server_info', return_value=mock.Mock(DBMS_VER='11.01.0404', DB_CODEPAGE=1208)),
+        mock.patch('ibm_db.prepare') as prepare,
+        mock.patch('ibm_db.execute'),
+        mock.patch('ibm_db.free_stmt'),
+        mock.patch('ibm_db.fetch_assoc', return_value=False),
+        mock.patch('datadog_checks.base.utils.db.utils.time.time', return_value=10000) as clock,
+    ):
+        job.run_job_loop([])
+        clock.return_value = 10000 + interval / 2
+        job.run_job_loop([])
+        assert len(aggregator.get_event_platform_events('dbm-metadata')) == int(enabled)
+        clock.return_value = 10000 + interval
+        job.run_job_loop([])
+    events = aggregator.get_event_platform_events('dbm-metadata')
+    assert len(events) == 2 * int(enabled)
+    assert all(event['kind'] == 'ibm_db2_databases' and event['collection_interval'] == interval for event in events)
+    # The null timeout must retain a positive driver limit; building SQL also exercises null filters/limits.
+    if enabled:
+        assert prepare.call_args.args[2] == {ibm_db.SQL_ATTR_QUERY_TIMEOUT: 60}
+        assert query_metrics.classify_statement_text(prepare.call_args.args[1]) is query_metrics.TextKind.EXCLUDED
+    else:
+        prepare.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    'version, codepage, supported',
+    [('11.01.0403', 1208, False), ('11.01.0404', 1208, True), ('11.05.0501', 1252, False), ('12.01.0500', 1208, True)],
+)
+def test_schema_collection_compatibility(
+    instance: dict, aggregator: AggregatorStub, version: str, codepage: int, supported: bool
+):
+    """Unsupported databases warn once without running catalog SQL or suppressing ordinary metadata and metrics."""
+    instance['dbm'] = True
+    check = IbmDb2Check('ibm_db2', {}, [instance])
+    job = check._schema_collection
+    with (
+        mock.patch.object(job._connection, 'ensure_connected'),
+        mock.patch('ibm_db.server_info', return_value=mock.Mock(DBMS_VER=version, DB_CODEPAGE=codepage)) as info,
+        mock.patch('ibm_db.prepare') as prepare,
+        mock.patch('ibm_db.execute'),
+        mock.patch('ibm_db.free_stmt'),
+        mock.patch('ibm_db.fetch_assoc', return_value=False),
+        mock.patch.object(check.log, 'warning') as warning,
+    ):
+        job.run_job()
+        job.run_job()
+    assert info.call_count == 1
+    assert prepare.call_count == 2 * int(supported)
+    assert warning.call_count == int(not supported)
+    if not supported:
+        assert '11.1.4.4+' in warning.call_args.args[0]
+        assert 'UTF-8' in warning.call_args.args[0]
+        assert 'restart the Agent' in warning.call_args.args[0]
+    check._send_database_instance_metadata()
+    with mock.patch.object(check._connection, 'iter_rows', return_value=[{'total_connections': 1}]):
+        check._metrics.query_instance()
+    aggregator.assert_metric('ibm_db2.connection.active', value=1)
+    events = aggregator.get_event_platform_events('dbm-metadata')
+    assert sum(event['kind'] == 'ibm_db2_databases' for event in events) == 2 * int(supported)
+    assert any(event['kind'] != 'ibm_db2_databases' for event in events)
+
+
+def test_schema_connection_retry(instance: dict, aggregator: AggregatorStub):
+    """A failed worker connection skips collection but allows the next run to recover."""
+    instance['dbm'] = True
+    job = IbmDb2Check('ibm_db2', {}, [instance])._schema_collection
+    with (
+        mock.patch.object(job._connection, 'ensure_connected', side_effect=[Db2ConnectionError(), object()]),
+        mock.patch('ibm_db.server_info', return_value=mock.Mock(DBMS_VER='11.05.0501', DB_CODEPAGE=1208)),
+        mock.patch('ibm_db.prepare'),
+        mock.patch('ibm_db.execute'),
+        mock.patch('ibm_db.free_stmt'),
+        mock.patch('ibm_db.fetch_assoc', return_value=False),
+    ):
+        job.run_job()
+        assert not aggregator.get_event_platform_events('dbm-metadata')
+        job.run_job()
+    assert len(aggregator.get_event_platform_events('dbm-metadata')) == 1
+
+
+def test_database_resource_query_failure_preserves_baseline_and_objects(
+    instance: dict, aggregator: AggregatorStub, monkeypatch: pytest.MonkeyPatch
+):
+    instance['table_metrics'] = {'enabled': True}
+    check = IbmDb2Check('ibm_db2', {}, [instance])
+    monkeypatch.setattr(check._connection, 'conn', object())
+    reconnect = mock.Mock()
+    monkeypatch.setattr(check._connection, 'connect', reconnect)
+    monkeypatch.setattr(check, 'collect_metadata', lambda: None)
+    monkeypatch.setattr(check, 'run_async_jobs', lambda _: None)
+    baseline = dict.fromkeys(queries.DATABASE_TABLE_COLUMNS, 0)
+    baseline.update(db_status='ACTIVE', appls_cur_cons=3)
+
+    def execute(_connection: object, query: str) -> Iterator[dict[str, object]]:
+        if 'total_cpu_time' in query:
+            raise RuntimeError('SQLCODE=-206 SQLSTATE=42703')
+        return iter([baseline] if 'MON_GET_DATABASE' in query else [])
+
+    execute_sql = mock.Mock(side_effect=execute)
+    monkeypatch.setattr('ibm_db.exec_immediate', execute_sql)
+    monkeypatch.setattr('ibm_db.fetch_assoc', lambda cursor: next(cursor, False))
+
+    check.check(instance)
+
+    statements = [call.args[1] for call in execute_sql.call_args_list]
+    for marker in ('total_cpu_time', 'MON_GET_INDEX', 'MON_GET_TABLE('):
+        assert any(marker in statement for statement in statements)
+    reconnect.assert_not_called()
+    aggregator.assert_metric('ibm_db2.application.active', value=3, count=1)
+    aggregator.assert_metric('ibm_db2.cpu.time', count=0)
+    aggregator.assert_service_check(check.SERVICE_CHECK_STATUS, status=check.OK, count=1)
+
+
+@pytest.mark.parametrize('usage_allowed', [True, False])
+def test_index_metrics_fall_back_to_usage_until_next_interval(
+    aggregator: AggregatorStub,
+    instance: dict,
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    usage_allowed: bool,
+):
+    check = IbmDb2Check('ibm_db2', {}, [instance])
+    check._connection.conn = mock.Mock()
+    check._connection.connect = mock.Mock()
+    now = 10.0
+    monkeypatch.setattr('datadog_checks.ibm_db2.metrics.monotonic', lambda: now)
+    denied = Exception('SQLCODE=-551 SQLSTATE=42501')
+    execute = mock.Mock(side_effect=[denied, object() if usage_allowed else denied, object()])
+    monkeypatch.setattr('ibm_db.exec_immediate', execute)
+    usage = {
+        'table_schema': 'S ',
+        'table_name': 'T ',
+        'index_schema': 'I ',
+        'index_name': 'T_IDX ',
+        'scans': 21,
+        'only_scans': 8,
+        'key_updates': 3,
+    }
+    rows = [usage, False] if usage_allowed else []
+    rows.extend([{**usage, 'size': 4096}, False])
+    monkeypatch.setattr('ibm_db.fetch_assoc', mock.Mock(side_effect=rows))
+    tags = check.tags + ['schema:S', 'table:T', 'index_schema:I', 'index:T_IDX']
+    usage_count = int(usage_allowed)
+
+    check._metrics.query_indexes()
+    aggregator.assert_metric('ibm_db2.index.scans', value=21, tags=tags, count=usage_count)
+    aggregator.assert_metric('ibm_db2.index.only_scans', value=8, tags=tags, count=usage_count)
+    aggregator.assert_metric('ibm_db2.index.key_updates', value=3, tags=tags, count=usage_count)
+    aggregator.assert_metric('ibm_db2.index.size', count=0)
+    warnings = [record.getMessage() for record in caplog.records if 'Unable to collect Db2 index' in record.message]
+    assert len(warnings) == 1
+    assert 'SELECT on SYSCAT.INDEXES' in warnings[0]
+    assert ('SELECT on SYSCAT.DATAPARTITIONS' in warnings[0]) == usage_allowed
+    check._connection.connect.assert_not_called()
+
+    now += 299
+    check._metrics.query_indexes()
+    aggregator.assert_metric('ibm_db2.index.scans', tags=tags, count=usage_count)
+    assert execute.call_count == 2
+
+    now += 1
+    check._metrics.query_indexes()
+    aggregator.assert_metric('ibm_db2.index.scans', tags=tags, count=usage_count + 1)
+    aggregator.assert_metric('ibm_db2.index.size', value=4096, tags=tags, count=1)

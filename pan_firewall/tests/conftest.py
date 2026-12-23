@@ -5,6 +5,7 @@ import os
 
 import pytest
 
+from datadog_checks.base.stubs.http import FakeHTTPClient
 from datadog_checks.dev import docker_run, get_here
 from datadog_checks.dev.conditions import CheckDockerLogs
 from datadog_checks.pan_firewall import poller as poller_module
@@ -80,14 +81,15 @@ def dd_environment():
 
 
 @pytest.fixture(autouse=True)
-def fake_panos(mocker, datadog_agent) -> FakePanos:
-    """Serve every HTTP POST from the fake PAN-OS API, so no unit test reaches the network. `RequestsWrapper` runs
-    as in production (timeout, headers, TLS options, session); only the session's `post` is replaced.
+def fake_panos(fake_http, mocker, datadog_agent) -> FakePanos:
+    """Serve every HTTP POST from the fake PAN-OS API, so no unit test reaches the network.
 
-    Requesting `datadog_agent` resets the stubbed persistent cache between tests.
+    Answers depend on the request's host and form data, which `register_response` cannot compute, so every client
+    created through `fake_http` answers from the fake instead. Requesting `datadog_agent` resets the stubbed persistent
+    cache between tests.
     """
     fake = FakePanos()
-    mocker.patch('requests.Session.post', side_effect=fake.post)
+    mocker.patch.object(FakeHTTPClient, 'post', lambda client, url, **options: fake.post(url, **options))
     return fake
 
 

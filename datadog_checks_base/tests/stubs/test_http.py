@@ -7,7 +7,11 @@ from datetime import timedelta
 import pytest
 
 from datadog_checks.base.stubs.http import FakeHTTPClient, FakeHTTPResponse, RecordedClient, RecordedRequest
-from datadog_checks.base.utils.http_exceptions import HTTPClientStatusError, HTTPClientTimeoutError
+from datadog_checks.base.utils.http_exceptions import (
+    HTTPClientPeerCertUnavailableError,
+    HTTPClientStatusError,
+    HTTPClientTimeoutError,
+)
 from datadog_checks.base.utils.tls import TlsConfig, create_ssl_context
 
 
@@ -35,8 +39,30 @@ def test_fake_response_returns_only_configured_results():
     assert list(response.iter_content(chunk_size=1, decode_unicode=True)) == [b'complete ', b'body']
     assert list(response.iter_lines(chunk_size=1, decode_unicode=True)) == ['first', 'second']
     assert list(response) == [b'complete ', b'body']
-    assert response.get_peer_cert(binary_form=True) == b'certificate'
+    assert response.get_peer_cert(binary_form=True, raise_if_unavailable=True) == b'certificate'
     assert response.headers['x-test'] == 'value'
+
+
+def test_fake_response_distinguishes_unavailable_lookup_from_no_peer_certificate():
+    unavailable = FakeHTTPResponse()
+
+    assert unavailable.get_peer_cert() is None
+    with pytest.raises(HTTPClientPeerCertUnavailableError) as exc_info:
+        unavailable.get_peer_cert(raise_if_unavailable=True)
+
+    assert exc_info.value.response is unavailable
+    assert FakeHTTPResponse(peer_cert=None).get_peer_cert(raise_if_unavailable=True) is None
+
+
+def test_fake_response_cannot_query_peer_certificate_after_close():
+    response = FakeHTTPResponse(peer_cert=b'certificate')
+    response.close()
+
+    with pytest.raises(HTTPClientPeerCertUnavailableError) as exc_info:
+        response.get_peer_cert(raise_if_unavailable=True)
+
+    assert exc_info.value.response is response
+    assert response.get_peer_cert() is None
 
 
 @pytest.mark.parametrize(
@@ -316,11 +342,31 @@ def test_fake_client_raises_registered_exception():
     assert exc_info.value is error
 
 
-def test_fake_client_reads_configured_cookies_and_falls_back_for_missing_names():
+def test_fake_client_reads_configured_cookies():
     client = FakeHTTPClient(cookies={'session': 'abc'})
 
-    assert client.get_cookie('session') == 'abc'
-    assert client.get_cookie('missing', 'fallback') == 'fallback'
+    assert client.cookies.get('session') == 'abc'
+
+
+@pytest.mark.parametrize(
+    ('persist_connections', 'request_options', 'expected'),
+    [
+        pytest.param(True, {}, 'fresh', id='client-persists'),
+        pytest.param(False, {'persist': True}, 'fresh', id='request-persists'),
+        pytest.param(True, {'persist': False}, None, id='request-opts-out'),
+    ],
+)
+def test_fake_client_keeps_response_cookies_only_from_persistent_requests(
+    persist_connections: bool, request_options: dict, expected: str | None
+):
+    client = FakeHTTPClient()
+    client.persist_connections = persist_connections
+    url = 'https://controller.example/login'
+    client.register_response('POST', url, FakeHTTPResponse(cookies={'csrftoken': 'fresh'}))
+
+    client.post(url, **request_options)
+
+    assert client.cookies.get('csrftoken', domain='controller.example') == expected
 
 
 @pytest.mark.parametrize(

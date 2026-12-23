@@ -5,13 +5,15 @@ from __future__ import annotations
 
 import json
 import ssl
-from collections.abc import Iterator, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from contextlib import contextmanager
+from copy import copy
 from datetime import timedelta
 from functools import cache
 from typing import TYPE_CHECKING, Any, cast
 
 import requests
+from requests import cookies as requests_cookies
 from requests import exceptions as requests_exceptions
 from urllib3.exceptions import ReadTimeoutError as Urllib3ReadTimeoutError
 
@@ -28,11 +30,13 @@ from .http_exceptions import (
     HTTPClientConnectTimeoutError,
     HTTPClientError,
     HTTPClientInvalidURLError,
+    HTTPClientPeerCertUnavailableError,
     HTTPClientReadTimeoutError,
     HTTPClientRequestError,
     HTTPClientSSLError,
     HTTPClientStatusError,
     HTTPClientTimeoutError,
+    HTTPCookieConflictError,
 )
 from .http_protocol import HTTPClient, HTTPRequestSnapshot, HTTPResponse
 from .tls import create_ssl_context
@@ -231,12 +235,14 @@ class RequestsResponseAdapter:
     def close(self) -> None:
         self._response.close()
 
-    def get_peer_cert(self, binary_form: bool = False) -> bytes | dict | None:
+    def get_peer_cert(self, binary_form: bool = False, *, raise_if_unavailable: bool = False) -> bytes | dict | None:
         raw = getattr(self._response, 'raw', None)
         connection = getattr(raw, 'connection', None)
         sock = getattr(connection, 'sock', None)
         getpeercert = getattr(sock, 'getpeercert', None)
         if getpeercert is None:
+            if raise_if_unavailable:
+                raise HTTPClientPeerCertUnavailableError('Cannot query the peer certificate for this response.', self)
             return None
         return getpeercert(binary_form=binary_form)
 
@@ -273,11 +279,70 @@ class RequestsResponseAdapter:
         return str(self._response)
 
 
-class SSLContextAdapter(requests.adapters.HTTPAdapter):
+def _lower(domain: str | None) -> str | None:
+    return None if domain is None else domain.lower()
+
+
+class RequestsCookies:
+    """Implements `HTTPCookies` over the cookie jar of a `requests` session."""
+
+    def __init__(self, get_jar: Callable[[], requests_cookies.RequestsCookieJar]) -> None:
+        # Resolved on every call so the adapter follows a client that replaces its session, for example on close.
+        self._get_jar = get_jar
+
+    def get(
+        self, name: str, default: str | None = None, *, domain: str | None = None, path: str | None = None
+    ) -> str | None:
+        try:
+            return self._get_jar().get(name, default, domain=_lower(domain), path=path)
+        except requests_cookies.CookieConflictError as e:
+            raise HTTPCookieConflictError(str(e)) from None
+
+    def set(self, name: str, value: str, *, domain: str = '', path: str = '/') -> None:
+        # Domains are case-insensitive. Matching them exactly would miss an existing cookie and replace it with a
+        # new one, dropping attributes such as `secure`.
+        domain = domain.lower()
+        jar = self._get_jar()
+        for cookie in jar:
+            if (cookie.name, cookie.domain, cookie.path) == (name, domain, path) and not cookie.is_expired():
+                # Keep attributes such as `secure` and the expiry, so an update cannot downgrade a server cookie.
+                updated = copy(cookie)
+                updated.value = value
+                jar.set_cookie(updated)
+                return
+        jar.set(name, value, domain=domain, path=path)
+
+    def delete(self, name: str, *, domain: str | None = None, path: str | None = None) -> None:
+        requests_cookies.remove_cookie_by_name(self._get_jar(), name, domain=_lower(domain), path=path)
+
+    def clear(self) -> None:
+        self._get_jar().clear()
+
+
+class HTTPSProxyTLSAdapter(requests.adapters.HTTPAdapter):
+    """Verify HTTPS proxy connections independently of the origin's TLS settings."""
+
+    verify_proxy = True
+
+    def proxy_manager_for(self, proxy: str, **proxy_kwargs: Any) -> Any:
+        if self.verify_proxy and proxy.lower().startswith('https://') and proxy not in self.proxy_manager:
+            proxy_kwargs['proxy_ssl_context'] = create_ssl_context({'tls_verify': True})
+        return super().proxy_manager_for(proxy, **proxy_kwargs)
+
+
+class SSLContextAdapter(HTTPSProxyTLSAdapter):
     """Use an integration-managed SSL context for requests connections."""
 
-    def __init__(self, ssl_context: ssl.SSLContext, **kwargs: Any) -> None:
+    def __init__(
+        self,
+        ssl_context: ssl.SSLContext,
+        *,
+        server_name: str | None = None,
+        verify_proxy: bool = False,
+    ) -> None:
         self.ssl_context = ssl_context
+        self.server_name = server_name
+        self.verify_proxy = verify_proxy
         super().__init__()
 
     def init_poolmanager(self, connections: int, maxsize: int, block: bool = False, **pool_kwargs: Any) -> None:
@@ -296,20 +361,28 @@ class SSLContextAdapter(requests.adapters.HTTPAdapter):
     ) -> tuple[_HostParams, _PoolKwargs]:
         """Include the managed SSL context in requests' connection-pool key."""
         host_params, _ = super().build_connection_pool_key_attributes(request, verify, cert)
-        pool_kwargs = cast('_PoolKwargs', {'ssl_context': self.ssl_context})
+        pool_options: dict[str, Any] = {'ssl_context': self.ssl_context}
+        if self.server_name:
+            pool_options['server_hostname'] = self.server_name
+        pool_kwargs = cast('_PoolKwargs', pool_options)
         return host_params, pool_kwargs
 
 
 def create_https_adapter(
-    tls_config: Mapping[str, Any], *, use_host_header: bool = False
+    tls_config: Mapping[str, Any],
+    *,
+    use_host_header: bool = False,
+    server_name: str | None = None,
+    verify_proxy: bool = False,
+    client_cert_error: type[Exception] | None = None,
 ) -> requests.adapters.HTTPAdapter:
     """Create a requests adapter for the supplied TLS behavior."""
-    context = create_ssl_context(tls_config)
+    context = create_ssl_context(tls_config, client_cert_error=client_cert_error)
     if use_host_header:
 
         class SSLContextHostHeaderAdapter(SSLContextAdapter, _http_utils.HostHeaderSSLAdapter):
             def __init__(self, ssl_context: ssl.SSLContext, **kwargs: Any) -> None:
-                SSLContextAdapter.__init__(self, ssl_context, **kwargs)
+                SSLContextAdapter.__init__(self, ssl_context, verify_proxy=verify_proxy)
                 _http_utils.HostHeaderSSLAdapter.__init__(self, **kwargs)
 
             def init_poolmanager(self, connections: int, maxsize: int, block: bool = False, **pool_kwargs: Any) -> None:
@@ -320,7 +393,7 @@ def create_https_adapter(
 
         return SSLContextHostHeaderAdapter(context)
 
-    return SSLContextAdapter(context)
+    return SSLContextAdapter(context, server_name=server_name, verify_proxy=verify_proxy)
 
 
 if TYPE_CHECKING:

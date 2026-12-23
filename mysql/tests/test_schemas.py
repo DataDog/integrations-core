@@ -252,7 +252,8 @@ def test_use_single_query_opts_out_on_supported_server(use_single_query, expecte
 
 def _run_every_schema_query(collector) -> list[str]:
     """Run the database list, the chunked table list and detail queries, and the single query."""
-    db_cursor = collector._metadata.get_db_connection.return_value.cursor.return_value.__enter__.return_value
+    conn = collector._metadata.get_connection.return_value.__enter__.return_value
+    db_cursor = conn.cursor.return_value.__enter__.return_value
     db_cursor.fetchall.side_effect = [[{"name": "app"}], [{"name": "t1"}]] + [[]] * 4
 
     collector._get_databases()
@@ -308,8 +309,8 @@ def test_non_positive_max_execution_time_disables_query_timeout(max_execution_ti
 
 def test_chunked_collection_fetches_connection_once_per_database():
     collector = _make_collector(STRATEGY_CHUNKED, version="5.7.44")
-    get_db_connection = collector._metadata.get_db_connection
-    db_cursor = get_db_connection.return_value.cursor.return_value.__enter__.return_value
+    get_connection = collector._metadata.get_connection
+    db_cursor = get_connection.return_value.__enter__.return_value.cursor.return_value.__enter__.return_value
     # The table list, then the four detail queries for each of the two chunks.
     db_cursor.fetchall.side_effect = [[{"name": "t1"}, {"name": "t2"}]] + [[]] * 8
 
@@ -318,14 +319,32 @@ def test_chunked_collection_fetches_connection_once_per_database():
 
     assert [table["name"] for table in tables] == ["t1", "t2"]
     assert db_cursor.execute.call_count == 9
-    get_db_connection.assert_called_once()
+    get_connection.assert_called_once()
+
+
+def test_chunked_cursor_releases_connection_on_early_exit():
+    """Exiting `_get_cursor` early in chunked mode must close the generator and release the connection immediately."""
+    collector = _make_collector(STRATEGY_CHUNKED, version="5.7.44")
+    conn_cm = collector._metadata.get_connection.return_value
+    db_cursor = conn_cm.__enter__.return_value.cursor.return_value.__enter__.return_value
+    db_cursor.fetchall.side_effect = [[{"name": "t1"}, {"name": "t2"}]] + [[]] * 4
+
+    with pytest.raises(RuntimeError, match="boom"):
+        with collector._get_cursor("app") as cursor:
+            assert cursor.fetchone()["name"] == "t1"
+            # Connection is held while iterating; raising here leaves `t2` unconsumed.
+            conn_cm.__exit__.assert_not_called()
+            raise RuntimeError("boom")
+
+    conn_cm.__exit__.assert_called_once()
 
 
 def test_chunked_collection_passes_table_names_as_query_parameters():
     """Table names come from the server and must never be interpolated into SQL."""
     collector = _make_collector(STRATEGY_CHUNKED, version="5.7.44")
     table_names = ["normal_table", 'bad"table', "x') UNION SELECT user()#"]
-    db_cursor = collector._metadata.get_db_connection.return_value.cursor.return_value.__enter__.return_value
+    conn = collector._metadata.get_connection.return_value.__enter__.return_value
+    db_cursor = conn.cursor.return_value.__enter__.return_value
     db_cursor.fetchall.side_effect = [[{"name": name} for name in table_names]] + [[]] * 4
 
     list(collector._iter_chunked_tables("mydb"))
@@ -441,7 +460,8 @@ def _make_collecting_collector(databases):
     collector._check.tags = []
     collector._check.cloud_metadata = {}
     collector._check.agent_version = "7.70.0"
-    db_cursor = collector._metadata.get_db_connection.return_value.cursor.return_value.__enter__.return_value
+    conn = collector._metadata.get_connection.return_value.__enter__.return_value
+    db_cursor = conn.cursor.return_value.__enter__.return_value
     db_cursor.fetchall.return_value = databases
     collector._get_cursor = mock.Mock(return_value=mock.MagicMock())
     collector._get_next = mock.Mock(return_value=None)

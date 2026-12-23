@@ -1,4 +1,4 @@
-name: intersystems_iris
+name: InterSystems IRIS
 files:
 - name: intersystems_iris.yaml
   options:

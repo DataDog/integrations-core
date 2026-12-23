@@ -3,12 +3,15 @@
 # Licensed under a 3-clause BSD style license (see LICENSE)
 from __future__ import annotations
 
+from time import monotonic
 from time import time as timestamp
 from typing import TYPE_CHECKING
 
 import ibm_db
 
 from . import queries
+from .connection import get_sql_diagnostics
+from .schemas import SYSTEM_SCHEMAS_FILTER
 from .utils import status_to_service_check
 
 if TYPE_CHECKING:
@@ -21,16 +24,17 @@ class MetricsCollector:
         self._check = check
         self._connection = connection
         self._table_space_states = {}
+        self._last_object_collection: dict[str, float] = {}
 
     def query_instance(self):
         # Only 1 instance
-        for inst in self._connection.iter_rows(queries.INSTANCE_TABLE, ibm_db.fetch_assoc):
+        for inst in self._connection.iter_rows(queries.INSTANCE_TABLE, ibm_db.fetch_assoc, ignore_query_metric=True):
             # https://www.ibm.com/support/knowledgecenter/SSEPGG_11.1.0/com.ibm.db2.luw.admin.mon.doc/doc/r0060773.html
             self._check.gauge('connection.active', inst['total_connections'], tags=self._check.tags)
 
     def query_database(self):
         # Only 1 database
-        for db in self._connection.iter_rows(queries.DATABASE_TABLE, ibm_db.fetch_assoc):
+        for db in self._connection.iter_rows(queries.DATABASE_TABLE, ibm_db.fetch_assoc, ignore_query_metric=True):
             # https://www.ibm.com/support/knowledgecenter/SSEPGG_11.1.0/com.ibm.db2.luw.admin.mon.doc/doc/r0001156.html
             self._check.service_check(
                 self._check.SERVICE_CHECK_STATUS,
@@ -92,10 +96,135 @@ class MetricsCollector:
             # https://www.ibm.com/support/knowledgecenter/SSEPGG_11.1.0/com.ibm.db2.luw.admin.mon.doc/doc/r0051569.html
             self._check.monotonic_count('row.returned.total', db['rows_returned'], tags=self._check.tags)
 
+    def query_database_resources(self) -> None:
+        for db in self._connection.iter_rows(
+            queries.DATABASE_RESOURCES, ibm_db.fetch_assoc, ignore_query_metric=True, retry_on_error=False
+        ):
+            for column, metric in queries.DATABASE_RESOURCE_RATES.items():
+                self._check.rate(metric, db[column], tags=self._check.tags)
+
+            for column, metric in queries.DATABASE_RESOURCE_COUNTS.items():
+                self._check.monotonic_count(metric, db[column], tags=self._check.tags)
+
+    def query_indexes(self) -> None:
+        config = self._check._config.index_metrics
+        if not config.enabled:
+            return
+
+        query_params = {
+            'schema_filter': SYSTEM_SCHEMAS_FILTER.format(column='m.TABSCHEMA'),
+            'limit': config.limit,
+        }
+        usage_grants = 'EXECUTE on SYSPROC.MON_GET_INDEX and SELECT on SYSCAT.INDEXES'
+        self._collect_object_metrics(
+            'index',
+            'index',
+            int(config.collection_interval),
+            queries.INDEX_USAGE_AND_SIZE.format(**query_params),
+            f'{usage_grants}, SELECT on SYSCAT.DATAPARTITIONS, and EXECUTE on SYSPROC.MON_GET_TABLESPACE',
+            {'schema': 'table_schema', 'table': 'table_name', 'index_schema': 'index_schema', 'index': 'index_name'},
+            {
+                'scans': 'monotonic_count',
+                'only_scans': 'monotonic_count',
+                'key_updates': 'monotonic_count',
+                'size': 'gauge',
+            },
+            fallback=(queries.INDEX_USAGE.format(**query_params), usage_grants),
+        )
+
+    def query_tables(self) -> None:
+        config = self._check._config.table_metrics
+        if not config.enabled:
+            return
+
+        query_params = {
+            'schema_filter': SYSTEM_SCHEMAS_FILTER.format(column='m.TABSCHEMA'),
+            'limit': config.limit,
+        }
+        interval = int(config.collection_interval)
+        tag_columns = {'schema': 'table_schema', 'table': 'table_name'}
+        self._collect_object_metrics(
+            'table activity',
+            'table',
+            interval,
+            queries.TABLE_METRICS.format(**query_params),
+            'EXECUTE on SYSPROC.MON_GET_TABLE',
+            tag_columns,
+            {
+                'rows_read': 'monotonic_count',
+                'rows_inserted': 'rate',
+                'rows_updated': 'rate',
+                'rows_deleted': 'rate',
+                'scans': 'monotonic_count',
+                'overflow_accesses': 'monotonic_count',
+            },
+        )
+
+        self._collect_object_metrics(
+            'table storage',
+            'table',
+            interval,
+            queries.TABLE_STORAGE.format(**query_params),
+            'EXECUTE on SYSPROC.MON_GET_TABLE and SYSPROC.MON_GET_TABLESPACE, and SELECT on SYSCAT.TABLES',
+            tag_columns,
+            {'size': 'gauge', 'row_count': 'gauge'},
+        )
+
+    def _collect_object_metrics(
+        self,
+        collection: str,
+        metric_prefix: str,
+        interval: int,
+        query: str,
+        grants: str,
+        tag_columns: dict[str, str],
+        metric_methods: dict[str, str],
+        *,
+        fallback: tuple[str, str] | None = None,
+    ) -> None:
+        now = monotonic()
+        last_collection = self._last_object_collection.get(collection)
+        if last_collection is not None and now - last_collection < interval:
+            return
+        self._last_object_collection[collection] = now
+
+        try:
+            rows = self._read_object_metrics(query)
+        except Exception as error:
+            if fallback is None:
+                self._log_object_metrics_error(collection, grants, error)
+                return
+            fallback_query, fallback_grants = fallback
+            try:
+                rows = self._read_object_metrics(fallback_query)
+            except Exception as fallback_error:
+                self._log_object_metrics_error(collection, fallback_grants, fallback_error)
+                return
+            self._log_object_metrics_error(f'{collection} size', grants, error)
+
+        base_tags = self._check.tags
+        for row in rows:
+            tags = base_tags + [f'{tag}:{row[column].rstrip()}' for tag, column in tag_columns.items()]
+            for metric, method in metric_methods.items():
+                if (value := row.get(metric)) is not None:
+                    getattr(self._check, method)(f'{metric_prefix}.{metric}', value, tags=tags)
+
+    def _read_object_metrics(self, query: str) -> list[dict]:
+        return list(
+            self._connection.iter_rows(query, ibm_db.fetch_assoc, ignore_query_metric=True, retry_on_error=False)
+        )
+
+    def _log_object_metrics_error(self, collection: str, grants: str, error: Exception) -> None:
+        code, state = get_sql_diagnostics(error)
+        hint = f' Verify {grants}.' if state == '42501' or code in (-440, -551) else ''
+        self._check.log.warning(
+            'Unable to collect Db2 %s metrics (SQLCODE=%s SQLSTATE=%s).%s', collection, code, state, hint
+        )
+
     def query_buffer_pool(self):
         # Hit ratio formulas:
         # https://www.ibm.com/support/knowledgecenter/SSEPGG_11.1.0/com.ibm.db2.luw.admin.mon.doc/doc/r0056871.html
-        for bp in self._connection.iter_rows(queries.BUFFER_POOL_TABLE, ibm_db.fetch_assoc):
+        for bp in self._connection.iter_rows(queries.BUFFER_POOL_TABLE, ibm_db.fetch_assoc, ignore_query_metric=True):
             # https://www.ibm.com/support/knowledgecenter/SSEPGG_11.1.0/com.ibm.db2.luw.admin.mon.doc/doc/r0002256.html
             bp_tags = ['bufferpool:{}'.format(bp['bp_name'])]
             bp_tags.extend(self._check.tags)
@@ -284,7 +413,7 @@ class MetricsCollector:
     def query_table_space(self):
         # Utilization formulas:
         # https://www.ibm.com/support/knowledgecenter/SSEPGG_11.1.0/com.ibm.db2.luw.sql.rtn.doc/doc/r0056516.html
-        for ts in self._connection.iter_rows(queries.TABLE_SPACE_TABLE, ibm_db.fetch_assoc):
+        for ts in self._connection.iter_rows(queries.TABLE_SPACE_TABLE, ibm_db.fetch_assoc, ignore_query_metric=True):
             # https://www.ibm.com/support/knowledgecenter/SSEPGG_11.1.0/com.ibm.db2.luw.admin.mon.doc/doc/r0001295.html
             table_space_name = ts['tbsp_name']
             ts_tags = ['tablespace:{}'.format(table_space_name)]
@@ -318,7 +447,9 @@ class MetricsCollector:
 
     def query_transaction_log(self):
         # Only 1 transaction log
-        for tlog in self._connection.iter_rows(queries.TRANSACTION_LOG_TABLE, ibm_db.fetch_assoc):
+        for tlog in self._connection.iter_rows(
+            queries.TRANSACTION_LOG_TABLE, ibm_db.fetch_assoc, ignore_query_metric=True
+        ):
             # https://www.ibm.com/support/knowledgecenter/en/SSEPGG_11.1.0/com.ibm.db2.luw.admin.config.doc/doc/r0000239.html
             block_size = 4096
 

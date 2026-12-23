@@ -19,7 +19,16 @@ from .dataclasses import TableConfig
 
 class DatabaseClient:
     def __init__(
-        self, db_type: str, db_name: str, db_host: str, db_port: int, db_username: str, db_password: str, logger
+        self,
+        db_type: str,
+        db_name: str,
+        db_host: str,
+        db_port: int,
+        db_username: str,
+        db_password: str,
+        logger,
+        use_tls: bool = False,
+        ssl_context=None,
     ):
         self.log = logger
         self.db_type = db_type
@@ -28,6 +37,8 @@ class DatabaseClient:
         self.db_username = db_username
         self.db_password = db_password
         self.db_name = db_name
+        self.use_tls = use_tls
+        self.ssl_context = ssl_context
         self.connection = None
         self.cursor = None
 
@@ -42,6 +53,8 @@ class DatabaseClient:
                     database=self.db_name,
                     cursorclass=pymysql.cursors.DictCursor,
                     connect_timeout=DB_CONNECTION_TIMEOUT_IN_SECONDS,
+                    ssl=self.ssl_context if self.use_tls else None,
+                    ssl_disabled=not self.use_tls,
                 )
             else:
                 # PostgreSQL connection settings

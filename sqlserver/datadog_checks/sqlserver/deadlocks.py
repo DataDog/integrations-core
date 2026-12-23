@@ -27,7 +27,7 @@ from datadog_checks.sqlserver.utils import is_azure_sql_database, raise_if_cance
 
 DEFAULT_COLLECTION_INTERVAL = 600
 MAX_DEADLOCKS = 100
-MAX_PAYLOAD_BYTES = 19e6
+MAX_PAYLOAD_BYTES = 19_000_000
 
 PAYLOAD_TIMESTAMP = "deadlock_timestamp"
 PAYLOAD_QUERY_SIGNATURE = "query_signatures"
@@ -94,25 +94,31 @@ class Deadlocks(DBMAsyncJob):
         if process_list is None:
             raise Exception("process-list element not found. The deadlock XML is in an unexpected format.")
         query_signatures = []
+        seen_spids = set()
         for process in process_list.findall('process'):
+            skip_signature = False
             spid = process.get('spid')
             if spid is not None:
                 try:
                     spid = int(spid)
                 except ValueError:
                     self._log.error("spid not an integer. Skipping query signature computation.")
-                    continue
-                if spid in query_signatures:
-                    continue
+                    skip_signature = True
+                else:
+                    # Parallel queries report several processes with the same spid.
+                    skip_signature = spid in seen_spids
+                    seen_spids.add(spid)
             else:
                 self._log.error("spid not found in process element. Skipping query signature computation.")
+                skip_signature = True
 
             # Setting `signature` for the first function on the stack
             signature = None
             for frame in process.findall('.//frame'):
                 if frame.text is not None and frame.text != "unknown":
+                    is_unknown = frame.text.strip() == "unknown"
                     frame.text = self.obfuscate_no_except_wrapper(frame.text)
-                    if signature is not None and frame.text != OBFUSCATION_ERROR:
+                    if signature is None and not is_unknown and frame.text != OBFUSCATION_ERROR:
                         signature = compute_sql_signature(frame.text)
 
             for inputbuf in process.findall('.//inputbuf'):
@@ -121,7 +127,8 @@ class Deadlocks(DBMAsyncJob):
                     if signature is None and inputbuf.text != OBFUSCATION_ERROR:
                         signature = compute_sql_signature(inputbuf.text)
 
-            query_signatures.append({"spid": spid, "signature": signature})
+            if not skip_signature:
+                query_signatures.append({"spid": spid, "signature": signature})
 
         return query_signatures
 
@@ -221,8 +228,7 @@ class Deadlocks(DBMAsyncJob):
             # Nothing was read, so the timestamp stays and the next read gets the deadlocks since it.
             return []
         deadlock_events = []
-        total_number_of_characters = 0
-        for i, row in enumerate(db_rows):
+        for row in db_rows:
             try:
                 root = ET.fromstring(row[DEADLOCK_XML_ALIAS])
             except Exception as e:
@@ -239,16 +245,6 @@ class Deadlocks(DBMAsyncJob):
                 self._log.error(error)
                 continue
 
-            total_number_of_characters += len(row) + len(query_signatures)
-            if total_number_of_characters > self._deadlock_payload_max_bytes:
-                self._log.warning(
-                    """We've dropped {} deadlocks from a total of {} deadlocks as the
-                     max deadlock payload of {} bytes was exceeded.""".format(
-                        len(db_rows) - i, len(db_rows), self._deadlock_payload_max_bytes
-                    )
-                )
-                break
-
             deadlock_events.append(
                 {
                     PAYLOAD_TIMESTAMP: row[DEADLOCK_TIMESTAMP_ALIAS],
@@ -262,12 +258,48 @@ class Deadlocks(DBMAsyncJob):
     @tracked_method(agent_check_getter=agent_check_getter)
     def collect_deadlocks(self):
         rows = self._create_deadlock_rows()
-        # Send payload only if deadlocks found
-        if rows:
-            deadlocks_event = self._create_deadlock_event(rows)
-            payload = json.dumps(deadlocks_event, default=default_json_event_encoding)
+        if not rows:
+            return
+        # The same envelope is measured and sent, so its size can't change between the two.
+        event = self._create_deadlock_event([])
+        for batch in self._split_deadlock_rows(rows, len(_serialize(event))):
+            payload = _serialize({**event, "sqlserver_deadlocks": batch})
             self._log.debug("Deadlocks payload: %s", str(payload))
             self._check.database_monitoring_query_activity(payload)
+
+    def _split_deadlock_rows(self, rows: list[dict], envelope_bytes: int) -> list[list[dict]]:
+        """Split the deadlock rows into batches whose serialized payloads fit in the max payload size.
+
+        `envelope_bytes` is the size of the serialized event with no deadlocks. A deadlock too large to fit
+        in a payload on its own is dropped.
+        """
+        max_bytes = self._deadlock_payload_max_bytes
+        # The JSON implementations separate list items with "," or ", ".
+        separator_bytes = len(_serialize([0, 0])) - len(_serialize([0])) - 1
+        batches = []
+        batch = []
+        batch_bytes = envelope_bytes
+        for row in rows:
+            row_bytes = len(_serialize(row))
+            if envelope_bytes + row_bytes > max_bytes:
+                self._log.warning(
+                    "Dropped the deadlock from %s: its payload of %s bytes exceeds the max of %s bytes",
+                    row[PAYLOAD_TIMESTAMP],
+                    envelope_bytes + row_bytes,
+                    max_bytes,
+                )
+                continue
+            if batch and batch_bytes + separator_bytes + row_bytes > max_bytes:
+                batches.append(batch)
+                batch = []
+                batch_bytes = envelope_bytes
+            if batch:
+                batch_bytes += separator_bytes
+            batch.append(row)
+            batch_bytes += row_bytes
+        if batch:
+            batches.append(batch)
+        return batches
 
     def _create_deadlock_event(self, deadlock_rows):
         event = {
@@ -289,6 +321,11 @@ class Deadlocks(DBMAsyncJob):
 
     def run_job(self):
         self.collect_deadlocks()
+
+
+def _serialize(data: dict | list) -> str | bytes:
+    """Serialize a payload as sent, so its length is its size in bytes: the JSON is either bytes or ASCII."""
+    return json.dumps(data, default=default_json_event_encoding)
 
 
 class NoXESessionError(Exception):

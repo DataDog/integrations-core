@@ -1,4 +1,4 @@
-name: beyondtrust_privileged_remote_access
+name: BeyondTrust Privileged Remote Access
 files:
 - name: beyondtrust_privileged_remote_access.yaml
   options:

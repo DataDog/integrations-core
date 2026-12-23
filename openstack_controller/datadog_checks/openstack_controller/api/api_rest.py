@@ -499,17 +499,25 @@ class ApiRest(Api):
         response.raise_for_status()
         return response.json().get('hypervisor', {})
 
+    def _networking_url(self, service: Literal['network', 'load-balancer'], resource: str) -> str:
+        endpoint = self._catalog.get_endpoint_by_type([service])
+        versions = ('/v2.0',) if service == 'network' else ('/v2', '/v2.0')
+        if self.config.openstack_config_file_path:
+            url = urlsplit(endpoint)
+            path = url.path.rstrip('/')
+            if path.endswith(versions):
+                return urlunsplit((url.scheme, url.netloc, path + resource, url.query, url.fragment))
+        return f'{endpoint}{versions[0]}{resource}'
+
     def get_network_agents(self):
-        response = self.http.get(
-            '{}/v2.0/agents'.format(self._catalog.get_endpoint_by_type(Component.Types.NETWORK.value))
-        )
+        response = self.http.get(self._networking_url('network', '/agents'))
         response.raise_for_status()
         return response.json().get('agents', [])
 
     def get_network_networks(self, project_id):
         params = {'project_id': project_id}
         return self.make_paginated_request(
-            '{}/v2.0/networks'.format(self._catalog.get_endpoint_by_type(Component.Types.NETWORK.value)),
+            self._networking_url('network', '/networks'),
             'networks',
             'id',
             next_signifier='networks_links',
@@ -517,9 +525,7 @@ class ApiRest(Api):
         )
 
     def get_network_quota(self, project_id):
-        response = self.http.get(
-            '{}/v2.0/quotas/{}'.format(self._catalog.get_endpoint_by_type(Component.Types.NETWORK.value), project_id)
-        )
+        response = self.http.get(self._networking_url('network', f'/quotas/{project_id}'))
         response.raise_for_status()
         return response.json().get('quota', [])
 
@@ -570,15 +576,10 @@ class ApiRest(Api):
                     break
                 item_list.extend(resources)
 
-                if next_signifier == f'{resource_name}_links':
-                    has_next_link = False
-                    links = response_json.get(next_signifier, [])
-                    for link in links:
-                        link_type = link.get('rel')
-                        if link_type == 'next':
-                            has_next_link = True
-                            break
-                    if not has_next_link:
+                # Heat keeps marker fallback with an explicit limit, as the SDK did.
+                if next_signifier == f'{resource_name}_links' or (next_signifier == 'links' and limit is None):
+                    links = response_json.get(next_signifier) or []
+                    if not any(link.get('rel') == 'next' for link in links):
                         break
                 else:
                     next_item = (
@@ -615,17 +616,20 @@ class ApiRest(Api):
             return legacy_microversion
 
         ironic_endpoint = self._versionless_catalog_endpoint(Component.Types.BAREMETAL.value, '/v1')
+        headers = self._microversion_headers('baremetal', 'nodes')
+        version = parse_microversion(headers['X-OpenStack-Ironic-API-Version']) if headers else None
+        use_legacy = (
+            version < (1, 43) if version is not None else use_legacy_nodes_resource(self.config.ironic_microversion)
+        )
 
         params = {}
-        if use_legacy_nodes_resource(self.config.ironic_microversion):
+        if use_legacy:
             url = '{}/v1/nodes/detail'.format(ironic_endpoint)
         else:
             params = {'detail': True}
             url = '{}/v1/nodes'.format(ironic_endpoint)
 
-        nodes = self.make_paginated_request(
-            url, 'nodes', 'uuid', params=params, extra_headers=self._microversion_headers('baremetal', 'nodes')
-        )
+        nodes = self.make_paginated_request(url, 'nodes', 'uuid', params=params, extra_headers=headers)
         if self.config.negotiate_microversions:
             for node in nodes:
                 # Before microversion 1.2, a null Ironic provision state means `available`.
@@ -701,7 +705,7 @@ class ApiRest(Api):
     def get_load_balancer_loadbalancers(self, project_id):
         params = {'project_id': project_id}
         return self.make_paginated_request(
-            '{}/v2/lbaas/loadbalancers'.format(self._catalog.get_endpoint_by_type(Component.Types.LOAD_BALANCER.value)),
+            self._networking_url('load-balancer', '/lbaas/loadbalancers'),
             'loadbalancers',
             'id',
             next_signifier='loadbalancers_links',
@@ -709,18 +713,14 @@ class ApiRest(Api):
         )
 
     def get_load_balancer_loadbalancer_stats(self, loadbalancer_id):
-        response = self.http.get(
-            '{}/v2/lbaas/loadbalancers/{}/stats'.format(
-                self._catalog.get_endpoint_by_type(Component.Types.LOAD_BALANCER.value), loadbalancer_id
-            )
-        )
+        response = self.http.get(self._networking_url('load-balancer', f'/lbaas/loadbalancers/{loadbalancer_id}/stats'))
         response.raise_for_status()
         return response.json().get('stats', {})
 
     def get_load_balancer_listeners(self, project_id):
         params = {'project_id': project_id}
         return self.make_paginated_request(
-            '{}/v2/lbaas/listeners'.format(self._catalog.get_endpoint_by_type(Component.Types.LOAD_BALANCER.value)),
+            self._networking_url('load-balancer', '/lbaas/listeners'),
             'listeners',
             'id',
             next_signifier='listeners_links',
@@ -728,18 +728,14 @@ class ApiRest(Api):
         )
 
     def get_load_balancer_listener_stats(self, listener_id):
-        response = self.http.get(
-            '{}/v2/lbaas/listeners/{}/stats'.format(
-                self._catalog.get_endpoint_by_type(Component.Types.LOAD_BALANCER.value), listener_id
-            )
-        )
+        response = self.http.get(self._networking_url('load-balancer', f'/lbaas/listeners/{listener_id}/stats'))
         response.raise_for_status()
         return response.json().get('stats', {})
 
     def get_load_balancer_pools(self, project_id):
         params = {'project_id': project_id}
         return self.make_paginated_request(
-            '{}/v2/lbaas/pools'.format(self._catalog.get_endpoint_by_type(Component.Types.LOAD_BALANCER.value)),
+            self._networking_url('load-balancer', '/lbaas/pools'),
             'pools',
             'id',
             next_signifier='pools_links',
@@ -749,9 +745,7 @@ class ApiRest(Api):
     def get_load_balancer_pool_members(self, pool_id, project_id):
         params = {'project_id': project_id}
         return self.make_paginated_request(
-            '{}/v2/lbaas/pools/{}/members'.format(
-                self._catalog.get_endpoint_by_type(Component.Types.LOAD_BALANCER.value), pool_id
-            ),
+            self._networking_url('load-balancer', f'/lbaas/pools/{pool_id}/members'),
             'members',
             'id',
             next_signifier='members_links',
@@ -762,9 +756,7 @@ class ApiRest(Api):
     def get_load_balancer_healthmonitors(self, project_id):
         params = {'project_id': project_id}
         return self.make_paginated_request(
-            '{}/v2/lbaas/healthmonitors'.format(
-                self._catalog.get_endpoint_by_type(Component.Types.LOAD_BALANCER.value)
-            ),
+            self._networking_url('load-balancer', '/lbaas/healthmonitors'),
             'healthmonitors',
             'id',
             next_signifier='healthmonitors_links',
@@ -775,7 +767,7 @@ class ApiRest(Api):
     def get_load_balancer_quotas(self, project_id):
         params = {'project_id': project_id}
         response = self.http.get(
-            '{}/v2/lbaas/quotas'.format(self._catalog.get_endpoint_by_type(Component.Types.LOAD_BALANCER.value)),
+            self._networking_url('load-balancer', '/lbaas/quotas'),
             params=params,
         )
         response.raise_for_status()
@@ -784,7 +776,7 @@ class ApiRest(Api):
     def get_load_balancer_amphorae(self, project_id):
         params = {'project_id': project_id}
         return self.make_paginated_request(
-            '{}/v2/octavia/amphorae'.format(self._catalog.get_endpoint_by_type(Component.Types.LOAD_BALANCER.value)),
+            self._networking_url('load-balancer', '/octavia/amphorae'),
             'amphorae',
             'id',
             next_signifier='amphorae_links',
@@ -792,11 +784,7 @@ class ApiRest(Api):
         )
 
     def get_load_balancer_amphora_stats(self, amphora_id):
-        response = self.http.get(
-            '{}/v2/octavia/amphorae/{}/stats'.format(
-                self._catalog.get_endpoint_by_type(Component.Types.LOAD_BALANCER.value), amphora_id
-            )
-        )
+        response = self.http.get(self._networking_url('load-balancer', f'/octavia/amphorae/{amphora_id}/stats'))
         response.raise_for_status()
         return response.json().get('amphora_stats', [])
 

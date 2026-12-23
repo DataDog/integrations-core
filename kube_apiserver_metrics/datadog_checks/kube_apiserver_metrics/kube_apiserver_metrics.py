@@ -2,7 +2,9 @@
 # All rights reserved
 # Licensed under a 3-clause BSD style license (see LICENSE)
 from copy import deepcopy
+from functools import partial
 from re import match, search, sub
+from typing import Any
 
 from datadog_checks.base.checks.openmetrics import OpenMetricsBaseCheck
 from datadog_checks.base.errors import CheckException
@@ -95,6 +97,8 @@ class KubeAPIServerMetricsCheck(SliMetricsScraperMixin, OpenMetricsBaseCheck):
     See https://github.com/kubernetes/apiserver
     """
 
+    AGNOSTIC_HTTP_CLIENT = True
+
     DEFAULT_METRIC_LIMIT = 0
     # Set up metrics_transformers
     metric_transformers = {}
@@ -131,6 +135,11 @@ class KubeAPIServerMetricsCheck(SliMetricsScraperMixin, OpenMetricsBaseCheck):
             default_namespace="kube_apiserver",
         )
 
+        # The base check resolves `possible_prometheus_urls` in a check initialization, once the config provider
+        # is known, so `prometheus_url` and the settings derived from it are only available after it.
+        self.check_initializations.append(partial(self._configure_instances, instances))
+
+    def _configure_instances(self, instances: list[dict[str, Any]] | None) -> None:
         if instances is not None:
             for instance in instances:
                 url = instance.get('health_url')

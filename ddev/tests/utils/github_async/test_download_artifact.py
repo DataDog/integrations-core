@@ -64,10 +64,10 @@ async def test_download_artifact_reports_invalid_redirect(
     assert observer.attempts[0].error is exc_info.value
 
 
-async def test_download_artifact_authentication_error_remains_actionable(tmp_path) -> None:
+async def test_download_artifact_reports_authentication_error(tmp_path) -> None:
     client = make_client(httpx.MockTransport(lambda request: httpx.Response(403)))
 
-    with pytest.raises(GitHubAuthenticationError, match="ddev config set github.token"):
+    with pytest.raises(GitHubAuthenticationError, match="GitHub denied"):
         await client.download_artifact("/repos/o/r/actions/artifacts/1/zip", tmp_path / "out")
 
 

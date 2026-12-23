@@ -1,13 +1,15 @@
 # (C) Datadog, Inc. 2021-present
 # All rights reserved
 # Licensed under a 3-clause BSD style license (see LICENSE)
+import json
 import os
+from collections.abc import Callable
 from copy import deepcopy
+from typing import Any
 
 import pytest
 
 from datadog_checks.dev import get_here
-from datadog_checks.dev.http import MockResponse
 from datadog_checks.ecs_fargate import FargateCheck
 
 HERE = get_here()
@@ -80,41 +82,44 @@ EXTRA_NETWORK_METRICS = [
 ]
 
 
-def mocked_requests_get_linux(*args, **kwargs):
-    # v2
-    if args[0].endswith("/metadata"):
-        return MockResponse(file_path=os.path.join(HERE, 'fixtures', 'metadata.json'))
-    elif args[0].endswith("/stats"):
-        return MockResponse(file_path=os.path.join(HERE, 'fixtures', LINUX_STATS_FIXTURE))
-    else:
-        return MockResponse(status_code=404)
+V2_METADATA_URL = 'http://169.254.170.2/v2/metadata'
+V2_STATS_URL = 'http://169.254.170.2/v2/stats'
+# Tests that emulate API v4 set ECS_CONTAINER_METADATA_URI_V4 to this endpoint.
+V4_ENDPOINT = 'http://169.254.170.2/v4/xxx-xxx'
+V4_METADATA_URL = V4_ENDPOINT + '/task'
+V4_STATS_URL = V4_ENDPOINT + '/task/stats'
 
 
-def mocked_requests_get_linux_v4(*args, **kwargs):
-    if args[0].endswith("/task"):
-        return MockResponse(file_path=os.path.join(HERE, 'fixtures', 'metadata_v4.json'))
-    elif args[0].endswith("/task/stats"):
-        return MockResponse(file_path=os.path.join(HERE, 'fixtures', LINUX_STATS_FIXTURE_V4))
-    else:
-        return MockResponse(status_code=404)
+def load_fixture(name: str) -> Any:
+    with open(os.path.join(HERE, 'fixtures', name)) as f:
+        return json.load(f)
 
 
-def mocked_requests_get_windows(*args, **kwargs):
-    if args[0].endswith("/metadata"):
-        return MockResponse(file_path=os.path.join(HERE, 'fixtures', 'metadata.json'))
-    elif args[0].endswith("/stats"):
-        return MockResponse(file_path=os.path.join(HERE, 'fixtures', WINDOWS_STATS_FIXTURE))
-    else:
-        return MockResponse(status_code=404)
+def serve_fixtures(
+    fake_http_response: Callable[..., Any],
+    metadata_url: str,
+    metadata_fixture: str,
+    stats_url: str,
+    stats_fixture: str,
+) -> None:
+    fake_http_response(metadata_url, json_data=load_fixture(metadata_fixture))
+    fake_http_response(stats_url, json_data=load_fixture(stats_fixture))
 
 
-def mocked_requests_get_sys_delta(*args, **kwargs):
-    if args[0].endswith("/metadata"):
-        return MockResponse(file_path=os.path.join(HERE, 'fixtures', 'metadata.json'))
-    elif args[0].endswith("/stats"):
-        return MockResponse(file_path=os.path.join(HERE, 'fixtures', 'stats_wrong_system_delta.json'))
-    else:
-        return MockResponse(status_code=404)
+def serve_linux(fake_http_response: Callable[..., Any]) -> None:
+    serve_fixtures(fake_http_response, V2_METADATA_URL, 'metadata.json', V2_STATS_URL, LINUX_STATS_FIXTURE)
+
+
+def serve_linux_v4(fake_http_response: Callable[..., Any]) -> None:
+    serve_fixtures(fake_http_response, V4_METADATA_URL, 'metadata_v4.json', V4_STATS_URL, LINUX_STATS_FIXTURE_V4)
+
+
+def serve_windows(fake_http_response: Callable[..., Any]) -> None:
+    serve_fixtures(fake_http_response, V2_METADATA_URL, 'metadata.json', V2_STATS_URL, WINDOWS_STATS_FIXTURE)
+
+
+def serve_sys_delta(fake_http_response: Callable[..., Any]) -> None:
+    serve_fixtures(fake_http_response, V2_METADATA_URL, 'metadata.json', V2_STATS_URL, 'stats_wrong_system_delta.json')
 
 
 def mocked_get_tags(entity, _):

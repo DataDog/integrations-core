@@ -5,6 +5,7 @@
 from __future__ import unicode_literals
 
 import concurrent
+import json
 import logging
 import os
 import re
@@ -21,6 +22,7 @@ from datadog_checks.sqlserver.database_metrics.xe_session_metrics import XE_EVEN
 from datadog_checks.sqlserver.deadlocks import (
     PAYLOAD_QUERY_SIGNATURE,
     PAYLOAD_TIMESTAMP,
+    PAYLOAD_XML,
     Deadlocks,
     NoXESessionError,
 )
@@ -280,6 +282,66 @@ def test_missing_xe_session_returns_no_deadlocks(deadlocks_collection_instance):
     assert deadlocks_obj._last_deadlock_timestamp == last_deadlock_timestamp
 
 
+@pytest.mark.unit
+def test_deadlock_payloads_fit_in_max_payload_size(deadlocks_collection_instance):
+    deadlocks_obj = _get_deadlock_obj(deadlocks_collection_instance)
+    max_bytes = 20_000
+    deadlocks_obj._deadlock_payload_max_bytes = max_bytes
+
+    def deadlock_row(timestamp, xml_size):
+        # Non-ASCII characters take more bytes than characters once serialized.
+        return {PAYLOAD_TIMESTAMP: timestamp, PAYLOAD_XML: 'é' * xml_size, PAYLOAD_QUERY_SIGNATURE: []}
+
+    rows = [deadlock_row(f'2024-09-20T12:07:0{i}', 3_000) for i in range(8)]
+    oversized_row = deadlock_row('2024-09-20T12:07:10', max_bytes)
+    rows.insert(3, oversized_row)
+
+    with (
+        patch.object(deadlocks_obj, '_create_deadlock_rows', return_value=rows),
+        patch.object(deadlocks_obj._check, 'database_monitoring_query_activity') as submit,
+    ):
+        deadlocks_obj.collect_deadlocks()
+
+    payloads = [call.args[0] for call in submit.call_args_list]
+    assert len(payloads) > 1, "The deadlocks should be split across payloads"
+    for payload in payloads:
+        payload_bytes = payload if isinstance(payload, bytes) else payload.encode()
+        assert len(payload_bytes) <= max_bytes
+    sent_timestamps = [
+        row[PAYLOAD_TIMESTAMP] for payload in payloads for row in json.loads(payload)['sqlserver_deadlocks']
+    ]
+    assert sent_timestamps == [row[PAYLOAD_TIMESTAMP] for row in rows if row is not oversized_row]
+
+
+@pytest.mark.unit
+@pytest.mark.parametrize('json_impl', ['default', 'stdlib'])
+def test_deadlock_payload_split_at_exact_size(deadlocks_collection_instance, json_impl):
+    deadlocks_obj = _get_deadlock_obj(deadlocks_collection_instance)
+    rows = [
+        {PAYLOAD_TIMESTAMP: f'2024-09-20T12:07:0{i}', PAYLOAD_XML: 'é' * 100, PAYLOAD_QUERY_SIGNATURE: []}
+        for i in range(3)
+    ]
+
+    def send_payloads(max_bytes):
+        deadlocks_obj._deadlock_payload_max_bytes = max_bytes
+        with (
+            patch.object(deadlocks_obj, '_create_deadlock_rows', return_value=rows),
+            patch.object(deadlocks_obj._check, 'database_monitoring_query_activity') as submit,
+            patch('datadog_checks.sqlserver.deadlocks.time', return_value=1726834036.647),
+        ):
+            if json_impl == 'stdlib':
+                with patch('datadog_checks.sqlserver.deadlocks.json', json):
+                    deadlocks_obj.collect_deadlocks()
+            else:
+                deadlocks_obj.collect_deadlocks()
+        return [call.args[0] for call in submit.call_args_list]
+
+    (payload,) = send_payloads(10**6)
+    exact_bytes = len(payload)
+    assert len(send_payloads(exact_bytes)) == 1
+    assert len(send_payloads(exact_bytes - 1)) == 2
+
+
 def test_deadlock_xml_bad_format(deadlocks_collection_instance):
     test_xml = """
     <event name="xml_deadlock_report" package="sqlserver" timestamp="2024-08-20T08:30:35.762Z">
@@ -377,6 +439,76 @@ def test_deadlock_calls_obfuscator(deadlocks_collection_instance):
         result_string = result_string.replace('\t', '').replace('\n', '')
         result_string = re.sub(r'\s{2,}', ' ', result_string)
         assert expected_xml_string == result_string
+
+
+@pytest.mark.parametrize(
+    'first_frame, second_frame, expected_sql',
+    [
+        pytest.param('SELECT 1', 'SELECT 2', 'SELECT 1', id='first_frame'),
+        pytest.param('\n  unknown\n  ', 'SELECT 2', 'SELECT 2', id='skips_padded_unknown_frame'),
+        pytest.param('\n  unknown\n  ', '\n  unknown\n  ', 'SELECT 3', id='falls_back_to_inputbuf'),
+    ],
+)
+def test_deadlock_signature_source(deadlocks_collection_instance, first_frame, second_frame, expected_sql):
+    root = ET.fromstring(
+        f"""
+        <deadlock>
+          <process-list>
+            <process spid="51">
+              <executionStack>
+                <frame>{first_frame}</frame>
+                <frame>{second_frame}</frame>
+              </executionStack>
+              <inputbuf>SELECT 3</inputbuf>
+            </process>
+          </process-list>
+        </deadlock>
+        """
+    )
+    deadlocks_obj = _get_deadlock_obj(deadlocks_collection_instance)
+
+    with (
+        patch.object(deadlocks_obj, 'obfuscate_no_except_wrapper', side_effect=lambda sql: sql.strip()),
+        patch('datadog_checks.sqlserver.deadlocks.compute_sql_signature', side_effect=lambda sql: f'sig:{sql}'),
+    ):
+        signatures = deadlocks_obj._obfuscate_xml(root)
+
+    assert signatures == [{'spid': 51, 'signature': f'sig:{expected_sql}'}]
+
+
+@pytest.mark.parametrize(
+    'second_spid_attribute',
+    ['spid="51"', 'spid="not-an-int"', ''],
+    ids=['duplicate', 'non_integer', 'missing'],
+)
+def test_deadlock_skipped_signatures_are_still_obfuscated(deadlocks_collection_instance, second_spid_attribute):
+    root = ET.fromstring(
+        f"""
+        <deadlock>
+          <process-list>
+            <process spid="51">
+              <executionStack><frame>SELECT 1</frame></executionStack>
+              <inputbuf>SELECT 1</inputbuf>
+            </process>
+            <process {second_spid_attribute}>
+              <executionStack><frame>SELECT 2</frame></executionStack>
+              <inputbuf>SELECT 2</inputbuf>
+            </process>
+          </process-list>
+        </deadlock>
+        """
+    )
+    deadlocks_obj = _get_deadlock_obj(deadlocks_collection_instance)
+
+    with (
+        patch.object(deadlocks_obj, 'obfuscate_no_except_wrapper', side_effect=lambda sql: f'obfuscated:{sql}'),
+        patch('datadog_checks.sqlserver.deadlocks.compute_sql_signature', side_effect=lambda sql: f'sig:{sql}'),
+    ):
+        signatures = deadlocks_obj._obfuscate_xml(root)
+
+    assert signatures == [{'spid': 51, 'signature': 'sig:obfuscated:SELECT 1'}]
+    sql_texts = [element.text for element in root.iter() if element.tag in ('frame', 'inputbuf')]
+    assert sql_texts == ['obfuscated:SELECT 1'] * 2 + ['obfuscated:SELECT 2'] * 2
 
 
 @pytest.mark.unit

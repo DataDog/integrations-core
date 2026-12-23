@@ -538,6 +538,7 @@ files:
             type: integer
             example: 10000
           fleet_configurable: true
+      fleet_configurable: true
     - name: db_fragmentation_object_names
       description: |
         Fragmentation metrics normally emit metrics for all objects within a database.
@@ -1081,7 +1082,8 @@ files:
             type: boolean
             example: false
             display_default: false
-          fleet_configurable: false
+          fleet_configurable: true
+      fleet_configurable: true
     - name: log_unobfuscated_queries
       hidden: true
       description: |
@@ -1159,7 +1161,8 @@ files:
       options:
         - name: enabled
           description: |
-            Enable schema collection. Requires `dbm: true`. Defaults to false.
+            Enable schema collection. Requires either `dbm: true` or `data_observability.enabled: true`.
+            Defaults to false.
           value:
             type: boolean
             example: false
@@ -1246,7 +1249,8 @@ files:
       options:
         - name: enabled
           description: |
-            Enable schema collection. Requires `dbm: true`. Defaults to false.
+            Enable schema collection. Requires either `dbm: true` or `data_observability.enabled: true`.
+            Defaults to false.
           value:
             type: boolean
             example: false
