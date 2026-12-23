@@ -148,12 +148,17 @@ def test_httpx2_response_headers_stay_out_of_agent_logs(
     )
 
 
-def test_selected_backend_is_used_by_secondary_client(endpoint, monkeypatch):
-    # Creating clients with separate scraper settings must not drop the check's backend selection.
+@pytest.fixture
+def forbid_requests_transport(monkeypatch: pytest.MonkeyPatch) -> None:
     def fail_requests_transport(*args: object, **kwargs: object) -> None:
         pytest.fail('This request selected httpx2 but used the Requests transport')
 
     monkeypatch.setattr(requests.adapters.HTTPAdapter, 'send', fail_requests_transport)
+
+
+@pytest.mark.usefixtures('forbid_requests_transport')
+def test_selected_backend_is_used_by_secondary_client(endpoint):
+    # Creating clients with separate scraper settings must not drop the check's backend selection.
     check = NeutralCheck('test', {'http_backend': 'httpx2'}, [{}])
     client = check.create_http_client(instance={'skip_proxy': True}, init_config={})
     try:
@@ -191,9 +196,8 @@ def test_unknown_backend_fails_instead_of_falling_back():
         check.create_http_client()
 
 
-@pytest.mark.parametrize('configuration', [{}, {'http_backend': 'httpx2'}], ids=['default', 'legacy-ignores-selection'])
-def test_legacy_contract_remains_requests(endpoint, configuration):
-    check = AgentCheck('test', {}, [{'skip_proxy': True, **configuration}])
+def test_legacy_contract_remains_requests(endpoint):
+    check = AgentCheck('test', {}, [{'skip_proxy': True, 'http_backend': 'httpx2'}])
     try:
         response = check.http.get(f'{endpoint}/missing')
         assert isinstance(response, requests.Response)
@@ -261,11 +265,8 @@ def test_reads_translate_timeout_after_response_headers(client, endpoint):
 
 @pytest.mark.integration
 @pytest.mark.skipif(ON_WINDOWS, reason='AF_UNIX is not supported by Python on Windows')
-def test_unix_socket_request_over_httpx2(uds_path: str, monkeypatch: pytest.MonkeyPatch):
-    def fail_requests_transport(*args: object, **kwargs: object) -> None:
-        pytest.fail('The Unix socket request used the Requests transport')
-
-    monkeypatch.setattr(requests.adapters.HTTPAdapter, 'send', fail_requests_transport)
+@pytest.mark.usefixtures('forbid_requests_transport')
+def test_unix_socket_request_over_httpx2(uds_path: str):
     check = NeutralCheck('test', {}, [{'http_backend': 'httpx2'}])
     try:
         response = check.http.get(f'unix://{uds_path}/info')
@@ -297,7 +298,19 @@ def test_unsupported_proxy_fails_before_connecting(scheme, monkeypatch):
         check.http.close()
 
 
-def test_host_header_tls_override_fails_before_connecting(monkeypatch):
+@pytest.mark.parametrize(
+    ('url', 'host'),
+    [
+        ('https://origin.test', 'other.test'),
+        ('https://origin.test:8443', 'origin.test:8443'),
+        ('https://origin.test', '[origin.test]'),
+        ('https://[::1]:8443', '[::1]:8443'),
+        ('https://[::1]', '[::2]'),
+        ('https://[::1]', '[::1'),
+        ('https://[::1]', '[[::1]]'),
+    ],
+)
+def test_host_header_tls_override_fails_before_connecting(monkeypatch, url: str, host: str):
     def no_transport(*args: object, **kwargs: object) -> None:
         pytest.fail('The backend tried to send with an unsupported TLS identity override')
 
@@ -310,22 +323,19 @@ def test_host_header_tls_override_fails_before_connecting(monkeypatch):
             {
                 'http_backend': 'httpx2',
                 'tls_use_host_header': True,
-                'headers': {'Host': 'other.test'},
+                'headers': {'Host': host},
             }
         ],
     )
     try:
         with pytest.raises(ConfigurationError, match='tls_use_host_header'):
-            check.http.get('https://origin.test?api_key=test-key')
+            check.http.get(url)
     finally:
         check.http.close()
 
 
-def test_auth_retry_uses_selected_transport(endpoint, monkeypatch):
-    def fail_requests_transport(*args: object, **kwargs: object) -> None:
-        pytest.fail('Digest retry did not use the selected httpx2 transport')
-
-    monkeypatch.setattr(requests.adapters.HTTPAdapter, 'send', fail_requests_transport)
+@pytest.mark.usefixtures('forbid_requests_transport')
+def test_auth_retry_uses_selected_transport(endpoint):
     check = NeutralCheck(
         'test', {}, [{'http_backend': 'httpx2', 'auth_type': 'digest', 'username': 'user', 'password': 'pass'}]
     )
@@ -338,11 +348,8 @@ def test_auth_retry_uses_selected_transport(endpoint, monkeypatch):
         check.http.close()
 
 
+@pytest.mark.usefixtures('forbid_requests_transport')
 def test_oauth_token_fetch_uses_selected_transport(endpoint, monkeypatch):
-    def fail_requests_transport(*args: object, **kwargs: object) -> None:
-        pytest.fail('Token fetch did not use the selected httpx2 transport')
-
-    monkeypatch.setattr(requests.adapters.HTTPAdapter, 'send', fail_requests_transport)
     monkeypatch.setenv('OAUTHLIB_INSECURE_TRANSPORT', '1')
     check = NeutralCheck(
         'test',
@@ -369,11 +376,8 @@ def test_oauth_token_fetch_uses_selected_transport(endpoint, monkeypatch):
         check.http.close()
 
 
+@pytest.mark.usefixtures('forbid_requests_transport')
 def test_dcos_token_fetch_uses_selected_transport(endpoint: str, monkeypatch: pytest.MonkeyPatch):
-    def fail_requests_transport(*args: object, **kwargs: object) -> None:
-        pytest.fail('The DC/OS token fetch used the Requests transport')
-
-    monkeypatch.setattr(requests.adapters.HTTPAdapter, 'send', fail_requests_transport)
     monkeypatch.setenv('no_proxy', '127.0.0.1')
     check = NeutralCheck(
         'test',

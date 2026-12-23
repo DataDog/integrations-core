@@ -5,13 +5,16 @@ import base64
 import datetime
 import json
 import logging
+import socket
 import ssl
 import subprocess
 import sys
 from collections.abc import Iterator
 from contextlib import closing, contextmanager
+from errno import EADDRNOTAVAIL, EAFNOSUPPORT
 from functools import partial
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from ipaddress import IPv6Address
 from pathlib import Path
 from threading import Thread
 
@@ -603,6 +606,49 @@ def test_tls_server_name_overrides_sni_and_verification_without_changing_host(tm
             http.close()
     assert handshakes == ['localhost']
     assert server.headers[0]['Host'] == f'127.0.0.1:{server.server_port}'
+
+
+def test_httpx2_accepts_host_header_matching_ipv6_url(tmp_path: Path):
+    class IPv6Server(ThreadingHTTPServer):
+        address_family = socket.AF_INET6
+
+    try:
+        server = IPv6Server(('::1', 0), RecordingHandler)
+    except OSError as exc:
+        if exc.errno in (EADDRNOTAVAIL, EAFNOSUPPORT):
+            pytest.skip('IPv6 loopback is unavailable')
+        raise
+
+    with server:
+        key = private_key()
+        name = cert_name('::1')
+        cert = (
+            cert_builder(name, name, key)
+            .add_extension(x509.SubjectAlternativeName([x509.IPAddress(IPv6Address('::1'))]), critical=False)
+            .sign(key, hashes.SHA256())
+        )
+        cert_path, key_path = tmp_path / 'cert.pem', tmp_path / 'key.pem'
+        write_cert(cert_path, cert)
+        write_key(key_path, key)
+        server.headers = []
+        server.body = b'ok'
+        handshakes = []
+        context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        context.load_cert_chain(cert_path, key_path)
+        context.set_servername_callback(lambda socket, name, context: handshakes.append(name))
+        server.socket = context.wrap_socket(server.socket, server_side=True)
+
+        instance = {
+            'headers': {'Host': '[::1]'},
+            'tls_use_host_header': True,
+            'tls_ca_cert': str(cert_path),
+            'skip_proxy': True,
+        }
+        with run_server(server), closing(create_http_client(instance, {}, agnostic=True, backend='httpx2')) as client:
+            assert client.get(f'https://[::1]:{server.server_port}').text == 'ok'
+
+    assert server.headers[0]['Host'] == '[::1]'
+    assert handshakes == [None]
 
 
 def test_proxy_verification_and_server_name_are_not_generic_instance_options():

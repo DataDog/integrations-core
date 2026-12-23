@@ -190,8 +190,11 @@ class HTTPX2Adapter(HTTPAdapter):
             if tls_config is None:
                 tls_config = {'tls_verify': True, **get_tls_config_from_options({'verify': verify, 'cert': cert})}
             if self._use_host_header:
-                host_header = request.headers.get('Host')
-                if host_header and host_header.lower() != url.hostname:
+                host = (request.headers.get('Host') or '').lower()
+                hostname = url.hostname
+                # urlsplit removes IPv6 brackets; match them without accepting a port in Host.
+                same_bracketed_ipv6 = hostname is not None and ':' in hostname and host == f'[{hostname}]'
+                if host and host != hostname and not same_bracketed_ipv6:
                     raise ConfigurationError('httpx2 cannot use tls_use_host_header to override the TLS identity')
             else:
                 server_name = self._server_name
