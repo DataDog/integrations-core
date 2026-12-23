@@ -41,7 +41,13 @@ class StatsCollector(object):
         try:
             # It's expected for the loop to stop when pymqi.MQMIError is raised with reason MQRC_NO_MSG_AVAILABLE.
             while True:
-                bin_message = queue.get()
+                if self.config.convert_endianness:
+                    # MQGET writes message IDs into the descriptor, so start fresh for each read.
+                    md = pymqi.MD(Encoding=pymqi.CMQC.MQENC_NATIVE, CodedCharSetId=1208)  # UTF-8 for PCF strings
+                    gmo = pymqi.GMO(Options=pymqi.CMQC.MQGMO_NO_WAIT | pymqi.CMQC.MQGMO_CONVERT)
+                    bin_message = queue.get(None, md, gmo)
+                else:
+                    bin_message = queue.get()
                 self.log.trace('Stats binary message: %s', bin_message)
 
                 message, header = pymqi.PCFExecute.unpack(bin_message)
