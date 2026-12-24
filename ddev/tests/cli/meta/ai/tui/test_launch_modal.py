@@ -839,6 +839,14 @@ async def test_path_autocomplete_keeps_text_on_escape_with_no_candidates(make_la
         assert inp.value == "nonexistent-output-dir"
 
 
+class SingleFlowLookup:
+    def __init__(self, flow) -> None:
+        self._flow = flow
+
+    def get_flow(self, _name: str):
+        return self._flow
+
+
 def _core_engine() -> ConfigurationEngine:
     phase_registry = PhaseRegistry()
     phase_registry.register_from(CORE_PHASES_DIR, CORE_PHASES_PACKAGE)
@@ -852,315 +860,250 @@ def _core_engine() -> ConfigurationEngine:
     )
 
 
-async def test_manual_and_json_file_inputs_match_for_api_flow(make_launch_modal_app, large_terminal, tmp_path):
-    engine = _core_engine()
-    api_flow = engine.get_flow("api")
+def _declared_inputs(flow) -> list[FlowInput]:
     built_in_names = {item.name for item in BUILT_IN_FLOW_INPUTS}
-    declared_inputs = [item for item in api_flow.inputs if item.name not in built_in_names]
+    return [item for item in flow.inputs if item.name not in built_in_names]
 
-    app = make_launch_modal_app(declared_inputs)
+
+async def _submit_launch_modal(app, large_terminal, *, values: dict[str, str] | None = None, before_submit=None):
     async with app.run_test(size=large_terminal) as pilot:
         await pilot.pause()
-        app.screen.query_one("#input-integration", Input).value = "Acme Cloud"
+        if before_submit is not None:
+            await before_submit(app.screen, pilot)
+        for widget_id, text in (values or {}).items():
+            app.screen.query_one(f"#{widget_id}", Input).value = text
         await pilot.click("#btn-launch")
         await pilot.pause()
-        manual_values = app.dismiss_result
+        return app.dismiss_result
 
-    input_file = tmp_path / "api.json"
-    input_file.write_text(
-        json.dumps(
-            {
-                "version": 1,
-                "flow": "api",
-                "inputs": {
-                    "integration": "Acme Cloud",
-                    "prd": "./prd.md",
-                },
-            }
-        ),
-        encoding="utf-8",
+
+def _load_json_inputs(
+    tmp_path: Path, filename: str, flow_lookup, *, payload: dict[str, object] | None = None, raw_json: str | None = None
+):
+    input_file = tmp_path / filename
+    content = raw_json if raw_json is not None else json.dumps(payload)
+    input_file.write_text(content, encoding="utf-8")
+    return load_flow_inputs(input_file, flow_lookup).values
+
+
+async def test_manual_and_json_file_inputs_match_for_api_flow(make_launch_modal_app, large_terminal, tmp_path):
+    engine = _core_engine()
+    app = make_launch_modal_app(_declared_inputs(engine.get_flow("api")))
+    manual_values = await _submit_launch_modal(app, large_terminal, values={"input-integration": "Acme Cloud"})
+    file_values = _load_json_inputs(
+        tmp_path,
+        "api.json",
+        engine,
+        payload={"version": 1, "flow": "api", "inputs": {"integration": "Acme Cloud", "prd": "./prd.md"}},
     )
-    loaded = load_flow_inputs(input_file, engine)
 
-    assert loaded.values == manual_values
+    assert file_values == manual_values
 
 
 async def test_manual_and_json_file_inputs_match_for_openmetrics_flow(make_launch_modal_app, large_terminal, tmp_path):
     engine = _core_engine()
-    om_flow = engine.get_flow("openmetrics")
-    built_in_names = {item.name for item in BUILT_IN_FLOW_INPUTS}
-    declared_inputs = [item for item in om_flow.inputs if item.name not in built_in_names]
+    app = make_launch_modal_app(_declared_inputs(engine.get_flow("openmetrics")))
 
-    app = make_launch_modal_app(declared_inputs)
-    async with app.run_test(size=large_terminal) as pilot:
+    async def add_second_endpoint(screen, pilot):
+        await pilot.click(button_labeled(screen, "+ Add Endpoint"))
         await pilot.pause()
-        app.screen.query_one("#input-endpoints-item-0-name", Input).value = "app"
-        app.screen.query_one("#input-endpoints-item-0-url", Input).value = "http://localhost:9100/metrics"
-        await pilot.click(button_labeled(app.screen, "+ Add Endpoint"))
-        await pilot.pause()
-        app.screen.query_one("#input-endpoints-item-1-name", Input).value = "jobs"
-        app.screen.query_one("#input-endpoints-item-1-url", Input).value = "http://localhost:9200/metrics"
-        app.screen.query_one("#input-integration", Input).value = "Acme Exporter"
-        await pilot.click("#btn-launch")
-        await pilot.pause()
-        manual_values = app.dismiss_result
 
-    input_file = tmp_path / "openmetrics.json"
-    input_file.write_text(
-        json.dumps(
-            {
-                "version": 1,
-                "flow": "openmetrics",
-                "inputs": {
-                    "integration": "Acme Exporter",
-                    "prd": "./prd.md",
-                    "endpoints": [
-                        {"name": "app", "url": "http://localhost:9100/metrics"},
-                        {"name": "jobs", "url": "http://localhost:9200/metrics"},
-                    ],
-                },
-            }
-        ),
-        encoding="utf-8",
+    manual_values = await _submit_launch_modal(
+        app,
+        large_terminal,
+        before_submit=add_second_endpoint,
+        values={
+            "input-endpoints-item-0-name": "app",
+            "input-endpoints-item-0-url": "http://localhost:9100/metrics",
+            "input-endpoints-item-1-name": "jobs",
+            "input-endpoints-item-1-url": "http://localhost:9200/metrics",
+            "input-integration": "Acme Exporter",
+        },
     )
-    loaded = load_flow_inputs(input_file, engine)
+    file_values = _load_json_inputs(
+        tmp_path,
+        "openmetrics.json",
+        engine,
+        payload={
+            "version": 1,
+            "flow": "openmetrics",
+            "inputs": {
+                "integration": "Acme Exporter",
+                "prd": "./prd.md",
+                "endpoints": [
+                    {"name": "app", "url": "http://localhost:9100/metrics"},
+                    {"name": "jobs", "url": "http://localhost:9200/metrics"},
+                ],
+            },
+        },
+    )
 
-    assert loaded.values == manual_values
+    assert file_values == manual_values
 
 
 async def test_manual_and_json_file_inputs_match_for_object_defaults_and_optional_boolean(
     make_launch_modal_app, large_terminal, tmp_path
 ):
-    declared_inputs = [
-        FlowInput.model_validate(
-            {
-                "name": "server",
-                "label": "Server",
-                "type": "object",
-                "required": False,
-                "default": {"host": "localhost", "port": 9000},
-                "fields": [
+    app = make_launch_modal_app(
+        [
+            object_flow_input(
+                name="server",
+                label="Server",
+                required=False,
+                default={"host": "localhost", "port": 9000},
+                fields=[
                     {"name": "host", "label": "Host", "type": "string", "required": True},
                     {"name": "port", "label": "Port", "type": "number", "required": False, "default": 80},
                     {"name": "tls", "label": "TLS", "type": "boolean", "required": False},
                 ],
-            }
-        ),
-        FlowInput(name="dry_run", label="Dry run", input_type=InputType.BOOLEAN, required=False),
-    ]
-
-    app = make_launch_modal_app(declared_inputs)
-    async with app.run_test(size=large_terminal) as pilot:
-        await pilot.pause()
-        app.screen.query_one("#input-server-host", Input).value = "prod.example"
-        await pilot.click("#btn-launch")
-        await pilot.pause()
-        manual_values = app.dismiss_result
-
-    class SingleFlowLookup:
-        def get_flow(self, _name: str):
-            return app.flow
-
-    input_file = tmp_path / "custom.json"
-    input_file.write_text(
-        json.dumps(
-            {
-                "version": 1,
-                "flow": "Test Flow",
-                "inputs": {
-                    "server": {"host": "prod.example"},
-                    "prd": "./prd.md",
-                },
-            }
-        ),
-        encoding="utf-8",
+            ),
+            FlowInput(name="dry_run", label="Dry run", input_type=InputType.BOOLEAN, required=False),
+        ]
     )
-    loaded = load_flow_inputs(input_file, SingleFlowLookup())
+    manual_values = await _submit_launch_modal(app, large_terminal, values={"input-server-host": "prod.example"})
+    file_values = _load_json_inputs(
+        tmp_path,
+        "custom.json",
+        SingleFlowLookup(app.flow),
+        payload={"version": 1, "flow": "Test Flow", "inputs": {"server": {"host": "prod.example"}, "prd": "./prd.md"}},
+    )
 
-    assert loaded.values == manual_values
+    assert file_values == manual_values
 
 
 async def test_manual_and_json_file_inputs_match_for_omitted_optional_object_with_child_defaults(
     make_launch_modal_app, large_terminal, tmp_path
 ):
-    declared_inputs = [
-        FlowInput.model_validate(
-            {
-                "name": "server",
-                "label": "Server",
-                "type": "object",
-                "required": False,
-                "fields": [
+    app = make_launch_modal_app(
+        [
+            object_flow_input(
+                name="server",
+                label="Server",
+                required=False,
+                fields=[
                     {"name": "name", "label": "Name", "type": "string", "required": False, "default": "  example  "},
                     {"name": "port", "label": "Port", "type": "number", "required": False, "default": 80},
                     {"name": "tls", "label": "TLS", "type": "boolean", "required": True},
                 ],
-            }
-        ),
-        FlowInput.model_validate(
-            {
-                "name": "empty_obj",
-                "label": "Empty object",
-                "type": "object",
-                "required": False,
-                "fields": [
+            ),
+            object_flow_input(
+                name="empty_obj",
+                label="Empty object",
+                required=False,
+                fields=[
                     {"name": "host", "label": "Host", "type": "string", "required": True},
                     {"name": "retries", "label": "Retries", "type": "number", "required": False},
                 ],
-            }
-        ),
-        FlowInput.model_validate(
-            {
-                "name": "extra_servers",
-                "label": "Extra servers",
-                "type": "object",
-                "multi": True,
-                "required": False,
-                "fields": [
+            ),
+            object_flow_input(
+                name="extra_servers",
+                label="Extra servers",
+                multi=True,
+                required=False,
+                fields=[
                     {"name": "port", "label": "Port", "type": "number", "required": False, "default": 80},
                     {"name": "tls", "label": "TLS", "type": "boolean", "required": False},
                 ],
-            }
-        ),
-        FlowInput(
-            name="tags",
-            label="Tags",
-            input_type=InputType.STRING,
-            multi=True,
-            required=False,
-            default=["  first  ", "second"],
-        ),
-    ]
-
-    app = make_launch_modal_app(declared_inputs)
-    async with app.run_test(size=large_terminal) as pilot:
-        await pilot.pause()
-        await pilot.click("#btn-launch")
-        await pilot.pause()
-        manual_values = app.dismiss_result
-
-    class SingleFlowLookup:
-        def get_flow(self, _name: str):
-            return app.flow
-
-    input_file = tmp_path / "omitted_optional_object.json"
-    input_file.write_text(
-        json.dumps(
-            {
-                "version": 1,
-                "flow": "Test Flow",
-                "inputs": {
-                    "prd": "./prd.md",
-                },
-            }
-        ),
-        encoding="utf-8",
+            ),
+            FlowInput(
+                name="tags",
+                label="Tags",
+                input_type=InputType.STRING,
+                multi=True,
+                required=False,
+                default=["  first  ", "second"],
+            ),
+        ]
     )
-    loaded = load_flow_inputs(input_file, SingleFlowLookup())
+    manual_values = await _submit_launch_modal(app, large_terminal)
+    file_values = _load_json_inputs(
+        tmp_path,
+        "omitted_optional_object.json",
+        SingleFlowLookup(app.flow),
+        payload={"version": 1, "flow": "Test Flow", "inputs": {"prd": "./prd.md"}},
+    )
 
-    assert loaded.values == manual_values
-    assert loaded.values["server"] == {"name": "example", "port": "80", "tls": "false"}
-    assert loaded.values["tags"] == ["first", "second"]
-    assert "empty_obj" not in loaded.values
-    assert "extra_servers" not in loaded.values
+    assert file_values == manual_values
+    assert file_values["server"] == {"name": "example", "port": "80", "tls": "false"}
+    assert file_values["tags"] == ["first", "second"]
+    assert "empty_obj" not in file_values
+    assert "extra_servers" not in file_values
 
 
 async def test_manual_and_json_file_inputs_match_when_clearing_parent_defaulted_object_fields(
     make_launch_modal_app, large_terminal, tmp_path
 ):
-    declared_inputs = [
-        FlowInput.model_validate(
-            {
-                "name": "server",
-                "label": "Server",
-                "type": "object",
-                "required": False,
-                "default": {"host": "localhost", "note": "parent-note", "tag": "parent-tag"},
-                "fields": [
+    app = make_launch_modal_app(
+        [
+            object_flow_input(
+                name="server",
+                label="Server",
+                required=False,
+                default={"host": "localhost", "note": "parent-note", "tag": "parent-tag"},
+                fields=[
                     {"name": "host", "label": "Host", "type": "string", "required": True},
                     {"name": "note", "label": "Note", "type": "string", "required": False},
                     {"name": "tag", "label": "Tag", "type": "string", "required": False, "default": "field-tag"},
                 ],
-            }
-        ),
-    ]
-
-    app = make_launch_modal_app(declared_inputs)
-    async with app.run_test(size=large_terminal) as pilot:
-        await pilot.pause()
-        app.screen.query_one("#input-server-note", Input).value = ""
-        app.screen.query_one("#input-server-tag", Input).value = ""
-        await pilot.click("#btn-launch")
-        await pilot.pause()
-        manual_values = app.dismiss_result
-
-    class SingleFlowLookup:
-        def get_flow(self, _name: str):
-            return app.flow
-
-    input_file = tmp_path / "cleared.json"
-    input_file.write_text(
-        json.dumps(
-            {
-                "version": 1,
-                "flow": "Test Flow",
-                "inputs": {
-                    "server": {"note": "", "tag": None},
-                    "prd": "./prd.md",
-                },
-            }
-        ),
-        encoding="utf-8",
+            ),
+        ]
     )
-    loaded = load_flow_inputs(input_file, SingleFlowLookup())
+    manual_values = await _submit_launch_modal(
+        app,
+        large_terminal,
+        values={"input-server-note": "", "input-server-tag": ""},
+    )
+    file_values = _load_json_inputs(
+        tmp_path,
+        "cleared.json",
+        SingleFlowLookup(app.flow),
+        payload={
+            "version": 1,
+            "flow": "Test Flow",
+            "inputs": {"server": {"note": "", "tag": None}, "prd": "./prd.md"},
+        },
+    )
 
-    assert loaded.values == manual_values
-    assert loaded.values["server"] == {"host": "localhost", "tag": "field-tag"}
+    assert file_values == manual_values
+    assert file_values["server"] == {"host": "localhost", "tag": "field-tag"}
 
 
 async def test_manual_and_json_file_inputs_match_for_numeric_precision_and_all_blank_optional_object(
     make_launch_modal_app, large_terminal, tmp_path
 ):
-    declared_inputs = [
-        FlowInput(name="large_dec", label="Large decimal", input_type=InputType.NUMBER, required=True),
-        FlowInput(name="tiny_exp", label="Tiny exponent", input_type=InputType.NUMBER, required=True),
-        FlowInput.model_validate(
-            {
-                "name": "endpoint",
-                "label": "Endpoint",
-                "type": "object",
-                "required": False,
-                "fields": [
+    app = make_launch_modal_app(
+        [
+            FlowInput(name="large_dec", label="Large decimal", input_type=InputType.NUMBER, required=True),
+            FlowInput(name="tiny_exp", label="Tiny exponent", input_type=InputType.NUMBER, required=True),
+            object_flow_input(
+                required=False,
+                fields=[
                     {"name": "url", "label": "URL", "type": "string", "required": True},
                     {"name": "retries", "label": "Retries", "type": "number", "required": False},
                 ],
-            }
-        ),
-    ]
-
-    app = make_launch_modal_app(declared_inputs)
-    async with app.run_test(size=large_terminal) as pilot:
-        await pilot.pause()
-        app.screen.query_one("#input-large_dec", Input).value = "9007199254740993.0"
-        app.screen.query_one("#input-tiny_exp", Input).value = "1e-400"
-        app.screen.query_one("#input-endpoint-url", Input).value = " "
-        await pilot.click("#btn-launch")
-        await pilot.pause()
-        manual_values = app.dismiss_result
-
-    class SingleFlowLookup:
-        def get_flow(self, _name: str):
-            return app.flow
-
-    input_file = tmp_path / "precision_and_blank.json"
-    input_file.write_text(
-        '{"version": 1, "flow": "Test Flow", "inputs": '
-        '{"large_dec": 9007199254740993.0, "tiny_exp": 1e-400, "endpoint": {"url": " "}, "prd": "./prd.md"}}',
-        encoding="utf-8",
+            ),
+        ]
     )
-    loaded = load_flow_inputs(input_file, SingleFlowLookup())
+    manual_values = await _submit_launch_modal(
+        app,
+        large_terminal,
+        values={
+            "input-large_dec": "9007199254740993.0",
+            "input-tiny_exp": "1e-400",
+            "input-endpoint-url": " ",
+        },
+    )
+    file_values = _load_json_inputs(
+        tmp_path,
+        "precision_and_blank.json",
+        SingleFlowLookup(app.flow),
+        raw_json=(
+            '{"version": 1, "flow": "Test Flow", "inputs": '
+            '{"large_dec": 9007199254740993.0, "tiny_exp": 1e-400, "endpoint": {"url": " "}, "prd": "./prd.md"}}'
+        ),
+    )
 
-    assert loaded.values == manual_values
-    assert loaded.values["large_dec"] == "9007199254740993.0"
-    assert loaded.values["tiny_exp"] == "1e-400"
-    assert "endpoint" not in loaded.values
+    assert file_values == manual_values
+    assert file_values["large_dec"] == "9007199254740993.0"
+    assert file_values["tiny_exp"] == "1e-400"
+    assert "endpoint" not in file_values

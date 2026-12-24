@@ -309,6 +309,33 @@ def _untouched_scalar_value(input_type: ScalarInputType, default: object | None)
             assert_never(unexpected)
 
 
+def _finalize_object_fields(
+    fields: list[FlowInputField],
+    field_values: Mapping[str, object | None],
+    field_path: str,
+    *,
+    omit_when_empty: bool,
+    missing_reasons: Mapping[str, str] | None = None,
+) -> dict[str, object] | None:
+    if (
+        omit_when_empty
+        and all(value is None for value in field_values.values())
+        and not any(child.required and child.input_type is InputType.BOOLEAN for child in fields)
+    ):
+        return None
+
+    prepared: dict[str, object] = {}
+    for child in fields:
+        value = field_values[child.name]
+        if value is None:
+            if child.required:
+                reason = (missing_reasons or {}).get(child.name, "required field is missing")
+                raise FlowInputError(reason, field=f"{field_path}.{child.name}")
+            continue
+        prepared[child.name] = value
+    return prepared
+
+
 def _prepare_default_object(
     fields: list[FlowInputField],
     object_default: object | None,
@@ -318,17 +345,7 @@ def _prepare_default_object(
         child.name: _untouched_scalar_value(child.input_type, default_for_object_field(object_default, child))
         for child in fields
     }
-    if object_default is None and all(value is None for value in field_values.values()):
-        return None
-    prepared: dict[str, object] = {}
-    for child in fields:
-        value = field_values[child.name]
-        if value is None:
-            if child.required:
-                raise FlowInputError("required field is missing", field=f"{field_path}.{child.name}")
-            continue
-        prepared[child.name] = value
-    return prepared
+    return _finalize_object_fields(fields, field_values, field_path, omit_when_empty=object_default is None)
 
 
 def _prepare_input_value(
@@ -446,22 +463,13 @@ def _prepare_object_value(
         )
         missing_reasons[child.name] = "required value cannot be empty"
 
-    if (
-        omit_when_empty
-        and all(value is None for value in field_values.values())
-        and not any(child.required and child.input_type is InputType.BOOLEAN for child in fields)
-    ):
-        return None
-
-    prepared: dict[str, object] = {}
-    for child in fields:
-        value = field_values[child.name]
-        if value is None:
-            if child.required:
-                raise FlowInputError(missing_reasons[child.name], field=f"{field_path}.{child.name}")
-            continue
-        prepared[child.name] = value
-    return prepared
+    return _finalize_object_fields(
+        fields,
+        field_values,
+        field_path,
+        omit_when_empty=omit_when_empty,
+        missing_reasons=missing_reasons,
+    )
 
 
 def _validate_utf8_text(value: str, *, field_path: str) -> None:

@@ -67,6 +67,63 @@ def write_json(path: Path, payload: object) -> Path:
     return path
 
 
+def _field(
+    name: str,
+    input_type: str,
+    *,
+    required: bool = True,
+    default: object | None = None,
+    as_content: bool = False,
+) -> dict[str, object]:
+    spec: dict[str, object] = {
+        "name": name,
+        "label": name.replace("_", " ").title(),
+        "type": input_type,
+        "required": required,
+    }
+    if default is not None:
+        spec["default"] = default
+    if as_content:
+        spec["as_content"] = True
+    return spec
+
+
+def _object_input(
+    name: str,
+    fields: list[dict[str, object]],
+    *,
+    required: bool = False,
+    multi: bool = False,
+    default: object | None = None,
+) -> FlowInput:
+    return FlowInput(
+        name=name,
+        label=name.replace("_", " ").title(),
+        input_type=InputType.OBJECT,
+        required=required,
+        multi=multi,
+        default=default,
+        fields=fields,
+    )
+
+
+def _openmetrics_inputs(
+    changes: dict[str, object] | None = None,
+    *,
+    drop: tuple[str, ...] = (),
+) -> dict[str, object]:
+    payload: dict[str, object] = {
+        "integration": "Acme",
+        "prd": "./prd.md",
+        "endpoints": [{"name": "a", "url": "http://1"}],
+    }
+    if changes:
+        payload.update(changes)
+    for key in drop:
+        payload.pop(key, None)
+    return payload
+
+
 # ---------------------------------------------------------------------------
 # Built-in and configured flow resolution + runtime value semantics
 # ---------------------------------------------------------------------------
@@ -404,142 +461,44 @@ def test_rejects_invalid_envelope_without_echoing_sensitive_values(tmp_path, pay
 
 
 @pytest.mark.parametrize(
-    "inputs_payload,expected_field",
+    "changes,drop,expected_field",
     [
+        ({"extra": "SECRET_VALUE"}, (), "inputs.extra"),
         (
             {
-                "integration": "Acme",
-                "prd": "./prd.md",
-                "endpoints": [{"name": "a", "url": "http://1"}],
-                "extra": "SECRET_VALUE",
-            },
-            "inputs.extra",
-        ),
-        (
-            {
-                "integration": "Acme",
-                "prd": "./prd.md",
                 "endpoints": [
                     {"name": "a", "url": "http://1"},
                     {"name": "b", "url": "http://2", "secret": "SECRET_VALUE"},
-                ],
+                ]
             },
+            (),
             "inputs.endpoints[1].secret",
         ),
         (
-            {
-                "integration": "Acme",
-                "prd": "./prd.md",
-                "endpoints": [
-                    {"name": "a", "url": "http://1"},
-                    {"name": "b", "url": 9200},
-                ],
-            },
+            {"endpoints": [{"name": "a", "url": "http://1"}, {"name": "b", "url": 9200}]},
+            (),
             "inputs.endpoints[1].url",
         ),
         (
-            {
-                "integration": "Acme",
-                "prd": "./prd.md",
-                "endpoints": [
-                    {"name": "a", "url": "http://1"},
-                    {"name": "b"},
-                ],
-            },
+            {"endpoints": [{"name": "a", "url": "http://1"}, {"name": "b"}]},
+            (),
             "inputs.endpoints[1].url",
         ),
         (
-            {
-                "integration": "Acme",
-                "prd": "./prd.md",
-                "endpoints": [
-                    {"name": "a", "url": "http://1"},
-                    {"name": "b", "url": "   "},
-                ],
-            },
+            {"endpoints": [{"name": "a", "url": "http://1"}, {"name": "b", "url": "   "}]},
+            (),
             "inputs.endpoints[1].url",
         ),
-        (
-            {
-                "integration": "Acme",
-                "prd": "./prd.md",
-                "endpoints": [],
-            },
-            "inputs.endpoints",
-        ),
-        (
-            {
-                "integration": "Acme",
-                "prd": "./prd.md",
-                "endpoints": "http://1",
-            },
-            "inputs.endpoints",
-        ),
-        (
-            {
-                "integration": "Acme",
-                "prd": "./prd.md",
-                "endpoints": [None],
-            },
-            "inputs.endpoints[0]",
-        ),
-        (
-            {
-                "integration": "Acme",
-                "prd": "./prd.md",
-                "endpoints": [{"name": "a", "url": "http://1"}],
-                "fanout_threshold": "100",
-            },
-            "inputs.fanout_threshold",
-        ),
-        (
-            {
-                "integration": "Acme",
-                "prd": "./prd.md",
-                "endpoints": [{"name": "a", "url": "http://1"}],
-                "fanout_threshold": True,
-            },
-            "inputs.fanout_threshold",
-        ),
-        (
-            {
-                "integration": 12345,
-                "prd": "./prd.md",
-                "endpoints": [{"name": "a", "url": "http://1"}],
-            },
-            "inputs.integration",
-        ),
-        (
-            {
-                "integration": "   ",
-                "prd": "./prd.md",
-                "endpoints": [{"name": "a", "url": "http://1"}],
-            },
-            "inputs.integration",
-        ),
-        (
-            {
-                "prd": "./prd.md",
-                "endpoints": [{"name": "a", "url": "http://1"}],
-            },
-            "inputs.integration",
-        ),
-        (
-            {
-                "integration": "Acme",
-                "prd": None,
-                "endpoints": [{"name": "a", "url": "http://1"}],
-            },
-            "inputs.prd",
-        ),
-        (
-            {
-                "integration": "Acme",
-                "prd": 42,
-                "endpoints": [{"name": "a", "url": "http://1"}],
-            },
-            "inputs.prd",
-        ),
+        ({"endpoints": []}, (), "inputs.endpoints"),
+        ({"endpoints": "http://1"}, (), "inputs.endpoints"),
+        ({"endpoints": [None]}, (), "inputs.endpoints[0]"),
+        ({"fanout_threshold": "100"}, (), "inputs.fanout_threshold"),
+        ({"fanout_threshold": True}, (), "inputs.fanout_threshold"),
+        ({"integration": 12345}, (), "inputs.integration"),
+        ({"integration": "   "}, (), "inputs.integration"),
+        ({}, ("integration",), "inputs.integration"),
+        ({"prd": None}, (), "inputs.prd"),
+        ({"prd": 42}, (), "inputs.prd"),
     ],
     ids=[
         "undeclared-input",
@@ -559,13 +518,11 @@ def test_rejects_invalid_envelope_without_echoing_sensitive_values(tmp_path, pay
         "int-for-path",
     ],
 )
-def test_rejects_invalid_openmetrics_inputs_with_field_path_and_no_secret_echo(
-    tmp_path, inputs_payload, expected_field
-):
+def test_rejects_invalid_openmetrics_inputs_with_field_path_and_no_secret_echo(tmp_path, changes, drop, expected_field):
     write(tmp_path / "prd.md", "PRD")
     input_file = write_json(
         tmp_path / "inputs.json",
-        {"version": 1, "flow": "openmetrics", "inputs": inputs_payload},
+        {"version": 1, "flow": "openmetrics", "inputs": _openmetrics_inputs(changes, drop=drop)},
     )
 
     with pytest.raises(FlowInputError) as exc_info:
@@ -626,35 +583,30 @@ def test_partial_object_and_multi_defaults_preserve_parent_precedence_and_declar
 
     flow = resolved_with_inputs(
         "defaults_flow",
-        FlowInput(
-            name="server",
-            label="Server",
-            input_type=InputType.OBJECT,
-            required=False,
-            default={"host": "localhost", "port": 9000, "token": "from-parent", "config_dir": "declared/server"},
-            fields=[
-                {"name": "host", "label": "Host", "type": "string", "required": True},
-                {"name": "port", "label": "Port", "type": "number", "required": False, "default": 80},
-                {"name": "token", "label": "Token", "type": "string", "required": True},
-                {"name": "config_dir", "label": "Config dir", "type": "path", "required": False},
-                {"name": "tls", "label": "TLS", "type": "boolean", "required": False},
+        _object_input(
+            "server",
+            [
+                _field("host", "string"),
+                _field("port", "number", required=False, default=80),
+                _field("token", "string"),
+                _field("config_dir", "path", required=False),
+                _field("tls", "boolean", required=False),
             ],
+            default={"host": "localhost", "port": 9000, "token": "from-parent", "config_dir": "declared/server"},
         ),
-        FlowInput(
-            name="endpoints",
-            label="Endpoints",
-            input_type=InputType.OBJECT,
-            multi=True,
+        _object_input(
+            "endpoints",
+            [
+                _field("host", "string"),
+                _field("port", "number", required=False, default=80),
+                _field("config_dir", "path", required=False),
+                _field("enabled", "boolean", required=False),
+            ],
             required=True,
+            multi=True,
             default=[
                 {"host": "first.local", "port": 9100, "config_dir": "declared/ep0"},
                 {"host": "second.local", "port": 9200, "config_dir": "declared/ep1"},
-            ],
-            fields=[
-                {"name": "host", "label": "Host", "type": "string", "required": True},
-                {"name": "port", "label": "Port", "type": "number", "required": False, "default": 80},
-                {"name": "config_dir", "label": "Config dir", "type": "path", "required": False},
-                {"name": "enabled", "label": "Enabled", "type": "boolean", "required": False},
             ],
         ),
         FlowInput(name="dry_run", label="Dry run", input_type=InputType.BOOLEAN, required=False),
@@ -713,33 +665,28 @@ def test_partial_object_and_multi_defaults_preserve_parent_precedence_and_declar
 def test_explicitly_cleared_object_fields_do_not_restore_parent_defaults():
     flow = resolved_with_inputs(
         "cleared_fields",
-        FlowInput(
-            name="server",
-            label="Server",
-            input_type=InputType.OBJECT,
-            required=False,
-            default={"host": "localhost", "note": "parent-note", "tag": "parent-tag", "port": 9000},
-            fields=[
-                {"name": "host", "label": "Host", "type": "string", "required": True},
-                {"name": "note", "label": "Note", "type": "string", "required": False},
-                {"name": "tag", "label": "Tag", "type": "string", "required": False, "default": "field-tag"},
-                {"name": "port", "label": "Port", "type": "number", "required": False, "default": 80},
+        _object_input(
+            "server",
+            [
+                _field("host", "string"),
+                _field("note", "string", required=False),
+                _field("tag", "string", required=False, default="field-tag"),
+                _field("port", "number", required=False, default=80),
             ],
+            default={"host": "localhost", "note": "parent-note", "tag": "parent-tag", "port": 9000},
         ),
-        FlowInput(
-            name="endpoints",
-            label="Endpoints",
-            input_type=InputType.OBJECT,
-            multi=True,
+        _object_input(
+            "endpoints",
+            [
+                _field("host", "string"),
+                _field("note", "string", required=False),
+                _field("tag", "string", required=False, default="field-tag"),
+            ],
             required=True,
+            multi=True,
             default=[
                 {"host": "a.local", "note": "ep0-note", "tag": "ep0-tag"},
                 {"host": "b.local", "note": "ep1-note", "tag": "ep1-tag"},
-            ],
-            fields=[
-                {"name": "host", "label": "Host", "type": "string", "required": True},
-                {"name": "note", "label": "Note", "type": "string", "required": False},
-                {"name": "tag", "label": "Tag", "type": "string", "required": False, "default": "field-tag"},
             ],
         ),
     )
@@ -765,17 +712,14 @@ def test_explicitly_cleared_object_fields_do_not_restore_parent_defaults():
 def test_null_optional_boolean_child_clears_parent_default_and_uses_switch_fallback():
     flow = resolved_with_inputs(
         "null_bool_child",
-        FlowInput(
-            name="server",
-            label="Server",
-            input_type=InputType.OBJECT,
-            required=False,
-            default={"host": "localhost", "tls": True, "verify": False},
-            fields=[
-                {"name": "host", "label": "Host", "type": "string", "required": True},
-                {"name": "tls", "label": "TLS", "type": "boolean", "required": False},
-                {"name": "verify", "label": "Verify", "type": "boolean", "required": False, "default": True},
+        _object_input(
+            "server",
+            [
+                _field("host", "string"),
+                _field("tls", "boolean", required=False),
+                _field("verify", "boolean", required=False, default=True),
             ],
+            default={"host": "localhost", "tls": True, "verify": False},
         ),
     )
 
@@ -802,37 +746,28 @@ def test_required_boolean_without_default_is_still_rejected_when_omitted():
 def test_omitted_optional_object_without_parent_default_aligns_with_untouched_editor():
     flow = resolved_with_inputs(
         "omitted_objects",
-        FlowInput(
-            name="server",
-            label="Server",
-            input_type=InputType.OBJECT,
-            required=False,
-            fields=[
-                {"name": "name", "label": "Name", "type": "string", "required": False, "default": "  example  "},
-                {"name": "port", "label": "Port", "type": "number", "required": False, "default": 80},
-                {"name": "tls", "label": "TLS", "type": "boolean", "required": True},
+        _object_input(
+            "server",
+            [
+                _field("name", "string", required=False, default="  example  "),
+                _field("port", "number", required=False, default=80),
+                _field("tls", "boolean"),
             ],
         ),
-        FlowInput(
-            name="empty_obj",
-            label="Empty object",
-            input_type=InputType.OBJECT,
-            required=False,
-            fields=[
-                {"name": "host", "label": "Host", "type": "string", "required": True},
-                {"name": "note", "label": "Note", "type": "string", "required": False, "default": ""},
+        _object_input(
+            "empty_obj",
+            [
+                _field("host", "string"),
+                _field("note", "string", required=False, default=""),
             ],
         ),
-        FlowInput(
-            name="extra_servers",
-            label="Extra servers",
-            input_type=InputType.OBJECT,
+        _object_input(
+            "extra_servers",
+            [
+                _field("port", "number", required=False, default=80),
+                _field("tls", "boolean", required=False),
+            ],
             multi=True,
-            required=False,
-            fields=[
-                {"name": "port", "label": "Port", "type": "number", "required": False, "default": 80},
-                {"name": "tls", "label": "TLS", "type": "boolean", "required": False},
-            ],
         ),
     )
 
@@ -842,15 +777,7 @@ def test_omitted_optional_object_without_parent_default_aligns_with_untouched_ed
 
     required_obj_flow = resolved_with_inputs(
         "req_obj",
-        FlowInput(
-            name="server",
-            label="Server",
-            input_type=InputType.OBJECT,
-            required=True,
-            fields=[
-                {"name": "port", "label": "Port", "type": "number", "required": False, "default": 80},
-            ],
-        ),
+        _object_input("server", [_field("port", "number", required=False, default=80)], required=True),
     )
     with pytest.raises(FlowInputError) as exc_info:
         prepare_flow_inputs(required_obj_flow, {})

@@ -505,91 +505,68 @@ class InputConversionError(ValueError):
         super().__init__(message)
 
 
+def _conversion_error(
+    error_path: str,
+    detail: str,
+    *,
+    message: str | None = None,
+    prefix: str = "Input",
+) -> InputConversionError:
+    return InputConversionError(
+        message if message is not None else f"{prefix} {error_path!r} {detail}",
+        error_path=error_path,
+        detail=detail,
+    )
+
+
 def _convert_boolean(error_path: str, value: object, *, prefix: str = "Input") -> str:
     if isinstance(value, bool):
         return "true" if value else "false"
     if isinstance(value, str) and (lower := value.lower()) in {"true", "false"}:
         return lower
-    raise InputConversionError(
-        f"{prefix} {error_path!r} must be a boolean",
-        error_path=error_path,
-        detail="must be a boolean",
-    )
+    raise _conversion_error(error_path, "must be a boolean", prefix=prefix)
 
 
 def _validate_number(error_path: str, value: object, *, prefix: str = "Input") -> None:
     if isinstance(value, bool):
-        raise InputConversionError(
-            f"{prefix} {error_path!r} must be a number",
-            error_path=error_path,
-            detail="must be a number",
-        )
+        raise _conversion_error(error_path, "must be a number", prefix=prefix)
     try:
         number = Decimal(str(value))
     except (InvalidOperation, ValueError):
-        raise InputConversionError(
-            f"{prefix} {error_path!r} must be a number",
-            error_path=error_path,
-            detail="must be a number",
-        ) from None
+        raise _conversion_error(error_path, "must be a number", prefix=prefix) from None
     if not number.is_finite():
-        raise InputConversionError(
-            f"{prefix} {error_path!r} must be a number",
-            error_path=error_path,
-            detail="must be a number",
-        )
+        raise _conversion_error(error_path, "must be a number", prefix=prefix)
 
 
 def _read_path_content(error_path: str, value: object) -> str:
     """Read an existing regular UTF-8 file supplied as a path input."""
-    if not isinstance(value, (str, PathLike)):
-        raise InputConversionError(
-            f"Input {error_path!r} must be a valid path",
-            error_path=error_path,
-            detail="must be a valid path",
-        )
-    raw = str(value)
-    if not raw or "\x00" in raw:
-        raise InputConversionError(
-            f"Input {error_path!r} must be a valid path",
-            error_path=error_path,
-            detail="must be a valid path",
-        )
+    if not isinstance(value, (str, PathLike)) or not (raw := str(value)) or "\x00" in raw:
+        raise _conversion_error(error_path, "must be a valid path")
     path = Path(raw)
     try:
         exists = path.exists()
         is_file = path.is_file() if exists else False
     except (OSError, ValueError) as error:
-        raise InputConversionError(
-            f"Input {error_path!r} must be a valid path",
-            error_path=error_path,
-            detail="must be a valid path",
-        ) from error
+        raise _conversion_error(error_path, "must be a valid path") from error
     if not exists:
-        raise InputConversionError(
-            f"Input {error_path!r} path does not exist: {path}",
-            error_path=error_path,
-            detail="file does not exist",
+        raise _conversion_error(
+            error_path, "file does not exist", message=f"Input {error_path!r} path does not exist: {path}"
         )
     if not is_file:
-        raise InputConversionError(
-            f"Input {error_path!r} path is not a file: {path}",
-            error_path=error_path,
-            detail="path is not a file",
+        raise _conversion_error(
+            error_path, "path is not a file", message=f"Input {error_path!r} path is not a file: {path}"
         )
     try:
         return path.read_text(encoding="utf-8")
     except UnicodeDecodeError as error:
-        raise InputConversionError(
-            f"Input {error_path!r} path is not valid UTF-8: {path}",
-            error_path=error_path,
-            detail="file is not valid UTF-8",
+        raise _conversion_error(
+            error_path, "file is not valid UTF-8", message=f"Input {error_path!r} path is not valid UTF-8: {path}"
         ) from error
     except OSError as error:
-        raise InputConversionError(
-            f"Input {error_path!r} path could not be read: {path}: {error}",
-            error_path=error_path,
-            detail="file could not be read",
+        raise _conversion_error(
+            error_path,
+            "file could not be read",
+            message=f"Input {error_path!r} path could not be read: {path}: {error}",
         ) from error
 
 
