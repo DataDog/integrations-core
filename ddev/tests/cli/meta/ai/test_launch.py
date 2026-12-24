@@ -292,6 +292,72 @@ def test_prepare_flow_launch_rejects_invalid_target_or_inputs(
         )
 
 
+@pytest.mark.parametrize(
+    "rel_path",
+    [
+        pytest.param("missing", id="missing-dir"),
+        pytest.param("regular_file", id="regular-file"),
+        pytest.param(
+            "missing/../checkout",
+            marks=pytest.mark.skipif(sys.platform == "win32", reason="POSIX path traversal semantics"),
+            id="missing-parent-traversal",
+        ),
+        pytest.param(
+            "regular_file/../checkout",
+            marks=pytest.mark.skipif(sys.platform == "win32", reason="POSIX path traversal semantics"),
+            id="file-parent-traversal",
+        ),
+    ],
+)
+def test_prepare_flow_launch_rejects_invalid_checkout_root(tmp_path: Path, rel_path: str):
+    """Preparation must reject nonexistent, non-directory, or invalidly traversed checkout roots."""
+    checkout = tmp_path / "checkout"
+    checkout.mkdir()
+    (tmp_path / "regular_file").write_text("not a dir", encoding="utf-8")
+
+    with pytest.raises(ValueError, match="does not exist or is not a directory"):
+        prepare_flow_launch(
+            _deterministic_flow(),
+            repo_root=tmp_path / rel_path,
+            phase_registry=PhaseRegistry(),
+            provider_registry=AgentProviderRegistry(),
+            runtime_variables={"integration": "acme"},
+        )
+
+
+@pytest.mark.parametrize("path_kind", ["relative", "existing-parent-traversal", "symlink"])
+def test_prepare_flow_launch_accepts_valid_checkout_paths(tmp_path: Path, monkeypatch, path_kind: str):
+    """Valid relative, existing-parent traversal, and symlinked checkout roots resolve to the real checkout."""
+    checkout = tmp_path / "checkout"
+    sibling = tmp_path / "sibling"
+    checkout.mkdir()
+    sibling.mkdir()
+
+    if path_kind == "relative":
+        monkeypatch.chdir(checkout)
+        repo_root = Path(".")
+    elif path_kind == "existing-parent-traversal":
+        repo_root = sibling / ".." / "checkout"
+    else:
+        link = tmp_path / "checkout-link"
+        try:
+            link.symlink_to(checkout, target_is_directory=True)
+        except OSError:
+            pytest.skip("Symlink creation is unavailable on this platform")
+        repo_root = link
+
+    prepared = prepare_flow_launch(
+        _deterministic_flow(),
+        repo_root=repo_root,
+        phase_registry=PhaseRegistry(),
+        provider_registry=AgentProviderRegistry(),
+        runtime_variables={"integration": "acme"},
+    )
+    assert prepared.write_root == checkout.resolve()
+    assert prepared.run_parent == ai_runs_dir(checkout.resolve())
+    assert not prepared.run_paths.root.exists()
+
+
 @pytest.mark.parametrize("failure_mode", ["failed", "cancelled"], ids=["failed-preflight", "cancelled-preflight"])
 async def test_failed_or_cancelled_preflight_preserves_prior_state(tmp_path: Path, failure_mode: str, monkeypatch):
     """Failed or cancelled preflight must preserve prior run state and close run resources."""
