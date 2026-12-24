@@ -794,3 +794,62 @@ async def test_launch_with_unreadable_artifact_notifies_without_crashing_tui(tmp
         assert isinstance(pilot.app.screen, FlowScreen)
         toast = str(pilot.app.screen.query_one("Toast").render())
         assert "Cannot safely inspect run directory" in toast
+
+
+async def test_flow_screen_launch_scan_stays_off_event_loop_and_ignores_stale_screen(
+    tmp_path: Path, monkeypatch
+) -> None:
+    """FlowScreen runs target inspection off-loop and never pushes a modal after the user leaves the screen."""
+    import asyncio
+    import threading
+
+    from ddev.cli.meta.ai import launch as launch_module
+    from ddev.cli.meta.ai.runs import ai_runs_dir, flow_slug
+    from ddev.cli.meta.ai.tui.screens.flow import FlowScreen
+    from ddev.cli.meta.ai.tui.screens.main import MainScreen
+
+    flow = _make_flow(n_phases=2)
+    run_dir = ai_runs_dir(tmp_path) / flow_slug(flow)
+    run_dir.mkdir(parents=True)
+    (run_dir / "saved.txt").write_text("existing-work", encoding="utf-8")
+
+    scan_entered = threading.Event()
+    release_scan = threading.Event()
+    original_inspect = launch_module.inspect_run_target
+
+    def slow_inspect(*args: object, **kwargs: object) -> object:
+        scan_entered.set()
+        release_scan.wait(timeout=5)
+        return original_inspect(*args, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(launch_module, "inspect_run_target", slow_inspect)
+
+    ddev_app = SimpleNamespace(
+        config=SimpleNamespace(ai=SimpleNamespace(anthropic_api_key=None, flow_dirs=[])),
+        repo=SimpleNamespace(path=str(tmp_path)),
+    )
+    app = TogoApp(
+        engine=StaticConfigurationEngine([flow]),
+        phase_registry=PhaseRegistry(),
+        provider_registry=AgentProviderRegistry(),
+        ddev_app=ddev_app,
+    )
+
+    try:
+        async with app.run_test(size=(120, 50)) as pilot:
+            await pilot.pause()
+            await pilot.app.push_screen(FlowScreen(flow))
+            await pilot.pause()
+            await pilot.click("#launch-btn")
+            await asyncio.to_thread(scan_entered.wait, 5)
+
+            # Event loop remains responsive while the scan runs off-loop: Back pops immediately.
+            await pilot.click("#back")
+            await pilot.pause()
+            assert isinstance(pilot.app.screen, MainScreen)
+
+            release_scan.set()
+            await pilot.pause(0.1)
+            assert isinstance(pilot.app.screen, MainScreen)
+    finally:
+        release_scan.set()

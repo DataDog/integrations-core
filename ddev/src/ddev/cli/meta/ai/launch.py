@@ -6,7 +6,8 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Callable
+import threading
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
@@ -25,6 +26,7 @@ from ddev.cli.meta.ai.checkout import (
     LaunchRefusedError,
     checkout_lock,
     fingerprint_run_dir,
+    run_cancellable_scan,
     validate_target_paths,
 )
 from ddev.cli.meta.ai.runs import (
@@ -41,6 +43,7 @@ if TYPE_CHECKING:
 
 __all__ = [
     "CHECKOUT_LOCK_FILENAME",
+    "DEFAULT_LAUNCH_INTENT",
     "LaunchIntent",
     "LaunchMode",
     "LaunchRefusalReason",
@@ -55,6 +58,7 @@ __all__ = [
     "build_orchestrator",
     "checkout_lock",
     "inspect_run_target",
+    "inspect_run_target_async",
     "prepare_flow_launch",
     "run_flow",
     "run_orchestrator",
@@ -152,9 +156,18 @@ class PreparedFlowLaunch:
             raise ValueError(
                 f"resume configuration is only valid for mode='resume', got mode={self.intent.mode.value!r}."
             )
+        if self.resume is not None and self.resume.flow.name != self.flow.name:
+            raise ValueError(
+                f"ResumeConfiguration flow {self.resume.flow.name!r} does not match launch flow {self.flow.name!r}."
+            )
 
 
-def inspect_run_target(flow: ResolvedFlow, *, repo_root: str | Path) -> RunTargetSnapshot:
+def inspect_run_target(
+    flow: ResolvedFlow,
+    *,
+    repo_root: str | Path,
+    cancel_event: threading.Event | None = None,
+) -> RunTargetSnapshot:
     """Validate path safety, classify the run directory, and snapshot its current state."""
     _write_root, _run_parent, run_dir = validate_target_paths(repo_root, flow)
     try:
@@ -168,11 +181,22 @@ def inspect_run_target(flow: ResolvedFlow, *, repo_root: str | Path) -> RunTarge
     return RunTargetSnapshot(
         run_dir=run_dir,
         state=state,
-        fingerprint=fingerprint_run_dir(run_dir, state),
+        fingerprint=fingerprint_run_dir(run_dir, state, cancel_event=cancel_event),
     )
 
 
-def _authorize_launch(prepared: PreparedFlowLaunch) -> None:
+async def inspect_run_target_async(flow: ResolvedFlow, *, repo_root: str | Path) -> RunTargetSnapshot:
+    """Inspect and fingerprint a run target off the event loop with cooperative cancellation."""
+    return await run_cancellable_scan(
+        lambda cancel_event: inspect_run_target(flow, repo_root=repo_root, cancel_event=cancel_event)
+    )
+
+
+def _authorize_launch(
+    prepared: PreparedFlowLaunch,
+    *,
+    cancel_event: threading.Event | None = None,
+) -> None:
     """Verify path safety and launch-intent authorization against the live target directory."""
     _write_root, run_parent, run_dir = validate_target_paths(prepared.write_root, prepared.flow)
     if run_parent != prepared.run_parent or run_dir != prepared.run_paths.root:
@@ -199,7 +223,7 @@ def _authorize_launch(prepared: PreparedFlowLaunch) -> None:
                     run_dir=run_dir,
                 )
         case LaunchMode.REPLACE:
-            current = inspect_run_target(prepared.flow, repo_root=prepared.write_root)
+            current = inspect_run_target(prepared.flow, repo_root=prepared.write_root, cancel_event=cancel_event)
             if current != prepared.intent.replacement_snapshot:
                 raise LaunchRefusedError(
                     LaunchRefusalReason.STALE_REPLACEMENT,
@@ -217,6 +241,14 @@ def _authorize_launch(prepared: PreparedFlowLaunch) -> None:
                 )
         case _:
             raise ValueError(f"Unsupported launch mode: {prepared.intent.mode!r}.")
+
+
+async def _authorize_launch_async(prepared: PreparedFlowLaunch) -> None:
+    """Authorize a launch, offloading expensive replacement content scans off the event loop."""
+    if prepared.intent.mode is LaunchMode.REPLACE:
+        await run_cancellable_scan(lambda cancel_event: _authorize_launch(prepared, cancel_event=cancel_event))
+    else:
+        _authorize_launch(prepared)
 
 
 def prepare_flow_launch(
@@ -266,7 +298,7 @@ def build_orchestrator(
     events: RunEvents,
     *,
     grace_period: float | None = None,
-    before_open_run_dir: Callable[[], None] | None = None,
+    before_open_run_dir: Callable[[], Awaitable[None] | None] | None = None,
 ) -> PhaseOrchestrator:
     """Construct the single `PhaseOrchestrator` for a prepared launch."""
     from ddev.ai.runtime.orchestrator import DEFAULT_GRACE_PERIOD, PhaseOrchestrator
@@ -356,13 +388,13 @@ async def run_flow(
 ) -> RunOutcome:
     """Authorize and execute a prepared flow under exclusive checkout ownership."""
     with checkout_lock(prepared.write_root):
-        _authorize_launch(prepared)
+        await _authorize_launch_async(prepared)
         outcome = await run_orchestrator(
             lambda events: build_orchestrator(
                 prepared,
                 events,
                 grace_period=grace_period,
-                before_open_run_dir=lambda: _authorize_launch(prepared),
+                before_open_run_dir=lambda: _authorize_launch_async(prepared),
             ),
             observe=observe,
         )

@@ -3,9 +3,10 @@
 # Licensed under a 3-clause BSD style license (see LICENSE)
 
 import asyncio
+import inspect
 import logging
 import shutil
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
@@ -68,7 +69,7 @@ class PhaseOrchestrator(EventBusOrchestrator):
         *,
         events: RunEvents,
         run_parent: Path | None = None,
-        before_open_run_dir: Callable[[], None] | None = None,
+        before_open_run_dir: Callable[[], Awaitable[None] | None] | None = None,
     ) -> None:
         """Initialize the orchestrator.
 
@@ -198,6 +199,10 @@ class PhaseOrchestrator(EventBusOrchestrator):
         if preflight is not None:
             log = self._logger.warning if preflight.warning else self._logger.info
             log("%s", preflight.describe())
+        if self._before_open_run_dir is not None:
+            check = self._before_open_run_dir()
+            if inspect.isawaitable(check):
+                await check
         self._open_run_directory()
         if selection is not saved:
             selection.write(self._run_paths.model_selection_file)
@@ -256,8 +261,6 @@ class PhaseOrchestrator(EventBusOrchestrator):
 
     def _open_run_directory(self) -> None:
         """Create the run directory, emptying it first on a fresh launch."""
-        if self._before_open_run_dir is not None:
-            self._before_open_run_dir()
         self._validate_run_directory()
         root = self._run_paths.root
         if self._resume is None:

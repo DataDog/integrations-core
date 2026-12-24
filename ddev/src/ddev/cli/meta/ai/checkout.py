@@ -5,13 +5,15 @@
 
 from __future__ import annotations
 
+import asyncio
 import contextlib
 import errno
 import hashlib
 import os
+import stat
 import sys
 import threading
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from enum import StrEnum
 from pathlib import Path
 
@@ -24,10 +26,18 @@ else:
     import fcntl
 
 
-CHECKOUT_LOCK_FILENAME = ".checkout.lock"
+CHECKOUT_LOCK_FILENAME = "togo.lock"
+SCAN_CHUNK_SIZE = 65536
 
 _active_checkouts: set[Path] = set()
 _active_checkouts_guard = threading.Lock()
+
+
+type EntryMetadata = tuple[str, int, int, int, int, int, str | None]
+
+
+class ScanCancelledError(Exception):
+    """Internal signal raised when a cooperative off-loop scan is cancelled."""
 
 
 class LaunchRefusalReason(StrEnum):
@@ -55,6 +65,11 @@ class LaunchRefusedError(Exception):
         self.run_dir = run_dir
 
 
+def checkout_lock_path(write_root: Path) -> Path:
+    """Return the checkout-local lock path outside `.ddev/togo-executions/`."""
+    return write_root / ".ddev" / CHECKOUT_LOCK_FILENAME
+
+
 def validate_checkout_paths(repo_root: str | Path) -> tuple[Path, Path, Path]:
     """Validate checkout root, `.ddev`, run root, and lock path without mutating the filesystem."""
     supplied_root = Path(repo_root)
@@ -72,46 +87,52 @@ def validate_checkout_paths(repo_root: str | Path) -> tuple[Path, Path, Path]:
         ) from error
 
     ddev_dir = write_root / ".ddev"
-    if ddev_dir.is_symlink():
-        raise LaunchRefusedError(
-            LaunchRefusalReason.UNSAFE_TARGET,
-            f"Refusing to use symlinked .ddev directory: {ddev_dir}",
-        )
-    if ddev_dir.exists() and not ddev_dir.is_dir():
-        raise LaunchRefusedError(
-            LaunchRefusalReason.UNSAFE_TARGET,
-            f"Refusing to use non-directory .ddev path: {ddev_dir}",
-        )
-    if not ddev_dir.resolve().is_relative_to(write_root):
-        raise LaunchRefusedError(
-            LaunchRefusalReason.UNSAFE_TARGET,
-            f"Refusing to use .ddev directory outside repository: {ddev_dir}",
-        )
-
     run_root = ai_runs_dir(write_root)
-    if run_root.is_symlink():
-        raise LaunchRefusedError(
-            LaunchRefusalReason.UNSAFE_TARGET,
-            f"Refusing to use AI run directory outside repository: {run_root}",
-        )
-    if run_root.exists() and not run_root.is_dir():
-        raise LaunchRefusedError(
-            LaunchRefusalReason.UNSAFE_TARGET,
-            f"Refusing to use non-directory AI run root: {run_root}",
-        )
-    run_parent = run_root.resolve()
-    if not run_parent.is_relative_to(write_root):
-        raise LaunchRefusedError(
-            LaunchRefusalReason.UNSAFE_TARGET,
-            f"Refusing to use AI run directory outside repository: {run_root}",
-        )
+    lock_path = checkout_lock_path(write_root)
+    try:
+        if ddev_dir.is_symlink():
+            raise LaunchRefusedError(
+                LaunchRefusalReason.UNSAFE_TARGET,
+                f"Refusing to use symlinked .ddev directory: {ddev_dir}",
+            )
+        if ddev_dir.exists() and not ddev_dir.is_dir():
+            raise LaunchRefusedError(
+                LaunchRefusalReason.UNSAFE_TARGET,
+                f"Refusing to use non-directory .ddev path: {ddev_dir}",
+            )
+        if not ddev_dir.resolve().is_relative_to(write_root):
+            raise LaunchRefusedError(
+                LaunchRefusalReason.UNSAFE_TARGET,
+                f"Refusing to use .ddev directory outside repository: {ddev_dir}",
+            )
 
-    lock_path = run_root / CHECKOUT_LOCK_FILENAME
-    if lock_path.is_symlink() or (lock_path.exists() and lock_path.is_dir()):
+        if lock_path.is_symlink() or (lock_path.exists() and lock_path.is_dir()):
+            raise LaunchRefusedError(
+                LaunchRefusalReason.UNSAFE_TARGET,
+                f"Refusing to use unsafe checkout lock path: {lock_path}",
+            )
+
+        if run_root.is_symlink():
+            raise LaunchRefusedError(
+                LaunchRefusalReason.UNSAFE_TARGET,
+                f"Refusing to use AI run directory outside repository: {run_root}",
+            )
+        if run_root.exists() and not run_root.is_dir():
+            raise LaunchRefusedError(
+                LaunchRefusalReason.UNSAFE_TARGET,
+                f"Refusing to use non-directory AI run root: {run_root}",
+            )
+        run_parent = run_root.resolve()
+        if not run_parent.is_relative_to(write_root):
+            raise LaunchRefusedError(
+                LaunchRefusalReason.UNSAFE_TARGET,
+                f"Refusing to use AI run directory outside repository: {run_root}",
+            )
+    except OSError as error:
         raise LaunchRefusedError(
             LaunchRefusalReason.UNSAFE_TARGET,
-            f"Refusing to use unsafe checkout lock path: {lock_path}",
-        )
+            f"Cannot safely inspect checkout paths under {write_root}: {error}",
+        ) from error
 
     return write_root, run_root, run_parent
 
@@ -120,62 +141,190 @@ def validate_target_paths(repo_root: str | Path, flow: ResolvedFlow) -> tuple[Pa
     """Validate checkout and flow run-directory containment without creating directories."""
     write_root, run_root, run_parent = validate_checkout_paths(repo_root)
     run_dir = run_root / flow_slug(flow)
-    if run_dir.is_symlink():
-        raise LaunchRefusedError(
-            LaunchRefusalReason.UNSAFE_TARGET,
-            f"Refusing to use symlinked run directory: {run_dir}",
-            run_dir=run_dir,
-        )
-    if run_dir.resolve() != run_parent / run_dir.name:
-        raise LaunchRefusedError(
-            LaunchRefusalReason.UNSAFE_TARGET,
-            f"Refusing to use redirected run directory: {run_dir}",
-            run_dir=run_dir,
-        )
-    if run_dir.exists() and not run_dir.is_dir():
-        raise LaunchRefusedError(
-            LaunchRefusalReason.UNSAFE_TARGET,
-            f"Refusing to use non-directory run target: {run_dir}",
-            run_dir=run_dir,
-        )
-    return write_root, run_parent, run_dir
-
-
-def _hash_directory_tree(root: Path, current: Path, digest: hashlib._Hash) -> None:
-    entries = sorted(os.scandir(current), key=lambda entry: entry.name)
-    for entry in entries:
-        entry_path = Path(entry.path)
-        rel = entry_path.relative_to(root).as_posix()
-        if entry.is_symlink():
-            digest.update(f"symlink:{rel}:{os.readlink(entry_path)}\n".encode())
-        elif entry.is_dir(follow_symlinks=False):
-            digest.update(f"dir:{rel}\n".encode())
-            _hash_directory_tree(root, entry_path, digest)
-        elif entry.is_file(follow_symlinks=False):
-            with entry_path.open("rb") as handle:
-                file_digest = hashlib.file_digest(handle, "sha256").hexdigest()
-            digest.update(f"file:{rel}:{file_digest}\n".encode())
-        else:
-            digest.update(f"other:{rel}\n".encode())
-
-
-def fingerprint_run_dir(run_dir: Path, state: RunTargetState) -> str:
-    """Return a deterministic content digest of `run_dir` for replacement verification."""
-    if state is RunTargetState.ABSENT:
-        return "absent"
-    if state is RunTargetState.EMPTY:
-        return "empty"
-    digest = hashlib.sha256()
-    digest.update(f"state:{state.value}\n".encode())
     try:
-        _hash_directory_tree(run_dir, run_dir, digest)
+        if run_dir.is_symlink():
+            raise LaunchRefusedError(
+                LaunchRefusalReason.UNSAFE_TARGET,
+                f"Refusing to use symlinked run directory: {run_dir}",
+                run_dir=run_dir,
+            )
+        if run_dir.resolve() != run_parent / run_dir.name:
+            raise LaunchRefusedError(
+                LaunchRefusalReason.UNSAFE_TARGET,
+                f"Refusing to use redirected run directory: {run_dir}",
+                run_dir=run_dir,
+            )
+        if run_dir.exists() and not run_dir.is_dir():
+            raise LaunchRefusedError(
+                LaunchRefusalReason.UNSAFE_TARGET,
+                f"Refusing to use non-directory run target: {run_dir}",
+                run_dir=run_dir,
+            )
     except OSError as error:
         raise LaunchRefusedError(
             LaunchRefusalReason.UNSAFE_TARGET,
             f"Cannot safely inspect run directory {run_dir}: {error}",
             run_dir=run_dir,
         ) from error
+    return write_root, run_parent, run_dir
+
+
+def _check_cancelled(cancel_event: threading.Event | None) -> None:
+    if cancel_event is not None and cancel_event.is_set():
+        raise ScanCancelledError("Run target scan cancelled")
+
+
+def _entry_metadata(path: Path) -> EntryMetadata:
+    st = os.lstat(path)
+    mode = st.st_mode
+    if stat.S_ISLNK(mode):
+        kind = "symlink"
+        target: str | None = os.readlink(path)
+    elif stat.S_ISDIR(mode):
+        kind = "dir"
+        target = None
+    elif stat.S_ISREG(mode):
+        kind = "file"
+        target = None
+    else:
+        kind = "other"
+        target = None
+    return (kind, st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns, st.st_ctime_ns, target)
+
+
+def _hash_file_chunks(path: Path, cancel_event: threading.Event | None) -> str:
+    file_digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        while True:
+            _check_cancelled(cancel_event)
+            chunk = handle.read(SCAN_CHUNK_SIZE)
+            if not chunk:
+                break
+            file_digest.update(chunk)
+    return file_digest.hexdigest()
+
+
+def _hash_directory_tree(
+    root: Path,
+    current: Path,
+    digest: hashlib._Hash,
+    metadata: dict[str, EntryMetadata],
+    cancel_event: threading.Event | None,
+) -> None:
+    _check_cancelled(cancel_event)
+    with os.scandir(current) as it:
+        entries = sorted(it, key=lambda entry: entry.name)
+    for entry in entries:
+        _check_cancelled(cancel_event)
+        entry_path = Path(entry.path)
+        rel = entry_path.relative_to(root).as_posix()
+        meta = _entry_metadata(entry_path)
+        metadata[rel] = meta
+        kind, _dev, _ino, _size, _mtime, _ctime, symlink_target = meta
+        if kind == "symlink":
+            digest.update(f"symlink:{rel}:{symlink_target}\n".encode())
+        elif kind == "dir":
+            digest.update(f"dir:{rel}\n".encode())
+            _hash_directory_tree(root, entry_path, digest, metadata, cancel_event)
+        elif kind == "file":
+            file_hex = _hash_file_chunks(entry_path, cancel_event)
+            digest.update(f"file:{rel}:{file_hex}\n".encode())
+        else:
+            digest.update(f"other:{rel}\n".encode())
+
+
+def _collect_tree_metadata(
+    root: Path,
+    current: Path,
+    metadata: dict[str, EntryMetadata],
+    cancel_event: threading.Event | None,
+) -> None:
+    _check_cancelled(cancel_event)
+    with os.scandir(current) as it:
+        entries = sorted(it, key=lambda entry: entry.name)
+    for entry in entries:
+        _check_cancelled(cancel_event)
+        entry_path = Path(entry.path)
+        rel = entry_path.relative_to(root).as_posix()
+        meta = _entry_metadata(entry_path)
+        metadata[rel] = meta
+        if meta[0] == "dir":
+            _collect_tree_metadata(root, entry_path, metadata, cancel_event)
+
+
+def fingerprint_run_dir(
+    run_dir: Path,
+    state: RunTargetState,
+    *,
+    cancel_event: threading.Event | None = None,
+) -> str:
+    """Return a deterministic content digest of `run_dir`, verifying metadata stability after hashing."""
+    _check_cancelled(cancel_event)
+    if state is RunTargetState.ABSENT:
+        return "absent"
+    if state is RunTargetState.EMPTY:
+        return "empty"
+    digest = hashlib.sha256()
+    digest.update(f"state:{state.value}\n".encode())
+    before_meta: dict[str, EntryMetadata] = {}
+    after_meta: dict[str, EntryMetadata] = {}
+    try:
+        before_meta["."] = _entry_metadata(run_dir)
+        _hash_directory_tree(run_dir, run_dir, digest, before_meta, cancel_event)
+    except OSError as error:
+        raise LaunchRefusedError(
+            LaunchRefusalReason.UNSAFE_TARGET,
+            f"Cannot safely inspect run directory {run_dir}: {error}",
+            run_dir=run_dir,
+        ) from error
+
+    try:
+        after_meta["."] = _entry_metadata(run_dir)
+        _collect_tree_metadata(run_dir, run_dir, after_meta, cancel_event)
+    except FileNotFoundError as error:
+        raise LaunchRefusedError(
+            LaunchRefusalReason.STALE_REPLACEMENT,
+            f"Refusing to replace run directory {run_dir}: target changed during verification.",
+            run_dir=run_dir,
+        ) from error
+    except OSError as error:
+        raise LaunchRefusedError(
+            LaunchRefusalReason.UNSAFE_TARGET,
+            f"Cannot safely inspect run directory {run_dir}: {error}",
+            run_dir=run_dir,
+        ) from error
+
+    if after_meta != before_meta:
+        raise LaunchRefusedError(
+            LaunchRefusalReason.STALE_REPLACEMENT,
+            f"Refusing to replace run directory {run_dir}: target changed during verification.",
+            run_dir=run_dir,
+        )
     return digest.hexdigest()
+
+
+async def run_cancellable_scan[T](fn: Callable[[threading.Event], T]) -> T:
+    """Run a blocking scan off the event loop, stopping and draining it before propagating cancellation."""
+    cancel_event = threading.Event()
+    scan_task = asyncio.create_task(asyncio.to_thread(fn, cancel_event))
+    cancelled_error: asyncio.CancelledError | None = None
+    while not scan_task.done():
+        try:
+            await asyncio.shield(scan_task)
+        except ScanCancelledError:
+            break
+        except asyncio.CancelledError as error:
+            if scan_task.cancelled():
+                raise
+            cancelled_error = error
+            cancel_event.set()
+            if scan_task.done():
+                break
+    if cancelled_error is not None:
+        with contextlib.suppress(ScanCancelledError):
+            await scan_task
+        raise cancelled_error
+    return await scan_task
 
 
 def _acquire_os_lock(fd: int, write_root: Path) -> None:
@@ -218,9 +367,10 @@ def _release_os_lock(fd: int) -> None:
 def checkout_lock(repo_root: str | Path) -> Iterator[None]:
     """Hold non-blocking exclusive ownership of a checkout in-process and across OS processes.
 
-    Keeps the lock file on disk after release to avoid Unix unlink races.
+    Uses `<write_root>/.ddev/togo.lock` (a sibling of `.ddev/togo-executions/`) and keeps
+    the lock file on disk after release to avoid Unix unlink races.
     """
-    write_root, run_root, _run_parent = validate_checkout_paths(repo_root)
+    write_root, _run_root, _run_parent = validate_checkout_paths(repo_root)
 
     with _active_checkouts_guard:
         if write_root in _active_checkouts:
@@ -233,9 +383,10 @@ def checkout_lock(repo_root: str | Path) -> Iterator[None]:
     fd: int | None = None
     locked = False
     try:
-        run_root.mkdir(parents=True, exist_ok=True)
+        ddev_dir = write_root / ".ddev"
+        ddev_dir.mkdir(parents=True, exist_ok=True)
         validate_checkout_paths(write_root)
-        lock_path = run_root / CHECKOUT_LOCK_FILENAME
+        lock_path = checkout_lock_path(write_root)
         flags = os.O_CREAT | os.O_RDWR | getattr(os, "O_NOFOLLOW", 0)
         try:
             fd = os.open(lock_path, flags, 0o600)

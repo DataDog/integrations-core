@@ -356,9 +356,9 @@ def test_prepare_flow_launch_rejects_invalid_target_or_inputs(
         run_root.mkdir(parents=True)
         (run_root / flow_slug(flow)).write_text("not a directory", encoding="utf-8")
     elif setup_kind == "lock_symlink":
-        run_root = ai_runs_dir(tmp_path)
-        run_root.mkdir(parents=True)
-        (run_root / CHECKOUT_LOCK_FILENAME).symlink_to(outside / "lock")
+        ddev_dir = tmp_path / ".ddev"
+        ddev_dir.mkdir(parents=True)
+        (ddev_dir / CHECKOUT_LOCK_FILENAME).symlink_to(outside / "lock")
 
     with pytest.raises(expected_error, match=match) as exc_info:
         prepare_flow_launch(
@@ -1100,6 +1100,12 @@ with checkout_lock(repo_root):
         assert holder.stdout is not None
         assert holder.stdout.readline().strip() == "LOCKED"
 
+        # Removing and recreating saved-run outputs must not unlink the active checkout lock.
+        run_root = ai_runs_dir(tmp_path)
+        run_root.mkdir(parents=True, exist_ok=True)
+        run_root.rmdir()
+        run_root.mkdir(parents=True, exist_ok=True)
+
         prepared = make_prepared_launch(tmp_path, {"DeterministicPhase": OkPhase})
 
         with pytest.raises(LaunchRefusedError) as exc_info:
@@ -1448,3 +1454,141 @@ def test_launch_intent_and_prepared_launch_invariants(tmp_path: Path):
     valid = make_prepared_launch(tmp_path, {"DeterministicPhase": OkPhase})
     with pytest.raises(ValueError, match="without a resolved ResumeConfiguration"):
         replace(valid, intent=LaunchIntent.resume(), resume=None)
+
+
+def test_prepare_flow_launch_rejects_mismatched_resume_flow_name(tmp_path: Path):
+    """Resume preparation rejects a ResumeConfiguration belonging to a different flow name."""
+    provider_registry, _ = _provider_registry()
+    saved = RunModelSelection(route=RunRoute(Route.DIRECT, Route.DIRECT), agents={})
+    other_flow = _deterministic_flow(name="Other Flow")
+
+    with pytest.raises(ValueError, match="does not match launch flow"):
+        prepare_flow_launch(
+            _deterministic_flow(name="Requested Flow"),
+            repo_root=tmp_path,
+            phase_registry=PhaseRegistry(),
+            provider_registry=provider_registry,
+            runtime_variables={"integration": "acme"},
+            intent=LaunchIntent.resume(),
+            resume_config=ResumeConfiguration(flow=other_flow, registry=provider_registry, selection=saved),
+        )
+
+
+def test_path_validation_permission_error_returns_unsafe_target(tmp_path: Path, monkeypatch):
+    """PermissionError while checking run paths translates to LaunchRefusedError(UNSAFE_TARGET) with cause."""
+    flow = _deterministic_flow()
+    run_root = ai_runs_dir(tmp_path.resolve())
+    original_is_symlink = Path.is_symlink
+
+    def deny_run_root(self: Path) -> bool:
+        if self == run_root:
+            raise PermissionError(f"Permission denied: {self}")
+        return original_is_symlink(self)
+
+    monkeypatch.setattr(Path, "is_symlink", deny_run_root)
+
+    with pytest.raises(LaunchRefusedError, match="Cannot safely inspect checkout paths") as exc_info:
+        inspect_run_target(flow, repo_root=tmp_path)
+    assert exc_info.value.reason is LaunchRefusalReason.UNSAFE_TARGET
+    assert isinstance(exc_info.value.__cause__, PermissionError)
+
+
+async def test_replacement_refuses_when_already_hashed_file_changes_during_final_verification(
+    tmp_path: Path, monkeypatch
+):
+    """Mutating an already-hashed file while the next file is hashed during final verification stops reset."""
+    from ddev.ai.runtime.orchestrator import PhaseOrchestrator
+
+    flow = _deterministic_flow()
+    run_dir = ai_runs_dir(tmp_path) / flow_slug(flow)
+    run_dir.mkdir(parents=True)
+    file_a = run_dir / "a.txt"
+    file_b = run_dir / "b.txt"
+    file_a.write_text("original-a", encoding="utf-8")
+    file_b.write_text("original-b", encoding="utf-8")
+
+    snapshot = inspect_run_target(flow, repo_root=tmp_path)
+    prepared = make_prepared_launch(tmp_path, {"DeterministicPhase": OkPhase}, intent=LaunchIntent.replace(snapshot))
+
+    open_dir_called = False
+    original_open_dir = PhaseOrchestrator._open_run_directory
+
+    def tracked_open_dir(self: PhaseOrchestrator) -> None:
+        nonlocal open_dir_called
+        open_dir_called = True
+        original_open_dir(self)
+
+    monkeypatch.setattr(PhaseOrchestrator, "_open_run_directory", tracked_open_dir)
+
+    b_opens = 0
+    original_open = Path.open
+
+    def mutate_a_on_final_scan(self: Path, *args: Any, **kwargs: Any) -> Any:
+        nonlocal b_opens
+        if self == file_b:
+            b_opens += 1
+            # First b.txt open is pre-auth authorization; second is the final pre-reset verification.
+            if b_opens == 2:
+                file_a.write_text("edited-mid-scan!", encoding="utf-8")
+        return original_open(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "open", mutate_a_on_final_scan)
+
+    with pytest.raises(LaunchRefusedError, match="changed during verification") as exc_info:
+        await run_flow(prepared, grace_period=0.05)
+
+    assert exc_info.value.reason is LaunchRefusalReason.STALE_REPLACEMENT
+    assert open_dir_called is False
+    assert file_a.read_text(encoding="utf-8") == "edited-mid-scan!"
+    assert file_b.read_text(encoding="utf-8") == "original-b"
+
+
+async def test_cancelling_replacement_scan_drains_worker_thread_before_releasing_checkout_lock(
+    tmp_path: Path, monkeypatch
+):
+    """Cancelling during an off-loop replacement scan keeps checkout_lock held until the thread drains."""
+    import threading
+
+    from ddev.cli.meta.ai import checkout as checkout_module
+
+    flow = _deterministic_flow()
+    run_dir = ai_runs_dir(tmp_path) / flow_slug(flow)
+    run_dir.mkdir(parents=True)
+    saved = run_dir / "keep.txt"
+    saved.write_text("preserve", encoding="utf-8")
+
+    snapshot = inspect_run_target(flow, repo_root=tmp_path)
+    prepared = make_prepared_launch(tmp_path, {"DeterministicPhase": OkPhase}, intent=LaunchIntent.replace(snapshot))
+
+    scan_entered = threading.Event()
+    release_scan = threading.Event()
+    original_hash_file = checkout_module._hash_file_chunks
+
+    def blocking_hash(path: Path, cancel_event: threading.Event | None) -> str:
+        scan_entered.set()
+        release_scan.wait(timeout=5)
+        return original_hash_file(path, cancel_event)
+
+    monkeypatch.setattr(checkout_module, "_hash_file_chunks", blocking_hash)
+
+    task = asyncio.create_task(run_flow(prepared, grace_period=0.05))
+    try:
+        await asyncio.to_thread(scan_entered.wait, 5)
+        task.cancel()
+        await asyncio.sleep(0.05)
+
+        # While the worker thread is still blocked in the scan, checkout ownership must remain held.
+        assert not task.done()
+        with pytest.raises(LaunchRefusedError) as busy_exc:
+            with checkout_lock(tmp_path):
+                pass
+        assert busy_exc.value.reason is LaunchRefusalReason.CHECKOUT_BUSY
+    finally:
+        release_scan.set()
+
+    with pytest.raises(asyncio.CancelledError):
+        await task
+
+    assert saved.read_text(encoding="utf-8") == "preserve"
+    with checkout_lock(tmp_path):
+        pass

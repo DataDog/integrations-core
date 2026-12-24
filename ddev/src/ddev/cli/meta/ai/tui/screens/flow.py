@@ -9,6 +9,7 @@ from collections.abc import Iterator
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+from textual import work
 from textual.binding import Binding
 from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.widget import Widget
@@ -18,7 +19,7 @@ from ddev.ai.config.models import AgentConfig, FlowResult, ResolvedFlow
 from ddev.cli.meta.ai.launch import (
     LaunchIntent,
     LaunchRefusedError,
-    inspect_run_target,
+    inspect_run_target_async,
 )
 from ddev.cli.meta.ai.runs import ai_runs_dir, flow_resume_state
 from ddev.cli.meta.ai.tui.screens.base import TogoScreen
@@ -128,22 +129,36 @@ class FlowScreen(TogoScreen):
 
                 self.app.push_screen(FlowDiagnosticsModal(self._broken_result))
 
+    def on_unmount(self) -> None:
+        self.workers.cancel_group(self, "launch-inspect")
+
     def action_launch(self) -> None:
         if self._broken_result is not None:
             return
+        self._inspect_and_launch()
+
+    @work(exclusive=True, group="launch-inspect")
+    async def _inspect_and_launch(self) -> None:
         from ddev.cli.meta.ai.tui.screens.execution import ExecutionScreen
         from ddev.cli.meta.ai.tui.screens.launch_modal import LaunchModal
         from ddev.cli.meta.ai.tui.screens.replace_run_modal import ReplaceRunModal
 
         try:
-            snapshot = inspect_run_target(self.flow, repo_root=self.togo_app.ddev_app.repo.path)
+            snapshot = await inspect_run_target_async(self.flow, repo_root=self.togo_app.ddev_app.repo.path)
         except LaunchRefusedError as error:
-            self.notify(str(error), severity="error", markup=False)
+            if self.is_mounted and self.app.screen is self:
+                self.notify(str(error), severity="error", markup=False)
+            return
+
+        if not self.is_mounted or self.app.screen is not self:
             return
 
         def _open_launch_modal(intent: LaunchIntent) -> None:
+            if not self.is_mounted or self.app.screen is not self:
+                return
+
             def _on_dismiss(values: LaunchInputValues | None) -> None:
-                if values is not None:
+                if values is not None and self.is_mounted:
                     self.app.push_screen(
                         ExecutionScreen(
                             self.flow,
