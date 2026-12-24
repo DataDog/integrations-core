@@ -14,7 +14,7 @@ from textual.widgets import Static
 
 from ddev.ai.config.errors import ConfigError
 from ddev.ai.runtime.model_selection import SavedSelectionError
-from ddev.cli.meta.ai.tui.runs import ai_runs_dir, has_resumable_run, resume_run_paths
+from ddev.cli.meta.ai.runs import ai_runs_dir, has_resumable_run, resume_run_paths
 from ddev.cli.meta.ai.tui.screens.base import TogoScreen
 from ddev.cli.meta.ai.tui.widgets.flow_card import FlowCard
 

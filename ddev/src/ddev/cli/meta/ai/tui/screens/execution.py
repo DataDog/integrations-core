@@ -6,8 +6,7 @@
 from __future__ import annotations
 
 import asyncio
-import shutil
-from collections.abc import Callable, Iterator
+from collections.abc import Iterator
 from pathlib import Path
 from typing import TYPE_CHECKING
 
@@ -45,6 +44,14 @@ from ddev.ai.runtime.notices import (
     RunErrored,
     RunTimedOut,
 )
+from ddev.ai.runtime.orchestrator import RunOutcomeStatus
+from ddev.cli.meta.ai.launch import (
+    OrchestratorBuilder,
+    OrchestratorLike,
+    build_orchestrator,
+    prepare_flow_launch,
+    run_orchestrator,
+)
 from ddev.cli.meta.ai.rendering import (
     render_agent_error_line,
     render_agent_finish_line,
@@ -61,9 +68,8 @@ from ddev.cli.meta.ai.rendering import (
     render_web_fetch_line,
     render_web_search_line,
 )
-from ddev.cli.meta.ai.tui.app import OrchestratorLike
+from ddev.cli.meta.ai.runs import ai_runs_dir, resume_completed_phases
 from ddev.cli.meta.ai.tui.messages import ExecutionFailed, NoticeMessage
-from ddev.cli.meta.ai.tui.runs import ai_runs_dir, flow_slug, resume_completed_phases
 from ddev.cli.meta.ai.tui.screens.base import TogoScreen
 from ddev.cli.meta.ai.tui.screens.credential_refresh_modal import CredentialRefreshModal
 from ddev.cli.meta.ai.tui.screens.phase_config import PhaseConfigScreen
@@ -75,10 +81,7 @@ from ddev.cli.meta.ai.tui.widgets.pipeline_graph import PhaseSelected, PipelineG
 if TYPE_CHECKING:
     from ddev.ai.agent.types import ToolCall
     from ddev.ai.config.engine import ResumeConfiguration
-    from ddev.ai.runtime.orchestrator import PhaseOrchestrator
 
-
-OrchestratorBuilder = Callable[[RunEvents], OrchestratorLike]
 
 BANNER_ERROR_MAX_CHARS = 200
 
@@ -219,85 +222,57 @@ class ExecutionScreen(TogoScreen):
 
     @work(exit_on_error=False)
     async def _run_orchestrator(self) -> None:
-        from ddev.ai.runtime.orchestrator import RUN_LOGGER
         from ddev.cli.meta.ai.tui.bridge import subscribe_to_run_events
 
-        orchestrator: OrchestratorLike | None = None
+        def _build(events: RunEvents) -> OrchestratorLike:
+            if self._orchestrator_builder is not None:
+                orchestrator = self._orchestrator_builder(events)
+            else:
+                prepared = prepare_flow_launch(
+                    self.flow,
+                    repo_root=self.togo_app.ddev_app.repo.path,
+                    phase_registry=self.togo_app.phase_registry,
+                    provider_registry=self.togo_app.provider_registry,
+                    runtime_variables=self.runtime_variables,
+                    resume=self.resume,
+                    resume_config=self._resume_config,
+                    resolve_resume=self.togo_app.resolve_resume,
+                )
+                orchestrator = build_orchestrator(prepared, events)
+            self._orchestrator = orchestrator
+            return orchestrator
+
         try:
-            async with asyncio.TaskGroup() as notice_task_group:
-                events = RunEvents(logger=RUN_LOGGER, notice_task_group=notice_task_group)
-                subscribe_to_run_events(events, self.togo_app)
-                if self._orchestrator_builder is not None:
-                    orchestrator = self._orchestrator_builder(events)
-                else:
-                    orchestrator = self._build_real_orchestrator(events)
-                self._orchestrator = orchestrator
-                await orchestrator.run_async()
-            # Let queued notices (including a possible timeout) update the screen first.
-            self.call_later(self._mark_execution_completed)
+            outcome = await run_orchestrator(
+                _build,
+                observe=lambda events: subscribe_to_run_events(events, self.togo_app),
+            )
         except asyncio.CancelledError:
             if self.togo_app.bridge_target is self:
                 self.togo_app.execution_status = ExecutionStatus.IDLE
             raise
-        except Exception as error:
-            # The task group wraps the run failure after cancelling notice handlers.
-            if isinstance(error, ExceptionGroup) and len(error.exceptions) == 1:
-                error = error.exceptions[0]
-            if isinstance(error, CredentialRefreshError) or orchestrator is None or orchestrator.failed_phase is None:
-                self.post_message(ExecutionFailed(error))
         finally:
             if self.togo_app.bridge_target is self:
                 self.togo_app.gateway_login_pending = False
 
+        match outcome.status:
+            case RunOutcomeStatus.SUCCEEDED:
+                # Let queued notices update the screen before marking completed.
+                self.call_later(self._mark_execution_completed)
+            case RunOutcomeStatus.TIMED_OUT:
+                if self.togo_app.bridge_target is self and self.togo_app.execution_status.is_active:
+                    self.togo_app.execution_status = ExecutionStatus.FAILED
+            case RunOutcomeStatus.CANCELLED:
+                if self.togo_app.bridge_target is self and self.togo_app.execution_status.is_active:
+                    self.togo_app.execution_status = ExecutionStatus.IDLE
+            case RunOutcomeStatus.FAILED:
+                error = outcome.error
+                if error is not None and (isinstance(error, CredentialRefreshError) or outcome.failed_phase is None):
+                    self.post_message(ExecutionFailed(error))
+
     def _mark_execution_completed(self) -> None:
         if self.togo_app.bridge_target is self and self.togo_app.execution_status.is_active:
             self.togo_app.execution_status = ExecutionStatus.COMPLETED
-
-    def _build_real_orchestrator(self, events: RunEvents) -> PhaseOrchestrator:
-        """Construct the real PhaseOrchestrator for production use."""
-        from ddev.ai.runtime.orchestrator import PhaseOrchestrator
-        from ddev.ai.runtime.run_paths import RunPaths
-        from ddev.ai.tools.fs.file_access_policy import FileAccessPolicy
-
-        write_root = Path(self.togo_app.ddev_app.repo.path)
-        run_root = ai_runs_dir(write_root)
-        if not run_root.resolve().is_relative_to(write_root.resolve()):
-            raise ValueError(f"Refusing to use AI run directory outside repository: {run_root}")
-        run_dir = run_root / flow_slug(self.flow)
-        if self.resume and not run_dir.resolve().is_relative_to(run_root.resolve()):
-            raise ValueError(f"Refusing to resume from outside the AI run directory: {run_dir}")
-
-        def prepare_run_directory() -> None:
-            if not run_root.resolve().is_relative_to(write_root.resolve()):
-                raise ValueError(f"Refusing to use AI run directory outside repository: {run_root}")
-            if not self.resume:
-                if run_dir.is_symlink():
-                    run_dir.unlink()
-                elif run_dir.exists():
-                    shutil.rmtree(run_dir)
-            run_dir.mkdir(parents=True, exist_ok=True)
-
-        runtime_variables = self.runtime_variables or {}
-        integration = runtime_variables.get("integration")
-        if not isinstance(integration, str):
-            raise ValueError(
-                f"Flow {self.flow.name!r} must declare a required 'integration' input; got {integration!r}"
-            )
-
-        resume_config = self._resume_config
-        if self.resume and resume_config is None:
-            resume_config = self.togo_app.resolve_resume(self.flow.name, run_root)
-        return PhaseOrchestrator(
-            resolved_flow=self.flow,
-            phase_registry=self.togo_app.phase_registry,
-            run_paths=RunPaths(run_dir),
-            runtime_variables=runtime_variables,
-            provider_registry=self.togo_app.provider_registry,
-            file_access_policy=FileAccessPolicy(write_root=write_root, integration_name=integration),
-            events=events,
-            resume=resume_config,
-            prepare_run_directory=prepare_run_directory,
-        )
 
     def _show_startup_diagnostic(self, text: str) -> None:
         widget = self.query_one("#execution-startup-diagnostic", Static)

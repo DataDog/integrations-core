@@ -72,7 +72,7 @@ VALIDATIONS: dict[str, ValidationConfig] = {
         description="Validate check imports do not use deprecated modules",
     ),
     "integration-style": ValidationConfig(
-        description="Validate check code style conventions",
+        description="Validate integration directory names and Python style",
     ),
     "jmx-metrics": ValidationConfig(
         description="Validate JMX metrics definition files and config",

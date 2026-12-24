@@ -41,8 +41,14 @@ class RunPaths:
     def memory_file(self, phase_id: str) -> Path:
         return self.phase_file(phase_id, "memory.md")
 
-    def http_responses_dir(self, execution_id: str) -> Path:
-        return self.root / "http_responses" / execution_id
+    @property
+    def artifacts_dir(self) -> Path:
+        """Root of the files tools keep for the whole run."""
+        return self.root / "artifacts"
+
+    def execution_dir(self, execution_id: str) -> Path:
+        """Root of the files tools keep for one launch or resume."""
+        return self.root / "executions" / execution_id
 
 
 def new_execution_id() -> str:

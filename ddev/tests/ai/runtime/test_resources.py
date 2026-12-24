@@ -14,14 +14,15 @@ from ddev.ai.agent.registry import AgentProviderRegistry
 from ddev.ai.agent.scope import AgentRole, AgentScope
 from ddev.ai.run_events import RunEvents
 from ddev.ai.runtime.resources import RunResources
+from ddev.ai.tools.core.artifacts import ArtifactDirs
 from ddev.ai.tools.fs.file_access_policy import FileAccessPolicy
 from ddev.ai.tools.http.base import HttpRequestInput, HttpRequestTool
 from ddev.ai.tools.http.response_format import BufferedResponse
 from tests.ai.config.utils import make_agent_config
-from tests.ai.helpers import parse_result
+from tests.ai.helpers import make_artifact_dirs, parse_result
 
 
-def make_resources(tmp_path: Path, http_responses_dir: Path) -> RunResources:
+def make_resources(tmp_path: Path, artifacts: ArtifactDirs) -> RunResources:
     provider = MagicMock()
     provider.build_agent.return_value = MagicMock()
     registry = AgentProviderRegistry()
@@ -31,7 +32,7 @@ def make_resources(tmp_path: Path, http_responses_dir: Path) -> RunResources:
         file_access_policy=FileAccessPolicy(write_root=tmp_path, integration_name="sample"),
         agents={},
         events=RunEvents(),
-        http_responses_dir=http_responses_dir,
+        artifacts=artifacts,
     )
 
 
@@ -64,8 +65,8 @@ async def test_http_artifacts_are_shared_across_agent_runtimes(tmp_path: Path, m
         )
 
     monkeypatch.setattr(HttpRequestTool, "_fetch", fake_fetch)
-    responses_dir = tmp_path / "run" / "http_responses" / "execution"
-    resources = make_resources(tmp_path, responses_dir)
+    artifacts = make_artifact_dirs(tmp_path / "run")
+    resources = make_resources(tmp_path, artifacts)
     get_runtime = build_runtime(resources, "design", ["http_get"])
     post_runtime = build_runtime(resources, "build", ["http_post", "read_file"])
 
@@ -77,7 +78,8 @@ async def test_http_artifacts_are_shared_across_agent_runtimes(tmp_path: Path, m
     assert get_result.success and post_result.success
     get_path = Path(parse_result(get_result.data)[0]["saved_to"])
     post_path = Path(parse_result(post_result.data)[0]["saved_to"])
-    assert get_path.parent == post_path.parent == responses_dir
+    assert get_path.parent == post_path.parent
+    assert get_path.is_relative_to(artifacts.execution)
     assert get_path != post_path
     assert json.loads(get_path.read_text())["method"] == "GET"
     assert json.loads(post_path.read_text())["method"] == "POST"
