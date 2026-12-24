@@ -656,10 +656,20 @@ def test_agent_pr_final_tag_targets_release_branch_and_bumps_pin(ddev, agent_pr,
     assert 'Datadog-agent bump PR: ' in result.output
 
 
-def test_agent_pr_label_failure_warns_and_still_pushes_tag(ddev, agent_pr, fake_async_github):
-    """Once the PR exists, a label-API failure must warn and still push the tag rather than
-    aborting and leaving an open PR with no tag."""
-    fake_async_github.mock_response('add_labels_to_issue', _http_status_error(500, method='POST'))
+@pytest.mark.parametrize(
+    'error',
+    [
+        pytest.param(_http_status_error(500, method='POST'), id='server-error'),
+        pytest.param(
+            GitHubAuthenticationError.from_http_status_error(_http_status_error(403, method='POST')),
+            id='permission-denied',
+        ),
+    ],
+)
+def test_agent_pr_label_failure_warns_and_still_pushes_tag(ddev, agent_pr, fake_async_github, error):
+    """Once the PR exists, any label-API failure (including 403) must warn and still push the tag
+    rather than aborting and leaving an open PR with no tag."""
+    fake_async_github.mock_response('add_labels_to_issue', error)
 
     result = _run_final_tag(ddev)
 

@@ -502,8 +502,10 @@ def _open_datadog_agent_bump_pr(
                     f'> **Do not merge this PR into `{agent_base_branch}`.**\n'
                     f'> `{target_branch}` did not exist on `{DATADOG_AGENT_OWNER}/{DATADOG_AGENT_REPO}` when '
                     f'`{new_tag}` was tagged.\n'
-                    f'> Once `{target_branch}` is cut, retarget this PR to `{target_branch}` and mark it ready '
-                    f'for review.\n\n'
+                    f'> Once `{target_branch}` is cut, retarget this PR to `{target_branch}` and verify the diff '
+                    f'contains only the `release.json` pin (if unrelated `{agent_base_branch}` commits appear, '
+                    f'cherry-pick the pin onto a fresh branch from `{target_branch}`). Mark it ready for review '
+                    f'only once it contains just the pin.\n\n'
                     f'{body}'
                 )
             app.display_waiting(
@@ -661,8 +663,6 @@ async def _create_agent_bump_pr(
             list(DATADOG_AGENT_PR_LABELS),
             retry=retry_policy,
         )
-    except GitHubAuthenticationError:
-        raise
     except (httpx.HTTPError, ValidationError) as e:
         labels = ', '.join(f'`{label}`' for label in DATADOG_AGENT_PR_LABELS)
         app.display_warning(
