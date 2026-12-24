@@ -4,7 +4,7 @@
 
 import asyncio
 import logging
-from collections.abc import Callable
+import shutil
 
 from ddev.ai.agent.registry import AgentProviderRegistry
 from ddev.ai.config.engine import ResumeConfiguration
@@ -21,6 +21,7 @@ from ddev.ai.runtime.model_selection import LEGACY_RESUME_WARNING, SavedSelectio
 from ddev.ai.runtime.notices import ModelSelectionWarning, ModelsSelected, RunErrored, RunTimedOut
 from ddev.ai.runtime.resources import RunResources
 from ddev.ai.runtime.run_paths import RunPaths, new_execution_id
+from ddev.ai.tools.core.artifacts import ArtifactDirs
 from ddev.ai.tools.fs.file_access_policy import FileAccessPolicy
 from ddev.event_bus.exceptions import FatalProcessingError, OrchestratorHookError
 from ddev.event_bus.orchestrator import BaseMessage, EventBusOrchestrator
@@ -44,7 +45,6 @@ class PhaseOrchestrator(EventBusOrchestrator):
         logger: logging.Logger | None = None,
         *,
         events: RunEvents,
-        prepare_run_directory: Callable[[], None] | None = None,
     ) -> None:
         """Initialize the orchestrator.
 
@@ -53,7 +53,9 @@ class PhaseOrchestrator(EventBusOrchestrator):
         validated against, used to instantiate phase classes.
 
         `run_paths` names the files of the run directory. Each launch or resume is a new
-        execution, so execution-scoped artifacts such as HTTP responses never mix with earlier ones.
+        execution with its own directory for tool files, so they never mix with earlier ones.
+        A fresh launch (no `resume`) empties the run directory once preflight succeeds, so a
+        failed or cancelled start keeps the previous run.
 
         ``provider_registry`` is the same configured registry used to validate agent
         definitions and constructs provider-specific agents on demand.
@@ -81,7 +83,9 @@ class PhaseOrchestrator(EventBusOrchestrator):
         self._file_access_policy = file_access_policy
         self._events = events
         self._resume = resume
-        self._prepare_run_directory = prepare_run_directory
+        # Where the run directory's parent resolved when the run was set up; checked again before
+        # a fresh launch empties the directory, so a symlink swapped in meanwhile is not followed.
+        self._run_parent = run_paths.root.parent.resolve()
         self._resources: RunResources | None = None
         self._agent_logger: AgentLogger | None = None
         self._failed_phase: str | None = None
@@ -111,12 +115,16 @@ class PhaseOrchestrator(EventBusOrchestrator):
             if saved is None:
                 await self._events.notify(ModelSelectionWarning(LEGACY_RESUME_WARNING))
 
+        artifacts = ArtifactDirs(
+            run=self._run_paths.artifacts_dir,
+            execution=self._run_paths.execution_dir(new_execution_id()),
+        )
         self._resources = RunResources(
             provider_registry=self._provider_registry,
             file_access_policy=self._file_access_policy,
             agents=self._resolved_flow.agents,
             events=self._events,
-            http_responses_dir=self._run_paths.http_responses_dir(new_execution_id()),
+            artifacts=artifacts,
         )
         pending_agents = (
             {
@@ -138,8 +146,7 @@ class PhaseOrchestrator(EventBusOrchestrator):
         if preflight is not None:
             log = self._logger.warning if preflight.warning else self._logger.info
             log("%s", preflight.describe())
-        if self._prepare_run_directory is not None:
-            self._prepare_run_directory()
+        self._open_run_directory()
         if selection is not saved:
             selection.write(self._run_paths.model_selection_file)
         for name, model in selection.agents.items():
@@ -183,6 +190,21 @@ class PhaseOrchestrator(EventBusOrchestrator):
         for entry in self._resolved_flow.flow:
             if entry.phase in completed:
                 self.submit_message(PhaseTrigger(id=f"{entry.phase}_resumed", phase_id=entry.phase))
+
+    def _open_run_directory(self) -> None:
+        """Create the run directory, emptying it first on a fresh launch."""
+        root = self._run_paths.root
+        parent = root.parent.resolve()
+        if parent != self._run_parent:
+            raise ValueError(f"Refusing to use run directory {root}: its location changed since the run started")
+        if not parent.is_relative_to(self._file_access_policy.write_root):
+            raise ValueError(f"Refusing to use run directory outside repository: {root}")
+        if self._resume is None:
+            if root.is_symlink():
+                root.unlink()
+            elif root.exists():
+                shutil.rmtree(root)
+        root.mkdir(parents=True, exist_ok=True)
 
     async def on_message_received(self, message: BaseMessage) -> None:
         """Stop the entire pipeline immediately when any phase fails."""

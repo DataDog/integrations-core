@@ -99,14 +99,14 @@ def make_orchestrator(file_access_policy, provider_registry, tmp_path):
         if overrides.pop("resume", False):
             resume = engine.resolve_resume(
                 flow_name,
-                RunPaths(tmp_path).model_selection_file,
+                RunPaths(tmp_path / "run").model_selection_file,
                 SimpleNamespace(anthropic_api_key="test", use_ai_gateway=False, models_catalog=None),
             )
         kwargs: dict[str, Any] = {
             "resume": resume,
             "resolved_flow": resolved,
             "phase_registry": registry,
-            "run_paths": RunPaths(tmp_path),
+            "run_paths": RunPaths(tmp_path / "run"),
             "runtime_variables": {},
             "provider_registry": provider_registry,
             "file_access_policy": file_access_policy,
@@ -257,7 +257,7 @@ def test_run_executes_phases_in_dependency_order(tmp_path, make_orchestrator):
             executed.append(self._phase_id)
             return PhaseOutcome(memory_text=f"{self._phase_id} done")
 
-    run_paths = RunPaths(tmp_path)
+    run_paths = RunPaths(tmp_path / "run")
     orchestrator, _, _ = make_orchestrator(
         core,
         grace_period=0.1,
@@ -330,7 +330,7 @@ def linear_flow(tmp_path):
 
 
 def _write_checkpoints(flow_dir: Path, statuses: dict[str, dict]) -> None:
-    manager = CheckpointManager(RunPaths(flow_dir))
+    manager = CheckpointManager(RunPaths(flow_dir / "run"))
     for phase_id, data in statuses.items():
         manager.write_phase_checkpoint(phase_id, make_checkpoint(CheckpointStatus(data["status"]), data))
 
@@ -416,23 +416,105 @@ async def test_no_resume_ignores_checkpoints(linear_flow, make_orchestrator):
     assert ids == [None]  # only the initial trigger, no resume triggers
 
 
-async def test_resume_saves_http_responses_apart_from_the_earlier_launch(linear_flow, make_orchestrator):
-    """A resume must not write HTTP responses into the directory of the launch it continues."""
+async def test_resume_keeps_run_artifacts_and_gets_its_own_execution_directory(linear_flow, make_orchestrator):
+    """A resume must see the tool files kept for the run, but write per-execution files apart from earlier ones."""
     launch, _, _ = make_orchestrator(linear_flow)
     await launch.on_initialize()
     _write_checkpoints(linear_flow, {"a": {"status": "success"}})
     resume, _, _ = make_orchestrator(linear_flow, resume=True)
     await resume.on_initialize()
 
-    launch_dir = launch._resources.response_store.root
-    resume_dir = resume._resources.response_store.root
-    assert launch_dir != resume_dir
-    assert launch_dir.parent == resume_dir.parent
-    assert launch_dir.is_relative_to(linear_flow)
+    launched, resumed = launch._resources.artifacts, resume._resources.artifacts
+    assert launched.run == resumed.run
+    assert launched.execution != resumed.execution
+    assert launched.execution.parent == resumed.execution.parent
+
+
+# ---------------------------------------------------------------------------
+# Run directory
+# ---------------------------------------------------------------------------
+
+
+async def test_fresh_launch_clears_only_its_own_run_directory(linear_flow, make_orchestrator):
+    """A fresh launch must not inherit the previous run's checkpoints or memory, nor touch other runs."""
+    run_paths = RunPaths(linear_flow / "runs" / "demo")
+    CheckpointManager(run_paths).write_phase_checkpoint("a", make_checkpoint(CheckpointStatus.SUCCESS))
+    run_paths.memory_file("a").write_text("previous run")
+    sibling = linear_flow / "runs" / "other" / "keep.txt"
+    sibling.parent.mkdir()
+    sibling.write_text("keep")
+    orchestrator, _, _ = make_orchestrator(linear_flow, run_paths=run_paths)
+
+    await orchestrator.on_initialize()
+
+    assert CheckpointManager(run_paths).read() == {}
+    assert not run_paths.memory_file("a").exists()
+    assert sibling.read_text() == "keep"
+
+
+async def test_resume_keeps_the_run_directory(linear_flow, make_orchestrator):
+    """A resume continues from the files the earlier launch left, so none of them may be removed."""
+    _write_checkpoints(linear_flow, {"a": {"status": "success"}})
+    memory = RunPaths(linear_flow / "run").memory_file("a")
+    memory.write_text("kept")
+    orchestrator, _, _ = make_orchestrator(linear_flow, resume=True)
+
+    await orchestrator.on_initialize()
+
+    assert memory.read_text() == "kept"
+    assert set(CheckpointManager(RunPaths(linear_flow / "run")).read()) == {"a"}
+
+
+async def test_fresh_launch_replaces_a_symlinked_run_directory_without_following_it(
+    linear_flow, make_orchestrator, tmp_path_factory
+):
+    outside = tmp_path_factory.mktemp("outside")
+    (outside / "keep.txt").write_text("keep")
+    run_paths = RunPaths(linear_flow / "run")
+    run_paths.root.symlink_to(outside, target_is_directory=True)
+    orchestrator, _, _ = make_orchestrator(linear_flow, run_paths=run_paths)
+
+    await orchestrator.on_initialize()
+
+    assert (outside / "keep.txt").read_text() == "keep"
+    assert run_paths.root.is_dir() and not run_paths.root.is_symlink()
+
+
+@pytest.mark.parametrize("resume", [False, True], ids=["fresh", "resume"])
+@pytest.mark.parametrize(
+    "redirect_before_setup, reason",
+    [(True, "outside repository"), (False, "location changed")],
+    ids=["before-setup", "after-setup"],
+)
+async def test_launch_refuses_a_redirected_run_parent(
+    linear_flow, make_orchestrator, tmp_path_factory, resume: bool, redirect_before_setup: bool, reason: str
+):
+    """A redirected parent must not authorize cleanup or writes outside the repository."""
+    outside = tmp_path_factory.mktemp("outside")
+    keep = outside / "demo" / "keep.txt"
+    keep.parent.mkdir()
+    keep.write_text("keep")
+    runs = linear_flow / "runs"
+    if redirect_before_setup:
+        runs.symlink_to(outside, target_is_directory=True)
+    else:
+        runs.mkdir()
+    orchestrator, _, _ = make_orchestrator(linear_flow, run_paths=RunPaths(runs / "demo"), resume=resume)
+    if not redirect_before_setup:
+        runs.rmdir()
+        runs.symlink_to(outside, target_is_directory=True)
+
+    with pytest.raises(ValueError, match=reason):
+        await orchestrator.on_initialize()
+
+    assert list(keep.parent.iterdir()) == [keep]
+    assert keep.read_text() == "keep"
 
 
 async def test_resume_corrupt_checkpoints_raises_flow_config_error(linear_flow, make_orchestrator):
-    RunPaths(linear_flow).checkpoints_file.write_text("{ not: valid: yaml", encoding="utf-8")
+    run_paths = RunPaths(linear_flow / "run")
+    run_paths.root.mkdir()
+    run_paths.checkpoints_file.write_text("{ not: valid: yaml", encoding="utf-8")
     orchestrator, _, _ = make_orchestrator(linear_flow, resume=True)
     with pytest.raises(ConfigError, match="Cannot resume"):
         await orchestrator.on_initialize()

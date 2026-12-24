@@ -2306,35 +2306,6 @@ async def test_default_builder_forwards_runtime_variables(tmp_path: Path) -> Non
     assert call_kwargs["runtime_variables"] == {"max_timeout": "120", "integration": "My Integration"}
 
 
-async def test_fresh_real_run_clears_only_computed_flow_directory(tmp_path: Path):
-    """A fresh run removes stale state for its flow without touching sibling runs."""
-    from ddev.cli.meta.ai.tui.runs import ai_runs_dir, flow_slug
-    from ddev.cli.meta.ai.tui.screens.execution import ExecutionScreen
-
-    flow = _make_flow(phases=[])
-    flow.agents.clear()
-    run_root = ai_runs_dir(tmp_path)
-    run_dir = run_root / flow_slug(flow)
-    sibling = run_root / "other-flow"
-    run_dir.mkdir(parents=True)
-    sibling.mkdir()
-    RunPaths(run_dir).checkpoints_file.write_text("stale")
-    (run_dir / "phase_1_memory.md").write_text("secret")
-    (run_dir / "agent.log").write_text("old")
-    (sibling / "keep.txt").write_text("keep")
-    fake_ddev_app, _ = _setup_default_builder_mocks(tmp_path)
-
-    app = _app_with_repo(flow, fake_ddev_app)
-    async with app.run_test() as pilot:
-        await pilot.pause()
-        await app.push_screen(ExecutionScreen(flow, runtime_variables={"integration": "test"}))
-        await pilot.pause()
-
-    assert run_dir.is_dir()
-    assert list(run_dir.iterdir()) == [RunPaths(run_dir).model_selection_file]
-    assert (sibling / "keep.txt").read_text() == "keep"
-
-
 @pytest.mark.parametrize(
     ("has_saved_selection", "toast_text"),
     [

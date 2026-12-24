@@ -22,6 +22,7 @@ from ddev.ai.runtime.resources import RunResources
 from ddev.ai.tools.fs.file_access_policy import FileAccessPolicy
 from ddev.ai.tools.registry import ToolRegistry
 from tests.ai.config.utils import make_agent_config
+from tests.ai.helpers import make_artifact_dirs
 
 
 def _recording_send(agent: BaseAgent[Any], response: AgentResponse):
@@ -102,7 +103,11 @@ async def test_task_prompts_include_path_context_from_a_repository_subdirectory(
     logger = AgentLogger(log_root)
     logger.subscribe(events)
     resources = RunResources(
-        providers, FileAccessPolicy(tmp_path, "my_integration"), {"agent": config}, events, http_responses_dir=tmp_path
+        providers,
+        FileAccessPolicy(tmp_path, "my_integration"),
+        {"agent": config},
+        events,
+        artifacts=make_artifact_dirs(tmp_path),
     )
     response = AgentResponse(
         stop_reason=StopReason.END_TURN,
@@ -145,7 +150,7 @@ async def test_integration_folder_is_shown_only_when_a_task_opens_a_conversation
         FileAccessPolicy(tmp_path, "my_integration"),
         {"agent": config},
         RunEvents(),
-        http_responses_dir=tmp_path,
+        artifacts=make_artifact_dirs(tmp_path),
     )
     response = AgentResponse(
         stop_reason=StopReason.END_TURN,

@@ -6,7 +6,6 @@
 from __future__ import annotations
 
 import asyncio
-import shutil
 from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -267,16 +266,6 @@ class ExecutionScreen(TogoScreen):
         if self.resume and not run_dir.resolve().is_relative_to(run_root.resolve()):
             raise ValueError(f"Refusing to resume from outside the AI run directory: {run_dir}")
 
-        def prepare_run_directory() -> None:
-            if not run_root.resolve().is_relative_to(write_root.resolve()):
-                raise ValueError(f"Refusing to use AI run directory outside repository: {run_root}")
-            if not self.resume:
-                if run_dir.is_symlink():
-                    run_dir.unlink()
-                elif run_dir.exists():
-                    shutil.rmtree(run_dir)
-            run_dir.mkdir(parents=True, exist_ok=True)
-
         runtime_variables = self.runtime_variables or {}
         integration = runtime_variables.get("integration")
         if not isinstance(integration, str):
@@ -296,7 +285,6 @@ class ExecutionScreen(TogoScreen):
             file_access_policy=FileAccessPolicy(write_root=write_root, integration_name=integration),
             events=events,
             resume=resume_config,
-            prepare_run_directory=prepare_run_directory,
         )
 
     def _show_startup_diagnostic(self, text: str) -> None:
