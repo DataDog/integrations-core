@@ -1116,3 +1116,51 @@ async def test_manual_and_json_file_inputs_match_when_clearing_parent_defaulted_
 
     assert loaded.values == manual_values
     assert loaded.values["server"] == {"host": "localhost", "tag": "field-tag"}
+
+
+async def test_manual_and_json_file_inputs_match_for_numeric_precision_and_all_blank_optional_object(
+    make_launch_modal_app, large_terminal, tmp_path
+):
+    declared_inputs = [
+        FlowInput(name="large_dec", label="Large decimal", input_type=InputType.NUMBER, required=True),
+        FlowInput(name="tiny_exp", label="Tiny exponent", input_type=InputType.NUMBER, required=True),
+        FlowInput.model_validate(
+            {
+                "name": "endpoint",
+                "label": "Endpoint",
+                "type": "object",
+                "required": False,
+                "fields": [
+                    {"name": "url", "label": "URL", "type": "string", "required": True},
+                    {"name": "retries", "label": "Retries", "type": "number", "required": False},
+                ],
+            }
+        ),
+    ]
+
+    app = make_launch_modal_app(declared_inputs)
+    async with app.run_test(size=large_terminal) as pilot:
+        await pilot.pause()
+        app.screen.query_one("#input-large_dec", Input).value = "9007199254740993.0"
+        app.screen.query_one("#input-tiny_exp", Input).value = "1e-400"
+        app.screen.query_one("#input-endpoint-url", Input).value = " "
+        await pilot.click("#btn-launch")
+        await pilot.pause()
+        manual_values = app.dismiss_result
+
+    class SingleFlowLookup:
+        def get_flow(self, _name: str):
+            return app.flow
+
+    input_file = tmp_path / "precision_and_blank.json"
+    input_file.write_text(
+        '{"version": 1, "flow": "Test Flow", "inputs": '
+        '{"large_dec": 9007199254740993.0, "tiny_exp": 1e-400, "endpoint": {"url": " "}, "prd": "./prd.md"}}',
+        encoding="utf-8",
+    )
+    loaded = load_flow_inputs(input_file, SingleFlowLookup())
+
+    assert loaded.values == manual_values
+    assert loaded.values["large_dec"] == "9007199254740993.0"
+    assert loaded.values["tiny_exp"] == "1e-400"
+    assert "endpoint" not in loaded.values

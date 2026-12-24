@@ -7,6 +7,7 @@ from __future__ import annotations
 import json
 import subprocess
 import sys
+import traceback
 from pathlib import Path
 
 import pytest
@@ -1043,6 +1044,159 @@ def test_paths_with_embedded_nul_raise_flow_input_error_with_field(tmp_path, inp
 def test_input_file_path_with_embedded_nul_raises_flow_input_error():
     with pytest.raises(FlowInputError, match="input path is not valid"):
         load_flow_inputs("bad\x00.json", DictFlowLookup({}))
+
+
+@pytest.mark.parametrize(
+    "raw_literal",
+    ["9007199254740993.0", "1e-400", "1.23400e+03"],
+)
+def test_json_decimal_and_exponent_literals_preserve_exact_runtime_strings(tmp_path, raw_literal):
+    flow = resolved_with_inputs(
+        "precision",
+        FlowInput(name="amount", label="Amount", input_type=InputType.NUMBER, required=True),
+    )
+    input_file = tmp_path / "precision.json"
+    input_file.write_text(
+        f'{{"version": 1, "flow": "precision", "inputs": {{"amount": {raw_literal}}}}}',
+        encoding="utf-8",
+    )
+
+    loaded = load_flow_inputs(input_file, DictFlowLookup({"precision": flow}))
+
+    assert loaded.values == {"amount": raw_literal}
+
+
+def test_out_of_range_json_exponent_raises_field_flow_input_error(tmp_path):
+    flow = resolved_with_inputs(
+        "precision",
+        FlowInput(name="amount", label="Amount", input_type=InputType.NUMBER, required=True),
+    )
+    input_file = tmp_path / "huge_exp.json"
+    input_file.write_text(
+        '{"version": 1, "flow": "precision", "inputs": {"amount": 1e99999999999999999999}}',
+        encoding="utf-8",
+    )
+
+    with pytest.raises(FlowInputError, match="must be a number") as exc_info:
+        load_flow_inputs(input_file, DictFlowLookup({"precision": flow}))
+
+    assert exc_info.value.field == "inputs.amount"
+
+
+def test_optional_object_with_all_blank_children_is_omitted_while_populated_or_multi_still_validates():
+    flow = resolved_with_inputs(
+        "blank_obj",
+        FlowInput(
+            name="endpoint",
+            label="Endpoint",
+            input_type=InputType.OBJECT,
+            required=False,
+            fields=[
+                {"name": "url", "label": "URL", "type": "string", "required": True},
+                {"name": "retries", "label": "Retries", "type": "number", "required": False},
+            ],
+        ),
+        FlowInput(
+            name="endpoints",
+            label="Endpoints",
+            input_type=InputType.OBJECT,
+            multi=True,
+            required=False,
+            fields=[
+                {"name": "url", "label": "URL", "type": "string", "required": True},
+            ],
+        ),
+    )
+
+    assert prepare_flow_inputs(flow, {"endpoint": {"url": " ", "retries": None}}) == {}
+
+    with pytest.raises(FlowInputError) as populated_exc:
+        prepare_flow_inputs(flow, {"endpoint": {"url": " ", "retries": 0}})
+    assert populated_exc.value.field == "inputs.endpoint.url"
+
+    with pytest.raises(FlowInputError) as type_exc:
+        prepare_flow_inputs(flow, {"endpoint": {"url": 123}})
+    assert type_exc.value.field == "inputs.endpoint.url"
+
+    with pytest.raises(FlowInputError) as multi_exc:
+        prepare_flow_inputs(flow, {"endpoints": [{"url": " "}]})
+    assert multi_exc.value.field == "inputs.endpoints[0].url"
+
+
+def test_formatted_tracebacks_do_not_expose_submitted_values_or_unrelated_config_notes(tmp_path):
+    user_dir = tmp_path / "user_flows"
+    write(user_dir / "unrelated_broken.yaml", ":\n  - [unparseable\n")
+    engine = build_core_engine(user_dirs=[user_dir])
+
+    missing_prd_file = write_json(
+        tmp_path / "missing_prd.json",
+        {
+            "version": 1,
+            "flow": "api",
+            "inputs": {"integration": "Acme", "prd": "./SECRET_PRD_SENTINEL.md"},
+        },
+    )
+    with pytest.raises(FlowInputError) as prd_exc:
+        load_flow_inputs(missing_prd_file, engine)
+    prd_tb = "".join(traceback.format_exception(prd_exc.value))
+    assert prd_exc.value.field == "inputs.prd"
+    assert "SECRET_PRD_SENTINEL.md" not in prd_tb
+
+    unknown_flow_file = write_json(
+        tmp_path / "unknown_flow.json",
+        {"version": 1, "flow": "SECRET_FLOW_SENTINEL", "inputs": {}},
+    )
+    with pytest.raises(FlowInputError) as flow_exc:
+        load_flow_inputs(unknown_flow_file, engine)
+    flow_tb = "".join(traceback.format_exception(flow_exc.value))
+    assert flow_exc.value.field == "flow"
+    assert "SECRET_FLOW_SENTINEL" not in flow_tb
+    assert "unrelated_broken.yaml" not in flow_tb
+
+
+@pytest.mark.parametrize(
+    "raw_json,expected_field",
+    [
+        ('{"version": 1, "flow": "bad\\ud800flow", "inputs": {}}', "flow"),
+        (
+            '{"version": 1, "flow": "api", "inputs": {"integration": "bad\\ud800name", "prd": "./prd.md"}}',
+            "inputs.integration",
+        ),
+        (
+            '{"version": 1, "flow": "api", "inputs": {"integration": "Acme", "prd": "./bad\\ud800.md"}}',
+            "inputs.prd",
+        ),
+        (
+            '{"version": 1, "flow": "openmetrics", "inputs": {"integration": "Acme", "prd": "./prd.md", '
+            '"endpoints": [{"name": "a", "url": "http://1"}, {"name": "b", "url": "http://\\ud800"}]}}',
+            "inputs.endpoints[1].url",
+        ),
+    ],
+    ids=["flow", "string", "path", "nested-string"],
+)
+def test_unpaired_unicode_surrogates_are_rejected_with_field_path(tmp_path, raw_json, expected_field):
+    write(tmp_path / "prd.md", "PRD")
+    input_file = tmp_path / "surrogate.json"
+    input_file.write_text(raw_json, encoding="utf-8")
+
+    with pytest.raises(FlowInputError, match="valid Unicode") as exc_info:
+        load_flow_inputs(input_file, build_core_engine())
+
+    assert exc_info.value.field == expected_field
+    assert exc_info.value.__cause__ is None
+
+
+def test_valid_unicode_surrogate_pair_is_accepted(tmp_path):
+    write(tmp_path / "prd.md", "PRD")
+    input_file = tmp_path / "emoji.json"
+    input_file.write_text(
+        '{"version": 1, "flow": "api", "inputs": {"integration": "Acme \\ud83d\\ude80", "prd": "./prd.md"}}',
+        encoding="utf-8",
+    )
+
+    loaded = load_flow_inputs(input_file, build_core_engine())
+
+    assert loaded.values["integration"] == "Acme \U0001f680"
 
 
 def test_importing_inputs_module_does_not_import_textual_or_click():

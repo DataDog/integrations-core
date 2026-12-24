@@ -58,6 +58,13 @@ class LoadedFlowInputs:
     source: Path
 
 
+@dataclass(frozen=True)
+class JsonNumberToken:
+    """Preserve exact JSON decimal or exponent literal text before model conversion."""
+
+    raw: str
+
+
 class JsonObject(dict[str, Any]):
     """Dictionary built by ``json.loads`` that records duplicate object keys."""
 
@@ -100,8 +107,8 @@ def load_flow_inputs(path: str | PathLike[str], flow_lookup: FlowLookup) -> Load
         if not raw_path or "\x00" in raw_path:
             raise FlowInputError("input path is not valid")
         source = Path(raw_path).resolve()
-    except (OSError, ValueError) as error:
-        raise FlowInputError("input path is not valid") from error
+    except (OSError, ValueError):
+        raise FlowInputError("input path is not valid") from None
 
     raw_document = _read_json_document(source)
     version, flow_name, raw_inputs = _parse_envelope(raw_document)
@@ -139,48 +146,49 @@ def prepare_flow_inputs(
     try:
         return flow.convert_inputs(prepared)
     except InputConversionError as error:
-        raise FlowInputError(error.detail, field=f"inputs.{error.error_path}") from error
-    except ValueError as error:
-        raise FlowInputError("invalid input value", field="inputs") from error
+        raise FlowInputError(error.detail, field=f"inputs.{error.error_path}") from None
+    except ValueError:
+        raise FlowInputError("invalid input value", field="inputs") from None
 
 
 def _lookup_flow(flow_lookup: FlowLookup, flow_name: str) -> ResolvedFlow:
     try:
         return flow_lookup.get_flow(flow_name)
-    except ConfigError as error:
+    except ConfigError:
         flows = getattr(flow_lookup, "flows", None)
         if isinstance(flows, Mapping) and flow_name in flows:
-            raise FlowInputError("flow configuration is invalid", field="flow") from error
-        raise FlowInputError("unknown flow", field="flow") from error
+            raise FlowInputError("flow configuration is invalid", field="flow") from None
+        raise FlowInputError("unknown flow", field="flow") from None
 
 
 def _read_json_document(path: Path) -> object:
     try:
         exists = path.exists()
         is_file = path.is_file() if exists else False
-    except (OSError, ValueError) as error:
-        raise FlowInputError("input path is not valid") from error
+    except (OSError, ValueError):
+        raise FlowInputError("input path is not valid") from None
     if not exists:
         raise FlowInputError("input file does not exist")
     if not is_file:
         raise FlowInputError("input path is not a file")
     try:
         text = path.read_text(encoding="utf-8")
-    except UnicodeDecodeError as error:
-        raise FlowInputError("input file is not valid UTF-8") from error
-    except OSError as error:
-        raise FlowInputError(f"input file could not be read: {error.strerror or error}") from error
+    except UnicodeDecodeError:
+        raise FlowInputError("input file is not valid UTF-8") from None
+    except OSError:
+        raise FlowInputError("input file could not be read") from None
 
     try:
         raw = json.loads(
             text,
             object_pairs_hook=JsonObject,
+            parse_float=JsonNumberToken,
             parse_constant=_reject_json_constant,
         )
     except json.JSONDecodeError as error:
-        raise FlowInputError(f"invalid JSON at line {error.lineno}, column {error.colno}: {error.msg}") from error
-    except ValueError as error:
-        raise FlowInputError("invalid JSON numeric value") from error
+        raise FlowInputError(f"invalid JSON at line {error.lineno}, column {error.colno}: {error.msg}") from None
+    except ValueError:
+        raise FlowInputError("invalid JSON numeric value") from None
 
     _check_duplicate_keys(raw, path="")
     return raw
@@ -229,6 +237,7 @@ def _parse_envelope(raw: object) -> tuple[int, str, Mapping[str, object]]:
     flow_name = raw["flow"]
     if not isinstance(flow_name, str):
         raise FlowInputError("must be a string", field="flow")
+    _validate_utf8_text(flow_name, field_path="flow")
     if not flow_name.strip():
         raise FlowInputError("must be a non-empty string", field="flow")
 
@@ -374,6 +383,7 @@ def _prepare_input_value(
             raw_value,
             field_path,
             object_default=flow_input.default,
+            omit_when_empty=not flow_input.required and flow_input.default is None,
             base_dir=base_dir,
         )
 
@@ -392,8 +402,9 @@ def _prepare_object_value(
     field_path: str,
     *,
     object_default: object | None,
+    omit_when_empty: bool = False,
     base_dir: Path | None,
-) -> dict[str, object]:
+) -> dict[str, object] | None:
     if not isinstance(raw_value, Mapping):
         raise FlowInputError("must be an object", field=field_path)
 
@@ -402,38 +413,54 @@ def _prepare_object_value(
     if unknown:
         raise FlowInputError("undeclared field", field=f"{field_path}.{unknown[0]}")
 
-    prepared: dict[str, object] = {}
+    field_values: dict[str, object | None] = {}
+    missing_reasons: dict[str, str] = {}
     for child in fields:
         child_path = f"{field_path}.{child.name}"
         if child.name not in raw_value:
             effective_default = default_for_object_field(object_default, child)
-            fallback = (
+            field_values[child.name] = (
                 _untouched_scalar_value(child.input_type, effective_default)
                 if effective_default is not None or (not child.required and child.input_type is InputType.BOOLEAN)
                 else None
             )
-            if fallback is not None:
-                prepared[child.name] = fallback
-            elif child.required:
-                raise FlowInputError("required field is missing", field=child_path)
+            missing_reasons[child.name] = "required field is missing"
             continue
 
         raw_child = raw_value[child.name]
         if raw_child is None:
-            if child.required:
-                raise FlowInputError("required field cannot be null", field=child_path)
+            field_values[child.name] = None
+            missing_reasons[child.name] = "required field cannot be null"
             continue
 
-        normalized = _prepare_scalar_value(
+        field_values[child.name] = _prepare_scalar_value(
             child.input_type,
             raw_child,
             child_path,
-            required=child.required,
+            required=False,
             base_dir=base_dir,
         )
-        if normalized is not None:
-            prepared[child.name] = normalized
+        missing_reasons[child.name] = "required value cannot be empty"
+
+    if omit_when_empty and all(value is None for value in field_values.values()):
+        return None
+
+    prepared: dict[str, object] = {}
+    for child in fields:
+        value = field_values[child.name]
+        if value is None:
+            if child.required:
+                raise FlowInputError(missing_reasons[child.name], field=f"{field_path}.{child.name}")
+            continue
+        prepared[child.name] = value
     return prepared
+
+
+def _validate_utf8_text(value: str, *, field_path: str) -> None:
+    try:
+        value.encode("utf-8")
+    except UnicodeEncodeError:
+        raise FlowInputError("must contain valid Unicode characters", field=field_path) from None
 
 
 def _prepare_scalar_value(
@@ -448,6 +475,7 @@ def _prepare_scalar_value(
         case InputType.STRING:
             if not isinstance(raw_value, str):
                 raise FlowInputError("must be a string", field=field_path)
+            _validate_utf8_text(raw_value, field_path=field_path)
             normalized = normalize_text_value(raw_value)
             if normalized is None and required:
                 raise FlowInputError("required value cannot be empty", field=field_path)
@@ -455,6 +483,7 @@ def _prepare_scalar_value(
         case InputType.PATH:
             if not isinstance(raw_value, str):
                 raise FlowInputError("must be a path string", field=field_path)
+            _validate_utf8_text(raw_value, field_path=field_path)
             if "\x00" in raw_value:
                 raise FlowInputError("must be a valid path", field=field_path)
             normalized = normalize_text_value(raw_value)
@@ -464,6 +493,8 @@ def _prepare_scalar_value(
                 return None
             return _resolve_input_path(normalized, field_path=field_path, base_dir=base_dir)
         case InputType.NUMBER:
+            if isinstance(raw_value, JsonNumberToken):
+                return raw_value.raw
             if isinstance(raw_value, bool) or not isinstance(raw_value, (int, float)):
                 raise FlowInputError("must be a number", field=field_path)
             if isinstance(raw_value, float) and not math.isfinite(raw_value):
@@ -483,5 +514,5 @@ def _resolve_input_path(raw_path: str, *, field_path: str, base_dir: Path | None
         if base_dir is None or candidate.is_absolute():
             return raw_path
         return str((base_dir / candidate).resolve())
-    except (OSError, ValueError) as error:
-        raise FlowInputError("must be a valid path", field=field_path) from error
+    except (OSError, ValueError):
+        raise FlowInputError("must be a valid path", field=field_path) from None
