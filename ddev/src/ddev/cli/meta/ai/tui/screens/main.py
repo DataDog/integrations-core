@@ -13,8 +13,8 @@ from textual.widget import Widget
 from textual.widgets import Static
 
 from ddev.ai.config.errors import ConfigError
-from ddev.ai.runtime.model_selection import MODEL_SELECTION_NAME, SavedSelectionError
-from ddev.cli.meta.ai.tui.runs import ai_runs_dir, has_resumable_run, resume_directory
+from ddev.ai.runtime.model_selection import SavedSelectionError
+from ddev.cli.meta.ai.runs import ai_runs_dir, has_resumable_run, resume_run_paths
 from ddev.cli.meta.ai.tui.screens.base import TogoScreen
 from ddev.cli.meta.ai.tui.widgets.flow_card import FlowCard
 
@@ -53,10 +53,10 @@ class MainScreen(TogoScreen):
         from ddev.cli.meta.ai.tui.screens.flow import FlowScreen
 
         try:
-            run_dir = resume_directory(self.runs_dir, event.result.name)
+            run_paths = resume_run_paths(self.runs_dir, event.result.name)
             resume = (
                 self.togo_app.resolve_resume(event.result.name, self.runs_dir)
-                if (run_dir / MODEL_SELECTION_NAME).is_file()
+                if run_paths.model_selection_file.is_file()
                 else None
             )
         except (ConfigError, SavedSelectionError):

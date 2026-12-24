@@ -17,6 +17,7 @@ from ddev.ai.runtime.checkpoints import (
     GoalValidationRecord,
     SuccessCheckpoint,
 )
+from ddev.ai.runtime.run_paths import RunPaths
 from ddev.event_bus.exceptions import HookName, MessageProcessingError, ProcessorHookError
 
 from .helpers import StubBus
@@ -43,7 +44,7 @@ def _make_stub_phase(
     outcome=None,
     events: RunEvents | None = None,
 ):
-    checkpoint_manager = CheckpointManager(flow_dir / "checkpoints.yaml")
+    checkpoint_manager = CheckpointManager(RunPaths(flow_dir))
     phase = _StubPhase(
         phase_id=phase_id,
         dependencies=dependencies or [],
@@ -64,7 +65,7 @@ def _make_stub_phase(
 
 async def test_built_phase_sends_lifecycle_notices_to_run(flow_dir, flow_context):
     events = RunEvents()
-    checkpoint_manager = CheckpointManager(flow_dir / "checkpoints.yaml")
+    checkpoint_manager = CheckpointManager(RunPaths(flow_dir))
     received: list[tuple[PhaseStarted | PhaseFinished, bool]] = []
 
     async def record(notice: PhaseStarted | PhaseFinished) -> None:

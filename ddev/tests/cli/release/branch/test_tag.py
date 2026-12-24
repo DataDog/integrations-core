@@ -12,7 +12,7 @@ from ddev.cli.release.branch.tag import _bump_integrations_core_version
 from ddev.cli.release.branch.tag import _open_datadog_agent_bump_pr as REAL_OPEN_DATADOG_AGENT_BUMP_PR
 from ddev.utils.git import GitRepository
 from ddev.utils.github_errors import GitHubAuthenticationError
-from tests.helpers.github_async import make_file_content, make_pull_request
+from tests.helpers.github_async import make_file_content, make_git_object, make_git_reference, make_pull_request
 
 ORIGIN_REF = 'origin/7.56.x'
 
@@ -589,25 +589,58 @@ def agent_pr(git, mocker, github_credentials, fake_async_github):
 
 
 @pytest.mark.parametrize(
-    ('tags', 'expected_tag', 'expected_base'),
+    ('tags', 'expected_tag'),
     [
-        pytest.param([], '7.56.0-rc.1', 'main', id='first-rc-of-milestone'),
-        pytest.param(EXAMPLE_TAGS[:], '7.56.0-rc.12', '7.56.x', id='later-rc'),
-        pytest.param(['7.56.0'], '7.56.1-rc.1', '7.56.x', id='patch-rc'),
+        pytest.param([], '7.56.0-rc.1', id='first-rc-of-milestone'),
+        pytest.param(EXAMPLE_TAGS[:], '7.56.0-rc.12', id='later-rc'),
+        pytest.param(['7.56.0'], '7.56.1-rc.1', id='patch-rc'),
     ],
 )
-def test_agent_pr_targets_the_agent_base_branch(ddev, agent_pr, fake_async_github, tags, expected_tag, expected_base):
-    """The pin goes to `main` only for the first RC of a milestone (`X.Y.0-rc.1`), tagged before
-    the Agent release branch is cut; every other tag targets the matching Agent release branch."""
+def test_agent_pr_targets_release_branch_when_it_exists(ddev, agent_pr, fake_async_github, tags, expected_tag):
+    """When the matching Agent release branch exists, every tag (including `X.Y.0-rc.1`) targets it
+    without falling back to `main`."""
     agent_pr.tags.return_value = tags
 
     result = _run_tag(ddev, '--skip-open-pr-check', input='\ny\n')
 
     _assert_tag_pushed(agent_pr, result, expected_tag)
+    assert [call.kwargs['ref'] for call in fake_async_github.calls_to('get_ref')] == ['heads/7.56.x']
     # `release.json` is read at the commit SHA `get_ref` returned, not at the moving branch name.
-    assert fake_async_github.last_call('get_ref').kwargs['ref'] == f'heads/{expected_base}'
     assert fake_async_github.last_call('get_content').kwargs['ref'] == AGENT_BASE_COMMIT_SHA
-    assert fake_async_github.last_call('create_pull_request').kwargs['base'] == expected_base
+    pr_call = fake_async_github.last_call('create_pull_request')
+    assert pr_call.kwargs['base'] == '7.56.x'
+    assert pr_call.kwargs['draft'] is False
+    assert 'Do not merge' not in pr_call.kwargs['body']
+    assert 'falling back to `main`' not in result.output
+
+
+def test_agent_pr_falls_back_to_main_with_warning_when_release_branch_missing(ddev, agent_pr, fake_async_github):
+    """When the matching Agent release branch does not exist yet (404), fall back to `main` with a
+    warning, open the PR as a draft with retarget instructions, and pin from `main`'s tip SHA."""
+    main_sha = 'b' * 40
+    agent_pr.tags.return_value = []
+    fake_async_github.mock_response('get_ref', _http_status_error(404, 'Not Found'), ref='heads/7.56.x')
+    fake_async_github.mock_response(
+        'get_ref',
+        make_git_reference(ref='refs/heads/main', object=make_git_object(sha=main_sha)),
+        ref='heads/main',
+    )
+
+    result = _run_tag(ddev, '--skip-open-pr-check', input='\ny\n')
+
+    _assert_tag_pushed(agent_pr, result, '7.56.0-rc.1')
+    assert [call.kwargs['ref'] for call in fake_async_github.calls_to('get_ref')] == ['heads/7.56.x', 'heads/main']
+    assert (
+        'Branch `7.56.x` does not exist on DataDog/datadog-agent yet; falling back to `main` (opening PR as draft).'
+        in result.output
+    )
+    assert fake_async_github.last_call('get_content').kwargs['ref'] == main_sha
+    assert fake_async_github.last_call('create_ref').kwargs['sha'] == main_sha
+    pr_call = fake_async_github.last_call('create_pull_request')
+    assert pr_call.kwargs['base'] == 'main'
+    assert pr_call.kwargs['draft'] is True
+    assert 'Do not merge this PR into `main`' in pr_call.kwargs['body']
+    assert 'retarget this PR to `7.56.x`' in pr_call.kwargs['body']
 
 
 def test_agent_pr_final_tag_targets_release_branch_and_bumps_pin(ddev, agent_pr, fake_async_github):
@@ -615,10 +648,35 @@ def test_agent_pr_final_tag_targets_release_branch_and_bumps_pin(ddev, agent_pr,
 
     _assert_tag_pushed(agent_pr, result, '7.56.0')
     assert fake_async_github.last_call('create_pull_request').kwargs['base'] == '7.56.x'
+    label_call = fake_async_github.last_call('add_labels_to_issue')
+    assert label_call.kwargs['labels'] == ['qa/no-code-change', 'changelog/no-changelog']
     # The committed release.json pins the integrations-core commit SHA the tag was placed on,
     # not the tag name.
     assert _committed_agent_pin(fake_async_github) == RESOLVED_COMMIT_SHA
     assert 'Datadog-agent bump PR: ' in result.output
+
+
+@pytest.mark.parametrize(
+    'error',
+    [
+        pytest.param(_http_status_error(500, method='POST'), id='server-error'),
+        pytest.param(
+            GitHubAuthenticationError.from_http_status_error(_http_status_error(403, method='POST')),
+            id='permission-denied',
+        ),
+    ],
+)
+def test_agent_pr_label_failure_warns_and_still_pushes_tag(ddev, agent_pr, fake_async_github, error):
+    """Once the PR exists, any label-API failure (including 403) must warn and still push the tag
+    rather than aborting and leaving an open PR with no tag."""
+    fake_async_github.mock_response('add_labels_to_issue', error)
+
+    result = _run_final_tag(ddev)
+
+    _assert_tag_pushed(agent_pr, result, '7.56.0')
+    assert 'could not add labels' in result.output
+    assert '`qa/no-code-change`' in result.output
+    assert '`changelog/no-changelog`' in result.output
 
 
 def test_agent_pr_pins_the_ref_commit_not_the_branch_tip(ddev, agent_pr, fake_async_github):
@@ -664,12 +722,8 @@ def test_agent_pr_skipped_when_pin_already_matches(ddev, agent_pr, fake_async_gi
     [
         pytest.param(
             lambda fake: fake.mock_response('get_ref', _http_status_error(404, 'Not Found')),
-            (
-                'the `7.56.x` branch could not be found on datadog-agent',
-                'token has no access to DataDog/datadog-agent',
-                'Rerun the command once the branch exists',
-            ),
-            id='release-branch-missing-on-agent',
+            ('a datadog-agent API request failed', 'Not Found'),
+            id='default-branch-lookup-failure',
         ),
         pytest.param(
             lambda fake: fake.mock_response('create_or_update_file_contents', _http_status_error(500, method='PUT')),

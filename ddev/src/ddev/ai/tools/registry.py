@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from importlib import import_module
 from typing import TYPE_CHECKING
 
+from ddev.ai.tools.core.artifacts import ArtifactDirs
 from ddev.ai.tools.fs.file_access_policy import FileAccessPolicy
 from ddev.ai.tools.fs.file_registry import FileRegistry
 
@@ -18,7 +19,6 @@ if TYPE_CHECKING:
     from ddev.ai.agent.scope import AgentScope
     from ddev.ai.config.models import AgentConfig
     from ddev.ai.react.factory import ReActProcessFactory
-    from ddev.ai.tools.http.response_store import ResponseStore
 
 
 @dataclass
@@ -29,7 +29,7 @@ class ToolContext:
     scope: AgentScope
     agent_config: AgentConfig
     process_factory: ReActProcessFactory
-    response_store: ResponseStore
+    artifacts: ArtifactDirs
 
     @property
     def policy(self) -> FileAccessPolicy:
@@ -53,7 +53,10 @@ def _spawn_subagent_factory(tool_cls: type, ctx: ToolContext) -> ToolProtocol:
 
 
 def _response_store_factory(tool_cls: type, ctx: ToolContext) -> ToolProtocol:
-    return tool_cls(ctx.response_store)
+    # Imported here, like the tools themselves, so loading the registry does not load every tool area.
+    from ddev.ai.tools.http.response_store import ResponseStore
+
+    return tool_cls(ResponseStore.in_(ctx.artifacts))
 
 
 @dataclass(frozen=True)
@@ -155,7 +158,7 @@ class ToolRegistry:
         file_registry: FileRegistry,
         agent_config: AgentConfig,
         process_factory: ReActProcessFactory,
-        response_store: ResponseStore,
+        artifacts: ArtifactDirs,
     ) -> ToolRegistry:
         """Build a ToolRegistry from a list of tool name strings.
 
@@ -164,14 +167,14 @@ class ToolRegistry:
         each owner must still read-before-write on its own.
 
         ``process_factory`` is only consumed by tools that spawn child agents.
-        `response_store` is only consumed by the HTTP tools.
+        `artifacts` holds the directories tools keep their files in; each tool picks its own subdirectory.
         """
         ctx = ToolContext(
             file_registry=file_registry,
             scope=scope,
             agent_config=agent_config,
             process_factory=process_factory,
-            response_store=response_store,
+            artifacts=artifacts,
         )
         tools: list[ToolProtocol] = []
         native_tool_names: list[str] = []
