@@ -202,6 +202,42 @@ Ethernet/RoCE ports or `/dev/infiniband/umad*` `PortInfo` MADs for native
 InfiniBand physical functions), it also submits `infiniband.port.width.max`,
 `infiniband.port.rate.max`, and `infiniband.port.degraded`.
 
+#### PHY health metrics
+
+For ports backed by a netdev, the check reads the mlx5 PHY health counters from
+the ethtool statistics of that netdev, and submits per-port health indicators:
+
+- `infiniband.phy.fec.corrected` (`rx_corrected_bits_phy`): Received bits corrected
+  by forward error correction.
+- `infiniband.phy.fec.uncorrected` (`rx_pcs_symbol_err_phy`): Physical coding
+  sublayer symbol errors that forward error correction could not correct.
+- `infiniband.phy.link_down_events` (`link_down_events_phy`): Physical link down
+  events.
+- `infiniband.phy.ber.raw`: Pre-FEC bit error ratio, the increase in corrected
+  bits over the increase in received bits (`rx_bits_phy`) between two collections.
+- `infiniband.phy.ber.effective`: Post-FEC bit error ratio, the increase in
+  uncorrected symbol errors over the increase in received bits between two
+  collections.
+
+The netdev is resolved per port in priority order: the netdevs the kernel associates
+with the RDMA device itself (`/sys/class/infiniband/<device>/device/net`, which
+names the PF on bonded RoCE ports and the IPoIB netdev on InfiniBand ports), then
+the netdevs backing the port's GIDs. When a function owns several netdevs (dual-port
+HCAs, switchdev representors), only the netdevs whose `dev_port` matches the port
+carry its counters, and with no match the function's netdevs are not used at all. A
+candidate is used when it exposes the PHY health counters; bond and overlay netdevs
+(which do not pass ethtool stats through) are skipped this way.
+
+No bit error ratio is submitted on the first collection, when the driver does not
+expose `rx_bits_phy` (older kernels and firmware do not; ConnectX-7 functions that
+expose the FEC counters without `rx_bits_phy` still get the counter metrics), or
+when the counters were reset between two collections. Ports with no netdev of their
+own emit no PHY health metrics; their physical link down events are still reported
+through `infiniband.rdma.link_down_events_phy` from the sysfs hardware counters when
+the driver exposes that counter. In containerized or Kubernetes deployments, collecting
+host ethtool PHY health metrics requires host networking (`hostNetwork: true`) so
+`SIOCETHTOOL` resolves host network interfaces in the host network namespace.
+
 ### Events
 
 The InfiniBand integration does not include any events.
