@@ -138,7 +138,9 @@ def test_httpx2_response_headers_stay_out_of_agent_logs(
     if response.headers.get('X-Integration-Credential') != RESPONSE_CREDENTIAL:
         pytest.fail('The response lost its custom credential header', pytrace=False)
     assert any(
-        record.name == transport_logger.name and record.levelno == logging.DEBUG
+        record.name == transport_logger.name
+        and record.levelno == logging.DEBUG
+        and RESPONSE_CREDENTIAL in record.getMessage()
         for record in (call.args[0] for call in handled.call_args_list)
     )
 
