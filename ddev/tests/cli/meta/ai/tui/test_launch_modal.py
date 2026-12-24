@@ -1124,3 +1124,47 @@ async def test_manual_and_json_file_inputs_match_for_numeric_precision_and_all_b
     assert file_values["large_dec"] == "9007199254740993.0"
     assert file_values["tiny_exp"] == "1e-400"
     assert "endpoint" not in file_values
+
+
+async def test_manual_and_json_file_inputs_match_for_empty_optional_list_vs_untouched_default(
+    make_launch_modal_app, large_terminal, tmp_path
+):
+    declared_inputs = [
+        object_flow_input(
+            name="rows",
+            label="Rows",
+            multi=True,
+            required=False,
+            default=[{"note": "hello"}],
+            fields=[
+                {"name": "note", "label": "Note", "type": "string", "required": True},
+                {"name": "tls", "label": "TLS", "type": "boolean", "required": False},
+            ],
+        ),
+    ]
+
+    untouched_app = make_launch_modal_app(declared_inputs)
+    untouched_manual = await _submit_launch_modal(untouched_app, large_terminal)
+    omitted_file = _load_json_inputs(
+        tmp_path,
+        "omitted_rows.json",
+        SingleFlowLookup(untouched_app.flow),
+        payload={"version": 1, "flow": "Test Flow", "inputs": {"prd": "./prd.md"}},
+    )
+    assert omitted_file == untouched_manual
+    assert omitted_file["rows"] == [{"note": "hello", "tls": "false"}]
+
+    async def remove_row(screen: Screen[Any], pilot: Pilot[Any]) -> None:
+        await pilot.click(screen.query_one(".remove-multi-item", Button))
+        await pilot.pause()
+
+    removed_app = make_launch_modal_app(declared_inputs)
+    removed_manual = await _submit_launch_modal(removed_app, large_terminal, before_submit=remove_row)
+    empty_list_file = _load_json_inputs(
+        tmp_path,
+        "empty_rows.json",
+        SingleFlowLookup(removed_app.flow),
+        payload={"version": 1, "flow": "Test Flow", "inputs": {"rows": [], "prd": "./prd.md"}},
+    )
+    assert empty_list_file == removed_manual
+    assert empty_list_file["rows"] == [{"note": "hello"}]

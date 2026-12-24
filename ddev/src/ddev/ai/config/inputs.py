@@ -373,7 +373,7 @@ def _prepare_input_value(
         if not raw_value:
             if flow_input.required:
                 raise FlowInputError("required input must contain at least one item", field=field_path)
-            return _prepare_omitted_input(flow_input, field_path)
+            return []
         items: list[object] = []
         for index, item in enumerate(raw_value):
             item_path = f"{field_path}[{index}]"
