@@ -10,10 +10,10 @@ from copy import deepcopy
 import mock
 import pytest
 from mock import ANY
-from requests.exceptions import HTTPError
 
 from datadog_checks.base import AgentCheck
-from datadog_checks.openstack_controller.legacy.api import AbstractApi, Authenticator, SimpleApi
+from datadog_checks.base.stubs.http import FakeHTTPClient, FakeHTTPResponse
+from datadog_checks.openstack_controller.legacy.api import AbstractApi, Authenticator
 from datadog_checks.openstack_controller.legacy.exceptions import IncompleteConfig, KeystoneUnreachable
 from datadog_checks.openstack_controller.legacy.openstack_controller_legacy import OpenStackControllerLegacyCheck
 
@@ -38,25 +38,20 @@ def test_parse_uptime_string(aggregator):
     assert uptime_parsed == [0.04, 0.14, 0.19]
 
 
-def test_api_error_log_no_password(check, instance, caplog):
-    with caplog.at_level(logging.DEBUG):
-        with pytest.raises(KeystoneUnreachable):
-            with mock.patch('datadog_checks.base.utils.http.requests.Session.post') as req:
-                req.side_effect = HTTPError(mock.Mock(status=404), 'not found')
-                check._api = SimpleApi(check.log, instance.get("keystone_server_url"), check.http)
-                identity = Authenticator._get_user_identity(instance.get("user"))
-                Authenticator._post_auth_token(
-                    check._api.logger, instance.get("keystone_server_url"), identity, check.http
-                )
+def test_api_error_log_no_password(check, caplog):
+    endpoint = 'http://127.0.0.1:8080/identity/'
+    http = FakeHTTPClient()
+    http.register_response('POST', endpoint + 'v3/auth/tokens', FakeHTTPResponse(status_code=401), once=True)
+    identity = Authenticator._get_user_identity(
+        {'name': 'monitor', 'password': 'synthetic-password', 'domain': {'id': 'default'}}
+    )
 
-    expected_pass = "'password': '********'"
+    with caplog.at_level(logging.DEBUG), pytest.raises(KeystoneUnreachable) as error:
+        Authenticator._post_auth_token(check.log, endpoint, identity, http)
 
-    for _, level, message in caplog.record_tuples:
-        # make sure password is hidden and actual password is not in the log
-        if level == logging.DEBUG and expected_pass in message and instance.get("user").get("password") not in message:
-            break
-    else:
-        raise AssertionError('Expected DEBUG log with message `{}`'.format(expected_pass))
+    http.assert_all_responses_consumed()
+    assert 'Failed Keystone auth' in caplog.text
+    assert 'synthetic-password' not in caplog.text + str(error.value)
 
 
 @mock.patch(
