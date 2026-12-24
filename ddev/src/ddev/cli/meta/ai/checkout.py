@@ -188,17 +188,16 @@ def _acquire_os_lock(fd: int, write_root: Path) -> None:
                 LaunchRefusalReason.CHECKOUT_BUSY,
                 f"Another Togo run is already active in checkout: {write_root}",
             ) from error
-        return
-
-    try:
-        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-    except OSError as error:
-        if isinstance(error, BlockingIOError) or error.errno in (errno.EAGAIN, errno.EACCES, errno.EWOULDBLOCK):
-            raise LaunchRefusedError(
-                LaunchRefusalReason.CHECKOUT_BUSY,
-                f"Another Togo run is already active in checkout: {write_root}",
-            ) from error
-        raise
+    else:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except OSError as error:
+            if isinstance(error, BlockingIOError) or error.errno in (errno.EAGAIN, errno.EACCES, errno.EWOULDBLOCK):
+                raise LaunchRefusedError(
+                    LaunchRefusalReason.CHECKOUT_BUSY,
+                    f"Another Togo run is already active in checkout: {write_root}",
+                ) from error
+            raise
 
 
 def _release_os_lock(fd: int) -> None:
@@ -208,12 +207,11 @@ def _release_os_lock(fd: int) -> None:
             msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
         except OSError:
             pass
-        return
-
-    try:
-        fcntl.flock(fd, fcntl.LOCK_UN)
-    except OSError:
-        pass
+    else:
+        try:
+            fcntl.flock(fd, fcntl.LOCK_UN)
+        except OSError:
+            pass
 
 
 @contextlib.contextmanager
