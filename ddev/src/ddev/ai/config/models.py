@@ -8,7 +8,7 @@ import re
 from dataclasses import dataclass, field
 from decimal import Decimal, InvalidOperation
 from enum import StrEnum, auto
-from os import PathLike
+from os import PathLike, fspath
 from pathlib import Path
 from typing import TYPE_CHECKING, Annotated, Any, Literal, Mapping, assert_never, cast
 
@@ -496,38 +496,84 @@ class ResolvedFlow:
         return converted
 
 
+class InputConversionError(ValueError):
+    """Raised when converting a declared flow input value fails."""
+
+    def __init__(self, message: str, *, error_path: str, detail: str) -> None:
+        self.error_path = error_path
+        self.detail = detail
+        super().__init__(message)
+
+
+def _conversion_error(
+    error_path: str,
+    detail: str,
+    *,
+    message: str | None = None,
+    prefix: str = "Input",
+) -> InputConversionError:
+    return InputConversionError(
+        message if message is not None else f"{prefix} {error_path!r} {detail}",
+        error_path=error_path,
+        detail=detail,
+    )
+
+
 def _convert_boolean(error_path: str, value: object, *, prefix: str = "Input") -> str:
     if isinstance(value, bool):
         return "true" if value else "false"
     if isinstance(value, str) and (lower := value.lower()) in {"true", "false"}:
         return lower
-    raise ValueError(f"{prefix} {error_path!r} must be a boolean")
+    raise _conversion_error(error_path, "must be a boolean", prefix=prefix)
 
 
 def _validate_number(error_path: str, value: object, *, prefix: str = "Input") -> None:
     if isinstance(value, bool):
-        raise ValueError(f"{prefix} {error_path!r} must be a number")
+        raise _conversion_error(error_path, "must be a number", prefix=prefix)
     try:
         number = Decimal(str(value))
     except (InvalidOperation, ValueError):
-        raise ValueError(f"{prefix} {error_path!r} must be a number") from None
+        raise _conversion_error(error_path, "must be a number", prefix=prefix) from None
     if not number.is_finite():
-        raise ValueError(f"{prefix} {error_path!r} must be a number")
+        raise _conversion_error(error_path, "must be a number", prefix=prefix)
 
 
 def _read_path_content(error_path: str, value: object) -> str:
     """Read an existing regular UTF-8 file supplied as a path input."""
-    if not isinstance(value, (str, PathLike)) or not str(value):
-        raise ValueError(f"Input {error_path!r} must be a valid path")
-    path = Path(value)
-    if not path.exists():
-        raise ValueError(f"Input {error_path!r} path does not exist: {path}")
-    if not path.is_file():
-        raise ValueError(f"Input {error_path!r} path is not a file: {path}")
+    if not isinstance(value, (str, PathLike)):
+        raise _conversion_error(error_path, "must be a valid path")
+    try:
+        raw = fspath(value)
+    except TypeError as error:
+        raise _conversion_error(error_path, "must be a valid path") from error
+    if not isinstance(raw, str) or not raw or "\x00" in raw:
+        raise _conversion_error(error_path, "must be a valid path")
+    path = Path(raw)
+    try:
+        exists = path.exists()
+        is_file = path.is_file() if exists else False
+    except (OSError, ValueError) as error:
+        raise _conversion_error(error_path, "must be a valid path") from error
+    if not exists:
+        raise _conversion_error(
+            error_path, "file does not exist", message=f"Input {error_path!r} path does not exist: {path}"
+        )
+    if not is_file:
+        raise _conversion_error(
+            error_path, "path is not a file", message=f"Input {error_path!r} path is not a file: {path}"
+        )
     try:
         return path.read_text(encoding="utf-8")
+    except UnicodeDecodeError as error:
+        raise _conversion_error(
+            error_path, "file is not valid UTF-8", message=f"Input {error_path!r} path is not valid UTF-8: {path}"
+        ) from error
     except OSError as error:
-        raise ValueError(f"Input {error_path!r} path could not be read: {path}: {error}") from error
+        raise _conversion_error(
+            error_path,
+            "file could not be read",
+            message=f"Input {error_path!r} path could not be read: {path}: {error}",
+        ) from error
 
 
 class ConfigStatus(StrEnum):
