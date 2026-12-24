@@ -542,7 +542,11 @@ class ComposeFileUp(LazyFunction):
     def __call__(self) -> None:
         # `environment_run` stores the setup result in `os.environ`, and captured image pulls can exceed the
         # size limit for an environment variable, which breaks every later subprocess.
-        run_command(self.command, check=True, capture=self.capture)
+        result = run_command(self.command, check=True, capture=self.capture)
+        if result.stdout:
+            sys.stdout.write(result.stdout)
+        if result.stderr:
+            sys.stderr.write(result.stderr)
 
 
 class ComposeFileLogs(LazyFunction):

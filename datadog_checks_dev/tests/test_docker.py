@@ -101,6 +101,27 @@ class TestDockerRun:
         else:
             assert 'port already in use' in capfd.readouterr().err
 
+    @pytest.mark.parametrize(
+        'kwargs',
+        [
+            pytest.param({}, id='default-captures'),
+            pytest.param({'capture': False}, id='explicit-opt-out'),
+        ],
+    )
+    def test_compose_success_output(self, capfd: pytest.CaptureFixture[str], kwargs: dict[str, bool]):
+        set_up = self.get_set_up(**kwargs)
+        set_up.command = [
+            sys.executable,
+            '-c',
+            "import sys; sys.stdout.write('container started\\n'); sys.stderr.write('compose warning\\n')",
+        ]
+
+        assert set_up() is None
+
+        captured = capfd.readouterr()
+        assert captured.out.splitlines() == ['container started']
+        assert captured.err.splitlines() == ['compose warning']
+
     def test_wait_for_health_typo_rejected(self):
         compose_file = os.path.join(DOCKER_DIR, 'test_default.yaml')
 
