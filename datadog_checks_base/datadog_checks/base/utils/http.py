@@ -220,6 +220,10 @@ def get_tls_config_from_options(new_options):
     return tls_config
 
 
+class ProxiedOriginSSLError(SSLError):
+    """Origin TLS failed on a route that direct issuer recovery cannot preserve."""
+
+
 class ResponseLineTooLongError(ValueError):
     pass
 
@@ -946,7 +950,11 @@ class RequestsWrapper(object):
             try:
                 response = request_method(url, **new_options)
             except SSLError as e:
-                if self._tls_server_fingerprint is not None or self.aia_chasing_max_depth <= 0:
+                if (
+                    isinstance(e, ProxiedOriginSSLError)
+                    or self._tls_server_fingerprint is not None
+                    or self.aia_chasing_max_depth <= 0
+                ):
                     raise e
                 self.logger.debug(
                     'AIA chasing: request to `%s` failed with an SSLError (%s); attempting to recover missing '

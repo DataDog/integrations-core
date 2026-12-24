@@ -3,6 +3,7 @@
 # Licensed under a 3-clause BSD style license (see LICENSE)
 import json
 import logging
+import ssl
 import sys
 from collections.abc import Iterator
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -23,6 +24,7 @@ from datadog_checks.base.utils.http_exceptions import (
     HTTPClientInvalidURLError,
     HTTPClientLineTooLongError,
     HTTPClientReadTimeoutError,
+    HTTPClientSSLError,
     HTTPClientStatusError,
 )
 from datadog_checks.base.utils.http_protocol import HTTPClient
@@ -356,6 +358,44 @@ def test_proxy_override_routes_to_explicit_proxy(client: HTTPClient, endpoint: s
     target = 'http://origin.test/through-proxy'
 
     assert client.get(target, proxies={'http': endpoint}).text == target
+
+
+@pytest.mark.parametrize('route', ['direct', 'proxied', 'redirect-to-proxy'])
+@pytest.mark.usefixtures('forbid_requests_transport')
+def test_httpx2_recovers_issuers_only_on_direct_tls_failure(route: str, mocker: MockerFixture):
+    import httpx2
+
+    origin = 'https://origin.test:443/'
+    proxy = 'socks5h://proxy.test:1080'
+    proxies = {
+        'http': '',
+        'https': '',
+        'all': '',
+        'https://other.test' if route == 'direct' else 'https://origin.test': proxy,
+    }
+
+    def respond(request: httpx2.Request) -> httpx2.Response:
+        if request.url.scheme == 'http':
+            return httpx2.Response(302, headers={'Location': origin})
+        try:
+            raise ssl.SSLError('synthetic origin TLS failure')
+        except ssl.SSLError as exc:
+            raise httpx2.ConnectError(str(exc)) from exc
+
+    send = mocker.patch('httpx2.HTTPTransport.handle_request', side_effect=respond)
+    recover = mocker.patch('datadog_checks.base.utils.http.RequestsWrapper.fetch_intermediate_certs', return_value=[])
+    client = create_http_client({}, {}, agnostic=True, backend='httpx2', aia_chasing_max_depth=1)
+    try:
+        url = 'http://entry.test/' if route == 'redirect-to-proxy' else origin
+        with pytest.raises(HTTPClientSSLError, match='synthetic origin TLS failure'):
+            client.get(url, proxies=proxies)
+        if route == 'direct':
+            recover.assert_called_once_with('origin.test', 443)
+        else:
+            recover.assert_not_called()
+        assert send.call_count == (2 if route == 'redirect-to-proxy' else 1)
+    finally:
+        client.close()
 
 
 @pytest.mark.parametrize('scheme', ['socks4', 'socks4a', 'socks5'])

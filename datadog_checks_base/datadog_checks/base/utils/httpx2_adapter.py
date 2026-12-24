@@ -22,12 +22,12 @@ from urllib3.util import create_urllib3_context
 
 from datadog_checks.base.errors import ConfigurationError
 
-from .http import RequestsWrapper, get_tls_config_from_options
+from .http import ProxiedOriginSSLError, RequestsWrapper, get_tls_config_from_options
 from .http_protocol import HTTPClient
 from .tls import TlsConfig, create_ssl_context
 
 
-def _requests_error(error: Exception, request: requests.PreparedRequest) -> requests.RequestException:
+def _requests_error(error: Exception, request: requests.PreparedRequest, *, proxied: bool) -> requests.RequestException:
     # The wrapper translates these at its existing boundaries, including redirect and authentication retries.
     exceptions = requests.exceptions
     if isinstance(error, (httpx2.InvalidURL, httpx2.UnsupportedProtocol, UnicodeError)):
@@ -47,7 +47,10 @@ def _requests_error(error: Exception, request: requests.PreparedRequest) -> requ
         while cause is not None and cause not in chain and not isinstance(cause, ssl.SSLError):
             chain.add(cause)
             cause = cause.__cause__ or cause.__context__
-        kind = exceptions.SSLError if isinstance(cause, ssl.SSLError) else exceptions.ConnectionError
+        if isinstance(cause, ssl.SSLError):
+            kind = ProxiedOriginSSLError if proxied else exceptions.SSLError
+        else:
+            kind = exceptions.ConnectionError
     elif isinstance(error, httpx2.RemoteProtocolError):
         kind = exceptions.ConnectionError
     elif isinstance(error, httpx2.DecodingError):
@@ -60,7 +63,7 @@ def _requests_error(error: Exception, request: requests.PreparedRequest) -> requ
 class HTTPX2RawResponse(Urllib3Response):
     """Present the response metadata needed by Requests' cookies and auth hooks, without a urllib3 connection."""
 
-    def __init__(self, response: httpx2.Response, request: requests.PreparedRequest) -> None:
+    def __init__(self, response: httpx2.Response, request: requests.PreparedRequest, *, proxied: bool) -> None:
         message = HTTPMessage()
         for name, value in response.headers.multi_items():
             message.add_header(name, value)
@@ -73,6 +76,7 @@ class HTTPX2RawResponse(Urllib3Response):
         )
         self._response = response
         self._request = request
+        self._proxied = proxied
         network_stream = response.extensions.get('network_stream')
         self._ssl_object = network_stream.get_extra_info('ssl_object') if network_stream is not None else None
         # Kerberos and NTLM read the verified connection's TLS channel binding through this urllib3 path.
@@ -106,7 +110,7 @@ class HTTPX2RawResponse(Urllib3Response):
                         yield chunk[start : start + amt]
         except httpx2.HTTPError as exc:
             self.close()
-            raise _requests_error(exc, self._request) from exc
+            raise _requests_error(exc, self._request, proxied=self._proxied) from exc
 
     def read(self, amt: int | None = None, decode_content: bool | None = None, **kwargs: Any) -> bytes:
         # Requests uses this to drain a redirect when decoded content could not be read.
@@ -254,10 +258,10 @@ class HTTPX2Adapter(HTTPAdapter):
             if proxy_tls_failed:
                 # Do not run the origin's AIA recovery (which opens an origin TLS probe) after a proxy TLS failure.
                 raise requests.exceptions.ProxyError(str(exc), request=request) from exc
-            raise _requests_error(exc, request) from exc
+            raise _requests_error(exc, request, proxied=proxy_url is not None) from exc
 
         try:
-            return self.build_response(request, HTTPX2RawResponse(response, request))
+            return self.build_response(request, HTTPX2RawResponse(response, request, proxied=proxy_url is not None))
         except BaseException:
             response.close()
             raise
