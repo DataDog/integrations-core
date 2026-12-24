@@ -903,7 +903,10 @@ class RequestsWrapper(object):
                 stack.callback(session.close)
                 session.trust_env = False
                 session.proxies = {}
-            if url.startswith('https'):
+            # Managed httpx2 adapters ignore send-time verify/cert, including on a redirect to HTTPS.
+            if url.startswith('https') or (
+                self._backend == 'httpx2' and url.lower().startswith('http://') and request_options['allow_redirects']
+            ):
                 self._mount_https_adapter(session, ChainMap(get_tls_config_from_options(new_options), self.tls_config))
             request_method = getattr(session, method)
 

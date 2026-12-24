@@ -10,7 +10,7 @@ import ssl
 import subprocess
 import sys
 from collections.abc import Iterator
-from contextlib import closing
+from contextlib import ExitStack, closing, contextmanager
 from errno import EADDRNOTAVAIL, EAFNOSUPPORT
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from ipaddress import IPv6Address
@@ -481,12 +481,12 @@ class TestIgnoreTLSWarning:
             raise AssertionError('Expected DEBUG log with message `{}`'.format(expected_message))
 
 
-@pytest.fixture
-def ca_bundle_endpoint(tmp_path: Path, request: pytest.FixtureRequest) -> Iterator[tuple[str, Path, list[str]]]:
+@contextmanager
+def ca_bundle_server(tmp_path: Path, strict_incompatible_chain: bool = False) -> Iterator[tuple[str, Path, list[str]]]:
     bundle_path = tmp_path / 'ca.pem'
     cert_path = tmp_path / 'server.pem'
     key_path = tmp_path / 'server.key'
-    if getattr(request, 'param', False):
+    if strict_incompatible_chain:
         # The leaf lacks an Authority Key Identifier, which strict verification requires.
         root, intermediate, leaf, key = build_chain('http://127.0.0.1:1/unused')
         write_cert(bundle_path, root)
@@ -523,6 +523,44 @@ def ca_bundle_endpoint(tmp_path: Path, request: pytest.FixtureRequest) -> Iterat
     server.socket = context.wrap_socket(server.socket, server_side=True)
     with run_server(server):
         yield f'https://localhost:{server.server_port}', bundle_path, token_requests
+
+
+@pytest.fixture
+def ca_bundle_endpoint(tmp_path: Path, request: pytest.FixtureRequest) -> Iterator[tuple[str, Path, list[str]]]:
+    with ca_bundle_server(tmp_path, getattr(request, 'param', False)) as endpoint:
+        yield endpoint
+
+
+@pytest.mark.parametrize(('backend', 'persist'), [('requests', False), ('httpx2', False), ('httpx2', True)])
+def test_http_redirect_uses_current_request_ca_bundle(
+    ca_bundle_endpoint: tuple[str, Path, list[str]],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    backend: str,
+    persist: bool,
+):
+    endpoint, root, _ = ca_bundle_endpoint
+    monkeypatch.delenv('REQUESTS_CA_BUNDLE', raising=False)
+    monkeypatch.delenv('CURL_CA_BUNDLE', raising=False)
+
+    class RedirectHandler(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            self.send_response(302)
+            self.send_header('Location', endpoint)
+            self.end_headers()
+
+    client = create_http_client({'skip_proxy': True}, {}, agnostic=True, backend=backend, aia_chasing_max_depth=0)
+    with ExitStack() as stack:
+        stack.enter_context(closing(client))
+        if persist:
+            previous_path = tmp_path / 'previous'
+            previous_path.mkdir()
+            previous_endpoint, previous_root, _ = stack.enter_context(ca_bundle_server(previous_path))
+            assert client.get(previous_endpoint, verify=str(previous_root), persist=True).text == 'ok'
+        redirect = stack.enter_context(run_server(ThreadingHTTPServer(('127.0.0.1', 0), RedirectHandler)))
+        response = client.get(f'http://127.0.0.1:{redirect.server_port}', verify=str(root), persist=persist)
+        assert response.text == 'ok'
+        assert [hop.status_code for hop in response.history] == [302]
 
 
 @pytest.mark.parametrize('bundle_var', ['REQUESTS_CA_BUNDLE', 'CURL_CA_BUNDLE'])
