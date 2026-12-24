@@ -298,7 +298,7 @@ def build_orchestrator(
     events: RunEvents,
     *,
     grace_period: float | None = None,
-    before_open_run_dir: Callable[[], Awaitable[None] | None] | None = None,
+    before_open_run_dir: Callable[[], Awaitable[None]] | None = None,
 ) -> PhaseOrchestrator:
     """Construct the single `PhaseOrchestrator` for a prepared launch."""
     from ddev.ai.runtime.orchestrator import DEFAULT_GRACE_PERIOD, PhaseOrchestrator

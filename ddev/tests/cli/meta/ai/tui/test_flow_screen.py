@@ -796,9 +796,7 @@ async def test_launch_with_unreadable_artifact_notifies_without_crashing_tui(tmp
         assert "Cannot safely inspect run directory" in toast
 
 
-async def test_flow_screen_launch_scan_stays_off_event_loop_and_ignores_stale_screen(
-    tmp_path: Path, monkeypatch
-) -> None:
+async def test_flow_screen_launch_scan_stays_off_event_loop_and_ignores_stale_screen(tmp_path: Path, monkeypatch):
     """FlowScreen runs target inspection off-loop and never pushes a modal after the user leaves the screen."""
     import asyncio
     import threading
@@ -815,12 +813,16 @@ async def test_flow_screen_launch_scan_stays_off_event_loop_and_ignores_stale_sc
 
     scan_entered = threading.Event()
     release_scan = threading.Event()
+    scan_finished = threading.Event()
     original_inspect = launch_module.inspect_run_target
 
     def slow_inspect(*args: object, **kwargs: object) -> object:
-        scan_entered.set()
-        release_scan.wait(timeout=5)
-        return original_inspect(*args, **kwargs)  # type: ignore[arg-type]
+        try:
+            scan_entered.set()
+            assert release_scan.wait(timeout=5)
+            return original_inspect(*args, **kwargs)  # type: ignore[arg-type]
+        finally:
+            scan_finished.set()
 
     monkeypatch.setattr(launch_module, "inspect_run_target", slow_inspect)
 
@@ -841,15 +843,17 @@ async def test_flow_screen_launch_scan_stays_off_event_loop_and_ignores_stale_sc
             await pilot.app.push_screen(FlowScreen(flow))
             await pilot.pause()
             await pilot.click("#launch-btn")
-            await asyncio.to_thread(scan_entered.wait, 5)
+            assert await asyncio.to_thread(scan_entered.wait, 5) is True
 
-            # Event loop remains responsive while the scan runs off-loop: Back pops immediately.
+            # Event loop remains responsive while the scan is still running off-loop.
             await pilot.click("#back")
             await pilot.pause()
             assert isinstance(pilot.app.screen, MainScreen)
+            assert not scan_finished.is_set()
 
             release_scan.set()
-            await pilot.pause(0.1)
+            assert await asyncio.to_thread(scan_finished.wait, 5) is True
+            await pilot.pause()
             assert isinstance(pilot.app.screen, MainScreen)
     finally:
         release_scan.set()

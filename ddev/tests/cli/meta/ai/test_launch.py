@@ -1100,10 +1100,13 @@ with checkout_lock(repo_root):
         assert holder.stdout is not None
         assert holder.stdout.readline().strip() == "LOCKED"
 
-        # Removing and recreating saved-run outputs must not unlink the active checkout lock.
+        # Removing and recreating a nonempty saved-run directory must not unlink the active checkout lock.
+        import shutil
+
         run_root = ai_runs_dir(tmp_path)
-        run_root.mkdir(parents=True, exist_ok=True)
-        run_root.rmdir()
+        (run_root / "stale-run").mkdir(parents=True, exist_ok=True)
+        (run_root / "stale-run" / "saved.txt").write_text("old", encoding="utf-8")
+        shutil.rmtree(run_root)
         run_root.mkdir(parents=True, exist_ok=True)
 
         prepared = make_prepared_launch(tmp_path, {"DeterministicPhase": OkPhase})
@@ -1546,7 +1549,7 @@ async def test_replacement_refuses_when_already_hashed_file_changes_during_final
 async def test_cancelling_replacement_scan_drains_worker_thread_before_releasing_checkout_lock(
     tmp_path: Path, monkeypatch
 ):
-    """Cancelling during an off-loop replacement scan keeps checkout_lock held until the thread drains."""
+    """Cancelling an off-loop scan drains the worker thread under lock and ignores late scan errors."""
     import threading
 
     from ddev.cli.meta.ai import checkout as checkout_module
@@ -1561,23 +1564,28 @@ async def test_cancelling_replacement_scan_drains_worker_thread_before_releasing
     prepared = make_prepared_launch(tmp_path, {"DeterministicPhase": OkPhase}, intent=LaunchIntent.replace(snapshot))
 
     scan_entered = threading.Event()
+    cancel_seen = threading.Event()
     release_scan = threading.Event()
-    original_hash_file = checkout_module._hash_file_chunks
 
     def blocking_hash(path: Path, cancel_event: threading.Event | None) -> str:
         scan_entered.set()
-        release_scan.wait(timeout=5)
-        return original_hash_file(path, cancel_event)
+        assert cancel_event is not None
+        if cancel_event.wait(timeout=5):
+            cancel_seen.set()
+        assert release_scan.wait(timeout=5)
+        raise LaunchRefusedError(LaunchRefusalReason.UNSAFE_TARGET, "late scan error")
 
     monkeypatch.setattr(checkout_module, "_hash_file_chunks", blocking_hash)
 
     task = asyncio.create_task(run_flow(prepared, grace_period=0.05))
     try:
-        await asyncio.to_thread(scan_entered.wait, 5)
+        assert await asyncio.to_thread(scan_entered.wait, 5) is True
         task.cancel()
-        await asyncio.sleep(0.05)
+        assert await asyncio.to_thread(cancel_seen.wait, 5) is True
+        # Second cancellation while draining must still wait for the worker thread.
+        task.cancel()
+        await asyncio.sleep(0)
 
-        # While the worker thread is still blocked in the scan, checkout ownership must remain held.
         assert not task.done()
         with pytest.raises(LaunchRefusedError) as busy_exc:
             with checkout_lock(tmp_path):
@@ -1588,7 +1596,81 @@ async def test_cancelling_replacement_scan_drains_worker_thread_before_releasing
 
     with pytest.raises(asyncio.CancelledError):
         await task
-
+    assert task.cancelled() is True
     assert saved.read_text(encoding="utf-8") == "preserve"
+    with checkout_lock(tmp_path):
+        pass
+
+
+async def test_stop_requested_during_final_verification_cancels_without_resetting_run_dir(tmp_path: Path, monkeypatch):
+    """A shutdown signal raised while final replacement verification completes must cancel without resetting."""
+    import signal
+
+    from ddev.ai.runtime.orchestrator import PhaseOrchestrator
+    from ddev.cli.meta.ai import checkout as checkout_module
+
+    flow = _deterministic_flow()
+    run_dir = ai_runs_dir(tmp_path) / flow_slug(flow)
+    run_dir.mkdir(parents=True)
+    keep = run_dir / "keep.txt"
+    keep.write_text("preserve-on-stop", encoding="utf-8")
+
+    snapshot = inspect_run_target(flow, repo_root=tmp_path)
+    prepared = make_prepared_launch(tmp_path, {"DeterministicPhase": OkPhase}, intent=LaunchIntent.replace(snapshot))
+
+    created: list[PhaseOrchestrator] = []
+    original_build = launch_module.build_orchestrator
+
+    def capturing_build(*args: Any, **kwargs: Any) -> PhaseOrchestrator:
+        orch = original_build(*args, **kwargs)
+        created.append(orch)
+        return orch
+
+    loop = asyncio.get_running_loop()
+    hash_calls = 0
+    original_hash_file = checkout_module._hash_file_chunks
+
+    def signal_on_final_scan(path: Path, cancel_event: Any) -> str:
+        nonlocal hash_calls
+        hash_calls += 1
+        result = original_hash_file(path, cancel_event)
+        if hash_calls == 2:
+            loop.call_soon_threadsafe(created[0].on_shutdown_signal, signal.SIGINT)
+        return result
+
+    monkeypatch.setattr(launch_module, "build_orchestrator", capturing_build)
+    monkeypatch.setattr(checkout_module, "_hash_file_chunks", signal_on_final_scan)
+
+    outcome = await run_flow(prepared, grace_period=0.05)
+
+    assert outcome.status is RunOutcomeStatus.CANCELLED
+    assert keep.read_text(encoding="utf-8") == "preserve-on-stop"
+    with checkout_lock(tmp_path):
+        pass
+
+
+def test_checkout_lock_setup_permission_error_raises_unsafe_target_and_releases_checkout(tmp_path: Path, monkeypatch):
+    """Setup OSError while opening the lock file translates to UNSAFE_TARGET and releases in-process state."""
+    import os
+
+    from ddev.cli.meta.ai.checkout import checkout_lock_path
+
+    lock_path = checkout_lock_path(tmp_path.resolve())
+    original_open = os.open
+
+    def deny_lock_open(path: Any, flags: int, mode: int = 0o777) -> int:
+        if Path(path) == lock_path:
+            raise PermissionError(f"Permission denied: {path}")
+        return original_open(path, flags, mode)
+
+    monkeypatch.setattr(os, "open", deny_lock_open)
+
+    with pytest.raises(LaunchRefusedError, match="unsafe checkout lock path") as exc_info:
+        with checkout_lock(tmp_path):
+            pass
+    assert exc_info.value.reason is LaunchRefusalReason.UNSAFE_TARGET
+    assert isinstance(exc_info.value.__cause__, PermissionError)
+
+    monkeypatch.undo()
     with checkout_lock(tmp_path):
         pass

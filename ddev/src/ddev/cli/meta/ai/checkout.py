@@ -204,12 +204,13 @@ def _hash_file_chunks(path: Path, cancel_event: threading.Event | None) -> str:
     return file_digest.hexdigest()
 
 
-def _hash_directory_tree(
+def _walk_run_tree(
     root: Path,
     current: Path,
-    digest: hashlib._Hash,
     metadata: dict[str, EntryMetadata],
     cancel_event: threading.Event | None,
+    *,
+    digest: hashlib._Hash | None = None,
 ) -> None:
     _check_cancelled(cancel_event)
     with os.scandir(current) as it:
@@ -221,35 +222,18 @@ def _hash_directory_tree(
         meta = _entry_metadata(entry_path)
         metadata[rel] = meta
         kind, _dev, _ino, _size, _mtime, _ctime, symlink_target = meta
-        if kind == "symlink":
-            digest.update(f"symlink:{rel}:{symlink_target}\n".encode())
-        elif kind == "dir":
-            digest.update(f"dir:{rel}\n".encode())
-            _hash_directory_tree(root, entry_path, digest, metadata, cancel_event)
-        elif kind == "file":
-            file_hex = _hash_file_chunks(entry_path, cancel_event)
-            digest.update(f"file:{rel}:{file_hex}\n".encode())
-        else:
-            digest.update(f"other:{rel}\n".encode())
-
-
-def _collect_tree_metadata(
-    root: Path,
-    current: Path,
-    metadata: dict[str, EntryMetadata],
-    cancel_event: threading.Event | None,
-) -> None:
-    _check_cancelled(cancel_event)
-    with os.scandir(current) as it:
-        entries = sorted(it, key=lambda entry: entry.name)
-    for entry in entries:
-        _check_cancelled(cancel_event)
-        entry_path = Path(entry.path)
-        rel = entry_path.relative_to(root).as_posix()
-        meta = _entry_metadata(entry_path)
-        metadata[rel] = meta
-        if meta[0] == "dir":
-            _collect_tree_metadata(root, entry_path, metadata, cancel_event)
+        if kind == "dir":
+            if digest is not None:
+                digest.update(f"dir:{rel}\n".encode())
+            _walk_run_tree(root, entry_path, metadata, cancel_event, digest=digest)
+        elif digest is not None:
+            if kind == "symlink":
+                digest.update(f"symlink:{rel}:{symlink_target}\n".encode())
+            elif kind == "file":
+                file_hex = _hash_file_chunks(entry_path, cancel_event)
+                digest.update(f"file:{rel}:{file_hex}\n".encode())
+            else:
+                digest.update(f"other:{rel}\n".encode())
 
 
 def fingerprint_run_dir(
@@ -270,7 +254,7 @@ def fingerprint_run_dir(
     after_meta: dict[str, EntryMetadata] = {}
     try:
         before_meta["."] = _entry_metadata(run_dir)
-        _hash_directory_tree(run_dir, run_dir, digest, before_meta, cancel_event)
+        _walk_run_tree(run_dir, run_dir, before_meta, cancel_event, digest=digest)
     except OSError as error:
         raise LaunchRefusedError(
             LaunchRefusalReason.UNSAFE_TARGET,
@@ -280,7 +264,7 @@ def fingerprint_run_dir(
 
     try:
         after_meta["."] = _entry_metadata(run_dir)
-        _collect_tree_metadata(run_dir, run_dir, after_meta, cancel_event)
+        _walk_run_tree(run_dir, run_dir, after_meta, cancel_event)
     except FileNotFoundError as error:
         raise LaunchRefusedError(
             LaunchRefusalReason.STALE_REPLACEMENT,
@@ -311,8 +295,6 @@ async def run_cancellable_scan[T](fn: Callable[[threading.Event], T]) -> T:
     while not scan_task.done():
         try:
             await asyncio.shield(scan_task)
-        except ScanCancelledError:
-            break
         except asyncio.CancelledError as error:
             if scan_task.cancelled():
                 raise
@@ -320,8 +302,12 @@ async def run_cancellable_scan[T](fn: Callable[[threading.Event], T]) -> T:
             cancel_event.set()
             if scan_task.done():
                 break
+        except Exception:
+            if cancelled_error is None:
+                raise
+            break
     if cancelled_error is not None:
-        with contextlib.suppress(ScanCancelledError):
+        with contextlib.suppress(Exception):
             await scan_task
         raise cancelled_error
     return await scan_task
@@ -346,7 +332,10 @@ def _acquire_os_lock(fd: int, write_root: Path) -> None:
                     LaunchRefusalReason.CHECKOUT_BUSY,
                     f"Another Togo run is already active in checkout: {write_root}",
                 ) from error
-            raise
+            raise LaunchRefusedError(
+                LaunchRefusalReason.UNSAFE_TARGET,
+                f"Cannot acquire checkout lock for {write_root}: {error}",
+            ) from error
 
 
 def _release_os_lock(fd: int) -> None:
@@ -383,20 +372,18 @@ def checkout_lock(repo_root: str | Path) -> Iterator[None]:
     fd: int | None = None
     locked = False
     try:
-        ddev_dir = write_root / ".ddev"
-        ddev_dir.mkdir(parents=True, exist_ok=True)
-        validate_checkout_paths(write_root)
-        lock_path = checkout_lock_path(write_root)
-        flags = os.O_CREAT | os.O_RDWR | getattr(os, "O_NOFOLLOW", 0)
         try:
+            ddev_dir = write_root / ".ddev"
+            ddev_dir.mkdir(parents=True, exist_ok=True)
+            validate_checkout_paths(write_root)
+            lock_path = checkout_lock_path(write_root)
+            flags = os.O_CREAT | os.O_RDWR | getattr(os, "O_NOFOLLOW", 0)
             fd = os.open(lock_path, flags, 0o600)
         except OSError as error:
-            if error.errno in (errno.ELOOP, errno.EISDIR):
-                raise LaunchRefusedError(
-                    LaunchRefusalReason.UNSAFE_TARGET,
-                    f"Refusing to use unsafe checkout lock path: {lock_path}",
-                ) from error
-            raise
+            raise LaunchRefusedError(
+                LaunchRefusalReason.UNSAFE_TARGET,
+                f"Refusing to use unsafe checkout lock path: {checkout_lock_path(write_root)}: {error}",
+            ) from error
 
         _acquire_os_lock(fd, write_root)
         locked = True
