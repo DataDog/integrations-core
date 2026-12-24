@@ -104,13 +104,18 @@ def load_flow_inputs(path: str | PathLike[str], flow_lookup: FlowLookup) -> Load
     """Read a versioned JSON inputs file, resolve its flow, and convert inputs once."""
     try:
         raw_path = fspath(path)
-        if not raw_path or "\x00" in raw_path:
-            raise FlowInputError("input path is not valid")
-        source = Path(raw_path).resolve()
+    except TypeError:
+        raise FlowInputError("input path is not valid") from None
+    if not isinstance(raw_path, str) or not raw_path or "\x00" in raw_path:
+        raise FlowInputError("input path is not valid")
+
+    supplied = Path(raw_path)
+    raw_document = _read_json_document(supplied)
+    try:
+        source = supplied.resolve()
     except (OSError, ValueError):
         raise FlowInputError("input path is not valid") from None
 
-    raw_document = _read_json_document(source)
     version, flow_name, raw_inputs = _parse_envelope(raw_document)
     flow = _lookup_flow(flow_lookup, flow_name)
     values = prepare_flow_inputs(flow, raw_inputs, base_dir=source.parent)
@@ -185,12 +190,14 @@ def _read_json_document(path: Path) -> object:
             parse_float=JsonNumberToken,
             parse_constant=_reject_json_constant,
         )
+        _check_duplicate_keys(raw, path="")
     except json.JSONDecodeError as error:
         raise FlowInputError(f"invalid JSON at line {error.lineno}, column {error.colno}: {error.msg}") from None
+    except RecursionError:
+        raise FlowInputError("JSON exceeds the supported nesting depth") from None
     except ValueError:
         raise FlowInputError("invalid JSON numeric value") from None
 
-    _check_duplicate_keys(raw, path="")
     return raw
 
 
@@ -374,21 +381,23 @@ def _prepare_input_value(
                 raise FlowInputError("item cannot be null", field=item_path)
             if flow_input.input_type is InputType.OBJECT:
                 item_default = default_for_multi_item(flow_input, index)
-                items.append(
-                    _prepare_object_value(
-                        flow_input.fields,
-                        item,
-                        item_path,
-                        object_default=item_default,
-                        base_dir=base_dir,
-                    )
+                normalized_row = _prepare_object_value(
+                    flow_input.fields,
+                    item,
+                    item_path,
+                    object_default=item_default,
+                    base_dir=base_dir,
                 )
+                if not normalized_row and not flow_input.required and item_default is None:
+                    raise FlowInputError("item cannot be empty", field=item_path)
+                items.append(normalized_row)
             else:
                 normalized_item = _prepare_scalar_value(
                     flow_input.input_type,
                     item,
                     item_path,
                     required=True,
+                    as_content=flow_input.as_content,
                     base_dir=base_dir,
                 )
                 items.append(normalized_item)
@@ -409,6 +418,7 @@ def _prepare_input_value(
         raw_value,
         field_path,
         required=flow_input.required,
+        as_content=flow_input.as_content,
         base_dir=base_dir,
     )
 
@@ -459,6 +469,7 @@ def _prepare_object_value(
             raw_child,
             child_path,
             required=False,
+            as_content=child.as_content,
             base_dir=base_dir,
         )
         missing_reasons[child.name] = "required value cannot be empty"
@@ -485,6 +496,7 @@ def _prepare_scalar_value(
     field_path: str,
     *,
     required: bool,
+    as_content: bool,
     base_dir: Path | None,
 ) -> object | None:
     match input_type:
@@ -507,7 +519,7 @@ def _prepare_scalar_value(
                 if required:
                     raise FlowInputError("required value cannot be empty", field=field_path)
                 return None
-            return _resolve_input_path(normalized, field_path=field_path, base_dir=base_dir)
+            return _resolve_input_path(normalized, field_path=field_path, base_dir=base_dir, as_content=as_content)
         case InputType.NUMBER:
             if isinstance(raw_value, JsonNumberToken):
                 return raw_value.raw
@@ -524,11 +536,12 @@ def _prepare_scalar_value(
             assert_never(unexpected)
 
 
-def _resolve_input_path(raw_path: str, *, field_path: str, base_dir: Path | None) -> str:
+def _resolve_input_path(raw_path: str, *, field_path: str, base_dir: Path | None, as_content: bool) -> str:
     try:
         candidate = Path(raw_path)
         if base_dir is None or candidate.is_absolute():
             return raw_path
-        return str((base_dir / candidate).resolve())
+        joined = base_dir / candidate
+        return str(joined) if as_content else str(joined.resolve())
     except (OSError, ValueError):
         raise FlowInputError("must be a valid path", field=field_path) from None

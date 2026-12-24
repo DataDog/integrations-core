@@ -8,7 +8,7 @@ import re
 from dataclasses import dataclass, field
 from decimal import Decimal, InvalidOperation
 from enum import StrEnum, auto
-from os import PathLike
+from os import PathLike, fspath
 from pathlib import Path
 from typing import TYPE_CHECKING, Annotated, Any, Literal, Mapping, assert_never, cast
 
@@ -540,7 +540,13 @@ def _validate_number(error_path: str, value: object, *, prefix: str = "Input") -
 
 def _read_path_content(error_path: str, value: object) -> str:
     """Read an existing regular UTF-8 file supplied as a path input."""
-    if not isinstance(value, (str, PathLike)) or not (raw := str(value)) or "\x00" in raw:
+    if not isinstance(value, (str, PathLike)):
+        raise _conversion_error(error_path, "must be a valid path")
+    try:
+        raw = fspath(value)
+    except TypeError as error:
+        raise _conversion_error(error_path, "must be a valid path") from error
+    if not isinstance(raw, str) or not raw or "\x00" in raw:
         raise _conversion_error(error_path, "must be a valid path")
     path = Path(raw)
     try:

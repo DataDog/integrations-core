@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import sys
 import traceback
@@ -368,6 +369,7 @@ def test_convert_inputs_is_called_once(tmp_path, monkeypatch):
         ("malformed_json", "invalid JSON"),
         ("nan_constant", "invalid JSON constant"),
         ("infinity_constant", "invalid JSON constant"),
+        ("deep_nesting", "nesting depth"),
     ],
 )
 def test_rejects_unreadable_or_malformed_json_file(tmp_path, setup_case, expected_match):
@@ -382,6 +384,9 @@ def test_rejects_unreadable_or_malformed_json_file(tmp_path, setup_case, expecte
         target.write_text('{"version": 1, "flow": "api", "inputs": {"max_timeout": NaN}}', encoding="utf-8")
     elif setup_case == "infinity_constant":
         target.write_text('{"version": 1, "flow": "api", "inputs": {"max_timeout": Infinity}}', encoding="utf-8")
+    elif setup_case == "deep_nesting":
+        depth = 1200
+        target.write_text("[" * depth + "]" * depth, encoding="utf-8")
 
     with pytest.raises(FlowInputError, match=expected_match):
         load_flow_inputs(target, DictFlowLookup({}))
@@ -1078,6 +1083,91 @@ def test_optional_object_with_all_blank_children_is_omitted_while_populated_or_m
     with pytest.raises(FlowInputError) as multi_exc:
         prepare_flow_inputs(flow, {"endpoints": [{"url": " "}]})
     assert multi_exc.value.field == "inputs.endpoints[0].url"
+
+    optional_rows_flow = resolved_with_inputs(
+        "opt_rows",
+        _object_input(
+            "notes",
+            [
+                _field("text", "string", required=False),
+                _field("retries", "number", required=False),
+                _field("enabled", "boolean", required=False),
+            ],
+            multi=True,
+        ),
+    )
+    assert prepare_flow_inputs(optional_rows_flow, {"notes": []}) == {}
+    assert prepare_flow_inputs(optional_rows_flow, {"notes": [{"retries": 0}, {"enabled": False}]}) == {
+        "notes": [{"retries": "0", "enabled": "false"}, {"enabled": "false"}]
+    }
+
+    all_blank_rows_flow = resolved_with_inputs(
+        "all_blank_rows",
+        _object_input("notes", [_field("text", "string", required=False)], multi=True),
+    )
+    for blank_row in ({}, {"text": " "}):
+        with pytest.raises(FlowInputError, match="item cannot be empty") as blank_exc:
+            prepare_flow_inputs(all_blank_rows_flow, {"notes": [blank_row]})
+        assert blank_exc.value.field == "inputs.notes[0]"
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX path component lookup does not collapse missing/file parents")
+def test_relative_content_and_document_paths_preserve_parent_component_lookup(tmp_path):
+    doc_dir = tmp_path / "doc"
+    (doc_dir / "existing").mkdir(parents=True)
+    write(doc_dir / "prd.md", "Neighbor PRD")
+    write(doc_dir / "marker", "regular file")
+    flow = resolved_with_inputs(
+        "content_paths",
+        FlowInput(name="prd", label="PRD", input_type=InputType.PATH, as_content=True),
+        FlowInput(name="out", label="Out", input_type=InputType.PATH, required=False, default=""),
+        _object_input("docs", [_field("spec", "path", as_content=True)], multi=True, required=False),
+    )
+    lookup = DictFlowLookup({"content_paths": flow})
+
+    valid_json = write_json(
+        doc_dir / "togo.json",
+        {
+            "version": 1,
+            "flow": "content_paths",
+            "inputs": {
+                "prd": "existing/../prd.md",
+                "out": "future/../output",
+                "docs": [{"spec": "existing/../prd.md"}],
+            },
+        },
+    )
+    loaded = load_flow_inputs(valid_json, lookup)
+    assert loaded.source == valid_json.resolve()
+    assert loaded.values == {
+        "prd": "Neighbor PRD",
+        "out": str((doc_dir / "output").resolve()),
+        "docs": [{"spec": "Neighbor PRD"}],
+    }
+
+    with pytest.raises(FlowInputError, match="does not exist"):
+        load_flow_inputs(doc_dir / "missing" / ".." / "togo.json", lookup)
+
+    for bad_rel in ("missing/../prd.md", "marker/../prd.md"):
+        bad_json = write_json(
+            doc_dir / "bad.json",
+            {"version": 1, "flow": "content_paths", "inputs": {"prd": bad_rel}},
+        )
+        with pytest.raises(FlowInputError) as exc_info:
+            load_flow_inputs(bad_json, lookup)
+        assert exc_info.value.field == "inputs.prd"
+
+    bad_nested = write_json(
+        doc_dir / "bad_nested.json",
+        {
+            "version": 1,
+            "flow": "content_paths",
+            "inputs": {"prd": "./prd.md", "docs": [{"spec": "missing/../prd.md"}]},
+        },
+    )
+    with pytest.raises(FlowInputError) as nested_exc:
+        load_flow_inputs(bad_nested, lookup)
+    assert nested_exc.value.field == "inputs.docs[0].spec"
 
 
 @pytest.mark.parametrize(
