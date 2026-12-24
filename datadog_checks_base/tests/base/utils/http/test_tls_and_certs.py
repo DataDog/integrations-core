@@ -7,10 +7,8 @@ import json
 import logging
 import ssl
 import subprocess
-from contextlib import contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from threading import Thread
 
 import mock
 import pytest
@@ -32,7 +30,15 @@ from datadog_checks.base.utils.requests_adapter import HTTPSProxyTLSAdapter
 from datadog_checks.base.utils.tls import TlsConfig
 from datadog_checks.dev.utils import ON_WINDOWS
 
-from .common import RequestsTransport
+from .common import (
+    RequestsTransport,
+    cert_builder,
+    cert_name,
+    private_key,
+    run_server,
+    self_signed_tls_server,
+    write_cert,
+)
 
 pytestmark = [pytest.mark.unit]
 
@@ -47,25 +53,73 @@ AIA_GET_KWARGS = {
 }
 
 
-def private_key():
-    return rsa.generate_private_key(public_exponent=65537, key_size=2048)
+def test_http_client_rejects_malformed_pin():
+    with pytest.raises(ValueError, match='40 hexadecimal digits'):
+        create_http_client({}, {}, agnostic=True, tls_server_fingerprint='not-a-pin')
 
 
-def cert_name(common_name):
-    return x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, common_name)])
+@pytest.mark.parametrize(
+    'url,instance,options,error',
+    [
+        ('http://127.0.0.1:1', {}, {}, 'requires HTTPS'),
+        ('https://127.0.0.1:1', {'auth_token': {}}, {}, 'auth token handler'),
+        ('https://127.0.0.1:1', {'tls_cert': 'synthetic.pem'}, {}, 'client certificate'),
+        ('https://127.0.0.1:1', {}, {'cert': ('synthetic.pem', 'synthetic.key')}, 'client certificate'),
+    ],
+    ids=['http', 'auth-token', 'configured-client-cert', 'request-client-cert'],
+)
+def test_http_client_rejects_incompatible_pin_options(monkeypatch, url, instance, options, error):
+    monkeypatch.setattr(http_module, 'create_auth_token_handler', lambda config: object())
+    client = create_http_client(instance, {}, agnostic=True, tls_server_fingerprint='0' * 40)
+    try:
+        with pytest.raises(HTTPClientRequestError, match=error):
+            client.get(url, **options)
+    finally:
+        client.close()
 
 
-def cert_builder(subject, issuer, key):
-    now = datetime.datetime.now(datetime.timezone.utc)
-    return (
-        x509.CertificateBuilder()
-        .subject_name(subject)
-        .issuer_name(issuer)
-        .public_key(key.public_key())
-        .serial_number(x509.random_serial_number())
-        .not_valid_before(now - datetime.timedelta(days=1))
-        .not_valid_after(now + datetime.timedelta(days=30))
-    )
+# Fingerprint failure must precede HTTP parsing; even an explicit redirect opt-in must not forward the request.
+@pytest.mark.parametrize('scenario', ['mismatch', 'redirect'])
+def test_http_client_pinned_connection(monkeypatch, caplog, tmp_path, scenario):
+    requests_seen = []
+    request_lines = []
+
+    class TokenHandler(BaseHTTPRequestHandler):
+        def parse_request(self):
+            request_lines.append(self.raw_requestline)
+            return super().parse_request()
+
+        def do_GET(self):
+            requests_seen.append((self.path, self.headers.get('Secret')))
+            self.send_response(307)
+            self.send_header('Location', '/redirect-destination')
+            self.end_headers()
+
+        def log_message(self, *args):
+            pass
+
+    server, fingerprint, handshakes = self_signed_tls_server(tmp_path, TokenHandler)
+    host = f'127.0.0.1:{server.server_port}'
+    secret = 'synthetic-service-fabric-secret'
+    monkeypatch.setenv('HTTPS_PROXY', 'http://127.0.0.1:1')
+    monkeypatch.setenv('NO_PROXY', '')
+    pin = '0' * 40 if scenario == 'mismatch' else fingerprint
+    client = create_http_client({}, {}, agnostic=True, tls_server_fingerprint=pin)
+    with run_server(server):
+        try:
+            if scenario == 'mismatch':
+                with pytest.raises(HTTPClientSSLError) as error:
+                    client.get(f'https://{host}/token', headers={'Secret': secret})
+                assert secret not in str(error.value)
+            else:
+                with client.get(f'https://{host}/token', headers={'Secret': secret}, allow_redirects=True) as response:
+                    assert response.status_code == 307
+        finally:
+            client.close()
+    assert secret not in caplog.text
+    assert requests_seen == ([] if scenario == 'mismatch' else [('/token', secret)])
+    assert len(request_lines) == len(requests_seen)
+    assert len(handshakes) == 1
 
 
 def aia_extension(uri):
@@ -119,23 +173,6 @@ class RecordingHandler(BaseHTTPRequestHandler):
 
     def log_message(self, *args):
         pass
-
-
-@contextmanager
-def run_server(server):
-    thread = Thread(target=server.serve_forever)
-    thread.daemon = True
-    thread.start()
-    try:
-        yield server
-    finally:
-        server.shutdown()
-        thread.join()
-        server.server_close()
-
-
-def write_cert(path, cert):
-    path.write_bytes(cert.public_bytes(serialization.Encoding.PEM))
 
 
 def aia_response(content):

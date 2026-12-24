@@ -339,10 +339,12 @@ class SSLContextAdapter(HTTPSProxyTLSAdapter):
         *,
         server_name: str | None = None,
         verify_proxy: bool = False,
+        tls_server_fingerprint: str | None = None,
     ) -> None:
         self.ssl_context = ssl_context
         self.server_name = server_name
         self.verify_proxy = verify_proxy
+        self.tls_server_fingerprint = tls_server_fingerprint
         super().__init__()
 
     def init_poolmanager(self, connections: int, maxsize: int, block: bool = False, **pool_kwargs: Any) -> None:
@@ -364,6 +366,9 @@ class SSLContextAdapter(HTTPSProxyTLSAdapter):
         pool_options: dict[str, Any] = {'ssl_context': self.ssl_context}
         if self.server_name:
             pool_options['server_hostname'] = self.server_name
+        if self.tls_server_fingerprint is not None:
+            # urllib3 checks the peer of this TLS connection before the HTTP sender can write to it.
+            pool_options['assert_fingerprint'] = self.tls_server_fingerprint
         pool_kwargs = cast('_PoolKwargs', pool_options)
         return host_params, pool_kwargs
 
@@ -375,8 +380,15 @@ def create_https_adapter(
     server_name: str | None = None,
     verify_proxy: bool = False,
     client_cert_error: type[Exception] | None = None,
+    tls_server_fingerprint: str | None = None,
 ) -> requests.adapters.HTTPAdapter:
     """Create a requests adapter for the supplied TLS behavior."""
+    if tls_server_fingerprint is not None:
+        # The provisioned fingerprint, not DNS or a CA chain, authenticates the private endpoint.
+        context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+        context.check_hostname = False
+        context.verify_mode = ssl.CERT_NONE
+        return SSLContextAdapter(context, tls_server_fingerprint=tls_server_fingerprint)
     context = create_ssl_context(tls_config, client_cert_error=client_cert_error)
     if use_host_header:
 
