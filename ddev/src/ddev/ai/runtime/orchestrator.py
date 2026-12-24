@@ -122,7 +122,7 @@ class PhaseOrchestrator(EventBusOrchestrator):
 
     @property
     def outcome(self) -> RunOutcome | None:
-        """Terminal outcome recorded after cleanup, or ``None`` until finalized."""
+        """Terminal outcome recorded after cleanup, or `None` until finalized."""
         return self._outcome
 
     def _announce_route(self, route: RunRoute) -> None:

@@ -545,7 +545,7 @@ async def test_resume_closure_independent_of_flow_declaration_order(tmp_path, ma
     assert processors[0]._is_resume_frontier is True
 
 
-class _OkPhase(Phase):
+class OkPhase(Phase):
     async def execute(self, context: dict[str, Any]) -> PhaseOutcome:
         return PhaseOutcome(memory_text="ok")
 
@@ -681,7 +681,7 @@ async def test_outcome_is_failed_when_phase_or_cleanup_fails(tmp_path, make_orch
     assert isinstance(orchestrator.outcome.error, RuntimeError)
 
     # Cleanup failure on an otherwise successful run
-    orchestrator2 = _make_phase_orchestrator(tmp_path, make_orchestrator, [("ok_phase", _OkPhase, [])], flow_name="ok")
+    orchestrator2 = _make_phase_orchestrator(tmp_path, make_orchestrator, [("ok_phase", OkPhase, [])], flow_name="ok")
 
     async def broken_close() -> None:
         raise RuntimeError("cleanup boom")
@@ -746,7 +746,7 @@ async def test_cancellation_during_finalize_finishes_cleanup_and_records_outcome
     """Cancelling while draining or as finalize completes runs cleanup once, records CANCELLED, and propagates."""
     import asyncio
 
-    orchestrator = _make_phase_orchestrator(tmp_path, make_orchestrator, [("a", _OkPhase, [])])
+    orchestrator = _make_phase_orchestrator(tmp_path, make_orchestrator, [("a", OkPhase, [])])
 
     drain_entered = asyncio.Event()
     release_drain = asyncio.Event()

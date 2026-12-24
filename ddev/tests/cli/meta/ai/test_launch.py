@@ -35,12 +35,12 @@ from ddev.cli.meta.ai.runs import ai_runs_dir, flow_slug
 from ddev.event_bus.orchestrator import OrchestratorTimeout
 
 
-class _OkPhase(Phase):
+class OkPhase(Phase):
     async def execute(self, context: dict[str, Any]) -> PhaseOutcome:
         return PhaseOutcome(memory_text="ok")
 
 
-class _SlowPhase(Phase):
+class SlowPhase(Phase):
     async def execute(self, context: dict[str, Any]) -> PhaseOutcome:
         await asyncio.sleep(5)
         return PhaseOutcome(memory_text="never")
@@ -443,7 +443,7 @@ async def test_run_flow_reports_timeout_and_cancels_in_flight_notice_tasks(tmp_p
     """A timed-out run returns TIMED_OUT (not SUCCEEDED), and task cancellation drains notice tasks."""
     from ddev.ai.run_events import Notice
 
-    class _BackgroundNotice(Notice):
+    class BackgroundNotice(Notice):
         pass
 
     phase_started = asyncio.Event()
@@ -452,7 +452,7 @@ async def test_run_flow_reports_timeout_and_cancels_in_flight_notice_tasks(tmp_p
 
     class BlockingNoticePhase(Phase):
         async def execute(self, context: dict[str, Any]) -> PhaseOutcome:
-            await self._events.notify(_BackgroundNotice(), block=False)
+            await self._events.notify(BackgroundNotice(), block=False)
             phase_started.set()
             await asyncio.sleep(5)
             return PhaseOutcome(memory_text="never")
@@ -469,7 +469,7 @@ async def test_run_flow_reports_timeout_and_cancels_in_flight_notice_tasks(tmp_p
     phase_started.clear()
     cancel_launch = make_prepared_launch(tmp_path, {"DeterministicPhase": BlockingNoticePhase})
 
-    async def hanging_subscriber(_notice: _BackgroundNotice) -> None:
+    async def hanging_subscriber(_notice: BackgroundNotice) -> None:
         notice_started.set()
         try:
             await asyncio.sleep(5)
@@ -481,7 +481,7 @@ async def test_run_flow_reports_timeout_and_cancels_in_flight_notice_tasks(tmp_p
         task = asyncio.create_task(
             run_flow(
                 cancel_launch,
-                observe=lambda events: events.subscribe(_BackgroundNotice, hanging_subscriber),
+                observe=lambda events: events.subscribe(BackgroundNotice, hanging_subscriber),
                 grace_period=0.05,
             )
         )
@@ -517,7 +517,7 @@ async def test_prepared_launch_stays_bound_to_original_checkout_after_chdir(tmp_
     checkout_b.mkdir()
 
     phase_registry = PhaseRegistry()
-    phase_registry.register("DeterministicPhase", _OkPhase)
+    phase_registry.register("DeterministicPhase", OkPhase)
     flow = _deterministic_flow()
     provider_registry, _ = _provider_registry()
 
@@ -545,7 +545,7 @@ async def test_prepared_launch_refuses_parent_redirect_before_build(
     tmp_path: Path, tmp_path_factory: pytest.TempPathFactory, target_kind: str
 ):
     """Swapping the run-root symlink between preparation and orchestrator build must not alter saved state."""
-    prepared = make_prepared_launch(tmp_path, {"DeterministicPhase": _OkPhase})
+    prepared = make_prepared_launch(tmp_path, {"DeterministicPhase": OkPhase})
 
     redirect_target = (
         tmp_path / "other-dir" if target_kind == "in-repo" else tmp_path_factory.mktemp("outside-redirect")
@@ -574,7 +574,7 @@ async def test_run_flow_cancellation_interrupts_stalled_timeout_observer(tmp_pat
     from ddev.ai.runtime.resources import RunResources
 
     prepared = make_prepared_launch(
-        tmp_path, {"DeterministicPhase": _SlowPhase}, runtime_variables={"max_timeout": "0.15"}
+        tmp_path, {"DeterministicPhase": SlowPhase}, runtime_variables={"max_timeout": "0.15"}
     )
 
     created: list[PhaseOrchestrator] = []

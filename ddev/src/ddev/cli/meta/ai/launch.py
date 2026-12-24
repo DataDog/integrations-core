@@ -41,7 +41,7 @@ type RunObserver = Callable[[RunEvents], None]
 
 @dataclass(frozen=True)
 class PreparedFlowLaunch:
-    """Validated dependencies for constructing one ``PhaseOrchestrator``."""
+    """Validated dependencies for constructing one `PhaseOrchestrator`."""
 
     flow: ResolvedFlow
     runtime_variables: RuntimeVariables
@@ -105,7 +105,7 @@ def build_orchestrator(
     *,
     grace_period: float | None = None,
 ) -> PhaseOrchestrator:
-    """Construct the single ``PhaseOrchestrator`` for a prepared launch."""
+    """Construct the single `PhaseOrchestrator` for a prepared launch."""
     from ddev.ai.runtime.orchestrator import DEFAULT_GRACE_PERIOD, PhaseOrchestrator
 
     return PhaseOrchestrator(
@@ -151,9 +151,9 @@ async def run_orchestrator(
 ) -> RunOutcome:
     """Run one orchestrator with a run-owned notice task group and return its outcome.
 
-    Observers are registered on ``RunEvents`` before ``build`` or preflight runs.
+    Observers are registered on `RunEvents` before `build` or preflight runs.
     Notice tasks scheduled on the run's task group are drained before returning.
-    Task cancellation (``asyncio.CancelledError``) is propagated after cleanup.
+    Task cancellation (`asyncio.CancelledError`) is propagated after cleanup.
     """
     from ddev.ai.runtime.orchestrator import RUN_LOGGER
 
@@ -179,7 +179,7 @@ async def run_flow(
     observe: RunObserver | None = None,
     grace_period: float | None = None,
 ) -> RunOutcome:
-    """Execute a prepared flow through ``PhaseOrchestrator`` and return its terminal outcome."""
+    """Execute a prepared flow through `PhaseOrchestrator` and return its terminal outcome."""
     return await run_orchestrator(
         lambda events: build_orchestrator(prepared, events, grace_period=grace_period),
         observe=observe,

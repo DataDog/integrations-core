@@ -2466,7 +2466,7 @@ async def test_execution_screen_empty_flow() -> None:
     assert screen._phase_statuses == {}
 
 
-async def test_execution_screen_marks_timed_out_outcome_failed_without_marking_completed() -> None:
+async def test_execution_screen_marks_timed_out_outcome_failed_without_marking_completed():
     """A TIMED_OUT terminal outcome from the orchestrator must never report COMPLETED in the TUI."""
     from ddev.ai.runtime.orchestrator import RunOutcome, RunOutcomeStatus
     from ddev.cli.meta.ai.tui.screens.execution import ExecutionScreen
@@ -2494,7 +2494,7 @@ async def test_execution_screen_marks_timed_out_outcome_failed_without_marking_c
         assert app.execution_status is ExecutionStatus.FAILED
 
 
-async def test_execution_screen_marks_incomplete_run_failed_and_shows_error() -> None:
+async def test_execution_screen_marks_incomplete_run_failed_and_shows_error():
     """An incomplete-run FAILED outcome without a failed phase must fail the TUI and show an error banner."""
     from textual.widgets import Static
 
