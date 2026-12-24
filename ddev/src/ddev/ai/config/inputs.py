@@ -405,13 +405,13 @@ def _prepare_object_value(
     prepared: dict[str, object] = {}
     for child in fields:
         child_path = f"{field_path}.{child.name}"
-        effective_default = default_for_object_field(object_default, child)
-        fallback = (
-            _untouched_scalar_value(child.input_type, effective_default)
-            if effective_default is not None or (not child.required and child.input_type is InputType.BOOLEAN)
-            else None
-        )
         if child.name not in raw_value:
+            effective_default = default_for_object_field(object_default, child)
+            fallback = (
+                _untouched_scalar_value(child.input_type, effective_default)
+                if effective_default is not None or (not child.required and child.input_type is InputType.BOOLEAN)
+                else None
+            )
             if fallback is not None:
                 prepared[child.name] = fallback
             elif child.required:
@@ -422,8 +422,6 @@ def _prepare_object_value(
         if raw_child is None:
             if child.required:
                 raise FlowInputError("required field cannot be null", field=child_path)
-            if fallback is not None:
-                prepared[child.name] = fallback
             continue
 
         normalized = _prepare_scalar_value(
@@ -433,10 +431,7 @@ def _prepare_object_value(
             required=child.required,
             base_dir=base_dir,
         )
-        if normalized is None:
-            if fallback is not None:
-                prepared[child.name] = fallback
-        else:
+        if normalized is not None:
             prepared[child.name] = normalized
     return prepared
 

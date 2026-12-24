@@ -1063,3 +1063,56 @@ async def test_manual_and_json_file_inputs_match_for_omitted_optional_object_wit
     assert loaded.values["tags"] == ["first", "second"]
     assert "empty_obj" not in loaded.values
     assert "extra_servers" not in loaded.values
+
+
+async def test_manual_and_json_file_inputs_match_when_clearing_parent_defaulted_object_fields(
+    make_launch_modal_app, large_terminal, tmp_path
+):
+    declared_inputs = [
+        FlowInput.model_validate(
+            {
+                "name": "server",
+                "label": "Server",
+                "type": "object",
+                "required": False,
+                "default": {"host": "localhost", "note": "parent-note", "tag": "parent-tag"},
+                "fields": [
+                    {"name": "host", "label": "Host", "type": "string", "required": True},
+                    {"name": "note", "label": "Note", "type": "string", "required": False},
+                    {"name": "tag", "label": "Tag", "type": "string", "required": False, "default": "field-tag"},
+                ],
+            }
+        ),
+    ]
+
+    app = make_launch_modal_app(declared_inputs)
+    async with app.run_test(size=large_terminal) as pilot:
+        await pilot.pause()
+        app.screen.query_one("#input-server-note", Input).value = ""
+        app.screen.query_one("#input-server-tag", Input).value = ""
+        await pilot.click("#btn-launch")
+        await pilot.pause()
+        manual_values = app.dismiss_result
+
+    class SingleFlowLookup:
+        def get_flow(self, _name: str):
+            return app.flow
+
+    input_file = tmp_path / "cleared.json"
+    input_file.write_text(
+        json.dumps(
+            {
+                "version": 1,
+                "flow": "Test Flow",
+                "inputs": {
+                    "server": {"note": "", "tag": None},
+                    "prd": "./prd.md",
+                },
+            }
+        ),
+        encoding="utf-8",
+    )
+    loaded = load_flow_inputs(input_file, SingleFlowLookup())
+
+    assert loaded.values == manual_values
+    assert loaded.values["server"] == {"host": "localhost", "tag": "field-tag"}

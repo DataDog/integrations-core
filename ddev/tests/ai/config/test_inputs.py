@@ -709,6 +709,58 @@ def test_partial_object_and_multi_defaults_preserve_parent_precedence_and_declar
     }
 
 
+def test_explicitly_cleared_object_fields_do_not_restore_parent_defaults():
+    flow = resolved_with_inputs(
+        "cleared_fields",
+        FlowInput(
+            name="server",
+            label="Server",
+            input_type=InputType.OBJECT,
+            required=False,
+            default={"host": "localhost", "note": "parent-note", "tag": "parent-tag", "port": 9000},
+            fields=[
+                {"name": "host", "label": "Host", "type": "string", "required": True},
+                {"name": "note", "label": "Note", "type": "string", "required": False},
+                {"name": "tag", "label": "Tag", "type": "string", "required": False, "default": "field-tag"},
+                {"name": "port", "label": "Port", "type": "number", "required": False, "default": 80},
+            ],
+        ),
+        FlowInput(
+            name="endpoints",
+            label="Endpoints",
+            input_type=InputType.OBJECT,
+            multi=True,
+            required=True,
+            default=[
+                {"host": "a.local", "note": "ep0-note", "tag": "ep0-tag"},
+                {"host": "b.local", "note": "ep1-note", "tag": "ep1-tag"},
+            ],
+            fields=[
+                {"name": "host", "label": "Host", "type": "string", "required": True},
+                {"name": "note", "label": "Note", "type": "string", "required": False},
+                {"name": "tag", "label": "Tag", "type": "string", "required": False, "default": "field-tag"},
+            ],
+        ),
+    )
+
+    assert prepare_flow_inputs(
+        flow,
+        {
+            "server": {"host": "prod.example", "note": "", "tag": "   ", "port": None},
+            "endpoints": [
+                {"host": "app.example"},
+                {"host": "jobs.example", "note": None, "tag": ""},
+            ],
+        },
+    ) == {
+        "server": {"host": "prod.example", "tag": "field-tag", "port": "80"},
+        "endpoints": [
+            {"host": "app.example", "note": "ep0-note", "tag": "ep0-tag"},
+            {"host": "jobs.example", "tag": "field-tag"},
+        ],
+    }
+
+
 def test_required_boolean_without_default_is_still_rejected_when_omitted():
     flow = resolved_with_inputs(
         "req_bool",
