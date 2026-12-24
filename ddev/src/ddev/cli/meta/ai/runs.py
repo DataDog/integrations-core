@@ -53,12 +53,12 @@ def resume_run_paths(runs_dir: Path, flow_name: str) -> RunPaths:
 
 
 def is_run_dir_nonempty(run_dir: Path) -> bool:
-    """Return whether ``run_dir`` exists and has at least one entry, without reading file contents."""
+    """Return whether `run_dir` exists and has at least one entry, without reading file contents."""
     return run_dir.exists() and next(run_dir.iterdir(), None) is not None
 
 
 def inspect_run_dir_state(flow: ResolvedFlow, run_dir: Path) -> tuple[RunTargetState, set[str]]:
-    """Classify ``run_dir`` and return its state along with reusable completed phases."""
+    """Classify `run_dir` and return its state along with reusable completed phases."""
     if not run_dir.exists():
         return RunTargetState.ABSENT, set()
     if not is_run_dir_nonempty(run_dir):

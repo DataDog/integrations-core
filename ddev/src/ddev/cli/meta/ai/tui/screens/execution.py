@@ -47,6 +47,7 @@ from ddev.ai.runtime.notices import (
 from ddev.ai.runtime.orchestrator import RunOutcomeStatus
 from ddev.cli.meta.ai.launch import (
     LaunchIntent,
+    LaunchMode,
     LaunchRefusedError,
     OrchestratorBuilder,
     OrchestratorLike,
@@ -114,11 +115,19 @@ class ExecutionScreen(TogoScreen):
         launch_intent: LaunchIntent | None = None,
     ) -> None:
         super().__init__()
+        if launch_intent is None:
+            resolved_intent = LaunchIntent.resume() if resume else LaunchIntent.fresh_only()
+        else:
+            if resume and launch_intent.mode is not LaunchMode.RESUME:
+                raise ValueError(
+                    f"Conflicting launch arguments: resume=True cannot be used with mode={launch_intent.mode.value!r}."
+                )
+            resolved_intent = launch_intent
         self.flow = flow
         self.runtime_variables = runtime_variables
-        self.resume = resume
+        self._launch_intent = resolved_intent
+        self.resume = resolved_intent.mode is LaunchMode.RESUME
         self._resume_config = resume_config
-        self._launch_intent = launch_intent
         self._runs_dir = runs_dir
         self._orchestrator_builder = orchestrator_builder
         self._togo_title = flow.name or "Execution"
@@ -248,10 +257,9 @@ class ExecutionScreen(TogoScreen):
                     phase_registry=self.togo_app.phase_registry,
                     provider_registry=self.togo_app.provider_registry,
                     runtime_variables=self.runtime_variables,
-                    resume=self.resume,
+                    intent=self._launch_intent,
                     resume_config=self._resume_config,
                     resolve_resume=self.togo_app.resolve_resume,
-                    intent=self._launch_intent,
                 )
                 outcome = await run_flow(
                     prepared,

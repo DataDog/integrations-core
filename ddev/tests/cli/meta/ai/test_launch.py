@@ -93,10 +93,9 @@ def make_prepared_launch(
     name: str = "Deterministic Flow",
     phases: list[tuple[str, str, list[str]]] | None = None,
     runtime_variables: dict[str, Any] | None = None,
-    resume: bool = False,
+    intent: LaunchIntent | None = None,
     resume_config: ResumeConfiguration | None = None,
     provider_registry: AgentProviderRegistry | None = None,
-    intent: LaunchIntent | None = None,
 ) -> PreparedFlowLaunch:
     """Build a prepared deterministic launch for tests without duplicating registry/flow setup."""
     phase_registry = PhaseRegistry()
@@ -116,9 +115,8 @@ def make_prepared_launch(
         phase_registry=phase_registry,
         provider_registry=registry,
         runtime_variables=variables,
-        resume=resume,
+        intent=intent if intent is not None else LaunchIntent.fresh_only(),
         resume_config=resume_config,
-        intent=intent,
     )
 
 
@@ -227,7 +225,7 @@ def test_prepare_flow_launch_preserves_paths_policy_and_saved_configuration(tmp_
         phase_registry=phase_registry,
         provider_registry=provider_registry,
         runtime_variables={"integration": "Acme Exporter"},
-        resume=False,
+        intent=LaunchIntent.fresh_only(),
         resume_config=resume_config,
     )
     assert fresh.write_root == tmp_path
@@ -248,7 +246,7 @@ def test_prepare_flow_launch_preserves_paths_policy_and_saved_configuration(tmp_
         phase_registry=phase_registry,
         provider_registry=provider_registry,
         runtime_variables={"integration": "Acme Exporter"},
-        resume=True,
+        intent=LaunchIntent.resume(),
         resolve_resume=resolve_resume,
     )
     assert resumed.resume is resume_config
@@ -260,73 +258,73 @@ def test_prepare_flow_launch_preserves_paths_policy_and_saved_configuration(tmp_
     [
         pytest.param(
             "missing_repo",
-            {"runtime_variables": {"integration": "acme"}, "resume": False},
+            {"runtime_variables": {"integration": "acme"}},
             LaunchRefusedError,
             "missing or non-directory checkout",
             id="missing-repo-root",
         ),
         pytest.param(
             "ddev_symlink",
-            {"runtime_variables": {"integration": "acme"}, "resume": False},
+            {"runtime_variables": {"integration": "acme"}},
             LaunchRefusedError,
             "symlinked .ddev",
             id="ddev-dir-symlink",
         ),
         pytest.param(
             "run_root_outside",
-            {"runtime_variables": {"integration": "acme"}, "resume": False},
+            {"runtime_variables": {"integration": "acme"}},
             LaunchRefusedError,
             "outside repository",
             id="run-root-symlink-outside-repo",
         ),
         pytest.param(
             "run_dir_outside",
-            {"runtime_variables": {"integration": "acme"}, "resume": True},
+            {"runtime_variables": {"integration": "acme"}, "intent": LaunchIntent.resume()},
             LaunchRefusedError,
             "symlinked run directory",
             id="resume-dir-symlink-outside-run-root",
         ),
         pytest.param(
             "run_dir_outside",
-            {"runtime_variables": {"integration": "acme"}, "resume": False},
+            {"runtime_variables": {"integration": "acme"}},
             LaunchRefusedError,
             "symlinked run directory",
             id="fresh-dir-symlink-outside-run-root",
         ),
         pytest.param(
             "run_dir_file",
-            {"runtime_variables": {"integration": "acme"}, "resume": False},
+            {"runtime_variables": {"integration": "acme"}},
             LaunchRefusedError,
             "non-directory run target",
             id="run-dir-is-regular-file",
         ),
         pytest.param(
             "lock_symlink",
-            {"runtime_variables": {"integration": "acme"}, "resume": False},
+            {"runtime_variables": {"integration": "acme"}},
             LaunchRefusedError,
             "unsafe checkout lock path",
             id="lock-file-symlink",
         ),
         pytest.param(
             "none",
-            {"runtime_variables": {}, "resume": False},
+            {"runtime_variables": {}},
             ValueError,
             "required 'integration' input",
             id="missing-integration",
         ),
         pytest.param(
             "none",
-            {"runtime_variables": {"integration": "acme"}, "resume": True},
+            {"runtime_variables": {"integration": "acme"}, "intent": LaunchIntent.resume()},
             ValueError,
             "resume_config or resolve_resume",
             id="resume-without-resolver",
         ),
         pytest.param(
             "none",
-            {"runtime_variables": {"integration": "acme"}, "resume": True, "intent": LaunchIntent.fresh_only()},
+            {"runtime_variables": {"integration": "acme"}, "intent": "invalid"},
             ValueError,
-            "Conflicting launch arguments",
-            id="conflicting-resume-and-intent",
+            "Invalid launch intent",
+            id="invalid-intent-object",
         ),
     ],
 )
@@ -522,7 +520,7 @@ async def test_fresh_launch_initializes_once_and_resume_retains_completed_work(t
         name="Two Step",
         phases=phases,
         provider_registry=provider_registry,
-        resume=True,
+        intent=LaunchIntent.resume(),
         resume_config=ResumeConfiguration(flow=first_launch.flow, registry=provider_registry, selection=saved),
     )
     outcome2 = await run_flow(resume_launch, grace_period=0.05)
@@ -1360,7 +1358,7 @@ async def test_resume_refuses_non_resumable_target_without_starting_from_scratch
         name="Resume Guard Flow",
         phases=[("first", "FirstPhase", []), ("second", "SecondPhase", ["first"])],
         provider_registry=provider_registry,
-        resume=True,
+        intent=LaunchIntent.resume(),
         resume_config=ResumeConfiguration(flow=flow, registry=provider_registry, selection=None),
     )
 
@@ -1416,7 +1414,7 @@ async def test_resume_preserves_valid_partial_legacy_run_without_model_selection
         name="Legacy Resume Flow",
         phases=[("first", "FirstPhase", []), ("second", "SecondPhase", ["first"])],
         provider_registry=provider_registry,
-        resume=True,
+        intent=LaunchIntent.resume(),
         resume_config=ResumeConfiguration(flow=flow, registry=provider_registry, selection=None),
     )
 
@@ -1427,10 +1425,49 @@ async def test_resume_preserves_valid_partial_legacy_run_without_model_selection
     assert prior_note.read_text(encoding="utf-8") == "from-legacy-run"
 
 
-def test_launch_intent_requires_snapshot_for_replace_only(tmp_path: Path):
-    """LaunchIntent enforces that replacement_snapshot is present if and only if mode is REPLACE."""
+async def test_invalid_intent_and_missing_resume_config_refuse_before_preflight(tmp_path: Path, monkeypatch):
+    """Unsupported modes and resume launches lacking ResumeConfiguration are refused before preflight or reset."""
+    from dataclasses import replace
+
+    from ddev.ai.runtime.resources import RunResources
+
+    auth_called = False
+
+    async def fail_if_auth_called(self, *args: Any, **kwargs: Any) -> Any:
+        nonlocal auth_called
+        auth_called = True
+        raise AssertionError("Preflight must not run for invalid launch intent")
+
+    monkeypatch.setattr(RunResources, "prepare", fail_if_auth_called)
+
     with pytest.raises(ValueError, match="replacement_snapshot"):
         LaunchIntent(LaunchMode.REPLACE)
-    snapshot = inspect_run_target(_deterministic_flow(), repo_root=tmp_path)
+    with pytest.raises(ValueError, match="Unsupported launch mode"):
+        LaunchIntent("bogus")  # type: ignore[arg-type]
+
+    flow = _deterministic_flow()
+    run_dir = ai_runs_dir(tmp_path) / flow_slug(flow)
+    run_dir.mkdir(parents=True)
+    keep = run_dir / "keep.txt"
+    keep.write_text("intact", encoding="utf-8")
+
+    snapshot = inspect_run_target(flow, repo_root=tmp_path)
     with pytest.raises(ValueError, match="only valid for mode='replace'"):
         LaunchIntent(LaunchMode.FRESH_ONLY, snapshot)
+
+    valid = make_prepared_launch(tmp_path, {"DeterministicPhase": _OkPhase})
+    with pytest.raises(ValueError, match="without a resolved ResumeConfiguration"):
+        replace(valid, intent=LaunchIntent.resume(), resume=None)
+
+    # Even a bypassed/mutated PreparedFlowLaunch is refused before preflight and preserves saved files.
+    tampered = make_prepared_launch(tmp_path, {"DeterministicPhase": _OkPhase})
+    object.__setattr__(tampered, "intent", LaunchIntent.resume())
+    with pytest.raises(ValueError, match="without a resolved ResumeConfiguration"):
+        await run_flow(tampered, grace_period=0.05)
+
+    object.__setattr__(tampered, "intent", object())
+    with pytest.raises(ValueError, match="Invalid launch intent"):
+        await run_flow(tampered, grace_period=0.05)
+
+    assert auth_called is False
+    assert keep.read_text(encoding="utf-8") == "intact"

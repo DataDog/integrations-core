@@ -26,8 +26,8 @@ else:
 
 CHECKOUT_LOCK_FILENAME = ".checkout.lock"
 
-_ACTIVE_CHECKOUTS: set[Path] = set()
-_ACTIVE_CHECKOUTS_GUARD = threading.Lock()
+_active_checkouts: set[Path] = set()
+_active_checkouts_guard = threading.Lock()
 
 
 class LaunchRefusalReason(StrEnum):
@@ -56,7 +56,7 @@ class LaunchRefusedError(Exception):
 
 
 def validate_checkout_paths(repo_root: str | Path) -> tuple[Path, Path, Path]:
-    """Validate checkout root, ``.ddev``, run root, and lock path without mutating the filesystem."""
+    """Validate checkout root, `.ddev`, run root, and lock path without mutating the filesystem."""
     write_root = Path(repo_root).resolve()
     if not write_root.exists() or not write_root.is_dir():
         raise LaunchRefusedError(
@@ -153,7 +153,7 @@ def _hash_directory_tree(root: Path, current: Path, digest: hashlib._Hash) -> No
 
 
 def fingerprint_run_dir(run_dir: Path, state: RunTargetState) -> str:
-    """Return a deterministic content digest of ``run_dir`` for replacement verification."""
+    """Return a deterministic content digest of `run_dir` for replacement verification."""
     if state is RunTargetState.ABSENT:
         return "absent"
     if state is RunTargetState.EMPTY:
@@ -217,13 +217,13 @@ def checkout_lock(repo_root: str | Path) -> Iterator[None]:
     """
     write_root, run_root, _run_parent = validate_checkout_paths(repo_root)
 
-    with _ACTIVE_CHECKOUTS_GUARD:
-        if write_root in _ACTIVE_CHECKOUTS:
+    with _active_checkouts_guard:
+        if write_root in _active_checkouts:
             raise LaunchRefusedError(
                 LaunchRefusalReason.CHECKOUT_BUSY,
                 f"Another Togo run is already active in checkout: {write_root}",
             )
-        _ACTIVE_CHECKOUTS.add(write_root)
+        _active_checkouts.add(write_root)
 
     fd: int | None = None
     locked = False
@@ -251,5 +251,5 @@ def checkout_lock(repo_root: str | Path) -> Iterator[None]:
                 _release_os_lock(fd)
             with contextlib.suppress(OSError):
                 os.close(fd)
-        with _ACTIVE_CHECKOUTS_GUARD:
-            _ACTIVE_CHECKOUTS.discard(write_root)
+        with _active_checkouts_guard:
+            _active_checkouts.discard(write_root)

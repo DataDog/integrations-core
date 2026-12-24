@@ -105,6 +105,8 @@ class LaunchIntent:
     replacement_snapshot: RunTargetSnapshot | None = None
 
     def __post_init__(self) -> None:
+        if not isinstance(self.mode, LaunchMode):
+            raise ValueError(f"Unsupported launch mode: {self.mode!r}.")
         if self.mode is LaunchMode.REPLACE and self.replacement_snapshot is None:
             raise ValueError("Replacing an existing run requires a reviewed replacement_snapshot.")
         if self.mode is not LaunchMode.REPLACE and self.replacement_snapshot is not None:
@@ -123,6 +125,9 @@ class LaunchIntent:
         return cls(LaunchMode.RESUME)
 
 
+DEFAULT_LAUNCH_INTENT = LaunchIntent()
+
+
 @dataclass(frozen=True)
 class PreparedFlowLaunch:
     """Validated dependencies and launch intent for constructing one `PhaseOrchestrator`."""
@@ -136,7 +141,17 @@ class PreparedFlowLaunch:
     phase_registry: PhaseRegistry
     provider_registry: AgentProviderRegistry
     resume: ResumeConfiguration | None = None
-    intent: LaunchIntent = LaunchIntent()
+    intent: LaunchIntent = DEFAULT_LAUNCH_INTENT
+
+    def __post_init__(self) -> None:
+        if not isinstance(self.intent, LaunchIntent) or not isinstance(self.intent.mode, LaunchMode):
+            raise ValueError(f"Invalid launch intent: {self.intent!r}.")
+        if self.intent.mode is LaunchMode.RESUME and self.resume is None:
+            raise ValueError("Refusing to resume without a resolved ResumeConfiguration.")
+        if self.intent.mode is not LaunchMode.RESUME and self.resume is not None:
+            raise ValueError(
+                f"resume configuration is only valid for mode='resume', got mode={self.intent.mode.value!r}."
+            )
 
 
 def inspect_run_target(flow: ResolvedFlow, *, repo_root: str | Path) -> RunTargetSnapshot:
@@ -159,6 +174,9 @@ def inspect_run_target(flow: ResolvedFlow, *, repo_root: str | Path) -> RunTarge
 
 def _authorize_launch(prepared: PreparedFlowLaunch) -> None:
     """Verify path safety and launch-intent authorization against the live target directory."""
+    if not isinstance(prepared.intent, LaunchIntent) or not isinstance(prepared.intent.mode, LaunchMode):
+        raise ValueError(f"Invalid launch intent: {prepared.intent!r}.")
+
     _write_root, run_parent, run_dir = validate_target_paths(prepared.write_root, prepared.flow)
     if run_parent != prepared.run_parent or run_dir != prepared.run_paths.root:
         raise LaunchRefusedError(
@@ -192,23 +210,16 @@ def _authorize_launch(prepared: PreparedFlowLaunch) -> None:
                     run_dir=current.run_dir,
                 )
         case LaunchMode.RESUME:
-            resume_flow = prepared.resume.flow if prepared.resume is not None else prepared.flow
-            if not has_resumable_run(resume_flow, run_parent):
+            if prepared.resume is None:
+                raise ValueError("Refusing to resume without a resolved ResumeConfiguration.")
+            if not has_resumable_run(prepared.resume.flow, run_parent):
                 raise LaunchRefusedError(
                     LaunchRefusalReason.NOT_RESUMABLE,
                     f"Refusing to resume {run_dir}: no resumable incomplete run state exists.",
                     run_dir=run_dir,
                 )
-
-
-def _resolve_launch_intent(*, intent: LaunchIntent | None, resume: bool) -> LaunchIntent:
-    if intent is None:
-        return LaunchIntent.resume() if resume else LaunchIntent.fresh_only()
-    if resume and intent.mode is not LaunchMode.RESUME:
-        raise ValueError(
-            f"Conflicting launch arguments: resume=True cannot be combined with mode={intent.mode.value!r}."
-        )
-    return intent
+        case _:
+            raise ValueError(f"Unsupported launch mode: {prepared.intent.mode!r}.")
 
 
 def prepare_flow_launch(
@@ -218,13 +229,13 @@ def prepare_flow_launch(
     phase_registry: PhaseRegistry,
     provider_registry: AgentProviderRegistry,
     runtime_variables: RuntimeVariables | None = None,
-    resume: bool = False,
+    intent: LaunchIntent = DEFAULT_LAUNCH_INTENT,
     resume_config: ResumeConfiguration | None = None,
     resolve_resume: ResumeResolver | None = None,
-    intent: LaunchIntent | None = None,
 ) -> PreparedFlowLaunch:
     """Validate checkout containment and assemble dependencies for one flow launch."""
-    resolved_intent = _resolve_launch_intent(intent=intent, resume=resume)
+    if not isinstance(intent, LaunchIntent) or not isinstance(intent.mode, LaunchMode):
+        raise ValueError(f"Invalid launch intent: {intent!r}.")
     write_root, run_parent, run_dir = validate_target_paths(repo_root, flow)
 
     variables: RuntimeVariables = dict(runtime_variables) if runtime_variables is not None else {}
@@ -232,7 +243,7 @@ def prepare_flow_launch(
     if not isinstance(integration, str):
         raise ValueError(f"Flow {flow.name!r} must declare a required 'integration' input; got {integration!r}")
 
-    is_resume = resolved_intent.mode is LaunchMode.RESUME
+    is_resume = intent.mode is LaunchMode.RESUME
     resolved_resume = resume_config if is_resume else None
     if is_resume and resolved_resume is None:
         if resolve_resume is None:
@@ -249,7 +260,7 @@ def prepare_flow_launch(
         phase_registry=phase_registry,
         provider_registry=provider_registry,
         resume=resolved_resume,
-        intent=resolved_intent,
+        intent=intent,
     )
 
 
@@ -262,6 +273,9 @@ def build_orchestrator(
 ) -> PhaseOrchestrator:
     """Construct the single `PhaseOrchestrator` for a prepared launch."""
     from ddev.ai.runtime.orchestrator import DEFAULT_GRACE_PERIOD, PhaseOrchestrator
+
+    if prepared.intent.mode is LaunchMode.RESUME and prepared.resume is None:
+        raise ValueError("Refusing to resume without a resolved ResumeConfiguration.")
 
     return PhaseOrchestrator(
         resolved_flow=prepared.flow,
