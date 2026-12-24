@@ -866,6 +866,10 @@ def test_omitted_optional_object_without_parent_default_aligns_with_untouched_ed
             {"topic": "hello"},
         ),
         (
+            FlowInput(name="rate", label="Rate", input_type=InputType.NUMBER, required=False, default="  12.50  "),
+            {"rate": "12.50"},
+        ),
+        (
             FlowInput(name="note", label="Note", input_type=InputType.STRING, required=False, default=""),
             {"note": ""},
         ),
@@ -920,6 +924,7 @@ def test_omitted_optional_object_without_parent_default_aligns_with_untouched_ed
     ],
     ids=[
         "trimmed-single-string",
+        "trimmed-string-number-default",
         "optional-empty-string",
         "trimmed-multi-string",
         "declared-multi-path",
@@ -1146,6 +1151,33 @@ def test_optional_object_with_all_blank_children_is_omitted_while_populated_or_m
     with pytest.raises(FlowInputError) as multi_exc:
         prepare_flow_inputs(flow, {"endpoints": [{"url": " "}]})
     assert multi_exc.value.field == "inputs.endpoints[0].url"
+
+
+@pytest.mark.parametrize(
+    "server_payload",
+    [{}, {"enabled": None}],
+    ids=["empty-object", "null-required-boolean"],
+)
+def test_supplied_optional_object_with_required_boolean_is_not_omitted(server_payload):
+    flow = resolved_with_inputs(
+        "req_bool_obj",
+        FlowInput(
+            name="server",
+            label="Server",
+            input_type=InputType.OBJECT,
+            required=False,
+            fields=[
+                {"name": "enabled", "label": "Enabled", "type": "boolean", "required": True},
+            ],
+        ),
+    )
+
+    with pytest.raises(FlowInputError) as exc_info:
+        prepare_flow_inputs(flow, {"server": server_payload})
+
+    assert exc_info.value.field == "inputs.server.enabled"
+    assert prepare_flow_inputs(flow, {"server": {"enabled": False}}) == {"server": {"enabled": "false"}}
+    assert prepare_flow_inputs(flow, {}) == {"server": {"enabled": "false"}}
 
 
 def test_formatted_tracebacks_do_not_expose_submitted_values_or_unrelated_config_notes(tmp_path):

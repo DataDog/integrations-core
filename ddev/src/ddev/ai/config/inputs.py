@@ -304,7 +304,7 @@ def _untouched_scalar_value(input_type: ScalarInputType, default: object | None)
                 return None
             return normalize_text_value(str(default))
         case InputType.NUMBER:
-            return default
+            return normalize_text_value(default) if isinstance(default, str) else default
         case unexpected:
             assert_never(unexpected)
 
@@ -446,7 +446,11 @@ def _prepare_object_value(
         )
         missing_reasons[child.name] = "required value cannot be empty"
 
-    if omit_when_empty and all(value is None for value in field_values.values()):
+    if (
+        omit_when_empty
+        and all(value is None for value in field_values.values())
+        and not any(child.required and child.input_type is InputType.BOOLEAN for child in fields)
+    ):
         return None
 
     prepared: dict[str, object] = {}
