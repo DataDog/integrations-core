@@ -12,7 +12,7 @@ interrupted run resume. Its first flows build Datadog Agent integrations.
 - **Flow**: YAML that declares a flow's inputs, its phases and their dependencies, and the agents and prompts those
   phases use. `config/` loads, validates and resolves flows before a run starts.
 - **Orchestrator** (`runtime/orchestrator.py`): runs the phases of a resolved flow in dependency order on the event
-  bus. It owns the run's resources, timeouts, shutdown, checkpoints and resume.
+  bus. It owns the run's resources, timeouts, shutdown, checkpoints, resume and terminal outcome.
 - **Phase** (`phases/`): one unit of work with a fixed lifecycle. A deterministic phase does its work in code. An
   agentic phase owns an agent and runs its tasks in order: each task is a prompt plus an optional goal that an
   independent reviewer checks, retrying up to a configured number of attempts.

@@ -119,7 +119,7 @@ def _incomplete_checkpoints_yaml(flow: ResolvedFlow) -> str:
 
 def _write_incomplete_run(tmp_path: Path, flow: ResolvedFlow) -> Path:
     """Create a run dir under tmp_path with an incomplete checkpoints.yaml."""
-    from ddev.cli.meta.ai.tui.runs import flow_slug
+    from ddev.cli.meta.ai.runs import flow_slug
 
     run_dir = tmp_path / flow_slug(flow)
     run_dir.mkdir(parents=True)
@@ -134,7 +134,7 @@ def _write_incomplete_run(tmp_path: Path, flow: ResolvedFlow) -> Path:
 
 def test_flow_slug_distinguishes_case_sensitive_names() -> None:
     """Case-distinct flow names cannot share persisted run state."""
-    from ddev.cli.meta.ai.tui.runs import flow_slug
+    from ddev.cli.meta.ai.runs import flow_slug
 
     upper = flow_slug(_make_flow(name="Build"))
     lower = flow_slug(_make_flow(name="build"))
@@ -145,7 +145,7 @@ def test_flow_slug_distinguishes_case_sensitive_names() -> None:
 
 def test_has_resumable_run_no_dir(tmp_path: Path) -> None:
     """No run dir → not resumable."""
-    from ddev.cli.meta.ai.tui.runs import has_resumable_run
+    from ddev.cli.meta.ai.runs import has_resumable_run
 
     flow = _make_flow()
     assert not has_resumable_run(flow, runs_dir=tmp_path)
@@ -153,7 +153,7 @@ def test_has_resumable_run_no_dir(tmp_path: Path) -> None:
 
 def test_has_resumable_run_incomplete_checkpoints(tmp_path: Path) -> None:
     """Run dir with incomplete checkpoints → resumable."""
-    from ddev.cli.meta.ai.tui.runs import has_resumable_run
+    from ddev.cli.meta.ai.runs import has_resumable_run
 
     flow = _make_flow(n_phases=2)
     _write_incomplete_run(tmp_path, flow)
@@ -162,7 +162,7 @@ def test_has_resumable_run_incomplete_checkpoints(tmp_path: Path) -> None:
 
 def test_has_resumable_run_all_phases_complete(tmp_path: Path) -> None:
     """All scheduled phases at success → not resumable."""
-    from ddev.cli.meta.ai.tui.runs import flow_slug, has_resumable_run
+    from ddev.cli.meta.ai.runs import flow_slug, has_resumable_run
 
     flow = _make_flow(n_phases=2)
     run_dir = tmp_path / flow_slug(flow)
@@ -185,7 +185,7 @@ def test_has_resumable_run_all_phases_complete(tmp_path: Path) -> None:
 
 def test_has_resumable_run_no_checkpoints_file(tmp_path: Path) -> None:
     """Run dir exists but no checkpoints.yaml → not resumable."""
-    from ddev.cli.meta.ai.tui.runs import flow_slug, has_resumable_run
+    from ddev.cli.meta.ai.runs import flow_slug, has_resumable_run
 
     flow = _make_flow()
     run_dir = tmp_path / flow_slug(flow)
@@ -200,7 +200,7 @@ def test_has_resumable_run_uses_resolve_resume_state(tmp_path: Path, monkeypatch
     skip-already-done-phases decision on the exact same code path, so they can't
     silently drift apart.
     """
-    from ddev.cli.meta.ai.tui import runs
+    from ddev.cli.meta.ai import runs
 
     flow = _make_flow(n_phases=2)
     _write_incomplete_run(tmp_path, flow)
@@ -219,7 +219,7 @@ def test_has_resumable_run_uses_resolve_resume_state(tmp_path: Path, monkeypatch
 
 def test_has_resumable_run_failed_checkpoint(tmp_path: Path) -> None:
     """A phase checkpoint with status: failed is resumable (not complete)."""
-    from ddev.cli.meta.ai.tui.runs import flow_slug, has_resumable_run
+    from ddev.cli.meta.ai.runs import flow_slug, has_resumable_run
 
     flow = _make_flow(n_phases=2)
     run_dir = tmp_path / flow_slug(flow)
