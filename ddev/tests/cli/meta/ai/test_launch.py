@@ -396,8 +396,9 @@ def test_prepare_flow_launch_rejects_invalid_checkout_root(tmp_path: Path, rel_p
     checkout.mkdir()
     (tmp_path / "regular_file").write_text("not a dir", encoding="utf-8")
 
-    with pytest.raises(ValueError, match="does not exist or is not a directory"):
+    with pytest.raises(LaunchRefusedError, match="missing or non-directory checkout") as exc_info:
         make_prepared_launch(tmp_path / rel_path, {"DeterministicPhase": OkPhase})
+    assert exc_info.value.reason is LaunchRefusalReason.UNSAFE_TARGET
 
 
 @pytest.mark.parametrize("path_kind", ["existing-parent-traversal", "symlink"])
@@ -731,7 +732,7 @@ async def test_fresh_only_launch_proceeds_for_absent_or_empty_target(tmp_path: P
     assert snapshot.state is (RunTargetState.ABSENT if target_kind == "absent" else RunTargetState.EMPTY)
     assert snapshot.is_occupied is False
 
-    prepared = make_prepared_launch(tmp_path, {"DeterministicPhase": _OkPhase}, intent=LaunchIntent.fresh_only())
+    prepared = make_prepared_launch(tmp_path, {"DeterministicPhase": OkPhase}, intent=LaunchIntent.fresh_only())
     outcome = await run_flow(prepared, grace_period=0.05)
 
     assert outcome.status is RunOutcomeStatus.SUCCEEDED
@@ -813,15 +814,17 @@ async def test_resume_refuses_flow_directory_redirect(
 
     provider_registry, _ = _provider_registry()
     saved = RunModelSelection(route=RunRoute(Route.DIRECT, Route.DIRECT), agents={})
-    flow = _deterministic_flow()
+    flow = _two_step_flow("Resume Redirect Flow")
     prepared = make_prepared_launch(
         tmp_path,
-        {"DeterministicPhase": OkPhase},
+        {"FirstPhase": OkPhase, "SecondPhase": OkPhase},
+        name="Resume Redirect Flow",
+        phases=[("first", "FirstPhase", []), ("second", "SecondPhase", ["first"])],
         provider_registry=provider_registry,
-        resume=True,
+        intent=LaunchIntent.resume(),
         resume_config=ResumeConfiguration(flow=flow, registry=provider_registry, selection=saved),
     )
-    prepared.run_paths.root.mkdir(parents=True)
+    _write_checkpoint_phases(prepared.run_paths.root, ("first",))
     (prepared.run_paths.root / "orig.txt").write_text("original", encoding="utf-8")
     backup = tmp_path / "orig-backup"
 
@@ -832,20 +835,25 @@ async def test_resume_refuses_flow_directory_redirect(
         target.mkdir(parents=True)
         (target / "checkpoints.yaml").write_text("step_one:\n  status: success\n", encoding="utf-8")
     (target / "keep.txt").write_text("untouched", encoding="utf-8")
-    expected_target_files = sorted(p.name for p in target.iterdir())
+    expected_target_contents = {p.name: p.read_bytes() for p in target.iterdir()}
+
+    redirected = False
+    reads_after_redirect = 0
+    preflight_calls = 0
 
     def redirect_run_dir() -> None:
+        nonlocal redirected
         prepared.run_paths.root.rename(backup)
         prepared.run_paths.root.symlink_to(target, target_is_directory=True)
+        redirected = True
 
-    checkpoint_reads = 0
-    preflight_calls = 0
     original_read = CheckpointManager.read
     original_prepare = RunResources.prepare
 
     def tracked_read(self: CheckpointManager) -> Any:
-        nonlocal checkpoint_reads
-        checkpoint_reads += 1
+        nonlocal reads_after_redirect
+        if redirected:
+            reads_after_redirect += 1
         return original_read(self)
 
     async def tracked_prepare(self: RunResources, *args: Any, **kwargs: Any) -> Any:
@@ -867,11 +875,10 @@ async def test_resume_refuses_flow_directory_redirect(
             await run_flow(prepared, grace_period=0.05)
 
     assert exc_info.value.reason is LaunchRefusalReason.UNSAFE_TARGET
-    assert checkpoint_reads == (0 if redirect_when == "before-run" else 1)
+    assert reads_after_redirect == 0
     assert preflight_calls == (0 if redirect_when == "before-run" else 1)
     assert (backup / "orig.txt").read_text(encoding="utf-8") == "original"
-    assert sorted(p.name for p in target.iterdir()) == expected_target_files
-    assert (target / "keep.txt").read_text(encoding="utf-8") == "untouched"
+    assert {p.name: p.read_bytes() for p in target.iterdir()} == expected_target_contents
 
 
 @pytest.mark.parametrize("expire_during", ["preflight", "cleanup"])
@@ -1007,7 +1014,7 @@ async def test_fresh_only_launch_blocks_occupied_targets_before_authentication(
 
     prepared = make_prepared_launch(
         tmp_path,
-        {"FirstPhase": _OkPhase, "SecondPhase": _OkPhase},
+        {"FirstPhase": OkPhase, "SecondPhase": OkPhase},
         name="Two Step",
         phases=[("first", "FirstPhase", []), ("second", "SecondPhase", ["first"])],
         intent=LaunchIntent.fresh_only(),
@@ -1093,7 +1100,7 @@ with checkout_lock(repo_root):
         assert holder.stdout is not None
         assert holder.stdout.readline().strip() == "LOCKED"
 
-        prepared = make_prepared_launch(tmp_path, {"DeterministicPhase": _OkPhase})
+        prepared = make_prepared_launch(tmp_path, {"DeterministicPhase": OkPhase})
 
         with pytest.raises(LaunchRefusedError) as exc_info:
             await run_flow(prepared, grace_period=0.05)
@@ -1259,7 +1266,7 @@ async def test_stale_replacement_consent_or_preflight_tampering_refuses_without_
 
     prepared = make_prepared_launch(
         tmp_path,
-        {"DeterministicPhase": _OkPhase},
+        {"DeterministicPhase": OkPhase},
         intent=LaunchIntent.replace(snapshot),
     )
 
@@ -1438,6 +1445,6 @@ def test_launch_intent_and_prepared_launch_invariants(tmp_path: Path):
     with pytest.raises(ValueError, match="only valid for mode='replace'"):
         LaunchIntent(LaunchMode.FRESH_ONLY, snapshot)
 
-    valid = make_prepared_launch(tmp_path, {"DeterministicPhase": _OkPhase})
+    valid = make_prepared_launch(tmp_path, {"DeterministicPhase": OkPhase})
     with pytest.raises(ValueError, match="without a resolved ResumeConfiguration"):
         replace(valid, intent=LaunchIntent.resume(), resume=None)

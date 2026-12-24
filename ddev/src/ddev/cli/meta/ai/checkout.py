@@ -57,12 +57,19 @@ class LaunchRefusedError(Exception):
 
 def validate_checkout_paths(repo_root: str | Path) -> tuple[Path, Path, Path]:
     """Validate checkout root, `.ddev`, run root, and lock path without mutating the filesystem."""
-    write_root = Path(repo_root).resolve()
-    if not write_root.exists() or not write_root.is_dir():
+    supplied_root = Path(repo_root)
+    try:
+        if not supplied_root.is_dir():
+            raise LaunchRefusedError(
+                LaunchRefusalReason.UNSAFE_TARGET,
+                f"Refusing to launch in missing or non-directory checkout: {repo_root}",
+            )
+        write_root = supplied_root.resolve(strict=True)
+    except OSError as error:
         raise LaunchRefusedError(
             LaunchRefusalReason.UNSAFE_TARGET,
-            f"Refusing to launch in missing or non-directory checkout: {write_root}",
-        )
+            f"Refusing to launch in missing or invalid checkout: {repo_root}",
+        ) from error
 
     ddev_dir = write_root / ".ddev"
     if ddev_dir.is_symlink():
@@ -119,10 +126,10 @@ def validate_target_paths(repo_root: str | Path, flow: ResolvedFlow) -> tuple[Pa
             f"Refusing to use symlinked run directory: {run_dir}",
             run_dir=run_dir,
         )
-    if not run_dir.resolve().is_relative_to(run_parent):
+    if run_dir.resolve() != run_parent / run_dir.name:
         raise LaunchRefusedError(
             LaunchRefusalReason.UNSAFE_TARGET,
-            f"Refusing to use run directory outside the AI run directory: {run_dir}",
+            f"Refusing to use redirected run directory: {run_dir}",
             run_dir=run_dir,
         )
     if run_dir.exists() and not run_dir.is_dir():
