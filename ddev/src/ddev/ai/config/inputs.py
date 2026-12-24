@@ -109,12 +109,14 @@ def load_flow_inputs(path: str | PathLike[str], flow_lookup: FlowLookup) -> Load
     if not isinstance(raw_path, str) or not raw_path or "\x00" in raw_path:
         raise FlowInputError("input path is not valid")
 
-    supplied = Path(raw_path)
-    raw_document = _read_json_document(supplied)
     try:
-        source = supplied.resolve()
+        source = Path(raw_path).resolve(strict=True)
+    except (FileNotFoundError, NotADirectoryError):
+        raise FlowInputError("input file does not exist") from None
     except (OSError, ValueError):
         raise FlowInputError("input path is not valid") from None
+
+    raw_document = _read_json_document(source)
 
     version, flow_name, raw_inputs = _parse_envelope(raw_document)
     flow = _lookup_flow(flow_lookup, flow_name)

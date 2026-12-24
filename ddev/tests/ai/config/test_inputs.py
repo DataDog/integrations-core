@@ -1170,6 +1170,42 @@ def test_relative_content_and_document_paths_preserve_parent_component_lookup(tm
     assert nested_exc.value.field == "inputs.docs[0].spec"
 
 
+def test_symlink_repointed_after_json_read_keeps_original_document_base_and_prd(tmp_path, monkeypatch):
+    dir_one = tmp_path / "one"
+    dir_two = tmp_path / "two"
+    write(dir_one / "prd.md", "PRD one")
+    write(dir_two / "prd.md", "PRD two")
+    doc_one = write_json(
+        dir_one / "togo.json",
+        {"version": 1, "flow": "api", "inputs": {"integration": "One", "prd": "./prd.md"}},
+    )
+    doc_two = write_json(
+        dir_two / "togo.json",
+        {"version": 1, "flow": "api", "inputs": {"integration": "Two", "prd": "./prd.md"}},
+    )
+    link = tmp_path / "launch.json"
+    try:
+        link.symlink_to(doc_one)
+    except OSError:
+        pytest.skip("symlinks are not supported in this environment")
+
+    original_read_text = Path.read_text
+
+    def repoint_after_json_read(self: Path, *args, **kwargs) -> str:
+        text = original_read_text(self, *args, **kwargs)
+        if self.name in {"launch.json", "togo.json"} and link.resolve() == doc_one.resolve():
+            link.unlink()
+            link.symlink_to(doc_two)
+        return text
+
+    monkeypatch.setattr(Path, "read_text", repoint_after_json_read)
+    loaded = load_flow_inputs(link, build_core_engine())
+
+    assert loaded.source == doc_one.resolve()
+    assert loaded.values["integration"] == "One"
+    assert loaded.values["prd"] == "PRD one"
+
+
 @pytest.mark.parametrize(
     "server_payload",
     [{}, {"enabled": None}],
