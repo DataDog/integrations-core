@@ -10,7 +10,7 @@ import pytest
 
 import tests.configs as configs
 from datadog_checks.base import AgentCheck
-from datadog_checks.dev.http import MockResponse
+from datadog_checks.base.stubs.http import FakeHTTPResponse
 from tests.common import remove_service_from_catalog, version_identity_endpoints
 
 pytestmark = [
@@ -395,12 +395,12 @@ def test_region_id_in_tags(aggregator, dd_run_check, instance, openstack_control
     ('mock_http_get', 'instance'),
     [
         pytest.param(
-            {'http_error': {'/identity': MockResponse(status_code=500)}},
+            {'http_error': {'/identity': FakeHTTPResponse(status_code=500)}},
             configs.REST,
             id='api rest',
         ),
         pytest.param(
-            {'http_error': {'/identity': MockResponse(status_code=500)}},
+            {'http_error': {'/identity': FakeHTTPResponse(status_code=500)}},
             configs.SDK,
             id='clouds.yaml',
         ),
@@ -486,7 +486,7 @@ def test_response_time(aggregator, check, dd_run_check, mock_http_get):
     ('mock_http_get', 'instance'),
     [
         pytest.param(
-            {'http_error': {'/identity/v3/regions': MockResponse(status_code=500)}},
+            {'http_error': {'/identity/v3/regions': FakeHTTPResponse(status_code=500)}},
             configs.REST,
             id='api rest',
         ),
@@ -570,7 +570,7 @@ def test_regions_metrics(aggregator, check, dd_run_check):
     ('mock_http_get', 'instance'),
     [
         pytest.param(
-            {'http_error': {'/identity/v3/domains': MockResponse(status_code=500)}},
+            {'http_error': {'/identity/v3/domains': FakeHTTPResponse(status_code=500)}},
             configs.REST,
             id='api rest',
         ),
@@ -653,7 +653,7 @@ def test_domains_metrics(aggregator, check, dd_run_check):
     ('mock_http_get', 'instance'),
     [
         pytest.param(
-            {'http_error': {'/identity/v3/projects': MockResponse(status_code=500)}},
+            {'http_error': {'/identity/v3/projects': FakeHTTPResponse(status_code=500)}},
             configs.REST,
             id='api rest',
         ),
@@ -800,7 +800,7 @@ def test_projects_metrics(aggregator, check, dd_run_check):
     ('mock_http_get', 'instance'),
     [
         pytest.param(
-            {'http_error': {'/identity/v3/users': MockResponse(status_code=500)}},
+            {'http_error': {'/identity/v3/users': FakeHTTPResponse(status_code=500)}},
             configs.REST,
             id='api rest',
         ),
@@ -983,7 +983,7 @@ def test_users_metrics(aggregator, check, dd_run_check):
     ('mock_http_get', 'instance'),
     [
         pytest.param(
-            {'http_error': {'/identity/v3/groups': MockResponse(status_code=500)}},
+            {'http_error': {'/identity/v3/groups': FakeHTTPResponse(status_code=500)}},
             configs.REST,
             id='api rest',
         ),
@@ -1010,7 +1010,7 @@ def test_groups_exception(aggregator, check, dd_run_check, mock_http_get):
         pytest.param(
             {
                 'http_error': {
-                    '/identity/v3/groups/89b36a4c32c44b0ea8856b6357f101ea/users': MockResponse(status_code=500)
+                    '/identity/v3/groups/89b36a4c32c44b0ea8856b6357f101ea/users': FakeHTTPResponse(status_code=500)
                 }
             },
             configs.REST,
@@ -1132,7 +1132,7 @@ def test_groups_metrics(aggregator, check, dd_run_check):
     ('mock_http_get', 'instance'),
     [
         pytest.param(
-            {'http_error': {'/identity/v3/services': MockResponse(status_code=500)}},
+            {'http_error': {'/identity/v3/services': FakeHTTPResponse(status_code=500)}},
             configs.REST,
             id='api rest',
         ),
@@ -1265,7 +1265,7 @@ def test_services_metrics(aggregator, check, dd_run_check):
     ('mock_http_get', 'instance'),
     [
         pytest.param(
-            {'http_error': {'/identity/v3/registered_limits': MockResponse(status_code=500)}},
+            {'http_error': {'/identity/v3/registered_limits': FakeHTTPResponse(status_code=500)}},
             configs.REST,
             id='api rest',
         ),
@@ -1297,7 +1297,7 @@ def test_registered_limits_exception(aggregator, check, dd_run_check, mock_http_
     ('mock_http_get', 'instance'),
     [
         pytest.param(
-            {'http_error': {'/identity/v3/limits': MockResponse(status_code=500)}},
+            {'http_error': {'/identity/v3/limits': FakeHTTPResponse(status_code=500)}},
             configs.REST,
             id='api rest',
         ),

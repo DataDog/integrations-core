@@ -9,7 +9,7 @@ import pytest
 import yaml
 
 import tests.configs as configs
-from datadog_checks.dev.http import MockResponse
+from datadog_checks.base.stubs.http import FakeHTTPResponse
 
 pytestmark = [
     pytest.mark.unit,
@@ -21,7 +21,7 @@ pytestmark = [
     ('mock_http_post', 'instance'),
     [
         pytest.param(
-            {'http_error': {'/identity/v3/auth/tokens': MockResponse(status_code=500)}},
+            {'http_error': {'/identity/v3/auth/tokens': FakeHTTPResponse(status_code=500)}},
             configs.REST,
             id='api rest',
         ),
