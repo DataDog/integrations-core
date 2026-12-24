@@ -319,6 +319,9 @@ class PhaseOrchestrator(EventBusOrchestrator):
             if self._outcome is None or self._outcome.status is RunOutcomeStatus.SUCCEEDED:
                 self._outcome = RunOutcome(status=RunOutcomeStatus.CANCELLED)
             raise cancelled_error
+        shutdown = self.shutdown_request
+        if shutdown is not None and shutdown.kind is ShutdownKind.TIMED_OUT and shutdown.error is not None:
+            await self._events.notify(RunTimedOut(shutdown.error))
 
     async def on_finalize(self, exception: Exception | None) -> None:
         cleanup_error: Exception | None = None
@@ -343,9 +346,6 @@ class PhaseOrchestrator(EventBusOrchestrator):
                             raise
                         cleanup_error.add_note(f"Additional cleanup failure: {error!r}")
                         self._logger.error("Failed to close agent logger during cleanup: %s", error, exc_info=error)
-            shutdown = self.shutdown_request
-            if shutdown is not None and shutdown.kind is ShutdownKind.TIMED_OUT and shutdown.error is not None:
-                await self._events.notify(RunTimedOut(shutdown.error))
             if exception is not None and self._failed_phase is not None:
                 self._logger.error(
                     "Pipeline aborted: phase '%s' failed: %s",

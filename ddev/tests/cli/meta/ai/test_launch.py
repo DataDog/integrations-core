@@ -604,3 +604,80 @@ async def test_prepared_launch_refuses_parent_redirect_before_build(
     assert outcome.error is not None
     assert "location changed" in str(outcome.error)
     assert keep.read_text(encoding="utf-8") == "preserve me"
+
+
+async def test_run_flow_cancellation_interrupts_stalled_timeout_observer(tmp_path: Path, monkeypatch):
+    """Cancelling run_flow() while a RunTimedOut observer stalls must interrupt it after cleanup and TIMED_OUT."""
+    from ddev.ai.runtime.notices import RunTimedOut
+    from ddev.ai.runtime.orchestrator import PhaseOrchestrator
+    from ddev.ai.runtime.resources import RunResources
+
+    class SlowPhase(Phase):
+        async def execute(self, context: dict[str, Any]) -> PhaseOutcome:
+            await asyncio.sleep(5)
+            return PhaseOutcome(memory_text="never")
+
+    phase_registry = PhaseRegistry()
+    phase_registry.register("DeterministicPhase", SlowPhase)
+    flow = _deterministic_flow()
+    provider_registry, _ = _provider_registry()
+    prepared = prepare_flow_launch(
+        flow,
+        repo_root=tmp_path,
+        phase_registry=phase_registry,
+        provider_registry=provider_registry,
+        runtime_variables={"integration": "acme", "max_timeout": "0.15"},
+    )
+
+    created: list[PhaseOrchestrator] = []
+    close_calls = 0
+    observer_entered = asyncio.Event()
+    release_observer = asyncio.Event()
+    observer_cancelled = asyncio.Event()
+
+    original_close = RunResources.close
+    original_init = PhaseOrchestrator.__init__
+
+    def tracked_init(self: PhaseOrchestrator, *args: Any, **kwargs: Any) -> None:
+        original_init(self, *args, **kwargs)
+        created.append(self)
+
+    async def tracked_close(self: RunResources) -> None:
+        nonlocal close_calls
+        close_calls += 1
+        await original_close(self)
+
+    monkeypatch.setattr(PhaseOrchestrator, "__init__", tracked_init)
+    monkeypatch.setattr(RunResources, "close", tracked_close)
+
+    async def stalled_timeout_observer(_notice: RunTimedOut) -> None:
+        observer_entered.set()
+        try:
+            await release_observer.wait()
+        except asyncio.CancelledError:
+            observer_cancelled.set()
+            raise
+
+    task = asyncio.create_task(
+        run_flow(
+            prepared,
+            observe=lambda events: events.subscribe(RunTimedOut, stalled_timeout_observer),
+            grace_period=0.05,
+        )
+    )
+    try:
+        async with asyncio.timeout(5):
+            await observer_entered.wait()
+            assert close_calls == 1
+            assert len(created) == 1
+            assert created[0].outcome is not None
+            assert created[0].outcome.status is RunOutcomeStatus.TIMED_OUT
+
+            assert task.cancel("cancel stalled timeout observer") is True
+            with pytest.raises(asyncio.CancelledError):
+                await task
+    finally:
+        release_observer.set()
+
+    assert observer_cancelled.is_set()
+    assert close_calls == 1
