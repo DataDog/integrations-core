@@ -949,23 +949,49 @@ async def test_run_flow_propagates_timeout_cancellation_when_cleanup_fails(
     assert created[0].outcome.error is cleanup_error
 
 
+def _two_step_flow(name: str = "Two Step") -> ResolvedFlow:
+    return _deterministic_flow(
+        name=name,
+        phases=[("first", "FirstPhase", []), ("second", "SecondPhase", ["first"])],
+    )
+
+
+def _write_checkpoint_phases(run_dir: Path, phases: tuple[str, ...]) -> None:
+    """Write minimal valid success checkpoint entries for *phases* into *run_dir*."""
+    from ddev.ai.runtime.run_paths import RunPaths
+
+    run_dir.mkdir(parents=True, exist_ok=True)
+    lines = [
+        f"{phase}:\n"
+        "  status: success\n"
+        "  started_at: '2026-01-01T00:00:00'\n"
+        "  finished_at: '2026-01-01T00:01:00'\n"
+        "  tokens:\n"
+        "    total_input: 1\n"
+        "    total_output: 1\n"
+        f"  memory_path: {phase}_memory.md\n"
+        for phase in phases
+    ]
+    RunPaths(run_dir).checkpoints_file.write_text("".join(lines), encoding="utf-8")
+
+
 @pytest.mark.parametrize(
     ("occupied_kind", "expected_state"),
     [
         pytest.param("partial", RunTargetState.PARTIAL, id="partial-run"),
         pytest.param("completed", RunTargetState.COMPLETED, id="completed-run"),
         pytest.param("unrecognized", RunTargetState.UNRECOGNIZED, id="unrecognized-nonempty"),
+        pytest.param("unreadable", None, id="unreadable-artifact"),
     ],
 )
 async def test_fresh_only_launch_blocks_occupied_targets_before_authentication(
     tmp_path: Path,
     monkeypatch,
     occupied_kind: str,
-    expected_state: RunTargetState,
+    expected_state: RunTargetState | None,
 ):
-    """Fresh-only launches refuse partial, completed, and unrecognized targets before auth and keep saved files."""
+    """Fresh-only launches refuse occupied targets before auth without opening saved files, leaving state intact."""
     from ddev.ai.runtime.resources import RunResources
-    from ddev.ai.runtime.run_paths import RunPaths
 
     auth_called = False
 
@@ -976,37 +1002,30 @@ async def test_fresh_only_launch_blocks_occupied_targets_before_authentication(
 
     monkeypatch.setattr(RunResources, "prepare", fail_if_auth_called)
 
-    flow = _deterministic_flow(
-        name="Two Step",
-        phases=[("first", "FirstPhase", []), ("second", "SecondPhase", ["first"])],
-    )
+    flow = _two_step_flow()
     run_dir = ai_runs_dir(tmp_path) / flow_slug(flow)
     run_dir.mkdir(parents=True)
-    run_paths = RunPaths(run_dir)
     saved_note = run_dir / "saved.txt"
     saved_note.write_text("keep-intact", encoding="utf-8")
 
     if occupied_kind == "partial":
-        run_paths.checkpoints_file.write_text(
-            "first:\n  status: success\n  started_at: '2026-01-01T00:00:00'\n"
-            "  finished_at: '2026-01-01T00:01:00'\n  tokens:\n    total_input: 1\n    total_output: 1\n"
-            "  memory_path: first_memory.md\n",
-            encoding="utf-8",
-        )
+        _write_checkpoint_phases(run_dir, ("first",))
     elif occupied_kind == "completed":
-        run_paths.checkpoints_file.write_text(
-            "first:\n  status: success\n  started_at: '2026-01-01T00:00:00'\n"
-            "  finished_at: '2026-01-01T00:01:00'\n  tokens:\n    total_input: 1\n    total_output: 1\n"
-            "  memory_path: first_memory.md\n"
-            "second:\n  status: success\n  started_at: '2026-01-01T00:01:00'\n"
-            "  finished_at: '2026-01-01T00:02:00'\n  tokens:\n    total_input: 1\n    total_output: 1\n"
-            "  memory_path: second_memory.md\n",
-            encoding="utf-8",
-        )
+        _write_checkpoint_phases(run_dir, ("first", "second"))
 
-    inspection = inspect_run_target(flow, repo_root=tmp_path)
-    assert inspection.state is expected_state
-    assert inspection.is_occupied is True
+    if expected_state is not None:
+        inspection = inspect_run_target(flow, repo_root=tmp_path)
+        assert inspection.state is expected_state
+        assert inspection.is_occupied is True
+    else:
+        original_open = Path.open
+
+        def deny_saved_open(self: Path, *args: Any, **kwargs: Any) -> Any:
+            if self == saved_note:
+                raise PermissionError(f"Permission denied: {self}")
+            return original_open(self, *args, **kwargs)
+
+        monkeypatch.setattr(Path, "open", deny_saved_open)
 
     provider_registry, _ = _provider_registry()
     prepared = prepare_flow_launch(
@@ -1024,7 +1043,8 @@ async def test_fresh_only_launch_blocks_occupied_targets_before_authentication(
     assert exc_info.value.reason is LaunchRefusalReason.RUN_EXISTS
     assert exc_info.value.run_dir == run_dir
     assert auth_called is False
-    assert saved_note.read_text(encoding="utf-8") == "keep-intact"
+    if expected_state is not None:
+        assert saved_note.read_text(encoding="utf-8") == "keep-intact"
 
 
 async def test_concurrent_same_checkout_launches_block_even_for_different_flows(tmp_path: Path, monkeypatch):
@@ -1354,3 +1374,143 @@ async def test_stale_replacement_consent_or_preflight_tampering_refuses_without_
     # Ownership is released after the refusal.
     with CheckoutLock.acquire(tmp_path):
         pass
+
+
+@pytest.mark.parametrize(
+    "io_error",
+    [
+        pytest.param(PermissionError("permission denied"), id="permission-error"),
+        pytest.param(FileNotFoundError("vanished mid-scan"), id="file-vanished"),
+    ],
+)
+def test_inspect_run_target_turns_io_errors_into_controlled_refusal(tmp_path: Path, monkeypatch, io_error: OSError):
+    """Inspection I/O failures while fingerprinting a reviewed target raise LaunchRefusedError, not raw OSError."""
+    flow = _deterministic_flow()
+    run_dir = ai_runs_dir(tmp_path) / flow_slug(flow)
+    run_dir.mkdir(parents=True)
+    artifact = run_dir / "artifact.txt"
+    artifact.write_text("data", encoding="utf-8")
+
+    original_open = Path.open
+
+    def failing_open(self: Path, *args: Any, **kwargs: Any) -> Any:
+        if self == artifact:
+            raise io_error
+        return original_open(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "open", failing_open)
+
+    with pytest.raises(LaunchRefusedError) as exc_info:
+        inspect_run_target(flow, repo_root=tmp_path)
+
+    assert exc_info.value.reason is LaunchRefusalReason.UNSAFE_TARGET
+    assert exc_info.value.run_dir == run_dir
+
+
+@pytest.mark.parametrize(
+    "scenario",
+    ["disappeared-before-launch", "disappeared-during-preflight", "completed-run"],
+    ids=["disappeared-before-launch", "disappeared-during-preflight", "completed-run"],
+)
+async def test_resume_refuses_non_resumable_target_without_starting_from_scratch(
+    tmp_path: Path, monkeypatch, scenario: str
+):
+    """Resume refuses with NOT_RESUMABLE if saved checkpoints vanish or are already complete, never restarting fresh."""
+    import shutil
+
+    from ddev.ai.runtime.resources import RunResources
+
+    phase_ran = False
+    auth_called = False
+
+    class NeverRunPhase(Phase):
+        async def execute(self, context: dict[str, Any]) -> PhaseOutcome:
+            nonlocal phase_ran
+            phase_ran = True
+            return PhaseOutcome(memory_text="should not run")
+
+    phase_registry = PhaseRegistry()
+    phase_registry.register("FirstPhase", NeverRunPhase)
+    phase_registry.register("SecondPhase", NeverRunPhase)
+    flow = _two_step_flow("Resume Guard Flow")
+    provider_registry, _ = _provider_registry()
+
+    run_dir = ai_runs_dir(tmp_path) / flow_slug(flow)
+    _write_checkpoint_phases(run_dir, ("first", "second") if scenario == "completed-run" else ("first",))
+
+    # Simulate legacy resolve_resume returning selection=None when model_selection.yaml is absent.
+    prepared = prepare_flow_launch(
+        flow,
+        repo_root=tmp_path,
+        phase_registry=phase_registry,
+        provider_registry=provider_registry,
+        runtime_variables={"integration": "acme"},
+        resume=True,
+        resume_config=ResumeConfiguration(flow=flow, registry=provider_registry, selection=None),
+    )
+
+    original_prepare = RunResources.prepare
+
+    async def tracked_prepare(self, *args: Any, **kwargs: Any) -> Any:
+        nonlocal auth_called
+        auth_called = True
+        result = await original_prepare(self, *args, **kwargs)
+        if scenario == "disappeared-during-preflight":
+            shutil.rmtree(run_dir)
+        return result
+
+    monkeypatch.setattr(RunResources, "prepare", tracked_prepare)
+
+    if scenario == "disappeared-before-launch":
+        shutil.rmtree(run_dir)
+
+    with pytest.raises(LaunchRefusedError) as exc_info:
+        await run_flow(prepared, grace_period=0.05)
+
+    assert exc_info.value.reason is LaunchRefusalReason.NOT_RESUMABLE
+    assert auth_called is (scenario == "disappeared-during-preflight")
+    assert phase_ran is False
+    if scenario != "completed-run":
+        assert not run_dir.exists()
+    with CheckoutLock.acquire(tmp_path):
+        pass
+
+
+async def test_resume_preserves_valid_partial_legacy_run_without_model_selection(tmp_path: Path):
+    """A partial legacy run without model_selection.yaml passes resume authorization and skips completed phases."""
+    from ddev.ai.runtime.run_paths import RunPaths
+
+    executions: list[str] = []
+
+    class RecordingPhase(Phase):
+        async def execute(self, context: dict[str, Any]) -> PhaseOutcome:
+            executions.append(self._phase_id)
+            return PhaseOutcome(memory_text=f"done-{self._phase_id}")
+
+    phase_registry = PhaseRegistry()
+    phase_registry.register("FirstPhase", RecordingPhase)
+    phase_registry.register("SecondPhase", RecordingPhase)
+    flow = _two_step_flow("Legacy Resume Flow")
+    provider_registry, _ = _provider_registry()
+
+    run_dir = ai_runs_dir(tmp_path) / flow_slug(flow)
+    _write_checkpoint_phases(run_dir, ("first",))
+    prior_note = run_dir / "legacy.txt"
+    prior_note.write_text("from-legacy-run", encoding="utf-8")
+    assert not RunPaths(run_dir).model_selection_file.exists()
+
+    prepared = prepare_flow_launch(
+        flow,
+        repo_root=tmp_path,
+        phase_registry=phase_registry,
+        provider_registry=provider_registry,
+        runtime_variables={"integration": "acme"},
+        resume=True,
+        resume_config=ResumeConfiguration(flow=flow, registry=provider_registry, selection=None),
+    )
+
+    outcome = await run_flow(prepared, grace_period=0.05)
+
+    assert outcome.status is RunOutcomeStatus.SUCCEEDED
+    assert executions == ["second"]
+    assert prior_note.read_text(encoding="utf-8") == "from-legacy-run"

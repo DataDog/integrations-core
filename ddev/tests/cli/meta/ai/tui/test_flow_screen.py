@@ -752,3 +752,46 @@ async def test_launch_on_occupied_target_requires_explicit_replacement_confirmat
         assert isinstance(screen, ExecutionScreen)
         assert screen._launch_mode is LaunchMode.REPLACE
         assert screen._replacement_snapshot == expected_snapshot
+
+
+async def test_launch_with_unreadable_artifact_notifies_without_crashing_tui(tmp_path: Path, monkeypatch) -> None:
+    """An I/O failure while inspecting an occupied target produces a controlled TUI error notice, not a crash."""
+    from ddev.cli.meta.ai.runs import ai_runs_dir, flow_slug
+    from ddev.cli.meta.ai.tui.screens.flow import FlowScreen
+
+    flow = _make_flow(n_phases=2)
+    run_dir = ai_runs_dir(tmp_path) / flow_slug(flow)
+    run_dir.mkdir(parents=True)
+    artifact = run_dir / "unreadable.bin"
+    artifact.write_text("data", encoding="utf-8")
+
+    original_open = Path.open
+
+    def deny_open(self: Path, *args: object, **kwargs: object) -> object:
+        if self == artifact:
+            raise PermissionError(f"Permission denied: {self}")
+        return original_open(self, *args, **kwargs)  # type: ignore[arg-type]
+
+    monkeypatch.setattr(Path, "open", deny_open)
+
+    ddev_app = SimpleNamespace(
+        config=SimpleNamespace(ai=SimpleNamespace(anthropic_api_key=None, flow_dirs=[])),
+        repo=SimpleNamespace(path=str(tmp_path)),
+    )
+    app = TogoApp(
+        engine=StaticConfigurationEngine([flow]),
+        phase_registry=PhaseRegistry(),
+        provider_registry=AgentProviderRegistry(),
+        ddev_app=ddev_app,
+    )
+
+    async with app.run_test(size=(120, 50), notifications=True) as pilot:
+        await pilot.pause()
+        await pilot.app.push_screen(FlowScreen(flow))
+        await pilot.pause()
+        await pilot.click("#launch-btn")
+        await pilot.pause()
+
+        assert isinstance(pilot.app.screen, FlowScreen)
+        toast = str(pilot.app.screen.query_one("Toast").render())
+        assert "Cannot safely inspect run directory" in toast

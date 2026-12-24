@@ -9,6 +9,7 @@ import asyncio
 import errno
 import hashlib
 import os
+import sys
 import threading
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -25,17 +26,12 @@ from ddev.ai.runtime.checkpoints import CheckpointManager, CheckpointReadError, 
 from ddev.ai.runtime.orchestrator import RunOutcome, RunOutcomeStatus
 from ddev.ai.runtime.run_paths import RunPaths
 from ddev.ai.tools.fs.file_access_policy import FileAccessPolicy
-from ddev.cli.meta.ai.runs import ai_runs_dir, flow_slug
+from ddev.cli.meta.ai.runs import ai_runs_dir, flow_slug, has_resumable_run
 
-try:
-    import fcntl
-except ImportError:  # pragma: no cover - Windows fallback
-    fcntl = None  # type: ignore[assignment]
-
-try:
+if sys.platform == "win32":  # pragma: no cover - Windows
     import msvcrt
-except ImportError:  # pragma: no cover - POSIX
-    msvcrt = None  # type: ignore[assignment]
+else:
+    import fcntl
 
 if TYPE_CHECKING:
     from ddev.ai.config.engine import ResumeConfiguration
@@ -77,6 +73,7 @@ class LaunchRefusalReason(StrEnum):
     CHECKOUT_BUSY = "checkout_busy"
     UNSAFE_TARGET = "unsafe_target"
     STALE_REPLACEMENT = "stale_replacement"
+    NOT_RESUMABLE = "not_resumable"
 
 
 class LaunchRefusedError(Exception):
@@ -225,10 +222,24 @@ def _validate_target_paths(repo_root: str | Path, flow: ResolvedFlow) -> tuple[P
     return write_root, run_parent, run_dir
 
 
+def _is_run_dir_nonempty(run_dir: Path) -> bool:
+    """Return whether ``run_dir`` exists and has at least one entry, without reading file contents."""
+    if not run_dir.exists():
+        return False
+    try:
+        return next(run_dir.iterdir(), None) is not None
+    except OSError as error:
+        raise LaunchRefusedError(
+            LaunchRefusalReason.UNSAFE_TARGET,
+            f"Cannot safely inspect run directory {run_dir}: {error}",
+            run_dir=run_dir,
+        ) from error
+
+
 def _classify_run_dir(flow: ResolvedFlow, run_dir: Path) -> RunTargetState:
     if not run_dir.exists():
         return RunTargetState.ABSENT
-    if next(run_dir.iterdir(), None) is None:
+    if not _is_run_dir_nonempty(run_dir):
         return RunTargetState.EMPTY
 
     manager = CheckpointManager(RunPaths(run_dir))
@@ -271,7 +282,14 @@ def _fingerprint_run_dir(run_dir: Path, state: RunTargetState) -> str:
         return "empty"
     digest = hashlib.sha256()
     digest.update(f"state:{state.value}\n".encode())
-    _hash_directory_tree(run_dir, run_dir, digest)
+    try:
+        _hash_directory_tree(run_dir, run_dir, digest)
+    except OSError as error:
+        raise LaunchRefusedError(
+            LaunchRefusalReason.UNSAFE_TARGET,
+            f"Cannot safely inspect run directory {run_dir}: {error}",
+            run_dir=run_dir,
+        ) from error
     return digest.hexdigest()
 
 
@@ -365,17 +383,7 @@ class CheckoutLock:
 
 
 def _acquire_os_lock(fd: int, write_root: Path) -> None:
-    if fcntl is not None:
-        try:
-            fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except OSError as error:
-            if isinstance(error, BlockingIOError) or error.errno in (errno.EAGAIN, errno.EACCES, errno.EWOULDBLOCK):
-                raise LaunchRefusedError(
-                    LaunchRefusalReason.CHECKOUT_BUSY,
-                    f"Another Togo run is already active in checkout: {write_root}",
-                ) from error
-            raise
-    elif msvcrt is not None:  # pragma: no cover - Windows fallback
+    if sys.platform == "win32":  # pragma: no cover - Windows
         try:
             os.lseek(fd, 0, os.SEEK_SET)
             msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
@@ -384,26 +392,38 @@ def _acquire_os_lock(fd: int, write_root: Path) -> None:
                 LaunchRefusalReason.CHECKOUT_BUSY,
                 f"Another Togo run is already active in checkout: {write_root}",
             ) from error
+        return
+
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError as error:
+        if isinstance(error, BlockingIOError) or error.errno in (errno.EAGAIN, errno.EACCES, errno.EWOULDBLOCK):
+            raise LaunchRefusedError(
+                LaunchRefusalReason.CHECKOUT_BUSY,
+                f"Another Togo run is already active in checkout: {write_root}",
+            ) from error
+        raise
 
 
 def _release_os_lock(fd: int) -> None:
-    if fcntl is not None:
-        try:
-            fcntl.flock(fd, fcntl.LOCK_UN)
-        except OSError:
-            pass
-    elif msvcrt is not None:  # pragma: no cover - Windows fallback
+    if sys.platform == "win32":  # pragma: no cover - Windows
         try:
             os.lseek(fd, 0, os.SEEK_SET)
             msvcrt.locking(fd, msvcrt.LK_UNLCK, 1)
         except OSError:
             pass
+        return
+
+    try:
+        fcntl.flock(fd, fcntl.LOCK_UN)
+    except OSError:
+        pass
 
 
 def _authorize_launch(prepared: PreparedFlowLaunch) -> None:
     """Verify path safety and launch-mode authorization against the live target directory."""
-    inspection = inspect_run_target(prepared.flow, repo_root=prepared.write_root)
-    if inspection.run_parent != prepared.run_parent or inspection.run_dir != prepared.run_paths.root:
+    _write_root, run_parent, run_dir = _validate_target_paths(prepared.write_root, prepared.flow)
+    if run_parent != prepared.run_parent or run_dir != prepared.run_paths.root:
         raise LaunchRefusedError(
             LaunchRefusalReason.UNSAFE_TARGET,
             f"Refusing to use run directory {prepared.run_paths.root}: its location changed since preparation.",
@@ -412,13 +432,14 @@ def _authorize_launch(prepared: PreparedFlowLaunch) -> None:
 
     match prepared.mode:
         case LaunchMode.FRESH_ONLY:
-            if inspection.is_occupied:
+            if _is_run_dir_nonempty(run_dir):
                 raise LaunchRefusedError(
                     LaunchRefusalReason.RUN_EXISTS,
-                    f"Refusing to overwrite existing {inspection.state.value} run state in {inspection.run_dir}.",
-                    run_dir=inspection.run_dir,
+                    f"Refusing to overwrite existing run state in {run_dir}.",
+                    run_dir=run_dir,
                 )
         case LaunchMode.REPLACE:
+            inspection = inspect_run_target(prepared.flow, repo_root=prepared.write_root)
             if prepared.replacement_snapshot is None or inspection.snapshot != prepared.replacement_snapshot:
                 raise LaunchRefusedError(
                     LaunchRefusalReason.STALE_REPLACEMENT,
@@ -426,7 +447,21 @@ def _authorize_launch(prepared: PreparedFlowLaunch) -> None:
                     run_dir=inspection.run_dir,
                 )
         case LaunchMode.RESUME:
-            pass
+            resume_flow = prepared.resume.flow if prepared.resume is not None else prepared.flow
+            try:
+                resumable = has_resumable_run(resume_flow, run_parent)
+            except OSError as error:
+                raise LaunchRefusedError(
+                    LaunchRefusalReason.UNSAFE_TARGET,
+                    f"Cannot safely inspect run directory {run_dir}: {error}",
+                    run_dir=run_dir,
+                ) from error
+            if not resumable:
+                raise LaunchRefusedError(
+                    LaunchRefusalReason.NOT_RESUMABLE,
+                    f"Refusing to resume {run_dir}: no resumable incomplete run state exists.",
+                    run_dir=run_dir,
+                )
 
 
 def _resolve_launch_mode(
