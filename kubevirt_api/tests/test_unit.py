@@ -4,12 +4,15 @@
 
 import base64
 import json
+import subprocess
 from copy import deepcopy
+from typing import Unpack
 from unittest.mock import MagicMock
 
 import pytest
 
 from datadog_checks.base.stubs.http import FakeHTTPClient, FakeHTTPResponse
+from datadog_checks.base.utils.http_protocol import HTTPRequestOptions, HTTPResponse
 from datadog_checks.dev.utils import get_metadata_metrics
 from datadog_checks.kubevirt_api import KubeVirtApiCheck
 
@@ -168,6 +171,58 @@ def test_inline_oidc_keeps_credentials_across_runs(dd_run_check, aggregator, ins
     assert [request.options['headers']['Authorization'] for request in api_requests] == [
         f'Bearer {rotated_id_token}'
     ] * 4
+
+
+def test_inline_exec_gets_fresh_credentials_each_poll(dd_run_check, aggregator, instance, mocker):
+    mocker.patch('requests.Session.get', wraps=mock_http_responses)
+    server = 'https://api.example.test'
+    version = 'client.authentication.k8s.io/v1'
+    instance['kube_config_dict'] = {
+        'current-context': 'local',
+        'contexts': [{'name': 'local', 'context': {'cluster': 'local', 'user': 'reader'}}],
+        'clusters': [{'name': 'local', 'cluster': {'server': server}}],
+        'users': [{'name': 'reader', 'user': {'exec': {'command': 'fake', 'apiVersion': version}}}],
+    }
+
+    active_token = 'first'
+
+    def run(args: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
+        result = {'apiVersion': version, 'kind': 'ExecCredential', 'status': {'token': active_token}}
+        return subprocess.CompletedProcess(args, 0, json.dumps(result))
+
+    plugin = mocker.patch('datadog_checks.base.utils.kube_client.subprocess.run', side_effect=run)
+
+    class RotatingTokenAPI(FakeHTTPClient):
+        def get(self, url: str, **kwargs: Unpack[HTTPRequestOptions]) -> HTTPResponse:
+            response = super().get(url, **kwargs)
+            headers = kwargs.get('headers') or {}
+            if headers.get('Authorization') != f'Bearer {active_token}':
+                return FakeHTTPResponse(status_code=401)
+            return response
+
+    http = RotatingTokenAPI()
+    mocker.patch('datadog_checks.base.utils.kube_client.create_http_client', return_value=http)
+    for resource in ('virtualmachines', 'virtualmachineinstances'):
+        http.register_response(
+            'GET', f'{server}/apis/kubevirt.io/v1/{resource}', FakeHTTPResponse(json_result={'items': []})
+        )
+
+    check = KubeVirtApiCheck('kubevirt_api', {}, [instance])
+    for token in ('first', 'second'):
+        active_token = token
+        aggregator.reset()
+        dd_run_check(check)
+        aggregator.assert_metric('kubevirt_api.vm.count', value=0)
+        aggregator.assert_metric('kubevirt_api.vmi.count', value=0)
+        aggregator.assert_metric('kubevirt_api.process.open_fds')
+
+    assert plugin.call_count == 2
+    assert [request.options['headers']['Authorization'] for request in http.requests] == [
+        'Bearer first',
+        'Bearer first',
+        'Bearer second',
+        'Bearer second',
+    ]
 
 
 def test_check_sends_zero_count_for_vms(dd_run_check, aggregator, instance, mocker):

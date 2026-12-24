@@ -57,6 +57,7 @@ class KubeVirtApiCheck(OpenMetricsBaseCheckV2, ConfigMixin):
 
     def _setup_kube_client(self):
         if self.kube_config_dict and self.kube_client is not None:
+            self.kube_client.reset_exec_credentials()
             return
         try:
             self.kube_client = KubernetesAPIClient(log=self.log, kube_config_dict=self.kube_config_dict)

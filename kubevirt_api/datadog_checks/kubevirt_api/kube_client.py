@@ -19,6 +19,11 @@ class KubernetesAPIClient:
         # Preserve the SDK default of no request timeout.
         self.api_client = KubernetesClient(kubeconfig=kube_config_dict, timeout=None)
 
+    def reset_exec_credentials(self) -> None:
+        # The SDK ran exec plugins on each poll. Base 40.0.0 has no public cache reset; keep the
+        # separate legacy provider state intact so rotated inline credentials survive across polls.
+        self.api_client._exec_cached = None
+
     def get_vms(self, namespace: str | None = None) -> list[dict]:
         return self.api_client.list('virtualmachines', group='kubevirt.io', namespace=namespace or None)
 
