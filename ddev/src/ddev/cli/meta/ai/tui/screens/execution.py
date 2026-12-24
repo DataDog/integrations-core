@@ -46,11 +46,10 @@ from ddev.ai.runtime.notices import (
 )
 from ddev.ai.runtime.orchestrator import RunOutcomeStatus
 from ddev.cli.meta.ai.launch import (
-    LaunchMode,
+    LaunchIntent,
     LaunchRefusedError,
     OrchestratorBuilder,
     OrchestratorLike,
-    RunTargetSnapshot,
     prepare_flow_launch,
     run_flow,
     run_orchestrator,
@@ -112,16 +111,14 @@ class ExecutionScreen(TogoScreen):
         orchestrator_builder: OrchestratorBuilder | None = None,
         *,
         resume_config: ResumeConfiguration | None = None,
-        launch_mode: LaunchMode | None = None,
-        replacement_snapshot: RunTargetSnapshot | None = None,
+        launch_intent: LaunchIntent | None = None,
     ) -> None:
         super().__init__()
         self.flow = flow
         self.runtime_variables = runtime_variables
         self.resume = resume
         self._resume_config = resume_config
-        self._launch_mode = launch_mode
-        self._replacement_snapshot = replacement_snapshot
+        self._launch_intent = launch_intent
         self._runs_dir = runs_dir
         self._orchestrator_builder = orchestrator_builder
         self._togo_title = flow.name or "Execution"
@@ -254,8 +251,7 @@ class ExecutionScreen(TogoScreen):
                     resume=self.resume,
                     resume_config=self._resume_config,
                     resolve_resume=self.togo_app.resolve_resume,
-                    mode=self._launch_mode,
-                    replacement_snapshot=self._replacement_snapshot,
+                    intent=self._launch_intent,
                 )
                 outcome = await run_flow(
                     prepared,

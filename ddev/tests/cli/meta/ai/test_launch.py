@@ -32,14 +32,14 @@ from ddev.ai.runtime.tokens import DirectTokenProducer
 from ddev.cli.meta.ai import launch as launch_module
 from ddev.cli.meta.ai.launch import (
     CHECKOUT_LOCK_FILENAME,
-    CheckoutLock,
+    LaunchIntent,
     LaunchMode,
     LaunchRefusalReason,
     LaunchRefusedError,
     PreparedFlowLaunch,
-    RunTargetSnapshot,
     RunTargetState,
     build_orchestrator,
+    checkout_lock,
     inspect_run_target,
     prepare_flow_launch,
     run_flow,
@@ -96,8 +96,7 @@ def make_prepared_launch(
     resume: bool = False,
     resume_config: ResumeConfiguration | None = None,
     provider_registry: AgentProviderRegistry | None = None,
-    mode: LaunchMode | None = None,
-    replacement_snapshot: RunTargetSnapshot | None = None,
+    intent: LaunchIntent | None = None,
 ) -> PreparedFlowLaunch:
     """Build a prepared deterministic launch for tests without duplicating registry/flow setup."""
     phase_registry = PhaseRegistry()
@@ -119,8 +118,7 @@ def make_prepared_launch(
         runtime_variables=variables,
         resume=resume,
         resume_config=resume_config,
-        mode=mode,
-        replacement_snapshot=replacement_snapshot,
+        intent=intent,
     )
 
 
@@ -325,10 +323,10 @@ def test_prepare_flow_launch_preserves_paths_policy_and_saved_configuration(tmp_
         ),
         pytest.param(
             "none",
-            {"runtime_variables": {"integration": "acme"}, "mode": LaunchMode.REPLACE},
+            {"runtime_variables": {"integration": "acme"}, "resume": True, "intent": LaunchIntent.fresh_only()},
             ValueError,
-            "replacement_snapshot",
-            id="replace-without-snapshot",
+            "Conflicting launch arguments",
+            id="conflicting-resume-and-intent",
         ),
     ],
 )
@@ -443,13 +441,12 @@ async def test_failed_or_cancelled_preflight_preserves_prior_state(tmp_path: Pat
     prior_file = run_dir / "keep.txt"
     prior_file.write_text("previous run", encoding="utf-8")
 
-    inspection = inspect_run_target(flow, repo_root=tmp_path)
-    assert inspection.state is RunTargetState.UNRECOGNIZED
+    snapshot = inspect_run_target(flow, repo_root=tmp_path)
+    assert snapshot.state is RunTargetState.UNRECOGNIZED
     prepared = make_prepared_launch(
         tmp_path,
         {"DeterministicPhase": UnusedPhase},
-        mode=LaunchMode.REPLACE,
-        replacement_snapshot=inspection.snapshot,
+        intent=LaunchIntent.replace(snapshot),
     )
 
     preflight_error = CredentialRefreshError(
@@ -478,7 +475,7 @@ async def test_failed_or_cancelled_preflight_preserves_prior_state(tmp_path: Pat
 
     assert prior_file.read_text(encoding="utf-8") == "previous run"
     # Checkout ownership must be released so a subsequent launch is not blocked.
-    with CheckoutLock.acquire(tmp_path):
+    with checkout_lock(tmp_path):
         pass
 
 
@@ -547,16 +544,15 @@ async def test_fresh_launch_initializes_once_and_resume_retains_completed_work(t
 
     monkeypatch.setattr(PhaseOrchestrator, "_open_run_directory", tracked_open)
 
-    inspection = inspect_run_target(first_launch.flow, repo_root=tmp_path)
-    assert inspection.state is RunTargetState.COMPLETED
+    snapshot = inspect_run_target(first_launch.flow, repo_root=tmp_path)
+    assert snapshot.state is RunTargetState.COMPLETED
     fresh_launch = make_prepared_launch(
         tmp_path,
         phase_classes,
         name="Two Step",
         phases=phases,
         provider_registry=provider_registry,
-        mode=LaunchMode.REPLACE,
-        replacement_snapshot=inspection.snapshot,
+        intent=LaunchIntent.replace(snapshot),
     )
     outcome3 = await run_flow(fresh_launch, grace_period=0.05)
     assert outcome3.status is RunOutcomeStatus.SUCCEEDED
@@ -728,32 +724,16 @@ async def test_prepared_launch_refuses_parent_redirect_before_build(
 @pytest.mark.parametrize("target_kind", ["absent", "empty"], ids=["absent-target", "empty-target"])
 async def test_fresh_only_launch_proceeds_for_absent_or_empty_target(tmp_path: Path, target_kind: str):
     """A fresh-only launch succeeds in an idle checkout when the target directory is absent or empty."""
-
-    class OkPhase(Phase):
-        async def execute(self, context: dict[str, Any]) -> PhaseOutcome:
-            return PhaseOutcome(memory_text="done")
-
-    phase_registry = PhaseRegistry()
-    phase_registry.register("DeterministicPhase", OkPhase)
     flow = _deterministic_flow()
-    provider_registry, _ = _provider_registry()
-
     run_dir = ai_runs_dir(tmp_path) / flow_slug(flow)
     if target_kind == "empty":
         run_dir.mkdir(parents=True)
 
-    inspection = inspect_run_target(flow, repo_root=tmp_path)
-    assert inspection.state is (RunTargetState.ABSENT if target_kind == "absent" else RunTargetState.EMPTY)
-    assert inspection.is_occupied is False
+    snapshot = inspect_run_target(flow, repo_root=tmp_path)
+    assert snapshot.state is (RunTargetState.ABSENT if target_kind == "absent" else RunTargetState.EMPTY)
+    assert snapshot.is_occupied is False
 
-    prepared = prepare_flow_launch(
-        flow,
-        repo_root=tmp_path,
-        phase_registry=phase_registry,
-        provider_registry=provider_registry,
-        runtime_variables={"integration": "acme"},
-        mode=LaunchMode.FRESH_ONLY,
-    )
+    prepared = make_prepared_launch(tmp_path, {"DeterministicPhase": _OkPhase}, intent=LaunchIntent.fresh_only())
     outcome = await run_flow(prepared, grace_period=0.05)
 
     assert outcome.status is RunOutcomeStatus.SUCCEEDED
@@ -1014,9 +994,9 @@ async def test_fresh_only_launch_blocks_occupied_targets_before_authentication(
         _write_checkpoint_phases(run_dir, ("first", "second"))
 
     if expected_state is not None:
-        inspection = inspect_run_target(flow, repo_root=tmp_path)
-        assert inspection.state is expected_state
-        assert inspection.is_occupied is True
+        snapshot = inspect_run_target(flow, repo_root=tmp_path)
+        assert snapshot.state is expected_state
+        assert snapshot.is_occupied is True
     else:
         original_open = Path.open
 
@@ -1027,14 +1007,12 @@ async def test_fresh_only_launch_blocks_occupied_targets_before_authentication(
 
         monkeypatch.setattr(Path, "open", deny_saved_open)
 
-    provider_registry, _ = _provider_registry()
-    prepared = prepare_flow_launch(
-        flow,
-        repo_root=tmp_path,
-        phase_registry=PhaseRegistry(),
-        provider_registry=provider_registry,
-        runtime_variables={"integration": "acme"},
-        mode=LaunchMode.FRESH_ONLY,
+    prepared = make_prepared_launch(
+        tmp_path,
+        {"FirstPhase": _OkPhase, "SecondPhase": _OkPhase},
+        name="Two Step",
+        phases=[("first", "FirstPhase", []), ("second", "SecondPhase", ["first"])],
+        intent=LaunchIntent.fresh_only(),
     )
 
     with pytest.raises(LaunchRefusedError) as exc_info:
@@ -1060,25 +1038,9 @@ async def test_concurrent_same_checkout_launches_block_even_for_different_flows(
             await release.wait()
             return PhaseOutcome(memory_text="done")
 
-    phase_registry = PhaseRegistry()
-    phase_registry.register("BlockingPhase", BlockingPhase)
-    flow_a = _deterministic_flow(name="Flow A", phases=[("step", "BlockingPhase", [])])
-    flow_b = _deterministic_flow(name="Flow B", phases=[("step", "BlockingPhase", [])])
-    provider_registry, _ = _provider_registry()
-
-    prepared_a = prepare_flow_launch(
-        flow_a,
-        repo_root=tmp_path,
-        phase_registry=phase_registry,
-        provider_registry=provider_registry,
-        runtime_variables={"integration": "acme"},
-    )
-    prepared_b = prepare_flow_launch(
-        flow_b,
-        repo_root=tmp_path,
-        phase_registry=phase_registry,
-        provider_registry=provider_registry,
-        runtime_variables={"integration": "beta"},
+    prepared_a = make_prepared_launch(tmp_path, {"BlockingPhase": BlockingPhase}, name="Flow A")
+    prepared_b = make_prepared_launch(
+        tmp_path, {"BlockingPhase": BlockingPhase}, name="Flow B", runtime_variables={"integration": "beta"}
     )
 
     task_a = asyncio.create_task(run_flow(prepared_a, grace_period=0.05))
@@ -1115,10 +1077,10 @@ async def test_cross_process_checkout_lock_blocks_second_process_and_releases_on
     holder_script = """
 import sys
 from pathlib import Path
-from ddev.cli.meta.ai.launch import CheckoutLock
+from ddev.cli.meta.ai.launch import checkout_lock
 
 repo_root = Path(sys.argv[1])
-with CheckoutLock.acquire(repo_root):
+with checkout_lock(repo_root):
     print("LOCKED", flush=True)
     sys.stdin.readline()
 """
@@ -1133,21 +1095,7 @@ with CheckoutLock.acquire(repo_root):
         assert holder.stdout is not None
         assert holder.stdout.readline().strip() == "LOCKED"
 
-        class OkPhase(Phase):
-            async def execute(self, context: dict[str, Any]) -> PhaseOutcome:
-                return PhaseOutcome(memory_text="ok")
-
-        phase_registry = PhaseRegistry()
-        phase_registry.register("DeterministicPhase", OkPhase)
-        flow = _deterministic_flow()
-        provider_registry, _ = _provider_registry()
-        prepared = prepare_flow_launch(
-            flow,
-            repo_root=tmp_path,
-            phase_registry=phase_registry,
-            provider_registry=provider_registry,
-            runtime_variables={"integration": "acme"},
-        )
+        prepared = make_prepared_launch(tmp_path, {"DeterministicPhase": _OkPhase})
 
         with pytest.raises(LaunchRefusedError) as exc_info:
             await run_flow(prepared, grace_period=0.05)
@@ -1184,24 +1132,9 @@ async def test_separate_checkouts_proceed_independently(tmp_path: Path):
             await asyncio.wait_for(both_running.wait(), timeout=2.0)
             return PhaseOutcome(memory_text="done")
 
-    phase_registry = PhaseRegistry()
-    phase_registry.register("BarrierPhase", BarrierPhase)
-    flow = _deterministic_flow(name="Shared Flow", phases=[("step", "BarrierPhase", [])])
-    provider_registry, _ = _provider_registry()
-
-    prepared_a = prepare_flow_launch(
-        flow,
-        repo_root=checkout_a,
-        phase_registry=phase_registry,
-        provider_registry=provider_registry,
-        runtime_variables={"integration": "acme"},
-    )
-    prepared_b = prepare_flow_launch(
-        flow,
-        repo_root=checkout_b,
-        phase_registry=phase_registry,
-        provider_registry=provider_registry,
-        runtime_variables={"integration": "beta"},
+    prepared_a = make_prepared_launch(checkout_a, {"BarrierPhase": BarrierPhase}, name="Shared Flow")
+    prepared_b = make_prepared_launch(
+        checkout_b, {"BarrierPhase": BarrierPhase}, name="Shared Flow", runtime_variables={"integration": "beta"}
     )
 
     outcome_a, outcome_b = await asyncio.gather(
@@ -1248,7 +1181,8 @@ async def test_checkout_ownership_held_through_cleanup_and_released_after(
         nonlocal busy_during_cleanup
         cleanup_entered.set()
         try:
-            CheckoutLock.acquire(tmp_path).release()
+            with checkout_lock(tmp_path):
+                pass
         except LaunchRefusedError as error:
             busy_during_cleanup = error.reason is LaunchRefusalReason.CHECKOUT_BUSY
         await allow_cleanup_finish.wait()
@@ -1256,17 +1190,7 @@ async def test_checkout_ownership_held_through_cleanup_and_released_after(
 
     monkeypatch.setattr(RunResources, "close", slow_close)
 
-    phase_registry = PhaseRegistry()
-    phase_registry.register("ControlledPhase", ControlledPhase)
-    flow = _deterministic_flow(phases=[("step", "ControlledPhase", [])])
-    provider_registry, _ = _provider_registry()
-    prepared = prepare_flow_launch(
-        flow,
-        repo_root=tmp_path,
-        phase_registry=phase_registry,
-        provider_registry=provider_registry,
-        runtime_variables={"integration": "acme"},
-    )
+    prepared = make_prepared_launch(tmp_path, {"ControlledPhase": ControlledPhase})
 
     task = asyncio.create_task(run_flow(prepared, grace_period=0.05))
     await phase_started.wait()
@@ -1285,7 +1209,7 @@ async def test_checkout_ownership_held_through_cleanup_and_released_after(
         assert outcome.status is expected
 
     # Immediately after cleanup completes, exclusive ownership is released.
-    with CheckoutLock.acquire(tmp_path):
+    with checkout_lock(tmp_path):
         pass
 
 
@@ -1315,8 +1239,8 @@ async def test_stale_replacement_consent_or_preflight_tampering_refuses_without_
     saved_file = run_dir / "state.txt"
     saved_file.write_text("aaa", encoding="utf-8")
 
-    inspection = inspect_run_target(flow, repo_root=tmp_path)
-    assert inspection.state is RunTargetState.UNRECOGNIZED
+    snapshot = inspect_run_target(flow, repo_root=tmp_path)
+    assert snapshot.state is RunTargetState.UNRECOGNIZED
 
     outside = tmp_path_factory.mktemp("outside")
     outside_keep = outside / "keep.txt"
@@ -1335,15 +1259,10 @@ async def test_stale_replacement_consent_or_preflight_tampering_refuses_without_
             run_dir.rmdir()
             run_dir.symlink_to(outside, target_is_directory=True)
 
-    provider_registry, _ = _provider_registry()
-    prepared = prepare_flow_launch(
-        flow,
-        repo_root=tmp_path,
-        phase_registry=PhaseRegistry(),
-        provider_registry=provider_registry,
-        runtime_variables={"integration": "acme"},
-        mode=LaunchMode.REPLACE,
-        replacement_snapshot=inspection.snapshot,
+    prepared = make_prepared_launch(
+        tmp_path,
+        {"DeterministicPhase": _OkPhase},
+        intent=LaunchIntent.replace(snapshot),
     )
 
     if timing == "before-launch":
@@ -1372,7 +1291,7 @@ async def test_stale_replacement_consent_or_preflight_tampering_refuses_without_
     elif mutation == "symlink":
         assert outside_keep.read_text(encoding="utf-8") == "external"
     # Ownership is released after the refusal.
-    with CheckoutLock.acquire(tmp_path):
+    with checkout_lock(tmp_path):
         pass
 
 
@@ -1429,22 +1348,18 @@ async def test_resume_refuses_non_resumable_target_without_starting_from_scratch
             phase_ran = True
             return PhaseOutcome(memory_text="should not run")
 
-    phase_registry = PhaseRegistry()
-    phase_registry.register("FirstPhase", NeverRunPhase)
-    phase_registry.register("SecondPhase", NeverRunPhase)
     flow = _two_step_flow("Resume Guard Flow")
     provider_registry, _ = _provider_registry()
-
     run_dir = ai_runs_dir(tmp_path) / flow_slug(flow)
     _write_checkpoint_phases(run_dir, ("first", "second") if scenario == "completed-run" else ("first",))
 
     # Simulate legacy resolve_resume returning selection=None when model_selection.yaml is absent.
-    prepared = prepare_flow_launch(
-        flow,
-        repo_root=tmp_path,
-        phase_registry=phase_registry,
+    prepared = make_prepared_launch(
+        tmp_path,
+        {"FirstPhase": NeverRunPhase, "SecondPhase": NeverRunPhase},
+        name="Resume Guard Flow",
+        phases=[("first", "FirstPhase", []), ("second", "SecondPhase", ["first"])],
         provider_registry=provider_registry,
-        runtime_variables={"integration": "acme"},
         resume=True,
         resume_config=ResumeConfiguration(flow=flow, registry=provider_registry, selection=None),
     )
@@ -1472,7 +1387,7 @@ async def test_resume_refuses_non_resumable_target_without_starting_from_scratch
     assert phase_ran is False
     if scenario != "completed-run":
         assert not run_dir.exists()
-    with CheckoutLock.acquire(tmp_path):
+    with checkout_lock(tmp_path):
         pass
 
 
@@ -1487,24 +1402,20 @@ async def test_resume_preserves_valid_partial_legacy_run_without_model_selection
             executions.append(self._phase_id)
             return PhaseOutcome(memory_text=f"done-{self._phase_id}")
 
-    phase_registry = PhaseRegistry()
-    phase_registry.register("FirstPhase", RecordingPhase)
-    phase_registry.register("SecondPhase", RecordingPhase)
     flow = _two_step_flow("Legacy Resume Flow")
     provider_registry, _ = _provider_registry()
-
     run_dir = ai_runs_dir(tmp_path) / flow_slug(flow)
     _write_checkpoint_phases(run_dir, ("first",))
     prior_note = run_dir / "legacy.txt"
     prior_note.write_text("from-legacy-run", encoding="utf-8")
     assert not RunPaths(run_dir).model_selection_file.exists()
 
-    prepared = prepare_flow_launch(
-        flow,
-        repo_root=tmp_path,
-        phase_registry=phase_registry,
+    prepared = make_prepared_launch(
+        tmp_path,
+        {"FirstPhase": RecordingPhase, "SecondPhase": RecordingPhase},
+        name="Legacy Resume Flow",
+        phases=[("first", "FirstPhase", []), ("second", "SecondPhase", ["first"])],
         provider_registry=provider_registry,
-        runtime_variables={"integration": "acme"},
         resume=True,
         resume_config=ResumeConfiguration(flow=flow, registry=provider_registry, selection=None),
     )
@@ -1514,3 +1425,12 @@ async def test_resume_preserves_valid_partial_legacy_run_without_model_selection
     assert outcome.status is RunOutcomeStatus.SUCCEEDED
     assert executions == ["second"]
     assert prior_note.read_text(encoding="utf-8") == "from-legacy-run"
+
+
+def test_launch_intent_requires_snapshot_for_replace_only(tmp_path: Path):
+    """LaunchIntent enforces that replacement_snapshot is present if and only if mode is REPLACE."""
+    with pytest.raises(ValueError, match="replacement_snapshot"):
+        LaunchIntent(LaunchMode.REPLACE)
+    snapshot = inspect_run_target(_deterministic_flow(), repo_root=tmp_path)
+    with pytest.raises(ValueError, match="only valid for mode='replace'"):
+        LaunchIntent(LaunchMode.FRESH_ONLY, snapshot)

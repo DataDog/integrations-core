@@ -2561,9 +2561,9 @@ async def test_interactive_and_headless_launches_in_same_checkout_block_each_oth
 
     from ddev.ai.phases.base import Phase, PhaseOutcome
     from ddev.cli.meta.ai.launch import (
-        CheckoutLock,
         LaunchRefusalReason,
         LaunchRefusedError,
+        checkout_lock,
         prepare_flow_launch,
         run_flow,
     )
@@ -2598,7 +2598,7 @@ async def test_interactive_and_headless_launches_in_same_checkout_block_each_oth
         provider_registry=AgentProviderRegistry(),
         ddev_app=fake_ddev_app,
     )
-    with CheckoutLock.acquire(tmp_path):
+    with checkout_lock(tmp_path):
         async with app_blocked.run_test() as pilot:
             await pilot.pause()
             screen = ExecutionScreen(flow, runtime_variables={"integration": "acme"})

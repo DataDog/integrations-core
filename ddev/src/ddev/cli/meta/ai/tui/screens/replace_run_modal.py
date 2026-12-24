@@ -12,7 +12,7 @@ from textual.screen import ModalScreen
 from textual.widget import Widget
 from textual.widgets import Button, Static
 
-from ddev.cli.meta.ai.launch import RunTargetInspection, RunTargetState
+from ddev.cli.meta.ai.launch import RunTargetSnapshot, RunTargetState
 
 STATE_LABELS = {
     RunTargetState.PARTIAL: "an incomplete",
@@ -27,18 +27,18 @@ class ReplaceRunModal(ModalScreen[bool]):
     AUTO_FOCUS = "#btn-keep-existing"
     BINDINGS = [Binding("escape", "keep_existing", "Keep existing")]
 
-    def __init__(self, inspection: RunTargetInspection) -> None:
+    def __init__(self, snapshot: RunTargetSnapshot) -> None:
         super().__init__()
-        self.inspection = inspection
+        self.snapshot = snapshot
 
     def compose(self) -> ComposeResult:
-        state_label = STATE_LABELS.get(self.inspection.state, "an existing")
+        state_label = STATE_LABELS.get(self.snapshot.state, "an existing")
         dialog = Widget(id="dialog", classes="replace-run")
         dialog.border_title = "Replace existing run"
         with dialog:
             yield Static(
                 f"This checkout already contains {state_label} run directory:\n"
-                f"{self.inspection.run_dir}\n\n"
+                f"{self.snapshot.run_dir}\n\n"
                 "Starting a fresh run will clear that directory once preflight succeeds. "
                 "If preflight fails or is cancelled, the saved state stays intact.",
                 markup=False,

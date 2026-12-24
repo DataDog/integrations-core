@@ -698,7 +698,7 @@ async def test_resume_with_inputs_reopens_modal_and_passes_converted_values(tmp_
 
 async def test_launch_on_occupied_target_requires_explicit_replacement_confirmation(tmp_path: Path) -> None:
     """Clicking Launch on an occupied target opens ReplaceRunModal; cancel keeps state, confirm passes snapshot."""
-    from ddev.cli.meta.ai.launch import LaunchMode, inspect_run_target
+    from ddev.cli.meta.ai.launch import LaunchIntent, inspect_run_target
     from ddev.cli.meta.ai.runs import ai_runs_dir, flow_slug
     from ddev.cli.meta.ai.tui.screens.execution import ExecutionScreen
     from ddev.cli.meta.ai.tui.screens.flow import FlowScreen
@@ -710,7 +710,7 @@ async def test_launch_on_occupied_target_requires_explicit_replacement_confirmat
     run_dir.mkdir(parents=True)
     saved = run_dir / "saved.txt"
     saved.write_text("existing-work", encoding="utf-8")
-    expected_snapshot = inspect_run_target(flow, repo_root=tmp_path).snapshot
+    expected_snapshot = inspect_run_target(flow, repo_root=tmp_path)
 
     ddev_app = SimpleNamespace(
         config=SimpleNamespace(ai=SimpleNamespace(anthropic_api_key=None, flow_dirs=[])),
@@ -750,8 +750,7 @@ async def test_launch_on_occupied_target_requires_explicit_replacement_confirmat
 
         screen = pilot.app.screen
         assert isinstance(screen, ExecutionScreen)
-        assert screen._launch_mode is LaunchMode.REPLACE
-        assert screen._replacement_snapshot == expected_snapshot
+        assert screen._launch_intent == LaunchIntent.replace(expected_snapshot)
 
 
 async def test_launch_with_unreadable_artifact_notifies_without_crashing_tui(tmp_path: Path, monkeypatch) -> None:
