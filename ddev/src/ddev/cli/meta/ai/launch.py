@@ -47,6 +47,7 @@ class PreparedFlowLaunch:
     runtime_variables: RuntimeVariables
     write_root: Path
     run_paths: RunPaths
+    run_parent: Path
     file_access_policy: FileAccessPolicy
     phase_registry: PhaseRegistry
     provider_registry: AgentProviderRegistry
@@ -65,12 +66,13 @@ def prepare_flow_launch(
     resolve_resume: ResumeResolver | None = None,
 ) -> PreparedFlowLaunch:
     """Validate checkout containment and assemble dependencies for one flow launch."""
-    write_root = Path(repo_root)
+    write_root = Path(repo_root).resolve()
     run_root = ai_runs_dir(write_root)
-    if not run_root.resolve().is_relative_to(write_root.resolve()):
+    run_parent = run_root.resolve()
+    if not run_parent.is_relative_to(write_root):
         raise ValueError(f"Refusing to use AI run directory outside repository: {run_root}")
     run_dir = run_root / flow_slug(flow)
-    if resume and not run_dir.resolve().is_relative_to(run_root.resolve()):
+    if resume and not run_dir.resolve().is_relative_to(run_parent):
         raise ValueError(f"Refusing to resume from outside the AI run directory: {run_dir}")
 
     variables: RuntimeVariables = dict(runtime_variables) if runtime_variables is not None else {}
@@ -89,6 +91,7 @@ def prepare_flow_launch(
         runtime_variables=variables,
         write_root=write_root,
         run_paths=RunPaths(run_dir),
+        run_parent=run_parent,
         file_access_policy=FileAccessPolicy(write_root=write_root, integration_name=integration),
         phase_registry=phase_registry,
         provider_registry=provider_registry,
@@ -115,6 +118,7 @@ def build_orchestrator(
             file_access_policy=prepared.file_access_policy,
             events=events,
             resume=prepared.resume,
+            run_parent=prepared.run_parent,
         )
     return PhaseOrchestrator(
         resolved_flow=prepared.flow,
@@ -126,6 +130,7 @@ def build_orchestrator(
         events=events,
         resume=prepared.resume,
         grace_period=grace_period,
+        run_parent=prepared.run_parent,
     )
 
 

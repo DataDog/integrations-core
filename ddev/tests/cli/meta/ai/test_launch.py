@@ -526,3 +526,81 @@ async def test_run_flow_does_not_report_success_when_phase_cancels_without_shutd
     assert outcome.status is RunOutcomeStatus.FAILED
     assert outcome.error is not None
     assert "first, second" in str(outcome.error)
+
+
+async def test_prepared_launch_stays_bound_to_original_checkout_after_chdir(tmp_path: Path, monkeypatch):
+    """Changing cwd after preparing a relative-path launch must still execute in the original checkout."""
+    checkout_a = tmp_path / "checkout-a"
+    checkout_b = tmp_path / "checkout-b"
+    checkout_a.mkdir()
+    checkout_b.mkdir()
+
+    class OkPhase(Phase):
+        async def execute(self, context: dict[str, Any]) -> PhaseOutcome:
+            return PhaseOutcome(memory_text="ok")
+
+    phase_registry = PhaseRegistry()
+    phase_registry.register("DeterministicPhase", OkPhase)
+    flow = _deterministic_flow()
+    provider_registry, _ = _provider_registry()
+
+    monkeypatch.chdir(checkout_a)
+    prepared = prepare_flow_launch(
+        flow,
+        repo_root=Path("."),
+        phase_registry=phase_registry,
+        provider_registry=provider_registry,
+        runtime_variables={"integration": "acme"},
+    )
+    monkeypatch.chdir(checkout_b)
+
+    outcome = await run_flow(prepared, grace_period=0.05)
+
+    assert outcome.status is RunOutcomeStatus.SUCCEEDED
+    assert prepared.write_root == checkout_a.resolve()
+    assert prepared.run_paths.checkpoints_file.is_file()
+    assert prepared.run_paths.root.is_relative_to(checkout_a.resolve())
+    assert not ai_runs_dir(checkout_b).exists()
+
+
+@pytest.mark.parametrize("target_kind", ["in-repo", "outside-repo"], ids=["in-repo-redirect", "outside-repo-redirect"])
+async def test_prepared_launch_refuses_parent_redirect_before_build(
+    tmp_path: Path, tmp_path_factory: pytest.TempPathFactory, target_kind: str
+):
+    """Swapping the run-root symlink between preparation and orchestrator build must not alter saved state."""
+
+    class OkPhase(Phase):
+        async def execute(self, context: dict[str, Any]) -> PhaseOutcome:
+            return PhaseOutcome(memory_text="ok")
+
+    phase_registry = PhaseRegistry()
+    phase_registry.register("DeterministicPhase", OkPhase)
+    flow = _deterministic_flow()
+    provider_registry, _ = _provider_registry()
+
+    prepared = prepare_flow_launch(
+        flow,
+        repo_root=tmp_path,
+        phase_registry=phase_registry,
+        provider_registry=provider_registry,
+        runtime_variables={"integration": "acme"},
+    )
+
+    redirect_target = (
+        tmp_path / "other-dir" if target_kind == "in-repo" else tmp_path_factory.mktemp("outside-redirect")
+    )
+    saved_run_dir = redirect_target / flow_slug(flow)
+    saved_run_dir.mkdir(parents=True)
+    keep = saved_run_dir / "keep.txt"
+    keep.write_text("preserve me", encoding="utf-8")
+
+    run_root = ai_runs_dir(tmp_path)
+    run_root.parent.mkdir(parents=True, exist_ok=True)
+    run_root.symlink_to(redirect_target, target_is_directory=True)
+
+    outcome = await run_flow(prepared, grace_period=0.05)
+
+    assert outcome.status is RunOutcomeStatus.FAILED
+    assert outcome.error is not None
+    assert "location changed" in str(outcome.error)
+    assert keep.read_text(encoding="utf-8") == "preserve me"

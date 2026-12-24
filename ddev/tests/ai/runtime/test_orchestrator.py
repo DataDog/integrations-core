@@ -753,3 +753,97 @@ async def test_outcome_is_failed_when_phase_raises_cancelled_error_without_run_s
     assert orchestrator.outcome.status is RunOutcomeStatus.FAILED
     assert orchestrator.outcome.error is not None
     assert "a, b" in str(orchestrator.outcome.error)
+
+
+@pytest.mark.parametrize(
+    "cancel_when",
+    ["during-drain", "after-on-finalize"],
+    ids=["repeated-cancel-during-drain", "cancel-as-finalize-completes"],
+)
+async def test_cancellation_during_finalize_finishes_cleanup_and_records_outcome(
+    tmp_path, make_orchestrator, cancel_when
+):
+    """Cancelling while draining or as finalize completes runs cleanup once, records CANCELLED, and propagates."""
+    import asyncio
+
+    class OkPhase(Phase):
+        async def execute(self, context: dict[str, Any]) -> PhaseOutcome:
+            return PhaseOutcome(memory_text="ok")
+
+    write(
+        tmp_path / "f.yaml",
+        "- type: phase\n  config:\n    name: a\n    class: OkPhase\n"
+        "- type: flow\n  config:\n    name: demo\n    flow:\n      - phase: a\n",
+    )
+    orchestrator, _, _ = make_orchestrator(
+        tmp_path,
+        register_phases={"OkPhase": OkPhase},
+        grace_period=0.05,
+    )
+
+    drain_entered = asyncio.Event()
+    release_drain = asyncio.Event()
+    close_calls = 0
+
+    original_drain = orchestrator._drain_executor
+    original_init = orchestrator.on_initialize
+    original_on_finalize = orchestrator.on_finalize
+
+    async def init_with_tracked_close() -> None:
+        await original_init()
+        assert orchestrator._resources is not None
+        original_close = orchestrator._resources.close
+
+        async def tracked_close() -> None:
+            nonlocal close_calls
+            close_calls += 1
+            await original_close()
+
+        orchestrator._resources.close = tracked_close  # type: ignore[method-assign]
+
+    orchestrator.on_initialize = init_with_tracked_close  # type: ignore[method-assign]
+
+    if cancel_when == "during-drain":
+
+        async def blocking_drain() -> None:
+            drain_entered.set()
+            await release_drain.wait()
+            await original_drain()
+
+        orchestrator._drain_executor = blocking_drain  # type: ignore[method-assign]
+
+    task: asyncio.Task[None] | None = None
+
+    if cancel_when == "after-on-finalize":
+
+        async def cancelling_on_finalize(exception: Exception | None) -> None:
+            await original_on_finalize(exception)
+            assert orchestrator.outcome is not None
+            assert orchestrator.outcome.status is RunOutcomeStatus.SUCCEEDED
+            assert task is not None
+            # Cancel the outer task after on_finalize finishes, with no further await,
+            # so finalize_task completes before the outer shield handles CancelledError.
+            assert task.cancel("cancel after on_finalize") is True
+
+        orchestrator.on_finalize = cancelling_on_finalize  # type: ignore[method-assign]
+
+    async with asyncio.timeout(5):
+        task = asyncio.create_task(orchestrator.run_async())
+        if cancel_when == "during-drain":
+            await drain_entered.wait()
+            # Repeated caller cancellations while draining must not return early or close resources early.
+            assert task.cancel("first cancel") is True
+            await asyncio.sleep(0)
+            assert task.cancel("second cancel") is True
+            await asyncio.sleep(0)
+            assert not task.done()
+            assert close_calls == 0
+            assert orchestrator.outcome is None
+            release_drain.set()
+
+        with pytest.raises(asyncio.CancelledError):
+            await task
+
+    assert close_calls == 1
+    assert orchestrator.outcome is not None
+    assert orchestrator.outcome.status is RunOutcomeStatus.CANCELLED

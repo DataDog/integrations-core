@@ -7,6 +7,7 @@ import logging
 import shutil
 from dataclasses import dataclass
 from enum import StrEnum
+from pathlib import Path
 
 from ddev.ai.agent.registry import AgentProviderRegistry
 from ddev.ai.config.engine import ResumeConfiguration
@@ -65,6 +66,7 @@ class PhaseOrchestrator(EventBusOrchestrator):
         logger: logging.Logger | None = None,
         *,
         events: RunEvents,
+        run_parent: Path | None = None,
     ) -> None:
         """Initialize the orchestrator.
 
@@ -105,12 +107,13 @@ class PhaseOrchestrator(EventBusOrchestrator):
         self._resume = resume
         # Where the run directory's parent resolved when the run was set up; checked again before
         # a fresh launch empties the directory, so a symlink swapped in meanwhile is not followed.
-        self._run_parent = run_paths.root.parent.resolve()
+        self._run_parent = run_parent if run_parent is not None else run_paths.root.parent.resolve()
         self._resources: RunResources | None = None
         self._agent_logger: AgentLogger | None = None
         self._failed_phase: str | None = None
         self._failed_error: Exception | None = None
         self._completed_phases: set[str] = set()
+        self._cancelled_during_finalize = False
         self._outcome: RunOutcome | None = None
 
     @property
@@ -296,6 +299,27 @@ class PhaseOrchestrator(EventBusOrchestrator):
             )
         return RunOutcome(status=RunOutcomeStatus.SUCCEEDED)
 
+    async def finalize(self, exception: Exception | None) -> None:
+        """Finish draining the executor and run cleanup once even if cancelled while finalizing."""
+        self._cancelled_during_finalize = False
+        finalize_task = asyncio.create_task(super().finalize(exception))
+        cancelled_error: asyncio.CancelledError | None = None
+        while not finalize_task.done():
+            try:
+                await asyncio.shield(finalize_task)
+            except asyncio.CancelledError as error:
+                if finalize_task.cancelled():
+                    raise
+                cancelled_error = error
+                self._cancelled_during_finalize = True
+                if finalize_task.done():
+                    break
+        await finalize_task
+        if cancelled_error is not None:
+            if self._outcome is None or self._outcome.status is RunOutcomeStatus.SUCCEEDED:
+                self._outcome = RunOutcome(status=RunOutcomeStatus.CANCELLED)
+            raise cancelled_error
+
     async def on_finalize(self, exception: Exception | None) -> None:
         cleanup_error: Exception | None = None
         cancelled_in_cleanup = False
@@ -332,5 +356,5 @@ class PhaseOrchestrator(EventBusOrchestrator):
             self._outcome = self._resolve_outcome(
                 exception,
                 cleanup_error=cleanup_error,
-                cancelled=cancelled_in_cleanup,
+                cancelled=cancelled_in_cleanup or self._cancelled_during_finalize,
             )
