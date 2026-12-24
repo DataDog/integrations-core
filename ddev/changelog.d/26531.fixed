@@ -1,0 +1,1 @@
+Resolve the `datadog-agent` base branch by checking whether the release branch exists in `ddev release branch tag` instead of hardcoding `main` for `X.Y.0-rc.1`, falling back to `main` as a draft PR with retarget instructions when missing, and apply the `qa/no-code-change` and `changelog/no-changelog` labels on created PRs.

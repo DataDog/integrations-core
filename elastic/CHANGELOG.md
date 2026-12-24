@@ -2,6 +2,22 @@
 
 <!-- towncrier release notes start -->
 
+## 10.0.0 / 2026-12-22
+
+***Changed***:
+
+* Bump minimum version of base check to 38.11.0. ([#26143](https://github.com/DataDog/integrations-core/pull/26143))
+
+***Deprecated***:
+
+* Deprecate `elasticsearch.fs.total.disk_read_size_in_bytes` and `elasticsearch.fs.total.disk_write_size_in_bytes` on Elasticsearch 5.0 and later in favor of the new byte metrics; legacy values remain in KiB for compatibility. ([#26259](https://github.com/DataDog/integrations-core/pull/26259))
+
+***Added***:
+
+* A read timeout while receiving the response body is now handled like other read timeouts for pshard, index, cat allocation and cat shards stats. ([#26143](https://github.com/DataDog/integrations-core/pull/26143))
+* Use the backend-neutral HTTP client, so HTTP requests and their errors no longer depend on `requests`. ([#26143](https://github.com/DataDog/integrations-core/pull/26143))
+* Add `elasticsearch.fs.total.disk_read_bytes` and `elasticsearch.fs.total.disk_write_bytes` gauges with correct byte values on Elasticsearch 5.0 and later while preserving existing metric values. ([#26259](https://github.com/DataDog/integrations-core/pull/26259))
+
 ## 9.6.0 / 2026-07-08 / Agent 7.82.0
 
 ***Added***:

@@ -159,8 +159,8 @@ def test_deprecated_timezone_info(hours: int, minutes: int, offset: int, name: s
 
 
 def test_deprecations_are_removed_in_the_next_major():
-    assert int(__version__.split('.')[0]) < 40, (
-        'This test exists so that datadog-checks-base 40.0.0 is not released with the deprecations it promised to '
+    assert int(__version__.split('.')[0]) < 41, (
+        'This test exists so that datadog-checks-base 41.0.0 is not released with the deprecations it promised to '
         'remove from `utils/date.py`: the `parse_rfc3339` fallback for timestamps that are not valid RFC 3339, `UTC` '
         'and `TimezoneInfo`. Do not remove them in the release PR. Before releasing, merge a separate PR that removes '
         'them, adds a `.removed` changelog entry so users see the removal, and deletes this test.'

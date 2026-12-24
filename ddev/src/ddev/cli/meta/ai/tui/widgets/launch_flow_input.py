@@ -6,7 +6,6 @@
 from __future__ import annotations
 
 from abc import ABC, ABCMeta, abstractmethod
-from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import assert_never
@@ -22,6 +21,12 @@ from textual.widget import Widget
 from textual.widgets import Button, Input, Static, Switch
 from textual_autocomplete import DropdownItem, PathAutoComplete, TargetState
 
+from ddev.ai.config.inputs import (
+    default_boolean_value,
+    default_for_multi_item,
+    default_for_object_field,
+    normalize_text_value,
+)
 from ddev.ai.config.models import FlowInput, FlowInputField, InputType
 
 
@@ -57,30 +62,26 @@ def spec_for_field(flow_input: FlowInput, field: FlowInputField) -> EditorSpec:
 
 
 def _spec_for_object_field(object_spec: EditorSpec, field: FlowInputField) -> EditorSpec:
-    object_default = object_spec.default if isinstance(object_spec.default, Mapping) else {}
-    parent_default = object_default.get(field.name)
     return EditorSpec(
         widget_id=f"{object_spec.widget_id}-{field.name}",
         value_name=field.name,
         input_type=field.input_type,
         label=field.label,
         required=field.required,
-        default=field.default if parent_default is None else parent_default,
+        default=default_for_object_field(object_spec.default, field),
         placeholder=field.placeholder,
     )
 
 
 def spec_for_item(flow_input: FlowInput, index: int) -> EditorSpec:
     """Adapt one multi input item to its UI editor specification."""
-    defaults = flow_input.default if isinstance(flow_input.default, list) else []
-    default = defaults[index] if index < len(defaults) else None
     return EditorSpec(
         widget_id=f"input-{flow_input.name}-item-{index}",
         value_name=flow_input.name,
         input_type=flow_input.input_type,
         label=flow_input.label,
         required=flow_input.required,
-        default=default,
+        default=default_for_multi_item(flow_input, index),
         placeholder=flow_input.placeholder,
     )
 
@@ -169,7 +170,7 @@ class TextLaunchValueEditor(LaunchValueEditor[str], ABC):
         return self.query_one(f"#{self.spec.widget_id}", Input)
 
     def _get_text(self) -> str | None:
-        return self._input().value.strip() or None
+        return normalize_text_value(self._input().value)
 
     def _make_input(self, *, validators: list[Number] | None = None) -> Input:
         default = str(self.spec.default) if self.spec.default is not None else ""
@@ -212,9 +213,7 @@ class BooleanLaunchValueEditor(LaunchValueEditor[bool]):
     """Edit a boolean launch value."""
 
     def compose(self) -> ComposeResult:
-        default = self.spec.default
-        enabled = default if isinstance(default, bool) else str(default).lower() == "true"
-        yield Switch(value=enabled, id=self.spec.widget_id)
+        yield Switch(value=default_boolean_value(self.spec.default), id=self.spec.widget_id)
 
     def get_value(self) -> bool:
         return self.query_one(f"#{self.spec.widget_id}", Switch).value

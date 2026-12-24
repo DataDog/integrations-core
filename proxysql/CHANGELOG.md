@@ -2,6 +2,23 @@
 
 <!-- towncrier release notes start -->
 
+## 8.1.0 / 2026-12-22
+
+***Added***:
+
+* Add support for ProxySQL 3.x. When ProxySQL serves PostgreSQL, the check collects its statistics as `proxysql.pgsql.*` metrics. `connection_pool_metrics` also reports each backend's status as `proxysql.backend.status.<status>` and `proxysql.pgsql.backend.status.<status>` metrics. ([#26404](https://github.com/DataDog/integrations-core/pull/26404))
+
+***Fixed***:
+
+* Fix `all_backends_metrics` for a stats-only user and `proxysql.memory.query_digest_memory` on ProxySQL 3.x. ([#26404](https://github.com/DataDog/integrations-core/pull/26404))
+* Count backends in the `SHUNNED_REPLICATION_LAG` and `SHUNNED_AWS_BGD` statuses in the `all_backends_metrics` group. ([#26516](https://github.com/DataDog/integrations-core/pull/26516))
+
+## 8.0.0 / 2026-12-22
+
+***Changed***:
+
+* Upgrade `pymysql` to 1.2.4. Connections with `tls_verify: true` now fail if the server does not support TLS instead of falling back to plaintext. ([#26335](https://github.com/DataDog/integrations-core/pull/26335))
+
 ## 7.7.0 / 2026-04-01 / Agent 7.78.0
 
 ***Added***:

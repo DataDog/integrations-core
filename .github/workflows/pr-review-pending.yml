@@ -1,0 +1,26 @@
+name: 'PR review on pending'
+
+# Unprivileged trigger for remove-pending-on-review.yml.
+#
+# Reviews on pull requests from forks run with a read-only token and cannot mint
+# a dd-octo-sts token, so this workflow does nothing itself: its completion starts
+# remove-pending-on-review.yml through workflow_run, which runs from master and
+# removes the pending label when the reviewer is a Datadog member.
+# It only runs on pull requests carrying the pending label (see labeler-reusable.yml).
+
+on:
+  pull_request_review:
+    types: [submitted]
+  pull_request_review_comment:
+    types: [created]
+
+permissions: {}
+
+jobs:
+  notify:
+    if: contains(github.event.pull_request.labels.*.name, 'pending')
+    runs-on: ubuntu-latest
+    timeout-minutes: 1
+    steps:
+      - name: Hand off to remove-pending-on-review.yml
+        run: echo "Review on a pull request waiting on a Datadog member."

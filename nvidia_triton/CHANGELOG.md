@@ -2,6 +2,16 @@
 
 <!-- towncrier release notes start -->
 
+## 4.1.0 / 2026-12-22
+
+***Added***:
+
+* Tag metrics with `triton_model_role` to tell entry models from the models that ensembles and TensorRT-LLM BLS models call. ([#26297](https://github.com/DataDog/integrations-core/pull/26297))
+
+***Fixed***:
+
+* Document the `target_info` option in the configuration example. ([#26208](https://github.com/DataDog/integrations-core/pull/26208))
+
 ## 4.0.0 / 2026-11-25
 
 ***Changed***:

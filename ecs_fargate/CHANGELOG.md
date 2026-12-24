@@ -2,6 +2,17 @@
 
 <!-- towncrier release notes start -->
 
+## 8.0.0 / 2026-12-22
+
+***Changed***:
+
+* Bump minimum version of base check to 38.11.0. ([#26227](https://github.com/DataDog/integrations-core/pull/26227))
+
+***Added***:
+
+* A read timeout while receiving the response body is now reported as a timeout in the service check message. ([#26227](https://github.com/DataDog/integrations-core/pull/26227))
+* Use the backend-neutral HTTP client, so HTTP requests and their errors no longer depend on `requests`. ([#26227](https://github.com/DataDog/integrations-core/pull/26227))
+
 ## 7.4.0 / 2026-04-01 / Agent 7.78.0
 
 ***Added***:

@@ -1,0 +1,1 @@
+Give Togo tools run-scoped artifact directories and move fresh-run directory cleanup from the TUI to the harness.

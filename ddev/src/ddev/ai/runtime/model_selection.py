@@ -14,7 +14,6 @@ from ddev.ai.errors import RunAbortError
 from ddev.ai.model_catalog import BindingConfig, ModelConfig, ModelResolver, ResolvedModel, Route
 from ddev.ai.runtime.connections import RunRoute
 
-MODEL_SELECTION_NAME = "model-selection.json"
 LEGACY_RESUME_WARNING = "The original models for this run are unknown. Resuming with the current model selection."
 
 
@@ -127,8 +126,7 @@ class RunModelSelection(BaseModel):
         return self
 
     @classmethod
-    def read(cls, root: Path) -> RunModelSelection | None:
-        path = root / MODEL_SELECTION_NAME
+    def read(cls, path: Path) -> RunModelSelection | None:
         if path.is_symlink():
             raise SavedSelectionError("The selection must be a regular file, not a symbolic link.")
         try:
@@ -142,13 +140,13 @@ class RunModelSelection(BaseModel):
         except ValidationError:
             raise SavedSelectionError("The selection is invalid or uses an unsupported version.") from None
 
-    def write(self, root: Path) -> None:
-        root.mkdir(parents=True, exist_ok=True)
-        with NamedTemporaryFile(dir=root, encoding="utf-8", mode="w", delete=False) as file:
+    def write(self, path: Path) -> None:
+        path.parent.mkdir(parents=True, exist_ok=True)
+        with NamedTemporaryFile(dir=path.parent, encoding="utf-8", mode="w", delete=False) as file:
             temp = Path(file.name)
             try:
                 file.write(self.model_dump_json(indent=2) + "\n")
                 file.close()
-                temp.replace(root / MODEL_SELECTION_NAME)
+                temp.replace(path)
             finally:
                 temp.unlink(missing_ok=True)

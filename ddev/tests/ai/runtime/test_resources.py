@@ -13,15 +13,16 @@ from ddev.ai.agent.build import AgentRuntime
 from ddev.ai.agent.registry import AgentProviderRegistry
 from ddev.ai.agent.scope import AgentRole, AgentScope
 from ddev.ai.run_events import RunEvents
-from ddev.ai.runtime.resources import HTTP_RESPONSES_DIR_NAME, RunResources
+from ddev.ai.runtime.resources import RunResources
+from ddev.ai.tools.core.artifacts import ArtifactDirs
 from ddev.ai.tools.fs.file_access_policy import FileAccessPolicy
 from ddev.ai.tools.http.base import HttpRequestInput, HttpRequestTool
 from ddev.ai.tools.http.response_format import BufferedResponse
 from tests.ai.config.utils import make_agent_config
-from tests.ai.helpers import parse_result
+from tests.ai.helpers import make_artifact_dirs, parse_result
 
 
-def make_resources(tmp_path: Path, run_root: Path) -> RunResources:
+def make_resources(tmp_path: Path, artifacts: ArtifactDirs) -> RunResources:
     provider = MagicMock()
     provider.build_agent.return_value = MagicMock()
     registry = AgentProviderRegistry()
@@ -31,7 +32,7 @@ def make_resources(tmp_path: Path, run_root: Path) -> RunResources:
         file_access_policy=FileAccessPolicy(write_root=tmp_path, integration_name="sample"),
         agents={},
         events=RunEvents(),
-        run_root=run_root,
+        artifacts=artifacts,
     )
 
 
@@ -44,7 +45,7 @@ def build_runtime(resources: RunResources, owner_id: str, tools: list[str]) -> A
     )
 
 
-async def test_http_artifacts_are_shared_across_agent_runtimes_and_preserved_on_resume(tmp_path: Path, monkeypatch):
+async def test_http_artifacts_are_shared_across_agent_runtimes(tmp_path: Path, monkeypatch):
     async def fake_fetch(
         self: HttpRequestTool,
         tool_input: HttpRequestInput,
@@ -64,10 +65,10 @@ async def test_http_artifacts_are_shared_across_agent_runtimes_and_preserved_on_
         )
 
     monkeypatch.setattr(HttpRequestTool, "_fetch", fake_fetch)
-    run_root = tmp_path / "run"
-    first_launch = make_resources(tmp_path, run_root)
-    get_runtime = build_runtime(first_launch, "design", ["http_get"])
-    post_runtime = build_runtime(first_launch, "build", ["http_post", "read_file"])
+    artifacts = make_artifact_dirs(tmp_path / "run")
+    resources = make_resources(tmp_path, artifacts)
+    get_runtime = build_runtime(resources, "design", ["http_get"])
+    post_runtime = build_runtime(resources, "build", ["http_post", "read_file"])
 
     get_result = await get_runtime.tool_registry.run("http_get", {"url": "http://localhost:4200/api/openapi.json"})
     post_result = await post_runtime.tool_registry.run(
@@ -78,17 +79,8 @@ async def test_http_artifacts_are_shared_across_agent_runtimes_and_preserved_on_
     get_path = Path(parse_result(get_result.data)[0]["saved_to"])
     post_path = Path(parse_result(post_result.data)[0]["saved_to"])
     assert get_path.parent == post_path.parent
-    assert get_path.parent.parent == run_root / HTTP_RESPONSES_DIR_NAME
+    assert get_path.is_relative_to(artifacts.execution)
     assert get_path != post_path
     assert json.loads(get_path.read_text())["method"] == "GET"
     assert json.loads(post_path.read_text())["method"] == "POST"
     assert (await post_runtime.tool_registry.run("read_file", {"path": str(get_path)})).success
-
-    resumed = make_resources(tmp_path, run_root)
-    resumed_runtime = build_runtime(resumed, "review", ["http_get"])
-    resumed_result = await resumed_runtime.tool_registry.run("http_get", {"url": "http://localhost:4200/api/health"})
-
-    assert resumed_result.success
-    resumed_path = Path(parse_result(resumed_result.data)[0]["saved_to"])
-    assert resumed_path.parent != get_path.parent
-    assert get_path.exists() and post_path.exists() and resumed_path.exists()

@@ -33,6 +33,7 @@ from ddev.ai.phases.registry import PhaseRegistry
 from ddev.ai.react import notices
 from ddev.ai.run_events import RunEvents
 from ddev.ai.runtime.notices import RunErrored as RunErroredNotice
+from ddev.ai.runtime.run_paths import RunPaths
 from ddev.cli.meta.ai.tui.app import TogoApp
 from ddev.cli.meta.ai.tui.messages import NoticeMessage
 from ddev.cli.meta.ai.tui.status import RunStatus
@@ -2134,13 +2135,13 @@ async def test_resume_flag_passed_to_orchestrator():
 
 async def test_resume_initializes_completed_phase_statuses(tmp_path: Path) -> None:
     """Dependency-closed checkpoint successes render done before resumed work starts."""
-    from ddev.cli.meta.ai.tui.runs import flow_slug
+    from ddev.cli.meta.ai.runs import flow_slug
     from ddev.cli.meta.ai.tui.screens.execution import ExecutionScreen
 
     flow = _make_dag_flow()
     run_dir = tmp_path / flow_slug(flow)
     run_dir.mkdir()
-    (run_dir / "checkpoints.yaml").write_text(
+    RunPaths(run_dir).checkpoints_file.write_text(
         """research:
   status: success
   started_at: '2024-01-01T00:00:00'
@@ -2177,13 +2178,13 @@ async def test_resume_transitions_to_finishing_after_remaining_phase(tmp_path: P
     """A resumed done phase participates in the all-green finishing check."""
     import asyncio
 
-    from ddev.cli.meta.ai.tui.runs import flow_slug
+    from ddev.cli.meta.ai.runs import flow_slug
     from ddev.cli.meta.ai.tui.screens.execution import ExecutionScreen
 
     flow = _make_flow()
     run_dir = tmp_path / flow_slug(flow)
     run_dir.mkdir()
-    (run_dir / "checkpoints.yaml").write_text(
+    RunPaths(run_dir).checkpoints_file.write_text(
         """phase_1:
   status: success
   started_at: '2024-01-01T00:00:00'
@@ -2305,36 +2306,6 @@ async def test_default_builder_forwards_runtime_variables(tmp_path: Path) -> Non
     assert call_kwargs["runtime_variables"] == {"max_timeout": "120", "integration": "My Integration"}
 
 
-async def test_fresh_real_run_clears_only_computed_flow_directory(tmp_path: Path):
-    """A fresh run removes stale state for its flow without touching sibling runs."""
-    from ddev.ai.runtime.model_selection import MODEL_SELECTION_NAME
-    from ddev.cli.meta.ai.tui.runs import ai_runs_dir, flow_slug
-    from ddev.cli.meta.ai.tui.screens.execution import ExecutionScreen
-
-    flow = _make_flow(phases=[])
-    flow.agents.clear()
-    run_root = ai_runs_dir(tmp_path)
-    run_dir = run_root / flow_slug(flow)
-    sibling = run_root / "other-flow"
-    run_dir.mkdir(parents=True)
-    sibling.mkdir()
-    (run_dir / "checkpoints.yaml").write_text("stale")
-    (run_dir / "phase_1_memory.md").write_text("secret")
-    (run_dir / "agent.log").write_text("old")
-    (sibling / "keep.txt").write_text("keep")
-    fake_ddev_app, _ = _setup_default_builder_mocks(tmp_path)
-
-    app = _app_with_repo(flow, fake_ddev_app)
-    async with app.run_test() as pilot:
-        await pilot.pause()
-        await app.push_screen(ExecutionScreen(flow, runtime_variables={"integration": "test"}))
-        await pilot.pause()
-
-    assert run_dir.is_dir()
-    assert list(run_dir.iterdir()) == [run_dir / MODEL_SELECTION_NAME]
-    assert (sibling / "keep.txt").read_text() == "keep"
-
-
 @pytest.mark.parametrize(
     ("has_saved_selection", "toast_text"),
     [
@@ -2347,8 +2318,8 @@ async def test_resume_reports_model_selection_in_a_toast(tmp_path: Path, has_sav
     from ddev.ai.config.engine import ResumeConfiguration
     from ddev.ai.model_catalog import Route
     from ddev.ai.runtime.connections import RunRoute
-    from ddev.ai.runtime.model_selection import MODEL_SELECTION_NAME, ModelSelection, RunModelSelection
-    from ddev.cli.meta.ai.tui.runs import ai_runs_dir, flow_slug
+    from ddev.ai.runtime.model_selection import ModelSelection, RunModelSelection
+    from ddev.cli.meta.ai.runs import ai_runs_dir, flow_slug
     from ddev.cli.meta.ai.tui.screens.execution import ExecutionScreen
 
     flow = _make_flow(phases=[])
@@ -2366,7 +2337,7 @@ async def test_resume_reports_model_selection_in_a_toast(tmp_path: Path, has_sav
         saved = RunModelSelection(
             route=RunRoute(Route.DIRECT, Route.DIRECT), agents={"agent_a": ModelSelection.capture("haiku", model)}
         )
-        saved.write(run_dir)
+        saved.write(RunPaths(run_dir).model_selection_file)
 
     app = _app_with_repo(flow, fake_ddev_app)
     async with app.run_test(notifications=True) as pilot:
@@ -2381,7 +2352,7 @@ async def test_resume_reports_model_selection_in_a_toast(tmp_path: Path, has_sav
         await pilot.pause()
         assert toast_text in str(app.screen.query_one("Toast").render())
 
-    assert (run_dir / MODEL_SELECTION_NAME).is_file()
+    assert RunPaths(run_dir).model_selection_file.is_file()
     assert artifact.read_text() == "keep"
 
 
@@ -2389,7 +2360,7 @@ async def test_fresh_real_run_refuses_run_root_symlink_outside_repo(tmp_path: Pa
     """Cleanup cannot follow a repository run-root symlink into another directory."""
     from unittest.mock import patch
 
-    from ddev.cli.meta.ai.tui.runs import flow_slug
+    from ddev.cli.meta.ai.runs import flow_slug
     from ddev.cli.meta.ai.tui.screens.execution import ExecutionScreen
 
     flow = _make_flow()
@@ -2493,3 +2464,65 @@ async def test_execution_screen_empty_flow() -> None:
 
     # No phases → statuses dict is empty and all phases are trivially "done"
     assert screen._phase_statuses == {}
+
+
+async def test_execution_screen_marks_timed_out_outcome_failed_without_marking_completed():
+    """A TIMED_OUT terminal outcome from the orchestrator must never report COMPLETED in the TUI."""
+    from ddev.ai.runtime.orchestrator import RunOutcome, RunOutcomeStatus
+    from ddev.cli.meta.ai.tui.screens.execution import ExecutionScreen
+    from ddev.cli.meta.ai.tui.status import ExecutionStatus
+    from ddev.event_bus.orchestrator import OrchestratorTimeout
+
+    class TimedOutOutcomeOrchestrator:
+        failed_phase = None
+
+        def __init__(self, _events: RunEvents) -> None:
+            self.outcome: RunOutcome | None = None
+
+        async def run_async(self) -> None:
+            self.outcome = RunOutcome(
+                status=RunOutcomeStatus.TIMED_OUT,
+                error=OrchestratorTimeout("Orchestrator exceeded max_timeout of 10.0s"),
+            )
+
+    flow = _make_flow()
+    app = _app(flow)
+    async with app.run_test() as pilot:
+        await pilot.pause()
+        await app.push_screen(ExecutionScreen(flow, orchestrator_builder=TimedOutOutcomeOrchestrator))
+        await pilot.pause()
+        assert app.execution_status is ExecutionStatus.FAILED
+
+
+async def test_execution_screen_marks_incomplete_run_failed_and_shows_error():
+    """An incomplete-run FAILED outcome without a failed phase must fail the TUI and show an error banner."""
+    from textual.widgets import Static
+
+    from ddev.ai.runtime.orchestrator import RunOutcome, RunOutcomeStatus
+    from ddev.cli.meta.ai.tui.screens.execution import ExecutionScreen
+    from ddev.cli.meta.ai.tui.status import ExecutionStatus
+
+    class IncompleteOutcomeOrchestrator:
+        failed_phase = None
+
+        def __init__(self, _events: RunEvents) -> None:
+            self.outcome: RunOutcome | None = None
+
+        async def run_async(self) -> None:
+            self.outcome = RunOutcome(
+                status=RunOutcomeStatus.FAILED,
+                error=RuntimeError("Run ended before all phases completed: first"),
+            )
+
+    flow = _make_flow()
+    app = _app(flow)
+    async with app.run_test() as pilot:
+        await pilot.pause()
+        screen = ExecutionScreen(flow, orchestrator_builder=IncompleteOutcomeOrchestrator)
+        await app.push_screen(screen)
+        await pilot.pause()
+
+        assert app.execution_status is ExecutionStatus.FAILED
+        banner = str(screen.query_one("#execution-error", Static).render())
+        assert "before all phases completed" in banner
+        assert "first" in banner

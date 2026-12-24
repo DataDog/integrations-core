@@ -5,7 +5,7 @@
 # health checks). Both the legacy (`stats_url`) and the OpenMetrics
 # (`openmetrics_endpoint`) check modes read the same admin port, 8001.
 # See ../README.md.
-x-envoy-image: &envoy-image "envoyproxy/envoy:v${ENVOY_VERSION:-1.31.0}"
+x-envoy-image: &envoy-image "registry.ddbuild.io/images/mirror/envoyproxy/envoy:v${ENVOY_VERSION:-1.34.2}"
 
 services:
   envoy-full:
@@ -48,13 +48,16 @@ services:
   xds:
     build:
       context: ../docker/api_v3
-      # Multi-arch: Dockerfile-xds's istio base is amd64-only.
-      dockerfile: Dockerfile-xds-multiarch
+      dockerfile: Dockerfile-xds
+      args:
+        GOLANG_IMAGE: registry.ddbuild.io/images/mirror/golang:1.22-bookworm@sha256:3d699e4d15d0f8f13c9195c0632a16702b8cbdece2955af1c23b37ae5d55a253
 
   service1:
     build:
       context: ../docker/api_v3
       dockerfile: Dockerfile-service
+      args:
+        ENVOY_IMAGE: registry.ddbuild.io/images/mirror/envoyproxy/envoy:v1.34.2
     volumes:
       - ../docker/api_v3/service-envoy.yaml:/etc/service-envoy.yaml:ro
     environment:
@@ -64,13 +67,15 @@ services:
     build:
       context: ../docker/api_v3
       dockerfile: Dockerfile-service
+      args:
+        ENVOY_IMAGE: registry.ddbuild.io/images/mirror/envoyproxy/envoy:v1.34.2
     volumes:
       - ../docker/api_v3/service-envoy.yaml:/etc/service-envoy.yaml:ro
     environment:
       - SERVICE_NAME=2
 
   backend:
-    image: python:3.12.16-alpine@sha256:bc21b0346f531d55bcf3759f1f03df668fa0f0ba6bb1f5fa50f395f9dd680ea7
+    image: registry.ddbuild.io/images/mirror/python:3.12-alpine@sha256:236173eb74001afe2f60862de935b74fcbd00adfca247b2c27051a70a6a39a2d
     command: ["python3", "-I", "/opt/backend.py"]
     volumes:
       - ./full-coverage/backend.py:/opt/backend.py:ro
@@ -101,7 +106,7 @@ services:
   # gauges are non-zero at scrape time. It waits for envoy-full to be ready, primes
   # the admin runtime layer once, then loops. See ../activity-gen.sh.
   activity-gen:
-    image: curlimages/curl:8.10.1@sha256:d9b4541e214bcd85196d6e92e2753ac6d0ea699f0af5741f8c6cccbfcf00ef4b
+    image: registry.ddbuild.io/images/mirror/curlimages/curl:8.16.0@sha256:463eaf6072688fe96ac64fa623fe73e1dbe25d8ad6c34404a669ad3ce1f104b6
     depends_on:
       seed:
         condition: service_completed_successfully

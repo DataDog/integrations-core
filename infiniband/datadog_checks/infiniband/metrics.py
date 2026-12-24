@@ -108,3 +108,18 @@ RDMA_COUNTERS = {
 }
 
 STATUS_COUNTERS = {"state", "phys_state"}  # "4: ACTIVE"  # "5: LinkUp"
+
+# mlx5 PHY health counters, read through ethtool (SIOCETHTOOL) on the netdev backing the
+# port rather than from sysfs. The kernel's mlx5 counter documentation defines these as
+# the physical port health indicators: FEC corrected bits, post-FEC residual PCS symbol
+# errors and physical link down events.
+PHY_HEALTH_COUNTERS = {
+    "rx_corrected_bits_phy": "phy.fec.corrected",
+    "rx_pcs_symbol_err_phy": "phy.fec.uncorrected",
+    "link_down_events_phy": "phy.link_down_events",
+}
+
+# ethtool counters used to derive the bit error ratios. rx_bits_phy is the denominator;
+# the kernel docs give the corrected-bit ratio (pre-FEC, raw) and the PCS symbol error
+# ratio (post-FEC, effective) as error-rate calculations over received bits.
+BER_COUNTERS = {"rx_bits_phy", "rx_corrected_bits_phy", "rx_pcs_symbol_err_phy"}

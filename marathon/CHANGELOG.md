@@ -2,6 +2,21 @@
 
 <!-- towncrier release notes start -->
 
+## 6.0.0 / 2026-12-22
+
+***Changed***:
+
+* Bump minimum version of base check to 38.11.0. ([#26143](https://github.com/DataDog/integrations-core/pull/26143))
+
+***Added***:
+
+* A read timeout while receiving the response body now goes to the timeout handler instead of reporting a refused connection. ([#26143](https://github.com/DataDog/integrations-core/pull/26143))
+* Use the backend-neutral HTTP client, so HTTP requests and their errors no longer depend on `requests`. ([#26143](https://github.com/DataDog/integrations-core/pull/26143))
+
+***Fixed***:
+
+* Fix a `TypeError` in the request timeout handler that prevented the `marathon.can_connect` CRITICAL service check from being submitted. ([#26124](https://github.com/DataDog/integrations-core/pull/26124))
+
 ## 5.4.0 / 2026-04-01 / Agent 7.78.0
 
 ***Added***:

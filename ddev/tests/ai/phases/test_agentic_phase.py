@@ -26,9 +26,11 @@ from ddev.ai.runtime.checkpoints import (
     GoalValidationRecord,
     SuccessCheckpoint,
 )
+from ddev.ai.runtime.run_paths import RunPaths
 from ddev.ai.tools.fs.file_access_policy import FileAccessPolicy
 from ddev.ai.tools.registry import ToolRegistry
 from tests.ai.config.utils import make_agent_config
+from tests.ai.helpers import make_artifact_dirs
 
 from .helpers import MockAgent, StubBus, make_agent_phase, make_goal_verdict, make_response
 
@@ -385,9 +387,9 @@ async def test_spawn_subagent_wiring(flow_dir, flow_context, monkeypatch, messag
     from ddev.ai.agent.registry import build_agent_provider_registry
     from ddev.ai.runtime.resources import RunResources
 
-    checkpoint_manager = CheckpointManager(flow_dir / "checkpoints.yaml")
+    checkpoint_manager = CheckpointManager(RunPaths(flow_dir))
     pipe = RunEvents()
-    AgentLogger(checkpoint_manager.root).subscribe(pipe)
+    AgentLogger(RunPaths(flow_dir).agent_logs_dir).subscribe(pipe)
     resources = RunResources(
         provider_registry=build_agent_provider_registry(
             SimpleNamespace(anthropic_api_key="secret", use_ai_gateway=False, models_catalog=None)
@@ -395,7 +397,7 @@ async def test_spawn_subagent_wiring(flow_dir, flow_context, monkeypatch, messag
         file_access_policy=FileAccessPolicy(write_root=flow_dir, integration_name="my_integration"),
         agents={"writer": make_agent_config(tools=["spawn_subagent"])},
         events=pipe,
-        run_root=checkpoint_manager.root,
+        artifacts=make_artifact_dirs(flow_dir),
     )
     try:
         await resources.prepare(lambda _: None)
@@ -417,7 +419,7 @@ async def test_spawn_subagent_wiring(flow_dir, flow_context, monkeypatch, messag
     assert not any(isinstance(m, PhaseFailedMessage) for m in submitted)
     assert subagent._system_prompt == "you are a helper"
 
-    log_file = checkpoint_manager.root / "subagent" / "p1.sub.001-child.jsonl"
+    log_file = flow_dir / "subagent" / "p1.sub.001-child.jsonl"
     assert log_file.exists()
     events = {e["event"] for e in read_jsonl(log_file)}
     assert {"start", "finish"} <= events
@@ -463,7 +465,7 @@ async def test_phase_with_goal_passes_first_attempt(flow_dir, monkeypatch, messa
     assert cp.tokens == CheckpointTokenInfo(total_input=100 + 7 + 10, total_output=50 + 3 + 5)
     assert captured_builder_calls == ["p1.goal.t1"]
 
-    log_file = mgr.root / "goal_reviewer" / "p1.goal.t1.jsonl"
+    log_file = flow_dir / "goal_reviewer" / "p1.goal.t1.jsonl"
     assert log_file.exists()
     events = {e["event"] for e in read_jsonl(log_file)}
     assert {"start", "finish"} <= events
@@ -505,7 +507,7 @@ async def test_phase_with_goal_exhausts_attempts_fails_phase(flow_dir, monkeypat
 
     # The reviewer ran (and succeeded as an agent) on each attempt; its per-run
     # log exists. The goal-loop verdict itself lives in the phase checkpoint.
-    log_file = mgr.root / "goal_reviewer" / "p1.goal.t1.jsonl"
+    log_file = flow_dir / "goal_reviewer" / "p1.goal.t1.jsonl"
     assert log_file.exists()
     assert "start" in {e["event"] for e in read_jsonl(log_file)}
 
@@ -729,7 +731,7 @@ async def test_clear_context_before_resets_history(flow_dir, monkeypatch, messag
 
     assert mock_agent.reset_call_count == 1
     assert mock_agent.compact_call_count == 0
-    events = read_jsonl(mgr.root / "phase" / "p1.jsonl")
+    events = read_jsonl(flow_dir / "phase" / "p1.jsonl")
     assert "context_cleared" in {event["event"] for event in events}
 
 

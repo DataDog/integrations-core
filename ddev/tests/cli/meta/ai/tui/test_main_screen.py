@@ -16,6 +16,7 @@ from rich.text import Text
 
 from ddev.ai.config.errors import ErrorKind, FlowError
 from ddev.ai.config.models import ConfigStatus, FlowResult
+from ddev.ai.runtime.run_paths import RunPaths
 
 if TYPE_CHECKING:
     from ddev.ai.config.models import ResolvedFlow
@@ -124,8 +125,8 @@ async def test_saved_run_remains_resumable_when_its_alias_is_removed(tmp_path: P
     from ddev.ai.runtime.checkpoints import CheckpointManager, CheckpointTokenInfo, FailedCheckpoint
     from ddev.ai.runtime.connections import RunRoute
     from ddev.ai.runtime.model_selection import ModelSelection, RunModelSelection
+    from ddev.cli.meta.ai.runs import ai_runs_dir, flow_name_slug
     from ddev.cli.meta.ai.tui.app import TogoApp
-    from ddev.cli.meta.ai.tui.runs import ai_runs_dir, flow_name_slug
     from ddev.cli.meta.ai.tui.screens.diagnostics_modal import FlowDiagnosticsModal
     from ddev.cli.meta.ai.tui.screens.flow import FlowScreen
 
@@ -147,8 +148,8 @@ async def test_saved_run_remains_resumable_when_its_alias_is_removed(tmp_path: P
     RunModelSelection(
         route=RunRoute(Route.AI_GATEWAY, Route.AI_GATEWAY),
         agents={"writer": ModelSelection.capture("retired-alias", model)},
-    ).write(run_dir)
-    CheckpointManager(run_dir / "checkpoints.yaml").write_phase_checkpoint(
+    ).write(RunPaths(run_dir).model_selection_file)
+    CheckpointManager(RunPaths(run_dir)).write_phase_checkpoint(
         "generate",
         FailedCheckpoint(
             started_at=None,
@@ -427,7 +428,7 @@ async def test_resume_discovery_uses_repository_root_when_cwd_differs(tmp_path, 
     """Dashboard and flow details discover runs below the configured repository."""
     from textual.widgets import Button, Static
 
-    from ddev.cli.meta.ai.tui.runs import flow_slug
+    from ddev.cli.meta.ai.runs import flow_slug
     from ddev.cli.meta.ai.tui.screens.flow import FlowScreen
     from ddev.cli.meta.ai.tui.widgets.flow_card import FlowCard
 
@@ -438,7 +439,7 @@ async def test_resume_discovery_uses_repository_root_when_cwd_differs(tmp_path, 
     flow = make_flow("Repo Flow", n_phases=2)
     run_dir = repo_path / ".ddev" / "togo-executions" / flow_slug(flow)
     run_dir.mkdir(parents=True)
-    (run_dir / "checkpoints.yaml").write_text(
+    RunPaths(run_dir).checkpoints_file.write_text(
         """phase_0:
   status: success
   started_at: '2024-01-01T00:00:00'
@@ -474,7 +475,7 @@ async def test_resume_controls_and_preview_follow_checkpoint_changes(
     from textual.widgets import Button, Static
 
     from ddev.ai.runtime.checkpoints import CheckpointManager, CheckpointTokenInfo, FailedCheckpoint, SuccessCheckpoint
-    from ddev.cli.meta.ai.tui.runs import ai_runs_dir, flow_slug
+    from ddev.cli.meta.ai.runs import ai_runs_dir, flow_slug
     from ddev.cli.meta.ai.tui.screens.execution import ExecutionScreen
     from ddev.cli.meta.ai.tui.screens.flow import FlowScreen
     from ddev.cli.meta.ai.tui.screens.main import MainScreen
@@ -486,8 +487,8 @@ async def test_resume_controls_and_preview_follow_checkpoint_changes(
     app = make_togo_app([flow])
     app.ddev_app.repo.path = str(tmp_path)
     runs_dir = ai_runs_dir(tmp_path)
-    path = runs_dir / flow_slug(flow) / "checkpoints.yaml"
-    manager = CheckpointManager(path)
+    run_paths = RunPaths(runs_dir / flow_slug(flow))
+    manager = CheckpointManager(run_paths)
     tokens = CheckpointTokenInfo(total_input=0, total_output=0)
     started_at = "2024-01-01T00:00:00"
     finished_at = "2024-01-01T00:01:00"
@@ -506,7 +507,7 @@ async def test_resume_controls_and_preview_follow_checkpoint_changes(
         if complete_run:
             manager.write_phase_checkpoint(last_phase, success)
         else:
-            path.unlink()
+            run_paths.checkpoints_file.unlink()
 
     def preview_nodes(screen: FlowScreen) -> list[PhaseNode]:
         return list(screen.query_one("#flow-pipeline").query(PhaseNode))

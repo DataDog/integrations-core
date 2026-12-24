@@ -319,6 +319,9 @@ class Compute(Component):
             flavor_metrics = self.check.api.get_compute_flavor(flavor_id)
         else:
             flavor_metrics = server.get('flavor')
+            if self.check.config.openstack_config_file_path and flavor_original_name is not None:
+                # Keep file-based flavor tags stable when only the embedded name is available.
+                flavor_metrics = {'id': flavor_original_name, 'name': flavor_original_name, **flavor_metrics}
         self.check.log.debug("flavor_metrics: %s", flavor_metrics)
         flavor_metrics_and_tags = get_metrics_and_tags(
             flavor_metrics,

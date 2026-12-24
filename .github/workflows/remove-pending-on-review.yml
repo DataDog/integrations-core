@@ -1,0 +1,100 @@
+name: 'Remove pending on review'
+
+# Removes the pending label from a pull request when a Datadog member reviews it,
+# like check-issue-status.yml does when a Datadog member comments.
+#
+# Triggered by pr-review-pending.yml through workflow_run, which always runs the
+# version of this file on master, so fork pull requests cannot change it. The
+# dd-octo-sts policy pins ref=refs/heads/master and this file.
+#
+# Trust boundaries:
+#   - The reviewer is github.event.workflow_run.triggering_actor (trusted GitHub
+#     event data). It must be a member of the datadog organization.
+#   - The pull request comes from the workflow_run head repository and branch,
+#     never from the triggering run's output.
+#   - pr-review-pending.yml runs from the pull request, so a fork can change when it
+#     fires; this only matters when a Datadog member acts, and at worst removes pending.
+
+on:
+  workflow_run:
+    workflows:
+      - 'PR review on pending'
+    types: [completed]
+
+permissions:
+  id-token: write # Required for OIDC token federation with dd-octo-sts
+
+# A review with N inline comments sends one pull_request_review and N
+# pull_request_review_comment events: run them one at a time per pull request.
+# Every run does the same thing, so a queued run replaced by a newer one is fine.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.workflow_run.head_repository.owner.login }}-${{ github.event.workflow_run.head_branch }}
+  cancel-in-progress: false
+
+jobs:
+  remove-pending:
+    if: >-
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.triggering_actor.type != 'Bot'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Get GitHub token via dd-octo-sts
+        uses: DataDog/dd-octo-sts-action@c85802a58e202b7e764b5441e4378c76043c8108 # v1.0.5
+        id: octo-sts
+        with:
+          scope: DataDog/integrations-core
+          policy: self.remove-pending.workflow-run
+
+      - name: Remove the pending label when a datadog member reviews
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        env:
+          REVIEWER: ${{ github.event.workflow_run.triggering_actor.login }}
+          HEAD_OWNER: ${{ github.event.workflow_run.head_repository.owner.login }}
+          HEAD_BRANCH: ${{ github.event.workflow_run.head_branch }}
+        with:
+          github-token: ${{ steps.octo-sts.outputs.token }}
+          script: |
+            const reviewer = process.env.REVIEWER;
+            try {
+              await github.rest.orgs.checkMembershipForUser({
+                org: 'datadog',
+                username: reviewer
+              });
+            } catch (error) {
+              // 404 is the documented non-member response: https://docs.github.com/en/rest/orgs/members#check-organization-membership-for-a-user
+              if (error.status === 404) {
+                console.log(`${reviewer} is not a datadog member, nothing to do.`);
+                return;
+              }
+              throw error;
+            }
+
+            // The commits/pulls API returns nothing for commits of fork pull requests:
+            // look the pull request up by its head branch. The head SHA is not checked,
+            // so a push after the review does not keep pending.
+            const pulls = await github.rest.pulls.list({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              state: 'open',
+              head: `${process.env.HEAD_OWNER}:${process.env.HEAD_BRANCH}`
+            });
+            for (const pr of pulls.data) {
+              if (!pr.labels.some(l => l.name === 'pending')) {
+                continue;
+              }
+              try {
+                await github.rest.issues.removeLabel({
+                  owner: context.repo.owner,
+                  repo: context.repo.repo,
+                  issue_number: pr.number,
+                  name: 'pending'
+                });
+              } catch (error) {
+                // 404: another run for the same review already removed the label.
+                if (error.status !== 404) {
+                  throw error;
+                }
+              }
+              console.log(`Removed pending from #${pr.number} after a review by ${reviewer}.`);
+            }
