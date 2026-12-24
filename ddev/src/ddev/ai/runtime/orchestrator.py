@@ -5,6 +5,7 @@
 import asyncio
 import logging
 import shutil
+from collections.abc import Callable
 from dataclasses import dataclass
 from enum import StrEnum
 from pathlib import Path
@@ -67,6 +68,7 @@ class PhaseOrchestrator(EventBusOrchestrator):
         *,
         events: RunEvents,
         run_parent: Path | None = None,
+        before_open_run_dir: Callable[[], None] | None = None,
     ) -> None:
         """Initialize the orchestrator.
 
@@ -108,6 +110,7 @@ class PhaseOrchestrator(EventBusOrchestrator):
         # Where the run directory's parent resolved when the run was set up; checked again before
         # a fresh launch empties the directory, so a symlink swapped in meanwhile is not followed.
         self._run_parent = run_parent if run_parent is not None else run_paths.root.parent.resolve()
+        self._before_open_run_dir = before_open_run_dir
         self._resources: RunResources | None = None
         self._agent_logger: AgentLogger | None = None
         self._failed_phase: str | None = None
@@ -253,6 +256,8 @@ class PhaseOrchestrator(EventBusOrchestrator):
 
     def _open_run_directory(self) -> None:
         """Create the run directory, emptying it first on a fresh launch."""
+        if self._before_open_run_dir is not None:
+            self._before_open_run_dir()
         self._validate_run_directory()
         root = self._run_paths.root
         if self._resume is None:

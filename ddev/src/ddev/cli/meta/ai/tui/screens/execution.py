@@ -46,10 +46,13 @@ from ddev.ai.runtime.notices import (
 )
 from ddev.ai.runtime.orchestrator import RunOutcomeStatus
 from ddev.cli.meta.ai.launch import (
+    LaunchMode,
+    LaunchRefusedError,
     OrchestratorBuilder,
     OrchestratorLike,
-    build_orchestrator,
+    RunTargetSnapshot,
     prepare_flow_launch,
+    run_flow,
     run_orchestrator,
 )
 from ddev.cli.meta.ai.rendering import (
@@ -109,12 +112,16 @@ class ExecutionScreen(TogoScreen):
         orchestrator_builder: OrchestratorBuilder | None = None,
         *,
         resume_config: ResumeConfiguration | None = None,
+        launch_mode: LaunchMode | None = None,
+        replacement_snapshot: RunTargetSnapshot | None = None,
     ) -> None:
         super().__init__()
         self.flow = flow
         self.runtime_variables = runtime_variables
         self.resume = resume
         self._resume_config = resume_config
+        self._launch_mode = launch_mode
+        self._replacement_snapshot = replacement_snapshot
         self._runs_dir = runs_dir
         self._orchestrator_builder = orchestrator_builder
         self._togo_title = flow.name or "Execution"
@@ -224,9 +231,19 @@ class ExecutionScreen(TogoScreen):
     async def _run_orchestrator(self) -> None:
         from ddev.cli.meta.ai.tui.bridge import subscribe_to_run_events
 
-        def _build(events: RunEvents) -> OrchestratorLike:
+        try:
             if self._orchestrator_builder is not None:
-                orchestrator = self._orchestrator_builder(events)
+                builder = self._orchestrator_builder
+
+                def _build(events: RunEvents) -> OrchestratorLike:
+                    orchestrator = builder(events)
+                    self._orchestrator = orchestrator
+                    return orchestrator
+
+                outcome = await run_orchestrator(
+                    _build,
+                    observe=lambda events: subscribe_to_run_events(events, self.togo_app),
+                )
             else:
                 prepared = prepare_flow_launch(
                     self.flow,
@@ -237,20 +254,20 @@ class ExecutionScreen(TogoScreen):
                     resume=self.resume,
                     resume_config=self._resume_config,
                     resolve_resume=self.togo_app.resolve_resume,
+                    mode=self._launch_mode,
+                    replacement_snapshot=self._replacement_snapshot,
                 )
-                orchestrator = build_orchestrator(prepared, events)
-            self._orchestrator = orchestrator
-            return orchestrator
-
-        try:
-            outcome = await run_orchestrator(
-                _build,
-                observe=lambda events: subscribe_to_run_events(events, self.togo_app),
-            )
+                outcome = await run_flow(
+                    prepared,
+                    observe=lambda events: subscribe_to_run_events(events, self.togo_app),
+                )
         except asyncio.CancelledError:
             if self.togo_app.bridge_target is self:
                 self.togo_app.execution_status = ExecutionStatus.IDLE
             raise
+        except Exception as launch_error:
+            self.post_message(ExecutionFailed(launch_error))
+            return
         finally:
             if self.togo_app.bridge_target is self:
                 self.togo_app.gateway_login_pending = False
@@ -473,7 +490,7 @@ class ExecutionScreen(TogoScreen):
 
     def on_execution_failed(self, msg: ExecutionFailed) -> None:
         self.togo_app.execution_status = ExecutionStatus.FAILED
-        if isinstance(msg.error, SavedSelectionError):
+        if isinstance(msg.error, (SavedSelectionError, LaunchRefusedError)):
             self._show_error_banner(str(msg.error))
             return
         if isinstance(msg.error, CredentialRefreshError):

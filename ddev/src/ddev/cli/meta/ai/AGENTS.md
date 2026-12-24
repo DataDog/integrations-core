@@ -6,7 +6,8 @@ The `ddev meta ai` command opens the Togo TUI, a Textual app for browsing, confi
 
 ## Components
 
-- **Launch** (`launch.py`, `runs.py`): shared, Textual-free functions that validate checkout containment, assemble
+- **Launch** (`launch.py`, `runs.py`): shared, Textual-free functions that validate checkout containment, inspect and
+  authorize the target run directory, enforce exclusive checkout ownership across processes through cleanup, assemble
   run paths, file access policy and saved configuration, attach observers to `RunEvents` before preflight, run
   `PhaseOrchestrator`, drain notice tasks and return its terminal outcome.
 - **App** (`tui/app.py`): `TogoApp` holds the configuration engine, the execution status of the active flow and the

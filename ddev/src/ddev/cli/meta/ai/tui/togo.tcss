@@ -668,6 +668,10 @@ ModalScreen {
     min-height: 11;
 }
 
+#dialog.replace-run {
+    min-height: 13;
+}
+
 #diagnostic-errors {
     height: 1fr;
     margin-top: 1;

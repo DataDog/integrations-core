@@ -2526,3 +2526,94 @@ async def test_execution_screen_marks_incomplete_run_failed_and_shows_error():
         banner = str(screen.query_one("#execution-error", Static).render())
         assert "before all phases completed" in banner
         assert "first" in banner
+
+
+async def test_interactive_and_headless_launches_in_same_checkout_block_each_other(tmp_path: Path) -> None:
+    """Simultaneous TUI ExecutionScreen and headless run_flow in one checkout cannot both write."""
+    from textual.widgets import Static
+
+    from ddev.ai.phases.base import Phase, PhaseOutcome
+    from ddev.cli.meta.ai.launch import (
+        CheckoutLock,
+        LaunchRefusalReason,
+        LaunchRefusedError,
+        prepare_flow_launch,
+        run_flow,
+    )
+    from ddev.cli.meta.ai.tui.screens.execution import ExecutionScreen
+    from ddev.cli.meta.ai.tui.status import ExecutionStatus
+
+    phase_started = asyncio.Event()
+    release_phase = asyncio.Event()
+
+    class BlockingPhase(Phase):
+        async def execute(self, context: dict[str, Any]) -> PhaseOutcome:
+            phase_started.set()
+            await release_phase.wait()
+            return PhaseOutcome(memory_text="done")
+
+    phase_registry = PhaseRegistry()
+    phase_registry.register("BlockingPhase", BlockingPhase)
+    flow = ResolvedFlow(
+        name="Concurrent Checkout Flow",
+        description="Deterministic concurrent test",
+        agents={},
+        phases={"first": PhaseConfig(name="first", **{"class": "BlockingPhase"})},
+        flow=[FlowEntry(phase="first")],
+        variables={},
+    )
+    fake_ddev_app, _ = _setup_default_builder_mocks(tmp_path)
+
+    # 1. Headless holds checkout lock -> TUI ExecutionScreen refuses promptly with error banner.
+    app_blocked = TogoApp(
+        engine=StaticConfigurationEngine([flow]),
+        phase_registry=phase_registry,
+        provider_registry=AgentProviderRegistry(),
+        ddev_app=fake_ddev_app,
+    )
+    with CheckoutLock.acquire(tmp_path):
+        async with app_blocked.run_test() as pilot:
+            await pilot.pause()
+            screen = ExecutionScreen(flow, runtime_variables={"integration": "acme"})
+            await app_blocked.push_screen(screen)
+            await pilot.pause(0.2)
+
+            assert app_blocked.execution_status is ExecutionStatus.FAILED
+            banner = str(screen.query_one("#execution-error", Static).render())
+            assert "already active in checkout" in banner
+
+    # 2. TUI ExecutionScreen holds checkout lock -> headless run_flow refuses with CHECKOUT_BUSY.
+    app_active = TogoApp(
+        engine=StaticConfigurationEngine([flow]),
+        phase_registry=phase_registry,
+        provider_registry=AgentProviderRegistry(),
+        ddev_app=fake_ddev_app,
+    )
+    other_flow = ResolvedFlow(
+        name="Other Headless Flow",
+        description="Different flow targeting same checkout",
+        agents={},
+        phases={"first": PhaseConfig(name="first", **{"class": "BlockingPhase"})},
+        flow=[FlowEntry(phase="first")],
+        variables={},
+    )
+    headless_prepared = prepare_flow_launch(
+        other_flow,
+        repo_root=tmp_path,
+        phase_registry=phase_registry,
+        provider_registry=AgentProviderRegistry(),
+        runtime_variables={"integration": "beta"},
+    )
+
+    async with app_active.run_test() as pilot:
+        await pilot.pause()
+        screen = ExecutionScreen(flow, runtime_variables={"integration": "acme"})
+        await app_active.push_screen(screen)
+        await asyncio.wait_for(phase_started.wait(), timeout=2.0)
+
+        with pytest.raises(LaunchRefusedError) as exc_info:
+            await run_flow(headless_prepared, grace_period=0.05)
+        assert exc_info.value.reason is LaunchRefusalReason.CHECKOUT_BUSY
+
+        release_phase.set()
+        await pilot.pause(0.2)

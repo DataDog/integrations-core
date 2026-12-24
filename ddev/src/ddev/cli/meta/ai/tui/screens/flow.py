@@ -15,6 +15,12 @@ from textual.widget import Widget
 from textual.widgets import Button, Static
 
 from ddev.ai.config.models import AgentConfig, FlowResult, ResolvedFlow
+from ddev.cli.meta.ai.launch import (
+    LaunchMode,
+    LaunchRefusedError,
+    RunTargetSnapshot,
+    inspect_run_target,
+)
 from ddev.cli.meta.ai.runs import ai_runs_dir, flow_resume_state
 from ddev.cli.meta.ai.tui.screens.base import TogoScreen
 from ddev.cli.meta.ai.tui.screens.launch_modal import LaunchInputValues
@@ -128,12 +134,43 @@ class FlowScreen(TogoScreen):
             return
         from ddev.cli.meta.ai.tui.screens.execution import ExecutionScreen
         from ddev.cli.meta.ai.tui.screens.launch_modal import LaunchModal
+        from ddev.cli.meta.ai.tui.screens.replace_run_modal import ReplaceRunModal
 
-        def _on_dismiss(values: LaunchInputValues | None) -> None:
-            if values is not None:
-                self.app.push_screen(ExecutionScreen(self.flow, runtime_variables=values, runs_dir=self._runs_dir))
+        try:
+            inspection = inspect_run_target(self.flow, repo_root=self.togo_app.ddev_app.repo.path)
+        except LaunchRefusedError as error:
+            self.notify(str(error), severity="error", markup=False)
+            return
 
-        self.app.push_screen(LaunchModal(self.flow), _on_dismiss)
+        def _open_launch_modal(
+            *,
+            mode: LaunchMode,
+            replacement_snapshot: RunTargetSnapshot | None = None,
+        ) -> None:
+            def _on_dismiss(values: LaunchInputValues | None) -> None:
+                if values is not None:
+                    self.app.push_screen(
+                        ExecutionScreen(
+                            self.flow,
+                            runtime_variables=values,
+                            runs_dir=self._runs_dir,
+                            launch_mode=mode,
+                            replacement_snapshot=replacement_snapshot,
+                        )
+                    )
+
+            self.app.push_screen(LaunchModal(self.flow), _on_dismiss)
+
+        if inspection.is_occupied:
+
+            def _on_replace_confirmed(confirmed: bool) -> None:
+                if confirmed:
+                    _open_launch_modal(mode=LaunchMode.REPLACE, replacement_snapshot=inspection.snapshot)
+
+            self.app.push_screen(ReplaceRunModal(inspection), _on_replace_confirmed)
+            return
+
+        _open_launch_modal(mode=LaunchMode.FRESH_ONLY)
 
     def _do_resume(self) -> None:
         from ddev.cli.meta.ai.tui.screens.execution import ExecutionScreen

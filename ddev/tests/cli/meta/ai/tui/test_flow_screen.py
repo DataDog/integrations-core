@@ -694,3 +694,61 @@ async def test_resume_with_inputs_reopens_modal_and_passes_converted_values(tmp_
         assert isinstance(screen, ExecutionScreen)
         assert screen.resume is True
         assert screen.runtime_variables == {"token": "fresh-value", "prd": prd}
+
+
+async def test_launch_on_occupied_target_requires_explicit_replacement_confirmation(tmp_path: Path) -> None:
+    """Clicking Launch on an occupied target opens ReplaceRunModal; cancel keeps state, confirm passes snapshot."""
+    from ddev.cli.meta.ai.launch import LaunchMode, inspect_run_target
+    from ddev.cli.meta.ai.runs import ai_runs_dir, flow_slug
+    from ddev.cli.meta.ai.tui.screens.execution import ExecutionScreen
+    from ddev.cli.meta.ai.tui.screens.flow import FlowScreen
+    from ddev.cli.meta.ai.tui.screens.launch_modal import LaunchModal
+    from ddev.cli.meta.ai.tui.screens.replace_run_modal import ReplaceRunModal
+
+    flow = _make_flow(n_phases=2)
+    run_dir = ai_runs_dir(tmp_path) / flow_slug(flow)
+    run_dir.mkdir(parents=True)
+    saved = run_dir / "saved.txt"
+    saved.write_text("existing-work", encoding="utf-8")
+    expected_snapshot = inspect_run_target(flow, repo_root=tmp_path).snapshot
+
+    ddev_app = SimpleNamespace(
+        config=SimpleNamespace(ai=SimpleNamespace(anthropic_api_key=None, flow_dirs=[])),
+        repo=SimpleNamespace(path=str(tmp_path)),
+    )
+    app = TogoApp(
+        engine=StaticConfigurationEngine([flow]),
+        phase_registry=PhaseRegistry(),
+        provider_registry=AgentProviderRegistry(),
+        ddev_app=ddev_app,
+    )
+
+    async with app.run_test(size=(120, 50)) as pilot:
+        await pilot.pause()
+        await pilot.app.push_screen(FlowScreen(flow))
+        await pilot.pause()
+
+        # 1. Cancel keeps existing state and returns to FlowScreen without opening LaunchModal.
+        await pilot.click("#launch-btn")
+        await pilot.pause()
+        assert isinstance(pilot.app.screen, ReplaceRunModal)
+        await pilot.click("#btn-keep-existing")
+        await pilot.pause()
+        assert isinstance(pilot.app.screen, FlowScreen)
+        assert saved.read_text(encoding="utf-8") == "existing-work"
+
+        # 2. Confirming opens LaunchModal and binds ExecutionScreen to the reviewed snapshot.
+        await pilot.click("#launch-btn")
+        await pilot.pause()
+        assert isinstance(pilot.app.screen, ReplaceRunModal)
+        await pilot.click("#btn-replace-run")
+        await pilot.pause()
+        assert isinstance(pilot.app.screen, LaunchModal)
+        _provide_prd(pilot.app.screen, tmp_path)
+        await pilot.click("#btn-launch")
+        await pilot.pause()
+
+        screen = pilot.app.screen
+        assert isinstance(screen, ExecutionScreen)
+        assert screen._launch_mode is LaunchMode.REPLACE
+        assert screen._replacement_snapshot == expected_snapshot
