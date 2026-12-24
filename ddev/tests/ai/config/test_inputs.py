@@ -1145,8 +1145,9 @@ def test_relative_content_and_document_paths_preserve_parent_component_lookup(tm
         "docs": [{"spec": "Neighbor PRD"}],
     }
 
-    with pytest.raises(FlowInputError, match="does not exist"):
-        load_flow_inputs(doc_dir / "missing" / ".." / "togo.json", lookup)
+    for bad_doc in (doc_dir / "missing" / ".." / "togo.json", doc_dir / "marker" / ".." / "togo.json"):
+        with pytest.raises(FlowInputError, match="does not exist"):
+            load_flow_inputs(bad_doc, lookup)
 
     for bad_rel in ("missing/../prd.md", "marker/../prd.md"):
         bad_json = write_json(

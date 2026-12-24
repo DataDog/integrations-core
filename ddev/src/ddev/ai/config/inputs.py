@@ -109,8 +109,12 @@ def load_flow_inputs(path: str | PathLike[str], flow_lookup: FlowLookup) -> Load
     if not isinstance(raw_path, str) or not raw_path or "\x00" in raw_path:
         raise FlowInputError("input path is not valid")
 
+    supplied = Path(raw_path)
     try:
-        source = Path(raw_path).resolve(strict=True)
+        # Validate native component lookup before resolving: Python 3.13.0's
+        # resolve(strict=True) can collapse `file/..` without raising NotADirectoryError.
+        supplied.stat()
+        source = supplied.resolve(strict=True)
     except (FileNotFoundError, NotADirectoryError):
         raise FlowInputError("input file does not exist") from None
     except (OSError, ValueError):
