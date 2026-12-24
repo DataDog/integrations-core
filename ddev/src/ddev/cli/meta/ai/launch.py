@@ -78,8 +78,8 @@ def prepare_flow_launch(
     if not run_parent.is_relative_to(write_root):
         raise ValueError(f"Refusing to use AI run directory outside repository: {run_root}")
     run_dir = run_root / flow_slug(flow)
-    if resume and not run_dir.resolve().is_relative_to(run_parent):
-        raise ValueError(f"Refusing to resume from outside the AI run directory: {run_dir}")
+    if resume and run_dir.resolve() != run_parent / run_dir.name:
+        raise ValueError(f"Refusing to resume from redirected flow directory: {run_dir}")
 
     variables: RuntimeVariables = dict(runtime_variables) if runtime_variables is not None else {}
     integration = variables.get("integration")

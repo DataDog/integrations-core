@@ -113,6 +113,7 @@ class PhaseOrchestrator(EventBusOrchestrator):
         self._failed_phase: str | None = None
         self._failed_error: Exception | None = None
         self._completed_phases: set[str] = set()
+        self._pending_cancellation: asyncio.CancelledError | None = None
         self._cancelled_during_finalize = False
         self._outcome: RunOutcome | None = None
 
@@ -130,6 +131,21 @@ class PhaseOrchestrator(EventBusOrchestrator):
             self._logger.warning("%s", route.describe())
         else:
             self._logger.info("%s", route.describe())
+
+    async def initialize(self) -> None:
+        self._pending_cancellation = None
+        try:
+            await super().initialize()
+        except asyncio.CancelledError as error:
+            self._pending_cancellation = error
+            raise
+
+    async def process_messages(self) -> None:
+        try:
+            await super().process_messages()
+        except asyncio.CancelledError as error:
+            self._pending_cancellation = error
+            raise
 
     async def on_initialize(self) -> None:
         """Prepare credentials before touching run state or constructing phases."""
@@ -232,8 +248,8 @@ class PhaseOrchestrator(EventBusOrchestrator):
             raise ValueError(f"Refusing to use run directory {root}: its location changed since the run started")
         if not parent.is_relative_to(self._file_access_policy.write_root):
             raise ValueError(f"Refusing to use run directory outside repository: {root}")
-        if self._resume is not None and not root.resolve().is_relative_to(parent):
-            raise ValueError(f"Refusing to resume from outside the AI run directory: {root}")
+        if self._resume is not None and root.resolve() != parent / root.name:
+            raise ValueError(f"Refusing to resume from redirected flow directory: {root}")
 
     def _open_run_directory(self) -> None:
         """Create the run directory, emptying it first on a fresh launch."""
@@ -314,21 +330,25 @@ class PhaseOrchestrator(EventBusOrchestrator):
         finalize_task = asyncio.create_task(super().finalize(exception))
         cancelled_error: asyncio.CancelledError | None = None
         try:
-            while not finalize_task.done():
-                try:
-                    await asyncio.shield(finalize_task)
-                except asyncio.CancelledError as error:
-                    if finalize_task.cancelled():
-                        raise
-                    cancelled_error = error
-                    self._cancelled_during_finalize = True
-                    if finalize_task.done():
-                        break
-            await finalize_task
-        except Exception as error:
-            if cancelled_error is not None:
-                raise cancelled_error from error
-            raise
+            try:
+                while not finalize_task.done():
+                    try:
+                        await asyncio.shield(finalize_task)
+                    except asyncio.CancelledError as error:
+                        if finalize_task.cancelled():
+                            raise
+                        cancelled_error = error
+                        self._cancelled_during_finalize = True
+                        if finalize_task.done():
+                            break
+                await finalize_task
+            except Exception as error:
+                effective_cancel = cancelled_error or self._pending_cancellation
+                if effective_cancel is not None:
+                    raise effective_cancel from error
+                raise
+        finally:
+            self._pending_cancellation = None
         if cancelled_error is not None:
             if self._outcome is None or self._outcome.status is RunOutcomeStatus.SUCCEEDED:
                 self._outcome = RunOutcome(status=RunOutcomeStatus.CANCELLED)

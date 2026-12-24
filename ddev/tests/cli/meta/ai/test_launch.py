@@ -30,7 +30,13 @@ from ddev.ai.runtime.model_selection import RunModelSelection
 from ddev.ai.runtime.orchestrator import RunOutcomeStatus
 from ddev.ai.runtime.tokens import DirectTokenProducer
 from ddev.cli.meta.ai import launch as launch_module
-from ddev.cli.meta.ai.launch import PreparedFlowLaunch, prepare_flow_launch, run_flow
+from ddev.cli.meta.ai.launch import (
+    PreparedFlowLaunch,
+    build_orchestrator,
+    prepare_flow_launch,
+    run_flow,
+    run_orchestrator,
+)
 from ddev.cli.meta.ai.runs import ai_runs_dir, flow_slug
 from ddev.event_bus.orchestrator import OrchestratorTimeout
 
@@ -251,7 +257,7 @@ def test_prepare_flow_launch_preserves_paths_policy_and_saved_configuration(tmp_
         pytest.param(
             "run_dir_outside",
             {"runtime_variables": {"integration": "acme"}, "resume": True},
-            "outside the AI run directory",
+            "redirected flow directory",
             id="resume-dir-symlink-outside-run-root",
         ),
         pytest.param(
@@ -684,17 +690,12 @@ async def test_run_flow_cancellation_interrupts_stalled_timeout_observer(tmp_pat
 
 
 @pytest.mark.parametrize("redirect_when", ["before-run", "during-preflight"])
+@pytest.mark.parametrize("target_kind", ["outside", "sibling"])
 async def test_resume_refuses_flow_directory_redirect(
-    tmp_path: Path, tmp_path_factory: pytest.TempPathFactory, monkeypatch, redirect_when: str
+    tmp_path: Path, tmp_path_factory: pytest.TempPathFactory, monkeypatch, redirect_when: str, target_kind: str
 ):
-    """Redirecting a resumed flow directory after preparation or during preflight must be refused without writes."""
-    import shutil
-
+    """Redirecting a resumed flow directory (outside or to a sibling flow) must be refused without writes."""
     from ddev.ai.runtime.resources import RunResources
-
-    outside = tmp_path_factory.mktemp("outside-resume")
-    outside_keep = outside / "outside-keep.txt"
-    outside_keep.write_text("untouched", encoding="utf-8")
 
     provider_registry, _ = _provider_registry()
     saved = RunModelSelection(route=RunRoute(Route.DIRECT, Route.DIRECT), agents={})
@@ -707,15 +708,31 @@ async def test_resume_refuses_flow_directory_redirect(
         resume_config=ResumeConfiguration(flow=flow, registry=provider_registry, selection=saved),
     )
     prepared.run_paths.root.mkdir(parents=True)
-    orig_keep = prepared.run_paths.root / "orig.txt"
-    orig_keep.write_text("original", encoding="utf-8")
+    (prepared.run_paths.root / "orig.txt").write_text("original", encoding="utf-8")
+    backup = tmp_path / "orig-backup"
+
+    if target_kind == "outside":
+        target = tmp_path_factory.mktemp("outside-resume")
+    else:
+        target = ai_runs_dir(tmp_path) / "other-flow-1234"
+        target.mkdir(parents=True)
+        (target / "checkpoints.yaml").write_text("step_one:\n  status: success\n", encoding="utf-8")
+    (target / "keep.txt").write_text("untouched", encoding="utf-8")
+    expected_target_files = sorted(p.name for p in target.iterdir())
 
     def redirect_run_dir() -> None:
-        shutil.rmtree(prepared.run_paths.root)
-        prepared.run_paths.root.symlink_to(outside, target_is_directory=True)
+        prepared.run_paths.root.rename(backup)
+        prepared.run_paths.root.symlink_to(target, target_is_directory=True)
 
+    checkpoint_reads = 0
     preflight_calls = 0
+    original_read = CheckpointManager.read
     original_prepare = RunResources.prepare
+
+    def tracked_read(self: CheckpointManager) -> Any:
+        nonlocal checkpoint_reads
+        checkpoint_reads += 1
+        return original_read(self)
 
     async def tracked_prepare(self: RunResources, *args: Any, **kwargs: Any) -> Any:
         nonlocal preflight_calls
@@ -725,69 +742,70 @@ async def test_resume_refuses_flow_directory_redirect(
             redirect_run_dir()
         return result
 
+    monkeypatch.setattr(CheckpointManager, "read", tracked_read)
     monkeypatch.setattr(RunResources, "prepare", tracked_prepare)
 
     if redirect_when == "before-run":
         redirect_run_dir()
 
-    outcome = await run_flow(prepared, grace_period=0.05)
+    async with asyncio.timeout(5):
+        outcome = await run_flow(prepared, grace_period=0.05)
 
     assert outcome.status is RunOutcomeStatus.FAILED
     assert outcome.error is not None
-    assert "outside the AI run directory" in str(outcome.error)
+    assert "redirected flow directory" in str(outcome.error)
+    assert checkpoint_reads == (0 if redirect_when == "before-run" else 1)
     assert preflight_calls == (0 if redirect_when == "before-run" else 1)
-    assert outside_keep.read_text(encoding="utf-8") == "untouched"
-    assert not (outside / "checkpoints.yaml").exists()
-    assert not (outside / "model-selection.json").exists()
+    assert (backup / "orig.txt").read_text(encoding="utf-8") == "original"
+    assert sorted(p.name for p in target.iterdir()) == expected_target_files
+    assert (target / "keep.txt").read_text(encoding="utf-8") == "untouched"
 
 
-async def test_run_flow_propagates_timeout_cancellation_when_cleanup_fails(tmp_path: Path, monkeypatch):
-    """When outer asyncio.timeout expires during a failing close, TimeoutError propagates and outcome stays FAILED."""
+@pytest.mark.parametrize("expire_during", ["preflight", "cleanup"])
+async def test_run_flow_propagates_timeout_cancellation_when_cleanup_fails(
+    tmp_path: Path, monkeypatch, expire_during: str
+):
+    """When outer asyncio.timeout expires during preflight or cleanup and close fails, TimeoutError propagates."""
     from ddev.ai.runtime.orchestrator import PhaseOrchestrator
     from ddev.ai.runtime.resources import RunResources
 
     prepared = make_prepared_launch(tmp_path, {"DeterministicPhase": OkPhase})
     created: list[PhaseOrchestrator] = []
     close_calls = 0
-    close_entered = asyncio.Event()
-    release_close = asyncio.Event()
     cleanup_error = RuntimeError("cleanup boom")
+    deadline_holder: list[asyncio.Timeout] = []
 
-    original_build = launch_module.build_orchestrator
+    original_prepare = RunResources.prepare
+    original_close = RunResources.close
 
-    def capturing_build(*args: Any, **kwargs: Any) -> PhaseOrchestrator:
-        orchestrator = original_build(*args, **kwargs)
-        created.append(orchestrator)
-        return orchestrator
+    async def controlled_prepare(self: RunResources, *args: Any, **kwargs: Any) -> Any:
+        if expire_during == "preflight":
+            deadline_holder[0].reschedule(asyncio.get_running_loop().time())
+            await asyncio.sleep(0)
+        return await original_prepare(self, *args, **kwargs)
 
     async def failing_close(self: RunResources) -> None:
         nonlocal close_calls
         close_calls += 1
-        close_entered.set()
-        await release_close.wait()
+        await original_close(self)
+        if expire_during == "cleanup":
+            deadline_holder[0].reschedule(asyncio.get_running_loop().time())
+            await asyncio.sleep(0)
         raise cleanup_error
 
-    monkeypatch.setattr(launch_module, "build_orchestrator", capturing_build)
+    monkeypatch.setattr(RunResources, "prepare", controlled_prepare)
     monkeypatch.setattr(RunResources, "close", failing_close)
 
-    deadline_holder: list[asyncio.Timeout] = []
+    def capturing_build(events: Any) -> PhaseOrchestrator:
+        orchestrator = build_orchestrator(prepared, events, grace_period=0.05)
+        created.append(orchestrator)
+        return orchestrator
 
-    async def expire_during_close() -> None:
-        await close_entered.wait()
-        deadline_holder[0].reschedule(asyncio.get_running_loop().time())
-        await asyncio.sleep(0)
-        release_close.set()
-
-    trigger = asyncio.create_task(expire_during_close())
-    try:
-        async with asyncio.timeout(5):
-            with pytest.raises(TimeoutError):
-                async with asyncio.timeout(None) as deadline:
-                    deadline_holder.append(deadline)
-                    await run_flow(prepared, grace_period=0.05)
-    finally:
-        release_close.set()
-        await trigger
+    async with asyncio.timeout(5):
+        with pytest.raises(TimeoutError):
+            async with asyncio.timeout(None) as deadline:
+                deadline_holder.append(deadline)
+                await run_orchestrator(capturing_build)
 
     assert close_calls == 1
     assert len(created) == 1
