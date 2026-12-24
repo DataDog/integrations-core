@@ -8,7 +8,7 @@ from collections.abc import Iterator, Mapping
 from http.client import HTTPMessage
 from os.path import isdir
 from types import SimpleNamespace
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Never
 from urllib.parse import unquote, urlsplit, urlunsplit
 from weakref import finalize
 
@@ -27,10 +27,20 @@ from .http_protocol import HTTPClient
 from .tls import TlsConfig, create_ssl_context
 
 
-def _requests_error(error: Exception, request: requests.PreparedRequest, *, proxied: bool) -> requests.RequestException:
+def _raise_requests_error(
+    error: Exception, request: requests.PreparedRequest, *, proxied: bool, proxy_tls_failed: bool = False
+) -> Never:
     # The wrapper translates these at its existing boundaries, including redirect and authentication retries.
     exceptions = requests.exceptions
-    if isinstance(error, (httpx2.InvalidURL, httpx2.UnsupportedProtocol, UnicodeError)):
+    if isinstance(error, httpx2.LocalProtocolError):
+        # The transport message can include raw header values; keep it out of logs and displayed tracebacks.
+        raise exceptions.RequestException(
+            'HTTP request could not be processed by the transport protocol', request=request
+        ) from None
+    if proxy_tls_failed:
+        # A proxy TLS failure must not trigger origin issuer recovery.
+        kind = exceptions.ProxyError
+    elif isinstance(error, (httpx2.InvalidURL, httpx2.UnsupportedProtocol, UnicodeError)):
         kind = exceptions.InvalidURL
     elif isinstance(error, httpx2.ConnectTimeout):
         kind = exceptions.ConnectTimeout
@@ -57,7 +67,7 @@ def _requests_error(error: Exception, request: requests.PreparedRequest, *, prox
         kind = exceptions.ContentDecodingError
     else:
         kind = exceptions.RequestException
-    return kind(str(error), request=request)
+    raise kind(str(error), request=request) from error
 
 
 class HTTPX2RawResponse(Urllib3Response):
@@ -110,7 +120,7 @@ class HTTPX2RawResponse(Urllib3Response):
                         yield chunk[start : start + amt]
         except httpx2.HTTPError as exc:
             self.close()
-            raise _requests_error(exc, self._request, proxied=self._proxied) from exc
+            _raise_requests_error(exc, self._request, proxied=self._proxied)
 
     def read(self, amt: int | None = None, decode_content: bool | None = None, **kwargs: Any) -> bytes:
         # Requests uses this to drain a redirect when decoded content could not be read.
@@ -255,10 +265,7 @@ class HTTPX2Adapter(HTTPAdapter):
             )
             response = self._transports[key].handle_request(wire_request)
         except (httpx2.HTTPError, httpx2.InvalidURL, UnicodeError) as exc:
-            if proxy_tls_failed:
-                # Do not run the origin's AIA recovery (which opens an origin TLS probe) after a proxy TLS failure.
-                raise requests.exceptions.ProxyError(str(exc), request=request) from exc
-            raise _requests_error(exc, request, proxied=proxy_url is not None) from exc
+            _raise_requests_error(exc, request, proxied=proxy_url is not None, proxy_tls_failed=proxy_tls_failed)
 
         try:
             return self.build_response(request, HTTPX2RawResponse(response, request, proxied=proxy_url is not None))

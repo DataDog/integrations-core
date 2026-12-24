@@ -5,6 +5,7 @@ import json
 import logging
 import ssl
 import sys
+import traceback
 from collections.abc import Iterator
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -24,6 +25,7 @@ from datadog_checks.base.utils.http_exceptions import (
     HTTPClientInvalidURLError,
     HTTPClientLineTooLongError,
     HTTPClientReadTimeoutError,
+    HTTPClientRequestError,
     HTTPClientSSLError,
     HTTPClientStatusError,
 )
@@ -339,6 +341,42 @@ def test_reads_translate_timeout_after_response_headers(client: HTTPClient, endp
         assert response.status_code == 200
         with pytest.raises(HTTPClientReadTimeoutError):
             next(response.iter_content(1))
+
+
+@pytest.mark.parametrize('phase', ['send', 'stream'])
+@pytest.mark.usefixtures('forbid_requests_transport')
+def test_httpx2_local_protocol_error_has_safe_diagnostics(
+    phase: str, caplog: pytest.LogCaptureFixture, mocker: MockerFixture
+):
+    import httpx2
+
+    marker = 'synthetic-protocol-marker'
+
+    class FailingStream(httpx2.SyncByteStream):
+        def __iter__(self) -> Iterator[bytes]:
+            raise httpx2.LocalProtocolError(marker)
+
+    def respond(request: httpx2.Request) -> httpx2.Response:
+        if phase == 'send':
+            raise httpx2.LocalProtocolError(marker)
+        return httpx2.Response(200, stream=FailingStream(), request=request)
+
+    mocker.patch('httpx2.HTTPTransport.handle_request', side_effect=respond)
+    mocker.patch('datadog_checks.base.utils.http.create_auth_token_handler')
+    caplog.set_level(logging.DEBUG)
+    client = create_http_client({'auth_token': {'reader': 'synthetic'}}, {}, agnostic=True, backend='httpx2')
+    try:
+        with pytest.raises(HTTPClientRequestError) as exc:
+            with client.get('http://origin.test/', stream=True) as response:
+                next(response.iter_content(1))
+        if phase == 'send':
+            assert 'Renewing auth token' in caplog.text
+        assert marker not in str(exc.value)
+        assert marker not in ''.join(traceback.format_exception(exc.value))
+        assert marker not in caplog.text
+        assert str(exc.value) == 'HTTP request could not be processed by the transport protocol'
+    finally:
+        client.close()
 
 
 @pytest.mark.integration
