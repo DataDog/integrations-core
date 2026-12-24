@@ -762,6 +762,31 @@ def test_explicitly_cleared_object_fields_do_not_restore_parent_defaults():
     }
 
 
+def test_null_optional_boolean_child_clears_parent_default_and_uses_switch_fallback():
+    flow = resolved_with_inputs(
+        "null_bool_child",
+        FlowInput(
+            name="server",
+            label="Server",
+            input_type=InputType.OBJECT,
+            required=False,
+            default={"host": "localhost", "tls": True, "verify": False},
+            fields=[
+                {"name": "host", "label": "Host", "type": "string", "required": True},
+                {"name": "tls", "label": "TLS", "type": "boolean", "required": False},
+                {"name": "verify", "label": "Verify", "type": "boolean", "required": False, "default": True},
+            ],
+        ),
+    )
+
+    assert prepare_flow_inputs(flow, {"server": {"host": "example"}}) == {
+        "server": {"host": "example", "tls": "true", "verify": "false"},
+    }
+    assert prepare_flow_inputs(flow, {"server": {"host": "example", "tls": None, "verify": None}}) == {
+        "server": {"host": "example", "tls": "false", "verify": "true"},
+    }
+
+
 def test_required_boolean_without_default_is_still_rejected_when_omitted():
     flow = resolved_with_inputs(
         "req_bool",

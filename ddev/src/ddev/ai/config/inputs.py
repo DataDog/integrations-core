@@ -429,7 +429,11 @@ def _prepare_object_value(
 
         raw_child = raw_value[child.name]
         if raw_child is None:
-            field_values[child.name] = None
+            field_values[child.name] = (
+                default_boolean_value(child.default)
+                if not child.required and child.input_type is InputType.BOOLEAN
+                else None
+            )
             missing_reasons[child.name] = "required field cannot be null"
             continue
 
