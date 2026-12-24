@@ -30,6 +30,7 @@ if TYPE_CHECKING:
 DATADOG_AGENT_OWNER = 'DataDog'
 DATADOG_AGENT_REPO = 'datadog-agent'
 DATADOG_AGENT_DEFAULT_BRANCH = 'main'
+DATADOG_AGENT_PR_LABELS = ('qa/no-code-change', 'changelog/no-changelog')
 RELEASE_JSON_PATH = 'release.json'
 UPDATE_BUILD_AGENT_YAML_WORKFLOW = 'update-build-agent-yaml.yml'
 # The dd-octo-sts policy grants PR-writing credentials only to this workflow on master.
@@ -510,7 +511,7 @@ def _open_datadog_agent_bump_pr(
                 f'against `{agent_base_branch}`...'
             )
             pr_url = await _create_agent_bump_pr(
-                client, agent_base_branch, base_sha, head_branch, commit_sha, title, pr_body, draft=is_fallback
+                app, client, agent_base_branch, base_sha, head_branch, commit_sha, title, pr_body, draft=is_fallback
             )
             return agent_base_branch, pr_url
 
@@ -550,6 +551,7 @@ async def _resolve_agent_base_branch(client: AsyncGitHubClient, target_branch: s
 
 
 async def _create_agent_bump_pr(
+    app: Application,
     client: AsyncGitHubClient,
     base_branch: str,
     base_sha: str,
@@ -575,10 +577,11 @@ async def _create_agent_bump_pr(
     )
 
     draft_flag = ' --draft' if draft else ''
+    label_flags = ''.join(f' --label {shlex.quote(label)}' for label in DATADOG_AGENT_PR_LABELS)
     gh_command = (
         f'gh pr create --repo {DATADOG_AGENT_OWNER}/{DATADOG_AGENT_REPO}{draft_flag} '
         f'--base {base_branch} --head {head_branch} '
-        f'--title {shlex.quote(title)} --body {shlex.quote(body)}'
+        f'--title {shlex.quote(title)} --body {shlex.quote(body)}{label_flags}'
     )
 
     current = await client.get_content(DATADOG_AGENT_OWNER, DATADOG_AGENT_REPO, RELEASE_JSON_PATH, ref=base_sha)
@@ -634,6 +637,7 @@ async def _create_agent_bump_pr(
                 draft=draft,
                 retry=retry_policy,
             )
+            pr_number, pr_url = pr.data.number, pr.data.html_url
         except httpx.HTTPStatusError as e:
             # A 422 can be GitHub reporting a duplicate of a retried create whose first attempt
             # actually went through, so resolve it to the existing PR instead of failing.
@@ -644,12 +648,27 @@ async def _create_agent_bump_pr(
                     DATADOG_AGENT_OWNER, DATADOG_AGENT_REPO, head=f'{DATADOG_AGENT_OWNER}:{head_branch}'
                 )
             except httpx.HTTPError:
-                pass
-            else:
-                if pulls.data:
-                    return pulls.data[0].html_url
-            raise
-    return pr.data.html_url
+                raise e from None
+            if not pulls.data:
+                raise
+            pr_number, pr_url = pulls.data[0].number, pulls.data[0].html_url
+
+    try:
+        await client.add_labels_to_issue(
+            DATADOG_AGENT_OWNER,
+            DATADOG_AGENT_REPO,
+            pr_number,
+            list(DATADOG_AGENT_PR_LABELS),
+            retry=retry_policy,
+        )
+    except GitHubAuthenticationError:
+        raise
+    except (httpx.HTTPError, ValidationError) as e:
+        labels = ', '.join(f'`{label}`' for label in DATADOG_AGENT_PR_LABELS)
+        app.display_warning(
+            f'Created {pr_url}, but could not add labels ({labels}): {e}\nAdd them manually on the PR before merging.'
+        )
+    return pr_url
 
 
 def _bump_integrations_core_version(content: str, commit_sha: str) -> str | None:

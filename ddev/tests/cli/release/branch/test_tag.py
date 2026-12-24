@@ -648,10 +648,25 @@ def test_agent_pr_final_tag_targets_release_branch_and_bumps_pin(ddev, agent_pr,
 
     _assert_tag_pushed(agent_pr, result, '7.56.0')
     assert fake_async_github.last_call('create_pull_request').kwargs['base'] == '7.56.x'
+    label_call = fake_async_github.last_call('add_labels_to_issue')
+    assert label_call.kwargs['labels'] == ['qa/no-code-change', 'changelog/no-changelog']
     # The committed release.json pins the integrations-core commit SHA the tag was placed on,
     # not the tag name.
     assert _committed_agent_pin(fake_async_github) == RESOLVED_COMMIT_SHA
     assert 'Datadog-agent bump PR: ' in result.output
+
+
+def test_agent_pr_label_failure_warns_and_still_pushes_tag(ddev, agent_pr, fake_async_github):
+    """Once the PR exists, a label-API failure must warn and still push the tag rather than
+    aborting and leaving an open PR with no tag."""
+    fake_async_github.mock_response('add_labels_to_issue', _http_status_error(500, method='POST'))
+
+    result = _run_final_tag(ddev)
+
+    _assert_tag_pushed(agent_pr, result, '7.56.0')
+    assert 'could not add labels' in result.output
+    assert '`qa/no-code-change`' in result.output
+    assert '`changelog/no-changelog`' in result.output
 
 
 def test_agent_pr_pins_the_ref_commit_not_the_branch_tip(ddev, agent_pr, fake_async_github):
