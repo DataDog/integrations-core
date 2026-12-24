@@ -5,7 +5,7 @@
 import json
 import os
 import re
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from datetime import timedelta
 from pathlib import Path
 from typing import Any, Unpack
@@ -22,7 +22,10 @@ from datadog_checks.base.utils.http_protocol import HTTPHeaders, HTTPRequestOpti
 from datadog_checks.dev import docker_run
 from datadog_checks.dev.conditions import CheckDockerLogs
 from datadog_checks.dev.fs import get_here
+from datadog_checks.dev.ssh_tunnel import socks_proxy as legacy_socks_proxy
+from datadog_checks.dev.terraform import terraform_run as legacy_terraform_run
 from datadog_checks.openstack_controller import OpenStackControllerCheck
+from tests.legacy.common import USE_OPENSTACK_SANDBOX
 
 from .endpoints import IRONIC_ENDPOINTS, NOVA_ENDPOINTS
 from .ssh_tunnel import socks_proxy
@@ -31,9 +34,47 @@ from .terraform import terraform_run
 USE_OPENSTACK_GCP = os.environ.get('USE_OPENSTACK_GCP')
 
 
+def _legacy_environment() -> Iterator[dict[str, Any] | tuple[dict[str, Any], dict[str, Any]]]:
+    if USE_OPENSTACK_SANDBOX:
+        with legacy_terraform_run(os.path.join(get_here(), 'legacy', 'terraform')) as outputs:
+            ip = outputs['ip']['value']
+            internal_ip = outputs['internal_ip']['value']
+            private_key = outputs['ssh_private_key']['value']
+            instance = {
+                'name': 'test',
+                'keystone_server_url': 'http://{}/identity/v3'.format(internal_ip),
+                'user': {'name': 'admin', 'password': 'labstack', 'domain': {'id': 'default'}},
+                'ssl_verify': False,
+            }
+            with legacy_socks_proxy(ip, 'ubuntu', private_key) as socks:
+                print("socks: %s", socks)
+                socks_ip, socks_port = socks
+                agent_config = {'proxy': {'http': 'socks5://{}:{}'.format(socks_ip, socks_port)}}
+                yield instance, agent_config
+    else:
+        compose_file = os.path.join(get_here(), 'legacy', 'docker', 'docker-compose.yaml')
+        conditions = [
+            CheckDockerLogs(identifier='openstack-keystone', patterns=['server running']),
+            CheckDockerLogs(identifier='openstack-nova', patterns=['server running']),
+            CheckDockerLogs(identifier='openstack-neutron', patterns=['server running']),
+            CheckDockerLogs(identifier='openstack-ironic', patterns=['server running']),
+        ]
+        with docker_run(compose_file, conditions=conditions):
+            instance = {
+                'name': 'test',
+                'keystone_server_url': 'http://127.0.0.1:8080/identity/v3',
+                'user': {'name': 'admin', 'password': 'labstack', 'domain': {'id': 'default'}},
+                'ssl_verify': False,
+            }
+            yield instance
+
+
 @pytest.fixture(scope='session')
 def dd_environment():
-    if USE_OPENSTACK_GCP:
+    # The setup runner resolves this fixture from the first runnable test, which may be a unit test.
+    if os.environ.get('OPENSTACK_E2E_LEGACY') == 'true':
+        yield from _legacy_environment()
+    elif USE_OPENSTACK_GCP:
 
         def replace_env_vars(match):
             # Extract variable name from the matched string
