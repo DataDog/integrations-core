@@ -489,17 +489,28 @@ def _open_datadog_agent_bump_pr(
     async def run() -> tuple[str, str | None]:
         async with async_github_client(token=token) as client:
             agent_base_branch, base_sha = await _resolve_agent_base_branch(client, target_branch)
-            if agent_base_branch != target_branch:
+            is_fallback = agent_base_branch == DATADOG_AGENT_DEFAULT_BRANCH
+            pr_body = body
+            if is_fallback:
                 app.display_warning(
                     f'Branch `{target_branch}` does not exist on {DATADOG_AGENT_OWNER}/{DATADOG_AGENT_REPO} yet; '
-                    f'falling back to `{agent_base_branch}`.'
+                    f'falling back to `{agent_base_branch}` (opening PR as draft).'
+                )
+                pr_body = (
+                    f'> [!WARNING]\n'
+                    f'> **Do not merge this PR into `{agent_base_branch}`.**\n'
+                    f'> `{target_branch}` did not exist on `{DATADOG_AGENT_OWNER}/{DATADOG_AGENT_REPO}` when '
+                    f'`{new_tag}` was tagged.\n'
+                    f'> Once `{target_branch}` is cut, retarget this PR to `{target_branch}` and mark it ready '
+                    f'for review.\n\n'
+                    f'{body}'
                 )
             app.display_waiting(
                 f'Opening datadog-agent PR to bump integrations-core to {new_tag} ({commit_sha}) '
                 f'against `{agent_base_branch}`...'
             )
             pr_url = await _create_agent_bump_pr(
-                client, agent_base_branch, base_sha, head_branch, commit_sha, title, body
+                client, agent_base_branch, base_sha, head_branch, commit_sha, title, pr_body, draft=is_fallback
             )
             return agent_base_branch, pr_url
 
@@ -534,17 +545,7 @@ async def _resolve_agent_base_branch(client: AsyncGitHubClient, target_branch: s
     else:
         return target_branch, base.data.object.sha
 
-    try:
-        base = await client.get_ref(DATADOG_AGENT_OWNER, DATADOG_AGENT_REPO, f'heads/{DATADOG_AGENT_DEFAULT_BRANCH}')
-    except httpx.HTTPStatusError as e:
-        if e.response.status_code != 404:  # noqa: PLR2004
-            raise
-        raise _AgentBumpPrError(
-            f'neither `{target_branch}` nor `{DATADOG_AGENT_DEFAULT_BRANCH}` could be found on datadog-agent; '
-            f'this usually means the configured GitHub token has no access to '
-            f'{DATADOG_AGENT_OWNER}/{DATADOG_AGENT_REPO}. '
-            f'Rerun the command once the token has access.'
-        ) from e
+    base = await client.get_ref(DATADOG_AGENT_OWNER, DATADOG_AGENT_REPO, f'heads/{DATADOG_AGENT_DEFAULT_BRANCH}')
     return DATADOG_AGENT_DEFAULT_BRANCH, base.data.object.sha
 
 
@@ -556,6 +557,8 @@ async def _create_agent_bump_pr(
     commit_sha: str,
     title: str,
     body: str,
+    *,
+    draft: bool = False,
 ) -> str | None:
     """Bump the pin and open the PR through `client`, returning the PR URL (None if already pinned).
 
@@ -571,8 +574,9 @@ async def _create_agent_bump_pr(
         on_status,
     )
 
+    draft_flag = ' --draft' if draft else ''
     gh_command = (
-        f'gh pr create --repo {DATADOG_AGENT_OWNER}/{DATADOG_AGENT_REPO} '
+        f'gh pr create --repo {DATADOG_AGENT_OWNER}/{DATADOG_AGENT_REPO}{draft_flag} '
         f'--base {base_branch} --head {head_branch} '
         f'--title {shlex.quote(title)} --body {shlex.quote(body)}'
     )
@@ -627,6 +631,7 @@ async def _create_agent_bump_pr(
                 head=head_branch,
                 base=base_branch,
                 body=body,
+                draft=draft,
                 retry=retry_policy,
             )
         except httpx.HTTPStatusError as e:

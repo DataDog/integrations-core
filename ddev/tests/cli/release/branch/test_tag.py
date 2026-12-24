@@ -607,13 +607,16 @@ def test_agent_pr_targets_release_branch_when_it_exists(ddev, agent_pr, fake_asy
     assert [call.kwargs['ref'] for call in fake_async_github.calls_to('get_ref')] == ['heads/7.56.x']
     # `release.json` is read at the commit SHA `get_ref` returned, not at the moving branch name.
     assert fake_async_github.last_call('get_content').kwargs['ref'] == AGENT_BASE_COMMIT_SHA
-    assert fake_async_github.last_call('create_pull_request').kwargs['base'] == '7.56.x'
+    pr_call = fake_async_github.last_call('create_pull_request')
+    assert pr_call.kwargs['base'] == '7.56.x'
+    assert pr_call.kwargs['draft'] is False
+    assert 'Do not merge' not in pr_call.kwargs['body']
     assert 'falling back to `main`' not in result.output
 
 
 def test_agent_pr_falls_back_to_main_with_warning_when_release_branch_missing(ddev, agent_pr, fake_async_github):
     """When the matching Agent release branch does not exist yet (404), fall back to `main` with a
-    warning and pin from `main`'s resolved tip SHA."""
+    warning, open the PR as a draft with retarget instructions, and pin from `main`'s tip SHA."""
     main_sha = 'b' * 40
     agent_pr.tags.return_value = []
     fake_async_github.mock_response('get_ref', _http_status_error(404, 'Not Found'), ref='heads/7.56.x')
@@ -627,10 +630,17 @@ def test_agent_pr_falls_back_to_main_with_warning_when_release_branch_missing(dd
 
     _assert_tag_pushed(agent_pr, result, '7.56.0-rc.1')
     assert [call.kwargs['ref'] for call in fake_async_github.calls_to('get_ref')] == ['heads/7.56.x', 'heads/main']
-    assert 'Branch `7.56.x` does not exist on DataDog/datadog-agent yet; falling back to `main`.' in result.output
+    assert (
+        'Branch `7.56.x` does not exist on DataDog/datadog-agent yet; falling back to `main` (opening PR as draft).'
+        in result.output
+    )
     assert fake_async_github.last_call('get_content').kwargs['ref'] == main_sha
     assert fake_async_github.last_call('create_ref').kwargs['sha'] == main_sha
-    assert fake_async_github.last_call('create_pull_request').kwargs['base'] == 'main'
+    pr_call = fake_async_github.last_call('create_pull_request')
+    assert pr_call.kwargs['base'] == 'main'
+    assert pr_call.kwargs['draft'] is True
+    assert 'Do not merge this PR into `main`' in pr_call.kwargs['body']
+    assert 'retarget this PR to `7.56.x`' in pr_call.kwargs['body']
 
 
 def test_agent_pr_final_tag_targets_release_branch_and_bumps_pin(ddev, agent_pr, fake_async_github):
@@ -687,12 +697,8 @@ def test_agent_pr_skipped_when_pin_already_matches(ddev, agent_pr, fake_async_gi
     [
         pytest.param(
             lambda fake: fake.mock_response('get_ref', _http_status_error(404, 'Not Found')),
-            (
-                'neither `7.56.x` nor `main` could be found on datadog-agent',
-                'token has no access to DataDog/datadog-agent',
-                'Rerun the command once the token has access',
-            ),
-            id='neither-branch-found-on-agent',
+            ('a datadog-agent API request failed', 'Not Found'),
+            id='default-branch-lookup-failure',
         ),
         pytest.param(
             lambda fake: fake.mock_response('create_or_update_file_contents', _http_status_error(500, method='PUT')),
