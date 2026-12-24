@@ -134,9 +134,11 @@ class PhaseOrchestrator(EventBusOrchestrator):
     async def on_initialize(self) -> None:
         """Prepare credentials before touching run state or constructing phases."""
         checkpoint_manager = CheckpointManager(self._run_paths)
-        completed, frontier = (
-            resolve_resume_state(self._resolved_flow, checkpoint_manager) if self._resume else (set(), set())
-        )
+        if self._resume is not None:
+            self._validate_run_directory()
+            completed, frontier = resolve_resume_state(self._resolved_flow, checkpoint_manager)
+        else:
+            completed, frontier = set(), set()
         self._completed_phases = set(completed)
         saved = self._resume.selection if self._resume is not None else None
         if self._resume is not None:
@@ -222,14 +224,21 @@ class PhaseOrchestrator(EventBusOrchestrator):
             if entry.phase in completed:
                 self.submit_message(PhaseTrigger(id=f"{entry.phase}_resumed", phase_id=entry.phase))
 
-    def _open_run_directory(self) -> None:
-        """Create the run directory, emptying it first on a fresh launch."""
+    def _validate_run_directory(self) -> None:
+        """Verify the run directory stays inside its validated parent and checkout."""
         root = self._run_paths.root
         parent = root.parent.resolve()
         if parent != self._run_parent:
             raise ValueError(f"Refusing to use run directory {root}: its location changed since the run started")
         if not parent.is_relative_to(self._file_access_policy.write_root):
             raise ValueError(f"Refusing to use run directory outside repository: {root}")
+        if self._resume is not None and not root.resolve().is_relative_to(parent):
+            raise ValueError(f"Refusing to resume from outside the AI run directory: {root}")
+
+    def _open_run_directory(self) -> None:
+        """Create the run directory, emptying it first on a fresh launch."""
+        self._validate_run_directory()
+        root = self._run_paths.root
         if self._resume is None:
             if root.is_symlink():
                 root.unlink()
@@ -304,17 +313,22 @@ class PhaseOrchestrator(EventBusOrchestrator):
         self._cancelled_during_finalize = False
         finalize_task = asyncio.create_task(super().finalize(exception))
         cancelled_error: asyncio.CancelledError | None = None
-        while not finalize_task.done():
-            try:
-                await asyncio.shield(finalize_task)
-            except asyncio.CancelledError as error:
-                if finalize_task.cancelled():
-                    raise
-                cancelled_error = error
-                self._cancelled_during_finalize = True
-                if finalize_task.done():
-                    break
-        await finalize_task
+        try:
+            while not finalize_task.done():
+                try:
+                    await asyncio.shield(finalize_task)
+                except asyncio.CancelledError as error:
+                    if finalize_task.cancelled():
+                        raise
+                    cancelled_error = error
+                    self._cancelled_during_finalize = True
+                    if finalize_task.done():
+                        break
+            await finalize_task
+        except Exception as error:
+            if cancelled_error is not None:
+                raise cancelled_error from error
+            raise
         if cancelled_error is not None:
             if self._outcome is None or self._outcome.status is RunOutcomeStatus.SUCCEEDED:
                 self._outcome = RunOutcome(status=RunOutcomeStatus.CANCELLED)

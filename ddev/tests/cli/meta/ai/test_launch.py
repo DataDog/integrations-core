@@ -681,3 +681,116 @@ async def test_run_flow_cancellation_interrupts_stalled_timeout_observer(tmp_pat
 
     assert observer_cancelled.is_set()
     assert close_calls == 1
+
+
+@pytest.mark.parametrize("redirect_when", ["before-run", "during-preflight"])
+async def test_resume_refuses_flow_directory_redirect(
+    tmp_path: Path, tmp_path_factory: pytest.TempPathFactory, monkeypatch, redirect_when: str
+):
+    """Redirecting a resumed flow directory after preparation or during preflight must be refused without writes."""
+    import shutil
+
+    from ddev.ai.runtime.resources import RunResources
+
+    outside = tmp_path_factory.mktemp("outside-resume")
+    outside_keep = outside / "outside-keep.txt"
+    outside_keep.write_text("untouched", encoding="utf-8")
+
+    provider_registry, _ = _provider_registry()
+    saved = RunModelSelection(route=RunRoute(Route.DIRECT, Route.DIRECT), agents={})
+    flow = _deterministic_flow()
+    prepared = make_prepared_launch(
+        tmp_path,
+        {"DeterministicPhase": OkPhase},
+        provider_registry=provider_registry,
+        resume=True,
+        resume_config=ResumeConfiguration(flow=flow, registry=provider_registry, selection=saved),
+    )
+    prepared.run_paths.root.mkdir(parents=True)
+    orig_keep = prepared.run_paths.root / "orig.txt"
+    orig_keep.write_text("original", encoding="utf-8")
+
+    def redirect_run_dir() -> None:
+        shutil.rmtree(prepared.run_paths.root)
+        prepared.run_paths.root.symlink_to(outside, target_is_directory=True)
+
+    preflight_calls = 0
+    original_prepare = RunResources.prepare
+
+    async def tracked_prepare(self: RunResources, *args: Any, **kwargs: Any) -> Any:
+        nonlocal preflight_calls
+        preflight_calls += 1
+        result = await original_prepare(self, *args, **kwargs)
+        if redirect_when == "during-preflight":
+            redirect_run_dir()
+        return result
+
+    monkeypatch.setattr(RunResources, "prepare", tracked_prepare)
+
+    if redirect_when == "before-run":
+        redirect_run_dir()
+
+    outcome = await run_flow(prepared, grace_period=0.05)
+
+    assert outcome.status is RunOutcomeStatus.FAILED
+    assert outcome.error is not None
+    assert "outside the AI run directory" in str(outcome.error)
+    assert preflight_calls == (0 if redirect_when == "before-run" else 1)
+    assert outside_keep.read_text(encoding="utf-8") == "untouched"
+    assert not (outside / "checkpoints.yaml").exists()
+    assert not (outside / "model-selection.json").exists()
+
+
+async def test_run_flow_propagates_timeout_cancellation_when_cleanup_fails(tmp_path: Path, monkeypatch):
+    """When outer asyncio.timeout expires during a failing close, TimeoutError propagates and outcome stays FAILED."""
+    from ddev.ai.runtime.orchestrator import PhaseOrchestrator
+    from ddev.ai.runtime.resources import RunResources
+
+    prepared = make_prepared_launch(tmp_path, {"DeterministicPhase": OkPhase})
+    created: list[PhaseOrchestrator] = []
+    close_calls = 0
+    close_entered = asyncio.Event()
+    release_close = asyncio.Event()
+    cleanup_error = RuntimeError("cleanup boom")
+
+    original_build = launch_module.build_orchestrator
+
+    def capturing_build(*args: Any, **kwargs: Any) -> PhaseOrchestrator:
+        orchestrator = original_build(*args, **kwargs)
+        created.append(orchestrator)
+        return orchestrator
+
+    async def failing_close(self: RunResources) -> None:
+        nonlocal close_calls
+        close_calls += 1
+        close_entered.set()
+        await release_close.wait()
+        raise cleanup_error
+
+    monkeypatch.setattr(launch_module, "build_orchestrator", capturing_build)
+    monkeypatch.setattr(RunResources, "close", failing_close)
+
+    deadline_holder: list[asyncio.Timeout] = []
+
+    async def expire_during_close() -> None:
+        await close_entered.wait()
+        deadline_holder[0].reschedule(asyncio.get_running_loop().time())
+        await asyncio.sleep(0)
+        release_close.set()
+
+    trigger = asyncio.create_task(expire_during_close())
+    try:
+        async with asyncio.timeout(5):
+            with pytest.raises(TimeoutError):
+                async with asyncio.timeout(None) as deadline:
+                    deadline_holder.append(deadline)
+                    await run_flow(prepared, grace_period=0.05)
+    finally:
+        release_close.set()
+        await trigger
+
+    assert close_calls == 1
+    assert len(created) == 1
+    assert created[0].outcome is not None
+    assert created[0].outcome.status is RunOutcomeStatus.FAILED
+    assert created[0].outcome.error is cleanup_error
