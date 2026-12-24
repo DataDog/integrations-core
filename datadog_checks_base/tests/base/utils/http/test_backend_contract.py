@@ -201,6 +201,16 @@ def test_unknown_backend_fails_instead_of_falling_back():
         check.create_http_client()
 
 
+def test_httpx2_rejects_certificate_pinning_at_selection(monkeypatch: pytest.MonkeyPatch):
+    monkeypatch.setitem(sys.modules, 'datadog_checks.base.utils.httpx2_adapter', None)
+    fingerprint = 'a' * 40
+
+    with pytest.raises(ConfigurationError, match='httpx2.*tls_server_fingerprint.*Requests') as exc:
+        create_http_client({}, {}, agnostic=True, backend='httpx2', tls_server_fingerprint=fingerprint)
+
+    assert fingerprint not in str(exc.value)
+
+
 @pytest.fixture(params=[(True, False), (False, True)], ids=['configured', 'injection-still-active'])
 def boringssl_mode(
     request: pytest.FixtureRequest, datadog_agent: DatadogAgentStub, monkeypatch: pytest.MonkeyPatch

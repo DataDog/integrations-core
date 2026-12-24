@@ -21,7 +21,8 @@ from ddev.ai.phases.registry import PhaseRegistry
 from ddev.ai.run_events import RunEvents
 from ddev.ai.runtime.checkpoints import CheckpointManager, CheckpointStatus
 from ddev.ai.runtime.notices import RunErrored
-from ddev.ai.runtime.orchestrator import PhaseOrchestrator
+from ddev.ai.runtime.orchestrator import PhaseOrchestrator, RunOutcomeStatus
+from ddev.ai.runtime.run_paths import RunPaths
 from ddev.ai.runtime.tokens import DirectTokenProducer
 from ddev.ai.tools.fs.file_access_policy import FileAccessPolicy
 from ddev.event_bus.exceptions import FatalProcessingError, HookName, OrchestratorHookError
@@ -98,14 +99,14 @@ def make_orchestrator(file_access_policy, provider_registry, tmp_path):
         if overrides.pop("resume", False):
             resume = engine.resolve_resume(
                 flow_name,
-                tmp_path,
+                RunPaths(tmp_path / "run").model_selection_file,
                 SimpleNamespace(anthropic_api_key="test", use_ai_gateway=False, models_catalog=None),
             )
         kwargs: dict[str, Any] = {
             "resume": resume,
             "resolved_flow": resolved,
             "phase_registry": registry,
-            "checkpoint_path": tmp_path / "checkpoints.yaml",
+            "run_paths": RunPaths(tmp_path / "run"),
             "runtime_variables": {},
             "provider_registry": provider_registry,
             "file_access_policy": file_access_policy,
@@ -256,19 +257,19 @@ def test_run_executes_phases_in_dependency_order(tmp_path, make_orchestrator):
             executed.append(self._phase_id)
             return PhaseOutcome(memory_text=f"{self._phase_id} done")
 
-    checkpoint_path = tmp_path / "checkpoints.yaml"
+    run_paths = RunPaths(tmp_path / "run")
     orchestrator, _, _ = make_orchestrator(
         core,
         grace_period=0.1,
         register_phases={"RecordingPhase": RecordingPhase},
-        checkpoint_path=checkpoint_path,
+        run_paths=run_paths,
     )
 
     orchestrator.run()  # must not raise
 
     assert executed == ["a", "b"]
 
-    mgr = CheckpointManager(checkpoint_path)
+    mgr = CheckpointManager(run_paths)
     checkpoints = mgr.read()
     assert checkpoints["a"].status == CheckpointStatus.SUCCESS
     assert checkpoints["b"].status == CheckpointStatus.SUCCESS
@@ -329,7 +330,7 @@ def linear_flow(tmp_path):
 
 
 def _write_checkpoints(flow_dir: Path, statuses: dict[str, dict]) -> None:
-    manager = CheckpointManager(flow_dir / "checkpoints.yaml")
+    manager = CheckpointManager(RunPaths(flow_dir / "run"))
     for phase_id, data in statuses.items():
         manager.write_phase_checkpoint(phase_id, make_checkpoint(CheckpointStatus(data["status"]), data))
 
@@ -415,8 +416,105 @@ async def test_no_resume_ignores_checkpoints(linear_flow, make_orchestrator):
     assert ids == [None]  # only the initial trigger, no resume triggers
 
 
+async def test_resume_keeps_run_artifacts_and_gets_its_own_execution_directory(linear_flow, make_orchestrator):
+    """A resume must see the tool files kept for the run, but write per-execution files apart from earlier ones."""
+    launch, _, _ = make_orchestrator(linear_flow)
+    await launch.on_initialize()
+    _write_checkpoints(linear_flow, {"a": {"status": "success"}})
+    resume, _, _ = make_orchestrator(linear_flow, resume=True)
+    await resume.on_initialize()
+
+    launched, resumed = launch._resources.artifacts, resume._resources.artifacts
+    assert launched.run == resumed.run
+    assert launched.execution != resumed.execution
+    assert launched.execution.parent == resumed.execution.parent
+
+
+# ---------------------------------------------------------------------------
+# Run directory
+# ---------------------------------------------------------------------------
+
+
+async def test_fresh_launch_clears_only_its_own_run_directory(linear_flow, make_orchestrator):
+    """A fresh launch must not inherit the previous run's checkpoints or memory, nor touch other runs."""
+    run_paths = RunPaths(linear_flow / "runs" / "demo")
+    CheckpointManager(run_paths).write_phase_checkpoint("a", make_checkpoint(CheckpointStatus.SUCCESS))
+    run_paths.memory_file("a").write_text("previous run")
+    sibling = linear_flow / "runs" / "other" / "keep.txt"
+    sibling.parent.mkdir()
+    sibling.write_text("keep")
+    orchestrator, _, _ = make_orchestrator(linear_flow, run_paths=run_paths)
+
+    await orchestrator.on_initialize()
+
+    assert CheckpointManager(run_paths).read() == {}
+    assert not run_paths.memory_file("a").exists()
+    assert sibling.read_text() == "keep"
+
+
+async def test_resume_keeps_the_run_directory(linear_flow, make_orchestrator):
+    """A resume continues from the files the earlier launch left, so none of them may be removed."""
+    _write_checkpoints(linear_flow, {"a": {"status": "success"}})
+    memory = RunPaths(linear_flow / "run").memory_file("a")
+    memory.write_text("kept")
+    orchestrator, _, _ = make_orchestrator(linear_flow, resume=True)
+
+    await orchestrator.on_initialize()
+
+    assert memory.read_text() == "kept"
+    assert set(CheckpointManager(RunPaths(linear_flow / "run")).read()) == {"a"}
+
+
+async def test_fresh_launch_replaces_a_symlinked_run_directory_without_following_it(
+    linear_flow, make_orchestrator, tmp_path_factory
+):
+    outside = tmp_path_factory.mktemp("outside")
+    (outside / "keep.txt").write_text("keep")
+    run_paths = RunPaths(linear_flow / "run")
+    run_paths.root.symlink_to(outside, target_is_directory=True)
+    orchestrator, _, _ = make_orchestrator(linear_flow, run_paths=run_paths)
+
+    await orchestrator.on_initialize()
+
+    assert (outside / "keep.txt").read_text() == "keep"
+    assert run_paths.root.is_dir() and not run_paths.root.is_symlink()
+
+
+@pytest.mark.parametrize("resume", [False, True], ids=["fresh", "resume"])
+@pytest.mark.parametrize(
+    "redirect_before_setup, reason",
+    [(True, "outside repository"), (False, "location changed")],
+    ids=["before-setup", "after-setup"],
+)
+async def test_launch_refuses_a_redirected_run_parent(
+    linear_flow, make_orchestrator, tmp_path_factory, resume: bool, redirect_before_setup: bool, reason: str
+):
+    """A redirected parent must not authorize cleanup or writes outside the repository."""
+    outside = tmp_path_factory.mktemp("outside")
+    keep = outside / "demo" / "keep.txt"
+    keep.parent.mkdir()
+    keep.write_text("keep")
+    runs = linear_flow / "runs"
+    if redirect_before_setup:
+        runs.symlink_to(outside, target_is_directory=True)
+    else:
+        runs.mkdir()
+    orchestrator, _, _ = make_orchestrator(linear_flow, run_paths=RunPaths(runs / "demo"), resume=resume)
+    if not redirect_before_setup:
+        runs.rmdir()
+        runs.symlink_to(outside, target_is_directory=True)
+
+    with pytest.raises(ValueError, match=reason):
+        await orchestrator.on_initialize()
+
+    assert list(keep.parent.iterdir()) == [keep]
+    assert keep.read_text() == "keep"
+
+
 async def test_resume_corrupt_checkpoints_raises_flow_config_error(linear_flow, make_orchestrator):
-    (linear_flow / "checkpoints.yaml").write_text("{ not: valid: yaml", encoding="utf-8")
+    run_paths = RunPaths(linear_flow / "run")
+    run_paths.root.mkdir()
+    run_paths.checkpoints_file.write_text("{ not: valid: yaml", encoding="utf-8")
     orchestrator, _, _ = make_orchestrator(linear_flow, resume=True)
     with pytest.raises(ConfigError, match="Cannot resume"):
         await orchestrator.on_initialize()
@@ -445,3 +543,274 @@ async def test_resume_closure_independent_of_flow_declaration_order(tmp_path, ma
     processors = orchestrator._subscribers.get(PhaseTrigger, [])
     assert {p.name for p in processors} == {"c"}  # a and b skipped, c is the frontier
     assert processors[0]._is_resume_frontier is True
+
+
+class OkPhase(Phase):
+    async def execute(self, context: dict[str, Any]) -> PhaseOutcome:
+        return PhaseOutcome(memory_text="ok")
+
+
+def _make_phase_orchestrator(
+    tmp_path: Path,
+    make_orchestrator: Any,
+    phases: list[tuple[str, type[Phase], list[str]]],
+    *,
+    flow_name: str = "demo",
+    **overrides: Any,
+) -> PhaseOrchestrator:
+    lines: list[str] = []
+    register_phases: dict[str, type[Phase]] = {}
+    for phase_id, phase_cls, _ in phases:
+        cls_name = phase_cls.__name__
+        register_phases[cls_name] = phase_cls
+        lines.append(f"- type: phase\n  config:\n    name: {phase_id}\n    class: {cls_name}\n")
+    lines.append(f"- type: flow\n  config:\n    name: {flow_name}\n    flow:\n")
+    for phase_id, _, deps in phases:
+        lines.append(f"      - phase: {phase_id}\n")
+        if deps:
+            lines.append(f"        dependencies: [{', '.join(deps)}]\n")
+    flow_dir = tmp_path / flow_name
+    write(flow_dir / f"{flow_name}.yaml", "".join(lines))
+    overrides.setdefault("grace_period", 0.05)
+    orchestrator, _, _ = make_orchestrator(
+        flow_dir,
+        flow_name=flow_name,
+        register_phases=register_phases,
+        **overrides,
+    )
+    return orchestrator
+
+
+async def test_outcome_is_succeeded_even_after_recovered_child_error(tmp_path, make_orchestrator):
+    """A recovered child AgentErrored notice must not turn a completed run into a failed outcome."""
+    from ddev.ai.agent.scope import AgentRole, AgentScope
+    from ddev.ai.react.notices import AgentErrored
+
+    class RecoveringPhase(Phase):
+        async def execute(self, context: dict[str, Any]) -> PhaseOutcome:
+            scope = AgentScope(owner_id="child", role=AgentRole.SUBAGENT, phase_id=self._phase_id)
+            await self._events.notify(AgentErrored(scope, RuntimeError("transient child error")))
+            return PhaseOutcome(memory_text="recovered")
+
+    orchestrator = _make_phase_orchestrator(tmp_path, make_orchestrator, [("a", RecoveringPhase, [])])
+
+    await orchestrator.run_async()
+
+    assert orchestrator.outcome is not None
+    assert orchestrator.outcome.status is RunOutcomeStatus.SUCCEEDED
+    assert orchestrator.outcome.failed_phase is None
+    assert orchestrator.outcome.error is None
+
+
+async def test_outcome_is_timed_out_when_run_async_returns_normally(tmp_path, make_orchestrator):
+    """A timeout returns normally from run_async() but must record TIMED_OUT after cleanup, not SUCCEEDED."""
+    import asyncio
+
+    from ddev.event_bus.orchestrator import OrchestratorTimeout
+
+    class SlowPhase(Phase):
+        async def execute(self, context: dict[str, Any]) -> PhaseOutcome:
+            await asyncio.sleep(5)
+            return PhaseOutcome(memory_text="never")
+
+    orchestrator = _make_phase_orchestrator(
+        tmp_path,
+        make_orchestrator,
+        [("a", SlowPhase, [])],
+        runtime_variables={"max_timeout": "0.15"},
+    )
+
+    await orchestrator.run_async()
+
+    assert orchestrator.outcome is not None
+    assert orchestrator.outcome.status is RunOutcomeStatus.TIMED_OUT
+    assert isinstance(orchestrator.outcome.error, OrchestratorTimeout)
+    assert orchestrator.outcome.failed_phase is None
+
+
+async def test_outcome_is_cancelled_on_shutdown_and_task_cancellation(tmp_path, make_orchestrator):
+    """Both signal-style shutdown cancellation and task cancellation record CANCELLED after cleanup."""
+    import asyncio
+
+    from ddev.event_bus.shutdown import ShutdownRequest
+
+    started = asyncio.Event()
+
+    class BlockingPhase(Phase):
+        async def execute(self, context: dict[str, Any]) -> PhaseOutcome:
+            started.set()
+            await asyncio.sleep(5)
+            return PhaseOutcome(memory_text="never")
+
+    # 1. Shutdown request returning normally
+    orchestrator = _make_phase_orchestrator(tmp_path, make_orchestrator, [("a", BlockingPhase, [])])
+    async with asyncio.timeout(5):
+        task = asyncio.create_task(orchestrator.run_async())
+        await started.wait()
+        orchestrator.request_shutdown(ShutdownRequest.cancelled())
+        await task
+    assert orchestrator.outcome is not None
+    assert orchestrator.outcome.status is RunOutcomeStatus.CANCELLED
+
+    # 2. Task cancellation propagating CancelledError
+    started.clear()
+    orchestrator2 = _make_phase_orchestrator(tmp_path, make_orchestrator, [("a", BlockingPhase, [])], flow_name="demo2")
+    async with asyncio.timeout(5):
+        task2 = asyncio.create_task(orchestrator2.run_async())
+        await started.wait()
+        task2.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task2
+    assert orchestrator2.outcome is not None
+    assert orchestrator2.outcome.status is RunOutcomeStatus.CANCELLED
+
+
+async def test_outcome_is_failed_when_phase_or_cleanup_fails(tmp_path, make_orchestrator):
+    """Neither a terminal phase failure nor a resource cleanup failure can report SUCCEEDED."""
+
+    class FailingPhase(Phase):
+        async def execute(self, context: dict[str, Any]) -> PhaseOutcome:
+            raise RuntimeError("phase boom")
+
+    orchestrator = _make_phase_orchestrator(tmp_path, make_orchestrator, [("a", FailingPhase, [])])
+    with pytest.raises(RuntimeError, match="phase boom"):
+        await orchestrator.run_async()
+    assert orchestrator.outcome is not None
+    assert orchestrator.outcome.status is RunOutcomeStatus.FAILED
+    assert orchestrator.outcome.failed_phase == "a"
+    assert isinstance(orchestrator.outcome.error, RuntimeError)
+
+    # Cleanup failure on an otherwise successful run
+    orchestrator2 = _make_phase_orchestrator(tmp_path, make_orchestrator, [("ok_phase", OkPhase, [])], flow_name="ok")
+
+    async def broken_close() -> None:
+        raise RuntimeError("cleanup boom")
+
+    original_init = orchestrator2.on_initialize
+
+    async def init_with_broken_close() -> None:
+        await original_init()
+        assert orchestrator2._resources is not None
+        orchestrator2._resources.close = broken_close  # type: ignore[method-assign]
+
+    orchestrator2.on_initialize = init_with_broken_close  # type: ignore[method-assign]
+
+    with pytest.raises(FatalProcessingError):
+        await orchestrator2.run_async()
+    assert orchestrator2.outcome is not None
+    assert orchestrator2.outcome.status is RunOutcomeStatus.FAILED
+    assert isinstance(orchestrator2.outcome.error, RuntimeError)
+    assert "cleanup boom" in str(orchestrator2.outcome.error)
+
+
+async def test_outcome_is_failed_when_phase_raises_cancelled_error_without_run_shutdown(tmp_path, make_orchestrator):
+    """A phase raising CancelledError without a run-wide shutdown must not report SUCCEEDED."""
+    import asyncio
+
+    dependent_ran = False
+
+    class SelfCancellingPhase(Phase):
+        async def execute(self, context: dict[str, Any]) -> PhaseOutcome:
+            raise asyncio.CancelledError("phase cancelled internally")
+
+    class DependentPhase(Phase):
+        async def execute(self, context: dict[str, Any]) -> PhaseOutcome:
+            nonlocal dependent_ran
+            dependent_ran = True
+            return PhaseOutcome(memory_text="should not run")
+
+    orchestrator = _make_phase_orchestrator(
+        tmp_path,
+        make_orchestrator,
+        [("a", SelfCancellingPhase, []), ("b", DependentPhase, ["a"])],
+    )
+
+    await orchestrator.run_async()
+
+    assert dependent_ran is False
+    assert CheckpointManager(RunPaths(tmp_path / "run")).read() == {}
+    assert orchestrator.outcome is not None
+    assert orchestrator.outcome.status is RunOutcomeStatus.FAILED
+    assert orchestrator.outcome.error is not None
+    assert "a, b" in str(orchestrator.outcome.error)
+
+
+@pytest.mark.parametrize(
+    "cancel_when",
+    ["during-drain", "after-on-finalize"],
+    ids=["repeated-cancel-during-drain", "cancel-as-finalize-completes"],
+)
+async def test_cancellation_during_finalize_finishes_cleanup_and_records_outcome(
+    tmp_path, make_orchestrator, cancel_when
+):
+    """Cancelling while draining or as finalize completes runs cleanup once, records CANCELLED, and propagates."""
+    import asyncio
+
+    orchestrator = _make_phase_orchestrator(tmp_path, make_orchestrator, [("a", OkPhase, [])])
+
+    drain_entered = asyncio.Event()
+    release_drain = asyncio.Event()
+    close_calls = 0
+
+    original_drain = orchestrator._drain_executor
+    original_init = orchestrator.on_initialize
+    original_on_finalize = orchestrator.on_finalize
+
+    async def init_with_tracked_close() -> None:
+        await original_init()
+        assert orchestrator._resources is not None
+        original_close = orchestrator._resources.close
+
+        async def tracked_close() -> None:
+            nonlocal close_calls
+            close_calls += 1
+            await original_close()
+
+        orchestrator._resources.close = tracked_close  # type: ignore[method-assign]
+
+    orchestrator.on_initialize = init_with_tracked_close  # type: ignore[method-assign]
+
+    if cancel_when == "during-drain":
+
+        async def blocking_drain() -> None:
+            drain_entered.set()
+            await release_drain.wait()
+            await original_drain()
+
+        orchestrator._drain_executor = blocking_drain  # type: ignore[method-assign]
+
+    task: asyncio.Task[None] | None = None
+
+    if cancel_when == "after-on-finalize":
+
+        async def cancelling_on_finalize(exception: Exception | None) -> None:
+            await original_on_finalize(exception)
+            assert orchestrator.outcome is not None
+            assert orchestrator.outcome.status is RunOutcomeStatus.SUCCEEDED
+            assert task is not None
+            # Cancel the outer task after on_finalize finishes, with no further await,
+            # so finalize_task completes before the outer shield handles CancelledError.
+            assert task.cancel("cancel after on_finalize") is True
+
+        orchestrator.on_finalize = cancelling_on_finalize  # type: ignore[method-assign]
+
+    async with asyncio.timeout(5):
+        task = asyncio.create_task(orchestrator.run_async())
+        if cancel_when == "during-drain":
+            await drain_entered.wait()
+            # Repeated caller cancellations while draining must not return early or close resources early.
+            assert task.cancel("first cancel") is True
+            await asyncio.sleep(0)
+            assert task.cancel("second cancel") is True
+            await asyncio.sleep(0)
+            assert not task.done()
+            assert close_calls == 0
+            assert orchestrator.outcome is None
+            release_drain.set()
+
+        with pytest.raises(asyncio.CancelledError):
+            await task
+
+    assert close_calls == 1
+    assert orchestrator.outcome is not None
+    assert orchestrator.outcome.status is RunOutcomeStatus.CANCELLED

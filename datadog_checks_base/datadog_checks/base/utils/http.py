@@ -39,6 +39,7 @@ from .headers import get_default_headers, update_headers
 from .headers import get_header as get_header_value
 from .headers import set_header as set_header_value
 from .http_exceptions import (
+    HTTPClientInvalidURLError,
     HTTPClientLineTooLongError,
     HTTPClientRequestError,
     HTTPClientSSLError,
@@ -530,6 +531,7 @@ class RequestsWrapper(object):
         '_tls_server_name',
         '_tls_verify_proxy',
         '_tls_client_cert_error',
+        '_tls_server_fingerprint',
         'tls_use_host_header',
         'ignore_tls_warning',
         'log_requests',
@@ -559,8 +561,12 @@ class RequestsWrapper(object):
         tls_server_name: str | None = None,
         tls_verify_proxy: bool = False,
         tls_client_cert_error: type[Exception] | None = None,
+        tls_server_fingerprint: str | None = None,
         auth_token_validator: Callable[[Any], None] | None = None,
     ):
+        if tls_server_fingerprint is not None and not re.fullmatch(r'[0-9a-fA-F]{40}', tls_server_fingerprint):
+            raise ValueError('TLS server fingerprint must contain 40 hexadecimal digits')
+        self._tls_server_fingerprint = tls_server_fingerprint
         self._agnostic = agnostic
         self._tls_server_name = tls_server_name
         self._tls_verify_proxy = tls_verify_proxy
@@ -851,6 +857,19 @@ class RequestsWrapper(object):
         return self._request('options', url, options)
 
     def _request(self, method, url, options):
+        pinned = self._tls_server_fingerprint is not None
+        if pinned:
+            if not url.startswith('https://'):
+                raise HTTPClientInvalidURLError('A pinned TLS request requires HTTPS')
+            if self.auth_token_handler is not None:
+                raise HTTPClientRequestError('A pinned TLS request cannot use a separate auth token handler')
+            if options.get('cert') is not None or any(
+                self.tls_config.get(key) is not None
+                for key in ('tls_cert', 'tls_private_key', 'tls_private_key_password')
+            ):
+                raise HTTPClientRequestError('A pinned TLS request cannot use a client certificate or private key')
+            # Keep credential-bearing requests on the direct pinned connection only.
+            options.update(allow_redirects=False, proxies={}, persist=False)
         if self.log_requests:
             self.logger.debug('Sending %s request to %s', method.upper(), url)
 
@@ -880,6 +899,10 @@ class RequestsWrapper(object):
                 stack.enter_context(hook())
 
             session = self.session if persist else self._create_session()
+            if pinned:
+                stack.callback(session.close)
+                session.trust_env = False
+                session.proxies = {}
             if url.startswith('https'):
                 self._mount_https_adapter(session, ChainMap(get_tls_config_from_options(new_options), self.tls_config))
             request_method = getattr(session, method)
@@ -920,7 +943,7 @@ class RequestsWrapper(object):
             try:
                 response = request_method(url, **new_options)
             except SSLError as e:
-                if self.aia_chasing_max_depth <= 0:
+                if self._tls_server_fingerprint is not None or self.aia_chasing_max_depth <= 0:
                     raise e
                 self.logger.debug(
                     'AIA chasing: request to `%s` failed with an SSLError (%s); attempting to recover missing '
@@ -1155,6 +1178,7 @@ class RequestsWrapper(object):
             server_name=self._tls_server_name,
             verify_proxy=self._tls_verify_proxy,
             client_cert_error=self._tls_client_cert_error,
+            tls_server_fingerprint=self._tls_server_fingerprint,
         )
 
 
@@ -1170,9 +1194,12 @@ def create_http_client(
     tls_server_name: str | None = None,
     tls_verify_proxy: bool = False,
     tls_client_cert_error: type[Exception] | None = None,
+    tls_server_fingerprint: str | None = None,
     auth_token_validator: Callable[[Any], None] | None = None,
 ) -> HTTPClient:
     """Create an HTTP client from integration settings.
+
+    See [Advanced TLS options](https://datadoghq.dev/integrations-core/developer/base/http/#advanced-tls-options).
 
     Parameters:
         instance: Settings for a single check instance.
@@ -1185,12 +1212,15 @@ def create_http_client(
         tls_server_name: Override the origin TLS name unless Host-header mode is active.
         tls_verify_proxy: Verify HTTPS proxies separately using system trust.
         tls_client_cert_error: Exception type for local client certificate or key loading failures.
+        tls_server_fingerprint: Pin the endpoint's leaf certificate with the Requests backend.
         auth_token_validator: Callback that validates the resolved `auth_token` before the first token read.
     """
     wrapper = RequestsWrapper
     if agnostic and backend != 'requests':
         if backend != 'httpx2':
             raise ConfigurationError('http_backend must be either requests or httpx2')
+        if tls_server_fingerprint is not None:
+            raise ConfigurationError('httpx2 does not support tls_server_fingerprint; use the Requests backend')
 
         # The Agent injects PyOpenSSL at import time; a later config read may not reflect active injection.
         if datadog_agent.get_config('use_boringssl') or urllib3_util.IS_PYOPENSSL:
@@ -1218,6 +1248,7 @@ def create_http_client(
         tls_server_name=tls_server_name,
         tls_verify_proxy=tls_verify_proxy,
         tls_client_cert_error=tls_client_cert_error,
+        tls_server_fingerprint=tls_server_fingerprint,
         auth_token_validator=auth_token_validator,
     )
 

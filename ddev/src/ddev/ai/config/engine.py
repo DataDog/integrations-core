@@ -129,9 +129,9 @@ class ConfigurationEngine:
             raise ConfigError(f"Flow {name!r} passed validation but produced no resolved flow (engine bug)")
         return result.resolved
 
-    def resolve_resume(self, name: str, run_dir: Path, config: AgentProviderConfig) -> ResumeConfiguration:
+    def resolve_resume(self, name: str, selection_file: Path, config: AgentProviderConfig) -> ResumeConfiguration:
         """Load the saved selection before validating the flow against its run-local catalog."""
-        saved = RunModelSelection.read(run_dir)
+        saved = RunModelSelection.read(selection_file)
         if saved is None:
             return ResumeConfiguration(self.get_flow(name), self._provider_registry, None)
 

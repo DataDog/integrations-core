@@ -1,1 +1,0 @@
-Add an opt-in `collect_directory` mode that sends Active Directory users and computers to Datadog as generic resources.

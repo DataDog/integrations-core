@@ -116,6 +116,36 @@ argument, not a YAML option. It defaults to `requests` and only applies when `ag
 or a missing dependency for `httpx2` raises `ConfigurationError` rather than falling back. To select a backend in YAML
 with `http_backend`, see [Selecting the experimental httpx2 backend](#selecting-the-experimental-httpx2-backend).
 
+### Advanced TLS options
+
+These keyword arguments are for base utilities that call the module-level
+`datadog_checks.base.utils.http.create_http_client` factory. They are not instance YAML settings, and
+`AgentCheck.create_http_client()` does not accept them. Pass `agnostic=True` to use the backend-neutral contract:
+
+```python
+from datadog_checks.base.utils.http import create_http_client
+
+client = create_http_client({}, {}, agnostic=True, aia_chasing_max_depth=0)
+```
+
+The `fake_http` fixture does not patch the module-level factory. Tests for a base utility that calls it directly should
+patch that utility's factory reference or exercise the real client.
+
+- **Issuer lookup depth.** `aia_chasing_max_depth` limits how far the client follows Authority Information Access (AIA)
+  issuer links after a TLS error. Set it to `0` to disable issuer lookups.
+- **Origin TLS name.** `tls_server_name` overrides the origin's TLS name unless Host-header mode is in use.
+- **Proxy verification.** `tls_verify_proxy` verifies HTTPS proxies separately from the origin, using system trust.
+- **Client certificate errors.** `tls_client_cert_error` uses the supplied exception type for local client certificate
+  or key loading failures. It does not change handshake or request errors.
+- **Endpoint certificate pinning.** `tls_server_fingerprint` pins a provisioned SHA-1 leaf certificate fingerprint
+  (40 hexadecimal digits) for a private endpoint. The pin replaces CA and hostname verification: the client checks the
+  peer certificate on the actual
+  TLS connection before sending any HTTP bytes. A mismatch fails closed without sending the request. This mode requires
+  direct HTTPS and does not use proxies, redirects, connection reuse, or AIA fallback. Requests that configure a client
+  certificate, private key, or separate auth-token handler are rejected. CA and hostname settings, TLS name overrides
+  (including Host-header mode), and custom cipher and protocol settings do not apply to the pinned connection. Keep
+  the Requests backend for this argument; `httpx2` rejects it before connecting.
+
 ## Disabling authentication
 
 Call `self.http.disable_auth()` to suppress the client's configured `auth` (such as Basic credentials) and automatic `.netrc`
