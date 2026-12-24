@@ -307,8 +307,15 @@ async def run_cancellable_scan[T](fn: Callable[[threading.Event], T]) -> T:
                 raise
             break
     if cancelled_error is not None:
-        with contextlib.suppress(Exception):
+        late_error: Exception | None = None
+        try:
             await scan_task
+        except ScanCancelledError:
+            pass
+        except Exception as error:
+            late_error = error
+        if late_error is not None:
+            raise cancelled_error from late_error
         raise cancelled_error
     return await scan_task
 
@@ -317,11 +324,27 @@ def _acquire_os_lock(fd: int, write_root: Path) -> None:
     if sys.platform == "win32":  # pragma: no cover - Windows
         try:
             os.lseek(fd, 0, os.SEEK_SET)
-            msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
         except OSError as error:
             raise LaunchRefusedError(
-                LaunchRefusalReason.CHECKOUT_BUSY,
-                f"Another Togo run is already active in checkout: {write_root}",
+                LaunchRefusalReason.UNSAFE_TARGET,
+                f"Cannot acquire checkout lock for {write_root}: {error}",
+            ) from error
+        try:
+            msvcrt.locking(fd, msvcrt.LK_NBLCK, 1)
+        except OSError as error:
+            if isinstance(error, BlockingIOError) or error.errno in (
+                errno.EACCES,
+                errno.EAGAIN,
+                errno.EDEADLK,
+                errno.EWOULDBLOCK,
+            ):
+                raise LaunchRefusedError(
+                    LaunchRefusalReason.CHECKOUT_BUSY,
+                    f"Another Togo run is already active in checkout: {write_root}",
+                ) from error
+            raise LaunchRefusedError(
+                LaunchRefusalReason.UNSAFE_TARGET,
+                f"Cannot acquire checkout lock for {write_root}: {error}",
             ) from error
     else:
         try:

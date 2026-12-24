@@ -1594,9 +1594,11 @@ async def test_cancelling_replacement_scan_drains_worker_thread_before_releasing
     finally:
         release_scan.set()
 
-    with pytest.raises(asyncio.CancelledError):
+    with pytest.raises(asyncio.CancelledError) as cancel_exc:
         await task
     assert task.cancelled() is True
+    assert isinstance(cancel_exc.value.__cause__, LaunchRefusedError)
+    assert cancel_exc.value.__cause__.reason is LaunchRefusalReason.UNSAFE_TARGET
     assert saved.read_text(encoding="utf-8") == "preserve"
     with checkout_lock(tmp_path):
         pass
@@ -1674,3 +1676,37 @@ def test_checkout_lock_setup_permission_error_raises_unsafe_target_and_releases_
     monkeypatch.undo()
     with checkout_lock(tmp_path):
         pass
+
+
+def test_windows_os_lock_distinguishes_contention_from_io_errors(tmp_path: Path, monkeypatch):
+    """Windows lock acquisition maps only locking contention to CHECKOUT_BUSY and other OSErrors to UNSAFE_TARGET."""
+    import errno
+    import os
+    from types import SimpleNamespace
+
+    from ddev.cli.meta.ai import checkout as checkout_module
+
+    def fake_locking(err: int):
+        def _lock(_fd: int, _mode: int, _nbytes: int) -> None:
+            raise OSError(err, "simulated")
+
+        return _lock
+
+    monkeypatch.setattr(checkout_module.sys, "platform", "win32")
+    monkeypatch.setattr(os, "lseek", lambda _fd, _pos, _how: 0)
+
+    monkeypatch.setattr(
+        checkout_module, "msvcrt", SimpleNamespace(LK_NBLCK=1, locking=fake_locking(errno.EIO)), raising=False
+    )
+    with pytest.raises(LaunchRefusedError) as io_exc:
+        checkout_module._acquire_os_lock(0, tmp_path)
+    assert io_exc.value.reason is LaunchRefusalReason.UNSAFE_TARGET
+    assert isinstance(io_exc.value.__cause__, OSError)
+    assert io_exc.value.__cause__.errno == errno.EIO
+
+    monkeypatch.setattr(
+        checkout_module, "msvcrt", SimpleNamespace(LK_NBLCK=1, locking=fake_locking(errno.EACCES)), raising=False
+    )
+    with pytest.raises(LaunchRefusedError) as busy_exc:
+        checkout_module._acquire_os_lock(0, tmp_path)
+    assert busy_exc.value.reason is LaunchRefusalReason.CHECKOUT_BUSY
