@@ -106,20 +106,8 @@ def build_orchestrator(
     grace_period: float | None = None,
 ) -> PhaseOrchestrator:
     """Construct the single ``PhaseOrchestrator`` for a prepared launch."""
-    from ddev.ai.runtime.orchestrator import PhaseOrchestrator
+    from ddev.ai.runtime.orchestrator import DEFAULT_GRACE_PERIOD, PhaseOrchestrator
 
-    if grace_period is None:
-        return PhaseOrchestrator(
-            resolved_flow=prepared.flow,
-            phase_registry=prepared.phase_registry,
-            run_paths=prepared.run_paths,
-            runtime_variables=prepared.runtime_variables,
-            provider_registry=prepared.provider_registry,
-            file_access_policy=prepared.file_access_policy,
-            events=events,
-            resume=prepared.resume,
-            run_parent=prepared.run_parent,
-        )
     return PhaseOrchestrator(
         resolved_flow=prepared.flow,
         phase_registry=prepared.phase_registry,
@@ -129,7 +117,7 @@ def build_orchestrator(
         file_access_policy=prepared.file_access_policy,
         events=events,
         resume=prepared.resume,
-        grace_period=grace_period,
+        grace_period=DEFAULT_GRACE_PERIOD if grace_period is None else grace_period,
         run_parent=prepared.run_parent,
     )
 

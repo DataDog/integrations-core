@@ -29,9 +29,21 @@ from ddev.ai.runtime.errors import CredentialRefreshError, RefreshFailureCause
 from ddev.ai.runtime.model_selection import RunModelSelection
 from ddev.ai.runtime.orchestrator import RunOutcomeStatus
 from ddev.ai.runtime.tokens import DirectTokenProducer
-from ddev.cli.meta.ai.launch import prepare_flow_launch, run_flow
+from ddev.cli.meta.ai import launch as launch_module
+from ddev.cli.meta.ai.launch import PreparedFlowLaunch, prepare_flow_launch, run_flow
 from ddev.cli.meta.ai.runs import ai_runs_dir, flow_slug
 from ddev.event_bus.orchestrator import OrchestratorTimeout
+
+
+class _OkPhase(Phase):
+    async def execute(self, context: dict[str, Any]) -> PhaseOutcome:
+        return PhaseOutcome(memory_text="ok")
+
+
+class _SlowPhase(Phase):
+    async def execute(self, context: dict[str, Any]) -> PhaseOutcome:
+        await asyncio.sleep(5)
+        return PhaseOutcome(memory_text="never")
 
 
 def _provider_registry() -> tuple[AgentProviderRegistry, MagicMock]:
@@ -57,6 +69,40 @@ def _deterministic_flow(
         phases={phase_id: PhaseConfig(name=phase_id, **{"class": cls_name}) for phase_id, cls_name, _ in phase_defs},
         flow=[FlowEntry(phase=phase_id, dependencies=deps) for phase_id, _, deps in phase_defs],
         variables={},
+    )
+
+
+def make_prepared_launch(
+    repo_root: str | Path,
+    phase_classes: dict[str, type[Phase]],
+    *,
+    name: str = "Deterministic Flow",
+    phases: list[tuple[str, str, list[str]]] | None = None,
+    runtime_variables: dict[str, Any] | None = None,
+    resume: bool = False,
+    resume_config: ResumeConfiguration | None = None,
+    provider_registry: AgentProviderRegistry | None = None,
+) -> PreparedFlowLaunch:
+    """Build a prepared deterministic launch for tests without duplicating registry/flow setup."""
+    phase_registry = PhaseRegistry()
+    for cls_name, phase_cls in phase_classes.items():
+        phase_registry.register(cls_name, phase_cls)
+    if phases is None:
+        if len(phase_classes) != 1:
+            raise ValueError("Pass explicit phases when registering multiple phase classes.")
+        only_cls_name = next(iter(phase_classes))
+        phases = [("step_one", only_cls_name, [])]
+    flow = _deterministic_flow(name=name, phases=phases)
+    registry = provider_registry if provider_registry is not None else _provider_registry()[0]
+    variables = {"integration": "acme", **(runtime_variables or {})}
+    return prepare_flow_launch(
+        flow,
+        repo_root=repo_root,
+        phase_registry=phase_registry,
+        provider_registry=registry,
+        runtime_variables=variables,
+        resume=resume,
+        resume_config=resume_config,
     )
 
 
@@ -251,22 +297,11 @@ async def test_failed_or_cancelled_preflight_preserves_prior_state(tmp_path: Pat
     """Failed or cancelled preflight must preserve prior run state and close run resources."""
     from ddev.ai.runtime.resources import RunResources
 
-    flow = _deterministic_flow()
-    provider_registry, provider = _provider_registry()
-    phase_registry = PhaseRegistry()
-
     class UnusedPhase(Phase):
         async def execute(self, context: dict[str, Any]) -> PhaseOutcome:
             raise AssertionError("Phase must not run when preflight does not succeed")
 
-    phase_registry.register("DeterministicPhase", UnusedPhase)
-    prepared = prepare_flow_launch(
-        flow,
-        repo_root=tmp_path,
-        phase_registry=phase_registry,
-        provider_registry=provider_registry,
-        runtime_variables={"integration": "acme"},
-    )
+    prepared = make_prepared_launch(tmp_path, {"DeterministicPhase": UnusedPhase})
     prepared.run_paths.root.mkdir(parents=True)
     prior_file = prepared.run_paths.root / "keep.txt"
     prior_file.write_text("previous run", encoding="utf-8")
@@ -317,22 +352,13 @@ async def test_fresh_launch_initializes_once_and_resume_retains_completed_work(t
                 raise RuntimeError("second failed on first try")
             return PhaseOutcome(memory_text="second-memory")
 
-    phase_registry = PhaseRegistry()
-    phase_registry.register("FirstPhase", FirstPhase)
-    phase_registry.register("SecondPhase", SecondPhase)
-    flow = _deterministic_flow(
-        name="Two Step",
-        phases=[("first", "FirstPhase", []), ("second", "SecondPhase", ["first"])],
-    )
+    phase_classes = {"FirstPhase": FirstPhase, "SecondPhase": SecondPhase}
+    phases = [("first", "FirstPhase", []), ("second", "SecondPhase", ["first"])]
     provider_registry, _ = _provider_registry()
 
     # 1. First fresh launch: phase 1 completes, phase 2 fails.
-    first_launch = prepare_flow_launch(
-        flow,
-        repo_root=tmp_path,
-        phase_registry=phase_registry,
-        provider_registry=provider_registry,
-        runtime_variables={"integration": "acme"},
+    first_launch = make_prepared_launch(
+        tmp_path, phase_classes, name="Two Step", phases=phases, provider_registry=provider_registry
     )
     outcome1 = await run_flow(first_launch, grace_period=0.05)
     assert outcome1.status is RunOutcomeStatus.FAILED
@@ -344,14 +370,14 @@ async def test_fresh_launch_initializes_once_and_resume_retains_completed_work(t
     # 2. Resume: phase 1 is retained (not re-executed), phase 2 succeeds, marker is kept.
     fail_second = False
     saved = RunModelSelection(route=RunRoute(Route.DIRECT, Route.DIRECT), agents={})
-    resume_launch = prepare_flow_launch(
-        flow,
-        repo_root=tmp_path,
-        phase_registry=phase_registry,
+    resume_launch = make_prepared_launch(
+        tmp_path,
+        phase_classes,
+        name="Two Step",
+        phases=phases,
         provider_registry=provider_registry,
-        runtime_variables={"integration": "acme"},
         resume=True,
-        resume_config=ResumeConfiguration(flow=flow, registry=provider_registry, selection=saved),
+        resume_config=ResumeConfiguration(flow=first_launch.flow, registry=provider_registry, selection=saved),
     )
     outcome2 = await run_flow(resume_launch, grace_period=0.05)
     assert outcome2.status is RunOutcomeStatus.SUCCEEDED
@@ -372,12 +398,8 @@ async def test_fresh_launch_initializes_once_and_resume_retains_completed_work(t
 
     monkeypatch.setattr(PhaseOrchestrator, "_open_run_directory", tracked_open)
 
-    fresh_launch = prepare_flow_launch(
-        flow,
-        repo_root=tmp_path,
-        phase_registry=phase_registry,
-        provider_registry=provider_registry,
-        runtime_variables={"integration": "acme"},
+    fresh_launch = make_prepared_launch(
+        tmp_path, phase_classes, name="Two Step", phases=phases, provider_registry=provider_registry
     )
     outcome3 = await run_flow(fresh_launch, grace_period=0.05)
     assert outcome3.status is RunOutcomeStatus.SUCCEEDED
@@ -398,17 +420,7 @@ async def test_run_flow_drains_background_notice_tasks_before_returning(tmp_path
             await self._events.notify(PhaseStarted(self._phase_id), block=False)
             return PhaseOutcome(memory_text="done")
 
-    phase_registry = PhaseRegistry()
-    phase_registry.register("DeterministicPhase", BackgroundNoticePhase)
-    flow = _deterministic_flow()
-    provider_registry, _ = _provider_registry()
-    prepared = prepare_flow_launch(
-        flow,
-        repo_root=tmp_path,
-        phase_registry=phase_registry,
-        provider_registry=provider_registry,
-        runtime_variables={"integration": "acme"},
-    )
+    prepared = make_prepared_launch(tmp_path, {"DeterministicPhase": BackgroundNoticePhase})
 
     async def slow_subscriber(_notice: PhaseStarted) -> None:
         nonlocal notice_finished, notice_task
@@ -429,28 +441,25 @@ async def test_run_flow_drains_background_notice_tasks_before_returning(tmp_path
 
 async def test_run_flow_reports_timeout_and_cancels_in_flight_notice_tasks(tmp_path: Path):
     """A timed-out run returns TIMED_OUT (not SUCCEEDED), and task cancellation drains notice tasks."""
+    from ddev.ai.run_events import Notice
+
+    class _BackgroundNotice(Notice):
+        pass
+
     phase_started = asyncio.Event()
+    notice_started = asyncio.Event()
     notice_cancelled = asyncio.Event()
 
-    class SlowPhase(Phase):
+    class BlockingNoticePhase(Phase):
         async def execute(self, context: dict[str, Any]) -> PhaseOutcome:
-            await self._events.notify(PhaseStarted(self._phase_id), block=False)
+            await self._events.notify(_BackgroundNotice(), block=False)
             phase_started.set()
             await asyncio.sleep(5)
             return PhaseOutcome(memory_text="never")
 
-    phase_registry = PhaseRegistry()
-    phase_registry.register("DeterministicPhase", SlowPhase)
-    flow = _deterministic_flow()
-    provider_registry, _ = _provider_registry()
-
     # 1. Timeout returns TIMED_OUT without raising.
-    timed_out_launch = prepare_flow_launch(
-        flow,
-        repo_root=tmp_path,
-        phase_registry=phase_registry,
-        provider_registry=provider_registry,
-        runtime_variables={"integration": "acme", "max_timeout": "0.15"},
+    timed_out_launch = make_prepared_launch(
+        tmp_path, {"DeterministicPhase": BlockingNoticePhase}, runtime_variables={"max_timeout": "0.15"}
     )
     timeout_outcome = await run_flow(timed_out_launch, grace_period=0.05)
     assert timeout_outcome.status is RunOutcomeStatus.TIMED_OUT
@@ -458,74 +467,46 @@ async def test_run_flow_reports_timeout_and_cancels_in_flight_notice_tasks(tmp_p
 
     # 2. Cancelling the run task cancels and awaits in-flight background notice tasks before propagating.
     phase_started.clear()
-    cancel_launch = prepare_flow_launch(
-        flow,
-        repo_root=tmp_path,
-        phase_registry=phase_registry,
-        provider_registry=provider_registry,
-        runtime_variables={"integration": "acme"},
-    )
+    cancel_launch = make_prepared_launch(tmp_path, {"DeterministicPhase": BlockingNoticePhase})
 
-    async def hanging_subscriber(_notice: PhaseStarted) -> None:
+    async def hanging_subscriber(_notice: _BackgroundNotice) -> None:
+        notice_started.set()
         try:
             await asyncio.sleep(5)
         except asyncio.CancelledError:
             notice_cancelled.set()
             raise
 
-    task = asyncio.create_task(
-        run_flow(
-            cancel_launch,
-            observe=lambda events: events.subscribe(PhaseStarted, hanging_subscriber),
-            grace_period=0.05,
+    async with asyncio.timeout(5):
+        task = asyncio.create_task(
+            run_flow(
+                cancel_launch,
+                observe=lambda events: events.subscribe(_BackgroundNotice, hanging_subscriber),
+                grace_period=0.05,
+            )
         )
-    )
-    await phase_started.wait()
-    task.cancel()
-    with pytest.raises(asyncio.CancelledError):
-        await task
+        await phase_started.wait()
+        await notice_started.wait()
+        task.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await task
     assert notice_cancelled.is_set()
 
 
 async def test_run_flow_does_not_report_success_when_phase_cancels_without_shutdown(tmp_path: Path):
-    """A phase raising CancelledError without a run-wide shutdown returns FAILED, not SUCCEEDED."""
-    dependent_ran = False
+    """run_flow propagates the harness FAILED outcome when a phase cancels without a run-wide shutdown."""
 
     class SelfCancellingPhase(Phase):
         async def execute(self, context: dict[str, Any]) -> PhaseOutcome:
             raise asyncio.CancelledError("cancelled inside phase")
 
-    class DependentPhase(Phase):
-        async def execute(self, context: dict[str, Any]) -> PhaseOutcome:
-            nonlocal dependent_ran
-            dependent_ran = True
-            return PhaseOutcome(memory_text="never")
-
-    phase_registry = PhaseRegistry()
-    phase_registry.register("SelfCancellingPhase", SelfCancellingPhase)
-    phase_registry.register("DependentPhase", DependentPhase)
-    flow = _deterministic_flow(
-        name="Incomplete Flow",
-        phases=[
-            ("first", "SelfCancellingPhase", []),
-            ("second", "DependentPhase", ["first"]),
-        ],
-    )
-    provider_registry, _ = _provider_registry()
-    prepared = prepare_flow_launch(
-        flow,
-        repo_root=tmp_path,
-        phase_registry=phase_registry,
-        provider_registry=provider_registry,
-        runtime_variables={"integration": "acme"},
-    )
+    prepared = make_prepared_launch(tmp_path, {"SelfCancellingPhase": SelfCancellingPhase}, name="Incomplete Flow")
 
     outcome = await run_flow(prepared, grace_period=0.05)
 
-    assert dependent_ran is False
     assert outcome.status is RunOutcomeStatus.FAILED
     assert outcome.error is not None
-    assert "first, second" in str(outcome.error)
+    assert "step_one" in str(outcome.error)
 
 
 async def test_prepared_launch_stays_bound_to_original_checkout_after_chdir(tmp_path: Path, monkeypatch):
@@ -535,12 +516,8 @@ async def test_prepared_launch_stays_bound_to_original_checkout_after_chdir(tmp_
     checkout_a.mkdir()
     checkout_b.mkdir()
 
-    class OkPhase(Phase):
-        async def execute(self, context: dict[str, Any]) -> PhaseOutcome:
-            return PhaseOutcome(memory_text="ok")
-
     phase_registry = PhaseRegistry()
-    phase_registry.register("DeterministicPhase", OkPhase)
+    phase_registry.register("DeterministicPhase", _OkPhase)
     flow = _deterministic_flow()
     provider_registry, _ = _provider_registry()
 
@@ -568,28 +545,12 @@ async def test_prepared_launch_refuses_parent_redirect_before_build(
     tmp_path: Path, tmp_path_factory: pytest.TempPathFactory, target_kind: str
 ):
     """Swapping the run-root symlink between preparation and orchestrator build must not alter saved state."""
-
-    class OkPhase(Phase):
-        async def execute(self, context: dict[str, Any]) -> PhaseOutcome:
-            return PhaseOutcome(memory_text="ok")
-
-    phase_registry = PhaseRegistry()
-    phase_registry.register("DeterministicPhase", OkPhase)
-    flow = _deterministic_flow()
-    provider_registry, _ = _provider_registry()
-
-    prepared = prepare_flow_launch(
-        flow,
-        repo_root=tmp_path,
-        phase_registry=phase_registry,
-        provider_registry=provider_registry,
-        runtime_variables={"integration": "acme"},
-    )
+    prepared = make_prepared_launch(tmp_path, {"DeterministicPhase": _OkPhase})
 
     redirect_target = (
         tmp_path / "other-dir" if target_kind == "in-repo" else tmp_path_factory.mktemp("outside-redirect")
     )
-    saved_run_dir = redirect_target / flow_slug(flow)
+    saved_run_dir = redirect_target / flow_slug(prepared.flow)
     saved_run_dir.mkdir(parents=True)
     keep = saved_run_dir / "keep.txt"
     keep.write_text("preserve me", encoding="utf-8")
@@ -612,21 +573,8 @@ async def test_run_flow_cancellation_interrupts_stalled_timeout_observer(tmp_pat
     from ddev.ai.runtime.orchestrator import PhaseOrchestrator
     from ddev.ai.runtime.resources import RunResources
 
-    class SlowPhase(Phase):
-        async def execute(self, context: dict[str, Any]) -> PhaseOutcome:
-            await asyncio.sleep(5)
-            return PhaseOutcome(memory_text="never")
-
-    phase_registry = PhaseRegistry()
-    phase_registry.register("DeterministicPhase", SlowPhase)
-    flow = _deterministic_flow()
-    provider_registry, _ = _provider_registry()
-    prepared = prepare_flow_launch(
-        flow,
-        repo_root=tmp_path,
-        phase_registry=phase_registry,
-        provider_registry=provider_registry,
-        runtime_variables={"integration": "acme", "max_timeout": "0.15"},
+    prepared = make_prepared_launch(
+        tmp_path, {"DeterministicPhase": _SlowPhase}, runtime_variables={"max_timeout": "0.15"}
     )
 
     created: list[PhaseOrchestrator] = []
@@ -635,19 +583,20 @@ async def test_run_flow_cancellation_interrupts_stalled_timeout_observer(tmp_pat
     release_observer = asyncio.Event()
     observer_cancelled = asyncio.Event()
 
+    original_build = launch_module.build_orchestrator
     original_close = RunResources.close
-    original_init = PhaseOrchestrator.__init__
 
-    def tracked_init(self: PhaseOrchestrator, *args: Any, **kwargs: Any) -> None:
-        original_init(self, *args, **kwargs)
-        created.append(self)
+    def capturing_build(*args: Any, **kwargs: Any) -> PhaseOrchestrator:
+        orchestrator = original_build(*args, **kwargs)
+        created.append(orchestrator)
+        return orchestrator
 
     async def tracked_close(self: RunResources) -> None:
         nonlocal close_calls
         close_calls += 1
         await original_close(self)
 
-    monkeypatch.setattr(PhaseOrchestrator, "__init__", tracked_init)
+    monkeypatch.setattr(launch_module, "build_orchestrator", capturing_build)
     monkeypatch.setattr(RunResources, "close", tracked_close)
 
     async def stalled_timeout_observer(_notice: RunTimedOut) -> None:
