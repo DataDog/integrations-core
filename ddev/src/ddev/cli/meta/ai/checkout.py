@@ -88,7 +88,6 @@ def validate_checkout_paths(repo_root: str | Path) -> tuple[Path, Path, Path]:
 
     ddev_dir = write_root / ".ddev"
     run_root = ai_runs_dir(write_root)
-    lock_path = checkout_lock_path(write_root)
     try:
         if ddev_dir.is_symlink():
             raise LaunchRefusedError(
@@ -106,11 +105,13 @@ def validate_checkout_paths(repo_root: str | Path) -> tuple[Path, Path, Path]:
                 f"Refusing to use .ddev directory outside repository: {ddev_dir}",
             )
 
-        if lock_path.is_symlink() or (lock_path.exists() and lock_path.is_dir()):
-            raise LaunchRefusedError(
-                LaunchRefusalReason.UNSAFE_TARGET,
-                f"Refusing to use unsafe checkout lock path: {lock_path}",
-            )
+        if sys.platform == "win32":
+            lock_path = checkout_lock_path(write_root)
+            if lock_path.is_symlink() or (lock_path.exists() and lock_path.is_dir()):
+                raise LaunchRefusedError(
+                    LaunchRefusalReason.UNSAFE_TARGET,
+                    f"Refusing to use unsafe checkout lock path: {lock_path}",
+                )
 
         if run_root.is_symlink():
             raise LaunchRefusedError(
@@ -379,8 +380,9 @@ def _release_os_lock(fd: int) -> None:
 def checkout_lock(repo_root: str | Path) -> Iterator[None]:
     """Hold non-blocking exclusive ownership of a checkout in-process and across OS processes.
 
-    Uses `<write_root>/.ddev/togo.lock` (a sibling of `.ddev/togo-executions/`) and keeps
-    the lock file on disk after release to avoid Unix unlink races.
+    On Unix, locks a read-only descriptor of the canonical checkout directory itself so removing
+    ignored files cannot unlink the lock inode. On Windows, uses `<write_root>/.ddev/togo.lock`
+    and keeps the file on disk after release.
     """
     write_root, _run_root, _run_parent = validate_checkout_paths(repo_root)
 
@@ -395,18 +397,28 @@ def checkout_lock(repo_root: str | Path) -> Iterator[None]:
     fd: int | None = None
     locked = False
     try:
-        try:
-            ddev_dir = write_root / ".ddev"
-            ddev_dir.mkdir(parents=True, exist_ok=True)
-            validate_checkout_paths(write_root)
-            lock_path = checkout_lock_path(write_root)
-            flags = os.O_CREAT | os.O_RDWR | getattr(os, "O_NOFOLLOW", 0)
-            fd = os.open(lock_path, flags, 0o600)
-        except OSError as error:
-            raise LaunchRefusedError(
-                LaunchRefusalReason.UNSAFE_TARGET,
-                f"Refusing to use unsafe checkout lock path: {checkout_lock_path(write_root)}: {error}",
-            ) from error
+        if sys.platform == "win32":  # pragma: no cover - Windows
+            lock_target = checkout_lock_path(write_root)
+            try:
+                ddev_dir = write_root / ".ddev"
+                ddev_dir.mkdir(parents=True, exist_ok=True)
+                validate_checkout_paths(write_root)
+                flags = os.O_CREAT | os.O_RDWR | getattr(os, "O_NOFOLLOW", 0)
+                fd = os.open(lock_target, flags, 0o600)
+            except OSError as error:
+                raise LaunchRefusedError(
+                    LaunchRefusalReason.UNSAFE_TARGET,
+                    f"Refusing to use unsafe checkout lock path: {lock_target}: {error}",
+                ) from error
+        else:
+            try:
+                flags = os.O_RDONLY | getattr(os, "O_DIRECTORY", 0) | getattr(os, "O_NOFOLLOW", 0)
+                fd = os.open(write_root, flags)
+            except OSError as error:
+                raise LaunchRefusedError(
+                    LaunchRefusalReason.UNSAFE_TARGET,
+                    f"Refusing to use unsafe checkout lock path: {write_root}: {error}",
+                ) from error
 
         _acquire_os_lock(fd, write_root)
         locked = True

@@ -331,12 +331,15 @@ def test_prepare_flow_launch_preserves_paths_policy_and_saved_configuration(tmp_
 def test_prepare_flow_launch_rejects_invalid_target_or_inputs(
     tmp_path: Path,
     tmp_path_factory: pytest.TempPathFactory,
+    monkeypatch,
     setup_kind: str,
     kwargs: dict[str, Any],
     expected_error: type[Exception],
     match: str,
 ):
     """Preparation rejects unsafe run locations and invalid launch inputs before execution."""
+    from ddev.cli.meta.ai import checkout as checkout_module
+
     flow = _deterministic_flow()
     outside = tmp_path_factory.mktemp("outside")
     repo_root = tmp_path
@@ -356,6 +359,7 @@ def test_prepare_flow_launch_rejects_invalid_target_or_inputs(
         run_root.mkdir(parents=True)
         (run_root / flow_slug(flow)).write_text("not a directory", encoding="utf-8")
     elif setup_kind == "lock_symlink":
+        monkeypatch.setattr(checkout_module.sys, "platform", "win32")
         ddev_dir = tmp_path / ".ddev"
         ddev_dir.mkdir(parents=True)
         (ddev_dir / CHECKOUT_LOCK_FILENAME).symlink_to(outside / "lock")
@@ -1100,13 +1104,17 @@ with checkout_lock(repo_root):
         assert holder.stdout is not None
         assert holder.stdout.readline().strip() == "LOCKED"
 
-        # Removing and recreating a nonempty saved-run directory must not unlink the active checkout lock.
+        # Removing ignored files under .ddev/ must not unlink the active checkout lock.
         import shutil
 
         run_root = ai_runs_dir(tmp_path)
         (run_root / "stale-run").mkdir(parents=True, exist_ok=True)
         (run_root / "stale-run" / "saved.txt").write_text("old", encoding="utf-8")
-        shutil.rmtree(run_root)
+        if sys.platform == "win32":
+            shutil.rmtree(run_root)
+        else:
+            (tmp_path / ".ddev" / CHECKOUT_LOCK_FILENAME).write_text("ignored", encoding="utf-8")
+            shutil.rmtree(tmp_path / ".ddev")
         run_root.mkdir(parents=True, exist_ok=True)
 
         prepared = make_prepared_launch(tmp_path, {"DeterministicPhase": OkPhase})
@@ -1652,16 +1660,16 @@ async def test_stop_requested_during_final_verification_cancels_without_resettin
 
 
 def test_checkout_lock_setup_permission_error_raises_unsafe_target_and_releases_checkout(tmp_path: Path, monkeypatch):
-    """Setup OSError while opening the lock file translates to UNSAFE_TARGET and releases in-process state."""
+    """Setup OSError while opening the platform lock target translates to UNSAFE_TARGET and releases state."""
     import os
 
     from ddev.cli.meta.ai.checkout import checkout_lock_path
 
-    lock_path = checkout_lock_path(tmp_path.resolve())
+    expected_target = checkout_lock_path(tmp_path.resolve()) if sys.platform == "win32" else tmp_path.resolve()
     original_open = os.open
 
     def deny_lock_open(path: Any, flags: int, mode: int = 0o777) -> int:
-        if Path(path) == lock_path:
+        if Path(path) == expected_target:
             raise PermissionError(f"Permission denied: {path}")
         return original_open(path, flags, mode)
 
