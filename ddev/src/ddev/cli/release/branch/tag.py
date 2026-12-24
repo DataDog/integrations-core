@@ -29,6 +29,7 @@ if TYPE_CHECKING:
 
 DATADOG_AGENT_OWNER = 'DataDog'
 DATADOG_AGENT_REPO = 'datadog-agent'
+DATADOG_AGENT_DEFAULT_BRANCH = 'main'
 RELEASE_JSON_PATH = 'release.json'
 UPDATE_BUILD_AGENT_YAML_WORKFLOW = 'update-build-agent-yaml.yml'
 # The dd-octo-sts policy grants PR-writing credentials only to this workflow on master.
@@ -463,8 +464,6 @@ def _open_datadog_agent_bump_pr(
     placed on) resolves to. It is built through the async GitHub client so no local checkout of
     datadog-agent is required.
     """
-    agent_base_branch = _determine_agent_branch(new_tag, target_branch)
-
     from ddev.utils.github_async import async_github_client
 
     try:
@@ -487,17 +486,26 @@ def _open_datadog_agent_bump_pr(
         f'the integrations-core commit tagged `{new_tag}` on `{target_branch}`.'
     )
 
-    async def run() -> str | None:
+    async def run() -> tuple[str, str | None]:
         async with async_github_client(token=token) as client:
-            return await _create_agent_bump_pr(client, agent_base_branch, head_branch, commit_sha, title, body)
+            agent_base_branch, base_sha = await _resolve_agent_base_branch(client, target_branch)
+            if agent_base_branch != target_branch:
+                app.display_warning(
+                    f'Branch `{target_branch}` does not exist on {DATADOG_AGENT_OWNER}/{DATADOG_AGENT_REPO} yet; '
+                    f'falling back to `{agent_base_branch}`.'
+                )
+            app.display_waiting(
+                f'Opening datadog-agent PR to bump integrations-core to {new_tag} ({commit_sha}) '
+                f'against `{agent_base_branch}`...'
+            )
+            pr_url = await _create_agent_bump_pr(
+                client, agent_base_branch, base_sha, head_branch, commit_sha, title, body
+            )
+            return agent_base_branch, pr_url
 
-    app.display_waiting(
-        f'Opening datadog-agent PR to bump integrations-core to {new_tag} ({commit_sha}) '
-        f'against `{agent_base_branch}`...'
-    )
     try:
         with _bump_pr_recovery('a datadog-agent API request failed'):
-            pr_url = asyncio.run(run())
+            agent_base_branch, pr_url = asyncio.run(run())
     except _AgentBumpPrError as e:
         app.abort(
             f'The datadog-agent bump PR could not be created:\n{e}\n'
@@ -512,9 +520,38 @@ def _open_datadog_agent_bump_pr(
         app.display_success(f'Datadog-agent bump PR: {pr_url}')
 
 
+async def _resolve_agent_base_branch(client: AsyncGitHubClient, target_branch: str) -> tuple[str, str]:
+    """Resolve the datadog-agent base branch and tip SHA for the pin PR.
+
+    Targets `target_branch` when it exists on datadog-agent; falls back to
+    `DATADOG_AGENT_DEFAULT_BRANCH` when `target_branch` returns 404.
+    """
+    try:
+        base = await client.get_ref(DATADOG_AGENT_OWNER, DATADOG_AGENT_REPO, f'heads/{target_branch}')
+    except httpx.HTTPStatusError as e:
+        if e.response.status_code != 404:  # noqa: PLR2004
+            raise
+    else:
+        return target_branch, base.data.object.sha
+
+    try:
+        base = await client.get_ref(DATADOG_AGENT_OWNER, DATADOG_AGENT_REPO, f'heads/{DATADOG_AGENT_DEFAULT_BRANCH}')
+    except httpx.HTTPStatusError as e:
+        if e.response.status_code != 404:  # noqa: PLR2004
+            raise
+        raise _AgentBumpPrError(
+            f'neither `{target_branch}` nor `{DATADOG_AGENT_DEFAULT_BRANCH}` could be found on datadog-agent; '
+            f'this usually means the configured GitHub token has no access to '
+            f'{DATADOG_AGENT_OWNER}/{DATADOG_AGENT_REPO}. '
+            f'Rerun the command once the token has access.'
+        ) from e
+    return DATADOG_AGENT_DEFAULT_BRANCH, base.data.object.sha
+
+
 async def _create_agent_bump_pr(
     client: AsyncGitHubClient,
     base_branch: str,
+    base_sha: str,
     head_branch: str,
     commit_sha: str,
     title: str,
@@ -522,9 +559,9 @@ async def _create_agent_bump_pr(
 ) -> str | None:
     """Bump the pin and open the PR through `client`, returning the PR URL (None if already pinned).
 
-    `release.json` is read at the commit SHA captured by `get_ref`, so the source blob and the
-    head-branch point share one immutable snapshot even if the base branch moves. Failures
-    raise `_AgentBumpPrError` with the recovery instructions the caller displays.
+    `release.json` is read at `base_sha` (captured by `_resolve_agent_base_branch`), so the source
+    blob and the head-branch point share one immutable snapshot even if the base branch moves.
+    Failures raise `_AgentBumpPrError` with the recovery instructions the caller displays.
     """
     from ddev.utils.github_async.retry import (
         RETRYABLE_SERVER_STATUSES,
@@ -540,20 +577,7 @@ async def _create_agent_bump_pr(
         f'--title {shlex.quote(title)} --body {shlex.quote(body)}'
     )
 
-    try:
-        base = await client.get_ref(DATADOG_AGENT_OWNER, DATADOG_AGENT_REPO, f'heads/{base_branch}')
-    except httpx.HTTPStatusError as e:
-        if e.response.status_code != 404:  # noqa: PLR2004
-            raise
-        raise _AgentBumpPrError(
-            f'the `{base_branch}` branch could not be found on datadog-agent; this usually means '
-            f'the Agent release branch has not been cut yet, but it can also mean the configured '
-            f'GitHub token has no access to {DATADOG_AGENT_OWNER}/{DATADOG_AGENT_REPO}. '
-            f'Rerun the command once the branch exists and the token has access.'
-        ) from e
-    current = await client.get_content(
-        DATADOG_AGENT_OWNER, DATADOG_AGENT_REPO, RELEASE_JSON_PATH, ref=base.data.object.sha
-    )
+    current = await client.get_content(DATADOG_AGENT_OWNER, DATADOG_AGENT_REPO, RELEASE_JSON_PATH, ref=base_sha)
     content = base64.b64decode(current.data.content).decode('utf-8')
     try:
         new_content = _bump_integrations_core_version(content, commit_sha)
@@ -566,9 +590,7 @@ async def _create_agent_bump_pr(
         return None
 
     try:
-        await client.create_ref(
-            DATADOG_AGENT_OWNER, DATADOG_AGENT_REPO, f'refs/heads/{head_branch}', base.data.object.sha
-        )
+        await client.create_ref(DATADOG_AGENT_OWNER, DATADOG_AGENT_REPO, f'refs/heads/{head_branch}', base_sha)
     except httpx.HTTPStatusError as e:
         if e.response.status_code != 422:  # noqa: PLR2004
             raise
@@ -623,17 +645,6 @@ async def _create_agent_bump_pr(
                     return pulls.data[0].html_url
             raise
     return pr.data.html_url
-
-
-def _determine_agent_branch(tag: str, target_branch: str) -> str:
-    """The datadog-agent branch to target with the pin PR.
-
-    The Agent repo has no release branch yet when the first RC of a milestone is tagged
-    (`X.Y.0-rc.1`), so that pin goes to `main`; every other tag targets the matching Agent
-    release branch.
-    """
-    version = Version(tag)
-    return 'main' if version.micro == 0 and version.pre == ('rc', 1) else target_branch
 
 
 def _bump_integrations_core_version(content: str, commit_sha: str) -> str | None:
