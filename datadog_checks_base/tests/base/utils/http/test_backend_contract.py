@@ -3,12 +3,14 @@
 # Licensed under a 3-clause BSD style license (see LICENSE)
 import json
 import logging
+import socket
 import ssl
 import sys
 import traceback
 from collections.abc import Iterator
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from socketserver import StreamRequestHandler, TCPServer
 from threading import Event, Thread
 
 import pytest
@@ -32,7 +34,7 @@ from datadog_checks.base.utils.http_exceptions import (
 from datadog_checks.base.utils.http_protocol import HTTPClient
 from datadog_checks.dev.utils import ON_WINDOWS
 
-from .common import FIXTURE_PATH
+from .common import FIXTURE_PATH, run_server
 
 pytestmark = pytest.mark.unit
 
@@ -398,6 +400,54 @@ def test_proxy_override_routes_to_explicit_proxy(client: HTTPClient, endpoint: s
     target = 'http://origin.test/through-proxy'
 
     assert client.get(target, proxies={'http': endpoint}).text == target
+
+
+@pytest.mark.usefixtures('forbid_requests_transport')
+def test_httpx2_socks5h_sends_hostname_to_proxy(mocker: MockerFixture):
+    destinations: list[tuple[str, int]] = []
+    request_lines: list[bytes] = []
+
+    class SocksHandler(StreamRequestHandler):
+        timeout = 3
+
+        def handle(self) -> None:
+            version, method_count = self.rfile.read(2)
+            assert version == 5 and b'\x00' in self.rfile.read(method_count)
+            self.wfile.write(b'\x05\x00')  # SOCKS5, no authentication.
+
+            assert self.rfile.read(4) == b'\x05\x01\x00\x03'  # CONNECT by hostname.
+            host_length = self.rfile.read(1)[0]
+            host = self.rfile.read(host_length).decode('ascii')
+            port = int.from_bytes(self.rfile.read(2), 'big')
+            destinations.append((host, port))
+            self.wfile.write(b'\x05\x00\x00\x01\x7f\x00\x00\x01\x00\x00')  # Success, IPv4 bound address.
+
+            # Serve the fixture response in the tunnel without opening an upstream connection.
+            request_lines.append(self.rfile.readline())
+            while self.rfile.readline() not in (b'\r\n', b''):
+                pass
+            self.wfile.write(b'HTTP/1.1 200 OK\r\nContent-Length: 7\r\nConnection: close\r\n\r\nproxied')
+
+    with run_server(TCPServer(('127.0.0.1', 0), SocksHandler)) as server:
+        host, port = server.server_address
+        proxy_addresses = socket.getaddrinfo(host, port, socket.AF_INET, socket.SOCK_STREAM)
+        lookup = mocker.patch('socket.getaddrinfo', side_effect=[proxy_addresses])
+        connect = mocker.spy(socket, 'create_connection')
+        client = create_http_client({'skip_proxy': True}, {}, agnostic=True, backend='httpx2')
+        try:
+            response = client.get(
+                'http://origin.test/through-proxy', proxies={'http': f'socks5h://{host}:{port}'}, timeout=(3, 3)
+            )
+            assert response.status_code == 200
+            assert response.text == 'proxied'
+            assert destinations == [('origin.test', 80)]
+            assert request_lines == [b'GET /through-proxy HTTP/1.1\r\n']
+            lookup.assert_called_once()
+            assert lookup.call_args.args[:2] == (host, port)
+            connect.assert_called_once()
+            assert connect.call_args.args[0] == (host, port)
+        finally:
+            client.close()
 
 
 @pytest.mark.parametrize('route', ['direct', 'proxied', 'redirect-to-proxy'])
