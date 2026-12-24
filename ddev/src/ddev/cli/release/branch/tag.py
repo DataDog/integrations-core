@@ -577,11 +577,11 @@ async def _create_agent_bump_pr(
     )
 
     draft_flag = ' --draft' if draft else ''
-    label_flags = ''.join(f' --label {shlex.quote(label)}' for label in DATADOG_AGENT_PR_LABELS)
+    labels = ','.join(DATADOG_AGENT_PR_LABELS)
     gh_command = (
         f'gh pr create --repo {DATADOG_AGENT_OWNER}/{DATADOG_AGENT_REPO}{draft_flag} '
         f'--base {base_branch} --head {head_branch} '
-        f'--title {shlex.quote(title)} --body {shlex.quote(body)}{label_flags}'
+        f'--title {shlex.quote(title)} --body {shlex.quote(body)} --label {shlex.quote(labels)}'
     )
 
     current = await client.get_content(DATADOG_AGENT_OWNER, DATADOG_AGENT_REPO, RELEASE_JSON_PATH, ref=base_sha)
