@@ -6,22 +6,28 @@
 from __future__ import annotations
 
 import json
+from collections.abc import Awaitable, Callable
 from pathlib import Path
+from typing import TYPE_CHECKING, Any
 from xml.etree import ElementTree
 
 import pytest
 from textual import events
 from textual.containers import Horizontal
+from textual.pilot import Pilot
 from textual.screen import Screen
 from textual.widgets import Button, Input, Static, Switch
 
 from ddev.ai.agent.anthropic_provider import AnthropicProvider
 from ddev.ai.agent.registry import AgentProviderRegistry
 from ddev.ai.config.engine import ConfigurationEngine
-from ddev.ai.config.inputs import load_flow_inputs
-from ddev.ai.config.models import BUILT_IN_FLOW_INPUTS, FlowInput, InputType
+from ddev.ai.config.inputs import FlowLookup, load_flow_inputs
+from ddev.ai.config.models import BUILT_IN_FLOW_INPUTS, FlowInput, InputType, ResolvedFlow, RuntimeVariables
 from ddev.ai.constants import CORE_FLOWS_DIR, CORE_PHASES_DIR, CORE_PHASES_PACKAGE
 from ddev.ai.phases.registry import PhaseRegistry
+
+if TYPE_CHECKING:
+    from .conftest import LaunchModalTestApp
 
 
 def object_flow_input(**overrides: object) -> FlowInput:
@@ -840,10 +846,10 @@ async def test_path_autocomplete_keeps_text_on_escape_with_no_candidates(make_la
 
 
 class SingleFlowLookup:
-    def __init__(self, flow) -> None:
+    def __init__(self, flow: ResolvedFlow) -> None:
         self._flow = flow
 
-    def get_flow(self, _name: str):
+    def get_flow(self, _name: str) -> ResolvedFlow:
         return self._flow
 
 
@@ -860,12 +866,18 @@ def _core_engine() -> ConfigurationEngine:
     )
 
 
-def _declared_inputs(flow) -> list[FlowInput]:
+def _declared_inputs(flow: ResolvedFlow) -> list[FlowInput]:
     built_in_names = {item.name for item in BUILT_IN_FLOW_INPUTS}
     return [item for item in flow.inputs if item.name not in built_in_names]
 
 
-async def _submit_launch_modal(app, large_terminal, *, values: dict[str, str] | None = None, before_submit=None):
+async def _submit_launch_modal(
+    app: LaunchModalTestApp,
+    large_terminal: tuple[int, int],
+    *,
+    values: dict[str, str] | None = None,
+    before_submit: Callable[[Screen[Any], Pilot[Any]], Awaitable[None]] | None = None,
+) -> Any:
     async with app.run_test(size=large_terminal) as pilot:
         await pilot.pause()
         if before_submit is not None:
@@ -878,8 +890,13 @@ async def _submit_launch_modal(app, large_terminal, *, values: dict[str, str] | 
 
 
 def _load_json_inputs(
-    tmp_path: Path, filename: str, flow_lookup, *, payload: dict[str, object] | None = None, raw_json: str | None = None
-):
+    tmp_path: Path,
+    filename: str,
+    flow_lookup: FlowLookup,
+    *,
+    payload: dict[str, object] | None = None,
+    raw_json: str | None = None,
+) -> RuntimeVariables:
     input_file = tmp_path / filename
     content = raw_json if raw_json is not None else json.dumps(payload)
     input_file.write_text(content, encoding="utf-8")
