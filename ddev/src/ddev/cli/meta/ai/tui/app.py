@@ -8,7 +8,7 @@ from __future__ import annotations
 import subprocess
 import sys
 from pathlib import Path
-from typing import TYPE_CHECKING, Protocol
+from typing import TYPE_CHECKING
 
 from textual import events, on, work
 from textual.app import App
@@ -18,24 +18,16 @@ from textual.reactive import reactive
 
 from ddev.ai.agent.registry import AgentProviderRegistry
 from ddev.ai.phases.registry import PhaseRegistry
+from ddev.cli.meta.ai.launch import OrchestratorLike
 from ddev.cli.meta.ai.palette import STATUS_DONE, STATUS_FAILED, STATUS_PENDING, STATUS_RUNNING
+from ddev.cli.meta.ai.runs import resume_run_paths
 from ddev.cli.meta.ai.tui.messages import NoticeMessage
-from ddev.cli.meta.ai.tui.runs import resume_run_paths
 from ddev.cli.meta.ai.tui.status import ExecutionStatus
 from ddev.cli.meta.ai.tui.theme import togo_markdown_theme, togo_theme
 
 if TYPE_CHECKING:
     from ddev.ai.config.engine import ConfigurationEngine, ResumeConfiguration
     from ddev.cli.application import Application
-
-
-class OrchestratorLike(Protocol):
-    """Object that can be run by the TUI shell."""
-
-    @property
-    def failed_phase(self) -> str | None: ...
-
-    async def run_async(self) -> None: ...
 
 
 class TogoApp(App):

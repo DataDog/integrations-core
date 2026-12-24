@@ -12,7 +12,7 @@ interrupted run resume. Its first flows build Datadog Agent integrations.
 - **Flow**: YAML that declares a flow's inputs, its phases and their dependencies, and the agents and prompts those
   phases use. `config/` loads, validates and resolves flows before a run starts.
 - **Orchestrator** (`runtime/orchestrator.py`): runs the phases of a resolved flow in dependency order on the event
-  bus. It owns the run's resources, timeouts, shutdown, checkpoints and resume.
+  bus. It owns the run's resources, timeouts, shutdown, checkpoints, resume and terminal outcome.
 - **Phase** (`phases/`): one unit of work with a fixed lifecycle. A deterministic phase does its work in code. An
   agentic phase owns an agent and runs its tasks in order: each task is a prompt plus an optional goal that an
   independent reviewer checks, retrying up to a configured number of attempts.
@@ -21,11 +21,13 @@ interrupted run resume. Its first flows build Datadog Agent integrations.
 - **Agent** (`agent/`): a model behind the provider-neutral `BaseAgent` and `AgentProvider` interfaces, implemented
   by one adapter per provider and protocol.
 - **Tools** (`tools/`): everything an agent can do to the workspace and the outside world, including spawning
-  subagents. A file access policy bounds where they can write.
+  subagents. A file access policy bounds where they can write. A tool that keeps files during a run writes them in
+  its own subdirectory of the run's artifact directories (`ArtifactDirs`), so adding one needs no harness change.
 - **Run resources** (`runtime/resources.py`): the model clients and credentials of a run. The route, direct or
   through AI Gateway, is fixed at startup for the whole run.
 - **Run paths** (`runtime/run_paths.py`): the names of the files and directories in a run directory. The CLI chooses
-  where that directory lives; every other component asks `RunPaths` for a path instead of building one.
+  where that directory lives; every other component asks `RunPaths` for a path instead of building one. The
+  orchestrator empties the directory on a fresh launch and keeps it on resume.
 - **Run events** (`run_events.py`): how a run reports to whoever observes it, such as the TUI. See
   [Run events](#run-events).
 

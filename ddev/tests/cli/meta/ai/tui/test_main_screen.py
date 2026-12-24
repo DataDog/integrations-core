@@ -125,8 +125,8 @@ async def test_saved_run_remains_resumable_when_its_alias_is_removed(tmp_path: P
     from ddev.ai.runtime.checkpoints import CheckpointManager, CheckpointTokenInfo, FailedCheckpoint
     from ddev.ai.runtime.connections import RunRoute
     from ddev.ai.runtime.model_selection import ModelSelection, RunModelSelection
+    from ddev.cli.meta.ai.runs import ai_runs_dir, flow_name_slug
     from ddev.cli.meta.ai.tui.app import TogoApp
-    from ddev.cli.meta.ai.tui.runs import ai_runs_dir, flow_name_slug
     from ddev.cli.meta.ai.tui.screens.diagnostics_modal import FlowDiagnosticsModal
     from ddev.cli.meta.ai.tui.screens.flow import FlowScreen
 
@@ -428,7 +428,7 @@ async def test_resume_discovery_uses_repository_root_when_cwd_differs(tmp_path, 
     """Dashboard and flow details discover runs below the configured repository."""
     from textual.widgets import Button, Static
 
-    from ddev.cli.meta.ai.tui.runs import flow_slug
+    from ddev.cli.meta.ai.runs import flow_slug
     from ddev.cli.meta.ai.tui.screens.flow import FlowScreen
     from ddev.cli.meta.ai.tui.widgets.flow_card import FlowCard
 
@@ -475,7 +475,7 @@ async def test_resume_controls_and_preview_follow_checkpoint_changes(
     from textual.widgets import Button, Static
 
     from ddev.ai.runtime.checkpoints import CheckpointManager, CheckpointTokenInfo, FailedCheckpoint, SuccessCheckpoint
-    from ddev.cli.meta.ai.tui.runs import ai_runs_dir, flow_slug
+    from ddev.cli.meta.ai.runs import ai_runs_dir, flow_slug
     from ddev.cli.meta.ai.tui.screens.execution import ExecutionScreen
     from ddev.cli.meta.ai.tui.screens.flow import FlowScreen
     from ddev.cli.meta.ai.tui.screens.main import MainScreen

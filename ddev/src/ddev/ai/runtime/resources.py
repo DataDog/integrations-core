@@ -6,7 +6,6 @@ from __future__ import annotations
 
 from collections.abc import Callable, Set
 from functools import cached_property
-from pathlib import Path
 
 from ddev.ai.agent.build import AgentRuntimeFactory, AgentRuntimeFactoryProtocol
 from ddev.ai.agent.exceptions import AgentError
@@ -21,9 +20,9 @@ from ddev.ai.runtime.errors import CredentialRefreshError
 from ddev.ai.runtime.model_selection import ModelSelection, RunModelSelection, SavedSelectionError
 from ddev.ai.runtime.notices import GatewayPreflightFinished
 from ddev.ai.runtime.preflight import RunPreflight
+from ddev.ai.tools.core.artifacts import ArtifactDirs
 from ddev.ai.tools.fs.file_access_policy import FileAccessPolicy
 from ddev.ai.tools.fs.file_registry import FileRegistry
-from ddev.ai.tools.http.response_store import ResponseStore
 from ddev.config.model import ConfigurationError
 
 
@@ -36,18 +35,23 @@ class RunResources:
         file_access_policy: FileAccessPolicy,
         agents: dict[str, AgentConfig],
         events: RunEvents,
-        http_responses_dir: Path,
+        artifacts: ArtifactDirs,
     ) -> None:
         self._configured_registry = provider_registry
         self._preflight = RunPreflight(provider_registry, events)
         self._file_access_policy = file_access_policy
         self._agents = agents
         self._events = events
-        self._http_responses_dir = http_responses_dir
+        self._artifacts = artifacts
 
     @property
     def events(self) -> RunEvents:
         return self._events
+
+    @property
+    def artifacts(self) -> ArtifactDirs:
+        """Where this launch or resume keeps tool files."""
+        return self._artifacts
 
     async def prepare(
         self,
@@ -102,17 +106,12 @@ class RunResources:
             raise ResourceUnavailableError(f"No agent definition named {name!r}. Known: {sorted(self._agents)}") from e
 
     @cached_property
-    def response_store(self) -> ResponseStore:
-        """HTTP response store shared by every agent of this launch or resume."""
-        return ResponseStore(self._http_responses_dir)
-
-    @cached_property
     def agent_runtime_factory(self) -> AgentRuntimeFactoryProtocol:
         """Ready-to-use generic runtime factory."""
         return AgentRuntimeFactory(
             provider_registry=self._preflight.registry or self._configured_registry,
             file_registry=self.file_registry,
-            response_store=self.response_store,
+            artifacts=self._artifacts,
         )
 
     @cached_property
