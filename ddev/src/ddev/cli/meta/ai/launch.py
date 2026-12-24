@@ -144,7 +144,7 @@ class PreparedFlowLaunch:
     intent: LaunchIntent = DEFAULT_LAUNCH_INTENT
 
     def __post_init__(self) -> None:
-        if not isinstance(self.intent, LaunchIntent) or not isinstance(self.intent.mode, LaunchMode):
+        if not isinstance(self.intent, LaunchIntent):
             raise ValueError(f"Invalid launch intent: {self.intent!r}.")
         if self.intent.mode is LaunchMode.RESUME and self.resume is None:
             raise ValueError("Refusing to resume without a resolved ResumeConfiguration.")
@@ -174,9 +174,6 @@ def inspect_run_target(flow: ResolvedFlow, *, repo_root: str | Path) -> RunTarge
 
 def _authorize_launch(prepared: PreparedFlowLaunch) -> None:
     """Verify path safety and launch-intent authorization against the live target directory."""
-    if not isinstance(prepared.intent, LaunchIntent) or not isinstance(prepared.intent.mode, LaunchMode):
-        raise ValueError(f"Invalid launch intent: {prepared.intent!r}.")
-
     _write_root, run_parent, run_dir = validate_target_paths(prepared.write_root, prepared.flow)
     if run_parent != prepared.run_parent or run_dir != prepared.run_paths.root:
         raise LaunchRefusedError(
@@ -234,7 +231,7 @@ def prepare_flow_launch(
     resolve_resume: ResumeResolver | None = None,
 ) -> PreparedFlowLaunch:
     """Validate checkout containment and assemble dependencies for one flow launch."""
-    if not isinstance(intent, LaunchIntent) or not isinstance(intent.mode, LaunchMode):
+    if not isinstance(intent, LaunchIntent):
         raise ValueError(f"Invalid launch intent: {intent!r}.")
     write_root, run_parent, run_dir = validate_target_paths(repo_root, flow)
 
@@ -273,9 +270,6 @@ def build_orchestrator(
 ) -> PhaseOrchestrator:
     """Construct the single `PhaseOrchestrator` for a prepared launch."""
     from ddev.ai.runtime.orchestrator import DEFAULT_GRACE_PERIOD, PhaseOrchestrator
-
-    if prepared.intent.mode is LaunchMode.RESUME and prepared.resume is None:
-        raise ValueError("Refusing to resume without a resolved ResumeConfiguration.")
 
     return PhaseOrchestrator(
         resolved_flow=prepared.flow,

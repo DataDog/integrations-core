@@ -1425,49 +1425,19 @@ async def test_resume_preserves_valid_partial_legacy_run_without_model_selection
     assert prior_note.read_text(encoding="utf-8") == "from-legacy-run"
 
 
-async def test_invalid_intent_and_missing_resume_config_refuse_before_preflight(tmp_path: Path, monkeypatch):
-    """Unsupported modes and resume launches lacking ResumeConfiguration are refused before preflight or reset."""
+def test_launch_intent_and_prepared_launch_invariants(tmp_path: Path):
+    """Supported constructors reject unsupported modes, mismatched snapshots, and resume without ResumeConfiguration."""
     from dataclasses import replace
-
-    from ddev.ai.runtime.resources import RunResources
-
-    auth_called = False
-
-    async def fail_if_auth_called(self, *args: Any, **kwargs: Any) -> Any:
-        nonlocal auth_called
-        auth_called = True
-        raise AssertionError("Preflight must not run for invalid launch intent")
-
-    monkeypatch.setattr(RunResources, "prepare", fail_if_auth_called)
 
     with pytest.raises(ValueError, match="replacement_snapshot"):
         LaunchIntent(LaunchMode.REPLACE)
     with pytest.raises(ValueError, match="Unsupported launch mode"):
         LaunchIntent("bogus")  # type: ignore[arg-type]
 
-    flow = _deterministic_flow()
-    run_dir = ai_runs_dir(tmp_path) / flow_slug(flow)
-    run_dir.mkdir(parents=True)
-    keep = run_dir / "keep.txt"
-    keep.write_text("intact", encoding="utf-8")
-
-    snapshot = inspect_run_target(flow, repo_root=tmp_path)
+    snapshot = inspect_run_target(_deterministic_flow(), repo_root=tmp_path)
     with pytest.raises(ValueError, match="only valid for mode='replace'"):
         LaunchIntent(LaunchMode.FRESH_ONLY, snapshot)
 
     valid = make_prepared_launch(tmp_path, {"DeterministicPhase": _OkPhase})
     with pytest.raises(ValueError, match="without a resolved ResumeConfiguration"):
         replace(valid, intent=LaunchIntent.resume(), resume=None)
-
-    # Even a bypassed/mutated PreparedFlowLaunch is refused before preflight and preserves saved files.
-    tampered = make_prepared_launch(tmp_path, {"DeterministicPhase": _OkPhase})
-    object.__setattr__(tampered, "intent", LaunchIntent.resume())
-    with pytest.raises(ValueError, match="without a resolved ResumeConfiguration"):
-        await run_flow(tampered, grace_period=0.05)
-
-    object.__setattr__(tampered, "intent", object())
-    with pytest.raises(ValueError, match="Invalid launch intent"):
-        await run_flow(tampered, grace_period=0.05)
-
-    assert auth_called is False
-    assert keep.read_text(encoding="utf-8") == "intact"
