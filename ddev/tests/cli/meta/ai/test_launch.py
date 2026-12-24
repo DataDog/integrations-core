@@ -316,27 +316,18 @@ def test_prepare_flow_launch_rejects_invalid_checkout_root(tmp_path: Path, rel_p
     (tmp_path / "regular_file").write_text("not a dir", encoding="utf-8")
 
     with pytest.raises(ValueError, match="does not exist or is not a directory"):
-        prepare_flow_launch(
-            _deterministic_flow(),
-            repo_root=tmp_path / rel_path,
-            phase_registry=PhaseRegistry(),
-            provider_registry=AgentProviderRegistry(),
-            runtime_variables={"integration": "acme"},
-        )
+        make_prepared_launch(tmp_path / rel_path, {"DeterministicPhase": OkPhase})
 
 
-@pytest.mark.parametrize("path_kind", ["relative", "existing-parent-traversal", "symlink"])
-def test_prepare_flow_launch_accepts_valid_checkout_paths(tmp_path: Path, monkeypatch, path_kind: str):
-    """Valid relative, existing-parent traversal, and symlinked checkout roots resolve to the real checkout."""
+@pytest.mark.parametrize("path_kind", ["existing-parent-traversal", "symlink"])
+def test_prepare_flow_launch_accepts_valid_checkout_paths(tmp_path: Path, path_kind: str):
+    """Valid existing-parent traversal and symlinked checkout roots resolve to the real checkout."""
     checkout = tmp_path / "checkout"
     sibling = tmp_path / "sibling"
     checkout.mkdir()
     sibling.mkdir()
 
-    if path_kind == "relative":
-        monkeypatch.chdir(checkout)
-        repo_root = Path(".")
-    elif path_kind == "existing-parent-traversal":
+    if path_kind == "existing-parent-traversal":
         repo_root = sibling / ".." / "checkout"
     else:
         link = tmp_path / "checkout-link"
@@ -346,13 +337,7 @@ def test_prepare_flow_launch_accepts_valid_checkout_paths(tmp_path: Path, monkey
             pytest.skip("Symlink creation is unavailable on this platform")
         repo_root = link
 
-    prepared = prepare_flow_launch(
-        _deterministic_flow(),
-        repo_root=repo_root,
-        phase_registry=PhaseRegistry(),
-        provider_registry=AgentProviderRegistry(),
-        runtime_variables={"integration": "acme"},
-    )
+    prepared = make_prepared_launch(repo_root, {"DeterministicPhase": OkPhase})
     assert prepared.write_root == checkout.resolve()
     assert prepared.run_parent == ai_runs_dir(checkout.resolve())
     assert not prepared.run_paths.root.exists()

@@ -68,12 +68,8 @@ def prepare_flow_launch(
     """Validate checkout containment and assemble dependencies for one flow launch."""
     supplied_root = Path(repo_root)
     try:
-        is_directory = supplied_root.is_dir()
-    except OSError as error:
-        raise ValueError(f"Checkout directory does not exist or is invalid: {repo_root}") from error
-    if not is_directory:
-        raise ValueError(f"Checkout directory does not exist or is not a directory: {repo_root}")
-    try:
+        if not supplied_root.is_dir():
+            raise ValueError(f"Checkout directory does not exist or is not a directory: {repo_root}")
         write_root = supplied_root.resolve(strict=True)
     except OSError as error:
         raise ValueError(f"Checkout directory does not exist or is invalid: {repo_root}") from error
