@@ -6,9 +6,8 @@ init_config:
     ## The command or path to tibemsadmin (for example /usr/bin/tibemsadmin or docker exec <container> tibemsadmin)
     ## , which can be overwritten on an instance.
     ##
-    ## When `integration_ignore_untrusted_file_params` is enabled, a value from an untrusted configuration
-    ## provider, such as an Autodiscovery template, must be a single absolute path to an allowlisted
-    ## program, without arguments.
+    ## A value from an untrusted configuration provider, such as an Autodiscovery template, must be
+    ## a single absolute path to an allowlisted program, without arguments.
     #
     # tibemsadmin: /usr/bin/tibemsadmin
 

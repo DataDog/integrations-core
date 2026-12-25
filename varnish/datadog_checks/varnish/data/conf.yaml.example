@@ -20,9 +20,8 @@ instances:
     ## perform a docker exec on the running container.  Passing along template variables
     ## (%%host%%, %%port%%) allows for targeting the proper container via service discovery.
     ##
-    ## When `integration_ignore_untrusted_file_params` is enabled, a value from an untrusted configuration
-    ## provider, such as an Autodiscovery template, must be a single absolute path to an allowlisted
-    ## program, without arguments.
+    ## A value from an untrusted configuration provider, such as an Autodiscovery template, must be
+    ## a single absolute path to an allowlisted program, without arguments.
     #
   - varnishstat: /usr/bin/varnishstat
 
@@ -54,9 +53,8 @@ instances:
     ##
     ## The service check is tagged by backend.
     ##
-    ## When `integration_ignore_untrusted_file_params` is enabled, a value from an untrusted configuration
-    ## provider, such as an Autodiscovery template, must be a single absolute path to an allowlisted
-    ## program, without arguments.
+    ## A value from an untrusted configuration provider, such as an Autodiscovery template, must be
+    ## a single absolute path to an allowlisted program, without arguments.
     #
     # varnishadm: /usr/bin/varnishadm
 

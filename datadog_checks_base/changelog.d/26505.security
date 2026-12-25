@@ -1,0 +1,1 @@
+Apply the command-line field rule for untrusted providers even when `integration_ignore_untrusted_file_params` is off: an untrusted provider may only set these fields to a single absolute path to an allowlisted program, without arguments.
