@@ -152,7 +152,7 @@ You can use [AWS CloudFormation][6] templating to configure your Fargate contain
 
 <!-- partial
 {{< site-region region="us,us3,us5,eu,ap1,gov,uk1" >}}
-Update this CloudFormation template below with your [Datadog API Key][41]. As well as include the appropriate `DD_SITE` ({{< region-param key="dd_site" code="true" >}}) environment variable if necessary, as this defaults to `datadoghq.com` if you don't set it.
+Update this CloudFormation template with your [Datadog API Key][41], and set `DD_SITE` to {{< region-param key="dd_site" code="true" >}}.
 
 [41]: /organization-settings/api-keys
 {{< /site-region >}}
@@ -176,6 +176,8 @@ Resources:
               Value: <DATADOG_API_KEY>
             - Name: ECS_FARGATE
               Value: true
+            - Name: DD_SITE
+              Value: <DATADOG_SITE>
 ```
 
 Lastly, include your other application containers within the `ContainerDefinitions` and deploy through CloudFormation.
@@ -680,7 +682,7 @@ partial -->
       "options": {
         "Name": "datadog",
         "apikey": "<DATADOG_API_KEY>",
-        "Host": "http-intake.logs.ddog-gov.datadoghq.com",
+        "Host": "http-intake.logs.ddog-gov.com",
         "dd_service": "firelens-test",
         "dd_source": "redis",
         "dd_message_key": "log",
@@ -867,7 +869,7 @@ partial -->
       "logDriver": "awsfirelens",
       "options": {
         "Name": "datadog",
-        "Host": "http-intake.logs.ddog-gov.datadoghq.com",
+        "Host": "http-intake.logs.ddog-gov.com",
         "dd_service": "firelens-test",
         "dd_source": "redis",
         "dd_message_key": "log",
@@ -1137,7 +1139,7 @@ Resources:
             Options:
               Name: datadog
               apikey: <DATADOG_API_KEY>
-              Host: http-intake.logs.ddog-gov.datadoghq.com
+              Host: http-intake.logs.ddog-gov.com
               dd_service: test-service
               dd_source: test-source
               TLS: 'on'
