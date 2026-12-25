@@ -37,6 +37,12 @@ def _raise_requests_error(
         raise exceptions.RequestException(
             'HTTP request could not be processed by the transport protocol', request=request
         ) from None
+    if isinstance(error, httpx2.RemoteProtocolError):
+        if proxy_tls_failed:
+            raise exceptions.ProxyError('Proxy TLS handshake failed', request=request) from None
+        raise exceptions.ConnectionError(
+            'HTTP response could not be processed by the transport protocol', request=request
+        ) from None
     if proxy_tls_failed:
         # A proxy TLS failure must not trigger origin issuer recovery.
         kind = exceptions.ProxyError
@@ -61,8 +67,6 @@ def _raise_requests_error(
             kind = ProxiedOriginSSLError if proxied else exceptions.SSLError
         else:
             kind = exceptions.ConnectionError
-    elif isinstance(error, httpx2.RemoteProtocolError):
-        kind = exceptions.ConnectionError
     elif isinstance(error, httpx2.DecodingError):
         kind = exceptions.ContentDecodingError
     else:

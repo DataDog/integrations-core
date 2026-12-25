@@ -24,6 +24,7 @@ from datadog_checks.base.log import AgentLogHandler
 from datadog_checks.base.stubs.datadog_agent import DatadogAgentStub
 from datadog_checks.base.utils.http import create_http_client
 from datadog_checks.base.utils.http_exceptions import (
+    HTTPClientConnectionError,
     HTTPClientInvalidURLError,
     HTTPClientLineTooLongError,
     HTTPClientReadTimeoutError,
@@ -348,21 +349,39 @@ def test_reads_translate_timeout_after_response_headers(client: HTTPClient, endp
 
 
 @pytest.mark.parametrize('phase', ['send', 'stream'])
+@pytest.mark.parametrize(
+    ('error_name', 'expected_error', 'message'),
+    [
+        ('LocalProtocolError', HTTPClientRequestError, 'HTTP request could not be processed by the transport protocol'),
+        (
+            'RemoteProtocolError',
+            HTTPClientConnectionError,
+            'HTTP response could not be processed by the transport protocol',
+        ),
+    ],
+    ids=['local', 'remote'],
+)
 @pytest.mark.usefixtures('forbid_requests_transport')
-def test_httpx2_local_protocol_error_has_safe_diagnostics(
-    phase: str, caplog: pytest.LogCaptureFixture, mocker: MockerFixture
+def test_httpx2_protocol_error_has_safe_diagnostics(
+    phase: str,
+    error_name: str,
+    expected_error: type[HTTPClientRequestError],
+    message: str,
+    caplog: pytest.LogCaptureFixture,
+    mocker: MockerFixture,
 ):
     import httpx2
 
     marker = 'synthetic-protocol-marker'
+    error = getattr(httpx2, error_name)
 
     class FailingStream(httpx2.SyncByteStream):
         def __iter__(self) -> Iterator[bytes]:
-            raise httpx2.LocalProtocolError(marker)
+            raise error(marker)
 
     def respond(request: httpx2.Request) -> httpx2.Response:
         if phase == 'send':
-            raise httpx2.LocalProtocolError(marker)
+            raise error(marker)
         return httpx2.Response(200, stream=FailingStream(), request=request)
 
     mocker.patch('httpx2.HTTPTransport.handle_request', side_effect=respond)
@@ -373,16 +392,36 @@ def test_httpx2_local_protocol_error_has_safe_diagnostics(
         {'auth_token': {'reader': 'synthetic'}}, {}, logger=logger, agnostic=True, backend='httpx2'
     )
     try:
-        with pytest.raises(HTTPClientRequestError) as exc:
+        with pytest.raises(expected_error) as exc:
             with client.get('http://origin.test/', stream=True) as response:
                 next(response.iter_content(1))
         messages = [record.getMessage() for record in caplog.records if record.name == logger.name]
         if phase == 'send':
             assert any('Renewing auth token' in text for text in messages)
-        assert marker not in str(exc.value)
+        assert str(exc.value) == message
         assert marker not in ''.join(traceback.format_exception(exc.value))
         assert all(marker not in text for text in messages)
-        assert str(exc.value) == 'HTTP request could not be processed by the transport protocol'
+    finally:
+        client.close()
+
+
+@pytest.mark.usefixtures('forbid_requests_transport')
+def test_httpx2_remote_protocol_error_during_proxy_tls_keeps_proxy_classification(mocker: MockerFixture):
+    import httpx2
+
+    marker = 'synthetic-proxy-protocol-marker'
+
+    def fail_proxy_tls(request: httpx2.Request) -> httpx2.Response:
+        request.extensions['trace']('connection.start_tls.failed', {})
+        raise httpx2.RemoteProtocolError(marker)
+
+    mocker.patch('httpx2.HTTPTransport.handle_request', side_effect=fail_proxy_tls)
+    client = create_http_client({'skip_proxy': True}, {}, agnostic=True, backend='httpx2')
+    try:
+        with pytest.raises(HTTPClientConnectionError, match='^Proxy TLS handshake failed$') as exc:
+            client.get('https://origin.test/', proxies={'https': 'https://proxy.test/'})
+        assert isinstance(exc.value, requests.exceptions.ProxyError)
+        assert marker not in ''.join(traceback.format_exception(exc.value))
     finally:
         client.close()
 
