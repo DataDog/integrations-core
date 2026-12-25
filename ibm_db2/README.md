@@ -75,6 +75,39 @@ To monitor a Db2 instance, create a Db2 user with either the `EXECUTE` permissio
 * `DBADM` authority
 * `SQLADM` authority
 
+The standard check collects database resource counters and enables per-index metrics by default.
+If the monitoring user lacks one of the authorities listed above, grant `EXECUTE` on
+`MON_GET_INDEX`. The collector also needs access to `SYSCAT.INDEXES` for usage and
+`SYSCAT.DATAPARTITIONS` for size estimates. Grant catalog access if the user lacks it:
+
+```sql
+GRANT EXECUTE ON FUNCTION SYSPROC.MON_GET_INDEX TO USER <DATADOG_USER>;
+GRANT SELECT ON TABLE SYSCAT.INDEXES TO USER <DATADOG_USER>;
+GRANT SELECT ON TABLE SYSCAT.DATAPARTITIONS TO USER <DATADOG_USER>;
+```
+
+Index size is estimated from the monitored index leaf pages and their table space page sizes.
+The limit selects the largest estimates. When the size lookup fails, collection falls back
+to index usage ordered by scan count.
+
+Set `index_metrics.enabled: false` to disable index metrics. Set `index_metrics.limit` to adjust
+the default limit of 1000 indexes.
+
+Set `table_metrics.enabled: true` to collect per-table metrics. If the monitoring user lacks
+one of the authorities listed above, grant `EXECUTE` on `MON_GET_TABLE`. Table size and row
+count also need access to `SYSCAT.TABLES`. Grant catalog access if the user lacks it:
+
+```sql
+GRANT EXECUTE ON FUNCTION SYSPROC.MON_GET_TABLE TO USER <DATADOG_USER>;
+GRANT SELECT ON TABLE SYSCAT.TABLES TO USER <DATADOG_USER>;
+```
+
+Table size estimates the bytes occupied by the logical pages the table monitor reports. The
+estimate includes reported index, long, LOB, XML, and column data. The row count is the estimate
+from the latest table statistics and is omitted until Db2 collects cardinality statistics.
+
+Set `table_metrics.limit` to adjust the default limit of 300 tables.
+
 To monitor the health of an instance, its associated databases, and database objects, enable the database system monitor switches for each of the objects you want to monitor:
 * Statement
 * Lock
