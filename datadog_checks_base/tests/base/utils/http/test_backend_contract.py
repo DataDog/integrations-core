@@ -183,6 +183,7 @@ def test_selected_backend_is_used_by_secondary_client(endpoint: str):
 def test_neutral_requests_path_needs_no_httpx2(
     endpoint: str, monkeypatch: pytest.MonkeyPatch, instance: dict[str, str]
 ):
+    monkeypatch.delitem(sys.modules, 'datadog_checks.base.utils.httpx2_adapter', raising=False)
     monkeypatch.setitem(sys.modules, 'httpx2', None)
     init_config = {'http_backend': 'httpx2'} if instance else {}
     check = NeutralCheck('test', init_config, [{'skip_proxy': True, **instance}])
