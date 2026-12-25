@@ -13,8 +13,14 @@ import httpx
 import pytest
 
 from ddev.cli.validate import licenses_utils
-from ddev.cli.validate.licenses import DOWNLOAD_RETRIES, scrape_copyright_data
+from ddev.cli.validate.licenses import (
+    DOWNLOAD_RETRIES,
+    GITHUB_PROBE_RETRIES,
+    probe_github,
+    scrape_copyright_data,
+)
 from ddev.utils.fs import Path
+from ddev.utils.github import GitHubManager
 from ddev.utils.toml import dump_toml_data, load_toml_file
 
 if TYPE_CHECKING:
@@ -29,6 +35,8 @@ PACKAGE_VERSION = '1.2.3'
 TARBALL_URL = f'https://files.pythonhosted.org/packages/{PACKAGE_NAME}-{PACKAGE_VERSION}.tar.gz'
 PYPI_URL = f'https://pypi.org/pypi/{PACKAGE_NAME}/{PACKAGE_VERSION}/json'
 SPDX_URL = 'https://raw.githubusercontent.com/spdx/license-list-data/v3.13/json/licenses.json'
+GITHUB_REPO_URL = 'https://github.com/example-org/fake-package'
+GITHUB_API_URL = 'https://api.github.com/repos/example-org/fake-package'
 COPYRIGHT = 'Copyright (c) 2020 Fake Author'
 EXPECTED_CSV = """Component,Origin,License,Copyright
 fake-package,PyPI,MIT,Copyright (c) 2020 Fake Author
@@ -68,18 +76,18 @@ def interrupted_response(error: httpx.ReadError | httpx.ReadTimeout | httpx.Remo
     return httpx.Response(200, stream=InterruptedStream(error))
 
 
-def pypi_response() -> httpx.Response:
+def pypi_response(*, author: str = '', home_page: str = '') -> httpx.Response:
     return httpx.Response(
         200,
         json={
             'info': {
                 'name': PACKAGE_NAME,
                 'version': PACKAGE_VERSION,
-                'author': '',
+                'author': author,
                 'maintainer': '',
                 'author_email': '',
                 'maintainer_email': '',
-                'home_page': '',
+                'home_page': home_page,
                 'license': '',
                 'license_expression': 'MIT',
                 'classifiers': [],
@@ -87,6 +95,25 @@ def pypi_response() -> httpx.Response:
             'urls': [{'url': TARBALL_URL}],
         },
     )
+
+
+def github_repo_response(created_at: str = '2013-08-07T18:25:15Z') -> httpx.Response:
+    return httpx.Response(200, json={'created_at': created_at})
+
+
+class ProbeApp(dict):
+    def __init__(self, github: GitHubManager):
+        super().__init__()
+        self.github = github
+
+
+@pytest.fixture
+def probe_app(fake_repo, terminal) -> Iterator[ProbeApp]:
+    github = GitHubManager(fake_repo, user='', token='', status=terminal.status)
+    try:
+        yield ProbeApp(github)
+    finally:
+        github.client.close()
 
 
 def spdx_response() -> httpx.Response:
@@ -308,3 +335,214 @@ def test_scrape_http_status_error_is_actionable(mock_http: MagicMock):
         scrape_copyright_data(TARBALL_URL)
 
     assert len(attempts) == 1
+
+
+@pytest.mark.parametrize(
+    'failure',
+    [
+        pytest.param(httpx.Response(500, text='Internal Server Error'), id='http 500'),
+        pytest.param(httpx.Response(502, text='Bad Gateway'), id='http 502'),
+        pytest.param(httpx.Response(503, text='Service Unavailable'), id='http 503'),
+        pytest.param(httpx.Response(504, text='Gateway Timeout'), id='http 504'),
+        pytest.param(httpx.ConnectTimeout('connection timed out'), id='connect timeout'),
+        pytest.param(httpx.ReadTimeout('read timed out'), id='read timeout'),
+    ],
+)
+def test_probe_github_recovers_from_transient_failure(
+    monkeypatch: pytest.MonkeyPatch,
+    mock_http: MagicMock,
+    probe_app,
+    failure: httpx.Response | httpx.TransportError,
+):
+    attempts: list[httpx.Request] = []
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        assert (request.method, str(request.url)) == ('GET', GITHUB_API_URL)
+        attempts.append(request)
+        if len(attempts) == 1:
+            if isinstance(failure, Exception):
+                raise failure
+            return failure
+        return github_repo_response('2013-08-07T18:25:15Z')
+
+    mock_http.side_effect = respond
+    monkeypatch.setattr(time, 'sleep', lambda _: None)
+
+    assert probe_github(GITHUB_REPO_URL, probe_app) == '2013 '
+    assert len(attempts) == 2
+
+
+@pytest.mark.parametrize(
+    'failure, expected_exception',
+    [
+        pytest.param(httpx.Response(503, text='Service Unavailable'), httpx.HTTPStatusError, id='http 503'),
+        pytest.param(httpx.ReadTimeout('read timed out'), httpx.ReadTimeout, id='read timeout'),
+    ],
+)
+def test_probe_github_persistent_transient_failure_raises(
+    monkeypatch: pytest.MonkeyPatch,
+    mock_http: MagicMock,
+    probe_app,
+    failure: httpx.Response | httpx.TransportError,
+    expected_exception: type[Exception],
+):
+    attempts: list[httpx.Request] = []
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        assert (request.method, str(request.url)) == ('GET', GITHUB_API_URL)
+        attempts.append(request)
+        assert len(attempts) <= GITHUB_PROBE_RETRIES + 1, f'unbounded retries: {len(attempts)} attempts'
+        if isinstance(failure, Exception):
+            raise failure
+        return failure
+
+    mock_http.side_effect = respond
+    monkeypatch.setattr(time, 'sleep', lambda _: None)
+
+    with pytest.raises(expected_exception):
+        probe_github(GITHUB_REPO_URL, probe_app)
+
+    assert len(attempts) == GITHUB_PROBE_RETRIES + 1
+
+
+def test_probe_github_missing_repo_returns_empty_without_retry(mock_http: MagicMock, probe_app):
+    attempts: list[httpx.Request] = []
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        assert (request.method, str(request.url)) == ('GET', GITHUB_API_URL)
+        attempts.append(request)
+        return httpx.Response(404, text='Not Found')
+
+    mock_http.side_effect = respond
+
+    assert probe_github(GITHUB_REPO_URL, probe_app) == ''
+    assert len(attempts) == 1
+
+
+def test_probe_github_non_retryable_status_raises_without_retry(mock_http: MagicMock, probe_app):
+    attempts: list[httpx.Request] = []
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        assert (request.method, str(request.url)) == ('GET', GITHUB_API_URL)
+        attempts.append(request)
+        return httpx.Response(403, text='API rate limit exceeded')
+
+    mock_http.side_effect = respond
+
+    with pytest.raises(httpx.HTTPStatusError):
+        probe_github(GITHUB_REPO_URL, probe_app)
+
+    assert len(attempts) == 1
+
+
+@pytest.mark.parametrize(
+    'archive_files, expected_copyright, expected_github_calls',
+    [
+        pytest.param(
+            {f'{PACKAGE_NAME}-{PACKAGE_VERSION}/LICENSE': f'# {COPYRIGHT}\n'.encode()},
+            COPYRIGHT,
+            0,
+            id='archive has copyright',
+        ),
+        pytest.param(
+            {f'{PACKAGE_NAME}-{PACKAGE_VERSION}/LICENSE': b'MIT License\n'},
+            'Copyright (c) 2013 Fake Author',
+            1,
+            id='archive lacks copyright',
+        ),
+    ],
+)
+def test_validate_licenses_probes_github_only_on_copyright_fallback(
+    ddev,
+    fake_repo,
+    monkeypatch: pytest.MonkeyPatch,
+    mock_http: MagicMock,
+    archive_files: dict[str, bytes],
+    expected_copyright: str,
+    expected_github_calls: int,
+):
+    write_requirements(fake_repo.path)
+    expected_csv = f'Component,Origin,License,Copyright\n{PACKAGE_NAME},PyPI,MIT,{expected_copyright}\n'
+    (fake_repo.path / 'LICENSE-3rdparty.csv').write_text(expected_csv, encoding='utf-8')
+    monkeypatch.setattr(licenses_utils, 'ADDITIONAL_LICENSES', set())
+
+    github_calls = 0
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        nonlocal github_calls
+        url = str(request.url)
+        if url == PYPI_URL:
+            return pypi_response(author='Fake Author', home_page=GITHUB_REPO_URL)
+        elif url == SPDX_URL:
+            return spdx_response()
+        elif url == TARBALL_URL:
+            return httpx.Response(200, content=build_tar_gz(archive_files))
+        elif url == GITHUB_API_URL:
+            github_calls += 1
+            return github_repo_response('2013-08-07T18:25:15Z')
+        raise AssertionError(f'Unexpected HTTP request in test: {url}')
+
+    mock_http.side_effect = respond
+
+    result = ddev('validate', 'licenses')
+
+    assert result.exit_code == 0, result.output
+    assert github_calls == expected_github_calls
+
+
+def test_validate_licenses_aborts_with_context_on_github_error(
+    ddev,
+    fake_repo,
+    helpers,
+    monkeypatch: pytest.MonkeyPatch,
+    mock_http: MagicMock,
+):
+    write_requirements(fake_repo.path)
+    (fake_repo.path / 'LICENSE-3rdparty.csv').write_text(EXPECTED_CSV, encoding='utf-8')
+    monkeypatch.setattr(licenses_utils, 'ADDITIONAL_LICENSES', set())
+
+    def respond(request: httpx.Request) -> httpx.Response:
+        url = str(request.url)
+        if url == PYPI_URL:
+            return pypi_response(author='Fake Author', home_page=GITHUB_REPO_URL)
+        elif url == SPDX_URL:
+            return spdx_response()
+        elif url == TARBALL_URL:
+            return httpx.Response(200, content=build_tar_gz({f'{PACKAGE_NAME}-{PACKAGE_VERSION}/LICENSE': b'MIT\n'}))
+        elif url == GITHUB_API_URL:
+            return httpx.Response(403, text='API rate limit exceeded')
+        raise AssertionError(f'Unexpected HTTP request in test: {url}')
+
+    mock_http.side_effect = respond
+
+    result = ddev('validate', 'licenses')
+    output = helpers.remove_trailing_spaces(result.output)
+
+    assert result.exit_code == 1, output
+    assert PACKAGE_NAME in output
+    assert GITHUB_REPO_URL in output
+    assert 'DD_GITHUB_USER and DD_GITHUB_TOKEN' in output
+    assert 'Out of sync' not in output
+
+
+def test_validate_licenses_out_of_sync_shows_diff(
+    ddev,
+    fake_repo,
+    helpers,
+    monkeypatch: pytest.MonkeyPatch,
+    mock_http: MagicMock,
+):
+    write_requirements(fake_repo.path)
+    stale_csv = 'Component,Origin,License,Copyright\nfake-package,PyPI,MIT,Copyright (c) 1999 Stale Author\n'
+    (fake_repo.path / 'LICENSE-3rdparty.csv').write_text(stale_csv, encoding='utf-8')
+    monkeypatch.setattr(licenses_utils, 'ADDITIONAL_LICENSES', set())
+    install_license_handlers(mock_http)
+
+    result = ddev('validate', 'licenses')
+    output = helpers.remove_trailing_spaces(result.output)
+
+    assert result.exit_code == 1, output
+    assert 'Found diff between current file vs expected file:' in output
+    assert '-fake-package,PyPI,MIT,Copyright (c) 1999 Stale Author' in output
+    assert '+fake-package,PyPI,MIT,Copyright (c) 2020 Fake Author' in output
+    assert 'Out of sync, run again with the --sync flag' in output
