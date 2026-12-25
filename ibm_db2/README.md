@@ -75,35 +75,42 @@ To monitor a Db2 instance, create a Db2 user with either the `EXECUTE` permissio
 * `DBADM` authority
 * `SQLADM` authority
 
-To monitor the health of an instance, its associated databases, and database objects, enable the database system monitor switches for each of the objects you want to monitor:
-* Statement
-* Lock
-* Tables
-* Buffer pool
+The Agent queries these table functions directly, so you don't need to enable the deprecated health monitor (`HEALTH_MON`).
 
-Switch to the instance master user and run these commands at the `db2` prompt:
+<TODO: Agent Integrations to confirm whether any metrics depend on the default database monitor switches. If none do, remove this paragraph and the commands below. If some do, name those metrics here.> Optionally, to enable the default database monitor switches for statements, locks, tables, and buffer pools, switch to the instance owner and run these commands at the `db2` prompt:
 
 ```text
-update dbm cfg using HEALTH_MON on
 update dbm cfg using DFT_MON_STMT on
 update dbm cfg using DFT_MON_LOCK on
 update dbm cfg using DFT_MON_TABLE on
 update dbm cfg using DFT_MON_BUFPOOL on
 ```
 
-Next, run `get dbm cfg` and you should see the following:
+To confirm the settings, run `get dbm cfg` and check the `Default database monitor switches` section of the output.
 
-```text
- Default database monitor switches
-   Buffer pool                         (DFT_MON_BUFPOOL) = ON
-   Lock                                   (DFT_MON_LOCK) = ON
-   Sort                                   (DFT_MON_SORT) = OFF
-   Statement                              (DFT_MON_STMT) = ON
-   Table                                 (DFT_MON_TABLE) = ON
-   Timestamp                         (DFT_MON_TIMESTAMP) = ON
-   Unit of work                            (DFT_MON_UOW) = OFF
- Monitor health of instance and databases   (HEALTH_MON) = ON
-```
+#### Amazon RDS for Db2
+
+On Amazon RDS for Db2, you don't have instance-owner access, so you can't run `update dbm cfg`. Instead:
+
+1. Install the Agent on a separate host that can reach the RDS endpoint, such as an Amazon EC2 instance in the same VPC.
+
+2. Create a dedicated monitoring user with `EXECUTE` permission on the five table functions listed above. <TODO: add the RDS for Db2 steps to create the user and grant permissions, or link to the AWS documentation for them.>
+
+3. Optionally, set the default database monitor switches in a [custom DB parameter group][23]. The RDS parameters are `dft_mon_stmt`, `dft_mon_lock`, `dft_mon_table`, and `dft_mon_bufpool`, and all four default to `OFF`. These parameters are dynamic: if you change them in a parameter group that's already attached to the instance, the change applies without a reboot. If you attach a different parameter group, you must reboot the instance to apply it. RDS for Db2 has no `health_mon` parameter.
+
+4. To verify that the monitoring user can read the table functions, connect to the RDS endpoint as that user and run:
+
+   ```sql
+   SELECT * FROM TABLE(MON_GET_INSTANCE(-1))
+   ```
+
+5. In your `ibm_db2.d/conf.yaml` file, set `host` to the RDS endpoint, and set `port`, `db`, `username`, and `password` for the monitoring user. For details, see the Configuration section.
+
+6. To validate metric collection, run the check from the Agent host:
+
+   ```shell
+   sudo -u dd-agent datadog-agent check ibm_db2
+   ```
 
 ### Configuration
 
@@ -534,3 +541,4 @@ Additional helpful documentation, links, and articles:
 [20]: https://www.ibm.com/docs/en/db2/11.5.x?topic=json-sql-access-documents
 [21]: https://www.ibm.com/docs/en/db2/11.5.x?topic=privileges-usage-privilege-workloads
 [22]: https://www.ibm.com/docs/en/db2/11.5.x?topic=environment-bind-files-package-names
+[23]: https://docs.aws.amazon.com/AmazonRDS/latest/UserGuide/db2-supported-parameters.html
