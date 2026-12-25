@@ -192,6 +192,17 @@ files:
               type: boolean
               example: true
             fleet_configurable: false
+          - name: min_task_age_seconds
+            description: |
+              Optional minimum age, in seconds, before a queued, running or canceling task
+              is reported in the `nutanix.task.age` metric. Lowers the number of per-task series during
+              bulk operations, where many short tasks are in flight at once.
+              When unset, every such task is reported. Requires `collect_tasks`.
+            value:
+              type: integer
+              minimum: 1
+              display_default: null
+            fleet_configurable: false
           - name: collect_audits
             description: |
               Whether to collect audit logs from Prism Central.

@@ -63,6 +63,8 @@ Use the `collect_events`, `collect_alerts`, `collect_tasks`, and `collect_audits
 
 **Note**: By default, only parent tasks are collected. Set `collect_subtasks: true` to include subtasks.
 
+**Task events.** Each task produces a single event, sent in the first check run after Prism Central creates it. The event reflects the task's state at that moment and is not updated when the task later progresses or finishes. The title is `Task: <operation>`, or `Subtask: <operation>` for subtasks. Every task event is tagged with `ntnx_task_status`. The `ntnx_owner_name`, `ntnx_entity_type`, `ntnx_entity_name`, and `ntnx_cluster_name` tags are added only when Prism Central reports the matching fields. Tasks for which Prism Central reports no cluster, such as alert acknowledge and resolve tasks, have no `ntnx_cluster_name` tag, so a cluster filter excludes them. Prism Central can also leave out the cluster until a task finishes. The message contains the operation description and progress, followed by the task ID and the created, started, completed, and last updated times that Prism Central reports, then the affected alerts, if any. Times that Prism Central hasn't set, such as the completion time of a running task, are omitted.
+
 **Alert lifecycle.** Alerts are reconciled against Prism Central's unresolved-alerts API on every check cycle. While an alert is open, a heartbeat event (`msg_title: Alert: ...`) is emitted each cycle so event-based monitors stay firing; the first occurrence acts as the creation event. Transition events are emitted when an alert is acknowledged or reopened, and a resolution event is emitted when the alert is resolved or deleted. All events for the same alert share `aggregation_key=nutanix-alert-<extId>`, which collapses them into a single entry in the Events Explorer.
 
 **Agent restart.** The integration is stateless across restarts. On startup it fetches all currently-unresolved alerts and re-emits a heartbeat event for each; `aggregation_key` collapses these duplicates with any prior events. State changes (acknowledgement, reopening) that happen during Agent downtime are not retroactively emitted as transition events. The next check cycle picks up the current state and proceeds normally.
@@ -74,6 +76,19 @@ Use the `collect_events`, `collect_alerts`, `collect_tasks`, and `collect_audits
 - Resolution rate: `sum:nutanix.alert.resolved{*}.as_count()` for dashboards or backlog monitors.
 
 Because `nutanix.alert.resolved` is a count, do not subtract it from the open or acknowledged gauges; an alert can transition from resolved back to open with the same `ntnx_alert_ext_id`, and `.open` alone is the correct state signal.
+
+**Stuck tasks and stale alerts.** Two per-item gauges support threshold monitors:
+
+- `nutanix.task.age`: seconds since a queued, running, or canceling task last changed status or progress, tagged with `ntnx_task_id`, `ntnx_task_operation`, and `ntnx_cluster_name` when the task or a VM it affects identifies the cluster. Changes to unfinished subtasks count as changes to their parent, so a parent waiting on its subtasks does not look stuck. A `0` is emitted once when the task finishes or is suspended. Cluster, host, and VM `resource_filters` apply; task-property filters only apply to task events. Set `min_task_age_seconds` to report only tasks that have not changed for at least that long, which reduces the number of series during bulk operations.
+- `nutanix.alert.age`: seconds since an unresolved alert was created, tagged like `nutanix.alert.open`. A `0` is emitted once when the alert is resolved.
+
+Example monitor for stuck tasks:
+
+```text
+max(last_5m):max:nutanix.task.age{*} by {ntnx_task_id,ntnx_task_operation,ntnx_cluster_name} > 3600
+```
+
+Prism Central reports task progress in coarse steps (a healthy parent task can stay at the same percentage for several minutes), so keep task thresholds at 3600 seconds or more and raise them for long operations such as upgrades or migrations. Set `on_missing_data` to resolve so the monitor recovers when a task stops being reported.
 
 ### Service Checks
 

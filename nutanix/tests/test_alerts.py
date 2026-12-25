@@ -561,6 +561,32 @@ def test_alert_open_metric_emitted_per_tracked_alert(
 
 
 @mock.patch("datadog_checks.nutanix.activity_monitor.get_current_datetime")
+def test_alert_age_is_seconds_since_creation(
+    get_current_datetime, dd_run_check, aggregator, mock_instance, mock_http_get
+):
+    instance = mock_instance.copy()
+    instance["collect_alerts"] = True
+    get_current_datetime.return_value = MOCK_ALERT_DATETIME_AFTER_ALL
+
+    check = NutanixCheck('nutanix', {}, [instance])
+    dd_run_check(check)
+
+    now = get_timestamp(MOCK_ALERT_DATETIME_AFTER_ALL)
+    tracked = list(check.activity_monitor._open_alerts.values())
+    assert tracked
+    for alert in tracked:
+        # Prism Central re-touches lastUpdatedTime on open alerts; the age must not reset with it.
+        assert alert["lastUpdatedTime"] > alert["creationTime"]
+        created = get_timestamp(datetime.fromisoformat(alert["creationTime"].replace("Z", "+00:00")))
+        aggregator.assert_metric(
+            "nutanix.alert.age",
+            value=now - created,
+            tags=check.activity_monitor._build_alert_tags(alert),
+            count=1,
+        )
+
+
+@mock.patch("datadog_checks.nutanix.activity_monitor.get_current_datetime")
 def test_alert_open_metric_zero_on_resolution(
     get_current_datetime, dd_run_check, aggregator, mock_instance, mock_http_get, mocker
 ):
@@ -623,6 +649,37 @@ def test_alert_open_metric_zero_on_resolution(
         if m.value == 1 and f"ntnx_alert_ext_id:{target_ext_id}" in m.tags
     ]
     assert len(target_ones) == 0
+
+
+@mock.patch("datadog_checks.nutanix.activity_monitor.get_current_datetime")
+def test_alert_age_closes_once_when_alert_resolves(
+    get_current_datetime, dd_run_check, aggregator, mock_instance, mock_http_get, mocker
+):
+    """The per-alert age series ends with a single 0 on resolution, so stale-alert monitors recover."""
+    instance = mock_instance.copy()
+    instance["collect_alerts"] = True
+    get_current_datetime.return_value = MOCK_ALERT_DATETIME
+
+    check = NutanixCheck('nutanix', {}, [instance])
+    dd_run_check(check)
+
+    target_ext_id = next(iter(check.activity_monitor._open_alerts))
+    resolved_alert = {
+        **check.activity_monitor._open_alerts[target_ext_id],
+        "isResolved": True,
+        "resolvedTime": "2026-03-04T01:10:00.000000Z",
+    }
+    remaining = [a for a in check.activity_monitor._open_alerts.values() if a.get("extId") != target_ext_id]
+    mocker.patch.object(check.activity_monitor, '_list_alerts_unresolved', return_value=remaining)
+    mocker.patch.object(check.activity_monitor, '_get_alert', return_value=resolved_alert)
+
+    for expected in ([0], []):
+        aggregator.reset()
+        dd_run_check(check)
+        ages = [
+            m.value for m in aggregator.metrics("nutanix.alert.age") if f"ntnx_alert_ext_id:{target_ext_id}" in m.tags
+        ]
+        assert ages == expected
 
 
 @mock.patch("datadog_checks.nutanix.activity_monitor.get_current_datetime")

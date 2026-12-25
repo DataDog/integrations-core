@@ -81,6 +81,7 @@ class InfrastructureMonitor:
         # In batch mode the "" key holds hostless VMs (no host assignment).
         self._vms_by_host: dict[str, list[dict]] = {}
         self._disks_by_host: dict[str, list[dict]] = {}
+        self._vm_clusters: dict[str, str] | None = None
 
     def reset_state(self) -> None:
         """Reset all caches and counters for a new collection run."""
@@ -95,6 +96,7 @@ class InfrastructureMonitor:
         self._cluster_capacity.reset()
         self._vms_by_host = {}
         self._disks_by_host = {}
+        self._vm_clusters = None
 
     def collect_cluster_metrics(self) -> None:
         """Collect metrics from all Nutanix clusters."""
@@ -629,6 +631,17 @@ class InfrastructureMonitor:
         if host_id not in self._vms_by_host:
             self._vms_by_host[host_id] = self._list_vms(host_id)
         return self._vms_by_host[host_id]
+
+    def get_vm_cluster_id(self, vm_id: str | None) -> str | None:
+        """Return the cluster extId of a VM listed during this run's collection, if any."""
+        if self._vm_clusters is None:
+            self._vm_clusters = {
+                vm["extId"]: cluster_id
+                for vms in self._vms_by_host.values()
+                for vm in vms
+                if vm.get("extId") and (cluster_id := get_nested(vm, "cluster/extId"))
+            }
+        return self._vm_clusters.get(vm_id)
 
     def _build_vms_by_host_cache(self) -> None:
         """Fetch all VMs and group them by host. Hostless VMs are stored under the "" key."""

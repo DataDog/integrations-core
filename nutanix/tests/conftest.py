@@ -294,8 +294,16 @@ def mock_http_get(mocker, fake_http):
 
             filter_param = params.get('$filter', '') if params else ''
             if 'createdTime gt' in filter_param:
+                # Merged filter: "createdTime gt <ts> or status eq Prism.Config.TaskStatus'<S>' or ..."
+                time_clause, *status_clauses = filter_param.split(' or ')
+                statuses = {c.split("'")[1] for c in status_clauses}
+                records = response_data.get('data', [])
+                after = _filter_after(records, 'createdTime', time_clause)
+                after_ids = {id(r) for r in after}
                 response_data = dict(response_data)
-                response_data['data'] = _filter_after(response_data.get('data', []), 'createdTime', filter_param)
+                response_data['data'] = after + [
+                    r for r in records if r.get('status') in statuses and id(r) not in after_ids
+                ]
 
             return json_response(response_data)
 
