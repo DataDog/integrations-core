@@ -8,7 +8,9 @@ from copy import deepcopy
 from typing import TYPE_CHECKING, Any, AnyStr, Dict, Optional  # noqa: F401
 
 from pydantic import BaseModel
+from urllib3 import util as urllib3_util
 
+from datadog_checks.base.agent import datadog_agent
 from datadog_checks.base.config import is_affirmative
 
 if TYPE_CHECKING:
@@ -54,6 +56,11 @@ class TlsConfig(BaseModel, frozen=True):
     tls_protocols_allowed: tuple[str, ...] = DEFAULT_PROTOCOL_VERSIONS
     tls_validate_hostname: bool = True
     tls_verify: bool = True
+
+
+def uses_boringssl_or_pyopenssl() -> bool:
+    # Active PyOpenSSL injection can outlast the setting that enabled it.
+    return bool(datadog_agent.get_config('use_boringssl') or urllib3_util.IS_PYOPENSSL)
 
 
 def _load_certifi_fallback(context):
@@ -122,7 +129,6 @@ def create_ssl_context(config, *, client_cert_error: type[Exception] | None = No
     # https://docs.python.org/3/library/ssl.html#ssl.PROTOCOL_TLS_CLIENT
     context = ssl.SSLContext(protocol=ssl.PROTOCOL_TLS)
 
-    LOGGER.debug('Creating SSL context with config: %s', config)
     # https://docs.python.org/3/library/ssl.html#ssl.SSLContext.check_hostname
     context.check_hostname = is_affirmative(config['tls_verify']) and config.get('tls_validate_hostname', True)
 

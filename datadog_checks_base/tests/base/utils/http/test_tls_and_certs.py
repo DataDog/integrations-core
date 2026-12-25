@@ -5,9 +5,15 @@ import base64
 import datetime
 import json
 import logging
+import socket
 import ssl
 import subprocess
+import sys
+from collections.abc import Iterator
+from contextlib import ExitStack, closing, contextmanager
+from errno import EADDRNOTAVAIL, EAFNOSUPPORT
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from ipaddress import IPv6Address
 from pathlib import Path
 
 import mock
@@ -16,6 +22,7 @@ from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 from cryptography.x509.oid import AuthorityInformationAccessOID, ExtendedKeyUsageOID, NameOID
+from pytest_mock import MockerFixture
 from requests import Response
 from requests.adapters import HTTPAdapter
 from requests.exceptions import SSLError
@@ -474,7 +481,157 @@ class TestIgnoreTLSWarning:
             raise AssertionError('Expected DEBUG log with message `{}`'.format(expected_message))
 
 
-def test_tls_server_name_overrides_sni_and_verification_without_changing_host(tmp_path):
+@contextmanager
+def ca_bundle_server(tmp_path: Path, strict_incompatible_chain: bool = False) -> Iterator[tuple[str, Path, list[str]]]:
+    bundle_path = tmp_path / 'ca.pem'
+    cert_path = tmp_path / 'server.pem'
+    key_path = tmp_path / 'server.key'
+    if strict_incompatible_chain:
+        # The leaf lacks an Authority Key Identifier, which strict verification requires.
+        root, intermediate, leaf, key = build_chain('http://127.0.0.1:1/unused')
+        write_cert(bundle_path, root)
+        cert_path.write_bytes(
+            leaf.public_bytes(serialization.Encoding.PEM) + intermediate.public_bytes(serialization.Encoding.PEM)
+        )
+    else:
+        key = private_key()
+        name = cert_name('localhost')
+        cert = (
+            cert_builder(name, name, key)
+            .add_extension(x509.SubjectAlternativeName([x509.DNSName('localhost')]), critical=False)
+            .sign(key, hashes.SHA256())
+        )
+        write_cert(cert_path, cert)
+        bundle_path = cert_path
+    write_key(key_path, key)
+    token_requests: list[str] = []
+
+    class Handler(RecordingHandler):
+        def do_POST(self) -> None:
+            self.rfile.read(int(self.headers['Content-Length']))
+            token_requests.append(self.path)
+            self.send_response(200)
+            self.send_header('Content-Type', 'application/json')
+            self.end_headers()
+            self.wfile.write(b'{"access_token":"test-token"}')
+
+    server = ThreadingHTTPServer(('127.0.0.1', 0), Handler)
+    server.headers = []
+    server.body = b'ok'
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.load_cert_chain(cert_path, key_path)
+    server.socket = context.wrap_socket(server.socket, server_side=True)
+    with run_server(server):
+        yield f'https://localhost:{server.server_port}', bundle_path, token_requests
+
+
+@pytest.fixture
+def ca_bundle_endpoint(tmp_path: Path, request: pytest.FixtureRequest) -> Iterator[tuple[str, Path, list[str]]]:
+    with ca_bundle_server(tmp_path, getattr(request, 'param', False)) as endpoint:
+        yield endpoint
+
+
+@pytest.mark.parametrize(('backend', 'persist'), [('requests', False), ('httpx2', False), ('httpx2', True)])
+def test_http_redirect_uses_current_request_ca_bundle(
+    ca_bundle_endpoint: tuple[str, Path, list[str]],
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    backend: str,
+    persist: bool,
+):
+    endpoint, root, _ = ca_bundle_endpoint
+    monkeypatch.delenv('REQUESTS_CA_BUNDLE', raising=False)
+    monkeypatch.delenv('CURL_CA_BUNDLE', raising=False)
+
+    class RedirectHandler(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            self.send_response(302)
+            self.send_header('Location', endpoint)
+            self.end_headers()
+
+    client = create_http_client({'skip_proxy': True}, {}, agnostic=True, backend=backend, aia_chasing_max_depth=0)
+    with ExitStack() as stack:
+        stack.enter_context(closing(client))
+        if persist:
+            previous_path = tmp_path / 'previous'
+            previous_path.mkdir()
+            previous_endpoint, previous_root, _ = stack.enter_context(ca_bundle_server(previous_path))
+            assert client.get(previous_endpoint, verify=str(previous_root), persist=True).text == 'ok'
+        redirect = stack.enter_context(run_server(ThreadingHTTPServer(('127.0.0.1', 0), RedirectHandler)))
+        response = client.get(f'http://127.0.0.1:{redirect.server_port}', verify=str(root), persist=persist)
+        assert response.text == 'ok'
+        assert [hop.status_code for hop in response.history] == [302]
+
+
+@pytest.mark.parametrize('bundle_var', ['REQUESTS_CA_BUNDLE', 'CURL_CA_BUNDLE'])
+@pytest.mark.parametrize('backend', ['requests', 'httpx2'])
+def test_managed_origin_tls_ignores_requests_ca_bundle(
+    ca_bundle_endpoint: tuple[str, Path, list[str]], monkeypatch: pytest.MonkeyPatch, backend: str, bundle_var: str
+):
+    endpoint, root, _ = ca_bundle_endpoint
+    monkeypatch.delenv('REQUESTS_CA_BUNDLE', raising=False)
+    monkeypatch.setenv(bundle_var, str(root))
+    client = create_http_client({'skip_proxy': True}, {}, agnostic=True, backend=backend, aia_chasing_max_depth=0)
+
+    with closing(client):
+        with pytest.raises(HTTPClientSSLError, match='CERTIFICATE_VERIFY_FAILED'):
+            client.get(endpoint)
+        assert client.get(endpoint, verify=str(root)).text == 'ok'
+
+
+@pytest.mark.parametrize('backend', ['requests', 'httpx2'])
+@pytest.mark.parametrize(
+    ('ca_bundle_endpoint', 'malformed'),
+    [
+        pytest.param(False, False, id='valid-chain'),
+        pytest.param(
+            True,
+            True,
+            id='missing-authority-key-identifier',
+            marks=pytest.mark.skipif(sys.version_info < (3, 13), reason='urllib3 enables strict verification on 3.13+'),
+        ),
+    ],
+    indirect=['ca_bundle_endpoint'],
+)
+def test_oauth_token_tls_preserves_requests_verification(
+    ca_bundle_endpoint: tuple[str, Path, list[str]], monkeypatch: pytest.MonkeyPatch, backend: str, malformed: bool
+):
+    endpoint, root, token_requests = ca_bundle_endpoint
+    monkeypatch.delenv('REQUESTS_CA_BUNDLE', raising=False)
+    monkeypatch.delenv('CURL_CA_BUNDLE', raising=False)
+    monkeypatch.setenv('no_proxy', 'localhost')
+    instance = {
+        'skip_proxy': True,
+        'tls_ca_cert': str(root),
+        'auth_token': {
+            'reader': {
+                'type': 'oauth',
+                'url': f'{endpoint}/token',
+                'client_id': 'client',
+                'client_secret': 'secret',
+                'options': {'verify': str(root)} if malformed else {},
+            },
+            'writer': {'type': 'header', 'name': 'Authorization', 'value': 'Bearer <TOKEN>'},
+        },
+    }
+    client = create_http_client(instance, {}, agnostic=True, backend=backend, aia_chasing_max_depth=0)
+
+    with closing(client):
+        if malformed:
+            with pytest.raises(HTTPClientSSLError, match='Missing Authority Key Identifier'):
+                client.get(endpoint)
+            assert not token_requests
+        else:
+            with pytest.raises(HTTPClientSSLError, match='CERTIFICATE_VERIFY_FAILED'):
+                client.get(endpoint)
+            assert not token_requests
+            monkeypatch.setenv('REQUESTS_CA_BUNDLE', str(root))
+            assert client.get(endpoint).text == 'ok'
+            assert token_requests == ['/token']
+
+
+@pytest.mark.parametrize('backend', ['requests', 'httpx2'])
+def test_tls_server_name_overrides_sni_and_verification_without_changing_host(tmp_path, backend):
     root, intermediate, leaf, leaf_key = build_chain('http://127.0.0.1:1/unused')
     root_path = tmp_path / 'root.pem'
     chain_path = tmp_path / 'chain.pem'
@@ -485,7 +642,14 @@ def test_tls_server_name_overrides_sni_and_verification_without_changing_host(tm
     )
     write_key(leaf_key_path, leaf_key)
 
-    server = ThreadingHTTPServer(('127.0.0.1', 0), RecordingHandler)
+    class KeepAliveHandler(RecordingHandler):
+        protocol_version = 'HTTP/1.1'
+
+        def end_headers(self) -> None:
+            self.send_header('Content-Length', '2')
+            super().end_headers()
+
+    server = ThreadingHTTPServer(('127.0.0.1', 0), KeepAliveHandler)
     server.headers = []
     server.body = b'ok'
     handshakes = []
@@ -494,11 +658,67 @@ def test_tls_server_name_overrides_sni_and_verification_without_changing_host(tm
     context.set_servername_callback(lambda socket, name, context: handshakes.append(name))
     server.socket = context.wrap_socket(server.socket, server_side=True)
     with run_server(server):
-        http = create_http_client({'tls_ca_cert': str(root_path), 'skip_proxy': True}, {}, tls_server_name='localhost')
-        http.trust_env = False
-        assert http.get(f'https://127.0.0.1:{server.server_port}').text == 'ok'
+        http = create_http_client(
+            {'tls_ca_cert': str(root_path), 'skip_proxy': True},
+            {},
+            agnostic=True,
+            backend=backend,
+            tls_server_name='localhost',
+        )
+        try:
+            http.trust_env = False
+            with http.get(f'https://127.0.0.1:{server.server_port}', stream=True) as response:
+                assert response.get_peer_cert(binary_form=True, raise_if_unavailable=True) == leaf.public_bytes(
+                    serialization.Encoding.DER
+                )
+                assert response.text == 'ok'
+        finally:
+            http.close()
     assert handshakes == ['localhost']
     assert server.headers[0]['Host'] == f'127.0.0.1:{server.server_port}'
+
+
+def test_httpx2_accepts_host_header_matching_ipv6_url(tmp_path: Path):
+    class IPv6Server(ThreadingHTTPServer):
+        address_family = socket.AF_INET6
+
+    try:
+        server = IPv6Server(('::1', 0), RecordingHandler)
+    except OSError as exc:
+        if exc.errno in (EADDRNOTAVAIL, EAFNOSUPPORT):
+            pytest.skip('IPv6 loopback is unavailable')
+        raise
+
+    with server:
+        key = private_key()
+        name = cert_name('::1')
+        cert = (
+            cert_builder(name, name, key)
+            .add_extension(x509.SubjectAlternativeName([x509.IPAddress(IPv6Address('::1'))]), critical=False)
+            .sign(key, hashes.SHA256())
+        )
+        cert_path, key_path = tmp_path / 'cert.pem', tmp_path / 'key.pem'
+        write_cert(cert_path, cert)
+        write_key(key_path, key)
+        server.headers = []
+        server.body = b'ok'
+        handshakes = []
+        context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+        context.load_cert_chain(cert_path, key_path)
+        context.set_servername_callback(lambda socket, name, context: handshakes.append(name))
+        server.socket = context.wrap_socket(server.socket, server_side=True)
+
+        instance = {
+            'headers': {'Host': '[::1]'},
+            'tls_use_host_header': True,
+            'tls_ca_cert': str(cert_path),
+            'skip_proxy': True,
+        }
+        with run_server(server), closing(create_http_client(instance, {}, agnostic=True, backend='httpx2')) as client:
+            assert client.get(f'https://[::1]:{server.server_port}').text == 'ok'
+
+    assert server.headers[0]['Host'] == '[::1]'
+    assert handshakes == [None]
 
 
 def test_proxy_verification_and_server_name_are_not_generic_instance_options():
@@ -538,12 +758,8 @@ def test_https_proxy_verification_still_applies_after_http_redirect(monkeypatch)
     assert seen == [(http_url, True), (https_url, True)]
 
 
-@pytest.mark.parametrize('origin_scheme', ['http', 'https'])
-def test_kubernetes_rejects_untrusted_https_proxy_even_when_skipping_origin_verification(
-    tmp_path,
-    monkeypatch,
-    origin_scheme,
-):
+@pytest.fixture
+def untrusted_https_proxy(tmp_path: Path) -> Iterator[tuple[str, list[str]]]:
     _, intermediate, leaf, leaf_key = build_chain('http://127.0.0.1:1/unused')
     chain = tmp_path / 'proxy.pem'
     key = tmp_path / 'proxy.key'
@@ -551,22 +767,48 @@ def test_kubernetes_rejects_untrusted_https_proxy_even_when_skipping_origin_veri
         leaf.public_bytes(serialization.Encoding.PEM) + intermediate.public_bytes(serialization.Encoding.PEM)
     )
     write_key(key, leaf_key)
-    proxy_requests = []
+    proxy_requests: list[str] = []
 
     class ProxyHandler(BaseHTTPRequestHandler):
-        def do_CONNECT(self):
+        def do_CONNECT(self) -> None:
             proxy_requests.append(self.path)
             self.send_error(502)
 
         do_GET = do_CONNECT
 
-        def log_message(self, *args):
+        def log_message(self, *args: object) -> None:
             pass
 
     proxy = ThreadingHTTPServer(('127.0.0.1', 0), ProxyHandler)
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
     context.load_cert_chain(chain, key)
     proxy.socket = context.wrap_socket(proxy.socket, server_side=True)
+    with run_server(proxy):
+        yield f'https://localhost:{proxy.server_port}', proxy_requests
+
+
+@pytest.mark.parametrize('origin_scheme', ['http', 'https'])
+@pytest.mark.parametrize('backend', ['requests', 'httpx2'])
+def test_neutral_client_verifies_https_proxy_independently(
+    untrusted_https_proxy: tuple[str, list[str]], mocker: MockerFixture, origin_scheme: str, backend: str
+):
+    proxy_url, proxy_requests = untrusted_https_proxy
+    origin_tls_probe = mocker.patch.object(http_module, 'create_socket_connection')
+    with closing(
+        create_http_client({'tls_verify': False}, {}, agnostic=True, backend=backend, tls_verify_proxy=True)
+    ) as client:
+        client.trust_env = False
+        with pytest.raises(HTTPClientRequestError, match='CERTIFICATE_VERIFY_FAILED'):
+            client.get(f'{origin_scheme}://origin.example.test', proxies={'all': proxy_url})
+
+    assert proxy_requests == []
+    origin_tls_probe.assert_not_called()
+
+
+def test_kubernetes_verifies_https_proxy_even_when_skipping_origin_verification(
+    untrusted_https_proxy: tuple[str, list[str]], monkeypatch: pytest.MonkeyPatch
+):
+    proxy_url, proxy_requests = untrusted_https_proxy
     config = {
         'current-context': 'synthetic',
         'contexts': [{'name': 'synthetic', 'context': {'cluster': 'api'}}],
@@ -574,20 +816,19 @@ def test_kubernetes_rejects_untrusted_https_proxy_even_when_skipping_origin_veri
             {
                 'name': 'api',
                 'cluster': {
-                    'server': f'{origin_scheme}://cluster.example.test',
+                    'server': 'https://cluster.example.test',
                     'insecure-skip-tls-verify': True,
                 },
             }
         ],
     }
-    with run_server(proxy):
-        monkeypatch.setenv(f'{origin_scheme}_proxy', f'https://127.0.0.1:{proxy.server_port}')
-        monkeypatch.setenv('no_proxy', '')
-        with (
-            KubernetesClient(kubeconfig=config) as client,
-            pytest.raises(HTTPClientRequestError, match='CERTIFICATE_VERIFY_FAILED'),
-        ):
-            client.list('pods')
+    monkeypatch.setenv('https_proxy', proxy_url)
+    monkeypatch.setenv('no_proxy', '')
+    with (
+        KubernetesClient(kubeconfig=config) as client,
+        pytest.raises(HTTPClientRequestError, match='CERTIFICATE_VERIFY_FAILED'),
+    ):
+        client.list('pods')
     assert proxy_requests == []
 
 
@@ -935,7 +1176,15 @@ class TestAIAChasing:
 
         mock_create_socket_connection.assert_called_with('localhost', port)
 
-    def test_aia_chasing_fetches_issuer_without_configured_auth_headers(self, tmp_path):
+    @pytest.mark.parametrize('backend', ['requests', 'httpx2'])
+    def test_aia_chasing_fetches_issuer_without_configured_auth_headers(self, tmp_path, monkeypatch, backend):
+        if backend == 'httpx2':
+
+            def fail_requests_transport(*args: object, **kwargs: object) -> None:
+                pytest.fail('AIA recovery used the Requests transport')
+
+            monkeypatch.setattr(HTTPAdapter, 'send', fail_requests_transport)
+
         issuer_server = ThreadingHTTPServer(('127.0.0.1', 0), RecordingHandler)
         issuer_server.headers = []
         issuer_server.body = b''
@@ -962,19 +1211,23 @@ class TestAIAChasing:
             error = None
             response = None
             with run_server(service_server):
-                http = RequestsWrapper(
+                http = create_http_client(
                     {'headers': {'Authorization': 'Bearer token'}, 'tls_ca_cert': str(root_path), 'skip_proxy': True},
                     {},
+                    agnostic=True,
+                    backend=backend,
                 )
                 try:
                     response = http.get('https://localhost:{}'.format(service_server.server_port))
                 except Exception as e:
                     error = e
+                finally:
+                    http.close()
 
-        assert issuer_server.headers
-        assert all('Authorization' not in headers for headers in issuer_server.headers)
         if error:
             raise error
+        assert issuer_server.headers
+        assert all('Authorization' not in headers for headers in issuer_server.headers)
         assert response.status_code == 200
 
     def test_load_intermediate_certs_uses_sanitized_tls_settings(self):
