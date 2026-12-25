@@ -202,14 +202,15 @@ def test_candidate_ports_prefers_hints_and_deduplicates():
         ),
     )
 
-    assert list(candidate_ports(service, [9090, 9090, 1234])) == [
+    assert list(candidate_ports(service, [9090, 9090, 1234], fallback=True)) == [
         Port(number=9090, name='metrics'),
         Port(number=8080, name='http'),
         Port(number=8081, name='admin'),
     ]
 
 
-def test_candidate_ports_can_disable_fallback():
+@pytest.mark.parametrize('fallback_kwargs', [{}, {'fallback': False}], ids=['default', 'explicit'])
+def test_candidate_ports_only_uses_hints(fallback_kwargs: dict[str, bool]):
     service = Service(
         id='svc',
         host='127.0.0.1',
@@ -220,8 +221,9 @@ def test_candidate_ports_can_disable_fallback():
         ),
     )
 
-    assert list(candidate_ports(service, [9090, 9090, 1234], fallback=False)) == [Port(number=9090, name='metrics')]
-    assert list(candidate_ports(service, [1234], fallback=False)) == []
+    assert list(candidate_ports(service, [9090, 9090, 1234], **fallback_kwargs)) == [Port(number=9090, name='metrics')]
+    assert list(candidate_ports(service, [1234], **fallback_kwargs)) == []
+    assert list(candidate_ports(service, [], **fallback_kwargs)) == []
 
 
 @pytest.mark.parametrize(
