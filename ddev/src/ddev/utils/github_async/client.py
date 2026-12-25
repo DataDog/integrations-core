@@ -106,7 +106,7 @@ _LINK_RE = re.compile(r'<([^>]+)>;\s*rel="([^"]+)"')
 
 
 @cache
-def _response_adapter(model: Hashable) -> TypeAdapter[Any]:
+def _response_adapter(model: type[object]) -> TypeAdapter[object]:
     return TypeAdapter(model)
 
 
