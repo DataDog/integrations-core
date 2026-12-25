@@ -12,8 +12,8 @@ import re
 import sys
 
 # 2nd party.
-from requests.exceptions import RequestException
 from tuf.api.exceptions import DownloadError
+from urllib3.exceptions import HTTPError
 
 from .download import DEFAULT_ROOT_LAYOUT_TYPE, REPOSITORY_URL_PREFIX, ROOT_LAYOUTS, TUFDownloader
 from .download_v2 import V2_REPOSITORY_URL, TUFPointerDownloader
@@ -24,7 +24,8 @@ V2_FALLBACK_ERRORS: tuple[type[BaseException], ...] = (
     TargetNotFoundError,
     DownloadError,
     TimeoutError,
-    RequestException,
+    # tuf wraps only errors raised before a response body streams; a failure mid-body is a raw urllib3 error.
+    HTTPError,
 )
 
 # Private module functions.
@@ -42,7 +43,7 @@ def __is_canonical(version):
 def _v2_failure_category(exc: Exception) -> str:
     if isinstance(exc, TargetNotFoundError):
         return 'target version not found'
-    if isinstance(exc, (DownloadError, TimeoutError, RequestException)):
+    if isinstance(exc, (DownloadError, TimeoutError, HTTPError)):
         return 'network error'
     return 'other'
 

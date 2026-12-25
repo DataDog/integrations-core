@@ -2,7 +2,7 @@
 # All rights reserved
 # Licensed under a 3-clause BSD style license (see LICENSE)
 import pytest
-import requests
+import urllib3
 from tuf.api.exceptions import DownloadError
 
 from datadog_checks.downloader.cli import _v2_failure_category
@@ -14,8 +14,8 @@ from datadog_checks.downloader.exceptions import TargetNotFoundError
     'exc,expected',
     [
         pytest.param(TargetNotFoundError('missing'), 'target version not found', id='target-not-found'),
-        pytest.param(requests.exceptions.ConnectionError('timeout'), 'network error', id='network-connectionerror'),
         pytest.param(DownloadError('boom'), 'network error', id='network-downloaderror'),
+        pytest.param(urllib3.exceptions.ProtocolError('reset'), 'network error', id='network-urllib3-error'),
         pytest.param(TimeoutError('slow'), 'network error', id='network-timeout'),
         pytest.param(ValueError('bad pointer'), 'other', id='other'),
     ],
