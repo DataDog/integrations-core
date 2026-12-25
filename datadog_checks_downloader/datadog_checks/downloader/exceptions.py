@@ -3,6 +3,19 @@
 # Licensed under a 3-clause BSD style license (see LICENSE)
 
 
+import urllib.error
+
+from requests.exceptions import RequestException
+from securesystemslib.exceptions import Error as SecureSystemsLibError
+from securesystemslib.exceptions import StorageError, UnsupportedLibraryError
+from tuf.api.exceptions import (
+    DownloadError,
+    DownloadHTTPError,
+    DownloadLengthMismatchError,
+    LengthOrHashMismatchError,
+    RepositoryError,
+)
+
 # Exceptions for the CLI module.
 
 
@@ -171,3 +184,32 @@ class RevokedDeveloperOrMachine(TUFInTotoError):
 
     def __str__(self):
         return '{} ({})'.format(self.target_relpath, self.in_toto_root_layout)
+
+
+# The download categories of the Agent's install telemetry, matched in order: some integrity errors
+# subclass metadata or network errors, and the host failing to read a key or load a library raises
+# errors of the verification library. The Agent reports any other value as `other`.
+ERROR_CATEGORIES: dict[str, tuple[type[Exception], ...]] = {
+    'integrity': (
+        DigestMismatch,
+        LengthMismatch,
+        MalformedPointerError,
+        LengthOrHashMismatchError,
+        DownloadLengthMismatchError,
+    ),
+    'not_found': (TargetNotFoundError, NoSuchDatadogPackage, NoSuchDatadogPackageVersion, MissingVersions),
+    'metadata': (RepositoryError, InconsistentSimpleIndex, DuplicatePackage),
+    'other': (StorageError, UnsupportedLibraryError),
+    'verification': (TUFInTotoError, SecureSystemsLibError),
+    'network': (DownloadError, RequestException, urllib.error.URLError, TimeoutError),
+}
+
+
+def download_error_category(exc: BaseException) -> str:
+    # A file that TUF lists but that isn't uploaded yet, as can happen while a release is published.
+    if isinstance(exc, DownloadHTTPError) and exc.status_code == 404:
+        return 'not_found'
+    for category, errors in ERROR_CATEGORIES.items():
+        if isinstance(exc, errors):
+            return category
+    return 'other'

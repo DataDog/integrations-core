@@ -1,27 +1,71 @@
 # (C) Datadog, Inc. 2023-present
 # All rights reserved
 # Licensed under a 3-clause BSD style license (see LICENSE)
+import urllib.error
+
 import pytest
 import requests
-from tuf.api.exceptions import DownloadError
+from in_toto.exceptions import LinkNotFoundError
+from securesystemslib.exceptions import StorageError
+from tuf.api.exceptions import (
+    DownloadError,
+    DownloadHTTPError,
+    DownloadLengthMismatchError,
+    ExpiredMetadataError,
+    LengthOrHashMismatchError,
+)
 
-from datadog_checks.downloader.cli import _v2_failure_category
 from datadog_checks.downloader.download import TUFDownloader
-from datadog_checks.downloader.exceptions import TargetNotFoundError
+from datadog_checks.downloader.exceptions import (
+    DigestMismatch,
+    InconsistentSimpleIndex,
+    NoInTotoLinkMetadataFound,
+    NoSuchDatadogPackageVersion,
+    PythonVersionMismatch,
+    TargetNotFoundError,
+    download_error_category,
+)
 
 
 @pytest.mark.parametrize(
     'exc,expected',
     [
-        pytest.param(TargetNotFoundError('missing'), 'target version not found', id='target-not-found'),
-        pytest.param(requests.exceptions.ConnectionError('timeout'), 'network error', id='network-connectionerror'),
-        pytest.param(DownloadError('boom'), 'network error', id='network-downloaderror'),
-        pytest.param(TimeoutError('slow'), 'network error', id='network-timeout'),
+        pytest.param(TargetNotFoundError('missing'), 'not_found', id='target-not-found'),
+        pytest.param(NoSuchDatadogPackageVersion('datadog-x', '1.0.0'), 'not_found', id='v1-no-such-version'),
+        pytest.param(requests.exceptions.ConnectionError('timeout'), 'network', id='network-connectionerror'),
+        pytest.param(DownloadError('boom'), 'network', id='network-downloaderror'),
+        # A file that TUF lists but that isn't uploaded yet.
+        pytest.param(DownloadHTTPError('missing', 404), 'not_found', id='tuf-http-404'),
+        pytest.param(DownloadHTTPError('unavailable', 503), 'network', id='tuf-http-503'),
+        pytest.param(TimeoutError('slow'), 'network', id='network-timeout'),
+        pytest.param(DigestMismatch('datadog-x', 'a', 'b'), 'integrity', id='digest-mismatch'),
+        # TUF's integrity errors subclass its metadata and download errors.
+        pytest.param(LengthOrHashMismatchError('boom'), 'integrity', id='tuf-length-or-hash-mismatch'),
+        pytest.param(DownloadLengthMismatchError('boom'), 'integrity', id='tuf-download-length-mismatch'),
+        pytest.param(ExpiredMetadataError('expired'), 'metadata', id='tuf-expired'),
+        pytest.param(InconsistentSimpleIndex('a', 'b'), 'metadata', id='v1-inconsistent-index'),
+        pytest.param(NoInTotoLinkMetadataFound('simple/x.whl'), 'verification', id='in-toto-missing-links'),
+        pytest.param(LinkNotFoundError('missing'), 'verification', id='in-toto-library'),
+        # The host failing to read a key raises an error of the verification library.
+        pytest.param(StorageError('cannot read key'), 'other', id='local-storage-error'),
+        pytest.param(PythonVersionMismatch('datadog-x', '1.0.0', 'py3', {}), 'other', id='python-mismatch'),
         pytest.param(ValueError('bad pointer'), 'other', id='other'),
     ],
 )
-def test_v2_failure_category(exc, expected):
-    assert _v2_failure_category(exc) == expected
+def test_download_error_category(exc, expected):
+    assert download_error_category(exc) == expected
+
+
+@pytest.mark.parametrize('status, raised', [(404, TargetNotFoundError), (503, urllib.error.HTTPError)])
+def test_unverified_v1_download_reports_a_missing_file_as_not_found(mocker, status, raised):
+    mocker.patch('datadog_checks.downloader.download.Updater')
+    downloader = TUFDownloader(disable_verification=True)
+    downloader._TUFDownloader__updater._target_base_url = 'https://example.com/targets'
+    error = urllib.error.HTTPError('u', status, 'error', {}, None)
+    mocker.patch('urllib.request.urlopen', side_effect=error)
+
+    with pytest.raises(raised):
+        downloader._download_without_tuf_in_toto('simple/datadog-x/index.html')
 
 
 def test_non_official_wheel_filter(mocker):
@@ -42,3 +86,4 @@ def test_non_official_wheel_filter(mocker):
 
     mock_wheels_call.assert_called_once()
     assert result == 'simple/datadog-vsphere/datadog_vsphere-3.6.2-py2.py3-none-any.whl'
+    assert downloader.wheel_path == f'/targets/{result}'
