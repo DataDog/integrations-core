@@ -6,9 +6,10 @@ import json
 from unittest.mock import Mock
 
 import pytest
-from kubernetes.client.exceptions import ApiException
 
 from datadog_checks.base.stubs import datadog_agent, tagger
+from datadog_checks.base.stubs.http import FakeHTTPResponse
+from datadog_checks.base.utils.http_exceptions import HTTPClientStatusError
 from datadog_checks.dev.utils import get_metadata_metrics
 from datadog_checks.kueue import KueueCheck
 from datadog_checks.kueue.check import OTHER_RESOURCE_NAME, RESOURCE_NAME_MAP
@@ -232,21 +233,32 @@ def test_workload_events_config_can_be_parsed_before_check(instance):
     assert check.collect_workload_events is True
 
 
-@pytest.mark.parametrize(
-    ('namespace', 'method_name'),
-    [
-        (None, 'list_cluster_custom_object'),
-        ('default', 'list_namespaced_custom_object'),
-    ],
-)
-def test_workload_api_version_fallback(namespace, method_name):
-    kube_client = object.__new__(KubernetesAPIClient)
-    kube_client.custom_obj_client = Mock()
-    method = getattr(kube_client.custom_obj_client, method_name)
-    method.side_effect = [ApiException(status=404), {'items': []}]
+@pytest.mark.parametrize('namespace', [None, 'default'])
+@pytest.mark.parametrize('status', [404, 403])
+def test_workload_api_version_fallback(namespace, status, fake_http, mocker):
+    server = 'http://127.0.0.1:1'
+    config = {
+        'current-context': 'local',
+        'contexts': [{'name': 'local', 'context': {'cluster': 'local'}}],
+        'clusters': [{'name': 'local', 'cluster': {'server': server}}],
+    }
+    mocker.patch('datadog_checks.base.utils.kube_client.create_http_client', return_value=fake_http)
+    prefix = f'{server}/apis/kueue.x-k8s.io'
+    suffix = '/workloads' if namespace is None else f'/namespaces/{namespace}/workloads'
+    preferred, legacy = f'{prefix}/v1beta2{suffix}', f'{prefix}/v1beta1{suffix}'
+    items = [{'metadata': {'name': 'workload'}}]
+    fake_http.register_response('GET', preferred, FakeHTTPResponse(status_code=status))
+    fake_http.register_response('GET', legacy, FakeHTTPResponse(json_result={'items': items}))
 
-    assert kube_client.list_workloads(namespace) == []
-    assert [call.kwargs['version'] for call in method.call_args_list] == ['v1beta2', 'v1beta1']
+    client = KubernetesAPIClient(kube_config_dict=config)
+    if status == 404:
+        assert client.list_workloads(namespace) == items
+        assert [request.url for request in fake_http.requests] == [preferred, legacy]
+    else:
+        with pytest.raises(HTTPClientStatusError) as exc:
+            client.list_workloads(namespace)
+        assert exc.value.response.status_code == 403
+        assert [request.url for request in fake_http.requests] == [preferred]
 
 
 class FakeKubernetesAPIClient:
