@@ -129,7 +129,7 @@ with qstats_aggr as (
         {query_metrics_column_sums}
         from sys.dm_exec_query_stats qs
         left join sys.dm_exec_procedure_stats eps ON eps.plan_handle = qs.plan_handle
-        where qs.last_execution_time > dateadd(second, -?, getdate())
+        where qs.last_execution_time > dateadd(second, -?, {current_time_function}())
         group by qs.query_hash, qs.query_plan_hash, eps.object_id
 ),
 qstats_aggr_split as (select
@@ -151,6 +151,7 @@ select
     cross apply sys.dm_exec_sql_text(s.plan_handle) qt
 """
 
+# Azure SQL Database stamps the DMVs in UTC regardless of the database time zone, so this query filters on UTC.
 STATEMENT_METRICS_QUERY_AZURE_SQL_DATABASE = """\
 with qstats as (
     select
@@ -189,7 +190,7 @@ qstats_aggr_split as (
         convert(int, convert(varbinary(10), substring(plan_handle_and_offsets, 64+11, 10), 1)) as statement_end_offset,
         *
     from qstats_aggr
-    where DATEADD(ms, last_elapsed_time / 1000, last_execution_time) > dateadd(second, -?, getdate())
+    where DATEADD(ms, last_elapsed_time / 1000, last_execution_time) > dateadd(second, -?, getutcdate())
 )
 select
     SUBSTRING(text, (statement_start_offset / 2) + 1,
@@ -442,6 +443,7 @@ class SqlserverStatementMetrics(DBMAsyncJob):
 
         engine_edition = self._check.static_info_cache.get(STATIC_INFO_ENGINE_EDITION, "")
         database_name_column = ""
+        current_time_function = "getdate"
         if self.disable_secondary_tags:
             # If disable_secondary_tags is enabled, we need to use the query without aggregates
             statements_query = STATEMENT_METRICS_QUERY_NO_AGGREGATES
@@ -450,6 +452,8 @@ class SqlserverStatementMetrics(DBMAsyncJob):
                 # connects to one, so DB_NAME() names it. Keep it argument-less: resolving a dbid needs
                 # sys.dm_exec_plan_attributes, admin-only on the Basic/S0/S1 tiers this setting works around.
                 database_name_column = "DB_NAME() as database_name,"
+                # Azure SQL Database stamps the DMVs in UTC regardless of the database time zone
+                current_time_function = "getutcdate"
         elif is_azure_sql_database(engine_edition):
             # If the database is Azure SQL Database, we need to use the Azure SQL Database specific query
             statements_query = STATEMENT_METRICS_QUERY_AZURE_SQL_DATABASE
@@ -463,6 +467,7 @@ class SqlserverStatementMetrics(DBMAsyncJob):
             limit=self.dm_exec_query_stats_row_limit,
             proc_char_limit=self._config.stored_procedure_characters_limit,
             database_name_column=database_name_column,
+            current_time_function=current_time_function,
         )
         return self._statement_metrics_query
 
