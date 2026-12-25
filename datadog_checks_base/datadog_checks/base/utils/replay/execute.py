@@ -24,8 +24,11 @@ def _timer(timeout, callback):
         timer.cancel()
 
 
-def run_with_isolation(check, aggregator, datadog_agent):
-    """Run the check in a separate process and return its error report, or an empty string if it succeeded."""
+def run_with_isolation(check, aggregator, datadog_agent) -> tuple[str, bool]:
+    """Return the isolated check's error report and whether the child confirmed successful completion.
+
+    An empty error report alone does not establish success: timeouts are reported as warnings.
+    """
     message_indicator = os.urandom(8).hex()
     instance = dict(check.instance)
     init_config = dict(check.init_config)
@@ -65,6 +68,7 @@ def run_with_isolation(check, aggregator, datadog_agent):
         env=env_vars,
     )
     timed_out = False
+    completed = False
     error_report = ''
 
     def _kill_on_timeout():
@@ -108,6 +112,10 @@ def run_with_isolation(check, aggregator, datadog_agent):
                             process.stdin.flush()
                         except BrokenPipeError:
                             break
+                elif message_type == 'netrc_used':
+                    check.netrc_usage.record()
+                elif message_type == 'check_completed':
+                    completed = True
                 elif message_type == 'error':
                     check.log.error(message[0]['traceback'])
                     error_report = json.encode(message)
@@ -122,4 +130,4 @@ def run_with_isolation(check, aggregator, datadog_agent):
         check.log.error('Check timed out after %s seconds', timeout)
         check.warning('Check timed out and possibly reported incomplete data.')
 
-    return error_report
+    return error_report, completed and not timed_out and process.returncode == 0 and not error_report

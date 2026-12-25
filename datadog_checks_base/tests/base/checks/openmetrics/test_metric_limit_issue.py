@@ -321,7 +321,7 @@ def test_isolated_parent_does_not_invoke_metric_limit_state(datadog_agent: Any) 
     check.instance['process_isolation'] = True
     check._on_metric_limit_state = mock.Mock()
 
-    with mock.patch('datadog_checks.base.utils.replay.execute.run_with_isolation', return_value=''):
+    with mock.patch('datadog_checks.base.utils.replay.execute.run_with_isolation', return_value=('', True)):
         assert check.run() == ''
 
     check._on_metric_limit_state.assert_not_called()
@@ -356,4 +356,4 @@ def test_isolated_check_reports_metric_limit_issue(datadog_agent: Any) -> None:
     assert issue['issue_type'] == 'openmetrics_metrics_dropped_by_configured_limit'
     assert issue['extra']['observed_contexts'] == 20
     assert issue['extra']['dropped_contexts'] == 15
-    assert datadog_agent._sent_resolved_issues == []
+    assert issue['id'] not in datadog_agent._sent_resolved_issues

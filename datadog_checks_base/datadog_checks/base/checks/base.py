@@ -10,9 +10,12 @@ import logging
 import os
 import re
 from collections import deque
-from collections.abc import Iterable
+from collections.abc import Callable, Iterable
+from hashlib import sha256
+from json import dumps
 from os.path import basename
 from pathlib import Path
+from threading import Lock
 from typing import (
     TYPE_CHECKING,
     Any,
@@ -137,6 +140,104 @@ GLOBAL_SECURE_FIELDS = frozenset(
         'global_custom_queries',
     ]
 )
+
+
+class NetrcUsage:
+    """Shared by the HTTP clients of one check instance without keeping the check alive."""
+
+    def __init__(self) -> None:
+        self._lock = Lock()
+        self._used = False
+        # Agent Health can retain an active issue from an earlier run of this check ID.
+        self._needs_resolution = True
+        self._warning_active = False
+        self._relay_use: Callable[[], None] | None = None
+
+    def record(self) -> None:
+        with self._lock:
+            if self._used:
+                return
+            self._used = True
+            relay = self._relay_use
+        if relay is not None:
+            relay()
+
+    def relay_to(self, relay: Callable[[], None]) -> None:
+        with self._lock:
+            self._relay_use = relay
+            used = self._used
+        if used:
+            relay()
+
+    def finish_run(self, check: AgentCheck, completed: bool) -> None:
+        with self._lock:
+            if self._relay_use is not None:
+                return
+            # HTTP clients can keep recording while warnings and issues are being updated.
+            used = self._used
+            self._used = False
+
+        try:
+            if used:
+                message = (
+                    f'The {check.name} check uses netrc authentication, which is deprecated. Verify which destination '
+                    'needs credentials before configuring them. For certificate issuer downloads, configure the '
+                    'monitored server to serve its complete certificate chain.'
+                )
+                if not self._warning_active:
+                    # The logging adapter normally includes the raw check ID, which can contain an instance label.
+                    check.log.warning(message, extra={})
+                    self._warning_active = True
+                if message not in check.warnings:
+                    check.warnings.append(message)
+            elif completed:
+                self._warning_active = False
+
+            # A failed run can confirm use, but may have stopped before reaching the affected endpoint.
+            if check.check_id and (used or (completed and self._needs_resolution)):
+                hostname = datadog_agent.get_hostname()
+                if hostname:
+                    self._update_issue(check, hostname, used)
+                    self._needs_resolution = used
+        except Exception:
+            check.log.debug('Error updating the netrc deprecation warning or issue', exc_info=True, extra={})
+
+    def _update_issue(self, check: AgentCheck, hostname: str, used: bool) -> None:
+        # Health Platform deduplicates by ID across hosts. Keep user-configured names out of the ID.
+        identity = dumps((hostname, check.check_id), separators=(',', ':'))
+        fingerprint = sha256(identity.encode()).hexdigest()
+        issue_id = f'netrc-authentication-deprecated:{fingerprint}'
+        if used:
+            check.report_issue(
+                id=issue_id,
+                issue_name='Netrc Authentication Deprecated',
+                issue_type='netrc_authentication_deprecated',
+                title=f'The {check.name} check uses credentials from a netrc file',
+                category='integration',
+                severity=check.IssueSeverity['LOW'],
+                remediation={
+                    'summary': 'Migrate away from netrc authentication for the affected destination.',
+                    'steps': [
+                        {
+                            'order': 1,
+                            'text': 'Verify which destination needs authentication. Configure credentials explicitly '
+                            'only for that destination. If it is a redirect target, configure the check to connect '
+                            'directly to it when appropriate.',
+                        },
+                        {
+                            'order': 2,
+                            'text': 'For certificate issuer downloads, configure the monitored server to serve its '
+                            'complete certificate chain rather than adding issuer credentials to the check.',
+                        },
+                        {
+                            'order': 3,
+                            'text': 'Once netrc is no longer needed, remove the matching entry and restart the Agent.',
+                        },
+                    ],
+                },
+            )
+        else:
+            check.resolve_issue(issue_id)
 
 
 @traced_class
@@ -306,6 +407,7 @@ class AgentCheck(object):
         self.instance = instance  # type: InstanceType
         self.instances = instances  # type: List[InstanceType]
         self.warnings = []  # type: List[str]
+        self.netrc_usage = NetrcUsage()
         self.disable_generic_tags = (
             is_affirmative(self.instance.get('disable_generic_tags', False)) if instance else False
         )
@@ -521,6 +623,7 @@ class AgentCheck(object):
             self.log,
             agnostic=self.AGNOSTIC_HTTP_CLIENT,
             auth_token_validator=self._ensure_auth_token_trusted,
+            on_netrc_used=self.netrc_usage.record,
         )
 
     def _ensure_auth_token_trusted(self, auth_token: Any) -> None:
@@ -1713,16 +1816,14 @@ class AgentCheck(object):
 
     def run(self):
         # type: () -> str
+        completed = False
         try:
             self._clear_diagnosis()
             # Ignore check initializations if running in a separate process
             if is_affirmative(self.instance.get('process_isolation', self.init_config.get('process_isolation', False))):
                 from datadog_checks.base.utils.replay.execute import run_with_isolation
 
-                # The isolated process reports its own errors, so return them as this run's result
-                error_report = run_with_isolation(self, aggregator, datadog_agent)
-                if error_report:
-                    return error_report
+                error_report, completed = run_with_isolation(self, aggregator, datadog_agent)
             else:
                 self.run_check_initializations()
 
@@ -1752,12 +1853,15 @@ class AgentCheck(object):
                     except Exception:
                         self.log.debug('Error handling metric limit state', exc_info=True)
 
-            error_report = ''
+                error_report = ''
+                completed = True
         except Exception as e:
             message = self.sanitize(str(e))
             tb = self.sanitize(traceback.format_exc())
             error_report = json.encode([{'message': message, 'traceback': tb}])
         finally:
+            self.netrc_usage.finish_run(self, completed)
+
             if self.metric_limiter:
                 if is_affirmative(self.debug_metrics.get('metric_contexts', False)):
                     debug_metrics = self.metric_limiter.get_debug_metrics()
