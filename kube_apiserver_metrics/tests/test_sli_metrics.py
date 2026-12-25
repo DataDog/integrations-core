@@ -139,3 +139,120 @@ def test_auto_conf_instance_resolved_on_first_run(mock_metrics, dd_run_check):
 
     assert instance['health_url'] == METRICS_URL.replace('/metrics', '/healthz')
     assert instance['slis_available'] is True
+
+
+def test_check_metrics_slis_custom_types_readyz(aggregator, mock_metrics, instance, dd_run_check):
+    instance["sli_metrics_types"] = ["readyz"]
+    c = KubeAPIServerMetricsCheck(CHECK_NAME, {}, [instance])
+    dd_run_check(c)
+    SLIMetric = namedtuple("SLIMetric", ["name", "value", "tags"])
+
+    expected_metrics = [
+        SLIMetric("slis.kubernetes_healthcheck", 1, ["sli_name:autoregister-completion", "sli_type:readyz"]),
+        SLIMetric("slis.kubernetes_healthcheck", 1, ["sli_name:etcd", "sli_type:readyz"]),
+        SLIMetric("slis.kubernetes_healthcheck", 1, ["sli_name:etcd-readiness", "sli_type:readyz"]),
+        SLIMetric("slis.kubernetes_healthcheck", 1, ["sli_name:informer-sync", "sli_type:readyz"]),
+        SLIMetric("slis.kubernetes_healthcheck", 1, ["sli_name:log", "sli_type:readyz"]),
+        SLIMetric("slis.kubernetes_healthcheck", 1, ["sli_name:ping", "sli_type:readyz"]),
+        SLIMetric(
+            "slis.kubernetes_healthcheck",
+            1,
+            ["sli_name:poststarthook/aggregator-reload-proxy-client-cert", "sli_type:readyz"],
+        ),
+        SLIMetric(
+            "slis.kubernetes_healthcheck",
+            1,
+            ["sli_name:poststarthook/apiservice-discovery-controller", "sli_type:readyz"],
+        ),
+        SLIMetric(
+            "slis.kubernetes_healthchecks_total",
+            2,
+            ["sli_name:autoregister-completion", "status:error", "sli_type:readyz"],
+        ),
+        SLIMetric(
+            "slis.kubernetes_healthchecks_total",
+            2023,
+            ["sli_name:autoregister-completion", "status:success", "sli_type:readyz"],
+        ),
+        SLIMetric("slis.kubernetes_healthchecks_total", 2025, ["sli_name:etcd", "status:success", "sli_type:readyz"]),
+        SLIMetric(
+            "slis.kubernetes_healthchecks_total",
+            2025,
+            ["sli_name:etcd-readiness", "status:success", "sli_type:readyz"],
+        ),
+        SLIMetric(
+            "slis.kubernetes_healthchecks_total",
+            2025,
+            ["sli_name:informer-sync", "status:success", "sli_type:readyz"],
+        ),
+        SLIMetric("slis.kubernetes_healthchecks_total", 2025, ["sli_name:log", "status:success", "sli_type:readyz"]),
+        SLIMetric("slis.kubernetes_healthchecks_total", 2025, ["sli_name:ping", "status:success", "sli_type:readyz"]),
+        SLIMetric(
+            "slis.kubernetes_healthchecks_total",
+            2025,
+            ["sli_name:poststarthook/aggregator-reload-proxy-client-cert", "status:success", "sli_type:readyz"],
+        ),
+        SLIMetric(
+            "slis.kubernetes_healthchecks_total",
+            2025,
+            ["sli_name:poststarthook/apiservice-discovery-controller", "status:success", "sli_type:readyz"],
+        ),
+    ]
+    for metric in expected_metrics:
+        aggregator.assert_metric("{}.{}".format(CHECK_NAME, metric.name), value=metric.value, tags=metric.tags)
+
+    aggregator.assert_all_metrics_covered()
+
+
+def test_check_metrics_slis_custom_types_multiple(aggregator, mock_metrics, instance, dd_run_check):
+    instance["sli_metrics_types"] = ["livez", "readyz"]
+    c = KubeAPIServerMetricsCheck(CHECK_NAME, {}, [instance])
+    dd_run_check(c)
+
+    aggregator.assert_metric(
+        "{}.slis.kubernetes_healthcheck".format(CHECK_NAME),
+        value=1,
+        tags=["sli_name:ping", "sli_type:livez"],
+    )
+    aggregator.assert_metric(
+        "{}.slis.kubernetes_healthcheck".format(CHECK_NAME),
+        value=1,
+        tags=["sli_name:ping", "sli_type:readyz"],
+    )
+    aggregator.assert_metric(
+        "{}.slis.kubernetes_healthcheck".format(CHECK_NAME),
+        count=0,
+        tags=["sli_name:ping", "sli_type:healthz"],
+    )
+
+
+@pytest.mark.parametrize(
+    "initial_failure",
+    [
+        pytest.param(ConnectionError("connection refused"), id="connection-error"),
+        pytest.param(503, id="http-503"),
+    ],
+)
+def test_detect_sli_endpoint_retries_after_transient_error(
+    aggregator, instance, fake_http, fake_http_response, dd_run_check, initial_failure
+):
+    serve_fixture(fake_http_response, os.path.join(HERE, "fixtures", "metrics_slis_1.27.3.txt"))
+    if isinstance(initial_failure, Exception):
+        fake_http.register_response("GET", SLIS_URL, initial_failure, once=True)
+    else:
+        fake_http_response(SLIS_URL, status_code=initial_failure, once=True)
+
+    c = KubeAPIServerMetricsCheck(CHECK_NAME, {}, [instance])
+
+    dd_run_check(c)
+
+    assert instance["slis_available"] is None
+    aggregator.assert_metric("{}.slis.kubernetes_healthcheck".format(CHECK_NAME), count=0)
+    aggregator.assert_metric("{}.slis.kubernetes_healthchecks_total".format(CHECK_NAME), count=0)
+
+    dd_run_check(c)
+
+    assert instance["slis_available"] is True
+    fake_http.assert_all_responses_consumed()
+    aggregator.assert_metric("{}.slis.kubernetes_healthcheck".format(CHECK_NAME), count=6)
+    aggregator.assert_metric("{}.slis.kubernetes_healthchecks_total".format(CHECK_NAME), count=7)

@@ -17,6 +17,20 @@ files:
       value:
         type: string
         example: https
+    - name: sli_metrics_types
+      description: |
+        List of Kubernetes healthcheck probe types to collect from the `/metrics/slis` endpoint
+        (for example `healthz`, `livez`, `readyz`).
+        When omitted, only `healthz` metrics are collected without a `sli_type` tag for backward compatibility.
+        When configured, matching metrics are tagged with `sli_type:<TYPE>`.
+      fleet_configurable: true
+      value:
+        type: array
+        items:
+          type: string
+        example:
+          - readyz
+          - livez
     - template: instances/openmetrics_legacy
       overrides:
         prometheus_url.value.example: https://localhost:443/metrics

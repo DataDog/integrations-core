@@ -1,0 +1,1 @@
+Add `sli_metrics_types` option to collect non-`healthz` SLI probe types and retry `/metrics/slis` endpoint detection after transient errors.
