@@ -12,7 +12,7 @@ Write-Host "Will build librdkafka $kafka_version"
 Get-RemoteFile `
   -Uri "https://github.com/confluentinc/librdkafka/archive/refs/tags/v${kafka_version}.tar.gz" `
   -Path "librdkafka-${kafka_version}.tar.gz" `
-  -Hash '14972092e4115f6e99f798a7cb420cbf6daa0c73502b3c52ae42fb5b418eea8f'
+  -Hash 'e6b61de61d3282879a88e4ee3d9f634a8b05bf78a9198dfc25c4820c0c9ed231'
 7z x "librdkafka-${kafka_version}.tar.gz" -o"C:\"
 7z x "C:\librdkafka-${kafka_version}.tar" -o"C:\librdkafka"
 Remove-Item "librdkafka-${kafka_version}.tar.gz"
@@ -66,7 +66,7 @@ $includedir = "C:\include"
 
 Copy-Item "${srcdir}\librdkafka.dll","${srcdir}\librdkafkacpp.dll",
 "${srcdir}\libcrypto-3-x64.dll","${srcdir}\libssl-3-x64.dll",
-"${srcdir}\zlib1.dll","${srcdir}\zstd.dll","${srcdir}\libcurl.dll" -Destination $bindir
+"${srcdir}\z.dll","${srcdir}\zstd.dll","${srcdir}\libcurl.dll" -Destination $bindir
 Copy-Item "${srcdir}\librdkafka.lib","${srcdir}\librdkafkacpp.lib" -Destination $libdir
 
 New-Item -Path $includedir\librdkafka -ItemType Directory
@@ -78,7 +78,7 @@ $confluent_kafka_src = "C:\confluent_kafka-${kafka_version}"
 Get-RemoteFile `
   -Uri "https://files.pythonhosted.org/packages/source/c/confluent-kafka/confluent_kafka-${kafka_version}.tar.gz" `
   -Path "C:\confluent_kafka-${kafka_version}.tar.gz" `
-  -Hash '619d10d1d77c9821ba913b3e42a33ade7f889f3573c7f3c17b57c3056e3310f5'
+  -Hash '8268b8763a0c0503a99a55a9cac0132ed010932135d4222f67e2c804d1597508'
 7z x "C:\confluent_kafka-${kafka_version}.tar.gz" -o"C:\"
 7z x "C:\confluent_kafka-${kafka_version}.tar" -o"C:\"
 Remove-Item "C:\confluent_kafka-${kafka_version}.tar.gz","C:\confluent_kafka-${kafka_version}.tar"

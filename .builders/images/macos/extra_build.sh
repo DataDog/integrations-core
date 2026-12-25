@@ -13,7 +13,7 @@ if [[ "${DD_BUILD_PYTHON_VERSION}" == "3" ]]; then
     LDFLAGS="${LDFLAGS} -L${DD_PREFIX_PATH}/lib -lgssapi_krb5 -llmdb" \
     DOWNLOAD_URL="https://github.com/confluentinc/librdkafka/archive/refs/tags/v{{version}}.tar.gz" \
       VERSION="${kafka_version}" \
-      SHA256="14972092e4115f6e99f798a7cb420cbf6daa0c73502b3c52ae42fb5b418eea8f" \
+      SHA256="e6b61de61d3282879a88e4ee3d9f634a8b05bf78a9198dfc25c4820c0c9ed231" \
       RELATIVE_PATH="librdkafka-{{version}}" \
       PATCHES="librdkafka-fix-coord-request-uaf.patch librdkafka-fix-offsetfetch-null-cgrp.patch" \
       bash install-from-source.sh --prefix="${DD_PREFIX_PATH}" --enable-sasl --enable-curl --enable-zstd
@@ -28,7 +28,7 @@ if [[ "${DD_BUILD_PYTHON_VERSION}" == "3" ]]; then
     confluent_kafka_src="/tmp/confluent_kafka-${kafka_version}"
     curl -L "https://files.pythonhosted.org/packages/source/c/confluent-kafka/confluent_kafka-${kafka_version}.tar.gz" \
         -o "${confluent_kafka_src}.tar.gz"
-    echo "619d10d1d77c9821ba913b3e42a33ade7f889f3573c7f3c17b57c3056e3310f5  ${confluent_kafka_src}.tar.gz" | shasum -a 256 -c -
+    echo "8268b8763a0c0503a99a55a9cac0132ed010932135d4222f67e2c804d1597508  ${confluent_kafka_src}.tar.gz" | shasum -a 256 -c -
     rm -rf "${confluent_kafka_src}"
     tar -C /tmp -xzf "${confluent_kafka_src}.tar.gz"
     patch -d "${confluent_kafka_src}" -p1 -i "${DD_MOUNT_DIR}/patches/confluent-kafka-fix-metadata-overread.patch"

@@ -1,0 +1,1 @@
+Upgrade confluent-kafka and librdkafka to 2.16.0, which fixes a crash when monitoring WarpStream clusters with `enable_kafka_console`.
