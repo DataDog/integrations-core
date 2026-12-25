@@ -1205,6 +1205,10 @@ integration/snmp_netapp:
 - changed-files:
   - any-glob-to-any-file:
     - snmp_netapp/**/*
+integration/socket:
+- changed-files:
+  - any-glob-to-any-file:
+    - socket/**/*
 integration/solarwinds:
 - changed-files:
   - any-glob-to-any-file:
