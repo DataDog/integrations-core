@@ -1,0 +1,37 @@
+# Trust policy for the remove-team-labels workflow in DataDog/integrations-core
+#
+# This policy grants the workflow permission to remove an issue's other team/* labels after the
+# OS Community Engagement Datadog App moved the issue to another team ("Move to team" adds the new
+# team label; the workflow removes the previous ones, keeping the label given in keep_label).
+#
+# Naming convention:
+#   self:                Only this repository (DataDog/integrations-core) can use this policy
+#   remove-team-labels:  Grants permissions to remove team labels from a moved issue
+#   label-issue:         Intended for the workflow_dispatch workflow
+#
+# Security model:
+#   - Workflow runs on manual dispatch only, from the protected master branch only
+#   - job_workflow_ref is pinned to remove-team-labels.yml committed to master
+#
+# Permissions granted:
+#   - issues: write   - Read, add and remove labels on issues
+#
+# Usage in workflows:
+#   - uses: DataDog/dd-octo-sts-action@c85802a58e202b7e764b5441e4378c76043c8108 # v1.0.5
+#     with:
+#       scope: DataDog/integrations-core
+#       policy: self.remove-team-labels.label-issue
+
+issuer: https://token.actions.githubusercontent.com
+
+subject: repo:DataDog/integrations-core:ref:refs/heads/master
+
+claim_pattern:
+  event_name: workflow_dispatch
+  ref: refs/heads/master
+  ref_protected: "true"
+  job_workflow_ref: DataDog/integrations-core/\.github/workflows/remove-team-labels\.yml@refs/heads/master
+  repository: DataDog/integrations-core
+
+permissions:
+  issues: write
