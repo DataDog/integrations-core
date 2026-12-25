@@ -445,6 +445,53 @@ def test_proxy_override_routes_to_explicit_proxy(client: HTTPClient, endpoint: s
     assert client.get(target, proxies={'http': endpoint}).text == target
 
 
+@pytest.mark.parametrize(
+    ('scheme', 'proxy_url', 'auth', 'forwarding'),
+    [
+        ('http', 'http://proxy-user:fixture@proxy.test', ('proxy-user', 'fixture'), True),
+        ('http', 'https://proxy-user:fixture@proxy.test', ('proxy-user', 'fixture'), True),
+        ('http', 'http://proxy.test', None, False),
+        ('https', 'http://proxy-user:fixture@proxy.test', ('proxy-user', 'fixture'), False),
+        ('http', 'socks5h://proxy-user:fixture@proxy.test', ('proxy-user', 'fixture'), False),
+        ('http', None, None, False),
+    ],
+    ids=['http-proxy', 'https-proxy', 'unauthenticated', 'tls-tunnel', 'socks', 'direct'],
+)
+def test_httpx2_uses_selected_proxy_auth_for_http_forwarding(
+    scheme: str, proxy_url: str | None, auth: tuple[str, str] | None, forwarding: bool, mocker: MockerFixture
+):
+    import httpx2
+
+    from datadog_checks.base.utils.httpx2_adapter import HTTPX2Adapter
+
+    transport = mocker.patch('httpx2.HTTPTransport')
+    transport.return_value.handle_request.side_effect = lambda request: httpx2.Response(200, request=request)
+    adapter = HTTPX2Adapter(
+        {'tls_verify': True}, use_host_header=False, server_name=None, verify_proxy=False, client_cert_error=None
+    )
+    mocker.patch.object(adapter, '_create_origin_context')
+    sentinels = {'Proxy-Authorization': 'Test prepared', 'Authorization': 'Test origin'}
+    request = requests.Request('GET', f'{scheme}://origin.test/', headers=sentinels).prepare()
+    proxies = {f'{scheme}://origin.test': proxy_url, 'all': 'http://other.test'} if proxy_url else {}
+    try:
+        # The same precedence applies when a transport from the previous send is reused.
+        for _ in range(2):
+            with adapter.send(request, proxies=proxies) as response:
+                assert response.status_code == 200
+            wire_request = transport.return_value.handle_request.call_args.args[0]
+            assert wire_request.headers.get('Proxy-Authorization') == (None if forwarding else 'Test prepared')
+            assert wire_request.headers['Authorization'] == 'Test origin'
+            assert request.headers == sentinels
+        proxy = transport.call_args.kwargs['proxy']
+        if proxy_url:
+            assert proxy.url.host == 'proxy.test'
+            assert proxy.auth == auth
+        else:
+            assert proxy is None
+    finally:
+        adapter.close()
+
+
 @pytest.mark.usefixtures('forbid_requests_transport')
 def test_httpx2_socks5h_sends_hostname_to_proxy(mocker: MockerFixture):
     destinations: list[tuple[str, int]] = []

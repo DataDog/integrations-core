@@ -135,9 +135,9 @@ class HTTPX2RawResponse(Urllib3Response):
 
 
 def _close_transports(
-    transports: dict[tuple[TlsConfig | None, str | None, str | None, str | None], httpx2.HTTPTransport],
+    transports: dict[tuple[TlsConfig | None, str | None, str | None, str | None], tuple[httpx2.HTTPTransport, bool]],
 ) -> None:
-    for transport in transports.values():
+    for transport, _ in transports.values():
         transport.close()
     transports.clear()
 
@@ -163,7 +163,9 @@ class HTTPX2Adapter(HTTPAdapter):
         self._server_name = server_name
         self._verify_proxy = verify_proxy
         self._client_cert_error = client_cert_error
-        self._transports: dict[tuple[TlsConfig | None, str | None, str | None, str | None], httpx2.HTTPTransport] = {}
+        self._transports: dict[
+            tuple[TlsConfig | None, str | None, str | None, str | None], tuple[httpx2.HTTPTransport, bool]
+        ] = {}
         finalize(self, _close_transports, self._transports)
 
     def close(self) -> None:
@@ -251,12 +253,14 @@ class HTTPX2Adapter(HTTPAdapter):
                     proxy = httpx2.Proxy(proxy_url)
                     if self._verify_proxy and proxy_scheme == 'https':
                         proxy.ssl_context = create_ssl_context({'tls_verify': True})
-                self._transports[key] = httpx2.HTTPTransport(
+                transport = httpx2.HTTPTransport(
                     verify=self._create_origin_context(tls_config, request) if tls_config is not None else True,
                     trust_env=False,  # Requests already resolved the environment settings for the session.
                     proxy=proxy,
                     uds=uds,
                 )
+                self._transports[key] = (transport, proxy is not None and proxy.auth is not None)
+            transport, proxy_has_auth = self._transports[key]
 
             connect, read = timeout if isinstance(timeout, tuple) else (timeout, timeout)
             extensions: dict[str, Any] = {
@@ -271,10 +275,20 @@ class HTTPX2Adapter(HTTPAdapter):
             if hasattr(body, 'read'):
                 read_body = body.read
                 body = iter(lambda: read_body(65536), b'')
+            headers = request.headers
+            if (
+                url.scheme == 'http'
+                and proxy_scheme in ('http', 'https')
+                and proxy_has_auth
+                and 'Proxy-Authorization' in headers
+            ):
+                # Let the transport use the selected proxy's credentials, not the prepared header.
+                headers = headers.copy()
+                del headers['Proxy-Authorization']
             wire_request = httpx2.Request(
-                request.method, request_url, headers=request.headers, content=body, extensions=extensions
+                request.method, request_url, headers=headers, content=body, extensions=extensions
             )
-            response = self._transports[key].handle_request(wire_request)
+            response = transport.handle_request(wire_request)
         except (httpx2.HTTPError, httpx2.InvalidURL, UnicodeError) as exc:
             _raise_requests_error(exc, request, proxied=proxy_url is not None, proxy_tls_failed=proxy_tls_failed)
 
