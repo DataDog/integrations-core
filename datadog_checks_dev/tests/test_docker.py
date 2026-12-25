@@ -20,6 +20,7 @@ from datadog_checks.dev.docker import (
     compose_file_active,
     docker_run,
 )
+from datadog_checks.dev.errors import SubprocessError
 from datadog_checks.dev.structures import EnvVars
 from datadog_checks.dev.subprocess import SubprocessResult, run_command
 
@@ -80,6 +81,46 @@ class TestDockerRun:
         set_up = self.get_set_up(wait_for_health=False)
 
         assert '--wait' not in set_up.command
+
+    @pytest.mark.parametrize(
+        'kwargs, captured',
+        [
+            pytest.param({}, True, id='default-captures'),
+            pytest.param({'capture': False}, False, id='explicit-opt-out'),
+        ],
+    )
+    def test_compose_failure_output(self, capfd: pytest.CaptureFixture[str], kwargs: dict[str, bool], captured: bool):
+        set_up = self.get_set_up(**kwargs)
+        set_up.command = [sys.executable, '-c', "import sys; sys.exit('port already in use')"]
+
+        with pytest.raises(SubprocessError) as exc_info:
+            set_up()
+
+        if captured:
+            assert str(exc_info.value).rstrip().endswith('port already in use')
+        else:
+            assert 'port already in use' in capfd.readouterr().err
+
+    @pytest.mark.parametrize(
+        'kwargs',
+        [
+            pytest.param({}, id='default-captures'),
+            pytest.param({'capture': False}, id='explicit-opt-out'),
+        ],
+    )
+    def test_compose_success_output(self, capfd: pytest.CaptureFixture[str], kwargs: dict[str, bool]):
+        set_up = self.get_set_up(**kwargs)
+        set_up.command = [
+            sys.executable,
+            '-c',
+            "import sys; sys.stdout.write('container started\\n'); sys.stderr.write('compose warning\\n')",
+        ]
+
+        assert set_up() is None
+
+        captured = capfd.readouterr()
+        assert captured.out.splitlines() == ['container started']
+        assert captured.err.splitlines() == ['compose warning']
 
     def test_wait_for_health_typo_rejected(self):
         compose_file = os.path.join(DOCKER_DIR, 'test_default.yaml')
