@@ -625,6 +625,40 @@ def test_oauth_token_fetch_uses_selected_transport(endpoint: str, monkeypatch: p
         check.http.close()
 
 
+@pytest.mark.parametrize('backend', ['requests', 'httpx2'])
+def test_oauth_invalid_ca_bundle_raises_neutral_ssl_error(backend: str, tmp_path: Path, mocker: MockerFixture):
+    ca_bundle = tmp_path / 'invalid.pem'
+    ca_bundle.write_text('not a certificate', encoding='ascii')
+    # Requests loads the bundle after opening TCP; use a mock socket to reach that step without network I/O.
+    mocker.patch('urllib3.util.connection.create_connection')
+    mocker.patch('httpx2.HTTPTransport.handle_request', side_effect=AssertionError('Unexpected request'))
+    client = create_http_client(
+        {
+            'auth_token': {
+                'reader': {
+                    'type': 'oauth',
+                    'url': 'https://token.test/',
+                    'client_id': 'client',
+                    'client_secret': 'fixture',
+                    'options': {'verify': str(ca_bundle), 'proxies': {'https': '', 'all': ''}},
+                },
+                'writer': {'type': 'header', 'name': 'Authorization', 'value': 'Bearer <TOKEN>'},
+            }
+        },
+        {},
+        agnostic=True,
+        backend=backend,
+    )
+    try:
+        with pytest.raises(HTTPClientSSLError) as exc:
+            client.get('https://origin.test/')
+        if backend == 'httpx2':
+            assert str(exc.value) == 'Cannot load TLS trust material for the token request'
+        assert exc.value.request.url == 'https://token.test/'
+    finally:
+        client.close()
+
+
 @pytest.mark.usefixtures('forbid_requests_transport')
 def test_dcos_token_fetch_uses_selected_transport(endpoint: str, monkeypatch: pytest.MonkeyPatch):
     monkeypatch.setenv('no_proxy', '127.0.0.1')

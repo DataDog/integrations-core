@@ -169,19 +169,26 @@ class HTTPX2Adapter(HTTPAdapter):
     def close(self) -> None:
         _close_transports(self._transports)
 
-    def _create_origin_context(self, tls_config: Mapping[str, Any]) -> ssl.SSLContext:
+    def _create_origin_context(
+        self, tls_config: Mapping[str, Any], request: requests.PreparedRequest
+    ) -> ssl.SSLContext:
         if self._tls_config is not None or not tls_config['tls_verify']:
             return create_ssl_context(tls_config, client_cert_error=self._client_cert_error)
 
         # Verified token requests used a plain Requests session, not the Agent's managed TLS context.
         context = create_urllib3_context()
         ca_bundle = tls_config.get('tls_ca_cert') or requests.certs.where()
-        if isdir(ca_bundle):
-            context.load_verify_locations(capath=ca_bundle)
-        else:
-            context.load_verify_locations(cafile=ca_bundle)
-        if client_cert := tls_config.get('tls_cert'):
-            context.load_cert_chain(client_cert, keyfile=tls_config.get('tls_private_key'))
+        try:
+            if isdir(ca_bundle):
+                context.load_verify_locations(capath=ca_bundle)
+            else:
+                context.load_verify_locations(cafile=ca_bundle)
+            if client_cert := tls_config.get('tls_cert'):
+                context.load_cert_chain(client_cert, keyfile=tls_config.get('tls_private_key'))
+        except ssl.SSLError:
+            raise requests.exceptions.SSLError(
+                'Cannot load TLS trust material for the token request', request=request
+            ) from None
         return context
 
     def send(
@@ -245,7 +252,7 @@ class HTTPX2Adapter(HTTPAdapter):
                     if self._verify_proxy and proxy_scheme == 'https':
                         proxy.ssl_context = create_ssl_context({'tls_verify': True})
                 self._transports[key] = httpx2.HTTPTransport(
-                    verify=self._create_origin_context(tls_config) if tls_config is not None else True,
+                    verify=self._create_origin_context(tls_config, request) if tls_config is not None else True,
                     trust_env=False,  # Requests already resolved the environment settings for the session.
                     proxy=proxy,
                     uds=uds,
