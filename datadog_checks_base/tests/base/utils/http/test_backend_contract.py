@@ -367,17 +367,21 @@ def test_httpx2_local_protocol_error_has_safe_diagnostics(
 
     mocker.patch('httpx2.HTTPTransport.handle_request', side_effect=respond)
     mocker.patch('datadog_checks.base.utils.http.create_auth_token_handler')
-    caplog.set_level(logging.DEBUG)
-    client = create_http_client({'auth_token': {'reader': 'synthetic'}}, {}, agnostic=True, backend='httpx2')
+    logger = logging.getLogger(f'{__name__}.protocol_diagnostics')
+    caplog.set_level(logging.DEBUG, logger=logger.name)
+    client = create_http_client(
+        {'auth_token': {'reader': 'synthetic'}}, {}, logger=logger, agnostic=True, backend='httpx2'
+    )
     try:
         with pytest.raises(HTTPClientRequestError) as exc:
             with client.get('http://origin.test/', stream=True) as response:
                 next(response.iter_content(1))
+        messages = [record.getMessage() for record in caplog.records if record.name == logger.name]
         if phase == 'send':
-            assert 'Renewing auth token' in caplog.text
+            assert any('Renewing auth token' in text for text in messages)
         assert marker not in str(exc.value)
         assert marker not in ''.join(traceback.format_exception(exc.value))
-        assert marker not in caplog.text
+        assert all(marker not in text for text in messages)
         assert str(exc.value) == 'HTTP request could not be processed by the transport protocol'
     finally:
         client.close()
