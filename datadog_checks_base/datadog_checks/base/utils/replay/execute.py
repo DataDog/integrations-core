@@ -10,6 +10,7 @@ from contextlib import contextmanager, nullcontext
 from datadog_checks.base.utils.common import ensure_bytes, to_native_string
 from datadog_checks.base.utils.format import json
 from datadog_checks.base.utils.platform import Platform
+from datadog_checks.base.utils.tls import uses_boringssl_or_pyopenssl
 
 from .constants import KNOWN_DATADOG_AGENT_SETTER_METHODS, EnvVars
 
@@ -44,6 +45,8 @@ def run_with_isolation(check, aggregator, datadog_agent):
     env_vars[EnvVars.CHECK_ID] = check.check_id
     env_vars[EnvVars.INIT_CONFIG] = to_native_string(json.encode(init_config))
     env_vars[EnvVars.INSTANCE] = to_native_string(json.encode(instance))
+    # Propagate only the current provider restriction, not a prior replay's environment bit.
+    env_vars[EnvVars.HTTPX2_TLS_PROVIDER_RESTRICTED] = '1' if uses_boringssl_or_pyopenssl() else '0'
 
     if Platform.is_windows():
         env_vars[EnvVars.DDTRACE] = "false"

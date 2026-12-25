@@ -24,7 +24,6 @@ import requests
 from binary import KIBIBYTE
 from requests import auth as requests_auth
 from requests.exceptions import SSLError
-from urllib3 import util as urllib3_util
 from urllib3.exceptions import InsecureRequestWarning
 from wrapt import ObjectProxy
 
@@ -46,8 +45,9 @@ from .http_exceptions import (
     HTTPCookieConflictError,
 )
 from .http_protocol import HTTPClient, HTTPRequestOptions, HTTPResponse
+from .replay.constants import EnvVars
 from .time import get_timestamp
-from .tls import SUPPORTED_PROTOCOL_VERSIONS, TlsConfig, create_ssl_context
+from .tls import SUPPORTED_PROTOCOL_VERSIONS, TlsConfig, create_ssl_context, uses_boringssl_or_pyopenssl
 
 if TYPE_CHECKING:
     from cryptography.x509 import Certificate
@@ -1233,8 +1233,7 @@ def create_http_client(
         if tls_server_fingerprint is not None:
             raise ConfigurationError('httpx2 does not support tls_server_fingerprint; use the Requests backend')
 
-        # The Agent injects PyOpenSSL at import time; a later config read may not reflect active injection.
-        if datadog_agent.get_config('use_boringssl') or urllib3_util.IS_PYOPENSSL:
+        if uses_boringssl_or_pyopenssl() or os.environ.get(EnvVars.HTTPX2_TLS_PROVIDER_RESTRICTED) == '1':
             raise ConfigurationError(
                 'http_backend: httpx2 is incompatible with use_boringssl or active urllib3 PyOpenSSL injection; '
                 'use the Requests backend'
