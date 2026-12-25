@@ -519,11 +519,15 @@ def test_httpx2_socks5h_sends_hostname_to_proxy(mocker: MockerFixture):
                 pass
             self.wfile.write(b'HTTP/1.1 200 OK\r\nContent-Length: 7\r\nConnection: close\r\n\r\nproxied')
 
+    resolve = socket.getaddrinfo
+
+    def reject_destination_lookup(host: str | bytes | None, *args, **kwargs) -> list:
+        assert host not in ('origin.test', b'origin.test'), 'Agent must not resolve the destination hostname'
+        return resolve(host, *args, **kwargs)
+
     with run_server(TCPServer(('127.0.0.1', 0), SocksHandler)) as server:
         host, port = server.server_address
-        proxy_addresses = socket.getaddrinfo(host, port, socket.AF_INET, socket.SOCK_STREAM)
-        lookup = mocker.patch('socket.getaddrinfo', side_effect=[proxy_addresses])
-        connect = mocker.spy(socket, 'create_connection')
+        mocker.patch('socket.getaddrinfo', side_effect=reject_destination_lookup)
         client = create_http_client({'skip_proxy': True}, {}, agnostic=True, backend='httpx2')
         try:
             response = client.get(
@@ -533,10 +537,6 @@ def test_httpx2_socks5h_sends_hostname_to_proxy(mocker: MockerFixture):
             assert response.text == 'proxied'
             assert destinations == [('origin.test', 80)]
             assert request_lines == [b'GET /through-proxy HTTP/1.1\r\n']
-            lookup.assert_called_once()
-            assert lookup.call_args.args[:2] == (host, port)
-            connect.assert_called_once()
-            assert connect.call_args.args[0] == (host, port)
         finally:
             client.close()
 
