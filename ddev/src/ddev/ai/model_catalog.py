@@ -13,7 +13,18 @@ from types import MappingProxyType
 from typing import Annotated, Final
 
 import yaml
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field, PlainSerializer, ValidationError, model_validator
+from pydantic import (
+    AfterValidator,
+    BaseModel,
+    ConfigDict,
+    Field,
+    PlainSerializer,
+    ValidationError,
+    field_validator,
+    model_validator,
+)
+
+from ddev.ai.tools.registry import NATIVE_TOOL_NAMES
 
 ANTHROPIC: Final = "anthropic"
 ANTHROPIC_MESSAGES: Final = "anthropic-messages"
@@ -80,8 +91,18 @@ class ModelConfig(BaseModel):
     context_window: int = Field(gt=0, strict=True)
     max_input_tokens: int | None = Field(default=None, gt=0, strict=True)
     max_output_tokens: int | None = Field(default=None, gt=0, strict=True)
+    native_tools: frozenset[str] = Field(default_factory=frozenset)
     pricing: PricingConfig | None = None
     bindings: FrozenMapping[Route, BindingConfig] = Field(min_length=1)
+
+    @field_validator("native_tools", mode="after")
+    @classmethod
+    def validate_native_tools(cls, tools: frozenset[str]) -> frozenset[str]:
+        unknown = sorted(tools - set(NATIVE_TOOL_NAMES))
+        if unknown:
+            valid = ", ".join(sorted(NATIVE_TOOL_NAMES))
+            raise ValueError(f"Unknown native tool(s): {', '.join(unknown)}. Valid native tools: {valid}")
+        return tools
 
     @model_validator(mode="after")
     def validate_gateway_binding(self) -> ModelConfig:

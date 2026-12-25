@@ -14,6 +14,11 @@
 # https://platform.claude.com/docs/en/build-with-claude/prompt-caching#pricing
 # (uncached input / output / cache read / 5-minute and 1-hour cache write). They are
 # provider list-price estimates; Gateway-specific billing has not been verified.
+#
+# Native tool support (`native_tools`) for Anthropic models comes from Anthropic's web
+# search and web fetch tool pages:
+# https://platform.claude.com/docs/en/agents-and-tools/tool-use/web-search-tool
+# https://platform.claude.com/docs/en/agents-and-tools/tool-use/web-fetch-tool
 
 aliases:
   opus: claude-opus-5-5
@@ -26,6 +31,7 @@ models:
     context_window: 1000000
     max_input_tokens: 1000000
     max_output_tokens: 128000
+    native_tools: [web_search, web_fetch]
     pricing:
       input_usd_per_million: "4"
       output_usd_per_million: "20"
@@ -44,6 +50,7 @@ models:
     context_window: 1000000
     max_input_tokens: 1000000
     max_output_tokens: 128000
+    native_tools: [web_search, web_fetch]
     pricing:
       input_usd_per_million: "2"
       output_usd_per_million: "10"
@@ -62,6 +69,7 @@ models:
     context_window: 1000000
     max_input_tokens: 1000000
     max_output_tokens: 128000
+    native_tools: [web_search, web_fetch]
     pricing:
       input_usd_per_million: "2"
       output_usd_per_million: "10"
@@ -80,6 +88,7 @@ models:
     context_window: 200000
     max_input_tokens: 200000
     max_output_tokens: 64000
+    native_tools: [web_search, web_fetch]
     pricing:
       input_usd_per_million: "1"
       output_usd_per_million: "5"
@@ -98,6 +107,7 @@ models:
     context_window: 200000
     max_input_tokens: 200000
     max_output_tokens: 64000
+    native_tools: [web_search, web_fetch]
     pricing:
       input_usd_per_million: "1"
       output_usd_per_million: "5"
@@ -116,6 +126,7 @@ models:
     context_window: 1000000
     max_input_tokens: 1000000
     max_output_tokens: 128000
+    native_tools: [web_search, web_fetch]
     # Haiku 5.5 raises its rates when a request's total input exceeds 100,000 tokens
     # (https://platform.claude.com/docs/en/about-claude/pricing#long-context-pricing).
     # The higher rates are applied to every request as a conservative estimate; requests
