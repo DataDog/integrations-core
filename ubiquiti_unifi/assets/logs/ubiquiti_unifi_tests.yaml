@@ -1,0 +1,624 @@
+id: ubiquiti_unifi
+tests:
+  - sample: 'Dec 13 06:04:21 UDM-Pro CEF:0|Ubiquiti|UniFi OS|6.0.19|1|Test Syslog|1|UNIFIhost=Gateway-01 UNIFIdeviceName=Gateway-01 UNIFIdeviceModel=UDMPRO UNIFIdeviceIp=192.0.2.1 UNIFIdeviceMac=02:00:00:00:00:01 UNIFIdeviceVersion=6.0.19 UNIFIutcTime=2026-12-13T06:04:21.830Z msg=Test Syslog'
+    result:
+      custom:
+        UNIFIutcTime: "2026-12-13T06:04:21.830Z"
+        device_id: "020000000001"
+        device_ip: "192.0.2.1"
+        evt:
+          name: "Test Syslog"
+        severity: "info"
+        syslog:
+          hostname: "UDM-Pro"
+        ubiquiti_unifi:
+          cef:
+            device_product: "UniFi OS"
+            device_vendor: "Ubiquiti"
+            device_version: "6.0.19"
+            severity: 1
+            signature_id: "1"
+            version: 0
+          device_mac: "02:00:00:00:00:01"
+          device_model: "UDMPRO"
+          device_name: "Gateway-01"
+          firmware_version: "6.0.19"
+          host: "Gateway-01"
+          mac:
+            o1: "02"
+            o2: "00"
+            o3: "00"
+            o4: "00"
+            o5: "00"
+            o6: "01"
+      message: "Test Syslog"
+      status: "info"
+      tags:
+        - "source:LOGS_SOURCE"
+        - "device_id:020000000001"
+        - "device_name:gateway-01"
+      timestamp: 1797141861830
+  - sample: 'Dec 13 06:04:09 UDM-Pro CEF:0|Ubiquiti|UniFi OS|6.0.19|1005|Admin Made Config Changes|2|UNIFIhost=Gateway-01 UNIFIdeviceName=Gateway-01 UNIFIdeviceModel=UDMPRO UNIFIdeviceIp=192.0.2.1 UNIFIdeviceMac=02:00:00:00:00:01 UNIFIdeviceVersion=6.0.19 UNIFIutcTime=2026-12-13T06:04:09.737Z msg=Admin user changed Syslog Settings External Server setting from "null:null" to "192.0.2.10:5514". Source IP: 192.0.2.36'
+    result:
+      custom:
+        UNIFIutcTime: "2026-12-13T06:04:09.737Z"
+        device_id: "020000000001"
+        device_ip: "192.0.2.1"
+        evt:
+          name: "Admin Made Config Changes"
+        network:
+          client:
+            ip: "192.0.2.36"
+        severity: "info"
+        syslog:
+          hostname: "UDM-Pro"
+        ubiquiti_unifi:
+          cef:
+            device_product: "UniFi OS"
+            device_vendor: "Ubiquiti"
+            device_version: "6.0.19"
+            severity: 2
+            signature_id: "1005"
+            version: 0
+          device_mac: "02:00:00:00:00:01"
+          device_model: "UDMPRO"
+          device_name: "Gateway-01"
+          firmware_version: "6.0.19"
+          host: "Gateway-01"
+          mac:
+            o1: "02"
+            o2: "00"
+            o3: "00"
+            o4: "00"
+            o5: "00"
+            o6: "01"
+      message: 'Admin user changed Syslog Settings External Server setting from "null:null" to "192.0.2.10:5514". Source IP: 192.0.2.36'
+      status: "info"
+      tags:
+        - "source:LOGS_SOURCE"
+        - "device_id:020000000001"
+        - "device_name:gateway-01"
+      timestamp: 1797141849737
+  - sample: 'Dec 13 06:04:21 UDM-Pro CEF:0|Ubiquiti|UniFi OS|6.0.19|2001|Gateway WAN Down|8|UNIFIhost=Gateway-01 UNIFIdeviceName=Gateway-01 UNIFIdeviceModel=UDMPRO UNIFIdeviceIp=192.0.2.1 UNIFIdeviceMac=02:aa:bb:cc:dd:ee UNIFIdeviceVersion=6.0.19 UNIFIutcTime=2026-12-13T06:04:21.830Z msg=Primary WAN interface went offline'
+    result:
+      custom:
+        UNIFIutcTime: "2026-12-13T06:04:21.830Z"
+        device_id: "02AABBCCDDEE"
+        device_ip: "192.0.2.1"
+        evt:
+          name: "Gateway WAN Down"
+        severity: "error"
+        syslog:
+          hostname: "UDM-Pro"
+        ubiquiti_unifi:
+          cef:
+            device_product: "UniFi OS"
+            device_vendor: "Ubiquiti"
+            device_version: "6.0.19"
+            severity: 8
+            signature_id: "2001"
+            version: 0
+          device_mac: "02:aa:bb:cc:dd:ee"
+          device_model: "UDMPRO"
+          device_name: "Gateway-01"
+          firmware_version: "6.0.19"
+          host: "Gateway-01"
+          mac:
+            o1: "02"
+            o2: "AA"
+            o3: "BB"
+            o4: "CC"
+            o5: "DD"
+            o6: "EE"
+      message: "Primary WAN interface went offline"
+      status: "error"
+      tags:
+        - "source:LOGS_SOURCE"
+        - "device_id:02aabbccddee"
+        - "device_name:gateway-01"
+      timestamp: 1797141861830
+  - sample: |-
+      {
+        "alarm_id": "00000000-0000-4000-8000-000000000099",
+        "app": "network",
+        "deviceEventClassId": "400",
+        "message": "client-01 connected to Corp-WiFi on AP-01",
+        "name": "WiFi Client Connected",
+        "parameters": {
+          "UNIFIWiFiRssi": "-58",
+          "UNIFIcategory": "Client",
+          "UNIFIclientIp": "192.0.2.50",
+          "UNIFIclientMac": "02:00:00:00:00:99",
+          "UNIFIconnectedToDeviceIp": "192.0.2.21",
+          "UNIFIconnectedToDeviceMac": "02:00:00:00:00:03",
+          "UNIFIconnectedToDeviceModel": "U6PRO",
+          "UNIFIconnectedToDeviceName": "AP-01",
+          "UNIFIconnectedToDeviceVersion": "6.6.77",
+          "UNIFIhost": "Gateway-01",
+          "UNIFInetworkName": "Corp-LAN",
+          "UNIFInetworkVlan": "10",
+          "UNIFIutcTime": "2026-12-13T06:05:12.450Z",
+          "UNIFIwifiBand": "5GHz",
+          "UNIFIwifiChannel": "36",
+          "UNIFIwifiName": "Corp-WiFi"
+        },
+        "severity": 1,
+        "version": "11.1.61"
+      }
+    result:
+      custom:
+        alarm_id: "00000000-0000-4000-8000-000000000099"
+        app: "network"
+        device_id: "020000000003"
+        device_ip: "192.0.2.21"
+        evt:
+          name: "WiFi Client Connected"
+        network:
+          client:
+            ip: "192.0.2.50"
+        parameters:
+          UNIFIWiFiRssi: "-58"
+          UNIFIcategory: "Client"
+          UNIFIclientMac: "02:00:00:00:00:99"
+          UNIFInetworkName: "Corp-LAN"
+          UNIFInetworkVlan: "10"
+          UNIFIutcTime: "2026-12-13T06:05:12.450Z"
+          UNIFIwifiBand: "5GHz"
+          UNIFIwifiChannel: "36"
+          UNIFIwifiName: "Corp-WiFi"
+        severity: "info"
+        ubiquiti_unifi:
+          cef:
+            severity: 1
+            signature_id: "400"
+          device_mac: "02:00:00:00:00:03"
+          device_model: "U6PRO"
+          device_name: "AP-01"
+          firmware_version: "6.6.77"
+          host: "Gateway-01"
+          mac:
+            o1: "02"
+            o2: "00"
+            o3: "00"
+            o4: "00"
+            o5: "00"
+            o6: "03"
+        version: "11.1.61"
+      message: "client-01 connected to Corp-WiFi on AP-01"
+      status: "info"
+      tags:
+        - "source:LOGS_SOURCE"
+        - "device_id:020000000003"
+        - "device_name:ap-01"
+      timestamp: 1797141912450
+  - sample: |-
+      {
+        "alarm_id": "00000000-0000-4000-8000-000000000100",
+        "app": "network",
+        "deviceEventClassId": "502",
+        "message": "AP-01 reported elevated wireless interference",
+        "name": "Device High Interference",
+        "parameters": {
+          "UNIFIcategory": "System",
+          "UNIFIdeviceIp": "192.0.2.21",
+          "UNIFIdeviceMac": "02:00:00:00:00:03",
+          "UNIFIdeviceModel": "U6PRO",
+          "UNIFIdeviceName": "AP-01",
+          "UNIFIdeviceVersion": "6.6.77",
+          "UNIFIhost": "Gateway-01",
+          "UNIFIutcTime": "2026-12-13T06:06:30.120Z"
+        },
+        "severity": 5,
+        "version": "11.1.61"
+      }
+    result:
+      custom:
+        alarm_id: "00000000-0000-4000-8000-000000000100"
+        app: "network"
+        device_id: "020000000003"
+        device_ip: "192.0.2.21"
+        evt:
+          name: "Device High Interference"
+        parameters:
+          UNIFIcategory: "System"
+          UNIFIutcTime: "2026-12-13T06:06:30.120Z"
+        severity: "warn"
+        ubiquiti_unifi:
+          cef:
+            severity: 5
+            signature_id: "502"
+          device_mac: "02:00:00:00:00:03"
+          device_model: "U6PRO"
+          device_name: "AP-01"
+          firmware_version: "6.6.77"
+          host: "Gateway-01"
+          mac:
+            o1: "02"
+            o2: "00"
+            o3: "00"
+            o4: "00"
+            o5: "00"
+            o6: "03"
+        version: "11.1.61"
+      message: "AP-01 reported elevated wireless interference"
+      status: "warn"
+      tags:
+        - "source:LOGS_SOURCE"
+        - "device_id:020000000003"
+        - "device_name:ap-01"
+      timestamp: 1797141990120
+  - sample: |-
+      {
+        "alarm_id": "00000000-0000-4000-8000-000000000101",
+        "app": "network",
+        "deviceEventClassId": "402",
+        "message": "client-02 roamed to AP-01 on Corp-WiFi",
+        "name": "WiFi Client Roamed",
+        "parameters": {
+          "UNIFIcategory": "Monitoring",
+          "UNIFIclientIp": "192.0.2.51",
+          "UNIFIconnectedToDeviceIp": "192.0.2.21",
+          "UNIFIconnectedToDeviceMac": "02:00:00:00:00:03",
+          "UNIFIconnectedToDeviceModel": "U6PRO",
+          "UNIFIconnectedToDeviceName": "AP-01",
+          "UNIFIconnectedToDeviceVersion": "6.6.77",
+          "UNIFIdeviceIp": "192.0.2.1",
+          "UNIFIdeviceMac": "02:00:00:00:00:01",
+          "UNIFIdeviceModel": "UDMPRO",
+          "UNIFIdeviceName": "Gateway-01",
+          "UNIFIdeviceVersion": "6.0.19",
+          "UNIFIhost": "Gateway-01",
+          "UNIFIutcTime": "2026-12-13T06:06:30.120Z"
+        },
+        "severity": 1,
+        "version": "11.1.61"
+      }
+    result:
+      custom:
+        alarm_id: "00000000-0000-4000-8000-000000000101"
+        app: "network"
+        device_id: "020000000003"
+        device_ip: "192.0.2.21"
+        evt:
+          name: "WiFi Client Roamed"
+        network:
+          client:
+            ip: "192.0.2.51"
+        parameters:
+          UNIFIcategory: "Monitoring"
+          UNIFIdeviceIp: "192.0.2.1"
+          UNIFIdeviceMac: "02:00:00:00:00:01"
+          UNIFIdeviceModel: "UDMPRO"
+          UNIFIdeviceName: "Gateway-01"
+          UNIFIdeviceVersion: "6.0.19"
+          UNIFIutcTime: "2026-12-13T06:06:30.120Z"
+        severity: "info"
+        ubiquiti_unifi:
+          cef:
+            severity: 1
+            signature_id: "402"
+          device_mac: "02:00:00:00:00:03"
+          device_model: "U6PRO"
+          device_name: "AP-01"
+          firmware_version: "6.6.77"
+          host: "Gateway-01"
+          mac:
+            o1: "02"
+            o2: "00"
+            o3: "00"
+            o4: "00"
+            o5: "00"
+            o6: "03"
+        version: "11.1.61"
+      message: "client-02 roamed to AP-01 on Corp-WiFi"
+      status: "info"
+      tags:
+        - "source:LOGS_SOURCE"
+        - "device_id:020000000003"
+        - "device_name:ap-01"
+      timestamp: 1797141990120
+  - sample: 'Dec 13 06:04:09 Lab Gateway Pro CEF:0|Ubiquiti|UniFi OS|6.0.19|1001|Admin Accessed UniFi OS|1|UNIFIcategory=System UNIFIsubCategory=Admin UNIFIhost=Lab Gateway Pro UNIFIdeviceName=Lab Gateway Pro UNIFIdeviceModel=UDMPRO UNIFIdeviceIp=192.0.2.1 UNIFIdeviceMac=02:00:00:00:00:01 UNIFIdeviceVersion=6.0.19 UNIFIadmin=Admin User UNIFIaccessMethod=the console''s IP UNIFIutcTime=2026-12-13T06:04:09.737Z msg=Admin User accessed the UniFi OS using the console''s IP. Source IP: 192.0.2.94'
+    result:
+      custom:
+        UNIFIaccessMethod: "the console's IP"
+        UNIFIadmin: "Admin User"
+        UNIFIcategory: "System"
+        UNIFIsubCategory: "Admin"
+        UNIFIutcTime: "2026-12-13T06:04:09.737Z"
+        device_id: "020000000001"
+        device_ip: "192.0.2.1"
+        evt:
+          name: "Admin Accessed UniFi OS"
+        network:
+          client:
+            ip: "192.0.2.94"
+        severity: "info"
+        syslog:
+          hostname: "Lab Gateway Pro"
+        ubiquiti_unifi:
+          cef:
+            device_product: "UniFi OS"
+            device_vendor: "Ubiquiti"
+            device_version: "6.0.19"
+            severity: 1
+            signature_id: "1001"
+            version: 0
+          device_mac: "02:00:00:00:00:01"
+          device_model: "UDMPRO"
+          device_name: "Lab Gateway Pro"
+          firmware_version: "6.0.19"
+          host: "Lab Gateway Pro"
+          mac:
+            o1: "02"
+            o2: "00"
+            o3: "00"
+            o4: "00"
+            o5: "00"
+            o6: "01"
+      message: "Admin User accessed the UniFi OS using the console's IP. Source IP: 192.0.2.94"
+      status: "info"
+      tags:
+        - "source:LOGS_SOURCE"
+        - "device_id:020000000001"
+        - "device_name:lab_gateway_pro"
+      timestamp: 1797141849737
+  - sample: 'Dec 13 06:07:12 Lab Gateway Pro CEF:0|Ubiquiti|UniFi Network|11.1.61|302|Access Point Connected|2|UNIFIcategory=System UNIFIhost=Lab Gateway Pro UNIFIdeviceName=Office AP - Floor 2 UNIFIdeviceModel=U6PRO UNIFIdeviceIp=192.0.2.21 UNIFIdeviceMac=02:00:00:00:00:03 UNIFIdeviceVersion=7.0.95 UNIFIutcTime=2026-12-13T06:07:12.500Z msg=Office AP - Floor 2 was connected'
+    result:
+      custom:
+        UNIFIcategory: "System"
+        UNIFIutcTime: "2026-12-13T06:07:12.500Z"
+        device_id: "020000000003"
+        device_ip: "192.0.2.21"
+        evt:
+          name: "Access Point Connected"
+        severity: "info"
+        syslog:
+          hostname: "Lab Gateway Pro"
+        ubiquiti_unifi:
+          cef:
+            device_product: "UniFi Network"
+            device_vendor: "Ubiquiti"
+            device_version: "11.1.61"
+            severity: 2
+            signature_id: "302"
+            version: 0
+          device_mac: "02:00:00:00:00:03"
+          device_model: "U6PRO"
+          device_name: "Office AP - Floor 2"
+          firmware_version: "7.0.95"
+          host: "Lab Gateway Pro"
+          mac:
+            o1: "02"
+            o2: "00"
+            o3: "00"
+            o4: "00"
+            o5: "00"
+            o6: "03"
+      message: "Office AP - Floor 2 was connected"
+      status: "info"
+      tags:
+        - "source:LOGS_SOURCE"
+        - "device_id:020000000003"
+        - "device_name:office_ap_-_floor_2"
+      timestamp: 1797142032500
+  - sample: 'Dec 13 06:08:45 Lab Gateway Pro CEF:0|Ubiquiti|UniFi Network|11.1.61|401|WiFi Client Disconnected|2|UNIFIcategory=Monitoring UNIFIhost=Lab Gateway Pro UNIFIdeviceName=Lab Gateway Pro UNIFIdeviceModel=UDMPRO UNIFIdeviceIp=192.0.2.1 UNIFIdeviceMac=02:00:00:00:00:01 UNIFIdeviceVersion=6.0.19 UNIFIlastConnectedToDeviceName=Office AP - Floor 2 UNIFIlastConnectedToDeviceIp=192.0.2.21 UNIFIlastConnectedToDeviceMac=02:00:00:00:00:03 UNIFIclientIp=192.0.2.55 UNIFIclientMac=02:00:00:00:00:98 UNIFIutcTime=2026-12-13T06:08:45.250Z msg=client-03 disconnected from Corp-WiFi on Office AP - Floor 2'
+    result:
+      custom:
+        UNIFIcategory: "Monitoring"
+        UNIFIclientMac: "02:00:00:00:00:98"
+        UNIFIdeviceIp: "192.0.2.1"
+        UNIFIdeviceMac: "02:00:00:00:00:01"
+        UNIFIdeviceModel: "UDMPRO"
+        UNIFIdeviceName: "Lab Gateway Pro"
+        UNIFIdeviceVersion: "6.0.19"
+        UNIFIutcTime: "2026-12-13T06:08:45.250Z"
+        device_id: "020000000003"
+        device_ip: "192.0.2.21"
+        evt:
+          name: "WiFi Client Disconnected"
+        network:
+          client:
+            ip: "192.0.2.55"
+        severity: "info"
+        syslog:
+          hostname: "Lab Gateway Pro"
+        ubiquiti_unifi:
+          cef:
+            device_product: "UniFi Network"
+            device_vendor: "Ubiquiti"
+            device_version: "11.1.61"
+            severity: 2
+            signature_id: "401"
+            version: 0
+          device_mac: "02:00:00:00:00:03"
+          device_name: "Office AP - Floor 2"
+          host: "Lab Gateway Pro"
+          mac:
+            o1: "02"
+            o2: "00"
+            o3: "00"
+            o4: "00"
+            o5: "00"
+            o6: "03"
+      message: "client-03 disconnected from Corp-WiFi on Office AP - Floor 2"
+      status: "info"
+      tags:
+        - "source:LOGS_SOURCE"
+        - "device_id:020000000003"
+        - "device_name:office_ap_-_floor_2"
+      timestamp: 1797142125250
+  - sample: 'Dec 13 06:09:10 Lab Gateway Pro CEF:0|Ubiquiti|UniFi Network|11.1.61|203|Blocked by Firewall|4|UNIFIcategory=Security UNIFIsubCategory=Firewall UNIFIhost=Lab Gateway Pro UNIFIdeviceName=Lab Gateway Pro UNIFIdeviceModel=UDMPRO UNIFIdeviceIp=192.0.2.1 UNIFIdeviceMac=02:00:00:00:00:01 UNIFIdeviceVersion=6.0.19 proto=TCP src=192.0.2.50 spt=54321 dst=198.51.100.25 dpt=443 UNIFIutcTime=2026-12-13T06:09:10.000Z msg=Blocked traffic from 192.0.2.50:54321 to 198.51.100.25:443'
+    result:
+      custom:
+        UNIFIcategory: "Security"
+        UNIFIsubCategory: "Firewall"
+        UNIFIutcTime: "2026-12-13T06:09:10.000Z"
+        device_id: "020000000001"
+        device_ip: "192.0.2.1"
+        evt:
+          name: "Blocked by Firewall"
+        network:
+          client:
+            ip: "192.0.2.50"
+            port: 54321
+          destination:
+            ip: "198.51.100.25"
+            port: 443
+          protocol: "TCP"
+        severity: "warn"
+        syslog:
+          hostname: "Lab Gateway Pro"
+        ubiquiti_unifi:
+          cef:
+            device_product: "UniFi Network"
+            device_vendor: "Ubiquiti"
+            device_version: "11.1.61"
+            severity: 4
+            signature_id: "203"
+            version: 0
+          device_mac: "02:00:00:00:00:01"
+          device_model: "UDMPRO"
+          device_name: "Lab Gateway Pro"
+          firmware_version: "6.0.19"
+          host: "Lab Gateway Pro"
+          mac:
+            o1: "02"
+            o2: "00"
+            o3: "00"
+            o4: "00"
+            o5: "00"
+            o6: "01"
+      message: "Blocked traffic from 192.0.2.50:54321 to 198.51.100.25:443"
+      status: "warn"
+      tags:
+        - "source:LOGS_SOURCE"
+        - "device_id:020000000001"
+        - "device_name:lab_gateway_pro"
+      timestamp: 1797142150000
+  - sample: 'Dec 13 06:09:45 Lab Gateway Pro CEF:0|Ubiquiti|UniFi Network|11.1.61|201|Threat Detected and Blocked|7|UNIFIcategory=Security UNIFIsubCategory=Intrusion Prevention UNIFIhost=Lab Gateway Pro UNIFIdeviceName=Lab Gateway Pro UNIFIdeviceModel=UDMPRO UNIFIdeviceIp=192.0.2.1 UNIFIdeviceMac=02:00:00:00:00:01 UNIFIdeviceVersion=6.0.19 proto=UDP src=192.0.2.60 spt=49152 dst=203.0.113.10 dpt=53 UNIFIutcTime=2026-12-13T06:09:45.000Z msg=Threat detected and blocked from 192.0.2.60:49152 to 203.0.113.10:53'
+    result:
+      custom:
+        UNIFIcategory: "Security"
+        UNIFIsubCategory: "Intrusion Prevention"
+        UNIFIutcTime: "2026-12-13T06:09:45.000Z"
+        device_id: "020000000001"
+        device_ip: "192.0.2.1"
+        evt:
+          name: "Threat Detected and Blocked"
+        network:
+          client:
+            ip: "192.0.2.60"
+            port: 49152
+          destination:
+            ip: "203.0.113.10"
+            port: 53
+          protocol: "UDP"
+        severity: "error"
+        syslog:
+          hostname: "Lab Gateway Pro"
+        ubiquiti_unifi:
+          cef:
+            device_product: "UniFi Network"
+            device_vendor: "Ubiquiti"
+            device_version: "11.1.61"
+            severity: 7
+            signature_id: "201"
+            version: 0
+          device_mac: "02:00:00:00:00:01"
+          device_model: "UDMPRO"
+          device_name: "Lab Gateway Pro"
+          firmware_version: "6.0.19"
+          host: "Lab Gateway Pro"
+          mac:
+            o1: "02"
+            o2: "00"
+            o3: "00"
+            o4: "00"
+            o5: "00"
+            o6: "01"
+      message: "Threat detected and blocked from 192.0.2.60:49152 to 203.0.113.10:53"
+      status: "error"
+      tags:
+        - "source:LOGS_SOURCE"
+        - "device_id:020000000001"
+        - "device_name:lab_gateway_pro"
+      timestamp: 1797142185000
+  - sample: |-
+      {
+        "alarm_id": "00000000-0000-4000-8000-000000000102",
+        "app": "network",
+        "deviceEventClassId": "1001",
+        "message": "Admin User accessed the UniFi OS. Source IP: 2001:db8::10",
+        "name": "Admin Accessed UniFi OS",
+        "parameters": {
+          "UNIFIcategory": "System",
+          "UNIFIdeviceIp": "192.0.2.1",
+          "UNIFIdeviceMac": "02:00:00:00:00:01",
+          "UNIFIdeviceModel": "UDMPRO",
+          "UNIFIdeviceName": "Gateway-01",
+          "UNIFIdeviceVersion": "6.0.19",
+          "UNIFIhost": "Gateway-01",
+          "UNIFIutcTime": "2026-12-13T06:10:00.000Z"
+        },
+        "severity": 1,
+        "version": "11.1.61"
+      }
+    result:
+      custom:
+        alarm_id: "00000000-0000-4000-8000-000000000102"
+        app: "network"
+        device_id: "020000000001"
+        device_ip: "192.0.2.1"
+        evt:
+          name: "Admin Accessed UniFi OS"
+        network:
+          client:
+            ip: "2001:db8::10"
+        parameters:
+          UNIFIcategory: "System"
+          UNIFIutcTime: "2026-12-13T06:10:00.000Z"
+        severity: "info"
+        ubiquiti_unifi:
+          cef:
+            severity: 1
+            signature_id: "1001"
+          device_mac: "02:00:00:00:00:01"
+          device_model: "UDMPRO"
+          device_name: "Gateway-01"
+          firmware_version: "6.0.19"
+          host: "Gateway-01"
+          mac:
+            o1: "02"
+            o2: "00"
+            o3: "00"
+            o4: "00"
+            o5: "00"
+            o6: "01"
+        version: "11.1.61"
+      message: "Admin User accessed the UniFi OS. Source IP: 2001:db8::10"
+      status: "info"
+      tags:
+        - "source:LOGS_SOURCE"
+        - "device_id:020000000001"
+        - "device_name:gateway-01"
+      timestamp: 1797142200000
+  - sample: |-
+      {
+        "message": "WAN failover triggered on Primary WAN",
+        "name": "WAN Failover",
+        "parameters": {
+          "UNIFIutcTime": "2026-12-13T06:10:30.000Z",
+          "alarm_id": "00000000-0000-4000-8000-000000000103"
+        }
+      }
+    result:
+      custom:
+        evt:
+          name: "WAN Failover"
+        parameters:
+          UNIFIutcTime: "2026-12-13T06:10:30.000Z"
+          alarm_id: "00000000-0000-4000-8000-000000000103"
+      message: "WAN failover triggered on Primary WAN"
+      tags:
+        - "source:LOGS_SOURCE"
+      timestamp: 1797142230000
