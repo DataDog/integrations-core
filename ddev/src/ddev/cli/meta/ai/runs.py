@@ -1,12 +1,13 @@
 # (C) Datadog, Inc. 2026-present
 # All rights reserved
 # Licensed under a 3-clause BSD style license (see LICENSE)
-"""Run-directory helpers: detect whether a resumable run exists for a flow."""
+"""Run-directory helpers: classify saved state and detect resumable runs."""
 
 from __future__ import annotations
 
 import hashlib
 import re
+from enum import StrEnum
 from pathlib import Path
 
 from ddev.ai.config.errors import ConfigError
@@ -15,6 +16,16 @@ from ddev.ai.constants import TOGO_EXECUTIONS_DIR
 from ddev.ai.runtime.checkpoints import CheckpointManager, CheckpointReadError, resolve_resume_state
 from ddev.ai.runtime.model_selection import SavedSelectionError
 from ddev.ai.runtime.run_paths import RunPaths
+
+
+class RunTargetState(StrEnum):
+    """Observed state of a flow's run directory."""
+
+    ABSENT = "absent"
+    EMPTY = "empty"
+    PARTIAL = "partial"
+    COMPLETED = "completed"
+    UNRECOGNIZED = "unrecognized"
 
 
 def flow_slug(flow: ResolvedFlow) -> str:
@@ -41,6 +52,32 @@ def resume_run_paths(runs_dir: Path, flow_name: str) -> RunPaths:
     return RunPaths(run_dir)
 
 
+def is_run_dir_nonempty(run_dir: Path) -> bool:
+    """Return whether `run_dir` exists and has at least one entry, without reading file contents."""
+    return run_dir.exists() and next(run_dir.iterdir(), None) is not None
+
+
+def inspect_run_dir_state(flow: ResolvedFlow, run_dir: Path) -> tuple[RunTargetState, set[str]]:
+    """Classify `run_dir` and return its state along with reusable completed phases."""
+    if not run_dir.exists():
+        return RunTargetState.ABSENT, set()
+    if not is_run_dir_nonempty(run_dir):
+        return RunTargetState.EMPTY, set()
+
+    manager = CheckpointManager(RunPaths(run_dir))
+    try:
+        if not manager.read():
+            return RunTargetState.UNRECOGNIZED, set()
+        completed, _frontier = resolve_resume_state(flow, manager)
+    except (ConfigError, CheckpointReadError, AttributeError, UnicodeError, OSError):
+        return RunTargetState.UNRECOGNIZED, set()
+
+    scheduled = {entry.phase for entry in flow.flow}
+    if not scheduled or completed == scheduled:
+        return RunTargetState.COMPLETED, completed
+    return RunTargetState.PARTIAL, completed
+
+
 def flow_resume_state(flow: ResolvedFlow, runs_dir: Path) -> tuple[bool, set[str]]:
     """Return resume availability and the phases whose saved results can be reused.
 
@@ -50,16 +87,11 @@ def flow_resume_state(flow: ResolvedFlow, runs_dir: Path) -> tuple[bool, set[str
     run_dir = runs_dir / flow_slug(flow)
     if not run_dir.resolve().is_relative_to(runs_dir.resolve()):
         return False, set()
-    manager = CheckpointManager(RunPaths(run_dir))
     try:
-        if not manager.read():
-            return False, set()
-        completed, _frontier = resolve_resume_state(flow, manager)
-    except (ConfigError, CheckpointReadError, AttributeError, UnicodeError):
+        state, completed = inspect_run_dir_state(flow, run_dir)
+    except OSError:
         return False, set()
-
-    scheduled = {entry.phase for entry in flow.flow}
-    if completed == scheduled:
+    if state is not RunTargetState.PARTIAL:
         return False, set()
     return True, completed
 
