@@ -59,6 +59,9 @@ files:
           type: array
           items:
             type: string
+        - name: secret_path
+          type: string
+          require_trusted_provider: true
     - name: deprecated
       description: words
       deprecation:
