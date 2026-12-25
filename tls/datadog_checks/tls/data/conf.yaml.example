@@ -87,6 +87,40 @@ instances:
     #
     # send_cert_duration: false
 
+    ## @param check_chain_algorithms - boolean - optional - default: true
+    ## Whether or not to send the service check `tls.cert_chain_algorithms`, which reports key
+    ## and signature algorithms in the certificate chain that browsers reject or plan to reject.
+    ##
+    ## When the handshake verifies the server, the check reads the verified chain, which
+    ## includes the root from the trust store. Extra certificates the server sends off that
+    ## path are ignored. With `tls_verify` set to false, it reads the chain the server sends.
+    ## For `local_cert_path`, it reads every certificate in a PEM file and treats the first one
+    ## as the leaf.
+    ##
+    ## The service check sends CRITICAL when a certificate is signed with SHA-1 or MD-family
+    ## (MD2, MD4, MD5), or has an RSA key under 2048 bits, including the leaf. A root's own
+    ## self-signature is not judged, except for a self-signed certificate a remote endpoint
+    ## presents first, because that is the signature clients verify. In remote mode with
+    ## verification on, OpenSSL usually rejects weak keys and digests during the handshake
+    ## first: this check then sends UNKNOWN with OpenSSL's reason, and `tls.cert_validation`
+    ## sends CRITICAL. A remote CRITICAL from this check appears with `tls_verify` set to
+    ## false.
+    ##
+    ## It sends WARNING when a CA certificate (intermediate, root, or cross-signed) has an
+    ## ECDSA P-256 key, because Chrome, Edge, Firefox, and Apple platforms reject such public
+    ## chains starting March 15, 2027. Leaf keys are exempt from this rule. Because the policy
+    ## covers only public chains, the rule applies only to remote endpoints verified against the
+    ## system trust store: it is skipped when `tls_ca_cert` is set, when `tls_verify` is false,
+    ## and for `local_cert_path`. Roots added to the operating system trust store, for example
+    ## by group policy, still count as public.
+    ##
+    ## It sends UNKNOWN when the chain cannot be assessed: the remote handshake fails
+    ## verification, no certificate is retrieved, the remote chain cannot be retrieved, or a
+    ## certificate in the chain cannot be parsed. The status message lists the first five
+    ## problems.
+    #
+    # check_chain_algorithms: true
+
     ## @param intermediate_cert_refresh_interval - number - optional - default: 60
     ## When `fetch_intermediate_certs` is set to `true`, this indicates how often to
     ## refresh the intermediate certificate cache in minutes.
