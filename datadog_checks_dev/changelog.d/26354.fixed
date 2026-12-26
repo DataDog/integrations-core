@@ -1,0 +1,1 @@
+Remove the unused `orjson` dependency from the `cli` extra.
