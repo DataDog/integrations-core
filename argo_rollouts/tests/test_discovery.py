@@ -7,6 +7,7 @@ import logging
 from collections.abc import Iterator
 
 import pytest
+
 from datadog_checks.argo_rollouts.config_models import discovery
 from datadog_checks.base.utils.discovery import Port, Service
 from datadog_checks.base.utils.http import RequestsWrapper

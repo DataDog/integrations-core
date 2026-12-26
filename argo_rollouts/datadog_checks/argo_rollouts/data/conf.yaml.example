@@ -386,7 +386,7 @@ instances:
     #
     # ntlm_domain: <NTLM_DOMAIN>\<USERNAME>
 
-    ## @param kerberos_auth - string - optional
+    ## @param kerberos_auth - string - optional - default: disabled
     ## If your services use Kerberos authentication, you can specify the Kerberos
     ## strategy to use between:
     ##
