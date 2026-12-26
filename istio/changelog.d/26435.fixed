@@ -1,0 +1,1 @@
+Add `istio-proxyv2` to the default Autodiscovery identifiers so the check runs on Docker Hardened Images Istio proxies.
