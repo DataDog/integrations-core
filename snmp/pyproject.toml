@@ -38,7 +38,7 @@ license = "BSD-3-Clause"
 deps = [
     "pyasn1==0.6.5",
     "pysnmp-mibs==0.1.6",
-    "pysnmp==7.1.22",
+    "pysnmp==7.1.38",
 ]
 
 [project.urls]
