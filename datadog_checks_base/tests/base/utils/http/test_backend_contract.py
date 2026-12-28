@@ -10,6 +10,7 @@ import sys
 import traceback
 from collections.abc import Iterator
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from io import BytesIO, StringIO
 from pathlib import Path
 from socketserver import StreamRequestHandler, TCPServer
 from threading import Event, Thread
@@ -84,8 +85,19 @@ class ContractHandler(BaseHTTPRequestHandler):
             self.respond(200, json.dumps(dict(self.headers.items())).encode(), **{'Content-Type': 'application/json'})
 
     def do_POST(self) -> None:
-        body = self.rfile.read(int(self.headers['Content-Length']))
-        if self.path == '/token':
+        if self.headers.get('Transfer-Encoding') == 'chunked':
+            assert 'Content-Length' not in self.headers
+            chunks = []
+            while size := int(self.rfile.readline(), 16):
+                chunks.append(self.rfile.read(size))
+                assert self.rfile.read(2) == b'\r\n'
+            assert self.rfile.read(2) == b'\r\n'
+            body = b''.join(chunks)
+        else:
+            body = self.rfile.read(int(self.headers['Content-Length']))
+        if self.path == '/redirect-post':
+            self.respond(307, Location='/echo')
+        elif self.path == '/token':
             self.respond(200, b'{"access_token":"test-token"}', **{'Content-Type': 'application/json'})
         elif self.path == '/dcos/token':
             self.respond(200, b'{"token":"test-dcos-token"}', **{'Content-Type': 'application/json'})
@@ -308,6 +320,43 @@ def test_json_round_trip(client: HTTPClient, endpoint: str):
     assert response.status_code == 201
     assert response.headers['content-type'] == 'application/json'
     assert response.json() == {'metric': 7}
+
+
+@pytest.mark.parametrize('body_kind', ['bytearray', 'binary-reader', 'text-reader'])
+def test_request_body_round_trip(client: HTTPClient, endpoint: str, body_kind: str):
+    payload = b'ordinary upload' if body_kind == 'text-reader' else b'\x00\xffbinary upload'
+    if body_kind == 'text-reader':
+        body = StringIO(payload.decode())
+    elif body_kind == 'binary-reader':
+        body = BytesIO(payload)
+    else:
+        body = bytearray(payload)
+    response = client.post(endpoint, data=body, extra_headers={'Content-Type': 'application/octet-stream'}, timeout=3)
+
+    assert response.status_code == 201
+    assert response.content == payload
+
+
+@pytest.mark.usefixtures('forbid_requests_transport')
+def test_httpx2_streams_utf8_text_body_through_redirect(endpoint: str):
+    class BoundedTextReader(StringIO):
+        def read(self, size: int = -1) -> str:
+            assert 0 < size <= 65536
+            return super().read(size)
+
+    text = 'café\n' * 20_000
+    prefix = 'skip:'
+    body = BoundedTextReader(prefix + text)
+    body.seek(len(prefix))
+    client = create_http_client({'skip_proxy': True}, {}, agnostic=True, backend='httpx2')
+    try:
+        response = client.post(
+            f'{endpoint}/redirect-post', data=body, extra_headers={'Content-Type': 'text/plain'}, timeout=3
+        )
+        assert [hop.status_code for hop in response.history] == [307]
+        assert response.content == text.encode()
+    finally:
+        client.close()
 
 
 def test_redirect_preserves_history_and_persistent_cookie(client: HTTPClient, endpoint: str):
@@ -657,7 +706,10 @@ def test_httpx2_malformed_selected_proxy_reports_safe_invalid_url(mocker: Mocker
         with pytest.raises(HTTPClientInvalidURLError) as exc:
             client.get(
                 'http://origin.test/',
-                proxies={'http://origin.test': f'http://user:{marker}@proxy.test:not-a-port', 'http': 'http://other.test'},
+                proxies={
+                    'http://origin.test': f'http://user:{marker}@proxy.test:not-a-port',
+                    'http': 'http://other.test',
+                },
             )
         assert 'proxy URL' in str(exc.value)
         assert marker not in ''.join(traceback.format_exception(exc.value))

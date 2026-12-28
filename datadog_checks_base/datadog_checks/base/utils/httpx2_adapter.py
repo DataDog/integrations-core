@@ -7,6 +7,7 @@ import platform
 import ssl
 from collections.abc import Iterator, Mapping
 from http.client import HTTPMessage
+from io import TextIOBase
 from os.path import isdir
 from types import SimpleNamespace
 from typing import TYPE_CHECKING, Any, Never
@@ -343,11 +344,20 @@ class HTTPX2Adapter(HTTPAdapter):
             if server_name:
                 # Key the pool on the same name so a different TLS identity cannot reuse this connection.
                 extensions['sni_hostname'] = server_name
+            headers = request.headers
             body = request.body
-            if hasattr(body, 'read'):
+            if isinstance(body, bytearray):
+                body = bytes(body)
+            elif isinstance(body, TextIOBase):
+                # Requests may have counted characters or bytes in the file's original encoding.
+                # Let httpx2 frame the UTF-8 chunks, without altering the prepared request used for retries.
+                headers = headers.copy()
+                headers.pop('Content-Length', None)
+                read_text = body.read
+                body = (chunk.encode() for chunk in iter(lambda: read_text(65536), ''))
+            elif hasattr(body, 'read'):
                 read_body = body.read
                 body = iter(lambda: read_body(65536), b'')
-            headers = request.headers
             if (
                 url.scheme == 'http'
                 and proxy_scheme in ('http', 'https')
