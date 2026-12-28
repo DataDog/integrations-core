@@ -57,9 +57,10 @@ def tasks_api(mock_http_get, mocker):
         TasksApi.filters.append(params["$filter"])
         if status_code := TasksApi.error_for(params["$filter"]):
             return FakeHTTPResponse(status_code=status_code)
-        # Every task is served on the first page; the empty second page ends pagination.
-        data = TasksApi.tasks if params.get("$page", 0) == 0 else []
-        return json_response({"data": data, "metadata": {"links": []}})
+        page, limit = params["$page"], params["$limit"]
+        data = TasksApi.tasks[page * limit : (page + 1) * limit]
+        links = [{"rel": "next", "href": "next"}] if len(TasksApi.tasks) > (page + 1) * limit else []
+        return json_response({"data": data, "metadata": {"links": links}})
 
     mocker.patch.object(FakeHTTPClient, "get", get)
     TasksApi.tasks = []
@@ -552,3 +553,137 @@ def test_task_age_cluster_filters_apply_to_affected_vm_cluster(
     dd_run_check(NutanixCheck("nutanix", {}, [instance]))
 
     assert _ages(aggregator, "t") == ([7200] if reported else [])
+
+
+@pytest.mark.parametrize(
+    "tasks_after_restart",
+    [
+        pytest.param([], id="no-longer-returned"),
+        pytest.param([_task("t", "SUCCEEDED", 100, clusterExtIds=[CLUSTER_ID])], id="returned-terminal"),
+    ],
+)
+@mock.patch("datadog_checks.nutanix.activity_monitor.get_current_datetime")
+def test_task_finished_while_agent_down_closes_its_series_once_after_restart(
+    get_current_datetime, dd_run_check, aggregator, instance, tasks_api, tasks_after_restart
+):
+    """Without the persisted tags, a task that ended during a restart would leave its series stuck at the last age."""
+    get_current_datetime.return_value = NOW
+    tasks_api.tasks = [_task("t", "RUNNING", 40, clusterExtIds=[CLUSTER_ID])]
+    dd_run_check(NutanixCheck("nutanix", {}, [instance]))
+    [running] = aggregator.metrics("nutanix.task.age")
+
+    aggregator.reset()
+    get_current_datetime.return_value = NOW + timedelta(minutes=30)
+    tasks_api.tasks = tasks_after_restart
+    restarted = NutanixCheck("nutanix", {}, [instance])
+    dd_run_check(restarted)
+    assert [(m.value, m.tags) for m in aggregator.metrics("nutanix.task.age")] == [(0, running.tags)]
+
+    aggregator.reset()
+    dd_run_check(restarted)
+    assert aggregator.metrics("nutanix.task.age") == []
+
+
+@mock.patch("datadog_checks.nutanix.activity_monitor.get_current_datetime")
+def test_task_age_runs_canceling_until_canceled(get_current_datetime, dd_run_check, aggregator, instance, tasks_api):
+    """A cancel that hangs in CANCELING must page like any stuck task; the move to CANCELING counts as a change."""
+    check = NutanixCheck("nutanix", {}, [instance])
+    expected = []
+    for minutes, status, age in [
+        (0, "RUNNING", 7200),
+        (10, "CANCELING", 0),
+        (20, "CANCELING", 600),
+        (30, "CANCELED", 0),
+    ]:
+        get_current_datetime.return_value = NOW + timedelta(minutes=minutes)
+        tasks_api.tasks = [_task("t", status, 40)]
+        dd_run_check(check)
+        expected.append(age)
+
+    dd_run_check(check)
+    assert _ages(aggregator, "t") == expected
+    assert "status eq Prism.Config.TaskStatus'CANCELING'" in tasks_api.filters[0]
+
+
+@mock.patch("datadog_checks.nutanix.activity_monitor.get_current_datetime")
+def test_task_age_tracks_pending_tasks_on_every_page(
+    get_current_datetime, dd_run_check, aggregator, instance, tasks_api
+):
+    """A busy Prism Central returns more tasks than one page; a stuck task on a later page must still be reported."""
+    get_current_datetime.return_value = NOW
+    recent = "2026-06-01T11:59:30Z"
+    tasks_api.tasks = [
+        _task("done", "SUCCEEDED", 100, created=recent, last_updated=recent),
+        _task("first-page", "RUNNING", 40),
+        _task("second-page", "QUEUED", 0),
+    ]
+
+    dd_run_check(NutanixCheck("nutanix", {}, [instance]))
+
+    assert {ext_id: _ages(aggregator, ext_id) for ext_id in ("first-page", "second-page")} == {
+        "first-page": [7200],
+        "second-page": [7200],
+    }
+    assert len(tasks_api.filters) == 2
+    assert len(set(tasks_api.filters)) == 1
+
+
+@mock.patch("datadog_checks.nutanix.activity_monitor.get_current_datetime")
+def test_min_task_age_reports_young_task_once_it_crosses_the_cutoff(
+    get_current_datetime, dd_run_check, aggregator, instance, tasks_api
+):
+    """A task stuck since just below the cutoff must start reporting once past it; a task that finishes
+    before reaching the cutoff never had a series, so it gets no closing 0."""
+    instance["min_task_age_seconds"] = 3600
+    check = NutanixCheck("nutanix", {}, [instance])
+    since = "2026-06-01T11:10:00.000000Z"
+
+    get_current_datetime.return_value = NOW
+    tasks_api.tasks = [_task("stuck", "RUNNING", 40, since, since), _task("brief", "RUNNING", 40, since, since)]
+    dd_run_check(check)
+    assert (_ages(aggregator, "stuck"), _ages(aggregator, "brief")) == ([], [])
+
+    aggregator.reset()
+    get_current_datetime.return_value = NOW + timedelta(minutes=15)
+    tasks_api.tasks = [_task("stuck", "RUNNING", 40, since, since)]
+    dd_run_check(check)
+    assert (_ages(aggregator, "stuck"), _ages(aggregator, "brief")) == ([3900], [])
+
+
+@pytest.mark.parametrize(
+    "timestamp",
+    [pytest.param(None, id="missing"), pytest.param("not-a-timestamp", id="malformed")],
+)
+@mock.patch("datadog_checks.nutanix.activity_monitor.get_current_datetime")
+def test_task_age_without_usable_timestamps_starts_at_first_sight(
+    get_current_datetime, dd_run_check, aggregator, instance, tasks_api, timestamp
+):
+    """A pending task without a parseable createdTime or lastUpdatedTime must still be tracked, from first sight."""
+    check = NutanixCheck("nutanix", {}, [instance])
+    tasks_api.tasks = [_task("t", "RUNNING", 40, created=timestamp, last_updated=timestamp)]
+    for minutes in (0, 10):
+        get_current_datetime.return_value = NOW + timedelta(minutes=minutes)
+        dd_run_check(check)
+
+    assert _ages(aggregator, "t") == [0, 600]
+
+
+@pytest.mark.parametrize("collect_subtasks, expected_events", [(False, 1), (True, 2)])
+@mock.patch("datadog_checks.nutanix.activity_monitor.get_current_datetime")
+def test_pending_subtask_events_follow_collect_subtasks(
+    get_current_datetime, dd_run_check, aggregator, instance, tasks_api, collect_subtasks, expected_events
+):
+    """The merged filter returns running subtasks on every run; they must produce events only when
+    `collect_subtasks` is on, and only once."""
+    instance["collect_subtasks"] = collect_subtasks
+    check = NutanixCheck("nutanix", {}, [instance])
+    created = "2026-06-01T11:59:30Z"
+    tasks_api.tasks = [
+        _task("parent", "RUNNING", 0, created=created, last_updated=created),
+        _task("child", "RUNNING", 10, created=created, last_updated=created, parentTask={"extId": "parent"}),
+    ]
+    for minutes in (0, 10):
+        get_current_datetime.return_value = NOW + timedelta(minutes=minutes)
+        dd_run_check(check)
+
+    assert len(_task_events(aggregator)) == expected_events

@@ -652,6 +652,22 @@ def test_alert_open_metric_zero_on_resolution(
 
 
 @mock.patch("datadog_checks.nutanix.activity_monitor.get_current_datetime")
+def test_alert_age_clamped_when_agent_clock_is_behind(
+    get_current_datetime, dd_run_check, aggregator, mock_instance, mock_http_get
+):
+    """An Agent clock behind Prism Central must not produce negative alert ages."""
+    instance = mock_instance.copy()
+    instance["collect_alerts"] = True
+    get_current_datetime.return_value = datetime.fromisoformat("2020-01-01T00:00:00.000000Z")
+
+    dd_run_check(NutanixCheck('nutanix', {}, [instance]))
+
+    ages = [m.value for m in aggregator.metrics("nutanix.alert.age")]
+    assert ages
+    assert set(ages) == {0}
+
+
+@mock.patch("datadog_checks.nutanix.activity_monitor.get_current_datetime")
 def test_alert_age_closes_once_when_alert_resolves(
     get_current_datetime, dd_run_check, aggregator, mock_instance, mock_http_get, mocker
 ):
