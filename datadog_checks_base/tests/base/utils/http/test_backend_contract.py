@@ -621,6 +621,24 @@ def test_httpx2_recovers_issuers_only_on_direct_tls_failure(route: str, mocker: 
         client.close()
 
 
+@pytest.mark.usefixtures('forbid_requests_transport')
+def test_httpx2_malformed_selected_proxy_reports_safe_invalid_url(mocker: MockerFixture):
+    send = mocker.patch('httpx2.HTTPTransport.handle_request')
+    marker = 'synthetic-proxy-credential'
+    client = create_http_client({'skip_proxy': True}, {}, agnostic=True, backend='httpx2')
+    try:
+        with pytest.raises(HTTPClientInvalidURLError) as exc:
+            client.get(
+                'http://origin.test/',
+                proxies={'http://origin.test': f'http://user:{marker}@proxy.test:not-a-port', 'http': 'http://other.test'},
+            )
+        assert 'proxy URL' in str(exc.value)
+        assert marker not in ''.join(traceback.format_exception(exc.value))
+        send.assert_not_called()
+    finally:
+        client.close()
+
+
 @pytest.mark.parametrize('scheme', ['socks4', 'socks4a', 'socks5'])
 def test_unsupported_proxy_fails_before_connecting(scheme: str, monkeypatch: pytest.MonkeyPatch):
     def no_transport(*args: object, **kwargs: object) -> None:

@@ -17,7 +17,7 @@ import httpx2
 import requests
 from requests.adapters import HTTPAdapter
 from requests.utils import prepend_scheme_if_needed, select_proxy
-from urllib3.exceptions import DecodeError
+from urllib3.exceptions import DecodeError, LocationParseError
 from urllib3.response import GzipDecoder, MultiDecoder
 from urllib3.response import HTTPResponse as Urllib3Response
 from urllib3.util import create_urllib3_context
@@ -245,6 +245,7 @@ class HTTPX2Adapter(HTTPAdapter):
         assert request.url is not None and request.method is not None
         url = urlsplit(request.url)
         uds = None
+        proxy_scheme = None
         if url.scheme == 'unix':
             uds = unquote(url.netloc)
             request_url = urlunsplit(('http', 'localhost', url.path, url.query, ''))
@@ -253,7 +254,11 @@ class HTTPX2Adapter(HTTPAdapter):
             request_url = request.url
             proxy_url = select_proxy(request.url, proxies) or None
             if proxy_url:
-                proxy_url = prepend_scheme_if_needed(proxy_url, 'http')
+                try:
+                    proxy_url = prepend_scheme_if_needed(proxy_url, 'http')
+                    proxy_scheme = urlsplit(proxy_url).scheme
+                except (LocationParseError, ValueError):
+                    raise requests.exceptions.InvalidURL('Invalid proxy URL', request=request) from None
 
         server_name = None
         tls_config = None
@@ -272,7 +277,6 @@ class HTTPX2Adapter(HTTPAdapter):
             else:
                 server_name = self._server_name
 
-        proxy_scheme = urlsplit(proxy_url).scheme if proxy_url else None
         if proxy_scheme is not None and proxy_scheme not in ('http', 'https', 'socks5h'):
             # httpcore2 resolves hostnames on the proxy, even when its URL uses socks5://.
             raise ConfigurationError('httpx2 supports only http, https, and socks5h proxy URLs')
@@ -300,7 +304,10 @@ class HTTPX2Adapter(HTTPAdapter):
             if key not in self._transports:
                 proxy = None
                 if proxy_url is not None:
-                    proxy = httpx2.Proxy(proxy_url)
+                    try:
+                        proxy = httpx2.Proxy(proxy_url)
+                    except (httpx2.InvalidURL, UnicodeError):
+                        raise requests.exceptions.InvalidURL('Invalid proxy URL', request=request) from None
                     if verify_https_proxy:
                         if proxy_ca_bundle:
                             # Share the token's CA roots with the proxy, not its client credentials.
