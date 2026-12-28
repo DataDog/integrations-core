@@ -83,7 +83,7 @@ def test_named_cloud_authenticates_and_collects_both_network_pages(
             ],
         }
     ]
-    network_requests: list[str | None] = []
+    network_queries: list[dict[str, list[str]]] = []
     auth_requests: list[dict[str, Any]] = []
 
     def send(_session: Session, request: PreparedRequest, **options: Any) -> Response:
@@ -113,10 +113,14 @@ def test_named_cloud_authenticates_and_collects_both_network_pages(
         elif request.method == 'GET' and endpoint == f'{NEUTRON}/networks':
             assert options['verify'] == str(ca_file)
             assert request.headers['X-Auth-Token'] == 'fixture-scope'
-            marker = parse_qs(url.query).get('marker', [None])[0]
-            network_requests.append(marker)
-            network_id = 'network-one' if marker is None else 'network-two'
-            links = [{'rel': 'next', 'href': f'{NEUTRON}/networks?marker=network-one'}] if marker is None else []
+            query = parse_qs(url.query)
+            network_queries.append(query)
+            if 'marker' not in query:
+                network_id = 'network-one'
+                links = [{'rel': 'next', 'href': f'{NEUTRON}/networks?limit=1&marker=network-one'}]
+            else:
+                network_id = 'network-two'
+                links = []
             payload = {'networks': [{'id': network_id, 'admin_state_up': True}], 'networks_links': links}
         else:
             pytest.fail(f'Unexpected OpenStack fixture request: {request.method} {endpoint}')
@@ -140,6 +144,6 @@ def test_named_cloud_authenticates_and_collects_both_network_pages(
     if auth_method == 'password':
         expected_auth['scope'] = {'project': {'id': 'monitor-project'}}
     assert auth_requests == [expected_auth]
-    assert network_requests == [None, 'network-one']
+    assert network_queries == [{}, {'limit': ['1'], 'marker': ['network-one']}]
     for network_id in ('network-one', 'network-two'):
         aggregator.assert_service_check('openstack.neutron.network.up', tags=[f'network:{network_id}'], count=1)
