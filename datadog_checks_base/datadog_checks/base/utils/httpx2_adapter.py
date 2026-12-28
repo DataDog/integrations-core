@@ -28,7 +28,12 @@ from .tls import TlsConfig, create_ssl_context
 
 
 def _raise_requests_error(
-    error: Exception, request: requests.PreparedRequest, *, proxied: bool, proxy_tls_failed: bool = False
+    error: Exception,
+    request: requests.PreparedRequest,
+    *,
+    proxied: bool,
+    proxy_tls_failed: bool = False,
+    reading_body: bool = False,
 ) -> Never:
     # The wrapper translates these at its existing boundaries, including redirect and authentication retries.
     exceptions = requests.exceptions
@@ -40,7 +45,9 @@ def _raise_requests_error(
     if isinstance(error, httpx2.RemoteProtocolError):
         if proxy_tls_failed:
             raise exceptions.ProxyError('Proxy TLS handshake failed', request=request) from None
-        raise exceptions.ConnectionError(
+        # Requests distinguishes an incomplete body from a failure to connect.
+        protocol_error = exceptions.ChunkedEncodingError if reading_body else exceptions.ConnectionError
+        raise protocol_error(
             'HTTP response could not be processed by the transport protocol', request=request
         ) from None
     if proxy_tls_failed:
@@ -124,7 +131,7 @@ class HTTPX2RawResponse(Urllib3Response):
                         yield chunk[start : start + amt]
         except httpx2.HTTPError as exc:
             self.close()
-            _raise_requests_error(exc, self._request, proxied=self._proxied)
+            _raise_requests_error(exc, self._request, proxied=self._proxied, reading_body=True)
 
     def read(self, amt: int | None = None, decode_content: bool | None = None, **kwargs: Any) -> bytes:
         # Requests uses this to drain a redirect when decoded content could not be read.

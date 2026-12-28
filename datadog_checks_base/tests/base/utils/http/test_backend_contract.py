@@ -393,9 +393,13 @@ def test_httpx2_protocol_error_has_safe_diagnostics(
         {'auth_token': {'reader': 'synthetic'}}, {}, logger=logger, agnostic=True, backend='httpx2'
     )
     try:
-        with pytest.raises(expected_error) as exc:
+        # Consumers can ignore connection failures without suppressing a failed body read.
+        error_type = HTTPClientRequestError if phase == 'stream' else expected_error
+        with pytest.raises(error_type) as exc:
             with client.get('http://origin.test/', stream=True) as response:
                 next(response.iter_content(1))
+        if phase == 'stream':
+            assert not isinstance(exc.value, HTTPClientConnectionError)
         messages = [record.getMessage() for record in caplog.records if record.name == logger.name]
         if phase == 'send':
             assert any('Renewing auth token' in text for text in messages)
