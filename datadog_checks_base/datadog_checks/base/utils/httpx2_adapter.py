@@ -134,12 +134,24 @@ class HTTPX2RawResponse(Urllib3Response):
         self._response.close()
 
 
-def _close_transports(
-    transports: dict[tuple[TlsConfig | None, str | None, str | None, str | None], tuple[httpx2.HTTPTransport, bool]],
-) -> None:
+type TransportCache = dict[
+    tuple[TlsConfig | None, str | None, str | None, str | None, str | None], tuple[httpx2.HTTPTransport, bool]
+]
+
+
+def _close_transports(transports: TransportCache) -> None:
     for transport, _ in transports.values():
         transport.close()
     transports.clear()
+
+
+def _create_token_ssl_context(ca_bundle: str) -> ssl.SSLContext:
+    context = create_urllib3_context()
+    if isdir(ca_bundle):
+        context.load_verify_locations(capath=ca_bundle)
+    else:
+        context.load_verify_locations(cafile=ca_bundle)
+    return context
 
 
 class HTTPX2Adapter(HTTPAdapter):
@@ -163,9 +175,7 @@ class HTTPX2Adapter(HTTPAdapter):
         self._server_name = server_name
         self._verify_proxy = verify_proxy
         self._client_cert_error = client_cert_error
-        self._transports: dict[
-            tuple[TlsConfig | None, str | None, str | None, str | None], tuple[httpx2.HTTPTransport, bool]
-        ] = {}
+        self._transports: TransportCache = {}
         finalize(self, _close_transports, self._transports)
 
     def close(self) -> None:
@@ -178,13 +188,8 @@ class HTTPX2Adapter(HTTPAdapter):
             return create_ssl_context(tls_config, client_cert_error=self._client_cert_error)
 
         # Verified token requests used a plain Requests session, not the Agent's managed TLS context.
-        context = create_urllib3_context()
-        ca_bundle = tls_config.get('tls_ca_cert') or requests.certs.where()
         try:
-            if isdir(ca_bundle):
-                context.load_verify_locations(capath=ca_bundle)
-            else:
-                context.load_verify_locations(cafile=ca_bundle)
+            context = _create_token_ssl_context(tls_config.get('tls_ca_cert') or requests.certs.where())
             if client_cert := tls_config.get('tls_cert'):
                 context.load_cert_chain(client_cert, keyfile=tls_config.get('tls_private_key'))
         except ssl.SSLError:
@@ -245,14 +250,33 @@ class HTTPX2Adapter(HTTPAdapter):
             if event == 'connection.start_tls.failed':
                 proxy_tls_failed = True
 
-        key = (TlsConfig(**tls_config) if tls_config is not None else None, proxy_url, uds, server_name)
+        verify_https_proxy = self._verify_proxy and proxy_scheme == 'https'
+        proxy_ca_bundle = (
+            verify if verify_https_proxy and self._tls_config is None and isinstance(verify, str) else None
+        )
+        key = (
+            TlsConfig(**tls_config) if tls_config is not None else None,
+            proxy_url,
+            uds,
+            server_name,
+            proxy_ca_bundle,
+        )
         try:
             if key not in self._transports:
                 proxy = None
                 if proxy_url is not None:
                     proxy = httpx2.Proxy(proxy_url)
-                    if self._verify_proxy and proxy_scheme == 'https':
-                        proxy.ssl_context = create_ssl_context({'tls_verify': True})
+                    if verify_https_proxy:
+                        if proxy_ca_bundle:
+                            # Share the token's CA roots with the proxy, not its client credentials.
+                            try:
+                                proxy.ssl_context = _create_token_ssl_context(proxy_ca_bundle)
+                            except OSError:
+                                raise requests.exceptions.SSLError(
+                                    'Cannot load TLS trust material for the token proxy', request=request
+                                ) from None
+                        else:
+                            proxy.ssl_context = create_ssl_context({'tls_verify': True})
                 transport = httpx2.HTTPTransport(
                     verify=self._create_origin_context(tls_config, request) if tls_config is not None else True,
                     trust_env=False,  # Requests already resolved the environment settings for the session.

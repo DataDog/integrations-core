@@ -780,14 +780,18 @@ def test_https_proxy_verification_still_applies_after_http_redirect(monkeypatch)
 
 
 @pytest.fixture
-def untrusted_https_proxy(tmp_path: Path) -> Iterator[tuple[str, list[str]]]:
-    _, intermediate, leaf, leaf_key = build_chain('http://127.0.0.1:1/unused')
-    chain = tmp_path / 'proxy.pem'
-    key = tmp_path / 'proxy.key'
-    chain.write_bytes(
-        leaf.public_bytes(serialization.Encoding.PEM) + intermediate.public_bytes(serialization.Encoding.PEM)
+def private_ca_https_proxy(tmp_path: Path) -> Iterator[tuple[str, Path, list[str]]]:
+    key = private_key()
+    name = cert_name('localhost')
+    cert = (
+        cert_builder(name, name, key)
+        .add_extension(x509.SubjectAlternativeName([x509.DNSName('localhost')]), critical=False)
+        .sign(key, hashes.SHA256())
     )
-    write_key(key, leaf_key)
+    ca_bundle = tmp_path / 'proxy-ca.pem'
+    key_path = tmp_path / 'proxy.key'
+    write_cert(ca_bundle, cert)
+    write_key(key_path, key)
     proxy_requests: list[str] = []
 
     class ProxyHandler(BaseHTTPRequestHandler):
@@ -802,18 +806,57 @@ def untrusted_https_proxy(tmp_path: Path) -> Iterator[tuple[str, list[str]]]:
 
     proxy = ThreadingHTTPServer(('127.0.0.1', 0), ProxyHandler)
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
-    context.load_cert_chain(chain, key)
+    context.load_cert_chain(ca_bundle, key_path)
     proxy.socket = context.wrap_socket(proxy.socket, server_side=True)
     with run_server(proxy):
-        yield f'https://localhost:{proxy.server_port}', proxy_requests
+        yield f'https://localhost:{proxy.server_port}', ca_bundle, proxy_requests
+
+
+@pytest.mark.parametrize('backend', ['requests', 'httpx2'])
+def test_oauth_https_proxy_honors_token_ca_bundle(
+    private_ca_https_proxy: tuple[str, Path, list[str]], monkeypatch: pytest.MonkeyPatch, backend: str
+):
+    proxy_url, ca_bundle, proxy_requests = private_ca_https_proxy
+    monkeypatch.delenv('REQUESTS_CA_BUNDLE', raising=False)
+    monkeypatch.delenv('CURL_CA_BUNDLE', raising=False)
+    origin = 'https://localhost:1'
+    options = {'proxies': {'https': proxy_url}, 'timeout': 3}
+    instance = {
+        'skip_proxy': True,
+        'auth_token': {
+            'reader': {
+                'type': 'oauth',
+                'url': f'{origin}/token',
+                'client_id': 'client',
+                'client_secret': 'secret',
+                'options': options,
+            },
+            'writer': {'type': 'header', 'name': 'Authorization', 'value': 'Bearer <TOKEN>'},
+        },
+    }
+    with (
+        closing(create_http_client(instance, {}, agnostic=True, backend=backend)) as client,
+        pytest.raises(HTTPClientRequestError, match='CERTIFICATE_VERIFY_FAILED'),
+    ):
+        client.get(origin)
+    assert proxy_requests == []
+
+    options['verify'] = str(ca_bundle)
+    with (
+        closing(create_http_client(instance, {}, agnostic=True, backend=backend)) as client,
+        pytest.raises(HTTPClientRequestError, match='502'),
+    ):
+        client.get(origin)
+    # The fixture stops at CONNECT: this isolates the proxy handshake from the token endpoint's TLS.
+    assert proxy_requests == ['localhost:1']
 
 
 @pytest.mark.parametrize('origin_scheme', ['http', 'https'])
 @pytest.mark.parametrize('backend', ['requests', 'httpx2'])
 def test_neutral_client_verifies_https_proxy_independently(
-    untrusted_https_proxy: tuple[str, list[str]], mocker: MockerFixture, origin_scheme: str, backend: str
+    private_ca_https_proxy: tuple[str, Path, list[str]], mocker: MockerFixture, origin_scheme: str, backend: str
 ):
-    proxy_url, proxy_requests = untrusted_https_proxy
+    proxy_url, _, proxy_requests = private_ca_https_proxy
     origin_tls_probe = mocker.patch.object(http_module, 'create_socket_connection')
     with closing(
         create_http_client({'tls_verify': False}, {}, agnostic=True, backend=backend, tls_verify_proxy=True)
@@ -827,9 +870,9 @@ def test_neutral_client_verifies_https_proxy_independently(
 
 
 def test_kubernetes_verifies_https_proxy_even_when_skipping_origin_verification(
-    untrusted_https_proxy: tuple[str, list[str]], monkeypatch: pytest.MonkeyPatch
+    private_ca_https_proxy: tuple[str, Path, list[str]], monkeypatch: pytest.MonkeyPatch
 ):
-    proxy_url, proxy_requests = untrusted_https_proxy
+    proxy_url, _, proxy_requests = private_ca_https_proxy
     config = {
         'current-context': 'synthetic',
         'contexts': [{'name': 'synthetic', 'context': {'cluster': 'api'}}],
