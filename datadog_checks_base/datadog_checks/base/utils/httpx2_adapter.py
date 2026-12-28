@@ -189,7 +189,9 @@ class HTTPX2Adapter(HTTPAdapter):
 
         # Verified token requests used a plain Requests session, not the Agent's managed TLS context.
         try:
-            context = _create_token_ssl_context(tls_config.get('tls_ca_cert') or requests.certs.where())
+            context = _create_token_ssl_context(
+                tls_config.get('tls_ca_cert') or requests.adapters.DEFAULT_CA_BUNDLE_PATH
+            )
             if client_cert := tls_config.get('tls_cert'):
                 context.load_cert_chain(client_cert, keyfile=tls_config.get('tls_private_key'))
         except ssl.SSLError:
@@ -251,9 +253,9 @@ class HTTPX2Adapter(HTTPAdapter):
                 proxy_tls_failed = True
 
         verify_https_proxy = self._verify_proxy and proxy_scheme == 'https'
-        proxy_ca_bundle = (
-            verify if verify_https_proxy and self._tls_config is None and isinstance(verify, str) else None
-        )
+        proxy_ca_bundle = None
+        if verify_https_proxy and self._tls_config is None and verify:
+            proxy_ca_bundle = verify if isinstance(verify, str) else requests.adapters.DEFAULT_CA_BUNDLE_PATH
         key = (
             TlsConfig(**tls_config) if tls_config is not None else None,
             proxy_url,

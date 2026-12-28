@@ -888,8 +888,9 @@ def private_ca_https_proxy(tmp_path: Path) -> Iterator[tuple[str, Path, list[str
 
 
 @pytest.mark.parametrize('backend', ['requests', 'httpx2'])
+@pytest.mark.parametrize('ca_source', ['explicit', 'default'])
 def test_oauth_https_proxy_honors_token_ca_bundle(
-    private_ca_https_proxy: tuple[str, Path, list[str]], monkeypatch: pytest.MonkeyPatch, backend: str
+    private_ca_https_proxy: tuple[str, Path, list[str]], monkeypatch: pytest.MonkeyPatch, backend: str, ca_source: str
 ):
     proxy_url, ca_bundle, proxy_requests = private_ca_https_proxy
     monkeypatch.delenv('REQUESTS_CA_BUNDLE', raising=False)
@@ -916,7 +917,10 @@ def test_oauth_https_proxy_honors_token_ca_bundle(
         client.get(origin)
     assert proxy_requests == []
 
-    options['verify'] = str(ca_bundle)
+    if ca_source == 'explicit':
+        options['verify'] = str(ca_bundle)
+    else:
+        monkeypatch.setattr('requests.adapters.DEFAULT_CA_BUNDLE_PATH', str(ca_bundle))
     with (
         closing(create_http_client(instance, {}, agnostic=True, backend=backend)) as client,
         pytest.raises(HTTPClientRequestError, match='502'),
