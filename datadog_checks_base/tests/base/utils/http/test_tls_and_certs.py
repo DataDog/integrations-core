@@ -484,7 +484,12 @@ class TestIgnoreTLSWarning:
 
 
 @contextmanager
-def ca_bundle_server(tmp_path: Path, strict_incompatible_chain: bool = False) -> Iterator[tuple[str, Path, list[str]]]:
+def ca_bundle_server(
+    tmp_path: Path,
+    strict_incompatible_chain: bool = False,
+    *,
+    handler: type[BaseHTTPRequestHandler] | None = None,
+) -> Iterator[tuple[str, Path, list[str]]]:
     bundle_path = tmp_path / 'ca.pem'
     cert_path = tmp_path / 'server.pem'
     key_path = tmp_path / 'server.key'
@@ -517,7 +522,7 @@ def ca_bundle_server(tmp_path: Path, strict_incompatible_chain: bool = False) ->
             self.end_headers()
             self.wfile.write(b'{"access_token":"test-token"}')
 
-    server = ThreadingHTTPServer(('127.0.0.1', 0), Handler)
+    server = ThreadingHTTPServer(('127.0.0.1', 0), handler or Handler)
     server.headers = []
     server.body = b'ok'
     context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
@@ -531,6 +536,41 @@ def ca_bundle_server(tmp_path: Path, strict_incompatible_chain: bool = False) ->
 def ca_bundle_endpoint(tmp_path: Path, request: pytest.FixtureRequest) -> Iterator[tuple[str, Path, list[str]]]:
     with ca_bundle_server(tmp_path, getattr(request, 'param', False)) as endpoint:
         yield endpoint
+
+
+@pytest.mark.parametrize('backend', ['requests', 'httpx2'])
+def test_kerberos_auth_receives_tls_channel_binding(tmp_path: Path, mocker: MockerFixture, backend: str):
+    fixture_token = b'fixture-token'
+    fixture_header = f'Negotiate {base64.b64encode(fixture_token).decode("ascii")}'
+
+    class NegotiateHandler(RecordingHandler):
+        def do_GET(self) -> None:
+            if self.headers.get('Authorization') == fixture_header:
+                self.send_response(200)
+            else:
+                self.send_response(401)
+                self.send_header('WWW-Authenticate', 'Negotiate')
+            self.send_header('Content-Length', '0')
+            self.end_headers()
+
+    # Stub the Kerberos exchange, not the auth hook that supplies the channel binding.
+    spnego_client = mocker.patch('requests_kerberos.kerberos_.spnego.client')
+    spnego_client.return_value.step.return_value = fixture_token
+    client = create_http_client(
+        {'auth_type': 'kerberos', 'kerberos_auth': 'disabled', 'skip_proxy': True},
+        {},
+        agnostic=True,
+        backend=backend,
+        aia_chasing_max_depth=0,
+    )
+    with closing(client), ca_bundle_server(tmp_path, handler=NegotiateHandler) as (endpoint, bundle, _):
+        response = client.get(endpoint, verify=str(bundle), timeout=3)
+        assert response.status_code == 200
+        spnego_client.assert_called_once()
+        binding = spnego_client.call_args.kwargs['channel_bindings']
+        cert = x509.load_pem_x509_certificate(bundle.read_bytes())
+        assert binding is not None
+        assert binding.application_data == b'tls-server-end-point:' + cert.fingerprint(hashes.SHA256())
 
 
 @pytest.mark.parametrize(
