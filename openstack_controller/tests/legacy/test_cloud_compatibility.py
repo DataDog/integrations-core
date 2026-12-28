@@ -30,13 +30,18 @@ def test_named_cloud_authenticates_and_collects_both_network_pages(
     ca_file = tmp_path / 'ca.pem'
     ca_file.touch()
     if auth_method == 'password':
-        auth = {'username': 'monitor-user', 'user_domain_name': 'Default', 'project_id': 'monitor-project'}
+        auth = {
+            'username': 'monitor-user',
+            'user_domain_name': 'Default',
+            'project_id': 'monitor-project',
+            'password': 'clouds-password',
+        }
         secure_auth = {'password': 'fixture-password'}
         expected_identity = {
             'user': {'name': 'monitor-user', 'domain': {'name': 'Default'}, 'password': 'fixture-password'}
         }
     else:
-        auth = {'application_credential_id': 'fixture-id'}
+        auth = {'application_credential_id': 'fixture-id', 'application_credential_secret': 'clouds-secret'}
         secure_auth = {'application_credential_secret': 'fixture-secret'}
         expected_identity = {'id': 'fixture-id', 'secret': 'fixture-secret'}
 
