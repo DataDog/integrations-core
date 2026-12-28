@@ -215,8 +215,12 @@ file and tries to restore it if a write fails. Outside edits or crashes can stil
 ## Managing cookies
 
 The client persists cookies that responses to persistent requests set, and sends them with later persistent requests.
-Enable persistence with `persist_connections: true` in the instance or `persist=True` on each request. Read and change
-the stored cookies through `self.http.cookies`:
+Enable persistence with `persist_connections: true` in the instance or `persist=True` on each request.
+
+With httpx2, idle connections expire after five seconds, shorter than the Agent's default 15-second check interval.
+This limits connection reuse between runs but does not affect stored cookies.
+
+Read and change the stored cookies through `self.http.cookies`:
 
 ```python
 self.http.cookies.clear()
