@@ -1,0 +1,1 @@
+Initialize `datadog.cluster_agent.datadog.requests` to zero for every status when the external metrics server starts, so the metric is reported even before the first request to Datadog. See [datadog-agent#63500](https://github.com/DataDog/datadog-agent/pull/63500).
