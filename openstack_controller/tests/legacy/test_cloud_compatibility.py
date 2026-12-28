@@ -9,6 +9,7 @@ from urllib.parse import parse_qs, urlsplit
 
 import pytest
 import yaml
+from openstack.config import loader
 from pytest_mock import MockerFixture
 from requests import PreparedRequest, Response, Session
 
@@ -58,8 +59,11 @@ def test_named_cloud_authenticates_and_collects_both_network_pages(
     )
     secure = tmp_path / 'secure.yaml'
     secure.write_text(yaml.safe_dump({'clouds': {'monitor': {'auth': secure_auth}}}), encoding='utf-8')
-    monkeypatch.setenv('OS_CLIENT_CONFIG_FILE', str(clouds))
+    default_clouds = tmp_path / 'default-clouds.yaml'
+    default_clouds.write_text('clouds: {}\n', encoding='utf-8')
+    monkeypatch.setenv('OS_CLIENT_CONFIG_FILE', str(default_clouds))
     monkeypatch.setenv('OS_CLIENT_SECURE_FILE', str(secure))
+    monkeypatch.setattr(loader, 'SECURE_FILES', [])
     monkeypatch.delenv('OS_CLOUD', raising=False)
 
     catalog = [
@@ -118,7 +122,13 @@ def test_named_cloud_authenticates_and_collects_both_network_pages(
     instance = {'name': 'monitor', 'openstack_cloud_name': 'monitor', 'openstack_config_file_path': str(clouds)}
     check = OpenStackControllerLegacyCheck('openstack_controller', {}, [instance])
 
-    check.init_api(instance, KEYSTONE, [])
+    # The preliminary URL lookup disables environment overrides; SDK authentication does not.
+    with monkeypatch.context() as lookup:
+        lookup.setattr(loader, 'SECURE_FILES', [str(secure)])
+        keystone_url = check._get_keystone_server_url(instance)
+    assert keystone_url == KEYSTONE
+
+    check.init_api(instance, keystone_url, [])
     check.collect_networks_metrics([], [], [])
 
     expected_auth = {'identity': {'methods': [auth_method], auth_method: expected_identity}}
