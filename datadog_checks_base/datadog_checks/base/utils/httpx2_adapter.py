@@ -47,7 +47,7 @@ def _raise_requests_error(
     if isinstance(error, httpx2.RemoteProtocolError):
         if proxy_tls_failed:
             raise exceptions.ProxyError('Proxy TLS handshake failed', request=request) from None
-        # Requests distinguishes an incomplete body from a failure to connect.
+        # Keep body failures visible to callers that ignore connection failures.
         protocol_error = exceptions.ChunkedEncodingError if reading_body else exceptions.ConnectionError
         raise protocol_error(
             'HTTP response could not be processed by the transport protocol', request=request
@@ -129,7 +129,7 @@ class HTTPX2RawResponse(Urllib3Response):
             yield from self._response.iter_bytes()
             return
 
-        # httpx2 2.18.1 drops later gzip members. Reuse Requests' decoders and bound each decode step.
+        # httpx2 2.18.1 drops later gzip members; use a member-aware decoder with bounded output.
         limit = 2**16
         try:
             decoder = GzipDecoder() if len(encodings) == 1 else MultiDecoder(','.join(encodings))
@@ -160,7 +160,7 @@ class HTTPX2RawResponse(Urllib3Response):
             _raise_requests_error(exc, self._request, proxied=self._proxied, reading_body=True)
 
     def read(self, amt: int | None = None, decode_content: bool | None = None, **kwargs: Any) -> bytes:
-        # Requests uses this to drain a redirect when decoded content could not be read.
+        # Redirect handling drains the raw body if decoding fails.
         return b''.join(self.stream(amt=amt, decode_content=decode_content))
 
     def close(self) -> None:
@@ -220,7 +220,7 @@ class HTTPX2Adapter(HTTPAdapter):
         if self._tls_config is not None or not tls_config['tls_verify']:
             return create_ssl_context(tls_config, client_cert_error=self._client_cert_error)
 
-        # Verified token requests used a plain Requests session, not the Agent's managed TLS context.
+        # Use the token session's CA bundle without adding the Agent's default trust roots.
         try:
             context = _create_token_ssl_context(
                 tls_config.get('tls_ca_cert') or requests.adapters.DEFAULT_CA_BUNDLE_PATH
@@ -258,7 +258,7 @@ class HTTPX2Adapter(HTTPAdapter):
         server_name = None
         tls_config = None
         if url.scheme == 'https':
-            # The wrapper already selected the managed context before Requests merged environment settings.
+            # Environment settings must not override the managed TLS policy.
             tls_config = self._tls_config
             if tls_config is None:
                 tls_config = {'tls_verify': True, **get_tls_config_from_options({'verify': verify, 'cert': cert})}
@@ -314,7 +314,7 @@ class HTTPX2Adapter(HTTPAdapter):
                             proxy.ssl_context = create_ssl_context({'tls_verify': True})
                 transport = httpx2.HTTPTransport(
                     verify=self._create_origin_context(tls_config, request) if tls_config is not None else True,
-                    trust_env=False,  # Requests already resolved the environment settings for the session.
+                    trust_env=False,  # The session already resolved proxy and CA settings.
                     proxy=proxy,
                     uds=uds,
                 )

@@ -886,7 +886,7 @@ class RequestsWrapper(object):
 
         new_options = ChainMap(options, self.options)
 
-        # Match Requests' leading-whitespace normalization before selecting the TLS policy.
+        # Classify the scheme after stripping leading whitespace, as request preparation does.
         scheme = urlsplit(url.lstrip()).scheme if self._backend == 'httpx2' else None
         is_https = url.startswith('https') if scheme is None else scheme == 'https'
         if is_https and not self.ignore_tls_warning and not new_options['verify']:

@@ -698,7 +698,7 @@ def test_oauth_token_fetch_uses_selected_transport(endpoint: str, monkeypatch: p
 def test_oauth_invalid_ca_bundle_raises_neutral_ssl_error(backend: str, tmp_path: Path, mocker: MockerFixture):
     ca_bundle = tmp_path / 'invalid.pem'
     ca_bundle.write_text('not a certificate', encoding='ascii')
-    # Requests loads the bundle after opening TCP; use a mock socket to reach that step without network I/O.
+    # Stub socket setup so bundle loading can be tested without network I/O.
     mocker.patch('urllib3.util.connection.create_connection')
     mocker.patch('httpx2.HTTPTransport.handle_request', side_effect=AssertionError('Unexpected request'))
     client = create_http_client(
