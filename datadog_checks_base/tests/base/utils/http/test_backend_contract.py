@@ -1,6 +1,7 @@
 # (C) Datadog, Inc. 2026-present
 # All rights reserved
 # Licensed under a 3-clause BSD style license (see LICENSE)
+import gzip
 import json
 import logging
 import socket
@@ -41,6 +42,7 @@ pytestmark = pytest.mark.unit
 
 RESPONSE_COOKIE = 'session=synthetic-cookie'
 RESPONSE_CREDENTIAL = 'synthetic-credential'
+GZIP_MEMBERS = (b'first\n' * 12_000, b'second\n')
 
 
 class NeutralCheck(AgentCheck):
@@ -60,6 +62,13 @@ class ContractHandler(BaseHTTPRequestHandler):
             self.respond(404, b'not found')
         elif self.path == '/stream':
             self.respond(200, 'café\nsecond\nlast'.encode(), **{'Content-Type': 'text/plain; charset=utf-8'})
+        elif self.path in ('/gzip', '/stacked-gzip'):
+            content = b''.join(map(gzip.compress, GZIP_MEMBERS))
+            content_encoding = 'gzip'
+            if self.path == '/stacked-gzip':
+                content = gzip.compress(content)
+                content_encoding = 'gzip, gzip'
+            self.respond(200, content, **{'Content-Encoding': content_encoding})
         elif self.path == '/stall':
             self.send_response(200)
             self.send_header('Content-Length', '1')
@@ -317,6 +326,14 @@ def test_redirect_preserves_history_and_persistent_cookie(client: HTTPClient, en
 def test_stream_decodes_split_utf8(client: HTTPClient, endpoint: str):
     with client.get(f'{endpoint}/stream', stream=True) as response:
         assert list(response.iter_lines(chunk_size=2, decode_unicode=True)) == ['café', 'second', 'last']
+
+
+@pytest.mark.parametrize('path', ['/gzip', '/stacked-gzip'])
+def test_stream_decodes_all_gzip_members(client: HTTPClient, endpoint: str, path: str):
+    with client.get(f'{endpoint}{path}', stream=True) as response:
+        chunks = list(response.iter_content(chunk_size=8192))
+        assert all(0 < len(chunk) <= 8192 for chunk in chunks)
+        assert b''.join(chunks) == b''.join(GZIP_MEMBERS)
 
 
 def test_stream_enforces_line_limit(client: HTTPClient, endpoint: str):

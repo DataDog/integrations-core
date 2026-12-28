@@ -17,6 +17,8 @@ import httpx2
 import requests
 from requests.adapters import HTTPAdapter
 from requests.utils import prepend_scheme_if_needed, select_proxy
+from urllib3.exceptions import DecodeError
+from urllib3.response import GzipDecoder, MultiDecoder
 from urllib3.response import HTTPResponse as Urllib3Response
 from urllib3.util import create_urllib3_context
 
@@ -118,11 +120,35 @@ class HTTPX2RawResponse(Urllib3Response):
     def closed(self) -> bool:
         return self._response.is_closed
 
+    def _iter_decoded_bytes(self) -> Iterator[bytes]:
+        encodings = [value.strip().lower() for value in self.headers.get('Content-Encoding', '').split(',')]
+        encodings = [value for value in encodings if value != 'identity']
+        if not {'gzip', 'x-gzip'}.intersection(encodings) or not all(
+            value in Urllib3Response.CONTENT_DECODERS for value in encodings
+        ):
+            yield from self._response.iter_bytes()
+            return
+
+        # httpx2 2.18.1 drops later gzip members. Reuse Requests' decoders and bound each decode step.
+        limit = 2**16
+        try:
+            decoder = GzipDecoder() if len(encodings) == 1 else MultiDecoder(','.join(encodings))
+            for data in self._response.iter_raw():
+                while decoded := decoder.decompress(data, max_length=limit):
+                    yield decoded
+                    if len(decoded) < limit:
+                        break
+                    data = b''
+            if tail := decoder.flush():
+                yield tail
+        except (DecodeError, *Urllib3Response.DECODER_ERROR_CLASSES):
+            raise httpx2.DecodingError('Failed to decode the HTTP response') from None
+
     def stream(self, amt: int | None = 2**16, decode_content: bool | None = None) -> Iterator[bytes]:
         if self.closed:
             return
         try:
-            chunks = self._response.iter_bytes() if decode_content else self._response.iter_raw()
+            chunks = self._iter_decoded_bytes() if decode_content else self._response.iter_raw()
             for chunk in chunks:
                 if amt is None:
                     yield chunk
