@@ -45,21 +45,17 @@ def test_named_cloud_authenticates_and_collects_both_network_pages(
         secure_auth = {'application_credential_secret': 'fixture-secret'}
         expected_identity = {'id': 'fixture-id', 'secret': 'fixture-secret'}
 
+    monitor_cloud = {
+        'auth_type': 'v3password' if auth_method == 'password' else 'v3applicationcredential',
+        'auth': {'auth_url': KEYSTONE, **auth},
+        'region_name': 'RegionTwo',
+        'interface': 'internal',
+        'cacert': str(ca_file),
+    }
+    decoy_cloud = {**monitor_cloud, 'auth': {'auth_url': 'https://other-identity.example.test/v3', **auth}}
     clouds = tmp_path / 'clouds.yaml'
     clouds.write_text(
-        yaml.safe_dump(
-            {
-                'clouds': {
-                    'monitor': {
-                        'auth_type': 'v3password' if auth_method == 'password' else 'v3applicationcredential',
-                        'auth': {'auth_url': KEYSTONE, **auth},
-                        'region_name': 'RegionTwo',
-                        'interface': 'internal',
-                        'cacert': str(ca_file),
-                    }
-                }
-            }
-        ),
+        yaml.safe_dump({'clouds': {'decoy': decoy_cloud, 'monitor': monitor_cloud}}, sort_keys=False),
         encoding='utf-8',
     )
     secure = tmp_path / 'secure.yaml'
@@ -128,7 +124,11 @@ def test_named_cloud_authenticates_and_collects_both_network_pages(
         return response
 
     mocker.patch.object(Session, 'send', autospec=True, side_effect=send)
-    instance = {'name': 'monitor', 'openstack_cloud_name': 'monitor', 'openstack_config_file_path': str(clouds)}
+    instance = {
+        'name': 'monitoring-check',
+        'openstack_cloud_name': 'monitor',
+        'openstack_config_file_path': str(clouds),
+    }
     check = OpenStackControllerLegacyCheck('openstack_controller', {}, [instance])
 
     # The preliminary URL lookup disables environment overrides; SDK authentication does not.
