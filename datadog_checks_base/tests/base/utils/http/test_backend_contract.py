@@ -536,6 +536,33 @@ def test_httpx2_uses_selected_proxy_auth_for_http_forwarding(
 
 
 @pytest.mark.usefixtures('forbid_requests_transport')
+def test_httpx2_default_linux_https_proxy_tunnel_uses_strict_dns_identity(mocker: MockerFixture):
+    import httpx2
+
+    # Inspect the proxy policy at the transport boundary without making a TLS connection.
+    default_context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    default_flags = default_context.verify_flags
+    mocker.patch('platform.system', return_value='Linux')
+    create_default = mocker.patch('httpcore2.default_ssl_context', return_value=default_context)
+    mocker.patch.object(httpx2.HTTPTransport, 'handle_request', return_value=httpx2.Response(200))
+    new_transport = mocker.patch('httpx2.HTTPTransport', wraps=httpx2.HTTPTransport)
+    client = create_http_client({'skip_proxy': True, 'tls_verify': False}, {}, agnostic=True, backend='httpx2')
+    try:
+        assert client.get('https://origin.test/', proxies={'https': 'https://proxy.test/'}).status_code == 200
+        options = new_transport.call_args.kwargs
+        proxy_context = options['proxy'].ssl_context
+        assert proxy_context is default_context
+        assert options['verify'] is not proxy_context
+        assert proxy_context.check_hostname
+        assert proxy_context.verify_mode == ssl.CERT_REQUIRED
+        assert not proxy_context.hostname_checks_common_name
+        assert proxy_context.verify_flags == default_flags
+        create_default.assert_called_once_with()
+    finally:
+        client.close()
+
+
+@pytest.mark.usefixtures('forbid_requests_transport')
 def test_httpx2_socks5h_sends_hostname_to_proxy(mocker: MockerFixture):
     destinations: list[tuple[str, int]] = []
     request_lines: list[bytes] = []

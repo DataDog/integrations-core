@@ -3,6 +3,7 @@
 # Licensed under a 3-clause BSD style license (see LICENSE)
 from __future__ import annotations
 
+import platform
 import ssl
 from collections.abc import Iterator, Mapping
 from http.client import HTTPMessage
@@ -12,7 +13,7 @@ from typing import TYPE_CHECKING, Any, Never
 from urllib.parse import unquote, urlsplit, urlunsplit
 from weakref import finalize
 
-import httpcore2  # noqa: F401  # Fail at selection time if the transport is not installed.
+import httpcore2
 import httpx2
 import requests
 from requests.adapters import HTTPAdapter
@@ -319,6 +320,11 @@ class HTTPX2Adapter(HTTPAdapter):
                                 ) from None
                         else:
                             proxy.ssl_context = create_ssl_context({'tls_verify': True})
+                    elif proxy_scheme == 'https' and url.scheme == 'https' and platform.system() == 'Linux':
+                        # Keep the transport's default proxy roots while matching Requests' tunnel hostname policy.
+                        proxy_context = httpcore2.default_ssl_context()
+                        proxy_context.hostname_checks_common_name = False
+                        proxy.ssl_context = proxy_context
                 transport = httpx2.HTTPTransport(
                     verify=self._create_origin_context(tls_config, request) if tls_config is not None else True,
                     trust_env=False,  # The session already resolved proxy and CA settings.
