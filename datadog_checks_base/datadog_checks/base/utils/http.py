@@ -17,7 +17,7 @@ from functools import partial
 from hashlib import sha256
 from types import MethodType
 from typing import TYPE_CHECKING, Any, Callable, cast
-from urllib.parse import quote, urljoin, urlparse, urlunparse
+from urllib.parse import quote, urljoin, urlparse, urlsplit, urlunparse
 
 import lazy_loader
 import requests
@@ -886,7 +886,9 @@ class RequestsWrapper(object):
 
         new_options = ChainMap(options, self.options)
 
-        if url.startswith('https') and not self.ignore_tls_warning and not new_options['verify']:
+        scheme = urlsplit(url).scheme if self._backend == 'httpx2' else None
+        is_https = url.startswith('https') if scheme is None else scheme == 'https'
+        if is_https and not self.ignore_tls_warning and not new_options['verify']:
             self.logger.debug('An unverified HTTPS request is being made to %s', url)
 
         extra_headers = options.pop('extra_headers', None)
@@ -908,9 +910,7 @@ class RequestsWrapper(object):
                 session.trust_env = False
                 session.proxies = {}
             # Managed httpx2 adapters ignore send-time verify/cert, including on a redirect to HTTPS.
-            if url.startswith('https') or (
-                self._backend == 'httpx2' and url.lower().startswith('http://') and request_options['allow_redirects']
-            ):
+            if is_https or (scheme == 'http' and request_options['allow_redirects']):
                 self._mount_https_adapter(session, ChainMap(get_tls_config_from_options(new_options), self.tls_config))
             request_method = getattr(session, method)
 
@@ -981,7 +981,10 @@ class RequestsWrapper(object):
                 )
                 session = self.session if persist else self._create_session()
                 if parsed_url.scheme == "https":
-                    self._mount_https_adapter(session, ChainMap({'tls_intermediate_ca_certs': certs}, self.tls_config))
+                    tls_config = self.tls_config
+                    if self._backend == 'httpx2':
+                        tls_config = ChainMap(get_tls_config_from_options(new_options), tls_config)
+                    self._mount_https_adapter(session, ChainMap({'tls_intermediate_ca_certs': certs}, tls_config))
                 request_method = getattr(session, method)
                 try:
                     response = request_method(url, **new_options)

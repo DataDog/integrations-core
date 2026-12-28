@@ -563,6 +563,27 @@ def test_http_redirect_uses_current_request_ca_bundle(
         assert [hop.status_code for hop in response.history] == [302]
 
 
+@pytest.mark.parametrize('instance_verify', [True, False], ids=['explicit-ca', 'explicit-verification'])
+def test_httpx2_mixed_case_https_honors_request_verification(
+    ca_bundle_endpoint: tuple[str, Path, list[str]], instance_verify: bool
+):
+    endpoint, root, _ = ca_bundle_endpoint
+    url = endpoint.replace('https://', 'HtTpS://', 1)
+    client = create_http_client(
+        {'skip_proxy': True, 'tls_verify': instance_verify},
+        {},
+        agnostic=True,
+        backend='httpx2',
+        aia_chasing_max_depth=0,
+    )
+    with closing(client):
+        if instance_verify:
+            assert client.get(url, verify=str(root)).text == 'ok'
+        else:
+            with pytest.raises(HTTPClientSSLError, match='CERTIFICATE_VERIFY_FAILED'):
+                client.get(url, verify=True)
+
+
 @pytest.mark.parametrize('bundle_var', ['REQUESTS_CA_BUNDLE', 'CURL_CA_BUNDLE'])
 @pytest.mark.parametrize('backend', ['requests', 'httpx2'])
 def test_managed_origin_tls_ignores_requests_ca_bundle(
@@ -1176,8 +1197,10 @@ class TestAIAChasing:
 
         mock_create_socket_connection.assert_called_with('localhost', port)
 
-    @pytest.mark.parametrize('backend', ['requests', 'httpx2'])
-    def test_aia_chasing_fetches_issuer_without_configured_auth_headers(self, tmp_path, monkeypatch, backend):
+    @pytest.mark.parametrize(('backend', 'request_ca'), [('requests', False), ('httpx2', False), ('httpx2', True)])
+    def test_aia_chasing_fetches_issuer_without_configured_auth_headers(
+        self, tmp_path, monkeypatch, backend, request_ca
+    ):
         if backend == 'httpx2':
 
             def fail_requests_transport(*args: object, **kwargs: object) -> None:
@@ -1211,14 +1234,13 @@ class TestAIAChasing:
             error = None
             response = None
             with run_server(service_server):
-                http = create_http_client(
-                    {'headers': {'Authorization': 'Bearer token'}, 'tls_ca_cert': str(root_path), 'skip_proxy': True},
-                    {},
-                    agnostic=True,
-                    backend=backend,
-                )
+                instance = {'headers': {'Authorization': 'Bearer token'}, 'skip_proxy': True}
+                if not request_ca:
+                    instance['tls_ca_cert'] = str(root_path)
+                http = create_http_client(instance, {}, agnostic=True, backend=backend)
+                options = {'verify': str(root_path)} if request_ca else {}
                 try:
-                    response = http.get('https://localhost:{}'.format(service_server.server_port))
+                    response = http.get('https://localhost:{}'.format(service_server.server_port), **options)
                 except Exception as e:
                     error = e
                 finally:
