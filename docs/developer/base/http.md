@@ -84,6 +84,10 @@ if you need Agent-side DNS. Use `socks5h://` with httpx2 only if the proxy can r
 DNS resolution in that mode, not the Agent. The httpx2 backend also rejects `tls_use_host_header` when it would override the
 certificate verification name independently of SNI; keep Requests for that configuration.
 
+Redirects can fail with httpx2 if the server sends raw non-ASCII bytes in the `Location` response header instead of a
+percent-encoded URL. If you encounter this, have the server percent-encode non-ASCII URL characters or keep Requests for
+that check if the redirect works there.
+
 ### Testing configuration
 
 The `fake_http` fixture records the configuration each client is created with, but does not apply it: every client it
