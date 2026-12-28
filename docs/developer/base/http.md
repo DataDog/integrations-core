@@ -70,8 +70,9 @@ Secondary clients created through `AgentCheck.create_http_client()`, including s
 that check's configuration. Passing a different `instance` or `init_config` to the method overrides request settings for
 that client, but does not change its backend.
 
-If the Agent has `use_boringssl` enabled, selecting `httpx2` raises a configuration error before connecting. Keep the
-Requests backend in that mode by leaving `http_backend` unset or explicitly setting it to `requests`.
+Selecting `httpx2` raises a configuration error before connecting if the Agent has `use_boringssl` enabled or if urllib3
+is using its PyOpenSSL TLS adapter. The PyOpenSSL restriction applies even when `use_boringssl` is off. In either case,
+keep the Requests backend by leaving `http_backend` unset or explicitly setting it to `requests`.
 
 This is a runtime opt-in: the standard Agent dependencies include httpx2 and its dependencies even when no check selects
 it. The opt-in uses httpx2 for HTTP transport and keeps Requests request preparation, authentication handlers, cookies,
@@ -115,9 +116,10 @@ For complete documentation of every option, see the associated configuration tem
 ### Factory backend argument
 
 The module-level `datadog_checks.base.utils.http.create_http_client()` factory accepts `backend` as a Python keyword
-argument, not a YAML option. It defaults to `requests` and only applies when `agnostic=True`. An unsupported backend
-or a missing dependency for `httpx2` raises `ConfigurationError` rather than falling back. To select a backend in YAML
-with `http_backend`, see [Selecting the experimental httpx2 backend](#selecting-the-experimental-httpx2-backend).
+argument, not a YAML option. The supported values are `requests` (the default) and `httpx2`. The argument only applies
+when `agnostic=True`. An unsupported backend or a missing dependency for `httpx2` raises `ConfigurationError` rather than
+falling back. To select a backend in YAML with `http_backend`, see
+[Selecting the experimental httpx2 backend](#selecting-the-experimental-httpx2-backend).
 
 ### Advanced TLS options
 
