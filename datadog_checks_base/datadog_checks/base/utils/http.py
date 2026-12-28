@@ -886,7 +886,8 @@ class RequestsWrapper(object):
 
         new_options = ChainMap(options, self.options)
 
-        scheme = urlsplit(url).scheme if self._backend == 'httpx2' else None
+        # Match Requests' leading-whitespace normalization before selecting the TLS policy.
+        scheme = urlsplit(url.lstrip()).scheme if self._backend == 'httpx2' else None
         is_https = url.startswith('https') if scheme is None else scheme == 'https'
         if is_https and not self.ignore_tls_warning and not new_options['verify']:
             self.logger.debug('An unverified HTTPS request is being made to %s', url)

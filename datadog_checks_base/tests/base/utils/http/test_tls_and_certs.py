@@ -651,6 +651,14 @@ def test_httpx2_mixed_case_https_honors_request_verification(
                 client.get(url, verify=True)
 
 
+def test_httpx2_prepared_https_url_uses_request_ca_bundle(ca_bundle_endpoint: tuple[str, Path, list[str]]):
+    endpoint, root, _ = ca_bundle_endpoint
+    with closing(
+        create_http_client({'skip_proxy': True}, {}, agnostic=True, backend='httpx2', aia_chasing_max_depth=0)
+    ) as client:
+        assert client.get(f'\N{NO-BREAK SPACE}{endpoint}', verify=str(root)).text == 'ok'
+
+
 @pytest.mark.parametrize('bundle_var', ['REQUESTS_CA_BUNDLE', 'CURL_CA_BUNDLE'])
 @pytest.mark.parametrize('backend', ['requests', 'httpx2'])
 def test_managed_origin_tls_ignores_requests_ca_bundle(
