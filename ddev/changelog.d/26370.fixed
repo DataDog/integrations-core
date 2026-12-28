@@ -1,0 +1,1 @@
+Fix `_response_adapter` type annotation in the async GitHub client for Pydantic 2.14 compatibility.
