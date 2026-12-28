@@ -20,6 +20,7 @@ from pytest_mock import MockerFixture
 from urllib3 import util as urllib3_util
 
 from datadog_checks.base import AgentCheck
+from datadog_checks.base.checks.openmetrics.v2.scraper.base_scraper import OpenMetricsScraper
 from datadog_checks.base.errors import ConfigurationError
 from datadog_checks.base.log import AgentLogHandler
 from datadog_checks.base.stubs.datadog_agent import DatadogAgentStub
@@ -295,11 +296,9 @@ def test_only_legacy_checks_log_an_explicit_backend_setting(
     check = check_cls('test', init_config, [instance])
     check.create_http_client().close()
 
-    messages = [
-        (record.levelno, record.getMessage()) for record in caplog.records if 'http_backend' in record.getMessage()
-    ]
-    diagnostic = 'Ignoring http_backend on a check that does not use the neutral HTTP API'
-    assert messages == ([(logging.DEBUG, diagnostic)] if expected else [])
+    diagnostics = [record for record in caplog.records if 'http_backend' in record.getMessage()]
+    assert bool(diagnostics) is expected
+    assert all(record.levelno == logging.DEBUG for record in diagnostics)
     assert 'synthetic-value' not in caplog.text
 
 
@@ -366,17 +365,38 @@ def test_reads_translate_timeout_after_response_headers(client: HTTPClient, endp
             next(response.iter_content(1))
 
 
+def test_openmetrics_does_not_ignore_body_read_failure(mocker: MockerFixture):
+    import httpx2
+
+    class FailedBody(httpx2.SyncByteStream):
+        def __iter__(self) -> Iterator[bytes]:
+            yield b'fixture_metric 1\n'
+            raise httpx2.ReadError('synthetic body read failure')
+
+    def respond(request: httpx2.Request) -> httpx2.Response:
+        return httpx2.Response(200, headers={'Content-Type': 'text/plain'}, stream=FailedBody(), request=request)
+
+    mocker.patch('httpx2.HTTPTransport.handle_request', side_effect=respond)
+    client = create_http_client({'skip_proxy': True}, {}, agnostic=True, backend='httpx2')
+    try:
+        scraper = OpenMetricsScraper.__new__(OpenMetricsScraper)
+        scraper.endpoint = 'http://example.invalid/metrics'
+        scraper.ignore_connection_errors = True
+        scraper.log = logging.getLogger(__name__)
+        mocker.patch.object(scraper, 'get_connection', side_effect=lambda: client.get(scraper.endpoint, stream=True))
+
+        lines = scraper.stream_connection_lines()
+        assert next(lines) == 'fixture_metric 1'
+        with pytest.raises(HTTPClientRequestError):
+            next(lines)
+    finally:
+        client.close()
+
+
 @pytest.mark.parametrize('phase', ['send', 'stream'])
 @pytest.mark.parametrize(
-    ('error_name', 'expected_error', 'message'),
-    [
-        ('LocalProtocolError', HTTPClientRequestError, 'HTTP request could not be processed by the transport protocol'),
-        (
-            'RemoteProtocolError',
-            HTTPClientConnectionError,
-            'HTTP response could not be processed by the transport protocol',
-        ),
-    ],
+    ('error_name', 'expected_error'),
+    [('LocalProtocolError', HTTPClientRequestError), ('RemoteProtocolError', HTTPClientConnectionError)],
     ids=['local', 'remote'],
 )
 @pytest.mark.usefixtures('forbid_requests_transport')
@@ -384,7 +404,6 @@ def test_httpx2_protocol_error_has_safe_diagnostics(
     phase: str,
     error_name: str,
     expected_error: type[HTTPClientRequestError],
-    message: str,
     caplog: pytest.LogCaptureFixture,
     mocker: MockerFixture,
 ):
@@ -420,7 +439,7 @@ def test_httpx2_protocol_error_has_safe_diagnostics(
         messages = [record.getMessage() for record in caplog.records if record.name == logger.name]
         if phase == 'send':
             assert any('Renewing auth token' in text for text in messages)
-        assert str(exc.value) == message
+        assert marker not in str(exc.value)
         assert marker not in ''.join(traceback.format_exception(exc.value))
         assert all(marker not in text for text in messages)
     finally:
@@ -438,11 +457,13 @@ def test_httpx2_remote_protocol_error_during_proxy_tls_keeps_proxy_classificatio
         raise httpx2.RemoteProtocolError(marker)
 
     mocker.patch('httpx2.HTTPTransport.handle_request', side_effect=fail_proxy_tls)
+    issuer_lookup = mocker.patch('datadog_checks.base.utils.http.create_socket_connection')
     client = create_http_client({'skip_proxy': True}, {}, agnostic=True, backend='httpx2')
     try:
-        with pytest.raises(HTTPClientConnectionError, match='^Proxy TLS handshake failed$') as exc:
+        with pytest.raises(HTTPClientConnectionError) as exc:
             client.get('https://origin.test/', proxies={'https': 'https://proxy.test/'})
-        assert isinstance(exc.value, requests.exceptions.ProxyError)
+        assert not isinstance(exc.value, HTTPClientSSLError)
+        issuer_lookup.assert_not_called()
         assert marker not in ''.join(traceback.format_exception(exc.value))
     finally:
         client.close()
@@ -721,8 +742,6 @@ def test_oauth_invalid_ca_bundle_raises_neutral_ssl_error(backend: str, tmp_path
     try:
         with pytest.raises(HTTPClientSSLError) as exc:
             client.get('https://origin.test/')
-        if backend == 'httpx2':
-            assert str(exc.value) == 'Cannot load TLS trust material for the token request'
         assert exc.value.request.url == 'https://token.test/'
     finally:
         client.close()

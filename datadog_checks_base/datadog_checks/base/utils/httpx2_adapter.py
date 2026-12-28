@@ -44,7 +44,7 @@ def _raise_requests_error(
         raise exceptions.RequestException(
             'HTTP request could not be processed by the transport protocol', request=request
         ) from None
-    if isinstance(error, httpx2.RemoteProtocolError):
+    if isinstance(error, httpx2.RemoteProtocolError) or (reading_body and isinstance(error, httpx2.ReadError)):
         if proxy_tls_failed:
             raise exceptions.ProxyError('Proxy TLS handshake failed', request=request) from None
         # Keep body failures visible to callers that ignore connection failures.

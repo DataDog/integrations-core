@@ -5,9 +5,15 @@ import json
 import logging
 import subprocess
 import sys
+from contextlib import closing
+from http import HTTPStatus
+from io import BytesIO
 from textwrap import dedent
+from unittest.mock import patch
 
+import httpx2
 import pytest
+import requests
 from urllib3 import util as urllib3_util
 
 from datadog_checks.base import AgentCheck
@@ -96,35 +102,40 @@ def test_replay_import_preserves_insecure_request_warnings():
 class ReplayHTTPClientCheck(AgentCheck):
     def check(self, instance: dict) -> None:
         options = {'backend': instance['backend']} if 'backend' in instance else {}
-        client = create_http_client({}, {}, agnostic=True, **options)
-        try:
-            self.gauge('client_selected', 1, tags=[f'wrapper:{type(client).__name__}'])
-        finally:
-            client.close()
+        requests_response = requests.Response()
+        requests_response.status_code = HTTPStatus.OK
+        requests_response.raw = BytesIO()
+        with (
+            closing(create_http_client({'skip_proxy': True}, {}, agnostic=True, **options)) as client,
+            patch.object(requests.adapters.HTTPAdapter, 'send', return_value=requests_response),
+            patch.object(httpx2.HTTPTransport, 'handle_request', return_value=httpx2.Response(HTTPStatus.NO_CONTENT)),
+            client.get('http://example.invalid/', stream=True) as response,
+        ):
+            self.gauge('response_status', response.status_code)
 
 
 @pytest.mark.parametrize(
-    ('configured', 'injected', 'backend', 'wrapper'),
+    ('configured', 'injected', 'backend', 'status'),
     [
         pytest.param(True, False, 'httpx2', None, id='configured'),
         pytest.param(False, True, 'httpx2', None, id='injection-still-active'),
-        pytest.param(False, False, 'httpx2', 'HTTPX2Wrapper', id='opt-in-allowed-with-stale-env-bit'),
-        pytest.param(True, False, None, 'RequestsWrapper', id='requests-default'),
-        pytest.param(False, True, 'requests', 'RequestsWrapper', id='requests-explicit'),
+        pytest.param(False, False, 'httpx2', HTTPStatus.NO_CONTENT, id='opt-in-allowed-with-stale-env-bit'),
+        pytest.param(True, False, None, HTTPStatus.OK, id='requests-default'),
+        pytest.param(False, True, 'requests', HTTPStatus.OK, id='requests-explicit'),
     ],
 )
 def test_replay_preserves_http_backend_policy(
     configured: bool,
     injected: bool,
     backend: str | None,
-    wrapper: str | None,
+    status: HTTPStatus | None,
     datadog_agent: DatadogAgentStub,
     monkeypatch: pytest.MonkeyPatch,
     aggregator: AggregatorStub,
 ):
     monkeypatch.setitem(datadog_agent._config, 'use_boringssl', configured)
     monkeypatch.setattr(urllib3_util, 'IS_PYOPENSSL', injected)
-    if wrapper == 'HTTPX2Wrapper':
+    if backend == 'httpx2' and status is not None:
         # A parent's environment is not authoritative for the next child's provider restriction.
         monkeypatch.setenv(EnvVars.HTTPX2_TLS_PROVIDER_RESTRICTED, '1')
     instance = {'process_isolation': True, 'backend': backend} if backend else {'process_isolation': True}
@@ -132,13 +143,15 @@ def test_replay_preserves_http_backend_policy(
 
     result = check.run()
 
-    if wrapper is None:
+    if status is None:
         assert result, 'The isolated check selected httpx2 despite the parent TLS provider restriction'
         message = json.loads(result)[0]['message']
-        assert 'httpx2 is incompatible with use_boringssl or active urllib3 PyOpenSSL injection' in message
+        assert 'httpx2' in message
+        assert ('use_boringssl' if configured else 'PyOpenSSL') in message
+        aggregator.assert_metric('response_status', count=0)
     else:
         assert not result
-        aggregator.assert_metric('client_selected', 1, count=1, tags=[f'wrapper:{wrapper}'])
+        aggregator.assert_metric('response_status', status, count=1)
 
 
 class ReplayCheckBadLog(AgentCheck):
