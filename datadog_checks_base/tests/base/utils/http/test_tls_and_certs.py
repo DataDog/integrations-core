@@ -6,6 +6,7 @@ import datetime
 import json
 import logging
 import socket
+import socketserver
 import ssl
 import subprocess
 import sys
@@ -15,6 +16,7 @@ from errno import EADDRNOTAVAIL, EAFNOSUPPORT
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from ipaddress import IPv6Address
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 import mock
 import pytest
@@ -531,13 +533,27 @@ def ca_bundle_endpoint(tmp_path: Path, request: pytest.FixtureRequest) -> Iterat
         yield endpoint
 
 
-@pytest.mark.parametrize(('backend', 'persist'), [('requests', False), ('httpx2', False), ('httpx2', True)])
-def test_http_redirect_uses_current_request_ca_bundle(
+@pytest.mark.parametrize(
+    ('backend', 'persist', 'scheme'),
+    [
+        ('requests', False, 'http'),
+        ('httpx2', False, 'http'),
+        ('httpx2', True, 'http'),
+        pytest.param(
+            'httpx2',
+            True,
+            'unix',
+            marks=pytest.mark.skipif(ON_WINDOWS, reason='AF_UNIX is not supported by Python on Windows'),
+        ),
+    ],
+)
+def test_https_redirect_uses_current_request_ca_bundle(
     ca_bundle_endpoint: tuple[str, Path, list[str]],
     tmp_path: Path,
     monkeypatch: pytest.MonkeyPatch,
     backend: str,
     persist: bool,
+    scheme: str,
 ):
     endpoint, root, _ = ca_bundle_endpoint
     monkeypatch.delenv('REQUESTS_CA_BUNDLE', raising=False)
@@ -549,6 +565,9 @@ def test_http_redirect_uses_current_request_ca_bundle(
             self.send_header('Location', endpoint)
             self.end_headers()
 
+        def log_message(self, format: str, *args: object) -> None:
+            pass
+
     client = create_http_client({'skip_proxy': True}, {}, agnostic=True, backend=backend, aia_chasing_max_depth=0)
     with ExitStack() as stack:
         stack.enter_context(closing(client))
@@ -557,8 +576,16 @@ def test_http_redirect_uses_current_request_ca_bundle(
             previous_path.mkdir()
             previous_endpoint, previous_root, _ = stack.enter_context(ca_bundle_server(previous_path))
             assert client.get(previous_endpoint, verify=str(previous_root), persist=True).text == 'ok'
-        redirect = stack.enter_context(run_server(ThreadingHTTPServer(('127.0.0.1', 0), RedirectHandler)))
-        response = client.get(f'http://127.0.0.1:{redirect.server_port}', verify=str(root), persist=persist)
+        if scheme == 'unix':
+            # Keep the socket path below the platform's AF_UNIX length limit.
+            directory = stack.enter_context(TemporaryDirectory(prefix='dd-'))
+            socket_path = str(Path(directory) / 'redirect.sock')
+            stack.enter_context(run_server(socketserver.UnixStreamServer(socket_path, RedirectHandler)))
+            redirect_url = f'unix://{socket_path}/'
+        else:
+            redirect = stack.enter_context(run_server(ThreadingHTTPServer(('127.0.0.1', 0), RedirectHandler)))
+            redirect_url = f'http://127.0.0.1:{redirect.server_port}'
+        response = client.get(redirect_url, verify=str(root), persist=persist)
         assert response.text == 'ok'
         assert [hop.status_code for hop in response.history] == [302]
 

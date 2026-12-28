@@ -910,7 +910,7 @@ class RequestsWrapper(object):
                 session.trust_env = False
                 session.proxies = {}
             # Managed httpx2 adapters ignore send-time verify/cert, including on a redirect to HTTPS.
-            if is_https or (scheme == 'http' and request_options['allow_redirects']):
+            if is_https or (scheme in ('http', UDS_SCHEME) and request_options['allow_redirects']):
                 self._mount_https_adapter(session, ChainMap(get_tls_config_from_options(new_options), self.tls_config))
             request_method = getattr(session, method)
 
