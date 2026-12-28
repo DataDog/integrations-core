@@ -1,10 +1,12 @@
 # (C) Datadog, Inc. 2018-present
 # All rights reserved
 # Licensed under a 3-clause BSD style license (see LICENSE)
+import importlib.metadata
 import json
 import logging
 import os
 import re
+import shlex
 import sys
 from collections.abc import Callable, Mapping, Sequence
 from contextlib import contextmanager
@@ -282,6 +284,29 @@ def get_e2e_discovery_metadata(
         metadata['cap_add'] = ['SYS_PTRACE', 'DAC_READ_SEARCH']
 
     return metadata
+
+
+def get_e2e_apt_build_deps_commands(
+    package: str,
+    *apt_packages: str,
+    agent_python: str = '/opt/datadog-agent/embedded/bin/python3',
+) -> list[str]:
+    """Install `apt_packages` in the Agent container only when it lacks the host's `package` version."""
+    install_commands = [
+        'apt update',
+        f'apt install -y --no-install-recommends {" ".join(shlex.quote(p) for p in apt_packages)}',
+    ]
+    try:
+        version = importlib.metadata.version(package)
+    except importlib.metadata.PackageNotFoundError:
+        return install_commands
+
+    check = 'import importlib.metadata, sys; sys.exit(importlib.metadata.version(sys.argv[1]) != sys.argv[2])'
+    script = (
+        f'{shlex.quote(agent_python)} -c "{check}" {shlex.quote(package)} {shlex.quote(version)} 2>/dev/null'
+        f' || {{ {" && ".join(install_commands)}; }}'
+    )
+    return [f'sh -c {shlex.quote(script)}']
 
 
 def compose_file_active(compose_file):

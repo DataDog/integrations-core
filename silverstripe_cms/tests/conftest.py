@@ -6,15 +6,12 @@ from copy import deepcopy
 
 import pytest
 
-from datadog_checks.dev import docker_run
+from datadog_checks.dev import docker_run, get_e2e_apt_build_deps_commands
 
 from .common import COMPOSE, INSTANCE
 
 E2E_METADATA = {
-    'start_commands': [
-        'apt update',
-        'apt install -y --no-install-recommends build-essential python3-dev libpq-dev',
-    ],
+    'start_commands': get_e2e_apt_build_deps_commands('psycopg-c', 'build-essential', 'python3-dev', 'libpq-dev'),
 }
 
 
