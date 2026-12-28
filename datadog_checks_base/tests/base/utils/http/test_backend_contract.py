@@ -698,6 +698,30 @@ def test_httpx2_recovers_issuers_only_on_direct_tls_failure(route: str, mocker: 
 
 
 @pytest.mark.usefixtures('forbid_requests_transport')
+def test_httpx2_preserves_tls_failure_after_nonpersistent_http_redirect(mocker: MockerFixture):
+    import httpx2
+
+    def respond(request: httpx2.Request) -> httpx2.Response:
+        if request.url.scheme == 'http':
+            return httpx2.Response(302, headers={'Location': 'https://origin.test/'})
+        try:
+            raise ssl.SSLError('synthetic redirect TLS failure')
+        except ssl.SSLError as exc:
+            raise httpx2.ConnectError(str(exc)) from exc
+
+    send = mocker.patch('httpx2.HTTPTransport.handle_request', side_effect=respond)
+    recover = mocker.patch('datadog_checks.base.utils.http.RequestsWrapper.fetch_intermediate_certs', return_value=[])
+    client = create_http_client({'skip_proxy': True}, {}, agnostic=True, backend='httpx2', aia_chasing_max_depth=1)
+    try:
+        with pytest.raises(HTTPClientSSLError, match='synthetic redirect TLS failure'):
+            client.get('\u00a0HTTP://entry.test/', verify=True, persist=False)
+        recover.assert_not_called()
+        assert send.call_count == 2
+    finally:
+        client.close()
+
+
+@pytest.mark.usefixtures('forbid_requests_transport')
 def test_httpx2_malformed_selected_proxy_reports_safe_invalid_url(mocker: MockerFixture):
     send = mocker.patch('httpx2.HTTPTransport.handle_request')
     marker = 'synthetic-proxy-credential'

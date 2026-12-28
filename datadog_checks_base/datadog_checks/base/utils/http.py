@@ -957,6 +957,14 @@ class RequestsWrapper(object):
                     or self.aia_chasing_max_depth <= 0
                 ):
                     raise e
+                if (
+                    self._backend == 'httpx2'
+                    and not persist
+                    and new_options['allow_redirects']
+                    and urlsplit(url.lstrip()).scheme == 'http'
+                ):
+                    # A fresh session would not reapply the per-call TLS policy for the redirect.
+                    raise
                 self.logger.debug(
                     'AIA chasing: request to `%s` failed with an SSLError (%s); attempting to recover missing '
                     'intermediate certificate(s)',
