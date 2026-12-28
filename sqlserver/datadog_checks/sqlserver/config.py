@@ -313,10 +313,89 @@ class SQLServerConfig:
                 self.log.warning("only_custom_queries is enabled but no custom queries are defined")
 
 
+# Instance options that are safe to include in health telemetry. This is an allowlist rather than a denylist so that
+# options which can carry credentials (`connection_string`, `password`), free-form SQL (`custom_queries`,
+# `proc_only_if`), or keys unknown to this version of the check are never serialized by default.
+SANITIZED_INSTANCE_FIELDS = frozenset(
+    {
+        'adoprovider',
+        'agent_jobs',
+        'autodiscovery_db_service_check',
+        'autodiscovery_exclude',
+        'autodiscovery_include',
+        'aws',
+        'azure',
+        'collect_column_statistics',
+        'collect_deadlocks',
+        'collect_raw_query_statement',
+        'collect_schemas',
+        'collect_settings',
+        'collect_xe',
+        'command_timeout',
+        'connector',
+        'database',
+        'database_autodiscovery',
+        'database_autodiscovery_interval',
+        'database_identifier',
+        'database_instance_collection_interval',
+        'database_metrics',
+        'db_fragmentation_object_names',
+        'dbm',
+        'deadlocks_collection',
+        'disable_generic_tags',
+        'driver',
+        'dsn',
+        'empty_default_hostname',
+        'enable_legacy_tags_normalization',
+        'exclude_hostname',
+        'gcp',
+        'host',
+        'ignore_missing_database',
+        'include_instance_metrics',
+        'index_usage_table_names',
+        'log_unobfuscated_plans',
+        'log_unobfuscated_queries',
+        'managed_identity',
+        'metric_patterns',
+        'min_collection_interval',
+        'obfuscator_options',
+        'only_custom_queries',
+        'procedure_metrics',
+        'propagate_agent_tags',
+        'query_activity',
+        'query_metrics',
+        'reported_hostname',
+        'schemas_collection',
+        'server_version',
+        'service',
+        'stored_procedure',
+        'stored_procedure_characters_limit',
+        'table_size_table_names',
+        'tags',
+        'use_global_custom_queries',
+        'username',
+        'xe_collection',
+    }
+)
+
+# Non-sensitive status fields of `data_observability`; its `queries` hold free-form SQL and are omitted.
+SANITIZED_DATA_OBSERVABILITY_FIELDS = frozenset({'collection_interval', 'config_id', 'enabled', 'run_sync'})
+
+
 def sanitize(config: dict) -> dict:
     """
-    Sanitize the config to remove sensitive information.
+    Return a copy of the instance config that is safe to send in health telemetry.
+
+    Only options in `SANITIZED_INSTANCE_FIELDS` are kept. `password` is always present and reports only whether a
+    password is configured.
     """
-    sanitized = copy.deepcopy(config)
-    sanitized['password'] = '***' if sanitized.get('password') else None
+    sanitized = {key: copy.deepcopy(value) for key, value in config.items() if key in SANITIZED_INSTANCE_FIELDS}
+    data_observability = config.get('data_observability')
+    if isinstance(data_observability, dict):
+        sanitized['data_observability'] = {
+            key: copy.deepcopy(value)
+            for key, value in data_observability.items()
+            if key in SANITIZED_DATA_OBSERVABILITY_FIELDS
+        }
+    sanitized['password'] = '***' if config.get('password') else None
     return sanitized
