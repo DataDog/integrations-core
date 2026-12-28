@@ -63,9 +63,12 @@ responses and raise `requests` exceptions unchanged.
 
 For a check already in backend-neutral mode, set `http_backend: httpx2` in an instance to try the optional transport without
 changing check code. Set it in `init_config` to select it for all instances of that check unless an instance overrides it.
-The selection also applies to clients the check creates for its scrapers. Requests remains the default. Checks that have not
-enabled backend-neutral mode ignore this setting. An invalid selection or a missing httpx2 installation raises a configuration
-error rather than falling back.
+Requests remains the default. Checks that have not enabled backend-neutral mode ignore this setting. An invalid selection or
+a missing httpx2 installation raises a configuration error rather than falling back.
+
+Secondary clients created through `AgentCheck.create_http_client()`, including scraper clients, inherit the backend from
+that check's configuration. Passing a different `instance` or `init_config` to the method overrides request settings for
+that client, but does not change its backend.
 
 If the Agent has `use_boringssl` enabled, selecting `httpx2` raises a configuration error before connecting. Keep the
 Requests backend in that mode by leaving `http_backend` unset or explicitly setting it to `requests`.
