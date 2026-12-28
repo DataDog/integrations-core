@@ -3,6 +3,7 @@
 # Licensed under a 3-clause BSD style license (see LICENSE)
 import collections
 import glob
+import hashlib
 import logging
 import logging.config
 import os
@@ -15,14 +16,16 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
+from cryptography.hazmat.primitives.serialization import load_pem_public_key
 from in_toto import verifylib
 from in_toto.exceptions import LinkNotFoundError
 from in_toto.models.metadata import Metablock
 from packaging.version import parse as parse_version
-from securesystemslib import interface
+from securesystemslib.formats import encode_canonical
+from securesystemslib.signer import SSlibKey
 from tuf.ngclient import Updater
 
-from .download_v2 import RetryingRequestsFetcher
+from .download_v2 import RetryingUrllib3Fetcher, split_repository_url
 from .exceptions import (
     DuplicatePackage,
     InconsistentSimpleIndex,
@@ -56,6 +59,35 @@ DEFAULT_ROOT_LAYOUT_TYPE = 'core'
 
 # Global variables.
 logger = logging.getLogger(__name__)
+
+
+def _legacy_keyid(key):
+    """Compute the keyid that securesystemslib < 1.0 assigned to this public key.
+
+    Our in-toto root layout and link metadata were signed with these keyids and cannot be re-signed offline,
+    whereas securesystemslib 1.x derives different keyids for the same key.
+    """
+    key_meta = {
+        'keytype': key.keytype,
+        'scheme': key.scheme,
+        'keyid_hash_algorithms': ['sha256', 'sha512'],
+        'keyval': {'public': key.keyval['public'].rstrip('\n')},
+    }
+    return hashlib.sha256(encode_canonical(key_meta).encode('utf-8')).hexdigest()
+
+
+def _load_public_keys(paths):
+    """Load PEM public keys into the keyid -> key dict that in-toto's verifylib expects.
+
+    This replaces securesystemslib.interface.import_publickeys_from_file, which was removed in securesystemslib 1.0.
+    """
+    keys = {}
+    for path in paths:
+        with open(path, 'rb') as f:
+            key = SSlibKey.from_crypto(load_pem_public_key(f.read()))
+        keyid = _legacy_keyid(key)
+        keys[keyid] = {**key.to_dict(), 'keyid': keyid}
+    return keys
 
 
 class TUFDownloader:
@@ -97,20 +129,18 @@ class TUFDownloader:
         # respectively.
         # NOTE: This updater will store files under:
         # os.path.join(REPOSITORIES_DIR, REPOSITORY_DIR)
+        repository_url_prefix, origin_authorization = split_repository_url(repository_url_prefix)
         self.__updater = Updater(
             metadata_dir=os.path.join(REPOSITORIES_DIR, REPOSITORY_DIR, 'metadata'),
             metadata_base_url=f'{repository_url_prefix}/metadata.staged/',
             target_base_url=f'{repository_url_prefix}/targets/',
             target_dir=self.__targets_dir,
-            fetcher=RetryingRequestsFetcher(),
+            fetcher=RetryingUrllib3Fetcher(
+                socket_timeout=60, repository_url=repository_url_prefix, origin_authorization=origin_authorization
+            ),
+            # Use the root.json already cached in metadata_dir, which persists the latest trusted root across runs.
+            bootstrap=None,
         )
-
-        # Increase requests timeout.
-        # There's no officially supported way to do this without either writing our own
-        # fetcher from scratch or relying on internals. We're choosing the latter for now.
-        # - https://github.com/theupdateframework/python-tuf/blob/v2.0.0/tuf/ngclient/updater.py#L99
-        # - https://github.com/theupdateframework/python-tuf/blob/v2.0.0/tuf/ngclient/_internal/requests_fetcher.py#L49
-        self.__updater._fetcher.socket_timeout = 60
 
         # NOTE: Update to the latest top-level role metadata only ONCE, so that
         # we use the same consistent snapshot to download targets.
@@ -232,8 +262,7 @@ class TUFDownloader:
 
     def __load_root_layout(self, target_relpath):
         root_layout = Metablock.load(self.__root_layout)
-        root_layout_pubkeys = glob.glob('*.pub')
-        root_layout_pubkeys = interface.import_publickeys_from_file(root_layout_pubkeys)
+        root_layout_pubkeys = _load_public_keys(glob.glob('*.pub'))
         # Parameter substitution.
         root_layout_params = substitute(target_relpath)
         return root_layout, root_layout_pubkeys, root_layout_params

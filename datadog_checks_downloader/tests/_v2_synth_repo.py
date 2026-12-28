@@ -11,12 +11,11 @@ from collections.abc import Callable, Iterator
 from contextlib import contextmanager
 from datetime import datetime, timezone
 from functools import partial
-from http.server import SimpleHTTPRequestHandler
+from http.server import BaseHTTPRequestHandler, SimpleHTTPRequestHandler
 from pathlib import Path
 from socketserver import BaseRequestHandler, TCPServer
 
-from securesystemslib.keys import generate_ed25519_key
-from securesystemslib.signer import SSlibKey, SSlibSigner
+from securesystemslib.signer import CryptoSigner, Key
 from tuf.api.metadata import (
     DelegatedRole,
     Delegations,
@@ -35,13 +34,13 @@ EXPIRY = datetime(2099, 1, 1, tzinfo=timezone.utc)
 TOP_LEVEL_ROLES = ('root', 'targets', 'snapshot', 'timestamp')
 
 
-def _make_signers(role_names: tuple[str, ...]) -> tuple[dict[str, SSlibSigner], dict[str, SSlibKey]]:
-    signers: dict[str, SSlibSigner] = {}
-    public_keys: dict[str, SSlibKey] = {}
+def _make_signers(role_names: tuple[str, ...]) -> tuple[dict[str, CryptoSigner], dict[str, Key]]:
+    signers: dict[str, CryptoSigner] = {}
+    public_keys: dict[str, Key] = {}
     for role in role_names:
-        priv = generate_ed25519_key()
-        signers[role] = SSlibSigner(priv)
-        public_keys[role] = SSlibKey.from_securesystemslib_key(priv)
+        signer = CryptoSigner.generate_ed25519()
+        signers[role] = signer
+        public_keys[role] = signer.public_key
     return signers, public_keys
 
 
@@ -176,3 +175,36 @@ def serve_flaky_directory(directory: Path, fail_path: str, fail_count: int, fail
             super().do_GET()
 
     yield from _serve(partial(_FlakyHandler, directory=str(directory)))
+
+
+@contextmanager
+def serve_proxy(body: bytes) -> Iterator[tuple[str, list[str]]]:
+    """Act as a forward HTTP proxy that answers every GET with *body*; yield its URL and the URLs it was asked for."""
+    requested_urls: list[str] = []
+
+    class _ProxyHandler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            # A client talking to a forward proxy sends the absolute URL as the request target.
+            requested_urls.append(self.path)
+            self.send_response(200)
+            self.send_header('Content-Length', str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+    with contextmanager(_serve)(_ProxyHandler) as url:
+        yield url, requested_urls
+
+
+@contextmanager
+def serve_truncated_body(body: bytes) -> Iterator[str]:
+    """Answer every GET by announcing more bytes than *body* and closing the connection after sending it."""
+
+    class _TruncatingHandler(BaseHTTPRequestHandler):
+        def do_GET(self):
+            self.send_response(200)
+            self.send_header('Content-Length', str(len(body) + 1))
+            self.end_headers()
+            self.wfile.write(body)
+            self.close_connection = True
+
+    yield from _serve(_TruncatingHandler)
