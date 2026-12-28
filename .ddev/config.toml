@@ -132,6 +132,8 @@ paramiko = ['LGPL-2.1-only']
 psycopg = ['LGPL-3.0-only']
 # https://github.com/mongodb/mongo-python-driver/blob/master/LICENSE
 pymongo = ['Apache-2.0']
+# https://github.com/lextudio/pysnmp/blob/main/LICENSE.rst
+pysnmp = ['BSD-2-Clause']
 # https://github.com/requests/requests-kerberos/pull/123
 requests-kerberos = ['ISC']
 # https://github.com/requests/requests-ntlm/blob/master/LICENSE
