@@ -322,7 +322,7 @@ class HTTPX2Adapter(HTTPAdapter):
                         else:
                             proxy.ssl_context = create_ssl_context({'tls_verify': True})
                     elif proxy_scheme == 'https' and url.scheme == 'https' and platform.system() == 'Linux':
-                        # Keep the transport's default proxy roots while matching Requests' tunnel hostname policy.
+                        # Require DNS identity in the SAN without changing the transport's default trust roots.
                         proxy_context = httpcore2.default_ssl_context()
                         proxy_context.hostname_checks_common_name = False
                         proxy.ssl_context = proxy_context
@@ -349,8 +349,8 @@ class HTTPX2Adapter(HTTPAdapter):
             if isinstance(body, bytearray):
                 body = bytes(body)
             elif isinstance(body, TextIOBase):
-                # Requests may have counted characters or bytes in the file's original encoding.
-                # Let httpx2 frame the UTF-8 chunks, without altering the prepared request used for retries.
+                # The prepared length may not match the UTF-8 bytes sent.
+                # Let the transport frame those bytes without altering the request used for retries.
                 headers = headers.copy()
                 headers.pop('Content-Length', None)
                 read_text = body.read
