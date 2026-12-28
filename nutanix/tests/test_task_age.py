@@ -650,6 +650,28 @@ def test_min_task_age_reports_young_task_once_it_crosses_the_cutoff(
     assert (_ages(aggregator, "stuck"), _ages(aggregator, "brief")) == ([3900], [])
 
 
+@mock.patch("datadog_checks.nutanix.activity_monitor.get_current_datetime")
+def test_merged_filter_rejected_after_reporting_closes_reported_series(
+    get_current_datetime, dd_run_check, aggregator, instance, tasks_api
+):
+    """If Prism Central starts rejecting the merged filter, task age stops; its series must end with 0
+    rather than freeze at the last age and keep stuck-task monitors alerting."""
+    check = NutanixCheck("nutanix", {}, [instance])
+    get_current_datetime.return_value = NOW
+    tasks_api.tasks = [_task("t", "RUNNING", 40)]
+    dd_run_check(check)
+
+    aggregator.reset()
+    get_current_datetime.return_value = NOW + timedelta(minutes=10)
+    tasks_api.error_for = staticmethod(lambda flt: 400 if " or " in flt else None)
+    dd_run_check(check)
+    assert _ages(aggregator, "t") == [0]
+
+    aggregator.reset()
+    dd_run_check(check)
+    assert _ages(aggregator, "t") == []
+
+
 @pytest.mark.parametrize(
     "timestamp",
     [pytest.param(None, id="missing"), pytest.param("not-a-timestamp", id="malformed")],
