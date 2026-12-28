@@ -3,7 +3,7 @@
   "created_at": "2026-12-01",
   "last_updated_at": "2026-12-28",
   "title": "GPU reported a hardware XID error",
-  "description": "Notifies when a GPU on a host reports an NVIDIA XID error that indicates a hardware fault. XID codes caused by applications or normal teardown (13, 31, 43, 44, 45, 109, 137 and 145) and non-fatal power-smoothing notices (162 and 163) are excluded. Grouped by host so each host alerts at most once per 24 hours; MIG and vGPU devices are excluded.",
+  "description": "Notifies when a GPU reports a hardware-fault NVIDIA XID error. Excludes application/teardown XIDs (13, 31, 43, 44, 45, 109, 137, 145), power-smoothing notices (162, 163), and MIG/vGPU devices. Grouped by host (at most one alert per host per 24h).",
   "tags": [
     "integration:gpu"
   ],
