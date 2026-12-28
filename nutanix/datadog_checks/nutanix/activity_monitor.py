@@ -203,8 +203,8 @@ class ActivityMonitor:
                     e,
                 )
                 self._task_age_supported = False
-                self._pending_tasks = {}
-                self._save_pending_tasks()
+                # Close reported series so stuck-task monitors recover instead of holding the last age.
+                self._update_task_ages([])
                 return self._list_activity("api/prism/v4.0/config/tasks", "createdTime", start_time)
 
             pending_tasks = [t for t in tasks if t.get("status") in NON_TERMINAL_TASK_STATUSES]
