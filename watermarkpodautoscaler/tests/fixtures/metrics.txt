@@ -1,0 +1,225 @@
+# HELP controller_runtime_active_workers Number of currently used workers per controller
+# TYPE controller_runtime_active_workers gauge
+controller_runtime_active_workers{controller="watermarkpodautoscaler"} 0
+# HELP controller_runtime_max_concurrent_reconciles Maximum number of concurrent reconciles per controller
+# TYPE controller_runtime_max_concurrent_reconciles gauge
+controller_runtime_max_concurrent_reconciles{controller="watermarkpodautoscaler"} 1
+# HELP controller_runtime_reconcile_errors_total Total number of reconciliation errors per controller
+# TYPE controller_runtime_reconcile_errors_total counter
+controller_runtime_reconcile_errors_total{controller="watermarkpodautoscaler"} 2
+# HELP controller_runtime_reconcile_panics_total Total number of reconciliation panics per controller
+# TYPE controller_runtime_reconcile_panics_total counter
+controller_runtime_reconcile_panics_total{controller="watermarkpodautoscaler"} 0
+# HELP controller_runtime_reconcile_time_seconds Length of time per reconciliation per controller
+# TYPE controller_runtime_reconcile_time_seconds histogram
+controller_runtime_reconcile_time_seconds_bucket{controller="watermarkpodautoscaler",le="0.005"} 1
+controller_runtime_reconcile_time_seconds_bucket{controller="watermarkpodautoscaler",le="0.01"} 1
+controller_runtime_reconcile_time_seconds_bucket{controller="watermarkpodautoscaler",le="0.025"} 2
+controller_runtime_reconcile_time_seconds_bucket{controller="watermarkpodautoscaler",le="0.05"} 4
+controller_runtime_reconcile_time_seconds_bucket{controller="watermarkpodautoscaler",le="0.1"} 4
+controller_runtime_reconcile_time_seconds_bucket{controller="watermarkpodautoscaler",le="0.15"} 4
+controller_runtime_reconcile_time_seconds_bucket{controller="watermarkpodautoscaler",le="0.2"} 5
+controller_runtime_reconcile_time_seconds_bucket{controller="watermarkpodautoscaler",le="0.25"} 5
+controller_runtime_reconcile_time_seconds_bucket{controller="watermarkpodautoscaler",le="0.3"} 5
+controller_runtime_reconcile_time_seconds_bucket{controller="watermarkpodautoscaler",le="0.35"} 5
+controller_runtime_reconcile_time_seconds_bucket{controller="watermarkpodautoscaler",le="0.4"} 5
+controller_runtime_reconcile_time_seconds_bucket{controller="watermarkpodautoscaler",le="0.45"} 5
+controller_runtime_reconcile_time_seconds_bucket{controller="watermarkpodautoscaler",le="0.5"} 5
+controller_runtime_reconcile_time_seconds_bucket{controller="watermarkpodautoscaler",le="0.6"} 5
+controller_runtime_reconcile_time_seconds_bucket{controller="watermarkpodautoscaler",le="0.7"} 5
+controller_runtime_reconcile_time_seconds_bucket{controller="watermarkpodautoscaler",le="0.8"} 5
+controller_runtime_reconcile_time_seconds_bucket{controller="watermarkpodautoscaler",le="0.9"} 5
+controller_runtime_reconcile_time_seconds_bucket{controller="watermarkpodautoscaler",le="1"} 5
+controller_runtime_reconcile_time_seconds_bucket{controller="watermarkpodautoscaler",le="1.25"} 5
+controller_runtime_reconcile_time_seconds_bucket{controller="watermarkpodautoscaler",le="1.5"} 5
+controller_runtime_reconcile_time_seconds_bucket{controller="watermarkpodautoscaler",le="1.75"} 5
+controller_runtime_reconcile_time_seconds_bucket{controller="watermarkpodautoscaler",le="2"} 5
+controller_runtime_reconcile_time_seconds_bucket{controller="watermarkpodautoscaler",le="2.5"} 5
+controller_runtime_reconcile_time_seconds_bucket{controller="watermarkpodautoscaler",le="3"} 5
+controller_runtime_reconcile_time_seconds_bucket{controller="watermarkpodautoscaler",le="3.5"} 5
+controller_runtime_reconcile_time_seconds_bucket{controller="watermarkpodautoscaler",le="4"} 5
+controller_runtime_reconcile_time_seconds_bucket{controller="watermarkpodautoscaler",le="4.5"} 5
+controller_runtime_reconcile_time_seconds_bucket{controller="watermarkpodautoscaler",le="5"} 5
+controller_runtime_reconcile_time_seconds_bucket{controller="watermarkpodautoscaler",le="6"} 5
+controller_runtime_reconcile_time_seconds_bucket{controller="watermarkpodautoscaler",le="7"} 5
+controller_runtime_reconcile_time_seconds_bucket{controller="watermarkpodautoscaler",le="8"} 5
+controller_runtime_reconcile_time_seconds_bucket{controller="watermarkpodautoscaler",le="9"} 5
+controller_runtime_reconcile_time_seconds_bucket{controller="watermarkpodautoscaler",le="10"} 5
+controller_runtime_reconcile_time_seconds_bucket{controller="watermarkpodautoscaler",le="15"} 5
+controller_runtime_reconcile_time_seconds_bucket{controller="watermarkpodautoscaler",le="20"} 5
+controller_runtime_reconcile_time_seconds_bucket{controller="watermarkpodautoscaler",le="25"} 5
+controller_runtime_reconcile_time_seconds_bucket{controller="watermarkpodautoscaler",le="30"} 5
+controller_runtime_reconcile_time_seconds_bucket{controller="watermarkpodautoscaler",le="40"} 5
+controller_runtime_reconcile_time_seconds_bucket{controller="watermarkpodautoscaler",le="50"} 5
+controller_runtime_reconcile_time_seconds_bucket{controller="watermarkpodautoscaler",le="60"} 5
+controller_runtime_reconcile_time_seconds_bucket{controller="watermarkpodautoscaler",le="+Inf"} 5
+controller_runtime_reconcile_time_seconds_sum{controller="watermarkpodautoscaler"} 0.276
+controller_runtime_reconcile_time_seconds_count{controller="watermarkpodautoscaler"} 5
+# HELP controller_runtime_reconcile_timeouts_total Total number of reconciliation timeouts per controller
+# TYPE controller_runtime_reconcile_timeouts_total counter
+controller_runtime_reconcile_timeouts_total{controller="watermarkpodautoscaler"} 0
+# HELP controller_runtime_reconcile_total Total number of reconciliations per controller
+# TYPE controller_runtime_reconcile_total counter
+controller_runtime_reconcile_total{controller="watermarkpodautoscaler",result="error"} 2
+controller_runtime_reconcile_total{controller="watermarkpodautoscaler",result="requeue"} 0
+controller_runtime_reconcile_total{controller="watermarkpodautoscaler",result="requeue_after"} 3
+controller_runtime_reconcile_total{controller="watermarkpodautoscaler",result="success"} 0
+# HELP controller_runtime_terminal_reconcile_errors_total Total number of terminal reconciliation errors per controller
+# TYPE controller_runtime_terminal_reconcile_errors_total counter
+controller_runtime_terminal_reconcile_errors_total{controller="watermarkpodautoscaler"} 0
+# HELP leader_election_master_status Gauge of if the reporting system is master of the relevant lease, 0 indicates backup, 1 indicates master. 'name' is the string used to identify the lease. Please make sure to group by name.
+# TYPE leader_election_master_status gauge
+leader_election_master_status{name="watermarkpodautoscaler-lock"} 1
+# HELP workqueue_adds_total Total number of adds handled by workqueue
+# TYPE workqueue_adds_total counter
+workqueue_adds_total{controller="watermarkpodautoscaler",name="watermarkpodautoscaler"} 6
+# HELP workqueue_depth Current depth of workqueue by workqueue and priority
+# TYPE workqueue_depth gauge
+workqueue_depth{controller="watermarkpodautoscaler",name="watermarkpodautoscaler",priority=""} 0
+# HELP workqueue_longest_running_processor_seconds How many seconds has the longest running processor for workqueue been running.
+# TYPE workqueue_longest_running_processor_seconds gauge
+workqueue_longest_running_processor_seconds{controller="watermarkpodautoscaler",name="watermarkpodautoscaler"} 0
+# HELP workqueue_queue_duration_seconds How long in seconds an item stays in workqueue before being requested
+# TYPE workqueue_queue_duration_seconds histogram
+workqueue_queue_duration_seconds_bucket{controller="watermarkpodautoscaler",name="watermarkpodautoscaler",le="1e-08"} 0
+workqueue_queue_duration_seconds_bucket{controller="watermarkpodautoscaler",name="watermarkpodautoscaler",le="1e-07"} 0
+workqueue_queue_duration_seconds_bucket{controller="watermarkpodautoscaler",name="watermarkpodautoscaler",le="1e-06"} 0
+workqueue_queue_duration_seconds_bucket{controller="watermarkpodautoscaler",name="watermarkpodautoscaler",le="1e-05"} 1
+workqueue_queue_duration_seconds_bucket{controller="watermarkpodautoscaler",name="watermarkpodautoscaler",le="0.0001"} 3
+workqueue_queue_duration_seconds_bucket{controller="watermarkpodautoscaler",name="watermarkpodautoscaler",le="0.001"} 3
+workqueue_queue_duration_seconds_bucket{controller="watermarkpodautoscaler",name="watermarkpodautoscaler",le="0.01"} 5
+workqueue_queue_duration_seconds_bucket{controller="watermarkpodautoscaler",name="watermarkpodautoscaler",le="0.1"} 5
+workqueue_queue_duration_seconds_bucket{controller="watermarkpodautoscaler",name="watermarkpodautoscaler",le="1"} 5
+workqueue_queue_duration_seconds_bucket{controller="watermarkpodautoscaler",name="watermarkpodautoscaler",le="10"} 5
+workqueue_queue_duration_seconds_bucket{controller="watermarkpodautoscaler",name="watermarkpodautoscaler",le="100"} 6
+workqueue_queue_duration_seconds_bucket{controller="watermarkpodautoscaler",name="watermarkpodautoscaler",le="1000"} 6
+workqueue_queue_duration_seconds_bucket{controller="watermarkpodautoscaler",name="watermarkpodautoscaler",le="+Inf"} 6
+workqueue_queue_duration_seconds_sum{controller="watermarkpodautoscaler",name="watermarkpodautoscaler"} 14.906132
+workqueue_queue_duration_seconds_count{controller="watermarkpodautoscaler",name="watermarkpodautoscaler"} 6
+# HELP workqueue_retries_total Total number of items added to the workqueue with a non-zero delay (rate-limited requeues, explicit RequeueAfter or AddAfter calls)
+# TYPE workqueue_retries_total counter
+workqueue_retries_total{controller="watermarkpodautoscaler",name="watermarkpodautoscaler"} 5
+# HELP workqueue_unfinished_work_seconds How many seconds of work has been done that is in progress and hasn't been observed by work_duration. Large values indicate stuck threads. One can deduce the number of stuck threads by observing the rate at which this increases.
+# TYPE workqueue_unfinished_work_seconds gauge
+workqueue_unfinished_work_seconds{controller="watermarkpodautoscaler",name="watermarkpodautoscaler"} 0
+# HELP workqueue_work_duration_seconds How long in seconds processing an item from workqueue takes.
+# TYPE workqueue_work_duration_seconds histogram
+workqueue_work_duration_seconds_bucket{controller="watermarkpodautoscaler",name="watermarkpodautoscaler",le="1e-08"} 0
+workqueue_work_duration_seconds_bucket{controller="watermarkpodautoscaler",name="watermarkpodautoscaler",le="1e-07"} 0
+workqueue_work_duration_seconds_bucket{controller="watermarkpodautoscaler",name="watermarkpodautoscaler",le="1e-06"} 0
+workqueue_work_duration_seconds_bucket{controller="watermarkpodautoscaler",name="watermarkpodautoscaler",le="1e-05"} 0
+workqueue_work_duration_seconds_bucket{controller="watermarkpodautoscaler",name="watermarkpodautoscaler",le="0.0001"} 0
+workqueue_work_duration_seconds_bucket{controller="watermarkpodautoscaler",name="watermarkpodautoscaler",le="0.001"} 0
+workqueue_work_duration_seconds_bucket{controller="watermarkpodautoscaler",name="watermarkpodautoscaler",le="0.01"} 1
+workqueue_work_duration_seconds_bucket{controller="watermarkpodautoscaler",name="watermarkpodautoscaler",le="0.1"} 4
+workqueue_work_duration_seconds_bucket{controller="watermarkpodautoscaler",name="watermarkpodautoscaler",le="1"} 6
+workqueue_work_duration_seconds_bucket{controller="watermarkpodautoscaler",name="watermarkpodautoscaler",le="10"} 6
+workqueue_work_duration_seconds_bucket{controller="watermarkpodautoscaler",name="watermarkpodautoscaler",le="100"} 6
+workqueue_work_duration_seconds_bucket{controller="watermarkpodautoscaler",name="watermarkpodautoscaler",le="1000"} 6
+workqueue_work_duration_seconds_bucket{controller="watermarkpodautoscaler",name="watermarkpodautoscaler",le="+Inf"} 6
+workqueue_work_duration_seconds_sum{controller="watermarkpodautoscaler",name="watermarkpodautoscaler"} 0.47600000000000003
+workqueue_work_duration_seconds_count{controller="watermarkpodautoscaler",name="watermarkpodautoscaler"} 6
+# HELP wpa_controller_upscale_replicas_total 
+# TYPE wpa_controller_upscale_replicas_total counter
+wpa_controller_upscale_replicas_total{wpa_name="web",wpa_namespace="default",resource_namespace="default",resource_name="web",resource_kind="Deployment",target_name="web",namespace="default"} 1
+# HELP wpa_controller_downscale_replicas_total 
+# TYPE wpa_controller_downscale_replicas_total counter
+wpa_controller_downscale_replicas_total{wpa_name="web",wpa_namespace="default",resource_namespace="default",resource_name="web",resource_kind="Deployment",target_name="web",namespace="default"} 0
+# HELP wpa_controller_value Gauge of the value used for autoscaling
+# TYPE wpa_controller_value gauge
+wpa_controller_value{wpa_name="web",wpa_namespace="default",resource_namespace="default",resource_name="web",resource_kind="Deployment",target_name="web",namespace="default",metric_name="nginx.net.request_per_s"} 42.5
+# HELP wpa_controller_high_watermak Gauge for the high watermark of a given WPA
+# TYPE wpa_controller_high_watermak gauge
+wpa_controller_high_watermak{wpa_name="web",wpa_namespace="default",resource_namespace="default",resource_name="web",resource_kind="Deployment",target_name="web",namespace="default",metric_name="nginx.net.request_per_s"} 80
+# HELP wpa_controller_high_watermark Gauge for the high watermark of a given WPA
+# TYPE wpa_controller_high_watermark gauge
+wpa_controller_high_watermark{wpa_name="web",wpa_namespace="default",resource_namespace="default",resource_name="web",resource_kind="Deployment",target_name="web",namespace="default",metric_name="nginx.net.request_per_s"} 80
+# HELP wpa_controller_transition_countdown Gauge indicating the time in seconds before scaling is authorized
+# TYPE wpa_controller_transition_countdown gauge
+wpa_controller_transition_countdown{wpa_name="web",wpa_namespace="default",resource_namespace="default",resource_name="web",resource_kind="Deployment",target_name="web",namespace="default",transition="downscale"} 224.5
+wpa_controller_transition_countdown{wpa_name="web",wpa_namespace="default",resource_namespace="default",resource_name="web",resource_kind="Deployment",target_name="web",namespace="default",transition="upscale"} 0
+# HELP wpa_controller_lifecycle_control_status Gauge indicating the status of the associated DatadogMonitor object
+# TYPE wpa_controller_lifecycle_control_status gauge
+wpa_controller_lifecycle_control_status{wpa_name="web",wpa_namespace="default",lifecycle_status="ok",monitor_name="web-monitor",monitor_namespace="default"} 1
+# HELP wpa_controller_low_watermak Gauge for the low watermark of a given WPA
+# TYPE wpa_controller_low_watermak gauge
+wpa_controller_low_watermak{wpa_name="web",wpa_namespace="default",resource_namespace="default",resource_name="web",resource_kind="Deployment",target_name="web",namespace="default",metric_name="nginx.net.request_per_s"} 20
+# HELP wpa_controller_low_watermark Gauge for the low watermark of a given WPA
+# TYPE wpa_controller_low_watermark gauge
+wpa_controller_low_watermark{wpa_name="web",wpa_namespace="default",resource_namespace="default",resource_name="web",resource_kind="Deployment",target_name="web",namespace="default",metric_name="nginx.net.request_per_s"} 20
+# HELP wpa_controller_replicas_scaling_proposal Gauge for the number of replicas the WPA will suggest to scale to
+# TYPE wpa_controller_replicas_scaling_proposal gauge
+wpa_controller_replicas_scaling_proposal{wpa_name="web",wpa_namespace="default",resource_namespace="default",resource_name="web",resource_kind="Deployment",target_name="web",namespace="default",metric_name="nginx.net.request_per_s"} 2
+# HELP wpa_controller_replicas_scaling_effective Gauge for the number of replicas the WPA will instruct to scale to
+# TYPE wpa_controller_replicas_scaling_effective gauge
+wpa_controller_replicas_scaling_effective{wpa_name="web",wpa_namespace="default",resource_namespace="default",resource_name="web",resource_kind="Deployment",target_name="web",namespace="default"} 2
+# HELP wpa_controller_restricted_scaling Gauge indicating whether the metric is within the watermarks bounds
+# TYPE wpa_controller_restricted_scaling gauge
+wpa_controller_restricted_scaling{wpa_name="web",wpa_namespace="default",resource_namespace="default",resource_name="web",resource_kind="Deployment",target_name="web",namespace="default",reason="downscale_capping"} 0
+wpa_controller_restricted_scaling{wpa_name="web",wpa_namespace="default",resource_namespace="default",resource_name="web",resource_kind="Deployment",target_name="web",namespace="default",reason="upscale_capping"} 0
+wpa_controller_restricted_scaling{wpa_name="web",wpa_namespace="default",resource_namespace="default",resource_name="web",resource_kind="Deployment",target_name="web",namespace="default",reason="within_bounds"} 1
+# HELP wpa_controller_min_replicas Gauge for the minReplicas value of a given WPA
+# TYPE wpa_controller_min_replicas gauge
+wpa_controller_min_replicas{wpa_name="web",wpa_namespace="default",resource_namespace="default",resource_name="web",resource_kind="Deployment",target_name="web",namespace="default"} 1
+# HELP wpa_controller_max_replicas Gauge for the maxReplicas value of a given WPA
+# TYPE wpa_controller_max_replicas gauge
+wpa_controller_max_replicas{wpa_name="web",wpa_namespace="default",resource_namespace="default",resource_name="web",resource_kind="Deployment",target_name="web",namespace="default"} 3
+# HELP wpa_controller_dry_run Gauge reflecting the WPA dry-run status
+# TYPE wpa_controller_dry_run gauge
+wpa_controller_dry_run{wpa_name="web",wpa_namespace="default",resource_namespace="default",resource_name="web",resource_kind="Deployment",target_name="web",namespace="default"} 0
+# HELP wpa_controller_scaling_active Gauge indicating whether the WPA is currently scaling
+# TYPE wpa_controller_scaling_active gauge
+wpa_controller_scaling_active{wpa_name="web",wpa_namespace="default",resource_namespace="default",resource_name="web",resource_kind="Deployment",target_name="web",namespace="default"} 1
+# HELP wpa_controller_labels_info Info metric for additional labels to associate to metrics as tags
+# TYPE wpa_controller_labels_info gauge
+wpa_controller_labels_info{wpa_name="web",wpa_namespace="default",resource_namespace="default",namespace="default"} 1
+# HELP http_client_request_duration_seconds Tracks the latencies for HTTP requests.
+# TYPE http_client_request_duration_seconds histogram
+http_client_request_duration_seconds_bucket{client="datadog",method="GET",code="200",le="0.1"} 1
+http_client_request_duration_seconds_bucket{client="datadog",method="GET",code="200",le="0.3"} 2
+http_client_request_duration_seconds_bucket{client="datadog",method="GET",code="200",le="0.6"} 2
+http_client_request_duration_seconds_bucket{client="datadog",method="GET",code="200",le="1"} 2
+http_client_request_duration_seconds_bucket{client="datadog",method="GET",code="200",le="3"} 2
+http_client_request_duration_seconds_bucket{client="datadog",method="GET",code="200",le="6"} 2
+http_client_request_duration_seconds_bucket{client="datadog",method="GET",code="200",le="9"} 2
+http_client_request_duration_seconds_bucket{client="datadog",method="GET",code="200",le="20"} 2
+http_client_request_duration_seconds_bucket{client="datadog",method="GET",code="200",le="+Inf"} 2
+http_client_request_duration_seconds_sum{client="datadog",method="GET",code="200"} 0.25
+http_client_request_duration_seconds_count{client="datadog",method="GET",code="200"} 2
+# HELP http_client_requests_total Tracks the number of HTTP requests.
+# TYPE http_client_requests_total counter
+http_client_requests_total{client="datadog",method="GET",code="200"} 2
+# HELP http_client_requests_errors_total Tracks the number of HTTP requests that resulted in an error.
+# TYPE http_client_requests_errors_total counter
+http_client_requests_errors_total{client="datadog"} 0
+# HELP http_client_requests_inflight Tracks the number of client requests currently in progress.
+# TYPE http_client_requests_inflight gauge
+http_client_requests_inflight{client="datadog"} 0
+# HELP wpa_controller_conditions Gauge reflecting the current state of certain tracked conditions
+# TYPE wpa_controller_conditions gauge
+wpa_controller_conditions{wpa_name="web",wpa_namespace="default",resource_namespace="default",resource_name="web",resource_kind="Deployment",target_name="web",namespace="default",condition="able_to_scale"} 1
+wpa_controller_conditions{wpa_name="web",wpa_namespace="default",resource_namespace="default",resource_name="web",resource_kind="Deployment",target_name="web",namespace="default",condition="scaling_limited"} 0
+wpa_controller_conditions{wpa_name="web",wpa_namespace="default",resource_namespace="default",resource_name="web",resource_kind="Deployment",target_name="web",namespace="default",condition="scaling_blocked"} 0
+wpa_controller_conditions{wpa_name="web",wpa_namespace="default",resource_namespace="default",resource_name="web",resource_kind="Deployment",target_name="web",namespace="default",condition="converge_to_high_watermark"} 0
+wpa_controller_conditions{wpa_name="web",wpa_namespace="default",resource_namespace="default",resource_name="web",resource_kind="Deployment",target_name="web",namespace="default",condition="converge_to_low_watermark"} 0
+# HELP wpa_controller_converge_towards_watermark Gauge of the effective convergeTowardsWatermark value of a WPA (the spec value, else the controller default): 1 for the resolved value, 0 for the others
+# TYPE wpa_controller_converge_towards_watermark gauge
+wpa_controller_converge_towards_watermark{wpa_name="web",wpa_namespace="default",resource_namespace="default",resource_name="web",resource_kind="Deployment",target_name="web",namespace="default",value="not_set"} 0
+wpa_controller_converge_towards_watermark{wpa_name="web",wpa_namespace="default",resource_namespace="default",resource_name="web",resource_kind="Deployment",target_name="web",namespace="default",value="highwatermark"} 0
+wpa_controller_converge_towards_watermark{wpa_name="web",wpa_namespace="default",resource_namespace="default",resource_name="web",resource_kind="Deployment",target_name="web",namespace="default",value="lowwatermark"} 0
+wpa_controller_converge_towards_watermark{wpa_name="web",wpa_namespace="default",resource_namespace="default",resource_name="web",resource_kind="Deployment",target_name="web",namespace="default",value="disabled"} 1
+# HELP wpa_controller_converge_towards_watermark_spec Gauge of the convergeTowardsWatermark value set in the WPA spec (not_set when unset): 1 for the spec value, 0 for the others
+# TYPE wpa_controller_converge_towards_watermark_spec gauge
+wpa_controller_converge_towards_watermark_spec{wpa_name="web",wpa_namespace="default",resource_namespace="default",resource_name="web",resource_kind="Deployment",target_name="web",namespace="default",value="not_set"} 1
+wpa_controller_converge_towards_watermark_spec{wpa_name="web",wpa_namespace="default",resource_namespace="default",resource_name="web",resource_kind="Deployment",target_name="web",namespace="default",value="highwatermark"} 0
+wpa_controller_converge_towards_watermark_spec{wpa_name="web",wpa_namespace="default",resource_namespace="default",resource_name="web",resource_kind="Deployment",target_name="web",namespace="default",value="lowwatermark"} 0
+wpa_controller_converge_towards_watermark_spec{wpa_name="web",wpa_namespace="default",resource_namespace="default",resource_name="web",resource_kind="Deployment",target_name="web",namespace="default",value="disabled"} 0
+# HELP wpa_controller_config_valid 1 if the last read of the controller configuration file was valid (or no file is configured), 0 otherwise
+# TYPE wpa_controller_config_valid gauge
+wpa_controller_config_valid 1
+# HELP wpa_controller_converge_towards_watermark_default Gauge of the controller default convergeTowardsWatermark from the configuration: 1 for the configured default value (not_set when none), 0 for the others
+# TYPE wpa_controller_converge_towards_watermark_default gauge
+wpa_controller_converge_towards_watermark_default{value="not_set"} 1
+wpa_controller_converge_towards_watermark_default{value="highwatermark"} 0
+wpa_controller_converge_towards_watermark_default{value="lowwatermark"} 0
+wpa_controller_converge_towards_watermark_default{value="disabled"} 0

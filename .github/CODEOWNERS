@@ -108,6 +108,10 @@ manifest.json         @DataDog/documentation @DataDog/agent-integrations
 /tcp_queue_length/                              @DataDog/container-integrations @DataDog/agent-integrations
 /tcp_queue_length/*.md                          @DataDog/container-integrations @DataDog/agent-integrations @DataDog/documentation
 /tcp_queue_length/manifest.json                 @DataDog/container-integrations @DataDog/agent-integrations @DataDog/documentation
+/watermarkpodautoscaler/                        @DataDog/container-integrations @DataDog/agent-integrations
+/watermarkpodautoscaler/*.md                    @DataDog/container-integrations @DataDog/agent-integrations @DataDog/documentation
+/watermarkpodautoscaler/manifest.json           @DataDog/container-integrations @DataDog/agent-integrations @DataDog/documentation
+/watermarkpodautoscaler/assets/kubernetes/crds.yaml @DataDog/container-integrations
 
 # NDM
 /cisco_aci/                                                        @DataDog/network-device-monitoring-integrations @DataDog/agent-integrations

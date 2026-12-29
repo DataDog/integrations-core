@@ -1,0 +1,56 @@
+{
+  "manifest_version": "2.0.0",
+  "app_uuid": "9705da74-ed01-4859-87cf-5b9ce44bd445",
+  "app_id": "watermarkpodautoscaler",
+  "owner": "container-integrations",
+  "display_on_public_website": false,
+  "tile": {
+    "overview": "README.md#Overview",
+    "configuration": "README.md#Setup",
+    "support": "README.md#Support",
+    "changelog": "CHANGELOG.md",
+    "description": "Monitor WatermarkPodAutoscaler controllers and custom resources",
+    "title": "WatermarkPodAutoscaler",
+    "media": [],
+    "classifier_tags": [
+      "Supported OS::Linux",
+      "Supported OS::Windows",
+      "Supported OS::macOS",
+      "Category::Containers",
+      "Category::Kubernetes",
+      "Category::Orchestration",
+      "Offering::Integration",
+      "Submitted Data Type::Metrics"
+    ]
+  },
+  "assets": {
+    "integration": {
+      "auto_install": true,
+      "source_type_id": 98567632,
+      "source_type_name": "WatermarkPodAutoscaler",
+      "configuration": {
+        "spec": "assets/configuration/spec.yaml"
+      },
+      "events": {
+        "creates_events": false
+      },
+      "metrics": {
+        "prefix": "watermarkpodautoscaler.",
+        "check": "watermarkpodautoscaler.replicas_scaling_effective",
+        "metadata_path": "metadata.csv"
+      }
+    },
+    "monitors": {
+      "WatermarkPodAutoscaler is at max replicas": "assets/monitors/wpa_at_max_replicas.json",
+      "WatermarkPodAutoscaler is scaling limited": "assets/monitors/wpa_scaling_limited.json",
+      "WatermarkPodAutoscaler scaling is not active": "assets/monitors/wpa_scaling_not_active.json"
+    },
+    "saved_views": {}
+  },
+  "author": {
+    "support_email": "help@datadoghq.com",
+    "name": "Datadog",
+    "homepage": "https://www.datadoghq.com",
+    "sales_email": "info@datadoghq.com"
+  }
+}

@@ -728,6 +728,9 @@ services:
 - id: vsphere
   paths:
   - vsphere/datadog_checks/vsphere/
+- id: watermarkpodautoscaler
+  paths:
+  - watermarkpodautoscaler/datadog_checks/watermarkpodautoscaler/
 - id: weaviate
   paths:
   - weaviate/datadog_checks/weaviate/
