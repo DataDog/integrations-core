@@ -343,6 +343,21 @@ def _require_proxy_route(request: httpx2.Request, *, mounts: Mapping[str, httpx2
             raise ConfigurationError('httpx2 requires a separate proxy route for a scoped IPv6 destination')
 
 
+def _proxy_mount_pattern(name: str) -> str:
+    if name in ('http', 'https', 'all'):
+        return f'{name}://'
+    parsed = httpx2.URL(name)
+    host = parsed.raw_host.decode('ascii')
+    authority = f'[{host}]' if ':' in host else host
+    pattern = f'{parsed.scheme}://{authority}'
+    if parsed.scheme not in ('http', 'https') or not host or '*' in host or name.lower() != pattern.lower():
+        raise ConfigurationError('httpx2 requires a scheme or an exact HTTP(S) host as a proxy mapping key')
+    if ':' in host and '%' not in host:
+        # A single-address network matches compressed and expanded spellings of the same address.
+        return f'{parsed.scheme}://[{IPv6Address(host)}]/128'
+    return pattern
+
+
 def _proxy_transport(url: str, context: ssl.SSLContext, verify_proxy: bool) -> httpx2.HTTPTransport:
     try:
         proxy_url = httpx2.URL(url if '://' in url else f'http://{url}')
@@ -513,30 +528,11 @@ class HTTPX2Wrapper:
                 if isinstance(exc, self._tls_client_cert_error):
                     raise
                 raise HTTPClientSSLError('Cannot load TLS configuration') from None
-        mounts: dict[str, httpx2.BaseTransport | None] = {}
         with _translate_errors():
-            for name, proxy_url in routes.items():
-                if name in ('http', 'https', 'all'):
-                    pattern = f'{name}://'
-                else:
-                    parsed = httpx2.URL(name)
-                    host = parsed.raw_host.decode('ascii')
-                    authority = f'[{host}]' if ':' in host else host
-                    pattern = f'{parsed.scheme}://{authority}'
-                    if (
-                        parsed.scheme not in ('http', 'https')
-                        or not host
-                        or '*' in host
-                        or name.lower() != pattern.lower()
-                    ):
-                        raise ConfigurationError(
-                            'httpx2 requires a scheme or an exact HTTP(S) host as a proxy mapping key'
-                        )
-                    if ':' in host and '%' not in host:
-                        # A single-address network matches compressed and expanded spellings of the same address.
-                        pattern = f'{parsed.scheme}://[{IPv6Address(host)}]/128'
-                mounts[pattern] = _proxy_transport(proxy_url, context, self._tls_verify_proxy) if proxy_url else None
-        with _translate_errors():
+            mounts: dict[str, httpx2.BaseTransport | None] = {
+                pattern: _proxy_transport(proxy_url, context, self._tls_verify_proxy) if proxy_url else None
+                for pattern, proxy_url in routes.items()
+            }
             try:
                 client = httpx2.Client(
                     verify=context,
@@ -609,15 +605,22 @@ class HTTPX2Wrapper:
                 self._logger.debug('Sending HTTP %s request', method)
             if not self.ignore_tls_warning and not tls.tls_verify:
                 self._logger.debug('TLS verification is disabled for this HTTP request')
-            routes = {**(defaults.get('proxies') or {}), **(options.get('proxies') or {})}
+            default_routes = defaults.get('proxies') or {}
+            request_routes = options.get('proxies') or {}
             # Do not let environment bypass rules override an explicit proxy policy.
-            trust_env = self.trust_env and not routes
-            no_proxy = self._no_proxy if 'proxies' not in options and (any(routes.values()) or trust_env) else None
+            trust_env = self.trust_env and not (default_routes or request_routes)
+            no_proxy = (
+                self._no_proxy if 'proxies' not in options and (any(default_routes.values()) or trust_env) else None
+            )
             bypass = bool(no_proxy and should_bypass_proxy(str(target), no_proxy))
-
-        if bypass:
             routes = {}
-            trust_env = False
+            if not bypass:
+                # Normalize before merging so a per-call route overrides any equivalent default key.
+                for layer in (default_routes, request_routes):
+                    for name, proxy_url in layer.items():
+                        routes[_proxy_mount_pattern(name)] = proxy_url
+            else:
+                trust_env = False
         follow_redirects = settings['allow_redirects']
         # Only a direct HTTP request that cannot redirect is guaranteed not to need TLS.
         plaintext_only = target.scheme == 'http' and not follow_redirects and not trust_env and not any(routes.values())

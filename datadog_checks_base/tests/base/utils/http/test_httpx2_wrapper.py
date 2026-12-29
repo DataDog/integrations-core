@@ -339,6 +339,36 @@ def test_exact_proxy_host_rejects_extra_url_components(suffix: str, mocker: Mock
     send.assert_not_called()
 
 
+@pytest.fixture
+def proxy_pair(endpoint: str) -> Iterator[tuple[str, str]]:  # noqa: F811
+    class SecondProxy(ContractHandler):
+        def do_GET(self) -> None:
+            self.respond(200, b'second proxy')
+
+    with run_server(ThreadingHTTPServer(('127.0.0.1', 0), SecondProxy)) as proxy:
+        yield endpoint, f'http://127.0.0.1:{proxy.server_port}'
+
+
+def test_per_call_proxy_overrides_equivalent_default_keys(proxy_pair: tuple[str, str]):
+    first, second = proxy_pair
+    url = 'http://localhost/through-proxy'
+    instance = {'proxy': {'http': 'http://127.0.0.1:1', 'http://LOCALHOST': first, 'http://localhost': first}}
+    with closing(create_http_client(instance, {}, agnostic=True, backend='httpx2')) as client:
+        assert client.get(url, persist=True).text == url
+        assert client.get(url, proxies={'http://LOCALHOST': second}, persist=True).text == 'second proxy'
+        assert client.get(url, persist=True).text == url
+
+
+def test_persistent_proxy_uses_last_equivalent_key(proxy_pair: tuple[str, str]):
+    first, second = proxy_pair
+    url = 'http://localhost/through-proxy'
+    routes = {'http': 'http://127.0.0.1:1', 'http://LOCALHOST': first, 'http://localhost': second}
+    reversed_routes = dict(reversed(list(routes.items())))
+    with closing(create_http_client({}, {}, agnostic=True, backend='httpx2')) as client:
+        assert client.get(url, proxies=routes, persist=True).text == 'second proxy'
+        assert client.get(url, proxies=reversed_routes, persist=True).text == url
+
+
 def test_independent_proxy_tls_requires_explicit_proxy_configuration(mocker: MockerFixture):
     send = mocker.patch.object(httpx2.HTTPTransport, 'handle_request', side_effect=AssertionError('Unexpected send'))
     with closing(create_http_client({}, {}, agnostic=True, backend='httpx2', tls_verify_proxy=True)) as client:
