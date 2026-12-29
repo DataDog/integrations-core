@@ -614,8 +614,13 @@ class OpenStackControllerLegacyCheck(AgentCheck):
             # Let's populate it now
             try:
                 self.log.debug("Fetching scope for instance %s", self.instance_name)
-                # Set keystone api with proper token
-                self._api = ApiFactory.create(self.log, instance_config, self.http)
+                # Named-cloud credentials and TLS settings come from the SDK, not the direct-mode HTTP config.
+                http = (
+                    self.create_http_client(instance={}, init_config={})
+                    if instance_config.get('openstack_cloud_name') is not None
+                    else self.http
+                )
+                self._api = ApiFactory.create(self.log, instance_config, http)
                 self.service_check(
                     self.IDENTITY_API_SC,
                     AgentCheck.OK,

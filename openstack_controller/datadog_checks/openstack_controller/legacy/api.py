@@ -3,16 +3,22 @@
 # Licensed under a 3-clause BSD style license (see LICENSE)
 
 import copy
+from logging import Logger
 from os import environ
-from urllib.parse import urljoin
+from typing import Any
+from urllib.parse import parse_qs, quote, urljoin, urlsplit
 
-from openstack import connection
+from keystoneauth1 import discover
+from keystoneauth1.adapter import Adapter
+from openstack import connection, utils
+from openstack.exceptions import SDKException
 
 from datadog_checks.base.utils.http_exceptions import (
     HTTPClientConnectionError,
     HTTPClientStatusError,
     HTTPClientTimeoutError,
 )
+from datadog_checks.base.utils.http_protocol import HTTPClient, HTTPResponse
 
 from .exceptions import (
     AuthenticationNeeded,
@@ -48,7 +54,7 @@ class ApiFactory(object):
             api = SimpleApi(logger, keystone_server_url, requests_wrapper, limit=paginated_limit)
             api.connect(user)
         else:
-            api = OpenstackSDKApi(logger)
+            api = OpenstackSDKApi(logger, requests_wrapper)
             api.connect(openstack_config_file_path, openstack_cloud_name)
 
         return api
@@ -96,10 +102,10 @@ class AbstractApi(object):
 
 
 class OpenstackSDKApi(AbstractApi):
-    def __init__(self, logger):
+    def __init__(self, logger: Logger, http: HTTPClient):
         super(OpenstackSDKApi, self).__init__(logger)
-
-        self.connection = None
+        self.http = http
+        self.connection: connection.Connection | None = None
         self.services = {}
         self.endpoints = {}
         self.projects = None
@@ -112,24 +118,23 @@ class OpenstackSDKApi(AbstractApi):
         # Raise error if the connection failed
         self.connection.authorize()
 
-    def _check_authentication(self):
+    def _get_connection(self) -> connection.Connection:
         if self.connection is None:
             raise AuthenticationNeeded()
+        return self.connection
 
     def _get_service(self, service_name):
-        self._check_authentication()
-
         if service_name not in self.services:
-            self.services[service_name] = self.connection.get_service(service_name)
+            self.services[service_name] = self._get_connection().get_service(service_name)
         return self.services[service_name]
 
     def _get_endpoint(self, service_name):
-        self._check_authentication()
+        sdk = self._get_connection()
 
         if service_name not in self.endpoints:
             try:
                 service_filter = {'service_id': self._get_service(service_name)['id']}
-                endpoints_list = self.connection.search_endpoints(filters=service_filter)
+                endpoints_list = sdk.search_endpoints(filters=service_filter)
 
                 if not endpoints_list:
                     return None
@@ -169,98 +174,182 @@ class OpenstackSDKApi(AbstractApi):
         return neutron_endpoint['links']['self']
 
     def get_projects(self):
-        self._check_authentication()
-
+        sdk = self._get_connection()
         if self.projects is None:
-            self.projects = self.connection.search_projects()
-
+            self.projects = sdk.search_projects()
         return self.projects
 
-    def get_project_limits(self, project_id):
-        self._check_authentication()
+    @staticmethod
+    def _data_url(proxy: Adapter, path: str) -> str:
+        # Use the same proxy as the SDK resource methods, not the Keystone endpoint records used for API health checks.
+        endpoint = proxy.get_endpoint()
+        if not endpoint:
+            raise SDKException(f'No endpoint found for {proxy.service_type}')
+        return f'{endpoint.rstrip("/")}/{path}'
 
-        # Raise exception if the project is not found
-        project_limits_raw = self.connection.get_compute_limits(project_id)
-        project_limits = project_limits_raw["properties"]
+    @staticmethod
+    def _microversion(proxy: Adapter, maximum: str | None = None) -> str | None:
+        return proxy.default_microversion or utils.maximum_supported_microversion(proxy, maximum)
 
-        # Used to convert the project_limits_raw key name
-        key_name_conversion = {
-            "max_personality": "maxPersonality",
-            "max_personality_size": "maxPersonalitySize",
-            "max_server_groups": "maxServerGroups",
-            "max_server_group_members": "maxServerGroupMembers",
-            "max_server_meta": "maxServerMeta",
-            "max_total_cores": "maxTotalCores",
-            "max_total_keypairs": "maxTotalKeypairs",
-            "max_total_instances": "maxTotalInstances",
-            "max_total_ram_size": "maxTotalRAMSize",
-            "total_cores_used": "totalCoresUsed",
-            "total_instances_used": "totalInstancesUsed",
-            "total_ram_used": "totalRAMUsed",
-            "total_server_groups_used": "totalServerGroupsUsed",
-        }
+    def _request(
+        self,
+        proxy: Adapter,
+        url: str,
+        *,
+        params: dict[str, Any] | None = None,
+        microversion: str | None = None,
+    ) -> HTTPResponse:
+        session = proxy.session
+        headers = {'Accept': 'application/json', **proxy.additional_headers}
+        if microversion:
+            headers['OpenStack-API-Version'] = f'{proxy.service_type} {microversion}'
+            if proxy.service_type == 'compute':
+                headers['X-OpenStack-Nova-API-Version'] = microversion
+        for attempt in range(2):
+            auth_headers = session.get_auth_headers() or {}
+            response = self.http.get(
+                url,
+                params=params,
+                extra_headers={**headers, **auth_headers},
+                verify=session.verify,
+                cert=session.cert,
+                timeout=session.timeout,
+            )
+            if response.status_code != 401 or attempt or not session.invalidate():
+                break
+            response.close()
+        response.raise_for_status()
+        return response
 
-        for raw_value, value in key_name_conversion.items():
-            project_limits[value] = project_limits_raw[raw_value]
+    def _get_collection(
+        self,
+        proxy: Adapter,
+        path: str,
+        key: str,
+        *,
+        params: dict[str, Any] | None = None,
+        max_microversion: str | None = None,
+    ) -> list[dict[str, Any]]:
+        url = self._data_url(proxy, path)
+        version = self._microversion(proxy, max_microversion)
+        filters = {name: value for name, value in (params or {}).items() if name not in ('limit', 'marker')}
+        query = params or {}
+        items = []
+        seen_links: set[str] = set()
+        seen_markers = {str(query['marker'])} if 'marker' in query else set()
+        while True:
+            response = self._request(proxy, url, params=query, microversion=version)
+            payload = response.json()
+            page = payload.get(key, [])
+            items.extend(page)
+            if not page:
+                return items
 
+            links = payload.get('links', payload.get(f'{key}_links')) or []
+            next_link = next((link['href'] for link in links if link.get('rel') == 'next' and 'href' in link), None)
+            next_link = next_link or payload.get('next') or response.links.get('next', {}).get('url')
+            if not next_link:
+                return items
+            # Nova and Neutron page the same collection by query. Keep the SDK-selected URL even if the link
+            # advertises a public hostname or a different path prefix.
+            next_params = parse_qs(urlsplit(next_link).query, keep_blank_values=True)
+            marker = next_params.get('marker', [''])[0]
+            if not next_params or marker in seen_markers or next_link in seen_links:
+                raise RetryLimitExceeded(f'Pagination did not advance for {path}')
+            seen_links.add(next_link)
+            if marker:
+                seen_markers.add(marker)
+            query = {**filters, **next_params}
+
+    def get_project_limits(self, project_id: str) -> dict[str, Any]:
+        sdk = self._get_connection()
+        identity = utils.ensure_service_version(sdk.identity, '3')
+        project = identity.find_project(project_id, ignore_missing=False)
+        compute = sdk.compute
+        response = self._request(
+            compute,
+            self._data_url(compute, 'limits'),
+            params={'tenant_id': project.id},
+            microversion=self._microversion(compute),
+        )
+        limits = response.json()['limits']['absolute']
         try:
-            network_quotas = self.connection.get_network_quotas(project_id, details=True)
+            network = sdk.network
+            path = f'quotas/{quote(project.id, safe="")}/details'
+            response = self._request(network, self._data_url(network, path), microversion=self._microversion(network))
+            floating_ips = response.json()['quota']['floatingip']
+            limits.update(totalFloatingIpsUsed=floating_ips['used'], maxTotalFloatingIps=floating_ips['limit'])
         except Exception:
             self.logger.exception('There was a problem getting network quotas')
-        else:
-            project_limits['totalFloatingIpsUsed'] = network_quotas['floatingip']['used']
-            project_limits['maxTotalFloatingIps'] = network_quotas['floatingip']['limit']
+        return limits
 
-        return project_limits
+    def get_os_hypervisors_detail(self) -> list[dict[str, Any]]:
+        return self._get_collection(
+            self._get_connection().compute, 'os-hypervisors/detail', 'hypervisors', max_microversion='2.88'
+        )
 
-    def get_os_hypervisors_detail(self):
-        self._check_authentication()
+    def get_os_hypervisor_uptime(self, hypervisor: dict[str, Any]) -> str | None:
+        if (uptime := hypervisor.get('uptime')) is not None:
+            return uptime
+        compute = self._get_connection().compute
+        if utils.supports_microversion(compute, '2.88'):
+            # Nova removed the separate uptime API in 2.88; the detail response now carries uptime.
+            return None
+        path = f'os-hypervisors/{quote(str(hypervisor["id"]), safe="")}/uptime'
+        response = self._request(
+            compute, self._data_url(compute, path), microversion=self._microversion(compute, '2.88')
+        )
+        return response.json().get('hypervisor', {}).get('uptime')
 
-        return self.connection.list_hypervisors()
+    def get_os_aggregates(self) -> list[dict[str, Any]]:
+        return self._get_collection(
+            self._get_connection().compute, 'os-aggregates', 'aggregates', max_microversion='2.81'
+        )
 
-    def get_os_hypervisor_uptime(self, hypervisor):
-        if hypervisor.uptime is None:
-            self._check_authentication()
-            self.connection.compute.get_hypervisor_uptime(hypervisor)
-        return hypervisor.uptime
+    def get_flavors_detail(self, query_params: dict[str, Any] | None) -> list[dict[str, Any]]:
+        flavors = self._get_collection(
+            self._get_connection().compute,
+            'flavors/detail',
+            'flavors',
+            params={'is_public': 'None'},
+            max_microversion='2.61',
+        )
+        return [
+            flavor for flavor in flavors if all(flavor.get(key) == val for key, val in (query_params or {}).items())
+        ]
 
-    def get_os_aggregates(self):
-        # Each aggregate is missing the 'uuid' attribute compared to what is returned by SimpleApi
-        self._check_authentication()
+    def get_networks(self) -> list[dict[str, Any]]:
+        networks = self._get_collection(self._get_connection().network, 'networks', 'networks')
+        for network in networks:
+            if 'project_id' in network:
+                network.setdefault('tenant_id', network['project_id'])
+        return networks
 
-        return self.connection.list_aggregates()
+    def get_servers_detail(self, query_params: dict[str, Any] | None) -> list[dict[str, Any]]:
+        servers = self._get_collection(
+            self._get_connection().compute,
+            'servers/detail',
+            'servers',
+            params={**(query_params or {}), 'all_tenants': True},
+            max_microversion='2.100',
+        )
+        for server in servers:
+            # Inline flavor details use a different wire key than the older flavor list used by the collector.
+            flavor = server.get('flavor') or {}
+            if 'ephemeral' in flavor:
+                flavor.setdefault('OS-FLV-EXT-DATA:ephemeral', flavor['ephemeral'])
+        return servers
 
-    def get_flavors_detail(self, query_params):
-        self._check_authentication()
-
-        return self.connection.search_flavors(filters=query_params)
-
-    def get_networks(self):
-        self._check_authentication()
-
-        return self.connection.list_networks()
-
-    def get_servers_detail(self, query_params):
-        # Each server is missing some attributes compared to what is returned by SimpleApi.
-        # They are all unused for the moment.
-        # SimpleApi:
-        # https://developer.openstack.org/api-ref/compute/?expanded=list-flavors-with-details-detail,list-servers-detailed-detail#list-servers-detailed
-        # OpenstackSDKApi:
-        # https://docs.openstack.org/openstacksdk/latest/user/connection.html#openstack.connection.Connection
-
-        self._check_authentication()
-
-        return self.connection.list_servers(detailed=True, all_projects=True, filters=query_params)
-
-    def get_server_diagnostics(self, server_id):
-        # With microversion 2.48 the format of server diagnostics changed
-        # https://docs.openstack.org/api-ref/compute/?expanded=show-server-diagnostics-detail
-        # With SimpleApi this method returns either the new or the old format depending on the hypervisor.
-        # Because openstacksdk only supports the new format, this method either returns the new format with new
-        # hypervisor, or an empty payload with older hypervisor.
-        self._check_authentication()
-
-        return self.connection.compute.get_server_diagnostics(server_id)
+    def get_server_diagnostics(self, server_id: str) -> dict[str, Any]:
+        compute = self._get_connection().compute
+        version = self._microversion(compute, '2.48')
+        path = f'servers/{quote(server_id, safe="")}/diagnostics'
+        response = self._request(compute, self._data_url(compute, path), microversion=version)
+        # The named-cloud SDK path exposed only the standardized diagnostics introduced in 2.48.
+        if version is None or not discover.version_match((2, 48), discover.normalize_version_number(version)):
+            return {}
+        payload = response.json()
+        return payload.get('diagnostics', payload)
 
 
 class SimpleApi(AbstractApi):

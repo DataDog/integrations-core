@@ -3,9 +3,10 @@
 # Licensed under a 3-clause BSD style license (see LICENSE)
 
 import json
+from collections.abc import Callable
 from pathlib import Path
 from typing import Any
-from urllib.parse import parse_qs, urlsplit
+from urllib.parse import urlsplit
 
 import pytest
 import yaml
@@ -14,136 +15,414 @@ from pytest_mock import MockerFixture
 from requests import PreparedRequest, Response, Session
 
 from datadog_checks.base.stubs.aggregator import AggregatorStub
+from datadog_checks.base.stubs.http import FakeHTTPClient, FakeHTTPResponse
+from datadog_checks.base.utils.http_protocol import HTTPHeaders
+from datadog_checks.openstack_controller import OpenStackControllerCheck
 from datadog_checks.openstack_controller.legacy.openstack_controller_legacy import OpenStackControllerLegacyCheck
 
 pytestmark = pytest.mark.unit
 
 KEYSTONE = 'https://identity.example.test/v3'
-NEUTRON = 'https://network.example.test/v2.0'
-OTHER_REGION = 'https://other-region.example.test/v2.0'
+NEUTRON = 'https://network.example.test/proxy/v2.0'
+NOVA = 'https://compute.example.test/proxy/v2.1/scope'
+PROJECT = {'id': 'monitored', 'name': 'workload'}
 
 
-@pytest.mark.parametrize('auth_method', ['password', 'application_credential'])
-def test_named_cloud_authenticates_and_collects_both_network_pages(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mocker: MockerFixture, aggregator: AggregatorStub, auth_method: str
-):
-    ca_file = tmp_path / 'ca.pem'
-    ca_file.touch()
-    if auth_method == 'password':
-        auth = {
-            'username': 'monitor-user',
-            'user_domain_name': 'Default',
-            'project_id': 'monitor-project',
-            'password': 'clouds-password',
-        }
-        secure_auth = {'password': 'fixture-password'}
-        expected_identity = {
-            'user': {'name': 'monitor-user', 'domain': {'name': 'Default'}, 'password': 'fixture-password'}
-        }
-    else:
-        auth = {'application_credential_id': 'fixture-id', 'application_credential_secret': 'clouds-secret'}
-        secure_auth = {'application_credential_secret': 'fixture-secret'}
-        expected_identity = {'id': 'fixture-id', 'secret': 'fixture-secret'}
-
-    monitor_cloud = {
-        'auth_type': 'v3password' if auth_method == 'password' else 'v3applicationcredential',
-        'auth': {'auth_url': KEYSTONE, **auth},
-        'region_name': 'RegionTwo',
-        'interface': 'internal',
-        'cacert': str(ca_file),
-    }
-    decoy_cloud = {**monitor_cloud, 'auth': {'auth_url': 'https://other-identity.example.test/v3', **auth}}
-    clouds = tmp_path / 'clouds.yaml'
-    clouds.write_text(
-        yaml.safe_dump({'clouds': {'decoy': decoy_cloud, 'monitor': monitor_cloud}}, sort_keys=False),
-        encoding='utf-8',
-    )
-    secure = tmp_path / 'secure.yaml'
-    secure.write_text(yaml.safe_dump({'clouds': {'monitor': {'auth': secure_auth}}}), encoding='utf-8')
-    default_clouds = tmp_path / 'default-clouds.yaml'
-    default_clouds.write_text('clouds: {}\n', encoding='utf-8')
-    monkeypatch.setenv('OS_CLIENT_CONFIG_FILE', str(default_clouds))
-    monkeypatch.setenv('OS_CLIENT_SECURE_FILE', str(secure))
-    monkeypatch.setattr(loader, 'SECURE_FILES', [])
-    monkeypatch.delenv('OS_CLOUD', raising=False)
-
-    catalog = [
-        {
-            'type': 'network',
-            'name': 'neutron',
-            'id': 'neutron',
-            'endpoints': [
-                {'id': 'other-region', 'region': 'RegionOne', 'interface': 'internal', 'url': OTHER_REGION},
-                {'id': 'other-interface', 'region': 'RegionTwo', 'interface': 'public', 'url': OTHER_REGION},
-                {'id': 'selected', 'region': 'RegionTwo', 'interface': 'internal', 'url': NEUTRON},
-            ],
-        }
-    ]
-    network_queries: list[dict[str, list[str]]] = []
-    auth_requests: list[dict[str, Any]] = []
-
-    def send(_session: Session, request: PreparedRequest, **options: Any) -> Response:
-        assert request.url is not None
-        url = urlsplit(request.url)
-        endpoint = f'{url.scheme}://{url.netloc}{url.path.rstrip("/")}'
-        response = Response()
-        response.request = request
-        response.url = request.url
-        response.status_code = 200
-        response.headers['Content-Type'] = 'application/json'
-        if request.method == 'POST' and endpoint == f'{KEYSTONE}/auth/tokens':
-            assert options['verify'] == str(ca_file)
-            auth_requests.append(json.loads(request.body)['auth'])
-            response.status_code = 201
-            response.headers['X-Subject-Token'] = 'fixture-scope'
-            payload = {
-                'token': {
-                    'methods': [auth_method],
-                    'expires_at': '2099-01-01T00:00:00Z',
-                    'project': {'id': 'monitor-project'},
-                    'catalog': catalog,
-                }
+@pytest.fixture
+def named_cloud(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mocker: MockerFixture
+) -> Callable[..., OpenStackControllerLegacyCheck]:
+    def configure(
+        *, auth_method: str = 'password', override: bool = False, max_microversion: str = '2.96'
+    ) -> OpenStackControllerLegacyCheck:
+        ca, cert, key = (tmp_path / name for name in ('ca.pem', 'client.pem', 'client-key.pem'))
+        for path in (ca, cert, key):
+            path.touch()
+        if auth_method == 'password':
+            auth = {
+                'username': 'monitor-user',
+                'user_domain_name': 'Default',
+                'project_id': 'scope',
+                'password': 'clouds-password',
             }
-        elif request.method == 'GET' and endpoint in (NEUTRON, NEUTRON.removesuffix('/v2.0')):
-            payload = {'versions': [{'id': 'v2.0', 'status': 'CURRENT', 'links': [{'rel': 'self', 'href': NEUTRON}]}]}
-        elif request.method == 'GET' and endpoint == f'{NEUTRON}/networks':
-            assert options['verify'] == str(ca_file)
-            assert request.headers['X-Auth-Token'] == 'fixture-scope'
-            query = parse_qs(url.query)
-            network_queries.append(query)
-            if 'marker' not in query:
-                network_id = 'network-one'
-                links = [{'rel': 'next', 'href': f'{NEUTRON}/networks?limit=1&marker=network-one'}]
-            else:
-                network_id = 'network-two'
-                links = []
-            payload = {'networks': [{'id': network_id, 'admin_state_up': True}], 'networks_links': links}
+            secure_auth = {'password': 'fixture-password'}
+            expected_identity = {
+                'user': {'name': 'monitor-user', 'domain': {'name': 'Default'}, 'password': 'fixture-password'}
+            }
         else:
-            pytest.fail(f'Unexpected OpenStack fixture request: {request.method} {endpoint}')
-        response._content = json.dumps(payload).encode()
-        return response
+            auth = {'application_credential_id': 'fixture-id', 'application_credential_secret': 'clouds-secret'}
+            secure_auth = {'application_credential_secret': 'fixture-secret'}
+            expected_identity = {'id': 'fixture-id', 'secret': 'fixture-secret'}
 
-    mocker.patch.object(Session, 'send', autospec=True, side_effect=send)
-    instance = {
-        'name': 'monitoring-check',
-        'openstack_cloud_name': 'monitor',
-        'openstack_config_file_path': str(clouds),
+        cloud = {
+            'auth_type': f'v3{auth_method.replace("_", "")}',
+            'auth': {'auth_url': KEYSTONE, **auth},
+            'region_name': 'RegionTwo',
+            'interface': 'internal',
+            'cacert': str(ca),
+            'cert': str(cert),
+            'key': str(key),
+            'api_timeout': 4.5,
+        }
+        if override:
+            cloud.update(compute_endpoint_override=NOVA, network_endpoint_override=NEUTRON, network_api_version='2')
+        decoy = {**cloud, 'auth': {'auth_url': 'https://other-identity.example.test/v3', **auth}}
+        clouds = tmp_path / 'clouds.yaml'
+        clouds.write_text(
+            yaml.safe_dump({'clouds': {'decoy': decoy, 'monitor': cloud}}, sort_keys=False), encoding='utf-8'
+        )
+        secure = tmp_path / 'secure.yaml'
+        secure.write_text(yaml.safe_dump({'clouds': {'monitor': {'auth': secure_auth}}}), encoding='utf-8')
+        default_clouds = tmp_path / 'default-clouds.yaml'
+        default_clouds.write_text('clouds: {}\n', encoding='utf-8')
+        monkeypatch.setenv('OS_CLIENT_CONFIG_FILE', str(default_clouds))
+        monkeypatch.setenv('OS_CLIENT_SECURE_FILE', str(secure))
+        monkeypatch.delenv('OS_CLOUD', raising=False)
+        monkeypatch.setattr(loader, 'SECURE_FILES', [str(secure)])
+        monkeypatch.setattr(loader, 'VENDOR_FILES', [])
+
+        catalog = []
+        for service, name, endpoint in [('compute', 'nova', NOVA), ('network', 'neutron', NEUTRON)]:
+            catalog_endpoint = endpoint.replace('.example.test', '-catalog.example.test') if override else endpoint
+            catalog.append(
+                {
+                    'type': service,
+                    'name': name,
+                    'id': name,
+                    'endpoints': [
+                        {'id': label, 'region': region, 'interface': interface, 'url': url}
+                        for label, region, interface, url in [
+                            ('wrong-region-first', 'RegionOne', 'internal', 'https://region-one.example.test'),
+                            ('wrong-interface-first', 'RegionTwo', 'public', 'https://public.example.test'),
+                            ('selected', 'RegionTwo', 'internal', catalog_endpoint),
+                            ('wrong-interface-last', 'RegionTwo', 'admin', 'https://admin.example.test'),
+                            ('wrong-region-last', 'RegionThree', 'internal', 'https://region-three.example.test'),
+                        ]
+                    ],
+                }
+            )
+        catalog.append(
+            {
+                'type': 'identity',
+                'name': 'keystone',
+                'id': 'keystone',
+                'endpoints': [{'id': 'identity', 'region': 'RegionTwo', 'interface': 'internal', 'url': KEYSTONE}],
+            }
+        )
+        # Nova can advertise a projectless API URL for a catalog URL scoped to a project.
+        nova_version = NOVA.rsplit('/', 1)[0]
+        discovery = {
+            KEYSTONE: {'id': 'v3.14', 'status': 'stable', 'links': [{'rel': 'self', 'href': KEYSTONE}]},
+            NEUTRON: {'id': 'v2.0', 'status': 'CURRENT', 'links': [{'rel': 'self', 'href': NEUTRON}]},
+            nova_version: {
+                'id': 'v2.1',
+                'status': 'CURRENT',
+                'min_version': '2.1',
+                'version': max_microversion,
+                'links': [{'rel': 'self', 'href': nova_version}],
+            },
+        }
+        auth_count = 0
+
+        # The SDK still uses Requests for auth, version discovery and Keystone resource lookups.
+        def send(_session: Session, request: PreparedRequest, **options: Any) -> Response:
+            nonlocal auth_count
+            assert request.url is not None
+            url = urlsplit(request.url)
+            endpoint = f'{url.scheme}://{url.netloc}{url.path.rstrip("/")}'
+            response = Response()
+            response.request = request
+            response.url = request.url
+            response.status_code = 200
+            response.headers['Content-Type'] = 'application/json'
+            assert (options['verify'], options['cert'], options['timeout']) == (str(ca), (str(cert), str(key)), 4.5)
+            if request.method == 'POST' and endpoint == f'{KEYSTONE}/auth/tokens':
+                auth_count += 1
+                expected_auth = {'identity': {'methods': [auth_method], auth_method: expected_identity}}
+                if auth_method == 'password':
+                    expected_auth['scope'] = {'project': {'id': 'scope'}}
+                assert json.loads(request.body)['auth'] == expected_auth
+                response.status_code = 201
+                response.headers['X-Subject-Token'] = f'fixture-token-{auth_count}'
+                payload = {
+                    'token': {
+                        'methods': [auth_method],
+                        'expires_at': '2099-01-01T00:00:00Z',
+                        'project': {'id': 'scope'},
+                        'catalog': catalog,
+                    }
+                }
+            elif endpoint in discovery or endpoint == NOVA:
+                payload = {'version': discovery[nova_version if endpoint == NOVA else endpoint]}
+            elif endpoint in (
+                KEYSTONE.removesuffix('/v3'),
+                NEUTRON.removesuffix('/v2.0'),
+                nova_version.rsplit('/', 1)[0],
+            ):
+                version_url = next(service for service in discovery if service.startswith(f'{endpoint}/'))
+                payload = {'versions': [discovery[version_url]]}
+            elif endpoint == f'{KEYSTONE}/projects':
+                assert request.headers['X-Auth-Token'] == f'fixture-token-{auth_count}'
+                payload = {'projects': [PROJECT]}
+            elif endpoint == f'{KEYSTONE}/projects/{PROJECT["id"]}':
+                assert request.headers['X-Auth-Token'] == f'fixture-token-{auth_count}'
+                payload = {'project': PROJECT}
+            elif endpoint in (f'{KEYSTONE}/services/nova', f'{KEYSTONE}/services/neutron'):
+                name = url.path.rsplit('/', 1)[-1]
+                payload = {
+                    'service': {'id': name, 'name': name, 'type': {'nova': 'compute', 'neutron': 'network'}[name]}
+                }
+            elif endpoint == f'{KEYSTONE}/endpoints':
+                payload = {
+                    'endpoints': [
+                        {
+                            'id': f'{name}-endpoint',
+                            'service_id': name,
+                            'interface': 'public',
+                            'links': {'self': f'{KEYSTONE}/endpoints/{name}-endpoint'},
+                        }
+                        for name in ('nova', 'neutron')
+                    ]
+                }
+            else:
+                pytest.fail(f'Unexpected SDK request: {request.method} {endpoint}')
+            response._content = json.dumps(payload).encode()
+            return response
+
+        mocker.patch.object(Session, 'send', autospec=True, side_effect=send)
+        instance = {
+            'name': 'monitoring-check',
+            'openstack_cloud_name': 'monitor',
+            'openstack_config_file_path': str(clouds),
+            'tags': ['team:fixture'],
+        }
+        return OpenStackControllerCheck('openstack_controller', {}, [instance])
+
+    return configure
+
+
+@pytest.mark.parametrize(
+    ('auth_method', 'override'), [('password', False), ('application_credential', False), ('password', True)]
+)
+def test_named_cloud_authenticates_and_collects_both_network_pages(
+    named_cloud: Callable[..., OpenStackControllerLegacyCheck],
+    fake_http: FakeHTTPClient,
+    dd_run_check: Callable[..., None],
+    aggregator: AggregatorStub,
+    mocker: MockerFixture,
+    tmp_path: Path,
+    auth_method: str,
+    override: bool,
+):
+    """Both network checks would be lost if endpoint selection, TLS or token retry broke the paginated run."""
+    check = named_cloud(auth_method=auth_method, override=override)
+    check.instance['collect_project_metrics'] = False
+    mocker.patch.object(check, 'populate_servers_cache', return_value={})
+    mocker.patch.object(check, 'collect_hypervisors_metrics')
+    for network_id, is_up in [('network-one', True), ('network-two', False)]:
+        first_page = network_id == 'network-one'
+        next_link = 'https://public.example.test/v2.0/networks?limit=1&marker=network-one'
+        if not first_page:
+            fake_http.register_response('GET', f'{NEUTRON}/networks', FakeHTTPResponse(status_code=401), once=True)
+        fake_http.register_response(
+            'GET',
+            f'{NEUTRON}/networks',
+            FakeHTTPResponse(
+                json_result={
+                    'networks': [
+                        {
+                            'id': network_id,
+                            'name': 'fixture',
+                            'admin_state_up': is_up,
+                            'tenant_id' if first_page else 'project_id': PROJECT['id'],
+                        }
+                    ],
+                    'networks_links': [{'rel': 'next', 'href': next_link}] if first_page else [],
+                }
+            ),
+            once=True,
+        )
+
+    dd_run_check(check)
+
+    fake_http.assert_all_responses_consumed()
+    assert len(fake_http.requests) == 3
+    assert [req.options.get('params') or {} for req in fake_http.requests] == [
+        {},
+        {'limit': ['1'], 'marker': ['network-one']},
+        {'limit': ['1'], 'marker': ['network-one']},
+    ]
+    assert [req.options['extra_headers']['X-Auth-Token'] for req in fake_http.requests] == [
+        'fixture-token-1',
+        'fixture-token-1',
+        'fixture-token-2',
+    ]
+    for req in fake_http.requests:
+        assert req.options['verify'] == str(tmp_path / 'ca.pem')
+        assert req.options['cert'] == (str(tmp_path / 'client.pem'), str(tmp_path / 'client-key.pem'))
+        assert req.options['timeout'] == 4.5
+    for service in ('keystone', 'nova', 'neutron'):
+        aggregator.assert_service_check(
+            f'openstack.{service}.api.up',
+            status=check.OK,
+            tags=[f'keystone_server: {KEYSTONE}', 'team:fixture'],
+            count=1,
+        )
+    for network_id, status in [('network-one', check.OK), ('network-two', check.CRITICAL)]:
+        aggregator.assert_service_check(
+            'openstack.neutron.network.up',
+            status=status,
+            tags=[f'network:{network_id}', 'network_name:fixture', 'tenant_id:monitored', 'team:fixture'],
+            count=1,
+        )
+
+
+@pytest.mark.parametrize('max_microversion', ['2.46', '2.96'])
+def test_named_cloud_collects_project_and_compute_metrics(
+    named_cloud: Callable[..., OpenStackControllerLegacyCheck],
+    fake_http: FakeHTTPClient,
+    dd_run_check: Callable[..., None],
+    aggregator: AggregatorStub,
+    record_http_get_headers: list[tuple[str, HTTPHeaders]],
+    max_microversion: str,
+):
+    """Versioning, filters or resource-shape mistakes can silently drop limits, load or server enrichment."""
+    check = named_cloud(max_microversion=max_microversion, override=max_microversion == '2.96')
+    check.instance['collect_network_metrics'] = False
+    check.instance['exclude_server_ids'] = ['excluded']
+    old = max_microversion == '2.46'
+    flavor = {'disk': 20, 'vcpus': 2, 'ram': 4096}
+    server = {
+        'id': 'vm',
+        'name': 'vm-name',
+        'tenant_id': PROJECT['id'],
+        'status': 'ACTIVE',
+        'OS-EXT-SRV-ATTR:hypervisor_hostname': 'hypervisor.example.test',
+        'OS-EXT-AZ:availability_zone': 'zone',
+        'flavor': {'id': 'small'} if old else {**flavor, 'ephemeral': 3, 'swap': 0, 'original_name': 'small'},
     }
-    check = OpenStackControllerLegacyCheck('openstack_controller', {}, [instance])
+    uptime = ' 16:53:48 up 1 day, 21:34,  3 users,  load average: 0.04, 0.14, 0.19\n'
+    hypervisor = {
+        'id': 'hv',
+        'hypervisor_hostname': 'hypervisor.example.test',
+        'hypervisor_type': 'QEMU',
+        'status': 'enabled',
+        'state': 'up',
+    }
+    if old:
+        hypervisor['vcpus'] = 4
+    else:
+        hypervisor['uptime'] = uptime
+    initial_query = {'all_tenants': True, 'status': 'ACTIVE'}
+    responses = [
+        (f'{NOVA}/limits', {'limits': {'absolute': {'maxTotalInstances': 8, 'totalRAMUsed': 4096}}}),
+        (f'{NEUTRON}/quotas/monitored/details', {'quota': {'floatingip': {'used': 2, 'limit': 7, 'reserved': 1}}}),
+        (
+            f'{NOVA}/servers/detail',
+            {
+                'servers': [{**server, 'id': 'excluded'}],
+                'servers_links': [{'rel': 'next', 'href': '?limit=1&marker=excluded'}],
+            },
+        ),
+        (f'{NOVA}/servers/detail', {'servers': [server], 'servers_links': []}),
+        (f'{NOVA}/os-hypervisors/detail', {'hypervisors': [hypervisor]}),
+        (
+            f'{NOVA}/os-aggregates',
+            {
+                'aggregates': [
+                    {
+                        'id': 12,
+                        'name': 'aggregate',
+                        'availability_zone': 'aggregate-zone',
+                        'hosts': ['hypervisor.example.test'],
+                    }
+                ]
+            },
+        ),
+    ]
+    diagnostics = {'cpu0_time': 123} if old else {'num_cpus': 2, 'cpu_details': []}
+    diagnostics_url = f'{NOVA}/servers/vm/diagnostics'
+    for _ in range(2):
+        fake_http.register_response('GET', diagnostics_url, FakeHTTPResponse(json_result=diagnostics), once=True)
+    if old:
+        responses += [
+            (f'{NOVA}/os-hypervisors/hv/uptime', {'hypervisor': {'id': 'hv', 'uptime': uptime}}),
+            (
+                f'{NOVA}/flavors/detail',
+                {'flavors': [{'id': 'small', **flavor, 'OS-FLV-EXT-DATA:ephemeral': 3, 'swap': ''}]},
+            ),
+        ]
+    for uri, payload in responses:
+        # Aggregate enrichment is read by more than one legacy collector.
+        fake_http.register_response(
+            'GET', uri, FakeHTTPResponse(json_result=payload), once=not uri.endswith('/os-aggregates')
+        )
 
-    # The preliminary URL lookup disables environment overrides; SDK authentication does not.
-    with monkeypatch.context() as lookup:
-        lookup.setattr(loader, 'SECURE_FILES', [str(secure)])
-        keystone_url = check._get_keystone_server_url(instance)
-    assert keystone_url == KEYSTONE
+    dd_run_check(check)
 
-    check.init_api(instance, keystone_url, [])
-    check.collect_networks_metrics([], [], [])
+    assert check.get_server_diagnostics('vm') == ({} if old else diagnostics)
+    fake_http.assert_all_responses_consumed()
+    assert [r.options['params'] for r in fake_http.requests if r.url == f'{NOVA}/limits'] == [
+        {'tenant_id': 'monitored'}
+    ]
+    assert [r.options['params'] for r in fake_http.requests if r.url == f'{NOVA}/servers/detail'] == [
+        initial_query,
+        {**initial_query, 'limit': ['1'], 'marker': ['excluded']},
+    ]
+    versions = {
+        '/servers/detail': max_microversion,
+        '/servers/vm/diagnostics': '2.46' if old else '2.48',
+        '/os-hypervisors/detail': '2.46' if old else '2.88',
+        '/os-hypervisors/hv/uptime': '2.46',
+        '/os-aggregates': '2.46' if old else '2.81',
+        '/flavors/detail': '2.46',
+    }
+    for uri, headers in record_http_get_headers:
+        assert headers['X-Auth-Token'] == 'fixture-token-1'
+        version = versions.get(uri.removeprefix(NOVA))
+        assert headers.get('OpenStack-API-Version') == (f'compute {version}' if version else None)
+        assert headers.get('X-OpenStack-Nova-API-Version') == version
+    project_tags = ['tenant_id:monitored', 'project_name:workload', 'team:fixture']
+    for metric, value in [
+        ('max_total_instances', 8),
+        ('total_ram_used', 4096),
+        ('total_floating_ips_used', 2),
+        ('max_total_floating_ips', 7),
+    ]:
+        aggregator.assert_metric(f'openstack.nova.limits.{metric}', value=value, tags=project_tags, count=1)
+    aggregator.assert_service_check('openstack.nova.hypervisor.up', status=check.OK, hostname='hypervisor.example.test')
+    aggregator.assert_metric('openstack.nova.hypervisor_load.1', value=0.04, count=1)
+    aggregator.assert_metric('openstack.nova.server.cpu0_time', count=0)
+    for metric, value in [('disk', 20), ('vcpus', 2), ('ram', 4096), ('ephemeral', 3), ('swap', 0)]:
+        aggregator.assert_metric(
+            f'openstack.nova.server.flavor.{metric}',
+            value=value,
+            hostname='vm',
+            count=1,
+            tags=[
+                'nova_managed_server',
+                'server_name:vm-name',
+                'aggregate:aggregate',
+                'availability_zone:zone',
+                'availability_zone:aggregate-zone',
+                'project_name:workload',
+                'hypervisor:hypervisor.example.test',
+                'team:fixture',
+            ],
+        )
+    assert check.get_external_host_tags() == [
+        (
+            'vm-name',
+            {'openstack': ['aggregate:aggregate', 'availability_zone:aggregate-zone', 'availability_zone:zone']},
+        )
+    ]
 
-    expected_auth = {'identity': {'methods': [auth_method], auth_method: expected_identity}}
-    if auth_method == 'password':
-        expected_auth['scope'] = {'project': {'id': 'monitor-project'}}
-    assert auth_requests == [expected_auth]
-    assert network_queries == [{}, {'limit': ['1'], 'marker': ['network-one']}]
-    for network_id in ('network-one', 'network-two'):
-        aggregator.assert_service_check('openstack.neutron.network.up', tags=[f'network:{network_id}'], count=1)
+    changes_since = '2026-12-01T00:00:00Z'
+    fake_http.register_response(
+        'GET',
+        f'{NOVA}/servers/detail',
+        FakeHTTPResponse(json_result={'servers': [{**server, 'status': 'SHUTOFF'}]}),
+        once=True,
+    )
+    assert check.update_servers_cache(check.servers_cache['servers'], {'monitored': 'workload'}, changes_since) == {}
+    assert fake_http.requests[-1].options['params'] == {'all_tenants': True, 'changes-since': changes_since}
