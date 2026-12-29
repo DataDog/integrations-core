@@ -1,0 +1,1 @@
+Only include known diagnostic options in the initialization health event, instead of the whole instance config.
