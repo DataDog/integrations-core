@@ -80,6 +80,12 @@ See [service_checks.json][8] for a list of service checks provided by this integ
 
 ## Troubleshooting
 
+### TLS errors in legacy named-cloud mode
+
+With the Requests backend, normal Nova and Neutron data requests honor the process's proxy environment settings. After a TLS error, the shared HTTP client may open a separate, direct TLS connection to the service to read its certificate. That probe does not use the HTTP proxy. The client may then fetch missing intermediate certificates from issuer URLs and retry the original request. Keystone authentication and endpoint discovery still use the OpenStack SDK, which does not perform this recovery.
+
+For proxy-only deployments, configure the service to present the leaf certificate and all required intermediates so verification does not depend on the recovery probe. The integration does not expose a setting to disable this recovery.
+
 Need help? Contact [Datadog support][9].
 
 ## Further Reading
