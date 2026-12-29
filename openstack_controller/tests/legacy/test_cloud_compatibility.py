@@ -3,13 +3,18 @@
 # Licensed under a 3-clause BSD style license (see LICENSE)
 
 import json
+import ssl
 from collections.abc import Callable
 from pathlib import Path
+from shutil import copyfile
 from typing import Any
 from urllib.parse import urlsplit
 
+import certifi
 import pytest
 import yaml
+from keystoneauth1.adapter import Adapter
+from keystoneauth1.session import Session as KeystoneSession
 from openstack.config import loader
 from pytest_mock import MockerFixture
 from requests import PreparedRequest, Response, Session
@@ -19,6 +24,7 @@ from datadog_checks.base.stubs.http import FakeHTTPClient, FakeHTTPResponse
 from datadog_checks.base.utils.http_exceptions import HTTPClientStatusError
 from datadog_checks.base.utils.http_protocol import HTTPHeaders
 from datadog_checks.openstack_controller import OpenStackControllerCheck
+from datadog_checks.openstack_controller.legacy.api import OpenstackSDKApi
 from datadog_checks.openstack_controller.legacy.openstack_controller_legacy import OpenStackControllerLegacyCheck
 
 pytestmark = pytest.mark.unit
@@ -345,6 +351,70 @@ def test_named_cloud_bounds_redirect_chain(
     with pytest.raises(HTTPClientStatusError):
         check.get_networks()
     assert len(fake_http.requests) == 31
+
+
+@pytest.mark.parametrize(
+    ('verify', 'requests_bundle', 'expected_bundle'),
+    [
+        (True, True, 'requests'),
+        (True, False, 'curl'),
+        ('explicit', True, 'explicit'),
+        (False, True, None),
+    ],
+)
+def test_named_cloud_applies_ca_precedence_to_real_shared_client(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    mocker: MockerFixture,
+    verify: bool | str,
+    requests_bundle: bool,
+    expected_bundle: str | None,
+):
+    """The shared HTTP client's managed TLS context must use the cloud's effective CA settings."""
+    bundles = {}
+    for name in ('explicit', 'requests', 'curl'):
+        path = tmp_path / f'{name}.pem'
+        copyfile(certifi.where(), path)
+        bundles[name] = str(path)
+    monkeypatch.setenv('CURL_CA_BUNDLE', bundles['curl'])
+    if requests_bundle:
+        monkeypatch.setenv('REQUESTS_CA_BUNDLE', bundles['requests'])
+    else:
+        monkeypatch.delenv('REQUESTS_CA_BUNDLE', raising=False)
+
+    check = OpenStackControllerLegacyCheck('openstack_controller', {}, [{}])
+    session = KeystoneSession(verify=bundles[verify] if isinstance(verify, str) else verify)
+    mocker.patch.object(session, 'get_auth_headers', return_value={'X-Auth-Token': 'fixture-scope'})
+    api = OpenstackSDKApi(check.log, check.http)
+    api.connection = mocker.Mock(network=Adapter(session, service_type='network', endpoint_override=NEUTRON))
+    load_cas = ssl.SSLContext.load_verify_locations
+    loaded_bundles: dict[ssl.SSLContext, str | None] = {}
+
+    def load_bundle(
+        context: ssl.SSLContext, cafile: str | None = None, capath: str | None = None, cadata: str | bytes | None = None
+    ) -> None:
+        loaded_bundles[context] = cafile
+        load_cas(context, cafile, capath, cadata)
+
+    monkeypatch.setattr(ssl.SSLContext, 'load_verify_locations', load_bundle)
+
+    def send(http_session: Session, request: PreparedRequest, **_options: Any) -> Response:
+        assert request.url == f'{NEUTRON}/networks'
+        context = http_session.get_adapter(request.url).ssl_context
+        if expected_bundle is None:
+            assert context.verify_mode == ssl.CERT_NONE
+        else:
+            assert context.verify_mode == ssl.CERT_REQUIRED
+            assert loaded_bundles.get(context) == bundles[expected_bundle]
+        response = Response()
+        response.request = request
+        response.url = request.url
+        response.status_code = 200
+        response._content = b'{"networks": [{"id": "trusted-network"}]}'
+        return response
+
+    mocker.patch.object(Session, 'send', autospec=True, side_effect=send)
+    assert api.get_networks() == [{'id': 'trusted-network'}]
 
 
 @pytest.mark.parametrize('max_microversion', ['2.46', '2.96'])

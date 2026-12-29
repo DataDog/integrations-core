@@ -229,6 +229,10 @@ class OpenstackSDKApi(AbstractApi):
         microversion: str | None = None,
     ) -> HTTPResponse:
         session = proxy.session
+        verify = session.verify
+        if verify is True or verify is None:
+            # A managed TLS context needs the CA path before Requests merges environment settings.
+            verify = environ.get('REQUESTS_CA_BUNDLE') or environ.get('CURL_CA_BUNDLE') or verify
         headers = {'Accept': 'application/json', **proxy.additional_headers}
         if microversion:
             headers['OpenStack-API-Version'] = f'{proxy.service_type} {microversion}'
@@ -242,7 +246,7 @@ class OpenstackSDKApi(AbstractApi):
                 url,
                 params=params,
                 extra_headers={**headers, **auth_headers},
-                verify=session.verify,
+                verify=verify,
                 cert=session.cert,
                 timeout=session.timeout,
                 allow_redirects=False,
