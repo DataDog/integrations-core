@@ -48,6 +48,12 @@ STALE_SNAPSHOT_SECONDS = 3 * SNAPSHOT_UPDATE_INTERVAL
 # received on every new subscription, so only sources that MQ no longer has anything for are forgotten.
 SUBMITTED_SNAPSHOT_TTL_SECONDS = 24 * 60 * 60
 
+# Resource counts that cover a single statistics interval, rather than the time since the integration server started.
+# https://www.ibm.com/docs/en/app-connect/12.0?topic=data-jdbc-connection-pools
+INTERVAL_RESOURCE_COUNTS = {
+    'JDBCConnectionPools': ('CumulativeRequests', 'CumulativeDelayedRequests', 'CumulativeTimedOutRequests'),
+}
+
 # Reason codes after which the connection handle is unusable: retrying on the same handle never recovers.
 FATAL_CONNECTION_REASONS = frozenset(
     reason
@@ -101,30 +107,6 @@ def _get_identity(data: dict, keys: tuple[str, ...]) -> tuple[str, ...] | None:
         return None
 
     return values
-
-
-class CombinedMetrics:
-    """
-    Takes the place of the check to combine the metrics of several snapshots: counts are summed, and other values are
-    taken from the newest snapshot.
-    """
-
-    def __init__(self):
-        self._metrics = {}
-
-    def count(self, name, value, tags=None):
-        key = ('count', name, tuple(tags or ()))
-        self._metrics[key] = _add_counts(self._metrics.get(key), value)
-
-    def gauge(self, name, value, tags=None):
-        self._metrics[('gauge', name, tuple(tags or ()))] = value
-
-    def rate(self, name, value, tags=None):
-        self._metrics[('rate', name, tuple(tags or ()))] = value
-
-    def submit(self, check) -> None:
-        for (method, name, tags), value in self._metrics.items():
-            getattr(check, method)(name, value, tags=list(tags))
 
 
 class Subscription(ABC):
@@ -489,20 +471,39 @@ class ResourceStatisticsSubscription(Subscription):
     def get_snapshot_identity(self, message: dict) -> tuple[str, ...] | None:
         return _get_identity(message['ResourceStatistics'], ('endDate', 'endTime', 'startDate', 'startTime'))
 
-    def combine(self, previous, message: dict) -> list[dict]:
-        # Every snapshot is kept: each covers its own interval of the count metrics.
-        return [*(previous or ()), message]
+    def combine(self, previous: dict | None, message: dict) -> dict:
+        """
+        Take the newest snapshot, with the counts that cover a single interval summed over the snapshots.
 
-    def submit_message(self, message: list[dict]) -> None:
-        # Which metrics are counts is up to each resource's `submit`, so the snapshots are combined by submitting them
-        # to `CombinedMetrics` first. Submitting each to the check would distort rates, which need one sample per run.
-        combined = CombinedMetrics()
-        for snapshot in message:
-            self._submit_snapshot(combined, snapshot)
+        Most resource counts are totals since the integration server started, which only the newest snapshot has right.
+        """
+        if previous is None:
+            return message
 
-        combined.submit(self.check)
+        earlier = {
+            (resource.get('name'), identifier.get('name', index)): identifier
+            for resource in previous['ResourceStatistics'].get('ResourceType', ())
+            if resource.get('name') in INTERVAL_RESOURCE_COUNTS
+            for index, identifier in enumerate(resource.get('resourceIdentifier', ()))
+        }
+        resource_types = []
+        for resource in message['ResourceStatistics'].get('ResourceType', ()):
+            interval_counts = INTERVAL_RESOURCE_COUNTS.get(resource.get('name'), ())
+            if interval_counts:
+                identifiers = []
+                for index, identifier in enumerate(resource.get('resourceIdentifier', ())):
+                    earlier_identifier = earlier.get((resource['name'], identifier.get('name', index)), {})
+                    identifier = dict(identifier)
+                    for metric in interval_counts:
+                        if metric in identifier:
+                            identifier[metric] = _add_counts(earlier_identifier.get(metric), identifier[metric])
+                    identifiers.append(identifier)
+                resource = {**resource, 'resourceIdentifier': identifiers}
+            resource_types.append(resource)
 
-    def _submit_snapshot(self, check, message: dict) -> None:
+        return {**message, 'ResourceStatistics': {**message['ResourceStatistics'], 'ResourceType': resource_types}}
+
+    def submit_message(self, message: dict) -> None:
         """
         https://www.ibm.com/docs/en/app-connect/12.0?topic=data-example-xml-publication-resource-statistics
         """
@@ -530,7 +531,7 @@ class ResourceStatisticsSubscription(Subscription):
                         )
                         continue
 
-                    resource.submit(check, metric, value, tags)
+                    resource.submit(self.check, metric, value, tags)
 
 
 class FlowMonitoringSubscription(Subscription):

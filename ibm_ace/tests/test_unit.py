@@ -718,7 +718,7 @@ def test_slow_subscription_open_does_not_shorten_the_read_of_queued_messages(
     aggregator.assert_metric('ibm_ace.MessageFlow.TotalInputMessages', value=13, count=1)
 
 
-def resource_payload(end_time, requests, pool_size, gc_seconds):
+def resource_payload(end_time, requests, pool_size, gc_seconds, gc_collections):
     statistics = {
         'ResourceStatistics': {
             'brokerLabel': 'node',
@@ -734,7 +734,16 @@ def resource_payload(end_time, requests, pool_size, gc_seconds):
                         {'name': 'pool', 'CumulativeRequests': requests, 'ActualSizeOfPool': pool_size},
                     ],
                 },
-                {'name': 'JVM', 'resourceIdentifier': [{'name': 'summary', 'CumulativeGCTimeInSeconds': gc_seconds}]},
+                {
+                    'name': 'JVM',
+                    'resourceIdentifier': [
+                        {
+                            'name': 'summary',
+                            'CumulativeGCTimeInSeconds': gc_seconds,
+                            'CumulativeNumberOfGCCollections': gc_collections,
+                        },
+                    ],
+                },
             ],
         }
     }
@@ -743,17 +752,19 @@ def resource_payload(end_time, requests, pool_size, gc_seconds):
 
 @pytest.mark.usefixtures('budget_spent')
 def test_resource_snapshots_of_one_server_in_a_run_are_combined(dd_run_check, aggregator, mq, instance):
-    # With `persist_connections: true`, several snapshots of a server can be queued, each with its own interval counts.
+    # With `persist_connections: true`, several snapshots of a server can be queued.
     mq.Subscription.return_value.get.side_effect = [
-        resource_payload('14:00:20', 8, 3, 10),
-        resource_payload('14:00:40', 5, 4, 12),
+        resource_payload('14:00:20', 8, 3, 10, 100),
+        resource_payload('14:00:40', 5, 4, 12, 101),
         NO_MSG_AVAILABLE,
     ]
     dd_run_check(IbmAceCheck('ibm_ace', {}, [{**instance, 'message_flows': False}]))
 
+    # Requests are counted per interval, so both snapshots' are added up.
     aggregator.assert_metric('ibm_ace.JDBCConnectionPools.CumulativeRequests', value=13, count=1)
+    # The number of collections is a total since the integration server started: the newest is right.
+    aggregator.assert_metric('ibm_ace.JVM.CumulativeNumberOfGCCollections', value=101, count=1)
     aggregator.assert_metric('ibm_ace.JDBCConnectionPools.ActualSizeOfPool', value=4, count=1)
-    # A rate needs a single sample per run: the newest.
     aggregator.assert_metric('ibm_ace.JVM.GCTime', count=1)
 
 
