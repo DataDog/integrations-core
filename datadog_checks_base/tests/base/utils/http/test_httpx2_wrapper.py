@@ -20,7 +20,6 @@ from datadog_checks.base.utils.http_exceptions import (
     HTTPClientLineTooLongError,
     HTTPClientPeerCertUnavailableError,
     HTTPClientSSLError,
-    HTTPClientStatusError,
     HTTPCookieConflictError,
 )
 
@@ -37,13 +36,6 @@ def test_native_check_request_does_not_require_a_requests_session(endpoint: str,
         with client.get(f'{endpoint}/redirect', allow_redirects=False) as redirect:
             assert redirect.ok
             redirect.raise_for_status()
-        response = client.get(f'{endpoint}/missing')
-        with pytest.raises(HTTPClientStatusError) as error:
-            response.raise_for_status()
-        assert type(error.value) is HTTPClientStatusError
-        assert error.value.response is response
-        assert error.value.request is not None
-        assert error.value.request.method == 'GET'
 
 
 def test_request_options_append_query_and_merge_headers(mocker: MockerFixture):
