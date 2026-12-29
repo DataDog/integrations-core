@@ -88,6 +88,13 @@ Some options can be set globally in `init_config` (with `instances` taking prece
 For complete documentation of every option, see the associated configuration templates for the
 [instances][config-spec-template-instances-http] and [init_config][config-spec-template-init-config-http] sections.
 
+### Disable TLS issuer recovery for a check client
+
+Use `self.create_http_client(tls_issuer_recovery=False)` when a client should report TLS errors without opening a
+separate connection to look for missing issuer certificates or retrying with recovered certificates. This applies only
+to that client. It does not disable TLS verification or change which certificates the client uses. Recovery stays enabled
+by default, and the option is not an instance YAML setting. The `fake_http` fixture records it in `created_clients`.
+
 ### Advanced TLS options
 
 These keyword arguments are for base utilities that call the module-level

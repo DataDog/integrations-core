@@ -74,6 +74,7 @@ class RecordedClient:
     instance: Mapping[str, Any] = field(default_factory=dict)
     init_config: Mapping[str, Any] = field(default_factory=dict)
     remapper: Mapping[str, Any] = field(default_factory=dict)
+    tls_issuer_recovery: bool = True
 
     def __post_init__(self) -> None:
         object.__setattr__(self, 'instance', _snapshot_options(self.instance))
@@ -315,13 +316,19 @@ class FakeHTTPClient:
         instance: Mapping[str, Any] | None = None,
         init_config: Mapping[str, Any] | None = None,
         remapper: Mapping[str, Any] | None = None,
+        tls_issuer_recovery: bool = True,
     ) -> FakeHTTPClient:
         """Create an isolated client that shares registered responses, recorded requests and proxy bypass.
 
         The configuration is recorded in `created_clients`, not applied: the new client starts with defaults.
         """
         self.created_clients.append(
-            RecordedClient(instance=instance or {}, init_config=init_config or {}, remapper=remapper or {})
+            RecordedClient(
+                instance=instance or {},
+                init_config=init_config or {},
+                remapper=remapper or {},
+                tls_issuer_recovery=tls_issuer_recovery,
+            )
         )
         client = FakeHTTPClient()
         client.requests = self.requests

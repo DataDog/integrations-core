@@ -506,11 +506,20 @@ class AgentCheck(object):
         return self._http
 
     def create_http_client(
-        self, instance: dict | None = None, *, init_config: dict | None = None, remapper: dict | None = None
+        self,
+        instance: dict | None = None,
+        *,
+        init_config: dict | None = None,
+        remapper: dict | None = None,
+        tls_issuer_recovery: bool = True,
     ) -> HTTPClient:
-        """Construct the HTTP client backing self.http, optionally overriding its instance, init_config and remapper."""
+        """Construct a check HTTP client, optionally overriding its configuration.
+
+        Set `tls_issuer_recovery=False` to return TLS errors without trying to recover missing issuer certificates.
+        This does not change certificate verification.
+        """
         # See Performance Optimizations in this package's README.md.
-        from datadog_checks.base.utils.http import create_http_client
+        from datadog_checks.base.utils.http import DEFAULT_AIA_CHASING_MAX_DEPTH, create_http_client
 
         effective_instance = self.instance if instance is None else instance
 
@@ -520,6 +529,7 @@ class AgentCheck(object):
             self.HTTP_CONFIG_REMAPPER if remapper is None else remapper,
             self.log,
             agnostic=self.AGNOSTIC_HTTP_CLIENT,
+            aia_chasing_max_depth=DEFAULT_AIA_CHASING_MAX_DEPTH if tls_issuer_recovery else 0,
             auth_token_validator=self._ensure_auth_token_trusted,
         )
 
