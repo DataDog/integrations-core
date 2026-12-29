@@ -1,0 +1,1 @@
+Move legacy named-cloud Nova and Neutron collection to the shared HTTP client, and report OK instead of a false CRITICAL for administratively up networks in that mode; down networks remain CRITICAL and direct mode is unchanged.
