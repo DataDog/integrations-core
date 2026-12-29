@@ -4,6 +4,7 @@
 import json
 import os
 import threading
+from collections.abc import Iterator
 from unittest import mock
 
 import pymqi
@@ -226,7 +227,9 @@ def test_collect_survives_malformed_resource_identifier(instance, global_tags, c
         assert "value='summary0'" in record.message
 
 
-def flow_payload(start_time, end_time, total_input_messages, maximum_elapsed_time, **fields):
+def flow_payload(
+    start_time: str, end_time: str, total_input_messages: int, maximum_elapsed_time: int, **fields: object
+) -> bytes:
     statistics = {
         'WMQIStatisticsAccounting': {
             'RecordType': 'SnapShot',
@@ -257,7 +260,7 @@ WITHOUT_TIMES = {'StartTime': None, 'EndTime': None}
 
 
 @pytest.fixture
-def mq(datadog_agent):
+def mq(datadog_agent) -> Iterator[mock.Mock]:
     """Replace the MQ client with mocks. By default no message is available. The persistent cache starts empty."""
     with (
         mock.patch('pymqi.QueueManager') as queue_manager_class,
@@ -268,14 +271,14 @@ def mq(datadog_agent):
 
 
 @pytest.fixture
-def budget_spent():
+def budget_spent() -> Iterator[None]:
     """Make every run start with its time budget already spent, so that runs do not wait."""
     with mock.patch.object(Subscription, '_get_elapsed_time', return_value=25):
         yield
 
 
 @pytest.fixture
-def clock(mq):
+def clock(mq: mock.Mock) -> Iterator[mock.Mock]:
     """
     A fake clock for the collection window. Reads return what `clock.queue` holds, then find no message after waiting
     for as long as they are allowed to. `clock.wait_intervals` records how long each read was allowed to wait.
@@ -300,7 +303,7 @@ def clock(mq):
         yield clock
 
 
-def flows_check(instance, **options):
+def flows_check(instance: dict, **options: object) -> IbmAceCheck:
     return IbmAceCheck('ibm_ace', {}, [{**instance, 'resource_statistics': False, **options}])
 
 
@@ -718,7 +721,7 @@ def test_slow_subscription_open_does_not_shorten_the_read_of_queued_messages(
     aggregator.assert_metric('ibm_ace.MessageFlow.TotalInputMessages', value=13, count=1)
 
 
-def resource_payload(end_time, requests, pool_size, gc_seconds, gc_collections):
+def resource_payload(end_time: str, requests: int, pool_size: int, gc_seconds: int, gc_collections: int) -> bytes:
     statistics = {
         'ResourceStatistics': {
             'brokerLabel': 'node',
@@ -856,7 +859,9 @@ def test_retained_snapshot_is_never_submitted_again_while_it_is_received(dd_run_
     aggregator.assert_metric('ibm_ace.MessageFlow.TotalInputMessages', value=8, count=1)
 
 
-def test_source_no_longer_received_is_forgotten(dd_run_check, clock, instance):
+def test_source_no_longer_received_is_forgotten(dd_run_check, aggregator, clock, instance):
+    # A source that MQ has had nothing for in a day is forgotten, so its snapshot is submitted when it comes back, also
+    # by a new check instance (after an Agent restart, or on every run with `process_isolation`).
     other_flow = flow_payload('14:00:00.000000', '14:00:20.000000', 1, 1, MessageFlowName='other')
     check = flows_check(instance)
 
@@ -865,6 +870,8 @@ def test_source_no_longer_received_is_forgotten(dd_run_check, clock, instance):
     clock.now += 25 * 60 * 60
     clock.queue.append(other_flow)
     dd_run_check(check)
+    clock.queue.append(FIRST_SNAPSHOT)
+    dd_run_check(flows_check(instance))
 
-    cached = json.loads(check.read_persistent_cache('message_flows.submitted_snapshots'))
-    assert [entry[0][2] for entry in cached['submitted']] == ['other']
+    submitted = aggregator.metrics('ibm_ace.MessageFlow.TotalInputMessages')
+    assert [metric.value for metric in submitted if 'message_flow:flow' in metric.tags] == [8, 8]

@@ -78,21 +78,21 @@ def is_fatal_connection_error(error: BaseException) -> bool:
     return isinstance(error, pymqi.MQMIError) and error.reason in FATAL_CONNECTION_REASONS
 
 
-def get_unique_name(check_id, topic_string):
+def get_unique_name(check_id: str, topic_string: str) -> str:
     # https://www.ibm.com/docs/en/ibm-mq/9.2?topic=reference-crtmqmsub-create-mq-subscription#q084220___q084220SUBNAME
     hostname = datadog_agent.get_hostname()
     data = topic_string.encode('utf-8')
     return f'datadog-{check_id}-{hostname}-{hashlib.sha256(data).hexdigest()}'
 
 
-def _to_number(value) -> float | None:
+def _to_number(value: object) -> float | None:
     try:
         return float(value)
     except (TypeError, ValueError):
         return None
 
 
-def _add_counts(earlier, newest):
+def _add_counts(earlier: float | str | None, newest: float | str | None) -> float | str | None:
     # Like `AgentCheck.count`, accept numbers given as strings. A value that is not a number is left as the newest one,
     # to fail where it would have without combining.
     try:
@@ -178,10 +178,10 @@ class Subscription(ABC):
             raise submission_error
 
     @abstractmethod
-    def submit_message(self, message) -> None:
+    def submit_message(self, message: dict) -> None:
         """Submit the metrics of one source, as `combine` returned them."""
 
-    def combine(self, previous, message: dict):
+    def combine(self, previous: dict | None, message: dict) -> dict:
         """
         Combine a source's snapshot with what `combine` returned for its earlier snapshots of the same run, if any.
 
@@ -190,8 +190,8 @@ class Subscription(ABC):
         return message
 
     @abstractmethod
-    def get_message_id(self, message):
-        pass
+    def get_message_id(self, message: dict) -> tuple:
+        """Return what identifies the source of a message: the fields its metrics are tagged with."""
 
     @abstractmethod
     def get_snapshot_identity(self, message: dict) -> tuple[str, ...] | None:
@@ -202,7 +202,7 @@ class Subscription(ABC):
         de-duplicated.
         """
 
-    def get_latest_messages(self) -> list[tuple]:
+    def get_latest_messages(self) -> list[tuple[tuple, dict]]:
         """
         Read the messages published since the previous run and return, for each source, its message ID and the
         combination (see `combine`) of its snapshots that were not submitted before.
@@ -343,7 +343,7 @@ class Subscription(ABC):
         self._connection_error = connection_error
         return messages
 
-    def _mark_submitted(self, message_id) -> None:
+    def _mark_submitted(self, message_id: tuple) -> None:
         """
         Record that what `get_latest_messages` returned for a message ID has been submitted.
 
@@ -464,7 +464,7 @@ class ResourceStatisticsSubscription(Subscription):
     TYPE = 'resource_statistics'
     TOPIC_STRING = '$SYS/Broker/+/Statistics/JSON/Resource/#'
 
-    def get_message_id(self, message):
+    def get_message_id(self, message: dict) -> tuple:
         data = message['ResourceStatistics']
         return data['brokerLabel'], data['executionGroupName']
 
@@ -543,7 +543,7 @@ class FlowMonitoringSubscription(Subscription):
         # RFH \x02\x00\x00\x00\xe4\x00\x00\x00"\x02\x00\x00\xb8\x04\x00\x00MQSTR   \x00\x00\x00...
         return super().parse_message(payload[payload.index(b'{') :])
 
-    def get_message_id(self, message):
+    def get_message_id(self, message: dict) -> tuple:
         data = message['WMQIStatisticsAccounting']['MessageFlow']
         # Every field that is part of the metric tags: flows of the same name can belong to different applications,
         # and a flow publishes one snapshot per accounting origin.
