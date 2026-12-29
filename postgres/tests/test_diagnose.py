@@ -289,24 +289,18 @@ def test_probe_connection_uses_pool_configuration(integration_check, pg_instance
     configure.assert_called_once_with(conn)
 
 
-@pytest.mark.parametrize(
-    'err',
-    [
-        pytest.param(
-            __import__('botocore.exceptions', fromlist=['NoCredentialsError']).NoCredentialsError(),
-            id='aws-no-credentials',
-        ),
-        pytest.param(
-            __import__('azure.core.exceptions', fromlist=['ClientAuthenticationError']).ClientAuthenticationError(
-                message='managed identity unavailable'
-            ),
-            id='azure-auth-error',
-        ),
-    ],
-)
-def test_non_psycopg_connection_error_surfaces_fail_diagnostic(integration_check, pg_instance, err):
+@pytest.mark.parametrize('provider', ['aws', 'azure'])
+def test_non_psycopg_connection_error_surfaces_fail_diagnostic(integration_check, pg_instance, provider):
     """Non-psycopg exceptions from AWS/Azure token providers must produce a
     connection-failure FAIL row, not an unhandled traceback."""
+    if provider == 'azure':
+        from datadog_checks.base.utils.azure import AzureTokenError
+
+        err = AzureTokenError('managed identity unavailable')
+    else:
+        from botocore.exceptions import NoCredentialsError
+
+        err = NoCredentialsError()
     check = integration_check(pg_instance)
     with mock.patch('datadog_checks.postgres.postgres.TokenAwareConnection.connect', side_effect=err):
         diagnoses = _get_diagnoses(check)

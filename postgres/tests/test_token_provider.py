@@ -3,7 +3,7 @@
 # Licensed under a 3-clause BSD style license (see LICENSE)
 
 import time
-from unittest.mock import MagicMock, Mock, patch
+from unittest.mock import MagicMock, Mock, call, patch
 
 import pytest
 
@@ -12,6 +12,7 @@ from datadog_checks.postgres.connection_pool import (
     AzureTokenProvider,
     LRUConnectionPoolManager,
     PostgresConnectionArgs,
+    TokenAwareConnection,
     TokenProvider,
 )
 
@@ -201,72 +202,90 @@ def test_azure_token_provider_initialization_without_scope():
     assert provider.identity_scope is None
 
 
-@patch('datadog_checks.postgres.azure.ManagedIdentityCredential')
-def test_azure_fetch_token_with_scope(mock_credential_class):
-    """Test Azure token fetching with custom scope."""
-    mock_token = Mock()
-    mock_token.token = "azure_token_123"
-    mock_token.expires_on = 1900.0
+@pytest.mark.unit
+@pytest.mark.parametrize(
+    'auth_type,client_id,tenant_id,scope,expected_scope',
+    [
+        ('managed_identity', 'vm-client', None, None, 'https://ossrdbms-aad.database.windows.net/.default'),
+        (
+            'managed_identity',
+            'vm-client',
+            'ignored-tenant',
+            'https://custom.scope/.default',
+            'https://custom.scope/.default',
+        ),
+        ('workload_identity', None, None, None, 'https://ossrdbms-aad.database.windows.net/.default'),
+        ('workload_identity', 'client', None, None, 'https://ossrdbms-aad.database.windows.net/.default'),
+        ('workload_identity', None, 'tenant', None, 'https://ossrdbms-aad.database.windows.net/.default'),
+        (
+            'workload_identity',
+            'workload-client',
+            'tenant',
+            'https://custom.scope/.default',
+            'https://custom.scope/.default',
+        ),
+    ],
+    ids=[
+        'managed-auto',
+        'managed-custom-scope',
+        'workload-environment-defaults',
+        'workload-client-only',
+        'workload-tenant-only',
+        'workload-explicit',
+    ],
+)
+def test_azure_provider_passes_identity_and_scope(
+    auth_type: str, client_id: str | None, tenant_id: str | None, scope: str | None, expected_scope: str
+):
+    from datadog_checks.base.utils.azure import AzureAccessToken
 
-    mock_credential = Mock()
-    mock_credential.get_token.return_value = mock_token
-    mock_credential_class.return_value = mock_credential
-
-    provider = AzureTokenProvider(
-        auth_type="managed_identity", client_id="test-client-id", identity_scope="https://custom.scope/.default"
+    provider = AzureTokenProvider(auth_type=auth_type, client_id=client_id, tenant_id=tenant_id, identity_scope=scope)
+    with patch(
+        'datadog_checks.base.utils.azure.get_azure_access_token', return_value=AzureAccessToken('synthetic', 1700)
+    ) as acquire:
+        assert provider.get_token() == 'synthetic'
+    workload_identity = auth_type == 'workload_identity'
+    acquire.assert_called_once_with(
+        expected_scope,
+        client_id=client_id,
+        tenant_id=tenant_id if workload_identity else None,
+        workload_identity=workload_identity,
     )
 
-    token, expires_at = provider._fetch_token()
 
-    assert token == "azure_token_123"
-    assert expires_at == 1900.0
-    mock_credential_class.assert_called_once_with(client_id="test-client-id")
-    mock_credential.get_token.assert_called_once_with("https://custom.scope/.default")
+@pytest.mark.unit
+@pytest.mark.parametrize('auth_type', ['managed_identity', 'workload_identity'])
+def test_azure_reconnect_reuses_token_and_recovers_after_refresh_failure(auth_type: str):
+    from datadog_checks.base.utils.azure import AzureAccessToken, AzureTokenError
 
-
-@patch('datadog_checks.postgres.azure.ManagedIdentityCredential')
-def test_azure_fetch_token_without_scope(mock_credential_class):
-    """Test Azure token fetching without custom scope (uses default)."""
-    mock_token = Mock()
-    mock_token.token = "azure_token_456"
-    mock_token.expires_on = 2000.0
-
-    mock_credential = Mock()
-    mock_credential.get_token.return_value = mock_token
-    mock_credential_class.return_value = mock_credential
-
-    provider = AzureTokenProvider(auth_type="managed_identity", client_id="test-client-id")
-
-    token, expires_at = provider._fetch_token()
-
-    assert token == "azure_token_456"
-    assert expires_at == 2000.0
-    mock_credential_class.assert_called_once_with(client_id="test-client-id")
-    mock_credential.get_token.assert_called_once_with("https://ossrdbms-aad.database.windows.net/.default")
-
-
-def test_azure_token_provider_integration():
-    """Test AzureTokenProvider integration with get_token()."""
-    with patch('datadog_checks.postgres.azure.ManagedIdentityCredential') as mock_credential_class:
-        mock_token = Mock()
-        mock_token.token = "integration_azure_token"
-        mock_token.expires_on = time.time() + 3600
-
-        mock_credential = Mock()
-        mock_credential.get_token.return_value = mock_token
-        mock_credential_class.return_value = mock_credential
-
-        provider = AzureTokenProvider(auth_type="managed_identity", client_id="test-client-id")
-
-        # First call should fetch token
-        token1 = provider.get_token()
-        assert token1 == "integration_azure_token"
-        assert mock_credential.get_token.call_count == 1
-
-        # Second call should use cached token
-        token2 = provider.get_token()
-        assert token2 == "integration_azure_token"
-        assert mock_credential.get_token.call_count == 1
+    provider = AzureTokenProvider(auth_type=auth_type, client_id='configured-client', skew_seconds=60)
+    with (
+        patch('datadog_checks.postgres.connection_pool.time.time', return_value=1000) as clock,
+        patch('datadog_checks.postgres.connection_pool.Connection.connect') as connect,
+        patch(
+            'datadog_checks.base.utils.azure.get_azure_access_token',
+            side_effect=[
+                AzureAccessToken('first-token', 1200),
+                AzureTokenError('token request failed'),
+                AzureAccessToken('refreshed-token', 1500),
+            ],
+        ) as acquire,
+    ):
+        TokenAwareConnection.connect(token_provider=provider)
+        clock.return_value = 1100
+        TokenAwareConnection.connect(token_provider=provider)
+        assert acquire.call_count == 1
+        clock.return_value = 1140
+        with pytest.raises(AzureTokenError, match='token request failed'):
+            TokenAwareConnection.connect(token_provider=provider)
+        assert connect.call_count == 2
+        TokenAwareConnection.connect(token_provider=provider)
+        assert connect.call_args_list == [
+            call(password='first-token'),
+            call(password='first-token'),
+            call(password='refreshed-token'),
+        ]
+        assert acquire.call_count == 3
 
 
 def test_multiple_connection_pools_no_token_collision():
@@ -370,52 +389,6 @@ def test_multiple_connection_pools_no_token_collision():
     # Clean up
     pool_manager_1.close_all()
     pool_manager_2.close_all()
-
-
-@pytest.mark.parametrize(
-    'client_id, tenant_id, expected_kwargs',
-    [
-        (None, None, {'client_id': None, 'tenant_id': None}),
-        ('c', None, {'client_id': 'c', 'tenant_id': None}),
-        (None, 't', {'client_id': None, 'tenant_id': 't'}),
-        ('c', 't', {'client_id': 'c', 'tenant_id': 't'}),
-    ],
-)
-@patch('datadog_checks.postgres.azure.WorkloadIdentityCredential')
-def test_workload_identity_credential_kwargs(mock_cred, client_id, tenant_id, expected_kwargs):
-    mock_token = Mock()
-    mock_token.token = "wi_token"
-    mock_token.expires_on = time.time() + 3600
-    mock_cred.return_value.get_token.return_value = mock_token
-
-    provider = AzureTokenProvider(auth_type='workload_identity', client_id=client_id, tenant_id=tenant_id)
-    provider.get_token()
-
-    mock_cred.assert_called_once_with(**expected_kwargs)
-
-
-def test_azure_workload_identity_token_provider_integration():
-    """Test AzureTokenProvider with workload_identity auth_type."""
-    with patch('datadog_checks.postgres.azure.WorkloadIdentityCredential') as mock_credential_class:
-        mock_token = Mock()
-        mock_token.token = "integration_wi_token"
-        mock_token.expires_on = time.time() + 3600
-
-        mock_credential = Mock()
-        mock_credential.get_token.return_value = mock_token
-        mock_credential_class.return_value = mock_credential
-
-        provider = AzureTokenProvider(auth_type='workload_identity', client_id="test-client", tenant_id="test-tenant")
-
-        # First call should fetch token
-        token1 = provider.get_token()
-        assert token1 == "integration_wi_token"
-        assert mock_credential.get_token.call_count == 1
-
-        # Second call should use cached token
-        token2 = provider.get_token()
-        assert token2 == "integration_wi_token"
-        assert mock_credential.get_token.call_count == 1
 
 
 class MockTokenProvider(TokenProvider):
