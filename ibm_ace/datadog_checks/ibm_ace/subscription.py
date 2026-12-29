@@ -486,9 +486,12 @@ class Subscription(ABC):
             self._last_seen.pop(message_id, None)
             self._submitted_changed = True
 
+        # Also saved when new statistics were submitted, which a snapshot without an identity does without changing
+        # the sources: a new check instance must not find them stale.
         if (
             not self._submitted_changed
             and self._last_saved is not None
+            and (self._last_new_snapshot_time is None or self._last_new_snapshot_time <= self._last_saved)
             and now - self._last_saved < SUBMITTED_SNAPSHOT_REFRESH_SECONDS
         ):
             return

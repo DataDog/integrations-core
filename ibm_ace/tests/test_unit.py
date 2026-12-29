@@ -969,3 +969,22 @@ def test_cache_is_rewritten_only_when_it_changes_or_hourly(dd_run_check, clock, 
             writes.append(write.call_count)
 
     assert writes == [1, 1, 2, 3]
+
+
+def test_new_check_instance_finds_statistics_without_interval_times_fresh(
+    dd_run_check, aggregator, clock, instance, global_tags
+):
+    # Submitting a snapshot without interval times changes no remembered source, but the statistics are still new.
+    resources_only = {**instance, 'message_flows': False}
+    check = IbmAceCheck('ibm_ace', {}, [resources_only])
+
+    clock.queue.append(resource_payload('14:00:20', 8, 3, 10, 100))
+    dd_run_check(check)
+    clock.now += 50
+    clock.queue.append(resource_payload('', 5, 4, 12, 101))
+    dd_run_check(check)
+    aggregator.reset()
+    dd_run_check(IbmAceCheck('ibm_ace', {}, [resources_only]))
+
+    tags = ['subscription:resource_statistics', *global_tags]
+    aggregator.assert_service_check('ibm_ace.mq.subscription', ServiceCheck.OK, tags=tags, count=1)
