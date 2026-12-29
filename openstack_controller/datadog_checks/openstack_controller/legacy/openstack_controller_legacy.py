@@ -614,9 +614,9 @@ class OpenStackControllerLegacyCheck(AgentCheck):
             # Let's populate it now
             try:
                 self.log.debug("Fetching scope for instance %s", self.instance_name)
-                # Named-cloud credentials and TLS settings come from the SDK, not the direct-mode HTTP config.
+                # Named-cloud requests use the SDK's credentials and TLS, and its process-level proxy settings.
                 http = (
-                    self.create_http_client(instance={}, init_config={})
+                    self.create_http_client(instance={}, init_config={'use_agent_proxy': False})
                     if instance_config.get('openstack_cloud_name') is not None
                     else self.http
                 )

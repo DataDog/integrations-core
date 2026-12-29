@@ -21,6 +21,7 @@ from requests import PreparedRequest, Response, Session
 
 from datadog_checks.base.stubs.aggregator import AggregatorStub
 from datadog_checks.base.stubs.http import FakeHTTPClient, FakeHTTPResponse
+from datadog_checks.base.utils import http as base_http
 from datadog_checks.base.utils.http_exceptions import HTTPClientStatusError
 from datadog_checks.base.utils.http_protocol import HTTPHeaders
 from datadog_checks.openstack_controller import OpenStackControllerCheck
@@ -415,6 +416,47 @@ def test_named_cloud_applies_ca_precedence_to_real_shared_client(
 
     mocker.patch.object(Session, 'send', autospec=True, side_effect=send)
     assert api.get_networks() == [{'id': 'trusted-network'}]
+
+
+@pytest.mark.parametrize(('environment_proxy', 'bypass'), [(False, False), (True, False), (True, True)])
+def test_named_cloud_data_uses_environment_proxy_not_agent_proxy(
+    monkeypatch: pytest.MonkeyPatch, mocker: MockerFixture, environment_proxy: bool, bypass: bool
+):
+    """Private cloud data should use the same environment proxy and bypass settings as SDK auth and discovery."""
+    for variable in ('HTTP_PROXY', 'HTTPS_PROXY', 'ALL_PROXY', 'NO_PROXY'):
+        monkeypatch.delenv(variable, raising=False)
+        monkeypatch.delenv(variable.lower(), raising=False)
+    proxy = 'http://environment-proxy.example.test:3128'
+    if environment_proxy:
+        monkeypatch.setenv('HTTP_PROXY', proxy)
+    monkeypatch.setenv('NO_PROXY', 'network.example.test' if bypass else 'unrelated.example.test')
+    agent_config = base_http.datadog_agent.get_config
+
+    def get_config(name: str) -> Any:
+        return {'http': 'http://agent-proxy.example.test:3128'} if name == 'proxy' else agent_config(name)
+
+    mocker.patch.object(base_http.datadog_agent, 'get_config', side_effect=get_config)
+    network_url = NEUTRON.replace('https:', 'http:')
+    session = KeystoneSession()
+    mocker.patch.object(session, 'get_auth_headers', return_value={'X-Auth-Token': 'fixture-scope'})
+    connection = mocker.patch('datadog_checks.openstack_controller.legacy.api.connection.Connection')
+    connection.return_value.network = Adapter(session, service_type='network', endpoint_override=network_url)
+
+    def send(_session: Session, request: PreparedRequest, **options: Any) -> Response:
+        assert request.url == f'{network_url}/networks'
+        assert options['proxies'].get('http') == (proxy if environment_proxy and not bypass else None)
+        response = Response()
+        response.request = request
+        response.url = request.url
+        response.status_code = 200
+        response._content = b'{"networks": [{"id": "fixture"}]}'
+        return response
+
+    mocker.patch.object(Session, 'send', autospec=True, side_effect=send)
+    check = OpenStackControllerLegacyCheck('openstack_controller', {}, [{'openstack_cloud_name': 'monitor'}])
+    check.init_api(check.instance, KEYSTONE, [])
+
+    assert check.get_networks() == [{'id': 'fixture'}]
 
 
 @pytest.mark.parametrize('max_microversion', ['2.46', '2.96'])
