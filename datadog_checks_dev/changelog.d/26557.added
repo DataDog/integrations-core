@@ -1,0 +1,1 @@
+Record the TLS issuer-recovery setting for check clients created with the `fake_http` fixture.

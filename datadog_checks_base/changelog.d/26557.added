@@ -1,0 +1,1 @@
+Allow checks to disable TLS issuer recovery when creating an HTTP client.
