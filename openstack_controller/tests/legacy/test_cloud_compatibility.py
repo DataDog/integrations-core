@@ -22,7 +22,12 @@ from requests import PreparedRequest, Response, Session
 from datadog_checks.base.stubs.aggregator import AggregatorStub
 from datadog_checks.base.stubs.http import FakeHTTPClient, FakeHTTPResponse
 from datadog_checks.base.utils import http as base_http
-from datadog_checks.base.utils.http_exceptions import HTTPClientStatusError
+from datadog_checks.base.utils.http_exceptions import (
+    HTTPClientConnectionError,
+    HTTPClientSSLError,
+    HTTPClientStatusError,
+    HTTPClientTimeoutError,
+)
 from datadog_checks.base.utils.http_protocol import HTTPHeaders
 from datadog_checks.openstack_controller import OpenStackControllerCheck
 from datadog_checks.openstack_controller.legacy.api import OpenstackSDKApi
@@ -41,7 +46,11 @@ def named_cloud(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mocker: MockerFixture
 ) -> Callable[..., OpenStackControllerLegacyCheck]:
     def configure(
-        *, auth_method: str = 'password', override: bool = False, max_microversion: str = '2.96'
+        *,
+        auth_method: str = 'password',
+        override: bool = False,
+        max_microversion: str = '2.96',
+        retry_config: dict[str, Any] | None = None,
     ) -> OpenStackControllerLegacyCheck:
         ca, cert, key = (tmp_path / name for name in ('ca.pem', 'client.pem', 'client-key.pem'))
         for path in (ca, cert, key):
@@ -71,6 +80,7 @@ def named_cloud(
             'cert': str(cert),
             'key': str(key),
             'api_timeout': 4.5,
+            **(retry_config or {}),
         }
         if override:
             cloud.update(
@@ -297,6 +307,109 @@ def test_named_cloud_authenticates_and_collects_both_network_pages(
             tags=[f'network:{network_id}', 'network_name:fixture', 'tenant_id:monitored', 'team:fixture'],
             count=1,
         )
+
+
+def test_named_cloud_retries_transient_nova_statuses(
+    named_cloud: Callable[..., OpenStackControllerLegacyCheck], fake_http: FakeHTTPClient, mocker: MockerFixture
+):
+    """Transient Nova responses and a token renewal should not exhaust each other's retry budgets."""
+    sleep = mocker.patch('datadog_checks.openstack_controller.legacy.api.sleep')
+    check = named_cloud(retry_config={'status_code_retries': 0, 'compute_status_code_retries': 3})
+    check.init_api(check.instance, KEYSTONE, [])
+    url = f'{NOVA}/servers/detail'
+    payload = [{'id': 'vm'}]
+    for response in (
+        FakeHTTPResponse(status_code=503),
+        FakeHTTPResponse(status_code=401),
+        FakeHTTPResponse(status_code=429, headers={'Retry-After': '2'}),
+        FakeHTTPResponse(status_code=503, headers={'Retry-After': 'unknown'}),
+        FakeHTTPResponse(json_result={'servers': payload}),
+    ):
+        fake_http.register_response('GET', url, response, once=True)
+
+    assert check.get_servers_detail({'status': 'ACTIVE'}) == payload
+    assert sleep.call_args_list == [mocker.call(0.5), mocker.call(2), mocker.call(1.0)]
+    assert [r.options['params'] for r in fake_http.requests] == [{'all_tenants': True, 'status': 'ACTIVE'}] * 5
+    assert [r.options['extra_headers']['X-Auth-Token'] for r in fake_http.requests] == [
+        'fixture-token-1',
+        'fixture-token-1',
+        'fixture-token-2',
+        'fixture-token-2',
+        'fixture-token-2',
+    ]
+    fake_http.assert_all_responses_consumed()
+
+
+def test_named_cloud_retries_neutron_connection_failures(
+    named_cloud: Callable[..., OpenStackControllerLegacyCheck], fake_http: FakeHTTPClient, mocker: MockerFixture
+):
+    """Honor the service's connection retry count and delay, even when the cloud-wide count is zero."""
+    sleep = mocker.patch('datadog_checks.openstack_controller.legacy.api.sleep')
+    check = named_cloud(
+        retry_config={'connect_retries': 0, 'network_connect_retries': 2, 'network_connect_retry_delay': 1.25}
+    )
+    check.init_api(check.instance, KEYSTONE, [])
+    url = f'{NEUTRON}/networks'
+    payload = [{'id': 'network'}]
+    for outcome in (
+        HTTPClientConnectionError('fixture connection failure'),
+        HTTPClientTimeoutError('fixture timeout'),
+        FakeHTTPResponse(json_result={'networks': payload}),
+    ):
+        fake_http.register_response('GET', url, outcome, once=True)
+
+    assert check.get_networks() == payload
+    assert sleep.call_args_list == [mocker.call(1.25), mocker.call(1.25)]
+    assert [r.url for r in fake_http.requests] == [url] * 3
+    fake_http.assert_all_responses_consumed()
+
+
+@pytest.mark.parametrize(
+    ('retry_config', 'failure', 'error_type', 'delays'),
+    [
+        pytest.param({}, FakeHTTPResponse(status_code=503), HTTPClientStatusError, [], id='unset'),
+        pytest.param(
+            {'network_status_code_retries': 0}, FakeHTTPResponse(status_code=503), HTTPClientStatusError, [], id='zero'
+        ),
+        pytest.param(
+            {'network_status_code_retries': 1},
+            FakeHTTPResponse(status_code=503),
+            HTTPClientStatusError,
+            [0.5],
+            id='status-exhausted',
+        ),
+        pytest.param(
+            {'network_connect_retries': 1},
+            HTTPClientConnectionError('fixture'),
+            HTTPClientConnectionError,
+            [0.5],
+            id='connection-exhausted',
+        ),
+        pytest.param(
+            {'network_connect_retries': 2}, HTTPClientSSLError('fixture'), HTTPClientSSLError, [], id='tls-error'
+        ),
+    ],
+)
+def test_named_cloud_data_retries_are_bounded(
+    named_cloud: Callable[..., OpenStackControllerLegacyCheck],
+    fake_http: FakeHTTPClient,
+    mocker: MockerFixture,
+    retry_config: dict[str, Any],
+    failure: FakeHTTPResponse | Exception,
+    error_type: type[Exception],
+    delays: list[float],
+):
+    """Do not retry beyond the configured budget or retry TLS failures as connection failures."""
+    sleep = mocker.patch('datadog_checks.openstack_controller.legacy.api.sleep')
+    check = named_cloud(retry_config=retry_config)
+    check.init_api(check.instance, KEYSTONE, [])
+    url = f'{NEUTRON}/networks'
+    fake_http.register_response('GET', url, failure)
+
+    with pytest.raises(error_type):
+        check.get_networks()
+    assert sleep.call_args_list == [mocker.call(delay) for delay in delays]
+    assert [r.url for r in fake_http.requests] == [url] * (len(delays) + 1)
 
 
 @pytest.mark.parametrize(

@@ -3,8 +3,10 @@
 # Licensed under a 3-clause BSD style license (see LICENSE)
 
 import copy
+from collections.abc import Iterator
 from logging import Logger
 from os import environ
+from time import sleep
 from typing import Any
 from urllib.parse import parse_qs, quote, urljoin, urlsplit, urlunsplit
 
@@ -15,6 +17,7 @@ from openstack.exceptions import SDKException
 
 from datadog_checks.base.utils.http_exceptions import (
     HTTPClientConnectionError,
+    HTTPClientSSLError,
     HTTPClientStatusError,
     HTTPClientTimeoutError,
 )
@@ -38,6 +41,16 @@ from .settings import (
 
 UNSCOPED_AUTH = 'unscoped'
 NAMED_CLOUD_REDIRECT_LIMIT = 30
+NAMED_CLOUD_RETRY_STATUSES = (429, 503)
+
+
+def _retry_delays(fixed_delay: float | None) -> Iterator[float]:
+    # Match Keystoneauth's default backoff when the adapter does not specify a fixed delay.
+    delay = fixed_delay or 0.5
+    while True:
+        yield delay
+        if not fixed_delay:
+            delay = min(delay * 2, 60)
 
 
 class ApiFactory(object):
@@ -240,21 +253,45 @@ class OpenstackSDKApi(AbstractApi):
                 headers['X-OpenStack-Nova-API-Version'] = microversion
         can_renew = True
         redirects_left = NAMED_CLOUD_REDIRECT_LIMIT
+        connect_retries = proxy.connect_retries or 0
+        status_retries = proxy.status_code_retries or 0
+        retry_statuses = proxy.retriable_status_codes or NAMED_CLOUD_RETRY_STATUSES
+        connect_delays = _retry_delays(proxy.connect_retry_delay)
+        status_delays = _retry_delays(proxy.status_code_retry_delay)
         while True:
             auth_headers = session.get_auth_headers() or {}
-            response = self.http.get(
-                url,
-                params=params,
-                extra_headers={**headers, **auth_headers},
-                verify=verify,
-                cert=session.cert,
-                timeout=session.timeout,
-                allow_redirects=False,
-            )
+            try:
+                response = self.http.get(
+                    url,
+                    params=params,
+                    extra_headers={**headers, **auth_headers},
+                    verify=verify,
+                    cert=session.cert,
+                    timeout=session.timeout,
+                    allow_redirects=False,
+                )
+            except (HTTPClientConnectionError, HTTPClientTimeoutError) as e:
+                # Keystoneauth retries timeouts and connection failures, but not TLS failures.
+                if connect_retries <= 0 or isinstance(e, HTTPClientSSLError):
+                    raise
+                connect_retries -= 1
+                sleep(next(connect_delays))
+                continue
+
             status = response.status_code
             if status == 401 and can_renew and session.invalidate():
                 can_renew = False
                 response.close()
+                continue
+            if status >= 400 and status != 401 and status in retry_statuses and status_retries > 0:
+                status_retries -= 1
+                try:
+                    retry_after = int(response.headers.get('Retry-After', ''))
+                except ValueError:
+                    retry_after = -1
+                response.close()
+                sleep(retry_after if retry_after >= 0 else next(status_delays))
+                connect_delays = _retry_delays(proxy.connect_retry_delay)
                 continue
             if not 300 <= status < 400:
                 response.raise_for_status()
@@ -270,6 +307,8 @@ class OpenstackSDKApi(AbstractApi):
                     f'Unexpected redirect from OpenStack data endpoint (HTTP {status})', response
                 )
             redirects_left -= 1
+            connect_delays = _retry_delays(proxy.connect_retry_delay)
+            status_delays = _retry_delays(proxy.status_code_retry_delay)
             # The Location supplies its own query, just as it does for SDK redirects.
             url, params = next_url, None
 
