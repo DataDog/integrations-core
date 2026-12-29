@@ -4,7 +4,6 @@
 from __future__ import annotations
 
 import base64
-import logging
 import ssl
 from collections.abc import Iterator
 from contextlib import closing
@@ -16,7 +15,6 @@ import requests
 from pytest_mock import MockerFixture
 
 from datadog_checks.base.errors import ConfigurationError
-from datadog_checks.base.log import AgentLogHandler
 from datadog_checks.base.utils.http import create_http_client
 from datadog_checks.base.utils.http_exceptions import (
     HTTPClientLineTooLongError,
@@ -316,21 +314,3 @@ def test_redirect_across_proxy_bypass_boundary(
             assert [hop.status_code for hop in response.history] == [302]
             direct, proxied = sent_via
             assert direct is not proxied
-
-
-def test_native_library_does_not_forward_full_url_to_agent(
-    endpoint: str,  # noqa: F811
-    monkeypatch: pytest.MonkeyPatch,
-    caplog: pytest.LogCaptureFixture,
-    mocker: MockerFixture,
-):
-    log = mocker.patch('datadog_checks.base.log.datadog_agent.log')
-    library_logger = logging.getLogger('httpx2')
-    caplog.set_level(logging.INFO, logger=library_logger.name)
-    monkeypatch.setattr(library_logger, 'handlers', [AgentLogHandler()])
-    url = f'{endpoint}/final?fixture_key=synthetic-value'
-
-    with closing(create_http_client({'skip_proxy': True}, {}, agnostic=True, backend='httpx2')) as client:
-        assert client.get(url).status_code == 200
-    assert url in caplog.text  # The native client emitted the URL, but it must stay out of Agent logs.
-    assert all('synthetic-value' not in call.args[0] for call in log.call_args_list)

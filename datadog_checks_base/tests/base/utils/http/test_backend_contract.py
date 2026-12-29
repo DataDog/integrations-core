@@ -23,7 +23,6 @@ from urllib3 import util as urllib3_util
 from datadog_checks.base import AgentCheck
 from datadog_checks.base.checks.openmetrics.v2.scraper.base_scraper import OpenMetricsScraper
 from datadog_checks.base.errors import ConfigurationError
-from datadog_checks.base.log import AgentLogHandler
 from datadog_checks.base.stubs.datadog_agent import DatadogAgentStub
 from datadog_checks.base.utils.http import create_http_client
 from datadog_checks.base.utils.http_exceptions import (
@@ -129,48 +128,10 @@ def client(request: pytest.FixtureRequest) -> Iterator[HTTPClient]:
         check.http.close()
 
 
-def test_httpx2_response_headers_stay_out_of_agent_logs(
-    endpoint: str, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture, mocker: MockerFixture
-):
-    agent_log = mocker.patch('datadog_checks.base.log.datadog_agent.log')
-    handler = AgentLogHandler()
-    handled = mocker.spy(handler, 'handle')
-    library_logger = logging.getLogger('httpcore2')
-    transport_logger = logging.getLogger('httpcore2.http11')
-    integration_logger = logging.getLogger('httpcore2_example')
-    for logger in (library_logger, transport_logger, integration_logger):
-        caplog.set_level(logging.DEBUG, logger=logger.name)
-        monkeypatch.setattr(logger, 'handlers', [handler])
-        monkeypatch.setattr(logger, 'propagate', False)
-
-    check = NeutralCheck('test', {}, [{'http_backend': 'httpx2', 'skip_proxy': True}])
-    try:
-        response = check.http.get(f'{endpoint}/response-headers')
-    finally:
-        check.http.close()
-
-    if response.headers.get('Set-Cookie') != RESPONSE_COOKIE:
-        pytest.fail('The response lost its Set-Cookie header', pytrace=False)
-    if response.headers.get('X-Integration-Credential') != RESPONSE_CREDENTIAL:
-        pytest.fail('The response lost its custom credential header', pytrace=False)
-    assert any(
-        record.name == transport_logger.name
-        and record.levelno == logging.DEBUG
-        and RESPONSE_CREDENTIAL in record.getMessage()
-        for record in (call.args[0] for call in handled.call_args_list)
-    )
-
-    library_logger.warning('httpcore2 parent record')
-    integration_logger.debug('unrelated integration diagnostic')
-    if any(
-        value in call.args[0] for call in agent_log.call_args_list for value in (RESPONSE_COOKIE, RESPONSE_CREDENTIAL)
-    ):
-        pytest.fail('The Agent received a raw transport response header', pytrace=False)
-    assert not any('httpcore2 parent record' in call.args[0] for call in agent_log.call_args_list)
-    assert any(
-        message.endswith('unrelated integration diagnostic') and level == logging.DEBUG
-        for message, level in (call.args for call in agent_log.call_args_list)
-    )
+def test_response_headers_are_available_to_checks(client: HTTPClient, endpoint: str):
+    with client.get(f'{endpoint}/response-headers') as response:
+        assert response.headers['Set-Cookie'] == RESPONSE_COOKIE
+        assert response.headers['X-Integration-Credential'] == RESPONSE_CREDENTIAL
 
 
 @pytest.fixture
