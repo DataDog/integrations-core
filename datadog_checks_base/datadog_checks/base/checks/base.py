@@ -513,6 +513,7 @@ class AgentCheck(object):
         from datadog_checks.base.utils.http import create_http_client
 
         effective_instance = self.instance if instance is None else instance
+        # Request settings can be overridden, but backend selection belongs to the check.
         backend = 'requests'
         if self.AGNOSTIC_HTTP_CLIENT:
             backend = (self.instance or {}).get(
