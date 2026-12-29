@@ -44,6 +44,10 @@ NEW_SUBSCRIPTION_GRACE_SECONDS = 2
 # snapshot even after ACE has stopped publishing.
 STALE_SNAPSHOT_SECONDS = 3 * SNAPSHOT_UPDATE_INTERVAL
 
+# How long a source that is no longer received is remembered for de-duplication. A retained copy keeps a source
+# received on every new subscription, so only sources that MQ no longer has anything for are forgotten.
+SUBMITTED_SNAPSHOT_TTL_SECONDS = 24 * 60 * 60
+
 # Reason codes after which the connection handle is unusable: retrying on the same handle never recovers.
 FATAL_CONNECTION_REASONS = frozenset(
     reason
@@ -75,6 +79,13 @@ def get_unique_name(check_id, topic_string):
     return f'datadog-{check_id}-{hostname}-{hashlib.sha256(data).hexdigest()}'
 
 
+def _to_number(value) -> float | None:
+    try:
+        return float(value)
+    except (TypeError, ValueError):
+        return None
+
+
 def _add_counts(earlier, newest):
     # Like `AgentCheck.count`, accept numbers given as strings. A value that is not a number is left as the newest one,
     # to fail where it would have without combining.
@@ -90,6 +101,30 @@ def _get_identity(data: dict, keys: tuple[str, ...]) -> tuple[str, ...] | None:
         return None
 
     return values
+
+
+class CombinedMetrics:
+    """
+    Takes the place of the check to combine the metrics of several snapshots: counts are summed, and other values are
+    taken from the newest snapshot.
+    """
+
+    def __init__(self):
+        self._metrics = {}
+
+    def count(self, name, value, tags=None):
+        key = ('count', name, tuple(tags or ()))
+        self._metrics[key] = _add_counts(self._metrics.get(key), value)
+
+    def gauge(self, name, value, tags=None):
+        self._metrics[('gauge', name, tuple(tags or ()))] = value
+
+    def rate(self, name, value, tags=None):
+        self._metrics[('rate', name, tuple(tags or ()))] = value
+
+    def submit(self, check) -> None:
+        for (method, name, tags), value in self._metrics.items():
+            getattr(check, method)(name, value, tags=list(tags))
 
 
 class Subscription(ABC):
@@ -116,6 +151,9 @@ class Subscription(ABC):
         # of the last snapshot of every topic, which must not be submitted a second time. Kept in the persistent cache,
         # since a new check instance (after an Agent restart, or on every run with `process_isolation`) receives it too.
         self._submitted = None
+        # Message ID -> when a snapshot of it was last received, kept with `_submitted`.
+        self._last_seen = {}
+        self._received_sources = False
         # Message ID -> identity of the newest snapshot of what `get_latest_messages` last returned for it.
         self._returned = {}
         self._last_new_snapshot_time = None
@@ -134,23 +172,20 @@ class Subscription(ABC):
         error, self._connection_error = self._connection_error, None
         submission_error = None
         try:
-            for message in messages:
+            for message_id, message in messages:
                 try:
                     self.submit_message(message)
                     self._last_new_snapshot_time = get_timestamp()
                 except Exception as e:
                     self.check.log.error(
-                        'Failed to submit statistics on subscription %s for %s: %s',
-                        self.TYPE,
-                        self.get_message_id(message),
-                        e,
+                        'Failed to submit statistics on subscription %s for %s: %s', self.TYPE, message_id, e
                     )
                     submission_error = submission_error or e
 
                 # Even when submitting failed, so that a retained copy does not fail again on every run.
-                self._mark_submitted(message)
+                self._mark_submitted(message_id)
 
-            if messages:
+            if self._received_sources:
                 self._save_submitted()
         finally:
             # Even if something else failed: the check must still learn that the connection has to be replaced.
@@ -161,12 +196,12 @@ class Subscription(ABC):
             raise submission_error
 
     @abstractmethod
-    def submit_message(self, message: dict) -> None:
-        """Submit the metrics of one message returned by `get_latest_messages`."""
+    def submit_message(self, message) -> None:
+        """Submit the metrics of one source, as `combine` returned them."""
 
-    def combine(self, previous: dict | None, message: dict) -> dict:
+    def combine(self, previous, message: dict):
         """
-        Combine a source's snapshot with the earlier ones of the same run, if any, into what is submitted for it.
+        Combine a source's snapshot with what `combine` returned for its earlier snapshots of the same run, if any.
 
         By default the newest snapshot replaces the earlier ones.
         """
@@ -185,10 +220,10 @@ class Subscription(ABC):
         de-duplicated.
         """
 
-    def get_latest_messages(self) -> list[dict]:
+    def get_latest_messages(self) -> list[tuple]:
         """
-        Read the messages published since the previous run and return, for each source, the combination (see `combine`)
-        of its snapshots that were not submitted before.
+        Read the messages published since the previous run and return, for each source, its message ID and the
+        combination (see `combine`) of its snapshots that were not submitted before.
 
         A message is skipped when it is the snapshot last submitted for its message ID: that is what the retained copy
         a new subscription receives is. Comparing identities for equality rather than order keeps working when the
@@ -314,23 +349,25 @@ class Subscription(ABC):
         else:
             self._submit_health_status(ServiceCheck.OK, tags)
 
-        messages = list(message_cache.values())
+        messages = list(message_cache.items())
         # One per source read, however many of its snapshots the run read and whether they were new.
         self.check.gauge('messages.current', len(received_sources), tags=tags)
         self.check.log.trace('Messages found for subscription type `%s`: %s', self.TYPE, messages)
 
         self._last_execution_time = get_timestamp()
+        for message_id in received_sources:
+            self._last_seen[message_id] = self._last_execution_time
+        self._received_sources = bool(received_sources)
         self._connection_error = connection_error
         return messages
 
-    def _mark_submitted(self, message: dict) -> None:
+    def _mark_submitted(self, message_id) -> None:
         """
-        Record that a message returned by `get_latest_messages` has been submitted.
+        Record that what `get_latest_messages` returned for a message ID has been submitted.
 
         Called only once its metrics are submitted, so that a snapshot whose submission never happened is not skipped
         when MQ sends it again.
         """
-        message_id = self.get_message_id(message)
         identity = self._returned.pop(message_id, None)
         if identity is not None:
             self._get_submitted()[message_id] = identity
@@ -388,8 +425,9 @@ class Subscription(ABC):
             cached = self.check.read_persistent_cache(self._submitted_cache_key)
             try:
                 state = from_json(cached) if cached else {}
-                for message_id, identity in state.get('submitted', ()):
+                for message_id, identity, last_seen in state.get('submitted', ()):
                     self._submitted[tuple(message_id)] = tuple(identity)
+                    self._last_seen.setdefault(tuple(message_id), float(last_seen))
                 if self._last_new_snapshot_time is None:
                     self._last_new_snapshot_time = state.get('last_new_snapshot_time')
             except (AttributeError, TypeError, ValueError) as e:
@@ -398,8 +436,17 @@ class Subscription(ABC):
         return self._submitted
 
     def _save_submitted(self) -> None:
+        submitted = self._get_submitted()
+        oldest = get_timestamp() - SUBMITTED_SNAPSHOT_TTL_SECONDS
+        for message_id in [message_id for message_id in submitted if self._last_seen.get(message_id, 0) < oldest]:
+            del submitted[message_id]
+            self._last_seen.pop(message_id, None)
+
         state = {
-            'submitted': [[list(message_id), list(identity)] for message_id, identity in self._get_submitted().items()],
+            'submitted': [
+                [list(message_id), list(identity), self._last_seen.get(message_id)]
+                for message_id, identity in submitted.items()
+            ],
             'last_new_snapshot_time': self._last_new_snapshot_time,
         }
         self.check.write_persistent_cache(self._submitted_cache_key, to_json(state))
@@ -442,7 +489,20 @@ class ResourceStatisticsSubscription(Subscription):
     def get_snapshot_identity(self, message: dict) -> tuple[str, ...] | None:
         return _get_identity(message['ResourceStatistics'], ('endDate', 'endTime', 'startDate', 'startTime'))
 
-    def submit_message(self, message: dict) -> None:
+    def combine(self, previous, message: dict) -> list[dict]:
+        # Every snapshot is kept: each covers its own interval of the count metrics.
+        return [*(previous or ()), message]
+
+    def submit_message(self, message: list[dict]) -> None:
+        # Which metrics are counts is up to each resource's `submit`, so the snapshots are combined by submitting them
+        # to `CombinedMetrics` first. Submitting each to the check would distort rates, which need one sample per run.
+        combined = CombinedMetrics()
+        for snapshot in message:
+            self._submit_snapshot(combined, snapshot)
+
+        combined.submit(self.check)
+
+    def _submit_snapshot(self, check, message: dict) -> None:
         """
         https://www.ibm.com/docs/en/app-connect/12.0?topic=data-example-xml-publication-resource-statistics
         """
@@ -470,7 +530,7 @@ class ResourceStatisticsSubscription(Subscription):
                         )
                         continue
 
-                    resource.submit(self.check, metric, value, tags)
+                    resource.submit(check, metric, value, tags)
 
 
 class FlowMonitoringSubscription(Subscription):
@@ -503,14 +563,30 @@ class FlowMonitoringSubscription(Subscription):
 
     def combine(self, previous: dict | None, message: dict) -> dict:
         """
-        Counts are summed over the snapshots, since each covers a different interval. Everything else is taken from the
-        newest snapshot.
+        Counts are summed over the snapshots, since each covers a different interval, and the `Maximum*` and `Minimum*`
+        gauges cover all of them. Everything else is taken from the newest snapshot.
         """
         if previous is None:
             return message
 
         newest = message['WMQIStatisticsAccounting']
         flow = dict(newest['MessageFlow'])
+        earlier = previous['WMQIStatisticsAccounting']['MessageFlow']
+        # An interval without input messages has no meaningful minimum.
+        earlier_active = (_to_number(earlier.get('TotalInputMessages')) or 0) > 0
+        newest_active = (_to_number(flow.get('TotalInputMessages')) or 0) > 0
+        for metric in MessageFlowStatistics.GAUGES:
+            if metric not in flow or metric not in earlier:
+                continue
+
+            values = (_to_number(earlier[metric]), _to_number(flow[metric]))
+            if None in values:
+                continue
+            if metric.startswith('Maximum'):
+                flow[metric] = max(values)
+            elif metric.startswith('Minimum') and earlier_active:
+                flow[metric] = min(values) if newest_active else values[0]
+
         for metric in MessageFlowStatistics.COUNTS:
             if metric in flow:
                 flow[metric] = _add_counts(

@@ -21,6 +21,7 @@ from datadog_checks.ibm_ace.subscription import (
 from .common import HERE
 
 NO_MSG_AVAILABLE = pymqi.MQMIError(pymqi.CMQC.MQCC_FAILED, pymqi.CMQC.MQRC_NO_MSG_AVAILABLE)
+CONNECTION_BROKEN = pymqi.MQMIError(pymqi.CMQC.MQCC_FAILED, pymqi.CMQC.MQRC_CONNECTION_BROKEN)
 
 
 def test_flow_monitoring_subscription(instance, global_tags):
@@ -433,21 +434,6 @@ def test_no_new_snapshot_for_a_while_is_reported(
 
 
 @pytest.mark.usefixtures('budget_spent')
-@pytest.mark.parametrize('count_type', [pytest.param(int, id='numbers'), pytest.param(str, id='numeric strings')])
-def test_snapshots_of_one_flow_in_a_run_are_combined(dd_run_check, aggregator, mq, instance, count_type):
-    mq.Subscription.return_value.get.side_effect = [
-        flow_payload('14:00:00.000000', '14:00:20.000000', count_type(8), 10),
-        flow_payload('14:00:20.000000', '14:00:40.000000', count_type(5), 30),
-        NO_MSG_AVAILABLE,
-    ]
-    dd_run_check(flows_check(instance))
-
-    # Counts cover the intervals of both snapshots; gauges come from the newest one.
-    aggregator.assert_metric('ibm_ace.MessageFlow.TotalInputMessages', value=13, count=1)
-    aggregator.assert_metric('ibm_ace.MessageFlow.MaximumElapsedTime', value=30, count=1)
-
-
-@pytest.mark.usefixtures('budget_spent')
 def test_oversized_message_does_not_stop_the_read(dd_run_check, aggregator, mq, instance, global_tags):
     # A retained publication that is too large would otherwise be the first message of every new subscription.
     mq.Subscription.return_value.get.side_effect = [
@@ -482,31 +468,6 @@ def test_snapshot_that_cannot_be_submitted_does_not_stop_the_others(dd_run_check
     metrics = aggregator.metrics('ibm_ace.MessageFlow.TotalInputMessages')
     assert [metric.value for metric in metrics if 'message_flow:flow' in metric.tags] == [8]
     check.log.error.assert_called_once()
-
-
-@pytest.mark.usefixtures('budget_spent')
-def test_message_without_the_expected_fields_does_not_stop_the_read(dd_run_check, aggregator, mq, instance):
-    # A retained copy of it would otherwise come first on every new subscription.
-    mq.Subscription.return_value.get.side_effect = [
-        b'{"WMQIStatisticsAccounting": {}}',
-        FIRST_SNAPSHOT,
-        NO_MSG_AVAILABLE,
-    ]
-    dd_run_check(flows_check(instance))
-
-    aggregator.assert_metric('ibm_ace.MessageFlow.TotalInputMessages', value=8, count=1)
-
-
-@pytest.mark.usefixtures('budget_spent')
-def test_snapshots_without_interval_times_are_all_counted(dd_run_check, aggregator, mq, instance):
-    mq.Subscription.return_value.get.side_effect = [
-        flow_payload('', '', 8, 10, **WITHOUT_TIMES),
-        flow_payload('', '', 5, 30, **WITHOUT_TIMES),
-        NO_MSG_AVAILABLE,
-    ]
-    dd_run_check(flows_check(instance))
-
-    aggregator.assert_metric('ibm_ace.MessageFlow.TotalInputMessages', value=13, count=1)
 
 
 @pytest.mark.usefixtures('budget_spent')
@@ -607,11 +568,17 @@ def test_snapshots_read_before_a_connection_error_are_submitted(dd_run_check, ag
 
 
 @pytest.mark.usefixtures('budget_spent')
-def test_all_subscriptions_report_a_lost_connection(dd_run_check, aggregator, mq, instance, global_tags):
-    # Subscriptions share the connection, so the ones after the failed one cannot be collected either.
-    mq.Subscription.return_value.get.side_effect = pymqi.MQMIError(
-        pymqi.CMQC.MQCC_FAILED, pymqi.CMQC.MQRC_CONNECTION_BROKEN
-    )
+@pytest.mark.parametrize(
+    'reads',
+    [
+        # Resource statistics, read first, lose the connection: message flows cannot be collected either.
+        pytest.param([CONNECTION_BROKEN], id='before the other subscription runs'),
+        # Resource statistics read nothing, then message flows lose the connection both use.
+        pytest.param([NO_MSG_AVAILABLE, CONNECTION_BROKEN], id='after the other subscription ran'),
+    ],
+)
+def test_all_subscriptions_report_a_lost_connection(dd_run_check, aggregator, mq, instance, global_tags, reads):
+    mq.Subscription.return_value.get.side_effect = [*reads, CONNECTION_BROKEN]
 
     with pytest.raises(Exception, match='2009'):
         dd_run_check(IbmAceCheck('ibm_ace', {}, [instance]))
@@ -739,21 +706,154 @@ def test_resource_snapshots_without_interval_times_are_not_deduplicated(dd_run_c
 
 
 @pytest.mark.usefixtures('budget_spent')
-def test_slow_subscription_open_does_not_shorten_the_read_of_queued_messages(dd_run_check, mq, clock, instance):
+def test_slow_subscription_open_does_not_shorten_the_read_of_queued_messages(
+    dd_run_check, aggregator, mq, clock, instance
+):
     check = flows_check(instance)
     mq.Subscription.return_value.sub.side_effect = lambda **kwargs: setattr(clock, 'now', clock.now + 10)
     clock.queue.extend([FIRST_SNAPSHOT, SECOND_SNAPSHOT])
 
     dd_run_check(check)
 
-    assert len(clock.wait_intervals) == 3
+    aggregator.assert_metric('ibm_ace.MessageFlow.TotalInputMessages', value=13, count=1)
+
+
+def resource_payload(end_time, requests, pool_size, gc_seconds):
+    statistics = {
+        'ResourceStatistics': {
+            'brokerLabel': 'node',
+            'executionGroupName': 'server',
+            'startDate': '2026-12-28',
+            'startTime': '14:00:00',
+            'endDate': '2026-12-28',
+            'endTime': end_time,
+            'ResourceType': [
+                {
+                    'name': 'JDBCConnectionPools',
+                    'resourceIdentifier': [
+                        {'name': 'pool', 'CumulativeRequests': requests, 'ActualSizeOfPool': pool_size},
+                    ],
+                },
+                {'name': 'JVM', 'resourceIdentifier': [{'name': 'summary', 'CumulativeGCTimeInSeconds': gc_seconds}]},
+            ],
+        }
+    }
+    return json.dumps(statistics).encode('utf-8')
 
 
 @pytest.mark.usefixtures('budget_spent')
-def test_message_with_an_unusable_source_does_not_stop_the_read(dd_run_check, aggregator, mq, instance):
-    unusable = flow_payload('14:00:00.000000', '14:00:20.000000', 1, 1, ApplicationName=['not', 'a', 'name'])
-    mq.Subscription.return_value.get.side_effect = [unusable, FIRST_SNAPSHOT, NO_MSG_AVAILABLE]
+def test_resource_snapshots_of_one_server_in_a_run_are_combined(dd_run_check, aggregator, mq, instance):
+    # With `persist_connections: true`, several snapshots of a server can be queued, each with its own interval counts.
+    mq.Subscription.return_value.get.side_effect = [
+        resource_payload('14:00:20', 8, 3, 10),
+        resource_payload('14:00:40', 5, 4, 12),
+        NO_MSG_AVAILABLE,
+    ]
+    dd_run_check(IbmAceCheck('ibm_ace', {}, [{**instance, 'message_flows': False}]))
+
+    aggregator.assert_metric('ibm_ace.JDBCConnectionPools.CumulativeRequests', value=13, count=1)
+    aggregator.assert_metric('ibm_ace.JDBCConnectionPools.ActualSizeOfPool', value=4, count=1)
+    # A rate needs a single sample per run: the newest.
+    aggregator.assert_metric('ibm_ace.JVM.GCTime', count=1)
+
+
+@pytest.mark.usefixtures('budget_spent')
+@pytest.mark.parametrize(
+    'first_snapshot, second_snapshot',
+    [
+        pytest.param(FIRST_SNAPSHOT, SECOND_SNAPSHOT, id='numbers'),
+        pytest.param(
+            flow_payload('14:00:00.000000', '14:00:20.000000', '8', 10),
+            flow_payload('14:00:20.000000', '14:00:40.000000', '5', 30),
+            id='numeric strings',
+        ),
+        # Without interval times, snapshots cannot be told apart, so each one is taken as a separate interval.
+        pytest.param(
+            flow_payload('', '', 8, 10, **WITHOUT_TIMES),
+            flow_payload('', '', 5, 30, **WITHOUT_TIMES),
+            id='without interval times',
+        ),
+    ],
+)
+def test_snapshots_of_one_flow_in_a_run_are_combined(
+    dd_run_check, aggregator, mq, instance, first_snapshot, second_snapshot
+):
+    mq.Subscription.return_value.get.side_effect = [first_snapshot, second_snapshot, NO_MSG_AVAILABLE]
+    dd_run_check(flows_check(instance))
+
+    # Counts cover the intervals of both snapshots; other gauges come from the newest one.
+    aggregator.assert_metric('ibm_ace.MessageFlow.TotalInputMessages', value=13, count=1)
+    aggregator.assert_metric('ibm_ace.MessageFlow.MaximumElapsedTime', value=30, count=1)
+
+
+@pytest.mark.usefixtures('budget_spent')
+def test_combined_snapshots_keep_the_extremes_of_every_interval(dd_run_check, aggregator, mq, instance):
+    # The spike is in the earlier interval; the newest one received no input, so it has no meaningful minimum.
+    mq.Subscription.return_value.get.side_effect = [
+        flow_payload('14:00:00.000000', '14:00:20.000000', 8, 50, MinimumElapsedTime=2),
+        flow_payload('14:00:20.000000', '14:00:40.000000', 0, 0, MinimumElapsedTime=0),
+        NO_MSG_AVAILABLE,
+    ]
+    dd_run_check(flows_check(instance))
+
+    aggregator.assert_metric('ibm_ace.MessageFlow.MaximumElapsedTime', value=50, count=1)
+    aggregator.assert_metric('ibm_ace.MessageFlow.MinimumElapsedTime', value=2, count=1)
+
+
+@pytest.mark.usefixtures('budget_spent')
+@pytest.mark.parametrize(
+    'unreadable',
+    [
+        pytest.param(b'{"WMQIStatisticsAccounting": {}}', id='missing fields'),
+        pytest.param(
+            flow_payload('14:00:00.000000', '14:00:20.000000', 1, 1, ApplicationName=['not', 'a', 'name']),
+            id='unusable source',
+        ),
+    ],
+)
+def test_unreadable_message_does_not_stop_the_read(dd_run_check, aggregator, mq, instance, unreadable):
+    # A retained copy of it would otherwise come first on every new subscription.
+    mq.Subscription.return_value.get.side_effect = [unreadable, FIRST_SNAPSHOT, NO_MSG_AVAILABLE]
 
     dd_run_check(flows_check(instance))
 
     aggregator.assert_metric('ibm_ace.MessageFlow.TotalInputMessages', value=8, count=1)
+
+
+@pytest.mark.usefixtures('budget_spent')
+def test_unreadable_cache_does_not_stop_collection(dd_run_check, aggregator, mq, instance):
+    # The cache key of a check is only known once it has run.
+    previous_check = flows_check(instance)
+    dd_run_check(previous_check)
+    previous_check.write_persistent_cache('message_flows.submitted_snapshots', '{"submitted": [["not", "valid"]]}')
+    mq.Subscription.return_value.get.side_effect = [FIRST_SNAPSHOT, NO_MSG_AVAILABLE]
+
+    dd_run_check(flows_check(instance))
+
+    aggregator.assert_metric('ibm_ace.MessageFlow.TotalInputMessages', value=8, count=1)
+
+
+def test_retained_snapshot_is_never_submitted_again_while_it_is_received(dd_run_check, aggregator, clock, instance):
+    # Its source may have stopped publishing long ago, but MQ still sends its retained copy to every new subscription.
+    check = flows_check(instance)
+
+    for _ in range(4):
+        clock.queue.append(FIRST_SNAPSHOT)
+        dd_run_check(check)
+        clock.now += 12 * 60 * 60
+
+    aggregator.assert_metric('ibm_ace.MessageFlow.TotalInputMessages', value=8, count=1)
+
+
+def test_source_no_longer_received_is_forgotten(dd_run_check, clock, instance):
+    other_flow = flow_payload('14:00:00.000000', '14:00:20.000000', 1, 1, MessageFlowName='other')
+    check = flows_check(instance)
+
+    clock.queue.append(FIRST_SNAPSHOT)
+    dd_run_check(check)
+    clock.now += 25 * 60 * 60
+    clock.queue.append(other_flow)
+    dd_run_check(check)
+
+    cached = json.loads(check.read_persistent_cache('message_flows.submitted_snapshots'))
+    assert [entry[0][2] for entry in cached['submitted']] == ['other']

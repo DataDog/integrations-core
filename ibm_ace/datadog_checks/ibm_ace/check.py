@@ -36,15 +36,16 @@ class IbmAceCheck(AgentCheck, ConfigMixin):
                 return
             self._running = True
 
-        subscriptions = iter(self._subscriptions)
         try:
-            for subscription in subscriptions:
+            for subscription in self._subscriptions:
                 subscription.collect()
         except pymqi.MQMIError as e:
             if is_fatal_connection_error(e):
-                # The remaining subscriptions share the unusable connection.
-                for skipped in subscriptions:
-                    skipped.report_connection_error(e)
+                # The failing subscription reported it already. The others share the unusable connection, including
+                # those that read successfully earlier in this run.
+                for other in self._subscriptions:
+                    if other is not subscription:
+                        other.report_connection_error(e)
 
                 # Drop the dead handle so that the next run reconnects instead of failing on it forever.
                 self.log.warning('MQ connection no longer usable (%s); will reconnect on the next run.', e)
