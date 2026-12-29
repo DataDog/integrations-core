@@ -349,6 +349,16 @@ def proxy_pair(endpoint: str) -> Iterator[tuple[str, str]]:  # noqa: F811
         yield endpoint, f'http://127.0.0.1:{proxy.server_port}'
 
 
+@pytest.mark.parametrize(('delimiter', 'scope'), [('%25', 'fixture'), ('%25', '25fixture'), ('%', 'fixture')])
+def test_exact_proxy_host_matches_scoped_ipv6(proxy_pair: tuple[str, str], delimiter: str, scope: str):
+    first, second = proxy_pair
+    key = f'http://[fe80::1{delimiter}{scope}]'
+    url = f'http://[fe80::1%25{scope}]:8080/through-proxy'
+    instance = {'proxy': {'http': first, 'http://[fe80::1]': first, key: second}}
+    with closing(create_http_client(instance, {}, agnostic=True, backend='httpx2')) as client:
+        assert client.get(url, timeout=1).text == 'second proxy'
+
+
 def test_per_call_proxy_overrides_equivalent_default_keys(proxy_pair: tuple[str, str]):
     first, second = proxy_pair
     url = 'http://localhost/through-proxy'

@@ -339,8 +339,10 @@ def _require_proxy_route(request: httpx2.Request, *, mounts: Mapping[str, httpx2
     if ':' in host and '%' in host:
         address = IPv6Address(host.partition('%')[0])
         # A network mount ignores the interface scope, but an exact-host rule must not.
-        if f'{url.scheme}://[{address}]/128' in mounts and f'{url.scheme}://[{host}]' not in mounts:
-            raise ConfigurationError('httpx2 requires a separate proxy route for a scoped IPv6 destination')
+        if f'{url.scheme}://[{address}]/128' in mounts:
+            authority = url.copy_with(port=None).netloc.decode('ascii')
+            if f'{url.scheme}://{authority}' not in mounts:
+                raise ConfigurationError('httpx2 requires a separate proxy route for a scoped IPv6 destination')
 
 
 def _proxy_mount_pattern(name: str) -> str:
@@ -348,9 +350,16 @@ def _proxy_mount_pattern(name: str) -> str:
         return f'{name}://'
     parsed = httpx2.URL(name)
     host = parsed.raw_host.decode('ascii')
-    authority = f'[{host}]' if ':' in host else host
-    pattern = f'{parsed.scheme}://{authority}'
-    if parsed.scheme not in ('http', 'https') or not host or '*' in host or name.lower() != pattern.lower():
+    pattern = f'{parsed.scheme}://{parsed.netloc.decode("ascii")}'
+    # Accept the bare zone delimiter too, but pass the escaped authority to the mount parser.
+    bare_pattern = f'{parsed.scheme}://[{host}]' if ':' in host and '%' in host else pattern
+    if (
+        parsed.scheme not in ('http', 'https')
+        or parsed.port is not None
+        or not host
+        or '*' in host
+        or name.lower() not in (pattern.lower(), bare_pattern.lower())
+    ):
         raise ConfigurationError('httpx2 requires a scheme or an exact HTTP(S) host as a proxy mapping key')
     if ':' in host and '%' not in host:
         # A single-address network matches compressed and expanded spellings of the same address.
