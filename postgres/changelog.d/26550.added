@@ -1,0 +1,1 @@
+Add the `partition_of` tag to the relation metrics collected from `pg_class`, such as `postgresql.live_rows` and `postgresql.seq_scans`.
