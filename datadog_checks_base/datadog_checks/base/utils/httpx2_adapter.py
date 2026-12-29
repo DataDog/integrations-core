@@ -421,7 +421,7 @@ class HTTPX2Wrapper:
         self._chunk_size = int(float(config['request_size']) * KIBIBYTE)
         self._cookie_jar = httpx2.Cookies()
         self.cookies = HTTPX2Cookies(self._cookie_jar)
-        self._clients: dict[tuple[TlsConfig, tuple[tuple[str, str], ...], bool], httpx2.Client] = {}
+        self._clients: dict[tuple[TlsConfig | None, tuple[tuple[str, str], ...], bool], httpx2.Client] = {}
 
     def close(self) -> None:
         for client in self._clients.values():
@@ -470,24 +470,29 @@ class HTTPX2Wrapper:
     def options_method(self, url: str, **options: Unpack[HTTPRequestOptions]) -> HTTPResponse:
         return self._request('OPTIONS', url, options)
 
-    def _get_client(self, tls: TlsConfig, routes: dict[str, str], persist: bool, trust_env: bool) -> httpx2.Client:
+    def _get_client(
+        self, tls: TlsConfig | None, routes: dict[str, str], persist: bool, trust_env: bool
+    ) -> httpx2.Client:
         if trust_env and self._tls_verify_proxy:
             raise ConfigurationError('Specify an explicit proxy to use independent proxy TLS verification with httpx2')
         key = (tls, tuple(sorted(routes.items())), trust_env)
         if persist and key in self._clients:
             return self._clients[key]
-        if (tls.tls_private_key or tls.tls_private_key_password) and not tls.tls_cert:
-            raise ConfigurationError('httpx2 requires tls_cert with a client private key or password')
-        tls_config = tls.model_dump()
-        if tls.tls_cert and tls.tls_private_key_password is None:
-            # An explicit empty password prevents OpenSSL from prompting on the Agent thread.
-            tls_config['tls_private_key_password'] = ''
-        try:
-            context = create_ssl_context(tls_config, client_cert_error=self._tls_client_cert_error)
-        except OSError as exc:
-            if isinstance(exc, self._tls_client_cert_error):
-                raise
-            raise HTTPClientSSLError('Cannot load TLS configuration') from None
+        if tls is None:
+            context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+        else:
+            if (tls.tls_private_key or tls.tls_private_key_password) and not tls.tls_cert:
+                raise ConfigurationError('httpx2 requires tls_cert with a client private key or password')
+            tls_config = tls.model_dump()
+            if tls.tls_cert and tls.tls_private_key_password is None:
+                # An explicit empty password prevents OpenSSL from prompting on the Agent thread.
+                tls_config['tls_private_key_password'] = ''
+            try:
+                context = create_ssl_context(tls_config, client_cert_error=self._tls_client_cert_error)
+            except OSError as exc:
+                if isinstance(exc, self._tls_client_cert_error):
+                    raise
+                raise HTTPClientSSLError('Cannot load TLS configuration') from None
         mounts: dict[str, httpx2.BaseTransport | None] = {}
         with _translate_errors():
             for name, proxy_url in routes.items():
@@ -586,7 +591,13 @@ class HTTPX2Wrapper:
             no_proxy = self._no_proxy if 'proxies' not in options and (any(routes.values()) or trust_env) else None
             bypass = bool(no_proxy and should_bypass_proxy(str(target), no_proxy))
 
-        client = self._get_client(tls, {} if bypass else routes, persist, trust_env and not bypass)
+        if bypass:
+            routes = {}
+            trust_env = False
+        follow_redirects = settings['allow_redirects']
+        # Only a direct HTTP request that cannot redirect is guaranteed not to need TLS.
+        plaintext_only = target.scheme == 'http' and not follow_redirects and not trust_env and not any(routes.values())
+        client = self._get_client(None if plaintext_only else tls, routes, persist, trust_env)
         with _translate_errors():
             response = None
             try:
@@ -603,7 +614,7 @@ class HTTPX2Wrapper:
                     extensions={'datadog_proxy_policy': (no_proxy, bypass)},
                 )
                 started = monotonic()
-                response = client.send(request, auth=auth, stream=True, follow_redirects=settings['allow_redirects'])
+                response = client.send(request, auth=auth, stream=True, follow_redirects=follow_redirects)
                 stream = settings.get('stream', False)
                 result = HTTPX2Response(
                     response,

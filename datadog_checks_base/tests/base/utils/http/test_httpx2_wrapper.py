@@ -192,6 +192,15 @@ def test_per_request_tls_verification_does_not_reuse_unverified_connection(
             response.get_peer_cert(raise_if_unavailable=True)
 
 
+def test_direct_http_without_redirects_does_not_load_client_certificate(endpoint: str, tmp_path: Path):  # noqa: F811
+    instance = {'skip_proxy': True, 'tls_cert': str(tmp_path / 'missing.pem')}
+    with closing(create_http_client(instance, {}, agnostic=True, backend='httpx2')) as client:
+        with client.get(f'{endpoint}/final', allow_redirects=False, persist=True) as response:
+            assert response.status_code == 200
+        with pytest.raises(HTTPClientSSLError, match='Cannot load TLS client certificate or key'):
+            client.get('https://example.invalid/', allow_redirects=False, persist=True)
+
+
 def test_invalid_local_client_certificate_is_reported_before_send(tmp_path: Path, mocker: MockerFixture):
     class ClientCertError(OSError):
         pass
