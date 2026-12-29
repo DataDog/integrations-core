@@ -65,7 +65,11 @@ def named_cloud(
             'api_timeout': 4.5,
         }
         if override:
-            cloud.update(compute_endpoint_override=NOVA, network_endpoint_override=NEUTRON, network_api_version='2')
+            cloud.update(
+                compute_endpoint_override=NOVA.removesuffix('/scope') + '/%(project_id)s',
+                network_endpoint_override=NEUTRON.replace('/proxy/', '/%(user_id)s/'),
+                network_api_version='2',
+            )
         decoy = {**cloud, 'auth': {'auth_url': 'https://other-identity.example.test/v3', **auth}}
         clouds = tmp_path / 'clouds.yaml'
         clouds.write_text(
@@ -149,7 +153,17 @@ def named_cloud(
                         'methods': [auth_method],
                         'expires_at': '2099-01-01T00:00:00Z',
                         'project': {'id': 'scope'},
+                        'user': {'id': 'proxy'},
                         'catalog': catalog,
+                    }
+                }
+            elif override and '%25(' in url.path:
+                # SDK discovery can probe the configured template before substituting its scope for data requests.
+                service = nova_version if url.netloc == 'compute.example.test' else NEUTRON
+                payload = {
+                    'version': {
+                        **discovery[service],
+                        'links': [{'rel': 'self', 'href': endpoint.replace('%25(', '%(')}],
                     }
                 }
             elif endpoint in discovery or endpoint == NOVA:

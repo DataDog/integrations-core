@@ -185,6 +185,15 @@ class OpenstackSDKApi(AbstractApi):
         endpoint = proxy.get_endpoint()
         if not endpoint:
             raise SDKException(f'No endpoint found for {proxy.service_type}')
+        # The SDK expands these overrides when it builds a resource request, not in Adapter.get_endpoint().
+        if proxy.endpoint_override:
+            for field, get_id in (('project_id', proxy.get_project_id), ('user_id', proxy.get_user_id)):
+                placeholder = f'%({field})s'
+                if placeholder in endpoint:
+                    value = get_id()
+                    if not value:
+                        raise ValueError(f'The authenticated scope does not provide {field} for the endpoint override')
+                    endpoint = endpoint.replace(placeholder, value)
         return f'{endpoint.rstrip("/")}/{path}'
 
     @staticmethod
