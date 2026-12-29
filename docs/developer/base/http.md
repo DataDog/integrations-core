@@ -85,6 +85,7 @@ Use Requests if the check needs any of the following:
 The native backend does not reproduce Requests-specific URL normalization, such as trimming leading whitespace, or
 replay a consumed upload stream when a redirect requires the body again. Redirect handling, response encoding, and
 connection reuse can differ between libraries.
+`response.elapsed` includes redirect hops and intermediate body reads, not just the final hop.
 
 #### Native proxy policy
 
