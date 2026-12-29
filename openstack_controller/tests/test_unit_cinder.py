@@ -9,7 +9,7 @@ import pytest
 
 import tests.configs as configs
 from datadog_checks.base import AgentCheck
-from datadog_checks.dev.http import MockResponse
+from datadog_checks.base.stubs.http import FakeHTTPResponse
 from tests.common import remove_service_from_catalog
 
 pytestmark = [
@@ -134,13 +134,13 @@ def test_not_in_catalog(aggregator, check, dd_run_check, caplog, mock_http_post)
     ('mock_http_get', 'instance', 'root_requests'),
     [
         pytest.param(
-            {'http_error': {'/volume/v3/': MockResponse(status_code=500)}},
+            {'http_error': {'/volume/v3/': FakeHTTPResponse(status_code=500)}},
             configs.REST,
             2,
             id='api rest',
         ),
         pytest.param(
-            {'http_error': {'/volume/v3/': MockResponse(status_code=500)}},
+            {'http_error': {'/volume/v3/': FakeHTTPResponse(status_code=500)}},
             configs.SDK,
             3,
             id='clouds.yaml',

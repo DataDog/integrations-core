@@ -4,7 +4,8 @@
 import mock
 import pytest
 
-from datadog_checks.dev.http import MockResponse
+from datadog_checks.base.stubs.http import FakeHTTPClient, FakeHTTPResponse
+from datadog_checks.base.utils.http_protocol import HTTPHeaders
 from datadog_checks.openstack_controller.api.api_rest import ApiRest
 from datadog_checks.openstack_controller.api.catalog import Catalog
 
@@ -40,7 +41,7 @@ def test_paginated_request_without_limit(
 ):
     pages = {None: first_page, 'a': {resource_name: [{'id': 'b'}]}}
     http = mock.MagicMock()
-    http.get.side_effect = lambda url, params, **kwargs: MockResponse(json_data=pages[params.get('marker')])
+    http.get.side_effect = lambda url, params, **kwargs: FakeHTTPResponse(json_result=pages[params.get('marker')])
     config = mock.MagicMock(
         paginated_limit=None,
         openstack_config_file_path=openstack_config_file_path,
@@ -54,13 +55,14 @@ def test_paginated_request_without_limit(
 
     assert [item['id'] for item in items] == expected_ids
     assert all('limit' not in call.kwargs['params'] for call in http.get.call_args_list)
+    assert all(call.kwargs.get('extra_headers', {}) == {} for call in http.get.call_args_list)
 
 
 def test_paginated_request_stops_when_marker_does_not_advance():
     """A server that ignores `marker` keeps returning the same page; the check must not loop forever."""
     page = {'images': [{'id': 'a'}], 'next': '/v2/images?marker=a'}
     http = mock.MagicMock()
-    http.get.side_effect = lambda url, params, **kwargs: MockResponse(json_data=page)
+    http.get.side_effect = lambda url, params, **kwargs: FakeHTTPResponse(json_result=page)
     config = mock.MagicMock(
         paginated_limit=None,
         openstack_config_file_path='/etc/openstack/clouds.yaml',
@@ -95,15 +97,14 @@ def make_api(
 ) -> tuple[ApiRest, mock.MagicMock]:
     """`ApiRest` scoped to `project`, whose service roots answer with `roots` (a URL missing from it answers 404)."""
 
-    def get(url: str, **kwargs) -> MockResponse:
+    def get(url: str, **kwargs) -> FakeHTTPResponse:
         if url in roots:
-            return MockResponse(json_data=roots[url])
+            return FakeHTTPResponse(json_result=roots[url])
         if url.rstrip('/') in (COMPUTE_ROOT, BAREMETAL_ROOT, VOLUME_ROOT.rstrip('/')):
-            return MockResponse(status_code=404)
-        return MockResponse(json_data={})
+            return FakeHTTPResponse(status_code=404)
+        return FakeHTTPResponse(json_result={})
 
     http = mock.MagicMock()
-    http.options = {'headers': {}}
     http.get.side_effect = get
     config = mock.MagicMock(
         paginated_limit=None,
@@ -141,15 +142,15 @@ def test_nova_inventory_pagination(
     requests = []
     discover = http.get.side_effect
 
-    def get(url_: str, *, params=None, extra_headers=None) -> MockResponse:
+    def get(url_: str, *, params=None, extra_headers=None) -> FakeHTTPResponse:
         if url_ != url:
             return discover(url_)
         query = dict(params or {})
         requests.append((query, extra_headers))
         if query.get('marker') == 'first':
-            return MockResponse(json_data={resource: [{'id': 'second'}]})
-        return MockResponse(
-            json_data={
+            return FakeHTTPResponse(json_result={resource: [{'id': 'second'}]})
+        return FakeHTTPResponse(
+            json_result={
                 resource: [{'id': 'first'}],
                 f'{resource}_links': [{'rel': 'next', 'href': f'{url}?marker=first'}],
             }
@@ -188,12 +189,12 @@ def test_clouds_yaml_requests_uuid_hypervisor_uptime(max_version: str):
     api, http = make_api({COMPUTE_ROOT: nova_root('2.1', max_version)})
     discover = http.get.side_effect
 
-    def get(request_url: str, *, extra_headers: dict[str, str] | None = None) -> MockResponse:
+    def get(request_url: str, *, extra_headers: dict[str, str] | None = None) -> FakeHTTPResponse:
         if request_url != url:
             return discover(request_url)
         if (extra_headers or {}).get('OpenStack-API-Version') != f'compute {max_version}':
-            return MockResponse(status_code=404)
-        return MockResponse(json_data={'hypervisor': hypervisor})
+            return FakeHTTPResponse(status_code=404)
+        return FakeHTTPResponse(json_result={'hypervisor': hypervisor})
 
     http.get.side_effect = get
 
@@ -210,7 +211,7 @@ def test_microversion_discovery_uses_each_project_endpoint():
         for endpoint in (first + '/project', second, second + '/other')
     ]
     http.post.side_effect = [
-        MockResponse(json_data={'token': {'catalog': catalog}}, headers={'X-Subject-Token': 'test'})
+        FakeHTTPResponse(json_result={'token': {'catalog': catalog}}, headers={'X-Subject-Token': 'test'})
         for catalog in catalogs
     ]
     for project_id in ('project', 'next', 'other'):
@@ -323,20 +324,43 @@ def test_versioned_glance_and_ironic_catalogs(file_mode: bool, suffix: str):
     ],
 )
 def test_ironic_nodes_path_matches_microversion(
-    file_mode: bool, configured: str | None, server_max: str | None, path: str, negotiated: str | None
+    file_mode: bool,
+    configured: str | None,
+    server_max: str | None,
+    path: str,
+    negotiated: str | None,
+    record_http_get_headers: list[tuple[str, HTTPHeaders]],
 ):
     # Ironic rejects the detail query below 1.43, even when the configured version is higher.
     url = BAREMETAL_ROOT + path
-    responses = {url: {'nodes': [{'uuid': 'node', 'provision_state': 'active'}]}}
-    if server_max:
-        responses[BAREMETAL_ROOT] = {'default_version': {'id': 'v1', 'min_version': '1.1', 'version': server_max}}
-    api, http = make_api(responses, negotiate=file_mode, ironic=configured)
+    nodes = [{'uuid': 'node', 'provision_state': 'active'}]
+    http = FakeHTTPClient()
+    http.register_response('GET', url, FakeHTTPResponse(json_result={'nodes': nodes}))
+    discovery_response = (
+        FakeHTTPResponse(json_result={'default_version': {'id': 'v1', 'min_version': '1.1', 'version': server_max}})
+        if server_max
+        else FakeHTTPResponse(status_code=404)
+    )
+    http.register_response('GET', BAREMETAL_ROOT, discovery_response)
+    config = mock.MagicMock(
+        paginated_limit=None,
+        negotiate_microversions=file_mode,
+        openstack_config_file_path='/etc/openstack/clouds.yaml' if file_mode else None,
+        endpoint_interface='public',
+        endpoint_region_id=None,
+        ironic_microversion=configured,
+        nova_microversion=None,
+        cinder_microversion=None,
+    )
+    api = ApiRest(config, mock.MagicMock(), http)
+    api._catalog = Catalog(CATALOG, 'public', None)
+    api._current_project_id = 'project'
 
     assert api.get_baremetal_nodes() == [{'uuid': 'node', 'provision_state': 'active'}]
-    assert [call.args[0] for call in http.get.call_args_list] == ([BAREMETAL_ROOT] if file_mode else []) + [url]
-    assert http.get.call_args.kwargs['params'] == ({'detail': True} if path == '/v1/nodes' else {})
-    request_headers = http.options['headers'] | (http.get.call_args.kwargs['extra_headers'] or {})
-    assert request_headers['X-OpenStack-Ironic-API-Version'] == (negotiated or configured)
+    assert [req.url for req in http.requests] == ([BAREMETAL_ROOT] if file_mode else []) + [url]
+    assert http.requests[-1].options['params'] == ({'detail': True} if path == '/v1/nodes' else {})
+    (headers,) = [headers for request_url, headers in record_http_get_headers if request_url == url]
+    assert headers['X-OpenStack-Ironic-API-Version'] == (negotiated or configured)
 
 
 @pytest.mark.parametrize(
@@ -481,13 +505,13 @@ def test_octavia_member_and_healthmonitor_pagination(resource: str, path: str, f
     api.config.paginated_limit = 1
     queries = []
 
-    def get(url_: str, *, params: dict[str, str], **kwargs) -> MockResponse:
+    def get(url_: str, *, params: dict[str, str], **kwargs) -> FakeHTTPResponse:
         assert url_ == url
         queries.append(dict(params))
         if params.get('marker') == 'first':
-            return MockResponse(json_data={resource: [{'id': 'second'}]})
-        return MockResponse(
-            json_data={
+            return FakeHTTPResponse(json_result={resource: [{'id': 'second'}]})
+        return FakeHTTPResponse(
+            json_result={
                 resource: [{'id': 'first'}],
                 f'{resource}_links': [{'rel': 'next', 'href': f'{url}?marker=first'}],
             }
@@ -523,12 +547,12 @@ def test_heat_pagination_terminal_links(terminal_links: list[dict[str, str]], li
     }
     markers = []
 
-    def get(request_url: str, *, params: dict[str, int | str], **kwargs) -> MockResponse:
+    def get(request_url: str, *, params: dict[str, int | str], **kwargs) -> FakeHTTPResponse:
         assert request_url == url
         assert params.get('limit') == limit
         marker = params.get('marker')
         markers.append(marker)
-        return MockResponse(json_data=pages[marker])
+        return FakeHTTPResponse(json_result=pages[marker])
 
     http.get.side_effect = get
 
@@ -557,7 +581,7 @@ def test_heat_pagination_terminal_links(terminal_links: list[dict[str, str]], li
             lambda api: api.get_compute_server_diagnostics('server'),
             COMPUTE_ROOT + '/servers/server/diagnostics',
             {COMPUTE_ROOT: nova_root('2.50', '2.93')},
-            None,
+            {},
             id='preferred version below the server minimum',
         ),
         pytest.param(
@@ -661,7 +685,7 @@ def test_null_provision_state(negotiate, expected):
     nodes_url = BAREMETAL_ROOT + '/v1/nodes/detail'
     default_get = http.get.side_effect
     http.get.side_effect = lambda url, **kwargs: (
-        MockResponse(json_data={'nodes': [{'uuid': 'n', 'provision_state': None}]})
+        FakeHTTPResponse(json_result={'nodes': [{'uuid': 'n', 'provision_state': None}]})
         if url == nodes_url
         else default_get(url, **kwargs)
     )

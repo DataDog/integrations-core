@@ -9,7 +9,7 @@ import pytest
 
 import tests.configs as configs
 from datadog_checks.base import AgentCheck
-from datadog_checks.dev.http import MockResponse
+from datadog_checks.base.stubs.http import FakeHTTPResponse
 from tests.common import remove_service_from_catalog
 
 pytestmark = [
@@ -482,12 +482,12 @@ def test_not_in_catalog(aggregator, check, dd_run_check, caplog, mock_http_post)
     ('mock_http_get', 'instance'),
     [
         pytest.param(
-            {'http_error': {'/load-balancer': MockResponse(status_code=500)}},
+            {'http_error': {'/load-balancer': FakeHTTPResponse(status_code=500)}},
             configs.REST,
             id='api rest',
         ),
         pytest.param(
-            {'http_error': {'/load-balancer': MockResponse(status_code=500)}},
+            {'http_error': {'/load-balancer': FakeHTTPResponse(status_code=500)}},
             configs.SDK,
             id='clouds.yaml',
         ),
@@ -565,7 +565,7 @@ def test_response_time(aggregator, check, dd_run_check, mock_http_get):
         pytest.param(
             {
                 'http_error': {
-                    '/load-balancer/v2/lbaas/loadbalancers': MockResponse(status_code=500),
+                    '/load-balancer/v2/lbaas/loadbalancers': FakeHTTPResponse(status_code=500),
                 }
             },
             configs.REST,
@@ -781,7 +781,7 @@ def test_loadbalancers_pagination(
         pytest.param(
             {
                 'http_error': {
-                    '/load-balancer/v2/lbaas/listeners': MockResponse(status_code=500),
+                    '/load-balancer/v2/lbaas/listeners': FakeHTTPResponse(status_code=500),
                 }
             },
             configs.REST,
@@ -1381,7 +1381,7 @@ def test_listeners_pagination(
         pytest.param(
             {
                 'http_error': {
-                    '/load-balancer/v2/lbaas/pools': MockResponse(status_code=500),
+                    '/load-balancer/v2/lbaas/pools': FakeHTTPResponse(status_code=500),
                 }
             },
             configs.REST,
@@ -1496,7 +1496,7 @@ def test_pools_pagination(
         pytest.param(
             {
                 'http_error': {
-                    '/load-balancer/v2/lbaas/pools/d0335b34-3115-4b3b-9a1a-7e2363ebfee3/members': MockResponse(
+                    '/load-balancer/v2/lbaas/pools/d0335b34-3115-4b3b-9a1a-7e2363ebfee3/members': FakeHTTPResponse(
                         status_code=500
                     ),
                 }
@@ -1648,7 +1648,7 @@ def test_pool_members_metrics(aggregator, check, dd_run_check):
         pytest.param(
             {
                 'http_error': {
-                    '/load-balancer/v2/lbaas/healthmonitors': MockResponse(status_code=500),
+                    '/load-balancer/v2/lbaas/healthmonitors': FakeHTTPResponse(status_code=500),
                 }
             },
             configs.REST,
@@ -1788,7 +1788,7 @@ def test_healthmonitors_metrics(aggregator, check, dd_run_check):
         pytest.param(
             {
                 'http_error': {
-                    '/load-balancer/v2/lbaas/quotas': MockResponse(status_code=500),
+                    '/load-balancer/v2/lbaas/quotas': FakeHTTPResponse(status_code=500),
                 }
             },
             configs.REST,
@@ -2044,7 +2044,7 @@ def test_quotas_metrics(aggregator, check, dd_run_check):
         pytest.param(
             {
                 'http_error': {
-                    '/load-balancer/v2/octavia/amphorae': MockResponse(status_code=500),
+                    '/load-balancer/v2/octavia/amphorae': FakeHTTPResponse(status_code=500),
                 }
             },
             configs.REST,

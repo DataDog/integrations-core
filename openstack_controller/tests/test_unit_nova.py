@@ -14,7 +14,7 @@ from packaging.version import Version
 import tests.configs as configs
 import tests.metrics as metrics
 from datadog_checks.base import AgentCheck
-from datadog_checks.dev.http import MockResponse
+from datadog_checks.base.stubs.http import FakeHTTPResponse
 from tests.common import remove_service_from_catalog
 
 pytestmark = [
@@ -427,13 +427,13 @@ def test_not_in_catalog(aggregator, check, dd_run_check, caplog, mock_http_post)
     ('mock_http_get', 'instance', 'root_requests'),
     [
         pytest.param(
-            {'http_error': {'/compute/v2.1': MockResponse(status_code=500)}},
+            {'http_error': {'/compute/v2.1': FakeHTTPResponse(status_code=500)}},
             configs.REST,
             3,
             id='api rest',
         ),
         pytest.param(
-            {'http_error': {'/compute/v2.1': MockResponse(status_code=500)}},
+            {'http_error': {'/compute/v2.1': FakeHTTPResponse(status_code=500)}},
             configs.SDK,
             4,
             id='clouds.yaml',
@@ -514,7 +514,7 @@ def test_response_time(aggregator, check, dd_run_check, mock_http_get, root_requ
         pytest.param(
             {
                 'http_error': {
-                    '/compute/v2.1/limits': MockResponse(status_code=500),
+                    '/compute/v2.1/limits': FakeHTTPResponse(status_code=500),
                 }
             },
             configs.REST,
@@ -812,7 +812,7 @@ def test_limits_metrics(aggregator, check, dd_run_check):
     ('mock_http_get', 'instance'),
     [
         pytest.param(
-            {'http_error': {'/compute/v2.1/os-services': MockResponse(status_code=500)}},
+            {'http_error': {'/compute/v2.1/os-services': FakeHTTPResponse(status_code=500)}},
             configs.REST,
             id='api rest',
         ),
@@ -874,7 +874,7 @@ def test_services_metrics(aggregator, check, dd_run_check, metrics):
     ('mock_http_get', 'instance'),
     [
         pytest.param(
-            {'http_error': {'/compute/v2.1/flavors/detail': MockResponse(status_code=500)}},
+            {'http_error': {'/compute/v2.1/flavors/detail': FakeHTTPResponse(status_code=500)}},
             configs.REST,
             id='api rest',
         ),
@@ -1141,7 +1141,7 @@ def test_flavors_metrics(aggregator, check, dd_run_check):
     ('mock_http_get', 'instance'),
     [
         pytest.param(
-            {'http_error': {'/compute/v2.1/os-hypervisors/detail': MockResponse(status_code=500)}},
+            {'http_error': {'/compute/v2.1/os-hypervisors/detail': FakeHTTPResponse(status_code=500)}},
             configs.REST,
             id='api rest',
         ),
@@ -1166,7 +1166,7 @@ def test_hypervisors_exception(aggregator, check, dd_run_check, mock_http_get):
     ('mock_http_get', 'instance'),
     [
         pytest.param(
-            {'http_error': {'/compute/v2.1/os-hypervisors/1/uptime': MockResponse(status_code=500)}},
+            {'http_error': {'/compute/v2.1/os-hypervisors/1/uptime': FakeHTTPResponse(status_code=500)}},
             configs.REST,
             id='api rest',
         ),
@@ -1487,8 +1487,8 @@ def test_disable_diagnostics_collect_for_all_servers(aggregator, dd_run_check, i
         pytest.param(
             {
                 'http_error': {
-                    '/compute/v2.1/os-quota-sets/1e6e233e637d4d55a50a62b63398ad15': MockResponse(status_code=500),
-                    '/compute/v2.1/os-quota-sets/6e39099cccde4f809b003d9e0dd09304': MockResponse(status_code=500),
+                    '/compute/v2.1/os-quota-sets/1e6e233e637d4d55a50a62b63398ad15': FakeHTTPResponse(status_code=500),
+                    '/compute/v2.1/os-quota-sets/6e39099cccde4f809b003d9e0dd09304': FakeHTTPResponse(status_code=500),
                 }
             },
             configs.REST,
@@ -1592,7 +1592,7 @@ def test_quota_sets_metrics_excluding_demo_project(aggregator, check, dd_run_che
         pytest.param(
             {
                 'http_error': {
-                    '/compute/v2.1/servers/detail': MockResponse(status_code=500),
+                    '/compute/v2.1/servers/detail': FakeHTTPResponse(status_code=500),
                 }
             },
             configs.REST,
@@ -1943,7 +1943,7 @@ def test_servers_metrics_excluding_dev_servers(aggregator, check, dd_run_check, 
         pytest.param(
             {
                 'http_error': {
-                    '/compute/v2.1/flavors/c1': MockResponse(status_code=500),
+                    '/compute/v2.1/flavors/c1': FakeHTTPResponse(status_code=500),
                 }
             },
             configs.REST,
@@ -1954,7 +1954,7 @@ def test_servers_metrics_excluding_dev_servers(aggregator, check, dd_run_check, 
         pytest.param(
             {
                 'http_error': {
-                    '/compute/v2.1/flavors/c1': MockResponse(status_code=500),
+                    '/compute/v2.1/flavors/c1': FakeHTTPResponse(status_code=500),
                 }
             },
             configs.REST_NOVA_MICROVERSION_2_93,
@@ -2037,7 +2037,7 @@ def test_server_disable_flavors(
         pytest.param(
             {
                 'http_error': {
-                    '/compute/v2.1/servers/5102fbbf-7156-48dc-8355-af7ab992266f/diagnostics': MockResponse(
+                    '/compute/v2.1/servers/5102fbbf-7156-48dc-8355-af7ab992266f/diagnostics': FakeHTTPResponse(
                         status_code=500
                     ),
                 }
@@ -2050,7 +2050,7 @@ def test_server_disable_flavors(
         pytest.param(
             {
                 'http_error': {
-                    '/compute/v2.1/servers/5102fbbf-7156-48dc-8355-af7ab992266f/diagnostics': MockResponse(
+                    '/compute/v2.1/servers/5102fbbf-7156-48dc-8355-af7ab992266f/diagnostics': FakeHTTPResponse(
                         status_code=500
                     ),
                 }

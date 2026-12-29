@@ -10,7 +10,7 @@ import pytest
 import tests.configs as configs
 import tests.metrics as metrics
 from datadog_checks.base import AgentCheck
-from datadog_checks.dev.http import MockResponse
+from datadog_checks.base.stubs.http import FakeHTTPResponse
 from tests.common import remove_service_from_catalog
 
 pytestmark = [
@@ -167,12 +167,12 @@ def test_not_in_catalog(aggregator, check, dd_run_check, caplog, mock_http_post)
     ('mock_http_get', 'instance'),
     [
         pytest.param(
-            {'http_error': {'/networking': MockResponse(status_code=500)}},
+            {'http_error': {'/networking': FakeHTTPResponse(status_code=500)}},
             configs.REST,
             id='api rest',
         ),
         pytest.param(
-            {'http_error': {'/networking': MockResponse(status_code=500)}},
+            {'http_error': {'/networking': FakeHTTPResponse(status_code=500)}},
             configs.SDK,
             id='clouds.yaml',
         ),
@@ -248,7 +248,7 @@ def test_response_time(aggregator, check, dd_run_check, mock_http_get):
     ('mock_http_get', 'instance'),
     [
         pytest.param(
-            {'http_error': {'/networking/v2.0/agents': MockResponse(status_code=500)}},
+            {'http_error': {'/networking/v2.0/agents': FakeHTTPResponse(status_code=500)}},
             configs.REST,
             id='api rest',
         ),
@@ -462,7 +462,7 @@ def test_disable_quotas_collect_for_all_projects(aggregator, dd_run_check, insta
         pytest.param(
             {
                 'http_error': {
-                    '/networking/v2.0/networks': MockResponse(status_code=500),
+                    '/networking/v2.0/networks': FakeHTTPResponse(status_code=500),
                 }
             },
             configs.REST,
@@ -1256,8 +1256,8 @@ def test_networks_pagination(
         pytest.param(
             {
                 'http_error': {
-                    '/networking/v2.0/quotas/1e6e233e637d4d55a50a62b63398ad15': MockResponse(status_code=500),
-                    '/networking/v2.0/quotas/6e39099cccde4f809b003d9e0dd09304': MockResponse(status_code=500),
+                    '/networking/v2.0/quotas/1e6e233e637d4d55a50a62b63398ad15': FakeHTTPResponse(status_code=500),
+                    '/networking/v2.0/quotas/6e39099cccde4f809b003d9e0dd09304': FakeHTTPResponse(status_code=500),
                 }
             },
             configs.REST,
