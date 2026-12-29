@@ -7,6 +7,7 @@ import base64
 import ssl
 from collections.abc import Iterator
 from contextlib import closing
+from http.server import ThreadingHTTPServer
 from pathlib import Path
 
 import httpx2
@@ -23,7 +24,8 @@ from datadog_checks.base.utils.http_exceptions import (
     HTTPCookieConflictError,
 )
 
-from .test_backend_contract import NeutralCheck, endpoint  # noqa: F401
+from .common import run_server
+from .test_backend_contract import ContractHandler, NeutralCheck, endpoint  # noqa: F401
 from .test_tls_and_certs import ca_bundle_endpoint  # noqa: F401
 
 pytestmark = pytest.mark.unit
@@ -329,35 +331,35 @@ def test_independent_proxy_tls_requires_explicit_proxy_configuration(mocker: Moc
     send.assert_not_called()
 
 
-@pytest.mark.parametrize('agent_rules', [False, True], ids=['environment', 'agent'])
-def test_redirect_across_proxy_bypass_boundary(
-    agent_rules: bool, monkeypatch: pytest.MonkeyPatch, mocker: MockerFixture
-):
-    proxy = 'http://proxy.invalid'
-    if agent_rules:
-        instance = {'proxy': {'http': proxy, 'no_proxy': ['start.invalid']}}
-    else:
-        monkeypatch.setenv('no_proxy', 'http://start.invalid')
-        monkeypatch.setenv('http_proxy', proxy)
-        instance = {}
+def test_environment_proxy_is_selected_again_on_redirect(endpoint: str, monkeypatch: pytest.MonkeyPatch):  # noqa: F811
+    target = f'{endpoint}/final'
+    origin_requests: list[str] = []
 
-    sent_via = []
+    class RedirectHandler(ContractHandler):
+        def do_GET(self) -> None:
+            origin_requests.append(self.path)
+            self.respond(302, Location=target)
 
-    def respond(transport: httpx2.HTTPTransport, request: httpx2.Request) -> httpx2.Response:
-        sent_via.append(transport)
-        if request.url.path == '/start':
-            return httpx2.Response(302, headers={'Location': 'http://end.invalid/final'})
-        return httpx2.Response(200, text='complete')
+    with run_server(ThreadingHTTPServer(('127.0.0.1', 0), RedirectHandler)) as origin:
+        start = f'http://127.0.0.1:{origin.server_port}'
+        monkeypatch.setenv('no_proxy', start)
+        monkeypatch.setenv('http_proxy', endpoint)
+        with closing(create_http_client({}, {}, agnostic=True, backend='httpx2')) as client:
+            with client.get(f'{start}/start') as response:
+                assert [hop.status_code for hop in response.history] == [302]
+                assert response.text == target  # The proxy echoes the absolute request target.
 
-    mocker.patch.object(httpx2.HTTPTransport, 'handle_request', autospec=True, side_effect=respond)
+    assert origin_requests == ['/start']
+
+
+def test_redirect_across_agent_proxy_bypass_boundary(mocker: MockerFixture):
+    instance = {'proxy': {'http': 'http://proxy.invalid', 'no_proxy': ['start.invalid']}}
+    send = mocker.patch.object(
+        httpx2.HTTPTransport,
+        'handle_request',
+        return_value=httpx2.Response(302, headers={'Location': 'http://end.invalid/final'}),
+    )
     with closing(create_http_client(instance, {}, agnostic=True, backend='httpx2')) as client:
-        if agent_rules:
-            with pytest.raises(ConfigurationError, match='proxy bypass boundary'):
-                client.get('http://start.invalid/start')
-            assert len(sent_via) == 1
-        else:
-            response = client.get('http://start.invalid/start')
-            assert response.text == 'complete'
-            assert [hop.status_code for hop in response.history] == [302]
-            direct, proxied = sent_via
-            assert direct is not proxied
+        with pytest.raises(ConfigurationError, match='proxy bypass boundary'):
+            client.get('http://start.invalid/start')
+    send.assert_called_once()
