@@ -580,6 +580,10 @@ class PostgreSql(DatabaseCheck):
                 self.system_identifier = cursor.fetchone()[0]
 
     def load_cluster_name(self):
+        # A configured `cluster_name` takes precedence over the server's `cluster_name` setting.
+        if self._config.cluster_name:
+            self.cluster_name = self._config.cluster_name
+            return
         with self.db() as conn:
             with conn.cursor() as cursor:
                 cursor.execute('SHOW cluster_name;')

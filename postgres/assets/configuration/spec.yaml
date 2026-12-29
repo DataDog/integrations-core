@@ -237,6 +237,17 @@ files:
       value:
         type: string
         default: null
+    - name: cluster_name
+      display_priority: 0
+      description: |
+        Set the value of the `postgresql_cluster_name` tag for this instance. This value overrides the
+        `cluster_name` setting reported by the PostgreSQL server. When unset, the server's `cluster_name`
+        setting is used.
+        Set the same value on every instance in a cluster.
+        Changing it later changes this tag on existing monitors and dashboards.
+      value:
+        type: string
+        example: <CLUSTER_NAME>
     - name: ignore_databases
       display_priority: 0
       fleet_configurable: true
