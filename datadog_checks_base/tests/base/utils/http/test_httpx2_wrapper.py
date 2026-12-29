@@ -171,8 +171,8 @@ def test_streamed_line_limit_closes_nonpersistent_response(mocker: MockerFixture
             assert next(lines) == b'ok'
             with pytest.raises(HTTPClientLineTooLongError):
                 next(lines)
-        assert body.closed
-        close_client.assert_called_once()
+            assert body.closed
+            close_client.assert_called_once()
 
 
 def test_cookie_scope_and_attributes_survive_persistent_requests(mocker: MockerFixture):
