@@ -313,6 +313,22 @@ def test_exact_proxy_host_uses_normalized_destination(endpoint: str, proxy_key: 
             assert response.headers['Content-Type'] == 'application/json'
 
 
+@pytest.mark.parametrize('destination', ['[2001:db8::a]', '[2001:DB8:0:0:0:0:0:A]'])
+def test_exact_ipv6_proxy_host_matches_equivalent_addresses(endpoint: str, destination: str):  # noqa: F811
+    url = f'http://{destination}/through-proxy'
+    instance = {'proxy': {'http': 'http://127.0.0.1:1', 'http://[2001:DB8::A]': endpoint}}
+    with closing(create_http_client(instance, {}, agnostic=True, backend='httpx2')) as client:
+        with client.get(url, timeout=1) as response:
+            assert response.text == url
+
+
+def test_unscoped_ipv6_proxy_host_does_not_match_a_scoped_address(endpoint: str):  # noqa: F811
+    instance = {'proxy': {'http': endpoint, 'http://[fe80::1]': endpoint}}
+    with closing(create_http_client(instance, {}, agnostic=True, backend='httpx2')) as client:
+        with pytest.raises(ConfigurationError, match='scoped IPv6'):
+            client.get('http://[fe80::1%25fixture]/')
+
+
 @pytest.mark.parametrize('suffix', [':80', '/path', '?', '#'])
 def test_exact_proxy_host_rejects_extra_url_components(suffix: str, mocker: MockerFixture):
     send = mocker.patch.object(httpx2.HTTPTransport, 'handle_request', side_effect=AssertionError('Unexpected send'))

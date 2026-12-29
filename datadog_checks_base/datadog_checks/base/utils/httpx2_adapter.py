@@ -12,7 +12,9 @@ from collections.abc import Iterator, Mapping
 from contextlib import contextmanager
 from copy import copy
 from datetime import timedelta
+from functools import partial
 from io import TextIOBase
+from ipaddress import IPv6Address
 from time import monotonic
 from typing import TYPE_CHECKING, Any, Unpack
 
@@ -325,7 +327,7 @@ class HTTPX2Response:
         return self.ok
 
 
-def _require_proxy_route(request: httpx2.Request) -> None:
+def _require_proxy_route(request: httpx2.Request, *, mounts: Mapping[str, httpx2.BaseTransport | None]) -> None:
     url = request.url
     if url.scheme not in ('http', 'https'):
         raise HTTPClientInvalidURLError('Cannot follow a redirect outside HTTP or HTTPS', request=_snapshot(request))
@@ -333,6 +335,12 @@ def _require_proxy_route(request: httpx2.Request) -> None:
     no_proxy, bypass = request.extensions['datadog_proxy_policy']
     if no_proxy and bypass != should_bypass_proxy(str(url), no_proxy):
         raise ConfigurationError('httpx2 cannot follow a redirect across an Agent proxy bypass boundary')
+    host = url.raw_host.decode('ascii')
+    if ':' in host and '%' in host:
+        address = IPv6Address(host.partition('%')[0])
+        # A network mount ignores the interface scope, but an exact-host rule must not.
+        if f'{url.scheme}://[{address}]/128' in mounts and f'{url.scheme}://[{host}]' not in mounts:
+            raise ConfigurationError('httpx2 requires a separate proxy route for a scoped IPv6 destination')
 
 
 def _proxy_transport(url: str, context: ssl.SSLContext, verify_proxy: bool) -> httpx2.HTTPTransport:
@@ -515,10 +523,18 @@ class HTTPX2Wrapper:
                     host = parsed.raw_host.decode('ascii')
                     authority = f'[{host}]' if ':' in host else host
                     pattern = f'{parsed.scheme}://{authority}'
-                    if parsed.scheme not in ('http', 'https') or not host or '*' in host or name.lower() != pattern:
+                    if (
+                        parsed.scheme not in ('http', 'https')
+                        or not host
+                        or '*' in host
+                        or name.lower() != pattern.lower()
+                    ):
                         raise ConfigurationError(
                             'httpx2 requires a scheme or an exact HTTP(S) host as a proxy mapping key'
                         )
+                    if ':' in host and '%' not in host:
+                        # A single-address network matches compressed and expanded spellings of the same address.
+                        pattern = f'{parsed.scheme}://[{IPv6Address(host)}]/128'
                 mounts[pattern] = _proxy_transport(proxy_url, context, self._tls_verify_proxy) if proxy_url else None
         with _translate_errors():
             try:
@@ -527,7 +543,7 @@ class HTTPX2Wrapper:
                     mounts=mounts,
                     trust_env=trust_env,
                     cookies=self._cookie_jar.jar if persist else None,
-                    event_hooks={'request': [_require_proxy_route]},
+                    event_hooks={'request': [partial(_require_proxy_route, mounts=mounts)]},
                 )
             except ValueError:
                 if not trust_env:
