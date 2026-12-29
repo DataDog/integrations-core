@@ -355,10 +355,13 @@ def _proxy_transport(url: str, context: ssl.SSLContext, verify_proxy: bool) -> h
     return httpx2.HTTPTransport(verify=context, trust_env=False, proxy=proxy)
 
 
+NO_AUTH = httpx2.Auth()
+
+
 def _auth_for_request(auth: Any, *, legacy_encoding: bool) -> httpx2.Auth | None:
     if auth is None:
         return None
-    if type(auth) is httpx2.DigestAuth or type(auth) is httpx2.BasicAuth:
+    if auth is NO_AUTH or type(auth) is httpx2.DigestAuth or type(auth) is httpx2.BasicAuth:
         return auth
     if isinstance(auth, tuple) and len(auth) == 2 and all(isinstance(value, (str, bytes)) for value in auth):
         try:
@@ -454,7 +457,8 @@ class HTTPX2Wrapper:
         set_header(self.options['headers'], name, value)
 
     def disable_auth(self) -> None:
-        self.options['auth'] = None
+        # None lets the client derive Basic auth from the request URL.
+        self.options['auth'] = NO_AUTH
         self._persistent_defaults.pop('auth', None)
 
     def get(self, url: str, **options: Unpack[HTTPRequestOptions]) -> HTTPResponse:

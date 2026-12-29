@@ -97,6 +97,30 @@ def test_netrc_is_ignored_and_explicit_auth_still_works(
     ]
 
 
+def test_disable_auth_suppresses_automatic_url_credentials(mocker: MockerFixture):
+    seen: list[str | None] = []
+
+    def respond(request: httpx2.Request) -> httpx2.Response:
+        seen.append(request.headers.get('Authorization'))
+        return httpx2.Response(204)
+
+    mocker.patch.object(httpx2.HTTPTransport, 'handle_request', side_effect=respond)
+    url = 'http://fixture:synthetic@example.invalid/'
+    with closing(create_http_client({'skip_proxy': True}, {}, agnostic=True, backend='httpx2')) as client:
+        client.get(url)
+        client.disable_auth()
+        client.get(url, auth=None)
+        client.get(url, headers={'Authorization': 'Bearer explicit'})
+        client.get(url, auth=('explicit', 'fixture'))
+
+    assert seen == [
+        'Basic ' + base64.b64encode(b'fixture:synthetic').decode(),
+        None,
+        'Bearer explicit',
+        'Basic ' + base64.b64encode(b'explicit:fixture').decode(),
+    ]
+
+
 @pytest.mark.parametrize(
     ('instance', 'url', 'message'),
     [
