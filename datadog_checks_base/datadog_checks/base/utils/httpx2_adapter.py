@@ -513,16 +513,12 @@ class HTTPX2Wrapper:
                 else:
                     parsed = httpx2.URL(name)
                     host = parsed.raw_host.decode('ascii')
-                    if (
-                        parsed.scheme not in ('http', 'https')
-                        or not host
-                        or '*' in host
-                        or name != f'{parsed.scheme}://{host}'
-                    ):
+                    authority = f'[{host}]' if ':' in host else host
+                    pattern = f'{parsed.scheme}://{authority}'
+                    if parsed.scheme not in ('http', 'https') or not host or '*' in host or name.lower() != pattern:
                         raise ConfigurationError(
                             'httpx2 requires a scheme or an exact HTTP(S) host as a proxy mapping key'
                         )
-                    pattern = name
                 mounts[pattern] = _proxy_transport(proxy_url, context, self._tls_verify_proxy) if proxy_url else None
         with _translate_errors():
             try:

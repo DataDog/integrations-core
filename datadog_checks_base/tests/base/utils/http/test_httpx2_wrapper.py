@@ -299,6 +299,28 @@ def test_environment_bypass_does_not_override_an_explicit_proxy(
         assert client.get(url).text == url
 
 
+@pytest.mark.parametrize(('proxy_key', 'destination'), [('http://LOCALHOST', 'localhost'), ('http://[::1]', '[::1]')])
+def test_exact_proxy_host_uses_normalized_destination(endpoint: str, proxy_key: str, destination: str):  # noqa: F811
+    port = endpoint.rsplit(':', 1)[1]
+    url = f'http://{destination}:{port}/through-proxy'
+    instance = {'proxy': {proxy_key: endpoint}}
+    with closing(create_http_client(instance, {}, agnostic=True, backend='httpx2')) as client:
+        with client.get(url) as response:
+            assert response.text == url
+        with client.get(f'{endpoint}/direct') as response:
+            assert response.headers['Content-Type'] == 'application/json'
+
+
+@pytest.mark.parametrize('suffix', [':80', '/path', '?', '#'])
+def test_exact_proxy_host_rejects_extra_url_components(suffix: str, mocker: MockerFixture):
+    send = mocker.patch.object(httpx2.HTTPTransport, 'handle_request', side_effect=AssertionError('Unexpected send'))
+    instance = {'proxy': {f'http://LOCALHOST{suffix}': 'http://proxy.invalid'}}
+    with closing(create_http_client(instance, {}, agnostic=True, backend='httpx2')) as client:
+        with pytest.raises(ConfigurationError, match='exact HTTP'):
+            client.get('http://localhost/')
+    send.assert_not_called()
+
+
 def test_independent_proxy_tls_requires_explicit_proxy_configuration(mocker: MockerFixture):
     send = mocker.patch.object(httpx2.HTTPTransport, 'handle_request', side_effect=AssertionError('Unexpected send'))
     with closing(create_http_client({}, {}, agnostic=True, backend='httpx2', tls_verify_proxy=True)) as client:
