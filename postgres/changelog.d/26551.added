@@ -1,0 +1,1 @@
+Add a `cluster_name` option that overrides the PostgreSQL `cluster_name` setting used for the `postgresql_cluster_name` tag.
