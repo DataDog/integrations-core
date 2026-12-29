@@ -948,3 +948,24 @@ def test_idle_source_on_an_open_subscription_is_not_forgotten(dd_run_check, aggr
 
     submitted = aggregator.metrics('ibm_ace.MessageFlow.TotalInputMessages')
     assert [metric.value for metric in submitted if 'message_flow:flow' in metric.tags] == [8]
+
+
+def test_cache_is_rewritten_only_when_it_changes_or_hourly(dd_run_check, clock, instance):
+    # Every new subscription receives the retained copy of every flow, which leaves nothing to save but when it was
+    # last received.
+    check = flows_check(instance)
+    writes = []
+
+    with mock.patch.object(check, 'write_persistent_cache', wraps=check.write_persistent_cache) as write:
+        for snapshot, elapsed in (
+            (FIRST_SNAPSHOT, 0),
+            (FIRST_SNAPSHOT, 15),
+            (FIRST_SNAPSHOT, 60 * 60),
+            (SECOND_SNAPSHOT, 15),
+        ):
+            clock.now += elapsed
+            clock.queue.append(snapshot)
+            dd_run_check(check)
+            writes.append(write.call_count)
+
+    assert writes == [1, 1, 2, 3]

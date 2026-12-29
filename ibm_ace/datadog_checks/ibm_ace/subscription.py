@@ -50,6 +50,10 @@ STALE_SNAPSHOT_SECONDS = 3 * SNAPSHOT_UPDATE_INTERVAL
 # has anything for are forgotten.
 SUBMITTED_SNAPSHOT_TTL_SECONDS = 24 * 60 * 60
 
+# How often the remembered sources are saved when nothing but when they were last received changed: every new
+# subscription receives the retained copy of every flow, and the TTL only needs to know that to about the hour.
+SUBMITTED_SNAPSHOT_REFRESH_SECONDS = 60 * 60
+
 # Resource counts that cover a single statistics interval, rather than the time since the integration server started.
 # https://www.ibm.com/docs/en/app-connect/12.0?topic=data-jdbc-connection-pools
 INTERVAL_RESOURCE_COUNTS = {
@@ -150,6 +154,9 @@ class Subscription(ABC):
         # Message ID -> when a snapshot of it was last received, kept with `_submitted`.
         self._last_seen = {}
         self._received_sources = False
+        # Whether a source was added to, changed in or removed from `_submitted` since it was last saved, and when.
+        self._submitted_changed = False
+        self._last_saved = None
         # Message ID -> identity of the newest snapshot of what `get_latest_messages` last returned for it.
         self._returned = {}
         self._last_new_snapshot_time = None
@@ -402,8 +409,10 @@ class Subscription(ABC):
         when MQ sends it again.
         """
         identity = self._returned.pop(message_id, None)
-        if identity is not None:
-            self._get_submitted()[message_id] = identity
+        submitted = self._get_submitted()
+        if identity is not None and submitted.get(message_id) != identity:
+            submitted[message_id] = identity
+            self._submitted_changed = True
 
     def report_connection_error(self, error: pymqi.MQMIError) -> None:
         """Report that the subscription cannot be read because the connection to MQ is unusable."""
@@ -470,10 +479,19 @@ class Subscription(ABC):
 
     def _save_submitted(self) -> None:
         submitted = self._get_submitted()
-        oldest = get_timestamp() - SUBMITTED_SNAPSHOT_TTL_SECONDS
+        now = get_timestamp()
+        oldest = now - SUBMITTED_SNAPSHOT_TTL_SECONDS
         for message_id in [message_id for message_id in submitted if self._last_seen.get(message_id, 0) < oldest]:
             del submitted[message_id]
             self._last_seen.pop(message_id, None)
+            self._submitted_changed = True
+
+        if (
+            not self._submitted_changed
+            and self._last_saved is not None
+            and now - self._last_saved < SUBMITTED_SNAPSHOT_REFRESH_SECONDS
+        ):
+            return
 
         state = {
             'submitted': [
@@ -483,6 +501,8 @@ class Subscription(ABC):
             'last_new_snapshot_time': self._last_new_snapshot_time,
         }
         self.check.write_persistent_cache(self._submitted_cache_key, to_json(state))
+        self._submitted_changed = False
+        self._last_saved = now
 
     @property
     def _submitted_cache_key(self) -> str:
