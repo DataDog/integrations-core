@@ -394,7 +394,7 @@ def _create_fake_http_client_factory(fake_http: Any) -> Callable[..., Any]:
         *,
         init_config: dict | None = None,
         remapper: dict | None = None,
-        tls_issuer_recovery: bool = True,
+        aia_chasing_max_depth: int | None = None,
     ) -> Any:
         # The fake models the backend-neutral contract, which a check only gets in production by opting in.
         if not getattr(check, 'AGNOSTIC_HTTP_CLIENT', False):
@@ -402,7 +402,7 @@ def _create_fake_http_client_factory(fake_http: Any) -> Callable[..., Any]:
                 f'{type(check).__name__} must set AGNOSTIC_HTTP_CLIENT = True to use the fake_http fixture.'
             )
         # Minimum-base tests can use an older FakeHTTPClient that does not accept this keyword.
-        recovery_options = {} if tls_issuer_recovery else {'tls_issuer_recovery': False}
+        recovery_options = {} if aia_chasing_max_depth is None else {'aia_chasing_max_depth': aia_chasing_max_depth}
         return fake_http.create_client(
             instance=check.instance if instance is None else instance,
             init_config=check.init_config if init_config is None else init_config,

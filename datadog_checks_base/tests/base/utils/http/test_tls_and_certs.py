@@ -52,7 +52,7 @@ def test_check_http_client_issuer_recovery(opt_out: bool):
         AGNOSTIC_HTTP_CLIENT = True
 
     check = HttpCheck('test', {}, [{}])
-    client = check.create_http_client(tls_issuer_recovery=False) if opt_out else check.create_http_client()
+    client = check.create_http_client(aia_chasing_max_depth=0) if opt_out else check.create_http_client()
     try:
         with (
             mock.patch('requests.Session.get', side_effect=SSLError('certificate verification failed')) as request,

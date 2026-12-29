@@ -102,13 +102,14 @@ def test_fake_http_records_the_configuration_a_check_creates_a_client_with(fake_
     assert fake_http.created_clients == [expected]
 
 
-def test_fake_http_records_issuer_recovery_opt_out(fake_http: FakeHTTPClient):
+def test_fake_http_records_issuer_lookup_depth(fake_http: FakeHTTPClient):
     check = FixtureCheck('test', {}, [{}])
 
     _ = check.http
-    check.create_http_client(tls_issuer_recovery=False)
+    check.create_http_client(aia_chasing_max_depth=0)
+    check.create_http_client(aia_chasing_max_depth=2)
 
-    assert [client.tls_issuer_recovery for client in fake_http.created_clients] == [True, False]
+    assert [client.aia_chasing_max_depth for client in fake_http.created_clients] == [None, 0, 2]
 
 
 def test_fake_http_aggregates_interactions_from_isolated_clients(fake_http):
