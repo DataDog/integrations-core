@@ -771,6 +771,51 @@ def test_resource_snapshots_of_one_server_in_a_run_are_combined(dd_run_check, ag
     aggregator.assert_metric('ibm_ace.JVM.GCTime', count=1)
 
 
+def jdbc_payload(end_time: str, requests_by_provider: list[tuple[str, int]]) -> bytes:
+    pools = [
+        {'name': 'summary', 'NameOfJDBCProvider': provider, 'CumulativeRequests': requests}
+        for provider, requests in requests_by_provider
+    ]
+    statistics = json.loads(resource_payload(end_time, 0, 0, 0, 0))
+    statistics['ResourceStatistics']['ResourceType'] = [{'name': 'JDBCConnectionPools', 'resourceIdentifier': pools}]
+    return json.dumps(statistics).encode('utf-8')
+
+
+@pytest.mark.usefixtures('budget_spent')
+def test_resource_snapshots_are_combined_per_jdbc_provider(dd_run_check, aggregator, mq, instance):
+    # Pools of different providers can have the same name, and the rows can come in any order.
+    mq.Subscription.return_value.get.side_effect = [
+        jdbc_payload('14:00:20', [('a', 8), ('b', 1)]),
+        jdbc_payload('14:00:40', [('b', 2), ('a', 2)]),
+        NO_MSG_AVAILABLE,
+    ]
+    dd_run_check(IbmAceCheck('ibm_ace', {}, [{**instance, 'message_flows': False}]))
+
+    submitted = aggregator.metrics('ibm_ace.JDBCConnectionPools.CumulativeRequests')
+    for provider, requests in (('a', 10), ('b', 3)):
+        assert [metric.value for metric in submitted if f'jdbc_provider:{provider}' in metric.tags] == [requests]
+
+
+@pytest.mark.usefixtures('budget_spent')
+def test_snapshots_that_cannot_be_combined_do_not_stop_the_read(dd_run_check, aggregator, mq, instance):
+    malformed = json.loads(resource_payload('14:00:40', 5, 4, 12, 101))
+    malformed['ResourceStatistics']['ResourceType'][0]['resourceIdentifier'] = None
+    other_server = json.loads(resource_payload('14:00:20', 3, 1, 1, 1))
+    other_server['ResourceStatistics']['executionGroupName'] = 'other'
+    mq.Subscription.return_value.get.side_effect = [
+        resource_payload('14:00:20', 8, 3, 10, 100),
+        json.dumps(malformed).encode('utf-8'),
+        json.dumps(other_server).encode('utf-8'),
+        NO_MSG_AVAILABLE,
+    ]
+
+    # The newest snapshot of the first server is what fails, when it is submitted.
+    with pytest.raises(Exception, match='NoneType'):
+        dd_run_check(IbmAceCheck('ibm_ace', {}, [{**instance, 'message_flows': False}]))
+
+    aggregator.assert_metric_has_tag('ibm_ace.JDBCConnectionPools.CumulativeRequests', 'integration_server:other')
+
+
 @pytest.mark.usefixtures('budget_spent')
 @pytest.mark.parametrize(
     'first_snapshot, second_snapshot',
@@ -875,3 +920,22 @@ def test_source_no_longer_received_is_forgotten(dd_run_check, aggregator, clock,
 
     submitted = aggregator.metrics('ibm_ace.MessageFlow.TotalInputMessages')
     assert [metric.value for metric in submitted if 'message_flow:flow' in metric.tags] == [8, 8]
+
+
+def test_idle_source_on_an_open_subscription_is_not_forgotten(dd_run_check, aggregator, clock, instance):
+    # With `persist_connections: true` the subscription stays open, so a flow that stopped publishing is not received
+    # again until the subscription is replaced, when MQ sends its retained copy.
+    other_flow = flow_payload('14:00:00.000000', '14:00:20.000000', 1, 1, MessageFlowName='other')
+    check = flows_check(instance, persist_connections=True)
+
+    clock.queue.append(FIRST_SNAPSHOT)
+    dd_run_check(check)
+    clock.now += 25 * 60 * 60
+    clock.queue.append(other_flow)
+    dd_run_check(check)
+    check.disconnect()
+    clock.queue.append(FIRST_SNAPSHOT)
+    dd_run_check(check)
+
+    submitted = aggregator.metrics('ibm_ace.MessageFlow.TotalInputMessages')
+    assert [metric.value for metric in submitted if 'message_flow:flow' in metric.tags] == [8]

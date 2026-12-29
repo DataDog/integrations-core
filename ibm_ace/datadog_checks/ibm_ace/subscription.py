@@ -45,7 +45,9 @@ NEW_SUBSCRIPTION_GRACE_SECONDS = 2
 STALE_SNAPSHOT_SECONDS = 3 * SNAPSHOT_UPDATE_INTERVAL
 
 # How long a source that is no longer received is remembered for de-duplication. A retained copy keeps a source
-# received on every new subscription, so only sources that MQ no longer has anything for are forgotten.
+# received on every new subscription, and a subscription that stays open is only sent new publications, so a source
+# counts as received for as long as the subscription that last received it stays open. Only sources that MQ no longer
+# has anything for are forgotten.
 SUBMITTED_SNAPSHOT_TTL_SECONDS = 24 * 60 * 60
 
 # Resource counts that cover a single statistics interval, rather than the time since the integration server started.
@@ -109,9 +111,16 @@ def _get_identity(data: dict, keys: tuple[str, ...]) -> tuple[str, ...] | None:
     return values
 
 
+def _get_resource_key(resource_name: str, identifier: dict, index: int) -> tuple:
+    # Every field that is part of the metric tags: pools of different JDBC providers can have the same name.
+    return resource_name, identifier.get('name', index), identifier.get('NameOfJDBCProvider')
+
+
 class Subscription(ABC):
     TYPE: str
     TOPIC_STRING: str
+    # Whether MQ keeps the last publication of each topic and sends it to every new subscription.
+    RETAINED: bool = False
 
     def __init__(self, check, tags):
         self.check = check
@@ -297,7 +306,7 @@ class Subscription(ABC):
                         identity != submitted.get(message_id) and (message_id, identity) not in combined
                     ):
                         combined.add((message_id, identity))
-                        message_cache[message_id] = self.combine(message_cache.get(message_id), message)
+                        message_cache[message_id] = self._combine(message_id, message_cache.get(message_id), message)
                         self._returned[message_id] = identity
 
             if drain_start is not None and monotonic() - drain_start >= MAX_DRAIN_SECONDS:
@@ -337,11 +346,28 @@ class Subscription(ABC):
         self.check.log.trace('Messages found for subscription type `%s`: %s', self.TYPE, messages)
 
         self._last_execution_time = get_timestamp()
-        for message_id in received_sources:
+        # A source that is idle while the subscription stays open still has its retained copy, which the next new
+        # subscription receives.
+        still_retained = submitted if self.RETAINED and not new_subscription and connection_error is None else ()
+        for message_id in [*still_retained, *received_sources]:
             self._last_seen[message_id] = self._last_execution_time
         self._received_sources = bool(received_sources)
         self._connection_error = connection_error
         return messages
+
+    def _combine(self, message_id: tuple, previous: dict | None, message: dict) -> dict:
+        try:
+            return self.combine(previous, message)
+        except (AttributeError, KeyError, TypeError, ValueError) as e:
+            # The earlier snapshots are already removed from the queue, but a malformed one must not stop the read of
+            # the other sources: keep the newest snapshot alone, as without combining.
+            self.check.log.warning(
+                'Failed to combine snapshots on subscription %s for %s, keeping the newest: %s',
+                self.TYPE,
+                message_id,
+                e,
+            )
+            return message
 
     def _mark_submitted(self, message_id: tuple) -> None:
         """
@@ -481,7 +507,7 @@ class ResourceStatisticsSubscription(Subscription):
             return message
 
         earlier = {
-            (resource.get('name'), identifier.get('name', index)): identifier
+            _get_resource_key(resource['name'], identifier, index): identifier
             for resource in previous['ResourceStatistics'].get('ResourceType', ())
             if resource.get('name') in INTERVAL_RESOURCE_COUNTS
             for index, identifier in enumerate(resource.get('resourceIdentifier', ()))
@@ -492,7 +518,7 @@ class ResourceStatisticsSubscription(Subscription):
             if interval_counts:
                 identifiers = []
                 for index, identifier in enumerate(resource.get('resourceIdentifier', ())):
-                    earlier_identifier = earlier.get((resource['name'], identifier.get('name', index)), {})
+                    earlier_identifier = earlier.get(_get_resource_key(resource['name'], identifier, index), {})
                     identifier = dict(identifier)
                     for metric in interval_counts:
                         if metric in identifier:
@@ -537,6 +563,7 @@ class ResourceStatisticsSubscription(Subscription):
 class FlowMonitoringSubscription(Subscription):
     TYPE = 'message_flows'
     TOPIC_STRING = '$SYS/Broker/+/Statistics/JSON/SnapShot/#/applications/#'
+    RETAINED = True
 
     def parse_message(self, payload):
         # The payloads are malformed so we must remove everything before the JSON:
