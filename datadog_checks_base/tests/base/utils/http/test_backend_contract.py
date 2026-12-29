@@ -56,6 +56,12 @@ class ContractHandler(BaseHTTPRequestHandler):
             self.respond(302, Location='/final', **{'Set-Cookie': 'redirected=1; Path=/'})
         elif self.path == '/response-headers':
             self.respond(200, **{'Set-Cookie': RESPONSE_COOKIE, 'X-Integration-Credential': RESPONSE_CREDENTIAL})
+        elif self.path == '/invalid-json-encoding':
+            self.respond(200, b'!\xff', **{'Content-Type': 'application/json'})
+        elif self.path == '/utf16-json':
+            self.respond(
+                200, '{"text": "café"}'.encode('utf-16'), **{'Content-Type': 'application/json; charset=utf-16'}
+            )
         elif self.path == '/missing':
             self.respond(404, b'not found')
         elif self.path == '/stream':
@@ -311,6 +317,22 @@ def test_stream_decodes_all_gzip_members(client: HTTPClient, endpoint: str, path
         chunks = list(response.iter_content(chunk_size=8192))
         assert all(0 < len(chunk) <= 8192 for chunk in chunks)
         assert b''.join(chunks) == b''.join(GZIP_MEMBERS)
+
+
+def test_undecodable_json_body_raises_json_error(client: HTTPClient, endpoint: str):
+    with client.get(f'{endpoint}/invalid-json-encoding') as response:
+        with pytest.raises(json.JSONDecodeError):
+            response.json()
+
+
+def test_json_preserves_encoding_and_caller_hook_errors(client: HTTPClient, endpoint: str):
+    def decode_object(_: dict) -> None:
+        b'\xff'.decode('utf-8')
+
+    with client.get(f'{endpoint}/utf16-json') as response:
+        assert response.json() == {'text': 'café'}
+        with pytest.raises(UnicodeDecodeError):
+            response.json(object_hook=decode_object)
 
 
 def test_status_error_exposes_neutral_request_and_response(client: HTTPClient, endpoint: str):

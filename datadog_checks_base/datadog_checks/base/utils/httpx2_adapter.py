@@ -231,7 +231,15 @@ class HTTPX2Response:
         return self._response.reason_phrase
 
     def json(self, **kwargs: Any) -> Any:
-        return json.loads(self.content, **kwargs)
+        content = self.content
+        encoding = json.detect_encoding(content)
+        try:
+            document = content.decode(encoding, errors='surrogatepass')
+        except UnicodeDecodeError as exc:
+            document = content.decode(encoding, errors='replace')
+            position = len(content[: exc.start].decode(encoding, errors='replace'))
+            raise json.JSONDecodeError('Invalid JSON encoding', document, position) from exc
+        return json.loads(document, **kwargs)
 
     def raise_for_status(self) -> None:
         if not self.ok:
