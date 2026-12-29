@@ -21,7 +21,7 @@ class IbmAceCheck(AgentCheck, ConfigMixin):
         self._connection_options = None
         self._queue_manager = None
         self._subscriptions = None
-        # Guards `_running` and `_cancelled`, so that a run and `cancel` agree on which of them disconnects.
+        # Guards `_running` and `_cancelled`.
         self._state_lock = threading.Lock()
         self._running = False
         self._cancelled = False
@@ -32,7 +32,6 @@ class IbmAceCheck(AgentCheck, ConfigMixin):
     def check(self, _):
         with self._state_lock:
             if self._cancelled:
-                # `cancel` may be closing the connection.
                 return
             self._running = True
 
@@ -41,13 +40,11 @@ class IbmAceCheck(AgentCheck, ConfigMixin):
                 subscription.collect()
         except pymqi.MQMIError as e:
             if is_fatal_connection_error(e):
-                # The failing subscription reported it already. The others share the unusable connection, including
-                # those that read successfully earlier in this run.
+                # The others share the unusable connection.
                 for other in self._subscriptions:
                     if other is not subscription:
                         other.report_connection_error(e)
 
-                # Drop the dead handle so that the next run reconnects instead of failing on it forever.
                 self.log.warning('MQ connection no longer usable (%s); will reconnect on the next run.', e)
                 self.disconnect(reset_pacing=True)
             raise
@@ -55,8 +52,7 @@ class IbmAceCheck(AgentCheck, ConfigMixin):
             self._end_run()
 
     def _end_run(self) -> None:
-        # The run disconnects before it stops counting as running, so that `cancel` never makes MQ calls on the
-        # connection at the same time as the run.
+        # Disconnect before clearing `_running`, so that `cancel` never uses the connection during a run.
         with self._state_lock:
             cancelled = self._cancelled
         disconnect = not self.config.persist_connections or cancelled
@@ -65,7 +61,7 @@ class IbmAceCheck(AgentCheck, ConfigMixin):
 
         with self._state_lock:
             self._running = False
-            # `cancel` was called after the check above and left the disconnection to this run.
+            # `cancel` was called after the check above.
             disconnect = not disconnect and self._cancelled
         if disconnect:
             self.disconnect()
@@ -89,8 +85,7 @@ class IbmAceCheck(AgentCheck, ConfigMixin):
             'cd': cd,
             'user': self.config.mq_user,
             'password': self.config.mq_password,
-            # Without this, MQ binds the handle to the OS thread that connected. The Agent may run each check run on a
-            # different thread, where a persisted handle fails with MQRC_HCONN_ERROR (2018).
+            # Otherwise the handle is bound to the connecting thread and fails with MQRC_HCONN_ERROR (2018) elsewhere.
             'opts': pymqi.CMQC.MQCNO_HANDLE_SHARE_BLOCK,
         }
 
@@ -136,7 +131,6 @@ class IbmAceCheck(AgentCheck, ConfigMixin):
         for subscription in self._subscriptions or ():
             subscription.disconnect(reset_pacing=reset_pacing)
 
-        # Never keep a connection cached that failed to close: it may be the dead handle being discarded.
         queue_manager, self._queue_manager = self._queue_manager, None
         if queue_manager is not None:
             self.log.debug('Closing queue manager connection.')
@@ -146,8 +140,7 @@ class IbmAceCheck(AgentCheck, ConfigMixin):
                 self.log.debug('Ignoring error closing queue manager connection: %s', e)
 
     def cancel(self):
-        # Called from another thread, possibly during a run, and must not block. The shared connection handle makes
-        # MQ calls wait for a read in progress on another thread, so a run in progress disconnects when it ends.
+        # Called from another thread and must not block: a run in progress disconnects when it ends.
         with self._state_lock:
             self._cancelled = True
             running = self._running

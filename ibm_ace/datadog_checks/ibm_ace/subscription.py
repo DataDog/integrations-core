@@ -27,43 +27,33 @@ except ImportError:
 # https://www.ibm.com/docs/en/app-connect/12.0?topic=data-message-flow-accounting-statistics-collection-options
 SNAPSHOT_UPDATE_INTERVAL = 20
 
-# IBM MQ's default subscription level (MQSD_DEFAULT) is 1, but a bare `pymqi.SD()` defaults to 0. A SubLevel 0
-# subscription receives no retained publications, and nothing at all while any subscriber with SubLevel >= 1 matches
-# the same topic, because MQ only delivers to the highest SubLevel that is <= the publication's PubLevel.
+# `pymqi.SD()` defaults to SubLevel 0, which receives no retained publications and nothing at all while a subscriber
+# at a higher SubLevel matches the topic.
 # https://www.ibm.com/docs/en/ibm-mq/9.4?topic=mqsd-sublevel-mqlong
 SUBSCRIPTION_LEVEL = 1
 
-# Once the time budget of a run is spent, queued messages are read without waiting, for at most this long.
+# How long a run keeps reading already queued messages once its time budget is spent.
 MAX_DRAIN_SECONDS = 5
 
 # How long a subscription opened by a run waits for publications when the time budget is already spent.
 NEW_SUBSCRIPTION_GRACE_SECONDS = 2
 
-# How long a subscription that receives no new snapshot is still reported as healthy: a run can end between two
-# publications. Receiving old snapshots does not count, since a fresh subscription is sent the retained copy of the last
-# snapshot even after ACE has stopped publishing.
+# How long a subscription can go without a new snapshot before it is reported as stale.
 STALE_SNAPSHOT_SECONDS = 3 * SNAPSHOT_UPDATE_INTERVAL
 
-# How long a source that is no longer received is remembered for de-duplication. A retained copy keeps a source
-# received on every new subscription, and a subscription that stays open is only sent new publications, so a source
-# counts as received for as long as the subscription that last received it stays open. Only sources that MQ no longer
-# has anything for are forgotten.
+# How long a source that is no longer received is remembered for de-duplication.
 SUBMITTED_SNAPSHOT_TTL_SECONDS = 24 * 60 * 60
 
-# How often the remembered sources are saved when nothing but when they were last received changed: every new
-# subscription receives the retained copy of every flow, and the TTL only needs to know that to about the hour. A change
-# is always saved, since a new check instance would otherwise submit the retained copies again. That is about 150 bytes
-# per flow and accounting origin: some 150 KB per run for 1,000 of them.
+# How often the de-duplication cache is rewritten when only the receive times changed.
 SUBMITTED_SNAPSHOT_REFRESH_SECONDS = 60 * 60
 
-# Resource counts documented to cover a single statistics interval ("during this accounting period"), rather than the
-# time since the integration server started. Counts whose scope is not documented take the newest value.
+# Resource counts documented as per statistics interval; the others are totals, so the newest value is kept.
 # https://www.ibm.com/docs/en/app-connect/12.0?topic=data-jdbc-connection-pools
 INTERVAL_RESOURCE_COUNTS = {
     'JDBCConnectionPools': ('CumulativeRequests',),
 }
 
-# Reason codes after which the connection handle is unusable: retrying on the same handle never recovers.
+# Reason codes after which the connection handle is unusable.
 FATAL_CONNECTION_REASONS = frozenset(
     reason
     for reason in (
@@ -102,8 +92,7 @@ def _to_number(value: object) -> float | None:
 
 
 def _add_counts(earlier: float | str | None, newest: float | str | None) -> float | str | None:
-    # Like `AgentCheck.count`, accept numbers given as strings. A value that is not a number is left as the newest one,
-    # to fail where it would have without combining.
+    # Like `AgentCheck.count`, accept numbers given as strings.
     try:
         return float(earlier or 0) + float(newest or 0)
     except (TypeError, ValueError):
@@ -122,8 +111,7 @@ COMBINE_ERRORS = (AttributeError, KeyError, TypeError, ValueError)
 
 
 def _get_resource_key(resource_name: str, identifier: dict, index: int) -> tuple:
-    # Every field that is part of the metric tags: pools of different JDBC providers can have the same name, and the
-    # provider identifies an unnamed row even when the rows change order. Only rows with neither fall back to position.
+    # Pools of different JDBC providers can share a name; rows with neither fall back to their position.
     provider = identifier.get('NameOfJDBCProvider')
     return resource_name, identifier.get('name', None if provider else index), provider
 
@@ -143,36 +131,27 @@ class Subscription(ABC):
             Options=pymqi.CMQC.MQGMO_NO_SYNCPOINT
             + pymqi.CMQC.MQGMO_FAIL_IF_QUIESCING
             + pymqi.CMQC.MQGMO_WAIT
-            # A message too large for the buffer is removed rather than left at the head of the queue, where reading
-            # it again would loop forever; a retained one would also come back first on every new subscription.
+            # Remove an oversized message instead of leaving it at the head of the queue.
             + pymqi.CMQC.MQGMO_ACCEPT_TRUNCATED_MSG
         )
 
         self._last_execution_time = None
         self._sub = None
-        # Message ID -> identity of the last snapshot submitted for it. A new subscription is sent the retained copy
-        # of the last snapshot of every topic, which must not be submitted a second time. Kept in the persistent cache,
-        # since a new check instance (after an Agent restart, or on every run with `process_isolation`) receives it too.
+        # Message ID -> identity of the last snapshot submitted, persisted so that retained copies are not resubmitted.
         self._submitted = None
-        # Message ID -> when a snapshot of it was last received, kept with `_submitted`.
         self._last_seen = {}
         self._received_sources = False
-        # Whether a source was added to, changed in or removed from `_submitted` since it was last saved, and when.
         self._submitted_changed = False
         self._last_saved = None
-        # Message ID -> identity of the newest snapshot of what `get_latest_messages` last returned for it.
         self._returned = {}
         self._last_new_snapshot_time = None
-        # A connection error that ended the last read, raised once what was read before it is submitted.
         self._connection_error = None
 
     def collect(self) -> None:
         """
         Read and submit the snapshots published since the previous run.
 
-        A connection error ends the read but is raised only after the snapshots read before it are submitted: they
-        were already removed from the queue and cannot be read again. Likewise, an error submitting one source is
-        raised only once the others are submitted.
+        Errors are raised only after everything already read is submitted, since read messages cannot be read again.
         """
         messages = self.get_latest_messages()
         error, self._connection_error = self._connection_error, None
@@ -188,13 +167,12 @@ class Subscription(ABC):
                     )
                     submission_error = submission_error or e
 
-                # Even when submitting failed, so that a retained copy does not fail again on every run.
+                # Even on failure, so that a retained copy does not fail again on every run.
                 self._mark_submitted(message_id)
 
             if self._received_sources:
                 self._save_submitted()
         finally:
-            # Even if something else failed: the check must still learn that the connection has to be replaced.
             if error is not None:
                 raise error
 
@@ -220,35 +198,25 @@ class Subscription(ABC):
     @abstractmethod
     def get_snapshot_identity(self, message: dict) -> tuple[str, ...] | None:
         """
-        Return an identity of the statistics interval a message covers, or `None` if it has none.
-
-        A retained copy of a snapshot has the same identity as the original. Messages without one are never
-        de-duplicated.
+        Return an identity of the statistics interval a message covers, or `None` to never de-duplicate it.
         """
 
     def get_latest_messages(self) -> list[tuple[tuple, dict]]:
         """
-        Read the messages published since the previous run and return, for each source, its message ID and the
-        combination (see `combine`) of its snapshots that were not submitted before.
+        Return, for each source, its message ID and the combination of its snapshots not submitted before.
 
-        A message is skipped when it is the snapshot last submitted for its message ID: that is what the retained copy
-        a new subscription receives is. Comparing identities for equality rather than order keeps working when the
-        clock of the integration node goes back, as it does at the end of daylight saving time.
+        A snapshot equal to the last one submitted is a retained copy and is skipped.
         """
         if self._last_execution_time is None:
             self._last_execution_time = get_timestamp()
         submitted = self._get_submitted()
 
-        # A subscription opened now may only receive what is published from now on (and what is retained), so it
-        # waits for publications for a moment even when the time budget is already spent.
+        # A new subscription only receives what is published from now on, so it waits briefly even past the budget.
         new_subscription = self._sub is None
         grace_end = None
 
         tags = self._get_service_check_tags()
-        # Message ID -> combination of the new snapshots read for it. Combining as messages arrive bounds memory to one
-        # payload per source, however long the backlog.
         message_cache = {}
-        # (message ID, snapshot identity) of every snapshot combined, so that a duplicate in the run is skipped.
         combined = set()
         self._returned = {}
         received_sources = set()
@@ -259,13 +227,11 @@ class Subscription(ABC):
         drain_start = None
 
         while True:
-            # Once the time budget is spent, read whatever is already queued without waiting, so that a persistent
-            # subscription cannot build a backlog when a run starts with its budget already used up.
+            # Once the time budget is spent, read only what is already queued, so that no backlog builds up.
             draining = drain_start is not None or self._get_elapsed_time() >= SNAPSHOT_UPDATE_INTERVAL
 
             try:
                 sub = self.sub
-                # Both from when the subscription exists, however long connecting took.
                 if new_subscription and grace_end is None:
                     grace_end = monotonic() + NEW_SUBSCRIPTION_GRACE_SECONDS
                 if draining and drain_start is None:
@@ -278,7 +244,6 @@ class Subscription(ABC):
                 payload = sub.get(self.check.config.max_message_length, pymqi.md(), self._get_options(wait_interval))
             except pymqi.MQMIError as e:
                 if is_fatal_connection_error(e):
-                    # The handle is dead or not usable from this thread; the check resets the connection.
                     connection_error = e
                     break
 
@@ -308,8 +273,7 @@ class Subscription(ABC):
                     hash(message_id)
                     identity = self.get_snapshot_identity(message)
                 except (KeyError, TypeError, ValueError) as e:
-                    # Including JSON that lacks the expected fields. Skipped: a retained copy of it would otherwise
-                    # stop every run.
+                    # Skipped, since a retained copy would otherwise fail every run.
                     self.check.log.warning(
                         'Failed to parse message on subscription %s: %s',
                         self.TYPE,
@@ -343,7 +307,6 @@ class Subscription(ABC):
             )
             self._submit_health_status(ServiceCheck.WARNING, tags, status_message)
         elif not message_cache and self._snapshots_are_stale():
-            # Nothing new for longer than an occasional run that ends between two publications.
             if received_sources:
                 status_message = (
                     'Subscription found no new statistics in the last {} seconds for topic string: {}'.format(
@@ -358,13 +321,11 @@ class Subscription(ABC):
             self._submit_health_status(ServiceCheck.OK, tags)
 
         messages = list(message_cache.items())
-        # One per source read, however many of its snapshots the run read and whether they were new.
         self.check.gauge('messages.current', len(received_sources), tags=tags)
         self.check.log.trace('Messages found for subscription type `%s`: %s', self.TYPE, messages)
 
         self._last_execution_time = get_timestamp()
-        # A source that is idle while the subscription stays open still has its retained copy, which the next new
-        # subscription receives.
+        # An idle source on an open subscription still has a retained copy that the next subscription will receive.
         still_retained = submitted if self.RETAINED and not new_subscription and connection_error is None else ()
         for message_id in [*still_retained, *received_sources]:
             self._last_seen[message_id] = self._last_execution_time
@@ -374,11 +335,8 @@ class Subscription(ABC):
 
     def _combine(self, message_id: tuple, previous: dict | None, message: dict) -> dict | None:
         """
-        Return `combine(previous, message)`, or `None` to skip a malformed snapshot.
-
-        The earlier snapshots are already removed from the queue, so a malformed one must not cost the others: when the
-        newest cannot be combined, what was combined before it is kept, and when the earlier ones cannot, the newest
-        alone is kept.
+        Return `combine(previous, message)`, the newest snapshot alone if only the earlier ones are malformed, or
+        `None` to skip a malformed newest snapshot.
         """
         try:
             return self.combine(previous, message)
@@ -407,9 +365,6 @@ class Subscription(ABC):
     def _mark_submitted(self, message_id: tuple) -> None:
         """
         Record that what `get_latest_messages` returned for a message ID has been submitted.
-
-        Called only once its metrics are submitted, so that a snapshot whose submission never happened is not skipped
-        when MQ sends it again.
         """
         identity = self._returned.pop(message_id, None)
         submitted = self._get_submitted()
@@ -432,7 +387,7 @@ class Subscription(ABC):
             sub = pymqi.Subscription(self.check.queue_manager)
             # https://dsuch.github.io/pymqi/examples.html#how-to-subscribe-to-topics-and-avoid-mqrc-sub-already-exists-at-the-same-time
             self.check.log.debug('Subscribing to `%s` topic string: %s.', self.TYPE, self.TOPIC_STRING)
-            # An explicit descriptor is the only way to set SubLevel; see SUBSCRIPTION_LEVEL.
+            # An explicit descriptor is the only way to set SubLevel.
             sub_desc = pymqi.SD()
             sub_desc['Options'] = (
                 pymqi.CMQC.MQSO_CREATE + pymqi.CMQC.MQSO_RESUME + pymqi.CMQC.MQSO_NON_DURABLE + pymqi.CMQC.MQSO_MANAGED
@@ -447,11 +402,8 @@ class Subscription(ABC):
 
     def disconnect(self, reset_pacing: bool = False) -> None:
         """
-        Close the subscription. The cached subscription is always dropped, even if closing it fails.
-
-        With `reset_pacing`, the next run starts a full collection window, as the first run does. That is only wanted
-        after the connection was lost: resetting on the routine teardown of `persist_connections: false` would leave
-        unsubscribed gaps between runs.
+        Close the subscription. With `reset_pacing`, after a lost connection, the next run starts a full collection
+        window.
         """
         if reset_pacing:
             self._last_execution_time = None
@@ -489,8 +441,7 @@ class Subscription(ABC):
             self._last_seen.pop(message_id, None)
             self._submitted_changed = True
 
-        # Also saved when new statistics were submitted, which a snapshot without an identity does without changing
-        # the sources: a new check instance must not find them stale.
+        # Also saved after new statistics, so that a new check instance does not report them as stale.
         if (
             not self._submitted_changed
             and self._last_saved is not None
@@ -551,8 +502,6 @@ class ResourceStatisticsSubscription(Subscription):
     def combine(self, previous: dict | None, message: dict) -> dict:
         """
         Take the newest snapshot, with the counts that cover a single interval summed over the snapshots.
-
-        Most resource counts are totals since the integration server started, which only the newest snapshot has right.
         """
         if previous is None:
             return message
@@ -623,8 +572,7 @@ class FlowMonitoringSubscription(Subscription):
 
     def get_message_id(self, message: dict) -> tuple:
         data = message['WMQIStatisticsAccounting']['MessageFlow']
-        # Every field that is part of the metric tags: flows of the same name can belong to different applications,
-        # and a flow publishes one snapshot per accounting origin.
+        # Every field the metrics are tagged with.
         return (
             data['BrokerLabel'],
             data['ExecutionGroupName'],
@@ -634,8 +582,7 @@ class FlowMonitoringSubscription(Subscription):
         )
 
     def get_snapshot_identity(self, message: dict) -> tuple[str, ...] | None:
-        # The topic is retained, so a snapshot without interval times is identified by its content. Resource statistics
-        # are not retained, and doing the same there would drop unchanged live publications.
+        # The topic is retained, so a snapshot without interval times is identified by its content.
         return _get_identity(
             message['WMQIStatisticsAccounting']['MessageFlow'], ('EndDate', 'EndTime', 'StartDate', 'StartTime')
         ) or (hashlib.sha256(to_json(message, **sort_keys_kwargs).encode('utf-8')).hexdigest(),)
