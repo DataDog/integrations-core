@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import base64
 import logging
+import ssl
 from collections.abc import Iterator
 from contextlib import closing
 from pathlib import Path
@@ -214,6 +215,38 @@ def test_invalid_local_client_certificate_is_reported_before_send(tmp_path: Path
         with pytest.raises(ClientCertError, match='Cannot load TLS client certificate or key'):
             client.get('https://example.invalid/', cert=str(tmp_path / 'missing.pem'))
     send.assert_not_called()
+
+
+@pytest.mark.parametrize(
+    'cert,key,password',
+    [
+        pytest.param('client.pem', 'client.key', 'configured-password', id='same-identity'),
+        pytest.param('other.pem', 'client.key', '', id='different-certificate'),
+        pytest.param('client.pem', 'other.key', '', id='different-key'),
+    ],
+)
+def test_per_request_client_certificate_password(cert: str, key: str, password: str, mocker: MockerFixture):
+    def load_key(certfile: str, *, keyfile: str, password: str | None) -> None:
+        assert password is not None, 'A missing explicit password can trigger a prompt'
+        if not password:
+            raise ssl.SSLError('Encrypted key requires a password')
+
+    load = mocker.patch.object(ssl.SSLContext, 'load_cert_chain', side_effect=load_key)
+    send = mocker.patch.object(httpx2.HTTPTransport, 'handle_request', return_value=httpx2.Response(204))
+    instance = {
+        'skip_proxy': True,
+        'tls_cert': 'client.pem',
+        'tls_private_key': 'client.key',
+        'tls_private_key_password': 'configured-password',
+    }
+    with closing(create_http_client(instance, {}, agnostic=True, backend='httpx2')) as client:
+        if password:
+            assert client.get('https://example.invalid/', cert=(cert, key)).status_code == 204
+        else:
+            with pytest.raises(HTTPClientSSLError, match='Cannot load TLS client certificate or key'):
+                client.get('https://example.invalid/', cert=(cert, key))
+            send.assert_not_called()
+    load.assert_called_once_with(cert, keyfile=key, password=password)
 
 
 def test_environment_proxy_and_no_proxy_use_native_url_patterns(

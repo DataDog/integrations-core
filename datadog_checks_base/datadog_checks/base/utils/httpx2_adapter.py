@@ -478,8 +478,12 @@ class HTTPX2Wrapper:
             return self._clients[key]
         if (tls.tls_private_key or tls.tls_private_key_password) and not tls.tls_cert:
             raise ConfigurationError('httpx2 requires tls_cert with a client private key or password')
+        tls_config = tls.model_dump()
+        if tls.tls_cert and tls.tls_private_key_password is None:
+            # An explicit empty password prevents OpenSSL from prompting on the Agent thread.
+            tls_config['tls_private_key_password'] = ''
         try:
-            context = create_ssl_context(tls.model_dump(), client_cert_error=self._tls_client_cert_error)
+            context = create_ssl_context(tls_config, client_cert_error=self._tls_client_cert_error)
         except OSError as exc:
             if isinstance(exc, self._tls_client_cert_error):
                 raise
@@ -540,10 +544,10 @@ class HTTPX2Wrapper:
                 tls = TlsConfig(**(self.tls_config | tls_options))
             except ValidationError:
                 raise ConfigurationError('Invalid TLS configuration for httpx2') from None
-            if 'cert' in options and options['cert'] is not None:
-                tls = tls.model_copy(
-                    update={'tls_private_key': tls_options.get('tls_private_key'), 'tls_private_key_password': None}
-                )
+            if options.get('cert') is not None:
+                key = tls_options.get('tls_private_key')
+                if (tls.tls_cert, key) != (self.tls_config['tls_cert'], self.tls_config['tls_private_key']):
+                    tls = tls.model_copy(update={'tls_private_key': key, 'tls_private_key_password': None})
             headers = httpx2.Headers()
             for layer in (defaults.get('headers'), options.get('headers'), settings.get('extra_headers')):
                 if layer:
