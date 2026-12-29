@@ -1,0 +1,303 @@
+# (C) Datadog, Inc. 2026-present
+# All rights reserved
+# Licensed under a 3-clause BSD style license (see LICENSE)
+from __future__ import annotations
+
+import base64
+import logging
+from collections.abc import Iterator
+from contextlib import closing
+from pathlib import Path
+
+import httpx2
+import pytest
+import requests
+from pytest_mock import MockerFixture
+
+from datadog_checks.base.errors import ConfigurationError
+from datadog_checks.base.log import AgentLogHandler
+from datadog_checks.base.utils.http import create_http_client
+from datadog_checks.base.utils.http_exceptions import (
+    HTTPClientLineTooLongError,
+    HTTPClientPeerCertUnavailableError,
+    HTTPClientSSLError,
+    HTTPClientStatusError,
+    HTTPCookieConflictError,
+)
+
+from .test_backend_contract import NeutralCheck, endpoint  # noqa: F401
+from .test_tls_and_certs import ca_bundle_endpoint  # noqa: F401
+
+pytestmark = pytest.mark.unit
+
+
+def test_native_check_request_does_not_require_a_requests_session(endpoint: str, mocker: MockerFixture):  # noqa: F811
+    mocker.patch.object(requests.Session, '__init__', side_effect=AssertionError('Unexpected Requests session'))
+    check = NeutralCheck('test', {}, [{'http_backend': 'httpx2', 'skip_proxy': True}])
+    with closing(check.http) as client:
+        with client.get(f'{endpoint}/redirect', allow_redirects=False) as redirect:
+            assert redirect.ok
+            redirect.raise_for_status()
+        response = client.get(f'{endpoint}/missing')
+        with pytest.raises(HTTPClientStatusError) as error:
+            response.raise_for_status()
+        assert type(error.value) is HTTPClientStatusError
+        assert error.value.response is response
+        assert error.value.request is not None
+        assert error.value.request.method == 'GET'
+
+
+def test_request_options_append_query_and_merge_headers(mocker: MockerFixture):
+    def respond(request: httpx2.Request) -> httpx2.Response:
+        assert request.url.params.get_list('key') == ['url', 'option']
+        assert request.headers.get_list('X-Default') == ['extra']
+        assert request.headers['X-Keep'] == 'configured'
+        return httpx2.Response(204)
+
+    mocker.patch.object(httpx2.HTTPTransport, 'handle_request', side_effect=respond)
+    with closing(
+        create_http_client(
+            {'skip_proxy': True, 'headers': {'X-Keep': 'configured', 'X-Default': 'configured'}},
+            {},
+            agnostic=True,
+            backend='httpx2',
+        )
+    ) as client:
+        client.get(
+            'http://example.invalid/?key=url',
+            params={'key': 'option'},
+            headers={'X-Default': 'request'},
+            extra_headers={'x-default': 'extra'},
+        )
+
+
+def test_netrc_is_ignored_and_explicit_auth_still_works(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, mocker: MockerFixture
+):
+    netrc = tmp_path / 'test.netrc'
+    netrc.write_text('machine example.invalid login test-user password fixture', encoding='ascii')
+    monkeypatch.setenv('NETRC', str(netrc))
+    monkeypatch.setenv('no_proxy', 'example.invalid')
+    seen = []
+
+    def respond(request: httpx2.Request) -> httpx2.Response:
+        seen.append(request.headers.get('Authorization'))
+        return httpx2.Response(204)
+
+    mocker.patch.object(httpx2.HTTPTransport, 'handle_request', side_effect=respond)
+    with closing(create_http_client({}, {}, agnostic=True, backend='httpx2')) as client:
+        client.get('http://example.invalid/', persist=True)
+        client.trust_env = False
+        client.get('http://example.invalid/', persist=True)
+        client.trust_env = True
+        client.options['auth'] = ('configured', 'fixture')
+        client.get('http://example.invalid/', persist=True)
+        client.disable_auth()
+        client.get('http://example.invalid/', auth=None, persist=True)
+        client.get('http://example.invalid/', auth=('explicit', 'fixture'), persist=False)
+        assert client.trust_env
+
+    assert seen == [
+        None,
+        None,
+        'Basic ' + base64.b64encode(b'configured:fixture').decode(),
+        None,
+        'Basic ' + base64.b64encode(b'explicit:fixture').decode(),
+    ]
+
+
+@pytest.mark.parametrize(
+    ('instance', 'url', 'message'),
+    [
+        ({}, 'unix:///synthetic/socket', 'Unix socket'),
+        ({'auth_type': 'digest', 'username': 'fixture'}, 'http://example.invalid/', 'Digest'),
+        ({'auth_token': {'reader': {}, 'writer': {}}}, 'http://example.invalid/', 'auth_token'),
+        ({'tls_use_host_header': True}, 'https://example.invalid/', 'tls_use_host_header'),
+        (
+            {'headers': {'Proxy-Authorization': 'Basic fixture'}},
+            'http://example.invalid/',
+            'proxy credentials in the proxy URL',
+        ),
+        (
+            {'skip_proxy': False, 'proxy': {'http://*.invalid': 'http://proxy.invalid'}},
+            'http://example.invalid/',
+            'exact HTTP',
+        ),
+    ],
+)
+def test_unsupported_configuration_fails_before_send(instance: dict, url: str, message: str, mocker: MockerFixture):
+    send = mocker.patch.object(httpx2.HTTPTransport, 'handle_request', side_effect=AssertionError('Unexpected send'))
+    with pytest.raises(ConfigurationError, match=message):
+        with closing(
+            create_http_client({'skip_proxy': True, **instance}, {}, agnostic=True, backend='httpx2')
+        ) as client:
+            client.get(url)
+    send.assert_not_called()
+
+
+def test_streamed_line_limit_closes_nonpersistent_response(mocker: MockerFixture):
+    class Body(httpx2.SyncByteStream):
+        closed = False
+
+        def __iter__(self) -> Iterator[bytes]:
+            yield b'ok\n12'
+            yield b'3456\n'
+
+        def close(self) -> None:
+            self.closed = True
+
+    body = Body()
+    mocker.patch.object(httpx2.HTTPTransport, 'handle_request', return_value=httpx2.Response(200, stream=body))
+    close_client = mocker.spy(httpx2.Client, 'close')
+    with closing(create_http_client({'skip_proxy': True}, {}, agnostic=True, backend='httpx2')) as client:
+        client.max_line_size = 5
+        with client.get('http://example.invalid/', stream=True, persist=False) as response:
+            lines = response.iter_lines()
+            assert next(lines) == b'ok'
+            with pytest.raises(HTTPClientLineTooLongError):
+                next(lines)
+        assert body.closed
+        close_client.assert_called_once()
+
+
+def test_cookie_scope_and_attributes_survive_persistent_requests(mocker: MockerFixture):
+    def respond(request: httpx2.Request) -> httpx2.Response:
+        if request.url.path == '/login':
+            return httpx2.Response(200, headers={'Set-Cookie': 'session=original; Domain=example.invalid; Secure'})
+        return httpx2.Response(200, text=request.headers.get('Cookie', ''))
+
+    mocker.patch.object(httpx2.HTTPTransport, 'handle_request', side_effect=respond)
+    with closing(create_http_client({'skip_proxy': True}, {}, agnostic=True, backend='httpx2')) as client:
+        client.get('https://example.invalid/login', persist=True)
+        cookies = client.cookies
+        cookies.set('session', 'updated', domain='.EXAMPLE.INVALID')
+        cookies.set('session', 'other', domain='other.invalid')
+        with pytest.raises(HTTPCookieConflictError):
+            cookies.get('session')
+        assert client.get('http://example.invalid/', persist=True).text == ''
+        assert client.get('https://sub.example.invalid/', persist=True).text == 'session=updated'
+        assert client.get('https://sub.example.invalid/', persist=False).text == ''
+        cookies.delete('session', domain='.EXAMPLE.INVALID', path='/')
+        cookies.delete('session', domain='.EXAMPLE.INVALID', path='/')
+        assert cookies.get('session') == 'other'
+    assert cookies.get('session') is None
+
+
+def test_per_request_tls_verification_does_not_reuse_unverified_connection(
+    ca_bundle_endpoint: tuple[str, Path],  # noqa: F811
+):
+    url, root = ca_bundle_endpoint
+    with closing(
+        create_http_client({'skip_proxy': True, 'tls_verify': False}, {}, agnostic=True, backend='httpx2')
+    ) as client:
+        assert client.get(url, persist=True).text == 'ok'
+        with pytest.raises(HTTPClientSSLError):
+            client.get(url, verify=True, persist=True)
+        with client.get(url, verify=str(root), persist=True, stream=True) as response:
+            assert isinstance(response.get_peer_cert(binary_form=True, raise_if_unavailable=True), bytes)
+            assert isinstance(response.get_peer_cert(raise_if_unavailable=True), dict)
+            assert response.text == 'ok'
+        with pytest.raises(HTTPClientPeerCertUnavailableError):
+            response.get_peer_cert(raise_if_unavailable=True)
+
+
+def test_invalid_local_client_certificate_is_reported_before_send(tmp_path: Path, mocker: MockerFixture):
+    class ClientCertError(OSError):
+        pass
+
+    send = mocker.patch.object(httpx2.HTTPTransport, 'handle_request', side_effect=AssertionError('Unexpected send'))
+    with closing(
+        create_http_client(
+            {'skip_proxy': True}, {}, agnostic=True, backend='httpx2', tls_client_cert_error=ClientCertError
+        )
+    ) as client:
+        with pytest.raises(ClientCertError, match='Cannot load TLS client certificate or key'):
+            client.get('https://example.invalid/', cert=str(tmp_path / 'missing.pem'))
+    send.assert_not_called()
+
+
+def test_environment_proxy_and_no_proxy_use_native_url_patterns(
+    endpoint: str,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+):
+    monkeypatch.setenv('http_proxy', endpoint)
+    monkeypatch.setenv('no_proxy', '')
+    url = f'{endpoint}/through-proxy'
+
+    with closing(create_http_client({}, {}, agnostic=True, backend='httpx2')) as client:
+        assert client.get(url, persist=False).text == url  # A forward proxy receives an absolute request target.
+        monkeypatch.setenv('no_proxy', endpoint)
+        assert client.get(url, persist=False).headers['Content-Type'] == 'application/json'
+        monkeypatch.setenv('no_proxy', '')
+        client.trust_env = False
+        assert client.get(url, persist=False).headers['Content-Type'] == 'application/json'
+
+
+def test_environment_bypass_does_not_override_an_explicit_proxy(
+    endpoint: str,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+):
+    monkeypatch.setenv('no_proxy', endpoint)
+    with closing(create_http_client({'proxy': {'http': endpoint}}, {}, agnostic=True, backend='httpx2')) as client:
+        url = f'{endpoint}/through-proxy'
+        assert client.get(url).text == url
+
+
+def test_independent_proxy_tls_requires_explicit_proxy_configuration(mocker: MockerFixture):
+    send = mocker.patch.object(httpx2.HTTPTransport, 'handle_request', side_effect=AssertionError('Unexpected send'))
+    with closing(create_http_client({}, {}, agnostic=True, backend='httpx2', tls_verify_proxy=True)) as client:
+        with pytest.raises(ConfigurationError, match='explicit proxy'):
+            client.get('https://example.invalid/')
+    send.assert_not_called()
+
+
+@pytest.mark.parametrize('agent_rules', [False, True], ids=['environment', 'agent'])
+def test_redirect_across_proxy_bypass_boundary(
+    agent_rules: bool, monkeypatch: pytest.MonkeyPatch, mocker: MockerFixture
+):
+    proxy = 'http://proxy.invalid'
+    if agent_rules:
+        instance = {'proxy': {'http': proxy, 'no_proxy': ['start.invalid']}}
+    else:
+        monkeypatch.setenv('no_proxy', 'http://start.invalid')
+        monkeypatch.setenv('http_proxy', proxy)
+        instance = {}
+
+    sent_via = []
+
+    def respond(transport: httpx2.HTTPTransport, request: httpx2.Request) -> httpx2.Response:
+        sent_via.append(transport)
+        if request.url.path == '/start':
+            return httpx2.Response(302, headers={'Location': 'http://end.invalid/final'})
+        return httpx2.Response(200, text='complete')
+
+    mocker.patch.object(httpx2.HTTPTransport, 'handle_request', autospec=True, side_effect=respond)
+    with closing(create_http_client(instance, {}, agnostic=True, backend='httpx2')) as client:
+        if agent_rules:
+            with pytest.raises(ConfigurationError, match='proxy bypass boundary'):
+                client.get('http://start.invalid/start')
+            assert len(sent_via) == 1
+        else:
+            response = client.get('http://start.invalid/start')
+            assert response.text == 'complete'
+            assert [hop.status_code for hop in response.history] == [302]
+            direct, proxied = sent_via
+            assert direct is not proxied
+
+
+def test_native_library_does_not_forward_full_url_to_agent(
+    endpoint: str,  # noqa: F811
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+    mocker: MockerFixture,
+):
+    log = mocker.patch('datadog_checks.base.log.datadog_agent.log')
+    library_logger = logging.getLogger('httpx2')
+    caplog.set_level(logging.INFO, logger=library_logger.name)
+    monkeypatch.setattr(library_logger, 'handlers', [AgentLogHandler()])
+    url = f'{endpoint}/final?fixture_key=synthetic-value'
+
+    with closing(create_http_client({'skip_proxy': True}, {}, agnostic=True, backend='httpx2')) as client:
+        assert client.get(url).status_code == 200
+    assert url in caplog.text  # The native client emitted the URL, but it must stay out of Agent logs.
+    assert all('synthetic-value' not in call.args[0] for call in log.call_args_list)

@@ -3,11 +3,25 @@
 # Licensed under a 3-clause BSD style license (see LICENSE)
 import json
 import logging
+import subprocess
+import sys
+from contextlib import closing
+from http import HTTPStatus
+from io import BytesIO
+from textwrap import dedent
+from unittest.mock import patch
 
+import httpx2
 import pytest
+import requests
+from urllib3 import util as urllib3_util
 
 from datadog_checks.base import AgentCheck
 from datadog_checks.base.constants import ServiceCheck
+from datadog_checks.base.stubs.aggregator import AggregatorStub
+from datadog_checks.base.stubs.datadog_agent import DatadogAgentStub
+from datadog_checks.base.utils.http import create_http_client
+from datadog_checks.base.utils.replay.constants import EnvVars
 
 
 class ReplayCheck(AgentCheck):
@@ -66,6 +80,78 @@ def test_replay_all(caplog, dd_run_check, aggregator, datadog_agent, init_config
 
     datadog_agent.assert_external_tags('myhost', {'src': ['tag:val']})
     datadog_agent.assert_external_tags_count(1)
+
+
+def test_replay_import_preserves_insecure_request_warnings():
+    script = dedent('''
+        import warnings
+
+        from urllib3.exceptions import InsecureRequestWarning
+
+        with warnings.catch_warnings(record=True) as recorded:
+            warnings.simplefilter('always', InsecureRequestWarning)
+            from datadog_checks.base.utils.replay import execute
+
+            warnings.warn('synthetic warning', InsecureRequestWarning)
+
+        assert any(record.category is InsecureRequestWarning for record in recorded)
+    ''')
+    subprocess.run([sys.executable, '-c', script], check=True, timeout=15)
+
+
+class ReplayHTTPClientCheck(AgentCheck):
+    def check(self, instance: dict) -> None:
+        options = {'backend': instance['backend']} if 'backend' in instance else {}
+        requests_response = requests.Response()
+        requests_response.status_code = HTTPStatus.OK
+        requests_response.raw = BytesIO()
+        with (
+            closing(create_http_client({'skip_proxy': True}, {}, agnostic=True, **options)) as client,
+            patch.object(requests.adapters.HTTPAdapter, 'send', return_value=requests_response),
+            patch.object(httpx2.HTTPTransport, 'handle_request', return_value=httpx2.Response(HTTPStatus.NO_CONTENT)),
+            client.get('http://example.invalid/', stream=True) as response,
+        ):
+            self.gauge('response_status', response.status_code)
+
+
+@pytest.mark.parametrize(
+    ('configured', 'injected', 'backend', 'status'),
+    [
+        pytest.param(True, False, 'httpx2', None, id='configured'),
+        pytest.param(False, True, 'httpx2', None, id='injection-still-active'),
+        pytest.param(False, False, 'httpx2', HTTPStatus.NO_CONTENT, id='opt-in-allowed-with-stale-env-bit'),
+        pytest.param(True, False, None, HTTPStatus.OK, id='requests-default'),
+        pytest.param(False, True, 'requests', HTTPStatus.OK, id='requests-explicit'),
+    ],
+)
+def test_replay_preserves_http_backend_policy(
+    configured: bool,
+    injected: bool,
+    backend: str | None,
+    status: HTTPStatus | None,
+    datadog_agent: DatadogAgentStub,
+    monkeypatch: pytest.MonkeyPatch,
+    aggregator: AggregatorStub,
+):
+    monkeypatch.setitem(datadog_agent._config, 'use_boringssl', configured)
+    monkeypatch.setattr(urllib3_util, 'IS_PYOPENSSL', injected)
+    if backend == 'httpx2' and status is not None:
+        # A parent's environment is not authoritative for the next child's provider restriction.
+        monkeypatch.setenv(EnvVars.HTTPX2_TLS_PROVIDER_RESTRICTED, '1')
+    instance = {'process_isolation': True, 'backend': backend} if backend else {'process_isolation': True}
+    check = ReplayHTTPClientCheck('replay_http_client', {}, [instance])
+
+    result = check.run()
+
+    if status is None:
+        assert result, 'The isolated check selected httpx2 despite the parent TLS provider restriction'
+        message = json.loads(result)[0]['message']
+        assert 'httpx2' in message
+        assert ('use_boringssl' if configured else 'PyOpenSSL') in message
+        aggregator.assert_metric('response_status', count=0)
+    else:
+        assert not result
+        aggregator.assert_metric('response_status', status, count=1)
 
 
 class ReplayCheckBadLog(AgentCheck):

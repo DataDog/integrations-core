@@ -11,8 +11,16 @@ from mock import MagicMock, patch  # noqa: F401
 
 from datadog_checks.base import AgentCheck
 from datadog_checks.base.utils.http import get_tls_config_from_options
-from datadog_checks.base.utils.tls import TlsContextWrapper
+from datadog_checks.base.utils.tls import LOGGER, TlsContextWrapper, create_ssl_context
 from datadog_checks.dev import TempDir
+
+
+def test_create_ssl_context_does_not_log_configuration(caplog: pytest.LogCaptureFixture):
+    marker = 'synthetic-tls-setting'
+    with caplog.at_level(logging.DEBUG, logger=LOGGER.name), patch('ssl.SSLContext'):
+        create_ssl_context({'tls_verify': True, 'tls_private_key_password': marker})
+
+    assert all(marker not in record.getMessage() for record in caplog.records if record.name == LOGGER.name)
 
 
 class TestCheckAttribute:

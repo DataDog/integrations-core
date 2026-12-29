@@ -45,8 +45,9 @@ from .http_exceptions import (
     HTTPCookieConflictError,
 )
 from .http_protocol import HTTPClient, HTTPRequestOptions, HTTPResponse
+from .replay.constants import EnvVars
 from .time import get_timestamp
-from .tls import SUPPORTED_PROTOCOL_VERSIONS, TlsConfig, create_ssl_context
+from .tls import SUPPORTED_PROTOCOL_VERSIONS, TlsConfig, create_ssl_context, uses_boringssl_or_pyopenssl
 
 if TYPE_CHECKING:
     from cryptography.x509 import Certificate
@@ -509,6 +510,140 @@ def _refuse_uds_redirects(session: requests.Session) -> None:
     session.resolve_redirects = partial(_resolve_redirects_blocking_uds, session_ref)
 
 
+def resolve_http_config(instance: dict, init_config: dict, remapper: dict | None) -> dict[str, Any]:
+    """Resolve the HTTP defaults and integration remapper without creating a client."""
+    default_fields = dict(STANDARD_FIELDS)
+
+    # Update the default behavior for global settings
+    default_fields['log_requests'] = init_config.get('log_requests', default_fields['log_requests'])
+    default_fields['skip_proxy'] = init_config.get('skip_proxy', default_fields['skip_proxy'])
+    default_fields['timeout'] = init_config.get('timeout', default_fields['timeout'])
+    default_fields['tls_ignore_warning'] = init_config.get('tls_ignore_warning', default_fields['tls_ignore_warning'])
+
+    # Populate with the default values
+    config = {field: instance.get(field, value) for field, value in default_fields.items()}
+
+    # Support non-standard (usually legacy) configurations, for example:
+    # {
+    #     'disable_ssl_validation': {
+    #         'name': 'tls_verify',
+    #         'default': False,
+    #         'invert': True,
+    #     },
+    #     ...
+    # }
+    if remapper is None:
+        remapper = {}
+
+    remapper.update(DEFAULT_REMAPPED_FIELDS)
+
+    for remapped_field, data in remapper.items():
+        field = data.get('name')
+
+        # Ignore fields we don't recognize
+        if field not in STANDARD_FIELDS:
+            continue
+
+        # Ignore remapped fields if the standard one is already used
+        if field in instance:
+            continue
+
+        # Invert default booleans if need be
+        default = default_fields[field]
+        if data.get('invert'):
+            default = not default
+
+        # Get value, with a possible default
+        value = instance.get(remapped_field, data.get('default', default))
+
+        # Invert booleans if need be
+        if data.get('invert'):
+            value = not is_affirmative(value)
+
+        config[field] = value
+
+    return config
+
+
+def get_http_request_defaults(config: dict[str, Any], init_config: dict) -> tuple[dict[str, Any], list[str] | None]:
+    """Build the common request defaults and resolve Agent proxy configuration."""
+    # https://requests.readthedocs.io/en/latest/user/advanced/#timeouts
+    connect_timeout = read_timeout = float(config['timeout'])
+    if config['connect_timeout'] is not None:
+        connect_timeout = float(config['connect_timeout'])
+
+    if config['read_timeout'] is not None:
+        read_timeout = float(config['read_timeout'])
+
+    # https://requests.readthedocs.io/en/latest/user/quickstart/#custom-headers
+    # https://requests.readthedocs.io/en/latest/user/advanced/#header-ordering
+    headers = get_default_headers()
+    if config['headers']:
+        headers.clear()
+        update_headers(headers, config['headers'])
+
+    if config['extra_headers']:
+        update_headers(headers, config['extra_headers'])
+
+    allow_redirects = is_affirmative(config['allow_redirects'])
+
+    # For TLS verification, we now rely on the TLS context wrapper
+    # but still need to set verify for requests compatibility
+    verify = True
+    if isinstance(config['tls_ca_cert'], str):
+        verify = config['tls_ca_cert']
+    elif not is_affirmative(config['tls_verify']):
+        verify = False
+
+    # https://requests.readthedocs.io/en/latest/user/advanced/#client-side-certificates
+    cert = None
+    if isinstance(config['tls_cert'], str):
+        if isinstance(config['tls_private_key'], str):
+            cert = (config['tls_cert'], config['tls_private_key'])
+        else:
+            cert = config['tls_cert']
+
+    # https://requests.readthedocs.io/en/latest/user/advanced/#proxies
+    no_proxy_uris = None
+    if is_affirmative(config['skip_proxy']):
+        proxies = PROXY_SETTINGS_DISABLED.copy()
+    else:
+        # Order of precedence is:
+        # 1. instance
+        # 2. init_config
+        # 3. agent config
+        proxies = config['proxy'] or init_config.get('proxy')
+
+        # TODO: Deprecate this flag now that we support skip_proxy in init_config
+        if not proxies and is_affirmative(init_config.get('use_agent_proxy', True)):
+            proxies = datadog_agent.get_config('proxy')
+
+        if proxies:
+            proxies = proxies.copy()
+
+            # TODO: Pass `no_proxy` directly to `requests` once this issue is fixed:
+            # https://github.com/psf/requests/issues/5000
+            if 'no_proxy' in proxies:
+                no_proxy_uris = proxies.pop('no_proxy')
+
+                if isinstance(no_proxy_uris, str):
+                    no_proxy_uris = no_proxy_uris.replace(';', ',').split(',')
+        else:
+            proxies = None
+
+    # Default options
+    options = {
+        'cert': cert,
+        'headers': headers,
+        'proxies': proxies,
+        'timeout': (connect_timeout, read_timeout),
+        'verify': verify,
+        'allow_redirects': allow_redirects,
+    }
+
+    return options, no_proxy_uris
+
+
 class RequestsWrapper(object):
     __slots__ = (
         '_agnostic',
@@ -560,75 +695,9 @@ class RequestsWrapper(object):
         self._tls_verify_proxy = tls_verify_proxy
         self._tls_client_cert_error = tls_client_cert_error
         self.logger = logger or LOGGER
-        default_fields = dict(STANDARD_FIELDS)
-
-        # Update the default behavior for global settings
-        default_fields['log_requests'] = init_config.get('log_requests', default_fields['log_requests'])
-        default_fields['skip_proxy'] = init_config.get('skip_proxy', default_fields['skip_proxy'])
-        default_fields['timeout'] = init_config.get('timeout', default_fields['timeout'])
-        default_fields['tls_ignore_warning'] = init_config.get(
-            'tls_ignore_warning', default_fields['tls_ignore_warning']
-        )
-
-        # Populate with the default values
-        config = {field: instance.get(field, value) for field, value in default_fields.items()}
-
-        # Support non-standard (usually legacy) configurations, for example:
-        # {
-        #     'disable_ssl_validation': {
-        #         'name': 'tls_verify',
-        #         'default': False,
-        #         'invert': True,
-        #     },
-        #     ...
-        # }
-        if remapper is None:
-            remapper = {}
-
-        remapper.update(DEFAULT_REMAPPED_FIELDS)
-
-        for remapped_field, data in remapper.items():
-            field = data.get('name')
-
-            # Ignore fields we don't recognize
-            if field not in STANDARD_FIELDS:
-                continue
-
-            # Ignore remapped fields if the standard one is already used
-            if field in instance:
-                continue
-
-            # Invert default booleans if need be
-            default = default_fields[field]
-            if data.get('invert'):
-                default = not default
-
-            # Get value, with a possible default
-            value = instance.get(remapped_field, data.get('default', default))
-
-            # Invert booleans if need be
-            if data.get('invert'):
-                value = not is_affirmative(value)
-
-            config[field] = value
-
-        # https://requests.readthedocs.io/en/latest/user/advanced/#timeouts
-        connect_timeout = read_timeout = float(config['timeout'])
-        if config['connect_timeout'] is not None:
-            connect_timeout = float(config['connect_timeout'])
-
-        if config['read_timeout'] is not None:
-            read_timeout = float(config['read_timeout'])
-
-        # https://requests.readthedocs.io/en/latest/user/quickstart/#custom-headers
-        # https://requests.readthedocs.io/en/latest/user/advanced/#header-ordering
-        headers = get_default_headers()
-        if config['headers']:
-            headers.clear()
-            update_headers(headers, config['headers'])
-
-        if config['extra_headers']:
-            update_headers(headers, config['extra_headers'])
+        config = resolve_http_config(instance, init_config, remapper)
+        self.options, no_proxy_uris = get_http_request_defaults(config, init_config)
+        headers = self.options['headers']
 
         # https://toolbelt.readthedocs.io/en/latest/adapters.html#hostheaderssladapter
         self.tls_use_host_header = is_affirmative(config['tls_use_host_header']) and 'Host' in headers
@@ -655,62 +724,7 @@ class RequestsWrapper(object):
 
         auth = AUTH_TYPES[auth_type](config)
 
-        allow_redirects = is_affirmative(config['allow_redirects'])
-
-        # For TLS verification, we now rely on the TLS context wrapper
-        # but still need to set verify for requests compatibility
-        verify = True
-        if isinstance(config['tls_ca_cert'], str):
-            verify = config['tls_ca_cert']
-        elif not is_affirmative(config['tls_verify']):
-            verify = False
-
-        # https://requests.readthedocs.io/en/latest/user/advanced/#client-side-certificates
-        cert = None
-        if isinstance(config['tls_cert'], str):
-            if isinstance(config['tls_private_key'], str):
-                cert = (config['tls_cert'], config['tls_private_key'])
-            else:
-                cert = config['tls_cert']
-
-        # https://requests.readthedocs.io/en/latest/user/advanced/#proxies
-        no_proxy_uris = None
-        if is_affirmative(config['skip_proxy']):
-            proxies = PROXY_SETTINGS_DISABLED.copy()
-        else:
-            # Order of precedence is:
-            # 1. instance
-            # 2. init_config
-            # 3. agent config
-            proxies = config['proxy'] or init_config.get('proxy')
-
-            # TODO: Deprecate this flag now that we support skip_proxy in init_config
-            if not proxies and is_affirmative(init_config.get('use_agent_proxy', True)):
-                proxies = datadog_agent.get_config('proxy')
-
-            if proxies:
-                proxies = proxies.copy()
-
-                # TODO: Pass `no_proxy` directly to `requests` once this issue is fixed:
-                # https://github.com/psf/requests/issues/5000
-                if 'no_proxy' in proxies:
-                    no_proxy_uris = proxies.pop('no_proxy')
-
-                    if isinstance(no_proxy_uris, str):
-                        no_proxy_uris = no_proxy_uris.replace(';', ',').split(',')
-            else:
-                proxies = None
-
-        # Default options
-        self.options = {
-            'auth': auth,
-            'cert': cert,
-            'headers': headers,
-            'proxies': proxies,
-            'timeout': (connect_timeout, read_timeout),
-            'verify': verify,
-            'allow_redirects': allow_redirects,
-        }
+        self.options['auth'] = auth
 
         # For manual parsing until `requests` properly handles `no_proxy`
         self.no_proxy_uris = no_proxy_uris
@@ -1170,6 +1184,7 @@ def create_http_client(
     logger: logging.Logger | logging.LoggerAdapter | None = None,
     *,
     agnostic: bool = False,
+    backend: object = 'requests',
     aia_chasing_max_depth: int = DEFAULT_AIA_CHASING_MAX_DEPTH,
     tls_server_name: str | None = None,
     tls_verify_proxy: bool = False,
@@ -1177,12 +1192,54 @@ def create_http_client(
     tls_server_fingerprint: str | None = None,
     auth_token_validator: Callable[[Any], None] | None = None,
 ) -> HTTPClient:
-    """Construct the HTTP client, using the backend-neutral contract when agnostic is set.
+    """Create an HTTP client from integration settings.
 
-    See [Advanced TLS options](https://datadoghq.dev/integrations-core/developer/base/http/#advanced-tls-options)
-    for TLS verification, certificate pinning, and issuer lookup settings.
-    `auth_token_validator` is called with the resolved `auth_token` before the token is first read.
+    See [Advanced TLS options](https://datadoghq.dev/integrations-core/developer/base/http/#advanced-tls-options).
+
+    Parameters:
+        instance: Settings for a single check instance.
+        init_config: Check-wide defaults for supported settings.
+        remapper: Mapping from integration-specific names to standard HTTP options.
+        logger: Logger for HTTP client diagnostics.
+        agnostic: Use backend-neutral responses and errors.
+        backend: Select the transport for backend-neutral clients.
+        aia_chasing_max_depth: Limit how far to follow certificate issuer links after a TLS error.
+        tls_server_name: Override the origin TLS name unless Host-header mode is active.
+        tls_verify_proxy: Verify HTTPS proxies separately using system trust.
+        tls_client_cert_error: Exception type for local client certificate or key loading failures.
+        tls_server_fingerprint: Pin the endpoint's leaf certificate with the Requests backend.
+        auth_token_validator: Callback that validates the resolved `auth_token` before the first token read.
     """
+    if agnostic and backend != 'requests':
+        if backend != 'httpx2':
+            raise ConfigurationError('http_backend must be either requests or httpx2')
+        if tls_server_fingerprint is not None:
+            raise ConfigurationError('httpx2 does not support tls_server_fingerprint; use the Requests backend')
+
+        if uses_boringssl_or_pyopenssl() or os.environ.get(EnvVars.HTTPX2_TLS_PROVIDER_RESTRICTED) == '1':
+            raise ConfigurationError(
+                'http_backend: httpx2 is incompatible with use_boringssl or active urllib3 PyOpenSSL injection; '
+                'use the Requests backend'
+            )
+
+        try:
+            from .httpx2_adapter import HTTPX2Wrapper
+        except ModuleNotFoundError as exc:
+            raise ConfigurationError(
+                'http_backend is set to httpx2, but httpx2 or a dependency is not installed'
+            ) from exc
+
+        return HTTPX2Wrapper(
+            instance or {},
+            init_config,
+            remapper,
+            logger,
+            aia_chasing_max_depth=aia_chasing_max_depth,
+            tls_server_name=tls_server_name,
+            tls_verify_proxy=tls_verify_proxy,
+            tls_client_cert_error=tls_client_cert_error,
+        )
+
     return RequestsWrapper(
         instance or {},
         init_config,
