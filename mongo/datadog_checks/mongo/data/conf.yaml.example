@@ -172,6 +172,21 @@ instances:
     #
     # reported_database_hostname: <REPORTED_DATABASE_HOSTNAME>
 
+    ## @param dbm_exclude_collections - list of strings - optional
+    ## A list of regular expressions for collections to exclude from operation samples and slow operations.
+    ## Each pattern is matched against the collection namespace in the form `<database>.<collection>`,
+    ## for example `^sales\.audit_log$` or `\.tmp_`. A collection is excluded if any pattern matches
+    ## any part of its namespace. Invalid patterns are logged and ignored.
+    ##
+    ## Excluded collections won't appear in query samples or slow operations, and won't get Missing Index
+    ## recommendations, which are derived from the explain plans collected with those samples.
+    ##
+    ## To exclude entire databases, use `database_autodiscovery.exclude` instead.
+    #
+    # dbm_exclude_collections:
+    #   - ^sales\.audit_log$
+    #   - \.tmp_
+
     ## Configure collection of MongoDB operation samples and explain plans.
     #
     # operation_samples:

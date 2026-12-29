@@ -260,3 +260,28 @@ def test_mongo_operation_samples_not_primary(
     dbm_activities = aggregator.get_event_platform_events("dbm-activity")
     activity_samples = [event for event in dbm_activities if event['dbm_type'] == 'activity']
     assert len(activity_samples) == 0
+
+
+@mock_now(1715911398.1112723)
+@common.standalone
+def test_mongo_operation_samples_excluded_collection(
+    aggregator, instance_integration_cluster_autodiscovery, check, dd_run_check
+):
+    instance_integration_cluster_autodiscovery['dbm'] = True
+    instance_integration_cluster_autodiscovery['dbm_exclude_collections'] = [r'^integration\.products$']
+    instance_integration_cluster_autodiscovery['operation_samples'] = {'enabled': True, 'run_sync': True}
+    instance_integration_cluster_autodiscovery['slow_operations'] = {'enabled': False}
+    instance_integration_cluster_autodiscovery['schemas'] = {'enabled': False}
+
+    mongo_check = check(instance_integration_cluster_autodiscovery)
+    with mock_pymongo("standalone"):
+        aggregator.reset()
+        run_check_once(mongo_check, dd_run_check)
+
+    plan_samples = [e for e in aggregator.get_event_platform_events("dbm-samples") if e['dbm_type'] == 'plan']
+    activities = [e for e in aggregator.get_event_platform_events("dbm-activity") if e['dbm_type'] == 'activity']
+
+    # The fixture's only sampled operation is on integration.products, so no plan sample is left.
+    assert plan_samples == []
+    activity_namespaces = [a['ns'] for event in activities for a in event['mongodb_activity']]
+    assert activity_namespaces == ['local.oplog.rs']

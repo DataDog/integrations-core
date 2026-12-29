@@ -301,6 +301,24 @@ def get_db_from_namespace(namespace: str) -> Optional[str]:
     return namespace.split(".", 1)[0]
 
 
+def is_collection_excluded(
+    exclude_patterns: list[re.Pattern], dbname: Optional[str], command: dict, namespace: Optional[str]
+) -> bool:
+    """
+    Return whether the operation's collection matches any of the `dbm_exclude_collections` patterns.
+
+    Patterns are searched in `<database>.<collection>`. The collection is resolved from the command when the
+    namespace refers to `<database>.$cmd`. Operations without a resolvable collection are never excluded.
+    """
+    if not exclude_patterns:
+        return False
+    collection = get_command_collection(command or {}, namespace)
+    if not collection:
+        return False
+    full_name = "{}.{}".format(dbname or get_db_from_namespace(namespace), collection)
+    return any(pattern.search(full_name) for pattern in exclude_patterns)
+
+
 def get_collection_from_namespace(namespace: str) -> Optional[str]:
     if not namespace:
         return None

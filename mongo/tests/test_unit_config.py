@@ -1,12 +1,15 @@
 # (C) Datadog, Inc. 2024-present
 # All rights reserved
 # Licensed under a 3-clause BSD style license (see LICENSE)
+import re
+
 import mock
 import pytest
 
 from datadog_checks.base import ConfigurationError
 from datadog_checks.mongo import MongoDb
 from datadog_checks.mongo.config import MongoConfig
+from datadog_checks.mongo.dbm.utils import is_collection_excluded
 
 
 @pytest.mark.parametrize(
@@ -322,3 +325,32 @@ def test_metrics_collection_interval(instance, metrics_collection_interval, expe
     instance['metrics_collection_interval'] = metrics_collection_interval
     config = MongoConfig(instance, mock.Mock(), {})
     assert config.metrics_collection_interval == expected_metrics_collection_interval
+
+
+@pytest.mark.parametrize(
+    'patterns,dbname,command,namespace,expected',
+    [
+        pytest.param([r'^sales\.audit$'], 'sales', {'find': 'audit'}, 'sales.audit', True, id='exact match'),
+        pytest.param([r'\.tmp_'], 'sales', {'find': 'tmp_orders'}, 'sales.tmp_orders', True, id='partial match'),
+        pytest.param([r'^sales\.audit$'], 'sales', {'find': 'orders'}, 'sales.orders', False, id='other collection'),
+        pytest.param([r'^sales\.audit$'], 'hr', {'find': 'audit'}, 'hr.audit', False, id='same name other db'),
+        pytest.param(
+            [r'^sales\.audit$'], 'sales', {'aggregate': 'audit'}, 'sales.$cmd', True, id='collection from command'
+        ),
+        pytest.param([r'.*'], 'sales', {'aggregate': 1}, 'sales.$cmd', False, id='no resolvable collection'),
+        pytest.param([], 'sales', {'find': 'audit'}, 'sales.audit', False, id='no patterns'),
+    ],
+)
+def test_is_collection_excluded(patterns, dbname, command, namespace, expected):
+    compiled = [re.compile(p) for p in patterns]
+    assert is_collection_excluded(compiled, dbname, command, namespace) is expected
+
+
+def test_dbm_exclude_collections_invalid_pattern_is_skipped(instance_user):
+    instance_user['dbm_exclude_collections'] = [r'^sales\.audit$', '[unclosed']
+    log = mock.Mock()
+    config = MongoConfig(instance_user, log, {})
+
+    assert [p.pattern for p in config.dbm_exclude_collections] == [r'^sales\.audit$']
+    log.warning.assert_called_once()
+    assert '[unclosed' in log.warning.call_args[0]

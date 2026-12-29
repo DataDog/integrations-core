@@ -16,6 +16,7 @@ from datadog_checks.mongo.dbm.utils import (
     get_command_truncation_state,
     get_db_from_namespace,
     get_explain_plan,
+    is_collection_excluded,
     obfuscate_command,
     should_explain_operation,
 )
@@ -194,6 +195,10 @@ class MongoOperationSamples(DBMAsyncJob):
             # MongoDB drivers and clients use hello to determine the state of
             # the replica set members and to discover additional members of a replica set.
             self._check.log.debug("Skipping hello operation: %s", operation)
+            return False
+
+        if is_collection_excluded(self._check._config.dbm_exclude_collections, db, command, namespace):
+            self._check.log.debug("Skipping operation on excluded collection: %s", namespace)
             return False
 
         return True

@@ -2,6 +2,8 @@
 # All rights reserved
 # Licensed under a 3-clause BSD style license (see LICENSE)
 
+import re
+
 import certifi
 
 from datadog_checks.base import ConfigurationError, is_affirmative
@@ -121,6 +123,7 @@ class MongoConfig(object):
         # Backward compatibility: check new names first, then fall back to old names
         self._schemas_config = instance.get('collect_schemas', instance.get('schemas', {}))
         self._query_metrics_config = instance.get('query_metrics', {})
+        self.dbm_exclude_collections = self._compile_dbm_exclude_collections(instance)
 
         if self.dbm_enabled and not self.cluster_name:
             raise ConfigurationError('`cluster_name` must be set when `dbm` is enabled')
@@ -136,6 +139,15 @@ class MongoConfig(object):
         self.service_check_tags = self._compute_service_check_tags()
         self.metric_tags = self._compute_metric_tags()
         self.service = instance.get('service') or init_config.get('service') or ''
+
+    def _compile_dbm_exclude_collections(self, instance) -> list[re.Pattern]:
+        patterns = []
+        for pattern in instance.get('dbm_exclude_collections') or []:
+            try:
+                patterns.append(re.compile(pattern))
+            except (re.error, TypeError) as e:
+                self.log.warning("Ignoring invalid regular expression %r in `dbm_exclude_collections`: %s", pattern, e)
+        return patterns
 
     def _get_clean_server_name(self):
         try:

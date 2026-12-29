@@ -19,6 +19,7 @@ from datadog_checks.mongo.dbm.utils import (
     get_command_truncation_state,
     get_db_from_namespace,
     get_explain_plan,
+    is_collection_excluded,
     obfuscate_command,
     should_explain_operation,
 )
@@ -162,6 +163,8 @@ class MongoSlowOperations(DBMAsyncJob):
         for profile in profiling_data:
             if 'command' not in profile:
                 continue
+            if self._is_excluded(profile["command"], profile.get("ns"), db_name):
+                continue
             profile["ts"] = profile["ts"].replace(tzinfo=timezone.utc).timestamp()  # convert datetime to timestamp
             yield self._obfuscate_slow_operation(profile, db_name)
 
@@ -194,6 +197,8 @@ class MongoSlowOperations(DBMAsyncJob):
                     continue
                 db_name = self._get_db_name(log_attr["command"], log_attr.get("ns"))
                 if db_name not in db_names:
+                    continue
+                if self._is_excluded(log_attr["command"], log_attr.get("ns"), db_name):
                     continue
                 log_attr["ts"] = ts
                 yield self._obfuscate_slow_operation(log_attr, db_name)
@@ -244,6 +249,12 @@ class MongoSlowOperations(DBMAsyncJob):
             slow_operation['originatingCommand'] = obfuscate_command(originating_command)
 
         return slow_operation
+
+    def _is_excluded(self, command, ns, db_name):
+        if is_collection_excluded(self._check._config.dbm_exclude_collections, db_name, command, ns):
+            self._check.log.debug("Skipping slow operation on excluded collection: %s", ns)
+            return True
+        return False
 
     def _get_db_name(self, command, ns):
         return command.get('$db') or get_db_from_namespace(ns)

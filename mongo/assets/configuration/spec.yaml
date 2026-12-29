@@ -231,6 +231,24 @@ files:
         type: number
         example: 300
         display_default: false
+    - name: dbm_exclude_collections
+      description: |
+        A list of regular expressions for collections to exclude from operation samples and slow operations.
+        Each pattern is matched against the collection namespace in the form `<database>.<collection>`,
+        for example `^sales\.audit_log$` or `\.tmp_`. A collection is excluded if any pattern matches
+        any part of its namespace. Invalid patterns are logged and ignored.
+
+        Excluded collections won't appear in query samples or slow operations, and won't get Missing Index
+        recommendations, which are derived from the explain plans collected with those samples.
+
+        To exclude entire databases, use `database_autodiscovery.exclude` instead.
+      value:
+        type: array
+        items:
+          type: string
+        example:
+          - ^sales\.audit_log$
+          - \.tmp_
     - name: operation_samples
       description: Configure collection of MongoDB operation samples and explain plans.
       fleet_configurable: true

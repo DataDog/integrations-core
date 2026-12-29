@@ -166,6 +166,7 @@ class InstanceConfig(BaseModel):
     database_autodiscovery: Optional[DatabaseAutodiscovery] = None
     database_instance_collection_interval: Optional[float] = None
     dbm: Optional[bool] = None
+    dbm_exclude_collections: Optional[tuple[str, ...]] = None
     dbnames: Optional[tuple[str, ...]] = None
     dbstats_tag_dbname: Optional[bool] = None
     disable_generic_tags: Optional[bool] = None

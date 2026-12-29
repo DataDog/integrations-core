@@ -236,3 +236,34 @@ def test_mongo_slow_operations_standalone_with_limit(aggregator, instance_integr
     slow_operation_payload = [event for event in events if event['dbm_type'] == 'slow_query']
     slow_operations = slow_operation_payload[0]['mongodb_slow_queries']
     assert len(slow_operations) == 2
+
+
+@mock_now(1715911398.1112723)
+@common.standalone
+def test_mongo_slow_operations_excluded_collection(
+    aggregator, instance_integration_cluster_autodiscovery, check, dd_run_check
+):
+    instance_integration_cluster_autodiscovery['dbm'] = True
+    instance_integration_cluster_autodiscovery['dbm_exclude_collections'] = [r'\.customers$']
+    instance_integration_cluster_autodiscovery['slow_operations'] = {'enabled': True, 'run_sync': True}
+    instance_integration_cluster_autodiscovery['database_autodiscovery']['include'] = ['integration$', 'test$']
+    instance_integration_cluster_autodiscovery['operation_samples'] = {'enabled': False}
+    instance_integration_cluster_autodiscovery['schemas'] = {'enabled': False}
+
+    mongo_check = check(instance_integration_cluster_autodiscovery)
+    aggregator.reset()
+    with mock_pymongo("standalone"):
+        run_check_once(mongo_check, dd_run_check)
+
+    slow_queries = [
+        q
+        for event in aggregator.get_event_platform_events("dbm-activity")
+        if event['dbm_type'] == 'slow_query'
+        for q in event['mongodb_slow_queries']
+    ]
+    plans = [e for e in aggregator.get_event_platform_events("dbm-samples") if e['dbm_type'] == 'plan']
+
+    # The fixture has customers operations from both the profiler (integration) and the logs (test).
+    assert slow_queries
+    assert all(q['ns'] != 'integration.customers' and q['ns'] != 'test.customers' for q in slow_queries)
+    assert all(p['db']['operation_metadata'].get('collection') != 'customers' for p in plans)
