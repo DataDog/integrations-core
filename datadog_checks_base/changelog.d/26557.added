@@ -1,1 +1,1 @@
-Allow checks to disable TLS issuer recovery when creating an HTTP client.
+Expose `aia_chasing_max_depth` in `AgentCheck.create_http_client()` to control TLS issuer recovery.
