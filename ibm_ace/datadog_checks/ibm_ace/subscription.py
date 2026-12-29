@@ -111,9 +111,14 @@ def _get_identity(data: dict, keys: tuple[str, ...]) -> tuple[str, ...] | None:
     return values
 
 
+COMBINE_ERRORS = (AttributeError, KeyError, TypeError, ValueError)
+
+
 def _get_resource_key(resource_name: str, identifier: dict, index: int) -> tuple:
-    # Every field that is part of the metric tags: pools of different JDBC providers can have the same name.
-    return resource_name, identifier.get('name', index), identifier.get('NameOfJDBCProvider')
+    # Every field that is part of the metric tags: pools of different JDBC providers can have the same name, and the
+    # provider identifies an unnamed row even when the rows change order. Only rows with neither fall back to position.
+    provider = identifier.get('NameOfJDBCProvider')
+    return resource_name, identifier.get('name', None if provider else index), provider
 
 
 class Subscription(ABC):
@@ -306,8 +311,10 @@ class Subscription(ABC):
                         identity != submitted.get(message_id) and (message_id, identity) not in combined
                     ):
                         combined.add((message_id, identity))
-                        message_cache[message_id] = self._combine(message_id, message_cache.get(message_id), message)
-                        self._returned[message_id] = identity
+                        combined_message = self._combine(message_id, message_cache.get(message_id), message)
+                        if combined_message is not None:
+                            message_cache[message_id] = combined_message
+                            self._returned[message_id] = identity
 
             if drain_start is not None and monotonic() - drain_start >= MAX_DRAIN_SECONDS:
                 break
@@ -355,19 +362,37 @@ class Subscription(ABC):
         self._connection_error = connection_error
         return messages
 
-    def _combine(self, message_id: tuple, previous: dict | None, message: dict) -> dict:
+    def _combine(self, message_id: tuple, previous: dict | None, message: dict) -> dict | None:
+        """
+        Return `combine(previous, message)`, or `None` to skip a malformed snapshot.
+
+        The earlier snapshots are already removed from the queue, so a malformed one must not cost the others: when the
+        newest cannot be combined, what was combined before it is kept, and when the earlier ones cannot, the newest
+        alone is kept.
+        """
         try:
             return self.combine(previous, message)
-        except (AttributeError, KeyError, TypeError, ValueError) as e:
-            # The earlier snapshots are already removed from the queue, but a malformed one must not stop the read of
-            # the other sources: keep the newest snapshot alone, as without combining.
+        except COMBINE_ERRORS as e:
+            if self._can_combine(message):
+                self.check.log.warning(
+                    'Failed to combine earlier snapshots on subscription %s for %s, keeping the newest: %s',
+                    self.TYPE,
+                    message_id,
+                    e,
+                )
+                return message
+
             self.check.log.warning(
-                'Failed to combine snapshots on subscription %s for %s, keeping the newest: %s',
-                self.TYPE,
-                message_id,
-                e,
+                'Skipping a snapshot that cannot be combined on subscription %s for %s: %s', self.TYPE, message_id, e
             )
-            return message
+            return None
+
+    def _can_combine(self, message: dict) -> bool:
+        try:
+            self.combine(message, message)
+        except COMBINE_ERRORS:
+            return False
+        return True
 
     def _mark_submitted(self, message_id: tuple) -> None:
         """

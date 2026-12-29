@@ -771,9 +771,9 @@ def test_resource_snapshots_of_one_server_in_a_run_are_combined(dd_run_check, ag
     aggregator.assert_metric('ibm_ace.JVM.GCTime', count=1)
 
 
-def jdbc_payload(end_time: str, requests_by_provider: list[tuple[str, int]]) -> bytes:
+def jdbc_payload(end_time: str, requests_by_provider: list[tuple[str, int]], **fields: str) -> bytes:
     pools = [
-        {'name': 'summary', 'NameOfJDBCProvider': provider, 'CumulativeRequests': requests}
+        {**fields, 'NameOfJDBCProvider': provider, 'CumulativeRequests': requests}
         for provider, requests in requests_by_provider
     ]
     statistics = json.loads(resource_payload(end_time, 0, 0, 0, 0))
@@ -782,11 +782,18 @@ def jdbc_payload(end_time: str, requests_by_provider: list[tuple[str, int]]) -> 
 
 
 @pytest.mark.usefixtures('budget_spent')
-def test_resource_snapshots_are_combined_per_jdbc_provider(dd_run_check, aggregator, mq, instance):
-    # Pools of different providers can have the same name, and the rows can come in any order.
+@pytest.mark.parametrize(
+    'fields',
+    [
+        pytest.param({'name': 'summary'}, id='same name'),
+        pytest.param({}, id='without name'),
+    ],
+)
+def test_resource_snapshots_are_combined_per_jdbc_provider(dd_run_check, aggregator, mq, instance, fields):
+    # Pools of different providers can have the same name, or none, and the rows can come in any order.
     mq.Subscription.return_value.get.side_effect = [
-        jdbc_payload('14:00:20', [('a', 8), ('b', 1)]),
-        jdbc_payload('14:00:40', [('b', 2), ('a', 2)]),
+        jdbc_payload('14:00:20', [('a', 8), ('b', 1)], **fields),
+        jdbc_payload('14:00:40', [('b', 2), ('a', 2)], **fields),
         NO_MSG_AVAILABLE,
     ]
     dd_run_check(IbmAceCheck('ibm_ace', {}, [{**instance, 'message_flows': False}]))
@@ -805,14 +812,16 @@ def test_snapshots_that_cannot_be_combined_do_not_stop_the_read(dd_run_check, ag
     mq.Subscription.return_value.get.side_effect = [
         resource_payload('14:00:20', 8, 3, 10, 100),
         json.dumps(malformed).encode('utf-8'),
+        resource_payload('14:01:00', 5, 4, 12, 101),
         json.dumps(other_server).encode('utf-8'),
         NO_MSG_AVAILABLE,
     ]
 
-    # The newest snapshot of the first server is what fails, when it is submitted.
-    with pytest.raises(Exception, match='NoneType'):
-        dd_run_check(IbmAceCheck('ibm_ace', {}, [{**instance, 'message_flows': False}]))
+    dd_run_check(IbmAceCheck('ibm_ace', {}, [{**instance, 'message_flows': False}]))
 
+    # The malformed snapshot is skipped; the requests of the ones before and after it are kept.
+    submitted = aggregator.metrics('ibm_ace.JDBCConnectionPools.CumulativeRequests')
+    assert sorted(metric.value for metric in submitted if 'integration_server:server' in metric.tags) == [13]
     aggregator.assert_metric_has_tag('ibm_ace.JDBCConnectionPools.CumulativeRequests', 'integration_server:other')
 
 
