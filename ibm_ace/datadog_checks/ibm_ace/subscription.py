@@ -51,13 +51,16 @@ STALE_SNAPSHOT_SECONDS = 3 * SNAPSHOT_UPDATE_INTERVAL
 SUBMITTED_SNAPSHOT_TTL_SECONDS = 24 * 60 * 60
 
 # How often the remembered sources are saved when nothing but when they were last received changed: every new
-# subscription receives the retained copy of every flow, and the TTL only needs to know that to about the hour.
+# subscription receives the retained copy of every flow, and the TTL only needs to know that to about the hour. A change
+# is always saved, since a new check instance would otherwise submit the retained copies again. That is about 150 bytes
+# per flow and accounting origin: some 150 KB per run for 1,000 of them.
 SUBMITTED_SNAPSHOT_REFRESH_SECONDS = 60 * 60
 
-# Resource counts that cover a single statistics interval, rather than the time since the integration server started.
+# Resource counts documented to cover a single statistics interval ("during this accounting period"), rather than the
+# time since the integration server started. Counts whose scope is not documented take the newest value.
 # https://www.ibm.com/docs/en/app-connect/12.0?topic=data-jdbc-connection-pools
 INTERVAL_RESOURCE_COUNTS = {
-    'JDBCConnectionPools': ('CumulativeRequests', 'CumulativeDelayedRequests', 'CumulativeTimedOutRequests'),
+    'JDBCConnectionPools': ('CumulativeRequests',),
 }
 
 # Reason codes after which the connection handle is unusable: retrying on the same handle never recovers.
