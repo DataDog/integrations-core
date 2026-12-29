@@ -16,6 +16,7 @@ from requests import PreparedRequest, Response, Session
 
 from datadog_checks.base.stubs.aggregator import AggregatorStub
 from datadog_checks.base.stubs.http import FakeHTTPClient, FakeHTTPResponse
+from datadog_checks.base.utils.http_exceptions import HTTPClientStatusError
 from datadog_checks.base.utils.http_protocol import HTTPHeaders
 from datadog_checks.openstack_controller import OpenStackControllerCheck
 from datadog_checks.openstack_controller.legacy.openstack_controller_legacy import OpenStackControllerLegacyCheck
@@ -289,6 +290,61 @@ def test_named_cloud_authenticates_and_collects_both_network_pages(
             tags=[f'network:{network_id}', 'network_name:fixture', 'tenant_id:monitored', 'team:fixture'],
             count=1,
         )
+
+
+@pytest.mark.parametrize(
+    ('status', 'location', 'expected_path'),
+    [
+        (302, 'networks-new?limit=1', '/networks-new?limit=1'),
+        (308, f'{NEUTRON.replace(".test/", ".test:443/")}/networks-new', '/networks-new'),
+        (304, 'networks-new', None),
+        (302, None, None),
+        (302, 'https://another-network.example.test/networks', None),
+        (302, f'{NEUTRON.replace("https:", "http:")}/networks', None),
+    ],
+)
+def test_named_cloud_controls_data_redirects(
+    named_cloud: Callable[..., OpenStackControllerLegacyCheck],
+    fake_http: FakeHTTPClient,
+    status: int,
+    location: str | None,
+    expected_path: str | None,
+):
+    """Only supported redirects on the configured data origin should result in another authenticated GET."""
+    check = named_cloud()
+    check.init_api(check.instance, KEYSTONE, [])
+    first_url = f'{NEUTRON}/networks'
+    fake_http.register_response(
+        'GET', first_url, FakeHTTPResponse(status_code=status, headers={'Location': location} if location else {})
+    )
+    expected_urls = [first_url]
+    if expected_path is None:
+        with pytest.raises(HTTPClientStatusError) as error:
+            check.get_networks()
+        assert error.value.response.status_code == status
+    else:
+        expected_urls.append(f'{NEUTRON}{expected_path}')
+        payload = [{'id': 'redirected-network'}]
+        fake_http.register_response('GET', expected_urls[-1], FakeHTTPResponse(json_result={'networks': payload}))
+        assert check.get_networks() == payload
+    assert [request.url for request in fake_http.requests] == expected_urls
+    for request in fake_http.requests:
+        assert request.options['allow_redirects'] is False
+        assert request.options['extra_headers']['X-Auth-Token'] == 'fixture-token-1'
+
+
+def test_named_cloud_bounds_redirect_chain(
+    named_cloud: Callable[..., OpenStackControllerLegacyCheck], fake_http: FakeHTTPClient
+):
+    """A service redirect loop must not stall collection indefinitely."""
+    check = named_cloud()
+    check.init_api(check.instance, KEYSTONE, [])
+    url = f'{NEUTRON}/networks'
+    fake_http.register_response('GET', url, FakeHTTPResponse(status_code=307, headers={'Location': url}))
+
+    with pytest.raises(HTTPClientStatusError):
+        check.get_networks()
+    assert len(fake_http.requests) == 31
 
 
 @pytest.mark.parametrize('max_microversion', ['2.46', '2.96'])

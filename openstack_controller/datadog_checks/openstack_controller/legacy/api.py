@@ -6,7 +6,7 @@ import copy
 from logging import Logger
 from os import environ
 from typing import Any
-from urllib.parse import parse_qs, quote, urljoin, urlsplit
+from urllib.parse import parse_qs, quote, urljoin, urlsplit, urlunsplit
 
 from keystoneauth1 import discover
 from keystoneauth1.adapter import Adapter
@@ -37,6 +37,7 @@ from .settings import (
 )
 
 UNSCOPED_AUTH = 'unscoped'
+NAMED_CLOUD_REDIRECT_LIMIT = 30
 
 
 class ApiFactory(object):
@@ -200,6 +201,25 @@ class OpenstackSDKApi(AbstractApi):
     def _microversion(proxy: Adapter, maximum: str | None = None) -> str | None:
         return proxy.default_microversion or utils.maximum_supported_microversion(proxy, maximum)
 
+    @staticmethod
+    def _same_origin_redirect(url: str, location: str) -> str | None:
+        source = urlsplit(url)
+        try:
+            target = urlsplit(urljoin(url, location))
+            default_port = {'https': 443, 'http': 80}.get(source.scheme)
+            if (
+                target.scheme != source.scheme
+                or target.hostname != source.hostname
+                or (target.port if target.port is not None else default_port)
+                != (source.port if source.port is not None else default_port)
+                or target.username is not None
+            ):
+                return None
+        except ValueError:
+            return None
+        # Use the selected authority in the request rather than trusting the spelling from Location.
+        return urlunsplit((source.scheme, source.netloc, target.path, target.query, ''))
+
     def _request(
         self,
         proxy: Adapter,
@@ -214,7 +234,9 @@ class OpenstackSDKApi(AbstractApi):
             headers['OpenStack-API-Version'] = f'{proxy.service_type} {microversion}'
             if proxy.service_type == 'compute':
                 headers['X-OpenStack-Nova-API-Version'] = microversion
-        for attempt in range(2):
+        can_renew = True
+        redirects_left = NAMED_CLOUD_REDIRECT_LIMIT
+        while True:
             auth_headers = session.get_auth_headers() or {}
             response = self.http.get(
                 url,
@@ -223,12 +245,29 @@ class OpenstackSDKApi(AbstractApi):
                 verify=session.verify,
                 cert=session.cert,
                 timeout=session.timeout,
+                allow_redirects=False,
             )
-            if response.status_code != 401 or attempt or not session.invalidate():
-                break
+            status = response.status_code
+            if status == 401 and can_renew and session.invalidate():
+                can_renew = False
+                response.close()
+                continue
+            if not 300 <= status < 400:
+                response.raise_for_status()
+                return response
+
+            location = response.headers.get('Location')
+            next_url = (
+                self._same_origin_redirect(url, location) if location and status in (301, 302, 303, 307, 308) else None
+            )
             response.close()
-        response.raise_for_status()
-        return response
+            if next_url is None or not redirects_left:
+                raise HTTPClientStatusError(
+                    f'Unexpected redirect from OpenStack data endpoint (HTTP {status})', response
+                )
+            redirects_left -= 1
+            # The Location supplies its own query, just as it does for SDK redirects.
+            url, params = next_url, None
 
     def _get_collection(
         self,
