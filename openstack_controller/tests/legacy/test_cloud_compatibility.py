@@ -536,6 +536,7 @@ def test_named_cloud_collects_project_and_compute_metrics(
         'OS-EXT-AZ:availability_zone': 'zone',
         'flavor': {'id': 'small'} if old else {**flavor, 'ephemeral': 3, 'swap': 0, 'original_name': 'small'},
     }
+    first_server = {**server, 'id': 'vm-first', 'name': 'vm-first-name'}
     uptime = ' 16:53:48 up 1 day, 21:34,  3 users,  load average: 0.04, 0.14, 0.19\n'
     hypervisor = {
         'id': 'hv',
@@ -555,8 +556,8 @@ def test_named_cloud_collects_project_and_compute_metrics(
         (
             f'{NOVA}/servers/detail',
             {
-                'servers': [{**server, 'id': 'excluded'}],
-                'servers_links': [{'rel': 'next', 'href': '?limit=1&marker=excluded'}],
+                'servers': [first_server, {**server, 'id': 'excluded', 'name': 'excluded-name'}],
+                'servers_links': [{'rel': 'next', 'href': '?limit=2&marker=excluded'}],
             },
         ),
         (f'{NOVA}/servers/detail', {'servers': [server], 'servers_links': []}),
@@ -576,9 +577,10 @@ def test_named_cloud_collects_project_and_compute_metrics(
         ),
     ]
     diagnostics = {'cpu0_time': 123} if old else {'num_cpus': 2, 'cpu_details': []}
-    diagnostics_url = f'{NOVA}/servers/vm/diagnostics'
-    for _ in range(2):
-        fake_http.register_response('GET', diagnostics_url, FakeHTTPResponse(json_result=diagnostics), once=True)
+    for server_id in ('vm-first', 'vm', 'vm'):
+        fake_http.register_response(
+            'GET', f'{NOVA}/servers/{server_id}/diagnostics', FakeHTTPResponse(json_result=diagnostics), once=True
+        )
     if old:
         responses += [
             (f'{NOVA}/os-hypervisors/hv/uptime', {'hypervisor': {'id': 'hv', 'uptime': uptime}}),
@@ -602,10 +604,11 @@ def test_named_cloud_collects_project_and_compute_metrics(
     ]
     assert [r.options['params'] for r in fake_http.requests if r.url == f'{NOVA}/servers/detail'] == [
         initial_query,
-        {**initial_query, 'limit': ['1'], 'marker': ['excluded']},
+        {**initial_query, 'limit': ['2'], 'marker': ['excluded']},
     ]
     versions = {
         '/servers/detail': max_microversion,
+        '/servers/vm-first/diagnostics': '2.46' if old else '2.48',
         '/servers/vm/diagnostics': '2.46' if old else '2.48',
         '/os-hypervisors/detail': '2.46' if old else '2.88',
         '/os-hypervisors/hv/uptime': '2.46',
@@ -628,29 +631,31 @@ def test_named_cloud_collects_project_and_compute_metrics(
     aggregator.assert_service_check('openstack.nova.hypervisor.up', status=check.OK, hostname='hypervisor.example.test')
     aggregator.assert_metric('openstack.nova.hypervisor_load.1', value=0.04, count=1)
     aggregator.assert_metric('openstack.nova.server.cpu0_time', count=0)
-    for metric, value in [('disk', 20), ('vcpus', 2), ('ram', 4096), ('ephemeral', 3), ('swap', 0)]:
-        aggregator.assert_metric(
-            f'openstack.nova.server.flavor.{metric}',
-            value=value,
-            hostname='vm',
-            count=1,
-            tags=[
-                'nova_managed_server',
-                'server_name:vm-name',
-                'aggregate:aggregate',
-                'availability_zone:zone',
-                'availability_zone:aggregate-zone',
-                'project_name:workload',
-                'hypervisor:hypervisor.example.test',
-                'team:fixture',
-            ],
-        )
-    assert check.get_external_host_tags() == [
-        (
-            'vm-name',
-            {'openstack': ['aggregate:aggregate', 'availability_zone:aggregate-zone', 'availability_zone:zone']},
-        )
-    ]
+    for included in (first_server, server):
+        for metric, value in [('disk', 20), ('vcpus', 2), ('ram', 4096), ('ephemeral', 3), ('swap', 0)]:
+            aggregator.assert_metric(
+                f'openstack.nova.server.flavor.{metric}',
+                value=value,
+                hostname=included['id'],
+                count=1,
+                tags=[
+                    'nova_managed_server',
+                    f'server_name:{included["name"]}',
+                    'aggregate:aggregate',
+                    'availability_zone:zone',
+                    'availability_zone:aggregate-zone',
+                    'project_name:workload',
+                    'hypervisor:hypervisor.example.test',
+                    'team:fixture',
+                ],
+            )
+    aggregator.assert_metric('openstack.nova.server.flavor.disk', hostname='excluded', count=0)
+    assert dict(check.get_external_host_tags()) == {
+        included['name']: {
+            'openstack': ['aggregate:aggregate', 'availability_zone:aggregate-zone', 'availability_zone:zone']
+        }
+        for included in (first_server, server)
+    }
 
     changes_since = '2026-12-01T00:00:00Z'
     fake_http.register_response(
@@ -659,5 +664,6 @@ def test_named_cloud_collects_project_and_compute_metrics(
         FakeHTTPResponse(json_result={'servers': [{**server, 'status': 'SHUTOFF'}]}),
         once=True,
     )
-    assert check.update_servers_cache(check.servers_cache['servers'], {'monitored': 'workload'}, changes_since) == {}
+    updated = check.update_servers_cache(check.servers_cache['servers'], {'monitored': 'workload'}, changes_since)
+    assert set(updated) == {'vm-first'}
     assert fake_http.requests[-1].options['params'] == {'all_tenants': True, 'changes-since': changes_since}
