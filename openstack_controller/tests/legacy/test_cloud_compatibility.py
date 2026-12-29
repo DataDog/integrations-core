@@ -459,6 +459,59 @@ def test_named_cloud_data_uses_environment_proxy_not_agent_proxy(
     assert check.get_networks() == [{'id': 'fixture'}]
 
 
+def test_named_cloud_reuses_aggregates_only_within_one_run(
+    named_cloud: Callable[..., OpenStackControllerLegacyCheck],
+    fake_http: FakeHTTPClient,
+    dd_run_check: Callable[..., None],
+):
+    """Hypervisor and server enrichment should share data without keeping stale aggregate tags on the next run."""
+    check = named_cloud()
+    check.instance.update(collect_project_metrics=False, collect_network_metrics=False, collect_hypervisor_load=False)
+    host = 'hypervisor.example.test'
+    server = {
+        'id': 'vm',
+        'name': 'vm-name',
+        'tenant_id': PROJECT['id'],
+        'status': 'ACTIVE',
+        'OS-EXT-SRV-ATTR:hypervisor_hostname': host,
+        'OS-EXT-AZ:availability_zone': 'zone',
+        'flavor': {'disk': 20, 'vcpus': 2, 'ram': 4096, 'ephemeral': 0, 'swap': 0},
+    }
+    for path, payload in [
+        ('servers/detail', {'servers': [server]}),
+        (
+            'os-hypervisors/detail',
+            {
+                'hypervisors': [
+                    {
+                        'id': 'hv',
+                        'hypervisor_hostname': host,
+                        'hypervisor_type': 'QEMU',
+                        'status': 'enabled',
+                        'state': 'up',
+                    }
+                ]
+            },
+        ),
+        ('servers/vm/diagnostics', {'num_cpus': 2}),
+    ]:
+        fake_http.register_response('GET', f'{NOVA}/{path}', FakeHTTPResponse(json_result=payload))
+
+    aggregate_url = f'{NOVA}/os-aggregates'
+    for run, name in enumerate(('first', 'updated'), start=1):
+        payload = {'aggregates': [{'name': name, 'availability_zone': 'aggregate-zone', 'hosts': [host]}]}
+        fake_http.register_response('GET', aggregate_url, FakeHTTPResponse(json_result=payload))
+        dd_run_check(check)
+
+        assert check.get_external_host_tags() == [
+            (
+                'vm-name',
+                {'openstack': [f'aggregate:{name}', 'availability_zone:aggregate-zone', 'availability_zone:zone']},
+            )
+        ]
+        assert sum(req.url == aggregate_url for req in fake_http.requests) == run
+
+
 @pytest.mark.parametrize('max_microversion', ['2.46', '2.96'])
 def test_named_cloud_collects_project_and_compute_metrics(
     named_cloud: Callable[..., OpenStackControllerLegacyCheck],

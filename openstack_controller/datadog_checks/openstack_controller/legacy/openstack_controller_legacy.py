@@ -6,7 +6,9 @@
 import copy
 import re
 from collections import defaultdict
+from collections.abc import Callable
 from datetime import datetime, timezone
+from functools import cache
 
 from openstack.config.loader import OpenStackConfig
 from openstack.exceptions import HttpException as SDKHttpException
@@ -137,6 +139,7 @@ class OpenStackControllerLegacyCheck(AgentCheck):
         self.instance_name = None
         # Mapping of Nova-managed servers to tags for current instance name
         self.external_host_tags = {}
+        self._aggregate_lookup_for_run: Callable[[], dict[str, dict[str, str | None]]] | None = None
 
     def delete_api_cache(self):
         self._api = None
@@ -552,7 +555,8 @@ class OpenStackControllerLegacyCheck(AgentCheck):
             return tags
 
         hyp_hostname = hyp_hostname.split('.')[0] if use_shortname else hyp_hostname
-        aggregate_list = self.get_all_aggregate_hypervisors()
+        lookup = self._aggregate_lookup_for_run or self.get_all_aggregate_hypervisors
+        aggregate_list = lookup()
         if hyp_hostname in aggregate_list:
             tags.append('aggregate:{}'.format(aggregate_list[hyp_hostname].get('aggregate', "unknown")))
             # Need to check if there is a value for availability_zone
@@ -718,6 +722,9 @@ class OpenStackControllerLegacyCheck(AgentCheck):
                 self.log.info("No API found, make sure your admin user has access to your OpenStack projects: \n")
                 return
 
+            if instance.get('openstack_cloud_name') is not None:
+                self._aggregate_lookup_for_run = cache(self.get_all_aggregate_hypervisors)
+
             self.log.debug("Running check with credentials: \n")
             self._send_api_service_checks(keystone_server_url, custom_tags)
             # Artificial metric introduced to distinguish between old and new openstack integrations
@@ -786,6 +793,8 @@ class OpenStackControllerLegacyCheck(AgentCheck):
                 # exponential backoff
                 self.do_backoff(custom_tags)
                 return
+        finally:
+            self._aggregate_lookup_for_run = None
 
         self._backoff.reset_backoff()
 
