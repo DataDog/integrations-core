@@ -13,7 +13,6 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from io import BytesIO, StringIO
 from socketserver import StreamRequestHandler, TCPServer
 from threading import Event, Thread
-from types import SimpleNamespace
 
 import pytest
 import requests
@@ -435,31 +434,6 @@ def test_proxy_override_routes_to_explicit_proxy(client: HTTPClient, endpoint: s
     target = 'http://origin.test/through-proxy'
 
     assert client.get(target, proxies={'http': endpoint}).text == target
-
-
-@pytest.mark.parametrize('origin_scheme', ['http', 'https'])
-def test_httpx2_explicit_linux_https_proxy_requires_dns_identity(origin_scheme: str, mocker: MockerFixture):
-    import httpx2
-
-    # Inspect the public transport configuration without opening a proxy connection.
-    default_context = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
-    mocker.patch('datadog_checks.base.utils.httpx2_adapter.sys', SimpleNamespace(platform='linux'))
-    create_default = mocker.patch('httpx2.create_ssl_context', return_value=default_context)
-    mocker.patch.object(httpx2.HTTPTransport, 'handle_request', return_value=httpx2.Response(200))
-    new_transport = mocker.patch('httpx2.HTTPTransport', wraps=httpx2.HTTPTransport)
-    client = create_http_client({'skip_proxy': True, 'tls_verify': False}, {}, agnostic=True, backend='httpx2')
-    try:
-        assert client.get(f'{origin_scheme}://origin.test/', proxies={'all': 'https://proxy.test/'}).status_code == 200
-        options = new_transport.call_args.kwargs
-        proxy_context = options['proxy'].ssl_context
-        assert proxy_context is default_context
-        assert options['verify'] is not proxy_context
-        assert proxy_context.check_hostname
-        assert proxy_context.verify_mode == ssl.CERT_REQUIRED
-        assert not proxy_context.hostname_checks_common_name
-        create_default.assert_called_once_with(trust_env=False)
-    finally:
-        client.close()
 
 
 def test_httpx2_socks5h_sends_hostname_to_proxy(mocker: MockerFixture):

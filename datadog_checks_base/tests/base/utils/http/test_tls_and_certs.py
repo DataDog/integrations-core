@@ -7,6 +7,7 @@ import json
 import logging
 import ssl
 import subprocess
+import sys
 from collections.abc import Iterator
 from contextlib import ExitStack, closing, contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -27,7 +28,11 @@ from datadog_checks.base.stubs.http import FakeHTTPResponse
 from datadog_checks.base.utils import http as http_module
 from datadog_checks.base.utils import kube_client
 from datadog_checks.base.utils.http import RequestsWrapper, create_http_client, load_x509_certificates
-from datadog_checks.base.utils.http_exceptions import HTTPClientRequestError, HTTPClientSSLError
+from datadog_checks.base.utils.http_exceptions import (
+    HTTPClientConnectionError,
+    HTTPClientRequestError,
+    HTTPClientSSLError,
+)
 from datadog_checks.base.utils.kube_client import KubernetesClient, KubernetesConfigError
 from datadog_checks.base.utils.requests_adapter import HTTPSProxyTLSAdapter
 from datadog_checks.base.utils.tls import TlsConfig
@@ -479,15 +484,14 @@ class TestIgnoreTLSWarning:
 
 @contextmanager
 def ca_bundle_server(
-    tmp_path: Path, handler: type[BaseHTTPRequestHandler] = RecordingHandler
+    tmp_path: Path, handler: type[BaseHTTPRequestHandler] = RecordingHandler, *, dns_san: bool = True
 ) -> Iterator[tuple[str, Path]]:
     key = private_key()
     name = cert_name('localhost')
-    cert = (
-        cert_builder(name, name, key)
-        .add_extension(x509.SubjectAlternativeName([x509.DNSName('localhost')]), critical=False)
-        .sign(key, hashes.SHA256())
-    )
+    builder = cert_builder(name, name, key)
+    if dns_san:
+        builder = builder.add_extension(x509.SubjectAlternativeName([x509.DNSName('localhost')]), critical=False)
+    cert = builder.sign(key, hashes.SHA256())
     bundle_path, key_path = tmp_path / 'server.pem', tmp_path / 'server.key'
     write_cert(bundle_path, cert)
     write_key(key_path, key)
@@ -600,6 +604,52 @@ def test_neutral_client_verifies_https_proxy_independently(
 
     assert proxy_requests == []
     origin_tls_probe.assert_not_called()
+
+
+@pytest.mark.skipif(sys.platform != 'linux', reason='Exercises the Linux HTTPS proxy TLS policy')
+@pytest.mark.parametrize('origin_scheme', ['http', 'https'])
+@pytest.mark.parametrize('dns_san', [True, False], ids=['dns-san', 'common-name-only'])
+def test_httpx2_linux_https_proxy_requires_dns_san(
+    tmp_path: Path, mocker: MockerFixture, origin_scheme: str, dns_san: bool
+):
+    proxy_requests: list[tuple[str, str]] = []
+
+    class ProxyHandler(RecordingHandler):
+        def do_GET(self) -> None:
+            proxy_requests.append((self.command, self.path))
+            super().do_GET()
+
+        def do_CONNECT(self) -> None:
+            proxy_requests.append((self.command, self.path))
+            # Reaching CONNECT proves proxy TLS succeeded; no upstream tunnel is needed.
+            self.send_response(502)
+            self.end_headers()
+
+    origin_host = '127.0.0.1:1'
+    origin_url = f'{origin_scheme}://{origin_host}/proxied'
+    with ca_bundle_server(tmp_path, ProxyHandler, dns_san=dns_san) as (proxy_url, proxy_cert):
+        # Trust the fixture through the default CA path without replacing the proxy TLS context.
+        paths = ssl.get_default_verify_paths()._replace(
+            openssl_cafile=str(proxy_cert), openssl_capath=str(tmp_path / 'no-ca-directory')
+        )
+        mocker.patch('ssl.get_default_verify_paths', return_value=paths)
+        with closing(
+            create_http_client({'skip_proxy': True, 'tls_verify': False}, {}, agnostic=True, backend='httpx2')
+        ) as client:
+            proxies = {origin_scheme: proxy_url}
+            if not dns_san:
+                with pytest.raises(HTTPClientSSLError, match='CERTIFICATE_VERIFY_FAILED'):
+                    client.get(origin_url, proxies=proxies)
+                assert proxy_requests == []
+            elif origin_scheme == 'http':
+                with client.get(origin_url, proxies=proxies) as response:
+                    assert response.status_code == 200
+                    assert response.text == 'ok'
+                assert proxy_requests == [('GET', origin_url)]
+            else:
+                with pytest.raises(HTTPClientConnectionError):
+                    client.get(origin_url, proxies=proxies)
+                assert proxy_requests == [('CONNECT', origin_host)]
 
 
 def test_tls_server_name_overrides_sni_and_verification_without_changing_host(tmp_path):
