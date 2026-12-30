@@ -171,10 +171,11 @@ files:
               When true, cluster metrics get 'ntnx_cluster_id', host metrics get 'ntnx_host_id',
               and VM metrics get 'ntnx_vm_id', 'ntnx_host_id', and 'ntnx_cluster_id'.
               These tags are high cardinality (one unique value per resource).
-              Default is false.
+              Set to false to omit them.
+              Default is true.
             value:
               type: boolean
-              example: false
+              example: true
             fleet_configurable: false
           - name: collect_events
             description: |

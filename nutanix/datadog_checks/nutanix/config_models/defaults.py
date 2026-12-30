@@ -33,7 +33,7 @@ def instance_collect_events():
 
 
 def instance_collect_resource_ids_as_tags():
-    return False
+    return True
 
 
 def instance_collect_subtasks():
