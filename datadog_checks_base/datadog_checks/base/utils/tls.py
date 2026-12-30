@@ -122,7 +122,6 @@ def create_ssl_context(config, *, client_cert_error: type[Exception] | None = No
     # https://docs.python.org/3/library/ssl.html#ssl.PROTOCOL_TLS_CLIENT
     context = ssl.SSLContext(protocol=ssl.PROTOCOL_TLS)
 
-    LOGGER.debug('Creating SSL context with config: %s', config)
     # https://docs.python.org/3/library/ssl.html#ssl.SSLContext.check_hostname
     context.check_hostname = is_affirmative(config['tls_verify']) and config.get('tls_validate_hostname', True)
 
