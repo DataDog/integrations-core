@@ -571,6 +571,8 @@ def test_unsupported_proxy_fails_before_connecting(scheme: str, monkeypatch: pyt
 def test_incomplete_basic_credentials_leave_requests_unauthenticated(credential: str, backend: str, endpoint: str):
     check = NeutralCheck('test', {}, [{'http_backend': backend, 'skip_proxy': True, credential: 'fixture'}])
     try:
+        if backend == 'requests':
+            check.http.trust_env = False  # Ignore local .netrc credentials.
         with check.http.get(f'{endpoint}/final') as response:
             assert 'Authorization' not in response.json()
     finally:
