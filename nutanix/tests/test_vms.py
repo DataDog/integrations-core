@@ -8,15 +8,7 @@ import pytest
 
 from datadog_checks.nutanix import NutanixCheck
 from tests.conftest import load_fixture_page
-from tests.constants import (
-    OFF_VM_NAME,
-    OFF_VM_TAGS,
-    PCVM_NAME,
-    PCVM_TAGS,
-    UBUNTU_VM_NAME,
-    UBUNTU_VM_TAGS,
-    VM_HOST_NAME_TAG,
-)
+from tests.constants import OFF_VM_NAME, OFF_VM_TAGS, PCVM_NAME, PCVM_TAGS, UBUNTU_VM_NAME, UBUNTU_VM_TAGS
 from tests.metrics import VM_STATS_METRICS_REQUIRED
 
 pytestmark = [pytest.mark.unit]
@@ -176,7 +168,7 @@ def test_external_tags_for_vm(dd_run_check, aggregator, mock_instance, mock_http
 
     datadog_agent.assert_external_tags(
         PCVM_NAME,
-        {'nutanix': PCVM_TAGS + [VM_HOST_NAME_TAG]},
+        {'nutanix': PCVM_TAGS},
     )
 
 

@@ -39,12 +39,9 @@ HOST_TAGS = [
     'prism_central:10.0.0.197',
 ]
 
-# VMs submit the tag naming the Nutanix host they run on as a host tag only, so the VM tag lists below are their
-# metric tags. Add VM_HOST_NAME_TAG when asserting a VM's host tags.
-VM_HOST_NAME_TAG = 'ntnx_host_name:10-0-0-103-aws-us-east-1a'
-
 PCVM_TAGS = [
     'ntnx_cluster_name:datadog-nutanix-dev',
+    'ntnx_host_name:10-0-0-103-aws-us-east-1a',
     'ntnx_is_agent_vm:False',
     'ntnx_power_state:on',
     'ntnx_type:vm',
@@ -56,6 +53,7 @@ PCVM_TAGS = [
 UBUNTU_VM_TAGS = [
     'Team:agent-integrations',
     'ntnx_cluster_name:datadog-nutanix-dev',
+    'ntnx_host_name:10-0-0-103-aws-us-east-1a',
     'ntnx_is_agent_vm:False',
     'ntnx_power_state:on',
     'ntnx_type:vm',
@@ -69,6 +67,7 @@ RANDOM_VM_TAGS = [
     'Team:agent-integrations',
     'Team:platform-integrations',
     'ntnx_cluster_name:datadog-nutanix-dev',
+    'ntnx_host_name:10-0-0-103-aws-us-east-1a',
     'ntnx_is_agent_vm:False',
     'ntnx_power_state:on',
     'ntnx_type:vm',
@@ -80,6 +79,7 @@ RANDOM_VM_TAGS = [
 
 OFF_VM_TAGS = [
     'ntnx_cluster_name:datadog-nutanix-dev',
+    'ntnx_host_name:10-0-0-103-aws-us-east-1a',
     'ntnx_is_agent_vm:False',
     'ntnx_power_state:off',
     'ntnx_type:vm',

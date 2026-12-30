@@ -248,16 +248,10 @@ class InfrastructureMonitor:
 
         display_hostname = self._transform_hostname(vm_name)
 
-        vm_tags, placement_tags = self._extract_vm_tags(vm)
-        self._set_external_tags_for_host(display_hostname, self.check.base_tags + vm_tags + placement_tags)
-        # Placement tags change when the VM migrates. Metric tags change on the next run, but the Agent sends host
-        # tags only every 10 minutes, so submitting them both ways puts the old and the new host on the VM's series.
-        # Like vSphere's `vsphere_host`, they are host tags only, unless `excluded_host_tags` makes them metric tags.
-        metric_tags = (
-            self.check.base_tags + vm_tags + [tag for tag in placement_tags if self._is_excluded_host_tag(tag)]
-        )
-        self._report_vm_basic_metrics(vm, display_hostname, metric_tags)
-        self._report_vm_stats(vm_id, display_hostname, metric_tags, vm_stats_dict, cluster_name)
+        vm_tags = self.check.base_tags + self._extract_vm_tags(vm)
+        self._set_external_tags_for_host(display_hostname, vm_tags)
+        self._report_vm_basic_metrics(vm, display_hostname, vm_tags)
+        self._report_vm_stats(vm_id, display_hostname, vm_tags, vm_stats_dict, cluster_name)
         return True
 
     def _report_vm_basic_metrics(self, vm: dict, vm_name: str, vm_tags: list[str]) -> None:
@@ -567,13 +561,8 @@ class InfrastructureMonitor:
 
         return tags
 
-    def _extract_vm_tags(self, vm: dict) -> tuple[list[str], list[str]]:
-        """Extract tags from a VM object.
-
-        Returns the VM's tags and, separately, the placement tags naming the Nutanix host it runs on. Keeping them
-        apart means a category tag that renders to the same key, such as a `host_name` category with
-        `prefix_category_tags`, is not treated as a placement tag.
-        """
+    def _extract_vm_tags(self, vm: dict) -> list[str]:
+        """Extract tags from a VM object."""
         vm_name = vm.get("name")
         host_id = get_nested(vm, "host/extId")
         cluster_id = get_nested(vm, "cluster/extId")
@@ -589,11 +578,10 @@ class InfrastructureMonitor:
         if vm_name:
             tags.append(f"ntnx_vm_name:{vm_name}")
         tags.extend(self.check.extract_category_tags(vm))
-        placement_tags = []
         if collect_ids and host_id:
-            placement_tags.append(f"ntnx_host_id:{host_id}")
+            tags.append(f"ntnx_host_id:{host_id}")
         if host_id and host_id in self.host_names:
-            placement_tags.append(f"ntnx_host_name:{self.host_names[host_id]}")
+            tags.append(f"ntnx_host_name:{self.host_names[host_id]}")
         if collect_ids and cluster_id:
             tags.append(f"ntnx_cluster_id:{cluster_id}")
         if cluster_id and cluster_id in self.cluster_names:
@@ -601,7 +589,7 @@ class InfrastructureMonitor:
         tags.append(f"ntnx_is_agent_vm:{is_agent_vm}")
         tags.append(f"ntnx_power_state:{power_state}")
 
-        return tags, placement_tags
+        return tags
 
     def _is_excluded_host_tag(self, tag: str) -> bool:
         """Whether `excluded_host_tags` lists the tag's key, either as submitted or as Datadog shows it."""

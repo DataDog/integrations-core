@@ -7,8 +7,7 @@ import logging
 import pytest
 
 from datadog_checks.nutanix import NutanixCheck
-from datadog_checks.nutanix.infrastructure_monitor import InfrastructureMonitor
-from tests.constants import HOST_NAME, HOST_TAGS, UBUNTU_VM_NAME, UBUNTU_VM_TAGS, VM_HOST_NAME_TAG
+from tests.constants import HOST_NAME, HOST_TAGS, UBUNTU_VM_NAME, UBUNTU_VM_TAGS
 
 pytestmark = [pytest.mark.unit]
 
@@ -135,7 +134,7 @@ def test_resource_ids_not_collected_by_default(dd_run_check, aggregator, mock_in
 
     # Id tags must not leak into the separate external-tags submission path either.
     datadog_agent.assert_external_tags(HOST_NAME, {'nutanix': HOST_TAGS})
-    datadog_agent.assert_external_tags(UBUNTU_VM_NAME, {'nutanix': UBUNTU_VM_TAGS + [VM_HOST_NAME_TAG]})
+    datadog_agent.assert_external_tags(UBUNTU_VM_NAME, {'nutanix': UBUNTU_VM_TAGS})
 
 
 def test_resource_ids_collected_when_enabled(dd_run_check, aggregator, mock_instance, mock_http_get, datadog_agent):
@@ -151,6 +150,7 @@ def test_resource_ids_collected_when_enabled(dd_run_check, aggregator, mock_inst
     aggregator.assert_metric_has_tag("nutanix.host.count", f"ntnx_cluster_id:{CLUSTER_ID}")
 
     aggregator.assert_metric_has_tag("nutanix.vm.count", f"ntnx_vm_id:{UBUNTU_VM_ID}")
+    aggregator.assert_metric_has_tag("nutanix.vm.count", f"ntnx_host_id:{HOST_ID}")
     aggregator.assert_metric_has_tag("nutanix.vm.count", f"ntnx_cluster_id:{CLUSTER_ID}")
 
     # Id tags ride the shared tag list onto non-count metrics, not just the *.count gauges.
@@ -166,28 +166,9 @@ def test_resource_ids_collected_when_enabled(dd_run_check, aggregator, mock_inst
         UBUNTU_VM_NAME,
         {
             'nutanix': UBUNTU_VM_TAGS
-            + [VM_HOST_NAME_TAG]
             + [f"ntnx_vm_id:{UBUNTU_VM_ID}", f"ntnx_host_id:{HOST_ID}", f"ntnx_cluster_id:{CLUSTER_ID}"]
         },
     )
-
-
-def test_vm_placement_tags_are_host_tags_only(dd_run_check, aggregator, mock_instance, mock_http_get):
-    # Metric tags switch on the next run after a VM migrates, but host tags only when the Agent next sends them, so
-    # placement tags submitted both ways put the old and new host on the VM's series in between. The VM host tags
-    # that carry them are asserted in test_resource_ids_collected_when_enabled.
-    instance = mock_instance.copy()
-    instance['collect_resource_ids_as_tags'] = True
-
-    check = NutanixCheck('nutanix', {}, [instance])
-    dd_run_check(check)
-
-    placement_tags = {f"ntnx_host_name:{HOST_NAME}", f"ntnx_host_id:{HOST_ID}"}
-    vm_metric_names = [name for name in aggregator.metric_names if name.startswith("nutanix.vm.")]
-    assert vm_metric_names
-    for name in vm_metric_names:
-        for metric in aggregator.metrics(name):
-            assert not placement_tags & set(metric.tags), f"{name} has {placement_tags & set(metric.tags)}"
 
 
 def test_excluded_host_tags_stay_on_metrics_only(dd_run_check, aggregator, mock_instance, mock_http_get, datadog_agent):
@@ -200,8 +181,7 @@ def test_excluded_host_tags_stay_on_metrics_only(dd_run_check, aggregator, mock_
     dd_run_check(check)
 
     excluded = {f"ntnx_host_name:{HOST_NAME}", "Team:agent-integrations"}
-    # Listing the VM placement tags moves them onto VM metrics, which otherwise leave them out. Both metrics are
-    # submitted after the host tags are set, so they would also catch the filter changing the list in place.
+    # Both metrics are submitted after the host tags are set, so they would catch the filter changing the list in place.
     for metric_name in ("nutanix.host.cpu.cores", "nutanix.vm.count"):
         for tag in excluded | {f"ntnx_host_id:{HOST_ID}"}:
             aggregator.assert_metric_has_tag(metric_name, tag)
@@ -220,25 +200,6 @@ def test_excluded_host_tags_stay_on_metrics_only(dd_run_check, aggregator, mock_
     )
 
 
-def test_category_with_placement_tag_key_stays_on_vm_metrics(
-    dd_run_check, aggregator, mock_instance, mock_http_get, mocker
-):
-    # With `prefix_category_tags`, a category keyed `host_name` has the same key as the placement tag VMs send as a
-    # host tag only. It is a user's category, not the VM's placement, so it stays on VM metrics.
-    instance = mock_instance.copy()
-    instance['prefix_category_tags'] = True
-    list_categories = InfrastructureMonitor._list_categories
-
-    def rename_team_category(monitor):
-        return [{**c, "key": "host_name"} if c.get("key") == "Team" else c for c in list_categories(monitor)]
-
-    mocker.patch.object(InfrastructureMonitor, "_list_categories", rename_team_category)
-    check = NutanixCheck('nutanix', {}, [instance])
-    dd_run_check(check)
-
-    aggregator.assert_metric_has_tag("nutanix.vm.count", "ntnx_host_name:agent-integrations")
-
-
 @pytest.mark.parametrize("excluded_key", ["env", "nutanix_env"])
 def test_excluded_host_tags_match_keys_renamed_by_disable_generic_tags(
     dd_run_check, mock_instance, mock_http_get, datadog_agent, excluded_key
@@ -253,7 +214,7 @@ def test_excluded_host_tags_match_keys_renamed_by_disable_generic_tags(
     dd_run_check(check)
 
     datadog_agent.assert_external_tags(HOST_NAME, {'nutanix': HOST_TAGS})
-    datadog_agent.assert_external_tags(UBUNTU_VM_NAME, {'nutanix': UBUNTU_VM_TAGS + [VM_HOST_NAME_TAG]})
+    datadog_agent.assert_external_tags(UBUNTU_VM_NAME, {'nutanix': UBUNTU_VM_TAGS})
 
 
 def test_excluded_host_tags_warns_on_key_value_entries(dd_run_check, mock_instance, mock_http_get, caplog):

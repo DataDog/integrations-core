@@ -111,6 +111,7 @@ def test_vm_metrics(dd_run_check, aggregator, instance):
 
     expected_tags = [
         'ntnx_cluster_name',
+        'ntnx_host_name',
         'ntnx_is_agent_vm',
         'ntnx_vm_name',
         'prism_central',
@@ -129,6 +130,7 @@ def test_vm_stats_metrics(dd_run_check, aggregator, instance):
 
     expected_tags = [
         'ntnx_cluster_name',
+        'ntnx_host_name',
         'ntnx_is_agent_vm',
         'ntnx_vm_name',
         'prism_central',

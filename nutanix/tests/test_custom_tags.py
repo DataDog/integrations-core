@@ -13,7 +13,6 @@ from tests.constants import (
     HOST_TAGS,
     PCVM_NAME,
     PCVM_TAGS,
-    VM_HOST_NAME_TAG,
 )
 
 pytestmark = [pytest.mark.unit]
@@ -33,4 +32,4 @@ def test_custom_tags_propagate_to_metrics(dd_run_check, aggregator, mock_instanc
     aggregator.assert_metric("nutanix.host.count", value=1, tags=HOST_TAGS + CUSTOM_TAGS, hostname=HOST_NAME)
     aggregator.assert_metric("nutanix.vm.count", value=1, tags=PCVM_TAGS + CUSTOM_TAGS)
     datadog_agent.assert_external_tags(HOST_NAME, {'nutanix': HOST_TAGS + CUSTOM_TAGS})
-    datadog_agent.assert_external_tags(PCVM_NAME, {'nutanix': PCVM_TAGS + [VM_HOST_NAME_TAG] + CUSTOM_TAGS})
+    datadog_agent.assert_external_tags(PCVM_NAME, {'nutanix': PCVM_TAGS + CUSTOM_TAGS})

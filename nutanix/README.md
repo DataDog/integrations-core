@@ -121,11 +121,9 @@ Cluster-level capacity metrics (such as `cluster.cpu.total_cores`, `cluster.cpu.
 
 The Nutanix API does not expose the real hostname of VMs. VM metrics use the VM name from Prism Central as the hostname. If the Datadog Agent is installed on a Nutanix VM, its auto-detected hostname may differ from the VM name, causing duplicate hosts in Datadog. To fix this, set `hostname` in `datadog.yaml` (or the `DD_HOSTNAME` environment variable) to match the VM name in Prism Central.
 
-VMs with the same name in Prism Central also share one host in Datadog. If they are in the same cluster, their metrics can be combined into one series, so `nutanix.vm.count` counts them once and other VM metrics show only one of them. To keep them apart, give the VMs unique names, or set `collect_resource_ids_as_tags: true` to add `ntnx_vm_id` to VM metrics.
+### Doubled host tag values after a VM migration
 
-### Delayed host tags after a VM migration
-
-VMs submit `ntnx_host_name` (and `ntnx_host_id`, if `collect_resource_ids_as_tags` is enabled) only as host tags. Host tags are updated less often than metric tags, so after a VM migrates, its metrics show the previous host until the Agent next sends host tags (every 10 minutes) and Datadog applies them. A new VM has no `ntnx_host_name` tag until then. To submit those tags as metric tags only, so they change on the next check run, set:
+The integration attaches each tag to the metrics and also submits it as a host tag. Host tags are updated less often than metric tags, so after a VM migrates, its series can briefly carry both the old and new `ntnx_host_name` values (and `ntnx_host_id` values, if `collect_resource_ids_as_tags` is enabled). For several minutes, `count by {ntnx_host_name}` queries count the VM under both hosts. To submit those tags as metric tags only, set:
 
 ```yaml
 excluded_host_tags:
