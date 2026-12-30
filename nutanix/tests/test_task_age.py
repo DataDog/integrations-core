@@ -750,7 +750,7 @@ def test_task_age_series_survives_a_failed_cluster_discovery(
         assert not any(t.startswith("ntnx_cluster_name:") for t in new.tags)
 
     aggregator.reset()
-    list_clusters.side_effect = None
+    mocker.stop(list_clusters)
     get_current_datetime.return_value = NOW + timedelta(minutes=20)
     dd_run_check(check)
     assert [(m.value, m.tags) for m in aggregator.metrics("nutanix.task.age") if "ntnx_task_id:stuck" in m.tags] == [
