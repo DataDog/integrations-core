@@ -756,3 +756,111 @@ def test_task_age_series_survives_a_failed_cluster_discovery(
     assert [(m.value, m.tags) for m in aggregator.metrics("nutanix.task.age") if "ntnx_task_id:stuck" in m.tags] == [
         (8400, first.tags)
     ]
+
+
+VM_BY_ID_PREFIX = "api/vmm/v4.0/ahv/config/vms/"
+UNLISTED_VM_ID = "bbbb0000-1111-2222-3333-444455556666"
+LISTED_VM_ID = "aaaa1111-bbbb-cccc-dddd-eeee11112222"
+
+
+@pytest.fixture
+def vm_by_id(tasks_api, mocker):
+    """Serve `vm_by_id.response` on GET-by-ID VM requests and record the requested VM IDs."""
+    delegate = FakeHTTPClient.get
+
+    class VmById:
+        response = FakeHTTPResponse(status_code=404)
+        requested: list[str] = []
+
+    def get(client, url, **options):
+        _, _, vm_id = url.partition(VM_BY_ID_PREFIX)
+        if not vm_id:
+            return delegate(client, url, **options)
+        VmById.requested.append(vm_id)
+        return VmById.response
+
+    mocker.patch.object(FakeHTTPClient, "get", get)
+    VmById.requested = []
+    return VmById
+
+
+def _vm_task(ext_id, vm_id, **extra):
+    return _task(ext_id, "RUNNING", 40, entitiesAffected=[{"rel": "vmm:ahv:config:vm", "extId": vm_id}], **extra)
+
+
+@pytest.mark.parametrize(
+    "enabled, vm_id, response, expected_requests, expected_cluster_tags",
+    [
+        pytest.param(False, UNLISTED_VM_ID, None, [], [], id="off"),
+        pytest.param(
+            True,
+            UNLISTED_VM_ID,
+            json_response({"data": {"extId": UNLISTED_VM_ID, "cluster": {"extId": CLUSTER_ID}}}),
+            [UNLISTED_VM_ID],
+            ["ntnx_cluster_name:datadog-nutanix-dev"],
+            id="on-resolved",
+        ),
+        pytest.param(True, UNLISTED_VM_ID, FakeHTTPResponse(status_code=500), [UNLISTED_VM_ID], [], id="on-error"),
+        pytest.param(True, UNLISTED_VM_ID, json_response({"data": {}}), [UNLISTED_VM_ID], [], id="on-empty"),
+        pytest.param(True, LISTED_VM_ID, None, [], ["ntnx_cluster_name:second-nutanix-cluster"], id="on-listed"),
+    ],
+)
+@mock.patch("datadog_checks.nutanix.activity_monitor.get_current_datetime")
+def test_unlisted_vm_cluster_lookup(
+    get_current_datetime,
+    dd_run_check,
+    aggregator,
+    instance,
+    tasks_api,
+    vm_by_id,
+    enabled,
+    vm_id,
+    response,
+    expected_requests,
+    expected_cluster_tags,
+):
+    """A VM missing from this run's VM listing leaves its running task without a cluster; the opt-in lookup
+    fetches it once per run, and a failed lookup must not affect other tasks."""
+    instance["resolve_unknown_vm_clusters"] = enabled
+    if response is not None:
+        vm_by_id.response = response
+    get_current_datetime.return_value = NOW
+    tasks_api.tasks = [
+        _vm_task("a", vm_id),
+        _vm_task("b", vm_id),
+        _task("other", "RUNNING", 40, clusterExtIds=[CLUSTER_ID]),
+    ]
+
+    dd_run_check(NutanixCheck("nutanix", {}, [instance]))
+
+    assert vm_by_id.requested == expected_requests
+    for ext_id in ("a", "b"):
+        [series] = [m for m in aggregator.metrics("nutanix.task.age") if f"ntnx_task_id:{ext_id}" in m.tags]
+        assert [t for t in series.tags if t.startswith("ntnx_cluster_name:")] == expected_cluster_tags
+    assert _ages(aggregator, "other") == [7200]
+
+
+@pytest.mark.parametrize(
+    "filter_type, cluster_id, reported",
+    [
+        pytest.param("include", SECOND_CLUSTER_ID, True, id="include-vm-cluster"),
+        pytest.param("include", CLUSTER_ID, False, id="include-other-cluster"),
+        pytest.param("exclude", SECOND_CLUSTER_ID, False, id="exclude-vm-cluster"),
+    ],
+)
+@mock.patch("datadog_checks.nutanix.activity_monitor.get_current_datetime")
+def test_unlisted_vm_cluster_lookup_honors_cluster_filters(
+    get_current_datetime, dd_run_check, aggregator, instance, tasks_api, vm_by_id, filter_type, cluster_id, reported
+):
+    """Without the lookup, a task on an unlisted VM passes every cluster filter because its cluster is unknown."""
+    instance["resolve_unknown_vm_clusters"] = True
+    instance["resource_filters"] = [
+        {"resource": "cluster", "property": "extId", "patterns": [cluster_id], "type": filter_type}
+    ]
+    vm_by_id.response = json_response({"data": {"extId": UNLISTED_VM_ID, "cluster": {"extId": SECOND_CLUSTER_ID}}})
+    get_current_datetime.return_value = NOW
+    tasks_api.tasks = [_vm_task("t", UNLISTED_VM_ID)]
+
+    dd_run_check(NutanixCheck("nutanix", {}, [instance]))
+
+    assert _ages(aggregator, "t") == ([7200] if reported else [])
