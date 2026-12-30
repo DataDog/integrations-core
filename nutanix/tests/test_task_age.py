@@ -864,3 +864,42 @@ def test_unlisted_vm_cluster_lookup_honors_cluster_filters(
     dd_run_check(NutanixCheck("nutanix", {}, [instance]))
 
     assert _ages(aggregator, "t") == ([7200] if reported else [])
+
+
+@pytest.mark.parametrize("failure", ["vm-lookup-error", "vm-listing-empty"])
+@mock.patch("datadog_checks.nutanix.activity_monitor.get_current_datetime")
+def test_task_age_keeps_vm_derived_cluster_tag_when_vm_resolution_fails(
+    get_current_datetime, dd_run_check, aggregator, instance, tasks_api, vm_by_id, mocker, failure
+):
+    """A task's cluster does not change while it runs: a transient VM lookup or VM listing failure must not
+    close its cluster-tagged series and restart it untagged, which would resolve and re-alert monitors."""
+    # The empty-listing case runs without the lookup, which would otherwise resolve the VM by ID.
+    instance["resolve_unknown_vm_clusters"] = failure == "vm-lookup-error"
+    check = NutanixCheck("nutanix", {}, [instance])
+    resolved = json_response({"data": {"extId": UNLISTED_VM_ID, "cluster": {"extId": CLUSTER_ID}}})
+    vm_by_id.response = resolved
+    vm_id = UNLISTED_VM_ID if failure == "vm-lookup-error" else LISTED_VM_ID
+    tasks_api.tasks = [_vm_task("t", vm_id)]
+    get_current_datetime.return_value = NOW
+    dd_run_check(check)
+    [first] = aggregator.metrics("nutanix.task.age")
+    assert any(t.startswith("ntnx_cluster_name:") for t in first.tags)
+
+    aggregator.reset()
+    if failure == "vm-lookup-error":
+        vm_by_id.response = FakeHTTPResponse(status_code=500)
+    else:
+        # Clusters still list fine; only the VM listing comes back empty.
+        list_vms = mocker.patch.object(InfrastructureMonitor, "_list_vms", return_value=[])
+    get_current_datetime.return_value = NOW + timedelta(minutes=10)
+    dd_run_check(check)
+    assert [(m.value, m.tags) for m in aggregator.metrics("nutanix.task.age")] == [(7800, first.tags)]
+
+    aggregator.reset()
+    if failure == "vm-lookup-error":
+        vm_by_id.response = resolved
+    else:
+        mocker.stop(list_vms)
+    get_current_datetime.return_value = NOW + timedelta(minutes=20)
+    dd_run_check(check)
+    assert [(m.value, m.tags) for m in aggregator.metrics("nutanix.task.age")] == [(8400, first.tags)]
