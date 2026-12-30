@@ -2,8 +2,15 @@
 # All rights reserved
 # Licensed under a 3-clause BSD style license (see LICENSE)
 
+from collections.abc import Callable
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from importlib.util import find_spec
+from threading import Thread
+
 import pytest
 
+from datadog_checks.base import AgentCheck
+from datadog_checks.base.stubs.aggregator import AggregatorStub
 from datadog_checks.openmetrics import OpenMetricsCheck
 
 from .common import CHECK_NAME, ENDPOINT
@@ -65,6 +72,41 @@ def test_openmetrics(aggregator, dd_run_check, request, poll_mock_fixture):
 
     assert check.http.options['headers']['Accept'] == '*/*'
     assert scraper.http.options['headers']['Accept'] == 'text/plain'
+
+
+@pytest.mark.unit
+@pytest.mark.skipif(
+    find_spec('datadog_checks.base.utils.httpx2_adapter') is None, reason='Base predates httpx2 support'
+)
+def test_openmetrics_v2_scrapes_with_httpx2(aggregator: AggregatorStub, dd_run_check: Callable[[AgentCheck], None]):
+    from datadog_checks.base.utils.httpx2_adapter import HTTPX2Wrapper
+
+    class MetricsHandler(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            self.send_response(200)
+            self.send_header('Content-Type', 'text/plain; version=0.0.4')
+            self.end_headers()
+            self.wfile.write(b'# TYPE fixture_temperature gauge\nfixture_temperature 42\n')
+
+    with ThreadingHTTPServer(('127.0.0.1', 0), MetricsHandler) as server:
+        thread = Thread(target=server.serve_forever, kwargs={'poll_interval': 0.01})
+        thread.start()
+        try:
+            endpoint = f'http://127.0.0.1:{server.server_port}/metrics'
+            instance = {
+                'openmetrics_endpoint': endpoint,
+                'namespace': 'openmetrics',
+                'metrics': ['fixture_temperature'],
+                'http_backend': 'httpx2',
+                'skip_proxy': True,
+            }
+            check = OpenMetricsCheck('openmetrics', {}, [instance])
+            dd_run_check(check)
+            assert isinstance(check.scrapers[endpoint].http, HTTPX2Wrapper)
+            aggregator.assert_metric('openmetrics.fixture_temperature', value=42, count=1)
+        finally:
+            server.shutdown()
+            thread.join()
 
 
 def test_openmetrics_use_latest_spec(aggregator, dd_run_check, fake_http_response, openmetrics_payload, caplog):
