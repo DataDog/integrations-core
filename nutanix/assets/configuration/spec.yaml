@@ -168,8 +168,9 @@ files:
           - name: collect_resource_ids_as_tags
             description: |
               Whether to collect Nutanix resource extId values as tags on infrastructure metrics.
-              When true, cluster metrics get 'ntnx_cluster_id', host metrics get 'ntnx_host_id',
-              and VM metrics get 'ntnx_vm_id', 'ntnx_host_id', and 'ntnx_cluster_id'.
+              When true, cluster metrics get `ntnx_cluster_id`, host metrics get `ntnx_host_id`,
+              and VM metrics get `ntnx_vm_id` and `ntnx_cluster_id`. VMs also get `ntnx_host_id`, submitted
+              as a host tag only unless it is listed in `excluded_host_tags`.
               These tags are high cardinality (one unique value per resource).
               Default is false.
             value:
@@ -182,12 +183,15 @@ files:
               By default, every tag collected for a Nutanix host or VM is attached to its metrics and also
               submitted as a host tag. Host tags are updated less often than metric tags, so when a tag value
               changes, the old and new values can appear together on the same series until the host tags catch up.
+              The exception is `ntnx_host_name` and `ntnx_host_id` on VMs, which change when a VM migrates to
+              another host. VMs submit them only as host tags, so after a migration the VM's metrics show the
+              previous host until the Agent next sends host tags (every 10 minutes) and Datadog applies them.
+              A new VM has no `ntnx_host_name` tag until then.
               Tag keys listed here are removed from the host tags of both Nutanix hosts and VMs. Keys are matched
               case-insensitively. The tags still appear on Nutanix metrics, but you can no longer filter hosts by
               them, and they are not added to metrics from an Agent running on the VM.
-              For example, set this to `[ntnx_host_name, ntnx_host_id]`. These tags change when a VM migrates
-              to another host, so excluding them stops `count by {ntnx_host_name}` queries from counting the VM
-              under both hosts.
+              For example, set this to `[ntnx_host_name, ntnx_host_id]` to show the new host on the VM's metrics
+              from the next check run after a migration.
               The `ntnx_host_id` tag is only collected when `collect_resource_ids_as_tags` is true.
               Default is an empty list.
             value:
