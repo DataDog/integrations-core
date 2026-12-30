@@ -6,11 +6,12 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Callable
+from functools import cached_property
 from typing import Any, Protocol
 
 from ddev.ai.agent.anthropic_provider import AnthropicProvider
 from ddev.ai.agent.base import BaseAgent
-from ddev.ai.agent.provider import AgentProvider, ModelAccessCheck
+from ddev.ai.agent.provider import AgentProvider
 from ddev.ai.config.models import AgentConfig
 from ddev.ai.model_catalog import ANTHROPIC, ModelResolver, Route
 from ddev.ai.runtime.connections import RouteConnection
@@ -34,24 +35,27 @@ class AgentProviderRegistry:
         *,
         requested_route: Route = Route.DIRECT,
         make_direct_tokens: Callable[[], DirectTokenProducer] | None = None,
+        resolver: ModelResolver | None = None,
     ) -> None:
         self._providers: dict[str, AgentProvider] = {}
         self._model_index: dict[str, set[str]] = {}
         self.requested_route = requested_route
         self._make_direct_tokens = make_direct_tokens
+        self._resolver = resolver
+
+    @cached_property
+    def model_resolver(self) -> ModelResolver:
+        return self._resolver if self._resolver is not None else ModelResolver()
 
     def direct_tokens_for_run(self) -> DirectTokenProducer:
         return DirectTokenProducer({}) if self._make_direct_tokens is None else self._make_direct_tokens()
 
     def for_run(self, connection: RouteConnection) -> AgentProviderRegistry:
         """Bind providers to the effective connection without changing the config registry."""
-        registry = AgentProviderRegistry(requested_route=self.requested_route)
+        registry = AgentProviderRegistry(requested_route=self.requested_route, resolver=self.model_resolver)
         for name, provider in self._providers.items():
             registry.register(name, provider.for_run(connection))
         return registry
-
-    async def check_access(self, config: AgentConfig) -> ModelAccessCheck:
-        return await self._get_provider(config.provider).check_access(config)
 
     async def close(self) -> None:
         async with asyncio.TaskGroup() as group:
@@ -108,23 +112,19 @@ class AgentProviderRegistry:
         )
 
 
-def build_agent_provider_registry(config: AgentProviderConfig) -> AgentProviderRegistry:
+def build_agent_provider_registry(
+    config: AgentProviderConfig, *, resolver: ModelResolver | None = None, route: Route | None = None
+) -> AgentProviderRegistry:
     """Build the provider registry from ddev app configuration."""
     # Captured here so later config or file edits cannot reroute agents from this registry.
-    route = Route.AI_GATEWAY if config.use_ai_gateway else Route.DIRECT
-    resolver = ModelResolver(config.models_catalog) if config.models_catalog else ModelResolver()
-    if route is Route.AI_GATEWAY:
-        # Do not read direct credentials unless startup needs to fall back.
-        registry = AgentProviderRegistry(
-            requested_route=route,
-            make_direct_tokens=lambda: DirectTokenProducer({ANTHROPIC: lambda: config.anthropic_api_key}),
-        )
-        registry.register(ANTHROPIC, AnthropicProvider(resolver=resolver))
-    else:
-        api_key = config.anthropic_api_key
-        registry = AgentProviderRegistry(
-            requested_route=route, make_direct_tokens=lambda: DirectTokenProducer({ANTHROPIC: lambda: api_key})
-        )
-        if api_key:
-            registry.register(ANTHROPIC, AnthropicProvider(resolver=resolver))
+    if route is None:
+        route = Route.AI_GATEWAY if config.use_ai_gateway else Route.DIRECT
+    if resolver is None:
+        resolver = ModelResolver(config.models_catalog) if config.models_catalog else ModelResolver()
+    registry = AgentProviderRegistry(
+        requested_route=route,
+        make_direct_tokens=lambda: DirectTokenProducer({ANTHROPIC: lambda: config.anthropic_api_key}),
+        resolver=resolver,
+    )
+    registry.register(ANTHROPIC, AnthropicProvider(resolver=resolver))
     return registry

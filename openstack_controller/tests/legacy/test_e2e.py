@@ -11,10 +11,7 @@ from tests.legacy.common import DEFAULT_METRICS
 
 pytestmark = [
     pytest.mark.e2e,
-    pytest.mark.skipif(
-        os.environ.get('OPENSTACK_E2E_LEGACY') is None or os.environ.get('OPENSTACK_E2E_LEGACY') == 'false',
-        reason='Legacy test',
-    ),
+    pytest.mark.skipif(os.environ.get('OPENSTACK_E2E_LEGACY') != 'true', reason='Legacy test'),
 ]
 
 

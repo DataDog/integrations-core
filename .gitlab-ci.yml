@@ -97,7 +97,7 @@ release-manual:
 
 tagger-image-builder:
   stage: build
-  image: 486234852809.dkr.ecr.us-east-1.amazonaws.com/docker:24.0.4-gbi-focal
+  image: registry.ddbuild.io/images/docker:24.0.4-jammy
   id_tokens:
     DDSIGN_ID_TOKEN:
       aud: image-integrity

@@ -538,6 +538,7 @@ files:
             type: integer
             example: 10000
           fleet_configurable: true
+      fleet_configurable: true
     - name: db_fragmentation_object_names
       description: |
         Fragmentation metrics normally emit metrics for all objects within a database.
@@ -1081,7 +1082,8 @@ files:
             type: boolean
             example: false
             display_default: false
-          fleet_configurable: false
+          fleet_configurable: true
+      fleet_configurable: true
     - name: log_unobfuscated_queries
       hidden: true
       description: |

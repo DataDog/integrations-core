@@ -14,6 +14,33 @@ DEFAULT_TRUSTED_PROVIDERS: tuple[str, ...] = ('file', 'remote-config')
 # Raw SQL that QueryManager executes. A path allowlist cannot apply, so any value from an untrusted provider is refused.
 QUERY_FIELDS = frozenset(['custom_queries', 'global_custom_queries'])
 
+# Fields whose value the check splits on whitespace into a program and its arguments, then executes.
+# A path allowlist cannot judge a whole command line, so these get command-line semantics below.
+COMMAND_LINE_FIELDS = frozenset(
+    [
+        'ceph_cmd',  # ceph
+        'fluentd',  # fluentd
+        'gstatus_path',  # glusterfs
+        'gunicorn',  # gunicorn
+        'nfsiostat_path',  # nfsstat
+        'nodetool',  # cassandra_nodetool
+        'tibemsadmin',  # tibco_ems
+        'varnishadm',  # varnish
+        'varnishstat',  # varnish
+    ]
+)
+
+
+COMMAND_LINE_RULE = (
+    'an untrusted provider may only set a single allowlisted program as an absolute path, without arguments. '
+    'Set this field from a trusted provider or exclude the check.'
+)
+
+
+def _split_command_line(value: str) -> list[str]:
+    """Split a command-line field into argv the way the checks that execute it do (`str.split()`)."""
+    return value.split()
+
 
 @dataclass
 class SecurityConfig:
@@ -92,6 +119,13 @@ def validate_require_trusted_provider(
         # A list of paths passes only if every item does.
         return all(validate_require_trusted_provider(field_name, item, security_config) for item in value)
     if isinstance(value, str):
+        if field_name in COMMAND_LINE_FIELDS:
+            # An untrusted provider may name an allowlisted program, but not pass it arguments:
+            # any argument can change what an allowlisted program executes or reads. The program
+            # must be absolute: the launcher looks a bare name up in PATH, while the allowlist would
+            # resolve it against the working directory.
+            argv = _split_command_line(value)
+            return len(argv) == 1 and os.path.isabs(argv[0]) and security_config.is_file_path_allowed(argv[0])
         return security_config.is_file_path_allowed(value)
     # An auth_token mapping names a file only through its reader, when reader.type is 'file'.
     # field_name may be a dotted path (e.g. `rest_api_options.auth_token`) when the field is nested.
@@ -109,19 +143,28 @@ def check_field_trusted_provider(
     value: object,
     security_config: SecurityConfig | None,
 ) -> None:
-    """Raise ValueError if the field value is not allowed from an untrusted provider."""
-    if not validate_require_trusted_provider(field_name, value, security_config):
-        raise ValueError(f"Field '{field_name}' is not allowed from untrusted provider '{security_config.provider}'")
+    """Raise ValueError if the field value is not allowed from an untrusted provider.
 
-
-def check_default_bearer_token_path(path: str, security_config: SecurityConfig | None) -> None:
+    For point-of-use callers outside the config-model validator, prefer `ensure_field_trusted_provider`,
+    which performs the same check but raises `ConfigurationError`.
     """
-    Raise ConfigurationError if the default bearer token file may not be read for the check's config provider.
+    if validate_require_trusted_provider(field_name, value, security_config):
+        return
+    message = f"Field '{field_name}' is not allowed from untrusted provider '{security_config.provider}'"
+    if field_name in COMMAND_LINE_FIELDS:
+        # The program may sit under an allowlisted directory, so say why the value was refused.
+        message += f': {COMMAND_LINE_RULE}'
+    raise ValueError(message)
 
-    The default applies when `bearer_token_path` is unset, so no configured field exposes it to the field-level checks.
+
+def ensure_field_trusted_provider(field_name: str, value: object, security_config: SecurityConfig | None) -> None:
+    """Raise ConfigurationError if `value` for `field_name` is not allowed from the check's config provider.
+
+    Wraps `check_field_trusted_provider` so the ValueError -> ConfigurationError translation lives in one place
+    for every point-of-use caller (the HTTP client, the OpenMetrics bearer token, the config-model fallback).
     """
     try:
-        check_field_trusted_provider('bearer_token_auth', path, security_config)
+        check_field_trusted_provider(field_name, value, security_config)
     except ValueError as e:
         raise ConfigurationError(str(e)) from None
 

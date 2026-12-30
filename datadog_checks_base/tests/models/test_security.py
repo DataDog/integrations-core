@@ -10,8 +10,10 @@ from typing import Any
 import pytest
 
 from datadog_checks.base import AgentCheck
+from datadog_checks.base.errors import ConfigurationError
 from datadog_checks.base.utils.models.validation.security import (
     SecurityConfig,
+    check_field_trusted_provider,
     check_secure_field_paths,
     validate_require_trusted_provider,
 )
@@ -63,6 +65,72 @@ def test_list_and_null_values_follow_the_same_rule_nested_and_top_level(value, a
     else:
         with pytest.raises(ValueError, match="ssl.ca"):
             nested()
+
+
+@pytest.mark.parametrize(
+    'value',
+    [
+        pytest.param('/usr/bin/sh -c id', id='shell with arguments'),
+        pytest.param('/usr/bin/env python3 -c x', id='interpreter with arguments'),
+        pytest.param('/usr/bin/docker exec container tool', id='documented wrapper form'),
+        pytest.param('/opt/tool', id='program outside the allowlist'),
+        pytest.param('   ', id='blank'),
+    ],
+)
+def test_command_line_field_blocked_from_untrusted_provider(value):
+    """An untrusted provider may only name an allowlisted program, so no argument reaches what the check executes."""
+    assert not validate_require_trusted_provider(
+        'varnishstat', value, untrusted_security_config(file_paths_allowlist=['/usr/bin'])
+    )
+
+
+def test_command_line_field_bare_program_blocked_from_allowlisted_working_directory(tmp_path, monkeypatch):
+    """The launcher looks a bare name up in PATH, so an allowlisted working directory must not approve it."""
+    monkeypatch.chdir(tmp_path)
+    security_config = untrusted_security_config(file_paths_allowlist=[str(tmp_path)])
+    assert not validate_require_trusted_provider('varnishstat', 'sh', security_config)
+
+
+def test_command_line_field_refusal_states_the_rule():
+    """A program under an allowlisted directory can still be refused, so the error must say why."""
+    with pytest.raises(
+        ValueError, match=r"Field 'nodetool' is not allowed .*: an untrusted provider may only set a single"
+    ):
+        check_field_trusted_provider(
+            'nodetool',
+            '/usr/bin/docker exec cassandra nodetool',
+            untrusted_security_config(file_paths_allowlist=['/usr/bin']),
+        )
+
+
+def test_command_line_field_allowlisted_program_allowed_from_untrusted_provider(tmp_path):
+    # A platform-native absolute path: on Windows, `/usr/bin/...` has no drive and is not absolute.
+    program = str(tmp_path / 'varnishstat')
+    security_config = untrusted_security_config(file_paths_allowlist=[str(tmp_path)])
+    assert validate_require_trusted_provider('varnishstat', f' {program} ', security_config)
+
+
+@pytest.mark.parametrize(
+    'security_config',
+    [
+        pytest.param(
+            SecurityConfig(check_name='test', provider='file', ignore_untrusted_file_params=True), id='trusted provider'
+        ),
+        pytest.param(SecurityConfig(check_name='test', provider='kubernetes'), id='enforcement off'),
+    ],
+)
+def test_command_line_field_arguments_allowed_when_not_enforced(security_config):
+    """Documented setups that pass arguments, such as `docker exec`, keep working from trusted configuration."""
+    assert validate_require_trusted_provider(
+        'varnishstat', '/usr/bin/docker exec container varnishstat', security_config
+    )
+
+
+def test_path_field_keeps_path_semantics():
+    """Only command-line fields are split: a path field is still judged as one path, spaces included."""
+    assert validate_require_trusted_provider(
+        'tls_cert', '/usr/bin/a b', untrusted_security_config(file_paths_allowlist=['/usr/bin'])
+    )
 
 
 @pytest.mark.parametrize(
@@ -483,3 +551,129 @@ def test_secure_field_allowed_when_check_excluded(dd_run_check):
     dd_run_check(check)
 
     assert check.config.tls_cert == '/etc/ssl/cert.pem'
+
+
+# --------------------------------------------------------------------------- #
+# auth_token file reader is gated at the HTTP client chokepoint, so checks that
+# do not load config models (e.g. the generic OpenMetrics check) are covered.
+# --------------------------------------------------------------------------- #
+class ModelLessCheck(AgentCheck):
+    """An AgentCheck that does not load config models, like the v1 OpenMetrics base."""
+
+    def __init__(self, name, init_config, instances, security_config=None):
+        super().__init__(name, init_config, instances)
+        self._injected_security_config = security_config
+
+    @property
+    def security_config(self):
+        if self._injected_security_config is not None:
+            return self._injected_security_config
+        return super().security_config
+
+    def check(self, _):
+        pass
+
+
+def auth_token_file_reader(path):
+    return {
+        'reader': {'type': 'file', 'path': str(path)},
+        'writer': {'type': 'header', 'name': 'Authorization', 'value': 'Bearer <TOKEN>'},
+    }
+
+
+def read_auth_token(check):
+    """Build the check's HTTP client and read its auth token, as the first request does."""
+    http = check.create_http_client()
+    http.handle_auth_token(method='get', url='http://localhost', default_options=http.options)
+    return http.options['headers'].get('Authorization')
+
+
+@pytest.fixture
+def token_file(tmp_path):
+    path = tmp_path / 'token'
+    path.write_text('secret')
+    return path
+
+
+def test_create_http_client_tolerates_check_without_instance():
+    """A check constructed with no instance (e.g. SquidCheck(name, {}, {})) must still build its client."""
+    # An empty instances list leaves self.instance as None, like SquidCheck(name, {}, {}) in CI.
+    check = ModelLessCheck('test', {}, [])
+
+    check.create_http_client()
+
+
+@pytest.mark.parametrize(
+    'field, remapper',
+    [
+        pytest.param('auth_token', None, id='auth_token'),
+        pytest.param('token', {'token': {'name': 'auth_token'}}, id='remapped from another field'),
+    ],
+)
+def test_auth_token_file_reader_blocked_from_untrusted_provider_without_config_models(token_file, field, remapper):
+    """The generic OpenMetrics check never loads config models, so auth_token must be gated before it is read.
+
+    A rejection must hold for every later request on the same client, never falling back to reading the token.
+    """
+    instance = {field: auth_token_file_reader(token_file)}
+    security_config = SecurityConfig(check_name='test', provider='kubernetes', ignore_untrusted_file_params=True)
+    check = ModelLessCheck('test', {}, [instance], security_config=security_config)
+    check.HTTP_CONFIG_REMAPPER = remapper
+    http = check.create_http_client()
+
+    for _ in range(2):
+        with pytest.raises(ConfigurationError, match="auth_token.*not allowed from untrusted provider"):
+            http.handle_auth_token(method='get', url='http://localhost', default_options=http.options)
+
+    assert 'Authorization' not in http.options['headers']
+
+
+@pytest.mark.parametrize(
+    'provider, allowlisted',
+    [pytest.param('file', False, id='trusted provider'), pytest.param('kubernetes', True, id='allowlisted')],
+)
+def test_auth_token_allowed_at_http_client(token_file, provider, allowlisted):
+    instance = {'auth_token': auth_token_file_reader(token_file)}
+    security_config = SecurityConfig(
+        check_name='test',
+        provider=provider,
+        ignore_untrusted_file_params=True,
+        file_paths_allowlist=[str(token_file.parent)] if allowlisted else [],
+    )
+    check = ModelLessCheck('test', {}, [instance], security_config=security_config)
+
+    assert read_auth_token(check) == 'Bearer secret'
+
+
+class InitHttpCheck(AgentCheck):
+    """Configures its HTTP client in `__init__`, before the Agent assigns `provider` (like Marathon)."""
+
+    def __init__(self, name, init_config, instances):
+        super().__init__(name, init_config, instances)
+        self.http.options['timeout'] = (5, 5)
+
+    def check(self, _):
+        pass
+
+
+def test_auth_token_validated_with_provider_assigned_after_init(datadog_agent, monkeypatch, token_file):
+    """Building the client in `__init__` must not judge the config before the Agent assigns its provider."""
+    monkeypatch.setitem(datadog_agent._config, 'integration_ignore_untrusted_file_params', True)
+    monkeypatch.setitem(datadog_agent._config, 'integration_trusted_providers', ['file'])
+    check = InitHttpCheck('test', {}, [{'auth_token': auth_token_file_reader(token_file)}])
+    check.provider = 'file'
+
+    assert check.http.options['timeout'] == (5, 5)
+    http = check.http
+    http.handle_auth_token(method='get', url='http://localhost', default_options=http.options)
+    assert http.options['headers']['Authorization'] == 'Bearer secret'
+
+
+def test_security_config_reflects_provider_assigned_after_early_access():
+    """An early `security_config` read must not pin the empty provider the check has before assignment."""
+    check = AgentCheck('test', {}, [{}])
+    assert check.security_config.provider == ''
+
+    check.provider = 'kubernetes'
+
+    assert check.security_config.provider == 'kubernetes'

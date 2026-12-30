@@ -1,0 +1,1421 @@
+# HELP certwatcher_read_certificate_errors_total Total number of certificate read errors
+# TYPE certwatcher_read_certificate_errors_total counter
+certwatcher_read_certificate_errors_total 0
+# HELP certwatcher_read_certificate_total Total number of certificate reads
+# TYPE certwatcher_read_certificate_total counter
+certwatcher_read_certificate_total 1
+# HELP controller_runtime_active_workers Number of currently used workers per controller
+# TYPE controller_runtime_active_workers gauge
+controller_runtime_active_workers{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucket"} 0
+controller_runtime_active_workers{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucketaccelerateconfiguration"} 0
+controller_runtime_active_workers{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucketacl"} 0
+controller_runtime_active_workers{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucketanalyticsconfiguration"} 0
+controller_runtime_active_workers{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucketcorsconfiguration"} 0
+controller_runtime_active_workers{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucketintelligenttieringconfiguration"} 0
+controller_runtime_active_workers{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucketinventory"} 0
+controller_runtime_active_workers{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucketlifecycleconfiguration"} 0
+controller_runtime_active_workers{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucketlogging"} 0
+controller_runtime_active_workers{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucketmetric"} 0
+controller_runtime_active_workers{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucketnotification"} 0
+controller_runtime_active_workers{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucketobject"} 0
+controller_runtime_active_workers{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucketobjectlockconfiguration"} 0
+controller_runtime_active_workers{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucketownershipcontrols"} 0
+controller_runtime_active_workers{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucketpolicy"} 0
+controller_runtime_active_workers{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucketpublicaccessblock"} 0
+controller_runtime_active_workers{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucketreplicationconfiguration"} 0
+controller_runtime_active_workers{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucketrequestpaymentconfiguration"} 0
+controller_runtime_active_workers{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucketserversideencryptionconfiguration"} 0
+controller_runtime_active_workers{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucketversioning"} 0
+controller_runtime_active_workers{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucketwebsiteconfiguration"} 0
+controller_runtime_active_workers{controller="managed/s3.aws.upbound.io/v1beta1, kind=directorybucket"} 0
+controller_runtime_active_workers{controller="managed/s3.aws.upbound.io/v1beta1, kind=object"} 0
+controller_runtime_active_workers{controller="managed/s3.aws.upbound.io/v1beta1, kind=objectcopy"} 0
+# HELP controller_runtime_max_concurrent_reconciles Maximum number of concurrent reconciles per controller
+# TYPE controller_runtime_max_concurrent_reconciles gauge
+controller_runtime_max_concurrent_reconciles{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucket"} 100
+controller_runtime_max_concurrent_reconciles{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucketaccelerateconfiguration"} 100
+controller_runtime_max_concurrent_reconciles{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucketacl"} 100
+controller_runtime_max_concurrent_reconciles{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucketanalyticsconfiguration"} 100
+controller_runtime_max_concurrent_reconciles{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucketcorsconfiguration"} 100
+controller_runtime_max_concurrent_reconciles{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucketintelligenttieringconfiguration"} 100
+controller_runtime_max_concurrent_reconciles{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucketinventory"} 100
+controller_runtime_max_concurrent_reconciles{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucketlifecycleconfiguration"} 100
+controller_runtime_max_concurrent_reconciles{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucketlogging"} 100
+controller_runtime_max_concurrent_reconciles{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucketmetric"} 100
+controller_runtime_max_concurrent_reconciles{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucketnotification"} 100
+controller_runtime_max_concurrent_reconciles{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucketobject"} 100
+controller_runtime_max_concurrent_reconciles{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucketobjectlockconfiguration"} 100
+controller_runtime_max_concurrent_reconciles{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucketownershipcontrols"} 100
+controller_runtime_max_concurrent_reconciles{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucketpolicy"} 100
+controller_runtime_max_concurrent_reconciles{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucketpublicaccessblock"} 100
+controller_runtime_max_concurrent_reconciles{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucketreplicationconfiguration"} 100
+controller_runtime_max_concurrent_reconciles{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucketrequestpaymentconfiguration"} 100
+controller_runtime_max_concurrent_reconciles{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucketserversideencryptionconfiguration"} 100
+controller_runtime_max_concurrent_reconciles{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucketversioning"} 100
+controller_runtime_max_concurrent_reconciles{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucketwebsiteconfiguration"} 100
+controller_runtime_max_concurrent_reconciles{controller="managed/s3.aws.upbound.io/v1beta1, kind=directorybucket"} 100
+controller_runtime_max_concurrent_reconciles{controller="managed/s3.aws.upbound.io/v1beta1, kind=object"} 100
+controller_runtime_max_concurrent_reconciles{controller="managed/s3.aws.upbound.io/v1beta1, kind=objectcopy"} 100
+# HELP controller_runtime_reconcile_errors_total Total number of reconciliation errors per controller
+# TYPE controller_runtime_reconcile_errors_total counter
+controller_runtime_reconcile_errors_total{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucket"} 0
+controller_runtime_reconcile_errors_total{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucketaccelerateconfiguration"} 0
+controller_runtime_reconcile_errors_total{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucketacl"} 0
+controller_runtime_reconcile_errors_total{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucketanalyticsconfiguration"} 0
+controller_runtime_reconcile_errors_total{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucketcorsconfiguration"} 0
+controller_runtime_reconcile_errors_total{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucketintelligenttieringconfiguration"} 0
+controller_runtime_reconcile_errors_total{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucketinventory"} 0
+controller_runtime_reconcile_errors_total{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucketlifecycleconfiguration"} 0
+controller_runtime_reconcile_errors_total{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucketlogging"} 0
+controller_runtime_reconcile_errors_total{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucketmetric"} 0
+controller_runtime_reconcile_errors_total{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucketnotification"} 0
+controller_runtime_reconcile_errors_total{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucketobject"} 0
+controller_runtime_reconcile_errors_total{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucketobjectlockconfiguration"} 0
+controller_runtime_reconcile_errors_total{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucketownershipcontrols"} 0
+controller_runtime_reconcile_errors_total{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucketpolicy"} 0
+controller_runtime_reconcile_errors_total{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucketpublicaccessblock"} 0
+controller_runtime_reconcile_errors_total{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucketreplicationconfiguration"} 0
+controller_runtime_reconcile_errors_total{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucketrequestpaymentconfiguration"} 0
+controller_runtime_reconcile_errors_total{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucketserversideencryptionconfiguration"} 0
+controller_runtime_reconcile_errors_total{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucketversioning"} 0
+controller_runtime_reconcile_errors_total{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucketwebsiteconfiguration"} 0
+controller_runtime_reconcile_errors_total{controller="managed/s3.aws.upbound.io/v1beta1, kind=directorybucket"} 0
+controller_runtime_reconcile_errors_total{controller="managed/s3.aws.upbound.io/v1beta1, kind=object"} 0
+controller_runtime_reconcile_errors_total{controller="managed/s3.aws.upbound.io/v1beta1, kind=objectcopy"} 0
+# HELP controller_runtime_reconcile_time_seconds Length of time per reconciliation per controller
+# TYPE controller_runtime_reconcile_time_seconds histogram
+controller_runtime_reconcile_time_seconds_bucket{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucket",le="0.005"} 1
+controller_runtime_reconcile_time_seconds_bucket{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucket",le="0.01"} 1
+controller_runtime_reconcile_time_seconds_bucket{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucket",le="0.025"} 1
+controller_runtime_reconcile_time_seconds_bucket{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucket",le="0.05"} 3
+controller_runtime_reconcile_time_seconds_bucket{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucket",le="0.1"} 3
+controller_runtime_reconcile_time_seconds_bucket{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucket",le="0.15"} 3
+controller_runtime_reconcile_time_seconds_bucket{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucket",le="0.2"} 3
+controller_runtime_reconcile_time_seconds_bucket{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucket",le="0.25"} 3
+controller_runtime_reconcile_time_seconds_bucket{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucket",le="0.3"} 3
+controller_runtime_reconcile_time_seconds_bucket{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucket",le="0.35"} 3
+controller_runtime_reconcile_time_seconds_bucket{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucket",le="0.4"} 3
+controller_runtime_reconcile_time_seconds_bucket{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucket",le="0.45"} 3
+controller_runtime_reconcile_time_seconds_bucket{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucket",le="0.5"} 3
+controller_runtime_reconcile_time_seconds_bucket{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucket",le="0.6"} 3
+controller_runtime_reconcile_time_seconds_bucket{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucket",le="0.7"} 3
+controller_runtime_reconcile_time_seconds_bucket{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucket",le="0.8"} 4
+controller_runtime_reconcile_time_seconds_bucket{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucket",le="0.9"} 4
+controller_runtime_reconcile_time_seconds_bucket{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucket",le="1"} 4
+controller_runtime_reconcile_time_seconds_bucket{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucket",le="1.25"} 4
+controller_runtime_reconcile_time_seconds_bucket{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucket",le="1.5"} 4
+controller_runtime_reconcile_time_seconds_bucket{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucket",le="1.75"} 4
+controller_runtime_reconcile_time_seconds_bucket{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucket",le="2"} 4
+controller_runtime_reconcile_time_seconds_bucket{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucket",le="2.5"} 4
+controller_runtime_reconcile_time_seconds_bucket{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucket",le="3"} 4
+controller_runtime_reconcile_time_seconds_bucket{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucket",le="3.5"} 4
+controller_runtime_reconcile_time_seconds_bucket{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucket",le="4"} 4
+controller_runtime_reconcile_time_seconds_bucket{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucket",le="4.5"} 4
+controller_runtime_reconcile_time_seconds_bucket{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucket",le="5"} 4
+controller_runtime_reconcile_time_seconds_bucket{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucket",le="6"} 4
+controller_runtime_reconcile_time_seconds_bucket{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucket",le="7"} 4
+controller_runtime_reconcile_time_seconds_bucket{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucket",le="8"} 4
+controller_runtime_reconcile_time_seconds_bucket{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucket",le="9"} 4
+controller_runtime_reconcile_time_seconds_bucket{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucket",le="10"} 4
+controller_runtime_reconcile_time_seconds_bucket{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucket",le="15"} 4
+controller_runtime_reconcile_time_seconds_bucket{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucket",le="20"} 4
+controller_runtime_reconcile_time_seconds_bucket{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucket",le="25"} 4
+controller_runtime_reconcile_time_seconds_bucket{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucket",le="30"} 4
+controller_runtime_reconcile_time_seconds_bucket{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucket",le="40"} 4
+controller_runtime_reconcile_time_seconds_bucket{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucket",le="50"} 4
+controller_runtime_reconcile_time_seconds_bucket{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucket",le="60"} 4
+controller_runtime_reconcile_time_seconds_bucket{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucket",le="+Inf"} 4
+controller_runtime_reconcile_time_seconds_sum{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucket"} 0.865736661
+controller_runtime_reconcile_time_seconds_count{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucket"} 4
+# HELP controller_runtime_reconcile_total Total number of reconciliations per controller
+# TYPE controller_runtime_reconcile_total counter
+controller_runtime_reconcile_total{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucket",result="error"} 0
+controller_runtime_reconcile_total{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucket",result="requeue"} 2
+controller_runtime_reconcile_total{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucket",result="requeue_after"} 2
+controller_runtime_reconcile_total{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucket",result="success"} 0
+controller_runtime_reconcile_total{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucketaccelerateconfiguration",result="error"} 0
+controller_runtime_reconcile_total{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucketaccelerateconfiguration",result="requeue"} 0
+controller_runtime_reconcile_total{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucketaccelerateconfiguration",result="requeue_after"} 0
+controller_runtime_reconcile_total{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucketaccelerateconfiguration",result="success"} 0
+controller_runtime_reconcile_total{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucketacl",result="error"} 0
+controller_runtime_reconcile_total{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucketacl",result="requeue"} 0
+controller_runtime_reconcile_total{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucketacl",result="requeue_after"} 0
+controller_runtime_reconcile_total{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucketacl",result="success"} 0
+controller_runtime_reconcile_total{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucketanalyticsconfiguration",result="error"} 0
+controller_runtime_reconcile_total{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucketanalyticsconfiguration",result="requeue"} 0
+controller_runtime_reconcile_total{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucketanalyticsconfiguration",result="requeue_after"} 0
+controller_runtime_reconcile_total{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucketanalyticsconfiguration",result="success"} 0
+controller_runtime_reconcile_total{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucketcorsconfiguration",result="error"} 0
+controller_runtime_reconcile_total{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucketcorsconfiguration",result="requeue"} 0
+controller_runtime_reconcile_total{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucketcorsconfiguration",result="requeue_after"} 0
+controller_runtime_reconcile_total{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucketcorsconfiguration",result="success"} 0
+controller_runtime_reconcile_total{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucketintelligenttieringconfiguration",result="error"} 0
+controller_runtime_reconcile_total{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucketintelligenttieringconfiguration",result="requeue"} 0
+controller_runtime_reconcile_total{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucketintelligenttieringconfiguration",result="requeue_after"} 0
+controller_runtime_reconcile_total{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucketintelligenttieringconfiguration",result="success"} 0
+controller_runtime_reconcile_total{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucketinventory",result="error"} 0
+controller_runtime_reconcile_total{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucketinventory",result="requeue"} 0
+controller_runtime_reconcile_total{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucketinventory",result="requeue_after"} 0
+controller_runtime_reconcile_total{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucketinventory",result="success"} 0
+controller_runtime_reconcile_total{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucketlifecycleconfiguration",result="error"} 0
+controller_runtime_reconcile_total{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucketlifecycleconfiguration",result="requeue"} 0
+controller_runtime_reconcile_total{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucketlifecycleconfiguration",result="requeue_after"} 0
+controller_runtime_reconcile_total{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucketlifecycleconfiguration",result="success"} 0
+controller_runtime_reconcile_total{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucketlogging",result="error"} 0
+controller_runtime_reconcile_total{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucketlogging",result="requeue"} 0
+controller_runtime_reconcile_total{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucketlogging",result="requeue_after"} 0
+controller_runtime_reconcile_total{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucketlogging",result="success"} 0
+controller_runtime_reconcile_total{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucketmetric",result="error"} 0
+controller_runtime_reconcile_total{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucketmetric",result="requeue"} 0
+controller_runtime_reconcile_total{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucketmetric",result="requeue_after"} 0
+controller_runtime_reconcile_total{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucketmetric",result="success"} 0
+controller_runtime_reconcile_total{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucketnotification",result="error"} 0
+controller_runtime_reconcile_total{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucketnotification",result="requeue"} 0
+controller_runtime_reconcile_total{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucketnotification",result="requeue_after"} 0
+controller_runtime_reconcile_total{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucketnotification",result="success"} 0
+controller_runtime_reconcile_total{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucketobject",result="error"} 0
+controller_runtime_reconcile_total{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucketobject",result="requeue"} 0
+controller_runtime_reconcile_total{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucketobject",result="requeue_after"} 0
+controller_runtime_reconcile_total{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucketobject",result="success"} 0
+controller_runtime_reconcile_total{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucketobjectlockconfiguration",result="error"} 0
+controller_runtime_reconcile_total{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucketobjectlockconfiguration",result="requeue"} 0
+controller_runtime_reconcile_total{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucketobjectlockconfiguration",result="requeue_after"} 0
+controller_runtime_reconcile_total{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucketobjectlockconfiguration",result="success"} 0
+controller_runtime_reconcile_total{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucketownershipcontrols",result="error"} 0
+controller_runtime_reconcile_total{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucketownershipcontrols",result="requeue"} 0
+controller_runtime_reconcile_total{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucketownershipcontrols",result="requeue_after"} 0
+controller_runtime_reconcile_total{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucketownershipcontrols",result="success"} 0
+controller_runtime_reconcile_total{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucketpolicy",result="error"} 0
+controller_runtime_reconcile_total{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucketpolicy",result="requeue"} 0
+controller_runtime_reconcile_total{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucketpolicy",result="requeue_after"} 0
+controller_runtime_reconcile_total{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucketpolicy",result="success"} 0
+controller_runtime_reconcile_total{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucketpublicaccessblock",result="error"} 0
+controller_runtime_reconcile_total{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucketpublicaccessblock",result="requeue"} 0
+controller_runtime_reconcile_total{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucketpublicaccessblock",result="requeue_after"} 0
+controller_runtime_reconcile_total{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucketpublicaccessblock",result="success"} 0
+controller_runtime_reconcile_total{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucketreplicationconfiguration",result="error"} 0
+controller_runtime_reconcile_total{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucketreplicationconfiguration",result="requeue"} 0
+controller_runtime_reconcile_total{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucketreplicationconfiguration",result="requeue_after"} 0
+controller_runtime_reconcile_total{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucketreplicationconfiguration",result="success"} 0
+controller_runtime_reconcile_total{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucketrequestpaymentconfiguration",result="error"} 0
+controller_runtime_reconcile_total{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucketrequestpaymentconfiguration",result="requeue"} 0
+controller_runtime_reconcile_total{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucketrequestpaymentconfiguration",result="requeue_after"} 0
+controller_runtime_reconcile_total{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucketrequestpaymentconfiguration",result="success"} 0
+controller_runtime_reconcile_total{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucketserversideencryptionconfiguration",result="error"} 0
+controller_runtime_reconcile_total{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucketserversideencryptionconfiguration",result="requeue"} 0
+controller_runtime_reconcile_total{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucketserversideencryptionconfiguration",result="requeue_after"} 0
+controller_runtime_reconcile_total{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucketserversideencryptionconfiguration",result="success"} 0
+controller_runtime_reconcile_total{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucketversioning",result="error"} 0
+controller_runtime_reconcile_total{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucketversioning",result="requeue"} 0
+controller_runtime_reconcile_total{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucketversioning",result="requeue_after"} 0
+controller_runtime_reconcile_total{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucketversioning",result="success"} 0
+controller_runtime_reconcile_total{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucketwebsiteconfiguration",result="error"} 0
+controller_runtime_reconcile_total{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucketwebsiteconfiguration",result="requeue"} 0
+controller_runtime_reconcile_total{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucketwebsiteconfiguration",result="requeue_after"} 0
+controller_runtime_reconcile_total{controller="managed/s3.aws.upbound.io/v1beta1, kind=bucketwebsiteconfiguration",result="success"} 0
+controller_runtime_reconcile_total{controller="managed/s3.aws.upbound.io/v1beta1, kind=directorybucket",result="error"} 0
+controller_runtime_reconcile_total{controller="managed/s3.aws.upbound.io/v1beta1, kind=directorybucket",result="requeue"} 0
+controller_runtime_reconcile_total{controller="managed/s3.aws.upbound.io/v1beta1, kind=directorybucket",result="requeue_after"} 0
+controller_runtime_reconcile_total{controller="managed/s3.aws.upbound.io/v1beta1, kind=directorybucket",result="success"} 0
+controller_runtime_reconcile_total{controller="managed/s3.aws.upbound.io/v1beta1, kind=object",result="error"} 0
+controller_runtime_reconcile_total{controller="managed/s3.aws.upbound.io/v1beta1, kind=object",result="requeue"} 0
+controller_runtime_reconcile_total{controller="managed/s3.aws.upbound.io/v1beta1, kind=object",result="requeue_after"} 0
+controller_runtime_reconcile_total{controller="managed/s3.aws.upbound.io/v1beta1, kind=object",result="success"} 0
+controller_runtime_reconcile_total{controller="managed/s3.aws.upbound.io/v1beta1, kind=objectcopy",result="error"} 0
+controller_runtime_reconcile_total{controller="managed/s3.aws.upbound.io/v1beta1, kind=objectcopy",result="requeue"} 0
+controller_runtime_reconcile_total{controller="managed/s3.aws.upbound.io/v1beta1, kind=objectcopy",result="requeue_after"} 0
+controller_runtime_reconcile_total{controller="managed/s3.aws.upbound.io/v1beta1, kind=objectcopy",result="success"} 0
+# HELP controller_runtime_webhook_latency_seconds Histogram of the latency of processing admission requests
+# TYPE controller_runtime_webhook_latency_seconds histogram
+controller_runtime_webhook_latency_seconds_bucket{webhook="/convert",le="0.005"} 10
+controller_runtime_webhook_latency_seconds_bucket{webhook="/convert",le="0.01"} 10
+controller_runtime_webhook_latency_seconds_bucket{webhook="/convert",le="0.025"} 10
+controller_runtime_webhook_latency_seconds_bucket{webhook="/convert",le="0.05"} 10
+controller_runtime_webhook_latency_seconds_bucket{webhook="/convert",le="0.1"} 10
+controller_runtime_webhook_latency_seconds_bucket{webhook="/convert",le="0.25"} 10
+controller_runtime_webhook_latency_seconds_bucket{webhook="/convert",le="0.5"} 10
+controller_runtime_webhook_latency_seconds_bucket{webhook="/convert",le="1"} 10
+controller_runtime_webhook_latency_seconds_bucket{webhook="/convert",le="2.5"} 10
+controller_runtime_webhook_latency_seconds_bucket{webhook="/convert",le="5"} 10
+controller_runtime_webhook_latency_seconds_bucket{webhook="/convert",le="10"} 10
+controller_runtime_webhook_latency_seconds_bucket{webhook="/convert",le="+Inf"} 10
+controller_runtime_webhook_latency_seconds_sum{webhook="/convert"} 0.013986051999999999
+controller_runtime_webhook_latency_seconds_count{webhook="/convert"} 10
+# HELP controller_runtime_webhook_requests_in_flight Current number of admission requests being served.
+# TYPE controller_runtime_webhook_requests_in_flight gauge
+controller_runtime_webhook_requests_in_flight{webhook="/convert"} 0
+# HELP controller_runtime_webhook_requests_total Total number of admission requests by HTTP status code.
+# TYPE controller_runtime_webhook_requests_total counter
+controller_runtime_webhook_requests_total{code="200",webhook="/convert"} 10
+controller_runtime_webhook_requests_total{code="500",webhook="/convert"} 0
+# HELP crossplane_managed_resource_exists The number of managed resources that exist
+# TYPE crossplane_managed_resource_exists gauge
+crossplane_managed_resource_exists{gvk="s3.aws.upbound.io/v1beta1, Kind=Bucket"} 1
+crossplane_managed_resource_exists{gvk="s3.aws.upbound.io/v1beta1, Kind=BucketACL"} 0
+crossplane_managed_resource_exists{gvk="s3.aws.upbound.io/v1beta1, Kind=BucketAccelerateConfiguration"} 0
+crossplane_managed_resource_exists{gvk="s3.aws.upbound.io/v1beta1, Kind=BucketAnalyticsConfiguration"} 0
+crossplane_managed_resource_exists{gvk="s3.aws.upbound.io/v1beta1, Kind=BucketCorsConfiguration"} 0
+crossplane_managed_resource_exists{gvk="s3.aws.upbound.io/v1beta1, Kind=BucketIntelligentTieringConfiguration"} 0
+crossplane_managed_resource_exists{gvk="s3.aws.upbound.io/v1beta1, Kind=BucketInventory"} 0
+crossplane_managed_resource_exists{gvk="s3.aws.upbound.io/v1beta1, Kind=BucketLifecycleConfiguration"} 0
+crossplane_managed_resource_exists{gvk="s3.aws.upbound.io/v1beta1, Kind=BucketLogging"} 0
+crossplane_managed_resource_exists{gvk="s3.aws.upbound.io/v1beta1, Kind=BucketMetric"} 0
+crossplane_managed_resource_exists{gvk="s3.aws.upbound.io/v1beta1, Kind=BucketNotification"} 0
+crossplane_managed_resource_exists{gvk="s3.aws.upbound.io/v1beta1, Kind=BucketObject"} 0
+crossplane_managed_resource_exists{gvk="s3.aws.upbound.io/v1beta1, Kind=BucketObjectLockConfiguration"} 0
+crossplane_managed_resource_exists{gvk="s3.aws.upbound.io/v1beta1, Kind=BucketOwnershipControls"} 0
+crossplane_managed_resource_exists{gvk="s3.aws.upbound.io/v1beta1, Kind=BucketPolicy"} 0
+crossplane_managed_resource_exists{gvk="s3.aws.upbound.io/v1beta1, Kind=BucketPublicAccessBlock"} 0
+crossplane_managed_resource_exists{gvk="s3.aws.upbound.io/v1beta1, Kind=BucketReplicationConfiguration"} 0
+crossplane_managed_resource_exists{gvk="s3.aws.upbound.io/v1beta1, Kind=BucketRequestPaymentConfiguration"} 0
+crossplane_managed_resource_exists{gvk="s3.aws.upbound.io/v1beta1, Kind=BucketServerSideEncryptionConfiguration"} 0
+crossplane_managed_resource_exists{gvk="s3.aws.upbound.io/v1beta1, Kind=BucketVersioning"} 0
+crossplane_managed_resource_exists{gvk="s3.aws.upbound.io/v1beta1, Kind=BucketWebsiteConfiguration"} 0
+crossplane_managed_resource_exists{gvk="s3.aws.upbound.io/v1beta1, Kind=DirectoryBucket"} 0
+crossplane_managed_resource_exists{gvk="s3.aws.upbound.io/v1beta1, Kind=Object"} 0
+crossplane_managed_resource_exists{gvk="s3.aws.upbound.io/v1beta1, Kind=ObjectCopy"} 0
+# HELP crossplane_managed_resource_first_time_to_readiness_seconds The time it took for a managed resource to become ready first time after creation
+# TYPE crossplane_managed_resource_first_time_to_readiness_seconds histogram
+crossplane_managed_resource_first_time_to_readiness_seconds_bucket{gvk="s3.aws.upbound.io/v1beta1, Kind=Bucket",le="1"} 0
+crossplane_managed_resource_first_time_to_readiness_seconds_bucket{gvk="s3.aws.upbound.io/v1beta1, Kind=Bucket",le="5"} 1
+crossplane_managed_resource_first_time_to_readiness_seconds_bucket{gvk="s3.aws.upbound.io/v1beta1, Kind=Bucket",le="10"} 1
+crossplane_managed_resource_first_time_to_readiness_seconds_bucket{gvk="s3.aws.upbound.io/v1beta1, Kind=Bucket",le="15"} 1
+crossplane_managed_resource_first_time_to_readiness_seconds_bucket{gvk="s3.aws.upbound.io/v1beta1, Kind=Bucket",le="30"} 1
+crossplane_managed_resource_first_time_to_readiness_seconds_bucket{gvk="s3.aws.upbound.io/v1beta1, Kind=Bucket",le="60"} 1
+crossplane_managed_resource_first_time_to_readiness_seconds_bucket{gvk="s3.aws.upbound.io/v1beta1, Kind=Bucket",le="120"} 1
+crossplane_managed_resource_first_time_to_readiness_seconds_bucket{gvk="s3.aws.upbound.io/v1beta1, Kind=Bucket",le="300"} 1
+crossplane_managed_resource_first_time_to_readiness_seconds_bucket{gvk="s3.aws.upbound.io/v1beta1, Kind=Bucket",le="600"} 1
+crossplane_managed_resource_first_time_to_readiness_seconds_bucket{gvk="s3.aws.upbound.io/v1beta1, Kind=Bucket",le="1800"} 1
+crossplane_managed_resource_first_time_to_readiness_seconds_bucket{gvk="s3.aws.upbound.io/v1beta1, Kind=Bucket",le="3600"} 1
+crossplane_managed_resource_first_time_to_readiness_seconds_bucket{gvk="s3.aws.upbound.io/v1beta1, Kind=Bucket",le="+Inf"} 1
+crossplane_managed_resource_first_time_to_readiness_seconds_sum{gvk="s3.aws.upbound.io/v1beta1, Kind=Bucket"} 2.012091726
+crossplane_managed_resource_first_time_to_readiness_seconds_count{gvk="s3.aws.upbound.io/v1beta1, Kind=Bucket"} 1
+# HELP crossplane_managed_resource_first_time_to_reconcile_seconds The time it took for a managed resource to be detected by the controller
+# TYPE crossplane_managed_resource_first_time_to_reconcile_seconds histogram
+crossplane_managed_resource_first_time_to_reconcile_seconds_bucket{gvk="s3.aws.upbound.io/v1beta1, Kind=Bucket",le="1e-08"} 0
+crossplane_managed_resource_first_time_to_reconcile_seconds_bucket{gvk="s3.aws.upbound.io/v1beta1, Kind=Bucket",le="1e-07"} 0
+crossplane_managed_resource_first_time_to_reconcile_seconds_bucket{gvk="s3.aws.upbound.io/v1beta1, Kind=Bucket",le="1e-06"} 0
+crossplane_managed_resource_first_time_to_reconcile_seconds_bucket{gvk="s3.aws.upbound.io/v1beta1, Kind=Bucket",le="9.999999999999999e-06"} 0
+crossplane_managed_resource_first_time_to_reconcile_seconds_bucket{gvk="s3.aws.upbound.io/v1beta1, Kind=Bucket",le="9.999999999999999e-05"} 0
+crossplane_managed_resource_first_time_to_reconcile_seconds_bucket{gvk="s3.aws.upbound.io/v1beta1, Kind=Bucket",le="0.001"} 0
+crossplane_managed_resource_first_time_to_reconcile_seconds_bucket{gvk="s3.aws.upbound.io/v1beta1, Kind=Bucket",le="0.01"} 0
+crossplane_managed_resource_first_time_to_reconcile_seconds_bucket{gvk="s3.aws.upbound.io/v1beta1, Kind=Bucket",le="0.1"} 0
+crossplane_managed_resource_first_time_to_reconcile_seconds_bucket{gvk="s3.aws.upbound.io/v1beta1, Kind=Bucket",le="1"} 0
+crossplane_managed_resource_first_time_to_reconcile_seconds_bucket{gvk="s3.aws.upbound.io/v1beta1, Kind=Bucket",le="10"} 2
+crossplane_managed_resource_first_time_to_reconcile_seconds_bucket{gvk="s3.aws.upbound.io/v1beta1, Kind=Bucket",le="+Inf"} 2
+crossplane_managed_resource_first_time_to_reconcile_seconds_sum{gvk="s3.aws.upbound.io/v1beta1, Kind=Bucket"} 3.1099218310000003
+crossplane_managed_resource_first_time_to_reconcile_seconds_count{gvk="s3.aws.upbound.io/v1beta1, Kind=Bucket"} 2
+# HELP crossplane_managed_resource_ready The number of managed resources in Ready=True state
+# TYPE crossplane_managed_resource_ready gauge
+crossplane_managed_resource_ready{gvk="s3.aws.upbound.io/v1beta1, Kind=Bucket"} 1
+crossplane_managed_resource_ready{gvk="s3.aws.upbound.io/v1beta1, Kind=BucketACL"} 0
+crossplane_managed_resource_ready{gvk="s3.aws.upbound.io/v1beta1, Kind=BucketAccelerateConfiguration"} 0
+crossplane_managed_resource_ready{gvk="s3.aws.upbound.io/v1beta1, Kind=BucketAnalyticsConfiguration"} 0
+crossplane_managed_resource_ready{gvk="s3.aws.upbound.io/v1beta1, Kind=BucketCorsConfiguration"} 0
+crossplane_managed_resource_ready{gvk="s3.aws.upbound.io/v1beta1, Kind=BucketIntelligentTieringConfiguration"} 0
+crossplane_managed_resource_ready{gvk="s3.aws.upbound.io/v1beta1, Kind=BucketInventory"} 0
+crossplane_managed_resource_ready{gvk="s3.aws.upbound.io/v1beta1, Kind=BucketLifecycleConfiguration"} 0
+crossplane_managed_resource_ready{gvk="s3.aws.upbound.io/v1beta1, Kind=BucketLogging"} 0
+crossplane_managed_resource_ready{gvk="s3.aws.upbound.io/v1beta1, Kind=BucketMetric"} 0
+crossplane_managed_resource_ready{gvk="s3.aws.upbound.io/v1beta1, Kind=BucketNotification"} 0
+crossplane_managed_resource_ready{gvk="s3.aws.upbound.io/v1beta1, Kind=BucketObject"} 0
+crossplane_managed_resource_ready{gvk="s3.aws.upbound.io/v1beta1, Kind=BucketObjectLockConfiguration"} 0
+crossplane_managed_resource_ready{gvk="s3.aws.upbound.io/v1beta1, Kind=BucketOwnershipControls"} 0
+crossplane_managed_resource_ready{gvk="s3.aws.upbound.io/v1beta1, Kind=BucketPolicy"} 0
+crossplane_managed_resource_ready{gvk="s3.aws.upbound.io/v1beta1, Kind=BucketPublicAccessBlock"} 0
+crossplane_managed_resource_ready{gvk="s3.aws.upbound.io/v1beta1, Kind=BucketReplicationConfiguration"} 0
+crossplane_managed_resource_ready{gvk="s3.aws.upbound.io/v1beta1, Kind=BucketRequestPaymentConfiguration"} 0
+crossplane_managed_resource_ready{gvk="s3.aws.upbound.io/v1beta1, Kind=BucketServerSideEncryptionConfiguration"} 0
+crossplane_managed_resource_ready{gvk="s3.aws.upbound.io/v1beta1, Kind=BucketVersioning"} 0
+crossplane_managed_resource_ready{gvk="s3.aws.upbound.io/v1beta1, Kind=BucketWebsiteConfiguration"} 0
+crossplane_managed_resource_ready{gvk="s3.aws.upbound.io/v1beta1, Kind=DirectoryBucket"} 0
+crossplane_managed_resource_ready{gvk="s3.aws.upbound.io/v1beta1, Kind=Object"} 0
+crossplane_managed_resource_ready{gvk="s3.aws.upbound.io/v1beta1, Kind=ObjectCopy"} 0
+# HELP crossplane_managed_resource_synced The number of managed resources in Synced=True state
+# TYPE crossplane_managed_resource_synced gauge
+crossplane_managed_resource_synced{gvk="s3.aws.upbound.io/v1beta1, Kind=Bucket"} 1
+crossplane_managed_resource_synced{gvk="s3.aws.upbound.io/v1beta1, Kind=BucketACL"} 0
+crossplane_managed_resource_synced{gvk="s3.aws.upbound.io/v1beta1, Kind=BucketAccelerateConfiguration"} 0
+crossplane_managed_resource_synced{gvk="s3.aws.upbound.io/v1beta1, Kind=BucketAnalyticsConfiguration"} 0
+crossplane_managed_resource_synced{gvk="s3.aws.upbound.io/v1beta1, Kind=BucketCorsConfiguration"} 0
+crossplane_managed_resource_synced{gvk="s3.aws.upbound.io/v1beta1, Kind=BucketIntelligentTieringConfiguration"} 0
+crossplane_managed_resource_synced{gvk="s3.aws.upbound.io/v1beta1, Kind=BucketInventory"} 0
+crossplane_managed_resource_synced{gvk="s3.aws.upbound.io/v1beta1, Kind=BucketLifecycleConfiguration"} 0
+crossplane_managed_resource_synced{gvk="s3.aws.upbound.io/v1beta1, Kind=BucketLogging"} 0
+crossplane_managed_resource_synced{gvk="s3.aws.upbound.io/v1beta1, Kind=BucketMetric"} 0
+crossplane_managed_resource_synced{gvk="s3.aws.upbound.io/v1beta1, Kind=BucketNotification"} 0
+crossplane_managed_resource_synced{gvk="s3.aws.upbound.io/v1beta1, Kind=BucketObject"} 0
+crossplane_managed_resource_synced{gvk="s3.aws.upbound.io/v1beta1, Kind=BucketObjectLockConfiguration"} 0
+crossplane_managed_resource_synced{gvk="s3.aws.upbound.io/v1beta1, Kind=BucketOwnershipControls"} 0
+crossplane_managed_resource_synced{gvk="s3.aws.upbound.io/v1beta1, Kind=BucketPolicy"} 0
+crossplane_managed_resource_synced{gvk="s3.aws.upbound.io/v1beta1, Kind=BucketPublicAccessBlock"} 0
+crossplane_managed_resource_synced{gvk="s3.aws.upbound.io/v1beta1, Kind=BucketReplicationConfiguration"} 0
+crossplane_managed_resource_synced{gvk="s3.aws.upbound.io/v1beta1, Kind=BucketRequestPaymentConfiguration"} 0
+crossplane_managed_resource_synced{gvk="s3.aws.upbound.io/v1beta1, Kind=BucketServerSideEncryptionConfiguration"} 0
+crossplane_managed_resource_synced{gvk="s3.aws.upbound.io/v1beta1, Kind=BucketVersioning"} 0
+crossplane_managed_resource_synced{gvk="s3.aws.upbound.io/v1beta1, Kind=BucketWebsiteConfiguration"} 0
+crossplane_managed_resource_synced{gvk="s3.aws.upbound.io/v1beta1, Kind=DirectoryBucket"} 0
+crossplane_managed_resource_synced{gvk="s3.aws.upbound.io/v1beta1, Kind=Object"} 0
+crossplane_managed_resource_synced{gvk="s3.aws.upbound.io/v1beta1, Kind=ObjectCopy"} 0
+# HELP go_gc_duration_seconds A summary of the pause duration of garbage collection cycles.
+# TYPE go_gc_duration_seconds summary
+go_gc_duration_seconds{quantile="0"} 5.0495e-05
+go_gc_duration_seconds{quantile="0.25"} 9.0324e-05
+go_gc_duration_seconds{quantile="0.5"} 0.000100032
+go_gc_duration_seconds{quantile="0.75"} 0.00012303
+go_gc_duration_seconds{quantile="1"} 0.014633266
+go_gc_duration_seconds_sum 0.035486255
+go_gc_duration_seconds_count 84
+# HELP go_goroutines Number of goroutines that currently exist.
+# TYPE go_goroutines gauge
+go_goroutines 2810
+# HELP go_info Information about the Go environment.
+# TYPE go_info gauge
+go_info{version="go1.23.11"} 1
+# HELP go_memstats_alloc_bytes Number of bytes allocated and still in use.
+# TYPE go_memstats_alloc_bytes gauge
+go_memstats_alloc_bytes 6.7474376e+07
+# HELP go_memstats_alloc_bytes_total Total number of bytes allocated, even if freed.
+# TYPE go_memstats_alloc_bytes_total counter
+go_memstats_alloc_bytes_total 7.231714448e+09
+# HELP go_memstats_buck_hash_sys_bytes Number of bytes used by the profiling bucket hash table.
+# TYPE go_memstats_buck_hash_sys_bytes gauge
+go_memstats_buck_hash_sys_bytes 2.007844e+06
+# HELP go_memstats_frees_total Total number of frees.
+# TYPE go_memstats_frees_total counter
+go_memstats_frees_total 4.4946086e+07
+# HELP go_memstats_gc_sys_bytes Number of bytes used for garbage collection system metadata.
+# TYPE go_memstats_gc_sys_bytes gauge
+go_memstats_gc_sys_bytes 6.139568e+06
+# HELP go_memstats_heap_alloc_bytes Number of heap bytes allocated and still in use.
+# TYPE go_memstats_heap_alloc_bytes gauge
+go_memstats_heap_alloc_bytes 6.7474376e+07
+# HELP go_memstats_heap_idle_bytes Number of heap bytes waiting to be used.
+# TYPE go_memstats_heap_idle_bytes gauge
+go_memstats_heap_idle_bytes 1.89612032e+08
+# HELP go_memstats_heap_inuse_bytes Number of heap bytes that are in use.
+# TYPE go_memstats_heap_inuse_bytes gauge
+go_memstats_heap_inuse_bytes 1.08724224e+08
+# HELP go_memstats_heap_objects Number of allocated objects.
+# TYPE go_memstats_heap_objects gauge
+go_memstats_heap_objects 435911
+# HELP go_memstats_heap_released_bytes Number of heap bytes released to OS.
+# TYPE go_memstats_heap_released_bytes gauge
+go_memstats_heap_released_bytes 1.70418176e+08
+# HELP go_memstats_heap_sys_bytes Number of heap bytes obtained from system.
+# TYPE go_memstats_heap_sys_bytes gauge
+go_memstats_heap_sys_bytes 2.98336256e+08
+# HELP go_memstats_last_gc_time_seconds Number of seconds since 1970 of last garbage collection.
+# TYPE go_memstats_last_gc_time_seconds gauge
+go_memstats_last_gc_time_seconds 1.7962298630894163e+09
+# HELP go_memstats_lookups_total Total number of pointer lookups.
+# TYPE go_memstats_lookups_total counter
+go_memstats_lookups_total 0
+# HELP go_memstats_mallocs_total Total number of mallocs.
+# TYPE go_memstats_mallocs_total counter
+go_memstats_mallocs_total 4.5381997e+07
+# HELP go_memstats_mcache_inuse_bytes Number of bytes in use by mcache structures.
+# TYPE go_memstats_mcache_inuse_bytes gauge
+go_memstats_mcache_inuse_bytes 4800
+# HELP go_memstats_mcache_sys_bytes Number of bytes used for mcache structures obtained from system.
+# TYPE go_memstats_mcache_sys_bytes gauge
+go_memstats_mcache_sys_bytes 15600
+# HELP go_memstats_mspan_inuse_bytes Number of bytes in use by mspan structures.
+# TYPE go_memstats_mspan_inuse_bytes gauge
+go_memstats_mspan_inuse_bytes 1.8328e+06
+# HELP go_memstats_mspan_sys_bytes Number of bytes used for mspan structures obtained from system.
+# TYPE go_memstats_mspan_sys_bytes gauge
+go_memstats_mspan_sys_bytes 4.91232e+06
+# HELP go_memstats_next_gc_bytes Number of heap bytes when next garbage collection will take place.
+# TYPE go_memstats_next_gc_bytes gauge
+go_memstats_next_gc_bytes 1.43606112e+08
+# HELP go_memstats_other_sys_bytes Number of bytes used for other system allocations.
+# TYPE go_memstats_other_sys_bytes gauge
+go_memstats_other_sys_bytes 1.196173e+06
+# HELP go_memstats_stack_inuse_bytes Number of bytes in use by the stack allocator.
+# TYPE go_memstats_stack_inuse_bytes gauge
+go_memstats_stack_inuse_bytes 7.766016e+06
+# HELP go_memstats_stack_sys_bytes Number of bytes obtained from system for stack allocator.
+# TYPE go_memstats_stack_sys_bytes gauge
+go_memstats_stack_sys_bytes 7.766016e+06
+# HELP go_memstats_sys_bytes Number of bytes obtained from system.
+# TYPE go_memstats_sys_bytes gauge
+go_memstats_sys_bytes 3.20373777e+08
+# HELP go_threads Number of OS threads created.
+# TYPE go_threads gauge
+go_threads 10
+# HELP process_cpu_seconds_total Total user and system CPU time spent in seconds.
+# TYPE process_cpu_seconds_total counter
+process_cpu_seconds_total 17.33
+# HELP process_max_fds Maximum number of open file descriptors.
+# TYPE process_max_fds gauge
+process_max_fds 1.073741816e+09
+# HELP process_open_fds Number of open file descriptors.
+# TYPE process_open_fds gauge
+process_open_fds 10
+# HELP process_resident_memory_bytes Resident memory size in bytes.
+# TYPE process_resident_memory_bytes gauge
+process_resident_memory_bytes 3.95956224e+08
+# HELP process_start_time_seconds Start time of the process since unix epoch in seconds.
+# TYPE process_start_time_seconds gauge
+process_start_time_seconds 1.79622972704e+09
+# HELP process_virtual_memory_bytes Virtual memory size in bytes.
+# TYPE process_virtual_memory_bytes gauge
+process_virtual_memory_bytes 2.296131584e+09
+# HELP process_virtual_memory_max_bytes Maximum amount of virtual memory available in bytes.
+# TYPE process_virtual_memory_max_bytes gauge
+process_virtual_memory_max_bytes 1.8446744073709552e+19
+# HELP rest_client_requests_total Number of HTTP requests, partitioned by status code, method, and host.
+# TYPE rest_client_requests_total counter
+rest_client_requests_total{code="200",host="10.96.0.1:443",method="GET"} 57
+rest_client_requests_total{code="200",host="10.96.0.1:443",method="PUT"} 11
+rest_client_requests_total{code="201",host="10.96.0.1:443",method="POST"} 2
+rest_client_requests_total{code="409",host="10.96.0.1:443",method="PUT"} 1
+# HELP upjet_resource_ext_api_duration Measures in seconds how long it takes a Cloud SDK call to complete
+# TYPE upjet_resource_ext_api_duration histogram
+upjet_resource_ext_api_duration_bucket{operation="connect",le="1"} 3
+upjet_resource_ext_api_duration_bucket{operation="connect",le="5"} 3
+upjet_resource_ext_api_duration_bucket{operation="connect",le="10"} 3
+upjet_resource_ext_api_duration_bucket{operation="connect",le="15"} 3
+upjet_resource_ext_api_duration_bucket{operation="connect",le="30"} 3
+upjet_resource_ext_api_duration_bucket{operation="connect",le="60"} 3
+upjet_resource_ext_api_duration_bucket{operation="connect",le="120"} 3
+upjet_resource_ext_api_duration_bucket{operation="connect",le="300"} 3
+upjet_resource_ext_api_duration_bucket{operation="connect",le="600"} 3
+upjet_resource_ext_api_duration_bucket{operation="connect",le="1800"} 3
+upjet_resource_ext_api_duration_bucket{operation="connect",le="3600"} 3
+upjet_resource_ext_api_duration_bucket{operation="connect",le="+Inf"} 3
+upjet_resource_ext_api_duration_sum{operation="connect"} 0.308115926
+upjet_resource_ext_api_duration_count{operation="connect"} 3
+upjet_resource_ext_api_duration_bucket{operation="create",le="1"} 1
+upjet_resource_ext_api_duration_bucket{operation="create",le="5"} 1
+upjet_resource_ext_api_duration_bucket{operation="create",le="10"} 1
+upjet_resource_ext_api_duration_bucket{operation="create",le="15"} 1
+upjet_resource_ext_api_duration_bucket{operation="create",le="30"} 1
+upjet_resource_ext_api_duration_bucket{operation="create",le="60"} 1
+upjet_resource_ext_api_duration_bucket{operation="create",le="120"} 1
+upjet_resource_ext_api_duration_bucket{operation="create",le="300"} 1
+upjet_resource_ext_api_duration_bucket{operation="create",le="600"} 1
+upjet_resource_ext_api_duration_bucket{operation="create",le="1800"} 1
+upjet_resource_ext_api_duration_bucket{operation="create",le="3600"} 1
+upjet_resource_ext_api_duration_bucket{operation="create",le="+Inf"} 1
+upjet_resource_ext_api_duration_sum{operation="create"} 0.04139328
+upjet_resource_ext_api_duration_count{operation="create"} 1
+upjet_resource_ext_api_duration_bucket{operation="read",le="1"} 3
+upjet_resource_ext_api_duration_bucket{operation="read",le="5"} 3
+upjet_resource_ext_api_duration_bucket{operation="read",le="10"} 3
+upjet_resource_ext_api_duration_bucket{operation="read",le="15"} 3
+upjet_resource_ext_api_duration_bucket{operation="read",le="30"} 3
+upjet_resource_ext_api_duration_bucket{operation="read",le="60"} 3
+upjet_resource_ext_api_duration_bucket{operation="read",le="120"} 3
+upjet_resource_ext_api_duration_bucket{operation="read",le="300"} 3
+upjet_resource_ext_api_duration_bucket{operation="read",le="600"} 3
+upjet_resource_ext_api_duration_bucket{operation="read",le="1800"} 3
+upjet_resource_ext_api_duration_bucket{operation="read",le="3600"} 3
+upjet_resource_ext_api_duration_bucket{operation="read",le="+Inf"} 3
+upjet_resource_ext_api_duration_sum{operation="read"} 0.49282445599999997
+upjet_resource_ext_api_duration_count{operation="read"} 3
+# HELP upjet_resource_external_api_calls_total The number of external API calls.
+# TYPE upjet_resource_external_api_calls_total counter
+upjet_resource_external_api_calls_total{operation="CreateBucket",service="S3"} 1
+upjet_resource_external_api_calls_total{operation="GetBucketAccelerateConfiguration",service="S3"} 3
+upjet_resource_external_api_calls_total{operation="GetBucketAcl",service="S3"} 3
+upjet_resource_external_api_calls_total{operation="GetBucketCors",service="S3"} 3
+upjet_resource_external_api_calls_total{operation="GetBucketEncryption",service="S3"} 3
+upjet_resource_external_api_calls_total{operation="GetBucketLifecycleConfiguration",service="S3"} 3
+upjet_resource_external_api_calls_total{operation="GetBucketLogging",service="S3"} 3
+upjet_resource_external_api_calls_total{operation="GetBucketPolicy",service="S3"} 3
+upjet_resource_external_api_calls_total{operation="GetBucketReplication",service="S3"} 3
+upjet_resource_external_api_calls_total{operation="GetBucketRequestPayment",service="S3"} 3
+upjet_resource_external_api_calls_total{operation="GetBucketTagging",service="S3"} 4
+upjet_resource_external_api_calls_total{operation="GetBucketVersioning",service="S3"} 3
+upjet_resource_external_api_calls_total{operation="GetBucketWebsite",service="S3"} 3
+upjet_resource_external_api_calls_total{operation="GetObjectLockConfiguration",service="S3"} 3
+upjet_resource_external_api_calls_total{operation="HeadBucket",service="S3"} 9
+upjet_resource_external_api_calls_total{operation="PutBucketTagging",service="S3"} 1
+# HELP upjet_resource_reconcile_delay_seconds Measures in seconds how long the reconciles for a resource have been delayed from the configured poll periods
+# TYPE upjet_resource_reconcile_delay_seconds histogram
+upjet_resource_reconcile_delay_seconds_bucket{group="s3.aws.upbound.io",kind="Bucket",version="v1beta1",le="1"} 1
+upjet_resource_reconcile_delay_seconds_bucket{group="s3.aws.upbound.io",kind="Bucket",version="v1beta1",le="5"} 1
+upjet_resource_reconcile_delay_seconds_bucket{group="s3.aws.upbound.io",kind="Bucket",version="v1beta1",le="10"} 1
+upjet_resource_reconcile_delay_seconds_bucket{group="s3.aws.upbound.io",kind="Bucket",version="v1beta1",le="15"} 1
+upjet_resource_reconcile_delay_seconds_bucket{group="s3.aws.upbound.io",kind="Bucket",version="v1beta1",le="30"} 1
+upjet_resource_reconcile_delay_seconds_bucket{group="s3.aws.upbound.io",kind="Bucket",version="v1beta1",le="60"} 1
+upjet_resource_reconcile_delay_seconds_bucket{group="s3.aws.upbound.io",kind="Bucket",version="v1beta1",le="120"} 1
+upjet_resource_reconcile_delay_seconds_bucket{group="s3.aws.upbound.io",kind="Bucket",version="v1beta1",le="300"} 1
+upjet_resource_reconcile_delay_seconds_bucket{group="s3.aws.upbound.io",kind="Bucket",version="v1beta1",le="600"} 1
+upjet_resource_reconcile_delay_seconds_bucket{group="s3.aws.upbound.io",kind="Bucket",version="v1beta1",le="1800"} 1
+upjet_resource_reconcile_delay_seconds_bucket{group="s3.aws.upbound.io",kind="Bucket",version="v1beta1",le="3600"} 1
+upjet_resource_reconcile_delay_seconds_bucket{group="s3.aws.upbound.io",kind="Bucket",version="v1beta1",le="+Inf"} 1
+upjet_resource_reconcile_delay_seconds_sum{group="s3.aws.upbound.io",kind="Bucket",version="v1beta1"} 0
+upjet_resource_reconcile_delay_seconds_count{group="s3.aws.upbound.io",kind="Bucket",version="v1beta1"} 1
+# HELP upjet_resource_ttr Measures in seconds the time-to-readiness (TTR) for managed resources
+# TYPE upjet_resource_ttr histogram
+upjet_resource_ttr_bucket{group="s3.aws.upbound.io",kind="Bucket",version="v1beta1",le="1"} 0
+upjet_resource_ttr_bucket{group="s3.aws.upbound.io",kind="Bucket",version="v1beta1",le="5"} 1
+upjet_resource_ttr_bucket{group="s3.aws.upbound.io",kind="Bucket",version="v1beta1",le="10"} 1
+upjet_resource_ttr_bucket{group="s3.aws.upbound.io",kind="Bucket",version="v1beta1",le="15"} 1
+upjet_resource_ttr_bucket{group="s3.aws.upbound.io",kind="Bucket",version="v1beta1",le="30"} 1
+upjet_resource_ttr_bucket{group="s3.aws.upbound.io",kind="Bucket",version="v1beta1",le="60"} 1
+upjet_resource_ttr_bucket{group="s3.aws.upbound.io",kind="Bucket",version="v1beta1",le="120"} 1
+upjet_resource_ttr_bucket{group="s3.aws.upbound.io",kind="Bucket",version="v1beta1",le="300"} 1
+upjet_resource_ttr_bucket{group="s3.aws.upbound.io",kind="Bucket",version="v1beta1",le="600"} 1
+upjet_resource_ttr_bucket{group="s3.aws.upbound.io",kind="Bucket",version="v1beta1",le="1800"} 1
+upjet_resource_ttr_bucket{group="s3.aws.upbound.io",kind="Bucket",version="v1beta1",le="3600"} 1
+upjet_resource_ttr_bucket{group="s3.aws.upbound.io",kind="Bucket",version="v1beta1",le="+Inf"} 1
+upjet_resource_ttr_sum{group="s3.aws.upbound.io",kind="Bucket",version="v1beta1"} 2.011985195
+upjet_resource_ttr_count{group="s3.aws.upbound.io",kind="Bucket",version="v1beta1"} 1
+# HELP workqueue_adds_total Total number of adds handled by workqueue
+# TYPE workqueue_adds_total counter
+workqueue_adds_total{name="managed/s3.aws.upbound.io/v1beta1, kind=bucket"} 4
+workqueue_adds_total{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketaccelerateconfiguration"} 0
+workqueue_adds_total{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketacl"} 0
+workqueue_adds_total{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketanalyticsconfiguration"} 0
+workqueue_adds_total{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketcorsconfiguration"} 0
+workqueue_adds_total{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketintelligenttieringconfiguration"} 0
+workqueue_adds_total{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketinventory"} 0
+workqueue_adds_total{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketlifecycleconfiguration"} 0
+workqueue_adds_total{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketlogging"} 0
+workqueue_adds_total{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketmetric"} 0
+workqueue_adds_total{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketnotification"} 0
+workqueue_adds_total{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketobject"} 0
+workqueue_adds_total{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketobjectlockconfiguration"} 0
+workqueue_adds_total{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketownershipcontrols"} 0
+workqueue_adds_total{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketpolicy"} 0
+workqueue_adds_total{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketpublicaccessblock"} 0
+workqueue_adds_total{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketreplicationconfiguration"} 0
+workqueue_adds_total{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketrequestpaymentconfiguration"} 0
+workqueue_adds_total{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketserversideencryptionconfiguration"} 0
+workqueue_adds_total{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketversioning"} 0
+workqueue_adds_total{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketwebsiteconfiguration"} 0
+workqueue_adds_total{name="managed/s3.aws.upbound.io/v1beta1, kind=directorybucket"} 0
+workqueue_adds_total{name="managed/s3.aws.upbound.io/v1beta1, kind=object"} 0
+workqueue_adds_total{name="managed/s3.aws.upbound.io/v1beta1, kind=objectcopy"} 0
+# HELP workqueue_depth Current depth of workqueue
+# TYPE workqueue_depth gauge
+workqueue_depth{name="managed/s3.aws.upbound.io/v1beta1, kind=bucket"} 0
+workqueue_depth{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketaccelerateconfiguration"} 0
+workqueue_depth{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketacl"} 0
+workqueue_depth{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketanalyticsconfiguration"} 0
+workqueue_depth{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketcorsconfiguration"} 0
+workqueue_depth{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketintelligenttieringconfiguration"} 0
+workqueue_depth{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketinventory"} 0
+workqueue_depth{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketlifecycleconfiguration"} 0
+workqueue_depth{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketlogging"} 0
+workqueue_depth{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketmetric"} 0
+workqueue_depth{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketnotification"} 0
+workqueue_depth{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketobject"} 0
+workqueue_depth{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketobjectlockconfiguration"} 0
+workqueue_depth{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketownershipcontrols"} 0
+workqueue_depth{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketpolicy"} 0
+workqueue_depth{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketpublicaccessblock"} 0
+workqueue_depth{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketreplicationconfiguration"} 0
+workqueue_depth{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketrequestpaymentconfiguration"} 0
+workqueue_depth{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketserversideencryptionconfiguration"} 0
+workqueue_depth{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketversioning"} 0
+workqueue_depth{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketwebsiteconfiguration"} 0
+workqueue_depth{name="managed/s3.aws.upbound.io/v1beta1, kind=directorybucket"} 0
+workqueue_depth{name="managed/s3.aws.upbound.io/v1beta1, kind=object"} 0
+workqueue_depth{name="managed/s3.aws.upbound.io/v1beta1, kind=objectcopy"} 0
+# HELP workqueue_longest_running_processor_seconds How many seconds has the longest running processor for workqueue been running.
+# TYPE workqueue_longest_running_processor_seconds gauge
+workqueue_longest_running_processor_seconds{name="managed/s3.aws.upbound.io/v1beta1, kind=bucket"} 0
+workqueue_longest_running_processor_seconds{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketaccelerateconfiguration"} 0
+workqueue_longest_running_processor_seconds{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketacl"} 0
+workqueue_longest_running_processor_seconds{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketanalyticsconfiguration"} 0
+workqueue_longest_running_processor_seconds{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketcorsconfiguration"} 0
+workqueue_longest_running_processor_seconds{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketintelligenttieringconfiguration"} 0
+workqueue_longest_running_processor_seconds{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketinventory"} 0
+workqueue_longest_running_processor_seconds{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketlifecycleconfiguration"} 0
+workqueue_longest_running_processor_seconds{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketlogging"} 0
+workqueue_longest_running_processor_seconds{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketmetric"} 0
+workqueue_longest_running_processor_seconds{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketnotification"} 0
+workqueue_longest_running_processor_seconds{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketobject"} 0
+workqueue_longest_running_processor_seconds{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketobjectlockconfiguration"} 0
+workqueue_longest_running_processor_seconds{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketownershipcontrols"} 0
+workqueue_longest_running_processor_seconds{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketpolicy"} 0
+workqueue_longest_running_processor_seconds{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketpublicaccessblock"} 0
+workqueue_longest_running_processor_seconds{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketreplicationconfiguration"} 0
+workqueue_longest_running_processor_seconds{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketrequestpaymentconfiguration"} 0
+workqueue_longest_running_processor_seconds{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketserversideencryptionconfiguration"} 0
+workqueue_longest_running_processor_seconds{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketversioning"} 0
+workqueue_longest_running_processor_seconds{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketwebsiteconfiguration"} 0
+workqueue_longest_running_processor_seconds{name="managed/s3.aws.upbound.io/v1beta1, kind=directorybucket"} 0
+workqueue_longest_running_processor_seconds{name="managed/s3.aws.upbound.io/v1beta1, kind=object"} 0
+workqueue_longest_running_processor_seconds{name="managed/s3.aws.upbound.io/v1beta1, kind=objectcopy"} 0
+# HELP workqueue_queue_duration_seconds How long in seconds an item stays in workqueue before being requested
+# TYPE workqueue_queue_duration_seconds histogram
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucket",le="1e-08"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucket",le="1e-07"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucket",le="1e-06"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucket",le="9.999999999999999e-06"} 2
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucket",le="9.999999999999999e-05"} 3
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucket",le="0.001"} 3
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucket",le="0.01"} 3
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucket",le="0.1"} 3
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucket",le="1"} 4
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucket",le="10"} 4
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucket",le="100"} 4
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucket",le="1000"} 4
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucket",le="+Inf"} 4
+workqueue_queue_duration_seconds_sum{name="managed/s3.aws.upbound.io/v1beta1, kind=bucket"} 0.780244704
+workqueue_queue_duration_seconds_count{name="managed/s3.aws.upbound.io/v1beta1, kind=bucket"} 4
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketaccelerateconfiguration",le="1e-08"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketaccelerateconfiguration",le="1e-07"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketaccelerateconfiguration",le="1e-06"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketaccelerateconfiguration",le="9.999999999999999e-06"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketaccelerateconfiguration",le="9.999999999999999e-05"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketaccelerateconfiguration",le="0.001"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketaccelerateconfiguration",le="0.01"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketaccelerateconfiguration",le="0.1"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketaccelerateconfiguration",le="1"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketaccelerateconfiguration",le="10"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketaccelerateconfiguration",le="100"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketaccelerateconfiguration",le="1000"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketaccelerateconfiguration",le="+Inf"} 0
+workqueue_queue_duration_seconds_sum{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketaccelerateconfiguration"} 0
+workqueue_queue_duration_seconds_count{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketaccelerateconfiguration"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketacl",le="1e-08"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketacl",le="1e-07"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketacl",le="1e-06"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketacl",le="9.999999999999999e-06"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketacl",le="9.999999999999999e-05"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketacl",le="0.001"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketacl",le="0.01"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketacl",le="0.1"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketacl",le="1"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketacl",le="10"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketacl",le="100"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketacl",le="1000"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketacl",le="+Inf"} 0
+workqueue_queue_duration_seconds_sum{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketacl"} 0
+workqueue_queue_duration_seconds_count{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketacl"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketanalyticsconfiguration",le="1e-08"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketanalyticsconfiguration",le="1e-07"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketanalyticsconfiguration",le="1e-06"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketanalyticsconfiguration",le="9.999999999999999e-06"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketanalyticsconfiguration",le="9.999999999999999e-05"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketanalyticsconfiguration",le="0.001"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketanalyticsconfiguration",le="0.01"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketanalyticsconfiguration",le="0.1"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketanalyticsconfiguration",le="1"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketanalyticsconfiguration",le="10"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketanalyticsconfiguration",le="100"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketanalyticsconfiguration",le="1000"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketanalyticsconfiguration",le="+Inf"} 0
+workqueue_queue_duration_seconds_sum{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketanalyticsconfiguration"} 0
+workqueue_queue_duration_seconds_count{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketanalyticsconfiguration"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketcorsconfiguration",le="1e-08"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketcorsconfiguration",le="1e-07"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketcorsconfiguration",le="1e-06"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketcorsconfiguration",le="9.999999999999999e-06"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketcorsconfiguration",le="9.999999999999999e-05"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketcorsconfiguration",le="0.001"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketcorsconfiguration",le="0.01"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketcorsconfiguration",le="0.1"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketcorsconfiguration",le="1"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketcorsconfiguration",le="10"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketcorsconfiguration",le="100"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketcorsconfiguration",le="1000"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketcorsconfiguration",le="+Inf"} 0
+workqueue_queue_duration_seconds_sum{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketcorsconfiguration"} 0
+workqueue_queue_duration_seconds_count{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketcorsconfiguration"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketintelligenttieringconfiguration",le="1e-08"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketintelligenttieringconfiguration",le="1e-07"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketintelligenttieringconfiguration",le="1e-06"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketintelligenttieringconfiguration",le="9.999999999999999e-06"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketintelligenttieringconfiguration",le="9.999999999999999e-05"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketintelligenttieringconfiguration",le="0.001"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketintelligenttieringconfiguration",le="0.01"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketintelligenttieringconfiguration",le="0.1"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketintelligenttieringconfiguration",le="1"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketintelligenttieringconfiguration",le="10"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketintelligenttieringconfiguration",le="100"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketintelligenttieringconfiguration",le="1000"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketintelligenttieringconfiguration",le="+Inf"} 0
+workqueue_queue_duration_seconds_sum{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketintelligenttieringconfiguration"} 0
+workqueue_queue_duration_seconds_count{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketintelligenttieringconfiguration"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketinventory",le="1e-08"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketinventory",le="1e-07"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketinventory",le="1e-06"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketinventory",le="9.999999999999999e-06"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketinventory",le="9.999999999999999e-05"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketinventory",le="0.001"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketinventory",le="0.01"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketinventory",le="0.1"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketinventory",le="1"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketinventory",le="10"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketinventory",le="100"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketinventory",le="1000"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketinventory",le="+Inf"} 0
+workqueue_queue_duration_seconds_sum{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketinventory"} 0
+workqueue_queue_duration_seconds_count{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketinventory"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketlifecycleconfiguration",le="1e-08"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketlifecycleconfiguration",le="1e-07"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketlifecycleconfiguration",le="1e-06"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketlifecycleconfiguration",le="9.999999999999999e-06"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketlifecycleconfiguration",le="9.999999999999999e-05"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketlifecycleconfiguration",le="0.001"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketlifecycleconfiguration",le="0.01"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketlifecycleconfiguration",le="0.1"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketlifecycleconfiguration",le="1"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketlifecycleconfiguration",le="10"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketlifecycleconfiguration",le="100"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketlifecycleconfiguration",le="1000"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketlifecycleconfiguration",le="+Inf"} 0
+workqueue_queue_duration_seconds_sum{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketlifecycleconfiguration"} 0
+workqueue_queue_duration_seconds_count{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketlifecycleconfiguration"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketlogging",le="1e-08"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketlogging",le="1e-07"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketlogging",le="1e-06"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketlogging",le="9.999999999999999e-06"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketlogging",le="9.999999999999999e-05"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketlogging",le="0.001"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketlogging",le="0.01"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketlogging",le="0.1"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketlogging",le="1"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketlogging",le="10"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketlogging",le="100"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketlogging",le="1000"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketlogging",le="+Inf"} 0
+workqueue_queue_duration_seconds_sum{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketlogging"} 0
+workqueue_queue_duration_seconds_count{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketlogging"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketmetric",le="1e-08"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketmetric",le="1e-07"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketmetric",le="1e-06"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketmetric",le="9.999999999999999e-06"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketmetric",le="9.999999999999999e-05"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketmetric",le="0.001"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketmetric",le="0.01"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketmetric",le="0.1"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketmetric",le="1"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketmetric",le="10"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketmetric",le="100"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketmetric",le="1000"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketmetric",le="+Inf"} 0
+workqueue_queue_duration_seconds_sum{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketmetric"} 0
+workqueue_queue_duration_seconds_count{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketmetric"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketnotification",le="1e-08"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketnotification",le="1e-07"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketnotification",le="1e-06"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketnotification",le="9.999999999999999e-06"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketnotification",le="9.999999999999999e-05"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketnotification",le="0.001"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketnotification",le="0.01"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketnotification",le="0.1"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketnotification",le="1"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketnotification",le="10"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketnotification",le="100"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketnotification",le="1000"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketnotification",le="+Inf"} 0
+workqueue_queue_duration_seconds_sum{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketnotification"} 0
+workqueue_queue_duration_seconds_count{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketnotification"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketobject",le="1e-08"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketobject",le="1e-07"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketobject",le="1e-06"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketobject",le="9.999999999999999e-06"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketobject",le="9.999999999999999e-05"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketobject",le="0.001"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketobject",le="0.01"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketobject",le="0.1"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketobject",le="1"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketobject",le="10"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketobject",le="100"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketobject",le="1000"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketobject",le="+Inf"} 0
+workqueue_queue_duration_seconds_sum{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketobject"} 0
+workqueue_queue_duration_seconds_count{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketobject"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketobjectlockconfiguration",le="1e-08"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketobjectlockconfiguration",le="1e-07"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketobjectlockconfiguration",le="1e-06"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketobjectlockconfiguration",le="9.999999999999999e-06"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketobjectlockconfiguration",le="9.999999999999999e-05"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketobjectlockconfiguration",le="0.001"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketobjectlockconfiguration",le="0.01"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketobjectlockconfiguration",le="0.1"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketobjectlockconfiguration",le="1"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketobjectlockconfiguration",le="10"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketobjectlockconfiguration",le="100"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketobjectlockconfiguration",le="1000"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketobjectlockconfiguration",le="+Inf"} 0
+workqueue_queue_duration_seconds_sum{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketobjectlockconfiguration"} 0
+workqueue_queue_duration_seconds_count{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketobjectlockconfiguration"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketownershipcontrols",le="1e-08"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketownershipcontrols",le="1e-07"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketownershipcontrols",le="1e-06"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketownershipcontrols",le="9.999999999999999e-06"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketownershipcontrols",le="9.999999999999999e-05"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketownershipcontrols",le="0.001"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketownershipcontrols",le="0.01"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketownershipcontrols",le="0.1"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketownershipcontrols",le="1"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketownershipcontrols",le="10"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketownershipcontrols",le="100"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketownershipcontrols",le="1000"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketownershipcontrols",le="+Inf"} 0
+workqueue_queue_duration_seconds_sum{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketownershipcontrols"} 0
+workqueue_queue_duration_seconds_count{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketownershipcontrols"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketpolicy",le="1e-08"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketpolicy",le="1e-07"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketpolicy",le="1e-06"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketpolicy",le="9.999999999999999e-06"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketpolicy",le="9.999999999999999e-05"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketpolicy",le="0.001"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketpolicy",le="0.01"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketpolicy",le="0.1"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketpolicy",le="1"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketpolicy",le="10"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketpolicy",le="100"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketpolicy",le="1000"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketpolicy",le="+Inf"} 0
+workqueue_queue_duration_seconds_sum{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketpolicy"} 0
+workqueue_queue_duration_seconds_count{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketpolicy"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketpublicaccessblock",le="1e-08"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketpublicaccessblock",le="1e-07"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketpublicaccessblock",le="1e-06"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketpublicaccessblock",le="9.999999999999999e-06"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketpublicaccessblock",le="9.999999999999999e-05"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketpublicaccessblock",le="0.001"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketpublicaccessblock",le="0.01"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketpublicaccessblock",le="0.1"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketpublicaccessblock",le="1"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketpublicaccessblock",le="10"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketpublicaccessblock",le="100"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketpublicaccessblock",le="1000"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketpublicaccessblock",le="+Inf"} 0
+workqueue_queue_duration_seconds_sum{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketpublicaccessblock"} 0
+workqueue_queue_duration_seconds_count{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketpublicaccessblock"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketreplicationconfiguration",le="1e-08"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketreplicationconfiguration",le="1e-07"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketreplicationconfiguration",le="1e-06"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketreplicationconfiguration",le="9.999999999999999e-06"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketreplicationconfiguration",le="9.999999999999999e-05"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketreplicationconfiguration",le="0.001"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketreplicationconfiguration",le="0.01"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketreplicationconfiguration",le="0.1"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketreplicationconfiguration",le="1"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketreplicationconfiguration",le="10"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketreplicationconfiguration",le="100"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketreplicationconfiguration",le="1000"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketreplicationconfiguration",le="+Inf"} 0
+workqueue_queue_duration_seconds_sum{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketreplicationconfiguration"} 0
+workqueue_queue_duration_seconds_count{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketreplicationconfiguration"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketrequestpaymentconfiguration",le="1e-08"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketrequestpaymentconfiguration",le="1e-07"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketrequestpaymentconfiguration",le="1e-06"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketrequestpaymentconfiguration",le="9.999999999999999e-06"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketrequestpaymentconfiguration",le="9.999999999999999e-05"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketrequestpaymentconfiguration",le="0.001"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketrequestpaymentconfiguration",le="0.01"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketrequestpaymentconfiguration",le="0.1"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketrequestpaymentconfiguration",le="1"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketrequestpaymentconfiguration",le="10"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketrequestpaymentconfiguration",le="100"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketrequestpaymentconfiguration",le="1000"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketrequestpaymentconfiguration",le="+Inf"} 0
+workqueue_queue_duration_seconds_sum{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketrequestpaymentconfiguration"} 0
+workqueue_queue_duration_seconds_count{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketrequestpaymentconfiguration"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketserversideencryptionconfiguration",le="1e-08"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketserversideencryptionconfiguration",le="1e-07"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketserversideencryptionconfiguration",le="1e-06"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketserversideencryptionconfiguration",le="9.999999999999999e-06"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketserversideencryptionconfiguration",le="9.999999999999999e-05"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketserversideencryptionconfiguration",le="0.001"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketserversideencryptionconfiguration",le="0.01"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketserversideencryptionconfiguration",le="0.1"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketserversideencryptionconfiguration",le="1"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketserversideencryptionconfiguration",le="10"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketserversideencryptionconfiguration",le="100"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketserversideencryptionconfiguration",le="1000"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketserversideencryptionconfiguration",le="+Inf"} 0
+workqueue_queue_duration_seconds_sum{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketserversideencryptionconfiguration"} 0
+workqueue_queue_duration_seconds_count{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketserversideencryptionconfiguration"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketversioning",le="1e-08"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketversioning",le="1e-07"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketversioning",le="1e-06"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketversioning",le="9.999999999999999e-06"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketversioning",le="9.999999999999999e-05"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketversioning",le="0.001"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketversioning",le="0.01"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketversioning",le="0.1"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketversioning",le="1"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketversioning",le="10"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketversioning",le="100"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketversioning",le="1000"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketversioning",le="+Inf"} 0
+workqueue_queue_duration_seconds_sum{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketversioning"} 0
+workqueue_queue_duration_seconds_count{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketversioning"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketwebsiteconfiguration",le="1e-08"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketwebsiteconfiguration",le="1e-07"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketwebsiteconfiguration",le="1e-06"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketwebsiteconfiguration",le="9.999999999999999e-06"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketwebsiteconfiguration",le="9.999999999999999e-05"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketwebsiteconfiguration",le="0.001"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketwebsiteconfiguration",le="0.01"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketwebsiteconfiguration",le="0.1"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketwebsiteconfiguration",le="1"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketwebsiteconfiguration",le="10"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketwebsiteconfiguration",le="100"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketwebsiteconfiguration",le="1000"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketwebsiteconfiguration",le="+Inf"} 0
+workqueue_queue_duration_seconds_sum{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketwebsiteconfiguration"} 0
+workqueue_queue_duration_seconds_count{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketwebsiteconfiguration"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=directorybucket",le="1e-08"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=directorybucket",le="1e-07"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=directorybucket",le="1e-06"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=directorybucket",le="9.999999999999999e-06"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=directorybucket",le="9.999999999999999e-05"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=directorybucket",le="0.001"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=directorybucket",le="0.01"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=directorybucket",le="0.1"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=directorybucket",le="1"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=directorybucket",le="10"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=directorybucket",le="100"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=directorybucket",le="1000"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=directorybucket",le="+Inf"} 0
+workqueue_queue_duration_seconds_sum{name="managed/s3.aws.upbound.io/v1beta1, kind=directorybucket"} 0
+workqueue_queue_duration_seconds_count{name="managed/s3.aws.upbound.io/v1beta1, kind=directorybucket"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=object",le="1e-08"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=object",le="1e-07"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=object",le="1e-06"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=object",le="9.999999999999999e-06"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=object",le="9.999999999999999e-05"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=object",le="0.001"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=object",le="0.01"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=object",le="0.1"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=object",le="1"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=object",le="10"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=object",le="100"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=object",le="1000"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=object",le="+Inf"} 0
+workqueue_queue_duration_seconds_sum{name="managed/s3.aws.upbound.io/v1beta1, kind=object"} 0
+workqueue_queue_duration_seconds_count{name="managed/s3.aws.upbound.io/v1beta1, kind=object"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=objectcopy",le="1e-08"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=objectcopy",le="1e-07"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=objectcopy",le="1e-06"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=objectcopy",le="9.999999999999999e-06"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=objectcopy",le="9.999999999999999e-05"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=objectcopy",le="0.001"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=objectcopy",le="0.01"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=objectcopy",le="0.1"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=objectcopy",le="1"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=objectcopy",le="10"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=objectcopy",le="100"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=objectcopy",le="1000"} 0
+workqueue_queue_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=objectcopy",le="+Inf"} 0
+workqueue_queue_duration_seconds_sum{name="managed/s3.aws.upbound.io/v1beta1, kind=objectcopy"} 0
+workqueue_queue_duration_seconds_count{name="managed/s3.aws.upbound.io/v1beta1, kind=objectcopy"} 0
+# HELP workqueue_retries_total Total number of retries handled by workqueue
+# TYPE workqueue_retries_total counter
+workqueue_retries_total{name="managed/s3.aws.upbound.io/v1beta1, kind=bucket"} 5
+workqueue_retries_total{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketaccelerateconfiguration"} 0
+workqueue_retries_total{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketacl"} 0
+workqueue_retries_total{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketanalyticsconfiguration"} 0
+workqueue_retries_total{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketcorsconfiguration"} 0
+workqueue_retries_total{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketintelligenttieringconfiguration"} 0
+workqueue_retries_total{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketinventory"} 0
+workqueue_retries_total{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketlifecycleconfiguration"} 0
+workqueue_retries_total{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketlogging"} 0
+workqueue_retries_total{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketmetric"} 0
+workqueue_retries_total{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketnotification"} 0
+workqueue_retries_total{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketobject"} 0
+workqueue_retries_total{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketobjectlockconfiguration"} 0
+workqueue_retries_total{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketownershipcontrols"} 0
+workqueue_retries_total{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketpolicy"} 0
+workqueue_retries_total{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketpublicaccessblock"} 0
+workqueue_retries_total{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketreplicationconfiguration"} 0
+workqueue_retries_total{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketrequestpaymentconfiguration"} 0
+workqueue_retries_total{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketserversideencryptionconfiguration"} 0
+workqueue_retries_total{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketversioning"} 0
+workqueue_retries_total{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketwebsiteconfiguration"} 0
+workqueue_retries_total{name="managed/s3.aws.upbound.io/v1beta1, kind=directorybucket"} 0
+workqueue_retries_total{name="managed/s3.aws.upbound.io/v1beta1, kind=object"} 0
+workqueue_retries_total{name="managed/s3.aws.upbound.io/v1beta1, kind=objectcopy"} 0
+# HELP workqueue_unfinished_work_seconds How many seconds of work has been done that is in progress and hasn't been observed by work_duration. Large values indicate stuck threads. One can deduce the number of stuck threads by observing the rate at which this increases.
+# TYPE workqueue_unfinished_work_seconds gauge
+workqueue_unfinished_work_seconds{name="managed/s3.aws.upbound.io/v1beta1, kind=bucket"} 0
+workqueue_unfinished_work_seconds{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketaccelerateconfiguration"} 0
+workqueue_unfinished_work_seconds{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketacl"} 0
+workqueue_unfinished_work_seconds{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketanalyticsconfiguration"} 0
+workqueue_unfinished_work_seconds{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketcorsconfiguration"} 0
+workqueue_unfinished_work_seconds{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketintelligenttieringconfiguration"} 0
+workqueue_unfinished_work_seconds{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketinventory"} 0
+workqueue_unfinished_work_seconds{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketlifecycleconfiguration"} 0
+workqueue_unfinished_work_seconds{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketlogging"} 0
+workqueue_unfinished_work_seconds{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketmetric"} 0
+workqueue_unfinished_work_seconds{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketnotification"} 0
+workqueue_unfinished_work_seconds{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketobject"} 0
+workqueue_unfinished_work_seconds{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketobjectlockconfiguration"} 0
+workqueue_unfinished_work_seconds{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketownershipcontrols"} 0
+workqueue_unfinished_work_seconds{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketpolicy"} 0
+workqueue_unfinished_work_seconds{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketpublicaccessblock"} 0
+workqueue_unfinished_work_seconds{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketreplicationconfiguration"} 0
+workqueue_unfinished_work_seconds{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketrequestpaymentconfiguration"} 0
+workqueue_unfinished_work_seconds{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketserversideencryptionconfiguration"} 0
+workqueue_unfinished_work_seconds{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketversioning"} 0
+workqueue_unfinished_work_seconds{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketwebsiteconfiguration"} 0
+workqueue_unfinished_work_seconds{name="managed/s3.aws.upbound.io/v1beta1, kind=directorybucket"} 0
+workqueue_unfinished_work_seconds{name="managed/s3.aws.upbound.io/v1beta1, kind=object"} 0
+workqueue_unfinished_work_seconds{name="managed/s3.aws.upbound.io/v1beta1, kind=objectcopy"} 0
+# HELP workqueue_work_duration_seconds How long in seconds processing an item from workqueue takes.
+# TYPE workqueue_work_duration_seconds histogram
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucket",le="1e-08"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucket",le="1e-07"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucket",le="1e-06"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucket",le="9.999999999999999e-06"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucket",le="9.999999999999999e-05"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucket",le="0.001"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucket",le="0.01"} 1
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucket",le="0.1"} 3
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucket",le="1"} 4
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucket",le="10"} 4
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucket",le="100"} 4
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucket",le="1000"} 4
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucket",le="+Inf"} 4
+workqueue_work_duration_seconds_sum{name="managed/s3.aws.upbound.io/v1beta1, kind=bucket"} 0.865784781
+workqueue_work_duration_seconds_count{name="managed/s3.aws.upbound.io/v1beta1, kind=bucket"} 4
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketaccelerateconfiguration",le="1e-08"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketaccelerateconfiguration",le="1e-07"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketaccelerateconfiguration",le="1e-06"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketaccelerateconfiguration",le="9.999999999999999e-06"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketaccelerateconfiguration",le="9.999999999999999e-05"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketaccelerateconfiguration",le="0.001"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketaccelerateconfiguration",le="0.01"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketaccelerateconfiguration",le="0.1"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketaccelerateconfiguration",le="1"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketaccelerateconfiguration",le="10"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketaccelerateconfiguration",le="100"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketaccelerateconfiguration",le="1000"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketaccelerateconfiguration",le="+Inf"} 0
+workqueue_work_duration_seconds_sum{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketaccelerateconfiguration"} 0
+workqueue_work_duration_seconds_count{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketaccelerateconfiguration"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketacl",le="1e-08"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketacl",le="1e-07"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketacl",le="1e-06"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketacl",le="9.999999999999999e-06"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketacl",le="9.999999999999999e-05"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketacl",le="0.001"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketacl",le="0.01"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketacl",le="0.1"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketacl",le="1"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketacl",le="10"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketacl",le="100"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketacl",le="1000"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketacl",le="+Inf"} 0
+workqueue_work_duration_seconds_sum{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketacl"} 0
+workqueue_work_duration_seconds_count{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketacl"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketanalyticsconfiguration",le="1e-08"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketanalyticsconfiguration",le="1e-07"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketanalyticsconfiguration",le="1e-06"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketanalyticsconfiguration",le="9.999999999999999e-06"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketanalyticsconfiguration",le="9.999999999999999e-05"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketanalyticsconfiguration",le="0.001"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketanalyticsconfiguration",le="0.01"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketanalyticsconfiguration",le="0.1"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketanalyticsconfiguration",le="1"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketanalyticsconfiguration",le="10"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketanalyticsconfiguration",le="100"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketanalyticsconfiguration",le="1000"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketanalyticsconfiguration",le="+Inf"} 0
+workqueue_work_duration_seconds_sum{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketanalyticsconfiguration"} 0
+workqueue_work_duration_seconds_count{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketanalyticsconfiguration"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketcorsconfiguration",le="1e-08"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketcorsconfiguration",le="1e-07"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketcorsconfiguration",le="1e-06"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketcorsconfiguration",le="9.999999999999999e-06"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketcorsconfiguration",le="9.999999999999999e-05"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketcorsconfiguration",le="0.001"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketcorsconfiguration",le="0.01"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketcorsconfiguration",le="0.1"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketcorsconfiguration",le="1"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketcorsconfiguration",le="10"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketcorsconfiguration",le="100"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketcorsconfiguration",le="1000"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketcorsconfiguration",le="+Inf"} 0
+workqueue_work_duration_seconds_sum{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketcorsconfiguration"} 0
+workqueue_work_duration_seconds_count{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketcorsconfiguration"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketintelligenttieringconfiguration",le="1e-08"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketintelligenttieringconfiguration",le="1e-07"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketintelligenttieringconfiguration",le="1e-06"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketintelligenttieringconfiguration",le="9.999999999999999e-06"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketintelligenttieringconfiguration",le="9.999999999999999e-05"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketintelligenttieringconfiguration",le="0.001"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketintelligenttieringconfiguration",le="0.01"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketintelligenttieringconfiguration",le="0.1"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketintelligenttieringconfiguration",le="1"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketintelligenttieringconfiguration",le="10"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketintelligenttieringconfiguration",le="100"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketintelligenttieringconfiguration",le="1000"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketintelligenttieringconfiguration",le="+Inf"} 0
+workqueue_work_duration_seconds_sum{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketintelligenttieringconfiguration"} 0
+workqueue_work_duration_seconds_count{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketintelligenttieringconfiguration"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketinventory",le="1e-08"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketinventory",le="1e-07"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketinventory",le="1e-06"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketinventory",le="9.999999999999999e-06"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketinventory",le="9.999999999999999e-05"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketinventory",le="0.001"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketinventory",le="0.01"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketinventory",le="0.1"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketinventory",le="1"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketinventory",le="10"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketinventory",le="100"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketinventory",le="1000"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketinventory",le="+Inf"} 0
+workqueue_work_duration_seconds_sum{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketinventory"} 0
+workqueue_work_duration_seconds_count{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketinventory"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketlifecycleconfiguration",le="1e-08"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketlifecycleconfiguration",le="1e-07"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketlifecycleconfiguration",le="1e-06"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketlifecycleconfiguration",le="9.999999999999999e-06"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketlifecycleconfiguration",le="9.999999999999999e-05"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketlifecycleconfiguration",le="0.001"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketlifecycleconfiguration",le="0.01"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketlifecycleconfiguration",le="0.1"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketlifecycleconfiguration",le="1"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketlifecycleconfiguration",le="10"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketlifecycleconfiguration",le="100"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketlifecycleconfiguration",le="1000"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketlifecycleconfiguration",le="+Inf"} 0
+workqueue_work_duration_seconds_sum{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketlifecycleconfiguration"} 0
+workqueue_work_duration_seconds_count{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketlifecycleconfiguration"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketlogging",le="1e-08"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketlogging",le="1e-07"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketlogging",le="1e-06"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketlogging",le="9.999999999999999e-06"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketlogging",le="9.999999999999999e-05"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketlogging",le="0.001"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketlogging",le="0.01"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketlogging",le="0.1"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketlogging",le="1"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketlogging",le="10"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketlogging",le="100"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketlogging",le="1000"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketlogging",le="+Inf"} 0
+workqueue_work_duration_seconds_sum{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketlogging"} 0
+workqueue_work_duration_seconds_count{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketlogging"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketmetric",le="1e-08"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketmetric",le="1e-07"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketmetric",le="1e-06"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketmetric",le="9.999999999999999e-06"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketmetric",le="9.999999999999999e-05"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketmetric",le="0.001"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketmetric",le="0.01"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketmetric",le="0.1"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketmetric",le="1"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketmetric",le="10"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketmetric",le="100"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketmetric",le="1000"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketmetric",le="+Inf"} 0
+workqueue_work_duration_seconds_sum{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketmetric"} 0
+workqueue_work_duration_seconds_count{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketmetric"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketnotification",le="1e-08"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketnotification",le="1e-07"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketnotification",le="1e-06"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketnotification",le="9.999999999999999e-06"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketnotification",le="9.999999999999999e-05"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketnotification",le="0.001"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketnotification",le="0.01"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketnotification",le="0.1"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketnotification",le="1"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketnotification",le="10"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketnotification",le="100"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketnotification",le="1000"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketnotification",le="+Inf"} 0
+workqueue_work_duration_seconds_sum{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketnotification"} 0
+workqueue_work_duration_seconds_count{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketnotification"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketobject",le="1e-08"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketobject",le="1e-07"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketobject",le="1e-06"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketobject",le="9.999999999999999e-06"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketobject",le="9.999999999999999e-05"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketobject",le="0.001"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketobject",le="0.01"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketobject",le="0.1"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketobject",le="1"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketobject",le="10"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketobject",le="100"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketobject",le="1000"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketobject",le="+Inf"} 0
+workqueue_work_duration_seconds_sum{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketobject"} 0
+workqueue_work_duration_seconds_count{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketobject"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketobjectlockconfiguration",le="1e-08"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketobjectlockconfiguration",le="1e-07"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketobjectlockconfiguration",le="1e-06"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketobjectlockconfiguration",le="9.999999999999999e-06"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketobjectlockconfiguration",le="9.999999999999999e-05"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketobjectlockconfiguration",le="0.001"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketobjectlockconfiguration",le="0.01"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketobjectlockconfiguration",le="0.1"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketobjectlockconfiguration",le="1"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketobjectlockconfiguration",le="10"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketobjectlockconfiguration",le="100"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketobjectlockconfiguration",le="1000"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketobjectlockconfiguration",le="+Inf"} 0
+workqueue_work_duration_seconds_sum{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketobjectlockconfiguration"} 0
+workqueue_work_duration_seconds_count{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketobjectlockconfiguration"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketownershipcontrols",le="1e-08"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketownershipcontrols",le="1e-07"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketownershipcontrols",le="1e-06"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketownershipcontrols",le="9.999999999999999e-06"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketownershipcontrols",le="9.999999999999999e-05"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketownershipcontrols",le="0.001"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketownershipcontrols",le="0.01"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketownershipcontrols",le="0.1"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketownershipcontrols",le="1"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketownershipcontrols",le="10"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketownershipcontrols",le="100"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketownershipcontrols",le="1000"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketownershipcontrols",le="+Inf"} 0
+workqueue_work_duration_seconds_sum{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketownershipcontrols"} 0
+workqueue_work_duration_seconds_count{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketownershipcontrols"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketpolicy",le="1e-08"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketpolicy",le="1e-07"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketpolicy",le="1e-06"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketpolicy",le="9.999999999999999e-06"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketpolicy",le="9.999999999999999e-05"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketpolicy",le="0.001"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketpolicy",le="0.01"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketpolicy",le="0.1"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketpolicy",le="1"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketpolicy",le="10"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketpolicy",le="100"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketpolicy",le="1000"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketpolicy",le="+Inf"} 0
+workqueue_work_duration_seconds_sum{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketpolicy"} 0
+workqueue_work_duration_seconds_count{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketpolicy"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketpublicaccessblock",le="1e-08"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketpublicaccessblock",le="1e-07"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketpublicaccessblock",le="1e-06"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketpublicaccessblock",le="9.999999999999999e-06"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketpublicaccessblock",le="9.999999999999999e-05"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketpublicaccessblock",le="0.001"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketpublicaccessblock",le="0.01"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketpublicaccessblock",le="0.1"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketpublicaccessblock",le="1"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketpublicaccessblock",le="10"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketpublicaccessblock",le="100"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketpublicaccessblock",le="1000"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketpublicaccessblock",le="+Inf"} 0
+workqueue_work_duration_seconds_sum{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketpublicaccessblock"} 0
+workqueue_work_duration_seconds_count{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketpublicaccessblock"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketreplicationconfiguration",le="1e-08"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketreplicationconfiguration",le="1e-07"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketreplicationconfiguration",le="1e-06"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketreplicationconfiguration",le="9.999999999999999e-06"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketreplicationconfiguration",le="9.999999999999999e-05"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketreplicationconfiguration",le="0.001"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketreplicationconfiguration",le="0.01"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketreplicationconfiguration",le="0.1"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketreplicationconfiguration",le="1"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketreplicationconfiguration",le="10"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketreplicationconfiguration",le="100"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketreplicationconfiguration",le="1000"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketreplicationconfiguration",le="+Inf"} 0
+workqueue_work_duration_seconds_sum{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketreplicationconfiguration"} 0
+workqueue_work_duration_seconds_count{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketreplicationconfiguration"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketrequestpaymentconfiguration",le="1e-08"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketrequestpaymentconfiguration",le="1e-07"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketrequestpaymentconfiguration",le="1e-06"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketrequestpaymentconfiguration",le="9.999999999999999e-06"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketrequestpaymentconfiguration",le="9.999999999999999e-05"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketrequestpaymentconfiguration",le="0.001"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketrequestpaymentconfiguration",le="0.01"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketrequestpaymentconfiguration",le="0.1"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketrequestpaymentconfiguration",le="1"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketrequestpaymentconfiguration",le="10"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketrequestpaymentconfiguration",le="100"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketrequestpaymentconfiguration",le="1000"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketrequestpaymentconfiguration",le="+Inf"} 0
+workqueue_work_duration_seconds_sum{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketrequestpaymentconfiguration"} 0
+workqueue_work_duration_seconds_count{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketrequestpaymentconfiguration"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketserversideencryptionconfiguration",le="1e-08"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketserversideencryptionconfiguration",le="1e-07"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketserversideencryptionconfiguration",le="1e-06"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketserversideencryptionconfiguration",le="9.999999999999999e-06"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketserversideencryptionconfiguration",le="9.999999999999999e-05"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketserversideencryptionconfiguration",le="0.001"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketserversideencryptionconfiguration",le="0.01"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketserversideencryptionconfiguration",le="0.1"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketserversideencryptionconfiguration",le="1"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketserversideencryptionconfiguration",le="10"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketserversideencryptionconfiguration",le="100"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketserversideencryptionconfiguration",le="1000"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketserversideencryptionconfiguration",le="+Inf"} 0
+workqueue_work_duration_seconds_sum{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketserversideencryptionconfiguration"} 0
+workqueue_work_duration_seconds_count{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketserversideencryptionconfiguration"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketversioning",le="1e-08"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketversioning",le="1e-07"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketversioning",le="1e-06"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketversioning",le="9.999999999999999e-06"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketversioning",le="9.999999999999999e-05"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketversioning",le="0.001"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketversioning",le="0.01"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketversioning",le="0.1"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketversioning",le="1"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketversioning",le="10"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketversioning",le="100"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketversioning",le="1000"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketversioning",le="+Inf"} 0
+workqueue_work_duration_seconds_sum{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketversioning"} 0
+workqueue_work_duration_seconds_count{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketversioning"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketwebsiteconfiguration",le="1e-08"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketwebsiteconfiguration",le="1e-07"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketwebsiteconfiguration",le="1e-06"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketwebsiteconfiguration",le="9.999999999999999e-06"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketwebsiteconfiguration",le="9.999999999999999e-05"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketwebsiteconfiguration",le="0.001"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketwebsiteconfiguration",le="0.01"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketwebsiteconfiguration",le="0.1"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketwebsiteconfiguration",le="1"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketwebsiteconfiguration",le="10"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketwebsiteconfiguration",le="100"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketwebsiteconfiguration",le="1000"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketwebsiteconfiguration",le="+Inf"} 0
+workqueue_work_duration_seconds_sum{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketwebsiteconfiguration"} 0
+workqueue_work_duration_seconds_count{name="managed/s3.aws.upbound.io/v1beta1, kind=bucketwebsiteconfiguration"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=directorybucket",le="1e-08"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=directorybucket",le="1e-07"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=directorybucket",le="1e-06"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=directorybucket",le="9.999999999999999e-06"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=directorybucket",le="9.999999999999999e-05"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=directorybucket",le="0.001"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=directorybucket",le="0.01"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=directorybucket",le="0.1"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=directorybucket",le="1"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=directorybucket",le="10"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=directorybucket",le="100"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=directorybucket",le="1000"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=directorybucket",le="+Inf"} 0
+workqueue_work_duration_seconds_sum{name="managed/s3.aws.upbound.io/v1beta1, kind=directorybucket"} 0
+workqueue_work_duration_seconds_count{name="managed/s3.aws.upbound.io/v1beta1, kind=directorybucket"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=object",le="1e-08"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=object",le="1e-07"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=object",le="1e-06"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=object",le="9.999999999999999e-06"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=object",le="9.999999999999999e-05"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=object",le="0.001"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=object",le="0.01"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=object",le="0.1"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=object",le="1"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=object",le="10"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=object",le="100"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=object",le="1000"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=object",le="+Inf"} 0
+workqueue_work_duration_seconds_sum{name="managed/s3.aws.upbound.io/v1beta1, kind=object"} 0
+workqueue_work_duration_seconds_count{name="managed/s3.aws.upbound.io/v1beta1, kind=object"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=objectcopy",le="1e-08"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=objectcopy",le="1e-07"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=objectcopy",le="1e-06"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=objectcopy",le="9.999999999999999e-06"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=objectcopy",le="9.999999999999999e-05"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=objectcopy",le="0.001"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=objectcopy",le="0.01"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=objectcopy",le="0.1"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=objectcopy",le="1"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=objectcopy",le="10"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=objectcopy",le="100"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=objectcopy",le="1000"} 0
+workqueue_work_duration_seconds_bucket{name="managed/s3.aws.upbound.io/v1beta1, kind=objectcopy",le="+Inf"} 0
+workqueue_work_duration_seconds_sum{name="managed/s3.aws.upbound.io/v1beta1, kind=objectcopy"} 0
+workqueue_work_duration_seconds_count{name="managed/s3.aws.upbound.io/v1beta1, kind=objectcopy"} 0

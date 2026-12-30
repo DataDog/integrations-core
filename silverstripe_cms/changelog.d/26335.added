@@ -1,1 +1,0 @@
-Add `SILVERSTRIPE_DATABASE_USE_TLS` and TLS configuration options for MySQL connections while preserving plaintext connections by default.

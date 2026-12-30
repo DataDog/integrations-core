@@ -22,6 +22,8 @@ from ddev.ai.phases.base import Phase, PhaseOutcome
 if TYPE_CHECKING:
     from prometheus_client import Metric
 
+    from ddev.ai.runtime.checkpoints import CheckpointManager
+
 REQUEST_TIMEOUT_SECONDS = 10.0
 RESPONSE_BODY_LIMIT_BYTES = 10 * 1024 * 1024  # 10 MB
 # Mirror the Accept header the OpenMetrics V2 scraper sends by default (use_latest_spec=False):
@@ -248,18 +250,18 @@ async def _fetch(client: httpx.AsyncClient, url: str) -> tuple[str, str, int]:
     return body, content_type, response.status_code
 
 
-def _jsonl_sidecar_path(memory_dir: Path, phase_id: str, name: str) -> Path:
-    return (memory_dir / f"{phase_id}_{name}{JSONL_FILENAME_SUFFIX}").resolve()
+def _jsonl_sidecar_path(checkpoint_manager: CheckpointManager, phase_id: str, name: str) -> Path:
+    return checkpoint_manager.phase_file(phase_id, f"{name}{JSONL_FILENAME_SUFFIX}")
 
 
-def _exposition_sidecar_path(memory_dir: Path, phase_id: str, name: str) -> Path:
-    return (memory_dir / f"{phase_id}_{name}{EXPOSITION_FILENAME_SUFFIX}").resolve()
+def _exposition_sidecar_path(checkpoint_manager: CheckpointManager, phase_id: str, name: str) -> Path:
+    return checkpoint_manager.phase_file(phase_id, f"{name}{EXPOSITION_FILENAME_SUFFIX}")
 
 
 async def _inspect_one(
     client: httpx.AsyncClient,
     endpoint: EndpointSpec,
-    memory_dir: Path,
+    checkpoint_manager: CheckpointManager,
     phase_id: str,
 ) -> EndpointResult:
     """Fetch, parse, and write the sidecars for a single named endpoint."""
@@ -282,10 +284,11 @@ async def _inspect_one(
     }
     rows = _build_jsonl_rows(families)
 
-    jsonl_path = _jsonl_sidecar_path(memory_dir, phase_id, name)
+    jsonl_path = _jsonl_sidecar_path(checkpoint_manager, phase_id, name)
+    jsonl_path.parent.mkdir(parents=True, exist_ok=True)
     _write_jsonl(jsonl_path, [header, *rows])
 
-    exposition_path = _exposition_sidecar_path(memory_dir, phase_id, name)
+    exposition_path = _exposition_sidecar_path(checkpoint_manager, phase_id, name)
     _write_exposition(exposition_path, body)
 
     return EndpointResult(
@@ -337,24 +340,21 @@ class InspectEndpointPhase(Phase):
         except ValidationError as e:
             raise ConfigError(f"invalid 'endpoints': {e}") from e
 
-        memory_dir = self._checkpoint_manager.memory_dir
-        memory_dir.mkdir(parents=True, exist_ok=True)
-
         async with httpx.AsyncClient(
             timeout=REQUEST_TIMEOUT_SECONDS,
             follow_redirects=True,
             headers={"Accept": DEFAULT_ACCEPT_HEADER},
         ) as client:
             settled = await asyncio.gather(
-                *(_inspect_one(client, ep, memory_dir, self._phase_id) for ep in endpoints),
+                *(_inspect_one(client, ep, self._checkpoint_manager, self._phase_id) for ep in endpoints),
                 return_exceptions=True,
             )
 
         failures = [(ep.name, r) for ep, r in zip(endpoints, settled, strict=True) if isinstance(r, BaseException)]
         if failures:
             for ep in endpoints:
-                _jsonl_sidecar_path(memory_dir, self._phase_id, ep.name).unlink(missing_ok=True)
-                _exposition_sidecar_path(memory_dir, self._phase_id, ep.name).unlink(missing_ok=True)
+                _jsonl_sidecar_path(self._checkpoint_manager, self._phase_id, ep.name).unlink(missing_ok=True)
+                _exposition_sidecar_path(self._checkpoint_manager, self._phase_id, ep.name).unlink(missing_ok=True)
             detail = "; ".join(f"{name}: {err}" for name, err in failures)
             raise EndpointInspectionError(f"{len(failures)} endpoint(s) failed to inspect — {detail}")
 

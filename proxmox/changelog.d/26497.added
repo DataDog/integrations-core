@@ -1,0 +1,1 @@
+Add the `node_hostname_suffix` option to append a suffix, such as a domain, to Proxmox node hostnames.

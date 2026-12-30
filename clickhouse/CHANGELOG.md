@@ -2,6 +2,12 @@
 
 <!-- towncrier release notes start -->
 
+## 7.3.3 / 2026-12-22
+
+***Fixed***:
+
+* Strip a `FORMAT` clause that precedes a trailing `SETTINGS` clause before running `EXPLAIN`, so DBM can collect plans for those queries. ([#26330](https://github.com/DataDog/integrations-core/pull/26330))
+
 ## 7.3.2 / 2026-10-29 / Agent 7.86.0
 
 ***Fixed***:

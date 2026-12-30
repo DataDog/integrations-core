@@ -20,7 +20,7 @@ if TYPE_CHECKING:
     from .ibm_db2 import IbmDb2Check
 
 # Db2 reserves schema names starting with SYS for the catalog; NULLID and SQLJ hold driver packages.
-SYSTEM_SCHEMAS_FILTER = "s.SCHEMANAME NOT LIKE 'SYS%' AND s.SCHEMANAME NOT IN ('NULLID', 'SQLJ')"
+SYSTEM_SCHEMAS_FILTER = "{column} NOT LIKE 'SYS%' AND {column} NOT IN ('NULLID', 'SQLJ')"
 
 # One row per table (or per schema without tables), with its columns, indexes, foreign keys and
 # partition key aggregated into JSON arrays so rows can be streamed from the cursor one at a time.
@@ -193,7 +193,7 @@ def build_schema_tables_query(config: Db2SchemaCollectorConfig) -> tuple[str, li
         table_name, config.include_tables
     )
     query = SCHEMA_TABLES_QUERY.format(
-        system_schemas_filter=SYSTEM_SCHEMAS_FILTER,
+        system_schemas_filter=SYSTEM_SCHEMAS_FILTER.format(column='s.SCHEMANAME'),
         schema_filters=schema_filters,
         table_filters=table_filters,
         max_tables=config.max_tables,

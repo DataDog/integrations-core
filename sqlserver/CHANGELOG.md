@@ -2,6 +2,27 @@
 
 <!-- towncrier release notes start -->
 
+## 24.0.0 / 2026-12-22
+
+***Changed***:
+
+* Bump minimum version of base check to 39.1.0. ([#25894](https://github.com/DataDog/integrations-core/pull/25894))
+
+***Added***:
+
+* Add the `cpu_metrics` database metric group, enabled by default when `dbm` is true, which reports SQL Server CPU usage, scheduler delay, signal wait and online scheduler count. ([#26204](https://github.com/DataDog/integrations-core/pull/26204))
+
+***Fixed***:
+
+* Allow schema collection when Data Observability is enabled. ([#24946](https://github.com/DataDog/integrations-core/pull/24946))
+* Fix query signature extraction from SQL Server deadlock events. ([#25062](https://github.com/DataDog/integrations-core/pull/25062))
+* Handle missing SQL Server deadlock XE sessions without failing collection. ([#25065](https://github.com/DataDog/integrations-core/pull/25065))
+* Collect SQL Server tables and views on one connection per database. ([#25894](https://github.com/DataDog/integrations-core/pull/25894))
+* Warn when the current file of the `datadog_query_plans` XE session's `event_file` target can't be determined. ([#26211](https://github.com/DataDog/integrations-core/pull/26211))
+* Collect SQL Server cached execution plans using `sys.dm_exec_text_query_plan` so plans with 128 or more nested XML levels are not dropped as `NULL` and multi-statement ad-hoc batches collect per-statement plans instead of whole-batch plans. ([#26295](https://github.com/DataDog/integrations-core/pull/26295))
+* Split deadlock payloads by their serialized size so each stays within the payload size limit. ([#26454](https://github.com/DataDog/integrations-core/pull/26454))
+* Keep Always On availability group replica and database metrics, without the `failover_cluster` tag, when the node loses WSFC quorum. ([#26482](https://github.com/DataDog/integrations-core/pull/26482))
+
 ## 23.8.0 / 2026-11-25
 
 ***Added***:

@@ -1,0 +1,1 @@
+Add per-port ConnectX PHY health metrics (`infiniband.phy.ber.raw`, `infiniband.phy.ber.effective`, `infiniband.phy.fec.corrected`, `infiniband.phy.fec.uncorrected`, and `infiniband.phy.link_down_events`) collected from `mlx5` ethtool statistics.

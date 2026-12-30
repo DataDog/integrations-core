@@ -511,7 +511,7 @@ MarkdownH3 {
     margin: 0 0 1 0;
 }
 
-#execution-route {
+#execution-startup-diagnostic {
     height: auto;
     margin: 0 0 1 0;
 }
@@ -562,6 +562,11 @@ MarkdownH3 {
 .phase-node.status-done {
     border: round $status-done;
     color: $status-done;
+}
+
+.phase-node.status-checkpointed {
+    border: round $secondary;
+    color: $secondary;
 }
 
 .phase-node.status-failed {

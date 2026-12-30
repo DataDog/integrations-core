@@ -79,6 +79,47 @@ Because `nutanix.alert.resolved` is a count, do not subtract it from the open or
 
 The integration does not emit any service checks.
 
+## Billing
+
+Datadog bills each Nutanix host and each VM that the integration collects as an infrastructure host. Prism Central is not billed, but its VM is billed like any other VM if it runs on a monitored cluster.
+
+A VM that also runs the Datadog Agent is billed once, provided that the Agent's hostname matches the hostname the integration reports for that VM: the VM name in Prism Central, after any `hostname_transform`. If the names differ, Datadog sees two hosts and bills both. See [Duplicate hostnames](#duplicate-hostnames) to align them.
+
+For billing questions, contact your [Customer Success Manager][8].
+
+### Excluding hosts and VMs from billing
+
+Hosts and VMs that the integration does not collect are not billed. To exclude them, add `resource_filters` under each instance in `nutanix.d/conf.yaml`:
+
+```yaml
+resource_filters:
+  - resource: vm
+    property: name
+    type: exclude
+    patterns:
+      - '^test-'
+  - resource: host
+    property: hostName
+    type: exclude
+    patterns:
+      - '^standby-'
+  - resource: cluster
+    property: name
+    type: exclude
+    patterns:
+      - '^lab-'
+```
+
+- Excluding a host also excludes every VM running on that host.
+- Excluding a cluster excludes all of its hosts and VMs.
+- By default, only powered-on VMs are collected. See [VM collection](#vm-collection).
+
+See [Filtering resources](#filtering-resources) for the full filter syntax.
+
+### Infrastructure Basic
+
+To report Nutanix hosts and VMs as Infrastructure Basic hosts, see [Configure Basic mode for virtualization integrations][9]. If your plan does not include Infrastructure Basic, hosts and VMs reported in basic mode are billed as standard infrastructure hosts.
+
 ## Troubleshooting
 
 ### VM collection
@@ -154,3 +195,5 @@ Need help? Contact [Datadog support][7].
 [5]: https://docs.datadoghq.com/agent/guide/agent-commands/#agent-status-and-information
 [6]: https://github.com/DataDog/integrations-core/blob/master/nutanix/metadata.csv
 [7]: https://docs.datadoghq.com/help/
+[8]: mailto:success@datadoghq.com
+[9]: https://docs.datadoghq.com/agent/configuration/infrastructure-modes/#configure-basic-mode-for-virtualization-integrations

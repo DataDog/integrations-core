@@ -24,9 +24,9 @@ def mock_metrics(fake_http_response):
     fake_http_response('http://localhost:10251/healthz')
 
 
-def test_check_metrics_slis(aggregator, mock_metrics, instance):
+def test_check_metrics_slis(aggregator, mock_metrics, instance, dd_run_check):
     c = KubeSchedulerCheck(CHECK_NAME, {}, [instance])
-    c.check(instance)
+    dd_run_check(c)
 
     def assert_metric(name, **kwargs):
         # Wrapper to keep assertions < 120 chars
@@ -42,9 +42,9 @@ def test_check_metrics_slis(aggregator, mock_metrics, instance):
     aggregator.assert_all_metrics_covered()
 
 
-def test_check_metrics_slis_transform(aggregator, mock_metrics, instance):
+def test_check_metrics_slis_transform(aggregator, mock_metrics, instance, dd_run_check):
     c = KubeSchedulerCheck(CHECK_NAME, {}, [instance])
-    c.check(instance)
+    dd_run_check(c)
 
     def assert_metric(name, **kwargs):
         # Wrapper to keep assertions < 120 chars
@@ -60,9 +60,9 @@ def test_check_metrics_slis_transform(aggregator, mock_metrics, instance):
     )
 
 
-def test_check_metrics_slis_filter_by_type(aggregator, mock_metrics, instance):
+def test_check_metrics_slis_filter_by_type(aggregator, mock_metrics, instance, dd_run_check):
     c = KubeSchedulerCheck(CHECK_NAME, {}, [instance])
-    c.check(instance)
+    dd_run_check(c)
 
     def assert_metric(name, **kwargs):
         # Wrapper to keep assertions < 120 chars
@@ -81,21 +81,32 @@ def test_check_metrics_slis_filter_by_type(aggregator, mock_metrics, instance):
     )
 
 
-def test_detect_sli_endpoint(mock_metrics, instance):
+def test_detect_sli_endpoint(mock_metrics, instance, dd_run_check):
     c = KubeSchedulerCheck(CHECK_NAME, {}, [instance])
-    c.check(instance)
+    dd_run_check(c)
     assert c._slis_available is True
 
 
-def test_detect_sli_endpoint_404(mock_metrics, fake_http_response, instance):
+def test_detect_sli_endpoint_404(mock_metrics, fake_http_response, instance, dd_run_check):
     fake_http_response('http://localhost:10251/metrics/slis', status_code=404)
     c = KubeSchedulerCheck(CHECK_NAME, {}, [instance])
-    c.check(instance)
+    dd_run_check(c)
     assert c._slis_available is False
 
 
-def test_detect_sli_endpoint_403(mock_metrics, fake_http_response, instance):
+def test_detect_sli_endpoint_403(mock_metrics, fake_http_response, instance, dd_run_check):
     fake_http_response('http://localhost:10251/metrics/slis', status_code=403)
     c = KubeSchedulerCheck(CHECK_NAME, {}, [instance])
-    c.check(instance)
+    dd_run_check(c)
     assert c._slis_available is False
+
+
+def test_auto_conf_instance_resolved_on_first_run(mock_metrics, dd_run_check):
+    """The default auto_conf only sets `possible_prometheus_urls`, resolved after `__init__` by newer base versions."""
+    instance = {'possible_prometheus_urls': ['http://localhost:10251/metrics']}
+    c = KubeSchedulerCheck(CHECK_NAME, {}, [instance])
+
+    dd_run_check(c)
+
+    assert instance['health_url'] == 'http://localhost:10251/healthz'
+    assert c._slis_available is True

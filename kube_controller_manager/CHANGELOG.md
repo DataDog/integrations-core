@@ -2,6 +2,20 @@
 
 <!-- towncrier release notes start -->
 
+## 9.0.0 / 2026-12-22
+
+***Changed***:
+
+* Bump minimum version of base check to 38.11.0. ([#26243](https://github.com/DataDog/integrations-core/pull/26243))
+
+***Added***:
+
+* Use the backend-neutral HTTP client, so HTTP requests and their errors no longer depend on `requests`. ([#26243](https://github.com/DataDog/integrations-core/pull/26243))
+
+***Fixed***:
+
+* Detect the health and SLI endpoints on the first check run, after `possible_prometheus_urls` is resolved and the config provider is known. ([#26414](https://github.com/DataDog/integrations-core/pull/26414))
+
 ## 8.4.1 / 2026-04-15 / Agent 7.79.0
 
 ***Fixed***:

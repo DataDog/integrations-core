@@ -3,17 +3,21 @@
 # Licensed under a 3-clause BSD style license (see LICENSE)
 
 from asyncio import sleep
-from collections.abc import Callable
 from email.utils import mktime_tz, parsedate_tz
 from random import random
 from time import time
 
 import httpx2
 
-from ddev.ai.agent.exceptions import AgentAPIError, AgentConnectionError, AgentRateLimitError, ModelAccessError
+from ddev.ai.agent.exceptions import AgentAPIError, AgentConnectionError, AgentRateLimitError
 from ddev.ai.runtime.errors import RefreshFailureCause
-from ddev.ai.runtime.gateway_auth import LOGIN_HELP, REPLACE_PAT_HELP, GatewayAuthError, gateway_refresh_error
-from ddev.ai.runtime.tokens import TokenProducer
+from ddev.ai.runtime.gateway_auth import (
+    LOGIN_HELP,
+    REPLACE_PAT_HELP,
+    GatewayAuthError,
+    GatewayTokenProducer,
+    gateway_refresh_error,
+)
 
 GATEWAY_BASE_URL = "https://ai-gateway.datadoghq.com/ai/v1"
 GATEWAY_URL = httpx2.URL(GATEWAY_BASE_URL)
@@ -31,18 +35,20 @@ class GatewayTransport(httpx2.AsyncBaseTransport):
 
     def __init__(
         self,
-        tokens: TokenProducer,
+        tokens: GatewayTokenProducer,
         transport: httpx2.AsyncBaseTransport,
         *,
         provider: str,
         direct_auth_header: str = "authorization",
-        token_for_probe: Callable[[], str | None] | None = None,
+        max_retry_after: float = MAX_RETRY_AFTER,
+        startup: bool = False,
     ) -> None:
         self._tokens = tokens
         self._provider = provider
         self._transport = transport
         self._direct_auth_header = direct_auth_header
-        self._token_for_probe = token_for_probe
+        self._max_retry_after = max_retry_after
+        self._startup = startup
 
     async def handle_async_request(self, request: httpx2.Request) -> httpx2.Response:
         """Send the request without exposing the PAT or error response body to the SDK."""
@@ -56,13 +62,12 @@ class GatewayTransport(httpx2.AsyncBaseTransport):
         request.headers[ATTRIBUTION_HEADER] = TOGO_ML_APP_ID
         request.headers[ML_APP_TAG_HEADER] = TOGO_ML_APP_ID
         replayable = isinstance(request.stream, httpx2.ByteStream)
-        probe_token = self._token_for_probe() if self._token_for_probe is not None else None
         # Keep retries here: the SDK treats even Gateway auth exceptions as retryable connection errors.
-        max_retries = MAX_TRANSIENT_RETRIES if replayable and probe_token is None else 0
+        max_retries = MAX_TRANSIENT_RETRIES if replayable else 0
         retries_taken = 0
         refreshed = False
         while True:
-            token = probe_token if probe_token is not None else await self._tokens.token_for(self._provider)
+            token = await self._tokens.token_for(self._provider, startup=self._startup)
             try:
                 response = await self._send(request, token)
             except AgentConnectionError:
@@ -71,7 +76,7 @@ class GatewayTransport(httpx2.AsyncBaseTransport):
                 delay = _retry_delay(retries_taken)
             else:
                 status = response.status_code
-                if status == 401 and probe_token is None and replayable and not refreshed:
+                if status == 401 and replayable and not refreshed:
                     self._tokens.reject(token)
                     await response.aclose()
                     refreshed = True
@@ -82,14 +87,11 @@ class GatewayTransport(httpx2.AsyncBaseTransport):
                     or response.headers.get("x-should-retry") == "false"
                 ):
                     break
-                delay = _retry_delay(retries_taken, response.headers)
+                delay = _retry_delay(retries_taken, response.headers, max_retry_after=self._max_retry_after)
                 await response.aclose()
             await sleep(delay)
             retries_taken += 1
 
-        if status == 401 and probe_token is not None:
-            await response.aclose()
-            raise ModelAccessError(401)
         if 200 <= status < 300:
             return response
         if status == 401:
@@ -98,7 +100,7 @@ class GatewayTransport(httpx2.AsyncBaseTransport):
         await response.aclose()
         if status == 401:
             if replayable:
-                raise gateway_refresh_error(RefreshFailureCause.REPLACEMENT_REJECTED)
+                raise gateway_refresh_error(RefreshFailureCause.REPLACEMENT_REJECTED, startup=self._startup)
             raise GatewayAuthError(f"AI Gateway denied access (HTTP 401). {REPLACE_PAT_HELP}")
         if status == 403:
             raise GatewayAuthError(
@@ -122,9 +124,11 @@ class GatewayTransport(httpx2.AsyncBaseTransport):
             request.headers.pop("Authorization", None)
 
 
-def _retry_delay(retries_taken: int, headers: httpx2.Headers | None = None) -> float:
+def _retry_delay(
+    retries_taken: int, headers: httpx2.Headers | None = None, *, max_retry_after: float = MAX_RETRY_AFTER
+) -> float:
     if headers is not None and (delay := _retry_after(headers)) > 0:
-        return min(delay, MAX_RETRY_AFTER)
+        return min(delay, max_retry_after)
     return min(0.5 * 2**retries_taken, 8.0) * (1 - 0.25 * random())
 
 

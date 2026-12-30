@@ -1,0 +1,17 @@
+[
+    {
+        "agent_version": "7.88.0",
+        "integration": "Crossplane",
+        "check": "crossplane.openmetrics.health",
+        "statuses": [
+            "ok",
+            "critical"
+        ],
+        "groups": [
+            "host",
+            "endpoint"
+        ],
+        "name": "Crossplane OpenMetrics endpoint health",
+        "description": "Returns `CRITICAL` if the Agent is unable to connect to the Crossplane OpenMetrics endpoint, otherwise returns `OK`."
+    }
+]

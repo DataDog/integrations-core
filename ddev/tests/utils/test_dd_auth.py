@@ -85,7 +85,7 @@ async def test_dd_auth_extracts_only_the_pat_from_piped_output(process, monkeypa
 
     assert token == "ddpat_developer"
     args, kwargs = asyncio.create_subprocess_exec.call_args
-    assert args == ("/auth-bin/dd-auth", "--output")
+    assert args == ("/auth-bin/dd-auth", "--output", "--domain", "app.datadoghq.com")
     assert kwargs["stdin"] == asyncio.subprocess.DEVNULL
     assert kwargs["stdout"] == kwargs["stderr"] == asyncio.subprocess.PIPE
     assert {"DD_AUTH_DOMAIN", "DD_AUTH_SHELL", "DD_AUTH_PAT_CACHE_DURATION"}.isdisjoint(kwargs["env"])
@@ -105,9 +105,8 @@ async def test_dd_auth_bypasses_cache_only_when_it_returns_the_rejected_pat(proc
 
     assert token == "ddpat_new"
     commands = [call.args for call in asyncio.create_subprocess_exec.call_args_list]
-    assert commands == [("/auth-bin/dd-auth", "--output")] + (
-        [("/auth-bin/dd-auth", "--output", "--no-cache")] if cached_pat == "ddpat_rejected" else []
-    )
+    command = ("/auth-bin/dd-auth", "--output", "--domain", "app.datadoghq.com")
+    assert commands == [command] + ([(*command, "--no-cache")] if cached_pat == "ddpat_rejected" else [])
 
 
 @pytest.mark.parametrize(

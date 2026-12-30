@@ -6,7 +6,15 @@
 import pytest
 
 from datadog_checks.nutanix import NutanixCheck
-from tests.constants import HOST_NAME, HOST_TAGS, UBUNTU_VM_NAME, UBUNTU_VM_TAGS
+from tests.constants import (
+    CLUSTER_ID,
+    HOST_ID,
+    HOST_NAME,
+    HOST_TAGS,
+    UBUNTU_VM_ID,
+    UBUNTU_VM_NAME,
+    UBUNTU_VM_TAGS,
+)
 
 pytestmark = [pytest.mark.unit]
 
@@ -114,33 +122,32 @@ def test_category_tags_with_prefix_for_system_and_user_types(dd_run_check, aggre
 
 
 RESOURCE_ID_METRICS = ("nutanix.cluster.count", "nutanix.host.count", "nutanix.vm.count")
-
-# extId values of the cluster, host, and ubuntu-vm served by mock_http_get (see conftest.py).
-CLUSTER_ID = "00064715-c043-5d8f-ee4b-176ec875554d"
-HOST_ID = "d8787814-4fe8-4ba5-931f-e1ee31c294a6"
-UBUNTU_VM_ID = "7b9d5b24-b99a-4c62-516c-0fe0c20411dd"
+RESOURCE_ID_TAG_PREFIXES = ("ntnx_cluster_id:", "ntnx_host_id:", "ntnx_vm_id:")
 
 
-def test_resource_ids_not_collected_by_default(dd_run_check, aggregator, mock_instance, mock_http_get, datadog_agent):
-    check = NutanixCheck('nutanix', {}, [mock_instance])
+def test_resource_ids_not_collected_when_disabled(
+    dd_run_check, aggregator, mock_instance, mock_http_get, datadog_agent
+):
+    instance = mock_instance.copy()
+    instance['collect_resource_ids_as_tags'] = False
+
+    check = NutanixCheck('nutanix', {}, [instance])
     dd_run_check(check)
 
     for metric_name in RESOURCE_ID_METRICS:
         assert aggregator.metrics(metric_name), f"{metric_name} was not emitted"
         for metric in aggregator.metrics(metric_name):
-            id_tags = [t for t in metric.tags if t.startswith(("ntnx_cluster_id:", "ntnx_host_id:", "ntnx_vm_id:"))]
-            assert not id_tags, f"{metric_name} should not have resource id tags by default, found: {id_tags}"
+            id_tags = [t for t in metric.tags if t.startswith(RESOURCE_ID_TAG_PREFIXES)]
+            assert not id_tags, f"{metric_name} should not have resource id tags when disabled, found: {id_tags}"
 
     # Id tags must not leak into the separate external-tags submission path either.
-    datadog_agent.assert_external_tags(HOST_NAME, {'nutanix': HOST_TAGS})
-    datadog_agent.assert_external_tags(UBUNTU_VM_NAME, {'nutanix': UBUNTU_VM_TAGS})
+    for hostname, tags in ((HOST_NAME, HOST_TAGS), (UBUNTU_VM_NAME, UBUNTU_VM_TAGS)):
+        tags_without_ids = [t for t in tags if not t.startswith(RESOURCE_ID_TAG_PREFIXES)]
+        datadog_agent.assert_external_tags(hostname, {'nutanix': tags_without_ids})
 
 
-def test_resource_ids_collected_when_enabled(dd_run_check, aggregator, mock_instance, mock_http_get, datadog_agent):
-    instance = mock_instance.copy()
-    instance['collect_resource_ids_as_tags'] = True
-
-    check = NutanixCheck('nutanix', {}, [instance])
+def test_resource_ids_collected_by_default(dd_run_check, aggregator, mock_instance, mock_http_get, datadog_agent):
+    check = NutanixCheck('nutanix', {}, [mock_instance])
     dd_run_check(check)
 
     aggregator.assert_metric_has_tag("nutanix.cluster.count", f"ntnx_cluster_id:{CLUSTER_ID}")
@@ -157,17 +164,8 @@ def test_resource_ids_collected_when_enabled(dd_run_check, aggregator, mock_inst
     aggregator.assert_metric_has_tag("nutanix.vm.status", f"ntnx_vm_id:{UBUNTU_VM_ID}")
 
     # Id tags also propagate to host-level external tags (separate submission path).
-    datadog_agent.assert_external_tags(
-        HOST_NAME,
-        {'nutanix': HOST_TAGS + [f"ntnx_cluster_id:{CLUSTER_ID}", f"ntnx_host_id:{HOST_ID}"]},
-    )
-    datadog_agent.assert_external_tags(
-        UBUNTU_VM_NAME,
-        {
-            'nutanix': UBUNTU_VM_TAGS
-            + [f"ntnx_vm_id:{UBUNTU_VM_ID}", f"ntnx_host_id:{HOST_ID}", f"ntnx_cluster_id:{CLUSTER_ID}"]
-        },
-    )
+    datadog_agent.assert_external_tags(HOST_NAME, {'nutanix': HOST_TAGS})
+    datadog_agent.assert_external_tags(UBUNTU_VM_NAME, {'nutanix': UBUNTU_VM_TAGS})
 
 
 def test_invalid_hostname_transform_raises_error(dd_run_check, mock_instance):

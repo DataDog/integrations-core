@@ -2,6 +2,12 @@
 
 <!-- towncrier release notes start -->
 
+## 10.0.1 / 2026-12-22
+
+***Fixed***:
+
+* Make HTTP requests through the backend-neutral HTTP client. ([#26273](https://github.com/DataDog/integrations-core/pull/26273))
+
 ## 10.0.0 / 2026-11-25
 
 ***Changed***:

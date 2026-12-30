@@ -2,13 +2,23 @@
 # All rights reserved
 # Licensed under a 3-clause BSD style license (see LICENSE)
 
+import datetime
 import os
+import ssl
 from collections import OrderedDict, deque
 from collections.abc import Iterable, Iterator, Mapping
+from contextlib import contextmanager
 from http.client import responses as http_reasons
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from threading import Thread
 from typing import Any
 
 import requests
+from cryptography import x509
+from cryptography.hazmat.primitives import hashes, serialization
+from cryptography.hazmat.primitives.asymmetric import rsa
+from cryptography.x509.oid import NameOID
 from requests.adapters import HTTPAdapter
 
 from datadog_checks.base.utils.http import RequestsWrapper
@@ -148,3 +158,67 @@ def get_wire_headers(http, url='http://example.com/hello', **options):
     http.get(url, persist=True, **options)
 
     return transport.requests[0].headers
+
+
+def private_key():
+    return rsa.generate_private_key(public_exponent=65537, key_size=2048)
+
+
+def cert_name(common_name):
+    return x509.Name([x509.NameAttribute(NameOID.COMMON_NAME, common_name)])
+
+
+def cert_builder(subject, issuer, key):
+    now = datetime.datetime.now(datetime.timezone.utc)
+    return (
+        x509.CertificateBuilder()
+        .subject_name(subject)
+        .issuer_name(issuer)
+        .public_key(key.public_key())
+        .serial_number(x509.random_serial_number())
+        .not_valid_before(now - datetime.timedelta(days=1))
+        .not_valid_after(now + datetime.timedelta(days=30))
+    )
+
+
+@contextmanager
+def run_server(server):
+    thread = Thread(target=server.serve_forever)
+    thread.daemon = True
+    thread.start()
+    try:
+        yield server
+    finally:
+        server.shutdown()
+        thread.join()
+        server.server_close()
+
+
+def write_cert(path, cert):
+    path.write_bytes(cert.public_bytes(serialization.Encoding.PEM))
+
+
+def self_signed_tls_server(
+    tmp_path: Path, handler: type[BaseHTTPRequestHandler]
+) -> tuple[ThreadingHTTPServer, str, list[bool]]:
+    """Create a loopback TLS listener and return its leaf fingerprint and handshake observations."""
+    handshakes: list[bool] = []
+    key = private_key()
+    name = cert_name('self-signed TLS fixture')
+    certificate = cert_builder(name, name, key).sign(key, hashes.SHA256())
+    cert_path, key_path = tmp_path / 'certificate.pem', tmp_path / 'key.pem'
+    write_cert(cert_path, certificate)
+    key_path.write_bytes(
+        key.private_bytes(
+            serialization.Encoding.PEM,
+            serialization.PrivateFormat.PKCS8,
+            serialization.NoEncryption(),
+        )
+    )
+    ssl_context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    ssl_context.load_cert_chain(cert_path, key_path)
+    ssl_context.sni_callback = lambda *args: handshakes.append(True)
+    server = ThreadingHTTPServer(('127.0.0.1', 0), handler)
+    server.socket = ssl_context.wrap_socket(server.socket, server_side=True)
+    fingerprint = certificate.fingerprint(hashes.SHA1()).hex().upper()
+    return server, fingerprint, handshakes

@@ -1,0 +1,1 @@
+Use REST for `clouds.yaml` configurations. Measurements OpenStack omits no longer produce placeholder zeros.

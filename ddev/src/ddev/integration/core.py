@@ -193,10 +193,9 @@ class Integration:
         if (self.path / 'manifest.json').is_file():
             return True
 
-        # If the manifest.json file is not present check the respository configuration to
-        # get the is_integration flag for this particular integration.
-        # If the folder is not listed, it is assumed to be an integration.
-        return cast(bool, self.repo_config.get(f'/overrides/is-integration/{self.name}', default=True))
+        from jsonpointer import escape
+
+        return cast(bool, self.repo_config.get(f'/overrides/is-integration/{escape(self.name)}', default=True))
 
     @cached_property
     def has_metrics(self) -> bool:

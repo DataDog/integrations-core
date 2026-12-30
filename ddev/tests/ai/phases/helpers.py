@@ -17,6 +17,7 @@ from ddev.ai.react.process import ReActProcess
 from ddev.ai.run_events import RunEvents
 from ddev.ai.runtime.agent_log import AgentLogger
 from ddev.ai.runtime.checkpoints import CheckpointManager
+from ddev.ai.runtime.run_paths import RunPaths
 from ddev.ai.tools.registry import ToolRegistry
 from ddev.event_bus.orchestrator import BaseMessage
 from tests.ai.config.utils import make_agent_config
@@ -168,8 +169,8 @@ def make_agent_phase(
         checkpoint=checkpoint,
         context_compact_threshold_pct=context_compact_threshold_pct,
     )
-    checkpoint_manager = CheckpointManager(flow_dir / "checkpoints.yaml")
-    run_logger = AgentLogger(checkpoint_manager.root)
+    checkpoint_manager = CheckpointManager(RunPaths(flow_dir))
+    run_logger = AgentLogger(RunPaths(flow_dir).agent_logs_dir)
     events = RunEvents()
     run_logger.subscribe(events)
     context = FlowContext(

@@ -16,7 +16,7 @@ from copy import deepcopy
 from functools import partial
 from hashlib import sha256
 from types import MethodType
-from typing import TYPE_CHECKING, Any, cast
+from typing import TYPE_CHECKING, Any, Callable, cast
 from urllib.parse import quote, urljoin, urlparse, urlunparse
 
 import lazy_loader
@@ -38,6 +38,7 @@ from .headers import get_default_headers, update_headers
 from .headers import get_header as get_header_value
 from .headers import set_header as set_header_value
 from .http_exceptions import (
+    HTTPClientInvalidURLError,
     HTTPClientLineTooLongError,
     HTTPClientRequestError,
     HTTPClientSSLError,
@@ -511,9 +512,14 @@ def _refuse_uds_redirects(session: requests.Session) -> None:
 class RequestsWrapper(object):
     __slots__ = (
         '_agnostic',
+        '_auth_token_validator',
         '_session',
         '_trust_env',
         '_https_adapters',
+        '_tls_server_name',
+        '_tls_verify_proxy',
+        '_tls_client_cert_error',
+        '_tls_server_fingerprint',
         'tls_use_host_header',
         'ignore_tls_warning',
         'log_requests',
@@ -540,8 +546,19 @@ class RequestsWrapper(object):
         *,
         agnostic=False,
         aia_chasing_max_depth: int = DEFAULT_AIA_CHASING_MAX_DEPTH,
+        tls_server_name: str | None = None,
+        tls_verify_proxy: bool = False,
+        tls_client_cert_error: type[Exception] | None = None,
+        tls_server_fingerprint: str | None = None,
+        auth_token_validator: Callable[[Any], None] | None = None,
     ):
+        if tls_server_fingerprint is not None and not re.fullmatch(r'[0-9a-fA-F]{40}', tls_server_fingerprint):
+            raise ValueError('TLS server fingerprint must contain 40 hexadecimal digits')
+        self._tls_server_fingerprint = tls_server_fingerprint
         self._agnostic = agnostic
+        self._tls_server_name = tls_server_name
+        self._tls_verify_proxy = tls_verify_proxy
+        self._tls_client_cert_error = tls_client_cert_error
         self.logger = logger or LOGGER
         default_fields = dict(STANDARD_FIELDS)
 
@@ -733,6 +750,15 @@ class RequestsWrapper(object):
         else:
             self.auth_token_handler = None
 
+        # Runs right before the auth token is first read: by then the Agent has assigned the check's config
+        # provider, which is not yet known when the client is built in `__init__`. Cleared only after it
+        # passes, so a rejected token is validated again, never read, on the next request. It receives the
+        # resolved value, which a remapper can supply from another field or a default.
+        if auth_token_validator is not None and config['auth_token'] is not None:
+            self._auth_token_validator = partial(auth_token_validator, config['auth_token'])
+        else:
+            self._auth_token_validator = None
+
         # Context managers that should wrap all requests
         self.request_hooks = []
 
@@ -819,6 +845,19 @@ class RequestsWrapper(object):
         return self._request('options', url, options)
 
     def _request(self, method, url, options):
+        pinned = self._tls_server_fingerprint is not None
+        if pinned:
+            if not url.startswith('https://'):
+                raise HTTPClientInvalidURLError('A pinned TLS request requires HTTPS')
+            if self.auth_token_handler is not None:
+                raise HTTPClientRequestError('A pinned TLS request cannot use a separate auth token handler')
+            if options.get('cert') is not None or any(
+                self.tls_config.get(key) is not None
+                for key in ('tls_cert', 'tls_private_key', 'tls_private_key_password')
+            ):
+                raise HTTPClientRequestError('A pinned TLS request cannot use a client certificate or private key')
+            # Keep credential-bearing requests on the direct pinned connection only.
+            options.update(allow_redirects=False, proxies={}, persist=False)
         if self.log_requests:
             self.logger.debug('Sending %s request to %s', method.upper(), url)
 
@@ -848,6 +887,10 @@ class RequestsWrapper(object):
                 stack.enter_context(hook())
 
             session = self.session if persist else self._create_session()
+            if pinned:
+                stack.callback(session.close)
+                session.trust_env = False
+                session.proxies = {}
             if url.startswith('https'):
                 self._mount_https_adapter(session, ChainMap(get_tls_config_from_options(new_options), self.tls_config))
             request_method = getattr(session, method)
@@ -888,7 +931,7 @@ class RequestsWrapper(object):
             try:
                 response = request_method(url, **new_options)
             except SSLError as e:
-                if self.aia_chasing_max_depth <= 0:
+                if self._tls_server_fingerprint is not None or self.aia_chasing_max_depth <= 0:
                     raise e
                 self.logger.debug(
                     'AIA chasing: request to `%s` failed with an SSLError (%s); attempting to recover missing '
@@ -1059,9 +1102,12 @@ class RequestsWrapper(object):
         """
         Initializes requests.Session and configures it with a UDS Adapter and options coming from user's config.
 
-        We leave it to callers to mount any HTTPS adapters if necessary.
+        Callers can override the HTTPS adapter to apply origin TLS settings.
         """
         session = requests.Session()
+        if self._tls_verify_proxy:
+            session.mount('http://', requests_adapter.HTTPSProxyTLSAdapter())
+            session.mount('https://', requests_adapter.HTTPSProxyTLSAdapter())
         if self.options['auth'] is suppress_default_auth:
             _suppress_netrc_auth(session)
         # Enable Unix Domain Socket (UDS) support.
@@ -1086,6 +1132,10 @@ class RequestsWrapper(object):
 
     def handle_auth_token(self, **request):
         if self.auth_token_handler is not None:
+            if self._auth_token_validator is not None:
+                self._auth_token_validator()
+                # The config cannot change, so one successful validation covers every later read.
+                self._auth_token_validator = None
             with self._translate_errors():
                 self.auth_token_handler.poll(**request)
 
@@ -1102,7 +1152,12 @@ class RequestsWrapper(object):
         tls_config_key = TlsConfig(**tls_config)
         if tls_config_key not in self._https_adapters:
             self._https_adapters[tls_config_key] = requests_adapter.create_https_adapter(
-                tls_config, use_host_header=self.tls_use_host_header
+                tls_config,
+                use_host_header=self.tls_use_host_header,
+                server_name=self._tls_server_name,
+                verify_proxy=self._tls_verify_proxy,
+                client_cert_error=self._tls_client_cert_error,
+                tls_server_fingerprint=self._tls_server_fingerprint,
             )
 
         session.mount('https://', self._https_adapters[tls_config_key])
@@ -1116,13 +1171,30 @@ def create_http_client(
     *,
     agnostic: bool = False,
     aia_chasing_max_depth: int = DEFAULT_AIA_CHASING_MAX_DEPTH,
+    tls_server_name: str | None = None,
+    tls_verify_proxy: bool = False,
+    tls_client_cert_error: type[Exception] | None = None,
+    tls_server_fingerprint: str | None = None,
+    auth_token_validator: Callable[[Any], None] | None = None,
 ) -> HTTPClient:
     """Construct the HTTP client, using the backend-neutral contract when agnostic is set.
 
-    Set `aia_chasing_max_depth` to `0` to disable Authority Information Access (AIA) issuer lookups after a TLS error.
+    See [Advanced TLS options](https://datadoghq.dev/integrations-core/developer/base/http/#advanced-tls-options)
+    for TLS verification, certificate pinning, and issuer lookup settings.
+    `auth_token_validator` is called with the resolved `auth_token` before the token is first read.
     """
     return RequestsWrapper(
-        instance or {}, init_config, remapper, logger, agnostic=agnostic, aia_chasing_max_depth=aia_chasing_max_depth
+        instance or {},
+        init_config,
+        remapper,
+        logger,
+        agnostic=agnostic,
+        aia_chasing_max_depth=aia_chasing_max_depth,
+        tls_server_name=tls_server_name,
+        tls_verify_proxy=tls_verify_proxy,
+        tls_client_cert_error=tls_client_cert_error,
+        tls_server_fingerprint=tls_server_fingerprint,
+        auth_token_validator=auth_token_validator,
     )
 
 

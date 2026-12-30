@@ -17,16 +17,18 @@ jobs:
   check_comment:
     runs-on: ubuntu-latest
     # Process every issue comment, and comments on pull requests only when they carry
-    # the waiting on author label: the author replying to their PR removes the label
-    # (like on issues), without running the job on the whole PR comment traffic.
+    # the waiting on author or pending label: the author replying to their PR, or a
+    # Datadog member answering an external one, removes the label (like on issues),
+    # without running the job on the whole PR comment traffic.
     if: >-
       github.event.issue.pull_request == null ||
-      contains(github.event.issue.labels.*.name, 'waiting on author')
+      contains(github.event.issue.labels.*.name, 'waiting on author') ||
+      contains(github.event.issue.labels.*.name, 'pending')
     permissions:
       id-token: write # Required for OIDC token federation with dd-octo-sts
     steps:
       - name: Get GitHub token via dd-octo-sts
-        uses: DataDog/dd-octo-sts-action@96a25462dbcb10ebf0bfd6e2ccc917d2ab235b9a # v1.0.4
+        uses: DataDog/dd-octo-sts-action@c85802a58e202b7e764b5441e4378c76043c8108 # v1.0.5
         id: octo-sts
         with:
           scope: DataDog/integrations-core

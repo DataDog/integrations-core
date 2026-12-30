@@ -2,6 +2,14 @@
 
 <!-- towncrier release notes start -->
 
+## 23.15.3 / 2026-12-22
+
+***Fixed***:
+
+* Pre-aggregate columns, indexes, and foreign keys per table in Postgres schema collection to eliminate Cartesian row multiplication and reduce temp-file spills. ([#25655](https://github.com/DataDog/integrations-core/pull/25655))
+* Join `pg_database` by OID and pass `pd.oid` to `pg_database_size` in instance metrics. ([#26339](https://github.com/DataDog/integrations-core/pull/26339))
+* Filter template databases via `datistemplate` across Postgres collectors and remove `template0` and `template1` from default exclude and ignore lists. ([#26340](https://github.com/DataDog/integrations-core/pull/26340))
+
 ## 23.15.2 / 2026-12-07
 
 ***Fixed***:

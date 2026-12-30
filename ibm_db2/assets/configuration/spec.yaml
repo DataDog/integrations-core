@@ -83,6 +83,66 @@ files:
           type: boolean
           example: false
           display_default: false
+      - name: index_metrics
+        display_priority: 0
+        description: |
+          Configure collection of per-index metrics for scans, index-only scans, key updates, and estimated size.
+          See the integration documentation for the required grants.
+        options:
+          - name: enabled
+            description: Enable collection of index metrics.
+            value:
+              type: boolean
+              example: true
+              display_default: true
+            fleet_configurable: false
+          - name: collection_interval
+            hidden: true
+            description: Set the index metrics collection interval in seconds. Defaults to 5 minutes.
+            value:
+              type: number
+              minimum: 1
+              example: 300
+              display_default: 300
+            fleet_configurable: false
+          - name: limit
+            description: Set the maximum number of indexes to collect. Defaults to 1000.
+            value:
+              type: integer
+              exclusiveMinimum: 0
+              example: 1000
+              display_default: 1000
+            fleet_configurable: false
+      - name: table_metrics
+        display_priority: 0
+        description: |
+          Configure collection of per-table activity and estimated size and row count.
+          See the integration documentation for the required grants.
+        options:
+          - name: enabled
+            description: Enable collection of table metrics.
+            value:
+              type: boolean
+              example: false
+              display_default: false
+            fleet_configurable: false
+          - name: collection_interval
+            hidden: true
+            description: Set the table metrics collection interval in seconds. Defaults to 5 minutes.
+            value:
+              type: number
+              minimum: 1
+              example: 300
+              display_default: 300
+            fleet_configurable: false
+          - name: limit
+            description: Set the maximum number of tables to collect. Defaults to 300.
+            value:
+              type: integer
+              exclusiveMinimum: 0
+              example: 300
+              display_default: 300
+            fleet_configurable: false
       - name: collect_schemas
         fleet_configurable: true
         description: |
@@ -267,6 +327,27 @@ files:
               minimum: 1
               default: 10
               example: 10
+
+      - name: execution_plans
+        description: Configure opt-in DBM execution plan collection from the package cache.
+        fleet_configurable: true
+        options:
+          - name: enabled
+            description: |
+              Collect cached execution plans. Disabled by default. Requires `dbm: true` and query metrics.
+            fleet_configurable: true
+            value:
+              type: boolean
+              example: false
+          - name: explain_schema
+            description: |
+              Schema containing the Db2 explain tables. If unset, Db2 searches the monitoring user's schema
+              followed by SYSTOOLS. Use the exact catalog spelling, including case.
+            fleet_configurable: true
+            value:
+              type: string
+              example: DATADOG
+              display_default: null
 
       - template: instances/db
         overrides:

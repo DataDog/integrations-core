@@ -62,6 +62,22 @@ files:
         enum:
         - guest_agent
         - proxmox_name
+    - name: node_hostname_suffix
+      fleet_configurable: true
+      description: |
+        The check appends this suffix verbatim to each Proxmox node name, with no separator.
+        For a fully qualified domain name, include the leading dot. For example, `.site1.example.com`
+        turns `hv01` into `hv01.site1.example.com`.
+
+        Proxmox reports node names without their domain, so nodes with the same short name in different
+        clusters report to the same Datadog host. Use this option to keep them apart, or to match the hostname
+        reported by an Agent running on the node.
+
+        The suffix also applies to the node `hostname` property of `resource_filters`.
+      value:
+        type: string
+        example: .<DOMAIN>
+        display_default: ""
     - name: resource_filters
       display_priority: 1
       description: |

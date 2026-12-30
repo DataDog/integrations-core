@@ -2,6 +2,21 @@
 
 <!-- towncrier release notes start -->
 
+## 11.0.0 / 2026-12-22
+
+***Changed***:
+
+* Bump minimum version of base check to 38.11.0. ([#26143](https://github.com/DataDog/integrations-core/pull/26143))
+
+***Added***:
+
+* When a legacy Prometheus scrape times out waiting for response headers, the check now reports `gitlab.prometheus_endpoint_up` as CRITICAL. ([#26143](https://github.com/DataDog/integrations-core/pull/26143))
+* Use the backend-neutral HTTP client, so HTTP requests and their errors no longer depend on `requests`. ([#26143](https://github.com/DataDog/integrations-core/pull/26143))
+
+***Fixed***:
+
+* Document the `target_info` option in the configuration example. ([#26208](https://github.com/DataDog/integrations-core/pull/26208))
+
 ## 10.5.1 / 2026-11-25
 
 ***Fixed***:

@@ -11,6 +11,10 @@ if TYPE_CHECKING:
 
 
 def check_instance(config: InstanceConfig) -> InstanceConfig:
+    for name, options in (('index_metrics', config.index_metrics), ('table_metrics', config.table_metrics)):
+        if options is not None and options.collection_interval is not None:
+            if not math.isfinite(options.collection_interval):
+                raise ValueError(f'{name}.collection_interval must be finite')
     if config.collect_schemas is None or config.collect_schemas.collection_interval is None:
         return config
     interval = config.collect_schemas.collection_interval

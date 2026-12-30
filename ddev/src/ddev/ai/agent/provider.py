@@ -4,7 +4,7 @@
 
 from __future__ import annotations
 
-from typing import TYPE_CHECKING, Any, NamedTuple, Protocol
+from typing import TYPE_CHECKING, Any, Protocol
 
 from ddev.ai.agent.base import BaseAgent
 from ddev.ai.config.models import AgentConfig
@@ -13,14 +13,6 @@ from ddev.ai.tools.registry import ToolRegistry
 if TYPE_CHECKING:
     from ddev.ai.model_catalog import Route
     from ddev.ai.runtime.connections import RouteConnection
-
-
-class ModelAccessCheck(NamedTuple):
-    """Startup probe status and whether the response named the requested model."""
-
-    status: int
-    requested_model: str
-    model_confirmed: bool
 
 
 class AgentProvider(Protocol):
@@ -38,10 +30,6 @@ class AgentProvider(Protocol):
 
     def for_run(self, connection: RouteConnection) -> AgentProvider:
         """Bind the adapter to a run without changing the configuration registry."""
-        ...
-
-    async def check_access(self, agent_config: AgentConfig) -> ModelAccessCheck:
-        """Probe access to the configured model without exposing credentials or response bodies."""
         ...
 
     async def close(self) -> None:

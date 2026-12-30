@@ -47,9 +47,9 @@ class TestResolvePackages:
     all_packages = ["mysql", "postgres", "redis"]
 
     def test_json_array(self):
-        packages, mode = resolve_packages('["postgres","mysql"]', all_packages=self.all_packages)
-        assert packages == ["postgres", "mysql"]
-        assert mode == 'manual (["postgres","mysql"])'
+        packages, mode = resolve_packages('["postgres","mysql","postgres"]', all_packages=self.all_packages)
+        assert packages == ["mysql", "postgres"]
+        assert mode == 'manual (["mysql","postgres"])'
 
     def test_auto_detect(self):
         tags = ["postgres-1.0.0", "redis-2.0.0"]

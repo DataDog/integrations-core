@@ -2,22 +2,25 @@
 # All rights reserved
 # Licensed under a 3-clause BSD style license (see LICENSE)
 
-from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Protocol
 
 import httpx2
 
 from ddev.ai.model_catalog import Route
+from ddev.ai.runtime.gateway_auth import GatewayTokenProducer
 from ddev.ai.runtime.gateway_transport import (
     ATTRIBUTION_HEADER,
     CREDENTIAL_HEADERS,
     GATEWAY_BASE_URL,
+    MAX_RETRY_AFTER,
     ML_APP_TAG_HEADER,
     PROVIDER_HEADER,
     GatewayTransport,
 )
 from ddev.ai.runtime.tokens import TokenProducer
+
+CATALOG_MAX_RETRY_AFTER = 1.0
 
 
 @dataclass(frozen=True)
@@ -26,6 +29,25 @@ class DirectAuthScheme:
 
     header: str
     prefix: str = ""
+
+
+@dataclass(frozen=True)
+class RunRoute:
+    """Record the route requested in config and the route fixed at startup for the whole run.
+
+    The routes differ only on fallback; the reason is shown in the run log and TUI.
+    """
+
+    requested: Route
+    effective: Route
+    fallback_reason: str | None = None
+
+    def describe(self) -> str:
+        """Summarize the route choice without including credentials."""
+        description = f"Requested route: {self.requested}; effective route: {self.effective}."
+        if self.fallback_reason:
+            return f"{description} {self.fallback_reason} AI Gateway model availability was not checked."
+        return description
 
 
 class RouteConnection(Protocol):
@@ -54,33 +76,34 @@ class GatewayConnection:
 
     def __init__(
         self,
-        tokens: TokenProducer,
+        tokens: GatewayTokenProducer,
         *,
         transport: httpx2.AsyncBaseTransport | None = None,
-        token_for_probe: Callable[[], str] | None = None,
     ) -> None:
         self._tokens = tokens
         self._transport = transport
-        self._probe_token = token_for_probe
-
-    def finish_startup(self) -> None:
-        self._probe_token = None
-
-    def _token_for_probe(self) -> str | None:
-        return self._probe_token() if self._probe_token is not None else None
 
     def base_url(self, protocol: str) -> str:
         return GATEWAY_BASE_URL
 
     def transport(self, provider: str, *, direct_auth: DirectAuthScheme) -> httpx2.AsyncBaseTransport:
+        return self._authenticated_transport(provider, direct_auth.header)
+
+    def catalog_transport(self) -> httpx2.AsyncBaseTransport:
+        return self._authenticated_transport("", "authorization", max_retry_after=CATALOG_MAX_RETRY_AFTER, startup=True)
+
+    def _authenticated_transport(
+        self, provider: str, direct_auth_header: str, *, max_retry_after: float = MAX_RETRY_AFTER, startup: bool = False
+    ) -> httpx2.AsyncBaseTransport:
         if self._transport is None:
             self._transport = httpx2.AsyncHTTPTransport(trust_env=False)
         return GatewayTransport(
             self._tokens,
             self._transport,
             provider=provider,
-            direct_auth_header=direct_auth.header,
-            token_for_probe=self._token_for_probe,
+            direct_auth_header=direct_auth_header,
+            max_retry_after=max_retry_after,
+            startup=startup,
         )
 
     async def aclose(self) -> None:

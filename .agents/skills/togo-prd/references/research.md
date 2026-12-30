@@ -52,6 +52,10 @@ with no instructions on how to use them.
 - Pin a link to a version when its content depends on one: a source link uses the release tag, not
   the default branch; versioned docs use the version the PRD targets.
 - Prefer official docs and source. Do not cite blogs, forums, or mirrors.
+- Check the docs site's `robots.txt` rules for `User-agent: *`. For a disallowed path, also link an
+  allowed, version-matched official copy. If none exists, note that in the PRD.
+- When the vendor publishes the same page in a public source repository, also link its
+  release-tagged raw copy next to the docs link. Open it without credentials.
 
 ## Similar integrations
 

@@ -172,6 +172,19 @@ instances:
     #
     # hostname_source: guest_agent
 
+    ## @param node_hostname_suffix - string - optional - default: 
+    ## The check appends this suffix verbatim to each Proxmox node name, with no separator.
+    ## For a fully qualified domain name, include the leading dot. For example, `.site1.example.com`
+    ## turns `hv01` into `hv01.site1.example.com`.
+    ##
+    ## Proxmox reports node names without their domain, so nodes with the same short name in different
+    ## clusters report to the same Datadog host. Use this option to keep them apart, or to match the hostname
+    ## reported by an Agent running on the node.
+    ##
+    ## The suffix also applies to the node `hostname` property of `resource_filters`.
+    #
+    # node_hostname_suffix: .<DOMAIN>
+
     ## @param collected_task_types - list of strings - optional - default: ['qmstart', 'qmstop', 'qmshutdown', 'qmreboot', 'qmigrate', 'qmsuspend', 'vzstart', 'vzshutdown', 'vzsuspend', 'startall', 'stopall', 'suspendall', 'aptupdate']
     ## Which Proxmox task types to collect.
     ##

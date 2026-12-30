@@ -2,6 +2,17 @@
 
 <!-- towncrier release notes start -->
 
+## 16.0.0 / 2026-12-22
+
+***Changed***:
+
+* Upgrade `pymysql` to 1.2.4, enabling TLS by default on TCP connections when advertised by the server and requiring TLS whenever any `ssl` option is configured. Servers with incompatible legacy TLS (such as MySQL 5.7 yaSSL) must set `ssl.mode: disabled` to opt out; Unix socket connections remain plaintext by default. ([#26335](https://github.com/DataDog/integrations-core/pull/26335))
+
+***Fixed***:
+
+* Consolidate MySQL check and DBM async job connections behind a unified connection manager. ([#26238](https://github.com/DataDog/integrations-core/pull/26238))
+* Drop torn null-digest rows from `events_statements_summary_by_digest` and include `query_signature` in digest state keys to prevent counter compounding. ([#26320](https://github.com/DataDog/integrations-core/pull/26320))
+
 ## 15.25.0 / 2026-11-25
 
 ***Added***:
