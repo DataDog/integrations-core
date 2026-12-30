@@ -9,6 +9,7 @@ import pytest
 
 from datadog_checks.base.stubs.http import FakeHTTPClient, FakeHTTPResponse
 from datadog_checks.nutanix import NutanixCheck
+from datadog_checks.nutanix.infrastructure_monitor import InfrastructureMonitor
 
 from .conftest import json_response
 
@@ -709,3 +710,48 @@ def test_pending_subtask_events_follow_collect_subtasks(
         dd_run_check(check)
 
     assert len(_task_events(aggregator)) == expected_events
+
+
+@pytest.mark.parametrize(
+    "resource_filters",
+    [
+        pytest.param([], id="no-filter"),
+        pytest.param(
+            [{"resource": "cluster", "property": "name", "patterns": ["^datadog-nutanix-dev$"]}], id="cluster-name-filter"
+        ),
+    ],
+)
+@mock.patch("datadog_checks.nutanix.activity_monitor.get_current_datetime")
+def test_task_age_series_survives_a_failed_cluster_discovery(
+    get_current_datetime, dd_run_check, aggregator, instance, tasks_api, mocker, resource_filters
+):
+    """A transient cluster listing failure must not close a stuck task's series and restart it untagged,
+    which would resolve and re-alert cluster-grouped monitors. A task first seen during the outage has
+    no cluster name to tag with yet, so it starts untagged."""
+    instance["resource_filters"] = resource_filters
+    check = NutanixCheck("nutanix", {}, [instance])
+    list_clusters = mocker.spy(InfrastructureMonitor, "_list_clusters")
+    tasks_api.tasks = [_task("stuck", "RUNNING", 40, clusterExtIds=[CLUSTER_ID])]
+    get_current_datetime.return_value = NOW
+    dd_run_check(check)
+    [first] = aggregator.metrics("nutanix.task.age")
+
+    aggregator.reset()
+    list_clusters.side_effect = RuntimeError("cluster listing failed")
+    tasks_api.tasks.append(_task("new", "RUNNING", 40, clusterExtIds=[CLUSTER_ID]))
+    get_current_datetime.return_value = NOW + timedelta(minutes=10)
+    dd_run_check(check)
+    assert [(m.value, m.tags) for m in aggregator.metrics("nutanix.task.age") if "ntnx_task_id:stuck" in m.tags] == [
+        (7800, first.tags)
+    ]
+    if not resource_filters:
+        [new] = [m for m in aggregator.metrics("nutanix.task.age") if "ntnx_task_id:new" in m.tags]
+        assert not any(t.startswith("ntnx_cluster_name:") for t in new.tags)
+
+    aggregator.reset()
+    list_clusters.side_effect = None
+    get_current_datetime.return_value = NOW + timedelta(minutes=20)
+    dd_run_check(check)
+    assert [(m.value, m.tags) for m in aggregator.metrics("nutanix.task.age") if "ntnx_task_id:stuck" in m.tags] == [
+        (8400, first.tags)
+    ]
