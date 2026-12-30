@@ -15,6 +15,7 @@ from .metrics import (
     ZTUNNEL_METRICS,
     construct_metrics_config,
 )
+from .traffic import TrafficScraper
 
 
 class IstioCheckV2(OpenMetricsBaseCheckV2):
@@ -46,6 +47,20 @@ class IstioCheckV2(OpenMetricsBaseCheckV2):
             self._parse_sidecar_config(istiod_endpoint, istiod_namespace)
         else:
             raise ConfigurationError(f"Invalid istio_mode '{istio_mode}'. Must be either 'sidecar' or 'ambient'.")
+
+        if self._collects_traffic():
+            if not self.instance.get('kubernetes_traffic_pod_name'):
+                raise ConfigurationError(
+                    '`kubernetes_traffic_pod_name` is required when `collect_kubernetes_traffic` is enabled.'
+                )
+            if istio_mode == 'ambient' and ztunnel_endpoint and waypoint_endpoint:
+                raise ConfigurationError(
+                    '`collect_kubernetes_traffic` describes a single proxy pod. '
+                    'Configure `ztunnel_endpoint` and `waypoint_endpoint` in separate instances.'
+                )
+
+    def _collects_traffic(self) -> bool:
+        return is_affirmative(self.instance.get('collect_kubernetes_traffic', False))
 
     def _parse_sidecar_config(self, istiod_endpoint, istiod_namespace):
         """Parse configuration for sidecar mode (traditional Istio deployment)."""
@@ -111,7 +126,13 @@ class IstioCheckV2(OpenMetricsBaseCheckV2):
         return config
 
     def create_scraper(self, config):
-        return OpenMetricsCompatibilityScraper(self, self.get_config_with_defaults(config))
+        endpoint = config['openmetrics_endpoint']
+        config = self.get_config_with_defaults(config)
+        if self._collects_traffic() and endpoint != self.instance.get('istiod_endpoint'):
+            return TrafficScraper(
+                self, config, scrapes_endpoint_pod=endpoint == self.instance.get('istio_mesh_endpoint')
+            )
+        return OpenMetricsCompatibilityScraper(self, config)
 
     def get_config_with_defaults(self, config):
         return ChainMap(config, {'metrics': config.pop('metrics'), 'namespace': config.pop('namespace')})

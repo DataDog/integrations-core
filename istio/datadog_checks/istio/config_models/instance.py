@@ -128,6 +128,7 @@ class InstanceConfig(BaseModel):
     collect_counters_with_distributions: Optional[bool] = None
     collect_histogram_buckets: Optional[bool] = None
     collect_histograms_as_distributions: Optional[bool] = None
+    collect_kubernetes_traffic: Optional[bool] = None
     connect_timeout: Optional[float] = None
     disable_generic_tags: Optional[bool] = None
     empty_default_hostname: Optional[bool] = None
@@ -158,6 +159,11 @@ class InstanceConfig(BaseModel):
     kerberos_hostname: Optional[str] = None
     kerberos_keytab: Optional[str] = None
     kerberos_principal: Optional[str] = None
+    kubernetes_traffic_collapse_client: Optional[bool] = None
+    kubernetes_traffic_collect_sizes: Optional[bool] = None
+    kubernetes_traffic_max_series: Optional[int] = Field(None, ge=1)
+    kubernetes_traffic_pod_name: Optional[str] = None
+    kubernetes_traffic_pod_uid: Optional[str] = None
     label_joins: Optional[LabelJoins] = None
     label_to_hostname: Optional[str] = None
     labels_mapper: Optional[MappingProxyType[str, Any]] = None

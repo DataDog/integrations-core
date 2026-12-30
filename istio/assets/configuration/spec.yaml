@@ -76,6 +76,61 @@ files:
             display_default: null
             example: http://istio-proxy.istio-system:15020/stats/prometheus
             type: string
+        - name: collect_kubernetes_traffic
+          description: |
+            Also collect the `kubernetes.traffic.*` metrics from the proxies: requests, durations and TCP connections,
+            with the client and server workloads and who caused each error. The `istio.*` metrics do not change.
+            Requires `use_openmetrics` and `kubernetes_traffic_pod_name`.
+
+            The number of series grows with the number of workload pairs and proxy pods. Start with a few workloads.
+
+            If the proxies expose a `response_code_details` label, it is used to find the source of errors
+            and is not added as a tag to the `istio.*` metrics.
+          fleet_configurable: true
+          value:
+            type: boolean
+            example: false
+        - name: kubernetes_traffic_pod_name
+          description: |
+            Name of the pod of the scraped proxy, added as `pod_name` to the `kubernetes.traffic.*` metrics only.
+            Without it, the replicas of a workload overwrite each other. With Autodiscovery, use `%%kube_pod_name%%`.
+          fleet_configurable: true
+          value:
+            type: string
+            display_default: null
+            example: "%%kube_pod_name%%"
+        - name: kubernetes_traffic_pod_uid
+          description: |
+            UID of the pod of the scraped proxy. Used to find the kind of its workload, such as `deployment`,
+            which Istio does not report. With Autodiscovery, use `%%kube_pod_uid%%`.
+          fleet_configurable: true
+          value:
+            type: string
+            display_default: null
+            example: "%%kube_pod_uid%%"
+        - name: kubernetes_traffic_collect_sizes
+          description: Also collect `kubernetes.traffic.request.size` and `kubernetes.traffic.response.size`.
+          fleet_configurable: true
+          value:
+            type: boolean
+            example: false
+        - name: kubernetes_traffic_max_series
+          description: |
+            Maximum number of `kubernetes.traffic.*` series to submit for each proxy. What is above the limit
+            is counted in `kubernetes.traffic.series_overflow`.
+          fleet_configurable: true
+          value:
+            type: integer
+            example: 2000
+            minimum: 1
+        - name: kubernetes_traffic_collapse_client
+          description: |
+            Remove the `client_*` tags from the `kubernetes.traffic.*` series that have `reporter:server`,
+            to reduce the number of series.
+          fleet_configurable: true
+          value:
+            type: boolean
+            example: false
         - template: instances/openmetrics
           overrides:
             openmetrics_endpoint.required: false

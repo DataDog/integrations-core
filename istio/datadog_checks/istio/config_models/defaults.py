@@ -48,6 +48,10 @@ def instance_collect_histograms_as_distributions():
     return False
 
 
+def instance_collect_kubernetes_traffic():
+    return False
+
+
 def instance_disable_generic_tags():
     return False
 
@@ -90,6 +94,18 @@ def instance_kerberos_delegate():
 
 def instance_kerberos_force_initiate():
     return False
+
+
+def instance_kubernetes_traffic_collapse_client():
+    return False
+
+
+def instance_kubernetes_traffic_collect_sizes():
+    return False
+
+
+def instance_kubernetes_traffic_max_series():
+    return 2000
 
 
 def instance_log_requests():

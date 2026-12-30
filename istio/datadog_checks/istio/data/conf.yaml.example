@@ -93,6 +93,47 @@ instances:
     #
     # istio_mesh_endpoint: http://istio-proxy.istio-system:15020/stats/prometheus
 
+    ## @param collect_kubernetes_traffic - boolean - optional - default: false
+    ## Also collect the `kubernetes.traffic.*` metrics from the proxies: requests, durations and TCP connections,
+    ## with the client and server workloads and who caused each error. The `istio.*` metrics do not change.
+    ## Requires `use_openmetrics` and `kubernetes_traffic_pod_name`.
+    ##
+    ## The number of series grows with the number of workload pairs and proxy pods. Start with a few workloads.
+    ##
+    ## If the proxies expose a `response_code_details` label, it is used to find the source of errors
+    ## and is not added as a tag to the `istio.*` metrics.
+    #
+    # collect_kubernetes_traffic: false
+
+    ## @param kubernetes_traffic_pod_name - string - optional
+    ## Name of the pod of the scraped proxy, added as `pod_name` to the `kubernetes.traffic.*` metrics only.
+    ## Without it, the replicas of a workload overwrite each other. With Autodiscovery, use `%%kube_pod_name%%`.
+    #
+    # kubernetes_traffic_pod_name: '%%kube_pod_name%%'
+
+    ## @param kubernetes_traffic_pod_uid - string - optional
+    ## UID of the pod of the scraped proxy. Used to find the kind of its workload, such as `deployment`,
+    ## which Istio does not report. With Autodiscovery, use `%%kube_pod_uid%%`.
+    #
+    # kubernetes_traffic_pod_uid: '%%kube_pod_uid%%'
+
+    ## @param kubernetes_traffic_collect_sizes - boolean - optional - default: false
+    ## Also collect `kubernetes.traffic.request.size` and `kubernetes.traffic.response.size`.
+    #
+    # kubernetes_traffic_collect_sizes: false
+
+    ## @param kubernetes_traffic_max_series - integer - optional - default: 2000
+    ## Maximum number of `kubernetes.traffic.*` series to submit for each proxy. What is above the limit
+    ## is counted in `kubernetes.traffic.series_overflow`.
+    #
+    # kubernetes_traffic_max_series: 2000
+
+    ## @param kubernetes_traffic_collapse_client - boolean - optional - default: false
+    ## Remove the `client_*` tags from the `kubernetes.traffic.*` series that have `reporter:server`,
+    ## to reduce the number of series.
+    #
+    # kubernetes_traffic_collapse_client: false
+
     ## @param raw_metric_prefix - string - optional
     ## A prefix that is removed from all exposed metric names, if present.
     ## All configuration options will use the prefix-less name.

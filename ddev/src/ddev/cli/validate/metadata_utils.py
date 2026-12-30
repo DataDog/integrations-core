@@ -411,7 +411,17 @@ VALID_UNIT_NAMES = {
     'investigation',
 }
 
-ALLOWED_PREFIXES = ('system.', 'jvm.', 'http.', 'datadog.', 'sftp.', 'process.', 'runtime.', 'otelcol_')
+ALLOWED_PREFIXES = (
+    'system.',
+    'jvm.',
+    'http.',
+    'datadog.',
+    'sftp.',
+    'process.',
+    'runtime.',
+    'otelcol_',
+    'kubernetes.traffic.',
+)
 PROVIDER_INTEGRATIONS = {'openmetrics', 'prometheus'}
 
 MAX_DESCRIPTION_LENGTH = 400

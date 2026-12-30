@@ -68,6 +68,23 @@ instances:
 
 Customize this file with any additional configurations. See the [sample istio.d/conf.yaml][8] for all available configuration options.
 
+##### Kubernetes traffic metrics
+
+The `kubernetes.traffic.*` metrics describe the requests and TCP connections that Istio proxies handle. They identify the client and server workloads and who caused each error. They are off by default and do not change the `istio.*` metrics.
+
+To collect them, add these options to the instance in the custom `istio.yaml` file:
+
+```yaml
+    collect_kubernetes_traffic: true
+    kubernetes_traffic_pod_name: "%%kube_pod_name%%"
+    kubernetes_traffic_pod_uid: "%%kube_pod_uid%%"
+```
+
+- **Always filter by `reporter`.** The proxies of both ends can count the same request. Use `reporter:client` for what callers experience, and `reporter:server` to separate app errors from proxy errors.
+- **Find who caused an error with `error_source` and `error_reason`.** By default, Istio does not tell whether a proxy or the app sent a 401 or 403, so these have `error_source:unknown`. To tell them apart, expose Envoy's `response_code_details` as a label of the `REQUEST_COUNT` metric with an [Istio `Telemetry` resource][34].
+- **Use `reporter:client` for gRPC error rates.** Without `response_code_details`, the server's proxy reports a gRPC call that a policy denied as a success.
+- **Check the number of series before a wide rollout.** It grows with the number of workload pairs and proxy pods. Each proxy is limited by `kubernetes_traffic_max_series`.
+
 ##### Control plane configuration
 To monitor the Istio control plane and report the `mixer`, `galley`, `pilot`, and `citadel` metrics, configure the Agent to monitor the `istiod` deployment with one of the following Autodiscovery options:
 
@@ -344,3 +361,4 @@ Additional helpful documentation, links, and articles:
 [31]: https://docs.datadoghq.com/security/application_security/setup/istio/?source=istio-tile-setup
 [32]: https://www.datadoghq.com/blog/app-api-protection-envoy-istio-nginx-haproxy/
 [33]: https://docs.datadoghq.com/containers/guide/configure-autodiscovery-with-the-datadoginstrumentation-crd/
+[34]: https://istio.io/latest/docs/tasks/observability/metrics/telemetry-api/
