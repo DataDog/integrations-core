@@ -145,6 +145,14 @@ class TestRemapper:
         message = "Using HTTP option 'tls_verify' in preference to legacy alias 'disable_ssl_validation'."
         assert (message in caplog.messages) == alias_is_set
 
+    def test_remapping_option_to_itself_does_not_log_alias_precedence(self, caplog: pytest.LogCaptureFixture):
+        remapper = {'timeout': {'name': 'timeout', 'default': 5}}
+        with caplog.at_level(logging.DEBUG):
+            http = RequestsWrapper({'timeout': 7}, {}, remapper)
+
+        assert http.options['timeout'] == (7, 7)
+        assert not any('in preference to legacy alias' in message for message in caplog.messages)
+
     def test_unknown_name_default(self, caplog: pytest.LogCaptureFixture):
         remapper = {'verify_tls': {'name': 'verify', 'default': False}}
         with caplog.at_level(logging.DEBUG):

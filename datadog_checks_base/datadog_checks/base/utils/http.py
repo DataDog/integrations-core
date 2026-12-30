@@ -552,7 +552,7 @@ def resolve_http_config(instance: dict, init_config: dict, remapper: dict | None
 
         # Ignore remapped fields if the standard one is already used
         if field in instance:
-            if remapped_field in instance:
+            if remapped_field != field and remapped_field in instance:
                 LOGGER.debug('Using HTTP option %r in preference to legacy alias %r.', field, remapped_field)
             continue
 
