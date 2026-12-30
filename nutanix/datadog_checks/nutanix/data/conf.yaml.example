@@ -177,14 +177,14 @@ instances:
     # collect_subtasks: false
 
     ## @param max_activity_lookback_seconds - integer - optional
-    ## Optional maximum age, in seconds, of events, tasks, and audits collected on a single run.
+    ## The maximum age, in seconds, of events, tasks, and audits to collect on each run.
     ## Older items are skipped. Must be between 1 and 64800 (18 hours).
-    ## When unset, collection resumes from the last collected item, up to 18 hours back, because
+    ## When unset, collection resumes from the last collected item, up to 18 hours back.
     ## Datadog does not accept events older than 18 hours
     ## (https://docs.datadoghq.com/api/latest/events/post-an-event/).
-    ## Recommended for HA deployments, where a standby Agent taking over resumes from its own
-    ## stale cursor and re-sends events, and for long Agent outages, so the first run does not
-    ## submit the whole backlog at once.
+    ## Use this option in high-availability (HA) deployments, where a standby Agent that takes
+    ## over can resend events that the primary Agent already submitted. It also limits the
+    ## backlog that the first run submits after a long Agent outage.
     #
     # max_activity_lookback_seconds: <MAX_ACTIVITY_LOOKBACK_SECONDS>
 
