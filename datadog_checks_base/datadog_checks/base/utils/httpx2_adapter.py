@@ -440,7 +440,8 @@ class HTTPX2Wrapper:
         if not isinstance(auth_type, str) or (auth_type := auth_type.lower()) not in ('basic', 'digest'):
             raise ConfigurationError('httpx2 supports only Basic and Digest authentication')
         username, password = config['username'], config['password']
-        if auth_type == 'digest' or username is not None or password is not None:
+        has_credentials = username is not None and password is not None
+        if auth_type == 'digest' or has_credentials:
             if not all(isinstance(value, (str, bytes)) for value in (username, password)):
                 raise ConfigurationError(f'httpx2 {auth_type.title()} authentication requires a username and password')
 
@@ -448,7 +449,7 @@ class HTTPX2Wrapper:
         self.options['auth'] = (
             httpx2.DigestAuth(username, password)
             if auth_type == 'digest'
-            else ((username, password) if username is not None else None)
+            else ((username, password) if has_credentials else None)
         )
         self._persistent_defaults: dict[str, Any] = {}
         self.tls_config = {key: value for key, value in config.items() if key.startswith('tls_')}

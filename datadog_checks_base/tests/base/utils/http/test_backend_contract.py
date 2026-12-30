@@ -566,6 +566,17 @@ def test_unsupported_proxy_fails_before_connecting(scheme: str, monkeypatch: pyt
         check.http.close()
 
 
+@pytest.mark.parametrize('credential', ['username', 'password'])
+@pytest.mark.parametrize('backend', ['requests', 'httpx2'])
+def test_incomplete_basic_credentials_leave_requests_unauthenticated(credential: str, backend: str, endpoint: str):
+    check = NeutralCheck('test', {}, [{'http_backend': backend, 'skip_proxy': True, credential: 'fixture'}])
+    try:
+        with check.http.get(f'{endpoint}/final') as response:
+            assert 'Authorization' not in response.json()
+    finally:
+        check.http.close()
+
+
 @pytest.mark.usefixtures('forbid_requests_session')
 def test_digest_auth_challenge_uses_selected_backend(endpoint: str):
     check = NeutralCheck(
