@@ -55,6 +55,10 @@ nutanix.host.overall_memory_usage,gauge,,,,Overall memory usage on the host.,0,n
 nutanix.host.status,gauge,,,,"Host node status. 0: Normal, 1: Warning, 2: Critical.",0,nutanix,status,,
 nutanix.host.storage_capacity,gauge,,,,Total storage capacity of the host.,0,nutanix,capacity,,
 nutanix.host.storage_usage,gauge,,,,Storage usage on the host.,0,nutanix,usage,,
+nutanix.task.queued,gauge,,task,,"Number of Prism Central tasks in the QUEUED state, per cluster and operation. A task linked to several clusters counts once in each.",0,nutanix,tasks queued,,"ntnx_cluster_name,ntnx_task_operation"
+nutanix.task.queued.max_age,gauge,,second,,"Seconds since the oldest queued Prism Central task was created, per cluster and operation. Measured with the Agent's clock.",-1,nutanix,oldest queued task age,,"ntnx_cluster_name,ntnx_task_operation"
+nutanix.task.running,gauge,,task,,"Number of Prism Central tasks in the RUNNING state, per cluster and operation. A task linked to several clusters counts once in each.",0,nutanix,tasks running,,"ntnx_cluster_name,ntnx_task_operation"
+nutanix.task.running.max_age,gauge,,second,,"Seconds since the oldest running Prism Central task started (or was created, if it has no start time), per cluster and operation. Measured with the Agent's clock.",-1,nutanix,oldest running task age,,"ntnx_cluster_name,ntnx_task_operation"
 nutanix.vm.controller.avg_io_latency_micros,gauge,,microsecond,,Average I/O latency of the VM storage controller.,0,nutanix,avg_io_latency_micros,,
 nutanix.vm.controller.avg_read_io_latency_micros,gauge,,microsecond,,Average read I/O latency of the VM storage controller.,0,nutanix,avg_read_io_latency_micros,,
 nutanix.vm.controller.avg_read_io_size_kb,gauge,,kilobyte,,Average read I/O size for the VM storage controller.,0,nutanix,avg_read_io_size_kb,,

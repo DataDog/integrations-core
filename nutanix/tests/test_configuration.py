@@ -7,6 +7,7 @@ import pytest
 
 from datadog_checks.nutanix import NutanixCheck
 from tests.constants import HOST_NAME, HOST_TAGS, UBUNTU_VM_NAME, UBUNTU_VM_TAGS
+from tests.metrics import TASK_METRICS
 
 pytestmark = [pytest.mark.unit]
 
@@ -34,7 +35,7 @@ def test_events_disabled_no_events_collected(dd_run_check, aggregator, mock_inst
         assert not event_type_tags, f"Should not have event type, found: {event_type_tags}"
 
 
-def test_tasks_disabled_no_task_events_collected(dd_run_check, aggregator, mock_instance, mock_http_get):
+def test_tasks_disabled_no_task_events_or_metrics_collected(dd_run_check, aggregator, mock_instance, mock_http_get):
     instance = mock_instance.copy()
     instance['collect_tasks'] = False
 
@@ -45,6 +46,9 @@ def test_tasks_disabled_no_task_events_collected(dd_run_check, aggregator, mock_
         tags = event.get('tags', [])
         task_type_tags = [tag for tag in tags if tag.startswith('ntnx_type:task')]
         assert not task_type_tags, f"Should not have task type, found: {task_type_tags}"
+
+    for name in TASK_METRICS:
+        aggregator.assert_metric(name, count=0)
 
 
 def test_audits_disabled_no_audit_events_collected(dd_run_check, aggregator, mock_instance, mock_http_get):
