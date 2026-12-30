@@ -2,6 +2,7 @@
 # All rights reserved
 # Licensed under a 3-clause BSD style license (see LICENSE)
 
+import datetime
 import time
 from unittest.mock import MagicMock, Mock, patch
 
@@ -120,8 +121,9 @@ def test_aws_token_provider_initialization_without_role_arn():
 
 
 @patch('datadog_checks.postgres.connection_pool.time.time')
+@patch('datadog_checks.postgres.aws.create_rds_client')
 @patch('datadog_checks.postgres.aws.generate_rds_iam_token')
-def test_aws_fetch_token_with_role_arn(mock_generate_token, mock_time):
+def test_aws_fetch_token_with_role_arn(mock_generate_token, mock_create_client, mock_time):
     """Test AWS token fetching with role_arn."""
     mock_time.return_value = 1000.0
     mock_generate_token.return_value = "aws_token_123"
@@ -144,12 +146,15 @@ def test_aws_fetch_token_with_role_arn(mock_generate_token, mock_time):
         username="testuser",
         region="us-east-1",
         role_arn="arn:aws:iam::123456789012:role/test-role",
+        client=mock_create_client.return_value,
     )
+    mock_create_client.assert_called_once_with("us-east-1", role_arn="arn:aws:iam::123456789012:role/test-role")
 
 
 @patch('datadog_checks.postgres.connection_pool.time.time')
+@patch('datadog_checks.postgres.aws.create_rds_client')
 @patch('datadog_checks.postgres.aws.generate_rds_iam_token')
-def test_aws_fetch_token_without_role_arn(mock_generate_token, mock_time):
+def test_aws_fetch_token_without_role_arn(mock_generate_token, mock_create_client, mock_time):
     """Test AWS token fetching without role_arn."""
     mock_time.return_value = 1000.0
     mock_generate_token.return_value = "aws_token_456"
@@ -161,8 +166,182 @@ def test_aws_fetch_token_without_role_arn(mock_generate_token, mock_time):
     assert token == "aws_token_456"
     assert expires_at == 1900.0
     mock_generate_token.assert_called_once_with(
-        host="test-host", port=5432, username="testuser", region="us-east-1", role_arn=None
+        host="test-host",
+        port=5432,
+        username="testuser",
+        region="us-east-1",
+        role_arn=None,
+        client=mock_create_client.return_value,
     )
+    mock_create_client.assert_called_once_with("us-east-1", role_arn=None)
+
+
+@patch('datadog_checks.postgres.aws.boto3.Session')
+def test_aws_token_provider_reuses_rds_client(mock_session_class):
+    """The boto3 session and RDS client are created once and reused across token refreshes."""
+    mock_client = mock_session_class.return_value.client.return_value
+    mock_client.generate_db_auth_token.side_effect = ["token_1", "token_2", "token_3"]
+
+    provider = AWSTokenProvider(host="test-host", port=5432, username="testuser", region="us-east-1")
+
+    tokens = []
+    for _ in range(3):
+        # Force a refresh on every call
+        provider._expires_at = 0.0
+        tokens.append(provider.get_token())
+
+    assert tokens == ["token_1", "token_2", "token_3"]
+    mock_session_class.assert_called_once_with(region_name="us-east-1")
+    mock_session_class.return_value.client.assert_called_once_with("rds")
+    assert mock_client.generate_db_auth_token.call_count == 3
+    mock_client.generate_db_auth_token.assert_called_with(DBHostname="test-host", Port=5432, DBUsername="testuser")
+
+
+@patch('datadog_checks.postgres.aws.boto3.client')
+def test_aws_token_provider_role_arn_refreshes_credentials(mock_boto3_client):
+    """
+    With role_arn, the cached RDS client uses refreshable assumed-role credentials:
+    the role is assumed again when the credentials expire, without creating a new RDS client.
+    """
+    now = datetime.datetime.now(datetime.timezone.utc)
+    mock_sts = mock_boto3_client.return_value
+    mock_sts.assume_role.side_effect = [
+        {
+            "Credentials": {
+                "AccessKeyId": "AKIDFIRST",
+                "SecretAccessKey": "secret1",
+                "SessionToken": "session1",
+                # botocore refreshes credentials that expire within 15 minutes (advisory) and must
+                # refresh those that expire within 10 minutes (mandatory). 5 minutes is inside the
+                # mandatory window, so the next use refreshes them. Update this if botocore changes
+                # its refresh windows.
+                "Expiration": now + datetime.timedelta(minutes=5),
+            }
+        },
+        {
+            "Credentials": {
+                "AccessKeyId": "AKIDSECOND",
+                "SecretAccessKey": "secret2",
+                "SessionToken": "session2",
+                "Expiration": now + datetime.timedelta(hours=1),
+            }
+        },
+    ]
+
+    provider = AWSTokenProvider(
+        host="test-host",
+        port=5432,
+        username="testuser",
+        region="us-east-1",
+        role_arn="arn:aws:iam::123456789012:role/test-role",
+    )
+    # The role is assumed lazily, not when the provider is built
+    assert mock_sts.assume_role.call_count == 0
+
+    tokens = []
+    for _ in range(3):
+        provider._expires_at = 0.0
+        tokens.append(provider.get_token())
+    rds_client = provider._rds_client
+
+    assert "AKIDFIRST" in tokens[0]
+    assert "AKIDSECOND" in tokens[1]
+    assert "AKIDSECOND" in tokens[2]
+    assert provider._rds_client is rds_client
+    mock_boto3_client.assert_called_once_with("sts")
+    assert mock_sts.assume_role.call_count == 2
+    mock_sts.assume_role.assert_called_with(
+        RoleArn="arn:aws:iam::123456789012:role/test-role", RoleSessionName="datadog-rds-iam-auth-session"
+    )
+
+
+def _assumed_role_credentials(access_key_id, expires_in):
+    return {
+        "Credentials": {
+            "AccessKeyId": access_key_id,
+            "SecretAccessKey": "secret",
+            "SessionToken": "session",
+            "Expiration": datetime.datetime.now(datetime.timezone.utc) + expires_in,
+        }
+    }
+
+
+@patch('datadog_checks.postgres.aws.boto3.client')
+def test_aws_token_provider_role_arn_retries_failed_assume_role(mock_boto3_client):
+    """A failed assume_role is retried on the next token refresh."""
+    mock_sts = mock_boto3_client.return_value
+    mock_sts.assume_role.side_effect = [
+        Exception("sts unavailable"),
+        _assumed_role_credentials("AKIDRETRY", datetime.timedelta(hours=1)),
+    ]
+
+    provider = AWSTokenProvider(
+        host="test-host",
+        port=5432,
+        username="testuser",
+        region="us-east-1",
+        role_arn="arn:aws:iam::123456789012:role/test-role",
+    )
+
+    with pytest.raises(Exception, match="sts unavailable"):
+        provider.get_token()
+    assert provider._rds_client is None
+
+    token = provider.get_token()
+
+    assert "AKIDRETRY" in token
+    assert mock_sts.assume_role.call_count == 2
+
+
+def test_aws_token_provider_recovers_when_credentials_appear(monkeypatch, tmp_path):
+    """
+    If no credentials are available when the client is created, the client is discarded
+    so that a later refresh picks up credentials once they are available.
+    """
+    from botocore.exceptions import NoCredentialsError
+
+    for var in (
+        "AWS_ACCESS_KEY_ID",
+        "AWS_SECRET_ACCESS_KEY",
+        "AWS_SESSION_TOKEN",
+        "AWS_PROFILE",
+        "AWS_DEFAULT_PROFILE",
+        "AWS_ROLE_ARN",
+        "AWS_WEB_IDENTITY_TOKEN_FILE",
+        "AWS_CONTAINER_CREDENTIALS_RELATIVE_URI",
+        "AWS_CONTAINER_CREDENTIALS_FULL_URI",
+    ):
+        monkeypatch.delenv(var, raising=False)
+    monkeypatch.setenv("AWS_SHARED_CREDENTIALS_FILE", str(tmp_path / "credentials"))
+    monkeypatch.setenv("AWS_CONFIG_FILE", str(tmp_path / "config"))
+    monkeypatch.setenv("AWS_EC2_METADATA_DISABLED", "true")
+
+    provider = AWSTokenProvider(host="test-host", port=5432, username="testuser", region="us-east-1")
+
+    with pytest.raises(NoCredentialsError):
+        provider.get_token()
+    assert provider._rds_client is None
+
+    monkeypatch.setenv("AWS_ACCESS_KEY_ID", "AKIDAPPEARED")
+    monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", "secret")
+
+    token = provider.get_token()
+
+    assert "AKIDAPPEARED" in token
+    assert provider._rds_client is not None
+
+
+@patch('datadog_checks.postgres.aws.boto3.Session')
+def test_generate_rds_iam_token_without_client(mock_session_class):
+    """generate_rds_iam_token still works standalone and creates its own client."""
+    from datadog_checks.postgres.aws import generate_rds_iam_token
+
+    mock_session_class.return_value.client.return_value.generate_db_auth_token.return_value = "standalone_token"
+
+    token = generate_rds_iam_token(host="test-host", port=5432, username="testuser", region="us-east-1")
+
+    assert token == "standalone_token"
+    mock_session_class.assert_called_once_with(region_name="us-east-1")
 
 
 def test_aws_token_provider_integration():
