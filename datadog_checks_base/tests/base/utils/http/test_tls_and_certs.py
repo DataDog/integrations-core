@@ -28,7 +28,7 @@ from datadog_checks.base.utils.http import RequestsWrapper, create_http_client, 
 from datadog_checks.base.utils.http_exceptions import HTTPClientRequestError, HTTPClientSSLError
 from datadog_checks.base.utils.kube_client import KubernetesClient, KubernetesConfigError
 from datadog_checks.base.utils.requests_adapter import HTTPSProxyTLSAdapter
-from datadog_checks.base.utils.tls import TlsConfig
+from datadog_checks.base.utils.tls import TlsConfig, create_ssl_context
 from datadog_checks.dev.utils import ON_WINDOWS
 
 from .common import cert_builder, cert_name, private_key, run_server, self_signed_tls_server, write_cert
@@ -44,6 +44,21 @@ AIA_GET_KWARGS = {
     'allow_redirects': False,
     'stream': True,
 }
+
+
+def test_tls_context_does_not_log_private_key_password(caplog: pytest.LogCaptureFixture):
+    password = 'synthetic-client-key-password'
+    config = {
+        'tls_verify': True,
+        'tls_cert': 'client.pem',
+        'tls_private_key': 'client.key',
+        'tls_private_key_password': password,
+    }
+    with mock.patch.object(ssl.SSLContext, 'load_cert_chain') as load_cert_chain, caplog.at_level(logging.DEBUG):
+        create_ssl_context(config)
+
+    load_cert_chain.assert_called_once_with('client.pem', keyfile='client.key', password=password)
+    assert password not in caplog.text
 
 
 @pytest.mark.parametrize('opt_out', [True, False], ids=['disabled', 'default'])
@@ -1185,8 +1200,6 @@ class TestAIAChasing:
         assert certs == []
 
     def test_fetched_intermediate_pem_loads_into_ssl_context(self):
-        from datadog_checks.base.utils.tls import create_ssl_context
-
         pem = http_module._der_to_pem(build_cert())
         # PEM output of fetched intermediates must be consumable as `tls_intermediate_ca_certs`.
         create_ssl_context({'tls_verify': True, 'tls_intermediate_ca_certs': (pem,)})
