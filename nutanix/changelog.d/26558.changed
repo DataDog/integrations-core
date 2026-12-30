@@ -1,0 +1,1 @@
+Send `ntnx_host_name` and `ntnx_host_id` on Nutanix VMs as host tags only, so a migrated VM no longer shows both its old and new host. List them in `excluded_host_tags` to send them as metric tags instead.
