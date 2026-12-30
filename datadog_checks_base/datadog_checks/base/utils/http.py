@@ -542,10 +542,18 @@ def resolve_http_config(instance: dict, init_config: dict, remapper: dict | None
 
         # Ignore fields we don't recognize
         if field not in STANDARD_FIELDS:
+            LOGGER.debug(
+                'Ignoring HTTP option remap from %r to %r: %r is not a standard HTTP option.',
+                remapped_field,
+                field,
+                field,
+            )
             continue
 
         # Ignore remapped fields if the standard one is already used
         if field in instance:
+            if remapped_field in instance:
+                LOGGER.debug('Using HTTP option %r in preference to legacy alias %r.', field, remapped_field)
             continue
 
         # Invert default booleans if need be
