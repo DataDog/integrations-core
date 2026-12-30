@@ -22,12 +22,6 @@ from datadog_checks.nutanix.utils import get_nested
 if TYPE_CHECKING:
     from datadog_checks.nutanix.check import NutanixCheck
 
-# Tags naming the Nutanix host a VM runs on, which change when the VM migrates. Metric tags change on the next
-# run, but the Agent sends host tags only every 10 minutes, so submitting these both ways puts both the old and
-# the new host on the VM's series after a migration. VMs submit them as host tags only, like vSphere's
-# `vsphere_host`; listing them in `excluded_host_tags` submits them as metric tags only instead.
-VM_PLACEMENT_TAG_KEYS = frozenset({"ntnx_host_name", "ntnx_host_id"})
-
 
 def _normalize_tag_value(value: object) -> str:
     """Lowercase ``value``; missing values fall back to ``$unknown`` (the API's spec sentinel)."""
@@ -80,7 +74,6 @@ class InfrastructureMonitor:
             )
         # Datadog lowercases tag keys, so users copy them from the UI in lowercase.
         self._excluded_host_tags = frozenset(key.lower() for key in excluded_keys)
-        self._vm_host_only_tag_keys = VM_PLACEMENT_TAG_KEYS - self._excluded_host_tags
         self.external_tags = []
         self.cluster_names = {}  # cluster_id -> cluster_name
         self.host_names = {}  # host_id -> host_name
@@ -255,12 +248,14 @@ class InfrastructureMonitor:
 
         display_hostname = self._transform_hostname(vm_name)
 
-        extracted_tags = self._extract_vm_tags(vm)
-        self._set_external_tags_for_host(display_hostname, self.check.base_tags + extracted_tags)
-        # Only the extracted tags are filtered, so a user-configured tag with the same key stays on the metrics.
-        metric_tags = self.check.base_tags + [
-            tag for tag in extracted_tags if tag.split(":", 1)[0] not in self._vm_host_only_tag_keys
-        ]
+        vm_tags, placement_tags = self._extract_vm_tags(vm)
+        self._set_external_tags_for_host(display_hostname, self.check.base_tags + vm_tags + placement_tags)
+        # Placement tags change when the VM migrates. Metric tags change on the next run, but the Agent sends host
+        # tags only every 10 minutes, so submitting them both ways puts the old and the new host on the VM's series.
+        # Like vSphere's `vsphere_host`, they are host tags only, unless `excluded_host_tags` makes them metric tags.
+        metric_tags = (
+            self.check.base_tags + vm_tags + [tag for tag in placement_tags if self._is_excluded_host_tag(tag)]
+        )
         self._report_vm_basic_metrics(vm, display_hostname, metric_tags)
         self._report_vm_stats(vm_id, display_hostname, metric_tags, vm_stats_dict, cluster_name)
         return True
@@ -572,8 +567,13 @@ class InfrastructureMonitor:
 
         return tags
 
-    def _extract_vm_tags(self, vm: dict) -> list[str]:
-        """Extract tags from a VM object."""
+    def _extract_vm_tags(self, vm: dict) -> tuple[list[str], list[str]]:
+        """Extract tags from a VM object.
+
+        Returns the VM's tags and, separately, the placement tags naming the Nutanix host it runs on. Keeping them
+        apart means a category tag that renders to the same key, such as a `host_name` category with
+        `prefix_category_tags`, is not treated as a placement tag.
+        """
         vm_name = vm.get("name")
         host_id = get_nested(vm, "host/extId")
         cluster_id = get_nested(vm, "cluster/extId")
@@ -589,10 +589,11 @@ class InfrastructureMonitor:
         if vm_name:
             tags.append(f"ntnx_vm_name:{vm_name}")
         tags.extend(self.check.extract_category_tags(vm))
+        placement_tags = []
         if collect_ids and host_id:
-            tags.append(f"ntnx_host_id:{host_id}")
+            placement_tags.append(f"ntnx_host_id:{host_id}")
         if host_id and host_id in self.host_names:
-            tags.append(f"ntnx_host_name:{self.host_names[host_id]}")
+            placement_tags.append(f"ntnx_host_name:{self.host_names[host_id]}")
         if collect_ids and cluster_id:
             tags.append(f"ntnx_cluster_id:{cluster_id}")
         if cluster_id and cluster_id in self.cluster_names:
@@ -600,12 +601,21 @@ class InfrastructureMonitor:
         tags.append(f"ntnx_is_agent_vm:{is_agent_vm}")
         tags.append(f"ntnx_power_state:{power_state}")
 
-        return tags
+        return tags, placement_tags
+
+    def _is_excluded_host_tag(self, tag: str) -> bool:
+        """Whether `excluded_host_tags` lists the tag's key, either as submitted or as Datadog shows it."""
+        key = tag.split(":", 1)[0]
+        if key.lower() in self._excluded_host_tags:
+            return True
+        # With `disable_generic_tags`, the base check renames keys such as `env` to `nutanix_env` on submission, and
+        # users copy the renamed key from Datadog.
+        return self.check.disable_generic_tags and self.check.degeneralise_tag(key).lower() in self._excluded_host_tags
 
     def _set_external_tags_for_host(self, hostname: str, tags: list[str]) -> None:
         """Set or update external tags for a host, leaving out tag keys listed in `excluded_host_tags`."""
         if self._excluded_host_tags:
-            tags = [tag for tag in tags if tag.split(":", 1)[0].lower() not in self._excluded_host_tags]
+            tags = [tag for tag in tags if not self._is_excluded_host_tag(tag)]
         for i, entry in enumerate(self.external_tags):
             if entry[0] == hostname:
                 self.external_tags[i] = (hostname, {self.check.__NAMESPACE__: tags})

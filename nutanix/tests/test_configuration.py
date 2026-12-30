@@ -7,6 +7,7 @@ import logging
 import pytest
 
 from datadog_checks.nutanix import NutanixCheck
+from datadog_checks.nutanix.infrastructure_monitor import InfrastructureMonitor
 from tests.constants import HOST_NAME, HOST_TAGS, UBUNTU_VM_NAME, UBUNTU_VM_TAGS, VM_HOST_NAME_TAG
 
 pytestmark = [pytest.mark.unit]
@@ -217,6 +218,42 @@ def test_excluded_host_tags_stay_on_metrics_only(dd_run_check, aggregator, mock_
             + [f"ntnx_vm_id:{UBUNTU_VM_ID}", f"ntnx_cluster_id:{CLUSTER_ID}"]
         },
     )
+
+
+def test_category_with_placement_tag_key_stays_on_vm_metrics(
+    dd_run_check, aggregator, mock_instance, mock_http_get, mocker
+):
+    # With `prefix_category_tags`, a category keyed `host_name` has the same key as the placement tag VMs send as a
+    # host tag only. It is a user's category, not the VM's placement, so it stays on VM metrics.
+    instance = mock_instance.copy()
+    instance['prefix_category_tags'] = True
+    list_categories = InfrastructureMonitor._list_categories
+
+    def rename_team_category(monitor):
+        return [{**c, "key": "host_name"} if c.get("key") == "Team" else c for c in list_categories(monitor)]
+
+    mocker.patch.object(InfrastructureMonitor, "_list_categories", rename_team_category)
+    check = NutanixCheck('nutanix', {}, [instance])
+    dd_run_check(check)
+
+    aggregator.assert_metric_has_tag("nutanix.vm.count", "ntnx_host_name:agent-integrations")
+
+
+@pytest.mark.parametrize("excluded_key", ["env", "nutanix_env"])
+def test_excluded_host_tags_match_keys_renamed_by_disable_generic_tags(
+    dd_run_check, mock_instance, mock_http_get, datadog_agent, excluded_key
+):
+    # `disable_generic_tags` submits `env` as `nutanix_env`, the key users see in Datadog, so either spelling works.
+    instance = mock_instance.copy()
+    instance['disable_generic_tags'] = True
+    instance['tags'] = ['env:production']
+    instance['excluded_host_tags'] = [excluded_key]
+
+    check = NutanixCheck('nutanix', {}, [instance])
+    dd_run_check(check)
+
+    datadog_agent.assert_external_tags(HOST_NAME, {'nutanix': HOST_TAGS})
+    datadog_agent.assert_external_tags(UBUNTU_VM_NAME, {'nutanix': UBUNTU_VM_TAGS + [VM_HOST_NAME_TAG]})
 
 
 def test_excluded_host_tags_warns_on_key_value_entries(dd_run_check, mock_instance, mock_http_get, caplog):
