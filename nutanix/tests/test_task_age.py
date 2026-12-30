@@ -717,7 +717,8 @@ def test_pending_subtask_events_follow_collect_subtasks(
     [
         pytest.param([], id="no-filter"),
         pytest.param(
-            [{"resource": "cluster", "property": "name", "patterns": ["^datadog-nutanix-dev$"]}], id="cluster-name-filter"
+            [{"resource": "cluster", "property": "name", "patterns": ["^datadog-nutanix-dev$"]}],
+            id="cluster-name-filter",
         ),
     ],
 )
