@@ -563,6 +563,44 @@ def test_table_collector_does_not_open_pre_2017_connection_for_modern_query() ->
     assert mapped_row["schemas"][0]["tables"][0]["columns"] == [{"name": "id"}]
 
 
+def test_table_collector_modern_query_orders_columns_by_position() -> None:
+    collector = create_schema_collector(
+        {STATIC_INFO_ENGINE_EDITION: ENGINE_EDITION_STANDARD, STATIC_INFO_MAJOR_VERSION: 14}
+    )
+    tables = collector._object_collectors[0]
+    main_cursor = mock.Mock()
+    mock_connections(collector._check, main_cursor, main_cursor)
+
+    with run_object_query(collector, tables, database_info()):
+        pass
+
+    tables_query = main_cursor.execute.call_args_list[1].args[0]
+    assert "ROW_NUMBER() OVER (ORDER BY c.column_id)) AS ordinal_position" in tables_query
+    # The sort has to be inside the JSON subquery to order the array it produces.
+    assert re.search(
+        r"WHERE c\.object_id = schema_tables\.table_id\s+ORDER BY c\.column_id\s+FOR JSON PATH", tables_query
+    )
+
+
+def test_table_collector_pre_2017_query_orders_columns_by_position() -> None:
+    collector = create_schema_collector(
+        {STATIC_INFO_ENGINE_EDITION: ENGINE_EDITION_STANDARD, STATIC_INFO_MAJOR_VERSION: 13}
+    )
+    tables = collector._object_collectors[0]
+    detail_cursor = mock.Mock()
+    configure_pre_2017_detail_cursor(detail_cursor)
+    mock_connections(collector._check, mock.Mock(), mock.Mock(), detail_cursor)
+    row = {"schema_name": "test_schema", "schema_id": 1, "owner_name": "dbo", "table_name": "table", "table_id": 101}
+
+    with run_object_query(collector, tables, database_info()):
+        tables._map_row(database_info(), row)
+
+    # The first statement on the detail cursor is USE; the columns query comes next.
+    columns_query = detail_cursor.execute.call_args_list[1].args[0]
+    assert "ROW_NUMBER() OVER (ORDER BY c.column_id)) AS ordinal_position" in columns_query
+    assert re.search(r"WHERE c\.object_id = 101\s+ORDER BY c\.column_id\s*$", columns_query)
+
+
 def test_view_collector_maps_view_metadata():
     check = create_mock_check()
     collector = SQLServerViewCollector(check, create_schema_collector_config(check))
