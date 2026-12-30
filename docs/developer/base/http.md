@@ -88,11 +88,19 @@ Some options can be set globally in `init_config` (with `instances` taking prece
 For complete documentation of every option, see the associated configuration templates for the
 [instances][config-spec-template-instances-http] and [init_config][config-spec-template-init-config-http] sections.
 
+### TLS issuer recovery
+
+The `aia_chasing_max_depth` argument limits how far a client follows Authority Information Access (AIA) issuer links after
+a TLS error. Omit it to keep the default depth. Use `self.create_http_client(aia_chasing_max_depth=0)` to return TLS errors
+without a separate connection to look for missing issuer certificates or a recovery retry. It does not disable TLS
+verification or change which certificates the client uses. This is a per-client argument, not an instance YAML setting.
+The `fake_http` fixture records explicit values in `created_clients` and records `None` if the check leaves the depth at
+its default.
+
 ### Advanced TLS options
 
-These keyword arguments are for base utilities that call the module-level
-`datadog_checks.base.utils.http.create_http_client` factory. They are not instance YAML settings, and
-`AgentCheck.create_http_client()` does not accept them. Pass `agnostic=True` to use the backend-neutral contract:
+Base utilities that construct their own clients can use `aia_chasing_max_depth` on the module-level factory too.
+Pass `agnostic=True` to use the backend-neutral contract:
 
 ```python
 from datadog_checks.base.utils.http import create_http_client
@@ -103,8 +111,9 @@ client = create_http_client({}, {}, agnostic=True, aia_chasing_max_depth=0)
 The `fake_http` fixture does not patch the module-level factory. Tests for a base utility that calls it directly should
 patch that utility's factory reference or exercise the real client.
 
-- **Issuer lookup depth.** `aia_chasing_max_depth` limits how far the client follows Authority Information Access (AIA)
-  issuer links after a TLS error. Set it to `0` to disable issuer lookups.
+The following additional keyword arguments are only for base utilities that call the module-level factory. They are not
+instance YAML settings, and `AgentCheck.create_http_client()` does not accept them.
+
 - **Origin TLS name.** `tls_server_name` overrides the origin's TLS name unless Host-header mode is in use.
 - **Proxy verification.** `tls_verify_proxy` verifies HTTPS proxies separately from the origin, using system trust.
 - **Client certificate errors.** `tls_client_cert_error` uses the supplied exception type for local client certificate

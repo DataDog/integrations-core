@@ -20,6 +20,7 @@ from requests import Response
 from requests.adapters import HTTPAdapter
 from requests.exceptions import SSLError
 
+from datadog_checks.base import AgentCheck
 from datadog_checks.base.stubs.http import FakeHTTPResponse
 from datadog_checks.base.utils import http as http_module
 from datadog_checks.base.utils import kube_client
@@ -43,6 +44,30 @@ AIA_GET_KWARGS = {
     'allow_redirects': False,
     'stream': True,
 }
+
+
+@pytest.mark.parametrize('opt_out', [True, False], ids=['disabled', 'default'])
+def test_check_http_client_issuer_recovery(opt_out: bool):
+    class HttpCheck(AgentCheck):
+        AGNOSTIC_HTTP_CLIENT = True
+
+    check = HttpCheck('test', {}, [{}])
+    client = check.create_http_client(aia_chasing_max_depth=0) if opt_out else check.create_http_client()
+    try:
+        with (
+            mock.patch('requests.Session.get', side_effect=SSLError('certificate verification failed')) as request,
+            mock.patch.object(RequestsWrapper, 'fetch_intermediate_certs', return_value=[]) as recover,
+        ):
+            with pytest.raises(HTTPClientSSLError, match='certificate verification failed'):
+                client.get('https://example.test:8443/')
+    finally:
+        client.close()
+
+    request.assert_called_once()
+    if opt_out:
+        recover.assert_not_called()
+    else:
+        recover.assert_called_once_with('example.test', 8443)
 
 
 def test_http_client_rejects_malformed_pin():
