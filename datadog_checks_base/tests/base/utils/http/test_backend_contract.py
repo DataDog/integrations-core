@@ -306,6 +306,12 @@ def test_redirect_preserves_history_and_persistent_cookie(client: HTTPClient, en
     assert 'Cookie' not in client.get(f'{endpoint}/final', persist=False).json()
 
 
+def test_redirect_can_be_disabled(client: HTTPClient, endpoint: str):
+    with client.get(f'{endpoint}/redirect', allow_redirects=False) as response:
+        assert response.status_code == 302
+        assert response.headers['Location'] == '/final'
+
+
 def test_stream_decodes_split_utf8(client: HTTPClient, endpoint: str):
     with client.get(f'{endpoint}/stream', stream=True) as response:
         assert list(response.iter_lines(chunk_size=2, decode_unicode=True)) == ['café', 'second', 'last']

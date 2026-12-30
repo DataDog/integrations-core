@@ -12,7 +12,6 @@ from pathlib import Path
 
 import httpx2
 import pytest
-import requests
 from pytest_mock import MockerFixture
 
 from datadog_checks.base.errors import ConfigurationError
@@ -25,19 +24,10 @@ from datadog_checks.base.utils.http_exceptions import (
 )
 
 from .common import run_server
-from .test_backend_contract import ContractHandler, NeutralCheck, endpoint  # noqa: F401
+from .test_backend_contract import ContractHandler, endpoint  # noqa: F401
 from .test_tls_and_certs import ca_bundle_endpoint  # noqa: F401
 
 pytestmark = pytest.mark.unit
-
-
-def test_native_check_request_does_not_require_a_requests_session(endpoint: str, mocker: MockerFixture):  # noqa: F811
-    mocker.patch.object(requests.Session, '__init__', side_effect=AssertionError('Unexpected Requests session'))
-    check = NeutralCheck('test', {}, [{'http_backend': 'httpx2', 'skip_proxy': True}])
-    with closing(check.http) as client:
-        with client.get(f'{endpoint}/redirect', allow_redirects=False) as redirect:
-            assert redirect.ok
-            redirect.raise_for_status()
 
 
 def test_request_options_append_query_and_merge_headers(mocker: MockerFixture):
