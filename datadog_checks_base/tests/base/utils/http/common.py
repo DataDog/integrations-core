@@ -182,8 +182,8 @@ def cert_builder(subject, issuer, key):
 
 
 @contextmanager
-def run_server(server):
-    thread = Thread(target=server.serve_forever)
+def run_server(server, *, poll_interval: float = 0.5):
+    thread = Thread(target=server.serve_forever, kwargs={'poll_interval': poll_interval})
     thread.daemon = True
     thread.start()
     try:

@@ -12,7 +12,7 @@ from collections.abc import Iterator
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from io import BytesIO, StringIO
 from socketserver import StreamRequestHandler, TCPServer
-from threading import Event, Thread
+from threading import Event
 
 import pytest
 import requests
@@ -113,15 +113,11 @@ def endpoint() -> Iterator[str]:
     class Handler(ContractHandler):
         release_body = Event()
 
-    with ThreadingHTTPServer(('127.0.0.1', 0), Handler) as server:
-        thread = Thread(target=server.serve_forever, kwargs={'poll_interval': 0.01}, daemon=True)
-        thread.start()
+    with run_server(ThreadingHTTPServer(('127.0.0.1', 0), Handler), poll_interval=0.01) as server:
         try:
             yield f'http://127.0.0.1:{server.server_port}'
         finally:
             Handler.release_body.set()
-            server.shutdown()
-            thread.join()
 
 
 @pytest.fixture(params=['requests', 'httpx2'])
