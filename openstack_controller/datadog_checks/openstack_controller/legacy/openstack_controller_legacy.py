@@ -618,9 +618,11 @@ class OpenStackControllerLegacyCheck(AgentCheck):
             # Let's populate it now
             try:
                 self.log.debug("Fetching scope for instance %s", self.instance_name)
-                # Named-cloud requests use the SDK's credentials and TLS, and its process-level proxy settings.
+                # Match the SDK's environment proxy routing and return TLS errors without issuer recovery.
                 http = (
-                    self.create_http_client(instance={}, init_config={'use_agent_proxy': False})
+                    self.create_http_client(
+                        instance={}, init_config={'use_agent_proxy': False}, aia_chasing_max_depth=0
+                    )
                     if instance_config.get('openstack_cloud_name') is not None
                     else self.http
                 )

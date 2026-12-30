@@ -18,6 +18,7 @@ from keystoneauth1.session import Session as KeystoneSession
 from openstack.config import loader
 from pytest_mock import MockerFixture
 from requests import PreparedRequest, Response, Session
+from requests.exceptions import SSLError
 
 from datadog_checks.base.stubs.aggregator import AggregatorStub
 from datadog_checks.base.stubs.http import FakeHTTPClient, FakeHTTPResponse
@@ -30,7 +31,6 @@ from datadog_checks.base.utils.http_exceptions import (
 )
 from datadog_checks.base.utils.http_protocol import HTTPHeaders
 from datadog_checks.openstack_controller import OpenStackControllerCheck
-from datadog_checks.openstack_controller.legacy.api import OpenstackSDKApi
 from datadog_checks.openstack_controller.legacy.openstack_controller_legacy import OpenStackControllerLegacyCheck
 
 pytestmark = pytest.mark.unit
@@ -467,6 +467,29 @@ def test_named_cloud_bounds_redirect_chain(
     assert len(fake_http.requests) == 31
 
 
+def test_named_cloud_surfaces_tls_error_without_issuer_recovery(mocker: MockerFixture):
+    """A failed data request must not open a separate connection to look for issuer certificates."""
+    session = KeystoneSession()
+    mocker.patch.object(session, 'get_auth_headers', return_value={'X-Auth-Token': 'fixture-scope'})
+    connection = mocker.patch('datadog_checks.openstack_controller.legacy.api.connection.Connection')
+    connection.return_value.network = Adapter(session, service_type='network', endpoint_override=NEUTRON)
+    recover = mocker.patch.object(base_http.RequestsWrapper, 'fetch_intermediate_certs', return_value=[])
+
+    def fail_send(_session: Session, request: PreparedRequest, **_options: Any) -> Response:
+        assert request.url == f'{NEUTRON}/networks'
+        raise SSLError('fixture certificate verification failed')
+
+    send = mocker.patch.object(Session, 'send', autospec=True, side_effect=fail_send)
+    check = OpenStackControllerLegacyCheck('openstack_controller', {}, [{'openstack_cloud_name': 'monitor'}])
+    check.init_api(check.instance, KEYSTONE, [])
+
+    with pytest.raises(HTTPClientSSLError, match='fixture certificate verification failed'):
+        check.get_networks()
+
+    recover.assert_not_called()
+    send.assert_called_once()
+
+
 @pytest.mark.parametrize(
     ('verify', 'requests_bundle', 'expected_bundle'),
     [
@@ -484,7 +507,7 @@ def test_named_cloud_applies_ca_precedence_to_real_shared_client(
     requests_bundle: bool,
     expected_bundle: str | None,
 ):
-    """The shared HTTP client's managed TLS context must use the cloud's effective CA settings."""
+    """The shared client's request context must use the cloud's effective CA and client certificate settings."""
     bundles = {}
     for name in ('explicit', 'requests', 'curl'):
         path = tmp_path / f'{name}.pem'
@@ -496,21 +519,29 @@ def test_named_cloud_applies_ca_precedence_to_real_shared_client(
     else:
         monkeypatch.delenv('REQUESTS_CA_BUNDLE', raising=False)
 
-    check = OpenStackControllerLegacyCheck('openstack_controller', {}, [{}])
-    session = KeystoneSession(verify=bundles[verify] if isinstance(verify, str) else verify)
+    client_files = (str(tmp_path / 'client.pem'), str(tmp_path / 'client-key.pem'))
+    session = KeystoneSession(verify=bundles[verify] if isinstance(verify, str) else verify, cert=client_files)
     mocker.patch.object(session, 'get_auth_headers', return_value={'X-Auth-Token': 'fixture-scope'})
-    api = OpenstackSDKApi(check.log, check.http)
-    api.connection = mocker.Mock(network=Adapter(session, service_type='network', endpoint_override=NEUTRON))
+    connection = mocker.patch('datadog_checks.openstack_controller.legacy.api.connection.Connection')
+    connection.return_value.network = Adapter(session, service_type='network', endpoint_override=NEUTRON)
     load_cas = ssl.SSLContext.load_verify_locations
-    loaded_bundles: dict[ssl.SSLContext, str | None] = {}
+    loaded_bundles: dict[ssl.SSLContext, str] = {}
+    loaded_certificates: dict[ssl.SSLContext, tuple[str, str | None]] = {}
 
     def load_bundle(
         context: ssl.SSLContext, cafile: str | None = None, capath: str | None = None, cadata: str | bytes | None = None
     ) -> None:
-        loaded_bundles[context] = cafile
+        if cafile is not None:
+            loaded_bundles[context] = cafile
         load_cas(context, cafile, capath, cadata)
 
+    def load_certificate(
+        context: ssl.SSLContext, certfile: str, keyfile: str | None = None, password: Any = None
+    ) -> None:
+        loaded_certificates[context] = (certfile, keyfile)
+
     monkeypatch.setattr(ssl.SSLContext, 'load_verify_locations', load_bundle)
+    monkeypatch.setattr(ssl.SSLContext, 'load_cert_chain', load_certificate)
 
     def send(http_session: Session, request: PreparedRequest, **_options: Any) -> Response:
         assert request.url == f'{NEUTRON}/networks'
@@ -520,6 +551,7 @@ def test_named_cloud_applies_ca_precedence_to_real_shared_client(
         else:
             assert context.verify_mode == ssl.CERT_REQUIRED
             assert loaded_bundles.get(context) == bundles[expected_bundle]
+        assert loaded_certificates.get(context) == client_files
         response = Response()
         response.request = request
         response.url = request.url
@@ -528,7 +560,10 @@ def test_named_cloud_applies_ca_precedence_to_real_shared_client(
         return response
 
     mocker.patch.object(Session, 'send', autospec=True, side_effect=send)
-    assert api.get_networks() == [{'id': 'trusted-network'}]
+    check = OpenStackControllerLegacyCheck('openstack_controller', {}, [{'openstack_cloud_name': 'monitor'}])
+    check.init_api(check.instance, KEYSTONE, [])
+
+    assert check.get_networks() == [{'id': 'trusted-network'}]
 
 
 @pytest.mark.parametrize(('environment_proxy', 'bypass'), [(False, False), (True, False), (True, True)])
