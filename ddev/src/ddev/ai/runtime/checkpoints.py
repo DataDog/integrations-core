@@ -12,6 +12,7 @@ import yaml
 from pydantic import BaseModel, Field, TypeAdapter, ValidationError
 
 from ddev.ai.config.errors import ConfigError
+from ddev.ai.runtime.run_paths import RunPaths
 
 if TYPE_CHECKING:
     from ddev.ai.config.models import ResolvedFlow
@@ -69,16 +70,12 @@ CheckpointAdapter: TypeAdapter[PhaseCheckpoint] = TypeAdapter(PhaseCheckpoint)
 class CheckpointManager:
     """Manages checkpoints.yaml and per-phase memory files for the full pipeline."""
 
-    def __init__(self, path: Path) -> None:
-        self._path = path
-
-    @property
-    def root(self) -> Path:
-        """Directory that holds checkpoints.yaml, per-phase memory files, and any side artifacts."""
-        return self._path.parent
+    def __init__(self, paths: RunPaths) -> None:
+        self._paths = paths
+        self._path = paths.checkpoints_file
 
     def _ensure_dir(self) -> None:
-        self.root.mkdir(parents=True, exist_ok=True)
+        self._paths.root.mkdir(parents=True, exist_ok=True)
 
     def read(self) -> dict[str, PhaseCheckpoint]:
         """Return validated checkpoints keyed by phase_id.
@@ -116,14 +113,13 @@ class CheckpointManager:
         base_prompt = "Write a brief summary of what you accomplished in this phase."
         return f"{user_additions}\n\n{base_prompt}" if user_additions else base_prompt
 
-    @property
-    def memory_dir(self) -> Path:
-        """Directory where memory files and per-phase sidecar artifacts are written."""
-        return self._path.parent
-
     def memory_path(self, phase_id: str) -> Path:
         """Return the resolved path to a phase's memory file."""
-        return (self.root / f"{phase_id}_memory.md").resolve()
+        return self._paths.memory_file(phase_id).resolve()
+
+    def phase_file(self, phase_id: str, name: str) -> Path:
+        """Return the resolved path to a file that belongs to a phase, such as a sidecar artifact."""
+        return self._paths.phase_file(phase_id, name).resolve()
 
     def write_memory(self, phase_id: str, text: str) -> None:
         """Write agent-authored text to this phase's memory file."""

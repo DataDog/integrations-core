@@ -1,0 +1,1 @@
+Check all integration directory names for unsupported characters and the reserved `datadog` prefix in `ddev validate integration-style`. The `-v` Python style check now accepts multiple names and defaults to changed integrations. Pass `all` for every integration.

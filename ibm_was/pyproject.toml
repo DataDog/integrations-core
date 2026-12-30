@@ -36,7 +36,7 @@ license = "BSD-3-Clause"
 
 [project.optional-dependencies]
 deps = [
-    "lxml==6.1.0",
+    "lxml==6.2.1",
 ]
 
 [project.urls]

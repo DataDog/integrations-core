@@ -10,6 +10,10 @@ init_config:
     ## The nodetool installation also sets some environment variables (for example, `CASSANDRA_HOME`
     ## and `DSCINSTALLDIR`), but sets them as variables only for the user doing the nodetool installation.
     ## You should set those environment variables as system-wide variables.
+    ##
+    ## When `integration_ignore_untrusted_file_params` is enabled, a value from an untrusted configuration
+    ## provider, such as an Autodiscovery template, must be a single absolute path to an allowlisted
+    ## program, without arguments.
     #
     # nodetool: /usr/bin/nodetool
 
@@ -69,6 +73,10 @@ instances:
     ## You should set those environment variables as system-wide variables.
     ##
     ## This overrides `nodetool` defined in `init_config`.
+    ##
+    ## When `integration_ignore_untrusted_file_params` is enabled, a value from an untrusted configuration
+    ## provider, such as an Autodiscovery template, must be a single absolute path to an allowlisted
+    ## program, without arguments.
     #
     # nodetool: <NODETOOL>
 

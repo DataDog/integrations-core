@@ -2,6 +2,16 @@
 
 <!-- towncrier release notes start -->
 
+## 2.1.0 / 2026-12-22
+
+***Added***:
+
+* Add `infiniband.port.width.current`, `infiniband.port.width.max`, `infiniband.port.rate.max`, and `infiniband.port.degraded` metrics using automatic port capability discovery. ([#26378](https://github.com/DataDog/integrations-core/pull/26378))
+
+***Fixed***:
+
+* Read counters from `/host/sys/class/infiniband` when the host's sysfs is mounted and `infiniband_path` is not set, so a containerized Agent collects the port counters and `hw_counters`. ([#26316](https://github.com/DataDog/integrations-core/pull/26316))
+
 ## 2.0.0 / 2026-10-01 / Agent 7.85.0
 
 ***Changed***:

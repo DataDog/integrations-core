@@ -17,6 +17,10 @@ files:
               container you need to wrap commands (varnishstat) with scripts which
               perform a docker exec on the running container.  Passing along template variables
               (%%host%%, %%port%%) allows for targeting the proper container via service discovery.
+
+              When `integration_ignore_untrusted_file_params` is enabled, a value from an untrusted configuration
+              provider, such as an Autodiscovery template, must be a single absolute path to an allowlisted
+              program, without arguments.
             value:
               type: string
               require_trusted_provider: true
@@ -55,6 +59,10 @@ files:
               in order to support service discovery.
 
               The service check is tagged by backend.
+
+              When `integration_ignore_untrusted_file_params` is enabled, a value from an untrusted configuration
+              provider, such as an Autodiscovery template, must be a single absolute path to an allowlisted
+              program, without arguments.
             fleet_configurable: true
             value:
               type: string

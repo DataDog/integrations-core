@@ -13,13 +13,14 @@ from ddev.ai.runtime.checkpoints import (
     FailedCheckpoint,
     SuccessCheckpoint,
 )
+from ddev.ai.runtime.run_paths import RunPaths
 
 from .helpers import make_failed_checkpoint, make_success_checkpoint
 
 
 @pytest.fixture
 def manager(tmp_path: Path) -> CheckpointManager:
-    return CheckpointManager(tmp_path / "checkpoints.yaml")
+    return CheckpointManager(RunPaths(tmp_path))
 
 
 # ---------------------------------------------------------------------------
@@ -78,7 +79,7 @@ def test_write_preserves_phase_data(manager: CheckpointManager):
 
 
 def test_write_creates_parent_dirs(tmp_path: Path):
-    manager = CheckpointManager(tmp_path / "nested" / "dir" / "checkpoints.yaml")
+    manager = CheckpointManager(RunPaths(tmp_path / "nested" / "dir"))
     manager.write_phase_checkpoint("p", make_success_checkpoint())
     assert isinstance(manager.read()["p"], SuccessCheckpoint)
 

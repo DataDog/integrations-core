@@ -2,6 +2,16 @@
 
 <!-- towncrier release notes start -->
 
+## 3.2.0 / 2026-12-22
+
+***Added***:
+
+* Add the kueue.unadmitted_workloads and kueue.local_queue.unadmitted_workloads metrics. ([#26142](https://github.com/DataDog/integrations-core/pull/26142))
+
+***Fixed***:
+
+* Document the `target_info` option in the configuration example. ([#26208](https://github.com/DataDog/integrations-core/pull/26208))
+
 ## 3.1.0 / 2026-11-25
 
 ***Added***:

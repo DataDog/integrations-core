@@ -5,6 +5,10 @@ init_config:
     ## @param fluentd - string - optional - default: fluentd
     ## Command or path to Fluentd (e.g. `/usr/local/bin/fluentd` or `docker exec container fluentd`).
     ## Can be overridden per instance.
+    ##
+    ## When `integration_ignore_untrusted_file_params` is enabled, a value from an untrusted configuration
+    ## provider, such as an Autodiscovery template, must be a single absolute path to an allowlisted
+    ## program, without arguments.
     #
     # fluentd: fluentd
 
@@ -59,6 +63,10 @@ instances:
     ## @param fluentd - string - optional - default: fluentd
     ## Command or path to Fluentd (e.g. `/usr/local/bin/fluentd` or `docker exec container fluentd`).
     ## Overrides `fluentd` in init_config.
+    ##
+    ## When `integration_ignore_untrusted_file_params` is enabled, a value from an untrusted configuration
+    ## provider, such as an Autodiscovery template, must be a single absolute path to an allowlisted
+    ## program, without arguments.
     #
     # fluentd: fluentd
 

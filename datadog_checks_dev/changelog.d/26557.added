@@ -1,0 +1,1 @@
+Record the `aia_chasing_max_depth` passed to `AgentCheck.create_http_client()` in the `fake_http` fixture.

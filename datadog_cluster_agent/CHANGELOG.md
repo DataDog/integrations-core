@@ -2,6 +2,20 @@
 
 <!-- towncrier release notes start -->
 
+## 7.0.0 / 2026-12-22
+
+***Changed***:
+
+* Bump minimum version of base check to 38.11.0. ([#26227](https://github.com/DataDog/integrations-core/pull/26227))
+
+***Added***:
+
+* Use the backend-neutral HTTP client, so HTTP requests and their errors no longer depend on `requests`. ([#26227](https://github.com/DataDog/integrations-core/pull/26227))
+
+***Fixed***:
+
+* Compute count deltas in the check so a leader election, which changes the `is_leader` tag, no longer submits each counter's lifetime total as a single value. ([#26123](https://github.com/DataDog/integrations-core/pull/26123))
+
 ## 6.7.0 / 2026-10-29 / Agent 7.86.0
 
 ***Added***:

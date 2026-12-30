@@ -88,6 +88,44 @@ Some options can be set globally in `init_config` (with `instances` taking prece
 For complete documentation of every option, see the associated configuration templates for the
 [instances][config-spec-template-instances-http] and [init_config][config-spec-template-init-config-http] sections.
 
+### TLS issuer recovery
+
+The `aia_chasing_max_depth` argument limits how far a client follows Authority Information Access (AIA) issuer links after
+a TLS error. Omit it to keep the default depth. Use `self.create_http_client(aia_chasing_max_depth=0)` to return TLS errors
+without a separate connection to look for missing issuer certificates or a recovery retry. It does not disable TLS
+verification or change which certificates the client uses. This is a per-client argument, not an instance YAML setting.
+The `fake_http` fixture records explicit values in `created_clients` and records `None` if the check leaves the depth at
+its default.
+
+### Advanced TLS options
+
+Base utilities that construct their own clients can use `aia_chasing_max_depth` on the module-level factory too.
+Pass `agnostic=True` to use the backend-neutral contract:
+
+```python
+from datadog_checks.base.utils.http import create_http_client
+
+client = create_http_client({}, {}, agnostic=True, aia_chasing_max_depth=0)
+```
+
+The `fake_http` fixture does not patch the module-level factory. Tests for a base utility that calls it directly should
+patch that utility's factory reference or exercise the real client.
+
+The following additional keyword arguments are only for base utilities that call the module-level factory. They are not
+instance YAML settings, and `AgentCheck.create_http_client()` does not accept them.
+
+- **Origin TLS name.** `tls_server_name` overrides the origin's TLS name unless Host-header mode is in use.
+- **Proxy verification.** `tls_verify_proxy` verifies HTTPS proxies separately from the origin, using system trust.
+- **Client certificate errors.** `tls_client_cert_error` uses the supplied exception type for local client certificate
+  or key loading failures. It does not change handshake or request errors.
+- **Endpoint certificate pinning.** `tls_server_fingerprint` pins a provisioned SHA-1 leaf certificate fingerprint
+  (40 hexadecimal digits) for a private endpoint. The pin replaces CA and hostname verification: the client checks the
+  peer certificate on the actual
+  TLS connection before sending any HTTP bytes. A mismatch fails closed without sending the request. This mode requires
+  direct HTTPS and does not use proxies, redirects, connection reuse, or AIA fallback. Requests that configure a client
+  certificate, private key, or separate auth-token handler are rejected. CA and hostname settings, TLS name overrides
+  (including Host-header mode), and custom cipher and protocol settings do not apply to the pinned connection.
+
 ## Disabling authentication
 
 Call `self.http.disable_auth()` to suppress the client's configured `auth` (such as Basic credentials) and automatic `.netrc`
@@ -101,6 +139,49 @@ response = self.http.get(url)
 This applies to existing and newly created sessions, including requests with `auth=None`, without disabling other
 environment settings, such as proxies. It does not suppress `auth_token` handling or an `Authorization` entry in `headers`.
 Explicit per-request authentication still overrides client configuration.
+
+## Reading Kubernetes resources
+
+Use `KubernetesClient` to read resources without the Kubernetes SDK. With no `kubeconfig_path`, omitting `kubeconfig`
+or passing an empty inline mapping (`{}`) uses the pod's service account. A supplied `kubeconfig_path` selects kubeconfig
+validation, even if the path is an empty string. An invalid path does not fall back to the pod's service account.
+
+Reuse one client per check. Use `with` or call `close()` when done.
+
+```python
+from datadog_checks.base.utils.kube_client import KubernetesClient
+
+with KubernetesClient() as kube:
+    pods = kube.list('pods', namespace='default', field_selector='status.phase=Running')
+    lease = kube.read('leases', 'leader', group='coordination.k8s.io', namespace='default')
+```
+
+A list returns only `items` and rejects a missing or malformed array. Omit `namespace` to list across all namespaces or
+list a cluster-scoped resource. A named read requires a namespace and name. Use `group` for APIs under `/apis` and
+`version` for versions other than `v1`.
+
+Invalid kubeconfig settings or local client certificates and keys raise `KubernetesConfigError`. Connection and TLS
+handshake failures use the [HTTP errors](#errors) below. For a status error, check `error.response.status_code`.
+Omit `timeout` to use the base HTTP default, set it to seconds to override it, or use `None` for no timeout.
+
+### Kubeconfig credentials
+
+Only use trusted kubeconfigs: they can run commands and read local files. The client tries legacy providers (`gcp`,
+`azure`, `oidc`), then `token` or `tokenFile`, then a credential command (`exec`), then a username and password. Client
+certificates work alongside these methods.
+
+For split kubeconfigs, look for relative client certificate and key paths in the cluster file's directory, and relative
+`tokenFile` paths in the user file's directory.
+
+The client saves refreshed legacy credentials only to writable kubeconfig files, keeping permissions unchanged. It locks the
+file and tries to restore it if a write fails. Outside edits or crashes can still interrupt a write.
+
+- **GCP:** Application Default Credentials require `google-auth` in the check's Python environment. A valid token or a
+  configured `cmd-path` does not.
+- **OIDC:** Renewal needs `client-secret`. An empty string still uses Basic authentication. Without a secret, an unexpired
+  token works but cannot renew. The client checks the issuer named in discovery and verifies its HTTPS certificate
+  separately from the Kubernetes server's. If your system doesn't trust the issuer's certificate, configure
+  `idp-certificate-authority` or `idp-certificate-authority-data`.
 
 ## Managing cookies
 

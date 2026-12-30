@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import os
 from typing import Never
 
 import pytest
@@ -678,3 +679,14 @@ def test_flow_input_path_as_content_rejects_nonexistent_path(tmp_path):
 
     with pytest.raises(ValueError, match="Input 'source' path does not exist"):
         flow_input.convert_runtime_value(missing)
+
+
+def test_resolved_flow_reads_dir_entry_path_as_content(tmp_path):
+    (tmp_path / "prd.md").write_text("from dir entry", encoding="utf-8")
+    resolved = resolved_with_inputs(
+        models.FlowInput(name="prd", label="PRD", input_type="path", as_content=True),
+    )
+
+    with os.scandir(tmp_path) as entries:
+        entry = next(item for item in entries if item.name == "prd.md")
+        assert resolved.convert_inputs({"prd": entry}) == {"prd": "from dir entry"}

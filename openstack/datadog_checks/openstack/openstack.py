@@ -11,11 +11,15 @@ import time
 from datetime import datetime, timedelta, timezone
 from urllib.parse import urljoin
 
-import requests
 import simplejson as json
 
 from datadog_checks.base import AgentCheck, is_affirmative
-from datadog_checks.base.utils.http import RequestsWrapper
+from datadog_checks.base.utils.http_exceptions import (
+    HTTPClientConnectionError,
+    HTTPClientStatusError,
+    HTTPClientTimeoutError,
+)
+from datadog_checks.base.utils.http_protocol import HTTPClient, HTTPResponse
 
 SOURCE_TYPE = 'openstack'
 
@@ -137,7 +141,7 @@ class OpenStackScope(object):
         self.auth_token = auth_token
 
     @classmethod
-    def request_auth_token(cls, auth_scope, identity, keystone_server_url, http: RequestsWrapper):
+    def request_auth_token(cls, auth_scope, identity, keystone_server_url, http: HTTPClient) -> HTTPResponse:
         if not auth_scope:
             auth_scope = UNSCOPED_AUTH
 
@@ -200,7 +204,7 @@ class OpenStackScope(object):
         return auth_scope
 
     @classmethod
-    def get_auth_response_from_config(cls, init_config, instance_config, http: RequestsWrapper):
+    def get_auth_response_from_config(cls, init_config, instance_config, http: HTTPClient):
         keystone_server_url = init_config.get("keystone_server_url")
         if not keystone_server_url:
             raise IncompleteConfig()
@@ -211,7 +215,7 @@ class OpenStackScope(object):
         exception_msg = None
         try:
             auth_resp = cls.request_auth_token(auth_scope, identity, keystone_server_url, http)
-        except (requests.exceptions.HTTPError, requests.exceptions.Timeout, requests.exceptions.ConnectionError):
+        except (HTTPClientStatusError, HTTPClientTimeoutError, HTTPClientConnectionError):
             exception_msg = "Failed keystone auth with user:{user} domain:{domain} scope:{scope} @{url}".format(
                 user=identity['password']['user']['name'],
                 domain=identity['password']['user']['domain']['id'],
@@ -229,11 +233,7 @@ class OpenStackScope(object):
                     else:
                         auth_scope['project']['name'] = auth_scope['project'].pop('id')
                 auth_resp = cls.request_auth_token(auth_scope, identity, keystone_server_url, http)
-            except (
-                requests.exceptions.HTTPError,
-                requests.exceptions.Timeout,
-                requests.exceptions.ConnectionError,
-            ) as e:
+            except (HTTPClientStatusError, HTTPClientTimeoutError, HTTPClientConnectionError) as e:
                 exception_msg = "{msg} and also failed keystone auth with \
                 identity:{user} domain:{domain} scope:{scope} @{url}: {ex}".format(
                     msg=exception_msg,
@@ -254,7 +254,7 @@ class OpenStackUnscoped(OpenStackScope):
         self.project_scope_map = project_scope_map
 
     @classmethod
-    def from_config(cls, init_config, instance_config, auth_http: RequestsWrapper, api_http: RequestsWrapper):
+    def from_config(cls, init_config, instance_config, auth_http: HTTPClient, api_http: HTTPClient):
         keystone_server_url = init_config.get("keystone_server_url")
         if not keystone_server_url:
             raise IncompleteConfig()
@@ -266,7 +266,7 @@ class OpenStackUnscoped(OpenStackScope):
         try:
             project_resp = cls.request_project_list(auth_token, keystone_server_url, api_http)
             projects = project_resp.json().get('projects')
-        except (requests.exceptions.HTTPError, requests.exceptions.Timeout, requests.exceptions.ConnectionError) as e:
+        except (HTTPClientStatusError, HTTPClientTimeoutError, HTTPClientConnectionError) as e:
             exception_msg = "unable to retrieve project list from keystone auth with identity: @{url}: {ex}".format(
                 url=keystone_server_url, ex=e
             )
@@ -278,11 +278,7 @@ class OpenStackUnscoped(OpenStackScope):
                 project_key = project['name'], project['id']
                 token_resp = cls.get_token_for_project(auth_token, project, keystone_server_url, api_http)
                 project_auth_token = token_resp.headers.get('X-Subject-Token')
-            except (
-                requests.exceptions.HTTPError,
-                requests.exceptions.Timeout,
-                requests.exceptions.ConnectionError,
-            ) as e:
+            except (HTTPClientStatusError, HTTPClientTimeoutError, HTTPClientConnectionError) as e:
                 exception_msg = "unable to retrieve project from keystone auth with identity: @{url}: {ex}".format(
                     url=keystone_server_url, ex=e
                 )
@@ -306,7 +302,7 @@ class OpenStackUnscoped(OpenStackScope):
         return cls(auth_token, project_scope_map)
 
     @classmethod
-    def get_token_for_project(cls, auth_token, project, keystone_server_url, http: RequestsWrapper):
+    def get_token_for_project(cls, auth_token, project, keystone_server_url, http: HTTPClient) -> HTTPResponse:
         identity = {"methods": ['token'], "token": {"id": auth_token}}
         scope = {'project': {'id': project['id']}}
         payload = {'auth': {'identity': identity, 'scope': scope}}
@@ -319,7 +315,7 @@ class OpenStackUnscoped(OpenStackScope):
         return resp
 
     @classmethod
-    def request_project_list(cls, auth_token, keystone_server_url, http: RequestsWrapper):
+    def request_project_list(cls, auth_token, keystone_server_url, http: HTTPClient) -> HTTPResponse:
         auth_url = urljoin(keystone_server_url, "{0}/auth/projects".format(DEFAULT_KEYSTONE_API_VERSION))
         headers = {'X-Auth-Token': auth_token}
 
@@ -346,7 +342,7 @@ class OpenStackProjectScope(OpenStackScope):
         self.service_catalog = service_catalog
 
     @classmethod
-    def from_config(cls, init_config, instance_config, auth_http: RequestsWrapper):
+    def from_config(cls, init_config, instance_config, auth_http: HTTPClient):
         keystone_server_url = init_config.get("keystone_server_url")
         if not keystone_server_url:
             raise IncompleteConfig()
@@ -389,26 +385,36 @@ class KeystoneCatalog(object):
         self.neutron_endpoint = neutron_endpoint
 
     @classmethod
-    def from_auth_response(cls, json_response, nova_api_version, keystone_server_url=None, auth_token=None, proxy=None):
+    def from_auth_response(
+        cls,
+        json_response,
+        nova_api_version,
+        *,
+        keystone_server_url=None,
+        auth_token=None,
+        http: HTTPClient | None = None,
+    ):
+        """Parse service endpoints, falling back to a catalog GET if either endpoint is missing.
+
+        The fallback requires `http`, `keystone_server_url`, and `auth_token`. The supplied client
+        controls TLS and proxy settings.
+        """
         try:
             return cls(
                 nova_endpoint=cls.get_nova_endpoint(json_response, nova_api_version),
                 neutron_endpoint=cls.get_neutron_endpoint(json_response),
             )
-        except (MissingNeutronEndpoint, MissingNovaEndpoint) as e:
-            if keystone_server_url and auth_token:
-                return cls.from_unscoped_token(keystone_server_url, auth_token, nova_api_version, proxy)
-            else:
-                raise e
+        except (MissingNeutronEndpoint, MissingNovaEndpoint):
+            if http is not None and keystone_server_url and auth_token:
+                return cls.from_unscoped_token(keystone_server_url, auth_token, nova_api_version, http)
+            raise
 
     @classmethod
-    def from_unscoped_token(cls, keystone_server_url, auth_token, nova_api_version, ssl_verify=True, proxy=None):
+    def from_unscoped_token(cls, keystone_server_url, auth_token, nova_api_version, http: HTTPClient):
         catalog_url = urljoin(keystone_server_url, "{0}/auth/catalog".format(DEFAULT_KEYSTONE_API_VERSION))
         headers = {'X-Auth-Token': auth_token}
 
-        resp = requests.get(  # SKIP_HTTP_VALIDATION
-            catalog_url, headers=headers, verify=ssl_verify, timeout=DEFAULT_API_REQUEST_TIMEOUT, proxies=proxy
-        )
+        resp = http.get(catalog_url, headers=headers)
         resp.raise_for_status()
         json_resp = resp.json()
         json_resp = {'token': json_resp}
@@ -475,6 +481,8 @@ class KeystoneCatalog(object):
 
 
 class OpenStackCheck(AgentCheck):
+    AGNOSTIC_HTTP_CLIENT = True
+
     CACHE_TTL = {"aggregates": 300, "physical_hosts": 300, "hypervisors": 300}  # seconds
 
     FETCH_TIME_ACCESSORS = {
@@ -519,8 +527,8 @@ class OpenStackCheck(AgentCheck):
             # tls_ca_cert turns verification on, so add it only where verification is already on.
             if tls_instance['tls_verify'] and env_ca_bundle:
                 tls_instance['tls_ca_cert'] = env_ca_bundle
-        self._auth_http = RequestsWrapper(auth_tls, http_config, logger=self.log)
-        self._api_http = RequestsWrapper(api_tls, http_config, logger=self.log)
+        self._auth_http = self.create_http_client(auth_tls, init_config=http_config)
+        self._api_http = self.create_http_client(api_tls, init_config=http_config)
 
         # Current authentication scopes
         self._parent_scope = None
@@ -558,10 +566,10 @@ class OpenStackCheck(AgentCheck):
         Raises specialized Exceptions for commonly encountered error codes
         """
         self.log.debug("Request URL and Params: %s, %s", url, params)
+        resp = self._api_http.get(url, headers=headers, params=params)
         try:
-            resp = self._api_http.get(url, headers=headers, params=params)
             resp.raise_for_status()
-        except requests.exceptions.HTTPError as e:
+        except HTTPClientStatusError as e:
             self.log.debug("Error contacting openstack endpoint: %s", e)
             if resp.status_code == 401:
                 self.log.info('Need to reauthenticate before next check')
@@ -949,8 +957,8 @@ class OpenStackCheck(AgentCheck):
         except InstancePowerOffFailure:  # 409 response code came back for nova
             self.log.debug("Server %s is powered off and cannot be monitored", server_id)
             del self.server_details_by_id[server_id]
-        except requests.exceptions.HTTPError as e:
-            if e.response.status_code == 404:
+        except HTTPClientStatusError as e:
+            if e.response is not None and e.response.status_code == 404:
                 self.log.debug("Server %s is not in an ACTIVE state and cannot be monitored, %s", server_id, e)
                 del self.server_details_by_id[server_id]
             else:
@@ -1039,7 +1047,7 @@ class OpenStackCheck(AgentCheck):
                 AgentCheck.OK,
                 tags=["keystone_server:%s" % self.init_config.get("keystone_server_url")] + tags,
             )
-        except (requests.exceptions.HTTPError, requests.exceptions.Timeout, requests.exceptions.ConnectionError):
+        except (HTTPClientStatusError, HTTPClientTimeoutError, HTTPClientConnectionError):
             self.service_check(
                 self.COMPUTE_API_SC,
                 AgentCheck.CRITICAL,
@@ -1054,7 +1062,7 @@ class OpenStackCheck(AgentCheck):
                 AgentCheck.OK,
                 tags=["keystone_server:%s" % self.init_config.get("keystone_server_url")] + tags,
             )
-        except (requests.exceptions.HTTPError, requests.exceptions.Timeout, requests.exceptions.ConnectionError):
+        except (HTTPClientStatusError, HTTPClientTimeoutError, HTTPClientConnectionError):
             self.service_check(
                 self.NETWORK_API_SC,
                 AgentCheck.CRITICAL,
@@ -1251,8 +1259,8 @@ class OpenStackCheck(AgentCheck):
                 )
             else:
                 self.warning("Configuration Incomplete! Check your openstack.yaml file")
-        except requests.exceptions.HTTPError as e:
-            if e.response.status_code >= 500:
+        except HTTPClientStatusError as e:
+            if e.response is not None and e.response.status_code >= 500:
                 # exponential backoff
                 self.do_backoff(instance)
                 self.warning("There were some problems reaching the nova API - applying exponential backoff")
@@ -1260,7 +1268,7 @@ class OpenStackCheck(AgentCheck):
                 self.warning("Error reaching nova API")
 
             return
-        except (requests.exceptions.Timeout, requests.exceptions.ConnectionError):
+        except (HTTPClientTimeoutError, HTTPClientConnectionError):
             # exponential backoff
             self.do_backoff(instance)
             self.warning("There were some problems reaching the nova API - applying exponential backoff")

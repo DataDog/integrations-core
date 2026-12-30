@@ -2,6 +2,17 @@
 
 <!-- towncrier release notes start -->
 
+## 9.0.0 / 2026-12-22
+
+***Changed***:
+
+* Bump minimum version of base check to 38.11.0. ([#26143](https://github.com/DataDog/integrations-core/pull/26143))
+
+***Added***:
+
+* Service check messages now say `Request failed` for a URL with a missing or unsupported scheme, and `Request timeout` for a read timeout while receiving the response body. ([#26143](https://github.com/DataDog/integrations-core/pull/26143))
+* Use the backend-neutral HTTP client, so HTTP requests and their errors no longer depend on `requests`. ([#26143](https://github.com/DataDog/integrations-core/pull/26143))
+
 ## 8.4.2 / 2026-07-08 / Agent 7.82.0
 
 ***Fixed***:

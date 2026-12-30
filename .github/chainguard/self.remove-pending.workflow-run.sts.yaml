@@ -1,0 +1,42 @@
+# Trust policy for the remove-pending-on-review workflow in DataDog/integrations-core
+#
+# This policy grants the workflow permission to remove the 'pending' label from
+# pull requests when a Datadog member reviews them (approve, request changes,
+# comment, or inline review comment). Comments on the conversation tab are
+# handled by check-issue-status.yml.
+#
+# Naming convention:
+#   self:            Only this repository (DataDog/integrations-core) can use this policy
+#   remove-pending:  Grants permissions to remove the pending label from pull requests
+#   workflow-run:    Triggered by workflow_run events (from pr-review-pending.yml)
+#
+# Security model:
+#   - event_name pinned to workflow_run (runs on master by design).
+#   - ref / ref_protected pinned to master so a fork pull request cannot mint this token.
+#   - job_workflow_ref pinned to remove-pending-on-review.yml on master so unrelated
+#     workflow_run-triggered workflows cannot reuse this policy.
+#
+# Permissions granted:
+#   - pull_requests: write - Find the pull request of a commit and remove its pending label
+#   - members: read        - Check whether the reviewer is a member of the datadog organization
+#
+# Usage in workflows:
+#   - uses: DataDog/dd-octo-sts-action@c85802a58e202b7e764b5441e4378c76043c8108 # v1.0.5
+#     with:
+#       scope: DataDog/integrations-core
+#       policy: self.remove-pending.workflow-run
+
+issuer: https://token.actions.githubusercontent.com
+
+subject: repo:DataDog/integrations-core:ref:refs/heads/master
+
+claim_pattern:
+  event_name: workflow_run
+  ref: refs/heads/master
+  ref_protected: "true"
+  job_workflow_ref: DataDog/integrations-core/\.github/workflows/remove-pending-on-review\.yml@refs/heads/master
+  repository: DataDog/integrations-core
+
+permissions:
+  pull_requests: write
+  members: read

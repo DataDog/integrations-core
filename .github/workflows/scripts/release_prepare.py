@@ -3,7 +3,7 @@
 Environment variables:
   CREATE_TAGS       When false, never create tags and detect packages only from existing tags
   DRY_RUN           When true, tags are created locally but never pushed
-  SELECTED_PACKAGES JSON array of packages to tag, 'all', or empty to tag all
+  SELECTED_PACKAGES JSON array of packages to tag, or omit to tag all
   SOURCE_REPO       Source repository name (integrations-core, integrations-extras, marketplace)
   REF               Commit SHA or ref to build from
   IS_STABLE_RELEASE 'false' for alpha/beta/rc branches; anything else (default) → stable behavior
@@ -19,20 +19,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 from _release.github import parse_bool_env, set_outputs, write_summary
 from _release.packages import get_all_packages, resolve_packages
 from _release.summary import build_summary
-from _release.validation import HAS_FRAGMENTS, NO_VERSION, PRE_RELEASE, STABLE, UNRELEASED, validate_packages
-
-
-def _tag_package_args(selected: str) -> list[str]:
-    """Return the package arguments for ``ddev release tag``."""
-    selected = selected.strip()
-    if not selected:
-        return ["all"]
-    try:
-        packages = json.loads(selected)
-    except json.JSONDecodeError as e:
-        print(f"SELECTED_PACKAGES is not valid JSON: {e}", file=sys.stderr)
-        sys.exit(1)
-    return packages if packages else ["all"]
+from _release.validation import HAS_FRAGMENTS, NO_VERSION, PRE_RELEASE, STABLE, UNRELEASED, get_version, validate_packages
 
 
 def _parse_is_stable_release() -> bool:
@@ -51,7 +38,19 @@ def _tags_at_head() -> set[str]:
     return set(result.stdout.splitlines())
 
 
-def _tag(dry_run: bool, selected: str) -> list[str]:
+def _nothing_to_tag(package: str) -> bool:
+    if package == "all":
+        return True
+    version = get_version(package)
+    if version == "0.0.1":
+        return True
+    if not version:
+        return False
+    tag = f"refs/tags/{package}-{version}"
+    return subprocess.run(["git", "show-ref", "--verify", "--quiet", tag]).returncode == 0
+
+
+def _tag(dry_run: bool, packages: list[str]) -> list[str]:
     """Create package tags locally and return the new tag names."""
     if dry_run:
         print("DRY RUN: tags will be created locally but not pushed to origin")
@@ -64,18 +63,21 @@ def _tag(dry_run: bool, selected: str) -> list[str]:
         check=True,
     )
 
-    base_cmd = ["ddev", "release", "tag"] + _tag_package_args(selected) + ["--skip-prerelease", "--no-push"]
+    for index, package in enumerate(packages):
+        # The second positional argument to ddev is a version, not another package.
+        cmd = ["ddev", "release", "tag", package, "--skip-prerelease", "--no-push"]
+        if index:
+            cmd.append("--no-fetch")
+        result = subprocess.run(cmd)
+        if index == 0 and result.returncode == 3:
+            result = subprocess.run(cmd + ["--no-fetch"])
 
-    result = subprocess.run(base_cmd)
-    if result.returncode == 3:
-        # ddev release tag exits 3 when the remote fetch fails (e.g. tags already cached locally).
-        # Retry with --no-fetch to use the local tag state.
-        result = subprocess.run(base_cmd + ["--no-fetch"])
-
-    # exit 2 means nothing new to tag — not an error, tags may already exist on HEAD
-    if result.returncode not in (0, 2):
-        print(f"ddev release tag failed with exit code {result.returncode}", file=sys.stderr)
-        sys.exit(result.returncode)
+        # Click usage errors and "nothing to tag" share an exit code.
+        if result.returncode == 2 and _nothing_to_tag(package):
+            continue
+        if result.returncode:
+            print(f"ddev release tag {package} failed with exit code {result.returncode}", file=sys.stderr)
+            sys.exit(result.returncode)
 
     return sorted(_tags_at_head() - tags_before)
 
@@ -208,9 +210,12 @@ def main() -> None:
     ref = os.environ.get("REF", "")
     is_stable_release = _parse_is_stable_release()
 
-    new_tags = _tag(dry_run, selected) if create_tags else []
-
-    packages, mode = _detect(selected)
+    if selected.strip():
+        packages, mode = _detect(selected)
+        new_tags = _tag(dry_run, packages) if create_tags and packages else []
+    else:
+        new_tags = _tag(dry_run, ["all"]) if create_tags else []
+        packages, mode = _detect(selected)
     if not create_tags and not selected.strip() and not packages:
         print(
             "Release preparation failed: no release tags point at the supplied source ref. "

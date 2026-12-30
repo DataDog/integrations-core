@@ -157,7 +157,7 @@ files:
             type: integer
         - name: openstack_config_file_path
           description: |
-            Absolute path of the configuration file for the connection to openstack with openstacksdk.
+            Absolute path to the clouds.yaml file for the OpenStack cloud to monitor.
           fleet_configurable: true
           value:
             example: <PATH_TO_YAML_FILE>

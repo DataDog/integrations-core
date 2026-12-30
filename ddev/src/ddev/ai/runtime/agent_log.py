@@ -5,6 +5,7 @@
 from __future__ import annotations
 
 import json
+from dataclasses import asdict
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import TYPE_CHECKING, Any, TextIO
@@ -15,6 +16,7 @@ from ddev.ai.react import notices
 if TYPE_CHECKING:
     from ddev.ai.agent.scope import AgentScope
     from ddev.ai.run_events import RunEvents
+    from ddev.ai.runtime.model_selection import RunModelSelection
 
 
 class AgentLogger:
@@ -26,8 +28,12 @@ class AgentLogger:
     once via ``close()`` at the end of the run.
     """
 
-    def __init__(self, root: Path) -> None:
+    def __init__(
+        self, root: Path, *, selection: RunModelSelection | None = None, phase_agents: dict[str, str] | None = None
+    ) -> None:
         self._root = root
+        self._selection = selection
+        self._phase_agents = phase_agents or {}
         self._files: dict[AgentScope, TextIO] = {}
         self._closed = False
 
@@ -66,7 +72,11 @@ class AgentLogger:
         events.subscribe(notices.AgentErrored, self._on_agent_error)
 
     async def _on_agent_start(self, notice: notices.AgentStarted) -> None:
-        self._emit(notice.scope, {"event": "start", "system_prompt": notice.system_prompt, "tools": notice.tools})
+        record: dict[str, Any] = {"event": "start", "system_prompt": notice.system_prompt, "tools": notice.tools}
+        if self._selection is not None and (name := self._phase_agents.get(notice.scope.phase_id)) is not None:
+            if (model := self._selection.agents.get(name)) is not None:
+                record.update(model_selection=model.model_dump(mode="json"), route=asdict(self._selection.route))
+        self._emit(notice.scope, record)
 
     async def _on_before_agent_send(self, notice: notices.AgentBeforeSend) -> None:
         self._emit(

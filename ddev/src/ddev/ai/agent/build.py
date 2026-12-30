@@ -10,13 +10,13 @@ from typing import TYPE_CHECKING, Any, Protocol
 from ddev.ai.agent.base import BaseAgent
 from ddev.ai.agent.registry import AgentProviderRegistry
 from ddev.ai.config.models import AgentConfig
+from ddev.ai.tools.core.artifacts import ArtifactDirs
 from ddev.ai.tools.fs.file_registry import FileRegistry
 from ddev.ai.tools.registry import ToolRegistry
 
 if TYPE_CHECKING:
     from ddev.ai.agent.scope import AgentScope
     from ddev.ai.react.factory import ReActProcessFactory
-    from ddev.ai.tools.http.response_store import ResponseStore
 
 
 @dataclass(frozen=True)
@@ -59,11 +59,11 @@ class AgentRuntimeFactory:
         *,
         provider_registry: AgentProviderRegistry,
         file_registry: FileRegistry,
-        response_store: ResponseStore,
+        artifacts: ArtifactDirs,
     ) -> None:
         self._provider_registry = provider_registry
         self._file_registry = file_registry
-        self._response_store = response_store
+        self._artifacts = artifacts
 
     def build_runtime(
         self,
@@ -81,7 +81,7 @@ class AgentRuntimeFactory:
             agent_config=agent_config,
             # forwarded untouched to tools that spawn child agents
             process_factory=process_factory,
-            response_store=self._response_store,
+            artifacts=self._artifacts,
         )
         agent = self._provider_registry.build_agent(
             agent_config,

@@ -10,11 +10,12 @@ from ddev.ai.agent.build import AgentRuntime, AgentRuntimeFactory
 from ddev.ai.agent.registry import AgentProviderRegistry
 from ddev.ai.agent.scope import AgentRole, AgentScope
 from ddev.ai.config.models import AgentConfig
+from ddev.ai.tools.core.artifacts import ArtifactDirs
 from ddev.ai.tools.fs.file_access_policy import FileAccessPolicy
 from ddev.ai.tools.fs.file_registry import FileRegistry
-from ddev.ai.tools.http.response_store import ResponseStore
 from ddev.ai.tools.registry import ToolRegistry
 from tests.ai.config.utils import make_agent_config
+from tests.ai.helpers import make_artifact_dirs
 
 
 @pytest.fixture
@@ -28,19 +29,17 @@ def file_registry(policy) -> FileRegistry:
 
 
 @pytest.fixture
-def response_store(tmp_path) -> ResponseStore:
-    return ResponseStore(tmp_path / "responses")
+def artifacts(tmp_path) -> ArtifactDirs:
+    return make_artifact_dirs(tmp_path)
 
 
-def test_runtime_factory_delegates_agent_building_and_builds_tools(file_registry, response_store):
+def test_runtime_factory_delegates_agent_building_and_builds_tools(file_registry, artifacts):
     agent = MagicMock()
     provider = MagicMock()
     provider.build_agent.return_value = agent
     provider_registry = AgentProviderRegistry()
     provider_registry.register("custom", provider)
-    factory = AgentRuntimeFactory(
-        provider_registry=provider_registry, file_registry=file_registry, response_store=response_store
-    )
+    factory = AgentRuntimeFactory(provider_registry=provider_registry, file_registry=file_registry, artifacts=artifacts)
     config = make_agent_config(provider="custom", tools=["read_file"])
 
     runtime = build_runtime(factory, config, scope=AgentScope("p1", AgentRole.PHASE, "p1"))
@@ -55,14 +54,12 @@ def test_runtime_factory_delegates_agent_building_and_builds_tools(file_registry
     )
 
 
-def make_factory(file_registry: FileRegistry, response_store: ResponseStore) -> AgentRuntimeFactory:
+def make_factory(file_registry: FileRegistry, artifacts: ArtifactDirs) -> AgentRuntimeFactory:
     provider = MagicMock()
     provider.build_agent.return_value = MagicMock()
     provider_registry = AgentProviderRegistry()
     provider_registry.register("test", provider)
-    return AgentRuntimeFactory(
-        provider_registry=provider_registry, file_registry=file_registry, response_store=response_store
-    )
+    return AgentRuntimeFactory(provider_registry=provider_registry, file_registry=file_registry, artifacts=artifacts)
 
 
 # Opaque stand-in: build_runtime forwards it untouched and only the spawn tool stores it.
@@ -85,18 +82,18 @@ def build_runtime(
     )
 
 
-def test_build_runtime_uses_config_tools(file_registry, response_store):
+def test_build_runtime_uses_config_tools(file_registry, artifacts):
     config = make_agent_config(provider="test", tools=["read_file"])
     runtime = build_runtime(
-        make_factory(file_registry, response_store), config, scope=AgentScope("p1", AgentRole.PHASE, "p1")
+        make_factory(file_registry, artifacts), config, scope=AgentScope("p1", AgentRole.PHASE, "p1")
     )
 
     assert [definition.name for definition in runtime.tool_registry.definitions()] == ["read_file"]
 
 
-def test_build_runtime_propagates_context_to_tool_registry(file_registry, response_store, mocker):
+def test_build_runtime_propagates_context_to_tool_registry(file_registry, artifacts, mocker):
     config = make_agent_config(provider="test", tools=["spawn_subagent", "spawn_identical_subagents"])
-    factory = make_factory(file_registry, response_store)
+    factory = make_factory(file_registry, artifacts)
     scope = AgentScope(owner_id="p1", role=AgentRole.PHASE, phase_id="p1")
     sentinel_process_factory = object()
     tool_registry = ToolRegistry([])
@@ -116,11 +113,11 @@ def test_build_runtime_propagates_context_to_tool_registry(file_registry, respon
         file_registry=file_registry,
         agent_config=config,
         process_factory=sentinel_process_factory,
-        response_store=response_store,
+        artifacts=artifacts,
     )
 
 
-async def test_runtime_factory_scopes_delete_file_tool_to_integration_root(tmp_path, response_store):
+async def test_runtime_factory_scopes_delete_file_tool_to_integration_root(tmp_path, artifacts):
     policy = FileAccessPolicy(write_root=tmp_path, integration_name="My Integration")
     integration_root = policy._integration_root
     integration_root.mkdir()
@@ -129,9 +126,7 @@ async def test_runtime_factory_scopes_delete_file_tool_to_integration_root(tmp_p
     provider.build_agent.return_value = MagicMock()
     provider_registry = AgentProviderRegistry()
     provider_registry.register("test", provider)
-    factory = AgentRuntimeFactory(
-        provider_registry=provider_registry, file_registry=file_registry, response_store=response_store
-    )
+    factory = AgentRuntimeFactory(provider_registry=provider_registry, file_registry=file_registry, artifacts=artifacts)
     config = make_agent_config(provider="test", tools=["delete_file"])
     scope = AgentScope("p1", AgentRole.PHASE, "p1")
 
@@ -154,42 +149,42 @@ async def test_runtime_factory_scopes_delete_file_tool_to_integration_root(tmp_p
     assert not inside.exists()
 
 
-def test_build_runtime_reuses_shared_file_registry(file_registry, response_store):
+def test_build_runtime_reuses_shared_file_registry(file_registry, artifacts):
     config = make_agent_config(provider="test", tools=["read_file", "edit_file"])
     scope = AgentScope(owner_id="owner", role=AgentRole.PHASE, phase_id="owner")
-    runtime = build_runtime(make_factory(file_registry, response_store), config, scope=scope)
+    runtime = build_runtime(make_factory(file_registry, artifacts), config, scope=scope)
 
     for tool in runtime.tool_registry._tools.values():
         assert tool._registry is file_registry
         assert tool._owner_id == "owner"
 
 
-def test_build_runtime_native_tool_in_registry(file_registry, response_store):
+def test_build_runtime_native_tool_in_registry(file_registry, artifacts):
     config = make_agent_config(provider="test", tools=["read_file", "web_search"])
     runtime = build_runtime(
-        make_factory(file_registry, response_store), config, scope=AgentScope("p1", AgentRole.PHASE, "p1")
+        make_factory(file_registry, artifacts), config, scope=AgentScope("p1", AgentRole.PHASE, "p1")
     )
 
     assert runtime.tool_registry.native_tool_names() == ("web_search",)
     assert [definition.name for definition in runtime.tool_registry.definitions()] == ["read_file"]
 
 
-def test_build_runtime_no_native_tools_empty_list(file_registry, response_store):
+def test_build_runtime_no_native_tools_empty_list(file_registry, artifacts):
     config = make_agent_config(provider="test", tools=["read_file"])
     runtime = build_runtime(
-        make_factory(file_registry, response_store), config, scope=AgentScope("p1", AgentRole.PHASE, "p1")
+        make_factory(file_registry, artifacts), config, scope=AgentScope("p1", AgentRole.PHASE, "p1")
     )
 
     assert runtime.tool_registry.native_tool_names() == ()
 
 
-async def test_shared_registry_does_not_share_parent_read_authorization(file_registry, tmp_path, response_store):
+async def test_shared_registry_does_not_share_parent_read_authorization(file_registry, tmp_path, artifacts):
     config = make_agent_config(provider="test", tools=[])
     path = tmp_path / "file.txt"
     path.write_text("before", encoding="utf-8")
     file_registry.record("parent", str(path), "before")
 
-    factory = make_factory(file_registry, response_store)
+    factory = make_factory(file_registry, artifacts)
     child_config = config.model_copy(update={"tools": ["edit_file"]})
     child_scope = AgentScope(owner_id="parent.sub.001-child", role=AgentRole.SUBAGENT, phase_id="parent")
     runtime = build_runtime(factory, child_config, system_prompt="sys", scope=child_scope)

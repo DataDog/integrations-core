@@ -48,10 +48,16 @@ def resolve_packages(
             packages = json.loads(selected)
         except json.JSONDecodeError as e:
             raise ValueError(f"SELECTED_PACKAGES is not valid JSON: {e}") from e
-        unknown = sorted(set(packages) - known)
+        if not isinstance(packages, list) or not all(isinstance(name, str) for name in packages):
+            raise ValueError("SELECTED_PACKAGES must be a JSON array of package names")
+        # Remove duplicates so each package is tagged only once.
+        unique_packages = set(packages)
+        unknown = sorted(unique_packages - known)
         if unknown:
             raise ValueError(f"Unknown packages: {', '.join(unknown)}")
-        return packages, f"manual ({selected})"
+        packages = sorted(unique_packages)
+        selection = json.dumps(packages, separators=(",", ":"))
+        return packages, f"manual ({selection})"
 
     tags = head_tags if head_tags is not None else get_tags_at_head()
     detected = detect_from_tags(tags)

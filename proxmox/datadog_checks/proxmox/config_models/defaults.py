@@ -86,6 +86,10 @@ def instance_min_collection_interval():
     return 15
 
 
+def instance_node_hostname_suffix():
+    return ''
+
+
 def instance_persist_connections():
     return False
 

@@ -183,13 +183,6 @@ class GatewayTokenProducer:
             if pending:
                 await self._events.notify(GatewayLoginPending(False))
 
-    def token_for_probe(self) -> str:
-        """Return the pre-acquired credential without starting login inside the probe deadline."""
-        self._ensure_open()
-        if self._token is None or self._rejected:
-            raise GatewayAuthError("AI Gateway startup probe requires a pre-acquired credential.")
-        return self._token.value
-
     def reject(self, token: str) -> None:
         if self._token is not None and self._token.value == token:
             self._rejected = True

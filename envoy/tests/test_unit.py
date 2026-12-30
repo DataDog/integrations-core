@@ -88,9 +88,9 @@ def test_collect_metadata(datadog_agent, fixture_path, serve_fixture_file, check
     version_metadata = {
         'version.scheme': 'semver',
         'version.major': "1",
-        'version.minor': "31",
-        'version.patch': "0",
-        'version.raw': '1.31.0',
+        'version.minor': "34",
+        'version.patch': "2",
+        'version.raw': '1.34.2',
     }
 
     datadog_agent.assert_metadata('test:123', version_metadata)
