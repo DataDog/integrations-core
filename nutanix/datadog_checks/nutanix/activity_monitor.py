@@ -335,8 +335,8 @@ class ActivityMonitor:
         """
         if cluster_ids := task.get("clusterExtIds"):
             return cluster_ids
-        # shortcut: only VMs listed by this run's infrastructure collection resolve; without batch_vm_collection
-        # that skips hostless VMs and VMs on filtered clusters or hosts. Look VMs up by ID if that gap matters.
+        # VMs missing from this run's listing (hostless or filtered VMs without batch_vm_collection, failed
+        # listings) resolve only with resolve_unknown_vm_clusters.
         resolved: list[str] = []
         for entity in task.get("entitiesAffected") or []:
             if entity.get("rel") != "vmm:ahv:config:vm":

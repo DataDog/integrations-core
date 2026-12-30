@@ -119,6 +119,7 @@ class InstanceConfig(BaseModel):
     proxy: Optional[Proxy] = None
     read_timeout: Optional[float] = None
     request_size: Optional[float] = None
+    resolve_unknown_vm_clusters: Optional[bool] = None
     resource_filters: Optional[tuple[ResourceFilter, ...]] = None
     service: Optional[str] = None
     skip_proxy: Optional[bool] = None

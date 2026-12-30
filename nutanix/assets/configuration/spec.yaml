@@ -203,6 +203,19 @@ files:
               minimum: 1
               display_default: null
             fleet_configurable: false
+          - name: resolve_unknown_vm_clusters
+            description: |
+              Whether to look up VMs by ID to find the cluster of a task whose `clusterExtIds` is empty.
+              Prism Central can leave `clusterExtIds` empty until a task finishes; the cluster is then taken
+              from the affected VM. When that VM is missing from the VMs listed during this run (for example
+              a VM on a filtered cluster or host, a hostless VM with `batch_vm_collection` disabled, or a
+              failed VM listing), it is fetched by ID to resolve its cluster for the `ntnx_cluster_name` tag
+              and cluster `resource_filters`. Costs one API call per distinct unresolved VM per run.
+              Default is false.
+            value:
+              type: boolean
+              example: false
+            fleet_configurable: false
           - name: collect_audits
             description: |
               Whether to collect audit logs from Prism Central.
