@@ -8,6 +8,7 @@ import pytest
 
 from datadog_checks.dev.utils import get_metadata_metrics
 from datadog_checks.ibm_db2 import IbmDb2Check
+from datadog_checks.ibm_db2.connection import get_connection_data
 
 from . import metrics
 from .common import DB2_VERSION
@@ -202,4 +203,53 @@ def test_object_metrics(aggregator, instance, dd_run_check, table_enabled: bool)
         aggregator.assert_metrics_using_metadata(get_metadata_metrics(), check_submission_type=True)
     finally:
         execute(f'DROP TABLE {table}')
+        check.cancel()
+
+
+@pytest.mark.usefixtures('dd_environment')
+def test_object_metrics_with_uncommitted_ddl(aggregator, instance, dd_run_check):
+    instance['table_metrics'] = {'enabled': True}
+    check = IbmDb2Check('ibm_db2', {}, [instance])
+    conn = check._connection.ensure_connected()
+    other_conn = ibm_db.connect(
+        *get_connection_data(
+            instance['db'],
+            instance['username'],
+            instance['password'],
+            instance['host'],
+            instance['port'],
+            'none',
+            None,
+            None,
+        )
+    )
+    schema = instance['username'].upper()
+    table = f'DRM_{uuid4().hex[:12].upper()}'
+    index = f'{table}_IDX'
+
+    def execute(connection, query: str) -> None:
+        ibm_db.free_stmt(ibm_db.exec_immediate(connection, query))
+
+    try:
+        execute(conn, f'CREATE TABLE {table} (ID INTEGER NOT NULL)')
+        execute(conn, f'CREATE UNIQUE INDEX {index} ON {table}(ID)')
+        execute(conn, f'INSERT INTO {table} VALUES (1)')
+        execute(conn, f'SELECT ID FROM {table} WHERE ID = 1')
+        # Db2 waits for locks forever by default. Fail instead of hanging if a query blocks.
+        execute(conn, 'SET CURRENT LOCK TIMEOUT 5')
+
+        ibm_db.autocommit(other_conn, ibm_db.SQL_AUTOCOMMIT_OFF)
+        execute(other_conn, f'CREATE TABLE {table}_NEW (ID INTEGER NOT NULL PRIMARY KEY)')
+        dd_run_check(check)
+
+        table_tags = check.tags + [f'schema:{schema}', f'table:{table}']
+        index_tags = table_tags + [f'index_schema:{schema}', f'index:{index}']
+        for metric in ('scans', 'size'):
+            aggregator.assert_metric(f'ibm_db2.index.{metric}', tags=index_tags)
+        for metric in ('rows_read', 'size'):
+            aggregator.assert_metric(f'ibm_db2.table.{metric}', tags=table_tags)
+    finally:
+        ibm_db.rollback(other_conn)
+        ibm_db.close(other_conn)
+        execute(conn, f'DROP TABLE {table}')
         check.cancel()

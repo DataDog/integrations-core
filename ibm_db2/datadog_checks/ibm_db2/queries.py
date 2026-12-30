@@ -121,6 +121,8 @@ TRANSACTION_LOG_TABLE = 'SELECT {} FROM TABLE(MON_GET_TRANSACTION_LOG(-1))'.form
 )
 
 
+# Object metric queries that join the catalog use uncommitted read. Otherwise, a transaction with
+# uncommitted DDL blocks them, and the whole check with them, until it ends.
 INDEX_METRICS_TEMPLATE = """
 WITH index_usage AS (
     SELECT m.TABSCHEMA AS table_schema, m.TABNAME AS table_name, i.INDSCHEMA AS index_schema, i.INDNAME AS index_name,
@@ -135,6 +137,7 @@ WITH index_usage AS (
 SELECT * FROM index_usage
 ORDER BY {size_order} scans DESC, index_schema, index_name
 FETCH FIRST {limit} ROWS ONLY
+WITH UR
 """
 
 # Db2 shares the physical index object across indexes on ordinary tables. Leaf pages are
@@ -199,4 +202,5 @@ FROM partition_storage
 GROUP BY table_schema, table_name
 ORDER BY table_schema, table_name
 FETCH FIRST {limit} ROWS ONLY
+WITH UR
 """
