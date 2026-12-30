@@ -620,6 +620,14 @@ def options_validator(options, loader, file_name, *sections):
                 )
                 continue
 
+            if 'default' in option and (not isinstance(option['default'], dict) or option['default']):
+                loader.errors.append(
+                    '{}, {}, {}{}: Attribute `default` for an option with `options` must be an empty mapping '
+                    '`{{}}` (define field defaults on each nested option)'.format(
+                        loader.source, file_name, sections_display, option_name
+                    )
+                )
+
             option.setdefault('multiple', False)
             if not isinstance(option['multiple'], bool):
                 loader.errors.append(
