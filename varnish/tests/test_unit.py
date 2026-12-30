@@ -175,17 +175,20 @@ def test_command_line_healthy(
     'provider, refused',
     [pytest.param('file', False, id='trusted provider'), pytest.param('kubernetes', True, id='untrusted provider')],
 )
-def test_command_field_provider_is_judged_under_process_isolation(dd_run_check, datadog_agent, provider, refused):
+def test_command_field_provider_is_judged_under_process_isolation(
+    dd_run_check, datadog_agent, monkeypatch, provider, refused
+):
     """The isolated process judges the provider the Agent assigned, so only an untrusted one is refused."""
     # The Agent's defaults: the trusted-provider gate is off and only file and remote-config are trusted.
-    datadog_agent._config.update(
-        {
-            'integration_ignore_untrusted_file_params': False,
-            'integration_trusted_providers': ['file', 'remote-config'],
-            'integration_file_paths_allowlist': [],
-            'integration_security_excluded_checks': [],
-        }
-    )
+    # Set through monkeypatch, because the stub only resets for tests that request it.
+    agent_defaults = {
+        'integration_ignore_untrusted_file_params': False,
+        'integration_trusted_providers': ['file', 'remote-config'],
+        'integration_file_paths_allowlist': [],
+        'integration_security_excluded_checks': [],
+    }
+    for key, value in agent_defaults.items():
+        monkeypatch.setitem(datadog_agent._config, key, value)
     # `name` is set because Varnish replaces `self.name` with it, which the isolated process needs.
     instance = {'varnishstat': '/nonexistent/varnishstat', 'name': 'default', 'process_isolation': True}
     check = Varnish('varnish', {}, [instance])
