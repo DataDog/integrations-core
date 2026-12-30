@@ -125,7 +125,7 @@ VMs with the same name in Prism Central also share one host in Datadog. If they 
 
 ### Delayed host tags after a VM migration
 
-VMs submit `ntnx_host_name` (and `ntnx_host_id`, if `collect_resource_ids_as_tags` is enabled) only as host tags. Host tags are updated less often than metric tags, so after a VM migrates, its metrics can show the previous host for up to 10 minutes. To submit those tags as metric tags only, so they change on the next check run, set:
+VMs submit `ntnx_host_name` (and `ntnx_host_id`, if `collect_resource_ids_as_tags` is enabled) only as host tags. Host tags are updated less often than metric tags, so after a VM migrates, its metrics show the previous host until the Agent next sends host tags (every 10 minutes) and Datadog applies them. A new VM has no `ntnx_host_name` tag until then. To submit those tags as metric tags only, so they change on the next check run, set:
 
 ```yaml
 excluded_host_tags:
