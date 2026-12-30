@@ -24,6 +24,7 @@ from requests import Response
 from requests.adapters import HTTPAdapter
 from requests.exceptions import SSLError
 
+from datadog_checks.base import AgentCheck
 from datadog_checks.base.stubs.http import FakeHTTPResponse
 from datadog_checks.base.utils import http as http_module
 from datadog_checks.base.utils import kube_client
@@ -35,7 +36,7 @@ from datadog_checks.base.utils.http_exceptions import (
 )
 from datadog_checks.base.utils.kube_client import KubernetesClient, KubernetesConfigError
 from datadog_checks.base.utils.requests_adapter import HTTPSProxyTLSAdapter
-from datadog_checks.base.utils.tls import TlsConfig
+from datadog_checks.base.utils.tls import TlsConfig, create_ssl_context
 from datadog_checks.dev.utils import ON_WINDOWS
 
 from .common import cert_builder, cert_name, private_key, run_server, self_signed_tls_server, write_cert
@@ -51,6 +52,45 @@ AIA_GET_KWARGS = {
     'allow_redirects': False,
     'stream': True,
 }
+
+
+def test_tls_context_does_not_log_private_key_password(caplog: pytest.LogCaptureFixture):
+    password = 'synthetic-client-key-password'
+    config = {
+        'tls_verify': True,
+        'tls_cert': 'client.pem',
+        'tls_private_key': 'client.key',
+        'tls_private_key_password': password,
+    }
+    with mock.patch.object(ssl.SSLContext, 'load_cert_chain') as load_cert_chain, caplog.at_level(logging.DEBUG):
+        create_ssl_context(config)
+
+    load_cert_chain.assert_called_once_with('client.pem', keyfile='client.key', password=password)
+    assert password not in caplog.text
+
+
+@pytest.mark.parametrize('opt_out', [True, False], ids=['disabled', 'default'])
+def test_check_http_client_issuer_recovery(opt_out: bool):
+    class HttpCheck(AgentCheck):
+        AGNOSTIC_HTTP_CLIENT = True
+
+    check = HttpCheck('test', {}, [{}])
+    client = check.create_http_client(aia_chasing_max_depth=0) if opt_out else check.create_http_client()
+    try:
+        with (
+            mock.patch('requests.Session.get', side_effect=SSLError('certificate verification failed')) as request,
+            mock.patch.object(RequestsWrapper, 'fetch_intermediate_certs', return_value=[]) as recover,
+        ):
+            with pytest.raises(HTTPClientSSLError, match='certificate verification failed'):
+                client.get('https://example.test:8443/')
+    finally:
+        client.close()
+
+    request.assert_called_once()
+    if opt_out:
+        recover.assert_not_called()
+    else:
+        recover.assert_called_once_with('example.test', 8443)
 
 
 def test_http_client_rejects_malformed_pin():
@@ -1338,8 +1378,6 @@ class TestAIAChasing:
         assert certs == []
 
     def test_fetched_intermediate_pem_loads_into_ssl_context(self):
-        from datadog_checks.base.utils.tls import create_ssl_context
-
         pem = http_module._der_to_pem(build_cert())
         # PEM output of fetched intermediates must be consumable as `tls_intermediate_ca_certs`.
         create_ssl_context({'tls_verify': True, 'tls_intermediate_ca_certs': (pem,)})

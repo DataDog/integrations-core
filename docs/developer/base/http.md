@@ -146,11 +146,19 @@ The module-level `datadog_checks.base.utils.http.create_http_client()` factory a
 when `agnostic=True`. Supported values are `requests` (the default) and `httpx2`. To select a backend in YAML, use
 [`http_backend`](#selecting-the-experimental-httpx2-backend) instead.
 
+### TLS issuer recovery
+
+The `aia_chasing_max_depth` argument limits how far a client follows Authority Information Access (AIA) issuer links after
+a TLS error. Omit it to keep the default depth. Use `self.create_http_client(aia_chasing_max_depth=0)` to return TLS errors
+without a separate connection to look for missing issuer certificates or a recovery retry. It does not disable TLS
+verification or change which certificates the client uses. This is a per-client argument, not an instance YAML setting.
+The `fake_http` fixture records explicit values in `created_clients` and records `None` if the check leaves the depth at
+its default. The native backend never looks up issuers and accepts only `0` or the factory default.
+
 ### Advanced TLS options
 
-These keyword arguments are for base utilities that call the module-level
-`datadog_checks.base.utils.http.create_http_client` factory. They are not instance YAML settings, and
-`AgentCheck.create_http_client()` does not accept them. Pass `agnostic=True` to use the backend-neutral contract:
+Base utilities that construct their own clients can use `aia_chasing_max_depth` on the module-level factory too.
+Pass `agnostic=True` to use the backend-neutral contract:
 
 ```python
 from datadog_checks.base.utils.http import create_http_client
@@ -161,9 +169,9 @@ client = create_http_client({}, {}, agnostic=True, aia_chasing_max_depth=0)
 The `fake_http` fixture does not patch the module-level factory. Tests for a base utility that calls it directly should
 patch that utility's factory reference or exercise the real client.
 
-- **Issuer lookup depth.** `aia_chasing_max_depth` limits how far the client follows Authority Information Access (AIA)
-  issuer links after a TLS error on Requests. Set it to `0` to disable issuer lookups. The native backend never looks
-  up issuers and accepts only `0` or the factory default.
+The following additional keyword arguments are only for base utilities that call the module-level factory. They are not
+instance YAML settings, and `AgentCheck.create_http_client()` does not accept them.
+
 - **Origin TLS name.** `tls_server_name` overrides the origin's TLS name unless Host-header mode is in use. Requests only.
 - **Proxy verification.** `tls_verify_proxy` verifies HTTPS proxies separately from the origin, using system trust.
   The native backend requires [explicit proxy configuration](#native-proxy-policy) instead of environment discovery.
