@@ -124,3 +124,21 @@ def test_replay_reports_child_error():
 
     assert error['message'] == 'Failure in the isolated process'
     assert 'in check' in error['traceback']
+
+
+class ProviderCheck(AgentCheck):
+    __NAMESPACE__ = 'replay'
+
+    def check(self, _):
+        self.gauge('provider', 0, tags=['provider:{}'.format(self.provider)])
+
+
+def test_isolated_process_sees_the_config_provider(dd_run_check, aggregator):
+    """Trusted-provider validation in the isolated process judges the provider the Agent assigned."""
+    check = ProviderCheck('replay', {}, [{'process_isolation': True}])
+    check.check_id = 'test:123'
+    check.provider = 'file'
+
+    dd_run_check(check)
+
+    aggregator.assert_metric('replay.provider', tags=['provider:file'], count=1)

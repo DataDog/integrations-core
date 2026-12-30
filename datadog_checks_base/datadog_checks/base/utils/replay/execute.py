@@ -44,6 +44,8 @@ def run_with_isolation(check, aggregator, datadog_agent):
     env_vars[EnvVars.CHECK_ID] = check.check_id
     env_vars[EnvVars.INIT_CONFIG] = to_native_string(json.encode(init_config))
     env_vars[EnvVars.INSTANCE] = to_native_string(json.encode(instance))
+    # Trusted-provider validation in the isolated process must judge the provider the Agent assigned.
+    env_vars[EnvVars.PROVIDER] = check.provider or ''
 
     if Platform.is_windows():
         env_vars[EnvVars.DDTRACE] = "false"
