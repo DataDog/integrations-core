@@ -38,7 +38,7 @@ Create a `datadog` user that is used in your `openstack_controller.d/conf.yaml` 
 
 2. [Restart the Agent][5]
 
-**Note**: If you are upgrading the integration to v6.0.0 or later from v5.0.0 or older, you need to enable the `use_legacy_check_version` flag to use newer features. You may also need to make changes to your configuration to maintain compatibility. See the [sample openstack controller.d/conf.yaml][4] for details.  
+**Note**: If you are upgrading from v5.x or earlier to v6.0.0 or later, set `use_legacy_check_version: false` to use the newer implementation. Set it to `true` or omit it to keep using the legacy implementation. If you switch to the newer implementation, see the [sample configuration][4] for other settings you may need to update.
 
 ##### Log collection
 
