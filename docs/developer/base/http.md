@@ -89,6 +89,11 @@ connection reuse can differ between libraries.
 
 #### Native proxy policy
 
+With Requests, a per-request `proxies` map can still use trusted environment proxies for schemes it does not name.
+For example, passing an explicit `http` route can leave HTTPS requests using `HTTPS_PROXY`. With httpx2, a nonempty
+explicit map disables environment proxy discovery. In the same example, HTTPS goes direct unless another explicit
+route matches.
+
 - Without an explicit proxy mapping, httpx2 uses its own environment proxy discovery when `trust_env=True` (the
   default). Environment proxy schemes, proxy TLS defaults, and `NO_PROXY` matching on each redirect hop follow
   httpx2's rules. A persistent client reads the environment when it is created. Setting `trust_env=False` disables
