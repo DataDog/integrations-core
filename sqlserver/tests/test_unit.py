@@ -563,7 +563,7 @@ def test_table_collector_does_not_open_pre_2017_connection_for_modern_query() ->
     assert mapped_row["schemas"][0]["tables"][0]["columns"] == [{"name": "id"}]
 
 
-def test_table_collector_modern_query_orders_columns_by_position() -> None:
+def test_table_collector_modern_query_orders_columns_by_position():
     collector = create_schema_collector(
         {STATIC_INFO_ENGINE_EDITION: ENGINE_EDITION_STANDARD, STATIC_INFO_MAJOR_VERSION: 14}
     )
@@ -582,7 +582,7 @@ def test_table_collector_modern_query_orders_columns_by_position() -> None:
     )
 
 
-def test_table_collector_pre_2017_query_orders_columns_by_position() -> None:
+def test_table_collector_pre_2017_query_orders_columns_by_position():
     collector = create_schema_collector(
         {STATIC_INFO_ENGINE_EDITION: ENGINE_EDITION_STANDARD, STATIC_INFO_MAJOR_VERSION: 13}
     )
