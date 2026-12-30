@@ -22,6 +22,12 @@ from datadog_checks.nutanix.utils import get_nested
 if TYPE_CHECKING:
     from datadog_checks.nutanix.check import NutanixCheck
 
+# Tags naming the Nutanix host a VM runs on, which change when the VM migrates. Metric tags change on the next
+# run, but the Agent sends host tags only every 10 minutes, so submitting these both ways puts both the old and
+# the new host on the VM's series after a migration. VMs submit them as host tags only, like vSphere's
+# `vsphere_host`; listing them in `excluded_host_tags` submits them as metric tags only instead.
+VM_PLACEMENT_TAG_KEYS = frozenset({"ntnx_host_name", "ntnx_host_id"})
+
 
 def _normalize_tag_value(value: object) -> str:
     """Lowercase ``value``; missing values fall back to ``$unknown`` (the API's spec sentinel)."""
@@ -74,6 +80,7 @@ class InfrastructureMonitor:
             )
         # Datadog lowercases tag keys, so users copy them from the UI in lowercase.
         self._excluded_host_tags = frozenset(key.lower() for key in excluded_keys)
+        self._vm_host_only_tag_keys = VM_PLACEMENT_TAG_KEYS - self._excluded_host_tags
         self.external_tags = []
         self.cluster_names = {}  # cluster_id -> cluster_name
         self.host_names = {}  # host_id -> host_name
@@ -248,10 +255,14 @@ class InfrastructureMonitor:
 
         display_hostname = self._transform_hostname(vm_name)
 
-        vm_tags = self.check.base_tags + self._extract_vm_tags(vm)
-        self._set_external_tags_for_host(display_hostname, vm_tags)
-        self._report_vm_basic_metrics(vm, display_hostname, vm_tags)
-        self._report_vm_stats(vm_id, display_hostname, vm_tags, vm_stats_dict, cluster_name)
+        extracted_tags = self._extract_vm_tags(vm)
+        self._set_external_tags_for_host(display_hostname, self.check.base_tags + extracted_tags)
+        # Only the extracted tags are filtered, so a user-configured tag with the same key stays on the metrics.
+        metric_tags = self.check.base_tags + [
+            tag for tag in extracted_tags if tag.split(":", 1)[0] not in self._vm_host_only_tag_keys
+        ]
+        self._report_vm_basic_metrics(vm, display_hostname, metric_tags)
+        self._report_vm_stats(vm_id, display_hostname, metric_tags, vm_stats_dict, cluster_name)
         return True
 
     def _report_vm_basic_metrics(self, vm: dict, vm_name: str, vm_tags: list[str]) -> None:
