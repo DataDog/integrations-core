@@ -31,13 +31,7 @@ pytestmark = pytest.mark.unit
 
 
 def test_request_options_append_query_and_merge_headers(mocker: MockerFixture):
-    def respond(request: httpx2.Request) -> httpx2.Response:
-        assert request.url.params.get_list('key') == ['url', 'option']
-        assert request.headers.get_list('X-Default') == ['extra']
-        assert request.headers['X-Keep'] == 'configured'
-        return httpx2.Response(204)
-
-    mocker.patch.object(httpx2.HTTPTransport, 'handle_request', side_effect=respond)
+    send = mocker.patch.object(httpx2.HTTPTransport, 'handle_request', return_value=httpx2.Response(204))
     with closing(
         create_http_client(
             {'skip_proxy': True, 'headers': {'X-Keep': 'configured', 'X-Default': 'configured'}},
@@ -52,6 +46,12 @@ def test_request_options_append_query_and_merge_headers(mocker: MockerFixture):
             headers={'X-Default': 'request'},
             extra_headers={'x-default': 'extra'},
         )
+
+    send.assert_called_once()
+    request = send.call_args.args[0]
+    assert request.url.params.get_list('key') == ['url', 'option']
+    assert request.headers.get_list('X-Default') == ['extra']
+    assert request.headers['X-Keep'] == 'configured'
 
 
 def test_netrc_is_ignored_and_explicit_auth_still_works(
