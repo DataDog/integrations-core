@@ -67,7 +67,7 @@ class InfrastructureMonitor:
         self._pc_label = f"PC:{self.check.pc_ip}"
         excluded_keys = self.check.config.excluded_host_tags or ()
         if invalid := [key for key in excluded_keys if ":" in key]:
-            self.check.log.warning(
+            self.check.log.error(
                 "[%s] excluded_host_tags expects tag keys, not key:value tags; these entries never match: %s",
                 self._pc_label,
                 invalid,

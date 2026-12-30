@@ -217,17 +217,17 @@ def test_excluded_host_tags_match_keys_renamed_by_disable_generic_tags(
     datadog_agent.assert_external_tags(UBUNTU_VM_NAME, {'nutanix': UBUNTU_VM_TAGS})
 
 
-def test_excluded_host_tags_warns_on_key_value_entries(dd_run_check, mock_instance, mock_http_get, caplog):
+def test_excluded_host_tags_logs_error_on_key_value_entries(dd_run_check, mock_instance, mock_http_get, caplog):
     instance = mock_instance.copy()
     instance['excluded_host_tags'] = ['ntnx_host_name:foo', 'team']
 
     check = NutanixCheck('nutanix', {}, [instance])
-    with caplog.at_level(logging.WARNING):
+    with caplog.at_level(logging.ERROR):
         dd_run_check(check)
 
-    warnings = [r.message for r in caplog.records if "these entries never match" in r.message]
-    assert len(warnings) == 1
-    assert "['ntnx_host_name:foo']" in warnings[0]
+    errors = [r for r in caplog.records if "these entries never match" in r.message]
+    assert [r.levelno for r in errors] == [logging.ERROR]
+    assert "['ntnx_host_name:foo']" in errors[0].message
 
 
 def test_invalid_hostname_transform_raises_error(dd_run_check, mock_instance):
