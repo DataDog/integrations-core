@@ -252,19 +252,24 @@ class ActivityMonitor:
             if parent_id := (task.get("parentTask") or {}).get("extId"):
                 children.setdefault(parent_id, []).append(task)
 
+        # Without cluster names (discovery failed this run), tracked tasks keep their last tags and filter decision.
+        clusters_known = bool(self.check.cluster_names)
         tracked: dict[str, dict] = {}
         for task in self._filter_subtasks(pending_tasks):
             ext_id = task.get("extId")
+            if not ext_id:
+                continue
+            previous = self._pending_tasks.get(ext_id)
+            keep_tags = previous is not None and not clusters_known
             # Task-property filters only scope task events; age follows the cluster, host and VM filters.
-            if not ext_id or not self._item_resources_in_scope(task, "task"):
+            if not keep_tags and not self._item_resources_in_scope(task, "task"):
                 continue
             family = [task, *self._task_descendants(ext_id, children)]
             fingerprint = sorted(
                 ([t.get("extId"), t.get("status"), t.get("progressPercentage")] for t in family),
                 key=lambda f: str(f[0]),
             )
-            tags = self._build_task_age_tags(task)
-            previous = self._pending_tasks.get(ext_id)
+            tags = previous["tags"] if keep_tags else self._build_task_age_tags(task)
             if previous is None:
                 seen = [self._parse_timestamp_or_none(t.get("lastUpdatedTime") or t.get("createdTime")) for t in family]
                 last_change = max((ts for ts in seen if ts is not None), default=now)
