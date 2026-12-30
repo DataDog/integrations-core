@@ -90,11 +90,12 @@ For complete documentation of every option, see the associated configuration tem
 
 ### TLS issuer recovery
 
-`aia_chasing_max_depth` limits how far a client follows Authority Information Access (AIA) issuer links after a TLS error.
-Omit it to keep the default depth. Use `self.create_http_client(aia_chasing_max_depth=0)` to return TLS errors without
-a separate connection to look for missing issuer certificates or a recovery retry. It does not disable TLS verification
-or change which certificates the client uses. This is a per-client argument, not an instance YAML setting. The `fake_http`
-fixture records explicit values in `created_clients` and records `None` if the check leaves the depth at its default.
+The `aia_chasing_max_depth` argument limits how far a client follows Authority Information Access (AIA) issuer links after
+a TLS error. Omit it to keep the default depth. Use `self.create_http_client(aia_chasing_max_depth=0)` to return TLS errors
+without a separate connection to look for missing issuer certificates or a recovery retry. It does not disable TLS
+verification or change which certificates the client uses. This is a per-client argument, not an instance YAML setting.
+The `fake_http` fixture records explicit values in `created_clients` and records `None` if the check leaves the depth at
+its default.
 
 ### Advanced TLS options
 
