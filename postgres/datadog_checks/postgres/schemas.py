@@ -321,6 +321,9 @@ class PostgresSchemaCollector(SchemaCollector):
         limit = int(self._config.max_tables or 1_000_000)
         max_columns = int(self._config.max_columns)
 
+        # `attnum` keeps gaps after DROP COLUMN, so `ordinal_position` renumbers the remaining columns to match their
+        # `SELECT *` positions. The table filter must stay in the same subquery as ROW_NUMBER(): outside it, Postgres
+        # would number the columns of every table before filtering.
         query = f"""
             WITH
             schemas AS(
@@ -344,11 +347,15 @@ class PostgresSchemaCollector(SchemaCollector):
                         'data_type', c.data_type,
                         'nullable', c.nullable,
                         'default', c.default,
-                        'table_id', c.table_id
-                    ) ORDER BY c.attnum
+                        'table_id', c.table_id,
+                        'ordinal_position', c.ordinal_position
+                    ) ORDER BY c.ordinal_position
                 ))[1:{max_columns}] AS columns
-                FROM ( {columns_query} ) c
-                WHERE c.table_id IN (SELECT table_id FROM schema_tables)
+                FROM (
+                    SELECT fc.*, ROW_NUMBER() OVER (PARTITION BY fc.table_id ORDER BY fc.attnum) AS ordinal_position
+                    FROM ( {columns_query} ) fc
+                    WHERE fc.table_id IN (SELECT table_id FROM schema_tables)
+                ) c
                 GROUP BY table_id
             ),
             indexes AS (
