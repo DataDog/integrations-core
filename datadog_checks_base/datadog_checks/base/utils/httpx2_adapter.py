@@ -13,10 +13,10 @@ from contextlib import contextmanager
 from copy import copy
 from datetime import timedelta
 from functools import partial
-from io import TextIOBase
+from io import BytesIO, StringIO, TextIOBase
 from ipaddress import IPv6Address
 from time import monotonic
-from typing import TYPE_CHECKING, Any, Unpack
+from typing import IO, TYPE_CHECKING, Any, Unpack
 
 import httpx2
 from binary import KIBIBYTE
@@ -100,8 +100,7 @@ def _translate_errors(response: HTTPX2Response | None = None) -> Iterator[None]:
         raise error_type(message, response, _snapshot(request) if request is not None else None) from None
 
 
-def _split_lines[T: (bytes, str)](chunks: Iterator[T], cr: T, lf: T) -> Iterator[T]:
-    pending: list[T] = []
+def _split_lines[T: (bytes, str)](chunks: Iterator[T], cr: T, lf: T, pending: IO[T]) -> Iterator[T]:
     after_cr = False
     for chunk in chunks:
         if after_cr and chunk.startswith(lf):
@@ -110,13 +109,20 @@ def _split_lines[T: (bytes, str)](chunks: Iterator[T], cr: T, lf: T) -> Iterator
         for line in chunk.splitlines(keepends=True):
             split = line.splitlines()
             if split and split[0] == line:
-                pending.append(line)
-            else:
-                pending.extend(split)
-                yield chunk[:0].join(pending)
-                pending.clear()
-    if pending:
-        yield pending[0][:0].join(pending)
+                pending.write(line)
+                continue
+
+            complete = split[0] if split else chunk[:0]
+            if pending.tell():
+                pending.write(complete)
+                pending.seek(0)
+                complete = pending.read()
+                pending.seek(0)
+                pending.truncate()
+            yield complete
+    if pending.tell():
+        pending.seek(0)
+        yield pending.read()
 
 
 class HTTPX2Cookies:
@@ -310,9 +316,11 @@ class HTTPX2Response:
     def iter_lines(self, chunk_size: int | None = None, decode_unicode: bool = False) -> Iterator[bytes | str]:
         chunks = self._content_chunks(chunk_size)
         if decode_unicode and self.encoding:
-            yield from _split_lines(codecs.iterdecode(chunks, self.encoding, errors='replace'), '\r', '\n')
+            with StringIO() as pending:
+                yield from _split_lines(codecs.iterdecode(chunks, self.encoding, errors='replace'), '\r', '\n', pending)
         else:
-            yield from _split_lines(chunks, b'\r', b'\n')
+            with BytesIO() as pending:
+                yield from _split_lines(chunks, b'\r', b'\n', pending)
 
     def __enter__(self) -> HTTPX2Response:
         return self

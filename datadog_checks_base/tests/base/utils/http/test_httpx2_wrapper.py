@@ -142,6 +142,25 @@ def test_unsupported_configuration_fails_before_send(instance: dict, url: str, m
     send.assert_not_called()
 
 
+@pytest.mark.parametrize('decode_unicode', [False, True])
+def test_streamed_lines_preserve_fragmented_line_endings(decode_unicode: bool, mocker: MockerFixture):
+    class Body(httpx2.SyncByteStream):
+        def __iter__(self) -> Iterator[bytes]:
+            yield from (b'caf', b'\xc3', b'\xa9\r', b'\n\nla', b'st')
+
+    mocker.patch.object(
+        httpx2.HTTPTransport,
+        'handle_request',
+        return_value=httpx2.Response(200, headers={'Content-Type': 'text/plain; charset=utf-8'}, stream=Body()),
+    )
+    with closing(create_http_client({'skip_proxy': True}, {}, agnostic=True, backend='httpx2')) as client:
+        with client.get('http://example.invalid/', stream=True) as response:
+            expected = ['café', '', 'last']
+            assert list(response.iter_lines(decode_unicode=decode_unicode)) == (
+                expected if decode_unicode else [line.encode() for line in expected]
+            )
+
+
 def test_streamed_line_limit_closes_nonpersistent_response(mocker: MockerFixture):
     class Body(httpx2.SyncByteStream):
         closed = False
