@@ -511,7 +511,7 @@ def _refuse_uds_redirects(session: requests.Session) -> None:
 
 
 def resolve_http_config(instance: dict, init_config: dict, remapper: dict | None) -> dict[str, Any]:
-    """Resolve the HTTP defaults and integration remapper without creating a client."""
+    """Resolve HTTP defaults without creating a client. Update the supplied remapper in place."""
     default_fields = dict(STANDARD_FIELDS)
 
     # Update the default behavior for global settings
