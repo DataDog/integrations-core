@@ -8,7 +8,7 @@ import socket
 import ssl
 import sys
 import traceback
-from collections.abc import Iterator
+from collections.abc import Iterator, Sequence
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from io import BytesIO, StringIO
 from socketserver import StreamRequestHandler, TCPServer
@@ -487,9 +487,24 @@ def test_httpx2_socks5h_sends_hostname_to_proxy(mocker: MockerFixture):
 
     resolve = socket.getaddrinfo
 
-    def reject_destination_lookup(host: str | bytes | None, *args, **kwargs) -> list:
+    def reject_destination_lookup(
+        host: str | bytes | None,
+        port: str | bytes | int | None,
+        family: int = 0,
+        type: int = 0,
+        proto: int = 0,
+        flags: int = 0,
+    ) -> Sequence[
+        tuple[
+            socket.AddressFamily,
+            socket.SocketKind,
+            int,
+            str,
+            tuple[str, int] | tuple[str, int, int, int] | tuple[int, bytes],
+        ]
+    ]:
         assert host not in ('origin.test', b'origin.test'), 'Agent must not resolve the destination hostname'
-        return resolve(host, *args, **kwargs)
+        return resolve(host, port, family, type, proto, flags)
 
     with run_server(TCPServer(('127.0.0.1', 0), SocksHandler)) as server:
         host, port = server.server_address
