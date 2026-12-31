@@ -911,3 +911,39 @@ def test_task_age_keeps_vm_derived_cluster_tag_when_vm_resolution_fails(
     get_current_datetime.return_value = NOW + timedelta(minutes=20)
     dd_run_check(check)
     assert [(m.value, m.tags) for m in aggregator.metrics("nutanix.task.age")] == [(8400, first.tags)]
+
+
+@pytest.mark.parametrize(
+    "resource_filter, vm_ids",
+    [
+        pytest.param(
+            {"resource": "cluster", "property": "extId", "patterns": [CLUSTER_ID], "type": "exclude"},
+            [UNLISTED_VM_ID],
+            id="exclude-looked-up-cluster",
+        ),
+        pytest.param(
+            {"resource": "cluster", "property": "extId", "patterns": [SECOND_CLUSTER_ID]},
+            [LISTED_VM_ID, UNLISTED_VM_ID],
+            id="include-listed-cluster-only",
+        ),
+    ],
+)
+@mock.patch("datadog_checks.nutanix.activity_monitor.get_current_datetime")
+def test_filtered_out_task_stays_out_when_vm_lookup_fails(
+    get_current_datetime, dd_run_check, aggregator, instance, tasks_api, vm_by_id, resource_filter, vm_ids
+):
+    """A transient VM lookup failure hides a cluster the task was filtered out by; the task must not then
+    start reporting as if it were in scope."""
+    instance["resolve_unknown_vm_clusters"] = True
+    instance["resource_filters"] = [resource_filter]
+    check = NutanixCheck("nutanix", {}, [instance])
+    resolved = json_response({"data": {"extId": UNLISTED_VM_ID, "cluster": {"extId": CLUSTER_ID}}})
+    tasks_api.tasks = [
+        _task("t", "RUNNING", 40, entitiesAffected=[{"rel": "vmm:ahv:config:vm", "extId": v} for v in vm_ids])
+    ]
+    for minutes, response in [(0, resolved), (10, FakeHTTPResponse(status_code=500)), (20, resolved)]:
+        vm_by_id.response = response
+        get_current_datetime.return_value = NOW + timedelta(minutes=minutes)
+        dd_run_check(check)
+
+    assert _ages(aggregator, "t") == []
