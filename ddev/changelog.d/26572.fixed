@@ -1,0 +1,1 @@
+Start the Kubernetes E2E Agent without relying on the image's process supervisor.
