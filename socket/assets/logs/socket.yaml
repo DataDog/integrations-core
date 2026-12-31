@@ -353,7 +353,7 @@ facets:
     source: log
   - groups:
       - OCSF
-    name: Actor Credential UID
+    name: Actor User Credential ID
     path: ocsf.actor.user.credential_uid
     source: log
   - groups:
@@ -1249,7 +1249,7 @@ pipeline:
               target: ocsf.actor.user.uid
               preserveSource: true
               overrideOnConflict: true
-            - name: Move `socket_tmp.actor_credential_uid` to `ocsf.actor.user.credential_uid`
+            - name: Map `socket_tmp.actor_credential_uid` to `ocsf.actor.user.credential_uid`
               type: schema-remapper
               sources:
                 - socket_tmp.actor_credential_uid
@@ -1263,7 +1263,7 @@ pipeline:
               target: ocsf.src_endpoint.ip
               preserveSource: true
               overrideOnConflict: true
-            - name: Move `socket_tmp.client_country` to `ocsf.src_endpoint.location.country`
+            - name: Map `socket_tmp.client_country` to `ocsf.src_endpoint.location.country`
               type: schema-remapper
               sources:
                 - socket_tmp.client_country
@@ -1490,7 +1490,7 @@ pipeline:
               target: ocsf.actor.user.uid
               preserveSource: true
               overrideOnConflict: true
-            - name: Move `socket_tmp.actor_credential_uid` to `ocsf.actor.user.credential_uid`
+            - name: Map `socket_tmp.actor_credential_uid` to `ocsf.actor.user.credential_uid`
               type: schema-remapper
               sources:
                 - socket_tmp.actor_credential_uid
@@ -1504,7 +1504,7 @@ pipeline:
               target: ocsf.src_endpoint.ip
               preserveSource: true
               overrideOnConflict: true
-            - name: Move `socket_tmp.client_country` to `ocsf.src_endpoint.location.country`
+            - name: Map `socket_tmp.client_country` to `ocsf.src_endpoint.location.country`
               type: schema-remapper
               sources:
                 - socket_tmp.client_country
@@ -1569,7 +1569,7 @@ pipeline:
               target: ocsf.user.uid
               preserveSource: true
               overrideOnConflict: true
-            - name: Move `socket_tmp.service_name` to `ocsf.service.name`
+            - name: Map `socket_tmp.service_name` to `ocsf.service.name`
               type: schema-remapper
               sources:
                 - socket_tmp.service_name
@@ -1821,7 +1821,7 @@ pipeline:
               target: ocsf.actor.user.uid
               preserveSource: true
               overrideOnConflict: true
-            - name: Move `socket_tmp.actor_credential_uid` to `ocsf.actor.user.credential_uid`
+            - name: Map `socket_tmp.actor_credential_uid` to `ocsf.actor.user.credential_uid`
               type: schema-remapper
               sources:
                 - socket_tmp.actor_credential_uid
@@ -1835,7 +1835,7 @@ pipeline:
               target: ocsf.src_endpoint.ip
               preserveSource: true
               overrideOnConflict: true
-            - name: Move `socket_tmp.client_country` to `ocsf.src_endpoint.location.country`
+            - name: Map `socket_tmp.client_country` to `ocsf.src_endpoint.location.country`
               type: schema-remapper
               sources:
                 - socket_tmp.client_country
@@ -1879,7 +1879,7 @@ pipeline:
               target: ocsf.metadata.correlation_uid
               preserveSource: true
               overrideOnConflict: true
-            - name: Map entity ID fields to `ocsf.entity.uid`
+            - name: Map `payload.resource.id`, `payload.webhookId`, `payload.repositoryId`, `payload.fullScanId`, `payload.labelId`, `payload.alertResolutionUuid`, `payload.alertKey`, `payload.tokenId`, `socket_tmp.org_entity_uid` to `ocsf.entity.uid`
               type: schema-remapper
               sources:
                 - payload.resource.id
@@ -2170,7 +2170,7 @@ pipeline:
               target: ocsf.actor.user.uid
               preserveSource: true
               overrideOnConflict: true
-            - name: Move `socket_tmp.actor_credential_uid` to `ocsf.actor.user.credential_uid`
+            - name: Map `socket_tmp.actor_credential_uid` to `ocsf.actor.user.credential_uid`
               type: schema-remapper
               sources:
                 - socket_tmp.actor_credential_uid
@@ -2184,7 +2184,7 @@ pipeline:
               target: ocsf.src_endpoint.ip
               preserveSource: true
               overrideOnConflict: true
-            - name: Move `socket_tmp.client_country` to `ocsf.src_endpoint.location.country`
+            - name: Map `socket_tmp.client_country` to `ocsf.src_endpoint.location.country`
               type: schema-remapper
               sources:
                 - socket_tmp.client_country
@@ -2254,7 +2254,7 @@ pipeline:
               target: ocsf.user.name
               preserveSource: true
               overrideOnConflict: false
-            - name: Move `socket_tmp.privileges` to `ocsf.privileges`
+            - name: Map `socket_tmp.privileges` to `ocsf.privileges`
               type: schema-remapper
               sources:
                 - socket_tmp.privileges
@@ -2441,7 +2441,7 @@ pipeline:
               target: ocsf.actor.user.uid
               preserveSource: true
               overrideOnConflict: true
-            - name: Move `socket_tmp.actor_credential_uid` to `ocsf.actor.user.credential_uid`
+            - name: Map `socket_tmp.actor_credential_uid` to `ocsf.actor.user.credential_uid`
               type: schema-remapper
               sources:
                 - socket_tmp.actor_credential_uid
@@ -2455,7 +2455,7 @@ pipeline:
               target: ocsf.src_endpoint.ip
               preserveSource: true
               overrideOnConflict: true
-            - name: Move `socket_tmp.client_country` to `ocsf.src_endpoint.location.country`
+            - name: Map `socket_tmp.client_country` to `ocsf.src_endpoint.location.country`
               type: schema-remapper
               sources:
                 - socket_tmp.client_country
@@ -2514,7 +2514,7 @@ pipeline:
               target: ocsf.group.name
               preserveSource: true
               overrideOnConflict: true
-            - name: Map target user ID to `ocsf.user.uid`
+            - name: Map `payload.memberUserId`, `payload.targetUserId`, `payload.resource.id`, `socket_tmp.target_user.uid` to `ocsf.user.uid`
               type: schema-remapper
               sources:
                 - payload.memberUserId
@@ -2525,7 +2525,7 @@ pipeline:
               preserveSource: true
               overrideOnConflict: true
               targetFormat: string
-            - name: Map target user email to `ocsf.user.email_addr`
+            - name: Map `payload.memberEmail`, `payload.targetUserEmail`, `socket_tmp.target_user.email` to `ocsf.user.email_addr`
               type: schema-remapper
               sources:
                 - payload.memberEmail
@@ -2534,7 +2534,7 @@ pipeline:
               target: ocsf.user.email_addr
               preserveSource: true
               overrideOnConflict: true
-            - name: Map target user email to `ocsf.user.name`
+            - name: Map `payload.memberEmail`, `payload.targetUserEmail`, `socket_tmp.target_user.email` to `ocsf.user.name`
               type: schema-remapper
               sources:
                 - payload.memberEmail
@@ -2731,7 +2731,7 @@ pipeline:
               target: ocsf.actor.user.uid
               preserveSource: true
               overrideOnConflict: true
-            - name: Move `socket_tmp.actor_credential_uid` to `ocsf.actor.user.credential_uid`
+            - name: Map `socket_tmp.actor_credential_uid` to `ocsf.actor.user.credential_uid`
               type: schema-remapper
               sources:
                 - socket_tmp.actor_credential_uid
@@ -2745,7 +2745,7 @@ pipeline:
               target: ocsf.src_endpoint.ip
               preserveSource: true
               overrideOnConflict: true
-            - name: Move `socket_tmp.client_country` to `ocsf.src_endpoint.location.country`
+            - name: Map `socket_tmp.client_country` to `ocsf.src_endpoint.location.country`
               type: schema-remapper
               sources:
                 - socket_tmp.client_country
@@ -2789,7 +2789,7 @@ pipeline:
               target: ocsf.metadata.correlation_uid
               preserveSource: true
               overrideOnConflict: true
-            - name: Move `socket_tmp.web_resources` to `ocsf.web_resources`
+            - name: Map `socket_tmp.web_resources` to `ocsf.web_resources`
               type: schema-remapper
               sources:
                 - socket_tmp.web_resources
@@ -3235,7 +3235,7 @@ pipeline:
               target: ocsf.finding_info.desc
               preserveSource: true
               overrideOnConflict: true
-            - name: Move `socket_tmp.alert.types` to `ocsf.finding_info.types`
+            - name: Map `socket_tmp.alert.types` to `ocsf.finding_info.types`
               type: schema-remapper
               sources:
                 - socket_tmp.alert.types
@@ -3249,21 +3249,21 @@ pipeline:
               target: ocsf.finding_info.src_url
               preserveSource: true
               overrideOnConflict: true
-            - name: Move `socket_tmp.alert.created_time` to `ocsf.finding_info.created_time`
+            - name: Map `socket_tmp.alert.created_time` to `ocsf.finding_info.created_time`
               type: schema-remapper
               sources:
                 - socket_tmp.alert.created_time
               target: ocsf.finding_info.created_time
               preserveSource: false
               overrideOnConflict: true
-            - name: Move `socket_tmp.alert.modified_time` to `ocsf.finding_info.modified_time`
+            - name: Map `socket_tmp.alert.modified_time` to `ocsf.finding_info.modified_time`
               type: schema-remapper
               sources:
                 - socket_tmp.alert.modified_time
               target: ocsf.finding_info.modified_time
               preserveSource: false
               overrideOnConflict: true
-            - name: Move `socket_tmp.alert.resources` to `ocsf.resources`
+            - name: Map `socket_tmp.alert.resources` to `ocsf.resources`
               type: schema-remapper
               sources:
                 - socket_tmp.alert.resources
@@ -3345,7 +3345,7 @@ pipeline:
                 sources:
                   ocsf.status:
                     - data.alert.status
-            - name: Move `socket_tmp.vulnerabilities` to `ocsf.vulnerabilities`
+            - name: Map `socket_tmp.vulnerabilities` to `ocsf.vulnerabilities`
               type: schema-remapper
               sources:
                 - socket_tmp.vulnerabilities
@@ -3528,7 +3528,7 @@ pipeline:
               target: ocsf.finding_info.desc
               preserveSource: true
               overrideOnConflict: true
-            - name: Move `socket_tmp.alert.types` to `ocsf.finding_info.types`
+            - name: Map `socket_tmp.alert.types` to `ocsf.finding_info.types`
               type: schema-remapper
               sources:
                 - socket_tmp.alert.types
@@ -3542,21 +3542,21 @@ pipeline:
               target: ocsf.finding_info.src_url
               preserveSource: true
               overrideOnConflict: true
-            - name: Move `socket_tmp.alert.created_time` to `ocsf.finding_info.created_time`
+            - name: Map `socket_tmp.alert.created_time` to `ocsf.finding_info.created_time`
               type: schema-remapper
               sources:
                 - socket_tmp.alert.created_time
               target: ocsf.finding_info.created_time
               preserveSource: false
               overrideOnConflict: true
-            - name: Move `socket_tmp.alert.modified_time` to `ocsf.finding_info.modified_time`
+            - name: Map `socket_tmp.alert.modified_time` to `ocsf.finding_info.modified_time`
               type: schema-remapper
               sources:
                 - socket_tmp.alert.modified_time
               target: ocsf.finding_info.modified_time
               preserveSource: false
               overrideOnConflict: true
-            - name: Move `socket_tmp.alert.resources` to `ocsf.resources`
+            - name: Map `socket_tmp.alert.resources` to `ocsf.resources`
               type: schema-remapper
               sources:
                 - socket_tmp.alert.resources
@@ -3638,7 +3638,7 @@ pipeline:
                 sources:
                   ocsf.status:
                     - data.alert.status
-            - name: Move `socket_tmp.malware_list` to `ocsf.malware`
+            - name: Map `socket_tmp.malware_list` to `ocsf.malware`
               type: schema-remapper
               sources:
                 - socket_tmp.malware_list
@@ -3901,14 +3901,14 @@ pipeline:
               target: ocsf.finding_info.created_time
               preserveSource: true
               overrideOnConflict: true
-            - name: Move `socket_tmp.pr.resources` to `ocsf.resources`
+            - name: Map `socket_tmp.pr.resources` to `ocsf.resources`
               type: schema-remapper
               sources:
                 - socket_tmp.pr.resources
               target: ocsf.resources
               preserveSource: false
               overrideOnConflict: true
-            - name: Move `socket_tmp.pr.malware_list` to `ocsf.malware`
+            - name: Map `socket_tmp.pr.malware_list` to `ocsf.malware`
               type: schema-remapper
               sources:
                 - socket_tmp.pr.malware_list
@@ -4074,7 +4074,7 @@ pipeline:
               target: ocsf.actor.user.uid
               preserveSource: true
               overrideOnConflict: true
-            - name: Move `socket_tmp.actor_credential_uid` to `ocsf.actor.user.credential_uid`
+            - name: Map `socket_tmp.actor_credential_uid` to `ocsf.actor.user.credential_uid`
               type: schema-remapper
               sources:
                 - socket_tmp.actor_credential_uid
