@@ -2,7 +2,6 @@
 # All rights reserved
 # Licensed under a 3-clause BSD style license (see LICENSE)
 
-import logging
 from collections.abc import Callable
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -13,7 +12,7 @@ import pymqi
 import pytest
 from pymqi import CMQC, CMQCFC
 
-from datadog_checks.base.log import TRACE_LEVEL, CheckLoggingAdapter
+from datadog_checks.base.log import TRACE_LEVEL
 from datadog_checks.base.stubs.aggregator import AggregatorStub
 from datadog_checks.ibm_mq import IbmMqCheck
 from datadog_checks.ibm_mq.collectors import stats_collector
@@ -81,10 +80,8 @@ def test_trace_logs_statistics_metadata_only(
     message = (Path(__file__).with_name('fixtures') / 'statistics_queue.data').read_bytes()
     get = Mock(side_effect=[message, pymqi.MQMIError(CMQC.MQCC_FAILED, CMQC.MQRC_NO_MSG_AVAILABLE)])
     monkeypatch.setattr(stats_collector, 'Queue', Mock(return_value=Mock(get=get)))
-    logger = logging.getLogger(__name__)
-    check.stats_collector.log = CheckLoggingAdapter(logger)
 
-    with caplog.at_level(TRACE_LEVEL, logger=logger.name):
+    with caplog.at_level(TRACE_LEVEL, logger=check.log.logger.name):
         check.stats_collector.collect(Mock(), None)
 
     assert [record.getMessage() for record in caplog.records if record.levelno == TRACE_LEVEL] == [
