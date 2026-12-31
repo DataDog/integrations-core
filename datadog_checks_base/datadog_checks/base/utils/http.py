@@ -33,6 +33,7 @@ from datadog_checks.base.errors import ConfigurationError
 from datadog_checks.base.utils import _http_utils
 
 from . import requests_adapter
+from ._http_telemetry import HTTPAttempt, HTTPRolloutTelemetry, request_error_outcome
 from .common import ensure_bytes, ensure_unicode
 from .headers import get_default_headers, update_headers
 from .headers import get_header as get_header_value
@@ -266,6 +267,8 @@ class LineCappedRawResponse(ObjectProxy):
             newline = chunk.find(b'\n')
             first_line_size = line_size + (len(chunk) if newline < 0 else newline)
             if first_line_size > self._self_max_line_size:
+                if isinstance(self.__wrapped__, requests_adapter.ObservedRawResponse):
+                    self.__wrapped__.observe_failure()
                 raise self._self_error_type(f'Response contains a line longer than {self._self_max_line_size} bytes')
             line_size = first_line_size if newline < 0 else len(chunk) - chunk.rfind(b'\n') - 1
             if newline < 0:
@@ -656,6 +659,7 @@ class RequestsWrapper(object):
     __slots__ = (
         '_agnostic',
         '_auth_token_validator',
+        '_rollout_telemetry',
         '_session',
         '_trust_env',
         '_https_adapters',
@@ -694,7 +698,9 @@ class RequestsWrapper(object):
         tls_client_cert_error: type[Exception] | None = None,
         tls_server_fingerprint: str | None = None,
         auth_token_validator: Callable[[Any], None] | None = None,
+        _rollout_telemetry: HTTPRolloutTelemetry | None = None,
     ):
+        self._rollout_telemetry = _rollout_telemetry
         if tls_server_fingerprint is not None and not re.fullmatch(r'[0-9a-fA-F]{40}', tls_server_fingerprint):
             raise ValueError('TLS server fingerprint must contain 40 hexadecimal digits')
         self._tls_server_fingerprint = tls_server_fingerprint
@@ -917,18 +923,29 @@ class RequestsWrapper(object):
                 self._mount_https_adapter(session, ChainMap(get_tls_config_from_options(new_options), self.tls_config))
             request_method = getattr(session, method)
 
-            if self.auth_token_handler:
-                try:
+            attempt = HTTPAttempt(self._rollout_telemetry, 'requests') if self._rollout_telemetry else None
+            try:
+                if self.auth_token_handler:
+                    try:
+                        response = self.make_request_aia_chasing(request_method, method, url, request_options, persist)
+                        response.raise_for_status()
+                    except Exception as e:
+                        self.logger.debug('Renewing auth token, as an error occurred: %s', e)
+                        self.handle_auth_token(method=method, url=url, default_options=self.options, error=str(e))
+                        request_options = self._with_extra_headers(new_options, extra_headers)
+                        response = self.make_request_aia_chasing(request_method, method, url, request_options, persist)
+                else:
                     response = self.make_request_aia_chasing(request_method, method, url, request_options, persist)
-                    response.raise_for_status()
-                except Exception as e:
-                    self.logger.debug('Renewing auth token, as an error occurred: %s', e)
-                    self.handle_auth_token(method=method, url=url, default_options=self.options, error=str(e))
-                    request_options = self._with_extra_headers(new_options, extra_headers)
-                    response = self.make_request_aia_chasing(request_method, method, url, request_options, persist)
-            else:
-                response = self.make_request_aia_chasing(request_method, method, url, request_options, persist)
+            except Exception as exc:
+                if attempt is not None:
+                    attempt.finish(request_error_outcome(exc))
+                raise
 
+            if attempt is not None:
+                if not request_options.get('stream') or method == 'head' or response.status_code in (204, 304):
+                    attempt.finish(response.status_code)
+                else:
+                    requests_adapter.track_response_body(response, attempt)
             if self._agnostic:
                 # The adapter hides the raw stream from later limit_line_size calls, so cap every read here
                 limit_line_size(response, self.max_line_size, HTTPClientLineTooLongError)
@@ -1199,6 +1216,7 @@ def create_http_client(
     tls_client_cert_error: type[Exception] | None = None,
     tls_server_fingerprint: str | None = None,
     auth_token_validator: Callable[[Any], None] | None = None,
+    _rollout_telemetry: HTTPRolloutTelemetry | None = None,
 ) -> HTTPClient:
     """Create an HTTP client from integration settings.
 
@@ -1221,32 +1239,41 @@ def create_http_client(
     if agnostic and backend != 'requests':
         if backend != 'httpx2':
             raise ConfigurationError('http_backend must be either requests or httpx2')
-        if tls_server_fingerprint is not None:
-            raise ConfigurationError('httpx2 does not support tls_server_fingerprint; use the Requests backend')
-
-        if uses_boringssl_or_pyopenssl() or os.environ.get(EnvVars.HTTPX2_TLS_PROVIDER_RESTRICTED) == '1':
-            raise ConfigurationError(
-                'http_backend: httpx2 is incompatible with use_boringssl or active urllib3 PyOpenSSL injection; '
-                'use the Requests backend'
-            )
-
         try:
-            from .httpx2_adapter import HTTPX2Wrapper
-        except ModuleNotFoundError as exc:
-            raise ConfigurationError(
-                'http_backend is set to httpx2, but httpx2 or a dependency is not installed'
-            ) from exc
+            if tls_server_fingerprint is not None:
+                raise ConfigurationError('httpx2 does not support tls_server_fingerprint; use the Requests backend')
 
-        return HTTPX2Wrapper(
-            instance or {},
-            init_config,
-            remapper,
-            logger,
-            aia_chasing_max_depth=aia_chasing_max_depth,
-            tls_server_name=tls_server_name,
-            tls_verify_proxy=tls_verify_proxy,
-            tls_client_cert_error=tls_client_cert_error,
-        )
+            if uses_boringssl_or_pyopenssl() or os.environ.get(EnvVars.HTTPX2_TLS_PROVIDER_RESTRICTED) == '1':
+                raise ConfigurationError(
+                    'http_backend: httpx2 is incompatible with use_boringssl or active urllib3 PyOpenSSL injection; '
+                    'use the Requests backend'
+                )
+
+            try:
+                from .httpx2_adapter import HTTPX2Wrapper
+            except ModuleNotFoundError as exc:
+                raise ConfigurationError(
+                    'http_backend is set to httpx2, but httpx2 or a dependency is not installed'
+                ) from exc
+
+            client = HTTPX2Wrapper(
+                instance or {},
+                init_config,
+                remapper,
+                logger,
+                aia_chasing_max_depth=aia_chasing_max_depth,
+                tls_server_name=tls_server_name,
+                tls_verify_proxy=tls_verify_proxy,
+                tls_client_cert_error=tls_client_cert_error,
+                _rollout_telemetry=_rollout_telemetry,
+            )
+        except ConfigurationError:
+            if _rollout_telemetry is not None:
+                _rollout_telemetry.emit('opt_ins', '', 'rejected')
+            raise
+        if _rollout_telemetry is not None:
+            _rollout_telemetry.emit('opt_ins', '', 'accepted')
+        return client
 
     return RequestsWrapper(
         instance or {},
@@ -1260,6 +1287,7 @@ def create_http_client(
         tls_client_cert_error=tls_client_cert_error,
         tls_server_fingerprint=tls_server_fingerprint,
         auth_token_validator=auth_token_validator,
+        _rollout_telemetry=_rollout_telemetry,
     )
 
 

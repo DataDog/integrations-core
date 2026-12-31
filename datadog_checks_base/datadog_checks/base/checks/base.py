@@ -529,6 +529,16 @@ class AgentCheck(object):
             )
         elif 'http_backend' in (self.instance or {}) or 'http_backend' in (self.init_config or {}):
             self.log.debug('Ignoring http_backend on a check that does not use the neutral HTTP API')
+        telemetry = None
+        if is_affirmative(
+            (self.instance or {}).get(
+                'http_rollout_telemetry', (self.init_config or {}).get('http_rollout_telemetry', False)
+            )
+        ):
+            from datadog_checks.base.utils._http_telemetry import HTTPRolloutTelemetry
+
+            if (sink := getattr(datadog_agent, 'emit_http_rollout_telemetry', None)) is not None:
+                telemetry = HTTPRolloutTelemetry(sink, self.name, type(self).__module__)
         return create_http_client(
             effective_instance,
             self.init_config if init_config is None else init_config,
@@ -540,6 +550,7 @@ class AgentCheck(object):
                 DEFAULT_AIA_CHASING_MAX_DEPTH if aia_chasing_max_depth is None else aia_chasing_max_depth
             ),
             auth_token_validator=self._ensure_auth_token_trusted,
+            _rollout_telemetry=telemetry,
         )
 
     def _ensure_auth_token_trusted(self, auth_token: Any) -> None:
