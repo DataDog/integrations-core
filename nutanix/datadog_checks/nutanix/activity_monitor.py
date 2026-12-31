@@ -270,9 +270,9 @@ class ActivityMonitor:
                 key=lambda f: str(f[0]),
             )
             tags = previous["tags"] if keep_tags else self._build_task_age_tags(task)
-            # A running task's cluster does not change: a failed VM lookup or listing must not drop its cluster tag.
-            if previous is not None and not self._has_cluster_tag(tags) and self._has_cluster_tag(previous["tags"]):
-                tags = previous["tags"]
+            # A running task's clusters do not change: a failed VM lookup or listing must not drop any cluster tag.
+            if previous is not None and self._has_cluster_tag(previous["tags"]):
+                tags = previous["tags"] + [t for t in tags if t not in previous["tags"]]
             if previous is None:
                 seen = [self._parse_timestamp_or_none(t.get("lastUpdatedTime") or t.get("createdTime")) for t in family]
                 last_change = max((ts for ts in seen if ts is not None), default=now)
