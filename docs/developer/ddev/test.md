@@ -129,6 +129,9 @@ The backend installs local packages and configuration before it runs the image's
 under the image's default process supervisor. `ddev env reload` replaces the Agent pod and prepares the new one, which
 includes reinstalling local packages and running `start_commands` and `post_install_commands` again.
 
+The backend replaces the image's startup command and always runs `/bin/entrypoint.sh`. A custom Agent image that starts
+through its own wrapper script skips that wrapper, so put any extra setup in the image itself or in `start_commands`.
+
 The current implementation supports exactly one schedulable Kubernetes node.
 
 ### Terraform
