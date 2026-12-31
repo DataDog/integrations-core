@@ -2,20 +2,28 @@
 # All rights reserved
 # Licensed under a 3-clause BSD style license (see LICENSE)
 
+from collections.abc import Callable
 from datetime import datetime, timedelta, timezone
+from typing import Any
 from unittest.mock import Mock
 
 import pymqi
 import pytest
 from pymqi import CMQC, CMQCFC
 
+from datadog_checks.base.stubs.aggregator import AggregatorStub
+from datadog_checks.ibm_mq import IbmMqCheck
 from datadog_checks.ibm_mq.collectors import stats_collector
 
 
 @pytest.mark.unit
 @pytest.mark.parametrize('convert_endianness', [False, True])
 def test_collect_consecutive_statistics_messages(
-    aggregator, get_check, instance, monkeypatch, convert_endianness: bool
+    aggregator: AggregatorStub,
+    get_check: Callable[[dict[str, Any]], IbmMqCheck],
+    instance: dict[str, Any],
+    monkeypatch: pytest.MonkeyPatch,
+    convert_endianness: bool,
 ):
     if convert_endianness:
         instance['convert_endianness'] = True
