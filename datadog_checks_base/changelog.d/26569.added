@@ -1,0 +1,1 @@
+Add default-off HTTP rollout telemetry and limited Requests fallback for experimental httpx2 clients.
