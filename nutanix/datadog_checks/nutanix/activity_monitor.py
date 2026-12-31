@@ -70,6 +70,8 @@ class ActivityMonitor:
         self._pending_tasks: dict[str, dict] = self._load_pending_tasks()
         # Flipped off for the check's lifetime if Prism Central rejects the merged task filter.
         self._task_age_supported = True
+        # extId -> clusters resolved from affected VMs in earlier runs, kept while the task is pending.
+        self._task_clusters: dict[str, list[str]] = {}
 
     def reset_state(self) -> None:
         """Reset in-memory caches and counters for a new collection run."""
@@ -225,9 +227,13 @@ class ActivityMonitor:
 
         if pending_tasks is not None:
             self._update_task_ages(pending_tasks)
+            pending_ids = {t.get("extId") for t in pending_tasks}
+            self._task_clusters = {k: v for k, v in self._task_clusters.items() if k in pending_ids}
         elif self._task_age_supported:
             # The task request failed: keep per-task monitors fed instead of going silent.
             self._reemit_task_ages()
+        else:
+            self._task_clusters = {}
 
     def _filter_subtasks(self, tasks: list[dict]) -> list[dict]:
         if not self.check.config.collect_subtasks:
@@ -351,7 +357,15 @@ class ActivityMonitor:
             cluster_id = self.check.infrastructure_monitor.get_vm_cluster_id(entity.get("extId"))
             if cluster_id and cluster_id not in resolved:
                 resolved.append(cluster_id)
-        return resolved
+        # A running task's clusters do not change: a failed VM lookup or listing must not hide one, or the
+        # task would lose its tag or flip in and out of cluster resource_filters.
+        if not (ext_id := task.get("extId")):
+            return resolved
+        known = self._task_clusters.get(ext_id, [])
+        merged = known + [c for c in resolved if c not in known]
+        if merged:
+            self._task_clusters[ext_id] = merged
+        return merged
 
     def _load_pending_tasks(self) -> dict[str, dict]:
         # Task age state is best-effort: an unreadable cache (e.g. wrong file ownership) must not fail the check.
