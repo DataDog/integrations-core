@@ -1,0 +1,1 @@
+Use the shared Kubernetes API client to collect PodGroups and eviction events instead of the Python Kubernetes SDK.

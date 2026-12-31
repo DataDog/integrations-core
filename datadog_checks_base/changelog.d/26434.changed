@@ -1,0 +1,1 @@
+Pass a Lease JSON object instead of an SDK `V1Lease` to `ElectionRecordLease`.
