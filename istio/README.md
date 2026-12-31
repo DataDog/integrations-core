@@ -56,6 +56,7 @@ This file must contain:
 ad_identifiers:
   - proxyv2
   - proxyv2-rhel8
+  - istio-proxyv2
 
 init_config:
 
