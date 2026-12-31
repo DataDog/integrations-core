@@ -354,7 +354,7 @@ When the `conftest.py` setup fails, `ddev_env_start` fails but leaves the kind c
 reports that the environment is not running. (When the Agent itself fails to start, ddev deletes
 the cluster.) Inspect the cluster with `kubectl`, then remove it with
 `docker` (`rm -f <cluster>-control-plane`) before you start again; otherwise the next start fails
-because the cluster name is taken. The Agent runs as pod `ddev-agent` in namespace `ddev-agent`:
+because the cluster name is taken. The Agent runs as pod `ddev-agent-0` in namespace `ddev-agent`:
 read its logs when it cannot reach an endpoint.
 
 ## The test files

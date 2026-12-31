@@ -125,6 +125,10 @@ that import a local image into the cluster can set `image_pull_policy` to `IfNot
 one Agent in the fixed `ddev-agent` namespace with fixed cluster-scoped RBAC names. Resource cleanup happens when
 `kind_run` deletes the whole disposable cluster.
 
+The backend installs local packages and configuration before it runs the image's entrypoint, so the Agent starts once
+under the image's default process supervisor. `ddev env reload` replaces the Agent pod and prepares the new one, which
+includes reinstalling local packages and running `start_commands` and `post_install_commands` again.
+
 The current implementation supports exactly one schedulable Kubernetes node.
 
 ### Terraform
