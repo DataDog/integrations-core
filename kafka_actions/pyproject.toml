@@ -37,7 +37,7 @@ dynamic = [
 
 [project.optional-dependencies]
 deps = [
-    "confluent-kafka==2.13.2",
+    "confluent-kafka==2.16.0",
     "fastavro==1.12.2",
     "protobuf==7.35.1",
     "pymongo==4.20.3",

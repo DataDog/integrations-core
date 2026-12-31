@@ -10,7 +10,7 @@ cachetools==7.2.1
 certifi==2026.10.19
 clickhouse-connect==1.6.0
 cm-client==45.0.4
-confluent-kafka==2.13.2
+confluent-kafka==2.16.0
 cryptography==50.0.1
 ddtrace==4.16.5
 dnspython==2.9.2
