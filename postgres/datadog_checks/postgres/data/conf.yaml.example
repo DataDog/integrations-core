@@ -173,6 +173,15 @@ instances:
     #
     # reported_hostname: <REPORTED_HOSTNAME>
 
+    ## @param cluster_name - string - optional
+    ## Set the value of the `postgresql_cluster_name` tag for this instance. This value overrides the
+    ## `cluster_name` setting reported by the PostgreSQL server. When unset, the server's `cluster_name`
+    ## setting is used.
+    ## Set the same value on every instance in a cluster.
+    ## Changing it later changes this tag on existing monitors and dashboards.
+    #
+    # cluster_name: <CLUSTER_NAME>
+
     ## @param ignore_databases - list of strings - optional - default: ['rdsadmin', 'azure_maintenance', 'cloudsqladmin', 'alloydbadmin', 'alloydbmetadata']
     ## A list of databases to ignore. No metrics or statement samples will be collected for these databases.
     ## Each value can be a plain string or a Postgres pattern. If you want to ignore the postgres database,

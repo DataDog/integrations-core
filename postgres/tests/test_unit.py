@@ -957,3 +957,28 @@ def test_statement_samples_template_filter_respects_available_columns(pg_instanc
     assert expected_predicate in filters
     if 'datid' not in activity_cols:
         assert 'datid' not in filters
+
+
+@pytest.mark.parametrize(
+    'configured_cluster_name, expected_cluster_name',
+    [
+        pytest.param(None, 'server_cluster', id='unset uses SHOW cluster_name'),
+        pytest.param('configured_cluster', 'configured_cluster', id='set overrides SHOW cluster_name'),
+    ],
+)
+def test_load_cluster_name(pg_instance, integration_check, configured_cluster_name, expected_cluster_name):
+    if configured_cluster_name is not None:
+        pg_instance['cluster_name'] = configured_cluster_name
+    check = integration_check(pg_instance)
+
+    mock_cursor = mock.MagicMock()
+    mock_cursor.fetchone.return_value = ('server_cluster',)
+    mock_conn = mock.MagicMock()
+    mock_conn.cursor.return_value.__enter__.return_value = mock_cursor
+    mock_db = mock.MagicMock()
+    mock_db.__enter__.return_value = mock_conn
+
+    with mock.patch.object(check, 'db', return_value=mock_db):
+        check.load_cluster_name()
+
+    assert check.cluster_name == expected_cluster_name

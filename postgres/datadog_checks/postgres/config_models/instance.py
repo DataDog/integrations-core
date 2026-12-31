@@ -359,6 +359,7 @@ class InstanceConfig(BaseModel):
     automatic_diagnostics: Optional[AutomaticDiagnostics] = None
     aws: Optional[Aws] = None
     azure: Optional[Azure] = None
+    cluster_name: Optional[str] = None
     collect_activity_metrics: Optional[bool] = None
     collect_bloat_metrics: Optional[bool] = None
     collect_buffercache_metrics: Optional[bool] = None

@@ -35,6 +35,7 @@ EXPECTED_DEFAULTS = {
     'application_name': 'datadog-agent',
     # === Identification ===
     'reported_hostname': None,
+    'cluster_name': None,
     'exclude_hostname': False,
     'data_directory': '/usr/local/pgsql/data',
     'database_identifier': {
