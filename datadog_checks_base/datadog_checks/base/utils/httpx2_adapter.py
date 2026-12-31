@@ -9,22 +9,26 @@ import logging
 import ssl
 import sys
 from collections.abc import Iterator, Mapping
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from copy import copy
 from datetime import timedelta
 from functools import partial
 from io import BytesIO, StringIO, TextIOBase
 from ipaddress import IPv6Address
+from math import isfinite
 from time import monotonic
 from typing import IO, TYPE_CHECKING, Any, Unpack
 
 import httpx2
+import requests
 from binary import KIBIBYTE
 from pydantic import ValidationError
+from urllib3.util import parse_url
 
 from datadog_checks.base.config import is_affirmative
 from datadog_checks.base.errors import ConfigurationError
 
+from ._http_telemetry import HTTPAttempt, HTTPTelemetry, request_error_outcome
 from .headers import get_header, set_header
 from .http import (
     DEFAULT_AIA_CHASING_MAX_DEPTH,
@@ -48,7 +52,10 @@ from .http_exceptions import (
     HTTPCookieConflictError,
 )
 from .http_protocol import HTTPClient, HTTPRequestOptions, HTTPRequestSnapshot, HTTPResponse
+from .requests_adapter import RequestsResponseAdapter, requests_error_outcome, translate_http_errors
 from .tls import DEFAULT_PROTOCOL_VERSIONS, TlsConfig, create_ssl_context
+
+FALLBACK_SOCKET_TIMEOUT = 1.0
 
 
 def _snapshot(request: httpx2.Request) -> HTTPRequestSnapshot:
@@ -169,7 +176,14 @@ class HTTPX2Response:
         max_line_size: int | None = None,
         elapsed: timedelta | None = None,
         owner: httpx2.Client | None = None,
+        attempt: HTTPAttempt | None = None,
     ) -> None:
+        self._attempt = attempt
+        if attempt is not None:
+            if response.request.method == 'HEAD' or response.status_code in (204, 304):
+                attempt.finish(response.status_code)
+            else:
+                attempt.watch_body(self)
         self._response = response
         self._chunk_size = chunk_size
         self._max_line_size = max_line_size
@@ -192,6 +206,13 @@ class HTTPX2Response:
                 with _translate_errors(self):
                     try:
                         self._content = self._response.read()
+                    except Exception:
+                        if self._attempt is not None:
+                            self._attempt.finish('body_error')
+                        raise
+                    else:
+                        if self._attempt is not None:
+                            self._attempt.finish(self.status_code)
                     finally:
                         self.close()
             else:
@@ -254,6 +275,8 @@ class HTTPX2Response:
             raise HTTPClientStatusError(f'HTTP status {self.status_code}', self, _snapshot(self._response.request))
 
     def close(self) -> None:
+        if self._attempt is not None:
+            self._attempt.finish('abandoned')
         with _translate_errors(self):
             try:
                 self._response.close()
@@ -297,6 +320,13 @@ class HTTPX2Response:
                     size = chunk_size or len(chunk) or 1
                     for offset in range(0, len(chunk), size):
                         yield chunk[offset : offset + size]
+            except Exception:
+                if self._attempt is not None:
+                    self._attempt.finish('body_error')
+                raise
+            else:
+                if self._attempt is not None:
+                    self._attempt.finish(self.status_code)
             finally:
                 self.close()
 
@@ -415,6 +445,48 @@ def _auth_for_request(auth: Any, *, legacy_encoding: bool) -> httpx2.Auth | None
     raise ConfigurationError('httpx2 requires Basic or native Digest authentication')
 
 
+def _requests_fallback(
+    request: httpx2.Request, chunk_size: int, native_attempt: HTTPAttempt | None
+) -> RequestsResponseAdapter | None:
+    # No Session: it can add environment auth, proxies, redirects and cookies. The adapter has no retries.
+    path = request.url.raw_path
+    if path.startswith(b'//') or any(not name.isascii() or not value.isascii() for name, value in request.headers.raw):
+        return None
+    url = str(request.url.copy_with(raw_path=path, fragment=None))
+    try:
+        headers = {name.decode('ascii'): value.decode('ascii') for name, value in request.headers.raw}
+        prepared = requests.Request(request.method, url, headers=headers).prepare()
+    except requests.RequestException:
+        return None
+    if prepared.url != url or parse_url(url).request_uri.encode() != path:
+        return None
+    deadlines = request.extensions['timeout']
+    connect, read = deadlines['connect'], deadlines['read']
+    if any(value is not None and (not isfinite(value) or value <= 0) for value in (connect, read)):
+        return None
+    timeout = (
+        min(connect, FALLBACK_SOCKET_TIMEOUT) if connect is not None else FALLBACK_SOCKET_TIMEOUT,
+        min(read, FALLBACK_SOCKET_TIMEOUT) if read is not None else FALLBACK_SOCKET_TIMEOUT,
+    )
+    attempt = native_attempt.start_fallback() if native_attempt is not None else None
+    body_started = False
+    try:
+        with translate_http_errors(), closing(requests.adapters.HTTPAdapter(max_retries=0)) as adapter:
+            started = monotonic()
+            with adapter.send(prepared, timeout=timeout) as response:
+                response.elapsed = timedelta(seconds=monotonic() - started)
+                body_started = True
+                _ = response.content
+                if attempt is not None:
+                    attempt.finish(response.status_code)
+                return RequestsResponseAdapter(response, chunk_size)
+    except Exception as exc:
+        if attempt is not None:
+            attempt.finish('body_error' if body_started else requests_error_outcome(exc))
+        exc.add_note('httpx2 failed before sending: TCP connection refused; Requests fallback also failed.')
+        raise
+
+
 class HTTPX2Wrapper:
     """Apply the neutral contract to native httpx2 clients, without a Requests session or adapter."""
 
@@ -429,7 +501,9 @@ class HTTPX2Wrapper:
         tls_server_name: str | None = None,
         tls_verify_proxy: bool = False,
         tls_client_cert_error: type[Exception] | None = None,
+        _telemetry: HTTPTelemetry | None = None,
     ) -> None:
+        self._telemetry = _telemetry
         config = resolve_http_config(instance, init_config, remapper)
         for unsupported, active in (
             ('auth_token', config['auth_token'] is not None),
@@ -568,7 +642,7 @@ class HTTPX2Wrapper:
             self._clients[key] = client
         return client
 
-    def _request(self, method: str, url: str, options: HTTPRequestOptions) -> HTTPX2Response:
+    def _request(self, method: str, url: str, options: HTTPRequestOptions) -> HTTPResponse:
         with _translate_errors():
             target = httpx2.URL(url)
             if target.scheme == 'unix':
@@ -658,15 +732,55 @@ class HTTPX2Wrapper:
                     cookies=settings.get('cookies'),
                     extensions={'datadog_proxy_policy': (no_proxy, bypass)},
                 )
-                started = monotonic()
-                response = client.send(request, auth=auth, stream=True, follow_redirects=follow_redirects)
                 stream = settings.get('stream', False)
+                refused = None
+                if (
+                    plaintext_only
+                    and not persist
+                    and not stream
+                    and method in ('GET', 'HEAD')
+                    and body is None
+                    and settings.get('json') is None
+                    and auth is None
+                    and not target.userinfo
+                    and not {'authorization', 'cookie', 'content-length', 'transfer-encoding'}.intersection(
+                        request.headers
+                    )
+                ):
+                    # httpcore2 emits this only around the TCP connection, before TLS or an HTTP send.
+                    def trace(event: str, info: dict[str, Any]) -> None:
+                        nonlocal refused
+                        error = info.get('exception')
+                        if event == 'connection.connect_tcp.failed' and isinstance(
+                            getattr(error, '__cause__', None), ConnectionRefusedError
+                        ):
+                            refused = error
+
+                    request.extensions['trace'] = trace
+                started = monotonic()
+                attempt = HTTPAttempt(self._telemetry, 'httpx2') if self._telemetry else None
+                try:
+                    with _translate_errors():
+                        try:
+                            response = client.send(request, auth=auth, stream=True, follow_redirects=follow_redirects)
+                        except httpx2.ConnectError as exc:
+                            if refused is not None and exc.__cause__ is refused:
+                                fallback = _requests_fallback(request, self._chunk_size, attempt)
+                                if fallback is not None:
+                                    client.close()
+                                    return fallback
+                            raise
+                except Exception as exc:
+                    if attempt is not None:
+                        attempt.finish(request_error_outcome(exc))
+                    raise
                 result = HTTPX2Response(
                     response,
                     self._chunk_size,
                     self.max_line_size if stream else None,
                     timedelta(seconds=monotonic() - started),
                     None if persist else client,
+                    attempt,
                 )
                 if not stream:
                     _ = result.content

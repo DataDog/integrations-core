@@ -87,6 +87,17 @@ replay a consumed upload stream when a redirect requires the body again. Redirec
 connection reuse can differ between libraries.
 `response.elapsed` includes redirect hops and intermediate body reads, not just the final hop.
 
+#### Limited runtime fallback
+
+The experimental backend can make one Requests attempt if its native transport confirms a TCP connection refusal
+before sending HTTP bytes. This applies only to a direct, bodyless plaintext `GET` or `HEAD` that does not use
+redirects, authentication, cookies, streaming or connection persistence. Requests uses the same request target,
+ignores environment proxies and credentials, and caps each connect and read timeout at one second. The next logical
+request starts on httpx2 again.
+
+This is not general failover: HTTPS, proxied requests, unsupported settings, HTTP status responses and errors that do
+not prove whether the request was sent do not qualify. Requests remains the default backend.
+
 #### Native proxy policy
 
 With Requests, a per-request `proxies` map can still use trusted environment proxies for schemes it does not name.
@@ -110,6 +121,27 @@ route matches.
   environment `NO_PROXY` matching.
 - To use `tls_verify_proxy` with httpx2, configure the HTTPS proxy explicitly rather than relying on environment
   discovery. It verifies the proxy with system trust independently of origin verification.
+
+### HTTP telemetry
+
+HTTP telemetry helps troubleshoot check HTTP requests, including during the experimental httpx2 rollout. On an Agent
+with the HTTP telemetry sink, set `http_telemetry: true` in `init_config` to enroll a check's instances. An instance can
+opt in or override the default with `http_telemetry: true` or `false`. The setting is off by default and applies to both
+legacy Requests and backend-neutral clients built by `AgentCheck.create_http_client()`, including `self.http`. It does
+not change backend selection or enable fallback. Clients built outside that factory are not enrolled automatically.
+An Agent without the sink ignores the flag.
+
+The sink receives counter increments for each client attempt (`requests`, `httpx2`, `requests_fallback`), for each
+finished logical request (only its final path), and for accepted or rejected native client initialization. A recovered
+request records the native failure and the Requests fallback outcome, plus one logical outcome. Redirects and auth
+exchanges within a backend attempt do not increment it again. The outcome is an HTTP status class or a bounded failure
+category. A final body failure or a stream closed before completion is distinct from a successful HTTP response; an
+unconsumed stream discarded without closing is recorded when it is collected. A successful HTTP response alone does
+not prove the check collected successfully.
+
+The sink does not receive URLs, endpoint identifiers, headers, credentials, bodies, raw exceptions or instance IDs.
+Integration names are bounded by the Agent, with unrecognized checks grouped under `other`. Enrollment alone does not
+export data: export requires Agent Telemetry collection, a matching telemetry profile and an intake allowlist.
 
 ### Testing configuration
 

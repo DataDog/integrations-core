@@ -16,6 +16,7 @@ import requests
 from requests import cookies as requests_cookies
 from requests import exceptions as requests_exceptions
 from urllib3.exceptions import ReadTimeoutError as Urllib3ReadTimeoutError
+from wrapt import ObjectProxy
 
 if TYPE_CHECKING:
     from requests.adapters import _HostParams, _PoolKwargs
@@ -25,6 +26,7 @@ if TYPE_CHECKING:
 
 from datadog_checks.base.utils import _http_utils
 
+from ._http_telemetry import HTTPAttempt, RequestErrorOutcome, request_error_outcome
 from .http_exceptions import (
     HTTPClientConnectionError,
     HTTPClientConnectTimeoutError,
@@ -157,6 +159,66 @@ def translate_http_errors() -> Iterator[None]:
         if translated is exc:
             raise
         raise translated from exc
+
+
+def requests_error_outcome(error: Exception) -> RequestErrorOutcome:
+    # Requests wraps an urllib3 timeout while reading the body in ConnectionError, not ReadTimeout.
+    native = error.__cause__ if isinstance(error.__cause__, requests_exceptions.RequestException) else error
+    if isinstance(native, (requests_exceptions.ChunkedEncodingError, requests_exceptions.ContentDecodingError)) or (
+        isinstance(native, requests_exceptions.ConnectionError)
+        and any(isinstance(cause, Urllib3ReadTimeoutError) for cause in (native.__context__, *native.args))
+    ):
+        return 'body_error'
+    if isinstance(error, requests_exceptions.SSLError):
+        return 'tls_error'
+    if isinstance(error, requests_exceptions.Timeout):
+        return 'timeout'
+    if isinstance(error, requests_exceptions.ConnectionError):
+        return 'connection_error'
+    return request_error_outcome(error)
+
+
+class ObservedRawResponse(ObjectProxy):
+    """Watch streamed bodies below both legacy Response and the neutral adapter."""
+
+    def __init__(self, response: requests.Response, attempt: HTTPAttempt) -> None:
+        super().__init__(response.raw)
+        self._self_attempt = attempt
+        self._self_status = response.status_code
+        attempt.watch_body(self)
+
+    def stream(self, *args: Any, **kwargs: Any) -> Iterator[bytes]:
+        try:
+            yield from self.__wrapped__.stream(*args, **kwargs)
+        except Exception:
+            self.observe_failure()
+            raise
+        self._self_attempt.finish(self._self_status)
+
+    def read(self, amt: int | None = None, *args: Any, **kwargs: Any) -> bytes:
+        try:
+            data = self.__wrapped__.read(amt, *args, **kwargs)
+        except Exception:
+            self.observe_failure()
+            raise
+        if amt is None or (amt != 0 and not data):
+            self._self_attempt.finish(self._self_status)
+        return data
+
+    def observe_failure(self) -> None:
+        self._self_attempt.finish('body_error')
+
+    def close(self) -> None:
+        try:
+            self.__wrapped__.close()
+        except Exception:
+            self.observe_failure()
+            raise
+        self._self_attempt.finish('abandoned')
+
+
+def track_response_body(response: requests.Response, attempt: HTTPAttempt) -> None:
+    response.raw = ObservedRawResponse(response, attempt)
 
 
 class RequestsResponseAdapter:
