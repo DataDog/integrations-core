@@ -249,9 +249,11 @@ def test_unregistered_exception_propagates() -> None:
         exception_cli(RuntimeError('unexpected'))('fail')
 
 
-def test_github_authentication_error_uses_registered_cli_handler(ddev: CliRunner) -> None:
-    request = httpx.Request('GET', 'https://api.github.com/repos/DataDog/integrations-core')
-    error = httpx.HTTPStatusError('forbidden', request=request, response=httpx.Response(403))
+@pytest.mark.parametrize('environment', ['off_ci', 'on_ci'], ids=['local', 'ci'])
+def test_cli_reports_github_authentication_error(ddev: CliRunner, request: pytest.FixtureRequest, environment: str):
+    request.getfixturevalue(environment)
+    github_request = httpx.Request('GET', 'https://api.github.com/repos/DataDog/integrations-core')
+    error = httpx.HTTPStatusError('forbidden', request=github_request, response=httpx.Response(403))
 
     @click.command('fail-github-auth')
     def fail_github_auth() -> None:
@@ -265,7 +267,7 @@ def test_github_authentication_error_uses_registered_cli_handler(ddev: CliRunner
 
     assert result.exit_code == 1
     assert 'GitHub denied the requested operation (HTTP 403)' in result.output
-    assert 'ddev config set github.token' in result.output
+    assert ('ddev config set github.token' in result.output) == (environment == 'off_ci')
     assert 'Traceback' not in result.output
 
 

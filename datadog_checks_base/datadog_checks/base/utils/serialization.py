@@ -9,9 +9,11 @@ integrations have migrated to the new `datadog_checks.base.utils.format.json` mo
 import logging
 
 try:
-    import orjson as json
+    # meteorjson is the Trail of Bits fork of orjson with the same API. Upstream orjson has unpatched
+    # vulnerabilities: https://blog.trailofbits.com/2026/12/10/unpatched-critical-vulnerabilities-in-orjson/
+    import meteorjson as json
 
-    impl = 'orjson'
+    impl = 'meteorjson'
     sort_keys_kwargs = {'option': json.OPT_SORT_KEYS}
 
     def from_json(s, **kwargs):

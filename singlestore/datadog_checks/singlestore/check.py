@@ -84,6 +84,7 @@ class SinglestoreCheck(AgentCheck):
                 connect_timeout=self.config.connect_timeout,
                 read_timeout=self.config.read_timeout,
                 ssl=ssl_context,
+                ssl_disabled=not self.config.use_tls,
             )
             self.service_check(self.SERVICE_CHECK_NAME, AgentCheck.OK, tags=self._service_check_tags)
             self.log.debug("Connected to SingleStore")

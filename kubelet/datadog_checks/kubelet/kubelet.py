@@ -9,13 +9,13 @@ from collections import defaultdict
 from copy import deepcopy
 from urllib.parse import urlparse
 
-import requests
 from kubeutil import get_connection_info
 
 from datadog_checks.base import AgentCheck, OpenMetricsBaseCheck
 from datadog_checks.base.checks.kubelet_base.base import KubeletBase, KubeletCredentials, urljoin
 from datadog_checks.base.config import _is_affirmative
 from datadog_checks.base.errors import CheckException, SkipInstanceError
+from datadog_checks.base.utils.http_exceptions import HTTPClientStatusError
 from datadog_checks.base.utils.tagging import tagger
 
 try:
@@ -150,6 +150,7 @@ class KubeletCheck(
     Collect metrics from Kubelet.
     """
 
+    AGNOSTIC_HTTP_CLIENT = True
     DEFAULT_METRIC_LIMIT = 0
 
     COUNTER_METRICS = {
@@ -436,16 +437,14 @@ class KubeletCheck(
             return {}
 
     def _report_node_metrics(self, instance_tags):
+        node_resp = self._retrieve_node_spec()
         try:
-            node_resp = self._retrieve_node_spec()
             node_resp.raise_for_status()
-        except requests.HTTPError as e:
+        except HTTPClientStatusError:
+            # Kubernetes disabled /spec by default in 1.18 and removed it in 1.21.
             if node_resp.status_code == 404:
-                # ignore HTTPError, for supporting k8s >= 1.18 in a degrated mode
-                # in 1.18 the /spec can be reactivated from the kubelet config
-                # in 1.19 the /spec will removed.
                 return
-            raise e
+            raise
         node_spec = node_resp.json()
         num_cores = node_spec.get('num_cores', 0)
         memory_capacity = node_spec.get('memory_capacity', 0)

@@ -8,7 +8,7 @@ from pydantic import Field
 from ddev.ai.tools.core.base import BaseToolInput
 from ddev.ai.tools.shell.base import CmdTool
 
-ValidateSubcommand = Literal["config", "models", "metadata", "all"]
+ValidateSubcommand = Literal["config", "models", "metadata", "service-checks", "all"]
 
 
 class DdevValidateInput(BaseToolInput):
@@ -20,6 +20,7 @@ class DdevValidateInput(BaseToolInput):
                 "- 'config': validates assets/configuration/spec.yaml against data/conf.yaml.example. "
                 "- 'models': validates spec.yaml against datadog_checks/<integration>/config_models/. "
                 "- 'metadata': validates metadata.csv. "
+                "- 'service-checks': validates the service check metadata referenced by manifest.json. "
                 "- 'all': runs all ~20 validators in parallel. Some of these always scan the entire "
                 "repository, so the output may include failures for files outside of <integration>. "
                 "IGNORE those unrelated failures — only act on failures that reference files inside "
@@ -37,6 +38,7 @@ class DdevValidateInput(BaseToolInput):
                 "For 'config', regenerates conf.yaml.example. "
                 "For 'models', regenerates config_models/. "
                 "For 'metadata', rewrites metadata.csv into canonical form. "
+                "For 'service-checks', syncs the integration display name in service_checks.json. "
                 "For 'all', auto-fixes every validator that supports it."
             )
         ),
@@ -44,8 +46,8 @@ class DdevValidateInput(BaseToolInput):
 
 
 class DdevValidateTool(CmdTool[DdevValidateInput]):
-    """Validates an integration's spec, config example, config models, or metadata.csv.
-    Set `sync=true` to regenerate the derived files from spec.yaml."""
+    """Validates configuration, metric metadata, or service check metadata.
+    Set `sync=true` to regenerate or fix files supported by the selected validator."""
 
     timeout = 660
 

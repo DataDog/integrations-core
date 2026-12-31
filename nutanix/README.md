@@ -79,6 +79,47 @@ Because `nutanix.alert.resolved` is a count, do not subtract it from the open or
 
 The integration does not emit any service checks.
 
+## Billing
+
+Datadog bills each Nutanix host and each VM that the integration collects as an infrastructure host. Prism Central is not billed, but its VM is billed like any other VM if it runs on a monitored cluster.
+
+A VM that also runs the Datadog Agent is billed once, provided that the Agent's hostname matches the hostname the integration reports for that VM: the VM name in Prism Central, after any `hostname_transform`. If the names differ, Datadog sees two hosts and bills both. See [Duplicate hostnames](#duplicate-hostnames) to align them.
+
+For billing questions, contact your [Customer Success Manager][8].
+
+### Excluding hosts and VMs from billing
+
+Hosts and VMs that the integration does not collect are not billed. To exclude them, add `resource_filters` under each instance in `nutanix.d/conf.yaml`:
+
+```yaml
+resource_filters:
+  - resource: vm
+    property: name
+    type: exclude
+    patterns:
+      - '^test-'
+  - resource: host
+    property: hostName
+    type: exclude
+    patterns:
+      - '^standby-'
+  - resource: cluster
+    property: name
+    type: exclude
+    patterns:
+      - '^lab-'
+```
+
+- Excluding a host also excludes every VM running on that host.
+- Excluding a cluster excludes all of its hosts and VMs.
+- By default, only powered-on VMs are collected. See [VM collection](#vm-collection).
+
+See [Filtering resources](#filtering-resources) for the full filter syntax.
+
+### Infrastructure Basic
+
+To report Nutanix hosts and VMs as Infrastructure Basic hosts, see [Configure Basic mode for virtualization integrations][9]. If your plan does not include Infrastructure Basic, hosts and VMs reported in basic mode are billed as standard infrastructure hosts.
+
 ## Troubleshooting
 
 ### VM collection
@@ -121,6 +162,18 @@ Cluster-level capacity metrics (such as `cluster.cpu.total_cores`, `cluster.cpu.
 
 The Nutanix API does not expose the real hostname of VMs. VM metrics use the VM name from Prism Central as the hostname. If the Datadog Agent is installed on a Nutanix VM, its auto-detected hostname may differ from the VM name, causing duplicate hosts in Datadog. To fix this, set `hostname` in `datadog.yaml` (or the `DD_HOSTNAME` environment variable) to match the VM name in Prism Central.
 
+### Doubled host tag values after a VM migration
+
+The integration attaches each tag to the metrics and also submits it as a host tag. Host tags are updated less often than metric tags, so after a VM migrates, its series can briefly carry both the old and new `ntnx_host_name` values (and `ntnx_host_id` values, if `collect_resource_ids_as_tags` is enabled). For several minutes, `count by {ntnx_host_name}` queries count the VM under both hosts. To submit those tags as metric tags only, set:
+
+```yaml
+excluded_host_tags:
+  - ntnx_host_name
+  - ntnx_host_id
+```
+
+You can no longer filter hosts by the listed tags, and they are not added to metrics from an Agent running on the VM.
+
 ### Filtering resources
 
 Use the `resource_filters` option to control which resources are collected. Each filter requires a `resource` type, a `property` (the API field name to match against), and a list of regex `patterns`. Optionally, set `type` (`include` or `exclude`, default: `include`). Exclude filters take precedence over include filters.
@@ -154,3 +207,5 @@ Need help? Contact [Datadog support][7].
 [5]: https://docs.datadoghq.com/agent/guide/agent-commands/#agent-status-and-information
 [6]: https://github.com/DataDog/integrations-core/blob/master/nutanix/metadata.csv
 [7]: https://docs.datadoghq.com/help/
+[8]: mailto:success@datadoghq.com
+[9]: https://docs.datadoghq.com/agent/configuration/infrastructure-modes/#configure-basic-mode-for-virtualization-integrations

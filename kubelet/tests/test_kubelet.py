@@ -9,13 +9,12 @@ from collections import defaultdict
 
 import mock
 import pytest
-import requests
-import requests_mock
 
 from datadog_checks.base.checks.kubelet_base.base import KubeletCredentials
 from datadog_checks.base.errors import SkipInstanceError
+from datadog_checks.base.stubs.http import FakeHTTPResponse, RecordedRequest
 from datadog_checks.base.utils.date import parse_rfc3339
-from datadog_checks.dev.http import MockResponse
+from datadog_checks.base.utils.http_exceptions import HTTPClientConnectTimeoutError, HTTPClientStatusError
 from datadog_checks.kubelet import KubeletCheck, PodListUtils
 
 # Skip the whole tests module on Windows
@@ -557,26 +556,17 @@ def test_kubelet_credentials_update(monkeypatch, aggregator):
     instance = {
         'kubelet_metrics_endpoint': 'http://10.8.0.1:10255/metrics',
         'cadvisor_metrics_endpoint': 'http://10.8.0.1:10255/metrics/cadvisor',
+        'cadvisor_port': 0,
     }
-    check = mock_kubelet_check(monkeypatch, [instance], kube_version=None)
-
-    get = mock.MagicMock(
-        status_code=200, iter_lines=lambda **kwargs: mock_from_file('kubelet_metrics_1_14.txt').splitlines()
-    )
-    with mock.patch('requests.Session.get', return_value=get):
-        check.check(instance)
+    check = mock_kubelet_check(monkeypatch, [instance], kube_version=None, probes_available=True)
+    monkeypatch.setattr(check, 'process', lambda scraper_config, **kwargs: check.get_http_handler(scraper_config))
+    check.check(instance)
 
     assert check._http_handlers[instance['kubelet_metrics_endpoint']].options['verify'] is True
     assert check._http_handlers[instance['cadvisor_metrics_endpoint']].options['verify'] is True
 
-    get = mock.MagicMock(
-        status_code=200, iter_lines=lambda **kwargs: mock_from_file('kubelet_metrics_1_14.txt').splitlines()
-    )
     kubelet_conn_info = {'url': 'http://127.0.0.1:10255', 'ca_cert': False}
-    with (
-        mock.patch('requests.Session.get', return_value=get),
-        mock.patch('datadog_checks.kubelet.kubelet.get_connection_info', return_value=kubelet_conn_info),
-    ):
+    with mock.patch('datadog_checks.kubelet.kubelet.get_connection_info', return_value=kubelet_conn_info):
         check.check(instance)
 
     assert check._http_handlers[instance['kubelet_metrics_endpoint']].options['verify'] is False
@@ -857,7 +847,7 @@ def test_report_container_state_metrics(monkeypatch, tagger):
     monkeypatch.setattr(
         check,
         'perform_kubelet_query',
-        mock.Mock(return_value=MockResponse(file_path=os.path.join(HERE, 'fixtures', 'pods_crashed.json'))),
+        mock.Mock(return_value=FakeHTTPResponse(content=mock_from_file('pods_crashed.json').encode())),
     )
     monkeypatch.setattr(check, 'compute_pod_expiration_datetime', mock.Mock(return_value=None))
     monkeypatch.setattr(check, 'gauge', mock.Mock())
@@ -1010,7 +1000,7 @@ def test_pod_expiration(monkeypatch, aggregator, tagger):
     monkeypatch.setattr(
         check,
         'perform_kubelet_query',
-        mock.Mock(return_value=MockResponse(file_path=os.path.join(HERE, 'fixtures', 'pods_expired.json'))),
+        mock.Mock(return_value=FakeHTTPResponse(content=mock_from_file('pods_expired.json').encode())),
     )
     monkeypatch.setattr(
         check, 'compute_pod_expiration_datetime', mock.Mock(return_value=parse_rfc3339("2019-02-18T16:00:06Z"))
@@ -1036,41 +1026,21 @@ def test_pod_expiration(monkeypatch, aggregator, tagger):
     aggregator.assert_metric("kubernetes.containers.running", value=1, tags=["pod_name:dd-agent-ntepl"])
 
 
-class MockedResponse(mock.Mock):
-    @staticmethod
-    def iter_lines(**kwargs):
-        return []
-
-
-def test_perform_kubelet_check(monkeypatch):
+def test_perform_kubelet_check(fake_http, aggregator):
     check = KubeletCheck('kubelet', {}, [{}])
-    check.kube_health_url = "http://127.0.0.1:10255/healthz"
+    check.kube_health_url = 'http://127.0.0.1:10255/healthz'
     check.kubelet_credentials = KubeletCredentials({})
-    monkeypatch.setattr(check, 'service_check', mock.Mock())
-
-    instance_tags = ["one:1"]
-    get = MockedResponse()
-    with mock.patch('requests.Session.get', side_effect=get):
-        check._perform_kubelet_check(instance_tags)
-
-    get.assert_has_calls(
-        [
-            mock.call(
-                'http://127.0.0.1:10255/healthz',
-                auth=None,
-                cert=None,
-                headers=None,
-                params={'verbose': True},
-                proxies=None,
-                stream=False,
-                timeout=(10.0, 10.0),
-                verify=None,
-                allow_redirects=True,
-            )
-        ]
+    fake_http.register_response(
+        'GET',
+        check.kube_health_url,
+        FakeHTTPResponse(lines=['[+]ping ok']),
+        match_options={'params': {'verbose': True}},
     )
-    calls = [mock.call('kubernetes.kubelet.check', 0, tags=instance_tags)]
-    check.service_check.assert_has_calls(calls)
+
+    check._perform_kubelet_check(['one:1'])
+
+    aggregator.assert_service_check('kubernetes.kubelet.check.ping', status=KubeletCheck.OK, tags=['one:1'])
+    aggregator.assert_service_check('kubernetes.kubelet.check', status=KubeletCheck.OK, tags=['one:1'])
 
 
 def test_report_node_metrics(monkeypatch):
@@ -1087,16 +1057,25 @@ def test_report_node_metrics(monkeypatch):
     check.gauge.assert_has_calls(calls, any_order=False)
 
 
-def test_report_node_metrics_kubernetes1_18(monkeypatch, aggregator):
+def test_report_node_metrics_kubernetes1_18(fake_http, aggregator):
     check = KubeletCheck('kubelet', {}, [{}])
-    check.kubelet_credentials = KubeletCredentials({'verify_tls': 'false'})
-    check.node_spec_url = "http://localhost:10255/spec"
+    check.kubelet_credentials = KubeletCredentials({})
+    check.node_spec_url = 'http://localhost:10255/spec'
+    fake_http.register_response('GET', check.node_spec_url, FakeHTTPResponse(status_code=404), once=True)
 
-    get = mock.MagicMock(status_code=404, iter_lines=lambda **kwargs: "Error Code")
-    get.raise_for_status.side_effect = requests.HTTPError('error')
-    with mock.patch('requests.Session.get', return_value=get):
+    check._report_node_metrics(['foo:bar'])
+
+    fake_http.assert_all_responses_consumed()
+    aggregator.assert_metric('kubernetes.cpu.capacity', count=0)
+    aggregator.assert_metric('kubernetes.memory.capacity', count=0)
+
+
+def test_report_node_metrics_propagates_server_error(monkeypatch):
+    check = KubeletCheck('kubelet', {}, [{}])
+    monkeypatch.setattr(check, '_retrieve_node_spec', lambda: FakeHTTPResponse(status_code=500))
+
+    with pytest.raises(HTTPClientStatusError):
         check._report_node_metrics(['foo:bar'])
-        aggregator.assert_all_metrics_covered()
 
 
 def test_add_labels_to_tags(monkeypatch, aggregator):
@@ -1332,17 +1311,15 @@ def test_kubelet_check_disable_summary_rates(monkeypatch, aggregator):
     assert len(aggregator.metrics('kubernetes.filesystem.usage_pct')) > 0  # gauge enabled
 
 
-def test_silent_tls_warning(caplog, monkeypatch, aggregator):
+def test_silent_tls_warning(fake_http):
     check = KubeletCheck('kubelet', {}, [{}])
-    check.kube_health_url = "https://example.com/"
+    check.kube_health_url = 'https://kubelet:10250/healthz'
     check.kubelet_credentials = KubeletCredentials({'verify_tls': 'false'})
+    fake_http.register_response('GET', check.kube_health_url, FakeHTTPResponse(), match_options={'verify': False})
 
-    with caplog.at_level(logging.DEBUG):
-        check._perform_kubelet_check([])
+    check._perform_kubelet_check([])
 
-    expected_message = 'An unverified HTTPS request is being made to https://example.com/'
-    for _, _, message in caplog.record_tuples:
-        assert message != expected_message
+    assert check.http.ignore_tls_warning is True
 
 
 def test_create_pod_tags_by_pvc(monkeypatch, tagger):
@@ -1544,78 +1521,25 @@ def test_probe_metrics(monkeypatch, aggregator, tagger):
     )
 
 
-@pytest.fixture()
-def mock_request():
-    with requests_mock.Mocker() as m:
-        yield m
+@pytest.mark.parametrize(('status_code', 'available'), [(200, True), (404, False)])
+def test_detect_probes_cached(fake_http, status_code, available):
+    url = 'http://kubelet:10250/metrics/probes'
+    fake_http.register_response('HEAD', url, FakeHTTPResponse(status_code=status_code))
+    check = KubeletCheck('kubelet', {}, [{}])
+
+    assert check.detect_probes(fake_http, url) is available
+    assert check.detect_probes(fake_http, url) is available
+    fake_http.assert_requests([RecordedRequest('HEAD', url)])
 
 
-def test_detect_probes(monkeypatch, mock_request):
-    mock_request.head('http://kubelet:10250/metrics/probes', status_code=200)
-    instance = {'prometheus_url': 'http://kubelet:10250', 'namespace': 'kubernetes'}
-    check = mock_kubelet_check(monkeypatch, [instance])
-    scraper_config = check.get_scraper_config(instance)
-    http_handler = check.get_http_handler(scraper_config)
-    available = check.detect_probes(http_handler, 'http://kubelet:10250/metrics/probes')
-    assert available is True
-    assert check._probes_available is True
-    assert mock_request.call_count == 1
+def test_detect_probes_retries_after_timeout(fake_http):
+    url = 'http://kubelet:10250/metrics/probes'
+    fake_http.register_response('HEAD', url, HTTPClientConnectTimeoutError('connection timed out'), once=True)
+    fake_http.register_response('HEAD', url, FakeHTTPResponse())
+    check = KubeletCheck('kubelet', {}, [{}])
 
-
-def test_detect_probes_cached(monkeypatch, mock_request):
-    mock_request.head('http://kubelet:10250/metrics/probes', status_code=200)
-    instance = {'prometheus_url': 'http://kubelet:10250', 'namespace': 'kubernetes'}
-    check = mock_kubelet_check(monkeypatch, [instance])
-    scraper_config = check.get_scraper_config(instance)
-    http_handler = check.get_http_handler(scraper_config)
-    available = check.detect_probes(http_handler, 'http://kubelet:10250/metrics/probes')
-    assert available is True
-    assert check._probes_available is True
-    assert mock_request.call_count == 1
-    available = check.detect_probes(http_handler, 'http://kubelet:10250/metrics/probes')
-    assert available is True
-    assert check._probes_available is True
-    assert mock_request.call_count == 1
-
-
-def test_detect_probes_404(monkeypatch, mock_request):
-    mock_request.head('http://kubelet:10250/metrics/probes', status_code=404)
-    instance = {'prometheus_url': 'http://kubelet:10250', 'namespace': 'kubernetes'}
-    check = mock_kubelet_check(monkeypatch, [instance])
-    scraper_config = check.get_scraper_config(instance)
-    http_handler = check.get_http_handler(scraper_config)
-    available = check.detect_probes(http_handler, 'http://kubelet:10250/metrics/probes')
-    assert available is False
-    assert check._probes_available is False
-    assert mock_request.call_count == 1
-
-
-def test_detect_probes_404_cached(monkeypatch, mock_request):
-    mock_request.head('http://kubelet:10250/metrics/probes', status_code=404)
-    instance = {'prometheus_url': 'http://kubelet:10250', 'namespace': 'kubernetes'}
-    check = mock_kubelet_check(monkeypatch, [instance])
-    scraper_config = check.get_scraper_config(instance)
-    http_handler = check.get_http_handler(scraper_config)
-    available = check.detect_probes(http_handler, 'http://kubelet:10250/metrics/probes')
-    assert available is False
-    assert check._probes_available is False
-    assert mock_request.call_count == 1
-    available = check.detect_probes(http_handler, 'http://kubelet:10250/metrics/probes')
-    assert available is False
-    assert check._probes_available is False
-    assert mock_request.call_count == 1
-
-
-def test_detect_probes_req_exception(monkeypatch, mock_request):
-    mock_request.head('http://kubelet:10250/metrics/probes', exc=requests.exceptions.ConnectTimeout)
-    instance = {'prometheus_url': 'http://kubelet:10250', 'namespace': 'kubernetes'}
-    check = mock_kubelet_check(monkeypatch, [instance])
-    scraper_config = check.get_scraper_config(instance)
-    http_handler = check.get_http_handler(scraper_config)
-    available = check.detect_probes(http_handler, 'http://kubelet:10250/metrics/probes')
-    assert available is False
-    assert check._probes_available is None
-    assert mock_request.call_count == 1
+    assert check.detect_probes(fake_http, url) is False
+    assert check.detect_probes(fake_http, url) is True
 
 
 def test_sanitize_url_label():

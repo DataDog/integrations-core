@@ -11,8 +11,6 @@ from . import instance
 # These are system databases or cloud provider admin databases that are not accessible to users.
 # This list should match the default value for `ignore_databases` in spec.yaml.
 DEFAULT_EXCLUDED_DATABASES = [
-    "template0",
-    "template1",
     "rdsadmin",
     "azure_maintenance",
     "cloudsqladmin",

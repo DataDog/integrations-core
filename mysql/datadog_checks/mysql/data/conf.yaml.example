@@ -132,6 +132,10 @@ instances:
     ## @param defaults_file - string - optional
     ## Path to an alternative configuration mechanism file.
     ## If providing this then there is no need to specify host, port, user, pass or socket.
+    ## Note: PyMySQL reads `ssl-*` options (`ssl-ca`, `ssl-capath`, `ssl-cert`, `ssl-key`,
+    ## `ssl-password`, `ssl-cipher`) directly from `defaults_file`, and ignores
+    ## `ssl-mode=DISABLED` and `skip-ssl`. Any `ssl-*` options in `defaults_file` still apply
+    ## unless `ssl.mode: disabled` is set in this check configuration.
     #
     # defaults_file: <DEFAULTS_FILE>
 
@@ -149,15 +153,27 @@ instances:
 
     ## @param ssl - mapping - optional
     ## Use this section to configure a TLS connection between the Agent and MySQL.
+    ## By default, TCP connections use `preferred` mode (TLS is negotiated when advertised
+    ## by the server without certificate verification) and Unix domain socket (`sock`)
+    ## connections use `disabled` mode unless `ssl` options are configured.
     ##
     ## The following fields are supported:
     ##
+    ## mode: Controls TLS behavior, mirroring MySQL's `--ssl-mode` option:
+    ##   - `disabled`: Establish an unencrypted connection.
+    ##   - `preferred`: Use TLS without certificate verification if supported by the server;
+    ##     otherwise fall back to an unencrypted connection.
+    ##   - `required`: Require TLS without certificate or hostname verification.
+    ##   - `verify_ca`: Require TLS and verify the server certificate against `ca` (or system CAs).
+    ##   - `verify_identity`: Require TLS and verify both the server certificate and hostname
+    ##     (requires `ca`).
     ## key: Path to a key file.
     ## cert: Path to a cert file.
     ## ca: Path to a CA bundle file.
     ## check_hostname: Set to false to ignore the strict relationship between the certificate and the hostname.
     #
     # ssl:
+    #   mode: verify_identity
     #   key: <KEY_FILE_PATH>
     #   cert: <CERT_FILE_PATH>
     #   ca: <CA_PATH_FILE>

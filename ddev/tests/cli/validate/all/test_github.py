@@ -238,6 +238,17 @@ def test_failure_guidance_rendered_in_failed_description_cell():
     assert "Guidance for fixing config." not in format_step_summary(passed, configs, None, list(passed))
 
 
+@pytest.mark.parametrize('format_report', [format_pr_comment, format_step_summary])
+def test_pr_description_draft_notice_appears_in_report(format_report):
+    notice = "Draft PR: the checklist and length limit are enforced when marked ready for review."
+    name = "pr-description"
+    results = {name: ValidationResult(name=name, success=True, stdout=f"{notice}\n", stderr="", duration=1.0)}
+
+    report = format_report(results, VALIDATIONS, None, [name])
+
+    assert f"{notice} | ✅ |" in report
+
+
 def test_qa_label_manifest_guidance_includes_both_choices():
     configs = {"qa-label": VALIDATIONS["qa-label"]}
     results = {

@@ -244,12 +244,22 @@ def test_sqlserver_file_stats_metrics(
 @pytest.mark.integration
 @pytest.mark.usefixtures('dd_environment')
 @pytest.mark.parametrize('include_ao_metrics', [True, False])
+@pytest.mark.parametrize(
+    'failover_cluster',
+    [
+        pytest.param('rds_cluster', id='with_cluster'),
+        # sys.dm_hadr_cluster and sys.dm_hadr_cluster_members return no row when the WSFC node has no
+        # quorum: AG metrics must still be emitted, without the failover_cluster tag.
+        pytest.param(None, id='quorum_lost'),
+    ],
+)
 def test_sqlserver_ao_metrics(
     aggregator,
     dd_run_check,
     init_config,
     instance_docker_metrics,
     include_ao_metrics,
+    failover_cluster,
 ):
     instance_docker_metrics['database_autodiscovery'] = True
     instance_docker_metrics['database_metrics'] = {
@@ -266,7 +276,7 @@ def test_sqlserver_ao_metrics(
             'EC2AMAZ-J78JTN1',  # replica_server_name
             '5',  # database_id
             '119CFD6A-C903-4E9E-B44A-D29CDB6633AA',  # replica_id
-            'rds_cluster',  # failover_cluster
+            failover_cluster,
             'synchronous_commit',  # availability_mode
             'automatic',  # failover_mode
             None,  # database_state
@@ -282,8 +292,12 @@ def test_sqlserver_ao_metrics(
             1,  # secondary_lag_seconds
         ),
     ]
-    mocked_ao_failover_cluster = [('node_majority', 'normal_quorum', '', 1, 1)]
-    mocked_ao_failover_cluster_member = [('08cd6223c153', 'cluster_node', 'up', '', 1, 1, 1)]
+    mocked_ao_failover_cluster = (
+        [('node_majority', 'normal_quorum', failover_cluster, 1, 1)] if failover_cluster else []
+    )
+    mocked_ao_failover_cluster_member = (
+        [('08cd6223c153', 'cluster_node', 'up', failover_cluster, 1, 1, 1)] if failover_cluster else []
+    )
 
     sqlserver_check = SQLServer(CHECK_NAME, init_config, [instance_docker_metrics])
 
@@ -314,6 +328,7 @@ def test_sqlserver_ao_metrics(
             "dd.internal.resource:database_instance:{}".format("stubbed.hostname"),
             "sqlserver_servername:{}".format(sqlserver_check.static_info_cache[STATIC_INFO_SERVERNAME].lower()),
         ]
+        cluster_tags = [f'failover_cluster:{failover_cluster}'] if failover_cluster else []
         for result in mocked_ao_availability_groups:
             (
                 replica_role,
@@ -323,7 +338,7 @@ def test_sqlserver_ao_metrics(
                 replica_server_name,
                 database_id,
                 replica_id,
-                failover_cluster,
+                _failover_cluster,
                 availability_mode,
                 failover_mode,
                 database_state,
@@ -336,41 +351,50 @@ def test_sqlserver_ao_metrics(
                     *metric_values,
                 ],
             )
-            expected_tags = [
-                f'replica_role:{replica_role}',
-                f'database_name:{database_name}',
-                f'availability_group:{availability_group}',
-                f'availability_group_name:{availability_group_name}',
-                f'replica_server_name:{replica_server_name}',
-                f'database_id:{database_id}',
-                f'replica_id:{replica_id}',
-                f'failover_cluster:{failover_cluster}',
-                f'availability_mode:{availability_mode}',
-                f'failover_mode:{failover_mode}',
-                f'database_state:{database_state}',
-                f'synchronization_state:{synchronization_state}',
-            ] + tags
+            expected_tags = (
+                [
+                    f'replica_role:{replica_role}',
+                    f'database_name:{database_name}',
+                    f'availability_group:{availability_group}',
+                    f'availability_group_name:{availability_group_name}',
+                    f'replica_server_name:{replica_server_name}',
+                    f'database_id:{database_id}',
+                    f'replica_id:{replica_id}',
+                    f'availability_mode:{availability_mode}',
+                    f'failover_mode:{failover_mode}',
+                    f'database_state:{database_state}',
+                    f'synchronization_state:{synchronization_state}',
+                ]
+                + cluster_tags
+                + tags
+            )
             for metric_name, metric_value in metrics:
                 aggregator.assert_metric(metric_name, value=metric_value, tags=expected_tags)
         for result in mocked_ao_failover_cluster:
-            quorum_type, quorum_state, failover_cluster, *metric_values = result
+            quorum_type, quorum_state, _failover_cluster, *metric_values = result
             metrics = zip(ao_metrics.metric_names()[1], metric_values)
-            expected_tags = [
-                f'quorum_type:{quorum_type}',
-                f'quorum_state:{quorum_state}',
-                f'failover_cluster:{failover_cluster}',
-            ] + tags
+            expected_tags = (
+                [
+                    f'quorum_type:{quorum_type}',
+                    f'quorum_state:{quorum_state}',
+                ]
+                + cluster_tags
+                + tags
+            )
             for metric_name, metric_value in metrics:
                 aggregator.assert_metric(metric_name, value=metric_value, tags=expected_tags)
         for result in mocked_ao_failover_cluster_member:
-            member_name, member_type, member_state, failover_cluster, *metric_values = result
+            member_name, member_type, member_state, _failover_cluster, *metric_values = result
             metrics = zip(ao_metrics.metric_names()[2], metric_values)
-            expected_tags = [
-                f'member_name:{member_name}',
-                f'member_type:{member_type}',
-                f'member_state:{member_state}',
-                f'failover_cluster:{failover_cluster}',
-            ] + tags
+            expected_tags = (
+                [
+                    f'member_name:{member_name}',
+                    f'member_type:{member_type}',
+                    f'member_state:{member_state}',
+                ]
+                + cluster_tags
+                + tags
+            )
             for metric_name, metric_value in metrics:
                 aggregator.assert_metric(metric_name, value=metric_value, tags=expected_tags)
 

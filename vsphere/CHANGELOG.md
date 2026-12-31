@@ -2,6 +2,20 @@
 
 <!-- towncrier release notes start -->
 
+## 11.0.0 / 2026-12-22
+
+***Changed***:
+
+* Bump minimum version of base check to 38.11.0. ([#26225](https://github.com/DataDog/integrations-core/pull/26225))
+
+***Added***:
+
+* Use the backend-neutral HTTP client, so HTTP requests and their errors no longer depend on `requests`. ([#26225](https://github.com/DataDog/integrations-core/pull/26225))
+
+***Fixed***:
+
+* Apply `empty_default_hostname` to vSphere events that use the default transformation, such as `ExtendedEvent`. ([#26366](https://github.com/DataDog/integrations-core/pull/26366))
+
 ## 10.0.2 / 2026-10-29 / Agent 7.86.0
 
 ***Fixed***:

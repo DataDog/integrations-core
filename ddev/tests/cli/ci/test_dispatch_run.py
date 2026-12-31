@@ -4,22 +4,32 @@
 from __future__ import annotations
 
 import asyncio
+import os
+import shutil
+import subprocess
 from contextlib import asynccontextmanager
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
+import yaml
 
 from ddev.cli.ci.dispatch_run import (
+    MERGE_CONFLICT_REASON,
+    NO_MATCHING_PR_REASON,
+    NoOpRun,
     PullRequestResolver,
     ResolvedRun,
+    RunResolutionError,
     changes_for_run,
     head_is_fork,
     resolution_github_client,
+    resolve_pull_request_run,
 )
 from ddev.cli.ci.tests.changes import ChangeResolutionError
 from ddev.utils.git import GitCommit
-from tests.cli.ci.helpers import HEAD_SHA, listed_pull_request, pulls_page
-from tests.helpers.github_async import make_pull_request_ref, make_pull_request_repo
+from tests.cli.ci.helpers import HEAD_SHA, PR_NUMBER, listed_pull_request, pulls_page
+from tests.helpers.github_async import make_pull_request, make_pull_request_ref, make_pull_request_repo
 from tests.helpers.monitoring import make_monitor
 
 if TYPE_CHECKING:
@@ -70,6 +80,105 @@ async def test_head_lookup_refuses_incomplete_results(fake_async_github: FakeAsy
 
     with pytest.raises(ChangeResolutionError, match='more than one page'):
         await resolver.resolve(fake_async_github)
+
+
+@pytest.mark.parametrize(
+    'mergeability',
+    [
+        pytest.param((False,), id='conflicted-immediately'),
+        pytest.param((None, False), id='conflicted-on-refresh'),
+        pytest.param((None, None, None, None), id='still-computing'),
+    ],
+)
+def test_resolution_without_a_merge_commit(
+    fake_async_github: FakeAsyncGitHubClient, mocker: MockerFixture, mergeability: tuple[bool | None, ...]
+):
+    sleep = mocker.patch('asyncio.sleep')
+    for mergeable in mergeability:
+        fake_async_github.mock_response(
+            'get_pull_request',
+            make_pull_request(
+                number=PR_NUMBER,
+                head=make_pull_request_ref(ref='hs/a-branch', sha=HEAD_SHA),
+                base=make_pull_request_ref(ref='master', sha='base-sha'),
+                mergeable=mergeable,
+            ),
+            once=True,
+        )
+    resolver = PullRequestResolver(owner='DataDog', repo='integrations-core', number=PR_NUMBER)
+    monitor = make_monitor('run-resolution')
+
+    def resolve() -> ResolvedRun | NoOpRun:
+        return resolve_pull_request_run(
+            mocker.MagicMock(),
+            repository='DataDog/integrations-core',
+            resolver=resolver,
+            github_client=resolution_github_client('a-token', monitor=monitor),
+            all_targets=False,
+            monitor=monitor,
+        )
+
+    if mergeability[-1] is False:
+        result = resolve()
+        assert isinstance(result, NoOpRun)
+        assert result.reason == 'the pull request has merge conflicts'
+    else:
+        with pytest.raises(RunResolutionError, match='reports no merge commit'):
+            resolve()
+
+    assert sleep.await_count == len(mergeability) - 1
+    assert len(fake_async_github.calls_to('get_pull_request')) == len(mergeability)
+
+
+@pytest.mark.parametrize(
+    ('reason', 'state', 'description'),
+    [
+        pytest.param(NO_MATCHING_PR_REASON, 'success', 'Not tested: superseded by a newer commit', id='superseded'),
+        pytest.param(MERGE_CONFLICT_REASON, 'failure', 'Not tested: merge conflict', id='merge-conflict'),
+    ],
+)
+def test_the_workflow_settle_step_posts_no_op_status(reason: str, state: str, description: str):
+    bash = shutil.which('bash')
+    if bash is None:
+        pytest.skip('Bash is required to run the workflow settle step')
+
+    workflow_path = Path(__file__).parents[4] / '.github' / 'workflows' / 'test-dispatch.yml'
+    workflow = yaml.safe_load(workflow_path.read_text(encoding='utf-8'))
+    settle = next(
+        step['run']
+        for step in workflow['jobs']['dispatch']['steps']
+        if step.get('name') == "Settle the run's aggregate result"
+    )
+    stub = r"""gh() {
+        while (( $# )); do
+            if [[ "$1" == -f ]]; then
+                printf '%s\n' "$2"
+                shift
+            fi
+            shift
+        done
+    }"""
+    result = subprocess.run(
+        [bash, '-c', f'{stub}\n{settle}'],
+        env={
+            **os.environ,
+            'DISPATCH_OUTCOME': 'no-op',
+            'GH_TOKEN': 'test-token',
+            'GITHUB_REPOSITORY': 'DataDog/integrations-core',
+            'HEAD_SHA': 'a' * 40,
+            'NO_OP_REASON': reason,
+            'RUN_URL': 'https://example.test/run',
+            'STATUS_CONTEXT': 'dispatcher',
+        },
+        capture_output=True,
+        check=True,
+        text=True,
+        timeout=10,
+    )
+
+    fields = dict(line.split('=', 1) for line in result.stdout.splitlines())
+    assert fields['state'] == state
+    assert fields['description'] == description
 
 
 @pytest.mark.parametrize(

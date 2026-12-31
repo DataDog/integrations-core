@@ -18,6 +18,7 @@
       "Category::Log Collection",
       "Category::Network",
       "Category::Orchestration",
+      "Category::SIEM",
       "Supported OS::Linux",
       "Supported OS::Windows",
       "Supported OS::macOS",
@@ -51,7 +52,8 @@
       "auto_install": true
     },
     "dashboards": {
-      "nginx_ingress_controller": "assets/dashboards/overview.json"
+      "nginx_ingress_controller": "assets/dashboards/overview.json",
+      "NGINX Ingress Controller - Security Overview": "assets/dashboards/nginx_ingress_controller_security_overview.json"
     },
     "saved_views": {
       "4xx_errors": "assets/saved_views/4xx_errors.json",

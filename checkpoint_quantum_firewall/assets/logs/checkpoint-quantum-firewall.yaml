@@ -170,6 +170,209 @@ facets:
     unit:
       family: bytes
       name: byte
+  - groups:
+      - OCSF
+    name: Name
+    path: ocsf.actor.user.name
+    source: log
+  - groups:
+      - OCSF
+    name: Application Name
+    path: ocsf.app_name
+    source: log
+  - groups:
+      - OCSF
+    name: Protocol Name
+    path: ocsf.connection_info.protocol_name
+    source: log
+  - groups:
+      - OCSF
+    name: Connection Info UID
+    path: ocsf.connection_info.uid
+    source: log
+  - facetType: range
+    groups:
+      - OCSF
+    name: Count
+    path: ocsf.count
+    source: log
+    type: integer
+  - groups:
+      - OCSF
+    name: Device Network Interface Name
+    path: ocsf.device.interface_name
+    source: log
+  - groups:
+      - OCSF
+    name: Device IP
+    path: ocsf.device.ip
+    source: log
+  - groups:
+      - OCSF
+    name: Device Name
+    path: ocsf.device.name
+    source: log
+  - groups:
+      - OCSF
+    name: Device Vendor Name
+    path: ocsf.device.vendor_name
+    source: log
+  - groups:
+      - OCSF
+    name: Destination IP Address
+    path: ocsf.dst_endpoint.ip
+    source: log
+  - facetType: range
+    groups:
+      - OCSF
+    name: Dst Endpoint Port
+    path: ocsf.dst_endpoint.port
+    source: log
+    type: integer
+  - groups:
+      - OCSF
+    name: Destination Endpoint Service Name
+    path: ocsf.dst_endpoint.svc_name
+    source: log
+  - groups:
+      - OCSF
+    name: Destination Endpoint Network Zone
+    path: ocsf.dst_endpoint.zone
+    source: log
+  - facetType: range
+    groups:
+      - OCSF
+    name: Duration Milliseconds
+    path: ocsf.duration
+    source: log
+    type: integer
+  - groups:
+      - OCSF
+    name: End Time
+    path: ocsf.end_time
+    source: log
+    type: integer
+  - groups:
+      - OCSF
+    name: Firewall Rule Name
+    path: ocsf.firewall_rule.name
+    source: log
+  - groups:
+      - OCSF
+    name: Firewall Rule Unique ID
+    path: ocsf.firewall_rule.uid
+    source: log
+  - groups:
+      - OCSF
+    name: Message
+    path: ocsf.message
+    source: log
+  - groups:
+      - OCSF
+    name: Metadata Correlation UID
+    path: ocsf.metadata.correlation_uid
+    source: log
+  - groups:
+      - OCSF
+    name: Metadata Product Feature Name
+    path: ocsf.metadata.product.feature.name
+    source: log
+  - groups:
+      - OCSF
+    name: Metadata Log Version
+    path: ocsf.metadata.log_version
+    source: log
+  - groups:
+      - OCSF
+    name: Product Name
+    path: ocsf.metadata.product.name
+    source: log
+  - groups:
+      - OCSF
+    name: Vendor Name
+    path: ocsf.metadata.product.vendor_name
+    source: log
+  - groups:
+      - OCSF
+    name: Metadata Sequence Number
+    path: ocsf.metadata.sequence
+    source: log
+    type: integer
+  - groups:
+      - OCSF
+    name: Policy Name
+    path: ocsf.policy.name
+    source: log
+  - groups:
+      - OCSF
+    name: Source IP Address
+    path: ocsf.src_endpoint.ip
+    source: log
+  - groups:
+      - OCSF
+    name: Source Endpoint Owner Name
+    path: ocsf.src_endpoint.owner.name
+    source: log
+  - facetType: range
+    groups:
+      - OCSF
+    name: Src Endpoint Port
+    path: ocsf.src_endpoint.port
+    source: log
+    type: integer
+  - groups:
+      - OCSF
+    name: Source Endpoint Network Zone
+    path: ocsf.src_endpoint.zone
+    source: log
+  - groups:
+      - OCSF
+    name: Start Time
+    path: ocsf.start_time
+    source: log
+    type: integer
+  - groups:
+      - OCSF
+    name: Status Detail
+    path: ocsf.status_detail
+    source: log
+  - facetType: range
+    groups:
+      - OCSF
+    name: Event Time
+    path: ocsf.time
+    source: log
+    type: integer
+  - groups:
+      - OCSF
+    name: Traffic Bytes
+    path: ocsf.traffic.bytes
+    source: log
+  - groups:
+      - OCSF
+    name: Traffic Bytes In
+    path: ocsf.traffic.bytes_in
+    source: log
+  - groups:
+      - OCSF
+    name: Traffic Bytes Out
+    path: ocsf.traffic.bytes_out
+    source: log
+  - groups:
+      - OCSF
+    name: Traffic Packets
+    path: ocsf.traffic.packets
+    source: log
+  - groups:
+      - OCSF
+    name: Traffic Packets In
+    path: ocsf.traffic.packets_in
+    source: log
+  - groups:
+      - OCSF
+    name: Traffic Packets Out
+    path: ocsf.traffic.packets_out
+    source: log
 pipeline:
   type: pipeline
   name: Check Point Quantum Firewall
@@ -245,7 +448,7 @@ pipeline:
           sourceType: attribute
           target: network.client.ip
           targetType: attribute
-          preserveSource: false
+          preserveSource: true
           overrideOnConflict: false
         - type: attribute-remapper
           name: Map `dst` to `network.destination.ip`
@@ -255,7 +458,7 @@ pipeline:
           sourceType: attribute
           target: network.destination.ip
           targetType: attribute
-          preserveSource: false
+          preserveSource: true
           overrideOnConflict: false
         - type: attribute-remapper
           name: Map `s_port` to `network.client.port`
@@ -265,7 +468,7 @@ pipeline:
           sourceType: attribute
           target: network.client.port
           targetType: attribute
-          preserveSource: false
+          preserveSource: true
           overrideOnConflict: false
         - type: attribute-remapper
           name: Map `src_country` to `network.client.geoip.country.iso_code`
@@ -285,7 +488,7 @@ pipeline:
           sourceType: attribute
           target: network.destination.port
           targetType: attribute
-          preserveSource: false
+          preserveSource: true
           overrideOnConflict: false
         - type: attribute-remapper
           name: Map `server_inbound_bytes` to `network.bytes_read`
@@ -491,3 +694,692 @@ pipeline:
       enabled: true
       sources:
         - severity_to_status
+    - type: pipeline
+      name: OCSF sub pipeline for class Network Activity [4001]
+      enabled: true
+      ocsf:
+        isOcsf: true
+      filter:
+        # Network Activity needs an endpoint, and some `Log Update` logs carry only changed counters.
+        query: '@product:("VPN-1 & FireWall-1" OR Firewall OR "HTTPS Inspection" OR "Application Control" OR "URL Filtering" OR "Log Update") (@src:* OR @dst:*)'
+      processors:
+        - type: string-builder-processor
+          name: Add product name
+          enabled: true
+          template: Quantum Firewall
+          target: ocsf.metadata.product.name
+          replaceMissing: false
+        - type: string-builder-processor
+          name: Add product vendor
+          enabled: true
+          template: Check Point
+          target: ocsf.metadata.product.vendor_name
+          replaceMissing: false
+        - type: string-builder-processor
+          name: Add device vendor
+          enabled: true
+          template: Check Point
+          target: ocsf.device.vendor_name
+          replaceMissing: false
+        # Gateways send `time` in epoch seconds or milliseconds. Appending three zeros and keeping the first 13 digits
+        # gives milliseconds either way, as an integer. Older logs repeat `time` as an array, which the string builder
+        # joins with commas: its first value in seconds goes to a helper field, converted below and then dropped.
+        - type: string-builder-processor
+          name: Add `ocsf.time` from `time`
+          enabled: true
+          template: "%{time}000"
+          target: ocsf.time
+          replaceMissing: false
+        - type: grok-parser
+          name: Parse `ocsf.time` to `ocsf.time`, `ocsf.time_seconds`
+          enabled: true
+          source: ocsf.time
+          samples:
+            - "1791235035000"
+            - "1791299541000000"
+            - "1791299541000.0000"
+            - "1702013332,1702013332000"
+          grok:
+            supportRules: ""
+            matchRules: |-
+              seconds %{regex("[0-9]{13}"):ocsf.time:integer}
+              milliseconds %{regex("[0-9]{13}"):ocsf.time:integer}(000|[.][0-9]*)
+              seconds_list %{regex("[0-9]{10}"):ocsf.time_seconds:integer},.*
+        - type: arithmetic-processor
+          name: Calculate `ocsf.time` from `ocsf.time_seconds`
+          enabled: true
+          expression: ocsf.time_seconds * 1000
+          target: ocsf.time
+          isReplaceMissing: false
+        - type: exclude-attribute
+          name: Remove intermediate `ocsf.time_seconds`
+          enabled: true
+          attributeToExclude: ocsf.time_seconds
+        - type: grok-parser
+          name: Parse `originsicname` to `ocsf.device.name`
+          enabled: true
+          source: originsicname
+          samples:
+            - CN=gw-01,O=mgmt-02.example.com
+            - cn=cp_mgmt,o=gw-01..abcdef
+          grok:
+            supportRules: ""
+            matchRules: |-
+              sic_cn [Cc][Nn]=%{regex("[^,]+"):ocsf.device.name}.*
+        - type: grok-parser
+          name: Parse `__policy_id_tag` to `ocsf.policy.name`
+          enabled: true
+          source: __policy_id_tag
+          samples:
+            - product=VPN-1 & FireWall-1[db_tag={123E4567-E89B-12D3-A456-222222222222};mgmt=mgmt-01;date=1790273200;policy_name=policy-01]
+            - product=VPN-1 & FireWall-1[db_tag={123E4567-E89B-12D3-A456-222222222222};mgmt=mgmt-01;date=1790273200;policy_name=Standard\]
+          grok:
+            supportRules: ""
+            matchRules: |-
+              policy_name [^\[]*\[.*?policy_name=%{regex("[^\\\\\\];]+"):ocsf.policy.name}.*
+        # `0.0.0.0` means the address was not translated.
+        - type: grok-parser
+          name: Parse `xlatesrc` to `ocsf.src_endpoint.nat_ip`
+          enabled: true
+          source: xlatesrc
+          samples:
+            - 203.0.113.1
+            - 0.0.0.0
+          grok:
+            supportRules: ""
+            matchRules: |-
+              not_translated (0\.0\.0\.0|::)
+              translated %{ip:ocsf.src_endpoint.nat_ip}
+        # Traffic goes `src` -> `xlatesrc` -> `dst` -> `xlatedst`. With destination NAT, `xlatedst` is the host the
+        # traffic reached and `dst` the address the client targeted, so `dst` becomes an intermediate address. A
+        # non-zero `xlatedport` is the destination port, also when only the port is translated. `0.0.0.0`, `::` or
+        # the same address as `dst` means the address is not translated.
+        - type: string-builder-processor
+          name: Add `ocsf.tmp_dst_nat` from `dst`, `xlatedst`, `xlatedport`
+          enabled: true
+          template: "%{dst}|%{xlatedst}|%{xlatedport}"
+          target: ocsf.tmp_dst_nat
+          replaceMissing: true
+        - type: grok-parser
+          name: Parse `ocsf.tmp_dst_nat` to `ocsf.dst_endpoint.ip`, `nat_ip`, `port`
+          enabled: true
+          source: ocsf.tmp_dst_nat
+          samples:
+            - 203.0.113.20|10.10.99.50|8443
+            - 203.0.113.20|10.10.99.50|0
+            - 203.0.113.2|0.0.0.0|0
+            - 203.0.113.2|203.0.113.2|0
+            - 203.0.113.2||
+            - 203.0.113.2|0.0.0.0|8443
+            - "|10.10.99.50|8443"
+          grok:
+            supportRules: ""
+            matchRules: |-
+              translated %{regex("[^|]+"):ocsf.dst_endpoint.nat_ip}\|(?!0\.0\.0\.0\|)(?!::\|)(?!\1\|)%{ip:ocsf.dst_endpoint.ip}\|(?:(?=[1-9])%{integer:ocsf.dst_endpoint.port})?.*
+              translated_without_dst \|(?!0\.0\.0\.0\|)(?!::\|)%{ip:ocsf.dst_endpoint.ip}\|(?:(?=[1-9])%{integer:ocsf.dst_endpoint.port})?.*
+              port_only [^|]*\|[^|]*\|(?=[1-9])%{integer:ocsf.dst_endpoint.port}.*
+        - type: exclude-attribute
+          name: Remove intermediate `ocsf.tmp_dst_nat`
+          enabled: true
+          attributeToExclude: ocsf.tmp_dst_nat
+        - type: array-processor
+          name: Move `ocsf.src_endpoint.nat_ip` into `ocsf.src_endpoint.intermediate_ips`
+          enabled: true
+          operation:
+            source: ocsf.src_endpoint.nat_ip
+            target: ocsf.src_endpoint.intermediate_ips
+            preserveSource: false
+            type: append
+        - type: array-processor
+          name: Move `ocsf.dst_endpoint.nat_ip` into `ocsf.dst_endpoint.intermediate_ips`
+          enabled: true
+          operation:
+            source: ocsf.dst_endpoint.nat_ip
+            target: ocsf.dst_endpoint.intermediate_ips
+            preserveSource: false
+            type: append
+        # These fields are in epoch seconds or seconds. When several feed one target, the later processor wins.
+        - type: arithmetic-processor
+          name: Calculate `ocsf.duration` from `elapsed`
+          enabled: true
+          expression: elapsed * 1000
+          target: ocsf.duration
+          isReplaceMissing: false
+        - type: arithmetic-processor
+          name: Calculate `ocsf.duration` from `duration`
+          enabled: true
+          expression: duration * 1000
+          target: ocsf.duration
+          isReplaceMissing: false
+        - type: arithmetic-processor
+          name: Calculate `ocsf.start_time` from `creation_time`
+          enabled: true
+          expression: creation_time * 1000
+          target: ocsf.start_time
+          isReplaceMissing: false
+        - type: arithmetic-processor
+          name: Calculate `ocsf.start_time` from `start_time`
+          enabled: true
+          expression: start_time * 1000
+          target: ocsf.start_time
+          isReplaceMissing: false
+        - type: arithmetic-processor
+          name: Calculate `ocsf.end_time` from `last_hit_time`
+          enabled: true
+          expression: last_hit_time * 1000
+          target: ocsf.end_time
+          isReplaceMissing: false
+        - type: arithmetic-processor
+          name: Calculate `ocsf.end_time` from `lastupdatetime`
+          enabled: true
+          expression: lastupdatetime * 1000
+          target: ocsf.end_time
+          isReplaceMissing: false
+        # `bytes` is the vendor's total. Accounting logs without it get the sum of their two counters.
+        - type: arithmetic-processor
+          name: Calculate `ocsf.traffic.bytes` from `sent_bytes`, `received_bytes`
+          enabled: true
+          expression: sent_bytes + received_bytes
+          target: ocsf.traffic.bytes
+          isReplaceMissing: false
+        - name: Lookup for `proto` to `ocsf.connection_info.protocol_name`
+          enabled: true
+          source: proto
+          target: ocsf.connection_info.protocol_name
+          lookupTable: |-
+            1, icmp
+            6, tcp
+            17, udp
+            47, gre
+            50, esp
+            51, ah
+            58, ipv6-icmp
+            132, sctp
+          type: lookup-processor
+        - type: schema-processor
+          name: Apply OCSF schema for 4001
+          enabled: true
+          mappers:
+            - type: schema-remapper
+              name: Map `ocsf.time` to `ocsf.time`
+              sources:
+                - ocsf.time
+              target: ocsf.time
+              targetFormat: integer
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `ocsf.metadata.product.name` to `ocsf.metadata.product.name`
+              sources:
+                - ocsf.metadata.product.name
+              target: ocsf.metadata.product.name
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `ocsf.metadata.product.vendor_name` to `ocsf.metadata.product.vendor_name`
+              sources:
+                - ocsf.metadata.product.vendor_name
+              target: ocsf.metadata.product.vendor_name
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `product` to `ocsf.metadata.product.feature.name`
+              sources:
+                - product
+              target: ocsf.metadata.product.feature.name
+              preserveSource: true
+              overrideOnConflict: true
+            # Check Point reuses `loguid` across a connection's `Log Update` records, so it is not unique per event.
+            - type: schema-remapper
+              name: Map `loguid` to `ocsf.metadata.correlation_uid`
+              sources:
+                - loguid
+              target: ocsf.metadata.correlation_uid
+              preserveSource: true
+              overrideOnConflict: true
+            # `h_version` (`version` on older gateways) is the Log Exporter format version, not the product version.
+            - type: schema-remapper
+              name: Map `h_version`, `version` to `ocsf.metadata.log_version`
+              sources:
+                - h_version
+                - version
+              target: ocsf.metadata.log_version
+              targetFormat: string
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `sequencenum` to `ocsf.metadata.sequence`
+              sources:
+                - sequencenum
+              target: ocsf.metadata.sequence
+              targetFormat: integer
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `src` to `ocsf.src_endpoint.ip`
+              sources:
+                - src
+              target: ocsf.src_endpoint.ip
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `s_port` to `ocsf.src_endpoint.port`
+              sources:
+                - s_port
+              target: ocsf.src_endpoint.port
+              targetFormat: integer
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `inzone` to `ocsf.src_endpoint.zone`
+              sources:
+                - inzone
+              target: ocsf.src_endpoint.zone
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `src_user_name`, `user` to `ocsf.src_endpoint.owner.name`
+              sources:
+                - src_user_name
+                - user
+              target: ocsf.src_endpoint.owner.name
+              preserveSource: true
+              overrideOnConflict: true
+            # Identity Awareness names the user behind the source address, who initiated the connection.
+            - type: schema-remapper
+              name: Map `src_user_name`, `user` to `ocsf.actor.user.name`
+              sources:
+                - src_user_name
+                - user
+              target: ocsf.actor.user.name
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `ocsf.src_endpoint.intermediate_ips` to `ocsf.src_endpoint.intermediate_ips`
+              sources:
+                - ocsf.src_endpoint.intermediate_ips
+              target: ocsf.src_endpoint.intermediate_ips
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `ocsf.dst_endpoint.ip`, `dst` to `ocsf.dst_endpoint.ip`
+              sources:
+                - ocsf.dst_endpoint.ip
+                - dst
+              target: ocsf.dst_endpoint.ip
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `ocsf.dst_endpoint.port`, `service` to `ocsf.dst_endpoint.port`
+              sources:
+                - ocsf.dst_endpoint.port
+                - service
+              target: ocsf.dst_endpoint.port
+              targetFormat: integer
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `service_id` to `ocsf.dst_endpoint.svc_name`
+              sources:
+                - service_id
+              target: ocsf.dst_endpoint.svc_name
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `outzone` to `ocsf.dst_endpoint.zone`
+              sources:
+                - outzone
+              target: ocsf.dst_endpoint.zone
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `ocsf.dst_endpoint.intermediate_ips` to `ocsf.dst_endpoint.intermediate_ips`
+              sources:
+                - ocsf.dst_endpoint.intermediate_ips
+              target: ocsf.dst_endpoint.intermediate_ips
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `proto` to `ocsf.connection_info.protocol_num`
+              sources:
+                - proto
+              target: ocsf.connection_info.protocol_num
+              targetFormat: integer
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `ocsf.connection_info.protocol_name` to `ocsf.connection_info.protocol_name`
+              sources:
+                - ocsf.connection_info.protocol_name
+              target: ocsf.connection_info.protocol_name
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `loguid` to `ocsf.connection_info.uid`
+              sources:
+                - loguid
+              target: ocsf.connection_info.uid
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `ocsf.device.vendor_name` to `ocsf.device.vendor_name`
+              sources:
+                - ocsf.device.vendor_name
+              target: ocsf.device.vendor_name
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `origin` to `ocsf.device.ip`
+              sources:
+                - origin
+              target: ocsf.device.ip
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `ocsf.device.name` to `ocsf.device.name`
+              sources:
+                - ocsf.device.name
+              target: ocsf.device.name
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `ifname` to `ocsf.device.interface_name`
+              sources:
+                - ifname
+              target: ocsf.device.interface_name
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `rule_name.0`, `rule_name`, `rule_name_._._match_table.0` to `ocsf.firewall_rule.name`
+              sources:
+                - rule_name.0
+                - rule_name
+                - rule_name_._._match_table.0
+              target: ocsf.firewall_rule.name
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `rule_uid.0`, `rule_uid`, `rule_uid_._._match_table.0` to `ocsf.firewall_rule.uid`
+              sources:
+                - rule_uid.0
+                - rule_uid
+                - rule_uid_._._match_table.0
+              target: ocsf.firewall_rule.uid
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `ocsf.policy.name` to `ocsf.policy.name`
+              sources:
+                - ocsf.policy.name
+              target: ocsf.policy.name
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `checkpoint.quantum.firewall.appi_name`, `appi_name` to `ocsf.app_name`
+              sources:
+                - checkpoint.quantum.firewall.appi_name
+                - appi_name
+              target: ocsf.app_name
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `message_info` to `ocsf.message`
+              sources:
+                - message_info
+              target: ocsf.message
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `action_reason`, `bypass_reason`, `information` to `ocsf.status_detail`
+              sources:
+                - action_reason
+                - bypass_reason
+                - information
+              target: ocsf.status_detail
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `connection_count` to `ocsf.count`
+              sources:
+                - connection_count
+              target: ocsf.count
+              targetFormat: integer
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `ocsf.duration` to `ocsf.duration`
+              sources:
+                - ocsf.duration
+              target: ocsf.duration
+              targetFormat: integer
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `ocsf.start_time` to `ocsf.start_time`
+              sources:
+                - ocsf.start_time
+              target: ocsf.start_time
+              targetFormat: integer
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `ocsf.end_time` to `ocsf.end_time`
+              sources:
+                - ocsf.end_time
+              target: ocsf.end_time
+              targetFormat: integer
+              preserveSource: true
+              overrideOnConflict: true
+            # Accounting logs carry `sent_bytes`/`received_bytes`, and `Log Update` logs carry the per-side
+            # counters. Client inbound is what the client sent, and client outbound is what it received.
+            - type: schema-remapper
+              name: Map `checkpoint.quantum.firewall.bytes`, `ocsf.traffic.bytes` to `ocsf.traffic.bytes`
+              sources:
+                - checkpoint.quantum.firewall.bytes
+                - ocsf.traffic.bytes
+              target: ocsf.traffic.bytes
+              targetFormat: integer
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `sent_bytes`, `client_inbound_bytes`, `checkpoint.quantum.firewall.client_inbound_bytes` to `ocsf.traffic.bytes_out`
+              sources:
+                - sent_bytes
+                - client_inbound_bytes
+                - checkpoint.quantum.firewall.client_inbound_bytes
+              target: ocsf.traffic.bytes_out
+              targetFormat: integer
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `received_bytes`, `client_outbound_bytes`, `checkpoint.quantum.firewall.client_outbound_bytes` to `ocsf.traffic.bytes_in`
+              sources:
+                - received_bytes
+                - client_outbound_bytes
+                - checkpoint.quantum.firewall.client_outbound_bytes
+              target: ocsf.traffic.bytes_in
+              targetFormat: integer
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `packets` to `ocsf.traffic.packets`
+              sources:
+                - packets
+              target: ocsf.traffic.packets
+              targetFormat: integer
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `client_inbound_packets`, `checkpoint.quantum.firewall.client_inbound_packets` to `ocsf.traffic.packets_out`
+              sources:
+                - client_inbound_packets
+                - checkpoint.quantum.firewall.client_inbound_packets
+              target: ocsf.traffic.packets_out
+              targetFormat: integer
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-remapper
+              name: Map `client_outbound_packets`, `checkpoint.quantum.firewall.client_outbound_packets` to `ocsf.traffic.packets_in`
+              sources:
+                - client_outbound_packets
+                - checkpoint.quantum.firewall.client_outbound_packets
+              target: ocsf.traffic.packets_in
+              targetFormat: integer
+              preserveSource: true
+              overrideOnConflict: true
+            - type: schema-category-mapper
+              name: ocsf.device.type_id
+              categories:
+                - filter:
+                    query: "*"
+                  name: Firewall
+                  id: 9
+              targets:
+                name: ocsf.device.type
+                id: ocsf.device.type_id
+            - type: schema-category-mapper
+              name: ocsf.activity_id
+              categories:
+                - filter:
+                    query: "-@action:*"
+                  name: Unknown
+                  id: 0
+                - filter:
+                    query: '@action:(Drop OR Reject OR Block)'
+                  name: Refuse
+                  id: 5
+                - filter:
+                    query: '@action:(Accept OR Allow OR Encrypt OR Decrypt OR Bypass OR "HTTPS Bypass" OR Detect)'
+                  name: Traffic
+                  id: 6
+                - filter:
+                    query: "*"
+                  name: Other
+                  id: 99
+              targets:
+                name: ocsf.activity_name
+                id: ocsf.activity_id
+              fallback:
+                values:
+                  ocsf.activity_name: Other
+                  ocsf.activity_id: "99"
+                sources:
+                  ocsf.activity_name:
+                    - action
+            - type: schema-category-mapper
+              name: ocsf.severity_id
+              categories:
+                - filter:
+                    query: "*"
+                  name: Informational
+                  id: 1
+              targets:
+                name: ocsf.severity
+                id: ocsf.severity_id
+            # Check Point zones are `Internal`, `External` and `Local` (the gateway itself). Logs missing either zone
+            # fall back to `conn_direction`. `ifdir` is the interface direction, not the connection direction.
+            - type: schema-category-mapper
+              name: ocsf.connection_info.direction_id
+              categories:
+                - filter:
+                    query: '(@inzone:External @outzone:(Internal OR Local)) OR ((-@inzone:* OR -@outzone:*) @conn_direction:Incoming)'
+                  name: Inbound
+                  id: 1
+                - filter:
+                    query: '(@inzone:(Internal OR Local) @outzone:External) OR ((-@inzone:* OR -@outzone:*) @conn_direction:Outgoing)'
+                  name: Outbound
+                  id: 2
+                - filter:
+                    query: '(@inzone:Internal @outzone:(Internal OR Local)) OR (@inzone:Local @outzone:Internal) OR ((-@inzone:* OR -@outzone:*) @conn_direction:Internal)'
+                  name: Lateral
+                  id: 3
+                - filter:
+                    query: "*"
+                  name: Unknown
+                  id: 0
+              targets:
+                name: ocsf.connection_info.direction
+                id: ocsf.connection_info.direction_id
+            - type: schema-category-mapper
+              name: ocsf.disposition_id
+              categories:
+                - filter:
+                    query: "-@action:*"
+                  name: Unknown
+                  id: 0
+                - filter:
+                    query: '@action:(Accept OR Allow OR Encrypt OR Decrypt OR Bypass OR "HTTPS Bypass")'
+                  name: Allowed
+                  id: 1
+                - filter:
+                    query: "@action:Block"
+                  name: Blocked
+                  id: 2
+                - filter:
+                    query: "@action:Drop"
+                  name: Dropped
+                  id: 6
+                - filter:
+                    query: "@action:Reject"
+                  name: Rejected
+                  id: 25
+                - filter:
+                    query: "@action:Detect"
+                  name: Detected
+                  id: 15
+                - filter:
+                    query: "*"
+                  name: Other
+                  id: 99
+              targets:
+                name: ocsf.disposition
+                id: ocsf.disposition_id
+              fallback:
+                values:
+                  ocsf.disposition: Other
+                  ocsf.disposition_id: "99"
+                sources:
+                  ocsf.disposition:
+                    - action
+            - type: schema-category-mapper
+              name: ocsf.action_id
+              categories:
+                - filter:
+                    query: "-@action:*"
+                  name: Unknown
+                  id: 0
+                - filter:
+                    query: '@action:(Accept OR Allow OR Encrypt OR Decrypt OR Bypass OR "HTTPS Bypass")'
+                  name: Allowed
+                  id: 1
+                - filter:
+                    query: "@action:(Drop OR Reject OR Block)"
+                  name: Denied
+                  id: 2
+                - filter:
+                    query: "@action:Detect"
+                  name: Observed
+                  id: 3
+                - filter:
+                    query: "*"
+                  name: Other
+                  id: 99
+              targets:
+                name: ocsf.action
+                id: ocsf.action_id
+              fallback:
+                values:
+                  ocsf.action: Other
+                  ocsf.action_id: "99"
+                sources:
+                  ocsf.action:
+                    - action
+          schema:
+            schemaType: ocsf
+            version: 1.5.0
+            className: Network Activity
+            classUid: 4001
+            extensions: []
+            profiles:
+              - host
+              - security_control

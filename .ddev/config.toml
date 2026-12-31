@@ -142,9 +142,6 @@ requests-ntlm = ['ISC']
 requests-unixsocket2 = ['ISC']
 # https://github.com/rethinkdb/rethinkdb-python/blob/master/LICENSE
 rethinkdb = ['Apache-2.0']
-# https://github.com/ijl/orjson/blob/master/LICENSE-APACHE
-# https://github.com/ijl/orjson/blob/master/LICENSE-MIT
-orjson = ['Apache-2.0', 'MIT', 'MPL-2.0']
 # https://github.com/simplejson/simplejson/blob/master/LICENSE.txt
 simplejson = ['MIT']
 # https://github.com/Supervisor/supervisor/blob/master/LICENSES.txt
@@ -229,7 +226,6 @@ exclude = [
     # https://github.com/DataDog/integrations-core/pull/16080
     'lxml',
     'psutil',
-    'pymysql',      # Pinned to below 1.2.0 as requested by DBM while they work on supporting 1.2+
     'foundationdb', # 7+ has a breaking changes
     'kubernetes',   # Excluded on size: 36 bundles the aio client and aiohttp, +24M on disk.
                     # Unpin once https://github.com/kubernetes-client/python/issues/2677 is resolved.

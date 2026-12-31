@@ -8,19 +8,17 @@ from dataclasses import dataclass
 from importlib import import_module
 from typing import TYPE_CHECKING
 
-from anthropic.types import ToolParam
-
+from ddev.ai.tools.core.artifacts import ArtifactDirs
 from ddev.ai.tools.fs.file_access_policy import FileAccessPolicy
 from ddev.ai.tools.fs.file_registry import FileRegistry
 
 from .core.protocol import ToolProtocol
-from .core.types import ToolResult
+from .core.types import ToolDefinition, ToolResult
 
 if TYPE_CHECKING:
     from ddev.ai.agent.scope import AgentScope
     from ddev.ai.config.models import AgentConfig
     from ddev.ai.react.factory import ReActProcessFactory
-    from ddev.ai.tools.http.response_store import ResponseStore
 
 
 @dataclass
@@ -31,7 +29,7 @@ class ToolContext:
     scope: AgentScope
     agent_config: AgentConfig
     process_factory: ReActProcessFactory
-    response_store: ResponseStore
+    artifacts: ArtifactDirs
 
     @property
     def policy(self) -> FileAccessPolicy:
@@ -55,7 +53,10 @@ def _spawn_subagent_factory(tool_cls: type, ctx: ToolContext) -> ToolProtocol:
 
 
 def _response_store_factory(tool_cls: type, ctx: ToolContext) -> ToolProtocol:
-    return tool_cls(ctx.response_store)
+    # Imported here, like the tools themselves, so loading the registry does not load every tool area.
+    from ddev.ai.tools.http.response_store import ResponseStore
+
+    return tool_cls(ResponseStore.in_(ctx.artifacts))
 
 
 @dataclass(frozen=True)
@@ -86,7 +87,7 @@ TOOL_MANIFEST: dict[str, ToolSpec] = {
     "copy_path": ToolSpec("fs.copy_path", "CopyPathTool", factory=_file_policy_factory, read_only=False),
     "create_file": ToolSpec("fs.create_file", "CreateFileTool", factory=_file_registry_factory, read_only=False),
     "cwd": ToolSpec("fs.cwd", "CwdTool", read_only=True),
-    "ddev_create": ToolSpec("shell.ddev.create", "DdevCreateTool", read_only=False),
+    "ddev_create": ToolSpec("shell.ddev.create", "DdevCreateTool", factory=_file_policy_factory, read_only=False),
     "ddev_env_show": ToolSpec("shell.ddev.env_show", "DdevEnvShowTool", read_only=True),
     "ddev_env_start": ToolSpec("shell.ddev.env_start", "DdevEnvStartTool", read_only=False),
     "ddev_env_stop": ToolSpec("shell.ddev.env_stop", "DdevEnvStopTool", read_only=False),
@@ -130,20 +131,23 @@ class ToolRegistry:
         self._tools: dict[str, ToolProtocol] = {tool.name: tool for tool in tools}
         self._native_tool_names: tuple[str, ...] = tuple(native_tool_names or ())
 
-    @property
-    def native_tool_names(self) -> Sequence[str]:
-        """Provider-executed tool names selected for this registry (order preserved)."""
-        return self._native_tool_names
+    def native_tool_names(self, allowed_tools: Sequence[str] | None = None) -> tuple[str, ...]:
+        """Select registered provider-executed tools in registry order."""
+        if allowed_tools is None:
+            return self._native_tool_names
+        allowed = set(allowed_tools)
+        return tuple(name for name in self._native_tool_names if name in allowed)
 
     @staticmethod
     def available_tool_names() -> list[str]:
-        """All tool names from_names can resolve: client tools + native (server) tools.
-
-        Native tools are appended last. The cache breakpoint in AnthropicAgent lands on
-        the final element of this list, so the last native tool in NATIVE_TOOL_NAMES acts
-        as the static-prefix cache anchor. Keep that tool last when adding new native tools.
-        """
+        """All names from_names can resolve, with native tools after local tools."""
         return [*TOOL_MANIFEST, *NATIVE_TOOL_NAMES]
+
+    @classmethod
+    def validate_names(cls, names: Sequence[str]) -> None:
+        unknown = set(names) - set(cls.available_tool_names())
+        if unknown:
+            raise ValueError(f"Unknown tool names: {sorted(unknown)}")
 
     @classmethod
     def from_names(
@@ -154,7 +158,7 @@ class ToolRegistry:
         file_registry: FileRegistry,
         agent_config: AgentConfig,
         process_factory: ReActProcessFactory,
-        response_store: ResponseStore,
+        artifacts: ArtifactDirs,
     ) -> ToolRegistry:
         """Build a ToolRegistry from a list of tool name strings.
 
@@ -163,14 +167,14 @@ class ToolRegistry:
         each owner must still read-before-write on its own.
 
         ``process_factory`` is only consumed by tools that spawn child agents.
-        `response_store` is only consumed by the HTTP tools.
+        `artifacts` holds the directories tools keep their files in; each tool picks its own subdirectory.
         """
         ctx = ToolContext(
             file_registry=file_registry,
             scope=scope,
             agent_config=agent_config,
             process_factory=process_factory,
-            response_store=response_store,
+            artifacts=artifacts,
         )
         tools: list[ToolProtocol] = []
         native_tool_names: list[str] = []
@@ -185,10 +189,10 @@ class ToolRegistry:
             tools.append(spec.factory(tool_cls, ctx))
         return cls(tools, native_tool_names=native_tool_names)
 
-    @property
-    def definitions(self) -> list[ToolParam]:
-        """Return Anthropic SDK tool definitions for all registered tools."""
-        return [tool.definition for tool in self._tools.values()]
+    def definitions(self, allowed_tools: Sequence[str] | None = None) -> list[ToolDefinition]:
+        """Select local tool definitions in registry order. None selects all local tools."""
+        allowed = None if allowed_tools is None else set(allowed_tools)
+        return [tool.definition for name, tool in self._tools.items() if allowed is None or name in allowed]
 
     async def run(self, name: str, raw: dict[str, object]) -> ToolResult:
         """Execute a tool by name, returning an error result if not found."""

@@ -36,7 +36,7 @@ class FakeDatabaseCheck(DatabaseCheck):
 class RegistryTestJob(DBMAsyncJob):
     """Minimal DBMAsyncJob used to exercise the DatabaseCheck async job registry."""
 
-    def __init__(self, check, enabled=True, job_name="test-job"):
+    def __init__(self, check, enabled=True, job_name="test-job", shutdown_callback=None):
         super().__init__(
             check,
             enabled=enabled,
@@ -44,6 +44,7 @@ class RegistryTestJob(DBMAsyncJob):
             rate_limit=10,
             max_sleep_chunk_s=0.1,
             job_name=job_name,
+            shutdown_callback=shutdown_callback,
         )
         self.shutdown_calls = 0
 
@@ -192,6 +193,17 @@ def test_register_async_job_requires_job_name(registry_check):
         registry_check.register_async_job(RegistryTestJob(registry_check, job_name=None))
 
 
+def test_get_async_job(registry_check):
+    assert registry_check.get_async_job("query-metrics") is None
+
+    first = registry_check.register_async_job(RegistryTestJob(registry_check, job_name="query-metrics"))
+    assert registry_check.get_async_job("query-metrics") is first
+
+    second = registry_check.register_async_job(RegistryTestJob(registry_check, job_name="query-metrics"))
+    assert registry_check.get_async_job("query-metrics") is second
+    assert registry_check.get_async_job("missing") is None
+
+
 @pytest.mark.parametrize("enabled", [True, False], ids=["enabled", "disabled"])
 def test_run_async_jobs_starts_only_enabled_jobs(registry_check, enabled):
     job = registry_check.register_async_job(RegistryTestJob(registry_check, enabled=enabled))
@@ -224,9 +236,42 @@ def test_shutdown_async_jobs_tears_down_and_calls_shutdown(registry_check, start
 
     registry_check.shutdown_async_jobs()
 
-    # The future is cleared and shutdown runs once, whether or not a loop was started.
+    # The future is cleared, shutdown runs once, and the back-reference to the check is broken.
     assert job._job_loop_future is None
     assert job.shutdown_calls == 1
+    assert job._check is None
+
+
+@pytest.mark.parametrize("fail_in", ["shutdown", "wait_for_completion"])
+def test_shutdown_async_jobs_isolates_failures_across_jobs(fail_in):
+    class FailingShutdownJob(RegistryTestJob):
+        def shutdown(self) -> None:
+            raise RuntimeError("boom")
+
+    def failing_callback() -> None:
+        raise RuntimeError("callback boom")
+
+    check = FakeDatabaseCheck("test", {}, [{}])
+    if fail_in == "shutdown":
+        failing = check.register_async_job(FailingShutdownJob(check, job_name="failing"))
+    else:
+        failing = check.register_async_job(
+            RegistryTestJob(check, job_name="failing", shutdown_callback=failing_callback)
+        )
+    healthy = check.register_async_job(RegistryTestJob(check, job_name="healthy"))
+
+    check.run_async_jobs([])
+    check.cancel_async_jobs()
+    check.shutdown_async_jobs()
+
+    assert failing._job_loop_future is None
+    assert failing._check is None
+    if fail_in == "wait_for_completion":
+        assert failing.shutdown_calls == 1
+
+    assert healthy._job_loop_future is None
+    assert healthy.shutdown_calls == 1
+    assert healthy._check is None
 
 
 def test_run_without_cancel_leaves_check_usable():
@@ -332,7 +377,9 @@ def test_check_is_reclaimed_after_cancel():
     clear it in _finalize(), or in the relevant shutdown() method.
     """
     check = LifecycleCheck("test", {}, [{}])
-    check.register_async_job(RegistryTestJob(check))
+    # Store the job on an instance attribute like real integrations do, creating a check <-> job
+    # reference cycle that shutdown_async_jobs() must break by clearing job._check.
+    check.job = check.register_async_job(RegistryTestJob(check))
     check.run_async_jobs([])
     ref = weakref.ref(check)
 

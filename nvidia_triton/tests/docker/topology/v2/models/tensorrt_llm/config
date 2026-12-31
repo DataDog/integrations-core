@@ -1,0 +1,8 @@
+{
+  "name": "tensorrt_llm",
+  "platform": "",
+  "backend": "tensorrtllm",
+  "max_batch_size": 64,
+  "model_transaction_policy": {"decoupled": true},
+  "parameters": {"gpt_model_path": {"string_value": "/models/tensorrt_llm/1"}}
+}

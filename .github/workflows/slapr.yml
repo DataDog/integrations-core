@@ -8,18 +8,64 @@ on:
     types: [closed]
 
 jobs:
-  run_slapr_agent_integrations:
+  # #agent-integrations-reviews: only reviews from @DataDog/agent-integrations members count,
+  # so an approval from another team (for example Docs) does not add the approved emoji.
+  run_slapr_agent_integrations_reviews:
+    # Fork PRs get no OIDC token, and slapr skips them anyway.
+    if: github.event.pull_request.head.repo.fork == false
     runs-on: ubuntu-latest
-    strategy:
-      matrix:
-        slack_channel_variable:
-          - SLACK_CHANNEL_ID
-          - SLACK_CHANNEL_ID_AGENT_INTEGRATIONS_REVIEWS
+    timeout-minutes: 10
+    permissions:
+      id-token: write  # Required for OIDC token federation with dd-octo-sts
+    steps:
+    # Format: https://github.com/DataDog/slapr#review-map-multi-channel-routing
+    # Written at run time so the channel ID comes from the repository variable.
+    - name: Write slapr review map
+      env:
+        CHANNEL_ID: ${{ vars.SLACK_CHANNEL_ID_AGENT_INTEGRATIONS_REVIEWS }}
+      run: |
+        cat > slapr-review-map.yaml <<EOF
+        '@DataDog/agent-integrations':
+          review:
+            name: 'agent-integrations-reviews'
+            id: '${CHANNEL_ID}'
+        EOF
+
+    # slapr checks the reviewer's team membership, which needs `members: read`.
+    # GITHUB_TOKEN cannot have it, so the token comes from dd-octo-sts.
+    - name: Get GitHub token via dd-octo-sts
+      uses: DataDog/dd-octo-sts-action@c85802a58e202b7e764b5441e4378c76043c8108 # v1.0.5
+      id: octo-sts
+      with:
+        scope: DataDog/integrations-core
+        policy: self.slapr.read-members
+
+    - uses: DataDog/slapr@1c074e1dfd433f91a679d5113f7f8b956b65d973 # v1.2.0
+      with:
+        github-token: "${{ steps.octo-sts.outputs.token }}"
+        review-map: slapr-review-map.yaml
+        # Reviews from teams outside the map fall back to this channel.
+        slack-channel-id: "${{ vars.SLACK_CHANNEL_ID }}"
+        slack-api-token: "${{ secrets.SLACK_API_TOKEN }}"
+        bot-user-id: "${{ vars.SLAPR_BOT_USER_ID }}"
+        emoji-review-started: "review_started"
+        emoji-approved: "approved2"
+        emoji-changes-requested: "changes_requested"
+        emoji-merged: "merged"
+        emoji-closed: "closed"
+
+  # #agent-integrations: every review counts, as before. It runs after the job above because
+  # that job's fallback can also write to this channel, and this job must have the last word.
+  run_slapr_agent_integrations:
+    needs: run_slapr_agent_integrations_reviews
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
     - uses: DataDog/slapr@1c074e1dfd433f91a679d5113f7f8b956b65d973 # v1.2.0
       with:
         github-token: "${{ secrets.GITHUB_TOKEN }}"
-        slack-channel-id: "${{ vars[matrix.slack_channel_variable] }}"
+        slack-channel-id: "${{ vars.SLACK_CHANNEL_ID }}"
         slack-api-token: "${{ secrets.SLACK_API_TOKEN }}"
         bot-user-id: "${{ vars.SLAPR_BOT_USER_ID }}"
         emoji-review-started: "review_started"

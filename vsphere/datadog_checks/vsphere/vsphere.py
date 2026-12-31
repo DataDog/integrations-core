@@ -831,6 +831,9 @@ class VSphereCheck(AgentCheck):
                 # Can return None if the event if filtered out
                 event_payload = normalized_event.get_datadog_payload()
                 if event_payload is not None:
+                    # Events using the default transformation don't set a host, so apply the instance default
+                    if 'host' not in event_payload:
+                        event_payload['host'] = event_default_hostname
                     self.log.debug(
                         "Submit event with id:%s, type:%s: msg:%s", event.key, type(event), event.fullFormattedMessage
                     )

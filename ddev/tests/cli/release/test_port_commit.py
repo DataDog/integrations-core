@@ -585,7 +585,7 @@ def test_create_pull_request_step_propagates_authentication_failure_when_labelin
         draft=False,
     )
 
-    with pytest.raises(GitHubAuthenticationError, match='ddev config set github.token'):
+    with pytest.raises(GitHubAuthenticationError):
         step.execute()
 
     assert step.pr_url == 'https://github.com/x/pr/7'
@@ -620,7 +620,7 @@ def test_command_uses_central_handler_on_label_authentication_failure(
     result = ddev('release', 'port-commit', '1234567890abcdef00')
 
     assert result.exit_code == 1, result.output
-    assert 'ddev config set github.token' in result.output
+    assert 'GitHub denied' in result.output
     assert 'Pull request created at https://github.com/x/pr/1 but labeling failed' in result.output
     assert 'Add the labels manually on the PR' in result.output
     assert 'Worktree left at' not in result.output
@@ -907,7 +907,7 @@ def test_command_aborts_when_pr_input_has_no_token(
     fake_async_github.assert_not_called('get_pull_request')
 
 
-def test_command_reports_actionable_github_authentication_error(
+def test_command_reports_github_authentication_error(
     ddev: CliRunner, mocker: MockerFixture, fake_async_github: FakeAsyncGitHubClient
 ) -> None:
     error = httpx.HTTPStatusError(
@@ -925,7 +925,6 @@ def test_command_reports_actionable_github_authentication_error(
 
     assert result.exit_code == 1, result.output
     assert 'GitHub denied the requested operation (HTTP 403)' in result.output
-    assert 'ddev config set github.token' in result.output
 
 
 def test_command_falls_back_to_commit_on_pr_not_found(

@@ -14,6 +14,18 @@ def get_fixture_path(filename):
     return os.path.join(HERE, 'docker', filename)
 
 
+def get_model_roles(aggregator):
+    """Map each `model` tag to the `triton_model_role` tags of its samples, across all metrics."""
+    roles = {}
+    for name in aggregator.metric_names:
+        for metric in aggregator.metrics(name):
+            model = next((tag[len('model:') :] for tag in metric.tags if tag.startswith('model:')), None)
+            if model is not None:
+                role_tags = {tag for tag in metric.tags if tag.startswith('triton_model_role:')}
+                roles.setdefault(model, set()).update(role_tags)
+    return roles
+
+
 INSTANCE = {
     "openmetrics_endpoint": f"http://{HOST}:{PORT}/metrics",
     'tags': ['test:test'],
@@ -26,6 +38,31 @@ INSTANCE_DISABLED_SERVER_INFO = {
 }
 
 COMPOSE_FILE = os.path.join(HERE, 'docker', 'docker-compose.yaml')
+
+# Roles of the models in `docker/topology`, which follows the TensorRT-LLM `inflight_batcher_llm` ensemble template.
+ENSEMBLE_MODEL_ROLES = {
+    'ensemble': 'entry',
+    'identity': 'entry',
+    'preprocessing': 'internal',
+    'tensorrt_llm': 'internal',
+    'postprocessing': 'internal',
+}
+
+# Derived from the TensorRT-LLM `inflight_batcher_llm/tensorrt_llm_bls/config.pbtxt` template, with an unfilled
+# `tensorrt_llm_model_name` placeholder, which the model resolves to `tensorrt_llm`.
+BLS_MODEL_CONFIG = {
+    'name': 'tensorrt_llm_bls',
+    'platform': '',
+    'backend': 'python',
+    'max_batch_size': 64,
+    'model_transaction_policy': {'decoupled': True},
+    'parameters': {
+        'accumulate_tokens': {'string_value': 'false'},
+        'tensorrt_llm_model_name': {'string_value': '${tensorrt_llm_model_name}'},
+        'tensorrt_llm_draft_model_name': {'string_value': 'identity'},
+        'multimodal_encoders_name': {'string_value': '${multimodal_encoders_name}'},
+    },
+}
 
 METRICS_MOCK = {
     'cache.hit.duration_per_model.count',

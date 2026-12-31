@@ -18,8 +18,8 @@ import click
 
 from ddev.cli.ci.dispatch_options import parse_target_list, validate_options
 from ddev.cli.ci.dispatch_run import (
-    NO_MATCHING_PR_REASON,
     RUN_MANIFEST_NAME,
+    NoOpRun,
     RunResolutionError,
     changes_for_run,
     load_run_manifest,
@@ -331,7 +331,7 @@ def dispatch_tests(
             # Abort outside the operation: it settles on the error, and the abort's `SystemExit` settles nothing.
             try:
                 with MetricsHelper(resolution).operation(Operation.RESOLVE_RUN):
-                    run = resolve_run(
+                    resolved = resolve_run(
                         app,
                         repository=tested_repository,
                         pr_resolver=pr_resolver,
@@ -346,11 +346,12 @@ def dispatch_tests(
                     )
             except RunResolutionError as error:
                 app.abort(str(error))
-            if run is None:
+            if isinstance(resolved, NoOpRun):
                 outcome = ExecutionOutcome.NO_OP
-                no_op_reason = NO_MATCHING_PR_REASON
+                no_op_reason = resolved.reason
                 return
 
+            run = resolved
             # Bind before setup can fail, so terminal records retain the resolved identity.
             monitoring.set_run_fields(**run_fields(run, tags=caller_tags))
             write_run_manifest(base_path, run=run)

@@ -96,7 +96,8 @@ class TogoHeader(Widget):
             yield Static(product, id="header-product")
             yield Static("", id="header-flow-summary")
             yield Static("", id="header-repo")
-        yield ExecutionStatusBadge(id="header-right", classes="status-idle")
+        with Vertical(id="header-right-column"):
+            yield ExecutionStatusBadge(id="header-right", classes="status-idle")
 
     def on_mount(self) -> None:
         self._update_context()

@@ -74,6 +74,13 @@ The integration runs commands such as `lsid`, `bhosts`, and `lsclusters`. In ord
         end script
         ```
 
+    The Linux dynamic loader ignores `LD_LIBRARY_PATH` for programs that have file capabilities, and does not pass it on to the LSF commands the Agent runs. If you granted the Agent binary a capability with `setcap`, for example to receive logs on a port below 1024, register the LSF library directory with `ldconfig` instead:
+
+    ```shell
+    sudo sh -c "echo <LSF_TOP_DIR>/10.1/linux3.10-glibc2.17-x86_64/lib > /etc/ld.so.conf.d/lsf.conf"
+    sudo ldconfig
+    ```
+
 3. Restart the Agent.
 
 View more information about setting environment variables for the Datadog Agent [here][11].

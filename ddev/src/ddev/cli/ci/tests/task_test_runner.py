@@ -16,6 +16,7 @@ from itertools import count
 from pathlib import Path
 from time import monotonic
 from typing import Any
+from urllib.parse import urlsplit
 from uuid import uuid4
 
 import httpx
@@ -27,6 +28,8 @@ from ddev.cli.ci.tests.messages import BatchFinished, BatchJob, BatchJobResult, 
 from ddev.cli.ci.tests.progress import ExecutionState
 from ddev.cli.ci.tests.status import (
     Status,
+    TeardownOverride,
+    batch_commit_status_context,
     batch_status,
     final_batch_status,
     has_started_running,
@@ -37,7 +40,7 @@ from ddev.event_bus.exceptions import FatalProcessingError
 from ddev.event_bus.orchestrator import AsyncProcessor
 from ddev.monitoring import ComponentMonitor
 from ddev.utils.github_async import AsyncGitHubClient, GitHubResponse
-from ddev.utils.github_async.models import Artifact, WorkflowJob, WorkflowRun
+from ddev.utils.github_async.models import Artifact, CommitStatusState, WorkflowJob, WorkflowRun
 from ddev.utils.github_async.models.workflow import WorkflowJobStatus
 from ddev.utils.github_async.retry import PRE_SEND_TRANSPORT_ERRORS, on_status
 from ddev.utils.platform import PlatformName
@@ -46,6 +49,9 @@ from ddev.utils.platform import PlatformName
 # The retry policy bounds the ladder, not a socket, so a GitHub that accepts the connection and then
 # goes quiet would hold this for the client's default and take every other cancellation with it.
 CANCEL_REQUEST_TIMEOUT = 3.0
+
+# Bound the best-effort status lookup and write, including rate-limit waits and retries.
+STATUS_SETTLEMENT_TIMEOUT = 30.0
 
 # GitHub rejects a workflow dispatch whose whole `inputs` object exceeds this.
 # https://docs.github.com/en/actions/reference/workflows-and-actions/events-that-trigger-workflows
@@ -59,6 +65,7 @@ DISPATCH_CLOCK_SKEW_SECONDS = 60
 # Filtered workflow searches return at most 1,000 results, even with pagination.
 DISPATCH_LOOKUP_RUN_LIMIT = 1000
 DISPATCH_RUN_TITLE_PATTERN = re.compile(r"Test Batch \[dispatch:[0-9a-f]{32}\] .+")
+WORKFLOW_RUN_PATH_PATTERN = re.compile(r"/(?:repos/)?[^/]+/[^/]+/actions/runs/([0-9]+)(?:/.*)?")
 
 
 class JobListTooLargeError(Exception):
@@ -375,7 +382,7 @@ class TaskTestRunner(AsyncProcessor[TestBatch]):
         )
         jobs = await self._reconcile_final_jobs(run_id, message, jobs)
         batch_jobs = BatchJobResult.correlate(message.job_list, jobs, artifact_dirs)
-        status = final_batch_status(
+        status, teardown_override = final_batch_status(
             conclusion,
             jobs,
             batch_id=message.batch_id,
@@ -392,9 +399,74 @@ class TaskTestRunner(AsyncProcessor[TestBatch]):
                 workflow_url=workflow_url,
                 artifacts_path=str(self._options.artifacts_base_path),
                 batch_jobs=batch_jobs,
+                teardown_override=teardown_override,
             )
         )
         self._logger.info("Batch %s workflow results ready: %s", message.batch_id, status.value)
+        if teardown_override is not None:
+            await self._settle_batch_status(message.batch_id, run_id, workflow_url, teardown_override)
+
+    async def _settle_batch_status(
+        self, batch_id: str, run_id: int, workflow_url: str, override: TeardownOverride
+    ) -> None:
+        """Try to post the batch's success status after a teardown override.
+
+        Skip the write unless the latest status for the context links to this run,
+        to avoid overwriting a newer run's status. Log failures, including the
+        30-second timeout, without changing the batch outcome.
+        """
+        run_fields = self._options.run_fields
+        head_sha = str(run_fields["head_sha"])
+        context = batch_commit_status_context(
+            batch_id, pr_number=self._options.pr_number, context=str(run_fields["context"])
+        )
+        try:
+            async with asyncio.timeout(STATUS_SETTLEMENT_TIMEOUT):
+                status_run_id = await self._batch_status_run_id(head_sha, context)
+                if status_run_id != run_id:
+                    self._logger.info(
+                        "Skipping commit status settlement for batch %s (run %s): latest status points at %s",
+                        batch_id,
+                        run_id,
+                        f"run {status_run_id}" if status_run_id is not None else "no identifiable run",
+                        batch_id=batch_id,
+                        status_run_id=status_run_id,
+                    )
+                    return
+                await self._client.create_commit_status(
+                    self._options.owner,
+                    self._options.repo,
+                    head_sha,
+                    state=CommitStatusState.SUCCESS,
+                    context=context,
+                    description=f"All jobs passed; teardown {override.outcome}",
+                    target_url=workflow_url,
+                )
+        except Exception:
+            self._logger.warning(
+                "Failed to settle commit status for batch %s", batch_id, batch_id=batch_id, exc_info=True
+            )
+
+    async def _batch_status_run_id(self, head_sha: str, context: str) -> int | None:
+        """Return the context's latest status run ID, or `None` without a matching status or valid run link."""
+        context = context.casefold()
+        async for page in self._client.get_combined_commit_status(self._options.owner, self._options.repo, head_sha):
+            status = next((status for status in page.data.statuses if status.context.casefold() == context), None)
+            if status is not None:
+                break
+        else:
+            return None
+
+        if status.target_url is None:
+            return None
+        try:
+            target = urlsplit(status.target_url)
+        except ValueError:
+            return None
+        if target.scheme not in {"http", "https"} or not target.netloc:
+            return None
+        match = WORKFLOW_RUN_PATH_PATTERN.fullmatch(target.path)
+        return int(match[1]) if match else None
 
     def _report_launch(self, batch: TestBatch) -> None:
         """Count the batch and its jobs only after GitHub accepts its dispatch."""

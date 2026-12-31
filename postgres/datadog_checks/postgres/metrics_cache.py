@@ -107,10 +107,12 @@ class PostgresMetricsCache:
 
         if self.config.dbstrict:
             res["query"] += " AND psd.datname in('{}')".format(self.config.dbname)
-        elif len(self.config.ignore_databases) > 0:
-            res["query"] += " AND " + " AND ".join(
-                "psd.datname not ilike '{}'".format(db) for db in self.config.ignore_databases
-            )
+        else:
+            res["query"] += " AND NOT pd.datistemplate"
+            if len(self.config.ignore_databases) > 0:
+                res["query"] += " AND " + " AND ".join(
+                    "psd.datname not ilike '{}'".format(db) for db in self.config.ignore_databases
+                )
 
         return res
 

@@ -43,8 +43,8 @@ to exactly the same standard you would hold your own.
   unset). You replace it with the product's real official URL.
 - **Everything else** — the Agent-package install text, the `conf.yaml` / `metadata.csv`
   reference links, the Datadog docs links — is already correct. Leave it alone unless it is
-  genuinely wrong for this integration. (The `service_checks.json` reference is the one
-  exception — it must be removed; see the Service Checks rule below.)
+  genuinely wrong for this integration. Keep the `service_checks.json` reference and verify its
+  target; see the Service Checks rule below.
 
 ## Writing the Overview
 
@@ -102,19 +102,18 @@ emit, and never describe features (logs, events, APM) it does not ship.
   in official documentation — otherwise leave the default steps.
 - **Events.** The template states the integration includes none. Keep that statement; these
   OpenMetrics integrations do not emit events.
-- **Service Checks.** These integrations **never** emit service checks — this is absolute, with no
-  exception, regardless of anything in the build summary. The `Service Checks` section must
-  **always** read exactly:
+- **Service checks.** The integration inherits the OpenMetrics endpoint health service check.
+  Remove any scaffold sentence saying it does not include any service checks. The section must
+  read exactly, substituting the existing reference number (or an unused number if missing):
 
-  ```
+  ```markdown
   ### Service checks
 
-  The <Integration Name> integration does not include any service checks.
+  See [service_checks.json][N] for a list of service checks provided by this integration.
   ```
 
-  Delete the templated "See [service_checks.json][N] for a list of service checks…" line **and**
-  its `[N]: …service_checks.json` reference at the bottom of the file. Do not keep, add, or
-  otherwise reference `service_checks.json` anywhere. Make no other claim about service checks.
+  Keep or restore the numbered reference at the bottom of the README and verify that it points
+  to this integration's `assets/service_checks.json`.
 - **Metrics.** Always the "See [metadata.csv][N] for a list of metrics" line — never an inline
   metric table.
 - **Further Reading** (optional). A short list of official documentation links is a nice touch

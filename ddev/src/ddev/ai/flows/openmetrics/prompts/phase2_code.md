@@ -5,8 +5,8 @@ name: phase2_code
 # Task — Write the check and the configuration spec
 
 You are building the Datadog integration for **${integration}**. The endpoint metric mapping
-file(s) and the single integration-wide `metadata.csv` already exist. In this task you write `check.py` and
-`assets/configuration/spec.yaml`, then regenerate the derived config files.
+file(s) and the single integration-wide `metadata.csv` already exist. In this task you write `check.py`,
+`assets/configuration/spec.yaml`, and the health service check metadata, then regenerate the derived config files.
 
 Use `web_search` and `web_fetch` under the standing source-authority policy only when repository
 inputs do not establish a config option, product default, or label behavior.
@@ -62,11 +62,10 @@ configuration example.
 
    Import `OpenMetricsBaseCheckV2` from `datadog_checks.base`, subclass it, set
    `__NAMESPACE__` to the metric prefix from the handoff (exactly, no trailing dot), and set
-   `DEFAULT_METRIC_LIMIT = 0`. Override `get_config_with_defaults()`, call `super()` to preserve
-   file-based metric mappings and other defaults, and force `enable_health_service_check` to
-   `False` in the returned config so the deprecated OpenMetrics health service check cannot be
-   enabled or emitted. Leave behind no methods, examples, commented-out blocks, or imports that
-   this check does not need, whatever put them there.
+   `DEFAULT_METRIC_LIMIT = 0`. Keep the inherited `<namespace>.openmetrics.health` service check
+   as the only service check. Leave `enable_health_service_check` at its inherited default (`true`)
+   unless the PRD requires otherwise. Leave behind no methods, examples, commented-out blocks, or
+   imports that this check does not need.
 
    Then wire the mappings according to their count:
 
@@ -81,7 +80,7 @@ configuration example.
      the scraper. Use a predicate only when an actual config option conditionally enables a
      mapping; endpoint files required for every instance are unconditional.
 
-   The required `get_config_with_defaults()` override must call
+   If you need to override `get_config_with_defaults()`, call
    `super().get_config_with_defaults(config)` so the file mappings are preserved. Keep all
    other code minimal unless the mapping-and-metadata handoff, the combined metric set, or an
    endpoint's labels justify more. Add `get_default_config()` for declarative scraper options
@@ -124,7 +123,8 @@ configuration example.
    path, and query string.
 
    Do not add a `logs` block. Read or grep the shared templates before adding an option so you
-   do not redeclare behavior they already supply.
+   do not redeclare behavior they already supply. Keep the inherited `enable_health_service_check`
+   block with its `true` example in `conf.yaml.example` unless the PRD requires otherwise.
 
    For **every** option you add to the spec yourself (a requirement-forced option, or one
    this integration needs beyond the templates), two rules are **mandatory**:
@@ -133,16 +133,26 @@ configuration example.
      the `example:` (e.g. a boolean that defaults to `true` carries both `example: true` and
      `default: true`).
 
-3. **Regenerate** `config_models/` and `data/conf.yaml.example` by running both configuration
+3. **Service check metadata** — create `assets/service_checks.json` with exactly one entry,
+   following `krakend/assets/service_checks.json` and `n8n/assets/service_checks.json`. Set its `check` to
+   `<namespace>.openmetrics.health` using the exact `__NAMESPACE__` from `check.py`, even if it
+   differs from the directory name. Use statuses `ok` when the endpoint response passes HTTP
+   status checking and `critical` on a request or HTTP status error. Fill the remaining metadata
+   fields for this integration, not the reference integration. Add only the service check reference to
+   `manifest.json`: set `assets.integration.service_checks.metadata_path` to
+   `assets/service_checks.json`, preserving the other manifest entries.
+   Run `ddev_validate` with `service-checks`; fix validation errors or a skipped check.
+
+4. **Regenerate** `config_models/` and `data/conf.yaml.example` by running both configuration
    validators in sync mode. Resolve validation failures in `spec.yaml` and repeat until both
    validators pass.
 
-4. **Format and lint** — run the integration's formatter/lint pass (`ddev test` in
+5. **Format and lint** — run the integration's formatter/lint pass (`ddev test` in
    format-and-fix mode) and address anything it flags in the files you wrote.
 
 ## Finish
 
 Summarize the check you wrote (namespace; whether you added anything beyond the minimum and
-why), the spec, and the outcome of regeneration and formatting. For each product requirement,
-state what you changed and where (e.g. "dropped `krakend.foo` from its endpoint mapping and metadata.csv")
-— or note that no requirements were provided. A reviewer will verify your work.
+why), the spec, the service check metadata, and the outcome of regeneration and formatting.
+For each product requirement, state what changed and where, or note that none were provided.
+A reviewer will verify your work.

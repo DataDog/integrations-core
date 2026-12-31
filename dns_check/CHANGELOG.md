@@ -2,6 +2,12 @@
 
 <!-- towncrier release notes start -->
 
+## 5.8.0 / 2026-12-22
+
+***Added***:
+
+* Support hostnames for the `nameserver` option. ([#26487](https://github.com/DataDog/integrations-core/pull/26487))
+
 ## 5.7.0 / 2026-11-25
 
 ***Added***:

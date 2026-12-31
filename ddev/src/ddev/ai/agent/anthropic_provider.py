@@ -8,15 +8,14 @@ from typing import TYPE_CHECKING, Any, Final
 
 import anthropic
 
-from ddev.ai.agent.anthropic_agent import DEFAULT_MAX_TOKENS, AnthropicAgent
-from ddev.ai.agent.anthropic_client import check_messages_access, messages_client
+from ddev.ai.agent.anthropic_agent import DEFAULT_MAX_TOKENS, NATIVE_TOOL_DEFINITIONS, AnthropicAgent
+from ddev.ai.agent.anthropic_client import messages_client
 from ddev.ai.agent.base import BaseAgent
 from ddev.ai.config.models import AgentConfig
 from ddev.ai.model_catalog import ANTHROPIC, ModelResolver, ResolvedModel, Route
-from ddev.ai.tools.registry import ToolRegistry
+from ddev.ai.tools.registry import NATIVE_TOOL_NAMES, ToolRegistry
 
 if TYPE_CHECKING:
-    from ddev.ai.agent.provider import ModelAccessCheck
     from ddev.ai.runtime.connections import RouteConnection
 
 DEFAULT_MODEL: Final[str] = "sonnet"
@@ -49,10 +48,6 @@ class AnthropicProvider:
             raise ValueError("Agent execution requires prepared run resources.")
         return self._connection
 
-    async def check_access(self, agent_config: AgentConfig) -> ModelAccessCheck:
-        model = self.resolve_model(agent_config.model)
-        return await check_messages_access(self.client, model)
-
     async def close(self) -> None:
         client, self._client = self._client, None
         if client is not None:
@@ -79,6 +74,9 @@ class AnthropicProvider:
             canonical, spec = resolved.canonical, resolved.model
         else:
             canonical, spec = self._resolver.model_spec(agent_config.model, provider=ANTHROPIC)
+        unsupported = set(agent_config.tools).intersection(NATIVE_TOOL_NAMES) - NATIVE_TOOL_DEFINITIONS.keys()
+        if unsupported:
+            raise ValueError(f"Unsupported native tools for model {canonical!r}: {', '.join(sorted(unsupported))}")
         requested = DEFAULT_MAX_TOKENS if agent_config.max_tokens is None else agent_config.max_tokens
         if spec.max_output_tokens is not None and requested > spec.max_output_tokens:
             raise ValueError(

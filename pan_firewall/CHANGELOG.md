@@ -2,6 +2,16 @@
 
 <!-- towncrier release notes start -->
 
+## 5.0.0 / 2026-12-22
+
+***Changed***:
+
+* Bump minimum version of base check to 38.11.0. ([#26269](https://github.com/DataDog/integrations-core/pull/26269))
+
+***Added***:
+
+* Use the backend-neutral HTTP client, so HTTP requests and their errors no longer depend on `requests`. ([#26269](https://github.com/DataDog/integrations-core/pull/26269))
+
 ## 4.1.0 / 2026-11-25
 
 ***Added***:

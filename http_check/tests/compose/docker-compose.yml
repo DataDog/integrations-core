@@ -15,7 +15,7 @@ services:
       - ./www/:/www/data/
       - certs:/etc/nginx/certs/:ro
     ports:
-      - "443:443"
+      - "${GITHUB_ACTIONS:+127.0.0.1:}443:443"
     depends_on:
       - cert-builder
       - tinyproxy

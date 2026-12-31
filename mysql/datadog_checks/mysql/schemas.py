@@ -401,7 +401,7 @@ class MySqlSchemaCollector(SchemaCollector):
         hint = self._query_hint()
         with self._metadata.get_connection() as conn:
             with conn.cursor(CommenterDictCursor) as cursor:
-                self._execute(cursor, SQL_TABLES.format(hint=hint), database_name)
+                self._execute(cursor, SQL_TABLES.format(hint=hint), (database_name,))
                 tables = [dict(row) for row in cursor.fetchall()]
 
             for tables_chunk in get_list_chunks(tables, TABLES_CHUNK_SIZE):

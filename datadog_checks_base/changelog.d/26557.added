@@ -1,0 +1,1 @@
+Expose `aia_chasing_max_depth` in `AgentCheck.create_http_client()` to control TLS issuer recovery.

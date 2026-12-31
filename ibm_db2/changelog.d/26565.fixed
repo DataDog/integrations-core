@@ -1,0 +1,1 @@
+Prevent index and table metrics collection from hanging the check while another transaction has uncommitted DDL.

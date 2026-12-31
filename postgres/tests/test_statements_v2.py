@@ -438,3 +438,40 @@ class TestPostgresStatementMetricsV2:
                 assert col in captured['query'], f"{col!r} should be projected when track_io_timing=on"
             else:
                 assert col not in captured['query'], f"{col!r} should be excluded when track_io_timing=off"
+
+    @pytest.mark.parametrize(
+        "dbstrict, ignore_databases, expect_template_filter",
+        [
+            pytest.param(False, [], True, id='non_dbstrict_empty_ignore'),
+            pytest.param(False, ['rdsadmin'], True, id='non_dbstrict_with_ignore'),
+            pytest.param(True, [], False, id='dbstrict_omits_template_filter'),
+        ],
+    )
+    def test_load_lightweight_snapshot_template_filter(self, dbstrict, ignore_databases, expect_template_filter):
+        """Template databases are excluded via `datistemplate IS NOT TRUE` unless `dbstrict` targets one."""
+        outer_check = PostgreSql(
+            'postgres',
+            {},
+            [{"host": "host", "username": "user", "dbstrict": dbstrict, "ignore_databases": ignore_databases}],
+        )
+        config, _ = build_config(outer_check)
+        v2 = self._make(_config=config)
+        captured: dict = {}
+
+        def capture_execute(query, params=(), row_factory=None):
+            captured['query'] = query
+            captured['params'] = params
+            return [], None
+
+        with (
+            mock.patch.object(v2, '_get_pg_stat_statements_columns', return_value=list(LIGHTWEIGHT_DESIRED_COLUMNS)),
+            mock.patch.object(v2, '_execute_query', side_effect=capture_execute),
+        ):
+            v2._load_lightweight_snapshot()
+
+        assert 'LEFT JOIN (SELECT oid, rolname FROM pg_roles OFFSET 0) AS pg_roles' in captured['query']
+        assert ('AND pg_database.datistemplate IS NOT TRUE' in captured['query']) is expect_template_filter
+        if dbstrict:
+            assert captured['params'] == (config.dbname,)
+        else:
+            assert captured['params'] == tuple(ignore_databases)

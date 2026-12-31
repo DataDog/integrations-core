@@ -1,43 +1,32 @@
 # (C) Datadog, Inc. 2026-present
 # All rights reserved
 # Licensed under a 3-clause BSD style license (see LICENSE)
-from typing import Annotated
-
-from pydantic import Field
-
 from ddev.ai.tools.core.base import BaseToolInput
+from ddev.ai.tools.fs.file_access_policy import FileAccessPolicy
 from ddev.ai.tools.shell.base import CmdTool
 
 
-class DdevCreateInput(BaseToolInput):
-    integration: Annotated[
-        str,
-        Field(
-            description=(
-                "Human-readable display name of the new integration, exactly as given "
-                "(e.g. 'HPE Aruba Edge'), not a snake_case slug. This command normalizes it "
-                "to snake_case for the directory, Python package, and metrics prefix, while "
-                "the generated manifest's display-name fields keep it exactly as given."
-            )
-        ),
-    ]
-
-
-class DdevCreateTool(CmdTool[DdevCreateInput]):
-    """Scaffolds a new Datadog Agent check integration with all boilerplate files and
-    directory structure. Use before writing any integration code."""
+class DdevCreateTool(CmdTool[BaseToolInput]):
+    """Scaffolds this run's integration, a new Datadog Agent check, with all boilerplate files and
+    directory structure. Takes no input: the integration is the one this run was started for.
+    Use before writing any integration code."""
 
     timeout = 60
+
+    def __init__(self, policy: FileAccessPolicy) -> None:
+        self._integration_name = policy.integration_name
 
     @property
     def name(self) -> str:
         return "ddev_create"
 
-    def cmd(self, tool_input: DdevCreateInput) -> list[str]:
+    def cmd(self, tool_input: BaseToolInput) -> list[str]:
+        # --no-color keeps ANSI escape codes out of the output the agent reads.
         return [
             "ddev",
+            "--no-color",
             "--no-interactive",
             "create",
             "check",
-            tool_input.integration,
+            self._integration_name,
         ]

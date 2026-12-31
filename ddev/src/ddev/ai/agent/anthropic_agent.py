@@ -5,7 +5,6 @@
 from __future__ import annotations
 
 import json
-from collections.abc import Sequence
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any, Final, overload
 
@@ -199,20 +198,6 @@ class AnthropicAgent(BaseAgent[MessageParam]):
         self._history = compacted
         return response
 
-    @staticmethod
-    def _filter_by_allowed(names: Sequence[str], allowed_tools: list[str] | None) -> list[str]:
-        """Filter names by allowlist. None means all names."""
-        if allowed_tools is None:
-            return list(names)
-        allowed = set(allowed_tools)
-        return [n for n in names if n in allowed]
-
-    def _get_tool_definitions(self, allowed_tools: list[str] | None) -> list[ToolParam]:
-        """Filter tool definitions by allowlist. None means all tools."""
-        definitions = self._tools.definitions
-        allowed_names = set(self._filter_by_allowed([d["name"] for d in definitions], allowed_tools))
-        return [d for d in definitions if d["name"] in allowed_names]
-
     def _map_stop_reason(self, raw: str) -> StopReason:
         """Map a raw Anthropic stop_reason string to the generic StopReason enum."""
         mapping = {
@@ -227,10 +212,6 @@ class AnthropicAgent(BaseAgent[MessageParam]):
         if raw not in mapping:
             raise AgentError(f"Unknown stop_reason: {raw!r}") from None
         return mapping[raw]
-
-    def _native_tool_defs(self, allowed_tools: list[str] | None) -> list[ToolParam]:
-        names = self._filter_by_allowed(self._tools.native_tool_names, allowed_tools)
-        return [NATIVE_TOOL_DEFINITIONS[name] for name in names]
 
     @staticmethod
     def _server_tool_requests(response: Message, attr: str) -> int:
@@ -397,7 +378,11 @@ class AnthropicAgent(BaseAgent[MessageParam]):
 
     def _assemble_tool_defs(self, allowed_tools: list[str] | None) -> list[ToolParam]:
         """Combine client and native tool defs, with the static cache breakpoint on the last."""
-        tool_defs = self._get_tool_definitions(allowed_tools) + self._native_tool_defs(allowed_tools)
+        tool_defs: list[ToolParam] = [
+            {"name": tool.name, "description": tool.description, "input_schema": tool.input_schema}
+            for tool in self._tools.definitions(allowed_tools)
+        ]
+        tool_defs.extend(NATIVE_TOOL_DEFINITIONS[name] for name in self._tools.native_tool_names(allowed_tools))
         return self._with_tools_cache_breakpoint(tool_defs)
 
     async def _call_api(

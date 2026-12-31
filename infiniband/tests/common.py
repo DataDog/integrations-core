@@ -42,5 +42,22 @@ MOCK_GID_ATTRS = {
     },
 }
 
+# ethtool stats of the netdev backing the mock port, as read through SIOCETHTOOL. Only the
+# PHY health counters the check consumes are listed here.
+MOCK_PHY_ETHTOOL_STATS = {
+    'rx_bits_phy': 1_000_000,
+    'rx_corrected_bits_phy': 100,
+    'rx_pcs_symbol_err_phy': 5,
+    'link_down_events_phy': 2,
+}
+
+# Netdevs the kernel associates with the mock RDMA device itself
+# (/sys/class/infiniband/<device>/device/net).
+MOCK_DEVICE_NETDEVS = ['ens5f0']
+
+# dev_port of each mock netdev (/sys/class/net/<netdev>/dev_port), used to attribute
+# the netdevs of a multi-port function to IB ports.
+MOCK_NETDEV_DEV_PORTS = {'ens5f0': '0'}
+
 MOCK_DEVICE = 'mlx5_0'
 MOCK_PORT = '1'

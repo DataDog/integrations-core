@@ -8,16 +8,20 @@ from typing import Self
 
 import httpx
 
+from ddev.utils.ci import running_in_ci
+
 GITHUB_AUTHENTICATION_STATUS_CODES = frozenset((401, 403))
 DEFAULT_SECONDARY_RATE_LIMIT_WAIT_SECONDS = 60
 
 
 def github_authentication_error_message(status_code: int, *, action: str = 'requested operation') -> str:
-    """Return actionable guidance for a GitHub authentication failure."""
-    return (
+    message = (
         f'GitHub denied the {action} (HTTP {status_code}). The configured token may be invalid, expired, '
-        'or missing required permissions. Run `ddev config set github.token` to configure a valid token.'
+        'or missing required permissions.'
     )
+    if not running_in_ci():
+        message += ' Run `ddev config set github.token` to configure a valid token.'
+    return message
 
 
 def github_secondary_rate_limit_wait(response: httpx.Response) -> float | None:

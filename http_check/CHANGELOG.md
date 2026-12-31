@@ -2,6 +2,18 @@
 
 <!-- towncrier release notes start -->
 
+## 14.0.0 / 2026-12-22
+
+***Changed***:
+
+* With `enable_http_outcome_tag` enabled, response-body read timeouts previously reported as `http_outcome:connection_error` are now reported as `http_outcome:timeout`. ([#26328](https://github.com/DataDog/integrations-core/pull/26328))
+* Require datadog-checks-base 39.1.0 for strict peer certificate lookup. ([#26328](https://github.com/DataDog/integrations-core/pull/26328))
+
+***Added***:
+
+* Identify TLS errors, timeouts, connection errors, and other request failures in `http.can_connect` service check messages. ([#26328](https://github.com/DataDog/integrations-core/pull/26328))
+* Use the backend-neutral HTTP client so the check no longer depends on `requests` internals. ([#26328](https://github.com/DataDog/integrations-core/pull/26328))
+
 ## 13.2.0 / 2026-10-01 / Agent 7.85.0
 
 ***Added***:

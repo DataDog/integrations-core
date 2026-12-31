@@ -38,6 +38,20 @@ def setup_strimzi():
         ],
         check=True,
     )
+    # Wait for the Strimzi CRDs to become established in the API server before applying
+    # custom resources; otherwise kubectl apply can race discovery and fail immediately.
+    run_command(
+        [
+            "kubectl",
+            "wait",
+            "crd",
+            "-l",
+            "strimzi.io/crd-install=true",
+            "--for=condition=Established",
+            "--timeout=60s",
+        ],
+        check=True,
+    )
     run_command(
         [
             "kubectl",

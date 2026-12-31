@@ -2,6 +2,16 @@
 
 <!-- towncrier release notes start -->
 
+## 7.0.0 / 2026-12-22
+
+***Changed***:
+
+* Require `datadog-checks-base` 39.1.0 or later for the shared backend-neutral issuer certificate downloader. ([#26277](https://github.com/DataDog/integrations-core/pull/26277))
+
+***Added***:
+
+* Migrate the TLS check to the backend-neutral HTTP interface. ([#26277](https://github.com/DataDog/integrations-core/pull/26277))
+
 ## 6.0.0 / 2026-10-29 / Agent 7.86.0
 
 ***Changed***:

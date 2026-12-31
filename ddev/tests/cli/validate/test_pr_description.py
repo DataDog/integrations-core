@@ -9,7 +9,7 @@ import pytest
 
 from ddev.cli.validate.pr_description import ENFORCED_SINCE, _check_pr_description, _checklist, _skip_reason
 from ddev.utils.github_errors import GitHubAuthenticationError
-from tests.helpers.github_async import make_pull_request
+from tests.helpers.github_async import make_github_user, make_pull_request
 
 # Dates relative to the cutoff, so moving ENFORCED_SINCE doesn't break the tests.
 OPENED_AFTER_CUTOFF = (ENFORCED_SINCE + timedelta(days=1)).isoformat()
@@ -121,10 +121,6 @@ def current_body(fake_async_github):
 def _event_args(tmp_path, **overrides):
     pull_request = {
         'number': 1234,
-        'body': VALID_BODY,
-        'title': 'Improve PR validation',
-        'user': {'login': 'human-author', 'type': 'User'},
-        'created_at': OPENED_AFTER_CUTOFF,
         'base': {'repo': {'full_name': 'DataDog/integrations-core'}},
         **overrides,
     }
@@ -146,6 +142,23 @@ def test_cli_passes_with_ticked_checklist(ddev, tmp_path, pr_template, current_b
     }
 
 
+@pytest.mark.parametrize('draft', [False, True], ids=['ready', 'draft'])
+def test_cli_uses_live_pr_fields_over_event_snapshot(ddev, tmp_path, pr_template, fake_async_github, draft):
+    body = VALID_BODY.replace('- [x] Second', '- [ ] Second') + '\n\n' + 'x' * 3000
+    fake_async_github.mock_response('get_pull_request', make_pull_request(number=1234, body=body, draft=draft))
+    args = _event_args(tmp_path, body=VALID_BODY, draft=not draft, title='[Release] Previous title')
+
+    result = ddev('validate', 'pr-description', *args)
+
+    if draft:
+        assert result.exit_code == 0, result.output
+        assert 'the checklist and length limit are enforced when marked ready for review' in result.output
+    else:
+        assert result.exit_code == 1, result.output
+        assert 'Unchecked checklist item: Second required item' in result.output
+        assert 'maximum is 3000' in result.output
+
+
 def test_cli_fails_and_reports_errors(ddev, tmp_path, pr_template, current_body):
     current_body(None)
 
@@ -155,27 +168,15 @@ def test_cli_fails_and_reports_errors(ddev, tmp_path, pr_template, current_body)
     assert 'Missing checklist item (restore it from the template): First required item' in result.output
 
 
-def test_cli_uses_current_description_over_stale_payload(ddev, tmp_path, pr_template, current_body):
-    stale_body = VALID_BODY.replace('- [x] Second', '- [ ] Second')
-
-    result = ddev('validate', 'pr-description', *_event_args(tmp_path, body=stale_body))
-
-    assert result.exit_code == 0, result.output
-    assert 'PR description check passed' in result.output
-
-
-def test_cli_falls_back_to_payload_when_fetch_fails(ddev, tmp_path, pr_template, fake_async_github):
-    # With no mocked response, the fake client raises a 404 for get_pull_request.
-    stale_body = VALID_BODY.replace('- [x] Second', '- [ ] Second')
-
-    result = ddev('validate', 'pr-description', *_event_args(tmp_path, body=stale_body))
+@pytest.mark.parametrize('draft', [False, True], ids=['ready-event', 'draft-event'])
+def test_cli_requires_live_pr_data(ddev, tmp_path, pr_template, fake_async_github, draft):
+    result = ddev('validate', 'pr-description', *_event_args(tmp_path, body=VALID_BODY, draft=draft))
 
     assert result.exit_code == 1, result.output
-    assert 'Could not fetch the current PR description' in result.output
-    assert 'Unchecked checklist item: Second required item' in result.output
+    assert 'Could not fetch the current pull request from GitHub. Rerun validation to try again.' in result.output
 
 
-def test_cli_aborts_on_authentication_error(ddev, tmp_path, pr_template, fake_async_github):
+def test_cli_reports_authentication_error(ddev, tmp_path, pr_template, fake_async_github):
     request = httpx.Request('GET', 'https://api.github.com/repos/DataDog/integrations-core/pulls/1234')
     error = httpx.HTTPStatusError('Unauthorized', request=request, response=httpx.Response(401, request=request))
     fake_async_github.mock_response('get_pull_request', GitHubAuthenticationError.from_http_status_error(error))
@@ -183,13 +184,14 @@ def test_cli_aborts_on_authentication_error(ddev, tmp_path, pr_template, fake_as
     result = ddev('validate', 'pr-description', *_event_args(tmp_path))
 
     assert result.exit_code == 1, result.output
-    assert 'Could not fetch the current PR description' not in result.output
+    assert 'GitHub denied the requested operation (HTTP 401)' in result.output
 
 
-def test_cli_logs_skip_reason(ddev, tmp_path, pr_template):
-    args = _event_args(tmp_path, user={'login': 'renovate[bot]', 'type': 'Bot'})
+def test_cli_logs_live_pr_exemption(ddev, tmp_path, pr_template, fake_async_github):
+    bot = make_github_user(login='renovate[bot]', type='Bot')
+    fake_async_github.mock_response('get_pull_request', make_pull_request(number=1234, user=bot))
 
-    result = ddev('validate', 'pr-description', *args)
+    result = ddev('validate', 'pr-description', *_event_args(tmp_path))
 
     assert result.exit_code == 0, result.output
     assert 'Skipping PR description check: bot author renovate[bot].' in result.output
@@ -198,7 +200,12 @@ def test_cli_logs_skip_reason(ddev, tmp_path, pr_template):
 @pytest.mark.parametrize(
     ('args', 'message'),
     [
-        pytest.param(['--event-name', 'push', '--event-path', ''], 'Not running in a pull_request context', id='push'),
+        pytest.param(['--event-name', '', '--event-path', ''], 'Not running in a pull_request context', id='local'),
+        pytest.param(
+            ['--event-name', 'merge_group', '--event-path', ''],
+            'Not running in a pull_request context',
+            id='merge-group',
+        ),
         pytest.param(
             ['--event-name', 'pull_request', '--event-path', ''], 'No GitHub event payload path given', id='no-path'
         ),

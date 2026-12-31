@@ -12,9 +12,10 @@ from typing import Any
 
 import pytest
 from textual.app import ComposeResult
+from textual.pilot import Pilot
 from textual.screen import Screen
 from textual.widget import Widget
-from textual.widgets import Input
+from textual.widgets import Button, Input
 
 from ddev.ai.agent.registry import AgentProviderRegistry
 from ddev.ai.config.models import (
@@ -32,6 +33,7 @@ from ddev.ai.phases.registry import PhaseRegistry
 from ddev.ai.react import notices
 from ddev.ai.run_events import RunEvents
 from ddev.ai.runtime.notices import RunErrored as RunErroredNotice
+from ddev.ai.runtime.run_paths import RunPaths
 from ddev.cli.meta.ai.tui.app import TogoApp
 from ddev.cli.meta.ai.tui.messages import NoticeMessage
 from ddev.cli.meta.ai.tui.status import RunStatus
@@ -1265,7 +1267,7 @@ async def test_output_contains_agent_start_header():
 
 
 async def test_execution_finishes_phases_before_reporting_success() -> None:
-    """All-green phases show finishing until the orchestrator returns cleanly."""
+    """The flow stays cancellable while finishing, but not once it completes."""
     import asyncio
 
     from ddev.cli.meta.ai.tui.screens.execution import ExecutionScreen
@@ -1294,11 +1296,13 @@ async def test_execution_finishes_phases_before_reporting_success() -> None:
 
         badge = screen.query_one(ExecutionStatusBadge)
         assert str(badge.render()) == "◌ finishing"
+        assert screen.query_one("#btn-cancel-run", Button).display
 
         release.set()
         await pilot.pause()
 
         assert str(badge.render()) == "✓ completed"
+        assert not screen.query_one("#btn-cancel-run", Button).display
 
 
 async def test_execution_failure_during_finalization_never_reports_success() -> None:
@@ -1341,6 +1345,7 @@ async def test_execution_failure_during_finalization_never_reports_success() -> 
         error = screen.query_one("#execution-error", Static)
         assert str(badge.render()) == "✕ failed"
         assert "finalization failed" in str(error.render())
+        assert not screen.query_one("#btn-cancel-run", Button).display
 
 
 async def test_phase_log_header_keeps_running_status() -> None:
@@ -1423,6 +1428,58 @@ async def test_cancel_stops_worker_without_crash():
         assert pilot.app.is_running
         assert cancelled.is_set()
         assert str(screen.query_one(ExecutionStatusBadge).render()) == ""
+        assert not screen.query_one("#btn-cancel-run", Button).display
+
+
+@pytest.mark.parametrize("activate_with", ["click", "enter"])
+async def test_cancel_run_button_confirms_before_stopping_active_run(activate_with: str):
+    """The visible control works with a mouse or keyboard and cancels only on confirmation."""
+    from ddev.cli.meta.ai.tui.screens.cancel_run_modal import CancelRunModal
+    from ddev.cli.meta.ai.tui.screens.execution import ExecutionScreen
+    from ddev.cli.meta.ai.tui.screens.main import MainScreen
+
+    cancelled = asyncio.Event()
+
+    class RunningOrchestrator:
+        failed_phase = None
+
+        async def run_async(self) -> None:
+            try:
+                await asyncio.Future()
+            except asyncio.CancelledError:
+                cancelled.set()
+                raise
+
+    flow = _make_flow()
+    app = _app(flow)
+    app.animation_level = "none"
+    async with app.run_test() as pilot:
+        screen = ExecutionScreen(flow, orchestrator_builder=lambda _events: RunningOrchestrator())
+        await app.push_screen(screen)
+        await pilot.pause()
+
+        cancel_button = screen.query_one("#btn-cancel-run", Button)
+        assert cancel_button.display
+        assert str(cancel_button.label) == "X Cancel run"
+        if activate_with == "click":
+            await pilot.click(cancel_button)
+        else:
+            cancel_button.focus()
+            await pilot.press("enter")
+        await pilot.pause()
+        assert isinstance(app.screen, CancelRunModal)
+
+        await pilot.click("#btn-keep-running")
+        await pilot.pause()
+        assert app.screen is screen
+        assert not cancelled.is_set()
+
+        await pilot.click(cancel_button)
+        await pilot.pause()
+        await pilot.click("#btn-cancel-flow")
+        await pilot.pause()
+        assert isinstance(app.screen, MainScreen)
+        assert cancelled.is_set()
 
 
 async def test_execution_ctrl_c_copies_selection_before_cancelling(monkeypatch):
@@ -1482,8 +1539,9 @@ async def test_unmount_cancels_worker():
         assert pilot.app.is_running
 
 
-async def test_escape_requires_confirmation_before_cancelling_active_run():
-    """Escape keeps an active run alive until the destructive action is confirmed."""
+@pytest.mark.parametrize("queued_cancel", [False, True], ids=["escape-only", "escape-with-queued-button"])
+async def test_escape_requires_confirmation_before_cancelling_active_run(queued_cancel: bool):
+    """Escape opens one confirmation even if a button press is already queued."""
     import asyncio
 
     from ddev.cli.meta.ai.tui.screens.cancel_run_modal import CancelRunModal
@@ -1516,7 +1574,13 @@ async def test_escape_requires_confirmation_before_cancelling_active_run():
         assert isinstance(app.screen, CancelRunModal)
         assert not cancelled.is_set()
 
-        await pilot.press("escape")
+        if queued_cancel:
+            # Deliver input queued by the execution screen before the modal took focus.
+            screen.post_message(Button.Pressed(screen.query_one("#btn-cancel-run", Button)))
+            await pilot.pause()
+            await pilot.click("#btn-keep-running")
+        else:
+            await pilot.press("escape")
         await pilot.pause()
         assert app.screen is screen
         assert not cancelled.is_set()
@@ -1757,15 +1821,16 @@ async def test_gateway_login_recovery_renders_instructions_and_actions(cause, re
         assert app.screen is screen
 
 
-async def test_route_notice_shows_the_route_banner():
+@pytest.mark.parametrize("warning", [None, "Catalog request timed out."])
+async def test_gateway_preflight_only_shows_warnings(warning: str | None):
     from textual.widgets import Static
 
     from ddev.ai.model_catalog import Route
-    from ddev.ai.runtime.notices import RouteSelected
-    from ddev.ai.runtime.resources import RunRoute
+    from ddev.ai.runtime.connections import RunRoute
+    from ddev.ai.runtime.notices import GatewayPreflightFinished, RouteSelected
     from ddev.cli.meta.ai.tui.screens.execution import ExecutionScreen
 
-    route = RunRoute(Route.AI_GATEWAY, Route.DIRECT, "dd-auth was not found on PATH.")
+    route = RunRoute(Route.AI_GATEWAY, Route.AI_GATEWAY)
 
     class RouteRun:
         failed_phase = None
@@ -1775,6 +1840,7 @@ async def test_route_notice_shows_the_route_banner():
 
         async def run_async(self) -> None:
             await self.events.notify(RouteSelected(route))
+            await self.events.notify(GatewayPreflightFinished(warning))
 
     flow = _make_flow()
     app = _app(flow)
@@ -1783,9 +1849,81 @@ async def test_route_notice_shows_the_route_banner():
         await app.push_screen(screen)
         await pilot.pause()
 
-        banner = screen.query_one("#execution-route", Static)
-        assert banner.display
-        assert "dd-auth was not found on PATH" in str(banner.render())
+        banner = screen.query_one("#execution-startup-diagnostic", Static)
+        assert banner.display is (warning is not None)
+        if warning is not None:
+            assert warning in str(banner.render())
+
+
+async def _wait_for_painted_text(app: TogoApp, pilot: Pilot[None], *expected: str) -> None:
+    # Textual's CPU-idle check can return before pending repaints on Windows.
+    async with asyncio.timeout(5):
+        while True:
+            await pilot.pause()
+            screenshot = export_screenshot_text(app)
+            if all(text in screenshot for text in expected):
+                return
+
+
+async def test_cancel_button_leaves_phase_logs_accessible_in_short_terminal():
+    """With a fallback warning and Cancel run visible, phase nodes remain clickable at 80×20."""
+    from ddev.ai.model_catalog import Route
+    from ddev.ai.runtime.notices import RouteSelected
+    from ddev.ai.runtime.resources import RunRoute
+    from ddev.cli.meta.ai.tui.screens.execution import ExecutionScreen
+    from ddev.cli.meta.ai.tui.screens.phase_log import PhaseLogScreen
+    from ddev.cli.meta.ai.tui.widgets.pipeline_graph import PhaseNode
+
+    class RunningOrchestrator:
+        failed_phase = None
+
+        def __init__(self, events: RunEvents) -> None:
+            self.events = events
+
+        async def run_async(self) -> None:
+            await self.events.notify(RouteSelected(RunRoute(Route.AI_GATEWAY, Route.DIRECT, "dd-auth unavailable.")))
+            await self.events.notify(phase_notices.PhaseStarted("phase_1"))
+            await asyncio.Future()
+
+    flow = _make_flow(phases=[("phase_1", ["task_one"])])
+    app = _app(flow)
+    app.animation_level = "none"
+    async with app.run_test(size=(80, 20)) as pilot:
+        screen = ExecutionScreen(flow, orchestrator_builder=RunningOrchestrator)
+        await app.push_screen(screen)
+        await _wait_for_painted_text(app, pilot, "X Cancel run", "Using direct access. dd-auth unavailable.", "phase_1")
+        await pilot.click(PhaseNode, offset=(1, 1))
+        await pilot.pause()
+        assert isinstance(app.screen, PhaseLogScreen)
+        assert app.screen.phase_id == "phase_1"
+
+
+@pytest.mark.parametrize("finishing", [False, True], ids=["running", "finishing"])
+async def test_cancel_button_keeps_header_summary_readable_in_narrow_terminal(finishing: bool):
+    """At 40 columns the header keeps the full label and a usable summary beside the button."""
+    from ddev.cli.meta.ai.tui.screens.execution import ExecutionScreen
+
+    class ActiveOrchestrator:
+        failed_phase = None
+
+        def __init__(self, events: RunEvents) -> None:
+            self.events = events
+
+        async def run_async(self) -> None:
+            if finishing:
+                for phase_id, _ in DEMO_PHASES:
+                    await self.events.notify(phase_notices.PhaseFinished(phase_id))
+            await asyncio.Future()
+
+    flow = _make_flow()
+    app = _app(flow)
+    app.animation_level = "none"
+    async with app.run_test(size=(40, 24)) as pilot:
+        screen = ExecutionScreen(flow, orchestrator_builder=ActiveOrchestrator)
+        await app.push_screen(screen)
+        expected_badge = "◌ finishing" if finishing else "● running"
+        await _wait_for_painted_text(app, pilot, expected_badge, "X Cancel run")
+        assert screen.query_one("#header-info").region.width >= 8
 
 
 async def test_gateway_login_prompt_closes_on_outer_cancellation():
@@ -1997,13 +2135,13 @@ async def test_resume_flag_passed_to_orchestrator():
 
 async def test_resume_initializes_completed_phase_statuses(tmp_path: Path) -> None:
     """Dependency-closed checkpoint successes render done before resumed work starts."""
-    from ddev.cli.meta.ai.tui.runs import flow_slug
+    from ddev.cli.meta.ai.runs import flow_slug
     from ddev.cli.meta.ai.tui.screens.execution import ExecutionScreen
 
     flow = _make_dag_flow()
     run_dir = tmp_path / flow_slug(flow)
     run_dir.mkdir()
-    (run_dir / "checkpoints.yaml").write_text(
+    RunPaths(run_dir).checkpoints_file.write_text(
         """research:
   status: success
   started_at: '2024-01-01T00:00:00'
@@ -2040,13 +2178,13 @@ async def test_resume_transitions_to_finishing_after_remaining_phase(tmp_path: P
     """A resumed done phase participates in the all-green finishing check."""
     import asyncio
 
-    from ddev.cli.meta.ai.tui.runs import flow_slug
+    from ddev.cli.meta.ai.runs import flow_slug
     from ddev.cli.meta.ai.tui.screens.execution import ExecutionScreen
 
     flow = _make_flow()
     run_dir = tmp_path / flow_slug(flow)
     run_dir.mkdir()
-    (run_dir / "checkpoints.yaml").write_text(
+    RunPaths(run_dir).checkpoints_file.write_text(
         """phase_1:
   status: success
   started_at: '2024-01-01T00:00:00'
@@ -2138,34 +2276,12 @@ async def test_default_builder_constructs_real_phase_orchestrator(tmp_path: Path
     assert call_kwargs["resolved_flow"] is flow
     assert call_kwargs["phase_registry"] is togo_app.phase_registry
     assert call_kwargs["provider_registry"] is togo_app.provider_registry
-    assert call_kwargs["resume"] is False
+    assert call_kwargs["resume"] is None
 
     from ddev.ai.tools.fs.file_access_policy import FileAccessPolicy
 
     assert isinstance(call_kwargs["file_access_policy"], FileAccessPolicy)
     assert call_kwargs["file_access_policy"].write_root == tmp_path
-
-
-async def test_default_builder_resume_flag_forwarded(tmp_path: Path) -> None:
-    """Default builder forwards resume=True to PhaseOrchestrator."""
-    from unittest.mock import patch
-
-    from ddev.cli.meta.ai.tui.screens.execution import ExecutionScreen
-
-    flow = _make_flow()
-    fake_ddev_app, mock_orch_instance = _setup_default_builder_mocks(tmp_path)
-
-    with patch("ddev.ai.runtime.orchestrator.PhaseOrchestrator") as MockOrch:
-        MockOrch.return_value = mock_orch_instance
-        togo_app = _app_with_repo(flow, fake_ddev_app)
-        async with togo_app.run_test() as pilot:
-            await pilot.pause()
-            screen = ExecutionScreen(flow, resume=True, runtime_variables={"integration": "My Integration"})
-            await togo_app.push_screen(screen)
-            await pilot.pause(0.3)
-
-    call_kwargs = MockOrch.call_args.kwargs
-    assert call_kwargs["resume"] is True
 
 
 async def test_default_builder_forwards_runtime_variables(tmp_path: Path) -> None:
@@ -2190,62 +2306,61 @@ async def test_default_builder_forwards_runtime_variables(tmp_path: Path) -> Non
     assert call_kwargs["runtime_variables"] == {"max_timeout": "120", "integration": "My Integration"}
 
 
-async def test_fresh_real_run_clears_only_computed_flow_directory(tmp_path: Path):
-    """A fresh run removes stale state for its flow without touching sibling runs."""
-    from ddev.cli.meta.ai.tui.runs import ai_runs_dir, flow_slug
+@pytest.mark.parametrize(
+    ("has_saved_selection", "toast_text"),
+    [
+        pytest.param(True, "Loaded saved model selection: claude-haiku-4-5", id="saved"),
+        pytest.param(False, "The original models for this run are unknown.", id="legacy"),
+    ],
+)
+async def test_resume_reports_model_selection_in_a_toast(tmp_path: Path, has_saved_selection: bool, toast_text: str):
+    from ddev.ai.agent.registry import build_agent_provider_registry
+    from ddev.ai.config.engine import ResumeConfiguration
+    from ddev.ai.model_catalog import Route
+    from ddev.ai.runtime.connections import RunRoute
+    from ddev.ai.runtime.model_selection import ModelSelection, RunModelSelection
+    from ddev.cli.meta.ai.runs import ai_runs_dir, flow_slug
     from ddev.cli.meta.ai.tui.screens.execution import ExecutionScreen
 
     flow = _make_flow(phases=[])
-    flow.agents.clear()
-    run_root = ai_runs_dir(tmp_path)
-    run_dir = run_root / flow_slug(flow)
-    sibling = run_root / "other-flow"
-    run_dir.mkdir(parents=True)
-    sibling.mkdir()
-    (run_dir / "checkpoints.yaml").write_text("stale")
-    (run_dir / "phase_1_memory.md").write_text("secret")
-    (run_dir / "agent.log").write_text("old")
-    (sibling / "keep.txt").write_text("keep")
-    fake_ddev_app, _ = _setup_default_builder_mocks(tmp_path)
-
-    app = _app_with_repo(flow, fake_ddev_app)
-    async with app.run_test() as pilot:
-        await pilot.pause()
-        await app.push_screen(ExecutionScreen(flow, runtime_variables={"integration": "test"}))
-        await pilot.pause()
-
-    assert run_dir.is_dir()
-    assert list(run_dir.iterdir()) == []
-    assert (sibling / "keep.txt").read_text() == "keep"
-
-
-async def test_resume_real_run_preserves_existing_flow_directory(tmp_path: Path):
-    """Resume never clears checkpoint, memory, or agent-log state."""
-    from ddev.cli.meta.ai.tui.runs import ai_runs_dir, flow_slug
-    from ddev.cli.meta.ai.tui.screens.execution import ExecutionScreen
-
-    flow = _make_flow(phases=[])
-    flow.agents.clear()
+    flow.agents["agent_a"] = flow.agents["agent_a"].model_copy(update={"model": "haiku"})
     run_dir = ai_runs_dir(tmp_path) / flow_slug(flow)
     run_dir.mkdir(parents=True)
-    stale = run_dir / "agent.log"
-    stale.write_text("keep")
+    artifact = run_dir / "agent.log"
+    artifact.write_text("keep")
     fake_ddev_app, _ = _setup_default_builder_mocks(tmp_path)
+    config = SimpleNamespace(anthropic_api_key="test", use_ai_gateway=False, models_catalog=None)
+    registry = build_agent_provider_registry(config)
+    saved = None
+    if has_saved_selection:
+        model = registry.model_resolver.resolve("haiku", route=Route.DIRECT)
+        saved = RunModelSelection(
+            route=RunRoute(Route.DIRECT, Route.DIRECT), agents={"agent_a": ModelSelection.capture("haiku", model)}
+        )
+        saved.write(RunPaths(run_dir).model_selection_file)
 
     app = _app_with_repo(flow, fake_ddev_app)
-    async with app.run_test() as pilot:
+    async with app.run_test(notifications=True) as pilot:
         await pilot.pause()
-        await app.push_screen(ExecutionScreen(flow, resume=True, runtime_variables={"integration": "test"}))
+        screen = ExecutionScreen(
+            flow,
+            resume=True,
+            runtime_variables={"integration": "test"},
+            resume_config=ResumeConfiguration(flow, registry, saved),
+        )
+        await app.push_screen(screen)
         await pilot.pause()
+        assert toast_text in str(app.screen.query_one("Toast").render())
 
-    assert stale.read_text() == "keep"
+    assert RunPaths(run_dir).model_selection_file.is_file()
+    assert artifact.read_text() == "keep"
 
 
 async def test_fresh_real_run_refuses_run_root_symlink_outside_repo(tmp_path: Path) -> None:
     """Cleanup cannot follow a repository run-root symlink into another directory."""
     from unittest.mock import patch
 
-    from ddev.cli.meta.ai.tui.runs import flow_slug
+    from ddev.cli.meta.ai.runs import flow_slug
     from ddev.cli.meta.ai.tui.screens.execution import ExecutionScreen
 
     flow = _make_flow()
@@ -2349,3 +2464,65 @@ async def test_execution_screen_empty_flow() -> None:
 
     # No phases → statuses dict is empty and all phases are trivially "done"
     assert screen._phase_statuses == {}
+
+
+async def test_execution_screen_marks_timed_out_outcome_failed_without_marking_completed():
+    """A TIMED_OUT terminal outcome from the orchestrator must never report COMPLETED in the TUI."""
+    from ddev.ai.runtime.orchestrator import RunOutcome, RunOutcomeStatus
+    from ddev.cli.meta.ai.tui.screens.execution import ExecutionScreen
+    from ddev.cli.meta.ai.tui.status import ExecutionStatus
+    from ddev.event_bus.orchestrator import OrchestratorTimeout
+
+    class TimedOutOutcomeOrchestrator:
+        failed_phase = None
+
+        def __init__(self, _events: RunEvents) -> None:
+            self.outcome: RunOutcome | None = None
+
+        async def run_async(self) -> None:
+            self.outcome = RunOutcome(
+                status=RunOutcomeStatus.TIMED_OUT,
+                error=OrchestratorTimeout("Orchestrator exceeded max_timeout of 10.0s"),
+            )
+
+    flow = _make_flow()
+    app = _app(flow)
+    async with app.run_test() as pilot:
+        await pilot.pause()
+        await app.push_screen(ExecutionScreen(flow, orchestrator_builder=TimedOutOutcomeOrchestrator))
+        await pilot.pause()
+        assert app.execution_status is ExecutionStatus.FAILED
+
+
+async def test_execution_screen_marks_incomplete_run_failed_and_shows_error():
+    """An incomplete-run FAILED outcome without a failed phase must fail the TUI and show an error banner."""
+    from textual.widgets import Static
+
+    from ddev.ai.runtime.orchestrator import RunOutcome, RunOutcomeStatus
+    from ddev.cli.meta.ai.tui.screens.execution import ExecutionScreen
+    from ddev.cli.meta.ai.tui.status import ExecutionStatus
+
+    class IncompleteOutcomeOrchestrator:
+        failed_phase = None
+
+        def __init__(self, _events: RunEvents) -> None:
+            self.outcome: RunOutcome | None = None
+
+        async def run_async(self) -> None:
+            self.outcome = RunOutcome(
+                status=RunOutcomeStatus.FAILED,
+                error=RuntimeError("Run ended before all phases completed: first"),
+            )
+
+    flow = _make_flow()
+    app = _app(flow)
+    async with app.run_test() as pilot:
+        await pilot.pause()
+        screen = ExecutionScreen(flow, orchestrator_builder=IncompleteOutcomeOrchestrator)
+        await app.push_screen(screen)
+        await pilot.pause()
+
+        assert app.execution_status is ExecutionStatus.FAILED
+        banner = str(screen.query_one("#execution-error", Static).render())
+        assert "before all phases completed" in banner
+        assert "first" in banner

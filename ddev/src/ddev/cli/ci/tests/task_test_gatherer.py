@@ -543,8 +543,7 @@ class TaskTestGatherer(SyncProcessor[BatchFinished | BatchProgressUpdate]):
 
         A different run adds attempts only to the jobs it covers, preserving sparse rerun histories.
 
-        The batch's own status is the workflow's, not a roll-up of these jobs: a workflow also runs
-        setup and finalization steps that can fail while every tracked job passes.
+        Take the batch outcome from the runner, which also observes setup and teardown.
 
         Must be called while holding `self._lock`.
         """
@@ -578,6 +577,7 @@ class TaskTestGatherer(SyncProcessor[BatchFinished | BatchProgressUpdate]):
             retrying_jobs=(),
             jobs_progress=tuple(jobs),
             error=self._batch_error(message, jobs),
+            teardown_override=message.teardown_override,
         )
 
     @staticmethod

@@ -625,3 +625,30 @@ def test_empty_hostname_for_events(
     )
     assert len(aggregator.events) == 1
     assert aggregator.events[0]['host'] == event_hostname
+
+
+@pytest.mark.parametrize(
+    'empty_default_hostname, event_hostname',
+    [
+        (True, "AGENT_INT_EMPTY_HOSTNAME"),
+        (False, "stubbed.hostname"),
+    ],
+)
+@pytest.mark.usefixtures('mock_type', 'mock_threadpool', 'mock_rest_api')
+def test_empty_hostname_for_default_transformation_events(
+    aggregator, realtime_instance, dd_run_check, mock_api, empty_default_hostname, event_hostname
+):
+    realtime_instance['include_events'] = [{"event": "ExtendedEvent", "excluded_messages": []}]
+    realtime_instance['empty_default_hostname'] = empty_default_hostname
+
+    check = VSphereCheck('vsphere', {}, [realtime_instance])
+    event1 = vim.event.ExtendedEvent()
+    event1.createdTime = dt.datetime.now()
+    event1.fullFormattedMessage = "The VLSR license is about to expire"
+    mock_api.side_effect = mock_api_with_events([event1])
+
+    dd_run_check(check)
+
+    assert len(aggregator.events) == 1
+    assert aggregator.events[0]['msg_title'] == "ExtendedEvent"
+    assert aggregator.events[0]['host'] == event_hostname

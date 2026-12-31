@@ -206,6 +206,9 @@ services:
 - id: crio
   paths:
   - crio/datadog_checks/crio/
+- id: crossplane
+  paths:
+  - crossplane/datadog_checks/crossplane/
 - id: datadog_agent
   paths:
   - datadog_agent/datadog_checks/datadog_agent/
@@ -239,9 +242,6 @@ services:
 - id: dns_check
   paths:
   - dns_check/datadog_checks/dns_check/
-- id: do_query_actions
-  paths:
-  - do_query_actions/datadog_checks/do_query_actions/
 - id: dotnetclr
   paths:
   - dotnetclr/datadog_checks/dotnetclr/

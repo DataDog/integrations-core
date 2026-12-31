@@ -16,7 +16,11 @@ from urllib.parse import urlsplit
 from datadog_checks.base.utils.headers import get_default_headers
 from datadog_checks.base.utils.headers import get_header as get_header_value
 from datadog_checks.base.utils.headers import set_header as set_header_value
-from datadog_checks.base.utils.http_exceptions import HTTPClientStatusError, HTTPCookieConflictError
+from datadog_checks.base.utils.http_exceptions import (
+    HTTPClientPeerCertUnavailableError,
+    HTTPClientStatusError,
+    HTTPCookieConflictError,
+)
 from datadog_checks.base.utils.http_protocol import HTTPHeaders, HTTPRequestOptions, HTTPResponse
 from datadog_checks.base.utils.tls import TlsConfig
 
@@ -70,6 +74,7 @@ class RecordedClient:
     instance: Mapping[str, Any] = field(default_factory=dict)
     init_config: Mapping[str, Any] = field(default_factory=dict)
     remapper: Mapping[str, Any] = field(default_factory=dict)
+    aia_chasing_max_depth: int | None = None
 
     def __post_init__(self) -> None:
         object.__setattr__(self, 'instance', _snapshot_options(self.instance))
@@ -109,7 +114,7 @@ class FakeHTTPResponse:
         url: str = '',
         history: Iterable[HTTPResponse] = (),
         reason: str = '',
-        peer_cert: bytes | dict | None = None,
+        peer_cert: bytes | dict | None | UnsetResponseResult = RESPONSE_RESULT_UNSET,
     ) -> None:
         resolved_text = (
             content.decode(encoding or 'utf-8', errors='replace') if isinstance(text, UnsetResponseResult) else text
@@ -169,7 +174,11 @@ class FakeHTTPResponse:
     def close(self) -> None:
         self.closed = True
 
-    def get_peer_cert(self, binary_form: bool = False) -> bytes | dict | None:
+    def get_peer_cert(self, binary_form: bool = False, *, raise_if_unavailable: bool = False) -> bytes | dict | None:
+        if self.closed or isinstance(self._peer_cert, UnsetResponseResult):
+            if raise_if_unavailable:
+                raise HTTPClientPeerCertUnavailableError('Cannot query the peer certificate for this response.', self)
+            return None
         return self._peer_cert
 
     def iter_content(self, chunk_size: int | None = None, decode_unicode: bool = False) -> Iterator[bytes | str]:
@@ -307,13 +316,19 @@ class FakeHTTPClient:
         instance: Mapping[str, Any] | None = None,
         init_config: Mapping[str, Any] | None = None,
         remapper: Mapping[str, Any] | None = None,
+        aia_chasing_max_depth: int | None = None,
     ) -> FakeHTTPClient:
         """Create an isolated client that shares registered responses, recorded requests and proxy bypass.
 
         The configuration is recorded in `created_clients`, not applied: the new client starts with defaults.
         """
         self.created_clients.append(
-            RecordedClient(instance=instance or {}, init_config=init_config or {}, remapper=remapper or {})
+            RecordedClient(
+                instance=instance or {},
+                init_config=init_config or {},
+                remapper=remapper or {},
+                aia_chasing_max_depth=aia_chasing_max_depth,
+            )
         )
         client = FakeHTTPClient()
         client.requests = self.requests

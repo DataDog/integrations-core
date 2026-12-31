@@ -4,14 +4,21 @@
 
 import re
 from collections.abc import Callable
+from json import JSONDecodeError
 from typing import Any, cast
-
-from requests.exceptions import ConnectionError, HTTPError, InvalidURL, JSONDecodeError, Timeout
 
 from datadog_checks.base import AgentCheck
 from datadog_checks.base.errors import CheckException
+from datadog_checks.base.utils.http_exceptions import (
+    HTTPClientConnectionError,
+    HTTPClientInvalidURLError,
+    HTTPClientStatusError,
+    HTTPClientTimeoutError,
+)
+from datadog_checks.base.utils.http_protocol import HTTPResponse
 from datadog_checks.base.utils.time import get_current_datetime, get_timestamp
 from datadog_checks.proxmox.config_models import ConfigMixin
+from datadog_checks.proxmox.config_models.validators import hostname_syntax_error
 
 from .constants import (
     ADDITIONAL_FILTER_PROPERTIES,
@@ -30,8 +37,16 @@ from .constants import (
 )
 from .resource_filters import create_resource_filter, is_resource_collected_by_filters
 
+MAX_HOSTNAME_LENGTH = 255
 NULL_DEFAULT = object()
-API_ERRORS = (HTTPError, InvalidURL, ConnectionError, Timeout, JSONDecodeError, CheckException)
+HTTP_ERRORS = (
+    HTTPClientStatusError,
+    HTTPClientInvalidURLError,
+    HTTPClientConnectionError,
+    HTTPClientTimeoutError,
+    JSONDecodeError,
+)
+API_ERRORS = (*HTTP_ERRORS, CheckException)
 
 
 def resource_type_for_event_type(event_type):
@@ -44,6 +59,7 @@ def resource_type_for_event_type(event_type):
 
 class ProxmoxCheck(AgentCheck, ConfigMixin):
     HA_SUPPORTED = True
+    AGNOSTIC_HTTP_CLIENT = True
     __NAMESPACE__ = 'proxmox'
 
     def __init__(self, name, init_config, instances):
@@ -58,6 +74,27 @@ class ProxmoxCheck(AgentCheck, ConfigMixin):
         self.base_tags = [f"proxmox_server:{self.config.proxmox_server}"]
         if self.config.tags:
             self.base_tags.extend(self.config.tags)
+        # A blank key in YAML is loaded as null, which bypasses the empty default.
+        self.node_hostname_suffix = self.config.node_hostname_suffix or ''
+        self._invalid_node_hostnames: set[str] = set()
+
+    def _node_hostname(self, node: str | None) -> str | None:
+        if not node or not self.node_hostname_suffix:
+            return node
+
+        hostname = node + self.node_hostname_suffix
+        if hostname in self._invalid_node_hostnames:
+            return hostname
+
+        error: str | None
+        if len(hostname) > MAX_HOSTNAME_LENGTH:
+            error = f'hostname exceeds {MAX_HOSTNAME_LENGTH} characters'
+        else:
+            error = hostname_syntax_error(hostname)
+        if error:
+            self.log.error('Submitting invalid Proxmox node hostname %r: %s', hostname, error)
+            self._invalid_node_hostnames.add(hostname)
+        return hostname
 
     def _parse_resource_filters(self, all_resource_filters):
         # Keep a list of resource filters ids (tuple of resource, property and type) that are already registered.
@@ -182,7 +219,7 @@ class ProxmoxCheck(AgentCheck, ConfigMixin):
 
     def _response_data[T](
         self,
-        response: Any,
+        response: HTTPResponse,
         url: str,
         expected_type: type[T],
         null_default: T | object = NULL_DEFAULT,
@@ -192,12 +229,12 @@ class ProxmoxCheck(AgentCheck, ConfigMixin):
             error = f"Proxmox API returned HTTP {response.status_code} for {url}"
             if detail := self._error_detail(response):
                 error = f"{error}: {detail}"
-            raise HTTPError(error, response=response)
+            raise HTTPClientStatusError(error, response=response)
 
         return self._extract_data(response.json(), url, expected_type, null_default)
 
     @staticmethod
-    def _error_detail(response: Any) -> str | None:
+    def _error_detail(response: HTTPResponse) -> str | None:
         """Return the Proxmox error message from an error response, falling back to the HTTP reason."""
         try:
             body = response.json()
@@ -213,7 +250,7 @@ class ProxmoxCheck(AgentCheck, ConfigMixin):
             hostname_response = self.http.get(url)
             hostname_json = hostname_response.json()
             hostname = hostname_json.get("data", {}).get("result", {}).get("host-name", vm_name)
-        except (HTTPError, InvalidURL, ConnectionError, Timeout, JSONDecodeError, AttributeError) as e:
+        except (*HTTP_ERRORS, AttributeError) as e:
             self.log.info(
                 "Failed to get hostname for vm %s on node %s; endpoint: %s; %s",
                 vm_id,
@@ -285,10 +322,11 @@ class ProxmoxCheck(AgentCheck, ConfigMixin):
             quorate = ha_status.get('quorate')
             status_value = status == "OK"
             node = ha_status.get('node')
+            hostname = self._node_hostname(node)
             tags = [f'node_status:{status}']
-            self.gauge('ha.quorum', status_value, hostname=node, tags=tags)
+            self.gauge('ha.quorum', status_value, hostname=hostname, tags=tags)
             if isinstance(quorate, int):
-                self.gauge('ha.quorate', quorate, hostname=node, tags=tags)
+                self.gauge('ha.quorate', quorate, hostname=hostname, tags=tags)
 
     def _collect_performance_metrics(self):
         self.log.debug("Collecting performance metrics")
@@ -396,11 +434,14 @@ class ProxmoxCheck(AgentCheck, ConfigMixin):
                 self.log.debug("Skipping resource %s as it is powered off.", resource_name)
                 continue
             elif resource_type_remapped == VM_RESOURCE and status == 1:
-                vm_id = resource.get('vmid')
-                hostname = self._get_vm_hostname(vm_id, resource_name, node)
+                if self.config.hostname_source == 'proxmox_name':
+                    hostname = resource_name
+                else:
+                    vm_id = resource.get('vmid')
+                    hostname = self._get_vm_hostname(vm_id, resource_name, node)
             elif resource_type_remapped == NODE_RESOURCE:
                 resource_tags.add('proxmox_type:host')
-                hostname = node
+                hostname = self._node_hostname(node)
 
             resource_val = {
                 'resource_type': resource_type_remapped,
@@ -452,7 +493,8 @@ class ProxmoxCheck(AgentCheck, ConfigMixin):
             if resource.get('resource_type') != 'node':
                 continue
 
-            node_name = resource.get('hostname')
+            # The tasks endpoint needs the Proxmox node name, not the hostname with node_hostname_suffix.
+            node_name = resource.get('resource_name')
             last_collect_time = self.last_event_collect_times.get(node_name, self.initial_event_collect_time)
             since = int(get_timestamp(last_collect_time))
             self.log.debug("Collecting events for node %s since %s", node_name, since)

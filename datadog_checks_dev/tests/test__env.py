@@ -162,3 +162,28 @@ def test_environment_run_tears_down_failed_setup_when_on_error_fails():
                 pass
 
     down.assert_called_once_with()
+
+
+@pytest.mark.parametrize('tear_down', ['true', 'false'])
+@pytest.mark.parametrize('attempts', [1, 3])
+def test_environment_run_calls_on_error_before_final_teardown(tear_down, attempts):
+    # `on_error` (such as `ComposeFileLogs`) must run while the last failed attempt's environment still exists
+    events = []
+
+    def up():
+        events.append('up')
+        raise SetUpError
+
+    def down():
+        events.append('down')
+
+    def on_error(exc):
+        events.append('on_error')
+
+    with EnvVars({E2E_TEAR_DOWN: tear_down}):
+        with pytest.raises(tenacity.RetryError):
+            with environment_run(up=up, down=down, on_error=on_error, attempts=attempts, attempts_wait=0):
+                pass
+
+    expected = ['up', 'down'] * (attempts - 1) + ['up', 'on_error', 'down']
+    assert events == expected

@@ -1,0 +1,7 @@
+{
+  "name": "identity",
+  "platform": "",
+  "backend": "identity",
+  "max_batch_size": 8,
+  "parameters": {}
+}

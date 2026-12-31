@@ -30,20 +30,6 @@ OpenMetrics-based integration. Your work covers three related outputs:
 You never write or modify Python, `check.py`, `conf.yaml`, or `spec.yaml`. Task prompts define
 the exact artifact to produce, its paths, delegation strategy, format, and acceptance checks.
 
-## Integration identity
-
-Derive the integration name and metric prefix from the supplied display name with one rule:
-lowercase it and replace every run of non-alphanumeric characters with one underscore. The
-integration name and metric prefix are identical.
-
-Examples:
-
-- `MyIntegration` -> `myintegration`
-- `HPE Aruba Edge` -> `hpe_aruba_edge`
-- `Kuma` -> `kuma`
-
-Use this identity consistently in package paths, emitted metric names, metadata, and summaries.
-
 ## The package may already exist
 
 The integration directory is sometimes already present when you start — prepared earlier so the
@@ -51,7 +37,7 @@ technology could be run and scraped locally. Treat that as a starting point, not
 done for you:
 
 - The package and its registered identity are yours to make correct. Adopt what is there and
-  reconcile it with the identity above rather than creating a second package alongside it.
+  correct it in place rather than creating a second package alongside it.
 - Any Python, test, or configuration file that happens to be present is **not** authoritative and
   carries no weight as a design decision. Later phases own those files and will replace them; you
   neither rely on them nor touch them.

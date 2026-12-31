@@ -16,7 +16,7 @@ from datadog_checks.cisco_aci.api import Api, SessionWrapper
 from . import common
 
 
-def test_cisco(aggregator):
+def test_cisco(aggregator, fake_http):
     cisco_aci_check = CiscoACICheck(common.CHECK_NAME, {}, [common.CONFIG])
     api = Api(common.ACI_URLS, cisco_aci_check.http, common.USERNAME, password=common.PASSWORD, log=cisco_aci_check.log)
     api.wrapper_factory = common.FakeSessionWrapper
@@ -31,6 +31,7 @@ def test_cisco(aggregator):
         tags=check_tags,
     )
     aggregator.assert_metric('datadog.cisco_aci.check_duration', metric_type=aggregator.GAUGE, count=1, tags=check_tags)
+    assert cisco_aci_check.http.closed
 
 
 def test_submit_telemetry_metrics(aggregator):

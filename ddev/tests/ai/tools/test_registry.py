@@ -14,9 +14,9 @@ from ddev.ai.tools.agents.spawn_subagent import SpawnSubagentTool
 from ddev.ai.tools.core.types import ToolResult
 from ddev.ai.tools.fs.file_access_policy import FileAccessPolicy
 from ddev.ai.tools.fs.file_registry import FileRegistry
-from ddev.ai.tools.http.response_store import ResponseStore
 from ddev.ai.tools.registry import NATIVE_TOOL_NAMES, ToolRegistry, filter_read_only
 from tests.ai.config.utils import make_agent_config
+from tests.ai.helpers import make_artifact_dirs
 
 if TYPE_CHECKING:
     from tests.ai.conftest import FakeToolFactory
@@ -52,18 +52,10 @@ def test_duplicate_name_last_one_wins(fake_tool: FakeToolFactory) -> None:
 # ---------------------------------------------------------------------------
 
 
-def test_empty_registry_returns_empty_list():
-    assert ToolRegistry([]).definitions == []
-
-
-def test_tool_registry_definitions_returns_all_tool_definitions(fake_tool: FakeToolFactory) -> None:
-    registry = ToolRegistry([fake_tool("a"), fake_tool("b")])
-    assert len(registry.definitions) == 2
-
-
-def test_definition_contains_tool_name(fake_tool: FakeToolFactory) -> None:
-    registry = ToolRegistry([fake_tool("mytool")])
-    assert registry.definitions[0]["name"] == "mytool"
+def test_tool_definitions_preserve_registry_order_when_filtering(fake_tool: FakeToolFactory):
+    registry = ToolRegistry([fake_tool("a"), fake_tool("b"), fake_tool("c")])
+    definitions = registry.definitions(["c", "unknown", "a"])
+    assert [definition.name for definition in definitions] == ["a", "c"]
 
 
 # ---------------------------------------------------------------------------
@@ -175,7 +167,7 @@ def from_names(tool_names: list[str], tmp_path, *, scope: AgentScope = SCOPE) ->
         file_registry=FileRegistry(policy=FileAccessPolicy(write_root=tmp_path, integration_name="my_integration")),
         agent_config=AgentConfig.model_construct(provider="anthropic", model="claude-3-sonnet", tools=tool_names),
         process_factory=PROCESS_FACTORY,
-        response_store=ResponseStore(tmp_path),
+        artifacts=make_artifact_dirs(tmp_path),
     )
 
 
@@ -193,7 +185,7 @@ async def test_cwd_tool_reports_process_working_directory(tmp_path, monkeypatch)
 
 def test_from_names_empty(tmp_path):
     registry = from_names([], tmp_path)
-    assert registry.definitions == []
+    assert registry.definitions() == []
 
 
 def test_from_names_unknown_raises(tmp_path):
@@ -204,14 +196,13 @@ def test_from_names_unknown_raises(tmp_path):
 @pytest.mark.parametrize("name", TOOLS_WITHOUT_EXTRA_DEPS)
 def test_from_names_each_known_tool(name, tmp_path):
     registry = from_names([name], tmp_path)
-    assert len(registry.definitions) == 1
-    assert registry.definitions[0]["name"] == name
+    assert [definition.name for definition in registry.definitions()] == [name]
 
 
 def test_from_names_all_at_once(tmp_path):
     all_names = TOOLS_WITHOUT_EXTRA_DEPS
     registry = from_names(all_names, tmp_path)
-    built_names = {d["name"] for d in registry.definitions}
+    built_names = {definition.name for definition in registry.definitions()}
     assert built_names == set(all_names)
 
 
@@ -227,21 +218,6 @@ def test_from_names_spawn_tools_get_runtime_context(name, tool_type, tmp_path):
     )
     assert tool._process_factory is PROCESS_FACTORY
     assert tool._allowed_tools == {"read_file"}
-
-
-@pytest.mark.parametrize("name", ["http_get", "http_post"])
-def test_from_names_http_tools_use_supplied_response_store(name, tmp_path):
-    store = ResponseStore(tmp_path / "responses")
-    registry = ToolRegistry.from_names(
-        [name],
-        scope=SCOPE,
-        file_registry=FileRegistry(policy=FileAccessPolicy(write_root=tmp_path, integration_name="my_integration")),
-        agent_config=make_agent_config(tools=[name]),
-        process_factory=PROCESS_FACTORY,
-        response_store=store,
-    )
-
-    assert registry._tools[name]._store is store
 
 
 def test_from_names_fs_tools_share_file_registry(tmp_path):
@@ -266,7 +242,7 @@ async def test_from_names_scopes_delete_file_tool_to_integration_root(tmp_path):
         file_registry=file_registry,
         agent_config=make_agent_config(tools=["delete_file"]),
         process_factory=PROCESS_FACTORY,
-        response_store=ResponseStore(tmp_path),
+        artifacts=make_artifact_dirs(tmp_path),
     )
 
     inside = integration_root / "inside.txt"
@@ -338,21 +314,20 @@ def test_available_tool_names_includes_web_fetch():
 
 def test_from_names_multiple_native(tmp_path):
     registry = from_names(["web_search", "web_fetch"], tmp_path)
-    assert registry.definitions == []
-    assert registry.native_tool_names == ("web_search", "web_fetch")
+    assert registry.definitions() == []
+    assert registry.native_tool_names() == ("web_search", "web_fetch")
 
 
 def test_from_names_native_only(tmp_path):
     registry = from_names(["web_search"], tmp_path)
-    assert registry.definitions == []
-    assert registry.native_tool_names == ("web_search",)
+    assert registry.definitions() == []
+    assert registry.native_tool_names() == ("web_search",)
 
 
 def test_from_names_client_and_native(tmp_path):
     registry = from_names(["read_file", "web_search"], tmp_path)
-    assert len(registry.definitions) == 1
-    assert registry.definitions[0]["name"] == "read_file"
-    assert registry.native_tool_names == ("web_search",)
+    assert [definition.name for definition in registry.definitions()] == ["read_file"]
+    assert registry.native_tool_names() == ("web_search",)
 
 
 def test_from_names_native_not_in_tools_dict(tmp_path):
@@ -369,7 +344,7 @@ def test_native_tool_names_not_affected_by_input_mutation():
     names = ["web_search"]
     registry = ToolRegistry([], native_tool_names=names)
     names.append("web_fetch")
-    assert registry.native_tool_names == ("web_search",)
+    assert registry.native_tool_names() == ("web_search",)
 
 
 def test_filter_read_only_includes_native_read_only():
@@ -391,7 +366,7 @@ def test_from_names_reuses_supplied_file_registry(tmp_path):
         file_registry=shared,
         agent_config=make_agent_config(tools=["read_file", "create_file"]),
         process_factory=PROCESS_FACTORY,
-        response_store=ResponseStore(tmp_path),
+        artifacts=make_artifact_dirs(tmp_path),
     )
     reg_b = ToolRegistry.from_names(
         ["read_file", "create_file"],
@@ -399,7 +374,7 @@ def test_from_names_reuses_supplied_file_registry(tmp_path):
         file_registry=shared,
         agent_config=make_agent_config(tools=["read_file", "create_file"]),
         process_factory=PROCESS_FACTORY,
-        response_store=ResponseStore(tmp_path),
+        artifacts=make_artifact_dirs(tmp_path),
     )
 
     for tool in reg_a._tools.values():

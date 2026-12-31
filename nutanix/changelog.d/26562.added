@@ -1,0 +1,1 @@
+Enable `collect_resource_ids_as_tags` by default to tag infrastructure metrics with Nutanix resource extIds. Set it to `false` to opt out.

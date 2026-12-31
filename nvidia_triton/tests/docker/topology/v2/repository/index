@@ -1,0 +1,7 @@
+[
+  {"name": "ensemble", "version": "1", "state": "READY"},
+  {"name": "identity", "version": "1", "state": "READY"},
+  {"name": "postprocessing", "version": "1", "state": "READY"},
+  {"name": "preprocessing", "version": "1", "state": "READY"},
+  {"name": "tensorrt_llm", "version": "1", "state": "READY"}
+]

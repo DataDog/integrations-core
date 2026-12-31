@@ -12,11 +12,14 @@ import click
 from pydantic import ValidationError
 
 from ddev.utils.github_actions import PullRequestEvent
+from ddev.utils.github_errors import GitHubAuthenticationError
 
 if TYPE_CHECKING:
     from ddev.cli.application import Application
+    from ddev.utils.github_async.models.pull_request import PullRequest
 
 
+DRAFT_SKIP_NOTICE = 'Draft PR: the checklist and length limit are enforced when marked ready for review.'
 MAX_DESCRIPTION_LENGTH = 3000
 # PRs opened before the checklist template existed are exempt. Set to the merge date of the template change.
 ENFORCED_SINCE = datetime.fromisoformat('2026-10-08T00:00:00+00:00')
@@ -55,29 +58,27 @@ def _checklist(body: str) -> dict[str, bool]:
     return {' '.join(text.split()): bool(mark.strip()) for mark, text in CHECKBOX_PATTERN.findall(section)}
 
 
-def _fetch_current_body(app: Application, repository: str, pr_number: int) -> str | None:
-    """Return the PR's current description ('' if empty), or None if it could not be fetched."""
+def _fetch_current_pr(app: Application, repository: str, pr_number: int) -> PullRequest | None:
     import asyncio
 
     import httpx
 
     from ddev.utils.github_async import async_github_client
-    from ddev.utils.github_errors import GitHubAuthenticationError
 
     owner, _, repo = repository.partition('/')
     token = app.config.github.token
     if not (owner and repo and token):
         return None
 
-    async def fetch() -> str:
+    async def fetch() -> PullRequest:
         async with async_github_client(token=token) as client:
             response = await client.get_pull_request(owner, repo, pr_number)
-            return response.data.body or ''
+            return response.data
 
     try:
         return asyncio.run(fetch())
-    except GitHubAuthenticationError as error:
-        app.abort(str(error))
+    except GitHubAuthenticationError:
+        raise
     except httpx.HTTPError:
         return None
 
@@ -117,7 +118,7 @@ def _check_pr_description(body: str, required_items: list[str]) -> list[str]:
 )
 @click.pass_obj
 def pr_description(app: Application, event_name: str, event_path: str):
-    """Fail when the PR checklist is incomplete or the description is too long."""
+    """Fail on a ready PR if its checklist is incomplete or its description is too long."""
     if event_name != 'pull_request':
         app.display_info('Not running in a pull_request context; skipping pr-description validation.')
         return
@@ -131,17 +132,8 @@ def pr_description(app: Application, event_name: str, event_path: str):
     except (OSError, json.JSONDecodeError, ValueError, ValidationError) as exc:
         app.abort(f'Could not read GitHub event payload: {exc}')
 
-    pull_request = event.pull_request
-    if pull_request is None:
+    if not event.is_pull_request:
         app.display_info('Event payload has no pull request; skipping pr-description validation.')
-        return
-
-    user = pull_request.user
-    author = (user.login if user else None) or ''
-    author_type = (user.type if user else None) or ''
-    reason = _skip_reason(author, author_type, pull_request.title or '', pull_request.created_at)
-    if reason:
-        app.display_info(f'Skipping PR description check: {reason}.', markup=False)
         return
 
     template_path = app.repo.path / '.github' / 'PULL_REQUEST_TEMPLATE.md'
@@ -158,14 +150,27 @@ def pr_description(app: Application, event_name: str, event_path: str):
         )
         return
 
-    # Re-runs reuse the original event payload, so read the current description from the API.
-    repository = event.base_repo
-    body = _fetch_current_body(app, repository, pull_request.number) if repository and pull_request.number else None
-    if body is None:
-        app.display_warning('Could not fetch the current PR description; using the event payload, which may be stale.')
-        body = pull_request.body or ''
+    repository, pr_number = event.base_repo, event.pr_number
+    if not repository or not pr_number:
+        app.abort('GitHub event payload is missing the base repository or pull request number.')
 
-    errors = _check_pr_description(body, required_items)
+    pr = _fetch_current_pr(app, repository, pr_number)
+    if pr is None:
+        app.abort('Could not fetch the current pull request from GitHub. Rerun validation to try again.')
+
+    user = pr.user
+    author = (user.login if user else None) or ''
+    author_type = (user.type if user else None) or ''
+    reason = _skip_reason(author, author_type, pr.title or '', pr.created_at)
+    if reason:
+        app.display_info(f'Skipping PR description check: {reason}.', markup=False)
+        return
+
+    if pr.draft:
+        click.echo(DRAFT_SKIP_NOTICE)
+        return
+
+    errors = _check_pr_description(pr.body or '', required_items)
     if errors:
         for error in errors:
             app.display_error(error, markup=False)

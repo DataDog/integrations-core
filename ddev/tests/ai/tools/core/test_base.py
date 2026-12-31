@@ -222,17 +222,6 @@ def echo_tool() -> EchoTool:
     return EchoTool()
 
 
-def test_build_tool(echo_tool: EchoTool):
-    assert echo_tool.name == "echo"
-    assert echo_tool.description == "Echo the message back."
-    assert echo_tool.input_schema == SimpleInput.to_input_schema()
-    assert echo_tool.definition == {
-        "name": "echo",
-        "description": "Echo the message back.",
-        "input_schema": SimpleInput.to_input_schema(),
-    }
-
-
 def test_build_tool_no_docstring():
     class NoDocstringTool(BaseTool[SimpleInput]):
         @property

@@ -31,7 +31,7 @@ from ddev.cli.ci.tests.messages import (
     UpdatePRComment,
 )
 from ddev.cli.ci.tests.progress import ExecutionState, ProgressError
-from ddev.cli.ci.tests.status import Status
+from ddev.cli.ci.tests.status import Status, TeardownOverride
 from ddev.cli.ci.tests.task_run_reporter import RunReporterOptions, TaskRunReporter
 from ddev.cli.ci.tests.task_test_gatherer import INITIAL_UPDATE_MESSAGE_ID, TaskTestGatherer
 from ddev.event_bus.orchestrator import BaseMessage, EventBusOrchestrator
@@ -1347,9 +1347,18 @@ def test_finished_batch_leaves_other_batches_planned(tmp_path: Path) -> None:
     assert (update.progress.complete, update.progress.total) == (1, 2)
 
 
-def test_batch_status_comes_from_the_workflow_not_from_its_jobs(tmp_path: Path) -> None:
-    # A workflow also runs steps no tracked job covers (setup, finalization). When one of those fails
-    # the batch failed, even though every job it tracked passed.
+@pytest.mark.parametrize(
+    ("status", "override"),
+    [
+        pytest.param(Status.FAILURE, None, id="workflow-failure"),
+        pytest.param(
+            Status.SUCCESS,
+            TeardownOverride("failed", "https://github.com/o/r/actions/runs/100/job/9"),
+            id="teardown-override",
+        ),
+    ],
+)
+def test_gatherer_keeps_the_runners_batch_outcome(tmp_path: Path, status: Status, override: TeardownOverride | None):
     artifacts = tmp_path / "artifacts" / "100"
     job_dir = _make_job_tree(artifacts, "j1")
 
@@ -1357,7 +1366,8 @@ def test_batch_status_comes_from_the_workflow_not_from_its_jobs(tmp_path: Path) 
     gatherer.process_message(
         _batch_finished(
             artifacts,
-            status="failure",
+            status=status,
+            teardown_override=override,
             batch_jobs=[
                 _batch_job_result(
                     _batch_job("j1"), make_workflow_job(name="j1", conclusion=WorkflowJobConclusion.SUCCESS), job_dir
@@ -1368,9 +1378,9 @@ def test_batch_status_comes_from_the_workflow_not_from_its_jobs(tmp_path: Path) 
 
     update = drain_queue(gatherer.bus.queue)[0]
     batch = _batch_progress(update, "batch-1")
-    assert batch.status == Status.FAILURE
+    assert batch.status is status
+    assert batch.teardown_override == override
     assert [job.latest.status for job in batch.jobs_progress] == [Status.SUCCESS]
-    # The job counters still report the job as passed: the discrepancy is the signal.
     assert (update.progress.passed, update.progress.failed) == (1, 0)
 
 

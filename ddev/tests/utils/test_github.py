@@ -166,7 +166,7 @@ def test_dispatch_workflow_return_run_details_sends_flag_and_returns_json(github
 
 
 @pytest.mark.parametrize('status_code', [401, 403])
-def test_authentication_error_has_actionable_token_guidance(
+def test_authentication_error_retains_http_context(
     github_manager: GitHubManager, mocker: MockerFixture, status_code: int
 ) -> None:
     request = httpx.Request('GET', 'https://api.github.com/repos/DataDog/integrations-core/pulls/1')
@@ -181,7 +181,6 @@ def test_authentication_error_has_actionable_token_guidance(
     assert exc_info.value.response is response
     assert exc_info.value.request is request
     assert f'HTTP {status_code}' in str(exc_info.value)
-    assert 'ddev config set github.token' in str(exc_info.value)
 
 
 def test_primary_rate_limit_is_retried_before_authentication_classification(

@@ -23,11 +23,13 @@ DISPLAY_NAME_MAPPING = {
     'Mesos': 'Mesos Slave'
 }
 
-# These integrations are restricted from public distribution.
-# The CloudFront distribution blocks access to their wheels:
-# https://datadoghq.atlassian.net/wiki/spaces/AI/pages/6261571609
+# Display names of integrations deleted from the repository, whose manifests can no longer be read.
 REMOVED_INTEGRATIONS = {
     # name --> display name
+    'do_query_actions': 'DO Query Actions',
+    # These integrations are restricted from public distribution.
+    # The CloudFront distribution blocks access to their wheels:
+    # https://datadoghq.atlassian.net/wiki/spaces/AI/pages/6261571609
     'kaspersky': 'Kaspersky',
     'trend_micro_cloud_one': 'Trend Micro Cloud One',
 }

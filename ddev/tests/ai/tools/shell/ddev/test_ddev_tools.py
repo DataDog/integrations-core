@@ -5,7 +5,9 @@ import shlex
 
 import pytest
 
-from ddev.ai.tools.shell.ddev.create import DdevCreateInput, DdevCreateTool
+from ddev.ai.tools.core.base import BaseToolInput
+from ddev.ai.tools.fs.file_access_policy import FileAccessPolicy
+from ddev.ai.tools.shell.ddev.create import DdevCreateTool
 from ddev.ai.tools.shell.ddev.ddev_lint import DdevLintInput, DdevLintTool
 from ddev.ai.tools.shell.ddev.ddev_test import DdevTestInput, DdevTestTool
 from ddev.ai.tools.shell.ddev.env_show import DdevEnvShowTool, EnvShowInput
@@ -18,17 +20,12 @@ from ddev.ai.tools.shell.ddev.validate import DdevValidateInput, DdevValidateToo
 # --- ddev create ---
 
 
-def test_create_cmd():
-    # The display name is passed through verbatim; `ddev create` normalizes it to
-    # snake_case for the directory/package/metrics prefix while keeping it exact in the manifest.
-    cmd = DdevCreateTool().cmd(DdevCreateInput(**{"integration": "HPE Aruba Edge"}))
-    assert cmd == [
-        "ddev",
-        "--no-interactive",
-        "create",
-        "check",
-        "HPE Aruba Edge",
-    ]
+def test_create_cmd_scaffolds_the_run_integration_without_color(tmp_path):
+    # The tool has no name input: the display name comes from the run's policy, verbatim, so an agent
+    # cannot scaffold a differently named folder. `ddev create` normalizes it for the directory.
+    policy = FileAccessPolicy(write_root=tmp_path, integration_name="HPE Aruba Edge")
+    cmd = DdevCreateTool(policy).cmd(BaseToolInput())
+    assert cmd == ["ddev", "--no-color", "--no-interactive", "create", "check", "HPE Aruba Edge"]
 
 
 # --- ddev test ---
@@ -131,13 +128,13 @@ def test_release_changelog_cmd_message_placement():
 # --- ddev validate ---
 
 
-@pytest.mark.parametrize("subcommand", ["config", "models", "metadata", "all"])
+@pytest.mark.parametrize("subcommand", ["config", "models", "metadata", "service-checks", "all"])
 def test_validate_cmd_all_subcommands(subcommand: str):
     cmd = DdevValidateTool().cmd(DdevValidateInput(subcommand=subcommand, integration="mycheck"))
     assert cmd == ["ddev", "--no-interactive", "validate", subcommand, "mycheck"]
 
 
-@pytest.mark.parametrize("subcommand", ["config", "models", "metadata"])
+@pytest.mark.parametrize("subcommand", ["config", "models", "metadata", "service-checks"])
 def test_validate_cmd_sync_flag_per_subcommand(subcommand: str):
     cmd = DdevValidateTool().cmd(DdevValidateInput(subcommand=subcommand, integration="mycheck", sync=True))
     assert cmd == ["ddev", "--no-interactive", "validate", subcommand, "--sync", "mycheck"]

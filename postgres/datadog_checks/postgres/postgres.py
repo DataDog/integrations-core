@@ -378,22 +378,17 @@ class PostgreSql(DatabaseCheck):
         per_database_queries = []  # queries that need to be run per database, used for autodiscovery
         if self.version >= V9_2:
             q_pg_stat_database = copy.deepcopy(QUERY_PG_STAT_DATABASE)
-            if len(self._config.ignore_databases) > 0:
-                q_pg_stat_database["query"] += " WHERE " + " AND ".join(
-                    "datname not ilike '{}'".format(db) for db in self._config.ignore_databases
-                )
             q_pg_stat_database_conflicts = copy.deepcopy(QUERY_PG_STAT_DATABASE_CONFLICTS)
+            conditions = []
+            if not self._config.dbstrict:
+                conditions.append("NOT datistemplate")
             if len(self._config.ignore_databases) > 0:
-                q_pg_stat_database_conflicts["query"] += " WHERE " + " AND ".join(
-                    "datname not ilike '{}'".format(db) for db in self._config.ignore_databases
-                )
-
-            if self._config.dbstrict and len(self._config.ignore_databases) == 0:
-                q_pg_stat_database["query"] += " WHERE datname in('{}')".format(self._config.dbname)
-                q_pg_stat_database_conflicts["query"] += " WHERE datname in('{}')".format(self._config.dbname)
-            elif self._config.dbstrict and len(self._config.ignore_databases) > 0:
-                q_pg_stat_database["query"] += " AND datname in('{}')".format(self._config.dbname)
-                q_pg_stat_database_conflicts["query"] += " AND datname in('{}')".format(self._config.dbname)
+                conditions.extend("datname not ilike '{}'".format(db) for db in self._config.ignore_databases)
+            if self._config.dbstrict:
+                conditions.append("datname in('{}')".format(self._config.dbname))
+            where_clause = " WHERE " + " AND ".join(conditions)
+            q_pg_stat_database["query"] += where_clause
+            q_pg_stat_database_conflicts["query"] += where_clause
 
             queries.extend(
                 [
@@ -943,6 +938,22 @@ class PostgreSql(DatabaseCheck):
     def _emit_running_metric(self):
         self.gauge("running", 1, tags=self.tags_without_db, hostname=self.reported_hostname)
 
+    def _get_connection_metrics_by_db(self):
+        connection_metrics_by_db = copy.deepcopy(CONNECTION_METRICS_BY_DB)
+        if self._config.dbstrict:
+            escaped_dbname = self._config.dbname.replace("'", "''")
+            conditions = [f"(NOT datistemplate OR datname = '{escaped_dbname}')"]
+        else:
+            conditions = ["NOT datistemplate"]
+        if len(self._config.ignore_databases) > 0:
+            escaped_databases = ["'{}'".format(db.replace("'", "''")) for db in self._config.ignore_databases]
+            conditions.append("datname NOT IN ({})".format(", ".join(escaped_databases)))
+        where_clause = f"WHERE {' AND '.join(conditions)}"
+        # Preserve literal braces through the metric query formatter.
+        where_clause = where_clause.replace("{", "{{").replace("}", "}}")
+        connection_metrics_by_db["query"] = connection_metrics_by_db["query"].format(where_clause=where_clause)
+        return connection_metrics_by_db
+
     def _collect_stats(self, instance_tags):
         """Query pg_stat_* for various metrics
         If relations is not an empty list, gather per-relation metrics
@@ -955,14 +966,7 @@ class PostgreSql(DatabaseCheck):
 
         metric_scope = [CONNECTION_METRICS]
 
-        connection_metrics_by_db = copy.deepcopy(CONNECTION_METRICS_BY_DB)
-        databases_to_ignore = ""
-        if len(self._config.ignore_databases) > 0:
-            escaped_databases = ["'{}'".format(db.replace("'", "''")) for db in self._config.ignore_databases]
-            databases_to_ignore = "AND datname NOT IN ({})".format(", ".join(escaped_databases))
-        connection_metrics_by_db["query"] = connection_metrics_by_db["query"].format(
-            ignore_database_filter=databases_to_ignore
-        )
+        connection_metrics_by_db = self._get_connection_metrics_by_db()
         metric_scope.append(connection_metrics_by_db)
         self.log.debug("Connection Metrics by DB query [%s]", connection_metrics_by_db["query"])
 

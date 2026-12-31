@@ -286,6 +286,10 @@ def obfuscate_sql_with_metadata(query, options=None, replace_null_character=True
     return statement_with_metadata
 
 
+class JobCancelledError(Exception):
+    """Raised by `DBMAsyncJob.raise_if_cancelled` when a job loop has been cancelled."""
+
+
 class DBMAsyncJob(object):
     # Set an arbitrary high limit so that dbm async jobs (which aren't CPU bound) don't
     # get artificially limited by the default max_workers count. Note that since threads are
@@ -332,6 +336,7 @@ class DBMAsyncJob(object):
         self._run_sync = None
         self._db_hostname = None
         self._last_check_run = 0
+        self._last_run_start = 0
         self._shutdown_callback = shutdown_callback
         self._dbms = dbms
         self._rate_limiter = ConstantRateLimiter(rate_limit, max_sleep_chunk_s=max_sleep_chunk_s)
@@ -350,6 +355,51 @@ class DBMAsyncJob(object):
         """The job's name"""
         return self._job_name
 
+    @property
+    def is_cancelled(self) -> bool:
+        """Whether `cancel` has been signaled for this job."""
+        return self._cancel_event.is_set()
+
+    def raise_if_cancelled(self) -> None:
+        """
+        Abort before issuing a query once the job loop has been cancelled.
+
+        Teardown waits for the job loop to stop, so a tick that keeps querying after a cancel
+        holds up the Agent. `_job_loop` reports an exception raised after a cancel as a
+        cancellation rather than a crash, so raising `JobCancelledError` here bails out of the
+        current tick cleanly.
+        """
+        if self._cancel_event.is_set():
+            raise JobCancelledError("Job loop cancelled. Aborting query.")
+
+    def get_tags(self, include_internal: bool = True, include_db: bool = True) -> list[str]:
+        """
+        Return the job's current tags as a new list, optionally excluding internal (`dd.internal*`)
+        or per-database (`db:*`) tags.
+
+        Uses the tag snapshot passed to `run_job_loop` when available, falling back to the owning
+        check's `tag_manager` when `run_job` is invoked directly before `run_job_loop`.
+        """
+        tags = self._tags
+        if tags is not None:
+            if not include_internal or not include_db:
+                filtered = []
+                for tag in tags:
+                    if ':' in tag:
+                        key = tag.split(':', 1)[0]
+                        if not include_internal and key.startswith(INTERNAL_TAG_PREFIX):
+                            continue
+                        if not include_db and key == DB_TAG_KEY:
+                            continue
+                    filtered.append(tag)
+                return filtered
+            return list(tags)
+
+        tag_manager = getattr(self._check, 'tag_manager', None)
+        if isinstance(tag_manager, TagManager):
+            return tag_manager.get_tags(include_internal=include_internal, include_db=include_db)
+        return []
+
     def cancel(self):
         """
         Send a signal to cancel the job loop asynchronously.
@@ -362,8 +412,10 @@ class DBMAsyncJob(object):
         not running. Typically called after :meth:`cancel` to wait for the loop to stop.
         """
         if self._job_loop_future:
-            self._job_loop_future.result()
-            self._job_loop_future = None
+            try:
+                self._job_loop_future.result()
+            finally:
+                self._job_loop_future = None
 
     def run_job_loop(self, tags):
         """
@@ -383,7 +435,7 @@ class DBMAsyncJob(object):
         if self._run_sync or is_affirmative(os.environ.get('DBM_THREADED_JOB_RUN_SYNC', "false")):
             self._log.debug("Running threaded job synchronously. job=%s", self._job_name)
             self._run_sync_job_rate_limited()
-        elif self._job_loop_future is None or not self._job_loop_future.running():
+        elif self._job_loop_future is None or self._job_loop_future.done():
             self._job_loop_future = DBMAsyncJob.executor.submit(self._job_loop)
         else:
             if (
@@ -496,7 +548,11 @@ class DBMAsyncJob(object):
     def _run_sync_job_rate_limited(self):
         if self._rate_limiter.shall_execute():
             self._rate_limiter.update_last_time()
-            self._run_job_traced()
+            try:
+                self._run_job_traced()
+            except JobCancelledError:
+                self._log.info("[%s] Job loop cancelled", self._job_tags_str)
+                self._check.count("dd.{}.async_job.cancel".format(self._dbms), 1, tags=self._job_tags, raw=True)
 
     def _run_job_rate_limited(self):
         previous_event = self._rate_limiter.last_event

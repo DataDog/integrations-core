@@ -58,6 +58,10 @@ def instance_enable_legacy_tags_normalization():
     return True
 
 
+def instance_hostname_source():
+    return 'guest_agent'
+
+
 def instance_infrastructure_mode():
     return 'full'
 
@@ -80,6 +84,10 @@ def instance_log_requests():
 
 def instance_min_collection_interval():
     return 15
+
+
+def instance_node_hostname_suffix():
+    return ''
 
 
 def instance_persist_connections():

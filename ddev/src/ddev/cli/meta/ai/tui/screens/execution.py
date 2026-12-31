@@ -6,16 +6,15 @@
 from __future__ import annotations
 
 import asyncio
-import shutil
-from collections.abc import Callable, Iterator
+from collections.abc import Iterator
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from textual import events, work
+from textual import events, on, work
 from textual.binding import Binding
 from textual.css.query import NoMatches
 from textual.widget import Widget
-from textual.widgets import Static
+from textual.widgets import Button, Static
 from textual.worker import Worker
 
 from ddev.ai.config.models import ResolvedFlow, RuntimeVariables
@@ -34,12 +33,24 @@ from ddev.ai.react.process import TOOL_RESULTS_SENTINEL
 from ddev.ai.run_events import RunEvents
 from ddev.ai.runtime.errors import CredentialRefreshError
 from ddev.ai.runtime.gateway_auth import LOGIN_INTERRUPTED_NOTE
+from ddev.ai.runtime.model_selection import SavedSelectionError
 from ddev.ai.runtime.notices import (
     GatewayLoginInterrupted,
     GatewayLoginPending,
+    GatewayPreflightFinished,
+    ModelSelectionWarning,
+    ModelsSelected,
     RouteSelected,
     RunErrored,
     RunTimedOut,
+)
+from ddev.ai.runtime.orchestrator import RunOutcomeStatus
+from ddev.cli.meta.ai.launch import (
+    OrchestratorBuilder,
+    OrchestratorLike,
+    build_orchestrator,
+    prepare_flow_launch,
+    run_orchestrator,
 )
 from ddev.cli.meta.ai.rendering import (
     render_agent_error_line,
@@ -57,9 +68,8 @@ from ddev.cli.meta.ai.rendering import (
     render_web_fetch_line,
     render_web_search_line,
 )
-from ddev.cli.meta.ai.tui.app import OrchestratorLike
+from ddev.cli.meta.ai.runs import ai_runs_dir, resume_completed_phases
 from ddev.cli.meta.ai.tui.messages import ExecutionFailed, NoticeMessage
-from ddev.cli.meta.ai.tui.runs import ai_runs_dir, flow_slug, resume_completed_phases
 from ddev.cli.meta.ai.tui.screens.base import TogoScreen
 from ddev.cli.meta.ai.tui.screens.credential_refresh_modal import CredentialRefreshModal
 from ddev.cli.meta.ai.tui.screens.phase_config import PhaseConfigScreen
@@ -70,11 +80,8 @@ from ddev.cli.meta.ai.tui.widgets.pipeline_graph import PhaseSelected, PipelineG
 
 if TYPE_CHECKING:
     from ddev.ai.agent.types import ToolCall
-    from ddev.ai.runtime.orchestrator import PhaseOrchestrator
-    from ddev.ai.runtime.resources import RunRoute
+    from ddev.ai.config.engine import ResumeConfiguration
 
-
-OrchestratorBuilder = Callable[[RunEvents], OrchestratorLike]
 
 BANNER_ERROR_MAX_CHARS = 200
 
@@ -100,11 +107,14 @@ class ExecutionScreen(TogoScreen):
         resume: bool = False,
         runs_dir: Path | None = None,
         orchestrator_builder: OrchestratorBuilder | None = None,
+        *,
+        resume_config: ResumeConfiguration | None = None,
     ) -> None:
         super().__init__()
         self.flow = flow
         self.runtime_variables = runtime_variables
         self.resume = resume
+        self._resume_config = resume_config
         self._runs_dir = runs_dir
         self._orchestrator_builder = orchestrator_builder
         self._togo_title = flow.name or "Execution"
@@ -127,17 +137,20 @@ class ExecutionScreen(TogoScreen):
         self._output_write_count: int = 0
 
     def compose_body(self) -> Iterator[Widget]:
-        error = Static("", id="execution-error")
+        error = Static("", id="execution-error", markup=False)
         error.display = False
         yield error
-        route = Static("", id="execution-route", markup=False)
-        route.display = False
-        yield route
+        startup_diagnostic = Static("", id="execution-startup-diagnostic", markup=False)
+        startup_diagnostic.display = False
+        yield startup_diagnostic
         pipeline = PipelineGraph(self.flow, self._phase_statuses, id="pipeline")
         pipeline.border_title = "Pipeline"
         yield pipeline
 
-    def on_mount(self) -> None:
+    async def on_mount(self) -> None:
+        cancel_button = Button("X Cancel run", id="btn-cancel-run")
+        cancel_button.display = False
+        await self.query_one("#header-right-column").mount(cancel_button)
         self.togo_app.bridge_target = self
         self._login_interrupted = False
         if self.resume:
@@ -148,6 +161,7 @@ class ExecutionScreen(TogoScreen):
                     if task_phase == phase_id:
                         self._task_statuses[(task_phase, task_name)] = RunStatus.DONE
         self._update_display()
+        self.watch(self.togo_app, "execution_status", self._sync_cancel_button)
         self.togo_app.execution_status = ExecutionStatus.RUNNING
         self._transition_to_finishing_if_phases_done()
         self._run_worker = self._run_orchestrator()
@@ -174,9 +188,24 @@ class ExecutionScreen(TogoScreen):
             self.action_cancel_run()
 
     def action_back(self) -> None:
-        if not self.togo_app.execution_status.is_active:
+        if self.togo_app.execution_status.is_active:
+            self._confirm_cancel_run()
+        else:
             self.app.pop_screen()
+
+    def _sync_cancel_button(self, status: ExecutionStatus) -> None:
+        self.query_one("#btn-cancel-run", Button).display = status.is_active
+        self.set_class(status.is_active, "cancel-run-available")
+
+    @on(Button.Pressed, "#btn-cancel-run")
+    def confirm_cancel_from_button(self) -> None:
+        if self.togo_app.execution_status.is_active:
+            self._confirm_cancel_run()
+
+    def _confirm_cancel_run(self) -> None:
+        if self.app.screen is not self:
             return
+
         from ddev.cli.meta.ai.tui.screens.cancel_run_modal import CancelRunModal
 
         def on_dismiss(confirmed: bool) -> None:
@@ -193,83 +222,61 @@ class ExecutionScreen(TogoScreen):
 
     @work(exit_on_error=False)
     async def _run_orchestrator(self) -> None:
-        from ddev.ai.runtime.orchestrator import RUN_LOGGER
         from ddev.cli.meta.ai.tui.bridge import subscribe_to_run_events
 
-        orchestrator: OrchestratorLike | None = None
+        def _build(events: RunEvents) -> OrchestratorLike:
+            if self._orchestrator_builder is not None:
+                orchestrator = self._orchestrator_builder(events)
+            else:
+                prepared = prepare_flow_launch(
+                    self.flow,
+                    repo_root=self.togo_app.ddev_app.repo.path,
+                    phase_registry=self.togo_app.phase_registry,
+                    provider_registry=self.togo_app.provider_registry,
+                    runtime_variables=self.runtime_variables,
+                    resume=self.resume,
+                    resume_config=self._resume_config,
+                    resolve_resume=self.togo_app.resolve_resume,
+                )
+                orchestrator = build_orchestrator(prepared, events)
+            self._orchestrator = orchestrator
+            return orchestrator
+
         try:
-            async with asyncio.TaskGroup() as notice_task_group:
-                events = RunEvents(logger=RUN_LOGGER, notice_task_group=notice_task_group)
-                subscribe_to_run_events(events, self.togo_app)
-                if self._orchestrator_builder is not None:
-                    orchestrator = self._orchestrator_builder(events)
-                else:
-                    orchestrator = self._build_real_orchestrator(events)
-                self._orchestrator = orchestrator
-                await orchestrator.run_async()
-            # Let queued notices (including a possible timeout) update the screen first.
-            self.call_later(self._mark_execution_completed)
+            outcome = await run_orchestrator(
+                _build,
+                observe=lambda events: subscribe_to_run_events(events, self.togo_app),
+            )
         except asyncio.CancelledError:
             if self.togo_app.bridge_target is self:
                 self.togo_app.execution_status = ExecutionStatus.IDLE
             raise
-        except Exception as error:
-            # The task group wraps the run failure after cancelling notice handlers.
-            if isinstance(error, ExceptionGroup) and len(error.exceptions) == 1:
-                error = error.exceptions[0]
-            if isinstance(error, CredentialRefreshError) or orchestrator is None or orchestrator.failed_phase is None:
-                self.post_message(ExecutionFailed(error))
         finally:
             if self.togo_app.bridge_target is self:
                 self.togo_app.gateway_login_pending = False
+
+        match outcome.status:
+            case RunOutcomeStatus.SUCCEEDED:
+                # Let queued notices update the screen before marking completed.
+                self.call_later(self._mark_execution_completed)
+            case RunOutcomeStatus.TIMED_OUT:
+                if self.togo_app.bridge_target is self and self.togo_app.execution_status.is_active:
+                    self.togo_app.execution_status = ExecutionStatus.FAILED
+            case RunOutcomeStatus.CANCELLED:
+                if self.togo_app.bridge_target is self and self.togo_app.execution_status.is_active:
+                    self.togo_app.execution_status = ExecutionStatus.IDLE
+            case RunOutcomeStatus.FAILED:
+                error = outcome.error
+                if error is not None and (isinstance(error, CredentialRefreshError) or outcome.failed_phase is None):
+                    self.post_message(ExecutionFailed(error))
 
     def _mark_execution_completed(self) -> None:
         if self.togo_app.bridge_target is self and self.togo_app.execution_status.is_active:
             self.togo_app.execution_status = ExecutionStatus.COMPLETED
 
-    def _build_real_orchestrator(self, events: RunEvents) -> PhaseOrchestrator:
-        """Construct the real PhaseOrchestrator for production use."""
-        from ddev.ai.runtime.orchestrator import PhaseOrchestrator
-        from ddev.ai.tools.fs.file_access_policy import FileAccessPolicy
-
-        write_root = Path(self.togo_app.ddev_app.repo.path)
-        run_root = ai_runs_dir(write_root)
-        if not run_root.resolve().is_relative_to(write_root.resolve()):
-            raise ValueError(f"Refusing to use AI run directory outside repository: {run_root}")
-        run_dir = run_root / flow_slug(self.flow)
-
-        def prepare_run_directory() -> None:
-            if not run_root.resolve().is_relative_to(write_root.resolve()):
-                raise ValueError(f"Refusing to use AI run directory outside repository: {run_root}")
-            if not self.resume:
-                if run_dir.is_symlink():
-                    run_dir.unlink()
-                elif run_dir.exists():
-                    shutil.rmtree(run_dir)
-            run_dir.mkdir(parents=True, exist_ok=True)
-
-        runtime_variables = self.runtime_variables or {}
-        integration = runtime_variables.get("integration")
-        if not isinstance(integration, str):
-            raise ValueError(
-                f"Flow {self.flow.name!r} must declare a required 'integration' input; got {integration!r}"
-            )
-
-        return PhaseOrchestrator(
-            resolved_flow=self.flow,
-            phase_registry=self.togo_app.phase_registry,
-            checkpoint_path=run_dir / "checkpoints.yaml",
-            runtime_variables=runtime_variables,
-            provider_registry=self.togo_app.provider_registry,
-            file_access_policy=FileAccessPolicy(write_root=write_root, integration_name=integration),
-            events=events,
-            resume=self.resume,
-            prepare_run_directory=prepare_run_directory,
-        )
-
-    def _show_route(self, route: RunRoute) -> None:
-        widget = self.query_one("#execution-route", Static)
-        widget.update(route.describe())
+    def _show_startup_diagnostic(self, text: str) -> None:
+        widget = self.query_one("#execution-startup-diagnostic", Static)
+        widget.update(text)
         widget.display = True
 
     # ── Display helpers ──────────────────────────────────────────────────
@@ -395,8 +402,16 @@ class ExecutionScreen(TogoScreen):
                     self._login_interrupted = False
             case GatewayLoginInterrupted():
                 self._login_interrupted = True
-            case RouteSelected(route):
-                self._show_route(route)
+            case RouteSelected(route) if route.fallback_reason:
+                self._show_startup_diagnostic(
+                    f"Using direct access. {route.fallback_reason} AI Gateway model availability was not checked."
+                )
+            case GatewayPreflightFinished(warning=warning) as result if warning is not None:
+                self._show_startup_diagnostic(result.describe())
+            case ModelsSelected(saved_models):
+                self.notify(f"Loaded saved model selection: {', '.join(saved_models)}", timeout=4, markup=False)
+            case ModelSelectionWarning(text):
+                self.notify(text, severity="warning", timeout=4, markup=False)
             case RunTimedOut(error):
                 self.togo_app.execution_status = ExecutionStatus.FAILED
                 detail = f"{error}\n\n{LOGIN_INTERRUPTED_NOTE}" if self._login_interrupted else str(error)
@@ -458,6 +473,9 @@ class ExecutionScreen(TogoScreen):
 
     def on_execution_failed(self, msg: ExecutionFailed) -> None:
         self.togo_app.execution_status = ExecutionStatus.FAILED
+        if isinstance(msg.error, SavedSelectionError):
+            self._show_error_banner(str(msg.error))
+            return
         if isinstance(msg.error, CredentialRefreshError):
             if msg.error.login_cancelled:
                 self._show_error_banner(str(msg.error))

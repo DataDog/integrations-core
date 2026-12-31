@@ -401,4 +401,189 @@ tests:
     tags:
      - "source:LOGS_SOURCE"
     timestamp: 1680869304800
+ -
+  sample: |-
+    {
+      "msg" : "client metadata",
+      "s" : "I",
+      "c" : "NETWORK",
+      "t" : {
+        "$date" : "2025-07-01T10:15:30.045+00:00"
+      },
+      "ctx" : "conn42",
+      "id" : 51800,
+      "attr" : {
+        "remote" : "10.0.0.12:53412",
+        "client" : "conn42",
+        "doc" : {
+          "driver" : {
+            "name" : "PyMongo",
+            "version" : "4.8.0"
+          },
+          "platform" : "CPython 3.12.3.final.0"
+        }
+      }
+    }
+  result:
+    custom:
+      attr:
+        client: "conn42"
+        doc:
+          driver:
+            name: "PyMongo"
+            version: "4.8.0"
+          platform: "CPython 3.12.3.final.0"
+        remote: "10.0.0.12:53412"
+      c: "NETWORK"
+      ctx: "conn42"
+      id: 51800
+      mongo:
+        driver:
+          name: "PyMongo"
+      s: "I"
+      t:
+        $date: "2025-07-01T10:15:30.045+00:00"
+    message: "client metadata"
+    status: "info"
+    tags:
+     - "source:LOGS_SOURCE"
+    timestamp: 1751364930045
+ -
+  sample: |-
+    {
+      "msg" : "Successfully authenticated",
+      "s" : "I",
+      "c" : "ACCESS",
+      "t" : {
+        "$date" : "2025-07-01T10:15:30.123+00:00"
+      },
+      "ctx" : "conn42",
+      "id" : 5286306,
+      "attr" : {
+        "client" : "10.0.0.12:53412",
+        "isSpeculative" : true,
+        "isClusterMember" : false,
+        "mechanism" : "SCRAM-SHA-256",
+        "user" : "appUser",
+        "db" : "admin",
+        "result" : 0,
+        "doc" : {
+          "driver" : {
+            "name" : "PyMongo",
+            "version" : "4.8.0"
+          }
+        }
+      }
+    }
+  result:
+    custom:
+      attr:
+        client: "10.0.0.12:53412"
+        db: "admin"
+        doc:
+          driver:
+            name: "PyMongo"
+            version: "4.8.0"
+        isClusterMember: false
+        isSpeculative: true
+        mechanism: "SCRAM-SHA-256"
+        result: 0
+        user: "appUser"
+      c: "ACCESS"
+      ctx: "conn42"
+      db:
+        instance: "admin"
+        user: "appUser"
+      id: 5286306
+      mongo:
+        auth:
+          mechanism: "SCRAM-SHA-256"
+        driver:
+          name: "PyMongo"
+      s: "I"
+      t:
+        $date: "2025-07-01T10:15:30.123+00:00"
+    message: "Successfully authenticated"
+    status: "info"
+    tags:
+     - "source:LOGS_SOURCE"
+    timestamp: 1751364930123
+ -
+  sample: |-
+    {
+      "msg" : "Authentication failed",
+      "s" : "I",
+      "c" : "ACCESS",
+      "t" : {
+        "$date" : "2021-03-02T08:00:01.500+00:00"
+      },
+      "ctx" : "conn7",
+      "id" : 20249,
+      "attr" : {
+        "mechanism" : "SCRAM-SHA-256",
+        "speculative" : false,
+        "principalName" : "appUser",
+        "authenticationDatabase" : "admin",
+        "remote" : "10.0.0.12:53412",
+        "error" : "AuthenticationFailed: SCRAM authentication failed, storedKey mismatch"
+      }
+    }
+  result:
+    custom:
+      attr:
+        authenticationDatabase: "admin"
+        error: "AuthenticationFailed: SCRAM authentication failed, storedKey mismatch"
+        mechanism: "SCRAM-SHA-256"
+        principalName: "appUser"
+        remote: "10.0.0.12:53412"
+        speculative: false
+      c: "ACCESS"
+      ctx: "conn7"
+      db:
+        instance: "admin"
+        user: "appUser"
+      id: 20249
+      mongo:
+        auth:
+          mechanism: "SCRAM-SHA-256"
+      s: "I"
+      t:
+        $date: "2021-03-02T08:00:01.500+00:00"
+    message: "Authentication failed"
+    status: "info"
+    tags:
+     - "source:LOGS_SOURCE"
+    timestamp: 1614672001500
+ -
+  sample: |-
+    {
+      "msg" : "CMD: drop",
+      "s" : "I",
+      "c" : "COMMAND",
+      "t" : {
+        "$date" : "2021-03-02T08:05:12.250+00:00"
+      },
+      "ctx" : "conn12",
+      "id" : 20332,
+      "attr" : {
+        "namespace" : "appdb.orders"
+      }
+    }
+  result:
+    custom:
+      attr:
+        namespace: "appdb.orders"
+      c: "COMMAND"
+      ctx: "conn12"
+      id: 20332
+      mongo:
+        namespace: "appdb.orders"
+      s: "I"
+      t:
+        $date: "2021-03-02T08:05:12.250+00:00"
+    message: "CMD: drop"
+    status: "info"
+    tags:
+     - "source:LOGS_SOURCE"
+    timestamp: 1614672312250
 

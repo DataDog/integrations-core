@@ -311,7 +311,7 @@ def test_partial_dispatch_failure_surfaces_sibling_url(
     assert result.exit_code != 0, result.output
     assert f'{failing_label} dispatch failed' in result.output
     assert DEFAULT_DISPATCH_HTML_URL in result.output
-    assert 'ddev config set github.token' in result.output
+    assert 'GitHub denied' in result.output
 
 
 def test_both_dispatches_fail_combine_messages(ddev: CliRunner, fake_async_github: FakeAsyncGitHubClient) -> None:
@@ -330,7 +330,7 @@ def test_both_dispatches_fail_combine_messages(ddev: CliRunner, fake_async_githu
     assert 'Both dispatches failed' in result.output
     assert 'Linux:' in result.output
     assert 'Windows:' in result.output
-    assert result.output.count('ddev config set github.token') == 2
+    assert result.output.count('GitHub denied') == 2
 
 
 def test_missing_github_token_aborts(ddev: CliRunner, mocker: MockerFixture, config_file) -> None:

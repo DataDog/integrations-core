@@ -278,7 +278,6 @@ jobs:
         # We remove everything that comes pre-installed via Homebrew to avoid depending on or shipping stuff that
         # comes in the runner through Homebrew to better control what might get shipped in the wheels via `delocate`
         brew remove --force --ignore-dependencies $(brew list --formula)
-        brew install coreutils
 
     - name: Checkout code
       uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

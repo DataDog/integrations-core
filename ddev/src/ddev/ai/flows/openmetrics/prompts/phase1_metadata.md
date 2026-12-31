@@ -21,9 +21,6 @@ The summary above lists every endpoint and the path to each **metrics catalog** 
 2. **Every rename mapping present in the integration package.** There is `metrics.yaml` for
    one endpoint, or one `metrics/<endpoint_name>.yaml` per endpoint when several were inspected.
 
-Use the integration name and metric prefix derived by your standing identity rule. The
-scaffolded directory already exists; list it if you need to confirm the path.
-
 ## One metadata file for the union
 
 There is always exactly one `<integration_name>/metadata.csv`, regardless of endpoint count.
@@ -97,7 +94,7 @@ Then one row per emitted metric. Column rules:
   "failed", "error", "timeout", or "duration". Use `1` (higher is better) or `-1`
   (lower is better) only when the metric has an unambiguous good direction; when in
   doubt, use `0`.
-- **`integration`** — `<prefix>` (the snake_case integration name).
+- **`integration`** — the integration name.
 - **`short_name`**, **`curated_metric`**, **`sample_tags`** — empty.
 
 CSV correctness:
