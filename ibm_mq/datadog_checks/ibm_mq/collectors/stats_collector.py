@@ -48,10 +48,10 @@ class StatsCollector(object):
                     bin_message = queue.get(None, md, gmo)
                 else:
                     bin_message = queue.get()
-                self.log.trace('Stats binary message: %s', bin_message)
+                self.log.trace('Stats message size: %d bytes', len(bin_message))
 
                 message, header = pymqi.PCFExecute.unpack(bin_message)
-                self.log.trace('Stats unpacked message: %s, Stats unpacked header: %s', message, header)
+                self.log.trace('Stats PCF command: %d', header.Command)
 
                 stats = self._get_stats(
                     message,

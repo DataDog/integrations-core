@@ -2,8 +2,10 @@
 # All rights reserved
 # Licensed under a 3-clause BSD style license (see LICENSE)
 
+import logging
 from collections.abc import Callable
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from typing import Any
 from unittest.mock import Mock
 
@@ -11,6 +13,7 @@ import pymqi
 import pytest
 from pymqi import CMQC, CMQCFC
 
+from datadog_checks.base.log import TRACE_LEVEL, CheckLoggingAdapter
 from datadog_checks.base.stubs.aggregator import AggregatorStub
 from datadog_checks.ibm_mq import IbmMqCheck
 from datadog_checks.ibm_mq.collectors import stats_collector
@@ -64,3 +67,27 @@ def test_collect_consecutive_statistics_messages(
 
     for value in (3, 5):
         aggregator.assert_metric('ibm_mq.stats.queue.q_max_depth', value=value, count=1)
+
+
+@pytest.mark.unit
+def test_trace_logs_statistics_metadata_only(
+    get_check: Callable[[dict[str, Any]], IbmMqCheck],
+    instance: dict[str, Any],
+    monkeypatch: pytest.MonkeyPatch,
+    caplog: pytest.LogCaptureFixture,
+):
+    instance['convert_endianness'] = True
+    check = get_check(instance)
+    message = (Path(__file__).with_name('fixtures') / 'statistics_queue.data').read_bytes()
+    get = Mock(side_effect=[message, pymqi.MQMIError(CMQC.MQCC_FAILED, CMQC.MQRC_NO_MSG_AVAILABLE)])
+    monkeypatch.setattr(stats_collector, 'Queue', Mock(return_value=Mock(get=get)))
+    logger = logging.getLogger(__name__)
+    check.stats_collector.log = CheckLoggingAdapter(logger)
+
+    with caplog.at_level(TRACE_LEVEL, logger=logger.name):
+        check.stats_collector.collect(Mock(), None)
+
+    assert [record.getMessage() for record in caplog.records if record.levelno == TRACE_LEVEL] == [
+        f'Stats message size: {len(message)} bytes',
+        f'Stats PCF command: {CMQCFC.MQCMD_STATISTICS_Q}',
+    ]

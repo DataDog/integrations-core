@@ -1,1 +1,1 @@
-Honor `convert_endianness` when collecting statistics from IBM MQ queue managers that use a different byte order than the Agent.
+Honor `convert_endianness` for cross-endian IBM MQ statistics and omit record contents from TRACE logs.
