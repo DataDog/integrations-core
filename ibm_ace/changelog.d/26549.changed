@@ -1,0 +1,1 @@
+Subscribe to ACE statistics at MQ SubLevel 1 instead of 0, which stops SubLevel 0 subscribers on the same queue manager, including earlier versions of this integration, from receiving statistics.

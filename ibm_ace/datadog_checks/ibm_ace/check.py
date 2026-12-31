@@ -1,12 +1,14 @@
 # (C) Datadog, Inc. 2022-present
 # All rights reserved
 # Licensed under a 3-clause BSD style license (see LICENSE)
+import threading
+
 import pymqi
 
 from datadog_checks.base import AgentCheck
 
 from .config_models import ConfigMixin
-from .subscription import FlowMonitoringSubscription, ResourceStatisticsSubscription
+from .subscription import FlowMonitoringSubscription, ResourceStatisticsSubscription, is_fatal_connection_error
 
 
 class IbmAceCheck(AgentCheck, ConfigMixin):
@@ -19,17 +21,50 @@ class IbmAceCheck(AgentCheck, ConfigMixin):
         self._connection_options = None
         self._queue_manager = None
         self._subscriptions = None
+        # Guards `_running` and `_cancelled`.
+        self._state_lock = threading.Lock()
+        self._running = False
+        self._cancelled = False
 
         self.check_initializations.append(self.initialize_config)
         self.check_initializations.append(self.set_up_subscriptions)
 
     def check(self, _):
+        with self._state_lock:
+            if self._cancelled:
+                return
+            self._running = True
+
         try:
             for subscription in self._subscriptions:
                 subscription.collect()
+        except pymqi.MQMIError as e:
+            if is_fatal_connection_error(e):
+                # The others share the unusable connection.
+                for other in self._subscriptions:
+                    if other is not subscription:
+                        other.report_connection_error(e)
+
+                self.log.warning('MQ connection no longer usable (%s); will reconnect on the next run.', e)
+                self.disconnect(reset_pacing=True)
+            raise
         finally:
-            if not self.config.persist_connections:
-                self.disconnect()
+            self._end_run()
+
+    def _end_run(self) -> None:
+        # Disconnect before clearing `_running`, so that `cancel` never uses the connection during a run.
+        with self._state_lock:
+            cancelled = self._cancelled
+        disconnect = not self.config.persist_connections or cancelled
+        if disconnect:
+            self.disconnect()
+
+        with self._state_lock:
+            self._running = False
+            # `cancel` was called after the check above.
+            disconnect = not disconnect and self._cancelled
+        if disconnect:
+            self.disconnect()
 
     def initialize_config(self):
         tags = [f'mq_server:{self.config.mq_server}', f'mq_port:{self.config.mq_port}']
@@ -46,7 +81,13 @@ class IbmAceCheck(AgentCheck, ConfigMixin):
         cd.TransportType = pymqi.CMQC.MQXPT_TCP
         cd.Version = getattr(pymqi.CMQC, f'MQCD_VERSION_{self.config.mqcd_version}')
 
-        self._connection_options = {'cd': cd, 'user': self.config.mq_user, 'password': self.config.mq_password}
+        self._connection_options = {
+            'cd': cd,
+            'user': self.config.mq_user,
+            'password': self.config.mq_password,
+            # Otherwise the handle is bound to the connecting thread and fails with MQRC_HCONN_ERROR (2018) elsewhere.
+            'opts': pymqi.CMQC.MQCNO_HANDLE_SHARE_BLOCK,
+        }
 
         if self.config.tls_auth:
             cd.SSLCipherSpec = self.config.tls_cipher_spec.encode('utf-8')
@@ -86,14 +127,23 @@ class IbmAceCheck(AgentCheck, ConfigMixin):
 
         return self._queue_manager
 
-    def disconnect(self):
-        for subscription in self._subscriptions:
-            subscription.disconnect()
+    def disconnect(self, reset_pacing: bool = False) -> None:
+        for subscription in self._subscriptions or ():
+            subscription.disconnect(reset_pacing=reset_pacing)
 
-        if self._queue_manager is not None:
+        queue_manager, self._queue_manager = self._queue_manager, None
+        if queue_manager is not None:
             self.log.debug('Closing queue manager connection.')
-            self._queue_manager.disconnect()
-            self._queue_manager = None
+            try:
+                queue_manager.disconnect()
+            except Exception as e:
+                self.log.debug('Ignoring error closing queue manager connection: %s', e)
 
     def cancel(self):
-        self.disconnect()
+        # Called from another thread and must not block: a run in progress disconnects when it ends.
+        with self._state_lock:
+            self._cancelled = True
+            running = self._running
+
+        if not running:
+            self.disconnect()
