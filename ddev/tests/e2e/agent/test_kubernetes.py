@@ -3,6 +3,7 @@
 # Licensed under a 3-clause BSD style license (see LICENSE)
 import json
 import subprocess
+from unittest.mock import MagicMock
 
 import pytest
 
@@ -109,7 +110,7 @@ def exec_command_indices(calls: list[list[str]], expected: list[str]) -> list[in
     ]
 
 
-def find_exec_command(calls: list[list[str]], expected: list[str], *, prefix: bool = False) -> int:
+def find_exec_command(calls: list[list[str]], expected: list[str]) -> int:
     matches = []
     for index, command in enumerate(calls):
         if 'exec' not in command or '--' not in command:
@@ -117,8 +118,7 @@ def find_exec_command(calls: list[list[str]], expected: list[str], *, prefix: bo
 
         separator = command.index('--')
         payload = command[separator + 1 :]
-        matches_expected = payload[: len(expected)] == expected if prefix else payload == expected
-        if not matches_expected:
+        if payload != expected:
             continue
 
         kubectl_args = command[:separator]
@@ -283,13 +283,14 @@ def test_rejects_unsupported_options_before_creating_resources(agent, run_comman
     run_command.assert_not_called()
 
 
-def agent_container_command(run_command) -> list[str]:
+def agent_container_command(run_command: MagicMock) -> list[str]:
     create_call = next(call for call in run_command.call_args_list if call.args[0][-3:] == ['create', '-f', '-'])
     items = json.loads(create_call.kwargs['input'])['items']
     stateful_set = next(item for item in items if item['kind'] == 'StatefulSet')
     return stateful_set['spec']['template']['spec']['containers'][0]['command']
 
 
+@pytest.mark.requires_unix
 def test_container_command_given_unprepared_container_waits_before_image_entrypoint(agent, run_command, temp_dir):
     agent.start(agent_build='', local_packages={}, env_vars={})
     shell, option, script = agent_container_command(run_command)
@@ -312,7 +313,7 @@ def test_container_command_given_unprepared_container_waits_before_image_entrypo
     assert stdout == b'started\n'
 
 
-def test_start_given_agent_exit_during_startup_reports_previous_logs(agent, app, mocker, run_command):
+def test_start_given_agent_exit_during_startup_reports_previous_logs(agent, run_command):
     respond = run_command.side_effect
 
     def run(command, **kwargs):
@@ -327,6 +328,27 @@ def test_start_given_agent_exit_during_startup_reports_previous_logs(agent, app,
         agent.start(agent_build='', local_packages={}, env_vars={})
 
     assert '--previous' in command_calls(run_command)[-1]
+
+
+def test_start_given_agent_exit_before_container_replacement_reports_current_logs(agent, run_command):
+    respond = run_command.side_effect
+
+    def run(command, **kwargs):
+        # The exited container is still the current one, so it has no previous logs yet.
+        if command[-2:] == ['agent', 'status'] or command[-3:] == ['test', '-f', TEST_PREPARED_MARKER]:
+            return subprocess.CompletedProcess(command, 1)
+        if '--previous' in command:
+            return subprocess.CompletedProcess(command, 1)
+        return respond(command, **kwargs)
+
+    run_command.side_effect = run
+
+    with pytest.raises(RuntimeError, match='may have restarted'):
+        agent.start(agent_build='', local_packages={}, env_vars={})
+
+    last_command = command_calls(run_command)[-1]
+    assert 'logs' in last_command
+    assert '--previous' not in last_command
 
 
 def test_rejects_non_kind_context_before_inspecting_cluster(agent, app, mocker):

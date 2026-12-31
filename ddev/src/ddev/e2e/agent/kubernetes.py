@@ -33,7 +33,7 @@ CONTAINER_COMMAND = ['sh', '-c', f'until [ -f {PREPARED_MARKER} ]; do sleep 1; d
 class KubernetesAgent(AgentInterface):
     """Run the E2E Agent in a disposable, fixture-owned Kubernetes cluster.
 
-    The backend currently supports clusters provisioned by ``kind_run``. It requires
+    The backend currently supports clusters provisioned by `kind_run`. It requires
     exactly one schedulable node and runs one Agent pod in the cluster.
 
     Packages and configuration live in the container filesystem, so every new container has to be
@@ -383,7 +383,9 @@ class KubernetesAgent(AgentInterface):
     def _require_prepared(self) -> None:
         process = self._exec(['test', '-f', PREPARED_MARKER], check=False)
         if process.returncode:
-            self._show_logs(previous=True)
+            # Until the replacement starts, the exited container is still the current one.
+            if self._show_logs(previous=True).returncode:
+                self._show_logs()
             raise RuntimeError(
                 'The Kubernetes Agent container is no longer prepared and may have restarted. '
                 'If the environment is still running, prepare a new one with `ddev env reload`.'
@@ -451,11 +453,11 @@ class KubernetesAgent(AgentInterface):
             check=True,
         )
 
-    def _show_logs(self, *, check: bool = False, previous: bool = False) -> None:
+    def _show_logs(self, *, check: bool = False, previous: bool = False) -> subprocess.CompletedProcess:
         args = ['logs', '--namespace', self._namespace, f'pod/{POD_NAME}', '--container', CONTAINER_NAME]
         if previous:
             args.append('--previous')
-        self._kubectl(args, check=check)
+        return self._kubectl(args, check=check)
 
     def show_logs(self) -> None:
         self._show_logs(check=True)
