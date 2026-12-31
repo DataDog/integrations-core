@@ -122,13 +122,14 @@ route matches.
 - To use `tls_verify_proxy` with httpx2, configure the HTTPS proxy explicitly rather than relying on environment
   discovery. It verifies the proxy with system trust independently of origin verification.
 
-### HTTP rollout telemetry
+### HTTP telemetry
 
-On an Agent with the rollout telemetry sink, set `http_rollout_telemetry: true` in `init_config` to enroll a check's
-instances. An instance can opt in or override the default with `http_rollout_telemetry: true` or `false`. The setting
-is off by default and applies to both legacy Requests and backend-neutral clients built by
-`AgentCheck.create_http_client()`, including `self.http`. It does not change backend selection or enable fallback.
-Clients built outside that factory are not enrolled automatically. An Agent without the sink ignores the flag.
+HTTP telemetry helps troubleshoot check HTTP requests, including during the experimental httpx2 rollout. On an Agent
+with the HTTP telemetry sink, set `http_telemetry: true` in `init_config` to enroll a check's instances. An instance can
+opt in or override the default with `http_telemetry: true` or `false`. The setting is off by default and applies to both
+legacy Requests and backend-neutral clients built by `AgentCheck.create_http_client()`, including `self.http`. It does
+not change backend selection or enable fallback. Clients built outside that factory are not enrolled automatically.
+An Agent without the sink ignores the flag.
 
 The sink receives counter increments for each client attempt (`requests`, `httpx2`, `requests_fallback`), for each
 finished logical request (only its final path), and for accepted or rejected native client initialization. A recovered

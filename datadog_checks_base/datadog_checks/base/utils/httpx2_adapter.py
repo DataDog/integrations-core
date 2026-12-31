@@ -28,7 +28,7 @@ from urllib3.util import parse_url
 from datadog_checks.base.config import is_affirmative
 from datadog_checks.base.errors import ConfigurationError
 
-from ._http_telemetry import HTTPAttempt, HTTPRolloutTelemetry, request_error_outcome
+from ._http_telemetry import HTTPAttempt, HTTPTelemetry, request_error_outcome
 from .headers import get_header, set_header
 from .http import (
     DEFAULT_AIA_CHASING_MAX_DEPTH,
@@ -501,9 +501,9 @@ class HTTPX2Wrapper:
         tls_server_name: str | None = None,
         tls_verify_proxy: bool = False,
         tls_client_cert_error: type[Exception] | None = None,
-        _rollout_telemetry: HTTPRolloutTelemetry | None = None,
+        _telemetry: HTTPTelemetry | None = None,
     ) -> None:
-        self._rollout_telemetry = _rollout_telemetry
+        self._telemetry = _telemetry
         config = resolve_http_config(instance, init_config, remapper)
         for unsupported, active in (
             ('auth_token', config['auth_token'] is not None),
@@ -758,7 +758,7 @@ class HTTPX2Wrapper:
 
                     request.extensions['trace'] = trace
                 started = monotonic()
-                attempt = HTTPAttempt(self._rollout_telemetry, 'httpx2') if self._rollout_telemetry else None
+                attempt = HTTPAttempt(self._telemetry, 'httpx2') if self._telemetry else None
                 try:
                     with _translate_errors():
                         try:

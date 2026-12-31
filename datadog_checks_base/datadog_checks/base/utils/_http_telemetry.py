@@ -33,7 +33,7 @@ def request_error_outcome(error: Exception) -> str:
     return 'request_error'
 
 
-class HTTPRolloutTelemetry:
+class HTTPTelemetry:
     def __init__(self, sink: Sink, name: str, check_module: str) -> None:
         self._sink = sink
         # Do not use config-supplied aliases or custom-check names. Agent verifies the package against its own catalog.
@@ -58,7 +58,7 @@ class HTTPRolloutTelemetry:
 class HTTPAttempt:
     """Finish one backend attempt; only the serving backend finishes the logical request."""
 
-    def __init__(self, telemetry: HTTPRolloutTelemetry, path: BackendPath) -> None:
+    def __init__(self, telemetry: HTTPTelemetry, path: BackendPath) -> None:
         self._telemetry = telemetry
         self._path = path
         self._finished = False

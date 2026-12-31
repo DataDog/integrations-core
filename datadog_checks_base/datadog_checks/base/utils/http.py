@@ -33,7 +33,7 @@ from datadog_checks.base.errors import ConfigurationError
 from datadog_checks.base.utils import _http_utils
 
 from . import requests_adapter
-from ._http_telemetry import HTTPAttempt, HTTPRolloutTelemetry, request_error_outcome
+from ._http_telemetry import HTTPAttempt, HTTPTelemetry, request_error_outcome
 from .common import ensure_bytes, ensure_unicode
 from .headers import get_default_headers, update_headers
 from .headers import get_header as get_header_value
@@ -659,8 +659,8 @@ class RequestsWrapper(object):
     __slots__ = (
         '_agnostic',
         '_auth_token_validator',
-        '_rollout_telemetry',
         '_session',
+        '_telemetry',
         '_trust_env',
         '_https_adapters',
         '_tls_server_name',
@@ -698,9 +698,9 @@ class RequestsWrapper(object):
         tls_client_cert_error: type[Exception] | None = None,
         tls_server_fingerprint: str | None = None,
         auth_token_validator: Callable[[Any], None] | None = None,
-        _rollout_telemetry: HTTPRolloutTelemetry | None = None,
+        _telemetry: HTTPTelemetry | None = None,
     ):
-        self._rollout_telemetry = _rollout_telemetry
+        self._telemetry = _telemetry
         if tls_server_fingerprint is not None and not re.fullmatch(r'[0-9a-fA-F]{40}', tls_server_fingerprint):
             raise ValueError('TLS server fingerprint must contain 40 hexadecimal digits')
         self._tls_server_fingerprint = tls_server_fingerprint
@@ -923,7 +923,7 @@ class RequestsWrapper(object):
                 self._mount_https_adapter(session, ChainMap(get_tls_config_from_options(new_options), self.tls_config))
             request_method = getattr(session, method)
 
-            attempt = HTTPAttempt(self._rollout_telemetry, 'requests') if self._rollout_telemetry else None
+            attempt = HTTPAttempt(self._telemetry, 'requests') if self._telemetry else None
             try:
                 if self.auth_token_handler:
                     try:
@@ -1216,7 +1216,7 @@ def create_http_client(
     tls_client_cert_error: type[Exception] | None = None,
     tls_server_fingerprint: str | None = None,
     auth_token_validator: Callable[[Any], None] | None = None,
-    _rollout_telemetry: HTTPRolloutTelemetry | None = None,
+    _telemetry: HTTPTelemetry | None = None,
 ) -> HTTPClient:
     """Create an HTTP client from integration settings.
 
@@ -1265,14 +1265,14 @@ def create_http_client(
                 tls_server_name=tls_server_name,
                 tls_verify_proxy=tls_verify_proxy,
                 tls_client_cert_error=tls_client_cert_error,
-                _rollout_telemetry=_rollout_telemetry,
+                _telemetry=_telemetry,
             )
         except ConfigurationError:
-            if _rollout_telemetry is not None:
-                _rollout_telemetry.emit('opt_ins', '', 'rejected')
+            if _telemetry is not None:
+                _telemetry.emit('opt_ins', '', 'rejected')
             raise
-        if _rollout_telemetry is not None:
-            _rollout_telemetry.emit('opt_ins', '', 'accepted')
+        if _telemetry is not None:
+            _telemetry.emit('opt_ins', '', 'accepted')
         return client
 
     return RequestsWrapper(
@@ -1287,7 +1287,7 @@ def create_http_client(
         tls_client_cert_error=tls_client_cert_error,
         tls_server_fingerprint=tls_server_fingerprint,
         auth_token_validator=auth_token_validator,
-        _rollout_telemetry=_rollout_telemetry,
+        _telemetry=_telemetry,
     )
 
 

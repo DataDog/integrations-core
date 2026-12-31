@@ -28,7 +28,7 @@ class NeutralCheck(AgentCheck):
 
 @pytest.fixture
 def sink(mocker: MockerFixture):
-    return mocker.patch.object(datadog_agent, 'emit_http_rollout_telemetry', create=True)
+    return mocker.patch.object(datadog_agent, 'emit_http_telemetry', create=True)
 
 
 @pytest.mark.parametrize(
@@ -37,7 +37,7 @@ def sink(mocker: MockerFixture):
 def test_enabled_control_and_native_use_same_attempt_rules(check_class, backend: str, endpoint: str, sink):
     check = check_class(
         'synthetic_http',
-        {'http_rollout_telemetry': True},
+        {'http_telemetry': True},
         [
             {
                 'skip_proxy': True,
@@ -71,7 +71,7 @@ def test_fallback_does_not_enable_collection_and_counts_both_paths_when_enabled(
 ):
     config = {'skip_proxy': True, 'allow_redirects': False, 'http_backend': 'httpx2'}
     if enabled is not None:
-        config['http_rollout_telemetry'] = enabled
+        config['http_telemetry'] = enabled
     mocker.patch.object(socket, 'create_connection', side_effect=ConnectionRefusedError(errno.ECONNREFUSED, 'fixture'))
     check = NeutralCheck('synthetic_http', {}, [config])
     with closing(check.http) as client:
@@ -95,7 +95,7 @@ def test_fallback_failure_records_one_logical_failure(sink, mocker: MockerFixtur
     check = NeutralCheck(
         'synthetic_http',
         {},
-        [{'skip_proxy': True, 'allow_redirects': False, 'http_backend': 'httpx2', 'http_rollout_telemetry': True}],
+        [{'skip_proxy': True, 'allow_redirects': False, 'http_backend': 'httpx2', 'http_telemetry': True}],
     )
     with closing(check.http) as client, pytest.raises(requests.ConnectTimeout):
         client.get('http://127.0.0.1:1')
@@ -112,7 +112,7 @@ def test_rejected_opt_in_has_no_attempts_and_unknown_name_is_bucketed(sink):
     check = NeutralCheck(
         'customer-instance-identifier',
         {},
-        [{'http_backend': 'httpx2', 'tls_use_host_header': True, 'http_rollout_telemetry': True}],
+        [{'http_backend': 'httpx2', 'tls_use_host_header': True, 'http_telemetry': True}],
     )
     with pytest.raises(ConfigurationError, match='tls_use_host_header'):
         _ = check.http
@@ -122,9 +122,7 @@ def test_rejected_opt_in_has_no_attempts_and_unknown_name_is_bucketed(sink):
 @pytest.mark.parametrize('backend', ['requests', 'httpx2'])
 @pytest.mark.parametrize('consumption', ['complete', 'close', 'failure', 'buffered-failure'])
 def test_body_outcome_finishes_telemetry_once(backend: str, consumption: str, endpoint: str, sink):
-    check = NeutralCheck(
-        'synthetic_http', {}, [{'http_backend': backend, 'skip_proxy': True, 'http_rollout_telemetry': True}]
-    )
+    check = NeutralCheck('synthetic_http', {}, [{'http_backend': backend, 'skip_proxy': True, 'http_telemetry': True}])
     timeout = (0.5, 0.1)
     with closing(check.http) as client:
         sink.reset_mock()
@@ -148,9 +146,7 @@ def test_body_outcome_finishes_telemetry_once(backend: str, consumption: str, en
 
 
 def test_instance_can_disable_inherited_telemetry(sink, endpoint: str):
-    check = NeutralCheck(
-        'synthetic_http', {'http_rollout_telemetry': True}, [{'skip_proxy': True, 'http_rollout_telemetry': False}]
-    )
+    check = NeutralCheck('synthetic_http', {'http_telemetry': True}, [{'skip_proxy': True, 'http_telemetry': False}])
     with closing(check.http) as client:
         assert client.get(endpoint).status_code == 200
     sink.assert_not_called()
@@ -159,9 +155,7 @@ def test_instance_can_disable_inherited_telemetry(sink, endpoint: str):
 def test_sink_failure_does_not_mask_original_error(sink, mocker: MockerFixture):
     sink.side_effect = RuntimeError('telemetry unavailable')
     mocker.patch.object(socket, 'create_connection', side_effect=ConnectionRefusedError(errno.ECONNREFUSED, 'fixture'))
-    check = NeutralCheck(
-        'synthetic_http', {}, [{'skip_proxy': True, 'http_backend': 'httpx2', 'http_rollout_telemetry': True}]
-    )
+    check = NeutralCheck('synthetic_http', {}, [{'skip_proxy': True, 'http_backend': 'httpx2', 'http_telemetry': True}])
     with closing(check.http) as client, pytest.raises(HTTPClientConnectionError):
         client.get('http://127.0.0.1:1')
     assert sink.call_count == 3
