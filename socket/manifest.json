@@ -11,7 +11,23 @@
     "changelog": "CHANGELOG.md",
     "description": "Monitor Socket supply chain alerts, pull request scans, and audit activity.",
     "title": "Socket",
-    "media": [],
+    "media": [
+      {
+        "caption": "Socket Overview",
+        "image_url": "images/socket_overview_part1.png",
+        "media_type": "image"
+      },
+      {
+        "caption": "Socket Overview (Part 2)",
+        "image_url": "images/socket_overview_part2.png",
+        "media_type": "image"
+      },
+      {
+        "caption": "Socket Overview (Part 3)",
+        "image_url": "images/socket_overview_part3.png",
+        "media_type": "image"
+      }
+    ],
     "classifier_tags": [
       "Category::Log Collection",
       "Category::Security",
