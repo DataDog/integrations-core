@@ -1,0 +1,34 @@
+{
+  "supported_auth_methods": [
+    {
+      "auth_name": "API token",
+      "bearer_token": {
+        "password_setting": {
+          "key": "api_token",
+          "label": "API Token",
+          "help": "A Socket API token with the audit-log:list scope, from Settings > API Tokens.",
+          "editable": true,
+          "required": true,
+          "password": {}
+        }
+      }
+    }
+  ],
+  "additional_config_fields": [
+    {
+      "key": "organization_name",
+      "label": "Organization Name",
+      "help": "The Socket organization name, as in socket.dev/dashboard/org/<name>.",
+      "editable": true,
+      "required": true,
+      "text": {
+        "pattern": "^[A-Za-z0-9][A-Za-z0-9_.-]*$"
+      }
+    }
+  ],
+  "dataflow_config": [
+    {
+      "dataflow_id": "socket-audit-logs"
+    }
+  ]
+}

@@ -1,0 +1,3601 @@
+{
+  "title": "Socket Overview",
+  "description": "## Socket\n\nThis dashboard provides an overview of your Socket organization: supply chain alerts, pull request scans, and the audit log, with Cloud SIEM signals.\n\nClone this template to make changes and add your own graphs and widgets.",
+  "widgets": [
+    {
+      "id": 6335180328814159,
+      "definition": {
+        "title": "",
+        "title_align": "left",
+        "show_title": true,
+        "type": "group",
+        "layout_type": "ordered",
+        "widgets": [
+          {
+            "id": 4193519856598387,
+            "definition": {
+              "type": "image",
+              "url": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9Ii0zLjUgMi4yMjEgMTAwLjkzIDMyLjI3OSIgZmlsbC1ydWxlPSJub256ZXJvIiBjbGlwLXJ1bGU9ImV2ZW5vZGQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIHN0cm9rZS1taXRlcmxpbWl0PSIyIiByb2xlPSJpbWciIGFyaWEtbGFiZWw9IlNvY2tldCI+PGRlZnM+PGxpbmVhckdyYWRpZW50IGlkPSJzb2NrZXQtYnJhbmQtZ3JhZGllbnQiIHgxPSIwIiB5MT0iMCIgeDI9IjEiIHkyPSIwIj48c3RvcCBvZmZzZXQ9IjAlIiBzdG9wLWNvbG9yPSIjZjBhIi8+PHN0b3Agb2Zmc2V0PSIxMDAlIiBzdG9wLWNvbG9yPSIjOGM1MGZmIi8+PC9saW5lYXJHcmFkaWVudD48L2RlZnM+PHBhdGggZGF0YS1zb2NrZXQtbGF5ZXI9InNoaWVsZCIgZmlsbD0idXJsKCNzb2NrZXQtYnJhbmQtZ3JhZGllbnQpIiBkPSJNMTguNDQgOC44NGMuNDYuMTYuNzYuNi43NiAxLjEtLjA0IDMuNTguMjMgOC42My0uMzggMTAuODgtMS4wNCA0LjUtNC40MiA4LjQtOC44IDEwLjFhMS4yIDEuMiAwIDAgMS0uODQgMEM0LjUyIDI5LjE1LjkyIDI0LjczLjE4IDE5LjhjLS4wNi0uMzEtLjEtLjY3LS4xMy0uOTgtLjA0LS4yLS4wNS0xLjE0LS4wNS01LjE3VjkuOTFhMS4xNSAxLjE1IDAgMCAxIC43Ni0xLjA3YzIuOC0xLjAyIDUuMzgtMS45MyA4LjItMi45NmwuMjQtLjFxLjM4LS4xMi43NyAwbDIuMjQuODF6Ii8+PHBhdGggZGF0YS1zb2NrZXQtbGF5ZXI9ImJvbHQiIGZpbGw9IiNmZmYiIGQ9Ik05Ljg5IDkuNTRjLjE5LS4zMi42Ny0uMTguNjcuMTl2NS44NWMwIC4yNS4yLjQ1LjQ2LjQ1aDIuNzNjLjI5IDAgLjQ2LjMxLjMxLjU2bC00LjkgOC4wNGMtLjIuMzEtLjY4LjE3LS42OC0uMlYxOC42YS40Ni40NiAwIDAgMC0uNDYtLjQ2SDUuM2EuMzcuMzcgMCAwIDEtLjMxLS41NXoiLz48ZyBkYXRhLXNvY2tldC1sYXllcj0idGV4dCI+PHBhdGggZmlsbD0iIzFhMTMzOCIgZD0iTTI2LjY5IDIzLjc0YS4yLjIgMCAwIDEgLjAzLS4yNGwyLjIxLTEuODVhLjIuMiAwIDAgMSAuMjguMDRjLjggMS4wOCAyLjEgMS43MSAzLjMzIDEuNzEgMS4yOCAwIDIuMTMtLjYzIDIuMTMtMS41NCAwLS45LS42NS0xLjUzLTIuMjItMi4wN2wtMS4zNC0uNDdjLTIuNTYtLjktMy45My0yLjM4LTMuOTMtNC41NSAwLTMgMi4yOS00Ljc4IDUuMzktNC43OCAxLjkgMCAzLjU2LjY0IDQuOSAyLjA3YS4yLjIgMCAwIDEgMCAuMjVsLTEuOSAxLjk1YS4yLjIgMCAwIDEtLjI3IDBjLS43NC0uODItMS42OC0xLjIyLTIuNzEtMS4yMi0xLjEgMC0yLjEzLjQ3LTIuMTMgMS40MSAwIC45Ny43OCAxLjQgMi40NiAybDEuMjguNDdjMi4zNC44NSAzLjggMi4zMyAzLjggNC43My0uMDMgMi44NS0yLjMgNC44LTUuNiA0LjgtMi40NiAwLTQuNTUtMS4wNC01LjcxLTIuNzEiLz48cGF0aCBmaWxsPSIjMWExMzM4IiBkPSJNNTAuNjcgMjAuNThjMCAzLjI3LTIuNjUgNS44NS01LjkgNS44NXMtNS45LTIuNTgtNS45LTUuODUgMi42NS01Ljg2IDUuOS01Ljg2IDUuOSAyLjU4IDUuOSA1Ljg2bS04LjcgMGMwIDEuNzIgMS4xOSAyLjk4IDIuOCAyLjk4IDEuNjIgMCAyLjc4LTEuMjYgMi43OC0yLjk4cy0xLjE2LTIuOTktMi43OC0yLjk5LTIuOCAxLjI2LTIuOCAyLjk5Ii8+PHBhdGggZmlsbD0iIzFhMTMzOCIgZD0iTTYyLjYgMjMuMTJhLjIuMiAwIDAgMSAuMDcuMjRjLTEgMS44NC0yLjk2IDMuMDctNS4yMyAzLjA3LTMuMzIgMC01Ljk0LTIuNDctNS45NC01Ljg1czIuNjItNS44NiA1Ljk0LTUuODZjMi4yNyAwIDQuMjQgMS4yMyA1LjIzIDMuMDhhLjIuMiAwIDAgMS0uMDcuMjRsLTIuMzQgMS4yNWEuMi4yIDAgMCAxLS4yNi0uMDhjLS40OC0uOTQtMS40LTEuNjItMi41Ni0xLjYyLTEuNjIgMC0yLjg1IDEuMjYtMi44NSAyLjk5czEuMjMgMi45OCAyLjg1IDIuOThjMS4xNiAwIDIuMDgtLjY4IDIuNTYtMS42MmEuMi4yIDAgMCAxIC4yNi0uMDh6Ii8+PHBhdGggZmlsbD0iIzFhMTMzOCIgZD0iTTY0IDI2LjE4YS4yLjIgMCAwIDEtLjE4LS4xOFY5LjU0cS4wMS0uMTYuMTgtLjE4aDIuNzFxLjE2LjAxLjE4LjE4djkuMDdjMCAuMTcuMjEuMjUuMzIuMTJsMy4yNi0zLjdhLjIuMiAwIDAgMSAuMTQtLjA2aDMuMjFjLjE2IDAgLjI0LjE5LjE0LjNsLTQuMDcgNC42M2EuMi4yIDAgMCAwIDAgLjI0bDUuMSA1Ljc0YS4xOC4xOCAwIDAgMS0uMTQuM2gtMy4zYS4yLjIgMCAwIDEtLjE0LS4wNmwtNC4yLTQuNzRhLjE4LjE4IDAgMCAwLS4zMi4xMlYyNnEtLjAxLjE3LS4xOC4xOHoiLz48cGF0aCBmaWxsPSIjMWExMzM4IiBkPSJNNzMuOTcgMjAuNThjMC0zLjMyIDIuNDktNS44NiA1LjktNS44NiAyLjkzIDAgNS41MSAxLjg5IDUuNTEgNS41MiAwIC4yNCAwIC41LS4wMy44OWEuMi4yIDAgMCAxLS4xOC4xNmgtOC4wMmEuMTcuMTcgMCAwIDAtLjE3LjJjLjI3IDEuMzggMS41NCAyLjE0IDIuOTUgMi4xNCAxLjMgMCAyLjI2LS41NyAyLjc4LTEuMjZhLjIuMiAwIDAgMSAuMjctLjA0bDIgMS40OGEuMi4yIDAgMCAxIC4wMy4yNWMtMS4wNSAxLjQyLTIuODIgMi4zNy01LjEgMi4zNy0zLjM0IDAtNS45NC0yLjMxLTUuOTQtNS44NW01LjgtMy4zMmMtMS4wOCAwLTIuMjguNTItMi42NSAxLjczLS4wNC4xMS4wNS4yMi4xNy4yMmg0LjhjLjExIDAgLjItLjEuMTctLjIyLS4zNS0xLjE3LTEuNC0xLjczLTIuNDgtMS43MyIvPjxwYXRoIGZpbGw9IiMxYTEzMzgiIGQ9Ik05My45MyAyNS45NHEwIC4xMy0uMTIuMTdjLS40Ny4xMy0xLjA1LjItMS44My4yLTIuMzcgMC00LjI4LTEuMzItNC4yOC00LjA1di00LjQycS0uMDItLjE2LS4xOC0uMThoLTEuOWEuMi4yIDAgMCAxLS4xOS0uMTh2LTIuMzNxLjAyLS4xNy4xOS0uMThoMS45cS4xNy0uMDIuMTgtLjE4di0yLjc1cS4wMS0uMTcuMTgtLjE5aDIuN3EuMTguMDEuMi4xOXYyLjc1cS4wMS4xNi4xNy4xOGgyLjhxLjE2LjAyLjE4LjE4djIuMzNxLS4wMi4xNi0uMTguMThoLTIuOHEtLjE3LjAxLS4xOC4xOHYzLjgxYzAgMS4zNy41OSAxLjkgMS45IDEuOXEuNTggMCAxLjAxLS4xMWMuMTMtLjA0LjI1LjA1LjI1LjE4eiIvPjwvZz48L3N2Zz4K",
+              "url_dark_theme": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9Ii0zLjUgMi4yMjEgMTAwLjkzIDMyLjI3OSIgZmlsbC1ydWxlPSJub256ZXJvIiBjbGlwLXJ1bGU9ImV2ZW5vZGQiIHN0cm9rZS1saW5lam9pbj0icm91bmQiIHN0cm9rZS1taXRlcmxpbWl0PSIyIiByb2xlPSJpbWciIGFyaWEtbGFiZWw9IlNvY2tldCI+PGRlZnM+PGxpbmVhckdyYWRpZW50IGlkPSJzb2NrZXQtYnJhbmQtZ3JhZGllbnQiIHgxPSIwIiB5MT0iMCIgeDI9IjEiIHkyPSIwIj48c3RvcCBvZmZzZXQ9IjAlIiBzdG9wLWNvbG9yPSIjZjBhIi8+PHN0b3Agb2Zmc2V0PSIxMDAlIiBzdG9wLWNvbG9yPSIjOGM1MGZmIi8+PC9saW5lYXJHcmFkaWVudD48L2RlZnM+PHBhdGggZGF0YS1zb2NrZXQtbGF5ZXI9InNoaWVsZCIgZmlsbD0idXJsKCNzb2NrZXQtYnJhbmQtZ3JhZGllbnQpIiBkPSJNMTguNDQgOC44NGMuNDYuMTYuNzYuNi43NiAxLjEtLjA0IDMuNTguMjMgOC42My0uMzggMTAuODgtMS4wNCA0LjUtNC40MiA4LjQtOC44IDEwLjFhMS4yIDEuMiAwIDAgMS0uODQgMEM0LjUyIDI5LjE1LjkyIDI0LjczLjE4IDE5LjhjLS4wNi0uMzEtLjEtLjY3LS4xMy0uOTgtLjA0LS4yLS4wNS0xLjE0LS4wNS01LjE3VjkuOTFhMS4xNSAxLjE1IDAgMCAxIC43Ni0xLjA3YzIuOC0xLjAyIDUuMzgtMS45MyA4LjItMi45NmwuMjQtLjFxLjM4LS4xMi43NyAwbDIuMjQuODF6Ii8+PHBhdGggZGF0YS1zb2NrZXQtbGF5ZXI9ImJvbHQiIGZpbGw9IiNmZmYiIGQ9Ik05Ljg5IDkuNTRjLjE5LS4zMi42Ny0uMTguNjcuMTl2NS44NWMwIC4yNS4yLjQ1LjQ2LjQ1aDIuNzNjLjI5IDAgLjQ2LjMxLjMxLjU2bC00LjkgOC4wNGMtLjIuMzEtLjY4LjE3LS42OC0uMlYxOC42YS40Ni40NiAwIDAgMC0uNDYtLjQ2SDUuM2EuMzcuMzcgMCAwIDEtLjMxLS41NXoiLz48ZyBkYXRhLXNvY2tldC1sYXllcj0idGV4dCI+PHBhdGggZmlsbD0iI2Y3ZjNlZiIgZD0iTTI2LjY5IDIzLjc0YS4yLjIgMCAwIDEgLjAzLS4yNGwyLjIxLTEuODVhLjIuMiAwIDAgMSAuMjguMDRjLjggMS4wOCAyLjEgMS43MSAzLjMzIDEuNzEgMS4yOCAwIDIuMTMtLjYzIDIuMTMtMS41NCAwLS45LS42NS0xLjUzLTIuMjItMi4wN2wtMS4zNC0uNDdjLTIuNTYtLjktMy45My0yLjM4LTMuOTMtNC41NSAwLTMgMi4yOS00Ljc4IDUuMzktNC43OCAxLjkgMCAzLjU2LjY0IDQuOSAyLjA3YS4yLjIgMCAwIDEgMCAuMjVsLTEuOSAxLjk1YS4yLjIgMCAwIDEtLjI3IDBjLS43NC0uODItMS42OC0xLjIyLTIuNzEtMS4yMi0xLjEgMC0yLjEzLjQ3LTIuMTMgMS40MSAwIC45Ny43OCAxLjQgMi40NiAybDEuMjguNDdjMi4zNC44NSAzLjggMi4zMyAzLjggNC43My0uMDMgMi44NS0yLjMgNC44LTUuNiA0LjgtMi40NiAwLTQuNTUtMS4wNC01LjcxLTIuNzEiLz48cGF0aCBmaWxsPSIjZjdmM2VmIiBkPSJNNTAuNjcgMjAuNThjMCAzLjI3LTIuNjUgNS44NS01LjkgNS44NXMtNS45LTIuNTgtNS45LTUuODUgMi42NS01Ljg2IDUuOS01Ljg2IDUuOSAyLjU4IDUuOSA1Ljg2bS04LjcgMGMwIDEuNzIgMS4xOSAyLjk4IDIuOCAyLjk4IDEuNjIgMCAyLjc4LTEuMjYgMi43OC0yLjk4cy0xLjE2LTIuOTktMi43OC0yLjk5LTIuOCAxLjI2LTIuOCAyLjk5Ii8+PHBhdGggZmlsbD0iI2Y3ZjNlZiIgZD0iTTYyLjYgMjMuMTJhLjIuMiAwIDAgMSAuMDcuMjRjLTEgMS44NC0yLjk2IDMuMDctNS4yMyAzLjA3LTMuMzIgMC01Ljk0LTIuNDctNS45NC01Ljg1czIuNjItNS44NiA1Ljk0LTUuODZjMi4yNyAwIDQuMjQgMS4yMyA1LjIzIDMuMDhhLjIuMiAwIDAgMS0uMDcuMjRsLTIuMzQgMS4yNWEuMi4yIDAgMCAxLS4yNi0uMDhjLS40OC0uOTQtMS40LTEuNjItMi41Ni0xLjYyLTEuNjIgMC0yLjg1IDEuMjYtMi44NSAyLjk5czEuMjMgMi45OCAyLjg1IDIuOThjMS4xNiAwIDIuMDgtLjY4IDIuNTYtMS42MmEuMi4yIDAgMCAxIC4yNi0uMDh6Ii8+PHBhdGggZmlsbD0iI2Y3ZjNlZiIgZD0iTTY0IDI2LjE4YS4yLjIgMCAwIDEtLjE4LS4xOFY5LjU0cS4wMS0uMTYuMTgtLjE4aDIuNzFxLjE2LjAxLjE4LjE4djkuMDdjMCAuMTcuMjEuMjUuMzIuMTJsMy4yNi0zLjdhLjIuMiAwIDAgMSAuMTQtLjA2aDMuMjFjLjE2IDAgLjI0LjE5LjE0LjNsLTQuMDcgNC42M2EuMi4yIDAgMCAwIDAgLjI0bDUuMSA1Ljc0YS4xOC4xOCAwIDAgMS0uMTQuM2gtMy4zYS4yLjIgMCAwIDEtLjE0LS4wNmwtNC4yLTQuNzRhLjE4LjE4IDAgMCAwLS4zMi4xMlYyNnEtLjAxLjE3LS4xOC4xOHoiLz48cGF0aCBmaWxsPSIjZjdmM2VmIiBkPSJNNzMuOTcgMjAuNThjMC0zLjMyIDIuNDktNS44NiA1LjktNS44NiAyLjkzIDAgNS41MSAxLjg5IDUuNTEgNS41MiAwIC4yNCAwIC41LS4wMy44OWEuMi4yIDAgMCAxLS4xOC4xNmgtOC4wMmEuMTcuMTcgMCAwIDAtLjE3LjJjLjI3IDEuMzggMS41NCAyLjE0IDIuOTUgMi4xNCAxLjMgMCAyLjI2LS41NyAyLjc4LTEuMjZhLjIuMiAwIDAgMSAuMjctLjA0bDIgMS40OGEuMi4yIDAgMCAxIC4wMy4yNWMtMS4wNSAxLjQyLTIuODIgMi4zNy01LjEgMi4zNy0zLjM0IDAtNS45NC0yLjMxLTUuOTQtNS44NW01LjgtMy4zMmMtMS4wOCAwLTIuMjguNTItMi42NSAxLjczLS4wNC4xMS4wNS4yMi4xNy4yMmg0LjhjLjExIDAgLjItLjEuMTctLjIyLS4zNS0xLjE3LTEuNC0xLjczLTIuNDgtMS43MyIvPjxwYXRoIGZpbGw9IiNmN2YzZWYiIGQ9Ik05My45MyAyNS45NHEwIC4xMy0uMTIuMTdjLS40Ny4xMy0xLjA1LjItMS44My4yLTIuMzcgMC00LjI4LTEuMzItNC4yOC00LjA1di00LjQycS0uMDItLjE2LS4xOC0uMThoLTEuOWEuMi4yIDAgMCAxLS4xOS0uMTh2LTIuMzNxLjAyLS4xNy4xOS0uMThoMS45cS4xNy0uMDIuMTgtLjE4di0yLjc1cS4wMS0uMTcuMTgtLjE5aDIuN3EuMTguMDEuMi4xOXYyLjc1cS4wMS4xNi4xNy4xOGgyLjhxLjE2LjAyLjE4LjE4djIuMzNxLS4wMi4xNi0uMTguMThoLTIuOHEtLjE3LjAxLS4xOC4xOHYzLjgxYzAgMS4zNy41OSAxLjkgMS45IDEuOXEuNTggMCAxLjAxLS4xMWMuMTMtLjA0LjI1LjA1LjI1LjE4eiIvPjwvZz48L3N2Zz4K",
+              "sizing": "contain",
+              "margin": "md",
+              "has_background": false,
+              "has_border": false,
+              "vertical_align": "center",
+              "horizontal_align": "center"
+            },
+            "layout": {
+              "x": 0,
+              "y": 0,
+              "width": 6,
+              "height": 2
+            }
+          },
+          {
+            "id": 8912902945784530,
+            "definition": {
+              "type": "note",
+              "content": "An overview of your Socket organization: supply chain alerts on your repositories, dependency findings on pull requests, and the audit log.\n\nAlert and pull request records arrive by webhook as Socket produces them. Alerts change when Socket's snapshot job runs, which can be once a day. Audit records are collected every few minutes.\n\n**Filters:** *repository*, *label*, *severity* and *ecosystem* narrow the alert widgets. *repository* also narrows pull requests, and *user* the audit widgets.",
+              "background_color": "transparent",
+              "font_size": "14",
+              "text_align": "left",
+              "vertical_align": "top",
+              "show_tick": false,
+              "tick_pos": "50%",
+              "tick_edge": "left",
+              "has_padding": true
+            },
+            "layout": {
+              "x": 0,
+              "y": 2,
+              "width": 3,
+              "height": 7
+            }
+          },
+          {
+            "id": 8944162743695817,
+            "definition": {
+              "type": "note",
+              "content": "Logs are under `source:socket`, and `@evt.category` names the stream:\n\n- `alerts`: the alert lifecycle (`alert:created`, `alert:updated`, `alert:cleared`)\n- `pull-request`: one record per pull request scan\n- `audit`: the organization audit log\n\nRecords that carry the fields OCSF requires are mapped to OCSF 1.5.0 under `@ocsf`.\n\n**References**\n- [Socket documentation](https://docs.socket.dev/)\n- [Socket alert types](https://socket.dev/alerts)",
+              "background_color": "transparent",
+              "font_size": "14",
+              "text_align": "left",
+              "vertical_align": "top",
+              "show_tick": false,
+              "tick_pos": "50%",
+              "tick_edge": "left",
+              "has_padding": true
+            },
+            "layout": {
+              "x": 3,
+              "y": 2,
+              "width": 3,
+              "height": 7
+            }
+          }
+        ]
+      },
+      "layout": {
+        "x": 0,
+        "y": 0,
+        "width": 6,
+        "height": 10
+      }
+    },
+    {
+      "id": 7704951196228168,
+      "definition": {
+        "title": "Overview",
+        "title_align": "left",
+        "show_title": true,
+        "type": "group",
+        "layout_type": "ordered",
+        "widgets": [
+          {
+            "id": 5170635641210164,
+            "definition": {
+              "title": "Malware Alerts Opened",
+              "title_size": "16",
+              "title_align": "left",
+              "type": "query_value",
+              "requests": [
+                {
+                  "response_format": "scalar",
+                  "queries": [
+                    {
+                      "name": "query1",
+                      "data_source": "logs",
+                      "search": {
+                        "query": "source:socket @evt.category:alerts $repository $label $severity $ecosystem @evt.name:\"alert:created\" @data.alert.type:(malware OR gptMalware)"
+                      },
+                      "indexes": [
+                        "*"
+                      ],
+                      "group_by": [],
+                      "compute": {
+                        "aggregation": "count"
+                      },
+                      "storage": "hot"
+                    }
+                  ],
+                  "formulas": [
+                    {
+                      "formula": "default_zero(query1)"
+                    }
+                  ],
+                  "conditional_formats": [
+                    {
+                      "comparator": ">",
+                      "value": 0,
+                      "palette": "white_on_red"
+                    },
+                    {
+                      "comparator": "<=",
+                      "value": 0,
+                      "palette": "white_on_green"
+                    }
+                  ]
+                }
+              ],
+              "autoscale": true,
+              "precision": 0,
+              "timeseries_background": {
+                "type": "bars"
+              }
+            },
+            "layout": {
+              "x": 0,
+              "y": 0,
+              "width": 2,
+              "height": 2
+            }
+          },
+          {
+            "id": 8921070196493545,
+            "definition": {
+              "title": "Typosquat Alerts Opened",
+              "title_size": "16",
+              "title_align": "left",
+              "type": "query_value",
+              "requests": [
+                {
+                  "response_format": "scalar",
+                  "queries": [
+                    {
+                      "name": "query1",
+                      "data_source": "logs",
+                      "search": {
+                        "query": "source:socket @evt.category:alerts $repository $label $severity $ecosystem @evt.name:\"alert:created\" @data.alert.type:(didYouMean OR gptDidYouMean)"
+                      },
+                      "indexes": [
+                        "*"
+                      ],
+                      "group_by": [],
+                      "compute": {
+                        "aggregation": "count"
+                      },
+                      "storage": "hot"
+                    }
+                  ],
+                  "formulas": [
+                    {
+                      "formula": "default_zero(query1)"
+                    }
+                  ],
+                  "conditional_formats": [
+                    {
+                      "comparator": ">",
+                      "value": 0,
+                      "palette": "white_on_red"
+                    },
+                    {
+                      "comparator": "<=",
+                      "value": 0,
+                      "palette": "white_on_green"
+                    }
+                  ]
+                }
+              ],
+              "autoscale": true,
+              "precision": 0,
+              "timeseries_background": {
+                "type": "bars"
+              }
+            },
+            "layout": {
+              "x": 2,
+              "y": 0,
+              "width": 2,
+              "height": 2
+            }
+          },
+          {
+            "id": 8740147796554854,
+            "definition": {
+              "title": "Critical Alerts Opened",
+              "title_size": "16",
+              "title_align": "left",
+              "type": "query_value",
+              "requests": [
+                {
+                  "response_format": "scalar",
+                  "queries": [
+                    {
+                      "name": "query1",
+                      "data_source": "logs",
+                      "search": {
+                        "query": "source:socket @evt.category:alerts $repository $label $severity $ecosystem @evt.name:\"alert:created\" @data.alert.severity:critical"
+                      },
+                      "indexes": [
+                        "*"
+                      ],
+                      "group_by": [],
+                      "compute": {
+                        "aggregation": "count"
+                      },
+                      "storage": "hot"
+                    }
+                  ],
+                  "formulas": [
+                    {
+                      "formula": "default_zero(query1)"
+                    }
+                  ],
+                  "conditional_formats": [
+                    {
+                      "comparator": ">",
+                      "value": 0,
+                      "palette": "white_on_red"
+                    },
+                    {
+                      "comparator": "<=",
+                      "value": 0,
+                      "palette": "white_on_green"
+                    }
+                  ]
+                }
+              ],
+              "autoscale": true,
+              "precision": 0,
+              "timeseries_background": {
+                "type": "bars"
+              }
+            },
+            "layout": {
+              "x": 4,
+              "y": 0,
+              "width": 2,
+              "height": 2
+            }
+          },
+          {
+            "id": 1185568871057589,
+            "definition": {
+              "title": "Blocked Pull Requests",
+              "title_size": "16",
+              "title_align": "left",
+              "type": "query_value",
+              "requests": [
+                {
+                  "response_format": "scalar",
+                  "queries": [
+                    {
+                      "name": "query1",
+                      "data_source": "logs",
+                      "search": {
+                        "query": "source:socket @evt.category:pull-request @data.repository.slug:$repository.value @data.scan.conclusion:block"
+                      },
+                      "indexes": [
+                        "*"
+                      ],
+                      "group_by": [],
+                      "compute": {
+                        "aggregation": "cardinality",
+                        "metric": "@data.pullRequest.id"
+                      },
+                      "storage": "hot"
+                    }
+                  ],
+                  "formulas": [
+                    {
+                      "formula": "default_zero(query1)"
+                    }
+                  ],
+                  "conditional_formats": [
+                    {
+                      "comparator": ">",
+                      "value": 0,
+                      "palette": "white_on_yellow"
+                    },
+                    {
+                      "comparator": "<=",
+                      "value": 0,
+                      "palette": "white_on_green"
+                    }
+                  ]
+                }
+              ],
+              "autoscale": true,
+              "precision": 0,
+              "timeseries_background": {
+                "type": "bars"
+              }
+            },
+            "layout": {
+              "x": 0,
+              "y": 2,
+              "width": 2,
+              "height": 2
+            }
+          },
+          {
+            "id": 9563899978835293,
+            "definition": {
+              "title": "Pull Requests with Malware",
+              "title_size": "16",
+              "title_align": "left",
+              "type": "query_value",
+              "requests": [
+                {
+                  "response_format": "scalar",
+                  "queries": [
+                    {
+                      "name": "query1",
+                      "data_source": "logs",
+                      "search": {
+                        "query": "source:socket @evt.category:pull-request @data.repository.slug:$repository.value @socket.pr.malware_purl:*"
+                      },
+                      "indexes": [
+                        "*"
+                      ],
+                      "group_by": [],
+                      "compute": {
+                        "aggregation": "cardinality",
+                        "metric": "@data.pullRequest.id"
+                      },
+                      "storage": "hot"
+                    }
+                  ],
+                  "formulas": [
+                    {
+                      "formula": "default_zero(query1)"
+                    }
+                  ],
+                  "conditional_formats": [
+                    {
+                      "comparator": ">",
+                      "value": 0,
+                      "palette": "white_on_red"
+                    },
+                    {
+                      "comparator": "<=",
+                      "value": 0,
+                      "palette": "white_on_green"
+                    }
+                  ]
+                }
+              ],
+              "autoscale": true,
+              "precision": 0,
+              "timeseries_background": {
+                "type": "bars"
+              }
+            },
+            "layout": {
+              "x": 2,
+              "y": 2,
+              "width": 2,
+              "height": 2
+            }
+          },
+          {
+            "id": 3854788351497346,
+            "definition": {
+              "title": "Known-Exploited CVEs Opened",
+              "title_size": "16",
+              "title_align": "left",
+              "type": "query_value",
+              "requests": [
+                {
+                  "response_format": "scalar",
+                  "queries": [
+                    {
+                      "name": "query1",
+                      "data_source": "logs",
+                      "search": {
+                        "query": "source:socket @evt.category:alerts $repository $label $severity $ecosystem @evt.name:\"alert:created\" @data.alert.vulnerability.isKev:true"
+                      },
+                      "indexes": [
+                        "*"
+                      ],
+                      "group_by": [],
+                      "compute": {
+                        "aggregation": "count"
+                      },
+                      "storage": "hot"
+                    }
+                  ],
+                  "formulas": [
+                    {
+                      "formula": "default_zero(query1)"
+                    }
+                  ],
+                  "conditional_formats": [
+                    {
+                      "comparator": ">",
+                      "value": 0,
+                      "palette": "white_on_red"
+                    },
+                    {
+                      "comparator": "<=",
+                      "value": 0,
+                      "palette": "white_on_green"
+                    }
+                  ]
+                }
+              ],
+              "autoscale": true,
+              "precision": 0,
+              "timeseries_background": {
+                "type": "bars"
+              }
+            },
+            "layout": {
+              "x": 4,
+              "y": 2,
+              "width": 2,
+              "height": 2
+            }
+          },
+          {
+            "id": 6337531018883223,
+            "definition": {
+              "title": "Alerts Opened",
+              "title_size": "16",
+              "title_align": "left",
+              "type": "query_value",
+              "requests": [
+                {
+                  "response_format": "scalar",
+                  "queries": [
+                    {
+                      "name": "query1",
+                      "data_source": "logs",
+                      "search": {
+                        "query": "source:socket @evt.category:alerts $repository $label $severity $ecosystem @evt.name:\"alert:created\""
+                      },
+                      "indexes": [
+                        "*"
+                      ],
+                      "group_by": [],
+                      "compute": {
+                        "aggregation": "count"
+                      },
+                      "storage": "hot"
+                    }
+                  ],
+                  "formulas": [
+                    {
+                      "formula": "default_zero(query1)"
+                    }
+                  ]
+                }
+              ],
+              "autoscale": true,
+              "precision": 0,
+              "timeseries_background": {
+                "type": "bars"
+              }
+            },
+            "layout": {
+              "x": 0,
+              "y": 4,
+              "width": 2,
+              "height": 2
+            }
+          },
+          {
+            "id": 1451977081819516,
+            "definition": {
+              "title": "Alerts Cleared",
+              "title_size": "16",
+              "title_align": "left",
+              "type": "query_value",
+              "requests": [
+                {
+                  "response_format": "scalar",
+                  "queries": [
+                    {
+                      "name": "query1",
+                      "data_source": "logs",
+                      "search": {
+                        "query": "source:socket @evt.category:alerts $repository $label $severity $ecosystem @evt.name:\"alert:cleared\""
+                      },
+                      "indexes": [
+                        "*"
+                      ],
+                      "group_by": [],
+                      "compute": {
+                        "aggregation": "count"
+                      },
+                      "storage": "hot"
+                    }
+                  ],
+                  "formulas": [
+                    {
+                      "formula": "default_zero(query1)"
+                    }
+                  ]
+                }
+              ],
+              "autoscale": true,
+              "precision": 0,
+              "timeseries_background": {
+                "type": "bars"
+              }
+            },
+            "layout": {
+              "x": 2,
+              "y": 4,
+              "width": 2,
+              "height": 2
+            }
+          },
+          {
+            "id": 9971439395189357,
+            "definition": {
+              "title": "Audit Events",
+              "title_size": "16",
+              "title_align": "left",
+              "type": "query_value",
+              "requests": [
+                {
+                  "response_format": "scalar",
+                  "queries": [
+                    {
+                      "name": "query1",
+                      "data_source": "logs",
+                      "search": {
+                        "query": "source:socket @evt.category:audit $user"
+                      },
+                      "indexes": [
+                        "*"
+                      ],
+                      "group_by": [],
+                      "compute": {
+                        "aggregation": "count"
+                      },
+                      "storage": "hot"
+                    }
+                  ],
+                  "formulas": [
+                    {
+                      "formula": "default_zero(query1)"
+                    }
+                  ]
+                }
+              ],
+              "autoscale": true,
+              "precision": 0,
+              "timeseries_background": {
+                "type": "bars"
+              }
+            },
+            "layout": {
+              "x": 4,
+              "y": 4,
+              "width": 2,
+              "height": 2
+            }
+          },
+          {
+            "id": 8909809584446869,
+            "definition": {
+              "title": "Socket Logs by Stream",
+              "title_size": "16",
+              "title_align": "left",
+              "show_legend": true,
+              "legend_layout": "auto",
+              "legend_columns": [
+                "avg",
+                "min",
+                "max",
+                "value",
+                "sum"
+              ],
+              "type": "timeseries",
+              "requests": [
+                {
+                  "formulas": [
+                    {
+                      "formula": "query1"
+                    }
+                  ],
+                  "queries": [
+                    {
+                      "name": "query1",
+                      "data_source": "logs",
+                      "search": {
+                        "query": "source:socket"
+                      },
+                      "indexes": [
+                        "*"
+                      ],
+                      "group_by": [
+                        {
+                          "facet": "@evt.category",
+                          "limit": 10,
+                          "sort": {
+                            "aggregation": "count",
+                            "order": "desc",
+                            "metric": "count"
+                          },
+                          "should_exclude_missing": true
+                        }
+                      ],
+                      "compute": {
+                        "aggregation": "count"
+                      },
+                      "storage": "hot"
+                    }
+                  ],
+                  "response_format": "timeseries",
+                  "style": {
+                    "palette": "dog_classic",
+                    "order_by": "values",
+                    "line_type": "solid",
+                    "line_width": "normal"
+                  },
+                  "display_type": "bars"
+                }
+              ]
+            },
+            "layout": {
+              "x": 0,
+              "y": 6,
+              "width": 6,
+              "height": 3
+            }
+          }
+        ],
+        "background_color": "vivid_blue"
+      },
+      "layout": {
+        "x": 6,
+        "y": 0,
+        "width": 6,
+        "height": 10
+      }
+    },
+    {
+      "id": 7507115105770858,
+      "definition": {
+        "title": "Datadog Cloud SIEM",
+        "title_align": "center",
+        "show_title": true,
+        "type": "group",
+        "layout_type": "ordered",
+        "widgets": [
+          {
+            "id": 9149754966389615,
+            "definition": {
+              "type": "note",
+              "content": "\nDatadog Cloud SIEM analyzes and correlates **Socket** logs to detect threats to your software supply chain in real time. If you don't see signals, make sure you've enabled [Datadog Cloud SIEM](/security).",
+              "background_color": "vivid_blue",
+              "font_size": "14",
+              "text_align": "center",
+              "vertical_align": "center",
+              "show_tick": false,
+              "tick_pos": "50%",
+              "tick_edge": "left",
+              "has_padding": true
+            },
+            "layout": {
+              "x": 0,
+              "y": 0,
+              "width": 12,
+              "height": 1
+            }
+          },
+          {
+            "id": 7961733429316950,
+            "definition": {
+              "title": "CRITICALs",
+              "title_size": "16",
+              "title_align": "left",
+              "type": "query_value",
+              "requests": [
+                {
+                  "conditional_formats": [
+                    {
+                      "comparator": ">",
+                      "custom_bg_color": "#bc303c",
+                      "palette": "custom_bg",
+                      "value": 0
+                    }
+                  ],
+                  "formulas": [
+                    {
+                      "formula": "default_zero(query1)"
+                    }
+                  ],
+                  "queries": [
+                    {
+                      "data_source": "security_signals",
+                      "name": "query1",
+                      "indexes": [
+                        "*"
+                      ],
+                      "compute": {
+                        "aggregation": "count"
+                      },
+                      "group_by": [],
+                      "search": {
+                        "query": "source:socket status:critical"
+                      }
+                    }
+                  ],
+                  "response_format": "scalar"
+                }
+              ],
+              "autoscale": true,
+              "custom_links": [],
+              "precision": 0
+            },
+            "layout": {
+              "x": 0,
+              "y": 1,
+              "width": 2,
+              "height": 2
+            }
+          },
+          {
+            "id": 4162965142955146,
+            "definition": {
+              "title": "HIGHs",
+              "title_size": "16",
+              "title_align": "left",
+              "type": "query_value",
+              "requests": [
+                {
+                  "conditional_formats": [
+                    {
+                      "comparator": ">",
+                      "custom_bg_color": "#d33043",
+                      "palette": "custom_bg",
+                      "value": 0
+                    }
+                  ],
+                  "formulas": [
+                    {
+                      "formula": "default_zero(query1)"
+                    }
+                  ],
+                  "queries": [
+                    {
+                      "data_source": "security_signals",
+                      "name": "query1",
+                      "indexes": [
+                        "*"
+                      ],
+                      "compute": {
+                        "aggregation": "count"
+                      },
+                      "group_by": [],
+                      "search": {
+                        "query": "source:socket status:high"
+                      }
+                    }
+                  ],
+                  "response_format": "scalar"
+                }
+              ],
+              "autoscale": true,
+              "custom_links": [],
+              "precision": 0
+            },
+            "layout": {
+              "x": 2,
+              "y": 1,
+              "width": 2,
+              "height": 2
+            }
+          },
+          {
+            "id": 5644053271580772,
+            "definition": {
+              "title": "Critical Security Signals",
+              "title_size": "16",
+              "title_align": "left",
+              "type": "toplist",
+              "requests": [
+                {
+                  "conditional_formats": [
+                    {
+                      "comparator": ">",
+                      "custom_bg_color": "#bc303c",
+                      "palette": "custom_bg",
+                      "value": 0
+                    }
+                  ],
+                  "queries": [
+                    {
+                      "data_source": "security_signals",
+                      "name": "query1",
+                      "indexes": [
+                        "*"
+                      ],
+                      "compute": {
+                        "aggregation": "count"
+                      },
+                      "group_by": [
+                        {
+                          "facet": "@workflow.rule.name",
+                          "limit": 10,
+                          "sort": {
+                            "order": "desc",
+                            "aggregation": "count"
+                          }
+                        }
+                      ],
+                      "search": {
+                        "query": "source:socket status:critical"
+                      }
+                    }
+                  ],
+                  "response_format": "scalar",
+                  "formulas": [
+                    {
+                      "formula": "default_zero(query1)"
+                    }
+                  ],
+                  "sort": {
+                    "count": 10,
+                    "order_by": [
+                      {
+                        "type": "formula",
+                        "index": 0,
+                        "order": "desc"
+                      }
+                    ]
+                  }
+                }
+              ],
+              "custom_links": [],
+              "style": {}
+            },
+            "layout": {
+              "x": 4,
+              "y": 1,
+              "width": 8,
+              "height": 4
+            }
+          },
+          {
+            "id": 3449531672785445,
+            "definition": {
+              "title": "MEDIUMs",
+              "title_size": "16",
+              "title_align": "left",
+              "type": "query_value",
+              "requests": [
+                {
+                  "conditional_formats": [
+                    {
+                      "comparator": ">",
+                      "custom_bg_color": "#e5a21c",
+                      "palette": "custom_bg",
+                      "value": 0
+                    }
+                  ],
+                  "formulas": [
+                    {
+                      "formula": "default_zero(query1)"
+                    }
+                  ],
+                  "queries": [
+                    {
+                      "data_source": "security_signals",
+                      "name": "query1",
+                      "indexes": [
+                        "*"
+                      ],
+                      "compute": {
+                        "aggregation": "count"
+                      },
+                      "group_by": [],
+                      "search": {
+                        "query": "source:socket status:medium"
+                      }
+                    }
+                  ],
+                  "response_format": "scalar"
+                }
+              ],
+              "autoscale": true,
+              "custom_links": [],
+              "precision": 0
+            },
+            "layout": {
+              "x": 0,
+              "y": 3,
+              "width": 2,
+              "height": 2
+            }
+          },
+          {
+            "id": 6569798517361605,
+            "definition": {
+              "title": "LOWs",
+              "title_size": "16",
+              "title_align": "left",
+              "type": "query_value",
+              "requests": [
+                {
+                  "conditional_formats": [
+                    {
+                      "comparator": ">",
+                      "custom_bg_color": "#ffb52b",
+                      "palette": "custom_bg",
+                      "value": 0
+                    }
+                  ],
+                  "formulas": [
+                    {
+                      "formula": "default_zero(query1)"
+                    }
+                  ],
+                  "queries": [
+                    {
+                      "data_source": "security_signals",
+                      "name": "query1",
+                      "indexes": [
+                        "*"
+                      ],
+                      "compute": {
+                        "aggregation": "count"
+                      },
+                      "group_by": [],
+                      "search": {
+                        "query": "source:socket status:low"
+                      }
+                    }
+                  ],
+                  "response_format": "scalar"
+                }
+              ],
+              "autoscale": true,
+              "custom_links": [],
+              "precision": 0
+            },
+            "layout": {
+              "x": 2,
+              "y": 3,
+              "width": 2,
+              "height": 1
+            }
+          },
+          {
+            "id": 2180588017412138,
+            "definition": {
+              "title": "INFOs",
+              "title_size": "16",
+              "title_align": "left",
+              "type": "query_value",
+              "requests": [
+                {
+                  "conditional_formats": [
+                    {
+                      "comparator": ">",
+                      "custom_bg_color": "#84c1e0",
+                      "palette": "custom_bg",
+                      "value": 0
+                    }
+                  ],
+                  "formulas": [
+                    {
+                      "formula": "default_zero(query1)"
+                    }
+                  ],
+                  "queries": [
+                    {
+                      "data_source": "security_signals",
+                      "name": "query1",
+                      "indexes": [
+                        "*"
+                      ],
+                      "compute": {
+                        "aggregation": "count"
+                      },
+                      "group_by": [],
+                      "search": {
+                        "query": "source:socket status:info"
+                      }
+                    }
+                  ],
+                  "response_format": "scalar"
+                }
+              ],
+              "autoscale": true,
+              "custom_links": [],
+              "precision": 0
+            },
+            "layout": {
+              "x": 2,
+              "y": 4,
+              "width": 2,
+              "height": 1
+            }
+          },
+          {
+            "id": 5983523616595135,
+            "definition": {
+              "title": "High Security Signals",
+              "title_size": "16",
+              "title_align": "left",
+              "type": "toplist",
+              "requests": [
+                {
+                  "conditional_formats": [
+                    {
+                      "comparator": ">",
+                      "custom_bg_color": "#d33043",
+                      "palette": "custom_bg",
+                      "value": 0
+                    }
+                  ],
+                  "queries": [
+                    {
+                      "data_source": "security_signals",
+                      "name": "query1",
+                      "indexes": [
+                        "*"
+                      ],
+                      "compute": {
+                        "aggregation": "count"
+                      },
+                      "group_by": [
+                        {
+                          "facet": "@workflow.rule.name",
+                          "limit": 10,
+                          "sort": {
+                            "order": "desc",
+                            "aggregation": "count"
+                          }
+                        }
+                      ],
+                      "search": {
+                        "query": "source:socket status:high"
+                      }
+                    }
+                  ],
+                  "response_format": "scalar",
+                  "formulas": [
+                    {
+                      "formula": "default_zero(query1)"
+                    }
+                  ],
+                  "sort": {
+                    "count": 10,
+                    "order_by": [
+                      {
+                        "type": "formula",
+                        "index": 0,
+                        "order": "desc"
+                      }
+                    ]
+                  }
+                }
+              ],
+              "custom_links": [],
+              "style": {}
+            },
+            "layout": {
+              "x": 0,
+              "y": 5,
+              "width": 6,
+              "height": 3
+            }
+          },
+          {
+            "id": 6260844552605494,
+            "definition": {
+              "title": "Medium Security Signals",
+              "title_size": "16",
+              "title_align": "left",
+              "type": "toplist",
+              "requests": [
+                {
+                  "conditional_formats": [
+                    {
+                      "comparator": ">",
+                      "custom_bg_color": "#e5a21c",
+                      "palette": "custom_bg",
+                      "value": 0
+                    }
+                  ],
+                  "queries": [
+                    {
+                      "data_source": "security_signals",
+                      "name": "query1",
+                      "indexes": [
+                        "*"
+                      ],
+                      "compute": {
+                        "aggregation": "count"
+                      },
+                      "group_by": [
+                        {
+                          "facet": "@workflow.rule.name",
+                          "limit": 10,
+                          "sort": {
+                            "order": "desc",
+                            "aggregation": "count"
+                          }
+                        }
+                      ],
+                      "search": {
+                        "query": "source:socket status:medium"
+                      }
+                    }
+                  ],
+                  "response_format": "scalar",
+                  "formulas": [
+                    {
+                      "formula": "default_zero(query1)"
+                    }
+                  ],
+                  "sort": {
+                    "count": 10,
+                    "order_by": [
+                      {
+                        "type": "formula",
+                        "index": 0,
+                        "order": "desc"
+                      }
+                    ]
+                  }
+                }
+              ],
+              "custom_links": [],
+              "style": {}
+            },
+            "layout": {
+              "x": 6,
+              "y": 5,
+              "width": 6,
+              "height": 3
+            }
+          }
+        ],
+        "background_color": "vivid_blue"
+      },
+      "layout": {
+        "x": 0,
+        "y": 10,
+        "width": 12,
+        "height": 9
+      }
+    },
+    {
+      "id": 3861646798487533,
+      "definition": {
+        "title": "Supply Chain Alerts",
+        "title_align": "left",
+        "show_title": true,
+        "type": "group",
+        "layout_type": "ordered",
+        "widgets": [
+          {
+            "id": 6926213548120326,
+            "definition": {
+              "type": "note",
+              "content": "`@evt.category:alerts` is the organization alert lifecycle from Socket's `alert:*` webhook. Socket opens, updates and clears alerts on default branches when its snapshot job runs.\n\nCounts here are **changes in the time range**, not the current number of open alerts. Most `alert:updated` records are routine: lockfile offsets and EPSS scores.",
+              "background_color": "transparent",
+              "font_size": "14",
+              "text_align": "left",
+              "vertical_align": "top",
+              "show_tick": false,
+              "tick_pos": "50%",
+              "tick_edge": "left",
+              "has_padding": true
+            },
+            "layout": {
+              "x": 0,
+              "y": 0,
+              "width": 3,
+              "height": 4
+            }
+          },
+          {
+            "id": 5578357690543852,
+            "definition": {
+              "title": "Alert Lifecycle",
+              "title_size": "16",
+              "title_align": "left",
+              "show_legend": true,
+              "legend_layout": "auto",
+              "legend_columns": [
+                "avg",
+                "min",
+                "max",
+                "value",
+                "sum"
+              ],
+              "type": "timeseries",
+              "requests": [
+                {
+                  "formulas": [
+                    {
+                      "formula": "query1"
+                    }
+                  ],
+                  "queries": [
+                    {
+                      "name": "query1",
+                      "data_source": "logs",
+                      "search": {
+                        "query": "source:socket @evt.category:alerts $repository $label $severity $ecosystem"
+                      },
+                      "indexes": [
+                        "*"
+                      ],
+                      "group_by": [
+                        {
+                          "facet": "@evt.name",
+                          "limit": 10,
+                          "sort": {
+                            "aggregation": "count",
+                            "order": "desc",
+                            "metric": "count"
+                          },
+                          "should_exclude_missing": true
+                        }
+                      ],
+                      "compute": {
+                        "aggregation": "count"
+                      },
+                      "storage": "hot"
+                    }
+                  ],
+                  "response_format": "timeseries",
+                  "style": {
+                    "palette": "dog_classic",
+                    "order_by": "values",
+                    "line_type": "solid",
+                    "line_width": "normal"
+                  },
+                  "display_type": "bars"
+                }
+              ]
+            },
+            "layout": {
+              "x": 3,
+              "y": 0,
+              "width": 5,
+              "height": 4
+            }
+          },
+          {
+            "id": 8070907816595027,
+            "definition": {
+              "title": "Alerts Opened by Category and Type",
+              "title_size": "16",
+              "title_align": "left",
+              "type": "sunburst",
+              "requests": [
+                {
+                  "response_format": "scalar",
+                  "queries": [
+                    {
+                      "name": "query1",
+                      "data_source": "logs",
+                      "search": {
+                        "query": "source:socket @evt.category:alerts $repository $label $severity $ecosystem @evt.name:\"alert:created\""
+                      },
+                      "indexes": [
+                        "*"
+                      ],
+                      "group_by": [
+                        {
+                          "facet": "@data.alert.category",
+                          "limit": 10,
+                          "sort": {
+                            "aggregation": "count",
+                            "order": "desc",
+                            "metric": "count"
+                          },
+                          "should_exclude_missing": true
+                        },
+                        {
+                          "facet": "@data.alert.type",
+                          "limit": 10,
+                          "sort": {
+                            "aggregation": "count",
+                            "order": "desc",
+                            "metric": "count"
+                          },
+                          "should_exclude_missing": true
+                        }
+                      ],
+                      "compute": {
+                        "aggregation": "count"
+                      },
+                      "storage": "hot"
+                    }
+                  ],
+                  "style": {
+                    "palette": "datadog16"
+                  },
+                  "formulas": [
+                    {
+                      "formula": "query1"
+                    }
+                  ],
+                  "sort": {
+                    "count": 10,
+                    "order_by": [
+                      {
+                        "type": "formula",
+                        "index": 0,
+                        "order": "desc"
+                      }
+                    ]
+                  }
+                }
+              ],
+              "legend": {
+                "type": "automatic"
+              }
+            },
+            "layout": {
+              "x": 8,
+              "y": 0,
+              "width": 4,
+              "height": 4
+            }
+          },
+          {
+            "id": 4518914216941538,
+            "definition": {
+              "title": "Alerts Opened by Severity",
+              "title_size": "16",
+              "title_align": "left",
+              "show_legend": true,
+              "legend_layout": "auto",
+              "legend_columns": [
+                "avg",
+                "min",
+                "max",
+                "value",
+                "sum"
+              ],
+              "type": "timeseries",
+              "requests": [
+                {
+                  "formulas": [
+                    {
+                      "formula": "query1"
+                    }
+                  ],
+                  "queries": [
+                    {
+                      "name": "query1",
+                      "data_source": "logs",
+                      "search": {
+                        "query": "source:socket @evt.category:alerts $repository $label $severity $ecosystem @evt.name:\"alert:created\""
+                      },
+                      "indexes": [
+                        "*"
+                      ],
+                      "group_by": [
+                        {
+                          "facet": "@data.alert.severity",
+                          "limit": 10,
+                          "sort": {
+                            "aggregation": "count",
+                            "order": "desc",
+                            "metric": "count"
+                          },
+                          "should_exclude_missing": true
+                        }
+                      ],
+                      "compute": {
+                        "aggregation": "count"
+                      },
+                      "storage": "hot"
+                    }
+                  ],
+                  "response_format": "timeseries",
+                  "style": {
+                    "palette": "dog_classic",
+                    "order_by": "values",
+                    "line_type": "solid",
+                    "line_width": "normal"
+                  },
+                  "display_type": "bars"
+                }
+              ]
+            },
+            "layout": {
+              "x": 0,
+              "y": 4,
+              "width": 6,
+              "height": 3
+            }
+          },
+          {
+            "id": 3551966347138168,
+            "definition": {
+              "title": "Alerts Cleared by Type",
+              "title_size": "16",
+              "title_align": "left",
+              "show_legend": true,
+              "legend_layout": "auto",
+              "legend_columns": [
+                "avg",
+                "min",
+                "max",
+                "value",
+                "sum"
+              ],
+              "type": "timeseries",
+              "requests": [
+                {
+                  "formulas": [
+                    {
+                      "formula": "query1"
+                    }
+                  ],
+                  "queries": [
+                    {
+                      "name": "query1",
+                      "data_source": "logs",
+                      "search": {
+                        "query": "source:socket @evt.category:alerts $repository $label $severity $ecosystem @evt.name:\"alert:cleared\""
+                      },
+                      "indexes": [
+                        "*"
+                      ],
+                      "group_by": [
+                        {
+                          "facet": "@data.alert.type",
+                          "limit": 10,
+                          "sort": {
+                            "aggregation": "count",
+                            "order": "desc",
+                            "metric": "count"
+                          },
+                          "should_exclude_missing": true
+                        }
+                      ],
+                      "compute": {
+                        "aggregation": "count"
+                      },
+                      "storage": "hot"
+                    }
+                  ],
+                  "response_format": "timeseries",
+                  "style": {
+                    "palette": "dog_classic",
+                    "order_by": "values",
+                    "line_type": "solid",
+                    "line_width": "normal"
+                  },
+                  "display_type": "bars"
+                }
+              ]
+            },
+            "layout": {
+              "x": 6,
+              "y": 4,
+              "width": 6,
+              "height": 3
+            }
+          },
+          {
+            "id": 4059420150816561,
+            "definition": {
+              "title": "Repositories with the Most Alerts Opened",
+              "title_size": "16",
+              "title_align": "left",
+              "type": "toplist",
+              "requests": [
+                {
+                  "queries": [
+                    {
+                      "name": "query1",
+                      "data_source": "logs",
+                      "search": {
+                        "query": "source:socket @evt.category:alerts $repository $label $severity $ecosystem @evt.name:\"alert:created\""
+                      },
+                      "indexes": [
+                        "*"
+                      ],
+                      "group_by": [
+                        {
+                          "facet": "@data.alert.locations.repository.slug",
+                          "limit": 10,
+                          "sort": {
+                            "aggregation": "cardinality",
+                            "order": "desc",
+                            "metric": "@data.alert.id"
+                          },
+                          "should_exclude_missing": true
+                        }
+                      ],
+                      "compute": {
+                        "aggregation": "cardinality",
+                        "metric": "@data.alert.id"
+                      },
+                      "storage": "hot"
+                    }
+                  ],
+                  "response_format": "scalar",
+                  "formulas": [
+                    {
+                      "formula": "query1",
+                      "alias": "Alerts"
+                    }
+                  ],
+                  "sort": {
+                    "count": 10,
+                    "order_by": [
+                      {
+                        "type": "formula",
+                        "index": 0,
+                        "order": "desc"
+                      }
+                    ]
+                  }
+                }
+              ],
+              "style": {
+                "display": {
+                  "type": "stacked",
+                  "legend": "automatic"
+                },
+                "palette": "dog_classic"
+              }
+            },
+            "layout": {
+              "x": 0,
+              "y": 7,
+              "width": 4,
+              "height": 4
+            }
+          },
+          {
+            "id": 7882560261183959,
+            "definition": {
+              "title": "Packages with the Most Alerts Opened",
+              "title_size": "16",
+              "title_align": "left",
+              "type": "toplist",
+              "requests": [
+                {
+                  "queries": [
+                    {
+                      "name": "query1",
+                      "data_source": "logs",
+                      "search": {
+                        "query": "source:socket @evt.category:alerts $repository $label $severity $ecosystem @evt.name:\"alert:created\""
+                      },
+                      "indexes": [
+                        "*"
+                      ],
+                      "group_by": [
+                        {
+                          "facet": "@data.alert.locations.artifact.name",
+                          "limit": 10,
+                          "sort": {
+                            "aggregation": "cardinality",
+                            "order": "desc",
+                            "metric": "@data.alert.id"
+                          },
+                          "should_exclude_missing": true
+                        }
+                      ],
+                      "compute": {
+                        "aggregation": "cardinality",
+                        "metric": "@data.alert.id"
+                      },
+                      "storage": "hot"
+                    }
+                  ],
+                  "response_format": "scalar",
+                  "formulas": [
+                    {
+                      "formula": "query1",
+                      "alias": "Alerts"
+                    }
+                  ],
+                  "sort": {
+                    "count": 10,
+                    "order_by": [
+                      {
+                        "type": "formula",
+                        "index": 0,
+                        "order": "desc"
+                      }
+                    ]
+                  }
+                }
+              ],
+              "style": {
+                "display": {
+                  "type": "stacked",
+                  "legend": "automatic"
+                },
+                "palette": "dog_classic"
+              }
+            },
+            "layout": {
+              "x": 4,
+              "y": 7,
+              "width": 4,
+              "height": 4
+            }
+          },
+          {
+            "id": 6031117213624596,
+            "definition": {
+              "title": "Alerts Opened by Ecosystem",
+              "title_size": "16",
+              "title_align": "left",
+              "type": "toplist",
+              "requests": [
+                {
+                  "queries": [
+                    {
+                      "name": "query1",
+                      "data_source": "logs",
+                      "search": {
+                        "query": "source:socket @evt.category:alerts $repository $label $severity $ecosystem @evt.name:\"alert:created\""
+                      },
+                      "indexes": [
+                        "*"
+                      ],
+                      "group_by": [
+                        {
+                          "facet": "@data.alert.locations.artifact.type",
+                          "limit": 10,
+                          "sort": {
+                            "aggregation": "cardinality",
+                            "order": "desc",
+                            "metric": "@data.alert.id"
+                          },
+                          "should_exclude_missing": true
+                        }
+                      ],
+                      "compute": {
+                        "aggregation": "cardinality",
+                        "metric": "@data.alert.id"
+                      },
+                      "storage": "hot"
+                    }
+                  ],
+                  "response_format": "scalar",
+                  "formulas": [
+                    {
+                      "formula": "query1",
+                      "alias": "Alerts"
+                    }
+                  ],
+                  "sort": {
+                    "count": 10,
+                    "order_by": [
+                      {
+                        "type": "formula",
+                        "index": 0,
+                        "order": "desc"
+                      }
+                    ]
+                  }
+                }
+              ],
+              "style": {
+                "display": {
+                  "type": "stacked",
+                  "legend": "automatic"
+                },
+                "palette": "dog_classic"
+              }
+            },
+            "layout": {
+              "x": 8,
+              "y": 7,
+              "width": 4,
+              "height": 4
+            }
+          },
+          {
+            "id": 2424273828172067,
+            "definition": {
+              "title": "Malware and Typosquat Alerts",
+              "title_size": "16",
+              "title_align": "left",
+              "type": "list_stream",
+              "requests": [
+                {
+                  "columns": [
+                    {
+                      "field": "status_line",
+                      "width": "auto"
+                    },
+                    {
+                      "field": "timestamp",
+                      "width": "auto"
+                    },
+                    {
+                      "field": "@evt.name",
+                      "width": "auto"
+                    },
+                    {
+                      "field": "@data.alert.severity",
+                      "width": "auto"
+                    },
+                    {
+                      "field": "@data.alert.type",
+                      "width": "auto"
+                    },
+                    {
+                      "field": "@data.alert.title",
+                      "width": "auto"
+                    },
+                    {
+                      "field": "@data.alert.locations.repository.slug",
+                      "width": "auto"
+                    },
+                    {
+                      "field": "@data.alert.locations.artifact.name",
+                      "width": "auto"
+                    },
+                    {
+                      "field": "@data.alert.locations.artifact.version",
+                      "width": "auto"
+                    }
+                  ],
+                  "query": {
+                    "data_source": "logs_stream",
+                    "indexes": [],
+                    "query_string": "source:socket @evt.category:alerts $repository $label $severity $ecosystem (@data.alert.type:(malware OR gptMalware) OR @data.alert.type:(didYouMean OR gptDidYouMean))",
+                    "sort": {
+                      "column": "timestamp",
+                      "order": "desc"
+                    },
+                    "storage": "hot"
+                  },
+                  "response_format": "event_list"
+                }
+              ]
+            },
+            "layout": {
+              "x": 0,
+              "y": 11,
+              "width": 12,
+              "height": 4
+            }
+          },
+          {
+            "id": 9372248488121787,
+            "definition": {
+              "title": "Known-Exploited and Likely-Exploited CVEs",
+              "title_size": "16",
+              "title_align": "left",
+              "type": "query_table",
+              "requests": [
+                {
+                  "queries": [
+                    {
+                      "name": "query1",
+                      "data_source": "logs",
+                      "search": {
+                        "query": "source:socket @evt.category:alerts $repository $label $severity $ecosystem @evt.name:(\"alert:created\" OR \"alert:updated\") (@data.alert.vulnerability.isKev:true OR @data.alert.vulnerability.epssScore:>=0.5)"
+                      },
+                      "indexes": [
+                        "*"
+                      ],
+                      "group_by": [
+                        {
+                          "facet": "@data.alert.vulnerability.cveId",
+                          "limit": 50,
+                          "sort": {
+                            "aggregation": "cardinality",
+                            "order": "desc",
+                            "metric": "@data.alert.id"
+                          },
+                          "should_exclude_missing": true
+                        },
+                        {
+                          "facet": "@data.alert.locations.artifact.name",
+                          "limit": 20,
+                          "sort": {
+                            "aggregation": "cardinality",
+                            "order": "desc",
+                            "metric": "@data.alert.id"
+                          },
+                          "should_exclude_missing": true
+                        },
+                        {
+                          "facet": "@data.alert.severity",
+                          "limit": 10,
+                          "sort": {
+                            "aggregation": "cardinality",
+                            "order": "desc",
+                            "metric": "@data.alert.id"
+                          },
+                          "should_exclude_missing": true
+                        }
+                      ],
+                      "compute": {
+                        "aggregation": "cardinality",
+                        "metric": "@data.alert.id"
+                      },
+                      "storage": "hot"
+                    }
+                  ],
+                  "response_format": "scalar",
+                  "formulas": [
+                    {
+                      "formula": "query1",
+                      "alias": "Alerts",
+                      "cell_display_mode": "bar"
+                    }
+                  ],
+                  "sort": {
+                    "count": 50,
+                    "order_by": [
+                      {
+                        "type": "formula",
+                        "index": 0,
+                        "order": "desc"
+                      }
+                    ]
+                  }
+                }
+              ],
+              "has_search_bar": "auto"
+            },
+            "layout": {
+              "x": 0,
+              "y": 15,
+              "width": 6,
+              "height": 4
+            }
+          },
+          {
+            "id": 1082678537551020,
+            "definition": {
+              "title": "Critical and High Alerts in Direct Production Dependencies",
+              "title_size": "16",
+              "title_align": "left",
+              "type": "query_table",
+              "requests": [
+                {
+                  "queries": [
+                    {
+                      "name": "query1",
+                      "data_source": "logs",
+                      "search": {
+                        "query": "source:socket @evt.category:alerts $repository $label $severity $ecosystem @evt.name:\"alert:created\" @data.alert.locations.dependency.direct:true @data.alert.locations.dependency.dev:false @data.alert.severity:(critical OR high)"
+                      },
+                      "indexes": [
+                        "*"
+                      ],
+                      "group_by": [
+                        {
+                          "facet": "@data.alert.type",
+                          "limit": 25,
+                          "sort": {
+                            "aggregation": "cardinality",
+                            "order": "desc",
+                            "metric": "@data.alert.id"
+                          },
+                          "should_exclude_missing": true
+                        },
+                        {
+                          "facet": "@data.alert.locations.artifact.name",
+                          "limit": 20,
+                          "sort": {
+                            "aggregation": "cardinality",
+                            "order": "desc",
+                            "metric": "@data.alert.id"
+                          },
+                          "should_exclude_missing": true
+                        },
+                        {
+                          "facet": "@data.alert.locations.repository.slug",
+                          "limit": 20,
+                          "sort": {
+                            "aggregation": "cardinality",
+                            "order": "desc",
+                            "metric": "@data.alert.id"
+                          },
+                          "should_exclude_missing": true
+                        }
+                      ],
+                      "compute": {
+                        "aggregation": "cardinality",
+                        "metric": "@data.alert.id"
+                      },
+                      "storage": "hot"
+                    }
+                  ],
+                  "response_format": "scalar",
+                  "formulas": [
+                    {
+                      "formula": "query1",
+                      "alias": "Alerts",
+                      "cell_display_mode": "bar"
+                    }
+                  ],
+                  "sort": {
+                    "count": 50,
+                    "order_by": [
+                      {
+                        "type": "formula",
+                        "index": 0,
+                        "order": "desc"
+                      }
+                    ]
+                  }
+                }
+              ],
+              "has_search_bar": "auto"
+            },
+            "layout": {
+              "x": 6,
+              "y": 15,
+              "width": 6,
+              "height": 4
+            }
+          },
+          {
+            "id": 5452192490317861,
+            "definition": {
+              "title": "Alert Records",
+              "title_size": "16",
+              "title_align": "left",
+              "type": "list_stream",
+              "requests": [
+                {
+                  "columns": [
+                    {
+                      "field": "status_line",
+                      "width": "auto"
+                    },
+                    {
+                      "field": "timestamp",
+                      "width": "auto"
+                    },
+                    {
+                      "field": "@evt.name",
+                      "width": "auto"
+                    },
+                    {
+                      "field": "@data.alert.severity",
+                      "width": "auto"
+                    },
+                    {
+                      "field": "@data.alert.type",
+                      "width": "auto"
+                    },
+                    {
+                      "field": "@data.alert.title",
+                      "width": "auto"
+                    },
+                    {
+                      "field": "@data.alert.locations.repository.slug",
+                      "width": "auto"
+                    },
+                    {
+                      "field": "@data.alert.locations.artifact.name",
+                      "width": "auto"
+                    },
+                    {
+                      "field": "@data.alert.locations.artifact.version",
+                      "width": "auto"
+                    }
+                  ],
+                  "query": {
+                    "data_source": "logs_stream",
+                    "indexes": [],
+                    "query_string": "source:socket @evt.category:alerts $repository $label $severity $ecosystem",
+                    "sort": {
+                      "column": "timestamp",
+                      "order": "desc"
+                    },
+                    "storage": "hot"
+                  },
+                  "response_format": "event_list"
+                }
+              ]
+            },
+            "layout": {
+              "x": 0,
+              "y": 19,
+              "width": 12,
+              "height": 4
+            }
+          }
+        ],
+        "background_color": "vivid_orange"
+      },
+      "layout": {
+        "x": 0,
+        "y": 19,
+        "width": 12,
+        "height": 24
+      }
+    },
+    {
+      "id": 4698591589472904,
+      "definition": {
+        "title": "Pull Requests",
+        "title_align": "left",
+        "show_title": true,
+        "type": "group",
+        "layout_type": "ordered",
+        "widgets": [
+          {
+            "id": 4595356148858886,
+            "definition": {
+              "type": "note",
+              "content": "`@evt.category:pull-request` comes from Socket's optional `pull-request:scan` webhook event. Socket sends one record each time a pull request is opened or pushed to, in repositories connected through the Socket GitHub App.\n\n`block` means a new dependency has an alert whose policy action is *error*. Each push repeats the pull request's alerts, so counts are of distinct pull requests.",
+              "background_color": "transparent",
+              "font_size": "14",
+              "text_align": "left",
+              "vertical_align": "top",
+              "show_tick": false,
+              "tick_pos": "50%",
+              "tick_edge": "left",
+              "has_padding": true
+            },
+            "layout": {
+              "x": 0,
+              "y": 0,
+              "width": 3,
+              "height": 4
+            }
+          },
+          {
+            "id": 7607226864965288,
+            "definition": {
+              "title": "Pull Requests Scanned",
+              "title_size": "16",
+              "title_align": "left",
+              "type": "query_value",
+              "requests": [
+                {
+                  "response_format": "scalar",
+                  "queries": [
+                    {
+                      "name": "query1",
+                      "data_source": "logs",
+                      "search": {
+                        "query": "source:socket @evt.category:pull-request @data.repository.slug:$repository.value"
+                      },
+                      "indexes": [
+                        "*"
+                      ],
+                      "group_by": [],
+                      "compute": {
+                        "aggregation": "cardinality",
+                        "metric": "@data.pullRequest.id"
+                      },
+                      "storage": "hot"
+                    }
+                  ],
+                  "formulas": [
+                    {
+                      "formula": "default_zero(query1)"
+                    }
+                  ]
+                }
+              ],
+              "autoscale": true,
+              "precision": 0,
+              "timeseries_background": {
+                "type": "bars"
+              }
+            },
+            "layout": {
+              "x": 3,
+              "y": 0,
+              "width": 3,
+              "height": 2
+            }
+          },
+          {
+            "id": 1728404570794772,
+            "definition": {
+              "title": "Pull Requests Blocked",
+              "title_size": "16",
+              "title_align": "left",
+              "type": "query_value",
+              "requests": [
+                {
+                  "response_format": "scalar",
+                  "queries": [
+                    {
+                      "name": "query1",
+                      "data_source": "logs",
+                      "search": {
+                        "query": "source:socket @evt.category:pull-request @data.repository.slug:$repository.value @data.scan.conclusion:block"
+                      },
+                      "indexes": [
+                        "*"
+                      ],
+                      "group_by": [],
+                      "compute": {
+                        "aggregation": "cardinality",
+                        "metric": "@data.pullRequest.id"
+                      },
+                      "storage": "hot"
+                    }
+                  ],
+                  "formulas": [
+                    {
+                      "formula": "default_zero(query1)"
+                    }
+                  ],
+                  "conditional_formats": [
+                    {
+                      "comparator": ">",
+                      "value": 0,
+                      "palette": "white_on_yellow"
+                    },
+                    {
+                      "comparator": "<=",
+                      "value": 0,
+                      "palette": "white_on_green"
+                    }
+                  ]
+                }
+              ],
+              "autoscale": true,
+              "precision": 0,
+              "timeseries_background": {
+                "type": "bars"
+              }
+            },
+            "layout": {
+              "x": 6,
+              "y": 0,
+              "width": 3,
+              "height": 2
+            }
+          },
+          {
+            "id": 8240041081774519,
+            "definition": {
+              "title": "Pull Requests with Malware or Typosquats",
+              "title_size": "16",
+              "title_align": "left",
+              "type": "query_value",
+              "requests": [
+                {
+                  "response_format": "scalar",
+                  "queries": [
+                    {
+                      "name": "query1",
+                      "data_source": "logs",
+                      "search": {
+                        "query": "source:socket @evt.category:pull-request @data.repository.slug:$repository.value @data.scan.newAlerts.type:(malware OR gptMalware OR didYouMean OR gptDidYouMean)"
+                      },
+                      "indexes": [
+                        "*"
+                      ],
+                      "group_by": [],
+                      "compute": {
+                        "aggregation": "cardinality",
+                        "metric": "@data.pullRequest.id"
+                      },
+                      "storage": "hot"
+                    }
+                  ],
+                  "formulas": [
+                    {
+                      "formula": "default_zero(query1)"
+                    }
+                  ],
+                  "conditional_formats": [
+                    {
+                      "comparator": ">",
+                      "value": 0,
+                      "palette": "white_on_red"
+                    },
+                    {
+                      "comparator": "<=",
+                      "value": 0,
+                      "palette": "white_on_green"
+                    }
+                  ]
+                }
+              ],
+              "autoscale": true,
+              "precision": 0,
+              "timeseries_background": {
+                "type": "bars"
+              }
+            },
+            "layout": {
+              "x": 9,
+              "y": 0,
+              "width": 3,
+              "height": 2
+            }
+          },
+          {
+            "id": 9512585621193873,
+            "definition": {
+              "title": "Scans by Conclusion",
+              "title_size": "16",
+              "title_align": "left",
+              "show_legend": true,
+              "legend_layout": "auto",
+              "legend_columns": [
+                "avg",
+                "min",
+                "max",
+                "value",
+                "sum"
+              ],
+              "type": "timeseries",
+              "requests": [
+                {
+                  "formulas": [
+                    {
+                      "formula": "query1"
+                    }
+                  ],
+                  "queries": [
+                    {
+                      "name": "query1",
+                      "data_source": "logs",
+                      "search": {
+                        "query": "source:socket @evt.category:pull-request @data.repository.slug:$repository.value"
+                      },
+                      "indexes": [
+                        "*"
+                      ],
+                      "group_by": [
+                        {
+                          "facet": "@data.scan.conclusion",
+                          "limit": 10,
+                          "sort": {
+                            "aggregation": "count",
+                            "order": "desc",
+                            "metric": "count"
+                          },
+                          "should_exclude_missing": true
+                        }
+                      ],
+                      "compute": {
+                        "aggregation": "count"
+                      },
+                      "storage": "hot"
+                    }
+                  ],
+                  "response_format": "timeseries",
+                  "style": {
+                    "palette": "dog_classic",
+                    "order_by": "values",
+                    "line_type": "solid",
+                    "line_width": "normal"
+                  },
+                  "display_type": "bars"
+                }
+              ]
+            },
+            "layout": {
+              "x": 3,
+              "y": 2,
+              "width": 9,
+              "height": 2
+            }
+          },
+          {
+            "id": 2228730860440696,
+            "definition": {
+              "title": "New Alerts in Pull Requests by Type",
+              "title_size": "16",
+              "title_align": "left",
+              "type": "toplist",
+              "requests": [
+                {
+                  "queries": [
+                    {
+                      "name": "query1",
+                      "data_source": "logs",
+                      "search": {
+                        "query": "source:socket @evt.category:pull-request @data.repository.slug:$repository.value"
+                      },
+                      "indexes": [
+                        "*"
+                      ],
+                      "group_by": [
+                        {
+                          "facet": "@data.scan.newAlerts.type",
+                          "limit": 10,
+                          "sort": {
+                            "aggregation": "cardinality",
+                            "order": "desc",
+                            "metric": "@data.pullRequest.id"
+                          },
+                          "should_exclude_missing": true
+                        }
+                      ],
+                      "compute": {
+                        "aggregation": "cardinality",
+                        "metric": "@data.pullRequest.id"
+                      },
+                      "storage": "hot"
+                    }
+                  ],
+                  "response_format": "scalar",
+                  "formulas": [
+                    {
+                      "formula": "query1",
+                      "alias": "Pull requests"
+                    }
+                  ],
+                  "sort": {
+                    "count": 10,
+                    "order_by": [
+                      {
+                        "type": "formula",
+                        "index": 0,
+                        "order": "desc"
+                      }
+                    ]
+                  }
+                }
+              ],
+              "style": {
+                "display": {
+                  "type": "stacked",
+                  "legend": "automatic"
+                },
+                "palette": "dog_classic"
+              }
+            },
+            "layout": {
+              "x": 0,
+              "y": 4,
+              "width": 4,
+              "height": 4
+            }
+          },
+          {
+            "id": 9181270765163389,
+            "definition": {
+              "title": "Repositories with Blocked Pull Requests",
+              "title_size": "16",
+              "title_align": "left",
+              "type": "toplist",
+              "requests": [
+                {
+                  "queries": [
+                    {
+                      "name": "query1",
+                      "data_source": "logs",
+                      "search": {
+                        "query": "source:socket @evt.category:pull-request @data.repository.slug:$repository.value @data.scan.conclusion:block"
+                      },
+                      "indexes": [
+                        "*"
+                      ],
+                      "group_by": [
+                        {
+                          "facet": "@data.repository.slug",
+                          "limit": 10,
+                          "sort": {
+                            "aggregation": "cardinality",
+                            "order": "desc",
+                            "metric": "@data.pullRequest.id"
+                          },
+                          "should_exclude_missing": true
+                        }
+                      ],
+                      "compute": {
+                        "aggregation": "cardinality",
+                        "metric": "@data.pullRequest.id"
+                      },
+                      "storage": "hot"
+                    }
+                  ],
+                  "response_format": "scalar",
+                  "formulas": [
+                    {
+                      "formula": "query1",
+                      "alias": "Pull requests"
+                    }
+                  ],
+                  "sort": {
+                    "count": 10,
+                    "order_by": [
+                      {
+                        "type": "formula",
+                        "index": 0,
+                        "order": "desc"
+                      }
+                    ]
+                  }
+                }
+              ],
+              "style": {
+                "display": {
+                  "type": "stacked",
+                  "legend": "automatic"
+                },
+                "palette": "dog_classic"
+              }
+            },
+            "layout": {
+              "x": 4,
+              "y": 4,
+              "width": 4,
+              "height": 4
+            }
+          },
+          {
+            "id": 9930954147009987,
+            "definition": {
+              "title": "Authors of Blocked Pull Requests",
+              "title_size": "16",
+              "title_align": "left",
+              "type": "toplist",
+              "requests": [
+                {
+                  "queries": [
+                    {
+                      "name": "query1",
+                      "data_source": "logs",
+                      "search": {
+                        "query": "source:socket @evt.category:pull-request @data.repository.slug:$repository.value @data.scan.conclusion:block"
+                      },
+                      "indexes": [
+                        "*"
+                      ],
+                      "group_by": [
+                        {
+                          "facet": "@data.pullRequest.author.externalUserName",
+                          "limit": 10,
+                          "sort": {
+                            "aggregation": "cardinality",
+                            "order": "desc",
+                            "metric": "@data.pullRequest.id"
+                          },
+                          "should_exclude_missing": true
+                        }
+                      ],
+                      "compute": {
+                        "aggregation": "cardinality",
+                        "metric": "@data.pullRequest.id"
+                      },
+                      "storage": "hot"
+                    }
+                  ],
+                  "response_format": "scalar",
+                  "formulas": [
+                    {
+                      "formula": "query1",
+                      "alias": "Pull requests"
+                    }
+                  ],
+                  "sort": {
+                    "count": 10,
+                    "order_by": [
+                      {
+                        "type": "formula",
+                        "index": 0,
+                        "order": "desc"
+                      }
+                    ]
+                  }
+                }
+              ],
+              "style": {
+                "display": {
+                  "type": "stacked",
+                  "legend": "automatic"
+                },
+                "palette": "dog_classic"
+              }
+            },
+            "layout": {
+              "x": 8,
+              "y": 4,
+              "width": 4,
+              "height": 4
+            }
+          },
+          {
+            "id": 8365398333789011,
+            "definition": {
+              "title": "Packages Flagged in Pull Requests",
+              "title_size": "16",
+              "title_align": "left",
+              "type": "query_table",
+              "requests": [
+                {
+                  "queries": [
+                    {
+                      "name": "query1",
+                      "data_source": "logs",
+                      "search": {
+                        "query": "source:socket @evt.category:pull-request @data.repository.slug:$repository.value"
+                      },
+                      "indexes": [
+                        "*"
+                      ],
+                      "group_by": [
+                        {
+                          "facet": "@data.scan.newAlerts.dependencyPurl",
+                          "limit": 50,
+                          "sort": {
+                            "aggregation": "cardinality",
+                            "order": "desc",
+                            "metric": "@data.pullRequest.id"
+                          },
+                          "should_exclude_missing": true
+                        }
+                      ],
+                      "compute": {
+                        "aggregation": "cardinality",
+                        "metric": "@data.pullRequest.id"
+                      },
+                      "storage": "hot"
+                    }
+                  ],
+                  "response_format": "scalar",
+                  "formulas": [
+                    {
+                      "formula": "query1",
+                      "alias": "Pull requests",
+                      "cell_display_mode": "bar"
+                    }
+                  ],
+                  "sort": {
+                    "count": 50,
+                    "order_by": [
+                      {
+                        "type": "formula",
+                        "index": 0,
+                        "order": "desc"
+                      }
+                    ]
+                  }
+                }
+              ],
+              "has_search_bar": "auto"
+            },
+            "layout": {
+              "x": 0,
+              "y": 8,
+              "width": 4,
+              "height": 4
+            }
+          },
+          {
+            "id": 3263082879525988,
+            "definition": {
+              "title": "Pull Request Scans",
+              "title_size": "16",
+              "title_align": "left",
+              "type": "list_stream",
+              "requests": [
+                {
+                  "columns": [
+                    {
+                      "field": "status_line",
+                      "width": "auto"
+                    },
+                    {
+                      "field": "timestamp",
+                      "width": "auto"
+                    },
+                    {
+                      "field": "@data.repository.slug",
+                      "width": "auto"
+                    },
+                    {
+                      "field": "@data.pullRequest.title",
+                      "width": "auto"
+                    },
+                    {
+                      "field": "@data.pullRequest.author.externalUserName",
+                      "width": "auto"
+                    },
+                    {
+                      "field": "@data.scan.conclusion",
+                      "width": "auto"
+                    },
+                    {
+                      "field": "@data.scan.newAlerts.type",
+                      "width": "auto"
+                    },
+                    {
+                      "field": "@data.scan.newAlerts.dependencyPurl",
+                      "width": "auto"
+                    }
+                  ],
+                  "query": {
+                    "data_source": "logs_stream",
+                    "indexes": [],
+                    "query_string": "source:socket @evt.category:pull-request @data.repository.slug:$repository.value",
+                    "sort": {
+                      "column": "timestamp",
+                      "order": "desc"
+                    },
+                    "storage": "hot"
+                  },
+                  "response_format": "event_list"
+                }
+              ]
+            },
+            "layout": {
+              "x": 4,
+              "y": 8,
+              "width": 8,
+              "height": 4
+            }
+          }
+        ],
+        "background_color": "vivid_pink"
+      },
+      "layout": {
+        "x": 0,
+        "y": 43,
+        "width": 12,
+        "height": 13,
+        "is_column_break": true
+      }
+    },
+    {
+      "id": 1799207049005956,
+      "definition": {
+        "title": "Audit Log",
+        "title_align": "left",
+        "show_title": true,
+        "type": "group",
+        "layout_type": "ordered",
+        "widgets": [
+          {
+            "id": 8631721687357861,
+            "definition": {
+              "type": "note",
+              "content": "`@evt.category:audit` is the Socket audit log: sign-ins, members and roles, API tokens, security policy, alert triage, webhooks and integrations, and repository and scan deletes. It needs the Socket Enterprise plan.\n\n`@evt.name` is the audit type in camelCase, such as `createApiToken`. When an API token performed the action, `@socket.api_token_id` names it.",
+              "background_color": "transparent",
+              "font_size": "14",
+              "text_align": "left",
+              "vertical_align": "top",
+              "show_tick": false,
+              "tick_pos": "50%",
+              "tick_edge": "left",
+              "has_padding": true
+            },
+            "layout": {
+              "x": 0,
+              "y": 0,
+              "width": 3,
+              "height": 4
+            }
+          },
+          {
+            "id": 6296398264073583,
+            "definition": {
+              "title": "Audit Events by Type",
+              "title_size": "16",
+              "title_align": "left",
+              "show_legend": true,
+              "legend_layout": "auto",
+              "legend_columns": [
+                "avg",
+                "min",
+                "max",
+                "value",
+                "sum"
+              ],
+              "type": "timeseries",
+              "requests": [
+                {
+                  "formulas": [
+                    {
+                      "formula": "query1"
+                    }
+                  ],
+                  "queries": [
+                    {
+                      "name": "query1",
+                      "data_source": "logs",
+                      "search": {
+                        "query": "source:socket @evt.category:audit $user"
+                      },
+                      "indexes": [
+                        "*"
+                      ],
+                      "group_by": [
+                        {
+                          "facet": "@evt.name",
+                          "limit": 10,
+                          "sort": {
+                            "aggregation": "count",
+                            "order": "desc",
+                            "metric": "count"
+                          },
+                          "should_exclude_missing": true
+                        }
+                      ],
+                      "compute": {
+                        "aggregation": "count"
+                      },
+                      "storage": "hot"
+                    }
+                  ],
+                  "response_format": "timeseries",
+                  "style": {
+                    "palette": "dog_classic",
+                    "order_by": "values",
+                    "line_type": "solid",
+                    "line_width": "normal"
+                  },
+                  "display_type": "bars"
+                }
+              ]
+            },
+            "layout": {
+              "x": 3,
+              "y": 0,
+              "width": 6,
+              "height": 4
+            }
+          },
+          {
+            "id": 4710041020301759,
+            "definition": {
+              "title": "Most Active Users",
+              "title_size": "16",
+              "title_align": "left",
+              "type": "toplist",
+              "requests": [
+                {
+                  "queries": [
+                    {
+                      "name": "query1",
+                      "data_source": "logs",
+                      "search": {
+                        "query": "source:socket @evt.category:audit $user"
+                      },
+                      "indexes": [
+                        "*"
+                      ],
+                      "group_by": [
+                        {
+                          "facet": "@usr.email",
+                          "limit": 10,
+                          "sort": {
+                            "aggregation": "count",
+                            "order": "desc",
+                            "metric": "count"
+                          },
+                          "should_exclude_missing": true
+                        }
+                      ],
+                      "compute": {
+                        "aggregation": "count"
+                      },
+                      "storage": "hot"
+                    }
+                  ],
+                  "response_format": "scalar",
+                  "formulas": [
+                    {
+                      "formula": "query1"
+                    }
+                  ],
+                  "sort": {
+                    "count": 10,
+                    "order_by": [
+                      {
+                        "type": "formula",
+                        "index": 0,
+                        "order": "desc"
+                      }
+                    ]
+                  }
+                }
+              ],
+              "style": {
+                "display": {
+                  "type": "stacked",
+                  "legend": "automatic"
+                },
+                "palette": "dog_classic"
+              }
+            },
+            "layout": {
+              "x": 9,
+              "y": 0,
+              "width": 3,
+              "height": 4
+            }
+          },
+          {
+            "id": 4477401806958127,
+            "definition": {
+              "title": "API Token and Credential Changes",
+              "title_size": "16",
+              "title_align": "left",
+              "type": "query_table",
+              "requests": [
+                {
+                  "queries": [
+                    {
+                      "name": "query1",
+                      "data_source": "logs",
+                      "search": {
+                        "query": "source:socket @evt.category:audit $user @evt.name:(*ApiToken* OR *ServiceAccount* OR *OAuth* OR *Oauth* OR *oauth*)"
+                      },
+                      "indexes": [
+                        "*"
+                      ],
+                      "group_by": [
+                        {
+                          "facet": "@evt.name",
+                          "limit": 50,
+                          "sort": {
+                            "aggregation": "count",
+                            "order": "desc",
+                            "metric": "count"
+                          },
+                          "should_exclude_missing": true
+                        },
+                        {
+                          "facet": "@usr.email",
+                          "limit": 50,
+                          "sort": {
+                            "aggregation": "count",
+                            "order": "desc",
+                            "metric": "count"
+                          },
+                          "should_exclude_missing": true
+                        }
+                      ],
+                      "compute": {
+                        "aggregation": "count"
+                      },
+                      "storage": "hot"
+                    }
+                  ],
+                  "response_format": "scalar",
+                  "formulas": [
+                    {
+                      "formula": "query1",
+                      "alias": "Count",
+                      "cell_display_mode": "bar"
+                    }
+                  ],
+                  "sort": {
+                    "count": 50,
+                    "order_by": [
+                      {
+                        "type": "formula",
+                        "index": 0,
+                        "order": "desc"
+                      }
+                    ]
+                  }
+                }
+              ],
+              "has_search_bar": "auto"
+            },
+            "layout": {
+              "x": 0,
+              "y": 4,
+              "width": 6,
+              "height": 4
+            }
+          },
+          {
+            "id": 6087519853200352,
+            "definition": {
+              "title": "Security Policy, Exception and Triage Changes",
+              "title_size": "16",
+              "title_align": "left",
+              "type": "query_table",
+              "requests": [
+                {
+                  "queries": [
+                    {
+                      "name": "query1",
+                      "data_source": "logs",
+                      "search": {
+                        "query": "source:socket @evt.category:audit $user @evt.name:(*AlertPolicy* OR *PolicyException* OR updateOrganizationPolicyEnforcement OR *AlertResolution* OR *AlertTriage* OR *FirewallDeploymentConfig* OR updateLicenseApprovals OR updateOrganizationSetting)"
+                      },
+                      "indexes": [
+                        "*"
+                      ],
+                      "group_by": [
+                        {
+                          "facet": "@evt.name",
+                          "limit": 50,
+                          "sort": {
+                            "aggregation": "count",
+                            "order": "desc",
+                            "metric": "count"
+                          },
+                          "should_exclude_missing": true
+                        },
+                        {
+                          "facet": "@usr.email",
+                          "limit": 50,
+                          "sort": {
+                            "aggregation": "count",
+                            "order": "desc",
+                            "metric": "count"
+                          },
+                          "should_exclude_missing": true
+                        }
+                      ],
+                      "compute": {
+                        "aggregation": "count"
+                      },
+                      "storage": "hot"
+                    }
+                  ],
+                  "response_format": "scalar",
+                  "formulas": [
+                    {
+                      "formula": "query1",
+                      "alias": "Count",
+                      "cell_display_mode": "bar"
+                    }
+                  ],
+                  "sort": {
+                    "count": 50,
+                    "order_by": [
+                      {
+                        "type": "formula",
+                        "index": 0,
+                        "order": "desc"
+                      }
+                    ]
+                  }
+                }
+              ],
+              "has_search_bar": "auto"
+            },
+            "layout": {
+              "x": 6,
+              "y": 4,
+              "width": 6,
+              "height": 4
+            }
+          },
+          {
+            "id": 6987483434115992,
+            "definition": {
+              "title": "Members, Roles and SSO Bypass",
+              "title_size": "16",
+              "title_align": "left",
+              "type": "query_table",
+              "requests": [
+                {
+                  "queries": [
+                    {
+                      "name": "query1",
+                      "data_source": "logs",
+                      "search": {
+                        "query": "source:socket @evt.category:audit $user @evt.name:(memberAdded OR joinOrganization OR memberRemoved OR removeMember OR sendInvitation OR changeMemberRole OR memberRoleChanged OR scimMemberRoleAssigned OR assignServiceAccountRoles OR memberAccessRestricted OR memberAccessRevoked OR transferOwnership OR setSsoBypassMemberships OR setSsoBypassRbacRoles)"
+                      },
+                      "indexes": [
+                        "*"
+                      ],
+                      "group_by": [
+                        {
+                          "facet": "@evt.name",
+                          "limit": 50,
+                          "sort": {
+                            "aggregation": "count",
+                            "order": "desc",
+                            "metric": "count"
+                          },
+                          "should_exclude_missing": true
+                        },
+                        {
+                          "facet": "@usr.email",
+                          "limit": 50,
+                          "sort": {
+                            "aggregation": "count",
+                            "order": "desc",
+                            "metric": "count"
+                          },
+                          "should_exclude_missing": true
+                        }
+                      ],
+                      "compute": {
+                        "aggregation": "count"
+                      },
+                      "storage": "hot"
+                    }
+                  ],
+                  "response_format": "scalar",
+                  "formulas": [
+                    {
+                      "formula": "query1",
+                      "alias": "Count",
+                      "cell_display_mode": "bar"
+                    }
+                  ],
+                  "sort": {
+                    "count": 50,
+                    "order_by": [
+                      {
+                        "type": "formula",
+                        "index": 0,
+                        "order": "desc"
+                      }
+                    ]
+                  }
+                }
+              ],
+              "has_search_bar": "auto"
+            },
+            "layout": {
+              "x": 0,
+              "y": 8,
+              "width": 6,
+              "height": 4
+            }
+          },
+          {
+            "id": 4277725231337735,
+            "definition": {
+              "title": "Webhook and Integration Changes",
+              "title_size": "16",
+              "title_align": "left",
+              "type": "query_table",
+              "requests": [
+                {
+                  "queries": [
+                    {
+                      "name": "query1",
+                      "data_source": "logs",
+                      "search": {
+                        "query": "source:socket @evt.category:audit $user @evt.name:(*Webhook OR *Integration OR adminUnlinkGithubInstall)"
+                      },
+                      "indexes": [
+                        "*"
+                      ],
+                      "group_by": [
+                        {
+                          "facet": "@evt.name",
+                          "limit": 25,
+                          "sort": {
+                            "aggregation": "count",
+                            "order": "desc",
+                            "metric": "count"
+                          },
+                          "should_exclude_missing": true
+                        },
+                        {
+                          "facet": "@ocsf.entity.name",
+                          "limit": 20,
+                          "sort": {
+                            "aggregation": "count",
+                            "order": "desc",
+                            "metric": "count"
+                          },
+                          "should_exclude_missing": true
+                        },
+                        {
+                          "facet": "@usr.email",
+                          "limit": 20,
+                          "sort": {
+                            "aggregation": "count",
+                            "order": "desc",
+                            "metric": "count"
+                          },
+                          "should_exclude_missing": true
+                        }
+                      ],
+                      "compute": {
+                        "aggregation": "count"
+                      },
+                      "storage": "hot"
+                    }
+                  ],
+                  "response_format": "scalar",
+                  "formulas": [
+                    {
+                      "formula": "query1",
+                      "alias": "Count",
+                      "cell_display_mode": "bar"
+                    }
+                  ],
+                  "sort": {
+                    "count": 50,
+                    "order_by": [
+                      {
+                        "type": "formula",
+                        "index": 0,
+                        "order": "desc"
+                      }
+                    ]
+                  }
+                }
+              ],
+              "has_search_bar": "auto"
+            },
+            "layout": {
+              "x": 6,
+              "y": 8,
+              "width": 6,
+              "height": 4
+            }
+          },
+          {
+            "id": 8103062441400806,
+            "definition": {
+              "title": "Deletes and Purges",
+              "title_size": "16",
+              "title_align": "left",
+              "show_legend": true,
+              "legend_layout": "auto",
+              "legend_columns": [
+                "avg",
+                "min",
+                "max",
+                "value",
+                "sum"
+              ],
+              "type": "timeseries",
+              "requests": [
+                {
+                  "formulas": [
+                    {
+                      "formula": "query1"
+                    }
+                  ],
+                  "queries": [
+                    {
+                      "name": "query1",
+                      "data_source": "logs",
+                      "search": {
+                        "query": "source:socket @evt.category:audit $user @evt.name:(deleteRepository OR deleteFullScan OR deleteReport OR purgeOrganizationData OR closeArchivedRepositoryAlerts)"
+                      },
+                      "indexes": [
+                        "*"
+                      ],
+                      "group_by": [
+                        {
+                          "facet": "@evt.name",
+                          "limit": 10,
+                          "sort": {
+                            "aggregation": "count",
+                            "order": "desc",
+                            "metric": "count"
+                          },
+                          "should_exclude_missing": true
+                        }
+                      ],
+                      "compute": {
+                        "aggregation": "count"
+                      },
+                      "storage": "hot"
+                    }
+                  ],
+                  "response_format": "timeseries",
+                  "style": {
+                    "palette": "dog_classic",
+                    "order_by": "values",
+                    "line_type": "solid",
+                    "line_width": "normal"
+                  },
+                  "display_type": "bars"
+                }
+              ]
+            },
+            "layout": {
+              "x": 0,
+              "y": 12,
+              "width": 6,
+              "height": 3
+            }
+          },
+          {
+            "id": 6577033348462092,
+            "definition": {
+              "title": "Actions Taken with API Tokens",
+              "title_size": "16",
+              "title_align": "left",
+              "type": "query_table",
+              "requests": [
+                {
+                  "queries": [
+                    {
+                      "name": "query1",
+                      "data_source": "logs",
+                      "search": {
+                        "query": "source:socket @evt.category:audit $user @socket.api_token_id:*"
+                      },
+                      "indexes": [
+                        "*"
+                      ],
+                      "group_by": [
+                        {
+                          "facet": "@socket.api_token_id",
+                          "limit": 50,
+                          "sort": {
+                            "aggregation": "count",
+                            "order": "desc",
+                            "metric": "count"
+                          },
+                          "should_exclude_missing": true
+                        },
+                        {
+                          "facet": "@evt.name",
+                          "limit": 50,
+                          "sort": {
+                            "aggregation": "count",
+                            "order": "desc",
+                            "metric": "count"
+                          },
+                          "should_exclude_missing": true
+                        }
+                      ],
+                      "compute": {
+                        "aggregation": "count"
+                      },
+                      "storage": "hot"
+                    }
+                  ],
+                  "response_format": "scalar",
+                  "formulas": [
+                    {
+                      "formula": "query1",
+                      "alias": "Count",
+                      "cell_display_mode": "bar"
+                    }
+                  ],
+                  "sort": {
+                    "count": 50,
+                    "order_by": [
+                      {
+                        "type": "formula",
+                        "index": 0,
+                        "order": "desc"
+                      }
+                    ]
+                  }
+                }
+              ],
+              "has_search_bar": "auto"
+            },
+            "layout": {
+              "x": 6,
+              "y": 12,
+              "width": 6,
+              "height": 3
+            }
+          },
+          {
+            "id": 7650149013982502,
+            "definition": {
+              "title": "Sign-ins by Country",
+              "title_size": "16",
+              "title_align": "left",
+              "type": "geomap",
+              "requests": [
+                {
+                  "response_format": "scalar",
+                  "queries": [
+                    {
+                      "name": "query1",
+                      "data_source": "logs",
+                      "search": {
+                        "query": "source:socket @evt.category:audit $user @evt.name:(userSignedIn OR ssoLoginCompleted OR sSOLoginCompleted OR SSOLoginCompleted)"
+                      },
+                      "indexes": [
+                        "*"
+                      ],
+                      "group_by": [
+                        {
+                          "facet": "@network.client.geoip.country.iso_code",
+                          "limit": 50,
+                          "sort": {
+                            "aggregation": "count",
+                            "order": "desc",
+                            "metric": "count"
+                          },
+                          "should_exclude_missing": true
+                        }
+                      ],
+                      "compute": {
+                        "aggregation": "count"
+                      },
+                      "storage": "hot"
+                    }
+                  ],
+                  "formulas": [
+                    {
+                      "formula": "query1"
+                    }
+                  ],
+                  "sort": {
+                    "count": 50,
+                    "order_by": [
+                      {
+                        "type": "formula",
+                        "index": 0,
+                        "order": "desc"
+                      }
+                    ]
+                  }
+                }
+              ],
+              "style": {
+                "palette": "hostmap_blues",
+                "palette_flip": false
+              },
+              "view": {
+                "focus": "WORLD"
+              }
+            },
+            "layout": {
+              "x": 0,
+              "y": 15,
+              "width": 6,
+              "height": 4
+            }
+          },
+          {
+            "id": 4315345106473706,
+            "definition": {
+              "title": "Network Policy Denials by Token",
+              "title_size": "16",
+              "title_align": "left",
+              "type": "toplist",
+              "requests": [
+                {
+                  "queries": [
+                    {
+                      "name": "query1",
+                      "data_source": "logs",
+                      "search": {
+                        "query": "source:socket @evt.category:audit $user @evt.name:(organizationIpPolicyDenied OR credentialNetworkPolicyDenied)"
+                      },
+                      "indexes": [
+                        "*"
+                      ],
+                      "group_by": [
+                        {
+                          "facet": "@socket.api_token_id",
+                          "limit": 10,
+                          "sort": {
+                            "aggregation": "count",
+                            "order": "desc",
+                            "metric": "count"
+                          },
+                          "should_exclude_missing": true
+                        }
+                      ],
+                      "compute": {
+                        "aggregation": "count"
+                      },
+                      "storage": "hot"
+                    }
+                  ],
+                  "response_format": "scalar",
+                  "formulas": [
+                    {
+                      "formula": "query1"
+                    }
+                  ],
+                  "sort": {
+                    "count": 10,
+                    "order_by": [
+                      {
+                        "type": "formula",
+                        "index": 0,
+                        "order": "desc"
+                      }
+                    ]
+                  }
+                }
+              ],
+              "style": {
+                "display": {
+                  "type": "stacked",
+                  "legend": "automatic"
+                },
+                "palette": "dog_classic"
+              }
+            },
+            "layout": {
+              "x": 6,
+              "y": 15,
+              "width": 3,
+              "height": 4
+            }
+          },
+          {
+            "id": 7885362980141431,
+            "definition": {
+              "title": "Failed Requests",
+              "title_size": "16",
+              "title_align": "left",
+              "type": "toplist",
+              "requests": [
+                {
+                  "queries": [
+                    {
+                      "name": "query1",
+                      "data_source": "logs",
+                      "search": {
+                        "query": "source:socket @evt.category:audit $user @http.status_code:>=400"
+                      },
+                      "indexes": [
+                        "*"
+                      ],
+                      "group_by": [
+                        {
+                          "facet": "@evt.name",
+                          "limit": 10,
+                          "sort": {
+                            "aggregation": "count",
+                            "order": "desc",
+                            "metric": "count"
+                          },
+                          "should_exclude_missing": true
+                        }
+                      ],
+                      "compute": {
+                        "aggregation": "count"
+                      },
+                      "storage": "hot"
+                    }
+                  ],
+                  "response_format": "scalar",
+                  "formulas": [
+                    {
+                      "formula": "query1"
+                    }
+                  ],
+                  "sort": {
+                    "count": 10,
+                    "order_by": [
+                      {
+                        "type": "formula",
+                        "index": 0,
+                        "order": "desc"
+                      }
+                    ]
+                  }
+                }
+              ],
+              "style": {
+                "display": {
+                  "type": "stacked",
+                  "legend": "automatic"
+                },
+                "palette": "dog_classic"
+              }
+            },
+            "layout": {
+              "x": 9,
+              "y": 15,
+              "width": 3,
+              "height": 4
+            }
+          },
+          {
+            "id": 1674697931884396,
+            "definition": {
+              "title": "Audit Log",
+              "title_size": "16",
+              "title_align": "left",
+              "type": "list_stream",
+              "requests": [
+                {
+                  "columns": [
+                    {
+                      "field": "status_line",
+                      "width": "auto"
+                    },
+                    {
+                      "field": "timestamp",
+                      "width": "auto"
+                    },
+                    {
+                      "field": "@evt.name",
+                      "width": "auto"
+                    },
+                    {
+                      "field": "@usr.email",
+                      "width": "auto"
+                    },
+                    {
+                      "field": "@network.client.ip",
+                      "width": "auto"
+                    },
+                    {
+                      "field": "@network.client.geoip.country.iso_code",
+                      "width": "auto"
+                    },
+                    {
+                      "field": "@socket.api_token_id",
+                      "width": "auto"
+                    }
+                  ],
+                  "query": {
+                    "data_source": "logs_stream",
+                    "indexes": [],
+                    "query_string": "source:socket @evt.category:audit $user",
+                    "sort": {
+                      "column": "timestamp",
+                      "order": "desc"
+                    },
+                    "storage": "hot"
+                  },
+                  "response_format": "event_list"
+                }
+              ]
+            },
+            "layout": {
+              "x": 0,
+              "y": 19,
+              "width": 12,
+              "height": 4
+            }
+          }
+        ],
+        "background_color": "vivid_green"
+      },
+      "layout": {
+        "x": 0,
+        "y": 56,
+        "width": 12,
+        "height": 24
+      }
+    }
+  ],
+  "template_variables": [
+    {
+      "name": "repository",
+      "prefix": "@data.alert.locations.repository.slug",
+      "available_values": [],
+      "default": "*"
+    },
+    {
+      "name": "label",
+      "prefix": "@data.alert.locations.repository.labels",
+      "available_values": [],
+      "default": "*"
+    },
+    {
+      "name": "severity",
+      "prefix": "@data.alert.severity",
+      "available_values": [],
+      "default": "*"
+    },
+    {
+      "name": "ecosystem",
+      "prefix": "@data.alert.locations.artifact.type",
+      "available_values": [],
+      "default": "*"
+    },
+    {
+      "name": "user",
+      "prefix": "@usr.email",
+      "available_values": [],
+      "default": "*"
+    }
+  ],
+  "layout_type": "ordered",
+  "notify_list": [],
+  "reflow_type": "fixed"
+}

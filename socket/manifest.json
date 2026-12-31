@@ -33,7 +33,12 @@
         "metadata_path": "assets/service_checks.json"
       }
     },
-    "dashboards": {},
+    "dashboards": {
+      "Socket Overview": "assets/dashboards/socket_overview.json"
+    },
+    "logs": {
+      "source": "socket"
+    },
     "monitors": {},
     "saved_views": {}
   },
