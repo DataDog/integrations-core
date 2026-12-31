@@ -52,7 +52,7 @@ from .http_exceptions import (
     HTTPCookieConflictError,
 )
 from .http_protocol import HTTPClient, HTTPRequestOptions, HTTPRequestSnapshot, HTTPResponse
-from .requests_adapter import RequestsResponseAdapter, translate_http_errors
+from .requests_adapter import RequestsResponseAdapter, requests_error_outcome, translate_http_errors
 from .tls import DEFAULT_PROTOCOL_VERSIONS, TlsConfig, create_ssl_context
 
 FALLBACK_SOCKET_TIMEOUT = 1.0
@@ -482,7 +482,7 @@ def _requests_fallback(
                 return RequestsResponseAdapter(response, chunk_size)
     except Exception as exc:
         if attempt is not None:
-            attempt.finish('body_error' if body_started else request_error_outcome(exc))
+            attempt.finish('body_error' if body_started else requests_error_outcome(exc))
         exc.add_note('httpx2 failed before sending: TCP connection refused; Requests fallback also failed.')
         raise
 

@@ -73,6 +73,8 @@ class ContractHandler(BaseHTTPRequestHandler):
                 content = gzip.compress(content)
                 content_encoding = 'gzip, gzip'
             self.respond(200, content, **{'Content-Encoding': content_encoding})
+        elif self.path == '/stall-headers':
+            self.release_body.wait(5)
         elif self.path == '/stall':
             self.send_response(200)
             self.send_header('Content-Length', '1')

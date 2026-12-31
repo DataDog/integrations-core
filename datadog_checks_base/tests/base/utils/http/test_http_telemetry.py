@@ -120,28 +120,56 @@ def test_rejected_opt_in_has_no_attempts_and_unknown_name_is_bucketed(sink):
 
 
 @pytest.mark.parametrize('backend', ['requests', 'httpx2'])
-@pytest.mark.parametrize('consumption', ['complete', 'close', 'failure', 'buffered-failure'])
+@pytest.mark.parametrize('consumption', ['complete', 'close', 'failure'])
 def test_body_outcome_finishes_telemetry_once(backend: str, consumption: str, endpoint: str, sink):
     check = NeutralCheck('synthetic_http', {}, [{'http_backend': backend, 'skip_proxy': True, 'http_telemetry': True}])
     timeout = (0.5, 0.1)
     with closing(check.http) as client:
         sink.reset_mock()
-        if consumption == 'buffered-failure':
-            with pytest.raises(HTTPClientReadTimeoutError):
-                client.get(f'{endpoint}/stall', timeout=timeout)
-        else:
-            url = f'{endpoint}/stall' if consumption == 'failure' else f'{endpoint}/stream'
-            with client.get(url, stream=True, timeout=timeout) as response:
-                sink.assert_not_called()
-                if consumption == 'complete':
-                    assert response.content == b'caf\xc3\xa9\nsecond\nlast'
-                elif consumption == 'failure':
-                    with pytest.raises(HTTPClientReadTimeoutError):
-                        list(response.iter_content())
+        url = f'{endpoint}/stall' if consumption == 'failure' else f'{endpoint}/stream'
+        with client.get(url, stream=True, timeout=timeout) as response:
+            sink.assert_not_called()
+            if consumption == 'complete':
+                assert response.content == b'caf\xc3\xa9\nsecond\nlast'
+            elif consumption == 'failure':
+                with pytest.raises(HTTPClientReadTimeoutError):
+                    list(response.iter_content())
     outcome = '2xx' if consumption == 'complete' else 'abandoned' if consumption == 'close' else 'body_error'
     assert [call.args for call in sink.call_args_list] == [
         ('attempts', 'synthetic_http', backend, outcome),
         ('requests', 'synthetic_http', backend, outcome),
+    ]
+
+
+@pytest.mark.parametrize(
+    ('check_class', 'backend', 'header_error', 'body_error'),
+    [
+        (AgentCheck, 'requests', requests.ReadTimeout, requests.ConnectionError),
+        (NeutralCheck, 'requests', HTTPClientReadTimeoutError, HTTPClientReadTimeoutError),
+        (NeutralCheck, 'httpx2', HTTPClientReadTimeoutError, HTTPClientReadTimeoutError),
+    ],
+)
+def test_buffered_timeouts_distinguish_headers_from_body_and_keep_exception_types(
+    check_class: type[AgentCheck],
+    backend: str,
+    header_error: type[Exception],
+    body_error: type[Exception],
+    endpoint: str,
+    sink,
+):
+    integration = 'other' if check_class is AgentCheck else 'synthetic_http'
+    check = check_class('synthetic_http', {}, [{'skip_proxy': True, 'http_backend': backend, 'http_telemetry': True}])
+    with closing(check.http) as client:
+        sink.reset_mock()
+        with pytest.raises(header_error):
+            client.get(f'{endpoint}/stall-headers', timeout=(0.5, 0.1))
+        with pytest.raises(body_error):
+            client.get(f'{endpoint}/stall', timeout=(0.5, 0.1))
+    assert [call.args for call in sink.call_args_list] == [
+        ('attempts', integration, backend, 'timeout'),
+        ('requests', integration, backend, 'timeout'),
+        ('attempts', integration, backend, 'body_error'),
+        ('requests', integration, backend, 'body_error'),
     ]
 
 

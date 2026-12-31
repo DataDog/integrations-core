@@ -33,7 +33,7 @@ from datadog_checks.base.errors import ConfigurationError
 from datadog_checks.base.utils import _http_utils
 
 from . import requests_adapter
-from ._http_telemetry import HTTPAttempt, HTTPTelemetry, request_error_outcome
+from ._http_telemetry import HTTPAttempt, HTTPTelemetry
 from .common import ensure_bytes, ensure_unicode
 from .headers import get_default_headers, update_headers
 from .headers import get_header as get_header_value
@@ -938,7 +938,7 @@ class RequestsWrapper(object):
                     response = self.make_request_aia_chasing(request_method, method, url, request_options, persist)
             except Exception as exc:
                 if attempt is not None:
-                    attempt.finish(request_error_outcome(exc))
+                    attempt.finish(requests_adapter.requests_error_outcome(exc))
                 raise
 
             if attempt is not None:

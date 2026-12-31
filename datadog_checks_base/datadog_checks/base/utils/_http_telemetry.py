@@ -6,29 +6,20 @@ from contextlib import suppress
 from typing import Literal
 from weakref import finalize
 
-from requests import exceptions as requests_errors
-from urllib3.exceptions import ReadTimeoutError
-
 from .http_exceptions import HTTPClientConnectionError, HTTPClientSSLError, HTTPClientTimeoutError
 
 BackendPath = Literal['requests', 'httpx2', 'requests_fallback']
 MetricFamily = Literal['attempts', 'requests', 'opt_ins']
+RequestErrorOutcome = Literal['body_error', 'tls_error', 'timeout', 'connection_error', 'request_error']
 Sink = Callable[[MetricFamily, str, str, str], None]
 
 
-def request_error_outcome(error: Exception) -> str:
-    # Requests raises these after it has started reading a response (including buffered responses).
-    backend_error = error.__cause__ if isinstance(error.__cause__, requests_errors.RequestException) else error
-    if isinstance(backend_error, (requests_errors.ChunkedEncodingError, requests_errors.ContentDecodingError)) or (
-        isinstance(backend_error, requests_errors.ConnectionError)
-        and any(isinstance(cause, ReadTimeoutError) for cause in (backend_error.__context__, *backend_error.args))
-    ):
-        return 'body_error'
-    if isinstance(error, (HTTPClientSSLError, requests_errors.SSLError)):
+def request_error_outcome(error: Exception) -> RequestErrorOutcome:
+    if isinstance(error, HTTPClientSSLError):
         return 'tls_error'
-    if isinstance(error, (HTTPClientTimeoutError, requests_errors.Timeout)):
+    if isinstance(error, HTTPClientTimeoutError):
         return 'timeout'
-    if isinstance(error, (HTTPClientConnectionError, requests_errors.ConnectionError)):
+    if isinstance(error, HTTPClientConnectionError):
         return 'connection_error'
     return 'request_error'
 
