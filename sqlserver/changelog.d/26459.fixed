@@ -1,0 +1,1 @@
+Fix missing query metrics and plans on Azure SQL Database when the database time zone is not UTC.

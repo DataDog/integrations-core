@@ -36,6 +36,7 @@ from datadog_checks.sqlserver.const import (
 from datadog_checks.sqlserver.statements import (
     PLAN_LOOKUP_QUERY,
     SQL_SERVER_QUERY_METRICS_COLUMNS,
+    STATEMENT_METRICS_QUERY_AZURE_SQL_DATABASE,
     obfuscate_xml_plan,
 )
 
@@ -1402,10 +1403,17 @@ def test_statement_with_metrics_azure_sql_filtered_to_configured_database(
     dd_run_check,
     dbm_instance,
     bob_conn,
+    monkeypatch,
     configured_database,
     engine_edition,
     filter_to_configured_database,
 ):
+    # Azure SQL Database stamps the DMVs in UTC, but the SQL Server under test uses its local time zone,
+    # so filter the emulated Azure query on the server clock.
+    monkeypatch.setattr(
+        'datadog_checks.sqlserver.statements.STATEMENT_METRICS_QUERY_AZURE_SQL_DATABASE',
+        STATEMENT_METRICS_QUERY_AZURE_SQL_DATABASE.replace("getutcdate()", "getdate()"),
+    )
     if configured_database:
         dbm_instance['database'] = configured_database
     check = SQLServer(CHECK_NAME, {}, [dbm_instance])
