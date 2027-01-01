@@ -38,7 +38,7 @@ class MyCheck(AgentCheck):
     ...
 ```
 
-Support for Unix socket is provided via [requests-unixsocket][requests-unixsocket-pypi] and allows making UDS requests on the `unix://` scheme (not supported on Windows until Python adds support for `AF_UNIX`, see [ticket][python-bpo-af-unix-win]):
+The Requests backend supports `unix://` URLs for Unix domain sockets via [requests-unixsocket][requests-unixsocket-pypi] (not supported on Windows until Python adds support for `AF_UNIX`, see [ticket][python-bpo-af-unix-win]):
 
 ```python
 url = 'unix:///var/run/docker.sock'
@@ -58,6 +58,58 @@ With it set, every client the check creates through `self.http` or `create_http_
 OpenMetrics and Prometheus scrapers build, returns responses that expose only the documented members and raises the
 errors listed under [Errors](#errors). The `fake_http` test fixture requires it. Without it, clients return `requests`
 responses and raise `requests` exceptions unchanged.
+
+### Selecting the experimental httpx2 backend
+
+For a check already in backend-neutral mode, set `http_backend: httpx2` in an instance to try the native backend without
+changing check code. Set it in `init_config` to select it for all instances unless an instance overrides it. Requests
+remains the default, including when explicitly selected with `http_backend: requests`. Legacy checks ignore the setting.
+An invalid selection or a missing httpx2 dependency raises `ConfigurationError` rather than falling back.
+
+Secondary clients created through `AgentCheck.create_http_client()`, including scraper clients, inherit the check's
+backend. Passing a different `instance` or `init_config` overrides that client's request settings, not its backend.
+
+The experimental backend uses `httpx2.Client` for requests, redirects, cookies, and connection pooling. It does not
+create a Requests session or consult `.netrc`, even when `trust_env` is enabled. This is a runtime opt-in: the standard
+Agent dependencies include httpx2 even when no check selects it, and other Agent HTTP traffic does not switch backends.
+
+Use Requests if the check needs any of the following:
+
+- Unix domain sockets, `auth_token` readers or retries (including OAuth and DC/OS), or authentication other than Basic
+  or Digest. Requests auth handlers and callables are not supported by httpx2.
+- Alternate TLS identity (`tls_server_name` or `tls_use_host_header`), custom `tls_protocols_allowed`, certificate
+  pinning, or AIA issuer recovery. The backend does not attempt AIA recovery, even with the default depth; a nondefault
+  positive depth is rejected.
+- BoringSSL or active urllib3 PyOpenSSL injection. The latter blocks httpx2 even when `use_boringssl` is off.
+
+The native backend does not reproduce Requests-specific URL normalization, such as trimming leading whitespace, or
+replay a consumed upload stream when a redirect requires the body again. Redirect handling, response encoding, and
+connection reuse can differ between libraries.
+`response.elapsed` includes redirect hops and intermediate body reads, not just the final hop.
+
+#### Native proxy policy
+
+With Requests, a per-request `proxies` map can still use trusted environment proxies for schemes it does not name.
+For example, passing an explicit `http` route can leave HTTPS requests using `HTTPS_PROXY`. With httpx2, a nonempty
+explicit map disables environment proxy discovery. In the same example, HTTPS goes direct unless another explicit
+route matches.
+
+- Without an explicit proxy mapping, httpx2 uses its own environment proxy discovery when `trust_env=True` (the
+  default). Environment proxy schemes, proxy TLS defaults, and `NO_PROXY` matching on each redirect hop follow
+  httpx2's rules. A persistent client reads the environment when it is created. Setting `trust_env=False` disables
+  environment discovery, not explicitly configured routes.
+- Explicit instance, `init_config`, or Agent proxy settings, supplemented or overridden by per-request `proxies`,
+  are separate from the environment. They do not fill in missing schemes from the environment, and environment
+  `NO_PROXY` does not override them. Mapping keys are `http`, `https`, `all`, or exact hosts in `scheme://host` form.
+  Use `http://`, `https://`, or `socks5h://` proxy URLs. SOCKS5h resolves destination hostnames on the proxy; the native
+  backend rejects explicit `socks4://`, `socks4a://`, and `socks5://` URLs before sending. Put credentials in the proxy
+  URL, not in a `Proxy-Authorization` request header.
+- `skip_proxy` disables default proxy routing; explicit per-request `proxies` can still select a proxy. Configured
+  `no_proxy` rules use the Agent's matching rules unless `proxies` is supplied per request. A redirect across an
+  Agent-configured proxy bypass boundary fails before the next hop. This restriction does not apply to native
+  environment `NO_PROXY` matching.
+- To use `tls_verify_proxy` with httpx2, configure the HTTPS proxy explicitly rather than relying on environment
+  discovery. It verifies the proxy with system trust independently of origin verification.
 
 ### Testing configuration
 
@@ -88,6 +140,12 @@ Some options can be set globally in `init_config` (with `instances` taking prece
 For complete documentation of every option, see the associated configuration templates for the
 [instances][config-spec-template-instances-http] and [init_config][config-spec-template-init-config-http] sections.
 
+### Factory backend argument
+
+The module-level `datadog_checks.base.utils.http.create_http_client()` factory accepts the Python keyword `backend`
+when `agnostic=True`. Supported values are `requests` (the default) and `httpx2`. To select a backend in YAML, use
+[`http_backend`](#selecting-the-experimental-httpx2-backend) instead.
+
 ### TLS issuer recovery
 
 The `aia_chasing_max_depth` argument limits how far a client follows Authority Information Access (AIA) issuer links after
@@ -95,7 +153,7 @@ a TLS error. Omit it to keep the default depth. Use `self.create_http_client(aia
 without a separate connection to look for missing issuer certificates or a recovery retry. It does not disable TLS
 verification or change which certificates the client uses. This is a per-client argument, not an instance YAML setting.
 The `fake_http` fixture records explicit values in `created_clients` and records `None` if the check leaves the depth at
-its default.
+its default. The native backend never looks up issuers and accepts only `0` or the factory default.
 
 ### Advanced TLS options
 
@@ -114,8 +172,9 @@ patch that utility's factory reference or exercise the real client.
 The following additional keyword arguments are only for base utilities that call the module-level factory. They are not
 instance YAML settings, and `AgentCheck.create_http_client()` does not accept them.
 
-- **Origin TLS name.** `tls_server_name` overrides the origin's TLS name unless Host-header mode is in use.
+- **Origin TLS name.** `tls_server_name` overrides the origin's TLS name unless Host-header mode is in use. Requests only.
 - **Proxy verification.** `tls_verify_proxy` verifies HTTPS proxies separately from the origin, using system trust.
+  The native backend requires [explicit proxy configuration](#native-proxy-policy) instead of environment discovery.
 - **Client certificate errors.** `tls_client_cert_error` uses the supplied exception type for local client certificate
   or key loading failures. It does not change handshake or request errors.
 - **Endpoint certificate pinning.** `tls_server_fingerprint` pins a provisioned SHA-1 leaf certificate fingerprint
@@ -125,11 +184,12 @@ instance YAML settings, and `AgentCheck.create_http_client()` does not accept th
   direct HTTPS and does not use proxies, redirects, connection reuse, or AIA fallback. Requests that configure a client
   certificate, private key, or separate auth-token handler are rejected. CA and hostname settings, TLS name overrides
   (including Host-header mode), and custom cipher and protocol settings do not apply to the pinned connection.
+  Pinning is supported only on Requests.
 
 ## Disabling authentication
 
-Call `self.http.disable_auth()` to suppress the client's configured `auth` (such as Basic credentials) and automatic `.netrc`
-credentials on subsequent requests, including redirects:
+Call `self.http.disable_auth()` to suppress the client's configured `auth` (such as Basic credentials) on subsequent
+requests, including redirects. It also suppresses automatic `.netrc` credentials on Requests; httpx2 never uses `.netrc`.
 
 ```python
 self.http.disable_auth()
@@ -137,8 +197,8 @@ response = self.http.get(url)
 ```
 
 This applies to existing and newly created sessions, including requests with `auth=None`, without disabling other
-environment settings, such as proxies. It does not suppress `auth_token` handling or an `Authorization` entry in `headers`.
-Explicit per-request authentication still overrides client configuration.
+environment settings, such as proxies. It does not suppress an `Authorization` entry in `headers` or, on Requests,
+`auth_token` handling. Explicit per-request authentication still overrides client configuration.
 
 ## Reading Kubernetes resources
 
@@ -186,8 +246,9 @@ file and tries to restore it if a write fails. Outside edits or crashes can stil
 ## Managing cookies
 
 The client persists cookies that responses to persistent requests set, and sends them with later persistent requests.
-Enable persistence with `persist_connections: true` in the instance or `persist=True` on each request. Read and change
-the stored cookies through `self.http.cookies`:
+Enable persistence with `persist_connections: true` in the instance or `persist=True` on each request. With httpx2,
+connection pools are separated by TLS and proxy settings, and idle connections use the library's default expiry
+(currently five seconds). This does not affect stored cookies. Read and change them through `self.http.cookies`:
 
 ```python
 self.http.cookies.clear()

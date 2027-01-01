@@ -521,13 +521,21 @@ class AgentCheck(object):
         from datadog_checks.base.utils.http import DEFAULT_AIA_CHASING_MAX_DEPTH, create_http_client
 
         effective_instance = self.instance if instance is None else instance
-
+        # Request settings can be overridden, but backend selection belongs to the check.
+        backend = 'requests'
+        if self.AGNOSTIC_HTTP_CLIENT:
+            backend = (self.instance or {}).get(
+                'http_backend', (self.init_config or {}).get('http_backend', 'requests')
+            )
+        elif 'http_backend' in (self.instance or {}) or 'http_backend' in (self.init_config or {}):
+            self.log.debug('Ignoring http_backend on a check that does not use the neutral HTTP API')
         return create_http_client(
             effective_instance,
             self.init_config if init_config is None else init_config,
             self.HTTP_CONFIG_REMAPPER if remapper is None else remapper,
             self.log,
             agnostic=self.AGNOSTIC_HTTP_CLIENT,
+            backend=backend,
             aia_chasing_max_depth=(
                 DEFAULT_AIA_CHASING_MAX_DEPTH if aia_chasing_max_depth is None else aia_chasing_max_depth
             ),

@@ -12,7 +12,13 @@ from ddtrace import tracer
 
 from datadog_checks import log
 from datadog_checks.base import AgentCheck
-from datadog_checks.base.log import DEFAULT_FALLBACK_LOGGER, CheckLogFormatter, get_check_logger, init_logging
+from datadog_checks.base.log import (
+    DEFAULT_FALLBACK_LOGGER,
+    AgentLogHandler,
+    CheckLogFormatter,
+    get_check_logger,
+    init_logging,
+)
 
 
 def test_get_py_loglevel():
@@ -81,6 +87,29 @@ def test_get_check_logger_argument_fallback(caplog):
 
     assert log is logger
     assert "This is a warning" in caplog.text
+
+
+@pytest.mark.parametrize(
+    'logger_name,forwarded',
+    [
+        ('httpcore2', False),
+        ('httpcore2.http11', False),
+        ('httpx2', False),
+        ('httpx2_example', True),
+    ],
+)
+def test_agent_log_handler_filters_native_http_loggers(logger_name: str, forwarded: bool):
+    message = 'synthetic HTTP diagnostic'
+    record = logging.LogRecord(logger_name, logging.DEBUG, __file__, 1, message, (), None)
+    with mock.patch('datadog_checks.base.log.datadog_agent.log') as agent_log:
+        AgentLogHandler().handle(record)
+    if forwarded:
+        agent_log.assert_called_once()
+        formatted, level = agent_log.call_args.args
+        assert formatted.endswith(message)
+        assert level == logging.DEBUG
+    else:
+        agent_log.assert_not_called()
 
 
 class MockAgentLogHandler(logging.Handler):

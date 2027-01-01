@@ -1,9 +1,11 @@
 # (C) Datadog, Inc. 2022-present
 # All rights reserved
 # Licensed under a 3-clause BSD style license (see LICENSE)
+import logging
 import ssl
 
 import mock
+import pytest
 
 from datadog_checks.base.utils.http import STANDARD_FIELDS, RequestsWrapper
 
@@ -130,21 +132,37 @@ class TestRemapper:
 
         assert http.options['verify'] is True
 
-    def test_standard_override(self):
-        instance = {'disable_ssl_validation': True, 'tls_verify': False}
-        init_config = {}
+    @pytest.mark.parametrize('alias_is_set', [True, False], ids=['explicit-alias', 'absent-alias'])
+    def test_standard_override(self, caplog: pytest.LogCaptureFixture, alias_is_set: bool):
+        instance = {'tls_verify': True}
+        if alias_is_set:
+            instance['disable_ssl_validation'] = True
         remapper = {'disable_ssl_validation': {'name': 'tls_verify', 'default': False, 'invert': True}}
-        http = RequestsWrapper(instance, init_config, remapper)
-
-        assert http.options['verify'] is False
-
-    def test_unknown_name_default(self):
-        instance = {}
-        init_config = {}
-        remapper = {'verify_tls': {'name': 'verify', 'default': False}}
-        http = RequestsWrapper(instance, init_config, remapper)
+        with caplog.at_level(logging.DEBUG):
+            http = RequestsWrapper(instance, {}, remapper)
 
         assert http.options['verify'] is True
+        message = "Using HTTP option 'tls_verify' in preference to legacy alias 'disable_ssl_validation'."
+        assert (message in caplog.messages) == alias_is_set
+
+    def test_remapping_option_to_itself_does_not_log_alias_precedence(self, caplog: pytest.LogCaptureFixture):
+        remapper = {'timeout': {'name': 'timeout', 'default': 5}}
+        with caplog.at_level(logging.DEBUG):
+            http = RequestsWrapper({'timeout': 7}, {}, remapper)
+
+        assert http.options['timeout'] == (7, 7)
+        assert not any('in preference to legacy alias' in message for message in caplog.messages)
+
+    def test_unknown_name_default(self, caplog: pytest.LogCaptureFixture):
+        remapper = {'verify_tls': {'name': 'verify', 'default': False}}
+        with caplog.at_level(logging.DEBUG):
+            http = RequestsWrapper({}, {}, remapper)
+
+        assert http.options['verify'] is True
+        assert (
+            "Ignoring HTTP option remap from 'verify_tls' to 'verify': 'verify' is not a standard HTTP option."
+            in caplog.messages
+        )
 
 
 class TestAllowRedirect:

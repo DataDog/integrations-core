@@ -11,6 +11,7 @@ from contextlib import contextmanager
 from http.client import responses as http_reasons
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from socketserver import TCPServer
 from threading import Thread
 from typing import Any
 
@@ -182,8 +183,8 @@ def cert_builder(subject, issuer, key):
 
 
 @contextmanager
-def run_server(server):
-    thread = Thread(target=server.serve_forever)
+def run_server[T: TCPServer](server: T, *, poll_interval: float = 0.5) -> Iterator[T]:
+    thread = Thread(target=server.serve_forever, kwargs={'poll_interval': poll_interval})
     thread.daemon = True
     thread.start()
     try:

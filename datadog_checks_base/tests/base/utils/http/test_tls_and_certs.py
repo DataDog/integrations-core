@@ -7,6 +7,9 @@ import json
 import logging
 import ssl
 import subprocess
+import sys
+from collections.abc import Iterator
+from contextlib import ExitStack, closing, contextmanager
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
@@ -16,6 +19,7 @@ from cryptography import x509
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import rsa
 from cryptography.x509.oid import AuthorityInformationAccessOID, ExtendedKeyUsageOID, NameOID
+from pytest_mock import MockerFixture
 from requests import Response
 from requests.adapters import HTTPAdapter
 from requests.exceptions import SSLError
@@ -25,7 +29,11 @@ from datadog_checks.base.stubs.http import FakeHTTPResponse
 from datadog_checks.base.utils import http as http_module
 from datadog_checks.base.utils import kube_client
 from datadog_checks.base.utils.http import RequestsWrapper, create_http_client, load_x509_certificates
-from datadog_checks.base.utils.http_exceptions import HTTPClientRequestError, HTTPClientSSLError
+from datadog_checks.base.utils.http_exceptions import (
+    HTTPClientConnectionError,
+    HTTPClientRequestError,
+    HTTPClientSSLError,
+)
 from datadog_checks.base.utils.kube_client import KubernetesClient, KubernetesConfigError
 from datadog_checks.base.utils.requests_adapter import HTTPSProxyTLSAdapter
 from datadog_checks.base.utils.tls import TlsConfig, create_ssl_context
@@ -512,6 +520,176 @@ class TestIgnoreTLSWarning:
                 break
         else:
             raise AssertionError('Expected DEBUG log with message `{}`'.format(expected_message))
+
+
+@contextmanager
+def ca_bundle_server(
+    tmp_path: Path, handler: type[BaseHTTPRequestHandler] = RecordingHandler, *, dns_san: bool = True
+) -> Iterator[tuple[str, Path]]:
+    key = private_key()
+    name = cert_name('localhost')
+    builder = cert_builder(name, name, key)
+    if dns_san:
+        builder = builder.add_extension(x509.SubjectAlternativeName([x509.DNSName('localhost')]), critical=False)
+    cert = builder.sign(key, hashes.SHA256())
+    bundle_path, key_path = tmp_path / 'server.pem', tmp_path / 'server.key'
+    write_cert(bundle_path, cert)
+    write_key(key_path, key)
+    context = ssl.SSLContext(ssl.PROTOCOL_TLS_SERVER)
+    context.load_cert_chain(bundle_path, key_path)
+    server = ThreadingHTTPServer(('127.0.0.1', 0), handler)
+    server.headers = []
+    server.body = b'ok'
+    server.socket = context.wrap_socket(server.socket, server_side=True)
+    with run_server(server):
+        yield f'https://localhost:{server.server_port}', bundle_path
+
+
+@pytest.fixture
+def ca_bundle_endpoint(tmp_path: Path) -> Iterator[tuple[str, Path]]:
+    with ca_bundle_server(tmp_path) as endpoint:
+        yield endpoint
+
+
+@pytest.mark.parametrize('backend,persist', [('requests', False), ('httpx2', False), ('httpx2', True)])
+def test_https_redirect_uses_current_request_ca_bundle(
+    ca_bundle_endpoint: tuple[str, Path], tmp_path: Path, monkeypatch: pytest.MonkeyPatch, backend: str, persist: bool
+):
+    endpoint, root = ca_bundle_endpoint
+    monkeypatch.delenv('REQUESTS_CA_BUNDLE', raising=False)
+    monkeypatch.delenv('CURL_CA_BUNDLE', raising=False)
+
+    class RedirectHandler(BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            self.send_response(302)
+            self.send_header('Location', endpoint)
+            self.end_headers()
+
+        def log_message(self, format: str, *args: object) -> None:
+            pass
+
+    with ExitStack() as stack:
+        client = stack.enter_context(
+            closing(
+                create_http_client({'skip_proxy': True}, {}, agnostic=True, backend=backend, aia_chasing_max_depth=0)
+            )
+        )
+        if persist:
+            previous_path = tmp_path / 'previous'
+            previous_path.mkdir()
+            previous_endpoint, previous_root = stack.enter_context(ca_bundle_server(previous_path))
+            assert client.get(previous_endpoint, verify=str(previous_root), persist=True).text == 'ok'
+        redirect = stack.enter_context(run_server(ThreadingHTTPServer(('127.0.0.1', 0), RedirectHandler)))
+        response = client.get(f'http://127.0.0.1:{redirect.server_port}', verify=str(root), persist=persist)
+        assert response.text == 'ok'
+        assert [hop.status_code for hop in response.history] == [302]
+
+
+@pytest.mark.parametrize('instance_verify', [True, False], ids=['explicit-ca', 'explicit-verification'])
+def test_httpx2_mixed_case_https_honors_request_verification(
+    ca_bundle_endpoint: tuple[str, Path], instance_verify: bool
+):
+    endpoint, root = ca_bundle_endpoint
+    url = endpoint.replace('https://', 'HtTpS://', 1)
+    with closing(
+        create_http_client({'skip_proxy': True, 'tls_verify': instance_verify}, {}, agnostic=True, backend='httpx2')
+    ) as client:
+        if instance_verify:
+            assert client.get(url, verify=str(root)).text == 'ok'
+        else:
+            with pytest.raises(HTTPClientSSLError, match='CERTIFICATE_VERIFY_FAILED'):
+                client.get(url, verify=True)
+
+
+@pytest.mark.parametrize('bundle_var', ['REQUESTS_CA_BUNDLE', 'CURL_CA_BUNDLE'])
+@pytest.mark.parametrize('backend', ['requests', 'httpx2'])
+def test_managed_origin_tls_ignores_requests_ca_bundle(
+    ca_bundle_endpoint: tuple[str, Path], monkeypatch: pytest.MonkeyPatch, backend: str, bundle_var: str
+):
+    endpoint, root = ca_bundle_endpoint
+    monkeypatch.delenv('REQUESTS_CA_BUNDLE', raising=False)
+    monkeypatch.setenv(bundle_var, str(root))
+    with closing(
+        create_http_client({'skip_proxy': True}, {}, agnostic=True, backend=backend, aia_chasing_max_depth=0)
+    ) as client:
+        with pytest.raises(HTTPClientSSLError, match='CERTIFICATE_VERIFY_FAILED'):
+            client.get(endpoint)
+        assert client.get(endpoint, verify=str(root)).text == 'ok'
+
+
+@pytest.mark.parametrize('origin_scheme', ['http', 'https'])
+@pytest.mark.parametrize('backend', ['requests', 'httpx2'])
+def test_neutral_client_verifies_https_proxy_independently(
+    tmp_path: Path, mocker: MockerFixture, origin_scheme: str, backend: str
+):
+    proxy_requests: list[str] = []
+
+    class ProxyHandler(BaseHTTPRequestHandler):
+        def do_CONNECT(self) -> None:
+            proxy_requests.append(self.path)
+            self.send_error(502)
+
+        do_GET = do_CONNECT
+
+    origin_tls_probe = mocker.patch.object(http_module, 'create_socket_connection')
+    with (
+        ca_bundle_server(tmp_path, ProxyHandler) as (proxy_url, _),
+        closing(
+            create_http_client({'tls_verify': False}, {}, agnostic=True, backend=backend, tls_verify_proxy=True)
+        ) as client,
+    ):
+        client.trust_env = False
+        with pytest.raises(HTTPClientRequestError, match='CERTIFICATE_VERIFY_FAILED'):
+            client.get(f'{origin_scheme}://origin.example.test', proxies={'all': proxy_url})
+
+    assert proxy_requests == []
+    origin_tls_probe.assert_not_called()
+
+
+@pytest.mark.skipif(sys.platform != 'linux', reason='Exercises the Linux HTTPS proxy TLS policy')
+@pytest.mark.parametrize('origin_scheme', ['http', 'https'])
+@pytest.mark.parametrize('dns_san', [True, False], ids=['dns-san', 'common-name-only'])
+def test_httpx2_linux_https_proxy_requires_dns_san(
+    tmp_path: Path, mocker: MockerFixture, origin_scheme: str, dns_san: bool
+):
+    proxy_requests: list[tuple[str, str]] = []
+
+    class ProxyHandler(RecordingHandler):
+        def do_GET(self) -> None:
+            proxy_requests.append((self.command, self.path))
+            super().do_GET()
+
+        def do_CONNECT(self) -> None:
+            proxy_requests.append((self.command, self.path))
+            # Reaching CONNECT proves proxy TLS succeeded; no upstream tunnel is needed.
+            self.send_response(502)
+            self.end_headers()
+
+    origin_host = '127.0.0.1:1'
+    origin_url = f'{origin_scheme}://{origin_host}/proxied'
+    with ca_bundle_server(tmp_path, ProxyHandler, dns_san=dns_san) as (proxy_url, proxy_cert):
+        # Trust the fixture through the default CA path without replacing the proxy TLS context.
+        paths = ssl.get_default_verify_paths()._replace(
+            openssl_cafile=str(proxy_cert), openssl_capath=str(tmp_path / 'no-ca-directory')
+        )
+        mocker.patch('ssl.get_default_verify_paths', return_value=paths)
+        with closing(
+            create_http_client({'skip_proxy': True, 'tls_verify': False}, {}, agnostic=True, backend='httpx2')
+        ) as client:
+            proxies = {origin_scheme: proxy_url}
+            if not dns_san:
+                with pytest.raises(HTTPClientSSLError, match='CERTIFICATE_VERIFY_FAILED'):
+                    client.get(origin_url, proxies=proxies)
+                assert proxy_requests == []
+            elif origin_scheme == 'http':
+                with client.get(origin_url, proxies=proxies) as response:
+                    assert response.status_code == 200
+                    assert response.text == 'ok'
+                assert proxy_requests == [('GET', origin_url)]
+            else:
+                with pytest.raises(HTTPClientConnectionError):
+                    client.get(origin_url, proxies=proxies)
+                assert proxy_requests == [('CONNECT', origin_host)]
 
 
 def test_tls_server_name_overrides_sni_and_verification_without_changing_host(tmp_path):

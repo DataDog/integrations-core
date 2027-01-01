@@ -172,10 +172,9 @@ class HTTPRequestOptions(TypedDict, total=False):
     cert: str | tuple[str, str] | None
     """Client certificate, optionally paired with its private key."""
     proxies: Mapping[str, str] | None
-    """Proxy URLs keyed by scheme for this request. Omit to use the client's proxy settings.
+    """Per-request proxy routes. Omit to use the client's proxy settings.
 
-    When set, including to `None`, the client's `no_proxy` list is ignored, and for schemes the mapping does not name,
-    environment proxy variables, when trusted, take precedence over the configured proxies and `skip_proxy`.
+    See the developer HTTP guide for how each backend combines these routes with other proxy settings.
     """
     extra_headers: Mapping[str, str]
     """Headers merged after configured and per-request headers."""
